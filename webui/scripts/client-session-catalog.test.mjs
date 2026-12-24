@@ -110,3 +110,58 @@ test("retains forks between observers and claims a failed preset draft only once
   expect(catalog.getSnapshot().sessions).toHaveLength(2);
   reopen();
 });
+
+test("reuses unchanged frozen rows via structural comparison and replaces rows when nested fields change", async () => {
+  const baseRow = {
+    key: "websocket:s1",
+    chatId: "s1",
+    channel: "websocket",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:01:00Z",
+    title: "Session 1",
+    preview: "Hello",
+    modelPreset: "default",
+    modelOptions: { reasoning_effort: "high", codex_fast_mode: false },
+    recoveryState: { status: "awaiting_user", recovery_id: "rec-1", attempts: 1 },
+    workspaceScope: {
+      project_path: "/repo",
+      project_name: "repo",
+      access_mode: "restricted",
+      sandbox_status: {
+        restrict_to_workspace: true,
+        workspace_root: "/repo",
+        level: "strict",
+        enforced: true,
+        provider: "bwrap",
+        provider_label: "bwrap",
+        summary: "ok",
+      },
+    },
+    handle: { id: "h1", name: "alpha" },
+  };
+  const { catalog, host } = setup();
+  host.read.mockResolvedValueOnce([structuredClone(baseRow)]);
+  const close = catalog.subscribe("token", false, () => {});
+  await flush();
+  const firstRow = catalog.getSnapshot().sessions[0];
+
+  // Identical payload with different key insertion order / undefined optional fields reuses object identity.
+  host.read.mockResolvedValueOnce([{
+    ...structuredClone(baseRow),
+    parentHandle: undefined,
+    modelOptions: { codex_fast_mode: false, reasoning_effort: "high" },
+  }]);
+  await catalog.refresh();
+  expect(catalog.getSnapshot().sessions[0]).toBe(firstRow);
+
+  // Changing a nested sandbox_status field emits a new frozen row.
+  const updated = structuredClone(baseRow);
+  updated.workspaceScope.sandbox_status.level = "off";
+  host.read.mockResolvedValueOnce([updated]);
+  await catalog.refresh();
+  const nextRow = catalog.getSnapshot().sessions[0];
+  expect(nextRow).not.toBe(firstRow);
+  expect(nextRow.workspaceScope.sandbox_status.level).toBe("off");
+  expect(Object.isFrozen(nextRow.workspaceScope.sandbox_status)).toBe(true);
+  close();
+});

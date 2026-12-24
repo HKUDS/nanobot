@@ -33,7 +33,7 @@ type CalendarCopy = {
   system: string;
 };
 
-export interface AutomationCalendarRunProps {
+interface AutomationCalendarRunProps {
   job: SessionAutomationJob;
   run: AutomationRunRecord;
   locale: string;
@@ -198,7 +198,6 @@ function CalendarOverflowEntries({ entries, dayLabel, formatTime, copy, onInspec
           const entry = pendingSelection.current;
           pendingSelection.current = null;
           if (!entry || !triggerRef.current?.isConnected) return;
-          // Hand off after the day popover exits, retaining a mounted return target.
           event.preventDefault();
           onInspect(entry, triggerRef.current);
         }}
@@ -225,6 +224,13 @@ function CalendarOverflowEntries({ entries, dayLabel, formatTime, copy, onInspec
       </PopoverContent>
     </Popover>
   );
+}
+
+function calendarWideThresholdPx(): number {
+  if (typeof window === "undefined") return 704;
+  const rootFontSize = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize);
+  const rem = Number.isFinite(rootFontSize) && rootFontSize > 0 ? rootFontSize : 16;
+  return rem * 44;
 }
 
 export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, onInspect, renderRunDialog }: AutomationCalendarProps) {
@@ -272,13 +278,19 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
     const calendar = calendarRef.current;
     if (!calendar) return;
     const update = (width: number) => {
-      if (width > 0) setWideCalendar(width >= 704);
+      if (width > 0) setWideCalendar(width >= calendarWideThresholdPx());
     };
-    update(calendar.getBoundingClientRect().width);
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => update(entry?.contentRect.width ?? 0));
-    observer.observe(calendar);
-    return () => observer.disconnect();
+    const measure = () => update(calendar.getBoundingClientRect().width);
+    measure();
+    window.addEventListener("resize", measure);
+    const observer = typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(([entry]) => update(entry?.contentRect.width ?? calendar.getBoundingClientRect().width))
+      : null;
+    observer?.observe(calendar);
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
   }, []);
 
   const content = <>
@@ -378,7 +390,7 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
     </>;
 
   return (
-    <section ref={calendarRef} tabIndex={-1} className="automation-calendar overflow-hidden bg-[hsl(var(--settings-surface))]">
+    <section ref={calendarRef} tabIndex={-1} className="automation-calendar overflow-hidden">
       {loadingLabel ? <SkeletonStatus label={loadingLabel} className="">{content}</SkeletonStatus> : content}
       {selectedRun ? renderRunDialog({
         job: selectedRun.job, run: selectedRun.run, locale, open: runOpen,

@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "primaryAction": "Anslut WhatsApp",
+    "docsLabel": "Öppna guide för WhatsApp",
+    "officialLabel": "Öppna hjälpen för WhatsApp",
+    "fields": {
+      "allowFrom": {
+        "label": "Tillåtna kontakter",
+        "placeholder": "Telefonnummer eller WhatsApp-ID:n"
+      },
+      "groupPolicy": {
+        "label": "Gruppregler",
+        "choices": {
+          "mention": "Endast omnämnanden",
+          "open": "Alla meddelanden",
+          "allowlist": "Tillåtelselista"
+        }
+      },
+      "useProxy": {
+        "label": "Använd proxy"
+      }
+    }
+  },
+  "custom": {
+    "qrAlt": "QR-kod för länkning av WhatsApp",
+    "scanTitle": "Länka WhatsApp",
+    "scanDescription": "Öppna Länkade enheter i WhatsApp, välj Länka en enhet och skanna sedan den här koden.",
+    "waiting": "Väntar på WhatsApp…",
+    "connected": "WhatsApp har anslutits.",
+    "stopped": "Anslutningsförsöket till WhatsApp stoppades. Starta igen för att få en ny kod.",
+    "connecting": "Ansluter…",
+    "scanAgain": "Länka ett annat konto",
+    "connect": "Länka WhatsApp"
+  }
+}

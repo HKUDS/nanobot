@@ -5,7 +5,7 @@ import { beforeAll, beforeEach } from "vitest";
 import i18n, { initializeI18n, loadLocaleResources } from "@/i18n";
 import { normalizeLocale } from "@/i18n/config";
 
-// The DOM test environment does not implement pointer capture used by Radix Select.
+// Radix Select uses pointer capture, which happy-dom lacks.
 if (!HTMLElement.prototype.hasPointerCapture) {
   HTMLElement.prototype.hasPointerCapture = () => false;
   HTMLElement.prototype.setPointerCapture = () => {};
@@ -14,13 +14,11 @@ if (!HTMLElement.prototype.hasPointerCapture) {
 if (!HTMLElement.prototype.scrollIntoView) {
   HTMLElement.prototype.scrollIntoView = () => {};
 }
-// happy-dom has no animation timeline; rendered motion is covered in browser tests.
 MotionGlobalConfig.skipAnimations = true;
 if (!Element.prototype.getAnimations) {
   Element.prototype.getAnimations = () => [];
 }
 
-// happy-dom does not load fonts; text measurements can run immediately.
 Object.defineProperty(document, "fonts", {
   value: { ready: Promise.resolve() },
   configurable: true,
@@ -63,7 +61,6 @@ if (typeof window !== "undefined" && typeof localStorage.setItem !== "function")
   });
 }
 
-// happy-dom doesn't ship with ``crypto.randomUUID``; shim a tiny v4-ish helper.
 if (!("randomUUID" in globalThis.crypto)) {
   Object.defineProperty(globalThis.crypto, "randomUUID", {
     value: () =>

@@ -16,8 +16,6 @@ Connect nanobot to Telegram, Discord, Slack, WeChat, Email, Mattermost, Linear, 
 | Mattermost | [Build a Mattermost AI Agent with nanobot](./guides/mattermost-ai-agent.md) |
 | Linear | [Use nanobot as a native Linear agent](./guides/linear-agent.md) |
 
-Want to build your own channel? See the [Channel Package Guide](./channel-package-guide.md).
-
 Before configuring a chat app, make sure the local CLI path works:
 
 ```bash

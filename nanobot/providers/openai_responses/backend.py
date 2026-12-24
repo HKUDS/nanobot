@@ -48,8 +48,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class ResponsesWebSocketOptions:
-    """Endpoint-specific handshake options and provider-wide resource limits."""
-
     beta_header: str | None = None
     max_sessions: int = 32
 
@@ -61,8 +59,6 @@ class PreparedResponsesRequest:
 
 
 class ResponsesBackend:
-    """Share protocol behavior while adapters supply authentication and capabilities."""
-
     def __init__(self, *, websocket_options: ResponsesWebSocketOptions | None = None) -> None:
         self.native_compaction_available = True
         self.websocket_options = websocket_options
@@ -70,7 +66,6 @@ class ResponsesBackend:
         self._sessions_lock = asyncio.Lock()
 
     async def aclose(self) -> None:
-        """Release transports after the owning provider's requests have stopped."""
         sessions = list(self._sessions.values())
         self._sessions.clear()
         await asyncio.gather(*(session.aclose() for session in sessions))
@@ -85,6 +80,7 @@ class ResponsesBackend:
         provider: str,
         verify: ssl.SSLContext,
         proxy: str | None,
+        timeout_s: float,
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
@@ -107,11 +103,10 @@ class ResponsesBackend:
                 session = ResponsesWebSocketSession(beta_header=options.beta_header)
                 self._sessions[session_id] = session
             self._sessions.move_to_end(session_id)
-            # Reserve before dropping the pool lock, including requests queued on this session.
             session.active_requests += 1
         try:
             return await session.request(
-                url, headers, body, provider=provider, verify=verify, proxy=proxy,
+                url, headers, body, provider=provider, verify=verify, proxy=proxy, timeout_s=timeout_s,
                 on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
                 on_tool_call_delta=on_tool_call_delta,
             )
@@ -162,9 +157,9 @@ class ResponsesBackend:
         context_window_tokens: int | None,
         max_output_tokens: int,
         input_budget: int | None,
+        should_retry: Callable[[Exception], bool],
         send: Callable[[dict[str, Any]], Awaitable[LLMResponse]],
     ) -> tuple[ProviderConversationState, ProviderConversationState] | None:
-        """Return resumable and summary-only states, keeping pending tool pairs intact."""
         threshold = resolve_compact_threshold(context_window_tokens, max_output_tokens)
         if input_budget is None and (
             threshold is None or responses_state_context_tokens(state) < threshold
@@ -180,8 +175,7 @@ class ResponsesBackend:
         except Exception as exc:
             if is_compaction_compatibility_error(exc):
                 self.native_compaction_available = False
-            if input_budget is not None:
-                # Required compaction cannot fall through to the original oversized request.
+            if input_budget is not None or (self.native_compaction_available and should_retry(exc)):
                 raise
             logger.warning(
                 "Responses trigger compaction unavailable; continuing without it "
@@ -191,15 +185,12 @@ class ResponsesBackend:
             )
             return None
 
-        # Calls paired with pending outputs belong to the reusable prefix; the
-        # Chat-style pending delta is kept separately and converted exactly once.
         relocated_calls = delta[:len(delta) - len(pending)]
         prefix = [*retained_compaction_messages(history), *compact_items, *relocated_calls]
         body["input"] = [*prefix, *pending]
         continuation = build_responses_state(
             provider=provider, model=model, input_items=prefix, output_items=[],
         ).with_pending_messages(state.pending_messages)
-        # Compaction usage measures the old input, not the retained prefix.
         continuation.payload["context_tokens"] = await asyncio.to_thread(estimate_prompt_tokens, [{
             "role": "user", "content": json.dumps({**body, "input": prefix}, ensure_ascii=False),
         }])
@@ -207,7 +198,7 @@ class ResponsesBackend:
         summary = build_responses_compaction_state(
             provider=provider, model=model, output_items=compact_items,
         )
-        assert summary is not None  # Validated by responses_compaction_items above.
+        assert summary is not None
         return continuation, summary
 
     @staticmethod
@@ -247,6 +238,7 @@ class ResponsesBackend:
         body: dict[str, Any],
         *,
         error_factory: Callable[[int, httpx.Headers, str], Exception],
+        timeout_s: float | None = None,
         provider: str | None = None,
         verify: ssl.SSLContext | bool | None = None,
         proxy: str | None = None,
@@ -255,7 +247,8 @@ class ResponsesBackend:
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         on_response_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> LLMResponse:
-        options: dict[str, Any] = {"timeout": resolve_stream_idle_timeout_s()}
+        idle_timeout = resolve_stream_idle_timeout_s() if timeout_s is None else timeout_s
+        options: dict[str, Any] = {"timeout": idle_timeout}
         body = await prepare_inline_images(body)
         if verify is not None:
             options["verify"] = verify
@@ -293,8 +286,8 @@ class ResponsesBackend:
             options["timeout"] = httpx.Timeout(timeout_s, connect=min(timeout_s, 60.0))
         elif body.get("stream"):
             options["timeout"] = idle_timeout
-        # Older supported SDKs accept server compaction through extra_body.
         sdk_body = dict(body)
+        # Older OpenAI SDKs accept context_management through extra_body but not as a keyword.
         if "context_management" in sdk_body:
             options["extra_body"] = {"context_management": sdk_body.pop("context_management")}
         try:

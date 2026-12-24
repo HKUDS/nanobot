@@ -1,25 +1,36 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { PlugZapLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { groupRemoteProfiles, isCompatibilityError, needsRemoteSetup } from "@/lib/remote-instances";
-import { HostCompatibilityDialog } from "./HostCompatibilityDialog";
 import { LazyRemoteConnectionsPage } from "./LazyRemoteConnectionsPage";
 import { ThemeProvider } from "@/hooks/useTheme";
 import { useHostSessions } from "./useHostSessions";
-import { HostNavigationContext, HostSwitcher, RemoteHostMenu, type HostPicker } from "./HostSwitcher";
+import { HostNavigationContext, type HostPicker } from "./host-navigation";
+import { LazyHostSwitcher, LazyRemoteHostMenu } from "./LazyHostSwitcher";
 import { useSidebarHostBridge } from "./useSidebarHostBridge";
 import { readPairReturn, subscribePairReturn } from "@/lib/remote-pair-return";
 import { RemoteContext, type HostConnectionState } from "./remote-context";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { NOTIFICATION_OPEN_EVENT } from "@/lib/browser-notifications";
 
-/** Keep host views alive; navigation belongs in each view's sidebar, not a second header. */
+const HostCompatibilityDialog = lazyWithPreload(() =>
+  import("./HostCompatibilityDialog").then(({ HostCompatibilityDialog: component }) => ({ default: component })),
+);
+
+export function preloadHostCompatibilityDialog(): Promise<void> {
+  return HostCompatibilityDialog.preload();
+}
+
 export function RemoteInstances({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const hosts = useHostSessions();
   const [managing, setManaging] = useState(false);
+  const [switchFailure, setSwitchFailure] = useState<{ id: string; attempt: number } | null>(null);
   const [versionOpen, setVersionOpen] = useState(false);
+  const [versionMounted, setVersionMounted] = useState(false);
+  if (versionOpen && !versionMounted) setVersionMounted(true);
   const managementOpen = useRef(false);
   const managementConnect = useRef(false);
   const legacyFooter = useRef<HTMLDivElement>(null);
@@ -48,16 +59,12 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   }, [returnLocal]);
   useEffect(() => {
     if (!managing || !selected || !bridge.surface?.theme) return;
-    // Management is drawn by the local shell, beside this host's sidebar.
-    // Match its appearance temporarily without changing either saved preference.
     const root = document.documentElement;
     const wasDark = root.classList.contains("dark");
     root.classList.toggle("dark", bridge.surface.theme === "dark");
     return () => { root.classList.toggle("dark", wasDark); };
   }, [managing, selected?.id, bridge.surface?.theme]);
   useEffect(() => {
-    // A verified remote app can be interactive before optional images/fonts
-    // finish loading. Older bundles still use the iframe load fallback.
     for (const id of bridge.readyIds) hosts.loaded(id);
   }, [bridge.readyIds, hosts.loaded]);
   const restoreFocus = () => {
@@ -80,8 +87,6 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   const recoveryMessage = recoveryCode ? t(`remote.errors.${recoveryCode}`, { defaultValue: t("remote.errors.unknown") }) : t("remote.noFallback");
   const changeManagement = (open: boolean) => {
     managementOpen.current = open;
-    // Dismissing management cancels only work started there, not an existing
-    // switch or session restoration that happens to be running behind it.
     if (!open && managementConnect.current) hosts.cancel();
     setManaging(open);
   };
@@ -104,23 +109,30 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
       : hosts.directoryError || frame?.offline || hosts.errorId === profile.id || (profile.connection_error && profile.connection_error !== "disconnected") ? "error"
       : profile.connected || (frame?.loaded && !frame.offline) ? "open" : "closed";
   }
-  const switchHost = (id: string) => {
-    // The session module owns attempt-scoped errors, including cancelled work.
-    void hosts.connect(id).catch(() => {});
+  const clearError = () => {
+    setSwitchFailure(null);
+    hosts.clearError();
   };
+  const switchHost = (id: string) => {
+    setSwitchFailure(null);
+    void hosts.connect(id).catch(() => {
+      setSwitchFailure((current) => ({ id, attempt: (current?.attempt ?? 0) + 1 }));
+    });
+  };
+  const activeSwitchFailure = switchFailure && error && hosts.errorId === switchFailure.id ? switchFailure : null;
   const picker: HostPicker = {
     kind: "shell", name: selected?.name || t("remote.localShort"), hostname: selected?.hostname || directory?.machine_name || "nanobot",
     localName: directory?.machine_name || "nanobot", currentId: selected?.id || null, recentIds: hosts.recentIds,
     profiles: groupRemoteProfiles(directory?.profiles || [], selected?.id || null)
       .map(({ profile: { id, name, host } }) => ({ id, name, host, state: hostStates[id] })),
-    pending, error: message, offline: !!offline, offlineLabel: compatibilityFailure ? t(recoveryTitle) : undefined,
+    pending, error: message, errorId: hosts.errorId, switchFailure: activeSwitchFailure, managing, offline: !!offline, offlineLabel: compatibilityFailure ? t(recoveryTitle) : undefined,
     select: (id) => {
       if (!id) selectLocal();
       else if (managing) void connect(id).catch(() => {});
       else switchHost(id);
     },
     manage, watchDirectory: hosts.watchDirectory,
-    cancel: hosts.cancel, clearError: hosts.clearError, restoreFocus: () => { if (!managementOpen.current) restoreFocus(); },
+    cancel: hosts.cancel, clearError, restoreFocus: () => { if (!managementOpen.current) restoreFocus(); },
   };
   useEffect(() => { if (selected) document.title = selected.name; }, [selected]);
   useEffect(() => {
@@ -135,7 +147,6 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
     if (managing) return;
     if (selected) restoreFocus();
     else restoreLocalFocus();
-  // Focus only on view changes, not on directory refreshes.
   }, [selected, managing]);
   useEffect(() => {
     if (!selected) return;
@@ -175,7 +186,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
             className="absolute bottom-0 right-0 flex min-h-0 flex-col bg-background"
             style={{ left: offline ? 0 : Math.min(bridge.surface?.left || 0, Math.max(0, window.innerWidth - 280)), top: offline ? 0 : Math.min(bridge.surface?.top || 0, Math.max(0, window.innerHeight - 280)) }}>
             <ThemeProvider theme={bridge.surface?.theme || "light"}>
-              <LazyRemoteConnectionsPage onBackToChat={() => changeManagement(false)} />
+              <LazyRemoteConnectionsPage onBackToChat={() => changeManagement(false)} showBackButton={offline} />
             </ThemeProvider>
           </main>}
           {!managing && selected && (offline || !activeFrame?.loaded) && <div role="region" aria-label={t(offline ? recoveryTitle : "remote.opening")} className="absolute inset-0 overflow-y-auto bg-background p-6 text-center"><div className="flex min-h-full flex-col items-center justify-center gap-3">
@@ -193,14 +204,16 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
             </div>
           </div></div>}
         </div>
-        {/* Older remote bundles cannot host the control. Keep an explicit exit
-            in a compact bottom strip, never cover their sidebar controls. */}
         {!managing && selected && (!bridge.readyIds.includes(selected.id) || offline) && <div ref={legacyFooter} data-testid="legacy-host-footer" className="flex shrink-0 items-center border-t border-border/50 bg-sidebar px-2.5 py-1">
-          <div className="flex w-52 min-w-0"><HostSwitcher /></div>
+          <div className="flex w-52 min-w-0"><LazyHostSwitcher /></div>
         </div>}
-        <RemoteHostMenu picker={picker} anchor={bridge.anchor} onClose={bridge.close} />
-        <HostCompatibilityDialog profile={versionOpen ? directory?.profiles.find((profile) => profile.id === selected?.id) : undefined}
-          clientVersion={directory?.client_version} onClose={() => setVersionOpen(false)} />
+        <LazyRemoteHostMenu picker={picker} anchor={bridge.anchor} onClose={bridge.close} />
+        {versionMounted ? (
+          <Suspense fallback={null}>
+            <HostCompatibilityDialog profile={versionOpen ? directory?.profiles.find((profile) => profile.id === selected?.id) : undefined}
+              clientVersion={directory?.client_version} onClose={() => setVersionOpen(false)} />
+          </Suspense>
+        ) : null}
       </div>
     </HostNavigationContext.Provider>
   </RemoteContext.Provider>;

@@ -45,7 +45,7 @@ function history(events: ThreadProjectionEvent[], options: {
     active_turn_id: options.active ?? null, has_pending_tool_calls: false,
     page: { before_cursor: options.before ?? null, after_cursor: null,
       has_more_before: options.more ?? false, has_more_after: false,
-      user_message_offset: options.offset ?? 0, loaded_event_count: events.length,
+      user_message_offset: options.offset ?? 0,
       truncated_oversized_turn: false },
   };
 }
@@ -106,11 +106,10 @@ async function installBackend(page: Page) {
       socket!.send(JSON.stringify(event));
       const turn = "turn_id" in event ? event.turn_id ?? "-" : "-";
       const sequence = "turn_seq" in event ? event.turn_seq ?? "-" : "-";
-      // The fixture's non-consuming observer acknowledges client dispatch, not a model installation.
       await expect(page.getByLabel("Synthetic frame receipt")).toHaveText(`${"chat_id" in event ? event.chat_id : "-"}/${turn}/${event.event}/${sequence}`);
     },
     refreshThread() {
-      expect(socket, "The fixture must establish its WebSocket before refresh").toBeDefined();
+      expect(socket, "The fixture must establish its genuine WebSocket before refresh").toBeDefined();
       socket!.send(JSON.stringify({ event: "session_updated", chat_id: A, scope: "thread" }));
     },
     async ready() {
@@ -126,13 +125,18 @@ async function installBackend(page: Page) {
 
 type Backend = Awaited<ReturnType<typeof installBackend>>;
 
-async function openFixture(page: Page, width = 1440) {
+async function openFixture(page: Page, width = 1440, preferences?: Record<string, unknown>) {
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.addInitScript(() => {
-    localStorage.setItem("nanobot.locale", "en");
-    localStorage.setItem("nanobot_debug_ws", "0");
-  });
+  await page.addInitScript((prefs) => {
+    if (!sessionStorage.getItem("__seeded_hydration")) {
+      sessionStorage.setItem("__seeded_hydration", "1");
+      localStorage.clear();
+      localStorage.setItem("nanobot.locale", "en");
+      localStorage.setItem("nanobot_debug_ws", "0");
+      if (prefs) localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify(prefs));
+    }
+  }, preferences ?? null);
   const backend = await installBackend(page);
   await page.goto("/browser/fixture.html?case=history-hydration");
   await expect(page.getByText("Synthetic NAN-311 history hydration fixture — not a user recording.", { exact: true })).toBeVisible();
@@ -140,13 +144,12 @@ async function openFixture(page: Page, width = 1440) {
   return { backend, body: page.getByTestId("thread-message-region") };
 }
 
-async function requestOlder(page: Page, backend: Backend, body: Locator, before: string) {
+async function requestOlder(page: Page, backend: Backend, body: Locator, before: string, chatId = A) {
   await body.hover();
   await page.mouse.wheel(0, -10_000);
   await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeLessThanOrEqual(1);
-  // If the first wheel only reached the head, this second genuine wheel arms the boundary.
   await page.mouse.wheel(0, -120);
-  const read = await backend.read(A, before);
+  const read = await backend.read(chatId, before);
   await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeVisible();
   return read;
 }
@@ -157,7 +160,7 @@ async function expectBefore(body: Locator, first: string, second: string) {
   expect(text.indexOf(second), `${second} must follow ${first}`).toBeGreaterThan(text.indexOf(first));
 }
 
-test("oversized turn fragments restore, recover canonically, and preserve reading position on prepend", async ({ context }) => {
+test("oversized turn fragments, compaction, and live-first wheel/touch history hydrate cleanly", async ({ browser, baseURL, context }) => {
   test.setTimeout(120_000);
   {
     const page = await context.newPage();
@@ -246,7 +249,6 @@ test("oversized turn fragments restore, recover canonically, and preserve readin
       await body.evaluate(async (node) => {
         const unit = Array.from(node.querySelectorAll<HTMLElement>("[data-thread-display-unit]"))
           .find((item) => item.textContent?.includes("Tail answer 5"))!;
-        // Establish the reading anchor through the native scroll event before HTTP commits.
         const scrolled = new Promise<void>((resolve) => node.addEventListener("scroll", () => resolve(), { once: true }));
         node.scrollTop += unit.getBoundingClientRect().top - node.getBoundingClientRect().top - 280;
         await scrolled;
@@ -264,9 +266,6 @@ test("oversized turn fragments restore, recover canonically, and preserve readin
       await page.close();
     }
   }
-});
-
-test("idle and pre-request compaction stay singular and ordered through retries, refresh, and cold replay", async ({ context }) => {
   {
     const page = await context.newPage();
     try {
@@ -340,14 +339,41 @@ test("idle and pre-request compaction stay singular and ordered through retries,
       await page.close();
     }
   }
-});
 
-test("live-first history stays retryable across wheel/touch and admits prefixes and cursor pages across widths", async ({ browser, baseURL }) => {
-  test.setTimeout(120_000);
-  for (const inputMethod of ["wheel", "touch"] as const) {
-    const context = await browser.newContext({ baseURL });
+  // scrolling up recovers the first question when only its reply was buffered
+  {
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
+      const { backend, body } = await openFixture(page);
+      await backend.release(await backend.read(), history([]));
+      const first = closedTurn("first", "First question", "First answer", B);
+      const second = closedTurn("second", "Second question", "Second answer", B);
+      for (const event of [...first.slice(1), second[0]!]) await backend.send(event);
+
+      await page.getByRole("button", { name: "Conversation B" }).click();
+      const latest = await backend.read(B);
+      await expect(body.getByText("First answer", { exact: true })).toBeVisible();
+      await backend.release(latest, history(second, { chatId: B, before: "before-second", more: true, offset: 1 }));
+      await expect(body.getByText("Second answer", { exact: true })).toBeVisible();
+      const question = body.getByText("First question", { exact: true });
+      await expect(question).toHaveCount(0);
+
+      const older = await requestOlder(page, backend, body, "before-second", B);
+      await backend.release(older, history(first, { chatId: B }));
+      await expect(question).toBeInViewport();
+      await expect(body.getByText("First answer", { exact: true })).toHaveCount(1);
+      await expectBefore(body, "First question", "First answer");
+      await expectBefore(body, "First answer", "Second question");
+      backend.healthy();
+    } finally {
+      await page.close();
+    }
+  }
+
+  for (const inputMethod of ["wheel", "touch"] as const) {
+    const isolatedContext = inputMethod === "touch" ? await browser.newContext({ baseURL }) : null;
+    const page = await (isolatedContext ?? context).newPage();
+    try {
       const { backend, body } = await openFixture(page, inputMethod === "touch" ? 390 : 1440);
       const initial = await backend.read();
       await backend.send(delta(5, LIVE));
@@ -391,19 +417,36 @@ test("live-first history stays retryable across wheel/touch and admits prefixes 
       await expect(body.getByText("First question", { exact: true })).toBeAttached();
       await body.hover();
       await page.mouse.wheel(0, -10_000);
+      if (inputMethod === "touch") {
+        await page.waitForTimeout(150);
+        const topAfterWheel = await body.evaluate((node) => node.scrollTop);
+        if (topAfterWheel > 1) {
+          const cdp2 = await page.context().newCDPSession(page);
+          await cdp2.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+          const bounds = (await body.boundingBox())!;
+          const x = bounds.x + bounds.width / 2;
+          const y = bounds.y + 80;
+          await cdp2.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+          for (const travel of [60, 140, 240, 360]) {
+            await cdp2.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + travel }] });
+          }
+          await cdp2.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          await cdp2.detach();
+        }
+      }
       await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeLessThanOrEqual(1);
       await page.mouse.wheel(0, -120);
       await expect(page.getByText("No earlier messages", { exact: true })).toBeVisible();
       backend.healthy();
     } finally {
-      await context.close();
+      if (isolatedContext) await isolatedContext.close();
+      else await page.close();
     }
   }
 
   for (const width of [1440, 390]) {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
       const { backend, body } = await openFixture(page, width);
       const latest = await backend.read();
       await backend.send(input(TURN, "Active synthetic question"));
@@ -428,7 +471,6 @@ test("live-first history stays retryable across wheel/touch and admits prefixes 
       await expect(olderQuestion).toBeInViewport();
       await expectBefore(body, "Older page question", "Historical prefix question");
 
-      // Reaching the new head may already prefetch this cursor; keep its response held either way.
       const earliest = await requestOlder(page, backend, body, "nan311-before-1");
       await backend.release(earliest, history(closedTurn("nan311-earliest-turn", "Earliest page question", "Earliest page answer.")));
       const firstQuestion = body.getByText("Earliest page question", { exact: true });
@@ -444,12 +486,12 @@ test("live-first history stays retryable across wheel/touch and admits prefixes 
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       backend.healthy();
     } finally {
-      await context.close();
+      await page.close();
     }
   }
 });
 
-test("HTTP-first cumulative text, same-text segments, and cached return retain wire continuations", async ({ context }) => {
+test("HTTP-first continuations, context graph compaction, sidebar slot, file edits, and fork activity survive switches", async ({ context }) => {
   test.setTimeout(120_000);
   {
     const page = await context.newPage();
@@ -464,11 +506,9 @@ test("HTTP-first cumulative text, same-text segments, and cached return retain w
       await backend.send(delta(1, "Canonical ", "resume-wire"));
       await backend.send(delta(2, "answer", "resume-wire"));
       await backend.send(delta(4, " plus fresh continuation", "resume-wire"));
-      // A normal control frame drains pending text; fresh text is a positive paint checkpoint.
       await backend.send({ event: "goal_status", chat_id: A, turn_id: TURN, status: "running", started_at: STARTED_AT });
       const continued = `${canonical} plus fresh continuation`;
       await expect(body.getByText(continued, { exact: true })).toHaveCount(1);
-      // A delayed cumulative end must not reset the now-newer foreground cursor either.
       await backend.send(end(3, canonical, "resume-wire", true));
       await backend.send(delta(5, " after delayed end", "resume-wire"));
       await expect(body.getByText(`${continued} after delayed end`, { exact: true })).toHaveCount(1);
@@ -489,12 +529,10 @@ test("HTTP-first cumulative text, same-text segments, and cached return retain w
       await backend.send(delta(4, " painted", "cache-wire"));
       await expect(body.getByText("Cache answer painted", { exact: true })).toBeVisible();
 
-      // Freeze the actual production paint throttle, not the transport or the model.
       await page.clock.install({ time: new Date("2026-10-21T00:00:00Z") });
       await page.clock.pauseAt(new Date("2026-10-21T00:00:10Z"));
       await backend.send(delta(5, " buffered", "cache-wire"));
       await expect(body.getByText("Cache answer painted buffered", { exact: true })).toHaveCount(0);
-      // Dispatch the public navigation button without an actionability rAF while paint is frozen.
       await page.getByRole("button", { name: "Conversation B", exact: true }).dispatchEvent("click");
       await expect(page.getByLabel("Synthetic active conversation")).toHaveText(B);
       await backend.release(await backend.read(B), history(closedTurn("nan311-b-turn", "Other conversation question", "Other conversation answer.", B), { chatId: B }));
@@ -505,7 +543,6 @@ test("HTTP-first cumulative text, same-text segments, and cached return retain w
       await page.getByRole("button", { name: "Conversation A", exact: true }).dispatchEvent("click");
       await expect(page.getByLabel("Synthetic active conversation")).toHaveText(A);
       const revalidation = await backend.read(A, null, 1);
-      // Still-pending HTTP cannot heal a lost cache entry; the received unpainted tail must already be present.
       await expect(body.getByText(/Cache answer painted buffered/)).toHaveCount(1);
       await backend.send(delta(7, " returned", "cache-wire"));
       await page.clock.resume();
@@ -556,14 +593,9 @@ test("HTTP-first cumulative text, same-text segments, and cached return retain w
       await page.close();
     }
   }
-});
-
-test("context graph compaction, sidebar slot, file edits, and fork activity disclosures survive switches", async ({ browser, baseURL }) => {
-  test.setTimeout(120_000);
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
       const { backend } = await openFixture(page);
       const base = closedTurn("before-graph", "Previous question", "Previous answer.");
       await backend.release(await backend.read(), history(base));
@@ -601,13 +633,12 @@ test("context graph compaction, sidebar slot, file edits, and fork activity disc
       await expect(sidebar.getByRole("button", { name: "before.py", exact: true })).toHaveCount(0);
       backend.healthy();
     } finally {
-      await context.close();
+      await page.close();
     }
   }
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
       const { backend } = await openFixture(page);
       await page.emulateMedia({ reducedMotion: "no-preference" });
       const contextHistory = (chatId: string, name: string, tokens: number) => {
@@ -645,7 +676,6 @@ test("context graph compaction, sidebar slot, file edits, and fork activity disc
 
       await page.getByRole("button", { name: "Conversation B", exact: true }).click();
       const target = await backend.read(B);
-      // The pane stays open with unknown usage, never the outgoing session's graph.
       await expect(sidebar.getByRole("button", { name: "first.md", exact: true })).toHaveCount(0);
       await expect(sidebar.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
       await expectSlot();
@@ -659,19 +689,13 @@ test("context graph compaction, sidebar slot, file edits, and fork activity disc
       await expectSlot();
       backend.healthy();
     } finally {
-      await context.close();
+      await page.close();
     }
   }
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
-      await page.addInitScript(() => {
-        localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({
-          activityMode: "expanded", fileEditDisplayMode: "diff",
-        }));
-      });
-      const { backend, body } = await openFixture(page);
+      const { backend, body } = await openFixture(page, 1440, { activityMode: "expanded", fileEditDisplayMode: "diff" });
       const edited = history([
         input("edited-turn", "Review these synthetic edits"),
         { ...at("edited-turn", 1, "activity"), event: "file_edit", edits: [
@@ -713,13 +737,12 @@ test("context graph compaction, sidebar slot, file edits, and fork activity disc
       await expect(body.getByText("Synthetic edits complete.", { exact: true })).toBeVisible();
       backend.healthy();
     } finally {
-      await context.close();
+      await page.close();
     }
   }
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
       const { backend, body } = await openFixture(page);
       const prefix: ThreadProjectionEvent[] = [
         input("shared-turn", "Shared question"),
@@ -757,7 +780,7 @@ test("context graph compaction, sidebar slot, file edits, and fork activity disc
       await expect(activity).toHaveAttribute("aria-expanded", "false");
       backend.healthy();
     } finally {
-      await context.close();
+      await page.close();
     }
   }
 });

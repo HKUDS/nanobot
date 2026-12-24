@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
+import { LazyThreadShell } from "@/components/thread/lazy-thread-shell";
+import { preloadThreadShellSubtrees } from "@/components/thread/ThreadShell";
 import type { InboundEvent, Outbound } from "@/lib/types";
 import { canonicalThreadPayload } from "./thread-test-payload";
 
@@ -10,7 +12,6 @@ vi.mock("@/lib/bootstrap", async (original) => ({
   deriveWsUrl: () => "ws://test",
 }));
 
-// Keep creation frames in flight until the test supplies the matching gateway reply.
 class Socket {
   static current: Socket;
   readyState = 0;
@@ -49,7 +50,12 @@ async function creationRequest(socket: Socket, type: "new_chat" | "new_temporary
 }
 
 describe("creation feedback before the gateway assigns a topic", () => {
-  beforeAll(async () => { await import("@/components/thread/ThreadShell"); });
+  beforeAll(async () => {
+    await Promise.all([
+      LazyThreadShell.preload(),
+      preloadThreadShellSubtrees(),
+    ]);
+  });
   beforeEach(() => {
     localStorage.clear(); sessionStorage.clear();
     vi.stubGlobal("WebSocket", Socket);
@@ -89,7 +95,6 @@ describe("creation feedback before the gateway assigns a topic", () => {
     await waitFor(() => expect(socket.frames.filter(f => f.type === "message")).toEqual([
       expect.objectContaining({ chat_id: createdId, content: "Show this immediately" }),
     ]));
-    // Attaching must not replay the bubble's entrance animation.
     expect(within(screen.getByTestId("thread-message-region")).getByText("Show this immediately")).toBe(prompt);
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   });

@@ -1,0 +1,44 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för DingTalk",
+    "officialLabel": "Öppna konsolen för DingTalk",
+    "fields": {
+      "clientId": {
+        "label": "Klient-ID",
+        "placeholder": "Klient-ID för DingTalk"
+      },
+      "clientSecret": {
+        "label": "Klienthemlighet",
+        "placeholder": "••••••"
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare",
+        "placeholder": "Användar-ID:n, kommaseparerade"
+      },
+      "allowRemoteMediaRedirects": {
+        "label": "Mediaomdirigeringar",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "remoteMediaRedirectAllowedHosts": {
+        "label": "Omdirigeringsvärdar"
+      },
+      "groupUserIsolation": {
+        "label": "Sessioner per medlem",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "disablePrivateChat": {
+        "label": "Inaktivera direktmeddelanden",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      }
+    }
+  }
+}

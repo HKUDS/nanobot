@@ -2,8 +2,11 @@ import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
 import { ChannelQrConnectFlowView, type ChannelQrConnectFlowViewProps, type ChannelQrConnectLabels } from "@/components/settings/channels/ChannelQrConnectFlowView";
+import { channelValidationMessage } from "@/components/settings/channels/validationMessages";
 
-export type FeishuConnectFlowViewProps = Omit<ChannelQrConnectFlowViewProps, "labels">;
+type FeishuConnectFlowViewProps = Omit<ChannelQrConnectFlowViewProps, "labels"> & {
+  scanAgainLabel?: string;
+};
 
 export function useFeishuConnectLabels(): ChannelQrConnectLabels {
   const { t } = useTranslation();
@@ -24,7 +27,21 @@ export function useFeishuConnectLabels(): ChannelQrConnectLabels {
   };
 }
 
-export function FeishuConnectFlowView(props: FeishuConnectFlowViewProps) {
+export function FeishuConnectFlowView({ scanAgainLabel, ...props }: FeishuConnectFlowViewProps) {
+  const { t } = useTranslation();
   const labels = useFeishuConnectLabels();
-  return <ChannelQrConnectFlowView {...props} labels={labels} />;
+  const resolvedLabels = scanAgainLabel ? { ...labels, scanAgain: scanAgainLabel } : labels;
+  return (
+    <ChannelQrConnectFlowView
+      {...props}
+      labels={resolvedLabels}
+      resolveMessage={(payload) => {
+        if (payload.status === "succeeded") return resolvedLabels.connected;
+        if (payload.status === "cancelled") return resolvedLabels.stopped;
+        if (payload.message) return channelValidationMessage(payload.message, t);
+        if (payload.status === "expired" || payload.status === "failed") return resolvedLabels.stopped;
+        return resolvedLabels.waiting;
+      }}
+    />
+  );
 }

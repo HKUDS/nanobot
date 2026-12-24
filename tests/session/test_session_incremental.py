@@ -3,6 +3,7 @@ import sqlite3
 import threading
 
 import pytest
+from agent.session_helpers import peek_session
 
 from nanobot.bus.events import InboundMessage
 from nanobot.providers.base import ProviderConversationState
@@ -82,7 +83,7 @@ async def test_nested_draft_edits_and_failed_commits_remain_private(tmp_path, tr
     await state.prepare_input(draft)
     peer = await state.get(draft.key)
     draft.messages[0]["content"][0]["text"] = "edited"
-    assert state.peek(draft.key).messages[0]["content"][0]["text"] == "original"
+    assert peek_session(state, draft.key).messages[0]["content"][0]["text"] == "original"
     await state.finish_turn(draft)
     assert peer.messages[0]["content"][0]["text"] == "original"
     peer.add_message("assistant", "stale append")
@@ -111,7 +112,7 @@ async def test_checkpoint_uses_committed_summary_after_external_edit(tmp_path):
         local = draft.metadata["runtime_checkpoint"]
         local["summary_checkpoint"]["text"] = "draft change"
         local["preceding_messages"][0]["tool_calls"][0]["function"]["name"] = "changed"
-        committed = state.peek(draft.key).metadata["runtime_checkpoint"]
+        committed = peek_session(state, draft.key).metadata["runtime_checkpoint"]
         assert committed == manager.read_session_snapshot(draft.key).metadata["runtime_checkpoint"]
         assert committed["summary_checkpoint"]["text"] == "original"
         assert committed["preceding_messages"][0]["tool_calls"][0]["function"]["name"] == "read_file"
@@ -181,7 +182,7 @@ async def test_rejected_write_does_not_change_cached_snapshot(tmp_path):
     draft.metadata["title"] = "rejected"
     with pytest.raises(sqlite3.IntegrityError, match="injected"):
         await state.finish_turn(draft)
-    cached = state.peek(draft.key)
+    cached = peek_session(state, draft.key)
     assert len(cached.messages) == 1
     assert "title" not in cached.metadata
     assert manager.read_session_snapshot(draft.key).messages == cached.messages
@@ -202,7 +203,7 @@ async def test_truncation_and_summary_keep_storage_and_cache_in_sync(tmp_path):
     stored = manager.read_session_snapshot(draft.key)
     assert len(stored.messages) == 4
     assert stored.last_archived == current.last_archived == 2
-    assert stored.messages == current.messages == state.peek(draft.key).messages
+    assert stored.messages == current.messages == peek_session(state, draft.key).messages
     await state.aclose()
 
 
@@ -223,7 +224,7 @@ async def test_metadata_callback_result_is_detached(tmp_path, transient):
     result["nested"].append("result mutation")
     metadata["custom"]["nested"].append("metadata mutation")
     shared["nested"].append("callback mutation")
-    assert state.peek("chat:a").metadata["custom"] == {"nested": ["saved"]}
+    assert peek_session(state, "chat:a").metadata["custom"] == {"nested": ["saved"]}
     assert (await state.get("chat:a")).metadata["custom"] == {"nested": ["saved"]}
     await state.aclose()
 
@@ -279,7 +280,6 @@ async def test_cold_turn_and_second_compaction_keep_compressed_prefix_untouched(
     manager.save(seeded)
     original_preview = manager.list_sessions()[0]["preview"]
 
-    # Compress archived blobs and ensure cold replay never inflates archived rows.
     cutoff = (datetime.now() + timedelta(minutes=1)).isoformat()
     manager._store.set_archived([key], True)
     assert manager._store.compress_archived(key, cutoff)
@@ -303,30 +303,26 @@ async def test_cold_turn_and_second_compaction_keep_compressed_prefix_untouched(
             assert draft.message_offset == 40
             assert draft.total_message_count == 43
             assert len(draft.messages) == 3
-            assert state.peek(key) is None
+            assert peek_session(state, key) is None
             assert state.peek_header(key) is not None
             assert state.peek_header(key).last_archived == 40
 
-            # In-process metadata, checkpoint, followup, and delivery compose cleanly.
             await state.update_metadata(key, {"title": "retained"})
             draft.add_message("user", "next q")
             await state.prepare_input(draft)
             await state.checkpoint_view(draft, {"phase": "model_input"})
             await state.record_delivery(key, "proactive note", {}, expected_generation=draft.generation)
 
-            # Even after cache eviction with no external writes, next turn draft commits cleanly.
             draft2 = await state.read_replay(key)
             assert draft2 is not None
-            reopened.invalidate(key)
+            reopened.state.forget_transient(key)
             draft2.add_message("assistant", "next a")
             await state.finish_turn(draft2)
 
-            # Second compaction advances last_archived without reading archived prefix.
             await state.commit_summary(draft2, "Summary 2", archive_end=draft2.total_message_count)
             with pytest.raises(SessionConflictError):
                 await state.commit_summary(draft2, "obsolete summary", archive_end=draft2.total_message_count)
 
-        # Archived rows 0..39 were never inflated during replay/save/delivery/compaction.
         assert not any("old " in text for text in inflated)
 
         stored = reopened.read_session_snapshot(key)
@@ -340,7 +336,7 @@ async def test_cold_turn_and_second_compaction_keep_compressed_prefix_untouched(
         fork = await state.fork(key, "websocket:fork", 1)
         assert fork is not None and fork.messages == seeded.messages[:2]
         assert (await state.read(key)).messages == stored.messages
-        assert reopened.get_existing(key).messages == stored.messages
+        assert peek_session(state, key).messages == stored.messages
     finally:
         await state.aclose()
 
@@ -411,7 +407,6 @@ async def test_open_replay_turn_merges_deliveries_without_a_revision_limit(tmp_p
         assert turn.provider_state is None
         assert [m["content"] for m in turn.messages[1:]] == [*map(str, range(65)), "turn reply"]
 
-        # The next turn has seen the deliveries and can start a new continuation.
         fresh = await state.get_replay(seed.key)
         fresh.provider_state = continuation
         fresh.metadata["_last_usage"] = {"input_tokens": 300}

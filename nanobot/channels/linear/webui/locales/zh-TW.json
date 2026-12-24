@@ -40,7 +40,11 @@
         "placeholder": "以逗號分隔 Linear 使用者 ID"
       },
       "showReasoning": {
-        "label": "顯示推理"
+        "label": "顯示推理",
+        "choices": {
+          "true": "開啟",
+          "false": "關閉"
+        }
       }
     }
   },
@@ -94,7 +98,17 @@
     "replaceSecret": "更換",
     "replaceSecretLabel": "更換{{name}}",
     "enterSecret": "輸入金鑰",
-    "secretSaveFailed": "暫時無法確認儲存結果，請重試或取消。"
+    "secretSaveFailed": "暫時無法確認儲存結果，請重試或取消。",
+    "requiredScopes": "所需權限",
+    "webhookUrl": "Webhook 回呼網址",
+    "redirectUri": "OAuth 回呼網址",
+    "copyUrl": "複製",
+    "copyWebhookUrl": "複製 Webhook 回呼網址",
+    "copyRedirectUri": "複製 OAuth 回呼網址",
+    "unsavedSecretTitle": "有未儲存的金鑰草稿",
+    "unsavedSecretDescription": "你還有尚未儲存的金鑰輸入。請留在此頁面儲存，或放棄此草稿。",
+    "keepEditing": "繼續編輯",
+    "discardDraft": "放棄草稿"
   },
   "members": {
     "title": "成員存取",

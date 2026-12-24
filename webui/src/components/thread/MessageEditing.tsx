@@ -35,7 +35,6 @@ interface EditorContext {
   confirm?: (sourceMissing: boolean) => void;
 }
 
-// Typing updates only the editor, not the transcript or its memoized message rows.
 const Actions = createContext<EditActions | null>(null);
 const Editor = createContext<EditorContext | null>(null);
 export function useMessageEditing(scope?: string | null) {
@@ -54,7 +53,6 @@ function textRestriction(text: string): string | null {
   return null;
 }
 
-/** Deliberately separate from Composer drafts, attachments and waiting input. */
 export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, lastMessage, refreshHistory, onBegin, children }: {
   chatId: string | null;
   historyVersion: number;
@@ -103,7 +101,7 @@ export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, 
   const review = draft?.reviewAfter;
   useLayoutEffect(() => {
     if (!review || historyVersion <= review.version) return;
-    const notice = beginAttempt(); // Dismiss the refresh notice even when the transcript is unchanged.
+    const notice = beginAttempt();
     const previous = review.lastMessage;
     if (previous?.turnId !== lastMessage?.turnId || previous?.role !== lastMessage?.role || previous?.content !== lastMessage?.content) {
       notice.show?.({ tone: "info", message: t("message.editErrors.edit_history_changed") });
@@ -179,7 +177,6 @@ function EditInput({ sourceMissing }: { sourceMissing: boolean }) {
   if (!editing?.draft) return null;
   const { draft, change, cancel, confirm } = editing;
   return <div className="relative min-w-[1ch] [text-autospace:no-autospace]">
-      {/* Let literal text size the bubble, including an empty trailing line. */}
       <div aria-hidden className="invisible">{draft.text + "\u200b"}</div>
       <textarea ref={input} aria-label={t("message.editMessage")} value={draft.text}
         aria-describedby={`edit-feedback-${draft.turnId}`} aria-invalid={!!draft.fieldError}
@@ -220,28 +217,29 @@ function EditActionsRow({ sourceMissing }: { sourceMissing: boolean }) {
   const hint = t("message.editReplaceHint");
   const feedbackId = `edit-feedback-${draft.turnId}`;
   return <div className="flex max-w-full flex-col items-end gap-1">
-    {!error ? <p id={feedbackId} className="sr-only">{hint}</p> : null}
     <AnimatedPresencePanel open={Boolean(error)}>
-      {error ? <p id={feedbackId} role="alert" className="text-xs text-destructive">{error}</p> : null}
+      {error ? <p id={feedbackId} role="alert" className="text-right text-xs text-destructive">{error}</p> : null}
     </AnimatedPresencePanel>
-    <div className="flex items-center justify-end gap-1">
-      <HoverHint align="end" content={<>
-        {actionWithShortcut(resend, isApplePlatform() ? "⌘ Enter" : "Ctrl+Enter")}
-        <span className="text-muted-foreground">{hint}</span>
-      </>}>
-        <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7" onClick={() => confirm?.(sourceMissing)}
-          aria-label={resend} aria-describedby={feedbackId} aria-busy={pending || undefined} aria-keyshortcuts="Control+Enter Meta+Enter"
-          disabled={!confirm}>
-          <BlurMorph contentKey={pending ? "pending" : "idle"} variant="icon">
-            {pending ? <LoadingRing className="h-4 w-4" /> : <Check className="h-4 w-4" aria-hidden />}
-          </BlurMorph>
-        </Button>
-      </HoverHint>
-      <HoverHint content={actionWithShortcut(t("common.cancel"), "Esc")} align="end">
-        <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7 text-muted-foreground" aria-label={t("common.cancel")} aria-keyshortcuts="Escape" disabled={draft.submitting} onClick={cancel}>
-          <X className="h-4 w-4" aria-hidden />
-        </Button>
-      </HoverHint>
+    <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+      <p id={error ? undefined : feedbackId} className="select-none text-right text-caption leading-snug text-muted-foreground">
+        {hint}
+      </p>
+      <div className="flex shrink-0 items-center justify-end gap-1">
+        <HoverHint align="end" content={actionWithShortcut(resend, isApplePlatform() ? "⌘ Enter" : "Ctrl+Enter")}>
+          <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7" onClick={() => confirm?.(sourceMissing)}
+            aria-label={resend} aria-describedby={feedbackId} aria-busy={pending || undefined} aria-keyshortcuts="Control+Enter Meta+Enter"
+            disabled={!confirm}>
+            <BlurMorph contentKey={pending ? "pending" : "idle"} variant="icon">
+              {pending ? <LoadingRing className="h-4 w-4" /> : <Check className="h-4 w-4" aria-hidden />}
+            </BlurMorph>
+          </Button>
+        </HoverHint>
+        <HoverHint content={actionWithShortcut(t("common.cancel"), "Esc")} align="end">
+          <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7 text-muted-foreground" aria-label={t("common.cancel")} aria-keyshortcuts="Escape" disabled={draft.submitting} onClick={cancel}>
+            <X className="h-4 w-4" aria-hidden />
+          </Button>
+        </HoverHint>
+      </div>
     </div>
   </div>;
 }

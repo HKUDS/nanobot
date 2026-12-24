@@ -2,7 +2,7 @@ import type { GatewayConnection } from "../client"
 
 type Environment = Record<string, string | undefined>
 
-export interface DesktopConnectionSource {
+interface DesktopConnectionSource {
   gatewayId: string
   resolve: () => Promise<GatewayConnection>
 }
@@ -60,7 +60,6 @@ async function resolveDesktopConnection(command: string[], request: string, gate
     ws.searchParams.set("terminal_instance", gatewayId)
     return { wsUrl: ws.toString(), apiUrl: api.origin, apiToken: value.apiToken }
   } catch {
-    // The helper response contains secrets; never expose its raw errors/output.
     throw new Error("Selected Desktop is unavailable or incompatible; reconnect from the terminal")
   } finally {
     clearTimeout(timer)

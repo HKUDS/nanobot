@@ -6,8 +6,10 @@ import pytest
 
 from agent.session_helpers import make_agent_loop, run_session
 from nanobot.agent.context import TranscriptInput
+from nanobot.agent.hook import AgentHookContext
 from nanobot.agent.hooks import create_file_edit_activity_hook
 from nanobot.agent.loop import AgentLoop
+from nanobot.agent.progress_hook import AgentProgressHook
 from nanobot.agent.tools.filesystem import WriteFileTool
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import (
@@ -19,9 +21,11 @@ from nanobot.bus.outbound_events import (
     TurnEndEvent,
 )
 from nanobot.bus.queue import MessageBus
+from nanobot.events import AgentEvent, EventSink
 from nanobot.providers.base import LLMResponse, ToolCallRequest
 from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
 from nanobot.utils.progress_events import output_events
+from nanobot.utils.tool_hints import format_tool_hints
 
 
 def _make_loop(tmp_path: Path) -> AgentLoop:
@@ -67,7 +71,6 @@ class TestToolEventProgress:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        # 1. write_file and workspace_write emit start + end file edit events with unified diff
         for tool_name in ("write_file", "workspace_write"):
             ws = _case_dir(tmp_path, f"emit_{tool_name}")
             loop = _make_loop(ws)
@@ -89,7 +92,7 @@ class TestToolEventProgress:
                 LLMResponse(content="", tool_calls=[tool_call]),
                 LLMResponse(content="Done", tool_calls=[]),
             ])
-            loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, c=calls, **kw: next(c))
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, c=calls, **kw: next(c))
             file_events: list[dict] = []
 
             async def on_progress(
@@ -129,7 +132,6 @@ class TestToolEventProgress:
             assert (file_events[1]["added"], file_events[1]["deleted"]) == (2, 1)
             assert file_events[1]["diff"]["format"] == "unified"
 
-        # 2. Snapshot preparation is skipped when progress callback cannot emit file edits
         skip_ws = _case_dir(tmp_path, "skip_snapshot")
         loop = _make_loop(skip_ws)
         target = skip_ws / "foo.txt"
@@ -153,7 +155,7 @@ class TestToolEventProgress:
             LLMResponse(content="", tool_calls=[tool_call]),
             LLMResponse(content="Done", tool_calls=[]),
         ])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
         loop.tools.prepare_call = MagicMock(
             return_value=(tool, {"path": "foo.txt", "content": "new\n"}, None),
@@ -182,7 +184,6 @@ class TestToolEventProgress:
         assert target.read_text(encoding="utf-8") == "new\n"
         prepare_file_edit_trackers.assert_not_called()
 
-        # 3. exec does not emit file edit progress events
         exec_ws = _case_dir(tmp_path, "exec_no_edit")
         exec_loop = _make_loop(exec_ws)
         exec_call = ToolCallRequest(
@@ -194,7 +195,7 @@ class TestToolEventProgress:
             LLMResponse(content="", tool_calls=[exec_call]),
             LLMResponse(content="Done", tool_calls=[]),
         ])
-        exec_loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(exec_calls))
+        exec_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(exec_calls))
         exec_loop.tools.get_definitions = MagicMock(return_value=[])
         exec_loop.tools.prepare_call = MagicMock(
             return_value=(None, {"command": "printf hi > foo.txt"}, None),
@@ -221,7 +222,6 @@ class TestToolEventProgress:
 
     @pytest.mark.asyncio
     async def test_bus_tool_and_goal_progress_delivery(self, tmp_path: Path) -> None:
-        # 1. Bus progress delivers start and end tool activity events
         bus1 = MessageBus()
         provider1 = MagicMock()
         provider1.get_default_model.return_value = "test-model"
@@ -233,7 +233,7 @@ class TestToolEventProgress:
             LLMResponse(content="", tool_calls=[tool_call]),
             LLMResponse(content="Done", tool_calls=[]),
         ])
-        loop1.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop1.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop1.tools.get_definitions = MagicMock(return_value=[])
         loop1.tools.prepare_call = MagicMock(return_value=(None, {"command": "ls"}, None))
         loop1.tools.execute = AsyncMock(return_value="file.txt")
@@ -271,7 +271,6 @@ class TestToolEventProgress:
         assert finish["phase"] == "end"
         assert finish["result"] == "file.txt"
 
-        # 2. Bus progress forwards file_edit_events without channel-specific branching
         bus2 = MessageBus()
         provider2 = MagicMock()
         provider2.get_default_model.return_value = "test-model"
@@ -296,7 +295,6 @@ class TestToolEventProgress:
         assert isinstance(forwarded.event, ProgressEvent)
         assert forwarded.event.file_edit_events == edit_events
 
-        # 3. /goal turn keeps file edit progress for WebUI
         from nanobot.goal.assembly import install_goal
 
         goal_ws = _case_dir(tmp_path, "goal_turn")
@@ -371,7 +369,6 @@ class TestToolEventProgress:
     async def test_streaming_channel_deltas_non_streaming_and_timeout_recovery(
         self, tmp_path: Path,
     ) -> None:
-        # 1. Non-streaming channel does not publish codex progress deltas
         bus1 = MessageBus()
         p1 = MagicMock()
         p1.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -391,7 +388,6 @@ class TestToolEventProgress:
         p1.chat_with_retry.assert_not_awaited()
         p1.chat_stream_with_retry.assert_awaited_once()
 
-        # 2. Streaming channel streams provider deltas for codex-style provider
         bus2 = MessageBus()
         p2 = MagicMock()
         p2.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -429,7 +425,6 @@ class TestToolEventProgress:
         assert turn_end_msgs[0].content == ""
         p2.chat_with_retry.assert_not_awaited()
 
-        # 3. Non-streamed finalization is delivered as regular message
         bus3 = MessageBus()
         p3 = MagicMock()
         p3.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -455,7 +450,6 @@ class TestToolEventProgress:
         assert regular_final[0].event is None
         assert p3.chat_stream_with_retry.await_count == 3
 
-        # 4. Stream timeout recovery continues in a new segment with a distinct stream_id
         bus4 = MessageBus()
         p4 = MagicMock()
         p4.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -500,7 +494,6 @@ class TestToolEventProgress:
 
     @pytest.mark.asyncio
     async def test_length_recovery_streaming_and_cancellation(self, tmp_path: Path) -> None:
-        # 1. Length recovery keeps one user-visible stream
         bus1 = MessageBus()
         p1 = MagicMock()
         p1.get_default_model.return_value = "test-model"
@@ -533,7 +526,6 @@ class TestToolEventProgress:
         assert [event.merge_next for event in endings1] == [True, False]
         assert {event.stream_id for event in [*deltas1, *endings1]} == {deltas1[0].stream_id}
 
-        # 2. Length recovery streams a non-delta terminal segment
         bus2 = MessageBus()
         p2 = MagicMock()
         p2.get_default_model.return_value = "test-model"
@@ -567,7 +559,6 @@ class TestToolEventProgress:
         assert len(final2) == 1
         assert isinstance(final2[0].event, StreamedResponseEvent)
 
-        # 3. Length recovery at max_tool_iterations=1 streams only the missing tail
         bus3 = MessageBus()
         p3 = MagicMock()
         p3.get_default_model.return_value = "test-model"
@@ -598,7 +589,6 @@ class TestToolEventProgress:
         assert {event.stream_id for event in [*deltas3, *endings3]} == {deltas3[0].stream_id}
         assert [message.content for message in final3] == ["partial\n\nsummary"]
 
-        # 4. Cancelled length recovery closes the merged stream
         bus4 = MessageBus()
         p4 = MagicMock()
         p4.get_default_model.return_value = "test-model"
@@ -628,7 +618,6 @@ class TestToolEventProgress:
 
     @pytest.mark.asyncio
     async def test_followup_after_truncation(self, tmp_path: Path) -> None:
-        # 1. Followup after truncation starts a new stream (max_tool_iterations=1 and 2)
         for max_iterations in (1, 2):
             ws = _case_dir(tmp_path, f"followup_iter_{max_iterations}")
             loop = _make_loop(ws)
@@ -656,7 +645,7 @@ class TestToolEventProgress:
                     await on_content_delta(answer)
                 return LLMResponse(content=answer, finish_reason="stop")
 
-            loop.provider.chat_stream_with_retry = chat
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
             try:
                 await run_session(loop, InboundMessage(
                     channel="websocket", sender_id="u", chat_id="test", content="old question",
@@ -695,7 +684,6 @@ class TestToolEventProgress:
     async def test_turn_end_marker_on_websocket_error_and_other_channels(
         self, tmp_path: Path,
     ) -> None:
-        # 1. Websocket dispatch publishes final turn end marker after response
         bus1 = MessageBus()
         p1 = MagicMock()
         p1.get_default_model.return_value = "test-model"
@@ -718,7 +706,6 @@ class TestToolEventProgress:
         assert turn_end_msgs[0].chat_id == "chat1"
         assert out1.index(done_msgs[0]) < out1.index(turn_end_msgs[0])
 
-        # 2. Websocket dispatch publishes failed TurnEndEvent before idle status after error
         bus2 = MessageBus()
         p2 = MagicMock()
         p2.get_default_model.return_value = "test-model"
@@ -746,7 +733,6 @@ class TestToolEventProgress:
         assert [m.event.status for m in statuses if isinstance(m.event, GoalStatusEvent)] == ["idle"]
         assert out2.index(err_turn_ends[0]) < out2.index(statuses[-1])
 
-        # 3. Non-websocket dispatch does not publish turn end marker
         bus3 = MessageBus()
         p3 = MagicMock()
         p3.get_default_model.return_value = "test-model"
@@ -762,3 +748,216 @@ class TestToolEventProgress:
         assert len(out3) == 1
         assert out3[0].content == "Done"
         assert not isinstance(out3[0].event, TurnEndEvent)
+
+
+@pytest.mark.parametrize("chunks, expected", [
+    (["<think>first paragraph</think><thought>second paragraph</thought>"],
+     "first paragraph\n\nsecond paragraph"),
+    (["<think>first paragraph</think>", "<thought>second paragraph</thought>"],
+     "first paragraph\n\nsecond paragraph"),
+    (["<think>first paragraph</think><think></think><thought>second paragraph</thought>"],
+     "first paragraph\n\n\n\nsecond paragraph"),
+    (["<think>first paragraph</think>", "<think></think>", "<thought>second paragraph</thought>"],
+     "first paragraph\n\n\n\nsecond paragraph"),
+])
+async def test_inline_reasoning_preserves_paragraph_separators(chunks: list[str], expected: str) -> None:
+    events: list[AgentEvent] = []
+
+    async def publish(event: AgentEvent) -> None:
+        events.append(event)
+
+    hook = AgentProgressHook(EventSink(publish=publish), streaming=True)
+    context = AgentHookContext(iteration=0, messages=[])
+
+    for chunk in chunks:
+        await hook.on_stream(context, chunk)
+
+    reasoning = "".join(
+        event.content for event in events
+        if isinstance(event, ProgressEvent) and event.reasoning_delta
+    )
+    assert reasoning == expected
+    assert context.streamed_reasoning is True
+
+
+def _tc(name: str, args) -> ToolCallRequest:
+    return ToolCallRequest(id="c1", name=name, arguments=args)
+
+
+def _hint(calls, max_length=40):
+    return format_tool_hints(calls, max_length=max_length)
+
+
+class TestToolHintKnownTools:
+    def test_rg_file_grep_and_web_hints(self):
+        assert _hint([_tc("rg", {"args": ["-n", "hello world", "src"]})]) == 'rg -n "hello world" src'
+        assert _hint([_tc("rg", {"args": [r"resolve\(", ""]})]) == 'rg resolve\\( ""'
+        long_rg = _hint([_tc("rg", {"args": ["x" * 100]})])
+        assert long_rg.endswith("…")
+        assert len(long_rg) == 43
+
+        assert _hint([_tc("read_file", {"path": "foo.txt"})]) == "read foo.txt"
+        long_read = _hint([
+            _tc("read_file", {"path": "/home/user/.local/share/uv/tools/nanobot/agent/loop.py"}),
+        ])
+        assert "loop.py" in long_read
+        assert "read " in long_read
+
+        assert _hint([
+            _tc("write_file", {"path": "docs/api.md", "content": "# API Reference\n\nLong content..."}),
+        ]) == "write docs/api.md"
+
+        edit_res = _hint([_tc("edit", {"file_path": "src/main.py", "old_string": "x", "new_string": "y"})])
+        assert "main.py" in edit_res
+        assert "edit " in edit_res
+
+        assert _hint([_tc("grep", {"pattern": "TODO|FIXME", "path": "src"})]) == 'grep "TODO|FIXME"'
+        assert _hint([_tc("web_search", {"query": "Claude 4 vs GPT-4"})]) == 'search "Claude 4 vs GPT-4"'
+        assert _hint([_tc("web_fetch", {"url": "https://example.com/page"})]) == "fetch https://example.com/page"
+        assert _hint([_tc("list_dir", {"path": "/tmp"})]) == "ls /tmp"
+
+    def test_exec_command_and_path_abbreviation_hints(self):
+        assert _hint([_tc("exec", {"command": "npm install typescript"})]) == "$ npm install typescript"
+
+        long_cmd = _hint([
+            _tc("exec", {"command": "cd /very/long/path && cat file && echo done && sleep 1 && ls -la"}),
+        ])
+        assert long_cmd.startswith("$ ")
+        assert len(long_cmd) <= 50
+
+        win_res = _hint([_tc(
+            "exec",
+            {"command": "cd D:\\Documents\\GitHub\\nanobot\\.worktree\\tomain\\nanobot && git diff origin/main...pr-2706 --name-only 2>&1"},
+        )])
+        assert "\u2026/" in win_res
+        assert "worktree" not in win_res
+
+        linux_res = _hint([_tc("exec", {"command": "cd /home/user/projects/nanobot/.worktree/tomain && make build"})])
+        assert "\u2026/" in linux_res
+        assert "projects" not in linux_res
+
+        home_res = _hint([_tc("exec", {"command": "cd ~/projects/nanobot/workspace && pytest tests/"})])
+        assert "\u2026/" in home_res
+
+        quoted_linux = _hint([_tc("exec", {"command": 'cd "/home/user/My Documents/project" && pytest tests/'})])
+        assert "\u2026/" in quoted_linux
+        assert '"/home/user/My Documents/project"' not in quoted_linux
+        assert '"' in quoted_linux
+
+        quoted_win = _hint([_tc("exec", {"command": 'cd "C:/Program Files/Git/project" && git status'})])
+        assert "\u2026/" in quoted_win
+        assert '"C:/Program Files/Git/project"' not in quoted_win
+        assert '"' in quoted_win
+
+        chained = _hint([_tc("exec", {"command": "cd D:\\Documents\\GitHub\\project && npm run build && npm test"})])
+        assert "\u2026/" in chained
+        assert "npm" in chained
+
+
+class TestToolHintMCPAndFallback:
+    def test_mcp_and_fallback_hints(self):
+        mcp_std = _hint([_tc("mcp_4_5v_mcp__analyze_image", {"imageSource": "https://img.jpg", "prompt": "describe"})])
+        assert "4_5v" in mcp_std
+        assert "analyze_image" in mcp_std
+
+        mcp_simple = _hint([_tc("mcp_github__create_issue", {"title": "Bug fix"})])
+        assert "github" in mcp_simple
+        assert "create_issue" in mcp_simple
+
+        assert _hint([_tc("custom_tool", {"data": "hello world"})]) == 'custom_tool("hello world")'
+
+        long_unknown = _hint([_tc("custom_tool", {"data": "a" * 60})])
+        assert len(long_unknown) < 80
+        assert "\u2026" in long_unknown
+
+        assert _hint([_tc("custom_tool", {"count": 42})]) == "custom_tool"
+        assert _hint([]) == ""
+
+
+class TestToolHintFoldingAndMultipleCalls:
+    def test_folding_multiple_calls_and_separated_repeats(self):
+        folded = _hint([_tc("grep", {"pattern": "TODO"}), _tc("grep", {"pattern": "TODO"})])
+        assert "\u00d7 2" in folded
+
+        multi = _hint([_tc("grep", {"pattern": "TODO"}), _tc("read_file", {"path": "main.py"})])
+        assert 'grep "TODO"' in multi
+        assert "read main.py" in multi
+        assert ", " in multi
+
+        mixed = _hint([
+            _tc("read_file", {"path": "a.py"}),
+            _tc("read_file", {"path": "b.py"}),
+            _tc("read_file", {"path": "c.py"}),
+            _tc("grep", {"pattern": "x"}),
+            _tc("grep", {"pattern": "y"}),
+            _tc("read_file", {"path": "a.py"}),
+        ])
+        assert "\u00d7" not in mixed
+        assert len(mixed.split(", ")) == 6
+
+
+class TestToolHintEdgeAndMalformedCalls:
+    def test_non_dict_args_and_malformed_names(self):
+        assert _hint([_tc("read_file", [])]) == "read_file"
+        assert _hint([_tc("read_file", None)]) == "read_file"
+        assert _hint([_tc("custom_tool", [])]) == "custom_tool"
+        assert _hint([_tc("custom_tool", None)]) == "custom_tool"
+
+        assert _hint([_tc(None, None)]) == ""
+        assert _hint([_tc("", {"path": "foo.txt"})]) == ""
+        assert _hint([_tc(None, None), _tc("read_file", {"path": "foo.txt"})]) == "read foo.txt"
+
+
+class TestToolHintMaxLength:
+    def test_command_path_mcp_and_fallback_max_length(self):
+        cmd = "cd /very/long/path/to/some/project && npm run build && npm test"
+        short_cmd = _hint([_tc("exec", {"command": cmd})], max_length=40)
+        long_cmd = _hint([_tc("exec", {"command": cmd})], max_length=120)
+        assert len(short_cmd) <= 50
+        assert "\u2026" in short_cmd
+        assert len(long_cmd) > len(short_cmd)
+        assert "npm test" in long_cmd
+
+        long_val = "a" * 100
+        fb_60 = _hint([_tc("custom_tool", {"data": long_val})], max_length=60)
+        fb_40 = _hint([_tc("custom_tool", {"data": long_val})], max_length=40)
+        assert "\u2026" in fb_60
+        assert len(fb_60) > len(fb_40)
+
+        long_url = "https://example.com/very/long/path/to/resource"
+        mcp_80 = _hint([_tc("mcp_github__fetch", {"url": long_url})], max_length=80)
+        mcp_40 = _hint([_tc("mcp_github__fetch", {"url": long_url})], max_length=40)
+        assert len(mcp_80) >= len(mcp_40)
+
+        for name, key, long_path in (
+            ("read_file", "path", "/home/user/.local/share/uv/tools/nanobot/agent/loop.py"),
+            ("edit", "file_path", "/home/user/projects/nanobot/src/agent/loop.py"),
+            ("list_dir", "path", "/home/user/.local/share/uv/tools/nanobot/"),
+        ):
+            short = _hint([_tc(name, {key: long_path})], max_length=40)
+            long = _hint([_tc(name, {key: long_path})], max_length=120)
+            assert len(long) > len(short), name
+
+    def test_plain_value_tools_max_length_boundaries(self):
+        for name, key in (
+            ("grep", "pattern"),
+            ("web_search", "query"),
+            ("x_search", "query"),
+            ("find_files", "query"),
+        ):
+            short = _hint([_tc(name, {key: "x" * 400})], max_length=40)
+            long = _hint([_tc(name, {key: "x" * 400})], max_length=120)
+            assert len(long) > len(short), name
+            assert len(short) <= 40 + 12, name
+            assert "\u2026" in short, name
+
+        assert _hint([_tc("grep", {"pattern": "TODO|FIXME"})], max_length=40) == 'grep "TODO|FIXME"'
+
+        exact_query = "a" * 40
+        exact_res = _hint([_tc("web_search", {"query": exact_query})], max_length=40)
+        assert exact_res == f'search "{exact_query}"'
+        assert "\u2026" not in exact_res
+
+        assert _hint([_tc("grep", {"pattern": "a" * 41})], max_length=40) == (
+            'grep "' + "a" * 39 + "\u2026" + '"'
+        )

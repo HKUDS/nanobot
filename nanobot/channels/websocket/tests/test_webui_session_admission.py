@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,6 +17,7 @@ from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import SessionUpdatedEvent
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import UserInputAccepted
 from nanobot.channels.base import BaseChannel
 from nanobot.channels.manager import ChannelManager
 from nanobot.channels.websocket.runtime import WebSocketChannel
@@ -77,6 +79,10 @@ class _Runtime:
         await self.frame("message", chat_id, content=text, webui=True, **fields)
         return await asyncio.wait_for(self.bus.consume_inbound(), timeout=3)
 
+    async def active_dialogues(self) -> list[dict[str, Any]]:
+        await self.frame("get_active_dialogues", "")
+        return self.connection.sent[-1]["rows"]
+
     async def deliver_outbound(self) -> None:
         while self.bus.outbound_size:
             await self.channel.send(await self.bus.consume_outbound())
@@ -106,7 +112,7 @@ async def _open_runtime(root: Path) -> AsyncIterator[_Runtime]:
     )
     manager = ChannelManager(
         config, bus, session_manager=sessions, webui_static_dist=False,
-        config_path=root / "config.json",
+        config_path=root / "config.json", enqueue_if_idle=loop.enqueue_if_idle,
     )
     channel = manager.channels["websocket"]
     assert isinstance(channel, WebSocketChannel)
@@ -126,7 +132,6 @@ async def _open_runtime(root: Path) -> AsyncIterator[_Runtime]:
 async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Routed session execution isolates per-chat sessions and marks webui metadata
     async with _open_runtime(tmp_path / "routing") as runtime:
         for chat_id in ("chat-a", "chat-b"):
             message = await runtime.message(chat_id)
@@ -140,7 +145,6 @@ async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
             assert session.metadata["webui"] is True
         assert runtime.provider.calls == 2
 
-    # The title hint names the operation, so the agent can call it without a search.
     async with _open_runtime(tmp_path / "mcp-rename") as runtime:
         register_nanobot_op_tools(runtime.loop.tools, runtime.sessions, runtime.bus)
         tool = "mcp_nanobot_op_rename_session"
@@ -178,7 +182,6 @@ async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
                        and frame.get("chat_id") == alias for frame in runtime.connection.sent)
             assert await runtime.sessions.state.read(webui_session_key(alias)) is None
 
-    # Preset draft appears in session history only after the first real prompt
     async with _open_runtime(tmp_path / "preset-draft") as runtime:
         async def send(text: str, turn_id: str) -> list[str]:
             message = await runtime.message("draft", text, turn_id=turn_id)
@@ -192,7 +195,6 @@ async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
         assert runtime.provider.calls == 1
         assert await send("/model missing", "webui-system:existing") == ["websocket:draft"]
 
-    # Existing session preview ignores picker switches but includes typed /model commands
     async with _open_runtime(tmp_path / "model-preview") as runtime:
         chat = "existing"
         key = f"websocket:{chat}"
@@ -215,7 +217,6 @@ async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
 async def test_trigger_control_delivery_idle_and_during_active_stream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # New-chat trigger control is delivered without creating conversation history
     async with _open_runtime(tmp_path / "trigger-idle") as runtime:
         store = runtime.loop.local_trigger_store = LocalTriggerStore(runtime.sessions.workspace)
         project = tmp_path / "project"
@@ -242,9 +243,8 @@ async def test_trigger_control_delivery_idle_and_during_active_stream(
         }}
         assert live["text"].endswith(store.command_for(trigger.id))
         assert not any(e["event"] == "user_message" for e in frames)
-        # The idle session worker emits a separate turn_end. Neither it nor the receipt is history.
         assert any(e["event"] == "turn_end" for e in frames)
-        assert runtime.sessions.project_history(msg.session_key, lambda history: build_webui_thread_response(
+        assert await runtime.sessions.state.project_history(msg.session_key, lambda history: build_webui_thread_response(
             msg.session_key, history=history,
         )) is None
         session = runtime.sessions.read_session_snapshot(msg.session_key)
@@ -253,7 +253,6 @@ async def test_trigger_control_delivery_idle_and_during_active_stream(
         assert not row["preview"] and not row["title"]
         assert runtime.provider.calls == 0
 
-    # Trigger receipt during an active stream does not complete or replace its owner turn
     async with _open_runtime(tmp_path / "trigger-streaming") as runtime:
         streaming, resume = asyncio.Event(), asyncio.Event()
 
@@ -285,7 +284,7 @@ async def test_trigger_control_delivery_idle_and_during_active_stream(
                     await task
                 await runtime.deliver_outbound()
 
-        thread = runtime.sessions.project_history(msg.session_key, lambda history: build_webui_thread_response(
+        thread = await runtime.sessions.state.project_history(msg.session_key, lambda history: build_webui_thread_response(
             msg.session_key, history=history,
         ))
         assert thread and all(e.get("turn_id") == "owner" for e in thread["events"])
@@ -296,7 +295,6 @@ async def test_trigger_control_delivery_idle_and_during_active_stream(
 async def test_session_admission_rejection_rollback_and_temporary_chat_generation(
     history, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Replaced execution sessions (reset or deleted) reject already-accepted input
     for operation in ("reset", "delete"):
         async with _open_runtime(tmp_path / f"replaced-{operation}") as runtime:
             message = await runtime.message("chat-stale")
@@ -312,7 +310,6 @@ async def test_session_admission_rejection_rollback_and_temporary_chat_generatio
             remaining = await runtime.sessions.state.read(key)
             assert remaining is None or remaining.messages == [], f"operation={operation}"
 
-    # Failed transport admission removes newly created sessions
     async with _open_runtime(tmp_path / "failed-admission") as runtime:
         async def reject(message: InboundMessage) -> None:
             raise RuntimeError("queue unavailable")
@@ -323,7 +320,6 @@ async def test_session_admission_rejection_rollback_and_temporary_chat_generatio
                 await runtime.message("chat-rejected")
             assert await runtime.sessions.state.list_sessions() == []
 
-    # Temporary chat retains its own generation and drops queued input after discard
     async with _open_runtime(tmp_path / "temporary-chat") as runtime:
         state = runtime.sessions.state
         retired = await state.get("unified:default")
@@ -357,7 +353,6 @@ async def test_session_admission_rejection_rollback_and_temporary_chat_generatio
 async def test_active_dialogues_access_ordering(
     tmp_path: Path, key: str,
 ) -> None:
-    # Shared active dialogue ordering and denial of untrusted, transient, or archived keys
     async with _open_runtime(tmp_path / "active-dialogues") as runtime:
         channel, first, second, generic = runtime.channel, runtime.connection, _Connection(), _Connection()
         channel._webui_connections.add(second)
@@ -424,8 +419,80 @@ async def test_active_dialogues_access_ordering(
             await channel._cleanup_connection(generic)
 
 
+async def test_active_dialogues_follow_user_sends_not_replies(
+    channel_runtime: _Runtime, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.webui import active_dialogue_feed as panel
+
+    runtime = channel_runtime
+    now = panel.time.time_ns() // 1_000_000
+    monkeypatch.setattr(panel, "time", SimpleNamespace(time_ns=lambda: now * 1_000_000))
+
+    await runtime.frame("new_chat", "")
+    chat_id = next(frame["chat_id"] for frame in runtime.connection.sent if frame["event"] == "attached")
+    assert await runtime.active_dialogues() == []
+    first = await runtime.message(chat_id, turn_id="first")
+    deadline = now + 8 * 60 * 60_000
+    now += 60_000
+    await runtime.execute(first)
+    await runtime.deliver_outbound()
+    now += panel.INTERACTION_MS
+    [row] = await runtime.active_dialogues()
+    assert row["key"] == first.session_key and row["viewed_until_ms"] == deadline
+    assert not row["running"] and row["active_until_ms"] <= now
+
+    follow_up = await runtime.message(chat_id, "follow up", turn_id="second")
+    renewed = now + 8 * 60 * 60_000
+    await runtime.execute(follow_up)
+    await runtime.deliver_outbound()
+    now = deadline
+    await runtime.frame("attach", chat_id)
+    await runtime.frame("message", chat_id, content="follow up", webui=True, turn_id="second")
+    await runtime.frame("message", chat_id, content="", webui=True, turn_id="rejected")
+    assert runtime.connection.sent[-1]["event"] == "error"
+    [later] = await runtime.active_dialogues()
+    assert later["viewed_until_ms"] == renewed and later["sequence"] == row["sequence"]
+    now = renewed
+    assert await runtime.active_dialogues() == []
+
+    await runtime.frame("fork_chat", "", source_chat_id=chat_id, before_user_index=1)
+    [fork] = await runtime.active_dialogues()
+    assert fork["key"] != first.session_key and fork["viewed_until_ms"] == now + panel.VIEW_MS
+
+
+async def test_active_dialogues_count_edit_and_resend_once(channel_runtime: _Runtime) -> None:
+    runtime = channel_runtime
+    await runtime.execute(await runtime.message("edit", "original", turn_id="original"))
+    await runtime.deliver_outbound()
+    [before] = await runtime.active_dialogues()
+    payload = {"chat_id": "edit", "text": "replacement", "turn_id": "edited", "source_id": "user:original"}
+    result = await runtime.channel._commands.execute_webui_request(runtime.connection, "chat.edit", payload)
+    assert result.result == {"accepted": True, "turn_id": "edited"}
+    await asyncio.gather(*runtime.loop._active_tasks.get("websocket:edit", ()))
+    await runtime.deliver_outbound()
+    [edited] = await runtime.active_dialogues()
+    assert edited["viewed_until_ms"] > before["viewed_until_ms"]
+    replay = await runtime.channel._commands.execute_webui_request(runtime.connection, "chat.edit", payload)
+    assert replay.result == result.result
+    assert await runtime.active_dialogues() == [edited]
+
+
+async def test_active_dialogues_renew_only_for_webui_user_input(channel_runtime: _Runtime) -> None:
+    runtime = channel_runtime
+    topic = await runtime.sessions.state.get(_TOPIC)
+    topic.add_message("user", "From the channel")
+    await runtime.sessions.state.finish_turn(topic)
+    alias = channel_session_chat_id(_TOPIC)
+    assert alias is not None
+    [recent] = await runtime.active_dialogues()
+    assert recent["active_until_ms"] > 0 and recent["viewed_until_ms"] == 0
+
+    await runtime.message(alias, "From the browser", turn_id="web-turn")
+    [viewed] = await runtime.active_dialogues()
+    assert viewed["key"] == _TOPIC and viewed["viewed_until_ms"] > recent["active_until_ms"]
+
+
 async def test_active_dialogues_restart_and_expiry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Panel persistence across restart, no wide catalog scans, expiry and readmission ordering
     async with _open_runtime(tmp_path / "panel-restart") as runtime:
         from nanobot.webui import active_dialogue_feed as panel
 
@@ -467,8 +534,6 @@ async def test_active_dialogues_restart_and_expiry(tmp_path: Path, monkeypatch: 
             await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'viewed': True})
             assert [row['key'] for row in events[-1]] == [b, a]
 
-            # Pinning moves a topic ahead of unpinned rows without changing its sequence,
-            # persists across restart, survives overnight TTL expiry, and clears on unpin.
             await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'pinned': True})
             assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True), (b, False)]
             a_seq = events[-1][0]['sequence']
@@ -478,21 +543,18 @@ async def test_active_dialogues_restart_and_expiry(tmp_path: Path, monkeypatch: 
             await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'pinned': True})
             assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True), (b, False)]
 
-            now += panel.VIEW_MS * 2  # Overnight (16h): unpinned b expires, pinned a stays.
+            now += panel.VIEW_MS * 2
             feed = restart()
             await feed.command(client, {'type': 'get_active_dialogues'})
             assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True)]
 
-            # New admissions still get strictly higher sequence numbers even when a pinned row is first.
             await feed.command(client, {'type': 'update_active_dialogue', 'key': b, 'viewed': True})
             assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True), (b, False)]
             assert events[-1][1]['sequence'] > events[-1][0]['sequence']
 
-            # Unpinning an expired overnight topic removes it immediately.
             await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'pinned': False})
             assert [(row['key'], row['pinned']) for row in events[-1]] == [(b, False)]
 
-            # Legacy persisted slots without "pinned" load cleanly as pinned=False.
             legacy = json.loads(path.read_text(encoding='utf-8'))
             for slot in legacy:
                 slot.pop('pinned', None)
@@ -507,8 +569,6 @@ _TOPIC = f"telegram:{_TELEGRAM_CHAT}:topic:17"
 
 
 class _TelegramIngress(BaseChannel):
-    """Use the adapter admission seam with an actual topic key and no platform credentials."""
-
     name = "telegram"
 
     async def start(self) -> None:
@@ -553,6 +613,38 @@ async def test_webui_cannot_create_unknown_channel(
     assert not runtime.channel._subs
     assert runtime.bus.inbound_size == 0
     assert await runtime.sessions.state.read(_TOPIC) is None
+
+
+@pytest.mark.parametrize("origin", ["telegram", "webui-channel", "webui"])
+async def test_new_input_restores_only_its_archived_topic(channel_runtime: _Runtime, origin: str) -> None:
+    runtime = channel_runtime
+    state = runtime.sessions.state
+    key = "websocket:browser" if origin == "webui" else _TOPIC
+    sibling = f"telegram:{_TELEGRAM_CHAT}:topic:18"
+    for topic in (key, sibling):
+        await state.import_messages(topic, [{"role": "user", "content": "Earlier question"}])
+    await state.set_archived([key, sibling], True)
+    chat_id = "browser" if origin == "webui" else channel_session_chat_id(key)
+    assert chat_id is not None
+    if origin == "telegram":
+        await runtime.active_dialogues()
+        message = await _TelegramIngress({"allowFrom": ["user"]}, runtime.bus).input("New question")
+    else:
+        message = await runtime.message(chat_id, "New question", turn_id="new-question")
+    assert set(await state.archived_keys()) == {key, sibling}
+
+    await runtime.loop._dispatch_inbound(message)
+    tasks = tuple(runtime.loop._active_tasks[key])
+    assert await state.archived_keys() == [sibling]
+    update = runtime.bus.outbound.get_nowait()
+    assert update.channel == "websocket" and update.chat_id == chat_id
+    assert isinstance(update.event, SessionUpdatedEvent) and update.event.scope == "metadata"
+    await runtime.channel.send(update)
+    assert any(frame["event"] == "session_updated" and frame["chat_id"] == chat_id for frame in runtime.connection.sent)
+
+    await state.set_archived([key], True)
+    await asyncio.gather(*tasks)
+    assert set(await state.archived_keys()) == {key, sibling}
 
 
 @pytest.mark.parametrize("first_origin", ["telegram", "websocket"])
@@ -681,8 +773,13 @@ async def test_shared_channel_web_stop_cancels_external_turn_without_reset(
         await runtime.frame("message", alias, content=command, webui=True)
         assert runtime.connection.sent[-1]["detail"] == "command_unavailable"
         assert runtime.bus.inbound_size == 0
+    await runtime.sessions.state.set_archived([_TOPIC], True)
+    accepted: list[UserInputAccepted] = []
+    runtime.bus.subscribe(accepted.append, UserInputAccepted)
     await asyncio.wait_for(runtime.loop._dispatch_inbound(await runtime.message(alias, "/stop")), timeout=5)
     assert cancelled.is_set()
+    assert [event.content for event in accepted] == ["/stop"]
+    assert await runtime.sessions.state.archived_keys() == [_TOPIC]
     snapshot = await runtime.sessions.state.read(_TOPIC)
     assert snapshot is not None and snapshot.generation == header.generation
     assert "Keep this input" in public_history_message(snapshot.messages[0])["content"]
@@ -700,7 +797,6 @@ async def test_shared_channel_tool_round_does_not_inject_other_channel_and_locks
     alias = channel_session_chat_id(_TOPIC)
     assert alias is not None
 
-    # Concurrent duplicate retries on a channel alias must serialize on the per-chat lock.
     first_check = asyncio.Event()
     release_check = asyncio.Event()
     original_check = runtime.channel._commands._channel_generation
@@ -727,7 +823,6 @@ async def test_shared_channel_tool_round_does_not_inject_other_channel_and_locks
     assert runtime.bus.inbound_size == 0
     clear_websocket_turns(alias)
 
-    # An input from another channel arriving during a tool round must wait as its own turn.
     tool_entered, release_tool = asyncio.Event(), asyncio.Event()
     list_dir_tool = runtime.loop.tools.get("list_dir")
     assert list_dir_tool is not None
@@ -770,7 +865,6 @@ async def test_shared_channel_tool_round_does_not_inject_other_channel_and_locks
     await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
 
     assert len(round_inputs) == 3
-    # Round 2 completes the first turn without injecting the other channel's prompt.
     assert all(second_text not in text for text in round_inputs[1])
     assert any(second_text in text for text in round_inputs[2])
     answers: dict[str, tuple[str, str]] = {}

@@ -40,9 +40,6 @@ def test_importing_providers_package_is_lazy(monkeypatch) -> None:
             "BedrockProvider",
         ]
     finally:
-        # Importing a replacement subpackage also replaces nanobot.providers on the
-        # parent package. Restore both views so this isolation test cannot pollute
-        # later tests that resolve a module through a dotted monkeypatch target.
         monkeypatch.undo()
         setattr(sys.modules["nanobot"], "providers", original_package)
 

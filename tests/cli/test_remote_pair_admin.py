@@ -1,3 +1,4 @@
+import http.client
 import json
 import subprocess
 from pathlib import Path
@@ -49,7 +50,6 @@ def _setup_protected(mp: pytest.MonkeyPatch, case_dir: Path) -> SimpleNamespace:
 
 
 def test_admin_escalation_consent_options_and_service_discovery(tmp_path, monkeypatch):
-    # Explicit admin consent keeps environment, config, and login.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "consent")
         python = str(protected.config.parent / ".venv" / "bin" / "python")
@@ -65,7 +65,6 @@ def test_admin_escalation_consent_options_and_service_discovery(tmp_path, monkey
         ], check=False)
         protected.authorize.assert_not_called()
 
-    # Explicit options survive sudo escalation.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "explicit_opts")
         result = CliRunner().invoke(
@@ -79,7 +78,6 @@ def test_admin_escalation_consent_options_and_service_discovery(tmp_path, monkey
         assert argv[argv.index("--ssh-user") + 1] == "deploy"
         assert argv[argv.index("--port") + 1] == "2222"
 
-    # Discovered service config is carried into admin retry.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "service_discovery")
         protected.run.side_effect = [
@@ -101,7 +99,6 @@ def test_admin_escalation_consent_options_and_service_discovery(tmp_path, monkey
         assert argv[argv.index("--ssh-user") + 1] == "ubuntu"
         assert protected.run.call_count == 2
 
-    # Protected parent directory offers the same recovery path.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "protected_parent")
         original = Path.resolve
@@ -120,7 +117,6 @@ def test_admin_escalation_consent_options_and_service_discovery(tmp_path, monkey
 
 
 def test_admin_escalation_decline_and_sudo_failures(tmp_path, monkeypatch):
-    # Decline or closed stdin never escalates.
     for idx, answer in enumerate(("n\n", "\n", "")):
         with monkeypatch.context() as mp:
             protected = _setup_protected(mp, tmp_path / f"decline_{idx}")
@@ -130,7 +126,6 @@ def test_admin_escalation_decline_and_sudo_failures(tmp_path, monkeypatch):
             protected.run.assert_not_called()
             protected.authorize.assert_not_called()
 
-    # Missing sudo or already-root denied access offers manual recovery without recursion.
     for root in (False, True):
         with monkeypatch.context() as mp:
             protected = _setup_protected(mp, tmp_path / f"manual_recovery_{root}")
@@ -144,7 +139,6 @@ def test_admin_escalation_decline_and_sudo_failures(tmp_path, monkeypatch):
             assert "Continue as server administrator?" not in result.output, root
             protected.run.assert_not_called()
 
-    # Sudo non-zero exit keeps error and gives retry guidance.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "sudo_nonzero")
         protected.run.return_value.returncode = 1
@@ -154,7 +148,6 @@ def test_admin_escalation_decline_and_sudo_failures(tmp_path, monkeypatch):
         assert "get a new command if it has expired" in result.output
         protected.authorize.assert_not_called()
 
-    # Unavailable sudo subprocess fails without authorizing.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "sudo_error")
         protected.run.side_effect = subprocess.SubprocessError()
@@ -166,7 +159,6 @@ def test_admin_escalation_decline_and_sudo_failures(tmp_path, monkeypatch):
 def test_errors_and_invalid_requests_never_offer_sudo(tmp_path, monkeypatch):
     from nanobot.webui import remote_pairing
 
-    # Other config errors do not offer sudo.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "other_error")
         protected.metadata.side_effect = RemoteError("pair_webui_auth_required")
@@ -175,7 +167,6 @@ def test_errors_and_invalid_requests_never_offer_sudo(tmp_path, monkeypatch):
         assert "Continue as server administrator?" not in result.output
         protected.run.assert_not_called()
 
-    # Invalid request never reads metadata or offers sudo.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "invalid_request")
         result = CliRunner().invoke(remote.app, ["pair", "not-a-request", "--config", str(protected.config)])
@@ -183,7 +174,6 @@ def test_errors_and_invalid_requests_never_offer_sudo(tmp_path, monkeypatch):
         protected.metadata.assert_not_called()
         protected.run.assert_not_called()
 
-    # Expired request never offers sudo.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "expired_request")
         now = remote_pairing.time.time()
@@ -193,7 +183,6 @@ def test_errors_and_invalid_requests_never_offer_sudo(tmp_path, monkeypatch):
         assert "pair_expired" in result.output
         protected.run.assert_not_called()
 
-    # Readable config still requires explicit device authorization without offering sudo.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "readable_config")
         protected.metadata.side_effect = None
@@ -208,7 +197,6 @@ def test_errors_and_invalid_requests_never_offer_sudo(tmp_path, monkeypatch):
 
 
 def test_host_detection_manual_fallback_and_explicit_host(tmp_path, monkeypatch):
-    # Detected address skips IP prompt and identifies this server.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "detected_host")
         protected.metadata.side_effect = None
@@ -220,7 +208,6 @@ def test_host_detection_manual_fallback_and_explicit_host(tmp_path, monkeypatch)
         assert "Could not detect" not in result.output
         protected.authorize.assert_not_called()
 
-    # Manual fallback names this server rather than the local computer.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "manual_host")
         protected.metadata.side_effect = None
@@ -233,7 +220,6 @@ def test_host_detection_manual_fallback_and_explicit_host(tmp_path, monkeypatch)
         assert "on this server (ubuntu@43.156.243.141)" in result.output
         protected.authorize.assert_not_called()
 
-    # Explicit --host skips address detection.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "explicit_host")
         protected.metadata.side_effect = None
@@ -247,7 +233,6 @@ def test_host_detection_manual_fallback_and_explicit_host(tmp_path, monkeypatch)
 
 
 def test_ssh_account_and_nanobot_selection_flows(tmp_path, monkeypatch):
-    # Ambiguous accounts are numbered, explained, and reprompt on invalid inputs.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "ambiguous_accounts")
         protected.metadata.side_effect = None
@@ -265,7 +250,6 @@ def test_ssh_account_and_nanobot_selection_flows(tmp_path, monkeypatch):
         assert result.output.count("Please choose a number from 1 to 2") == 2
         protected.authorize.assert_not_called()
 
-    # Account picker can be cancelled via EOF without authorizing.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "cancel_picker")
         protected.metadata.side_effect = None
@@ -277,7 +261,6 @@ def test_ssh_account_and_nanobot_selection_flows(tmp_path, monkeypatch):
         assert "Authorize this computer?" not in result.output
         protected.authorize.assert_not_called()
 
-    # Missing login accounts explains recovery without prompting for a name.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "no_accounts")
         protected.metadata.side_effect = None
@@ -292,7 +275,6 @@ def test_ssh_account_and_nanobot_selection_flows(tmp_path, monkeypatch):
         assert "Authorize this computer?" not in result.output
         protected.authorize.assert_not_called()
 
-    # Explicit --ssh-user skips account discovery and selection.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "explicit_account")
         protected.metadata.side_effect = None
@@ -305,7 +287,6 @@ def test_ssh_account_and_nanobot_selection_flows(tmp_path, monkeypatch):
         choose.assert_not_called()
         protected.authorize.assert_not_called()
 
-    # Multiple nanobots keep invalid choices in the selection step.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "multi_nanobots")
         protected.metadata.side_effect = None
@@ -344,3 +325,185 @@ def test_root_console_with_two_accounts_goes_straight_to_device_consent(tmp_path
     assert "SSH login account" not in result.output
     assert "Choose an account" not in result.output
     protected.authorize.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("uid", "sudo_user", "expected"),
+    [(1001, "other", "ubuntu"), (0, "ubuntu", "ubuntu"),
+     (0, "missing", None), (0, "nanobot", None), (0, "root", None)],
+)
+def test_pair_suggests_existing_login_account(monkeypatch, uid, sudo_user, expected):
+    pwd = pytest.importorskip("pwd")
+    monkeypatch.setattr(remote, "_cloud_ssh_user", lambda: None)
+    users = [SimpleNamespace(pw_name=name, pw_uid=user_uid, pw_shell=shell) for name, user_uid, shell in
+             [("root", 0, "/bin/bash"), ("ubuntu", 1001, "/bin/bash"),
+              ("other", 1002, "/bin/bash"), ("nanobot", 1003, "/usr/sbin/nologin")]]
+    monkeypatch.setattr(remote.os, "getuid", lambda: uid)
+    monkeypatch.setattr(pwd, "getpwuid", lambda _: users[1] if uid else users[0])
+    monkeypatch.setattr(pwd, "getpwall", lambda: users)
+    monkeypatch.setenv("SUDO_USER", sudo_user)
+    assert remote._default_ssh_user() == expected
+
+
+@pytest.mark.parametrize("configured, expected", [
+    ("ubuntu", "ubuntu"), ("lighthouse", "lighthouse"), ("root", None),
+    ("nanobot", None), ("missing", None), ("ubuntu\nlighthouse", None), (None, None),
+])
+def test_root_cloud_console_uses_only_an_existing_regular_cloud_account(monkeypatch, configured, expected):
+    pwd = pytest.importorskip("pwd")
+    monkeypatch.setattr(remote.os, "getuid", lambda: 0)
+    monkeypatch.setattr(pwd, "getpwuid", lambda _: SimpleNamespace(pw_uid=0, pw_name="root"))
+    monkeypatch.delenv("SUDO_USER", raising=False)
+    monkeypatch.setattr(remote, "_ssh_login_users", lambda: ["lighthouse", "ubuntu"])
+    monkeypatch.setattr(remote, "_cloud_ssh_user", lambda: configured)
+    assert remote._default_ssh_user() == expected
+
+
+@pytest.mark.parametrize("uid,sudo_user,users,expected", [
+    (1001, "", ["deploy", "ubuntu"], "deploy"),
+    (0, "deploy", ["deploy", "ubuntu"], "deploy"),
+    (0, "", ["deploy"], "deploy"), (0, "", [], None),
+])
+def test_known_login_and_single_account_do_not_need_cloud_lookup(monkeypatch, uid, sudo_user, users, expected):
+    pwd = pytest.importorskip("pwd")
+    monkeypatch.setattr(remote.os, "getuid", lambda: uid)
+    monkeypatch.setattr(pwd, "getpwuid", lambda _: SimpleNamespace(pw_uid=uid, pw_name="deploy" if uid else "root"))
+    monkeypatch.setenv("SUDO_USER", sudo_user)
+    monkeypatch.setattr(remote, "_ssh_login_users", lambda: users)
+    lookup = Mock(side_effect=AssertionError("unnecessary cloud lookup"))
+    monkeypatch.setattr(remote, "_cloud_ssh_user", lookup)
+    assert remote._default_ssh_user() == expected
+    lookup.assert_not_called()
+
+
+def test_cloud_lookup_reads_only_the_configured_username_with_a_timeout(monkeypatch):
+    monkeypatch.setattr(remote.shutil, "which", lambda _: "/usr/bin/cloud-init")
+    run = Mock(return_value=SimpleNamespace(returncode=0, stdout="ubuntu\n"))
+    monkeypatch.setattr(remote.subprocess, "run", run)
+    assert remote._cloud_ssh_user() == "ubuntu"
+    run.assert_called_once_with(["/usr/bin/cloud-init", "query", "system_info.default_user.name"],
+                                capture_output=True, text=True, timeout=2, check=False)
+
+
+@pytest.mark.parametrize("failure", [OSError(), UnicodeError(), subprocess.TimeoutExpired("cloud-init", 2)])
+def test_unavailable_cloud_data_keeps_the_account_picker(monkeypatch, failure):
+    monkeypatch.setattr(remote.shutil, "which", lambda _: "/usr/bin/cloud-init")
+    monkeypatch.setattr(remote.subprocess, "run", Mock(side_effect=failure))
+    assert remote._cloud_ssh_user() is None
+
+
+def test_failed_cloud_query_does_not_use_error_output_as_an_account(monkeypatch):
+    monkeypatch.setattr(remote.shutil, "which", lambda _: "/usr/bin/cloud-init")
+    monkeypatch.setattr(remote.subprocess, "run", Mock(return_value=SimpleNamespace(returncode=1, stdout="ubuntu")))
+    assert remote._cloud_ssh_user() is None
+
+
+def test_missing_cloud_init_does_not_run_an_external_command(monkeypatch):
+    monkeypatch.setattr(remote.shutil, "which", lambda _: None)
+    run = Mock()
+    monkeypatch.setattr(remote.subprocess, "run", run)
+    assert remote._cloud_ssh_user() is None
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize(("connection", "expected"), [
+    ("1.1.1.1 50000 8.8.8.8 22", "8.8.8.8"),
+    ("1.1.1.1 50000 10.0.0.8 22", ""),
+    ("1.1.1.1 50000 127.0.0.1 22", ""),
+    ("1.1.1.1 50000 not-an-ip 22", ""), ("", ""),
+])
+def test_only_global_ssh_server_address_can_be_suggested(monkeypatch, connection, expected):
+    monkeypatch.setenv("SSH_CONNECTION", connection)
+    monkeypatch.setattr(remote, "_tencent_public_host", lambda: "")
+    assert remote._default_host() == expected
+
+
+@pytest.fixture
+def metadata(monkeypatch):
+    monkeypatch.setattr(remote.sys, "platform", "linux")
+    monkeypatch.setattr(Path, "read_text", lambda _: "Tencent Cloud\n")
+    response = Mock(status=200)
+    response.read.return_value = b"43.156.243.141\n"
+    connection = Mock()
+    connection.getresponse.return_value = response
+    factory = Mock(return_value=connection)
+    monkeypatch.setattr(remote.http.client, "HTTPConnection", factory)
+    return factory, connection, response
+
+
+def test_tencent_uses_only_fixed_public_address_field(metadata, monkeypatch):
+    factory, connection, response = metadata
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:8888")
+    assert remote._tencent_public_host() == "43.156.243.141"
+    factory.assert_called_once_with("169.254.0.23", timeout=1)
+    connection.request.assert_called_once_with("GET", "/latest/meta-data/public-ipv4",
+                                              headers={"Host": "metadata.tencentyun.com"})
+    response.read.assert_called_once_with(64)
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("vendor", ["Amazon EC2", "Google", "QEMU", "", "Tencent Cloud impostor"])
+def test_other_machines_do_not_probe_metadata(metadata, monkeypatch, vendor):
+    factory, _, _ = metadata
+    monkeypatch.setattr(Path, "read_text", lambda _: vendor)
+    assert remote._tencent_public_host() == ""
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+def test_non_linux_never_probes(metadata, monkeypatch, platform):
+    factory, _, _ = metadata
+    monkeypatch.setattr(remote.sys, "platform", platform)
+    assert remote._tencent_public_host() == ""
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize("error", [PermissionError(), FileNotFoundError(), UnicodeError()])
+def test_unreadable_machine_identity_falls_back(metadata, monkeypatch, error):
+    factory, _, _ = metadata
+    monkeypatch.setattr(Path, "read_text", Mock(side_effect=error))
+    assert remote._tencent_public_host() == ""
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize("value", [b"10.0.0.8", b"127.0.0.1", b"169.254.0.23", b"100.64.0.1",
+    b"0.0.0.0", b"224.0.0.1", b"255.255.255.255", b"::1", b"2606:4700::1111",
+    b"8.8.8.8\n1.1.1.1", b"host.example", b"", b"\xff", b"x" * 64,
+    b"8.8.8.8" + b" " * 57, b"{\"credentials\":\"never-used\"}"])
+def test_only_one_bounded_global_ipv4_is_accepted(metadata, value):
+    _, connection, response = metadata
+    response.read.return_value = value
+    assert remote._tencent_public_host() == ""
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("status", [301, 302, 401, 403, 404, 500])
+def test_redirects_and_errors_are_not_followed(metadata, status):
+    _, connection, response = metadata
+    response.status = status
+    assert remote._tencent_public_host() == ""
+    response.read.assert_not_called()
+    assert connection.request.call_count == 1
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), ConnectionRefusedError(), http.client.HTTPException()])
+def test_failed_lookup_falls_back_and_closes_connection(metadata, error):
+    _, connection, _ = metadata
+    connection.getresponse.side_effect = error
+    assert remote._tencent_public_host() == ""
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("ssh_connection", ["", "proxy 50000 10.0.0.8 22", "invalid",
+                                           "proxy 50000 224.0.0.1 22"])
+def test_cloud_console_without_public_ssh_address_uses_instance_metadata(metadata, monkeypatch, ssh_connection):
+    monkeypatch.setenv("SSH_CONNECTION", ssh_connection)
+    assert remote._default_host() == "43.156.243.141"
+
+
+def test_public_ssh_address_takes_precedence(metadata, monkeypatch):
+    factory, _, _ = metadata
+    monkeypatch.setenv("SSH_CONNECTION", "1.1.1.1 50000 8.8.8.8 22")
+    assert remote._default_host() == "8.8.8.8"
+    factory.assert_not_called()

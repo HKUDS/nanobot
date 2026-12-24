@@ -20,8 +20,8 @@ import {
   floatingItemFocusClassName,
   useFloatingListEnd,
 } from "@/components/ui/floating-surface";
-import { animate, LayoutGroup } from "motion/react";
-import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
+import { LayoutGroup } from "motion/react";
+import { MOTION_EASE } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -143,6 +143,7 @@ export function ModelPresetBadge({
   const [motionWidth, setMotionWidth] = useState<number | null>(null);
   const gestureRef = useRef<PresetGesture | null>(null);
   const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const escapeFocus = useOverlayEscapeFocus();
   const pickerRef = useRef<HTMLDivElement>(null);
   const listEnd = useFloatingListEnd();
@@ -186,9 +187,12 @@ export function ModelPresetBadge({
     defaultValue: "Switch model for this chat",
   });
 
-  const selectPreset = (name: string) => {
-    if (open) focusAfterClose.current = "composer";
-    else requestAnimationFrame(() => onRequestComposerFocus?.());
+  const selectPreset = (name: string, restoreComposerFocus = true) => {
+    if (open) {
+      if (restoreComposerFocus) focusAfterClose.current = "composer";
+    } else if (restoreComposerFocus) {
+      requestAnimationFrame(() => onRequestComposerFocus?.());
+    }
     setOpen(false);
     if (name !== activeName) onPresetChange?.(name);
   };
@@ -197,6 +201,24 @@ export function ModelPresetBadge({
     focusAfterClose.current = "management";
     setOpen(false);
     onManageModels?.();
+  };
+
+  const clearSuppressClick = () => {
+    if (suppressClickTimerRef.current !== null) {
+      clearTimeout(suppressClickTimerRef.current);
+      suppressClickTimerRef.current = null;
+    }
+    suppressClickRef.current = false;
+  };
+
+  const suppressNextClick = () => {
+    clearSuppressClick();
+    suppressClickRef.current = true;
+    // A synthesized click follows pointerup before the next task, but dragging off the pill can omit it.
+    suppressClickTimerRef.current = setTimeout(() => {
+      suppressClickTimerRef.current = null;
+      suppressClickRef.current = false;
+    }, 0);
   };
 
   const clearGesture = () => {
@@ -216,7 +238,10 @@ export function ModelPresetBadge({
       clearGesture();
       clearMotion();
     }
-    return clearGesture;
+    return () => {
+      clearGesture();
+      clearSuppressClick();
+    };
   }, [canSwitch]);
 
   useEffect(() => {
@@ -236,6 +261,7 @@ export function ModelPresetBadge({
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+    clearSuppressClick();
     if (!canSwitch || gestureRef.current || motion) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const gesture: PresetGesture = {
@@ -286,14 +312,15 @@ export function ModelPresetBadge({
       clearMotion();
       return;
     }
-    suppressClickRef.current = true;
+    suppressNextClick();
     const selected = presets[wrapIndex(gesture.baseIndex + gesture.step, presets.length)];
     setMotion((current) => current && { ...current, remainder: 0, settling: true });
     if (selected && selected.name !== activeName) selectPreset(selected.name);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (!canSwitch) return;
+    clearSuppressClick();
+    if (!canSwitch || open) return;
     const targetByKey: Record<string, number> = {
       ArrowUp: currentIndex - 1,
       ArrowDown: currentIndex + 1,
@@ -304,7 +331,7 @@ export function ModelPresetBadge({
     if (target === undefined) return;
     event.preventDefault();
     const next = presets[wrapIndex(target, presets.length)];
-    if (next?.name !== activeName) selectPreset(next.name);
+    if (next?.name !== activeName) selectPreset(next.name, false);
   };
 
   const pill = (
@@ -372,7 +399,7 @@ export function ModelPresetBadge({
             onKeyDown={handleKeyDown}
             onClickCapture={(event) => {
               if (!suppressClickRef.current) return;
-              suppressClickRef.current = false;
+              clearSuppressClick();
               event.preventDefault();
               event.stopPropagation();
             }}
@@ -449,7 +476,7 @@ export function ModelPresetBadge({
           } else escapeFocus.contentProps.onEscapeKeyDown();
         }}
         onCloseAutoFocus={(event) => {
-          // The old focus scope can finish after a new picker has mounted.
+          // The previous Radix focus scope can restore focus after a new picker mounts.
           if (pickerRef.current) {
             event.preventDefault();
             return;
@@ -465,7 +492,7 @@ export function ModelPresetBadge({
         onOpenAutoFocus={(event) => event.preventDefault()}
         className={cn(
           effort || showsSpeedControl ? optionsWidthClassName : pickerWidthClassName,
-          "inset-scrollbar flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto",
+          "flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto",
         )}
       >
         <LayoutGroup id={thinkingId}>
@@ -493,12 +520,34 @@ export function ModelPresetBadge({
                 const selected = preset.name === activeName;
                 return <PresetOption key={preset.name} preset={preset} label={preset.name || label}
                   selected={selected} effort={selected ? effort : null}
-                  onSelect={selected && effort?.editable ? () => setThinkingOpen(true) : selectPreset} />;
+                  onSelect={selected && effort?.editable
+                    ? () => setThinkingOpen(true)
+                    : selected && effort?.pending
+                      ? () => {}
+                      : selected && effort?.failed && effort.retry
+                        ? () => effort.retry?.()
+                        : selectPreset} />;
               })}
               <div ref={listEnd} aria-hidden="true" className="h-1" />
             </div>
           )}
         </LayoutGroup>
+        {!showThinking && effort?.failed && effort.retry && (
+          <div className="mt-1 flex shrink-0 items-center justify-between gap-2 border-t border-border/55 px-2.5 pt-1.5 text-xs text-destructive">
+            <span role="alert" className="min-w-0 truncate">{t("settings.models.catalogUnavailable")}</span>
+            <button
+              type="button"
+              onClick={effort.retry}
+              className={cn(
+                floatingItemClassName,
+                floatingItemFocusClassName,
+                "shrink-0 rounded-md px-2 py-1 text-xs font-medium text-foreground hover:bg-muted/70",
+              )}
+            >
+              {t("common.retry")}
+            </button>
+          </div>
+        )}
         {!showThinking && (onManageModels || showsSpeedControl) && (
           <div className="model-options-row mt-1 flex shrink-0 items-center border-t border-border/55 pt-1">
             {onManageModels && (
@@ -550,7 +599,6 @@ function PresetOption({
     const button = row.current;
     if (!selected || !button) return;
     button.focus();
-    // Positioning can shrink the list after autofocus on short screens.
     const frame = requestAnimationFrame(() => {
       if (document.activeElement === button) button.scrollIntoView?.({ block: "center" });
     });
@@ -563,6 +611,7 @@ function PresetOption({
       role="option"
       aria-label={label}
       aria-selected={selected}
+      aria-busy={effort?.pending || undefined}
       aria-haspopup={effort?.editable ? "menu" : undefined}
       aria-describedby={effort ? summaryId : undefined}
       onKeyDown={(event) => {
@@ -628,14 +677,16 @@ function PresetPill({
     prevLabelRef.current = label;
     if (prev === label || !motionAllowed || offset !== undefined || needsSetup) return;
     const node = labelRef.current;
-    if (!node) return;
-    const controls = animate(
-      node,
-      { opacity: [0, 1], filter: ["blur(2px)", "blur(0px)"] },
-      BLUR_MORPH_TRANSITION,
+    if (!node || typeof node.animate !== "function") return;
+    const animation = node.animate(
+      [
+        { opacity: 0, filter: "blur(2px)" },
+        { opacity: 1, filter: "blur(0px)" },
+      ],
+      { duration: 160, easing: `cubic-bezier(${MOTION_EASE.join(", ")})` },
     );
     return () => {
-      controls.stop();
+      animation.cancel();
     };
   }, [label, motionAllowed, needsSetup, offset]);
   const inferredProvider = needsSetup
@@ -647,7 +698,6 @@ function PresetPill({
     if (!node) return;
     const update = () => node.toggleAttribute("data-overflow", node.scrollWidth > node.clientWidth + 1);
     if (typeof ResizeObserver === "undefined") { update(); return; }
-    // The initial resize delivery already has layout. The fade changes paint only.
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();

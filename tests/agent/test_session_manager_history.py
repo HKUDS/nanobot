@@ -1,3 +1,14 @@
+import asyncio
+import json
+from collections.abc import Coroutine
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from agent.session_helpers import make_agent_loop
+from nanobot.providers.base import ProviderConversationState
 from nanobot.runtime_context import (
     RUNTIME_CONTEXT_HISTORY_META,
     RuntimeContextBlock,
@@ -6,10 +17,12 @@ from nanobot.runtime_context import (
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT
+from nanobot.utils.prompt_templates import render_template
+
+_ARCHIVE_PROMPT = render_template("agent/consolidator_archive.md", strip=True)
 
 
 def _assert_no_orphans(history: list[dict]) -> None:
-    """Assert every tool result in history has a matching assistant tool_call."""
     declared = {
         tc["id"]
         for m in history if m.get("role") == "assistant"
@@ -23,7 +36,6 @@ def _assert_no_orphans(history: list[dict]) -> None:
 
 
 def _tool_turn(prefix: str, idx: int) -> list[dict]:
-    """Helper: one assistant with 2 tool_calls + 2 tool results."""
     return [
         {
             "role": "assistant",
@@ -39,7 +51,6 @@ def _tool_turn(prefix: str, idx: int) -> list[dict]:
 
 
 def test_list_sessions_titles_and_previews(tmp_path):
-    # Metadata title is surfaced directly.
     title_dir = tmp_path / "title"
     title_dir.mkdir()
     manager = SessionManager(title_dir)
@@ -50,7 +61,6 @@ def test_list_sessions_titles_and_previews(tmp_path):
     assert rows[0]["key"] == "websocket:chat-title"
     assert rows[0]["title"] == "自动生成标题"
 
-    # Generated <think> titles are hidden while keeping the user preview.
     think_dir = tmp_path / "think"
     think_dir.mkdir()
     think_manager = SessionManager(think_dir)
@@ -63,7 +73,6 @@ def test_list_sessions_titles_and_previews(tmp_path):
     assert think_rows[0]["title"] == ""
     assert think_rows[0]["preview"] == "hello"
 
-    # User text preview is preferred over assistant replies.
     preview_dir = tmp_path / "preview"
     preview_dir.mkdir()
     preview_manager = SessionManager(preview_dir)
@@ -75,7 +84,6 @@ def test_list_sessions_titles_and_previews(tmp_path):
     assert preview_rows[0]["key"] == "websocket:chat-preview"
     assert preview_rows[0]["preview"] == "帮我总结一下 OpenAI 的最新硬件计划"
 
-    # Literal image markers in user messages are previewed as text.
     marker_dir = tmp_path / "image_marker"
     marker_dir.mkdir()
     marker_manager = SessionManager(marker_dir)
@@ -86,7 +94,6 @@ def test_list_sessions_titles_and_previews(tmp_path):
     marker_manager.save(marker_session)
     assert marker_manager.list_sessions()[0]["preview"] == marker
 
-    # Preview scanning is bounded so long assistant prefixes do not force a full sidebar scan.
     long_dir = tmp_path / "long_preview"
     long_dir.mkdir()
     long_manager = SessionManager(long_dir)
@@ -101,10 +108,8 @@ def test_list_sessions_titles_and_previews(tmp_path):
 
 
 def test_get_history_trims_orphan_tool_results_and_preserves_valid_pairs():
-    # Empty session returns empty history.
     assert Session(key="test:empty").get_history(max_messages=500) == []
 
-    # Plain messages without tool calls are trimmed normally.
     plain = Session(key="test:plain")
     for i in range(5):
         plain.messages.append({"role": "user", "content": f"q{i}"})
@@ -113,7 +118,6 @@ def test_get_history_trims_orphan_tool_results_and_preserves_valid_pairs():
     assert len(plain_history) == 6
     _assert_no_orphans(plain_history)
 
-    # Legitimate tool call/result pairs are preserved intact.
     positive = Session(key="test:positive")
     positive.messages.append({"role": "user", "content": "hello"})
     for i in range(5):
@@ -124,7 +128,6 @@ def test_get_history_trims_orphan_tool_results_and_preserves_valid_pairs():
     assert len([m["tool_call_id"] for m in pos_history if m.get("role") == "tool"]) == 10
     assert pos_history[0]["role"] == "user"
 
-    # Regression (PR 2075): window cutting tool calls drops orphan tool results.
     pr2075 = Session(key="telegram:test")
     pr2075.messages.append({"role": "user", "content": "old turn"})
     for i in range(20):
@@ -137,7 +140,6 @@ def test_get_history_trims_orphan_tool_results_and_preserves_valid_pairs():
     _assert_no_orphans(pr2075_history)
     assert pr2075_history[-1]["content"] == "new telegram question"
 
-    # Window cutting mid-tool-group strips the split group cleanly.
     mid_cut = Session(key="test:mid-cut")
     mid_cut.messages.append({"role": "user", "content": "setup"})
     mid_cut.messages.append({
@@ -157,7 +159,6 @@ def test_get_history_trims_orphan_tool_results_and_preserves_valid_pairs():
     _assert_no_orphans(mid_history)
     assert mid_history[0]["role"] == "user"
 
-    # Leading all-orphan tool messages are stripped up to the first user message.
     all_orphan = Session(key="test:all-orphan")
     all_orphan.messages.append({"role": "tool", "tool_call_id": "gone_1", "name": "x", "content": "ok"})
     all_orphan.messages.append({"role": "tool", "tool_call_id": "gone_2", "name": "y", "content": "ok"})
@@ -170,7 +171,6 @@ def test_get_history_trims_orphan_tool_results_and_preserves_valid_pairs():
 
 
 def test_get_history_respects_archive_boundaries():
-    # Orphan trim respects last_archived and only retains post-archive tool calls.
     consolidated = Session(key="test:consolidated")
     for i in range(10):
         consolidated.messages.append({"role": "user", "content": f"old {i}"})
@@ -184,7 +184,6 @@ def test_get_history_respects_archive_boundaries():
     _assert_no_orphans(cons_history)
     assert all(m.get("role") != "tool" or m["tool_call_id"].startswith("new_") for m in cons_history)
 
-    # Full archive replays nothing.
     fully_archived = Session(key="test:fully-archived")
     for i in range(10):
         fully_archived.messages.append({"role": "user", "content": f"u{i}"})
@@ -192,7 +191,6 @@ def test_get_history_respects_archive_boundaries():
     fully_archived.last_archived = len(fully_archived.messages)
     assert fully_archived.get_history(max_messages=100) == []
 
-    # Archived user+tool turns (short and long) stay out of replay.
     for key, tool_count, max_messages in (
         ("test:archived-tool-turn", 3, 100),
         ("test:long-archived-tool-turn", 50, 120),
@@ -213,14 +211,13 @@ def test_get_history_respects_archive_boundaries():
 
 
 def test_get_history_summary_checkpoint_and_hidden_messages(tmp_path):
-    # Persisted summary continuation marker is omitted after reload.
     manager = SessionManager(tmp_path)
     session = manager.get_or_create("cli:compacted")
     session.add_message("user", "finish the task")
     session.add_message("assistant", "done")
     session.commit_summary_checkpoint("The task is complete.")
     manager.save(session)
-    manager.invalidate(session.key)
+    manager.state.forget_transient(session.key)
 
     reloaded = manager.get_or_create(session.key)
     assert reloaded.messages[-1]["content"] == SUMMARY_CONTINUATION_TEXT
@@ -230,7 +227,6 @@ def test_get_history_summary_checkpoint_and_hidden_messages(tmp_path):
     reloaded.add_message("user", "hi")
     assert reloaded.get_history() == [{"role": "user", "content": "hi"}]
 
-    # Real user continuation text and hidden subagent_result messages are kept.
     followups = Session(key="cli:followups")
     followups.add_message("user", SUMMARY_CONTINUATION_TEXT)
     followups.add_message(
@@ -245,7 +241,6 @@ def test_get_history_summary_checkpoint_and_hidden_messages(tmp_path):
 
 
 def test_get_history_preserves_reasoning_and_strips_timestamps():
-    # Assistant reasoning_content and thinking_blocks survive replay.
     reasoning = Session(key="test:reasoning")
     reasoning.messages.append({"role": "user", "content": "hi"})
     reasoning.messages.append({
@@ -268,7 +263,6 @@ def test_get_history_preserves_reasoning_and_strips_timestamps():
         },
     ]
 
-    # Persisted user/assistant timestamps remain on stored messages but are not injected into replay.
     regular = Session(key="test:timestamps")
     regular.messages.append({
         "role": "user",
@@ -288,7 +282,6 @@ def test_get_history_preserves_reasoning_and_strips_timestamps():
         {"role": "assistant", "content": "记下来了"},
     ]
 
-    # Proactive channel delivery timestamps are also kept out of replay content.
     proactive = Session(key="test:proactive-timestamps")
     proactive.messages.append({
         "role": "assistant",
@@ -309,7 +302,6 @@ def test_get_history_preserves_reasoning_and_strips_timestamps():
         {"role": "user", "content": "好"},
     ]
 
-    # Tool result timestamps are not injected into tool result content.
     tool_ts = Session(key="test:tool-timestamps")
     tool_ts.messages.append({"role": "user", "content": "run tool"})
     tool_ts.messages.extend(_tool_turn("ts", 0))
@@ -320,12 +312,10 @@ def test_get_history_preserves_reasoning_and_strips_timestamps():
 
 
 def test_get_history_media_and_assistant_text_handling():
-    # User text with media metadata replays as plain text.
     user_media = Session(key="test:media")
     user_media.add_message("user", "look", media=["/m/pic.png"])
     assert user_media.get_history() == [{"role": "user", "content": "look"}]
 
-    # Missing image attachment snapshot is replaced with unavailable placeholder.
     missing_img = Session(key="test:missing-image")
     missing_img.add_message("user", [
         {"type": "image_attachment", "id": "a" * 64},
@@ -336,7 +326,6 @@ def test_get_history_media_and_assistant_text_handling():
         {"type": "text", "text": "look"},
     ]
 
-    # Media metadata on structured and string assistant rows is ignored in replay.
     structured_asst = Session(key="test:defensive")
     structured_asst.messages.append({
         "role": "assistant",
@@ -355,7 +344,6 @@ def test_get_history_media_and_assistant_text_handling():
     })
     assert string_asst.get_history(max_messages=500) == [{"role": "assistant", "content": "来了 🎨"}]
 
-    # Assistant text containing tool-like examples or image markers is preserved verbatim.
     verbatim = Session(key="test:assistant-example")
     draft = 'message("欢迎加入")'
     image_marker = "[image: /tmp/example.png]"
@@ -379,7 +367,6 @@ def test_get_history_media_and_assistant_text_handling():
 
 
 def test_get_history_cli_app_breadcrumbs_and_runtime_context():
-    # Legacy cli_apps attachment synthesizes breadcrumb for model history, omitted for public history.
     legacy = Session(key="test:cli-app")
     legacy.messages.append({
         "role": "user",
@@ -402,7 +389,6 @@ def test_get_history_cli_app_breadcrumbs_and_runtime_context():
         "content": "please use @drawio",
     }]
 
-    # Persisted cli_apps runtime context is not duplicated and is stripped in public history.
     content, marker = append_runtime_context(
         "please use @drawio",
         [RuntimeContextBlock(
@@ -429,7 +415,6 @@ def test_get_history_cli_app_breadcrumbs_and_runtime_context():
 
 
 def test_get_history_respects_max_tokens_and_recovers_user_turn(monkeypatch):
-    # Standard max_tokens slice keeps only the trailing turns within budget.
     cap_session = Session(key="test:token-cap")
     cap_session.messages.extend([
         {"role": "user", "content": "u1"},
@@ -448,7 +433,6 @@ def test_get_history_respects_max_tokens_and_recovers_user_turn(monkeypatch):
         history = cap_session.get_history(max_messages=500, max_tokens=120)
         assert [m["content"] for m in history] == ["u3", "a3"]
 
-    # When budget would yield an assistant-only slice, recover the preceding user message.
     recover_session = Session(key="test:assistant-only-slice")
     recover_session.messages.extend([
         {"role": "user", "content": "u1"},
@@ -467,7 +451,6 @@ def test_get_history_respects_max_tokens_and_recovers_user_turn(monkeypatch):
 
 
 def test_get_history_extend_to_user_window_boundaries():
-    # Extending to user pulls in the owning user message across tool turns and commands.
     long_recent = Session(key="test:history-extend-to-user")
     long_recent.messages.append({"role": "user", "content": "old"})
     long_recent.messages.append({"role": "assistant", "content": "old answer"})
@@ -485,7 +468,6 @@ def test_get_history_extend_to_user_window_boundaries():
     assert extended[-1]["content"] == "done"
     _assert_no_orphans(extended)
 
-    # When a newer user turn already starts inside the window, do not pull in older turns.
     newer_user = Session(key="test:history-extend-newer-user")
     newer_user.messages.append({"role": "user", "content": "old"})
     newer_user.messages.append({"role": "assistant", "content": "old answer"})
@@ -501,10 +483,10 @@ def test_get_history_extend_to_user_window_boundaries():
     _assert_no_orphans(newer_history)
 
 
-def test_fork_session_prefix_metadata_and_validation(tmp_path):
+@pytest.mark.asyncio
+async def test_fork_session_prefix_metadata_and_validation(tmp_path):
     from nanobot.goal.runtime import GOAL_GENERATION_VOLATILE_KEYS
 
-    # Prefix copy preserves non-volatile metadata, strips title/volatile goal keys, and saves.
     prefix_dir = tmp_path / "prefix"
     prefix_dir.mkdir()
     manager = SessionManager(prefix_dir)
@@ -522,7 +504,10 @@ def test_fork_session_prefix_metadata_and_validation(tmp_path):
     source.add_message("user", "round3 must not appear")
     manager.save(source)
 
-    forked = manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
+    try:
+        forked = await manager.state.fork("websocket:source", "websocket:fork", 1)
+    finally:
+        await manager.state.aclose()
     assert forked is not None
     assert [m["content"] for m in forked.messages] == ["round1", "answer1"]
     assert forked.metadata["webui"] is True
@@ -535,7 +520,6 @@ def test_fork_session_prefix_metadata_and_validation(tmp_path):
     saved = manager.read_session_file("websocket:fork")
     assert [m["content"] for m in saved["messages"]] == ["round1", "answer1"]
 
-    # Boundary validation: negative, missing source, out-of-range return None; index == count succeeds.
     bounds_dir = tmp_path / "bounds"
     bounds_dir.mkdir()
     bounds_manager = SessionManager(bounds_dir)
@@ -544,17 +528,20 @@ def test_fork_session_prefix_metadata_and_validation(tmp_path):
     single.add_message("assistant", "answer1")
     bounds_manager.save(single)
 
-    assert bounds_manager.fork_session_before_user_index("websocket:source", "websocket:x", -1) is None
-    assert bounds_manager.fork_session_before_user_index("websocket:missing", "websocket:x", 0) is None
-    assert bounds_manager.fork_session_before_user_index("websocket:source", "websocket:x", 2) is None
+    try:
+        assert await bounds_manager.state.fork("websocket:source", "websocket:x", -1) is None
+        assert await bounds_manager.state.fork("websocket:missing", "websocket:x", 0) is None
+        assert await bounds_manager.state.fork("websocket:source", "websocket:x", 2) is None
 
-    full_fork = bounds_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
+        full_fork = await bounds_manager.state.fork("websocket:source", "websocket:fork", 1)
+    finally:
+        await bounds_manager.state.aclose()
     assert full_fork is not None
     assert [m["content"] for m in full_fork.messages] == ["round1", "answer1"]
 
 
-def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
-    # Forking strips persisted runtime context while retaining cli_apps attachment breadcrumbs.
+@pytest.mark.asyncio
+async def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     ctx_dir = tmp_path / "runtime_context"
     ctx_dir.mkdir()
     ctx_manager = SessionManager(ctx_dir)
@@ -575,7 +562,10 @@ def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     ctx_source.add_message("assistant", "answer1")
     ctx_manager.save(ctx_source)
 
-    ctx_forked = ctx_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
+    try:
+        ctx_forked = await ctx_manager.state.fork("websocket:source", "websocket:fork", 1)
+    finally:
+        await ctx_manager.state.aclose()
     assert ctx_forked is not None
     assert ctx_forked.messages[0]["content"] == "round1"
     assert RUNTIME_CONTEXT_HISTORY_META not in ctx_forked.messages[0]
@@ -584,7 +574,6 @@ def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     assert "CLI App Attachment: @drawio" in model_content
     assert "host-only goal guidance" not in model_content
 
-    # User index ignores hidden summary checkpoint anchors and preserves summary after archive boundary.
     anchor_dir = tmp_path / "hidden_anchor"
     anchor_dir.mkdir()
     anchor_manager = SessionManager(anchor_dir)
@@ -602,7 +591,10 @@ def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     anchor_source.metadata["_last_summary"] = {"text": "round1 and round2"}
     anchor_manager.save(anchor_source)
 
-    anchor_forked = anchor_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 2)
+    try:
+        anchor_forked = await anchor_manager.state.fork("websocket:source", "websocket:fork", 2)
+    finally:
+        await anchor_manager.state.aclose()
     assert anchor_forked is not None
     assert [message["content"] for message in anchor_forked.messages] == [
         "round1",
@@ -614,7 +606,6 @@ def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     assert anchor_forked.last_archived == 3
     assert anchor_forked.metadata["_last_summary"]["text"] == "round1 and round2"
 
-    # Forking inside an archived prefix resets last_archived and drops stale _last_summary.
     inside_dir = tmp_path / "inside_archive"
     inside_dir.mkdir()
     inside_manager = SessionManager(inside_dir)
@@ -629,8 +620,294 @@ def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     inside_source.metadata["_last_summary"] = {"text": "round2 fork me and answer2"}
     inside_manager.save(inside_source)
 
-    inside_forked = inside_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
+    try:
+        inside_forked = await inside_manager.state.fork("websocket:source", "websocket:fork", 1)
+    finally:
+        await inside_manager.state.aclose()
     assert inside_forked is not None
     assert [m["content"] for m in inside_forked.messages] == ["round1", "answer1"]
     assert inside_forked.last_archived == 0
     assert "_last_summary" not in inside_forked.metadata
+
+
+def test_provider_state_round_trips_in_private_record_only(tmp_path: Path):
+    mgr = SessionManager(tmp_path)
+    secret = "encrypted-reasoning-blob"
+    session = Session(
+        key="test:provider-state",
+        provider_state=ProviderConversationState(
+            kind="openai_responses",
+            provider="openai:https://api.openai.com/v1",
+            model="gpt-5.6",
+            version=1,
+            payload={
+                "items": [
+                    {
+                        "type": "reasoning",
+                        "encrypted_content": secret,
+                    }
+                ]
+            },
+            pending_messages=[{"role": "user", "content": "continue"}],
+        ),
+    )
+    session.add_message("user", "hello")
+    mgr.save(session)
+
+    mgr.state.forget_transient(session.key)
+    loaded = mgr.get_or_create(session.key)
+    assert loaded.provider_state is not None
+    assert loaded.provider_state.to_private_record() == session.provider_state.to_private_record()
+
+    public_payload = mgr.read_session_file(session.key)
+    assert public_payload is not None
+    assert public_payload["messages"] == [session.messages[0]]
+    assert secret not in json.dumps(public_payload)
+    assert secret not in json.dumps(mgr.list_sessions())
+
+
+def test_provider_state_does_not_consume_list_preview_budget(tmp_path: Path):
+    mgr = SessionManager(tmp_path)
+    session = Session(
+        key="test:provider-state-preview",
+        provider_state=ProviderConversationState(
+            kind="openai_responses",
+            provider="openai:test",
+            model="test-model",
+            version=1,
+            payload={"items": [{"encrypted_content": "x" * 200}]},
+        ),
+    )
+    session.add_message("user", "visible preview")
+    mgr.save(session)
+
+    assert mgr.list_sessions()[0]["preview"] == "visible preview"
+
+
+@pytest.mark.asyncio
+async def test_clear_and_fork_discard_provider_state(tmp_path: Path):
+    mgr = SessionManager(tmp_path)
+    state = ProviderConversationState(
+        kind="openai_responses",
+        provider="openai:test",
+        model="gpt-5.6",
+        version=1,
+        payload={"items": []},
+    )
+    source = Session(key="test:state-source", provider_state=state)
+    source.add_message("user", "hello")
+    mgr.save(source)
+
+    try:
+        fork = await mgr.state.fork(source.key, "test:state-fork", 1)
+    finally:
+        await mgr.state.aclose()
+    assert fork is not None
+    assert fork.provider_state is None
+
+    source.clear()
+    assert source.provider_state is None
+
+
+def test_distinct_keys_roundtrip_independently(tmp_path):
+    manager = SessionManager(tmp_path)
+    keys = ("telegram:a_b", "telegram:a:b", "telegram:a/b", "telegram:你好")
+    for key in keys:
+        session = Session(key=key)
+        session.add_message("user", key)
+        manager.save(session)
+    assert len(manager.list_sessions()) == len(keys)
+    for key in keys:
+        assert manager.read_session_file(key)["messages"][0]["content"] == key
+    manager._store.delete(keys[0])
+    assert manager.read_session_snapshot(keys[1]) is not None
+
+
+def _seed_read_session(workspace: Path, key: str = "telegram:abc") -> SessionManager:
+    sm = SessionManager(workspace)
+    session = Session(key=key)
+    session.add_message("user", "hello")
+    session.add_message("assistant", "hi back")
+    sm.save(session)
+    return sm
+
+
+def test_read_session_file_metadata_cache_and_missing(tmp_path: Path) -> None:
+    sm = _seed_read_session(tmp_path, "telegram:abc")
+    data = sm.read_session_file("telegram:abc")
+    assert data is not None
+    assert data["key"] == "telegram:abc"
+    assert isinstance(data["messages"], list)
+    assert [m["role"] for m in data["messages"]] == ["user", "assistant"]
+    assert data["created_at"]
+    assert data["updated_at"]
+
+    sm.state.forget_transient("telegram:abc")
+    assert sm.state.peek_header("telegram:abc") is None
+    sm.read_session_file("telegram:abc")
+    assert sm.state.peek_header("telegram:abc") is None
+
+    assert sm.read_session_file("nope:none") is None
+
+
+class TestNewCommandArchival:
+    @staticmethod
+    def _make_loop(tmp_path: Path, *, context_window_tokens: int = 1):
+        from nanobot.bus.queue import MessageBus
+        from nanobot.providers.base import GenerationSettings, LLMResponse
+
+        bus = MessageBus()
+        provider = MagicMock(aclose=AsyncMock())
+        provider.get_default_model.return_value = "test-model"
+        provider.estimate_prompt_tokens.return_value = (10_000, "test")
+        provider.generation = GenerationSettings(max_tokens=100)
+        loop = make_agent_loop(
+            bus=bus,
+            provider=provider,
+            workspace=tmp_path,
+            model="test-model",
+            context_window_tokens=context_window_tokens,
+        )
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(
+            return_value=LLMResponse(content="ok", tool_calls=[])
+        )
+        loop.tools.get_definitions = MagicMock(return_value=[])
+        return loop
+
+    @pytest.mark.asyncio
+    async def test_new_clears_session_immediately_even_if_archive_fails(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        from nanobot.bus.events import InboundMessage
+
+        loop = self._make_loop(tmp_path)
+        session = loop.sessions.get_or_create("cli:test")
+        for i in range(5):
+            session.add_message("user", f"msg{i}")
+            session.add_message("assistant", f"resp{i}")
+        loop.sessions.save(session)
+
+        call_count = 0
+        expected_runtime = loop.llm_runtime()
+
+        async def _failing_summarize(session, *, archive_end, runtime) -> None:
+            nonlocal call_count
+            assert runtime is expected_runtime
+            assert session.key == "cli:test"
+            assert archive_end == len(session.messages)
+            call_count += 1
+
+        loop.consolidator.archive_session = _failing_summarize  # type: ignore[method-assign]
+
+        new_msg = InboundMessage(channel="cli", sender_id="user", chat_id="test", content="/new")
+        response = await loop._process_message(new_msg, runtime=expected_runtime)
+
+        assert response is not None
+        assert response.event.outcome == "session_reset"
+
+        session_after = loop.sessions.get_or_create("cli:test")
+        assert len(session_after.messages) == 0
+
+        await loop.aclose()
+        assert call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_new_reuses_replay_prefix_and_archives_only_unarchived_messages(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        from nanobot.bus.events import InboundMessage
+
+        loop = self._make_loop(tmp_path, context_window_tokens=128_000)
+        session = loop.sessions.get_or_create("cli:test")
+        for i in range(5):
+            session.add_message("user", f"msg{i}")
+            session.add_message("assistant", f"resp{i}")
+        session.last_archived = len(session.messages) - 2
+        ordinary_history = session.get_history()
+        assert [message["content"] for message in ordinary_history] == [
+            "msg4",
+            "resp4",
+        ]
+        loop.sessions.save(session)
+
+        expected_runtime = loop.llm_runtime()
+        scheduled: list[Coroutine[Any, Any, object]] = []
+        loop.schedule_background = scheduled.append  # type: ignore[method-assign]
+
+        new_msg = InboundMessage(channel="cli", sender_id="user", chat_id="test", content="/new")
+        response = await loop._process_message(new_msg, runtime=expected_runtime)
+
+        assert response is not None
+        assert response.event.parts[0]["key"] == "new.done"
+
+        assert len(scheduled) == 1
+        await scheduled[0]
+        await loop.aclose()
+        sent = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.call_args.kwargs["messages"]
+        assert sent[1:-1] == ordinary_history
+        assert sent[-1]["content"] == _ARCHIVE_PROMPT
+
+    @pytest.mark.asyncio
+    async def test_new_clears_session_and_responds(self, tmp_path: Path) -> None:
+        from nanobot.bus.events import InboundMessage
+
+        loop = self._make_loop(tmp_path)
+        session = loop.sessions.get_or_create("cli:test")
+        for i in range(3):
+            session.add_message("user", f"msg{i}")
+            session.add_message("assistant", f"resp{i}")
+        loop.sessions.save(session)
+        expected_runtime = loop.llm_runtime()
+
+        async def _ok_summarize(session, *, archive_end, runtime) -> str:
+            assert runtime is expected_runtime
+            assert session.key == "cli:test"
+            assert archive_end == len(session.messages)
+            return "Summary."
+
+        loop.consolidator.archive_session = _ok_summarize  # type: ignore[method-assign]
+
+        new_msg = InboundMessage(channel="cli", sender_id="user", chat_id="test", content="/new")
+        try:
+            response = await loop._process_message(new_msg, runtime=expected_runtime)
+
+            assert response is not None
+            assert response.event.parts[0]["key"] == "new.done"
+            assert loop.sessions.get_or_create("cli:test").messages == []
+        finally:
+            await loop.aclose()
+
+    @pytest.mark.asyncio
+    async def test_aclose_drains_background_tasks(self, tmp_path: Path) -> None:
+        from nanobot.bus.events import InboundMessage
+
+        loop = self._make_loop(tmp_path)
+        session = loop.sessions.get_or_create("cli:test")
+        for i in range(3):
+            session.add_message("user", f"msg{i}")
+            session.add_message("assistant", f"resp{i}")
+        loop.sessions.save(session)
+
+        archived = asyncio.Event()
+        release_archive = asyncio.Event()
+        expected_runtime = loop.llm_runtime()
+
+        async def _slow_summarize(session, *, archive_end, runtime) -> str:
+            assert runtime is expected_runtime
+            assert session.key == "cli:test"
+            assert archive_end == len(session.messages)
+            await release_archive.wait()
+            archived.set()
+            return "Summary."
+
+        loop.consolidator.archive_session = _slow_summarize  # type: ignore[method-assign]
+
+        new_msg = InboundMessage(channel="cli", sender_id="user", chat_id="test", content="/new")
+        await loop._process_message(new_msg, runtime=expected_runtime)
+
+        assert not archived.is_set()
+        release_archive.set()
+        await loop.aclose()
+        assert archived.is_set()

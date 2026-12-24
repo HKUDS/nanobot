@@ -7,15 +7,15 @@ import pytest
 
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
-from nanobot.gateway import archive_maintenance
+from nanobot.bus.runtime_events import RuntimeEventContext, TurnRunStatusChanged
+from nanobot.gateway import archive_maintenance, idle_vocabulary
 from nanobot.runtime_admission import RuntimeBusyError
 from nanobot.session.manager import SessionManager
 from nanobot.session.state import SessionState
+from nanobot.utils import token_encoding
 
 
 class WorkerTicks:
-    """Let the worker run exactly one scheduled action, then park it again."""
-
     def __init__(self):
         self.parked = asyncio.Event()
         self.tick = asyncio.Queue()
@@ -44,7 +44,7 @@ async def test_restart_finds_archives_after_undo_grace_and_waits_for_idle(tmp_pa
     finally:
         await original.aclose()
 
-    state = open_sessions()  # No archive event is delivered to this process.
+    state = open_sessions()
     after_archive = datetime.now()
     now = after_archive + timedelta(seconds=10)
     later_cutoff = (after_archive + timedelta(hours=1)).isoformat()
@@ -69,12 +69,12 @@ async def test_restart_finds_archives_after_undo_grace_and_waits_for_idle(tmp_pa
         await state.set_archived(keys[-1:], False)
 
         now = after_archive + timedelta(hours=2)
-        await ticks.advance()  # Discover old archives. A turn arrives before packing begins.
+        await ticks.advance()
         await bus.publish_inbound(InboundMessage('websocket', 'user', 'first', 'continue'))
         await ticks.advance()
         assert set(await state.archive_candidates(later_cutoff)) == set(keys[:2])
         await bus.consume_inbound()
-        with bus.admission.activity():  # Queued work has now become an active turn.
+        with bus.admission.activity():
             await ticks.advance()
             assert set(await state.archive_candidates(later_cutoff)) == set(keys[:2])
 
@@ -122,7 +122,7 @@ async def test_inflight_unit_leaves_foreground_capacity_free_and_drains_on_stop(
         assert await asyncio.to_thread(started.wait, 3)
         with pytest.raises(RuntimeBusyError), bus.admission.pause_if_idle(lambda: False):
             pytest.fail('update must not interrupt in-flight storage work')
-        assert not await state.compress_archived(key, cutoff)  # No parallel maintenance units.
+        assert not await state.compress_archived(key, cutoff)
         await asyncio.wait_for(state.set_archived([key], False), 1)
         assert await asyncio.wait_for(state.archived_keys(), 1) == []
 
@@ -134,7 +134,7 @@ async def test_inflight_unit_leaves_foreground_capacity_free_and_drains_on_stop(
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(worker, 3)
         await asyncio.wait_for(closing, 3)
-        assert packed == [False]  # Recheck saw the unarchive; no stale unit committed.
+        assert packed == [False]
     finally:
         release.set()
         worker.cancel()
@@ -166,3 +166,47 @@ async def test_maintenance_yields_to_an_already_admitted_sidebar_read(tmp_path):
     finally:
         release.set()
         await state.aclose()
+
+
+@pytest.mark.parametrize(('compact_minutes', 'ttl'), [(2, 180), (0, 960)])
+async def test_gateway_expires_vocabulary_after_last_turn_and_idle_archive(monkeypatch, compact_minutes, ttl):
+    bus = MessageBus()
+    now = 0
+    busy = False
+    ticks = asyncio.Queue()
+    checked = asyncio.Event()
+
+    async def tick(_seconds):
+        nonlocal now
+        checked.set()
+        now = await ticks.get()
+
+    async def advance(to):
+        checked.clear()
+        ticks.put_nowait(to)
+        await asyncio.wait_for(checked.wait(), 2)
+
+    monkeypatch.setattr(idle_vocabulary, 'monotonic', lambda: now)
+    monkeypatch.setattr(idle_vocabulary, 'sleep', tick)
+    monkeypatch.setattr(token_encoding, '_encoding', object())
+    watcher = asyncio.create_task(idle_vocabulary.watch_idle_vocabulary(
+        bus, lambda: compact_minutes, lambda: bus.admission.pause_if_idle(lambda: busy),
+    ))
+    try:
+        await checked.wait()
+        await advance(ttl - 1)
+        assert token_encoding.token_encoding_loaded()
+        await bus.publish(TurnRunStatusChanged(RuntimeEventContext('cli', 'other', 'cli:other'), 'idle'))
+        await advance(ttl)
+        assert token_encoding.token_encoding_loaded()
+        busy = True
+        await advance(2 * ttl)
+        assert token_encoding.token_encoding_loaded()
+        busy = False
+        await advance(2 * ttl + 60)
+        assert not token_encoding.token_encoding_loaded()
+        assert not bus.admission.paused
+    finally:
+        watcher.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await watcher

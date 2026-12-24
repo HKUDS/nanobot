@@ -28,7 +28,7 @@ export interface TuiCommand {
   action: TuiCommandAction
 }
 
-export type CommandChoice =
+type CommandChoice =
   | { source: "gateway"; command: SlashCommand }
   | { source: "tui"; command: TuiCommand }
 

@@ -31,7 +31,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-const client = {} as NanobotClient;
+let client = {} as NanobotClient;
 
 function MarketplaceTestView(props: Omit<ComponentProps<typeof SkillsMarketplace>, "query" | "provider">) {
   const [query, setQuery] = useState("");
@@ -55,7 +55,6 @@ function marketplace(token: string) {
 
 describe("useSkills", () => {
   it("handles catalog loading/retry/filtering and composer $ discovery on open", async () => {
-    // 1. Shows loading, retries failed first read, preserves empty catalog during refresh
     {
       let rejectInitial!: (error: Error) => void;
       let resolveRetry!: (value: Awaited<ReturnType<typeof fetchSkills>>) => void;
@@ -107,7 +106,6 @@ describe("useSkills", () => {
       cleanup();
     }
 
-    // 2. Discovers skills added after page load when opening the $ menu, not on each keystroke
     {
       const installed = {
         name: "simple-pr-review",
@@ -152,7 +150,6 @@ describe("useSkills", () => {
   it("coalesces refreshes, preserves state on failure, respects unmount, and ignores stale responses", async () => {
     const getToken = () => "tok";
 
-    // 1. Coalesces opens during an older fetch into one trailing refresh
     {
       let resolveSkills!: (value: Awaited<ReturnType<typeof fetchSkills>>) => void;
       const installed = {
@@ -176,7 +173,6 @@ describe("useSkills", () => {
       await act(async () => {
         resolveSkills({ skills: [] });
       });
-      // The old response was captured before installation; it cannot satisfy the new opens.
       expect(fetchSkills).toHaveBeenCalledTimes(2);
       expect(result.current.skills).toEqual([installed]);
 
@@ -186,7 +182,6 @@ describe("useSkills", () => {
       cleanup();
     }
 
-    // 2. Keeps existing skills on refresh failure and retries on the next open
     {
       const installed = {
         name: "simple-pr-review",
@@ -217,7 +212,6 @@ describe("useSkills", () => {
       cleanup();
     }
 
-    // 3. Does not start a queued refresh after unmount (success and failure)
     for (const fails of [false, true]) {
       let settle!: () => void;
       vi.mocked(fetchSkills).mockReset().mockImplementationOnce(
@@ -239,7 +233,6 @@ describe("useSkills", () => {
       cleanup();
     }
 
-    // 4. Does not let an older request overwrite a newer skill event (success and failure)
     for (const fails of [false, true]) {
       let settle!: () => void;
       vi.mocked(fetchSkills).mockReset().mockImplementationOnce(
@@ -276,6 +269,7 @@ describe("useSkills", () => {
 
 describe("SkillsMarketplace", () => {
   function resetMarketplaceMocks() {
+    client = {} as NanobotClient;
     vi.mocked(fetchMarketplaceSkillTrends).mockReset().mockResolvedValue({ trends: {} });
     vi.mocked(installMarketplaceSkill).mockReset();
     vi.mocked(fetchTrendingMarketplaceSkills).mockReset().mockResolvedValue({
@@ -310,8 +304,28 @@ describe("SkillsMarketplace", () => {
     install_supported: true, metric: "installs_total",
   });
 
+  it("reuses the marketplace ranking and trends only for the same client", async () => {
+    const skill = originSkill("example/skills", "available");
+    vi.mocked(fetchTrendingMarketplaceSkills).mockResolvedValueOnce({
+      period: "mixed", provider: "all", install_supported: true, skills: [skill],
+    });
+    const first = render(marketplace("tok"));
+    await act(async () => {});
+    first.unmount();
+    const second = render(marketplace("tok"));
+    expect(screen.getByRole("button", { name: "Install agent-browser" })).toBeVisible();
+    await act(async () => {});
+    expect(fetchTrendingMarketplaceSkills).toHaveBeenCalledOnce();
+    expect(fetchMarketplaceSkillTrends).toHaveBeenCalledOnce();
+    second.unmount();
+    client = {} as NanobotClient;
+    render(marketplace("tok"));
+    expect(screen.getByRole("status", { name: "Loading skills" })).toBeVisible();
+    await act(async () => {});
+    expect(fetchTrendingMarketplaceSkills).toHaveBeenCalledTimes(2);
+  });
+
   it("distinguishes source identities, refreshes after installation, and keeps conflict errors visible", async () => {
-    // 1. Source matches, conflicts, and unconfirmed legacy hosts
     {
       vi.mocked(fetchTrendingMarketplaceSkills).mockResolvedValue({
         period: "mixed", provider: "all", install_supported: true,
@@ -341,7 +355,6 @@ describe("SkillsMarketplace", () => {
       resetMarketplaceMocks();
     }
 
-    // 2. Refreshes server identity after installation instead of marking every same-name result
     {
       const response = (installed: boolean) => ({
         period: "mixed" as const, provider: "all" as const, install_supported: true,
@@ -364,7 +377,6 @@ describe("SkillsMarketplace", () => {
       resetMarketplaceMocks();
     }
 
-    // 3. Keeps a localized conflict error visible after refreshing a stale search result
     {
       vi.mocked(searchMarketplaceSkills).mockResolvedValue({
         query: "browser", provider: "all", install_supported: true,
@@ -383,7 +395,6 @@ describe("SkillsMarketplace", () => {
   });
 
   it("shows discovery skeletons, keeps loaded search results, and stays stable across auth token rotation", async () => {
-    // 1. Discovery skeletons while trending or first search is pending, keeping loaded search results
     {
       const skill = {
         id: "skillhub:react-testing", skill_id: "react-testing", name: "React Testing",
@@ -434,7 +445,6 @@ describe("SkillsMarketplace", () => {
       resetMarketplaceMocks();
     }
 
-    // 2. Keeps loaded marketplace data stable when the auth token rotates
     {
       const { rerender } = render(marketplace("tok-old"));
 
@@ -467,6 +477,118 @@ describe("SkillsMarketplace", () => {
       });
       expect(searchMarketplaceSkills).toHaveBeenCalledTimes(2);
       expect(searchMarketplaceSkills).toHaveBeenLastCalledWith("tok-new", "Vue");
+    }
+  });
+
+  it("supports 1-char CJK marketplace queries and keeps trending results mounted while refreshing after install", async () => {
+    const skill = originSkill("vercel-labs/agent-browser", "available");
+    let resolveRefresh!: (value: Awaited<ReturnType<typeof fetchTrendingMarketplaceSkills>>) => void;
+    vi.mocked(fetchTrendingMarketplaceSkills)
+      .mockResolvedValueOnce({ period: "mixed", provider: "all", install_supported: true, skills: [skill] })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve; }));
+    vi.mocked(installMarketplaceSkill).mockResolvedValue({
+      skills: [],
+      last_action: { name: "agent-browser", installed: true, already_installed: false },
+    });
+
+    render(marketplace("tok"));
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Install agent-browser" })).toBeInTheDocument();
+
+    const input = screen.getByRole("textbox", { name: "Search skills" });
+    fireEvent.change(input, { target: { value: "a" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(searchMarketplaceSkills).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "猫" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(searchMarketplaceSkills).toHaveBeenCalledWith("tok", "猫");
+
+    fireEvent.change(input, { target: { value: "" } });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Install agent-browser" }));
+    fireEvent.click(screen.getByRole("button", { name: "Install skill" }));
+    await act(async () => {});
+    expect(screen.queryByRole("status", { name: "Loading skills" })).not.toBeInTheDocument();
+    expect(screen.getByText("agent-browser")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveRefresh({
+        period: "mixed",
+        provider: "all",
+        install_supported: true,
+        skills: [originSkill("vercel-labs/agent-browser", "installed")],
+      });
+    });
+    expect(screen.getByRole("button", { name: "Installed agent-browser" })).toBeInTheDocument();
+  });
+
+  it("keeps Needs setup visible on mobile, retries failed detail loads, reports clipboard errors, and preserves errors when closing detail drawer", async () => {
+    const skill = {
+      name: "gh-helper",
+      description: "GitHub helper",
+      source: "workspace",
+      available: false,
+      enabled: true,
+    };
+    const detailPayload = {
+      ...skill,
+      raw_markdown: "Use gh CLI.",
+      requirements: { bins: ["gh"], env: [], missing_bins: ["gh"], missing_env: [] },
+      install_options: [{ id: "brew", label: "Homebrew", command: "brew install gh" }],
+    };
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => detailPayload } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+
+    let rejectToggle!: (reason: Error) => void;
+    const toggleClient = {
+      requestMutation: vi.fn(() => new Promise((_resolve, reject) => { rejectToggle = reject; })),
+    } as unknown as NanobotClient;
+
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Clipboard denied"));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+
+    try {
+      render(
+        <ClientProvider client={toggleClient} token="tok">
+          <SkillsCatalogSettings skills={[skill]} />
+        </ClientProvider>,
+      );
+
+      const badge = screen.getByText("Needs setup");
+      expect(badge.className).not.toContain("hidden");
+
+      fireEvent.click(screen.getByRole("button", { name: "Open details for gh-helper" }));
+      await act(async () => {});
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not load skill details.");
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await act(async () => {});
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByText("Skill instructions")).toBeInTheDocument();
+
+      const copyButton = screen.getByRole("button", { name: "Copy command" });
+      fireEvent.click(copyButton);
+      await act(async () => {});
+      expect(writeText).toHaveBeenCalledWith("brew install gh");
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      fireEvent.click(copyButton);
+      await act(async () => {});
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not copy command.");
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+      fireEvent.click(screen.getByRole("switch", { name: "Disable gh-helper" }));
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      await act(async () => { rejectToggle(new Error("Toggle failed")); });
+      expect(screen.getByRole("alert")).toHaveTextContent("Toggle failed");
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+      vi.unstubAllGlobals();
     }
   });
 });

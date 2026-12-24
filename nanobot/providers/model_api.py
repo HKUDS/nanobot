@@ -11,7 +11,6 @@ ProviderAPI = Literal[
 
 
 def is_direct_openai_base(api_base: str | None) -> bool:
-    """Return whether the endpoint matches the direct OpenAI routing rule."""
     if not api_base:
         return True
     normalized = api_base.strip().lower().rstrip("/")
@@ -50,22 +49,12 @@ def hosted_web_search_enabled(extra_body: dict[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class ModelAPICapabilities:
-    """APIs declared for one model, including its preferred request surface."""
-
     supported_apis: tuple[RequestAPI, ...] = ("chat_completions",)
     preferred_api: RequestAPI = "chat_completions"
 
 
 @dataclass(frozen=True)
 class ResponsesCapabilities:
-    """Provider capabilities for the shared OpenAI Responses execution path.
-
-    ``reasoning_replay`` selects whether multi-turn reasoning is retained as
-    encrypted server content, plaintext local history, or not requested.
-    ``endpoint_models`` limits automatic model rules to named API bases;
-    ``models`` applies those rules regardless of the configured endpoint.
-    """
-
     models: tuple[str, ...] = ()
     model_prefixes: tuple[str, ...] = ()
     route_reasoning: bool = False
@@ -77,7 +66,6 @@ class ResponsesCapabilities:
     endpoint_models: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     def request_extra_body(self, extra_body: dict[str, Any] | None) -> dict[str, Any]:
-        """Omit hosted search settings when the endpoint ignores that tool type."""
         body = dict(extra_body or {})
         tools = body.get("tools")
         if not self.supports_hosted_web_search and isinstance(tools, list):
@@ -87,7 +75,6 @@ class ResponsesCapabilities:
         return body
 
     def matches_model(self, model: str, *, api_base: str | None = None) -> bool:
-        """Match curated models, restricting endpoint defaults when a base is supplied."""
         model_name = model.lower()
         wire_name = model_name.rsplit("/", 1)[-1]
         supported_models = self.models + tuple(
@@ -106,7 +93,6 @@ class ResponsesCapabilities:
         self, model: str, reasoning_effort: str | None = None,
         *, api_base: str | None = None,
     ) -> ModelAPICapabilities:
-        """Resolve the provider's curated API defaults for one model."""
         if not self.matches_model(model, api_base=api_base) and not (
             self.route_reasoning and reasoning_effort and reasoning_effort.lower() != "none"
         ):
@@ -125,7 +111,6 @@ class ResponsesCapabilities:
         default_api_base: str = "",
         extra_body: dict[str, Any] | None = None,
     ) -> ModelAPICapabilities:
-        """Apply endpoint, reasoning, and hosted-tool rules to automatic selection."""
         if (
             self.supports_hosted_web_search
             and hosted_web_search_enabled(extra_body or {})

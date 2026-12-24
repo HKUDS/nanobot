@@ -1,6 +1,6 @@
 import "./file-diff.css";
 
-import { Suspense, lazy, type ReactNode } from "react";
+import { Component, Suspense, lazy, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { RenderableFileDiff, RenderableFileDiffLine } from "@/lib/file-diff";
@@ -13,21 +13,60 @@ export interface DiffSyntaxHighlightProps {
   lineLimit: number;
 }
 
-const LazyDiffSyntaxHighlight = lazy(async () => {
-  const renderer = await import("./PierreFileDiff");
-  await renderer.prepareDiffRenderer();
-  return { default: renderer.PierreFileDiff };
-});
+function loadDiffSyntaxHighlight() {
+  return import("./PierreFileDiff").then(async (renderer) => {
+    await renderer.prepareDiffRenderer();
+    return { default: renderer.PierreFileDiff };
+  });
+}
+
+let LazyDiffSyntaxHighlight = lazy(loadDiffSyntaxHighlight);
+
+function resetLazyDiffSyntaxHighlight() {
+  LazyDiffSyntaxHighlight = lazy(loadDiffSyntaxHighlight);
+}
+
+class DiffSyntaxHighlightBoundary extends Component<{
+  text: string;
+  language: string;
+  fallback: ReactNode;
+  children: ReactNode;
+}, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error) {
+    resetLazyDiffSyntaxHighlight();
+    console.warn("Diff syntax highlighting failed.", error);
+  }
+
+  componentDidUpdate(previous: Readonly<{ text: string; language: string }>) {
+    if (this.state.failed && (previous.text !== this.props.text || previous.language !== this.props.language)) {
+      this.setState({ failed: false });
+    }
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 
 export function DiffSyntaxHighlight(props: DiffSyntaxHighlightProps) {
+  const fallback = <PlainDiffLines diff={props.diff} lineLimit={props.lineLimit} />;
+  const LazyRenderer = LazyDiffSyntaxHighlight;
   return (
-    <Suspense fallback={<PlainDiffLines diff={props.diff} lineLimit={props.lineLimit} />}>
-      <LazyDiffSyntaxHighlight {...props} />
-    </Suspense>
+    <DiffSyntaxHighlightBoundary text={props.text} language={props.language} fallback={fallback}>
+      <Suspense fallback={fallback}>
+        <LazyRenderer {...props} />
+      </Suspense>
+    </DiffSyntaxHighlightBoundary>
   );
 }
 
-export function DiffHunkGap({ lineCount }: { lineCount: number }) {
+function DiffHunkGap({ lineCount }: { lineCount: number }) {
   const { t } = useTranslation();
   return (
     <div className="nanobot-diff-gap flex items-center gap-2 bg-muted/35 px-2 text-[11px] text-muted-foreground" data-testid="file-edit-diff-hunk-gap">
@@ -39,7 +78,7 @@ export function DiffHunkGap({ lineCount }: { lineCount: number }) {
 
 export function PlainDiffLines({ diff, lineLimit }: { diff: RenderableFileDiff; lineLimit: number }) {
   let remaining = lineLimit;
-  return <div data-testid="plain-diff-hunk">{diff.hunks.map((hunk, index) => {
+  return <div data-testid="plain-diff-hunk" className="max-w-full overflow-x-auto">{diff.hunks.map((hunk, index) => {
     const lines = hunk.lines.slice(0, Math.max(0, remaining));
     remaining -= lines.length;
     if (lines.length === 0) return null;

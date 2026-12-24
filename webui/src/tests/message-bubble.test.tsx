@@ -6,6 +6,7 @@ import { preloadMarkdownText } from "@/components/MarkdownText";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { ToastProvider } from "@/components/ui/toast";
 import { setAppLanguage } from "@/i18n";
+import { focusWithTab } from "./focus-with-tab";
 import { parseWebuiThreadPayload } from "@/lib/api";
 import * as clipboard from "@/lib/clipboard";
 import { formatMessageEndTime } from "@/lib/format-time";
@@ -251,23 +252,32 @@ describe("MessageBubble", () => {
       ],
     };
     const { container, rerender } = render(<ThreadMessages messages={[message]} isStreaming />);
-    expect(screen.getByText("grok")).toBeVisible();
+    const streamingBadge = screen.getByRole("button", { name: /fallback model.*grok/i });
+    expect(streamingBadge).toBeVisible();
+    expect(streamingBadge).not.toHaveTextContent("grok");
     expect(screen.queryByText("codex")).not.toBeInTheDocument();
     expect(screen.queryByText("grok-4.5")).not.toBeInTheDocument();
     expect(container.querySelector("img")).toHaveAttribute("alt", "");
     fireEvent.error(container.querySelector("img")!);
-    expect(screen.getByText("grok")).toBeVisible();
+    expect(streamingBadge).toBeVisible();
     rerender(<ThreadMessages messages={[{ ...message, isStreaming: false }]} />);
     const actions = screen.getByRole("button", { name: "Copy" }).parentElement!;
-    expect(within(actions).getByRole("button", { name: /fallback model.*grok/i })).toHaveTextContent("grok");
-    expect(screen.getAllByText("grok")).toHaveLength(1);
+    const sideBadge = within(actions).getByRole("button", { name: /fallback model.*grok/i });
+    expect(sideBadge).toBeVisible();
+    expect(sideBadge).not.toHaveTextContent("grok");
+    expect(screen.getAllByRole("button", { name: /fallback model.*grok/i })).toHaveLength(1);
     rerender(<ThreadMessages messages={[{ ...message, isStreaming: false, responseSources: undefined }]} />);
-    expect(screen.queryByText("grok")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /fallback model/i })).not.toBeInTheDocument();
+
+    render(<MessageBlockMenuActions sheet message={{ ...message, isStreaming: false }} />);
+    expect(screen.getByRole("button", { name: /fallback model.*grok/i })).toHaveTextContent("grok");
+    cleanup();
   });
 
   it("keeps untimed source details accessible and explains fallback badges on focus and click", async () => {
     for (const entry of [
-      { name: "Review schedule", detail: "trigger", source: { kind: "cron", label: "Review schedule" } as const, responseSources: undefined },
+      { name: "Review schedule", icon: "scheduled-automation", source: { kind: "cron", label: "Review schedule" } as const, responseSources: undefined },
+      { name: "Release monitor", icon: "trigger", source: { kind: "local_trigger", label: "Release monitor" } as const, responseSources: undefined },
       {
         name: "This reply switched to a fallback model, answered by grok.", detail: "grok", source: undefined,
         responseSources: [{ provider: "xai", model: "grok-4.5", preset: "grok", fallback: true }],
@@ -275,7 +285,10 @@ describe("MessageBubble", () => {
     ]) {
       render(<MessageBlockMenuActions message={{ id: "untimed", role: "assistant", content: "Reply", createdAt: 0, source: entry.source, responseSources: entry.responseSources }} />);
       if (entry.source) {
-        fireEvent.focus(screen.getByText(entry.detail));
+        const indicator = screen.getByRole("img", { name: entry.name });
+        expect(indicator.querySelector(`svg[data-icon="${entry.icon}"]`)).toBeInTheDocument();
+        expect(indicator).toHaveTextContent("");
+        focusWithTab(indicator);
         expect(await screen.findByRole("tooltip")).toHaveTextContent(entry.name);
       } else {
         fireEvent.click(screen.getByRole("button", { name: entry.name }));
@@ -291,7 +304,7 @@ describe("MessageBubble", () => {
       responseSources: [{ provider: "xai", model: "grok", preset: "grok", fallback: true }],
     }} />);
     const trigger = screen.getByRole("button", { name: description });
-    fireEvent.focus(trigger);
+    focusWithTab(trigger);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(description);
     fireEvent.blur(trigger);
     fireEvent.click(trigger);
@@ -494,11 +507,20 @@ describe("MessageBubble", () => {
     expect(screen.getByText("hello")).not.toHaveClass("ring-destructive/30");
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 
-    fireEvent.focus(failedStatus);
+    focusWithTab(failedStatus);
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip).toHaveTextContent("Message too large");
     expect(tooltip).toHaveTextContent("The server rejected your last message because it exceeded the size limit.");
     expect(screen.getByRole("alert")).toHaveClass("sr-only");
+
+    fireEvent.click(failedStatus);
+    const dialog = await screen.findByRole("dialog", { name: "Message too large" });
+    expect(dialog).toHaveTextContent("Message too large");
+    expect(dialog).toHaveTextContent("The server rejected your last message because it exceeded the size limit.");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Message too large" })).not.toBeInTheDocument());
   });
 
   it("highlights slash commands, shell prefixes, and skill references while leaving invalid tokens plain", () => {
@@ -844,17 +866,26 @@ describe("MessageBubble", () => {
     expect(replayedTime).toHaveTextContent(formatMessageEndTime(createdAt));
     cleanup();
 
-    render(
-      <MessageBlockMenuActions sheet message={{
-        id: "a-cron", role: "assistant", content: "Time to drink water.",
-        source: { kind: "cron", label: "drink water" }, completedAt, createdAt: completedAt - 1_000,
-      }} />,
-    );
-    const cronTime = screen.getByRole("time");
-    const automation = screen.getByText("trigger drink water");
-    expect(cronTime).toHaveTextContent(formatMessageEndTime(completedAt));
-    expect(cronTime.compareDocumentPosition(automation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    cleanup();
+    for (const [kind, label, icon] of [
+      ["cron", "drink water", "scheduled-automation"],
+      ["local_trigger", "Release monitor", "trigger"],
+      ["trigger", "Deploy hook", "trigger"],
+    ] as const) {
+      render(
+        <MessageBlockMenuActions sheet message={{
+          id: `a-${kind}`, role: "assistant", content: "Automated update.",
+          source: { kind, label }, completedAt, createdAt: completedAt - 1_000,
+        }} />,
+      );
+      const cronTime = screen.getByRole("time");
+      const automation = screen.getByText(label).closest<HTMLElement>("[data-automation-trigger]")!;
+      expect(automation).toHaveTextContent(label);
+      expect(automation).not.toHaveTextContent(/\btrigger\b/i);
+      expect(automation.querySelector(`svg[data-icon="${icon}"]`)).toBeInTheDocument();
+      expect(cronTime).toHaveTextContent(formatMessageEndTime(completedAt));
+      expect(cronTime.compareDocumentPosition(automation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      cleanup();
+    }
 
     render(
       <MessageBlockMenuActions sheet message={{

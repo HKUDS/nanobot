@@ -36,7 +36,6 @@ class LinearWebhookError(ValueError):
 
 class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
-    # server_close() must join request writers, not only stop accepting sockets.
     daemon_threads = False
 
 

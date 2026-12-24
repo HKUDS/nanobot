@@ -15,11 +15,12 @@ from nanobot.security.workspace_access import (
 )
 
 if TYPE_CHECKING:
+    from nanobot.agent.model_runtime import ModelRuntimeResolver
     from nanobot.agent.tools.context import RequestContext
     from nanobot.agent.tools.shell import ExecToolConfig
     from nanobot.agent.tools.web import WebToolsConfig
     from nanobot.config.live_settings import SettingsStore
-    from nanobot.config.schema import ModelPresetConfig
+    from nanobot.config.schema import ModelPresetConfig, ToolsConfig
 
 
 RUNTIME_SNAPSHOT_KEYS = frozenset({
@@ -40,8 +41,6 @@ RUNTIME_SNAPSHOT_KEYS = frozenset({
 
 @dataclass(frozen=True, slots=True)
 class RuntimeSnapshot:
-    """Detached, allowlisted values available to self-inspection."""
-
     model: str
     model_preset: str | None
     model_presets: dict[str, dict[str, object]]
@@ -56,7 +55,6 @@ class RuntimeSnapshot:
     workspace_sandbox: dict[str, object]
 
     def as_mapping(self) -> Mapping[str, object]:
-        """Return only the public runtime fields."""
         values: dict[str, object] = {
             "model": self.model,
             "model_preset": self.model_preset,
@@ -77,32 +75,12 @@ class RuntimeSnapshot:
 
 @runtime_checkable
 class RuntimeControl(Protocol):
-    """The read-only runtime capability exposed to the inspection tool."""
-
     def snapshot(self) -> RuntimeSnapshot: ...
 
 
 class _RuntimeControlTarget(Protocol):
-    """Narrow structural dependency required by ``AgentRuntimeControl``."""
-
     settings_store: SettingsStore
-    exec_config: ExecToolConfig
     restrict_to_workspace: bool
-
-    @property
-    def web_config(self) -> WebToolsConfig: ...
-
-    @property
-    def model(self) -> str: ...
-
-    @property
-    def model_preset(self) -> str | None: ...
-
-    @property
-    def model_presets(self) -> Mapping[str, ModelPresetConfig]: ...
-
-    @property
-    def context_window_tokens(self) -> int: ...
 
     @property
     def workspace(self) -> Path: ...
@@ -112,17 +90,23 @@ class _RuntimeControlTarget(Protocol):
 
 
 class AgentRuntimeControl:
-    """Allowlisted adapter from agent-loop state to ``RuntimeControl``."""
-
-    def __init__(self, target: _RuntimeControlTarget) -> None:
+    def __init__(
+        self,
+        target: _RuntimeControlTarget,
+        *,
+        runtime_resolver: ModelRuntimeResolver,
+        tools_config: ToolsConfig,
+    ) -> None:
         self.__target = target
+        self.__runtime_resolver = runtime_resolver
+        self.__tools_config = tools_config
 
     def _workspace_sandbox(self, scope: WorkspaceScope | None = None) -> WorkspaceSandboxStatus:
         target = self.__target
         workspace = current_tool_workspace(
             target.workspace,
             restrict_to_workspace=target.restrict_to_workspace,
-            sandbox_restricts_workspace=bool(target.exec_config.sandbox),
+            sandbox_restricts_workspace=bool(self.__tools_config.exec.sandbox),
             scope=scope,
         )
         assert workspace.project_path is not None
@@ -132,15 +116,13 @@ class AgentRuntimeControl:
         )
 
     async def workspace_context(self, request: RequestContext) -> RuntimeContextBlock:
-        """Append current access facts without changing the reusable prompt prefix."""
         status = self._workspace_sandbox(request.workspace_scope)
-        # A valid directory can contain newlines or prompt delimiters. Keep it data.
         root = json.dumps(status.workspace_root, ensure_ascii=False)
         root = root.replace("[", "\\u005b").replace("]", "\\u005d")
         lines = [f"Current project (JSON path): {root}"]
         if status.restrict_to_workspace:
             lines.append("File access: project and tool-specific allowed paths only.")
-        if self.__target.exec_config.sandbox:
+        if self.__tools_config.exec.sandbox:
             lines.append(
                 "Shell sandbox configured; extra binds do not grant file-tool access."
             )
@@ -149,18 +131,19 @@ class AgentRuntimeControl:
     def snapshot(self) -> RuntimeSnapshot:
         target = self.__target
         settings = target.settings_store.current
+        runtime = self.__runtime_resolver.runtime
         return RuntimeSnapshot(
-            model=target.model,
-            model_preset=target.model_preset,
-            model_presets=_snapshot_model_presets(target.model_presets),
+            model=runtime.model,
+            model_preset=self.__runtime_resolver.model_preset,
+            model_presets=_snapshot_model_presets(self.__runtime_resolver.model_presets),
             max_iterations=settings.max_tool_iterations,
-            context_window_tokens=target.context_window_tokens,
+            context_window_tokens=runtime.context_window_tokens,
             workspace=target.workspace,
             provider_retry_mode=settings.provider_retry_mode,
             max_tool_result_chars=settings.max_tool_result_chars,
             tool_names=list(target.tool_names),
-            web_config=_snapshot_web_config(target.web_config),
-            exec_config=_snapshot_exec_config(target.exec_config),
+            web_config=_snapshot_web_config(self.__tools_config.web),
+            exec_config=_snapshot_exec_config(self.__tools_config.exec),
             workspace_sandbox=self._workspace_sandbox().as_dict(),
         )
 

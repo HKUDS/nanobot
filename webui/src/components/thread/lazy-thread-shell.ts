@@ -1,13 +1,18 @@
-import { lazy } from "react";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { LazyThreadConversationViewport } from "./lazy-thread-viewport";
 
-const loadThreadShell = () => import("./ThreadShell");
+export const LazyThreadShell = lazyWithPreload(() =>
+  import("./ThreadShell").then(({ ThreadShell }) => ({ default: ThreadShell })),
+);
 
-export const LazyThreadShell = lazy(() => loadThreadShell().then(({ ThreadShell }) => ({ default: ThreadShell })));
+export function preloadThreadShell(): Promise<void> {
+  return LazyThreadShell.preload().then(() => undefined, () => undefined);
+}
 
-export function preloadThreadShell() {
-  void loadThreadShell().catch(() => {});
+export function preloadThreadViewport(): Promise<void> {
+  return LazyThreadConversationViewport.preload().then(() => undefined, () => undefined);
 }
 
 export function preloadThreadShellOnIntent() {
-  if (!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) preloadThreadShell();
+  if (!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) void preloadThreadShell();
 }

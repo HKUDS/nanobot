@@ -27,28 +27,39 @@ const AlertDialogOverlay = React.forwardRef<
 ));
 AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName;
 
-const AlertDialogContent = React.forwardRef<
+const AlertDialogPositionedContent = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
 >(({ className, ...props }, ref) => {
   const surfaceRef = useOverlaySurfaceRef("dialog", ref);
   return (
-    <AlertDialogPortal>
-      <AlertDialogOverlay />
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <AlertDialogOverlay forceMount>
+      <div
+        className="fixed inset-x-0 bottom-auto top-[var(--app-viewport-top,0px)] z-50 flex h-[var(--app-viewport-height,100%)] items-start justify-center overflow-y-auto overscroll-contain p-4"
+      >
         <AlertDialogPrimitive.Content
           ref={surfaceRef}
           className={cn(
             modalSurfaceClassName,
-            "grid w-full max-w-lg origin-center gap-4 rounded-modal p-6 duration-200 motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+            "my-auto grid w-full max-w-lg origin-center gap-4 rounded-modal p-6 duration-200 motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
             className,
           )}
           {...props}
         />
       </div>
-    </AlertDialogPortal>
+    </AlertDialogOverlay>
   );
 });
+AlertDialogPositionedContent.displayName = "AlertDialogPositionedContent";
+
+const AlertDialogContent = React.forwardRef<
+  React.ElementRef<typeof AlertDialogPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
+>(({ className, ...props }, ref) => (
+  <AlertDialogPortal>
+    <AlertDialogPositionedContent ref={ref} className={className} {...props} />
+  </AlertDialogPortal>
+));
 AlertDialogContent.displayName = AlertDialogPrimitive.Content.displayName;
 
 const AlertDialogHeader = ({
@@ -56,7 +67,7 @@ const AlertDialogHeader = ({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("flex flex-col space-y-2 text-center sm:text-left", className)}
+    className={cn("flex flex-col space-y-2 text-center sm:text-start", className)}
     {...props}
   />
 );

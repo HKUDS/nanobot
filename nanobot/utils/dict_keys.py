@@ -14,7 +14,6 @@ def get_camel_snake(
     snake: str,
     default: Any = None,
 ) -> Any:
-    """Prefer camelCase store keys, fall back to snake_case (asdict / hand-edits)."""
     if camel in data:
         return data[camel]
     return data.get(snake, default)
@@ -25,7 +24,6 @@ def store_value(data: dict[str, Any], name: str, default: Any = None) -> Any:
 
 
 def store_fields(record: object, *names: str) -> dict[str, Any]:
-    """Project named model fields without transforming caller-owned metadata."""
     return {_store_key(name): getattr(record, name) for name in names}
 
 

@@ -1,0 +1,93 @@
+{
+  "setup": {
+    "docsLabel": "Otwórz instrukcję konfiguracji Matrix",
+    "officialLabel": "Otwórz listę klientów Matrix",
+    "fields": {
+      "homeserver": {
+        "label": "Serwer macierzysty",
+        "placeholder": "https://matrix.org"
+      },
+      "userId": {
+        "label": "Identyfikator użytkownika",
+        "placeholder": "@nanobot:matrix.org"
+      },
+      "password": {
+        "label": "Hasło",
+        "placeholder": "••••••"
+      },
+      "accessToken": {
+        "label": "Token dostępu",
+        "placeholder": "Wpisz token dostępu"
+      },
+      "deviceId": {
+        "label": "Identyfikator urządzenia",
+        "placeholder": "Wymagany przy użyciu tokenu dostępu"
+      },
+      "groupPolicy": {
+        "label": "Zasady w grupach",
+        "choices": {
+          "mention": "Tylko wzmianki",
+          "open": "Wszystkie wiadomości",
+          "allowlist": "Lista dozwolonych",
+          "listen": "Nasłuchuj (odpowiadaj tylko na wzmianki)"
+        }
+      },
+      "groupPolicyOverrides": {
+        "label": "Wyjątki od zasad dla poszczególnych pokoi (JSON)"
+      },
+      "allowFrom": {
+        "label": "Dozwoleni użytkownicy"
+      },
+      "e2eeEnabled": {
+        "label": "Szyfrowanie end-to-end",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "sasVerification": {
+        "label": "Weryfikacja SAS",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "syncStopGraceSeconds": {
+        "label": "Czas oczekiwania na zatrzymanie synchronizacji (sekundy)"
+      },
+      "maxMediaBytes": {
+        "label": "Maksymalny rozmiar multimediów (bajty)"
+      },
+      "maxConcurrentMediaDownloads": {
+        "label": "Liczba równoległych pobrań"
+      },
+      "groupAllowFrom": {
+        "label": "Dozwolone grupy"
+      },
+      "allowRoomMentions": {
+        "label": "Wzmianki o całym pokoju",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "replyToMessage": {
+        "label": "Cytuj wiadomości w odpowiedziach",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "streaming": {
+        "label": "Przesyłanie strumieniowe",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "useProxy": {
+        "label": "Używaj serwera proxy"
+      }
+    }
+  }
+}

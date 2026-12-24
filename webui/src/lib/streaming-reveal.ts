@@ -9,21 +9,13 @@
 export type StreamRevealUnit = "letter" | "word" | "phrase";
 
 export const STREAM_REVEAL_DEFAULTS = {
-  /** Default reveal speed in characters per second. */
   speedCps: 110,
-  /** Backlog target window in seconds (text stays ~0.4 s behind arrival). */
   backlogWindowSec: 0.4,
-  /** Floor rate factor relative to speedCps when backlog is small. */
   minSpeedFactor: 0.4,
-  /** Exponential smoothing speed for rate adjustments (1/s). */
   rateSmoothing: 5,
-  /** Catch-up window after stream ends so remaining text finishes within ~0.3 s. */
   finishWindowSec: 0.3,
-  /** Total Blur-in fade duration in milliseconds (matches CSS keyframes). */
   blurInDurationMs: 400,
-  /** Reduced-motion fade duration in milliseconds (no blur or movement). */
   reducedMotionDurationMs: 150,
-  /** Initial mount text length below which a brand-new first chunk still blurs in. */
   initialBlurMaxChars: 80,
 } as const;
 
@@ -31,7 +23,6 @@ interface RevealUnit {
   start: number;
   end: number;
   text: string;
-  /** False for a trailing word/phrase fragment whose boundary has not arrived. */
   complete: boolean;
 }
 
@@ -79,14 +70,6 @@ function isCjkSegment(segment: string): boolean {
   return CJK_CHAR_RE.test(segment);
 }
 
-/**
- * Split text into display units:
- * - `letter`: one grapheme cluster at a time.
- * - `word`: Latin/numeric words up to trailing space; CJK reveals per character
- *   with closing punctuation kept attached.
- * - `phrase`: groups units up to a real phrase-ending punctuation mark (skipping
- *   numbers, identifiers, and URLs) or newline.
- */
 export function splitRevealUnits(text: string, unit: StreamRevealUnit): RevealUnit[] {
   if (!text) return [];
   const graphemes = splitGraphemes(text);
@@ -230,9 +213,6 @@ export function createPaceState(initialRevealed: number, speedCps: number = STRE
   };
 }
 
-/**
- * Advance the pacing state by one animation frame (`dtSec`).
- */
 export function stepPaceState(
   state: PaceState,
   source: string,
@@ -261,7 +241,6 @@ export function stepPaceState(
     : Math.max(state.rate, remaining / STREAM_REVEAL_DEFAULTS.finishWindowSec);
   const estimatedStep = Math.ceil(estimatedRate * dtSec + state.carry) + 16;
 
-  // Bound the slice fed into Intl.Segmenter so large bursts stay O(step) instead of O(backlog).
   let sliceLen = remaining;
   let revealableEnd = totalLength;
   if (unit === "letter") {
@@ -269,7 +248,6 @@ export function stepPaceState(
   } else if (unit === "word") {
     sliceLen = Math.min(remaining, Math.max(128, estimatedStep * 2 + 48));
     if (streaming && sliceLen < remaining) {
-      // Only a trailing incomplete word at the end of `source` (<= 24 chars) is held back.
       const tailEnd = source.slice(Math.max(state.revealed, totalLength - 32));
       const endWords = splitRevealUnits(tailEnd, "word");
       const lastWord = endWords[endWords.length - 1];
@@ -342,44 +320,125 @@ const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/;
 const TABLE_ROW_RE = /^[ \t]*\|.*\|[ \t]*$/;
 const TABLE_SEP_RE = /^[ \t]*\|?([ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/;
 
-/**
- * Stabilize in-progress Markdown before passing to `remend` / `Streamdown`:
- * 1. Hide an unclosed code fence until its opening line and first code characters arrive.
- * 2. Hide an incomplete GFM table header until the separator row is complete.
- * 3. Hide dangling half-written inline markers at the very end (`*`, `**`, `` ` ``, `~~`, `$$`, `\[`).
- */
+interface OpenFenceState {
+  char: "`" | "~";
+  len: number;
+  lineStart: number;
+  bodyStart: number;
+}
+
+let stabilizeFenceCache: {
+  source: string;
+  completedOffset: number;
+  openFence: OpenFenceState | null;
+} = {
+  source: "",
+  completedOffset: 0,
+  openFence: null,
+};
+
+function isClosingFenceLine(
+  source: string,
+  start: number,
+  end: number,
+  char: "`" | "~",
+  minLen: number,
+): boolean {
+  let pos = start;
+  let indent = 0;
+  while (pos < end && indent < 3 && (source.charCodeAt(pos) === 32 || source.charCodeAt(pos) === 9)) {
+    pos += 1;
+    indent += 1;
+  }
+  const fenceCode = char.charCodeAt(0);
+  let count = 0;
+  while (pos < end && source.charCodeAt(pos) === fenceCode) {
+    pos += 1;
+    count += 1;
+  }
+  if (count < minLen) return false;
+  while (pos < end) {
+    const code = source.charCodeAt(pos);
+    if (code !== 32 && code !== 9) return false;
+    pos += 1;
+  }
+  return true;
+}
+
+function advanceFenceLine(
+  source: string,
+  lineStart: number,
+  lineEnd: number,
+  hasTrailingNewline: boolean,
+  openFence: OpenFenceState | null,
+): OpenFenceState | null {
+  if (!openFence) {
+    const line = source.slice(lineStart, lineEnd);
+    const match = FENCE_OPEN_RE.exec(line);
+    if (match && !(match[1][0] === "`" && match[2].includes("`"))) {
+      return {
+        char: match[1][0] as "`" | "~",
+        len: match[1].length,
+        lineStart,
+        bodyStart: hasTrailingNewline ? lineEnd + 1 : -1,
+      };
+    }
+    return null;
+  }
+  return isClosingFenceLine(source, lineStart, lineEnd, openFence.char, openFence.len)
+    ? null
+    : openFence;
+}
+
+function matchesCachedPrefix(source: string, reference: string, length: number): boolean {
+  if (length <= 0 || source.length < length || reference.length < length) return false;
+  if (source.charCodeAt(length - 1) !== reference.charCodeAt(length - 1)) return false;
+  if (source.charCodeAt(0) !== reference.charCodeAt(0)) return false;
+  return source.startsWith(reference.slice(0, length));
+}
+
 export function stabilizeStreamingMarkdown(source: string, streaming: boolean): string {
   if (!streaming || !source) return source;
 
-  const lines = source.split("\n");
-  let openFence: { char: "`" | "~"; len: number; lineIndex: number } | null = null;
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (!openFence) {
-      const match = FENCE_OPEN_RE.exec(line);
-      if (match && !(match[1][0] === "`" && match[2].includes("`"))) {
-        openFence = { char: match[1][0] as "`" | "~", len: match[1].length, lineIndex: i };
-      }
-    } else if (new RegExp(`^[ \\t]{0,3}${openFence.char}{${openFence.len},}[ \\t]*$`).test(line)) {
-      openFence = null;
-    }
+  let scanStart = 0;
+  let openFence: OpenFenceState | null = null;
+  if (matchesCachedPrefix(source, stabilizeFenceCache.source, stabilizeFenceCache.completedOffset)) {
+    scanStart = stabilizeFenceCache.completedOffset;
+    openFence = stabilizeFenceCache.openFence ? { ...stabilizeFenceCache.openFence } : null;
   }
 
-  if (openFence) {
-    const body = lines.slice(openFence.lineIndex + 1).join("\n");
-    if (lines.length < openFence.lineIndex + 2 || body.trim().length === 0) {
-      return lines.slice(0, openFence.lineIndex).join("\n").trimEnd();
+  let pos = scanStart;
+  while (pos < source.length) {
+    const nl = source.indexOf("\n", pos);
+    if (nl < 0) break;
+    openFence = advanceFenceLine(source, pos, nl, true, openFence);
+    pos = nl + 1;
+  }
+
+  stabilizeFenceCache = {
+    source,
+    completedOffset: pos,
+    openFence: openFence ? { ...openFence } : null,
+  };
+
+  const finalFence = advanceFenceLine(source, pos, source.length, false, openFence);
+
+  if (finalFence) {
+    if (finalFence.bodyStart < 0 || source.slice(finalFence.bodyStart).trim().length === 0) {
+      return source.slice(0, finalFence.lineStart > 0 ? finalFence.lineStart - 1 : 0).trimEnd();
     }
     return source;
   }
 
-  const lastIdx = lines.length - 1;
-  const lastLine = lines[lastIdx];
-  const prevLine = lastIdx >= 1 ? lines[lastIdx - 1] : "";
-  const prevPrevLine = lastIdx >= 2 ? lines[lastIdx - 2] : "";
+  const lastNewline = pos - 1;
+  const lastLine = source.slice(pos);
+  const prevNewline = lastNewline >= 0 ? source.lastIndexOf("\n", lastNewline - 1) : -1;
+  const prevLine = lastNewline >= 0 ? source.slice(prevNewline + 1, lastNewline) : "";
+  const prevPrevNewline = prevNewline >= 0 ? source.lastIndexOf("\n", prevNewline - 1) : -1;
+  const prevPrevLine = prevNewline >= 0 ? source.slice(prevPrevNewline + 1, prevNewline) : "";
 
   if (/^[ \t]*\|/.test(lastLine) && !TABLE_ROW_RE.test(prevLine) && !TABLE_SEP_RE.test(prevLine)) {
-    return lines.slice(0, lastIdx).join("\n").trimEnd();
+    return lastNewline >= 0 ? source.slice(0, lastNewline).trimEnd() : "";
   }
   if (
     TABLE_ROW_RE.test(prevLine)
@@ -387,7 +446,7 @@ export function stabilizeStreamingMarkdown(source: string, streaming: boolean): 
     && !TABLE_SEP_RE.test(prevPrevLine)
     && /^[ \t]*\|?[\s:|-]*$/.test(lastLine)
   ) {
-    return lines.slice(0, lastIdx - 1).join("\n").trimEnd();
+    return prevNewline >= 0 ? source.slice(0, prevNewline).trimEnd() : "";
   }
 
   return hideTrailingIncompleteMarker(source);

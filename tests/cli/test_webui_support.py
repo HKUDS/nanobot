@@ -1,21 +1,24 @@
+import ctypes
 import os
 import shlex
+import subprocess
 import sys
 import webbrowser
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 from urllib.parse import quote
 
+import pytest
 from rich.console import Console
 
-from nanobot.cli import webui_support
+from nanobot.cli import desktop_target, webui_support
 from nanobot.cli.webui_support import _prepare_webui_bundle_for_gateway
 from nanobot.config.schema import Config
 
 
 def test_webui_ready_output_and_port_conflict_diagnostics(monkeypatch) -> None:
-    # 1) Login URL stays copyable across narrow and wide consoles.
     password = "local/中文+#?" * 5
     config = Config(channels={"websocket": {"tokenIssueSecret": password}})
     url = webui_support._webui_browser_url(config)
@@ -51,7 +54,6 @@ def test_webui_ready_output_and_port_conflict_diagnostics(monkeypatch) -> None:
             str(config_path),
         ], width
 
-    # 2) Ready banner distinguishes stop vs detach Ctrl+C lifecycle.
     lifecycle_config = Config(channels={"websocket": {"tokenIssueSecret": "fixture-secret"}})
     lifecycle_url = webui_support._webui_browser_url(lifecycle_config)
     with monkeypatch.context() as mp:
@@ -76,7 +78,6 @@ def test_webui_ready_output_and_port_conflict_diagnostics(monkeypatch) -> None:
         )
         assert "Press Ctrl+C to detach (gateway keeps running)." in detach_output.getvalue()
 
-    # 3) Foreground port conflict distinguishes ports, foreign vs nanobot processes, and redacts secret.
     def render(**kwargs) -> str:
         output = StringIO()
         with monkeypatch.context() as mp:
@@ -134,7 +135,6 @@ def test_webui_ready_output_and_port_conflict_diagnostics(monkeypatch) -> None:
 
 
 def test_unix_browser_launch_fallback_and_redacted_errors(monkeypatch, tmp_path, capfd) -> None:
-    # 1) Delayed launcher failure is reported cleanly without leaking URL or raw launcher output.
     delayed_dir = tmp_path / "delayed"
     delayed_dir.mkdir()
     launcher = delayed_dir / "failing_browser.py"
@@ -165,7 +165,6 @@ def test_unix_browser_launch_fallback_and_redacted_errors(monkeypatch, tmp_path,
     assert "Operation not supported" not in captured.out + captured.err
     assert "launcher stdout" not in captured.out + captured.err
 
-    # 2) Custom $BROWSER command with spaces preserves candidate order and URL arguments.
     custom_dir = tmp_path / "custom"
     custom_dir.mkdir()
     custom_launcher = custom_dir / "custom browser.py"
@@ -188,7 +187,6 @@ def test_unix_browser_launch_fallback_and_redacted_errors(monkeypatch, tmp_path,
         assert webui_support._launch_browser(custom_url)
     assert result.read_text(encoding="utf-8") == custom_url
 
-    # 3) Missing or failing $BROWSER falls back to platform browser without leaking credentials.
     for failure in ("missing", "exits"):
         case_dir = tmp_path / f"fallback_{failure}"
         case_dir.mkdir()
@@ -230,7 +228,6 @@ def test_unix_browser_launch_fallback_and_redacted_errors(monkeypatch, tmp_path,
         captured = capfd.readouterr()
         assert "private-test-credential" not in captured.out + captured.err, failure
 
-    # 4) Native controller preserves new-tab / autoraise open options.
     opened = []
     controller = SimpleNamespace(open=lambda url, **options: opened.append((url, options)) or True)
     with monkeypatch.context() as mp:
@@ -242,7 +239,6 @@ def test_unix_browser_launch_fallback_and_redacted_errors(monkeypatch, tmp_path,
 
 
 def test_webui_bundle_build_mode_and_local_channel_config(monkeypatch) -> None:
-    # 1) Source checkout passes through both "warn" and "skip" bundle build modes.
     for mode in ("warn", "skip"):
         modes: list[str] = []
         with monkeypatch.context() as mp:
@@ -258,7 +254,6 @@ def test_webui_bundle_build_mode_and_local_channel_config(monkeypatch) -> None:
             _prepare_webui_bundle_for_gateway(Config(), mode=mode)
         assert modes == [mode], mode
 
-    # 2) Explicit non-loopback hosts are preserved on port change.
     for host in ("0.0.0.0", "::", "192.168.1.25"):
         config = Config(
             channels={
@@ -277,7 +272,6 @@ def test_webui_bundle_build_mode_and_local_channel_config(monkeypatch) -> None:
         assert websocket["port"] == 9001, host
         assert websocket["tokenIssueSecret"] == "existing-secret", host
 
-    # 3) Fresh config defaults to loopback with generated tokenIssueSecret.
     fresh = Config()
     assert webui_support._ensure_local_webui_channel(fresh, port=9002, yes=True) is True
     websocket = fresh.channels.websocket
@@ -292,7 +286,6 @@ def test_gateway_health_and_background_attach_lifecycle(monkeypatch, tmp_path: P
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    # 1) Health check accepts matching instance_id and rejects foreign instance_id.
     payload = json.dumps({
         "status": "ok",
         "ready": True,
@@ -322,7 +315,6 @@ def test_gateway_health_and_background_attach_lifecycle(monkeypatch, tmp_path: P
         server.shutdown()
         server.server_close()
 
-    # 2) Background attach distinguishes stopping (sole on-demand client) vs detaching.
     def _interrupt(_seconds: float) -> None:
         raise KeyboardInterrupt
 
@@ -367,7 +359,6 @@ def test_gateway_instance_command_resolution_and_platform_quoting(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
-    # 1) Unix: uses full sibling executable path when off PATH, then falls back to `python -m nanobot`.
     unix_dir = tmp_path / "unix"
     venv_bin = unix_dir / "managed venv" / "bin"
     venv_bin.mkdir(parents=True)
@@ -407,7 +398,6 @@ def test_gateway_instance_command_resolution_and_platform_quoting(
             str(fake_python), "-m", "nanobot", "gateway", "logs", "--config", str(unix_config),
         ]
 
-    # 2) Windows: formats Scripts/nanobot.exe without POSIX single quotes.
     win_dir = tmp_path / "windows"
     scripts_dir = win_dir / "venv" / "Scripts"
     scripts_dir.mkdir(parents=True)
@@ -428,3 +418,101 @@ def test_gateway_instance_command_resolution_and_platform_quoting(
     assert str(win_nanobot) in cmd
     assert "gateway stop --config" in cmd
     assert not cmd.startswith("'")
+
+
+@pytest.fixture
+def macos_url_services(monkeypatch):
+    foundation = MagicMock()
+    services = MagicMock()
+    foundation.CFURLCreateWithBytes.return_value = 123
+    services.LSOpenCFURLRef.return_value = 0
+
+    def load(path):
+        if path == "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation":
+            return foundation
+        assert path == "/System/Library/Frameworks/CoreServices.framework/CoreServices"
+        return services
+
+    monkeypatch.setattr(ctypes, "CDLL", load)
+    monkeypatch.setattr(webui_support.sys, "platform", "darwin")
+    monkeypatch.setenv("BROWSER", "unsafe-browser %s")
+    monkeypatch.setattr(
+        subprocess, "run", lambda *_a, **_kw: pytest.fail("URL reached subprocess")
+    )
+    monkeypatch.setattr(
+        subprocess, "Popen", lambda *_a, **_kw: pytest.fail("URL reached process argv")
+    )
+    monkeypatch.setattr(
+        webui_support.webbrowser, "open", lambda *_a, **_kw: pytest.fail("unsafe browser fallback")
+    )
+    return foundation, services
+
+
+@pytest.mark.parametrize("url", [
+    "http://127.0.0.1:8765/",
+    "http://127.0.0.1:8765/#/?bootstrapSecret=synthetic-only",
+    "http://localhost:5173/#/?bootstrapSecret=quote%22%27%24%28%29%26",
+    "http://[::1]:8765/#/中文?bootstrapSecret=synthetic-only",
+])
+def test_macos_uses_os_url_events_without_process_arguments(macos_url_services, capsys, url):
+    foundation, services = macos_url_services
+    assert webui_support._launch_browser(url) is True
+    encoded = url.encode("utf-8")
+    foundation.CFURLCreateWithBytes.assert_called_once_with(
+        None, encoded, len(encoded), 0x08000100, None
+    )
+    services.LSOpenCFURLRef.assert_called_once_with(123, None)
+    foundation.CFRelease.assert_called_once_with(123)
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("failure", ["load", "symbol", "create", "open", "exception", "encoding"])
+def test_macos_browser_failures_never_fall_back_or_log_url(
+    macos_url_services, monkeypatch, capsys, failure,
+):
+    foundation, services = macos_url_services
+    url = "http://localhost/#/?bootstrapSecret=synthetic-only"
+    if failure in {"load", "symbol"}:
+        error_type = OSError if failure == "load" else AttributeError
+        monkeypatch.setattr(ctypes, "CDLL", MagicMock(side_effect=error_type(url)))
+    elif failure == "create":
+        foundation.CFURLCreateWithBytes.return_value = None
+    elif failure == "open":
+        services.LSOpenCFURLRef.return_value = -50
+    elif failure == "exception":
+        services.LSOpenCFURLRef.side_effect = OSError(url)
+    else:
+        url += "\ud800"
+    assert webui_support._launch_browser(url) is False
+    assert capsys.readouterr() == ("", "")
+    if failure in {"open", "exception"}:
+        foundation.CFRelease.assert_called_once_with(123)
+    else:
+        foundation.CFRelease.assert_not_called()
+
+
+@pytest.mark.parametrize("launch_status, exit_code", [(0, 0), (-50, 3)])
+def test_desktop_handoff_uses_the_protected_shared_launcher(
+    macos_url_services, monkeypatch, capsys, launch_status, exit_code,
+):
+    foundation, services = macos_url_services
+    services.LSOpenCFURLRef.return_value = launch_status
+    url = "http://localhost:8765/#/?bootstrapSecret=synthetic-only"
+    calls = []
+
+    class Target:
+        def request(self, operation):
+            calls.append(operation)
+            return desktop_target.DesktopReply(
+                "ready", frozenset({"webui"}), url if operation == "webui" else None,
+            )
+
+    monkeypatch.setattr(desktop_target, "_interactive_shell", lambda: True)
+    monkeypatch.setattr(desktop_target, "discover_desktop_target", Target)
+    monkeypatch.setattr(desktop_target, "_choose_target", lambda _: "desktop")
+    assert desktop_target.dispatch_bare_desktop_target(["webui"]) == exit_code
+    assert calls == ["status", "webui"]
+    assert foundation.CFURLCreateWithBytes.call_args.args[1] == url.encode()
+    output = capsys.readouterr()
+    assert "synthetic-only" not in output.out + output.err
+    assert "Using current Python" not in output.out

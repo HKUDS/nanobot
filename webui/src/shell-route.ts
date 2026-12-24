@@ -12,7 +12,6 @@ export type ShellRoute = {
   settingsSection: SettingsSectionKey;
   settingsFocus?: SettingsFocusTarget;
   temporary?: boolean;
-  /** True when the user landed on bare `/` without specifying `/new` or `/chat/...`. */
   landing?: boolean;
 };
 
@@ -182,6 +181,10 @@ function shellRouteHash(route: ShellRoute): string {
   }
   const query = params.toString();
   return `#/${route.view}${query ? `?${query}` : ""}`;
+}
+
+export function shellRouteKey(route: ShellRoute): string {
+  return `${shellRouteHash(route)}|${route.landing ? "1" : "0"}|${route.activeKey ?? ""}|${route.temporary ? "1" : "0"}|${route.settingsFocus ?? ""}`;
 }
 
 export function writeShellRoute(route: ShellRoute, replace = false): void {

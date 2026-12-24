@@ -1,0 +1,527 @@
+{
+  "common": {
+    "unavailable": "Niedostępne",
+    "selected": "Wybrano: {{value}}",
+    "savingPreview": "Zapisywanie wartości z podglądu…",
+    "savedPreview": "Zapisano wartości z podglądu",
+    "providerAction": "Wybrano działanie w konfiguracji dostawcy",
+    "reset": "Zresetuj podgląd"
+  },
+  "button": {
+    "title": "Przyciski",
+    "description": "Ten sam przycisk w kilku stylach i rozmiarach. Jego wygląd zależy od wybranych opcji.",
+    "options": "Parametr variant zmienia styl, size określa rozmiar, a disabled blokuje interakcję. Obsługę onClick definiuje komponent nadrzędny.",
+    "variants": "Warianty: różne style tego samego przycisku",
+    "sizes": "Rozmiary",
+    "add": "Dodaj przykład",
+    "clicks": "Liczba kliknięć przycisków: {{count}}"
+  },
+  "input": {
+    "title": "Pola tekstowe",
+    "description": "Zwykłe pole tekstowe i jego wariant używany w całej aplikacji do wyszukiwania.",
+    "options": "Do zwykłych pól użyj Input, a do wyszukiwania SearchInput. Dodaj etykietę, a w razie błędu wyjaśnij, jak poprawić wpisaną wartość.",
+    "name": "Przykładowa nazwa",
+    "projectName": "Nazwa projektu",
+    "search": "Wyszukiwanie",
+    "searchName": "Przykładowe wyszukiwanie",
+    "searchProjects": "Szukaj projektów",
+    "invalid": "Błędna wartość",
+    "invalidName": "Nieprawidłowa nazwa",
+    "required": "Wpisz nazwę projektu.",
+    "disabledName": "Nieaktywne pole nazwy"
+  },
+  "textarea": {
+    "title": "Wielowierszowe pola tekstowe",
+    "description": "Pole na kilka wierszy tekstu ze standardowym wyróżnieniem po uzyskaniu fokusu.",
+    "options": "Obsługuje standardowe właściwości elementu textarea: value, onChange, rows i disabled.",
+    "notes": "Przykładowe notatki",
+    "disabledNotes": "Nieaktywne pole notatek",
+    "readOnly": "Podgląd tylko do odczytu"
+  },
+  "toggle": {
+    "title": "Przełączniki",
+    "description": "Przełącznik sterowany z zewnątrz, używany w ustawieniach, obszarach roboczych i kanałach.",
+    "options": "Komponent nadrzędny przekazuje checked i onChange. Właściwość label określa nazwę dla technologii wspomagających.",
+    "enable": "Włącz przykład",
+    "unavailableOn": "Przełącznik włączony, bez możliwości zmiany",
+    "unavailableOff": "Przełącznik wyłączony, bez możliwości zmiany"
+  },
+  "select": {
+    "title": "Listy wyboru",
+    "description": "Lista jednokrotnego wyboru z obsługą klawiatury i nieaktywnymi opcjami.",
+    "options": "Połącz Select, SelectTrigger, SelectValue, SelectContent i SelectItem. Właściwości value i onValueChange ustaw w komponencie głównym.",
+    "fast": "Szybki",
+    "model": "Przykładowy model",
+    "disabledModel": "Nieaktywna lista modeli"
+  },
+  "codexSpeed": {
+    "title": "Szybkość działania Codex",
+    "description": "Wybierz tryb szybki lub ultraszybki. Aby wyłączyć aktywny tryb, wybierz go ponownie.",
+    "options": "Pokazuj tryb ultraszybki tylko dla modeli, które go obsługują."
+  },
+  "segmented": {
+    "title": "Przełącznik segmentowy",
+    "description": "Niewielki zestaw opcji, które są zawsze widoczne.",
+    "options": "Komponent nadrzędny przekazuje value, options i onChange. Ustawienie mode=\"tabs\" pozwala przechodzić między kartami za pomocą klawiszy strzałek.",
+    "day": "Dzień",
+    "week": "Tydzień",
+    "month": "Miesiąc",
+    "period": "Przykładowy okres",
+    "selected": "Wybrany okres: {{value}}"
+  },
+  "combobox": {
+    "title": "Listy wyboru z wyszukiwaniem",
+    "description": "Lista z wyszukiwarką i standardową obsługą klawiatury oraz wskaźnika.",
+    "options": "Funkcja useComboboxNavigation zwraca właściwości pola, listy i opcji (input/list/option). Komponent nadrzędny filtruje wartości i obsługuje wybór.",
+    "search": "Przeszukaj przykładowe opcje",
+    "placeholder": "Wpisz tekst lub użyj strzałek",
+    "choices": "Przykładowe opcje",
+    "empty": "Brak pasujących opcji",
+    "selected": "Wybrana opcja: {{value}}"
+  },
+  "chevron": {
+    "title": "Strzałka rozwijania",
+    "description": "Wspólna ikona strzałki stosowana w polach wyboru.",
+    "options": "Położenie ikony można dostosować za pomocą className. Ikona jest ozdobna. Nazwę dla technologii wspomagających określa pole, w którym jest umieszczona."
+  },
+  "dialog": {
+    "title": "Okna dialogowe",
+    "description": "Edytor w oknie modalnym z wersją roboczą i zagnieżdżoną listą wyboru. Po zamknięciu okna fokus wraca do poprzedniego elementu.",
+    "options": "Komponent nadrzędny przekazuje open i onOpenChange oraz obsługuje wersję roboczą i zapis. Zawsze dodawaj DialogTitle, a w razie potrzeby także opis.",
+    "open": "Otwórz okno dialogowe",
+    "edit": "Edytuj przykładową etykietę",
+    "help": "Zmiany dotyczą tylko tego podglądu.",
+    "label": "Przykładowa etykieta",
+    "save": "Zapisz etykietę",
+    "saved": "Zapisana etykieta: {{name}}"
+  },
+  "alert": {
+    "title": "Okna potwierdzenia",
+    "description": "Okno z osobnymi przyciskami do potwierdzenia i anulowania działania.",
+    "options": "Dodaj tytuł, opis i stopkę. Działanie wykonaj w funkcji obsługi zdarzenia komponentu AlertDialogAction.",
+    "remove": "Usuń przykład",
+    "confirmTitle": "Usunąć ten przykład?",
+    "help": "Zmieni się tylko stan podglądu.",
+    "confirm": "Potwierdź usunięcie",
+    "removed": "Usunięto przykład.",
+    "available": "Przykład jest dostępny."
+  },
+  "toast": {
+    "title": "Powiadomienia tymczasowe",
+    "description": "Krótkie komunikaty o błędach, udanych operacjach i działaniach, które można cofnąć.",
+    "options": "Aby wyświetlić powiadomienie, umieść ToastProvider w drzewie komponentów i wywołaj useToast. Dodanie opcjonalnego działania daje użytkownikowi więcej czasu na reakcję.",
+    "showError": "Pokaż błąd",
+    "error": "Nie udało się zapisać przykładu.",
+    "pending": "Przykład zostanie usunięty.",
+    "restored": "Przywrócono przykład."
+  },
+  "sheet": {
+    "title": "Panele wysuwane",
+    "description": "Panel modalny przy jednej z krawędzi widocznego obszaru strony.",
+    "options": "SheetContent obsługuje właściwość side. Dodaj SheetTitle i SheetDescription.",
+    "open": "Otwórz panel",
+    "panelTitle": "Przykładowy panel boczny",
+    "help": "Dodatkowe elementy sterujące obok bieżącej strony.",
+    "notes": "Notatki w panelu",
+    "placeholder": "Spróbuj coś tu wpisać"
+  },
+  "popover": {
+    "title": "Okienka podręczne",
+    "description": "Małe interaktywne okienko przy elemencie, który je otwiera.",
+    "options": "Dodaj element otwierający i treść. Otwarciem okienka można sterować za pomocą open i onOpenChange. Treść trafia do portalu okna dialogowego, do którego należy.",
+    "open": "Otwórz okienko podręczne",
+    "note": "Szybka notatka"
+  },
+  "menu": {
+    "title": "Menu rozwijane",
+    "description": "Działania, opcje jednokrotnego wyboru, podmenu i nieaktywne pozycje.",
+    "options": "Do obsługi działań użyj onSelect, a do zapamiętania wyboru użyj grupy przycisków opcji.",
+    "view": "Opcje widoku",
+    "layout": "Układ",
+    "comfortable": "Przestronny",
+    "compact": "Zwarty",
+    "rename": "Zmień nazwę",
+    "more": "Więcej działań",
+    "duplicate": "Duplikuj",
+    "none": "Brak",
+    "status": "Układ: {{density}}. Działanie: {{action}}."
+  },
+  "tooltip": {
+    "title": "Dymki i podpowiedzi",
+    "description": "HoverHint łączy podstawowe komponenty dymków używane w całej aplikacji. Można je importować z modułu tooltip.tsx.",
+    "options": "Do zwykłych podpowiedzi używaj HoverHint. Ważne komunikaty o błędach powinny być stale widoczne. Czas wyświetlania po najechaniu wskaźnikiem lub przejściu klawiaturą jest taki sam jak w całej aplikacji.",
+    "primitive": "Podstawowy dymek",
+    "primitiveHelp": "Po najechaniu wskaźnikiem dymek pojawia się ze standardowym opóźnieniem, a przy nawigacji klawiaturą od razu.",
+    "hint": "Podpowiedź po najechaniu",
+    "hintHelp": "Podpowiedź złożona z kilku elementów, która tak samo reaguje na fokus i wskaźnik."
+  },
+  "truncated": {
+    "title": "Podpowiedzi dla uciętego tekstu",
+    "description": "Podpowiedź pojawia się tylko wtedy, gdy pomiar wykaże, że tekst nie mieści się w całości.",
+    "options": "Przekaż tekst i ogranicz szerokość pola. Dodaj tabIndex, jeśli sam tekst ma przyjmować fokus klawiatury."
+  },
+  "disclosure": {
+    "title": "Zwijane sekcje",
+    "description": "Po zwinięciu sekcji jej elementy zachowują swój stan.",
+    "options": "Rozwijaniem steruje Disclosure. Aby użyć własnego przycisku, przekaż do DisclosureContent właściwość open sterowaną z zewnątrz.",
+    "show": "Pokaż opcje zaawansowane",
+    "help": "Po zwinięciu i ponownym rozwinięciu sekcji wersja robocza będzie nadal dostępna.",
+    "draft": "Wersja robocza w zwijanej sekcji"
+  },
+  "expandable": {
+    "title": "Rozwijany tekst",
+    "description": "Podgląd kilku wierszy tekstu, który można rozwinąć bez ponownego montowania komponentu.",
+    "options": "Komponent nadrzędny steruje wartością expanded. Właściwość lines określa liczbę wierszy po zwinięciu. Dodaj przełącznik dostępny dla technologii wspomagających.",
+    "less": "Pokaż mniej",
+    "more": "Pokaż więcej"
+  },
+  "imageViewport": {
+    "title": "Obszar wyświetlania obrazu",
+    "description": "Dopasowanie, zmiana powiększenia, przesuwanie i obsługa gestów dwoma palcami w obrębie obrazu.",
+    "options": "W className podaj klasy ograniczające wymiary. Po zmianie identyfikatora obrazu zamontuj komponent ponownie. Ustaw panWithArrows=false, jeśli klawisze strzałek służą do nawigacji po galerii."
+  },
+  "loadingRing": {
+    "title": "Pierścieniowy wskaźnik ładowania",
+    "description": "Wspólny wskaźnik aktywności w formie pierścienia z opcjonalnym tłem.",
+    "options": "Właściwość className określa rozmiar i kolor. Ustawienie track=false ukrywa tło pierścienia, a strokeWidth i strokeDasharray zmieniają wygląd łuku. Wskaźnik uwzględnia ustawienia ograniczenia ruchu."
+  },
+  "streaming": {
+    "title": "Animowane etykiety",
+    "description": "Wspólna animacja tekstu wyświetlana podczas rozumowania i w etykietach aktywnych narzędzi.",
+    "options": "Właściwość active steruje animacją. Tekst lub liczba przekazane jako elementy potomne tworzą dodatkową warstwę znaków. Animacja uwzględnia ustawienia ograniczenia ruchu.",
+    "animate": "Animuj etykietę",
+    "working": "Pracuję nad kolejnym krokiem…"
+  },
+  "markdown": {
+    "title": "Odpowiedzi w formacie Markdown",
+    "description": "Używany w aplikacji komponent do wyświetlania napływającej treści, w tym tabel, kodu i wzorów matematycznych.",
+    "options": "Przekaż tekst w formacie Markdown jako children. Właściwość streaming steruje obsługą niepełnej treści, a widok nadrzędny przekazuje funkcję onOpenFilePreview.",
+    "state": "Stan treści Markdown"
+  },
+  "code": {
+    "title": "Wyświetlanie kodu",
+    "description": "Kolorowanie składni, numery wierszy, kopiowanie do schowka, obsługa sekwencji ANSI i wyróżnianie widocznych wierszy.",
+    "options": "Właściwości code i language określają treść i język, a showLineNumbers, wrapLongLines i chrome sterują wyglądem. Aby kolorować tylko widoczne wiersze, włącz ich numerację i wyłącz zawijanie.",
+    "format": "Format kodu"
+  },
+  "math": {
+    "title": "Wzory matematyczne",
+    "description": "Wspólny komponent dopasowujący rozmiar wzorów wyświetlanych w osobnych blokach w treści Markdown.",
+    "options": "Do kodu źródłowego TeX użyj MarkdownText. Komponent DisplayMath przyjmuje już wyrenderowane węzły ze wzorami i skaluje je do dostępnej szerokości."
+  },
+  "message": {
+    "title": "Wiadomości",
+    "description": "Wiadomości użytkownika i asystenta wraz z informacją o rozumowaniu i stanie dostarczenia.",
+    "options": "Właściwość message zawiera obiekt UIMessage przygotowany przez środowisko wykonawcze czatu. Za obsługę danych i komunikację sieciową odpowiada kod poza komponentem wyświetlającym wiadomość.",
+    "state": "Stan wiadomości"
+  },
+  "activity": {
+    "title": "Aktywność agenta",
+    "description": "Widok kolejnych kroków agenta w trakcie pracy, po jej pomyślnym zakończeniu i w razie błędu.",
+    "options": "Przekaż tekst, stan i informację o rozwinięciu sekcji. Brama uruchamia narzędzia, a komponenty wyświetlają przekazany przez nią stan.",
+    "state": "Stan aktywności",
+    "working": "W toku",
+    "details": "Szczegóły aktywności",
+    "collapse": "Zwiń",
+    "readError": "Nie udało się odczytać pliku",
+    "read": "Odczytano kod źródłowy"
+  },
+  "files": {
+    "title": "Zmiany w plikach",
+    "description": "Odwołania do plików, liczba zmienionych wierszy i rozwijane porównania wersji.",
+    "options": "Właściwość edits zawiera podsumowania do wyświetlenia, a displayMode określa tryb widoku (summary/diff/collapsed_diff). Funkcję onOpenFilePreview przekazuje widok nadrzędny.",
+    "error": "Nie udało się zastosować przykładowej zmiany.",
+    "state": "Stan edycji pliku",
+    "operation": "Operacja na pliku",
+    "display": "Widok różnic",
+    "selected": "Wybrany plik: {{path}}",
+    "hint": "Wybierz odwołanie do pliku, aby sprawdzić działanie przypisanej do niego funkcji."
+  },
+  "media": { "study": "Studium koloru {{count}}" },
+  "imageGallery": {
+    "title": "Miniatury obrazów",
+    "description": "Układ wielu obrazów, wybór miniatur i obsługa obrazów, które nie mieszczą się w widoku.",
+    "options": "Właściwość images zawiera adresy URL i nazwy, size pozwala wybrać duże (large) lub małe (compact) miniatury, a align określa wyrównanie. Widać tylko cztery miniatury, ale w ImageLightbox można obejrzeć wszystkie dostępne obrazy.",
+    "sixImages": "Sześć obrazów",
+    "compact": "Małe miniatury",
+    "hint": "Wybierz miniaturę lub +2, aby obejrzeć wszystkie sześć obrazów."
+  },
+  "imageLightbox": {
+    "title": "Pełnoekranowa przeglądarka obrazów",
+    "description": "Widok pełnoekranowy i nawigacja między obrazami sterowane z zewnątrz.",
+    "options": "Gdy przeglądarka jest zamknięta, index ma wartość null. Komponent nadrzędny steruje wartością index i obsługuje otwieranie. ImageLightbox korzysta z ZoomableImage i resetuje widok przy zmianie obrazu.",
+    "open": "Otwórz przeglądarkę pełnoekranową",
+    "hint": "Zmieniaj obrazy przyciskami „Poprzedni” i „Następny” lub klawiszami ←/→ i Home/End. Aby zamknąć widok, kliknij × lub naciśnij Escape."
+  },
+  "zoomableImage": {
+    "title": "Powiększanie obrazu",
+    "description": "Powiększanie pojedynczego obrazu, przesuwanie w wyznaczonych granicach i obsługa gestów.",
+    "options": "Właściwości src i alt opisują jeden obraz. Umieść go w pozycjonowanym kontenerze o określonej wysokości. Po zmianie obrazu zamontuj komponent ponownie. Aby używać klawiszy +, − i 0, przenieś fokus na obszar obrazu.",
+    "hint": "Zmieniaj powiększenie klawiszami +/−, dwukrotnym kliknięciem, kółkiem myszy z wciśniętym klawiszem Ctrl lub gestem dwoma palcami. Powiększony obraz przesuwaj, przeciągając lub przewijając. Aby przywrócić początkowy widok, kliknij wartość procentową lub naciśnij 0."
+  },
+  "attachment": {
+    "title": "Załączniki",
+    "description": "Podgląd obrazu, odtwarzanie filmu, pobieranie pliku i niedostępne załączniki.",
+    "options": "Właściwość attachment.kind określa typ załącznika: image, video lub file. Obrazy otwierają się w ImageLightbox, filmy korzystają z wbudowanego odtwarzacza, a pliki mają odnośniki do pobrania. Gdy brakuje adresu URL lub nie uda się wczytać obrazu, kafelek informuje o niedostępności załącznika.",
+    "image": "Obraz",
+    "video": "Film do odtworzenia",
+    "file": "Pobierz plik",
+    "unavailable": "Niedostępne załączniki (brak adresu URL)"
+  },
+  "fileReference": {
+    "title": "Odwołania do plików",
+    "description": "Odwołanie do pliku z funkcją otwierania zdefiniowaną przez komponent nadrzędny.",
+    "options": "Właściwość path określa etykietę, a onOpen wskazuje działanie. Komponent nie ustala uprawnień do obszaru roboczego.",
+    "select": "Wybierz odwołanie do pliku."
+  },
+  "settingsComposition": {
+    "title": "Budowa widoku ustawień",
+    "description": "Wiersze, grupy i funkcje z widoku ustawień aplikacji w połączeniu ze wspólnymi elementami sterującymi.",
+    "options": "Nadrzędny kontroler ustawień zarządza wartościami i ich zapisem. Funkcja zwrotna w galerii aktualizuje tylko lokalny stan podglądu.",
+    "preferences": "Przykładowe preferencje",
+    "keepDrafts": "Zachowuj wersje robocze",
+    "switchHint": "Standardowy wiersz ustawień z przełącznikiem sterowanym z zewnątrz.",
+    "projectLabel": "Etykieta projektu",
+    "projectName": "Etykieta projektu w ustawieniach",
+    "capability": "Przykładowa funkcja",
+    "notes": "Notatki",
+    "capabilityNotes": "Notatki o funkcji",
+    "localOnly": "Tylko podgląd lokalny"
+  },
+  "modelPickers": {
+    "title": "Wybór modelu",
+    "description": "Wybierz dostawcę, wyszukaj lub wpisz ID modelu i dostosuj poziom rozumowania.",
+    "options": "Komponent nadrzędny przekazuje wartości i działania do ProviderPicker. Właściwość models komponentu ModelIdPicker pozwala podać stały katalog, a savedValues komponentu ReasoningEffortPicker zawiera już zapisane opcje.",
+    "chooseProvider": "Wybierz dostawcę",
+    "configure": "Skonfiguruj: {{provider}}"
+  },
+  "providerIcons": {
+    "title": "Ikony dostawców",
+    "description": "Porównaj ikony standardowe, pomniejszone i wypełniające dostępne miejsce. Zobacz też pole wyboru bez skonfigurowanego dostawcy.",
+    "options": "Właściwość provider wskazuje dostępną ikonę, a compact i fill sterują jej rozmiarem. Ustawienie showBrandLogos=false włącza wbudowane ikony.",
+    "size": "Rozmiar ikony"
+  },
+  "timezone": {
+    "title": "Wybór strefy czasowej",
+    "description": "Wyszukaj strefę czasową według nazwy, nazwy chińskiej lub przesunięcia względem UTC. Sprawdź, która jest wtedy godzina według czasu lokalnego.",
+    "options": "Właściwość value zawiera identyfikator strefy czasowej z bazy IANA. Funkcja onChange aktualizuje wartość w komponencie nadrzędnym. Pole obsługuje wyszukiwanie i nawigację klawiaturą."
+  },
+  "textEditor": {
+    "title": "Edytor tekstu i podpowiedzi",
+    "description": "Otwórz edytor i wprowadź zmiany, a następnie je zapisz lub anuluj. Aby zobaczyć komunikat o błędzie, usuń całą treść i spróbuj ją zapisać.",
+    "options": "SettingsTextEditor zamyka się po udanym wywołaniu onSave, a w razie niepowodzenia wyświetla błędy. Podpowiedź SettingsHint pojawia się po najechaniu wskaźnikiem, uzyskaniu fokusu lub kliknięciu.",
+    "state": "Stan edycji",
+    "hint": "Otwórz edytor, aby zmienić tekst, zapisać zmiany lub je anulować. Usuń całą treść, aby zobaczyć stan błędu.",
+    "instructions": "Przykładowe instrukcje",
+    "edit": "Edytuj przykładowe instrukcje",
+    "help": "Po zapisaniu zmian nowa treść pojawi się poniżej.",
+    "required": "Wpisz treść."
+  },
+  "removePreset": {
+    "title": "Usuwanie profili modeli",
+    "description": "Usuń nieużywane profile modeli i zobacz nieaktywny przycisk usuwania przy profilu modelu domyślnego.",
+    "options": "To przycisk usuwania z ModelsSettings. Komponent nadrzędny przekazuje disabled i funkcję usuwania. Do zarządzania dostawcami służy okno ProvidersSettings.",
+    "defaultModel": "Model domyślny",
+    "codeAssistant": "Asystent programowania",
+    "remove": "Usuń profil „{{name}}”",
+    "primaryHint": "Nie można usunąć profilu używanego przez model domyślny.",
+    "count": "Liczba profili w podglądzie: {{count}}"
+  },
+  "loading": {
+    "title": "Widoki ładowania",
+    "description": "Przełączaj układy widoczne podczas ładowania katalogów aplikacji, kanałów i umiejętności. Sprawdź wspólny kontener stanu.",
+    "options": "Właściwość layout komponentu CatalogSkeleton określa układ. SkeletonStatus odczytuje komunikat dla czytników ekranu z właściwości label i oznacza elementy ozdobne atrybutem aria-hidden.",
+    "layout": "Układ katalogu",
+    "catalog": "Wczytywanie przykładowego katalogu"
+  },
+  "sidebar": {
+    "title": "Nawigacja po ustawieniach",
+    "description": "Przełączaj sekcje i sprawdź, co się dzieje, gdy konieczne jest ponowne uruchomienie. Zwęź okno przeglądarki, aby zobaczyć menu mobilne.",
+    "options": "Właściwości activeSection i onSelectSection sterują wyborem sekcji. Komponent nadrzędny przekazuje funkcje powrotu, wylogowania i ponownego uruchomienia.",
+    "back": "Wróć do czatu",
+    "logout": "Wyloguj się",
+    "restart": "W podglądzie obsłużono żądanie ponownego uruchomienia",
+    "hint": "Wybierz sekcję ustawień lub zwęź okno przeglądarki, aby zobaczyć nawigację mobilną.",
+    "toggleRestart": "Przełącz stan oczekiwania na ponowne uruchomienie"
+  },
+  "providerSearch": {
+    "title": "Wyszukiwanie dostawców",
+    "description": "Przeszukaj listę dostawców pogrupowanych według sposobu dostępu: OAuth, klucz API lub dostęp lokalny. Wybierz pozycję z listy lub własnego dostawcę.",
+    "options": "Właściwość providers zawiera bieżący katalog. Komponent nadrzędny ustawia szukaną frazę w query. Funkcje onSelect i onCustom przekazują mu wybór użytkownika.",
+    "closed": "Zamknięto wyszukiwarkę",
+    "custom": "Wybrano własnego dostawcę",
+    "hint": "Wyszukaj dostawcę lub wybierz go klawiszami strzałek."
+  },
+  "requestParameters": {
+    "title": "Parametry żądania",
+    "description": "Edytuj nagłówki, parametry zapytania i treść żądania. Wpisz niepoprawny JSON, aby zobaczyć, jak aplikacja sygnalizuje błąd.",
+    "options": "Właściwość fields określa widoczne pola, a form zawiera tekst w formacie JSON. Nagłówki i parametry zapytania przyjmują tylko ciągi znaków. Wartości w obiekcie JSON w treści żądania mogą być dowolnego typu."
+  },
+  "requestAPI": {
+    "title": "Wybór API dla żądań",
+    "description": "Wybierz interfejsy API obsługiwane przez dostawcę, domyślne API, wyjątki dla poszczególnych modeli i opcje zapasowe.",
+    "options": "ProviderAPIControl pozostawia co najmniej jedno wybrane API. ModelAPIControl przyjmuje wartość null przy wyborze automatycznym i pokazuje dostępne interfejsy API na podstawie możliwości dostawcy.",
+    "providerAPI": "API dostawcy",
+    "modelOverride": "Osobne API dla modelu"
+  },
+  "usage": {
+    "title": "Zużycie tokenów",
+    "description": "Porównaj widok z danymi, bez wpisów i z niedostępnymi danymi. Najedź na słupek, aby sprawdzić dzienne zużycie, lub otwórz szczegóły, aby zobaczyć trendy dla poszczególnych modeli.",
+    "options": "Właściwość usage zawiera statystyki przekazane przez komponent nadrzędny, a timeZone określa granice dni. Okno szczegółów i wykresy wyświetlają tylko przekazane dane.",
+    "state": "Stan danych o zużyciu"
+  },
+  "overview": {
+    "title": "Przegląd ustawień",
+    "description": "Sprawdź bieżący model, stan funkcji i zużycie. Wybieraj wiersze funkcji, aby wypróbować nawigację między sekcjami.",
+    "options": "Właściwość settings zawiera dane do przeglądu. Funkcja onSelectSection otrzymuje wybraną sekcję ustawień.",
+    "selected": "Wybrana sekcja: {{section}}"
+  },
+  "web": {
+    "title": "Ustawienia wyszukiwania w sieci",
+    "description": "Porównaj dostawców niewymagających uwierzytelniania z tymi, dla których trzeba podać klucz API lub adres URL serwera. Dostosuj opcje wyszukiwania i wypróbuj automatyczny zapis.",
+    "options": "Właściwość settings zawiera bieżącą konfigurację, a form edytowane wartości. Komponent nadrzędny obsługuje zapis, pokazywanie i ukrywanie danych uwierzytelniających oraz zmianę dostawcy.",
+    "unsaved": "Nie zapisano wersji roboczej w podglądzie"
+  },
+  "image": {
+    "title": "Ustawienia generowania obrazów",
+    "description": "Włącz lub wyłącz generowanie obrazów, wybierz model ze stałej listy, proporcje i rozmiar obrazu. Rozwiń opcje zaawansowane, aby zmienić liczbę obrazów.",
+    "options": "Właściwość form zawiera konfigurację sterowaną z zewnątrz, a dirty sygnalizuje zmiany. Komponent korzysta z zapisanych danych uwierzytelniających dostawcy. Za zapis odpowiada komponent nadrzędny."
+  },
+  "voice": {
+    "title": "Ustawienia transkrypcji",
+    "description": "Włącz lub wyłącz transkrypcję. Zmień model, język, maksymalny czas nagrania i limit rozmiaru przesyłanego pliku. Wypróbuj automatyczny zapis.",
+    "options": "Właściwość settings zawiera informacje o dostawcy. Komponent nadrzędny zarządza stanem formularza (form) i funkcjami zapisu."
+  },
+  "safety": {
+    "title": "Ustawienia dostępu",
+    "description": "Zmień dostęp do usług lokalnych i domyślne uprawnienia. Sprawdź wiersze ustawień, podpowiedzi i komunikaty o automatycznym zapisie.",
+    "options": "Właściwość form zawiera wyświetlane wartości, a onSave obsługuje żądania zapisu. Za egzekwowanie uprawnień podczas działania aplikacji odpowiada brama."
+  },
+  "channelCatalog": {
+    "title": "Katalog i oznaczenia kanałów",
+    "description": "Zobacz kanał w trakcie uruchamiania, podczas pracy, po awarii i po odinstalowaniu. Wypróbuj przełącznik, przycisk instalacji i menu pomocy.",
+    "options": "Właściwość feature zawiera stan instalacji i działania kanału. Komponent nadrzędny obsługuje onAction i onSelect. Oznaczenia kanału, błędy i pomoc korzystają z tych samych danych.",
+    "exampleChannel": "Przykładowy kanał",
+    "state": "Stan kanału",
+    "error": "Nie udało się nawiązać przykładowego połączenia.",
+    "stopped": "Zatrzymany",
+    "running": "Działa",
+    "starting": "Uruchamianie",
+    "failed": "Błąd",
+    "selected": "Wybrano ustawienia kanału",
+    "hint": "Użyj przełącznika lub przycisku instalacji, aby zobaczyć zmiany stanu."
+  },
+  "credentials": {
+    "title": "Dane uwierzytelniające kanału",
+    "description": "Wprowadź dane uwierzytelniające, pokaż lub ukryj poufne wartości, zastosuj profil połączenia, sprawdź wymagane pola i skopiuj polecenie pomocnicze.",
+    "options": "Właściwość fields określa grupy i pola formularza. Komponent nadrzędny steruje values i visibleSecrets. Właściwość requirements określa wymagane zestawy danych uwierzytelniających. Funkcje wyboru profilu i zapisu zmieniają tylko ten przykład.",
+    "botToken": "Token bota",
+    "tokenPlaceholder": "Przykładowy token",
+    "serverURL": "Adres URL serwera",
+    "replyMode": "Tryb odpowiadania",
+    "mentions": "Wzmianki",
+    "allMessages": "Wszystkie wiadomości",
+    "allowFrom": "Dozwoleni nadawcy",
+    "local": "Serwer lokalny",
+    "hosted": "Serwer zewnętrzny",
+    "required": "Wpisz token bota.",
+    "checkSave": "Sprawdź i zapisz",
+    "command": "Przykładowe polecenie",
+    "applied": "Zastosowano profil „{{name}}”",
+    "incomplete": "Uzupełnij dane uwierzytelniające.",
+    "saved": "Zapisano dane uwierzytelniające w podglądzie.",
+    "hint": "Wprowadź dane uwierzytelniające, zmień widoczność poufnych wartości lub zastosuj profil połączenia."
+  },
+  "channelValidation": {
+    "title": "Sprawdzanie połączenia",
+    "description": "Porównaj widok w trakcie sprawdzania, po pomyślnym zakończeniu i po błędzie. Obserwuj, jak kolejno pojawiają się wyniki i podsumowanie danych identyfikacyjnych.",
+    "options": "Właściwość validation zawiera wyniki poszczególnych testów, a validating steruje wskaźnikiem ładowania. Komponent tylko wyświetla wyniki.",
+    "expired": "Przykładowy token wygasł.",
+    "result": "Wynik sprawdzania"
+  },
+  "runAt": {
+    "title": "Wybór terminu uruchomienia",
+    "description": "Wpisz datę i godzinę lub otwórz kalendarz i wybierz termin myszą, klawiszami strzałek albo klawiszami Page Up i Page Down.",
+    "options": "Właściwość value zawiera czas lokalny w formacie YYYY-MM-DDTHH:mm. Funkcja onChange zwraca zmienioną wartość. Jeśli wpiszesz nieprawidłową wartość, przy polu formularza pojawi się błąd."
+  },
+  "automationCalendar": {
+    "title": "Kalendarz automatyzacji",
+    "description": "Zmieniaj miesiące, przełączaj się między harmonogramem a historią i wybieraj udane lub nieudane uruchomienia, aby zobaczyć wyniki. W wąskim kontenerze kalendarz automatycznie przechodzi do widoku listy.",
+    "options": "Właściwości jobs i month określają zawartość kalendarza. Funkcja onInspect obsługuje zaplanowane zadania, a komponent nadrzędny wyświetla wyniki za pomocą renderRunDialog. Kalendarz nie pobiera danych z usług.",
+    "providerError": "Przykładowy dostawca był niedostępny.",
+    "state": "Stan harmonogramu",
+    "previousMonth": "Poprzedni miesiąc",
+    "nextMonth": "Następny miesiąc",
+    "planned": "Zaplanowane",
+    "recorded": "Historia uruchomień",
+    "running": "W toku",
+    "failed": "Niepowodzenie",
+    "completed": "Ukończono",
+    "skipped": "Pominięto",
+    "system": "Zadanie systemowe",
+    "noEntries": "Brak zaplanowanych zadań w tym miesiącu",
+    "more": "Jeszcze {{count}}",
+    "selected": "Wybrane zadanie: {{name}}",
+    "hint": "Wybierz wpis w historii, aby zobaczyć wynik uruchomienia, lub wybierz zaplanowane zadanie."
+  },
+  "providers": {
+    "title": "Zarządzanie dostawcami",
+    "description": "Otwórz okno zarządzania dostawcami używane w aplikacji i wypróbuj dodawanie dostawcy.",
+    "options": "Podgląd korzysta z komponentu ProvidersSettings z ustawień. Komponent nadrzędny zarządza katalogiem, formularzami i funkcjami zapisu. W podglądzie można konfigurować, wyszukiwać i dodawać dostawców oraz anulować zmiany. Zmieniają się tylko lokalne dane przykładowe.",
+    "invalidParameters": "Podaj parametry żądania w poprawnym formacie JSON. Wartości nagłówków i parametrów zapytania muszą być ciągami znaków.",
+    "saved": "Zapisano konfigurację w podglądzie dla dostawcy {{name}}",
+    "added": "Dodano dostawcę {{name}}",
+    "signedIn": "W podglądzie ustawiono stan po zalogowaniu",
+    "signedOut": "W podglądzie ustawiono stan po wylogowaniu",
+    "builtInIcons": "Użyj wbudowanych ikon",
+    "brandIcons": "Użyj ikon marek",
+    "configured": "Liczba skonfigurowanych dostawców: {{count}}",
+    "providerAdded": "Dodano dostawcę"
+  },
+  "runResult": {
+    "title": "Wyniki uruchomień automatyzacji",
+    "description": "Otwórz wyniki uruchomień i porównaj odpowiedzi w formacie Markdown, ładowanie, ponawianie próby, puste odpowiedzi i brak historii.",
+    "options": "Właściwość result zawiera stan ładowania i pobraną odpowiedź. Komponent nadrzędny obsługuje onRetry. Widok nie odczytuje stanu środowiska wykonawczego ani nie wysyła żądań pobrania wyników.",
+    "state": "Wynik uruchomienia",
+    "view": "Pokaż wynik uruchomienia"
+  },
+  "chatBinding": {
+    "title": "Czat dla automatyzacji",
+    "description": "Wybierz czat, w którym ma działać automatyzacja, i edytuj instrukcje. Wypróbuj zatwierdzanie, powrót do poprzedniego czatu i anulowanie. Porównaj widoki dla zadań w toku, błędów wczytywania i konfliktów.",
+    "options": "Właściwości data i job zawierają dostępne czaty i wersje powiązań. Widok przechowuje zmiany do zatwierdzenia, a komponent główny łączy onSave, onSaved i onReload z operacjami na danych.",
+    "state": "Stan powiązania z czatem",
+    "setChat": "Ustaw czat dla automatyzacji",
+    "saved": "Przy następnym uruchomieniu zadanie zostanie wykonane w czacie „{{title}}”",
+    "hint": "Wybierz czat docelowy, a następnie zatwierdź lub edytuj instrukcje zadania."
+  },
+  "about": {
+    "title": "Informacje o aplikacji i wersji",
+    "description": "Porównaj stany sprawdzania wersji, odnośniki do zatwierdzeń w repozytorium, opcje aktualizacji i stronę „O aplikacji”. Przyciski wyświetlają przykładowe wyniki.",
+    "options": "AboutSettingsView przyjmuje informacje o wersji i odnośniki do pomocy. VersionCheckRowView wyświetla stan sprawdzania i wynik (checking/result), a przez onCheck zleca sprawdzenie wersji. Za właściwe sprawdzanie i dane odnośników diagnostycznych odpowiada komponent główny.",
+    "error": "Nie udało się pobrać informacji o wersji. Spróbuj ponownie.",
+    "state": "Stan wersji",
+    "selectedLink": "Wybrano odnośnik do serwisu GitHub",
+    "updateRequested": "Wybrano przegląd aktualizacji. Podgląd niczego nie instaluje ani nie uruchamia ponownie."
+  },
+  "appearance": {
+    "title": "Ustawienia wyglądu",
+    "description": "Zmień motyw, sposób wyświetlania aktywności i różnic w plikach oraz ustawienia powiadomień. Przykładowe wartości znajdziesz poniżej.",
+    "options": "Komponent nadrzędny zarządza motywem i preferencjami. Funkcja onChangeBrowserNotifications przekazuje żądania uprawnień do komponentu głównego. Funkcje w podglądzie zmieniają tylko stan przykładowych przełączników."
+  },
+  "starInvitation": {
+    "title": "Prośba o wsparcie projektu",
+    "description": "Otwórz znane z aplikacji okno z prośbą o wsparcie. Zobacz, jak wygląda podczas zapisu i w razie błędu. Odłóż decyzję na później, sprawdź odnośnik do serwisu GitHub lub wyłącz przypomnienia na stałe.",
+    "options": "Właściwości open, saving i error określają stan widoku. Komponent StarPrompt odpowiada za pobieranie zaproszeń i zapisywanie preferencji. Widok tylko wywołuje przekazane funkcje.",
+    "state": "Stan prośby o wsparcie",
+    "view": "Pokaż prośbę o wsparcie",
+    "dismissed": "W podglądzie wybrano „Nie przypominaj więcej”",
+    "starred": "W podglądzie wybrano odnośnik do serwisu GitHub"
+  },
+  "sidebarPanel": {
+    "title": "Panel boczny",
+    "toggle": "Pokaż lub ukryj panel boczny",
+    "content": "Szczegóły pozostają w bieżącym panelu.",
+    "description": "Niemodalny panel boczny ze standardową animacją otwierania.",
+    "options": "Właściwości: width, header, isClosing, floating, contentClassName"
+  }
+}

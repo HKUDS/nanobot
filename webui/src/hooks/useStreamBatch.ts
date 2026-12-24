@@ -2,10 +2,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 
 const BACKGROUND_FLUSH_INTERVAL_MS = 1_000;
-// Markdown and layout work must leave room for input between visible updates.
 const VISIBLE_FLUSH_INTERVAL_MS = 50;
 
-/** Schedules batch publication; the transcript owner drains synchronously at semantic boundaries. */
 export function useStreamBatch<Event>(onFlush: (events: Event[]) => void) {
   const visible = useThreadVisibility();
   const visibleRef = useRef(visible);
@@ -96,6 +94,5 @@ export function useStreamBatch<Event>(onFlush: (events: Event[]) => void) {
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [cancelScheduled, flush, schedule]);
 
-  // The subscription drains on detach before saving its last snapshot.
   return { enqueue, discard, drain };
 }

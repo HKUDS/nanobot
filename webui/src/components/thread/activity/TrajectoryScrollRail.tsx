@@ -6,6 +6,7 @@ export interface TrajectoryMinimapMarker {
   id: string;
   tone: "trunk" | "edit" | BranchColorToken;
   prominent?: boolean;
+  ratio?: number;
 }
 
 interface TrajectoryScrollRailProps {
@@ -14,6 +15,8 @@ interface TrajectoryScrollRailProps {
   scrollHeight: number;
   clientHeight: number;
   markers: TrajectoryMinimapMarker[];
+  onUserScroll?: () => void;
+  onDraggingChange?: (dragging: boolean) => void;
 }
 
 function markerColor(tone: TrajectoryMinimapMarker["tone"]): string {
@@ -22,22 +25,25 @@ function markerColor(tone: TrajectoryMinimapMarker["tone"]): string {
   return branchCssColor(tone);
 }
 
-/**
- * Graph-native miniature commit rail replacing the OS default scrollbar:
- * - Mirrors the 1.5px git trunk line on the right edge
- * - Plots subtle proportional commit pips (branch colors, edits, errors) across the full trajectory
- * - Shows a sleek draggable viewport capsule indicating the currently visible commit window
- */
 export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
   scrollNode,
   scrollTop,
   scrollHeight,
   clientHeight,
   markers,
+  onUserScroll,
+  onDraggingChange,
 }: TrajectoryScrollRailProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ startY: number; startScrollTop: number } | null>(null);
   const [dragging, setDragging] = useState(false);
+
+  useEffect(() => () => {
+    if (dragRef.current) {
+      dragRef.current = null;
+      onDraggingChange?.(false);
+    }
+  }, [onDraggingChange]);
 
   useEffect(() => {
     const track = trackRef.current;
@@ -45,12 +51,13 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       event.preventDefault();
+      onUserScroll?.();
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scrollNode.clientHeight : 1;
       scrollNode.scrollTop += event.deltaY * unit;
     };
     track.addEventListener("wheel", onWheel, { passive: false });
     return () => track.removeEventListener("wheel", onWheel);
-  }, [scrollNode]);
+  }, [onUserScroll, scrollNode]);
 
   const maxScroll = Math.max(1, scrollHeight - clientHeight);
   const visibleRatio = Math.min(1, Math.max(0.14, clientHeight / Math.max(1, scrollHeight)));
@@ -77,6 +84,7 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
   const handleTrackPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
+    onUserScroll?.();
     jumpToClientY(event.clientY, true);
   };
 
@@ -84,6 +92,8 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
+    onUserScroll?.();
+    onDraggingChange?.(true);
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = { startY: event.clientY, startScrollTop: scrollNode.scrollTop };
     setDragging(true);
@@ -93,6 +103,7 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
     const drag = dragRef.current;
     const track = trackRef.current;
     if (!drag || !track) return;
+    onUserScroll?.();
     const trackHeight = track.getBoundingClientRect().height;
     const travelHeight = Math.max(1, trackHeight * (1 - visibleRatio));
     const deltaY = event.clientY - drag.startY;
@@ -104,17 +115,22 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
     if (dragRef.current) {
       dragRef.current = null;
       setDragging(false);
+      onDraggingChange?.(false);
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
     }
   };
 
-  // Sample markers gently if extremely long so pips stay airy and legible
+  const resolveRatio = (marker: TrajectoryMinimapMarker, idx: number) =>
+    typeof marker.ratio === "number" && Number.isFinite(marker.ratio)
+      ? Math.min(1, Math.max(0, marker.ratio))
+      : (idx + 0.5) / Math.max(1, markers.length);
+
   const sampled = markers.length <= 28
-    ? markers.map((m, idx) => ({ marker: m, ratio: (idx + 0.5) / Math.max(1, markers.length) }))
+    ? markers.map((m, idx) => ({ marker: m, ratio: resolveRatio(m, idx) }))
     : markers
-        .map((m, idx) => ({ marker: m, ratio: (idx + 0.5) / markers.length }))
+        .map((m, idx) => ({ marker: m, ratio: resolveRatio(m, idx) }))
         .filter((entry, idx) => entry.marker.prominent || idx % Math.ceil(markers.length / 22) === 0);
 
   return (
@@ -128,15 +144,13 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
         dragging && "is-dragging",
       )}
     >
-      {/* 1.5px hairline trunk spine mirroring the git graph */}
       <div
-        className="pointer-events-none absolute bottom-1 top-1 start-1/2 w-[1.5px] -translate-x-1/2 rounded-full"
+        className="pointer-events-none absolute bottom-1 top-1 left-1/2 w-[1.5px] -translate-x-1/2 rounded-full"
         style={{
           background: "linear-gradient(to bottom, transparent, var(--traj-trunk) 8%, var(--traj-trunk) 92%, transparent)",
         }}
       />
 
-      {/* Proportional miniature commit pips along the spine */}
       <div className="pointer-events-none absolute inset-x-0 bottom-1.5 top-1.5">
         {sampled.map(({ marker, ratio }) => {
           const pct = ratio * 100;
@@ -145,7 +159,7 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
           return (
             <span
               key={marker.id}
-              className="absolute start-1/2 -translate-x-1/2 -translate-y-1/2 transition-opacity duration-150"
+              className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 transition-opacity duration-150"
               style={{
                 top: `${pct}%`,
                 width: `${size}px`,
@@ -162,13 +176,12 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
         })}
       </div>
 
-      {/* Translucent viewport lens framing the visible commit window along the miniature git rail */}
       <div
         onPointerDown={handleThumbPointerDown}
         onPointerMove={handleThumbPointerMove}
         onPointerUp={handleThumbPointerUp}
         onPointerCancel={handleThumbPointerUp}
-        className="trajectory-scroll-lens absolute start-1/2 w-[9px] -translate-x-1/2 cursor-grab rounded-full active:cursor-grabbing"
+        className="trajectory-scroll-lens absolute left-1/2 w-[9px] -translate-x-1/2 cursor-grab rounded-full active:cursor-grabbing"
         style={{
           top: `${thumbTopPct}%`,
           height: `${thumbHeightPct}%`,

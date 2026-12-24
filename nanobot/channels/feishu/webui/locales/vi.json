@@ -83,6 +83,13 @@
     "waiting": "Đang chờ cấp quyền...",
     "connected": "Feishu đã kết nối.",
     "stopped": "Kết nối đã dừng.",
-    "connecting": "Đang kết nối..."
+    "connecting": "Đang kết nối...",
+    "reauthorize": "Ủy quyền lại",
+    "removeAssistant": "Xóa",
+    "removeAssistantLabel": "Xóa {{name}}",
+    "removeAssistantTitle": "Xóa {{name}}?",
+    "removeAssistantDescription": "Thao tác này sẽ dừng và xóa trợ lý này cùng các người dùng đã ghép nối. Các trợ lý Feishu khác sẽ không bị ảnh hưởng.",
+    "removeLastAssistantDescription": "Thao tác này sẽ dừng trợ lý và xóa thông tin xác thực Feishu cùng người dùng đã ghép nối. Bạn có thể ủy quyền lại sau.",
+    "removeAssistantConfirm": "Xóa trợ lý"
   }
 }

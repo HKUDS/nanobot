@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from nanobot.llm_usage.context import LLMUsageSource
+from nanobot.llm_usage.context import LLMUsageSource, source_from_request
 from nanobot.llm_usage.models import LLMCallRecord
 from nanobot.llm_usage.store import SCHEMA_VERSION, LLMUsageStore
 from nanobot.providers.base import LLMUsage
@@ -43,7 +43,6 @@ def _call(
 
 
 def test_store_metadata_bounds_and_failure_sanitization(tmp_path: Path) -> None:
-    # Content-free call metadata with WAL schema version.
     meta_path = tmp_path / "meta" / "llm_usage.sqlite3"
     meta_path.parent.mkdir()
     store = LLMUsageStore(meta_path)
@@ -73,7 +72,6 @@ def test_store_metadata_bounds_and_failure_sanitization(tmp_path: Path) -> None:
     assert version == SCHEMA_VERSION
     assert str(mode).lower() == "wal"
 
-    # Cancelled calls count as failures and coarsen untrusted error_kind values.
     cancel_path = tmp_path / "cancelled" / "llm_usage.sqlite3"
     cancel_path.parent.mkdir()
     cancel_store = LLMUsageStore(cancel_path)
@@ -91,7 +89,6 @@ def test_store_metadata_bounds_and_failure_sanitization(tmp_path: Path) -> None:
 
 
 def test_usage_payload_aggregation_and_cache_partitioning(tmp_path: Path) -> None:
-    # Aggregates cache coverage, timing, sources, providers, and failures across timezones.
     agg_dir = tmp_path / "agg"
     agg_dir.mkdir()
     store = LLMUsageStore(agg_dir / "llm_usage.sqlite3")
@@ -181,7 +178,6 @@ def test_usage_payload_aggregation_and_cache_partitioning(tmp_path: Path) -> Non
         ("anthropic", "claude-sonnet-4"),
     }
 
-    # Partitions cache tokens before aggregation (write-only and mixed-observation).
     for with_read_call in (False, True):
         part_dir = tmp_path / f"partition_{with_read_call}"
         part_dir.mkdir()
@@ -209,7 +205,6 @@ def test_usage_payload_aggregation_and_cache_partitioning(tmp_path: Path) -> Non
             "cache_unknown_tokens", "output_tokens",
         )) == part_day["total_tokens"]
 
-    # Preserves explicit zero cache_read_tokens observation.
     zero_dir = tmp_path / "zero_cache"
     zero_dir.mkdir()
     zero_store = LLMUsageStore(zero_dir / "llm_usage.sqlite3")
@@ -229,7 +224,6 @@ def test_usage_payload_caching_invalidation_and_concurrency(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Cache is isolated from caller mutations and invalidated on write.
     iso_dir = tmp_path / "cache_iso"
     iso_dir.mkdir()
     iso_store = LLMUsageStore(iso_dir / "llm_usage.sqlite3")
@@ -247,7 +241,6 @@ def test_usage_payload_caching_invalidation_and_concurrency(
     iso_store.record(first_call)
     assert iso_store.usage_payload(**kwargs)["total_tokens"] == 24
 
-    # Cache is invalidated when connection pid changes.
     pid_dir = tmp_path / "cache_pid"
     pid_dir.mkdir()
     pid_path = pid_dir / "llm_usage.sqlite3"
@@ -260,7 +253,6 @@ def test_usage_payload_caching_invalidation_and_concurrency(
     assert pid_store.usage_payload(**kwargs)["total_tokens"] == 3
     other_store.close()
 
-    # Usage query does not hold the writer lock while reading.
     lock_dir = tmp_path / "writer_lock"
     lock_dir.mkdir()
     lock_store = LLMUsageStore(lock_dir / "llm_usage.sqlite3")
@@ -295,7 +287,6 @@ def test_usage_payload_caching_invalidation_and_concurrency(
     assert not query_thread.is_alive()
     assert not record_thread.is_alive()
 
-    # Dashboard views are bounded, cached independently, and invalidated across writers and days.
     dash_dir = tmp_path / "dashboard"
     dash_dir.mkdir()
     dash_path = dash_dir / "llm_usage.sqlite3"
@@ -350,3 +341,22 @@ def test_usage_payload_caching_invalidation_and_concurrency(
         assert next_day["days"] == refreshed["days"]
         assert next_day["range_end"] == "2026-06-04"
         assert next_day["revision"] != refreshed["revision"]
+
+
+def test_automation_metadata_overrides_user_session_source() -> None:
+    assert source_from_request(
+        "websocket:ordinary-session",
+        channel="websocket",
+        metadata={"_local_trigger": {"trigger_id": "trigger"}},
+    ) == "cron"
+
+
+def test_scheduled_child_and_parent_report_count_as_cron() -> None:
+    assert source_from_request("websocket:child", channel="system", metadata={"_background_check": True}) == "cron"
+    report = {"injected_event": "subagent_result", "_delivery_run_id": "run"}
+    assert source_from_request("websocket:parent", channel="system", metadata=report) == "cron"
+
+
+def test_api_and_system_channels_have_explicit_sources() -> None:
+    assert source_from_request("shared-session", channel="api", metadata={}) == "api"
+    assert source_from_request("shared-session", channel="system", metadata={}) == "system"

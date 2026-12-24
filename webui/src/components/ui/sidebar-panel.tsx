@@ -32,7 +32,6 @@ interface SidebarPanelProps extends HTMLAttributes<HTMLElement> {
 
 export const SidebarPanelActionsContext = createContext<HTMLElement | null>(null);
 
-/** Retain the same surface through exit, including an interrupted close. */
 export const SidebarPanel = forwardRef<HTMLElement, SidebarPanelProps>(function SidebarPanel({
   open = true, isClosing, ...props
 }, ref) {
@@ -56,7 +55,6 @@ export const SidebarPanel = forwardRef<HTMLElement, SidebarPanelProps>(function 
   }, [ref]);
   useEffect(() => {
     if (open) { setPresent(true); return; }
-    // Only the slot and its surface own the exit. Descendant activity may loop forever.
     const animations = [panel.current, panel.current?.firstElementChild]
       .flatMap((element) => element?.getAnimations?.() ?? []);
     if (!animations.length) { setPresent(false); return; }
@@ -69,14 +67,12 @@ export const SidebarPanel = forwardRef<HTMLElement, SidebarPanelProps>(function 
   return open || present ? <SidebarPanelContent {...props} ref={setPanel} isClosing={isClosing || !open} /> : null;
 });
 
-/** Shared nonmodal side slot. Contents keep their final width while the slot opens. */
 const SidebarPanelContent = forwardRef<HTMLElement, SidebarPanelProps>(function SidebarPanelContent({
   width, isClosing = false, floating = false, header, contentClassName, className, style, children, ...props
 }, forwardedRef) {
   const [entered, setEntered] = useState(false);
   const [actionsHost, setActionsHost] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    // Let the content paint its entry frame at its final layout width.
     let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setEntered(true)); });
     return () => cancelAnimationFrame(frame);
   }, []);
@@ -85,15 +81,18 @@ const SidebarPanelContent = forwardRef<HTMLElement, SidebarPanelProps>(function 
     {...(isClosing ? { inert: "" } : {})}
     style={{
       "--file-preview-width": `${width}px`,
-      "--file-preview-slot-width": isClosing ? "0px" : `${width}px`,
+      "--file-preview-slot-width": `${width}px`,
       ...style,
     } as CSSProperties}
-    className={cn("file-preview-pane z-30 min-h-0 w-full overflow-visible transition-none",
-      floating ? "fixed inset-y-2 right-2 max-w-[420px]" : "absolute inset-y-0 right-0", isClosing && "pointer-events-none", className)}>
-    <div className={cn("file-preview-content absolute top-[var(--sidebar-top-inset,0.5rem)] bottom-2 right-2 flex min-h-0 w-[calc(100cqw-1rem)] flex-col pb-[env(safe-area-inset-bottom)] transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none",
+    className={cn(
+      "file-preview-pane z-30 min-h-0 w-full overflow-visible",
+      floating ? "fixed inset-y-2 right-2 max-w-[420px]" : "absolute inset-y-0 right-0",
+      isClosing && "pointer-events-none",
+      className,
+    )}>
+    <div className={cn("file-preview-content absolute top-[var(--sidebar-top-inset,0.5rem)] bottom-2 right-2 flex min-h-0 w-[calc(100cqw-1rem)] flex-col pb-[env(safe-area-inset-bottom)] transition-[opacity,transform] duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
       floating && "w-[calc(min(420px,100vw)-1rem)]",
-      isClosing && "duration-300",
-      !entered || isClosing ? "translate-x-2 opacity-0" : "translate-x-0 opacity-100", contentClassName)}>
+      !entered || isClosing ? "translate-x-3 opacity-0" : "translate-x-0 opacity-100", contentClassName)}>
       {header && <div className="flex min-h-10 shrink-0 items-center gap-1 border-b border-border/40 px-2 pt-2">
         {header}
         <div ref={setActionsHost} className="shrink-0" />

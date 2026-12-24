@@ -1,7 +1,7 @@
 import { readLocalPreferences, writeLocalPreferences } from "./local-preferences";
 import type { TaskNotice } from "./nanobot-client";
 
-export type NotificationProblem = "insecure" | "unsupported" | "denied" | "revoked" | "dismissed" | "permissionFailed" | "workerUnavailable" | "displayFailed";
+type NotificationProblem = "insecure" | "unsupported" | "denied" | "revoked" | "dismissed" | "permissionFailed" | "workerUnavailable" | "displayFailed";
 export type NotificationResult = "submitted" | "skipped" | NotificationProblem;
 const TIMEOUT_MS = 5_000;
 export const NOTIFICATION_STATUS_EVENT = "nanobot:notification-status";
@@ -9,7 +9,6 @@ export const NOTIFICATION_OPEN_EVENT = "nanobot:notification-open";
 let lastProblem: NotificationProblem | null = null;
 export function lastNotificationProblem() { return lastProblem; }
 
-// Do not infer browser support from its user agent (including embedded browsers).
 export function notificationProblem(): NotificationProblem | null {
   if (!window.isSecureContext) return "insecure";
   if (typeof Notification === "undefined") return "unsupported";
@@ -34,8 +33,7 @@ function bounded<T>(operation: Promise<T>, timeoutMs = TIMEOUT_MS): Promise<T> {
 }
 
 async function activeWorker(): Promise<ServiceWorker | null> {
-  // `ready` can wait forever when registration is blocked. An absent or still
-  // installing worker is retryable; it must not leave the settings switch busy.
+  // navigator.serviceWorker.ready can stay pending forever when registration is blocked.
   const registration = await bounded(navigator.serviceWorker.getRegistration());
   return registration?.active ?? null;
 }
@@ -61,7 +59,6 @@ export async function notificationWorkerProblem(): Promise<"workerUnavailable" |
 export async function enableBrowserNotifications(): Promise<NotificationProblem | null> {
   const problem = notificationProblem();
   if (problem) return problem;
-  // Request permission before the first await to preserve the user gesture.
   try {
     const permission = Notification.permission === "granted"
       ? "granted" : await bounded(Notification.requestPermission(), 60_000);
@@ -83,12 +80,10 @@ export function taskNoticeKey(notice: TaskNotice): string | null {
 }
 
 export function notificationChatUrl(chatId: string, temporary: boolean, sessionKey = `websocket:${chatId}`): string {
-  // The page origin identifies the gateway, including isolated remote views.
-  // Never copy the page's query, fragment, userinfo, or any auth token.
   return `${window.location.origin}/${temporary ? "#/temporary/" : "#/chat/"}${encodeURIComponent(temporary ? chatId : sessionKey)}`;
 }
 
-export interface NotificationPreview {
+interface NotificationPreview {
   title?: string;
   body?: string;
 }

@@ -9,8 +9,7 @@ export class ComposerTextarea extends TextareaRenderable {
       if (x >= 0 && x < buffer.width && y >= 0 && y < buffer.height) {
         const index = y * buffer.width + x
         const { char, fg } = buffer.buffers
-        // OpenTUI clears unused editor cells with a white foreground. Hosts
-        // that draw a cursor by reversing the cell use that color as its fill.
+        // OpenTUI clears blank cells to white foreground, which reverse-video cursors use as their fill.
         if (char[index] === 32) fg.set(this.textColor.buffer, index * 4)
       }
     }

@@ -46,16 +46,12 @@ function boundCjkAutolink(construct: Construct): Construct {
     ...construct,
     tokenize(effects, ok, nok) {
       return construct.tokenize.call(this, effects, (code) => {
-        // A successful GFM tokenizer has just closed its literalAutolink token.
-        // Inspect only that URL, never text beyond GFM's own link boundary.
         const token = this.events[this.events.length - 1][1];
         return CJK_PUNCTUATION.test(this.sliceSerialize(token)) ? ok(code) : nok(code);
       }, nok);
     },
   };
   const tokenize: Tokenizer = function (effects, ok, nok) {
-    // Bound only URLs already accepted by GFM. Closing emphasis markers stay
-    // available to CommonMark, while ordinary text keeps GFM's fast rejection.
     return effects.check(cjkAutolink, start, (code) =>
       construct.tokenize.call(this, effects, ok, nok)(code));
 
@@ -80,7 +76,6 @@ function boundCjkAutolink(construct: Construct): Construct {
   return { ...construct, tokenize };
 }
 
-/** Bound GFM bare links at CJK prose without changing explicit link targets. */
 export const remarkCjkAutolinks: Plugin<[], Root> = function () {
   const data = this.data();
   data.micromarkExtensions = data.micromarkExtensions?.map((extension): Extension => {

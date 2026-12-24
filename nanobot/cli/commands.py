@@ -1,11 +1,17 @@
 # pyright: reportConstantRedefinition=false, reportMissingTypeStubs=false, reportPrivateUsage=false, reportUnusedFunction=false, reportUnusedImport=false
 
 import asyncio
+import importlib
 import os
 import sys
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
+
+if TYPE_CHECKING:
+    from nanobot.config.schema import Config
+
+    __version__: str
 
 if sys.platform == "win32":
     if sys.stdout.encoding != "utf-8":
@@ -16,7 +22,6 @@ if sys.platform == "win32":
                 if callable(reconfigure):
                     reconfigure(encoding="utf-8", errors="replace")
 
-# Keep console encoding setup before importing CLI UI/logging libraries.
 import typer  # noqa: E402
 from typer.core import TyperGroup  # noqa: E402
 
@@ -30,7 +35,7 @@ from rich.markup import escape  # noqa: E402
 from rich.table import Table  # noqa: E402
 from rich.text import Text  # noqa: E402
 
-from nanobot import __logo__, __version__  # noqa: E402
+from nanobot import __logo__  # noqa: E402
 from nanobot.cli.agent import agent  # noqa: E402
 from nanobot.cli.gateway import create_gateway_app  # noqa: E402
 from nanobot.cli.log_control import _set_nanobot_logs  # noqa: E402
@@ -52,27 +57,30 @@ from nanobot.cli.webui_support import (  # noqa: E402
     _validate_gateway_startup,
 )
 from nanobot.config.paths import get_workspace_path  # noqa: E402
-from nanobot.config.schema import Config  # noqa: E402
-from nanobot.utils.helpers import sanitize_surrogates as _sanitize_surrogates  # noqa: E402,F401
-from nanobot.utils.helpers import (  # noqa: E402
-    sync_workspace_templates,
-)
 
-if TYPE_CHECKING:
-    from nanobot.cli.terminal import SafeFileHistory as SafeFileHistory
+_LAZY_DEPENDENCIES = {
+    "__version__": ("nanobot", "__version__"),
+    "sync_workspace_templates": ("nanobot.utils.helpers", "sync_workspace_templates"),
+}
 
 
 def __getattr__(name: str) -> Any:
-    # Keep the former history import path without loading the interactive CLI at startup.
-    if name == "SafeFileHistory":
-        from nanobot.cli.terminal import SafeFileHistory
+    dependency = _LAZY_DEPENDENCIES.get(name)
+    if dependency is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attribute = dependency
+    value = getattr(importlib.import_module(module_name), attribute)
+    globals()[name] = value
+    return value
 
-        return SafeFileHistory
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+def _lazy_dependency(name: str) -> Any:
+    if name in globals():
+        return globals()[name]
+    return __getattr__(name)
 
 
 def _run_gateway(*args: Any, **kwargs: Any) -> None:
-    # Load the agent and channel runtime only for commands that start the gateway.
     from nanobot.cli.gateway_runtime import _run_gateway as run_gateway
 
     run_gateway(*args, **kwargs)
@@ -80,8 +88,6 @@ def _run_gateway(*args: Any, **kwargs: Any) -> None:
 
 class _DesktopAwareGroup(TyperGroup):
     def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
-        # Keep exact arguments: explicitly passing even a default-valued option
-        # must bypass the picker. Also covers older commands:app launchers.
         ctx.meta["desktop_target_args"] = list(args)
         return super().parse_args(ctx, args)
 
@@ -108,7 +114,7 @@ app.add_typer(remote_app, name="remote")
 
 def version_callback(value: bool):
     if value:
-        console.print(f"{__logo__} nanobot v{__version__}")
+        console.print(f"{__logo__} nanobot v{_lazy_dependency('__version__')}")
         raise typer.Exit()
 
 
@@ -133,9 +139,6 @@ def main(
         set_home_path(home)
         ctx.call_on_close(lambda: set_home_path(previous_home))
         ctx.call_on_close(lambda: set_config_path(previous_config))
-    # Editable/source installs can retain an older generated console script that
-    # imports this Typer app directly instead of ``nanobot.cli.entry``. Keep the
-    # role identity correct until that launcher is regenerated.
     command = ctx.invoked_subcommand
     set_cli_process_identity([command] if command else ["agent"])
     from nanobot.cli.desktop_target import dispatch_bare_desktop_target
@@ -255,7 +258,7 @@ def onboard(
                 yes=True,
                 retry_subcommand="onboard",
                 sync_templates_silent=False,
-                sync_templates=sync_workspace_templates,
+                sync_templates=_lazy_dependency("sync_workspace_templates"),
                 workspace_resolver=get_workspace_path,
             )
             _onboard_plugins(config_path)
@@ -286,6 +289,8 @@ def onboard(
             overwrite = typer.confirm("Overwrite?")
 
         if overwrite:
+            from nanobot.config.schema import Config
+
             loaded_config = Config.for_new_profile()
             created = False
         else:
@@ -307,7 +312,7 @@ def onboard(
         workspace_path.mkdir(parents=True, exist_ok=True)
         console.print(f"[green]✓[/green] Created workspace at {workspace_path}")
 
-    sync_workspace_templates(workspace_path)
+    _lazy_dependency("sync_workspace_templates")(workspace_path)
 
     home = get_selected_home_path()
     if home is not None:
@@ -356,7 +361,7 @@ def _onboard_plugins(config_path: Path) -> None:
 def _print_enable_options(
     extras: dict[str, list[str] | None],
     channel_plugins: dict[str, Any],
-    config: Config,
+    config: "Config",
 ) -> None:
     from nanobot import optional_features as feature_support
 

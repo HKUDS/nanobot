@@ -1,7 +1,7 @@
 import * as React from "react";
 
 import { HoverHint } from "@/components/ui/hover-hint";
-import { cn } from "@/lib/utils";
+import { onFontsReady } from "@/lib/fonts-ready";
 
 function getTruncatableLabels(trigger: HTMLElement | null): HTMLElement[] {
   if (!trigger) return [];
@@ -41,12 +41,9 @@ function TruncatedLabelsContent({
     const labels = getTruncatableLabels(trigger);
     const observer = new ResizeObserver(measure);
     labels.forEach((label) => observer.observe(label));
-    let mounted = true;
-    void document.fonts?.ready?.then(() => {
-      if (mounted) measure();
-    });
+    const stopFonts = onFontsReady(measure);
     return () => {
-      mounted = false;
+      stopFonts();
       observer.disconnect();
     };
   }, [triggerRef, source, onEmpty]);
@@ -54,7 +51,6 @@ function TruncatedLabelsContent({
   return <>{content}</>;
 }
 
-/** Anchor the hint to the focusable control, even when its labels truncate independently. */
 export function TruncatedLabelsHint({ children }: { children: React.ReactElement }) {
   const ref = React.useRef<HTMLButtonElement>(null);
   const [suppressed, setSuppressed] = React.useState(false);
@@ -76,10 +72,4 @@ export function TruncatedLabelsHint({ children }: { children: React.ReactElement
       {children}
     </HoverHint>
   );
-}
-
-export function TruncatedTextTooltip({ text, className, ...props }: {
-  text: string;
-} & Omit<React.ComponentPropsWithoutRef<"span">, "children" | "title">) {
-  return <TruncatedLabelsHint><span {...props} className={cn("min-w-0 truncate", className)}>{text}</span></TruncatedLabelsHint>;
 }

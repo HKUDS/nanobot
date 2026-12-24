@@ -1,0 +1,95 @@
+{
+  "setup": {
+    "primaryAction": "Anslut med Feishu",
+    "docsLabel": "Öppna guide för Feishu",
+    "officialLabel": "Öppna konsolen för Feishu",
+    "fields": {
+      "appId": {
+        "label": "App-ID",
+        "placeholder": "cli_xxx"
+      },
+      "appSecret": {
+        "label": "Apphemlighet",
+        "placeholder": "Lämna tomt för att behålla nuvarande hemlighet"
+      },
+      "domain": {
+        "label": "Region",
+        "choices": {
+          "feishu": "Feishu",
+          "lark": "Lark"
+        }
+      },
+      "groupPolicy": {
+        "label": "Gruppregler",
+        "choices": {
+          "mention": "Endast omnämnanden",
+          "open": "Alla meddelanden",
+          "allowlist": "Tillåtelselista"
+        }
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare",
+        "placeholder": "Användar-ID:n, kommaseparerade"
+      },
+      "topicIsolation": {
+        "label": "Ämnessessioner",
+        "choices": {
+          "true": "Separata sessioner",
+          "false": "Delad session"
+        }
+      },
+      "name": {
+        "label": "Kontonamn"
+      },
+      "encryptKey": {
+        "label": "Krypteringsnyckel"
+      },
+      "verificationToken": {
+        "label": "Verifieringstoken"
+      },
+      "reactEmoji": {
+        "label": "Emoji för läst"
+      },
+      "doneEmoji": {
+        "label": "Emoji för klart"
+      },
+      "toolHintPrefix": {
+        "label": "Prefix för verktygsnotis"
+      },
+      "replyToMessage": {
+        "label": "Svara på meddelande",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "streaming": {
+        "label": "Strömning",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      }
+    }
+  },
+  "custom": {
+    "addAssistant": "Lägg till ytterligare en assistent",
+    "toggleAssistant": "Assistenten {{name}}",
+    "configured": "Ansluten",
+    "needsSetup": "Kräver auktorisering",
+    "qrAlt": "QR-kod för anslutning till Feishu",
+    "scanTitle": "Skanna med Feishu",
+    "scanDescription": "Använd Feishu eller Lark på din telefon för att skanna den här koden. nanobot slutför konfigurationen automatiskt efter auktorisering.",
+    "waiting": "Väntar på auktorisering...",
+    "connected": "Feishu har anslutits.",
+    "stopped": "Anslutningen stoppades.",
+    "connecting": "Ansluter...",
+    "reauthorize": "Auktorisera igen",
+    "removeAssistant": "Ta bort",
+    "removeAssistantLabel": "Ta bort {{name}}",
+    "removeAssistantTitle": "Ta bort {{name}}?",
+    "removeAssistantDescription": "Detta stoppar och tar bort den här assistenten tillsammans med dess parkopplade användare. Andra assistenter i Feishu påverkas inte.",
+    "removeLastAssistantDescription": "Detta stoppar assistenten och rensar dess inloggningsuppgifter för Feishu samt parkopplade användare. Du kan auktorisera igen senare.",
+    "removeAssistantConfirm": "Ta bort assistent"
+  }
+}

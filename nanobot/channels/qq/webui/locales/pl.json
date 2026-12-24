@@ -1,0 +1,72 @@
+{
+  "setup": {
+    "docsLabel": "Otwórz instrukcję konfiguracji QQ",
+    "officialLabel": "Otwórz konsolę botów QQ",
+    "sections": {
+      "credentials": "Ręczne wprowadzanie danych uwierzytelniających",
+      "advanced": "Zaawansowane"
+    },
+    "fields": {
+      "appId": {
+        "label": "Identyfikator aplikacji",
+        "placeholder": "Identyfikator aplikacji bota QQ"
+      },
+      "secret": {
+        "label": "Sekret",
+        "placeholder": "••••••"
+      },
+      "allowFrom": {
+        "label": "Dozwoleni użytkownicy",
+        "placeholder": "Identyfikatory Open ID oddzielone przecinkami"
+      },
+      "msgFormat": {
+        "label": "Format wiadomości",
+        "choices": {
+          "plain": "Zwykły tekst",
+          "markdown": "Markdown"
+        }
+      },
+      "streaming": {
+        "label": "Przesyłaj strumieniowo prywatne odpowiedzi tekstowe w formacie Markdown"
+      },
+      "ackMessage": {
+        "label": "Wiadomość potwierdzająca"
+      },
+      "mediaDir": {
+        "label": "Katalog multimediów"
+      },
+      "downloadChunkSize": {
+        "label": "Rozmiar fragmentu (bajty)"
+      },
+      "downloadMaxBytes": {
+        "label": "Limit pobierania (bajty)"
+      },
+      "showCompactionNotices": {
+        "label": "Powiadomienia o skracaniu kontekstu",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      }
+    }
+  },
+  "custom": {
+    "qrAlt": "Kod QR do powiązania bota QQ",
+    "scanTitle": "Zeskanuj kod w aplikacji QQ na telefonie",
+    "waiting": "Oczekiwanie na zeskanowanie kodu…",
+    "connected": "Powiązano bota",
+    "stopped": "Anulowano",
+    "connecting": "Przygotowywanie kodu QR…",
+    "scanAgainWarning": "Ponowne powiązanie bota QQ może zakłócić działanie innych aplikacji, które z niego korzystają. Po zresetowaniu sekretu aplikacji (App Secret) poprzedni sekret straci ważność i trzeba będzie podać nowy w tych aplikacjach.",
+    "configured": "Skonfigurowano",
+    "bind": "Powiąż bota QQ",
+    "rebind": "Powiąż bota ponownie",
+    "refresh": "Odśwież kod QR",
+    "retry": "Spróbuj ponownie",
+    "expired": "Kod QR wygasł",
+    "failed": "Nie udało się powiązać bota",
+    "cancelFailed": "Nie udało się anulować",
+    "retrying": "Ponawianie próby…",
+    "manualSetup": "Wpisz dane uwierzytelniające ręcznie"
+  }
+}

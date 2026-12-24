@@ -15,6 +15,7 @@ from nanobot.session.manager import SessionManager
 from nanobot.webui import transcript, transcript_replay
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.history import fact_from_record
+from nanobot.webui.transcript import TranscriptReplayStats
 
 
 @asynccontextmanager
@@ -124,17 +125,15 @@ def test_oversized_turn_pages_are_contiguous_and_replay_raw_events(history, monk
 
 
 def test_record_page_generation_oversized_records_model_requests_and_traces(history, monkeypatch):
-    # Page generation is stable across appends and changes after session deletion/recreation.
     key = "websocket:page-generation"
     history.append(key, {"event": "user", "text": "first"})
     first_gen = history.build(key)["page"]["history_generation"]
     history.append(key, {"event": "message", "text": "answer"})
     assert history.build(key)["page"]["history_generation"] == first_gen
-    history.sessions.delete_session(key)
+    history.sessions._store.delete(key)
     history.append(key, {"event": "user", "text": "replacement"})
     assert history.build(key)["page"]["history_generation"] != first_gen
 
-    # Single record larger than page byte budget still makes forward and backward progress.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_BYTES", 200)
         key = "websocket:large-record"
@@ -153,7 +152,6 @@ def test_record_page_generation_oversized_records_model_requests_and_traces(hist
         assert second["page"]["record_range"]["start"] == 1
         assert history.build(key, before=second["page"]["before_cursor"])["events"] == first["events"]
 
-    # Sliced projection retains model requests and matches unsliced event IDs.
     with monkeypatch.context() as mp:
         key = "websocket:model-request-pages"
         for record in (
@@ -174,7 +172,6 @@ def test_record_page_generation_oversized_records_model_requests_and_traces(hist
         assert [event["event"] for event in without_requests["events"]] == ["user_message"]
         assert without_requests["page"]["after_cursor"] == first["page"]["after_cursor"]
 
-    # Stale trace reference does not read once the turn becomes oversized.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
         mp.setattr(transcript, "_MAX_INLINE_TRACE_DETAIL_BYTES", 10)
@@ -188,7 +185,6 @@ def test_record_page_generation_oversized_records_model_requests_and_traces(hist
         history.append(key, {"event": "message", "kind": "progress", "text": "yet another trace"})
         assert history.trace(key, reference) is None
 
-    # Cached inline traces apply assistant text/media augmentation and preserve render_as="text".
     key = "websocket:cached-trace-augmentation"
     history.append(key, {"event": "user", "text": "question"})
     history.append(key, {
@@ -207,7 +203,6 @@ def test_record_page_generation_oversized_records_model_requests_and_traces(hist
 
 
 def test_source_budget_compaction_graphs_and_selected_bytes_metrics(history, monkeypatch):
-    # Compaction does not reuse the source record budget.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 10)
         key = "websocket:compacted-source-budget"
@@ -227,7 +222,6 @@ def test_source_budget_compaction_graphs_and_selected_bytes_metrics(history, mon
         assert "record_range" not in latest["page"]
         assert latest["page"]["has_more_before"]
 
-    # Source budget accounts for compressed graphs that expand in storage, alone and after a normal turn.
     with monkeypatch.context() as mp:
         key = "websocket:graph-byte-budget"
         graph = {"nodes": [{"path": "/a", "name": "a", "tokens": 1, "state": "loaded"}], "edges": []}
@@ -255,9 +249,6 @@ def test_source_budget_compaction_graphs_and_selected_bytes_metrics(history, mon
         assert [event["event"] for event in events] == ["user_message", "model_request", "model_request", "turn_end"]
         assert all(event["context_graph"] == graph for event in events if event["event"] == "model_request")
 
-        # Stored turn aggregates can understate bytes when a small compressed graph
-        # expands. If an earlier turn already occupies the page, do not mix a
-        # partially read next turn into it or lose the next turn's boundary.
         other = "websocket:graph-after-normal-turn"
         previous = [{"event": "user", "text": "previous", "created_at_ms": 1},
                     {"event": "turn_end", "created_at_ms": 1}]
@@ -273,7 +264,6 @@ def test_source_budget_compaction_graphs_and_selected_bytes_metrics(history, mon
         following = history.build(other, after=initial["page"]["after_cursor"], include_model_requests=True)
         assert [event["event"] for event in following["events"]] == ["user_message", "model_request", "model_request", "turn_end"]
 
-    # Selected bytes are lazily measured once for the compacted source page.
     with monkeypatch.context() as mp:
         key = "websocket:replay-metrics"
         for record in (
@@ -310,7 +300,6 @@ def test_source_budget_compaction_graphs_and_selected_bytes_metrics(history, mon
 
 
 def test_oversized_incomplete_turn_recovery_across_fragments_and_byte_budget(history, monkeypatch):
-    # Oversized incomplete turn recovers canonical answer exactly once across all fragments.
     for user_position in (0, 13):
         with monkeypatch.context() as mp:
             mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 4)
@@ -363,7 +352,6 @@ def test_oversized_incomplete_turn_recovery_across_fragments_and_byte_budget(his
                 assert read(before=right["page"]["before_cursor"])["events"] == left["events"]
             assert history.read(key) == original_history
 
-    # Byte-limited terminal fragment recovers the answer within byte budget.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 100)
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_BYTES", 500)
@@ -387,7 +375,6 @@ def test_oversized_incomplete_turn_recovery_across_fragments_and_byte_budget(his
                    if event["event"] == "message" and not event.get("kind")]
         assert answers == ["answer"]
 
-    # Complete single-user fragment keeps normal budget without loading canonical history.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
         key = "websocket:complete-single-user-fragment"
@@ -410,7 +397,6 @@ def test_oversized_incomplete_turn_recovery_across_fragments_and_byte_budget(his
 
 
 def test_legacy_and_recovered_prompt_cursors_and_snapshot_agreement(history, monkeypatch):
-    # Oversized legacy prompt cursor finds backfilled user on a cold page within record budget.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 4)
         key = "websocket:legacy-record-pages"
@@ -449,7 +435,6 @@ def test_legacy_and_recovered_prompt_cursors_and_snapshot_agreement(history, mon
             "distinct answer",
         ]
 
-    # Recovered prompt cursor keeps answers owned by both inputs without altering stored history.
     key = "websocket:backfilled-input-recovery"
     rows = [
         {"event": "user", "text": "A", "input_id": "user:a", "turn_id": "t", "turn_seq": 1},
@@ -484,7 +469,6 @@ def test_legacy_and_recovered_prompt_cursors_and_snapshot_agreement(history, mon
     assert navigated["has_pending_tool_calls"] is True
     assert history.read(key) == original
 
-    # Legacy prompt ID agrees across warm and cold snapshots.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
         key = "websocket:legacy-prompt-snapshot"
@@ -509,7 +493,6 @@ def test_legacy_and_recovered_prompt_cursors_and_snapshot_agreement(history, mon
 
 
 def test_ambiguous_and_unrecoverable_sliced_fragments_preserve_partial_state(history, monkeypatch):
-    # Ambiguous incomplete turns preserve partial answers instead of fabricating canonical recovery.
     for ambiguous in ("duplicate-canonical-user", "two-physical-users"):
         with monkeypatch.context() as mp:
             mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
@@ -536,7 +519,6 @@ def test_ambiguous_and_unrecoverable_sliced_fragments_preserve_partial_state(his
             assert pages[-1]["completed_turn_ids"] == []
             assert pages[-1]["has_pending_tool_calls"] is True
 
-    # Legacy fragment does not backfill when the physical user record lives in a later slice.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
         key = "websocket:physical-user-in-later-slice"
@@ -554,7 +536,6 @@ def test_ambiguous_and_unrecoverable_sliced_fragments_preserve_partial_state(his
         prompts = history.prompts(key, session_messages_loader=lambda: messages)
         assert [prompt["preview"] for prompt in prompts] == ["real user"]
 
-    # Legacy user backfill does not make an incomplete turn physically recoverable.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
         key = "websocket:legacy-incomplete-without-physical-user"
@@ -590,7 +571,6 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
 
     headers = Headers([("Authorization", "Bearer test-token")])
 
-    # HTTP routes default to record pages and accept both legacy turn and prompt cursors.
     case_dir = tmp_path / "http_pages"
     async with _isolated_sessions(case_dir) as sessions:
         with monkeypatch.context() as mp:
@@ -603,7 +583,9 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
                 {"event": "message", "text": "two"},
                 {"event": "turn_end"},
             ):
-                transcript.append_transcript_object(key, record, sessions=sessions)
+                from agent.session_helpers import append_transcript_object
+
+                append_transcript_object(key, record, sessions=sessions)
             gateway = make_gateway(sessions, case_dir)
             path = "/api/sessions/websocket%3Ahttp-pages/webui-thread"
 
@@ -625,7 +607,6 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
             assert second["events"][0]["projection_id"] == prompts["prompts"][1]["id"]
             assert second["page"]["user_message_offset"] == 1
 
-    # HTTP fragment recovery reads persisted canonical history for both modern and legacy transcripts.
     for legacy in (False, True):
         transcript._PROMPT_SNAPSHOTS.clear()
         case_dir = tmp_path / f"http_recovery_{legacy}"
@@ -644,12 +625,16 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
                 ]
                 if not legacy:
                     rows.insert(5, {"event": "user", "text": "question"})
+                from agent.session_helpers import append_transcript_object
+
+                from nanobot.webui.history import record_from_fact
+
                 for row in rows:
-                    transcript.append_transcript_object(key, row, sessions=sessions)
+                    append_transcript_object(key, row, sessions=sessions)
 
                 def read_lines(session_key=key, mgr=sessions):
-                    return mgr.project_history(
-                        session_key, lambda snap: transcript.read_transcript_lines(session_key, history=snap),
+                    return mgr._store.project_history(
+                        session_key, lambda snap: [record_from_fact(fact, session_key) for fact in snap.all_facts()],
                     )
 
                 original = read_lines()
@@ -681,3 +666,228 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
                 assert pages[-1]["completed_turn_ids"] == ["t"]
                 assert pages[-1]["has_pending_tool_calls"] is False
                 assert read_lines() == original
+
+
+def _paged_events(history, key, messages):
+    pages = [history.build(key, limit=10, session_messages_loader=lambda: messages)]
+    assert pages[0]["page"]["truncated_oversized_turn"]
+    while pages[-1]["page"]["has_more_before"]:
+        pages.append(history.build(key, limit=10, before=pages[-1]["page"]["before_cursor"],
+                                   session_messages_loader=lambda: messages))
+        assert len(pages) < 30
+    events = [event for page in reversed(pages) for event in page["events"]]
+    assert len({event["projection_id"] for event in events}) == len(events)
+    return events
+
+
+def test_grouped_backfill_keeps_response_input_order_in_page_and_index(history, tmp_path, monkeypatch):
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    key = "websocket:backfill-order"
+    ids = ["input:first", "input:second", "input:third"]
+    messages = [
+        {"role": "user", "content": name, "input_id": input_id}
+        for name, input_id in zip(("first", "second", "third"), ids)
+    ] + [{"role": "assistant", "content": "answer"}]
+    history.append(key, {"event": "user", "text": "second", "input_id": ids[1]})
+    history.append(key, {"event": "message", "text": "answer", "response_input_ids": ids})
+    history.append(key, {"event": "turn_end"})
+
+    def loader():
+        return messages
+
+    index = history.prompts(key, session_messages_loader=loader)
+    stats = TranscriptReplayStats()
+    page = history.build(key, limit=1, session_messages_loader=loader, stats=stats)
+    users = [event for event in page["events"] if event["event"] == "user_message"]
+    assert [event["text"] for event in users] == ["first", "second", "third"]
+    assert [prompt["inputId"] for prompt in index] == ids
+    assert [prompt["id"] for prompt in index] == [event["projection_id"] for event in users]
+    assert stats.parsed_records < 10
+
+
+def test_identity_backfill_is_not_repeated_by_legacy_answer_matching(history, tmp_path, monkeypatch):
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    key = "websocket:backfill-duplicate"
+    messages = [
+        {"role": "user", "content": "question", "input_id": "input:one"},
+        {"role": "assistant", "content": "answer"},
+    ]
+    history.append(key, {"event": "message", "text": "answer"})
+    history.append(key, {"event": "turn_end"})
+    history.append(key, {"event": "message", "text": "answer", "response_input_ids": ["input:one"]})
+    history.append(key, {"event": "turn_end"})
+
+    def loader():
+        return messages
+
+    index = history.prompts(key, session_messages_loader=loader)
+    page = history.build(key, limit=10, session_messages_loader=loader)
+    users = [event for event in page["events"] if event["event"] == "user_message"]
+    assert [prompt["inputId"] for prompt in index] == ["input:one"]
+    assert [event["text"] for event in users] == ["question"]
+    assert index[0]["id"] == users[0]["projection_id"]
+    latest = history.build(key, limit=1, session_messages_loader=loader)
+    older = history.build(key, limit=1, before=latest["page"]["before_cursor"], session_messages_loader=loader)
+    paged_users = [event for part in (older, latest) for event in part["events"] if event["event"] == "user_message"]
+    assert [event["projection_id"] for event in paged_users] == [index[0]["id"]]
+
+
+def test_empty_response_inputs_do_not_use_legacy_answer_matching(history, tmp_path, monkeypatch):
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    key = "websocket:empty-response-inputs"
+    messages = [
+        {"role": "user", "content": "question", "input_id": "input:one"},
+        {"role": "assistant", "content": "answer"},
+    ]
+    history.append(key, {"event": "message", "text": "answer", "response_input_ids": []})
+    history.append(key, {"event": "turn_end"})
+    history.append(key, {"event": "message", "text": "answer"})
+    history.append(key, {"event": "turn_end"})
+
+    def loader():
+        return messages
+
+    index = history.prompts(key, session_messages_loader=loader)
+    page = history.build(key, limit=10, session_messages_loader=loader)
+    users = [event for event in page["events"] if event["event"] == "user_message"]
+    assert [prompt["inputId"] for prompt in index] == ["input:one"]
+    assert [event["projection_id"] for event in users] == [index[0]["id"]]
+    latest = history.build(key, limit=1, session_messages_loader=loader)
+    older = history.build(key, limit=1, before=latest["page"]["before_cursor"], session_messages_loader=loader)
+    assert not [event for event in older["events"] if event["event"] == "user_message"]
+    assert [event["projection_id"] for event in latest["events"] if event["event"] == "user_message"] == [index[0]["id"]]
+
+
+@pytest.mark.parametrize("budget", [1, 5])
+def test_fragmented_turn_preserves_backfill_order_across_reference_anchors(history, tmp_path, monkeypatch, budget):
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", budget)
+    key = "websocket:truncated-backfill"
+    ids = ["input:a", "input:b", "input:c"]
+    messages = [{"role": "user", "content": text, "input_id": ident}
+                for text, ident in zip(("A", "B", "C"), ids)]
+    history.append(key, {"event": "user", "text": "B", "input_id": ids[1]})
+    history.append(key, {"event": "message", "text": "first", "response_input_ids": ids[:2]})
+    for i in range(12):
+        history.append(key, {"event": "message", "kind": "tool_hint", "text": str(i)})
+    history.append(key, {"event": "message", "text": "last", "response_input_ids": ids[2:]})
+    history.append(key, {"event": "turn_end"})
+    index = history.prompts(key, session_messages_loader=lambda: messages)
+    events = _paged_events(history, key, messages)
+    users = [event for event in events if event["event"] == "user_message"]
+    assert [event["text"] for event in users] == ["A", "B", "C"]
+    assert [event["projection_id"] for event in users] == [prompt["id"] for prompt in index]
+    for prompt in index:
+        page = history.build(key, after=prompt["cursor"], session_messages_loader=lambda: messages)
+        assert prompt["id"] in [event["projection_id"] for event in page["events"]]
+
+
+def test_older_pages_recover_inputs_whose_references_are_outside_latest_page(history, tmp_path, monkeypatch):
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 4)
+    key = "websocket:truncated-no-reference"
+    messages = [{"role": "user", "content": "A", "input_id": "a"}]
+    history.append(key, {"event": "user", "text": "B", "input_id": "b"})
+    history.append(key, {"event": "message", "text": "old", "response_input_ids": ["a", "b"]})
+    for i in range(10):
+        history.append(key, {"event": "message", "kind": "tool_hint", "text": str(i)})
+    history.append(key, {"event": "message", "text": "new"})
+    history.append(key, {"event": "turn_end"})
+    index = history.prompts(key, session_messages_loader=lambda: messages)
+    events = _paged_events(history, key, messages)
+    users = [event for event in events if event["event"] == "user_message"]
+    assert [event["text"] for event in users] == ["A", "B"]
+    assert [event["projection_id"] for event in users] == [prompt["id"] for prompt in index]
+
+
+def test_completed_stream_compaction_and_record_pages_keep_shared_backfill_anchor(history, tmp_path, monkeypatch):
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    key = "websocket:stream-anchor"
+    ids = ["input:a", "input:b", "input:c"]
+    messages = [{"role": "user", "content": text, "input_id": ident}
+                for text, ident in zip(("A", "B", "C"), ids)]
+    history.append(key, {"event": "user", "text": "B", "input_id": ids[1]})
+    history.append(key, {"event": "message", "text": "answer", "response_input_ids": ids})
+    for i in range(10):
+        history.append(key, {"event": "message", "kind": "tool_hint", "text": str(i)})
+    for text in ("one", "two", "three"):
+        history.append(key, {"event": "delta", "text": text})
+    history.append(key, {"event": "stream_end", "text": "onetwothree"})
+    history.append(key, {"event": "turn_end"})
+
+    def loader():
+        return messages
+
+    index = history.prompts(key, session_messages_loader=loader)
+    stats = TranscriptReplayStats()
+    full = history.build(key, limit=10, session_messages_loader=loader, stats=stats)
+    assert stats.compacted_delta_records == 3
+    monkeypatch.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 8)
+    events = _paged_events(history, key, messages)
+    assert [event["text"] for event in events if event["event"] == "delta"] == ["one", "two", "three"]
+    assert [event["text"] for event in events if event["event"] == "stream_end"] == ["onetwothree"]
+    expected_ids = [prompt["id"] for prompt in index]
+    assert [prompt["inputId"] for prompt in index] == ids
+    for replay in (full["events"], events):
+        users = [event for event in replay if event["event"] == "user_message"]
+        assert [event["text"] for event in users] == ["A", "B", "C"]
+        assert [event["projection_id"] for event in users] == expected_ids
+
+
+def test_recover_incomplete_turns_indexes_session_signatures_once(monkeypatch):
+    session_messages = [
+        {"role": "user", "content": "unique-1"},
+        {"role": "assistant", "content": "answer-1"},
+        {"role": "user", "content": "unique-2"},
+        {"role": "assistant", "content": "answer-2"},
+        {"role": "user", "content": "ambiguous-empty-second"},
+        {"role": "assistant", "content": "should-not-recover"},
+        {"role": "user", "content": "ambiguous-empty-second"},
+        {"role": "user", "content": "no-answer-yet"},
+    ]
+    session_turns = transcript._session_backfill_turns("websocket:rec", session_messages)
+    assert len(session_turns) == 5
+
+    signature_calls = 0
+    original_sig = transcript._user_recovery_signature
+
+    def counted_sig(event):
+        nonlocal signature_calls
+        signature_calls += 1
+        return original_sig(event)
+
+    monkeypatch.setattr(transcript, "_user_recovery_signature", counted_sig)
+
+    no_single_user = [
+        {"event": "delta", "text": "orphan"},
+        {"event": "turn_end", "turn_id": "t0", "transcript_incomplete": True},
+    ]
+    assert transcript._recover_incomplete_turns(no_single_user, session_turns) == no_single_user
+    assert signature_calls == 0
+
+    lines = [
+        {"event": "user", "text": "unique-1", "turn_id": "t1"},
+        {"event": "delta", "text": "partial-1", "turn_id": "t1"},
+        {"event": "turn_end", "turn_id": "t1", "transcript_incomplete": True},
+        {"event": "user", "text": "ambiguous-empty-second", "turn_id": "t2"},
+        {"event": "turn_end", "turn_id": "t2", "transcript_incomplete": True},
+        {"event": "user", "text": "no-answer-yet", "turn_id": "t3"},
+        {"event": "turn_end", "turn_id": "t3", "transcript_incomplete": True},
+        {"event": "user", "text": "unique-2", "turn_id": "t4"},
+        {"event": "delta", "text": "partial-2", "turn_id": "t4"},
+        {"event": "turn_end", "turn_id": "t4", "transcript_incomplete": True},
+    ]
+    recovered = transcript._recover_incomplete_turns(lines, session_turns)
+    assert signature_calls == len(session_turns) + 4
+    answers = [
+        (row.get("turn_id"), row.get("text"))
+        for row in recovered
+        if row.get("event") == "message" and not row.get("kind")
+    ]
+    assert answers == [("t1", "answer-1"), ("t4", "answer-2")]
+    incomplete_ids = [
+        row.get("turn_id")
+        for row in recovered
+        if row.get("event") == "turn_end" and row.get("transcript_incomplete") is True
+    ]
+    assert incomplete_ids == ["t2", "t3"]

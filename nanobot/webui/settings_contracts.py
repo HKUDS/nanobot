@@ -11,8 +11,6 @@ _MISSING = object()
 
 @dataclass(frozen=True, slots=True)
 class MutationParams:
-    """Original JSON fields, distinct from multi-valued HTTP query strings."""
-
     values: dict[str, Any]
 
     def __contains__(self, key: str) -> bool:
@@ -24,8 +22,6 @@ QueryParams = HttpQuery | MutationParams
 
 @dataclass(frozen=True)
 class SettingsRequest:
-    """Transport-neutral input decoded by the settings route facade."""
-
     query: QueryParams
     payload: dict[str, Any] | None = None
     local_browser: bool = False
@@ -33,8 +29,6 @@ class SettingsRequest:
 
 @dataclass(frozen=True)
 class SettingsRouteResult:
-    """Transport-neutral result returned by a settings domain handler."""
-
     payload: dict[str, Any] | None = None
     status: int = 200
     error: str | None = None
@@ -64,8 +58,6 @@ class SettingsRouteResult:
 
 
 class WebUISettingsError(ValueError):
-    """User-facing settings validation failure."""
-
     def __init__(self, message: str, *, status: int = 400) -> None:
         super().__init__(message)
         self.message = message
@@ -109,7 +101,6 @@ def _coerce_text(value: object) -> str | None:
     if value is _MISSING:
         return None
     if value is None:
-        # An explicit null has historically meant a blank scalar.
         return ""
     return value if isinstance(value, str) else None
 

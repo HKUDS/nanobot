@@ -1,5 +1,3 @@
-"""Read-only literal body search over the persisted, visible WebUI and channel transcript projections."""
-
 from __future__ import annotations
 
 import asyncio
@@ -67,6 +65,7 @@ _PageKey = tuple[str, _Revision, _Position]
 class _Checkpoint(NamedTuple):
     revision: _Revision
     before: _Position
+    messages: bool = False
 
 
 class _Body(NamedTuple):
@@ -75,6 +74,7 @@ class _Body(NamedTuple):
     position: _Position
     is_input: bool
     input_id: str | None
+    created_at_ms: int
 
 
 def _visible_body(fact: HistoryFact, position: _Position) -> _Body | None:
@@ -83,7 +83,7 @@ def _visible_body(fact: HistoryFact, position: _Position) -> _Body | None:
         return None
     is_input = fact.kind == HistoryKind.INPUT
     input_id = fact.content.get('input_id') if is_input else None
-    return _Body(text, text.lower(), position, is_input, input_id if isinstance(input_id, str) else None)
+    return _Body(text, text.lower(), position, is_input, input_id if isinstance(input_id, str) else None, fact.created_at_ms)
 
 
 def _channel_bodies(history: HistoryReader, chat_id: str, generation: str,
@@ -96,7 +96,7 @@ def _channel_bodies(history: HistoryReader, chat_id: str, generation: str,
             is_input = row['event'] == 'user'
             if not is_input:
                 text = markdown_image_labels(text)
-            body = _Body(text, text.lower(), (index, 0), is_input, row.get('input_id'))
+            body = _Body(text, text.lower(), (index, 0), is_input, row.get('input_id'), row.get('created_at_ms', 0))
         yield index, position, body
 
 
@@ -119,24 +119,22 @@ def _read_page(history: HistoryReader, chat_id: str, generation: str, before: _P
         body = _visible_body(record, before) if isinstance(record, HistoryFact) else record
         if body is not None:
             bodies.append(body)
-            # Conservative accounting: two Python Unicode strings (up to 4 bytes per codepoint).
             weight += 384 + 4 * (len(body.text) + len(body.folded) + len(body.input_id or ''))
         if weight >= _PAGE_BYTES or count == _PAGE_ROWS:
             return _Page(bodies, before, weight)
     return _Page(bodies, None, weight)
 
 
-def _match(chat_id: str, body: _Body, offset: int, query_length: int, identity: str) -> dict[str, str]:
+def _match(chat_id: str, body: _Body, offset: int, query_length: int, identity: str, *, lead: int) -> dict[str, str]:
     text = body.text
     if len(text) != len(body.folded):
-        # Lowercasing may expand codepoints before a match (e.g. dotted capital I).
         folded_offset = 0
         for index, char in enumerate(text):
             folded_offset += len(char.lower())
             if folded_offset > offset:
                 offset = index
                 break
-    start = max(0, offset - 48)
+    start = max(0, offset - lead)
     end = min(len(text), max(start + 160, offset + query_length))
     preview = ('…' if start else '') + ' '.join(text[start:end].split()) + ('…' if end < len(text) else '')
     turn, pos = body.position
@@ -146,9 +144,6 @@ def _match(chat_id: str, body: _Body, offset: int, query_length: int, identity: 
     return {'chatId': chat_id, 'preview': preview, 'messageId': message_id, 'cursor': encode_page_cursor(turn, pos)}
 
 
-# Under LRU pressure a repeated full miss would otherwise evict the next chat's pages
-# before reading them. A complete chat's folded trigrams can *reject* later queries;
-# positives (including hash collisions) still require an ordinary exact body search.
 _TRIGRAMS = re.compile(r'...', re.DOTALL)
 _FILTER_BYTES = 4096
 _MAX_FILTERS = 1024
@@ -162,7 +157,7 @@ class _TrigramBuilder:
     def add(self, page: _Page) -> bool:
         self.characters += sum(len(body.folded) + 1 for body in page.bodies)
         if self.characters > 1024 * 1024 or page.weight > 2 * _PAGE_BYTES:
-            return False  # Don't build an expensive partial filter for an oversized chat.
+            return False
         text = '\0'.join(body.folded for body in page.bodies)
         for offset in range(3):
             self.grams.update(_TRIGRAMS.findall(text, offset))
@@ -177,14 +172,10 @@ class _TrigramBuilder:
 
 
 class MessageBodyIndex:
-    """Small gateway-local LRU of visible body pages; revisions include the lifetime generation."""
-
     def __init__(self) -> None:
         self.pages: OrderedDict[_PageKey, _Page] = OrderedDict()
         self.filters: OrderedDict[tuple[str, _Revision], bytes] = OrderedDict()
-        # Per chat, remember where its latest literal first occurred, even if its pages are evicted.
         self.starts: OrderedDict[str, tuple[_Revision, str, _Position | None]] = OrderedDict()
-        # The client must not be able to invent a skipped prefix and poison a complete miss.
         self._checkpoints: OrderedDict[tuple[str, str, str], _Checkpoint] = OrderedDict()
         self.under_pressure = False
         self.weight = 0
@@ -224,16 +215,16 @@ class MessageBodyIndex:
         return page
 
     def find(self, query: str, stopped: threading.Event, histories: Iterator[HistoryReader], *,
-             resume: _Checkpoint | None = None) -> dict[str, object]:
-        matches: list[dict[str, str]] = []
-        slice_end: float | None = None
+             resume: _Checkpoint | None = None, messages: bool = False) -> dict[str, object]:
+        matches: list[dict[str, object]] = []
+        slice_end = monotonic() + _CHANNEL_SLICE_SECONDS if messages else None
         bits = {hash(query[i:i + 3]) % (8 * _FILTER_BYTES) for i in range(len(query) - 2)}
         for history in histories:
             chat_id = webui_chat_id(history.key)
             channel = chat_id is None
             if channel:
                 chat_id = channel_session_chat_id(history.key)
-                if chat_id is not None:
+                if chat_id is not None and not messages:
                     if slice_end is None:
                         slice_end = monotonic() + _CHANNEL_SLICE_SECONDS
                     elif monotonic() >= slice_end:
@@ -250,10 +241,10 @@ class MessageBodyIndex:
                     self.filters.move_to_end(filter_key)
                 start = self.starts.get(history.key)
                 before = start[2] if start and start[0] == revision and start[1] in query else _NEWEST
-                # Reauthorize on every read. A rewrite invalidates both the skip and replay indices.
                 if resume is not None and resume.revision == revision:
                     before = resume.before
-                # Only a scan from the beginning can build a complete rejection filter.
+                elif resume is not None and messages:
+                    raise ValueError('history changed during search')
                 build = self.under_pressure and bloom is None and before == _NEWEST
             if before is None:
                 continue
@@ -269,24 +260,27 @@ class MessageBodyIndex:
                 for body in page.bodies:
                     if (offset := body.folded.find(query)) >= 0:
                         if first_raw_match is None:
-                            first_raw_match = before  # Recovery eligibility can change without a body edit.
-                        # Replay can replace all answers of an incomplete turn from canonical
-                        # history. Don't search model transcripts to guess which ones survive.
+                            first_raw_match = before
                         turn, pos = body.position
                         if not channel and not body.is_input and (turn == skipped_turn or history.answers_may_be_recovered(turn)):
                             skipped_turn = turn
                             continue
                         identity = (channel_replay_identity(history.key, revision[0], turn) if channel
                                     else f'turn:{turn}:record:{pos}')
-                        matches.append({**_match(chat_id, body, offset, len(query), identity), 'generation': revision[0]})
-                        break
+                        hit = _match(chat_id, body, offset, len(query), identity, lead=12 if messages else 48)
+                        matches.append({**hit, 'generation': revision[0]})
+                        if not messages:
+                            break
+                        matches[-1]['createdAt'] = body.created_at_ms
                 else:
                     if builder is not None and not builder.add(page):
                         builder = None
                     before = page.before
-                    if before is not None and slice_end is not None and monotonic() >= slice_end:
-                        # Return before publishing a partial trigram filter or a false complete miss.
-                        token = self._pause(history.key, query, _Checkpoint(revision, before))
+                    full = messages and len(matches) + _PAGE_ROWS > _MAX_MATCHES
+                    if before is not None and (full or (slice_end is not None and monotonic() >= slice_end)):
+                        token = self._pause(history.key, query, _Checkpoint(revision, before, messages))
+                        if messages:
+                            return {'matches': matches, 'messageCursor': token}
                         return {'matches': matches, 'nextChannel': chat_id, 'channelCursor': token}
                     continue
                 break
@@ -297,6 +291,8 @@ class MessageBodyIndex:
                         self.filters[filter_key] = bloom
                         if len(self.filters) > _MAX_FILTERS:
                             self.filters.popitem(last=False)
+            if messages and resume is not None:
+                break
             with self.lock:
                 self.starts[history.key] = revision, query, first_raw_match
                 self.starts.move_to_end(history.key)
@@ -335,9 +331,15 @@ class SessionSearchHTTP:
                 if (not isinstance(query, str) or not 0 < len(query.strip()) <= _MAX_QUERY
                         or not isinstance(ids, list) or len(cast(list[object], ids)) > _MAX_CHATS):
                     raise web.HTTPBadRequest()
+                chat_ids = cast(list[object], ids)
+                mode = params.get('mode', 'sessions')
+                messages = mode == 'messages'
+                if (mode not in ('sessions', 'messages') or (messages and len(chat_ids) != 1)
+                        or ('messageCursor' in params and not messages) or ('channelCursor' in params and messages)):
+                    raise web.HTTPBadRequest()
                 native_keys: list[str] = []
                 channel_keys: list[str] = []
-                for value in cast(list[object], ids):
+                for value in chat_ids:
                     if is_valid_webui_chat_id(value):
                         native_keys.append(webui_session_key(value))
                     elif (key := channel_session_key(value)) is not None and external_session_title(key) is not None:
@@ -347,13 +349,17 @@ class SessionSearchHTTP:
                 stopped = threading.Event()
                 literal = query.strip().lower()
                 resume = None
-                if 'channelCursor' in params:
-                    token = params['channelCursor']
-                    if native_keys or len(channel_keys) != 1 or not isinstance(token, str):
+                keys = list(dict.fromkeys(native_keys or channel_keys))
+                cursor = 'messageCursor' if messages else 'channelCursor'
+                if cursor in params:
+                    token = params[cursor]
+                    if len(keys) != 1 or (native_keys and not messages) or not isinstance(token, str):
                         raise web.HTTPBadRequest()
-                    resume = self.index.checkpoint(channel_keys[0], literal, token)
+                    resume = self.index.checkpoint(keys[0], literal, token)
+                    if resume.messages != messages:
+                        raise web.HTTPBadRequest()
                 task = asyncio.create_task(self.sessions.state.project_webui_histories(
-                    list(dict.fromkeys(native_keys or channel_keys)), partial(self.index.find, literal, stopped, resume=resume),
+                    keys, partial(self.index.find, literal, stopped, resume=resume, messages=messages),
                     key_patterns=(WEBUI_SESSION_STORAGE_PREFIX + '*',) if native_keys else session_catalog_key_patterns(),
                     listed=partial(is_listed_webui_session, self.sessions), cancelled=stopped))
                 try:
@@ -364,12 +370,10 @@ class SessionSearchHTTP:
                             await asyncio.wait((task,), timeout=.05)
                         result = task.result()
                         if native_keys and channel_keys:
-                            # Release native results before starting any canonical channel scan.
                             result['nextChannel'] = channel_session_chat_id(channel_keys[0])
                         response = web.json_response(result)
                 finally:
-                    # Cancelling an asyncio waiter cannot stop a database worker. Signal both
-                    # the row loop and SQLite progress handler, then drain before releasing admission.
+                    # Cancelling the waiter doesn't stop SQLite. Releasing the slot now can overbook workers.
                     stopped.set()
                     await asyncio.gather(task, return_exceptions=True)
         except web.HTTPException as exc:

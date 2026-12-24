@@ -41,7 +41,6 @@ _AIHUBMIX_ASPECT_RATIO_SIZES = {
 }
 _GEMINI_DEFAULT_TIMEOUT_S = 120.0
 _GEMINI_IMAGEN_ASPECT_RATIOS = {"1:1", "9:16", "16:9", "3:4", "4:3"}
-# Aspect ratios documented for every Gemini image model using generateContent.
 _GEMINI_FLASH_COMMON_ASPECT_RATIOS = {
     "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9",
 }
@@ -66,13 +65,11 @@ _OLLAMA_ASPECT_RATIO_RE = re.compile(r"^\s*(\d+)\s*:\s*(\d+)\s*$")
 
 
 class ImageGenerationError(RuntimeError):
-    """Raised when the image generation provider cannot return images."""
+    pass
 
 
 @dataclass(frozen=True)
 class GeneratedImageResponse:
-    """Images and optional text returned by the provider."""
-
     images: list[str]
     content: str
     raw: dict[str, Any]
@@ -98,13 +95,11 @@ def _read_image_b64(path: str | Path) -> tuple[str, str]:
 
 
 def image_path_to_data_url(path: str | Path) -> str:
-    """Convert a local image path to an image data URL."""
     mime, encoded = _read_image_b64(path)
     return f"data:{mime};base64,{encoded}"
 
 
 def image_path_to_inline_data(path: str | Path) -> dict[str, str]:
-    """Convert a local image path to a Gemini ``inlineData`` payload dict."""
     mime, encoded = _read_image_b64(path)
     return {"mimeType": mime, "data": encoded}
 
@@ -124,7 +119,6 @@ def _b64_image_data_url(value: str) -> str:
 def _mapped_image_size(
     aspect_ratio: str | None, image_size: str | None, sizes: dict[str, str], default: str,
 ) -> str:
-    """Pass explicit dimensions through; for hints such as ``1K`` use the provider's aspect table."""
     if image_size and "x" in image_size.lower():
         return image_size
     return sizes.get(aspect_ratio or "", default)
@@ -145,7 +139,6 @@ async def _download_image_data_url(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> str:
     def check_proxy_target(target: str) -> tuple[bool, str]:
-        # The configured provider proxy owns final DNS and egress.
         ok, error, _ = resolve_url_target(target, trust_remote_dns=True)
         return ok, error
 
@@ -196,11 +189,6 @@ _IMAGE_GEN_PROVIDERS: dict[str, type[ImageGenerationProvider]] = {}
 
 
 def register_image_gen_provider(cls: type[ImageGenerationProvider]) -> None:
-    """Register an image provider at import time only.
-
-    The registry is populated by module side effects so provider discovery
-    stays lazy and consistent across the process.
-    """
     name = cls.provider_name
     if not name:
         raise ValueError(f"{cls.__name__} must set provider_name")
@@ -210,11 +198,6 @@ def register_image_gen_provider(cls: type[ImageGenerationProvider]) -> None:
 def get_image_gen_provider(
     name: str, connection: ProviderConfig | None = None,
 ) -> type[ImageGenerationProvider] | None:
-    """Resolve a connection ID to its image adapter, not a display name.
-
-    Selecting a dynamic connection explicitly opts into the OpenAI Images API.
-    Built-in chat-only connections do not acquire image support implicitly.
-    """
     registered = _IMAGE_GEN_PROVIDERS.get(name)
     if registered is not None:
         return registered
@@ -224,7 +207,6 @@ def get_image_gen_provider(
 
 
 def image_gen_provider_names(providers: ProvidersConfig | None = None) -> tuple[str, ...]:
-    """Return registered image generation provider names in registry order."""
     dynamic = (providers.model_extra or {}) if providers is not None else {}
     return (
         *tuple(_IMAGE_GEN_PROVIDERS),
@@ -242,8 +224,6 @@ def image_gen_provider_configs(providers: ProvidersConfig | None) -> dict[str, P
 
 
 class ImageGenerationProvider(ABC):
-    """Base class for image generation provider clients."""
-
     provider_name: str = ""
     model_options: tuple[str, ...] = ()
     missing_key_message: str = ""
@@ -307,7 +287,6 @@ class ImageGenerationProvider(ABC):
         return kwargs
 
     def _generation_client(self) -> AbstractAsyncContextManager[httpx.AsyncClient]:
-        """Keep a client through result processing; never close a borrowed client."""
         if self._client is not None:
             return nullcontext(self._client)
         return aclosing(httpx.AsyncClient(**self._http_client_kwargs()))
@@ -349,8 +328,6 @@ class ImageGenerationProvider(ABC):
 
 
 class OpenRouterImageGenerationClient(ImageGenerationProvider):
-    """Small async client for OpenRouter Chat Completions image generation."""
-
     provider_name = "openrouter"
     model_options = ("openai/gpt-5.4-image-2",)
     missing_key_message = (
@@ -438,8 +415,6 @@ class OpenRouterImageGenerationClient(ImageGenerationProvider):
 
 
 class AIHubMixImageGenerationClient(ImageGenerationProvider):
-    """Small async client for AIHubMix unified image generation."""
-
     provider_name = "aihubmix"
     model_options = ("gpt-image-2-free",)
     missing_key_message = (
@@ -552,8 +527,6 @@ def _ollama_images_from_payload(payload: dict[str, Any]) -> list[str]:
 
 
 class OllamaImageGenerationClient(ImageGenerationProvider):
-    """Async client for Ollama native image generation models."""
-
     provider_name = "ollama"
     model_options = ("x/z-image-turbo",)
     default_timeout = 300.0
@@ -629,8 +602,6 @@ class OllamaImageGenerationClient(ImageGenerationProvider):
 
 
 class GeminiImageGenerationClient(ImageGenerationProvider):
-    """Async client for Gemini/Imagen image generation via the Generative Language API."""
-
     provider_name = "gemini"
     model_options = ("gemini-2.5-flash-image", "imagen-4.0-generate-001")
     missing_key_message = (
@@ -639,12 +610,10 @@ class GeminiImageGenerationClient(ImageGenerationProvider):
     default_timeout = _GEMINI_DEFAULT_TIMEOUT_S
 
     def _default_base_url(self) -> str:
+        # Gemini image generation needs the native API, not the registry's OpenAI chat shim.
         return "https://generativelanguage.googleapis.com/v1beta"
 
     def _resolve_base_url(self, api_base: str | None) -> str:
-        # Gemini chat completions use the registry's OpenAI-compatible shim.
-        # Image generation must hit the native Generative Language API, so we
-        # intentionally bypass the shared registry lookup here.
         if api_base:
             return api_base.rstrip("/")
         return self._default_base_url()
@@ -738,11 +707,8 @@ class GeminiImageGenerationClient(ImageGenerationProvider):
         generation_config: dict[str, Any] = {"responseModalities": ["TEXT", "IMAGE"]}
         image_config = _gemini_flash_image_config(model, aspect_ratio, image_size)
         if image_config:
-            # Gemini Flash image models accept plain-string values under
-            # ``generationConfig.imageConfig``. The legacy
-            # ``responseFormat.image`` block is rejected with INVALID_ARGUMENT
-            # by gemini-3.1-flash-lite-image (enum-based fields), so it is not
-            # used here.
+            # gemini-3.1-flash-lite-image rejects these strings under responseFormat.image
+            # with INVALID_ARGUMENT, but accepts them under generationConfig.imageConfig.
             generation_config["imageConfig"] = image_config
 
         body: dict[str, Any] = {
@@ -780,14 +746,6 @@ def _gemini_flash_image_config(
     aspect_ratio: str | None,
     image_size: str | None,
 ) -> dict[str, str]:
-    """Build the ``generationConfig.imageConfig`` config for Gemini Flash image models.
-
-    Values are the documented plain strings (e.g. ``16:9``, ``1K``) that the
-    live v1beta API accepts under ``imageConfig``. Capabilities are
-    model-specific: Gemini 3.1 Flash variants support four additional extreme
-    ratios, while configurable image sizes are limited to the documented
-    Gemini 3 image model families.
-    """
     config: dict[str, str] = {}
     if aspect_ratio and aspect_ratio in _gemini_flash_supported_aspect_ratios(model):
         config["aspectRatio"] = aspect_ratio
@@ -811,11 +769,6 @@ def _gemini_flash_supported_aspect_ratios(model: str) -> set[str]:
 
 
 def _gemini_flash_supported_image_sizes(model: str) -> set[str]:
-    """Return the ``imageSize`` values documented for a Flash-path model.
-
-    Earlier Flash image models (2.0, 2.5) expose no configurable size. Gemini
-    3.1 Flash Lite is intentionally checked before the broader Flash match.
-    """
     normalized = model.lower()
     if "gemini-3.1-flash-lite-image" in normalized:
         return _GEMINI_31_FLASH_LITE_IMAGE_SIZES
@@ -902,8 +855,6 @@ _MINIMAX_ASPECT_RATIO_SIZES = {
 
 
 class MiniMaxImageGenerationClient(ImageGenerationProvider):
-    """Async client for MiniMax image generation API."""
-
     provider_name = "minimax"
     model_options = ("image-01", "MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed")
     missing_key_message = (
@@ -1083,8 +1034,6 @@ _OPENAI_GPT_IMAGE_ASPECT_RATIO_SIZES = {
 
 
 class OpenAIImageGenerationClient(ImageGenerationProvider):
-    """OpenAI Images API using an API key (``providers.openai.apiKey``)."""
-
     provider_name = "openai"
     model_options = ("gpt-image-2",)
     missing_key_message = (
@@ -1096,7 +1045,6 @@ class OpenAIImageGenerationClient(ImageGenerationProvider):
 
     @staticmethod
     def _strip_model_prefix(model: str) -> str:
-        """Remove ``openai/`` prefix if present (OpenRouter convention)."""
         if model.startswith("openai/") or model.startswith("openai_codex/"):
             return model.split("/", 1)[1]
         return model
@@ -1181,7 +1129,6 @@ class OpenAIImageGenerationClient(ImageGenerationProvider):
             body["size"] = size
 
         body.update(self.extra_body)
-        # Drop null-valued params so extraBody can opt out of defaults like response_format.
         body = {key: value for key, value in body.items() if value is not None}
 
         refs = list(reference_images or [])
@@ -1236,8 +1183,6 @@ class OpenAIImageGenerationClient(ImageGenerationProvider):
 
 
 class CustomImageGenerationClient(ImageGenerationProvider):
-    """OpenAI-compatible Images API for user-configured custom providers."""
-
     provider_name = "custom"
     missing_base_message = (
         "Custom image generation API base is not configured. Set providers.custom.apiBase."
@@ -1321,13 +1266,6 @@ class CustomImageGenerationClient(ImageGenerationProvider):
 
 
 class CodexImageGenerationClient(ImageGenerationProvider):
-    """OpenAI image generation via Codex subscription OAuth.
-
-    Uses the standalone Codex Images API, matching the official Codex
-    image-generation extension. The Codex OAuth token from ``oauth_cli_kit``
-    authenticates requests without an API key.
-    """
-
     provider_name = "openai_codex"
     model_options = ("gpt-image-2",)
     missing_key_message = (
@@ -1520,13 +1458,6 @@ _STEPFUN_ASPECT_RATIO_SIZES = {
 
 
 class StepFunImageGenerationClient(ImageGenerationProvider):
-    """Async client for StepFun (阶跃星辰) image generation.
-
-    Supports:
-    - Text-to-image via step-image-edit-2 (default model)
-    - Reference-image-guided generation via style_reference (step-1x-medium)
-    """
-
     provider_name = "stepfun"
     model_options = ("step-image-edit-2", "step-1x-medium")
     missing_key_message = (
@@ -1610,14 +1541,6 @@ _ZHIPU_ASPECT_RATIO_SIZES = {
 
 
 class ZhipuImageGenerationClient(ImageGenerationProvider):
-    """Async client for Zhipu (智谱) image generation API.
-
-    Supports:
-    - Text-to-image via glm-image, cogview-4, cogview-3-flash, etc.
-    - Aspect ratio selection
-    - Watermark control
-    """
-
     provider_name = "zhipu"
     model_options = ("glm-image", "cogview-4", "cogview-4-250304", "cogview-3-flash")
     missing_key_message = "Zhipu API key is not configured. Set providers.zhipu.apiKey."
@@ -1670,15 +1593,11 @@ async def _zhipu_images_from_payload(
     *,
     proxy: str | None = None,
 ) -> list[str]:
-    """Extract image data URLs from Zhipu API response.
-
-    Zhipu returns images as temporary URLs that expire after 30 days.
-    We download and re-encode as base64 data URLs.
-    """
     images: list[str] = []
     for item in _as_json_objects(payload.get("data")):
         url = item.get("url")
         if isinstance(url, str) and url:
+            # Zhipu image URLs expire after 30 days.
             images.append(await _download_image_data_url(url, proxy=proxy))
     return images
 
@@ -1696,13 +1615,6 @@ _MODELSCOPE_ASPECT_RATIOS = {
 
 
 class ModelScopeImageGenerationClient(ImageGenerationProvider):
-    """Async client for ModelScope (魔搭) AIGC image generation.
-
-    ModelScope uses an async task pattern: POST submits the job and returns
-    a task_id, then the client polls GET /tasks/{task_id} until
-    task_status is SUCCEED or FAILED.
-    """
-
     provider_name = "modelscope"
     model_options = ("Qwen/Qwen-Image-2512",)
     missing_key_message = (

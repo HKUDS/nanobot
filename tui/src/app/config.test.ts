@@ -30,7 +30,6 @@ describe("NanobotTui /config and onboarding integration", () => {
       expect(frame).toContain("Configuration   Quick start")
       expect(frame).toContain("Starting local gateway")
 
-      // Ctrl+C exits immediately even while waiting for gateway bootstrap.
       setup.mockInput.pressKey("c", { ctrl: true })
       await waitUntil(() => exited || setup.renderer.isDestroyed)
       expect(exited || setup.renderer.isDestroyed).toBe(true)
@@ -76,7 +75,6 @@ describe("NanobotTui /config and onboarding integration", () => {
           adapter_request_apis: ["chat_completions"],
           api: null,
           provider_api_configurable: false,
-          model_api_configurable: false,
           codex_fast_mode_supported: false,
           advanced_fields: [],
           use_proxy: false,
@@ -135,18 +133,21 @@ describe("NanobotTui /config and onboarding integration", () => {
       await app.start()
       await setup.mockInput.typeText("/config")
       setup.mockInput.pressEnter()
-      await Bun.sleep(40)
-      await setup.renderOnce()
+      const openDeadline = Date.now() + 1_000
+      while (Date.now() < openDeadline) {
+        await setup.renderOnce()
+        if (setup.captureCharFrame().includes("Configuration   Overview")) break
+        await Bun.sleep(5)
+      }
       expect(setup.captureCharFrame()).toContain("Configuration   Overview")
       expect(setup.captureCharFrame()).toContain("Models & presets")
 
-      // Esc closes configuration back to chat.
       setup.mockInput.pressEscape()
       const deadline = Date.now() + 1_000
       while (Date.now() < deadline) {
         await setup.renderOnce()
         if (!setup.captureCharFrame().includes("Configuration   Overview")) break
-        await Bun.sleep(10)
+        await Bun.sleep(5)
       }
       expect(setup.captureCharFrame()).not.toContain("Configuration   Overview")
     } finally {

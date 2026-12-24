@@ -1,9 +1,11 @@
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from nanobot.cli.commands import app
+from nanobot.cli.runtime_config import _load_runtime_config
 from nanobot.gateway import GatewayRuntime, GatewayStartOptions, GatewayStatus, RuntimeResult
 
 runner = CliRunner()
@@ -50,7 +52,6 @@ def _write_ready_config(config_path, *, channels: dict | None = None) -> None:
 def test_status_provider_readiness_and_setup_guidance(tmp_path, monkeypatch) -> None:
     from nanobot.providers.bedrock_provider import BedrockProvider
 
-    # 1) Ready provider reports status and next step.
     ready_dir = tmp_path / "ready"
     ready_dir.mkdir()
     config_path = ready_dir / "config.json"
@@ -65,7 +66,6 @@ def test_status_provider_readiness_and_setup_guidance(tmp_path, monkeypatch) -> 
     assert 'nanobot agent -m "Hello!"' in result.stdout
     assert "Status does not call the model" in result.stdout
 
-    # 2) Bedrock validation does not construct a provider client.
     bedrock_dir = tmp_path / "bedrock"
     bedrock_dir.mkdir()
     bedrock_config = bedrock_dir / "config.json"
@@ -95,7 +95,6 @@ def test_status_provider_readiness_and_setup_guidance(tmp_path, monkeypatch) -> 
     assert "Agent: ✓ provider/model configuration is ready" in result.stdout
     assert "Status does not call the model or verify network access" in result.stdout
 
-    # 3) Status readiness ignores invalid disabled channel configuration.
     channel_dir = tmp_path / "channel"
     channel_dir.mkdir()
     channel_config = channel_dir / "config.json"
@@ -110,7 +109,6 @@ def test_status_provider_readiness_and_setup_guidance(tmp_path, monkeypatch) -> 
     assert "Agent: ✓ provider/model configuration is ready" in result.stdout
     assert "channels.websocket" not in result.stdout
 
-    # 4) Empty config reports missing provider with shortest setup routes.
     empty_dir = tmp_path / "empty"
     empty_dir.mkdir()
     empty_config = empty_dir / "config.json"
@@ -125,7 +123,6 @@ def test_status_provider_readiness_and_setup_guidance(tmp_path, monkeypatch) -> 
     assert "nanobot onboard --wizard" in result.stdout
     assert "nanobot status --config" in result.stdout
 
-    # 5) Missing file points to setup while preserving exit code 0.
     missing_config = tmp_path / "missing.json"
 
     result = runner.invoke(app, ["status", "--config", str(missing_config)])
@@ -138,7 +135,6 @@ def test_status_provider_readiness_and_setup_guidance(tmp_path, monkeypatch) -> 
 
 def test_status_anthropic_backend_key_diagnostics(tmp_path, monkeypatch) -> None:
     for provider, provider_key, model, env_name, label in _ANTHROPIC_BACKEND_CASES:
-        # Missing API key case.
         missing_dir = tmp_path / f"{provider}_missing"
         missing_dir.mkdir()
         missing_config = missing_dir / "config.json"
@@ -164,7 +160,6 @@ def test_status_anthropic_backend_key_diagnostics(tmp_path, monkeypatch) -> None
         assert 'Next: nanobot agent -m "Hello!"' not in output, provider
         assert "Settings → Models" in output, provider
 
-        # Resolved ${ENV} API key case.
         resolved_dir = tmp_path / f"{provider}_resolved"
         resolved_dir.mkdir()
         resolved_config = resolved_dir / "config.json"
@@ -188,7 +183,6 @@ def test_status_anthropic_backend_key_diagnostics(tmp_path, monkeypatch) -> None
 
 
 def test_status_config_errors_redaction_and_missing_env_vars(tmp_path, monkeypatch) -> None:
-    # 1) Invalid JSON reports line/column without a traceback.
     broken_config = tmp_path / "broken.json"
     broken_config.write_text("{broken", encoding="utf-8")
 
@@ -199,7 +193,6 @@ def test_status_config_errors_redaction_and_missing_env_vars(tmp_path, monkeypat
     assert "JSON syntax error at line 1, column 2" in result.stdout
     assert "Traceback" not in result.stdout
 
-    # 2) Schema error reports field path without leaking secrets or Pydantic URLs.
     secret = "should-never-appear"
     secret_config = tmp_path / "secret.json"
     secret_config.write_text(
@@ -215,7 +208,6 @@ def test_status_config_errors_redaction_and_missing_env_vars(tmp_path, monkeypat
     assert "input_value" not in result.stdout
     assert "errors.pydantic.dev" not in result.stdout
 
-    # 3) Unset env placeholder reports field and variable name without marking provider ready.
     name = "NANOBOT_TEST_STATUS_MISSING"
     env_config = tmp_path / "missing_env.json"
     env_config.write_text(
@@ -234,7 +226,6 @@ def test_status_config_errors_redaction_and_missing_env_vars(tmp_path, monkeypat
 
 
 def test_entrypoint_invalid_config_and_provider_setup_errors(tmp_path, monkeypatch) -> None:
-    # 1) WebUI reports malformed environment config without leaking value or creating config file.
     env_dir = tmp_path / "env_error"
     env_dir.mkdir()
     missing_config = env_dir / "missing.json"
@@ -253,7 +244,6 @@ def test_entrypoint_invalid_config_and_provider_setup_errors(tmp_path, monkeypat
     assert invalid_value not in result.stdout
     assert not missing_config.exists()
 
-    # 2) WebUI and agent entrypoints point invalid JSON configs to `nanobot status`.
     for idx, args in enumerate((["webui", "--yes", "--no-open"], ["agent", "--message", "hello"])):
         case_dir = tmp_path / f"invalid_json_{idx}"
         case_dir.mkdir()
@@ -267,7 +257,6 @@ def test_entrypoint_invalid_config_and_provider_setup_errors(tmp_path, monkeypat
         assert "nanobot status --config" in result.stdout, args
         assert "Traceback" not in result.stdout, args
 
-    # 3) Agent provider setup failure points to shortest routes without creating workspace.
     agent_dir = tmp_path / "agent_no_provider"
     agent_dir.mkdir()
     agent_config = agent_dir / "config.json"
@@ -291,7 +280,6 @@ def test_entrypoint_invalid_config_and_provider_setup_errors(tmp_path, monkeypat
     assert "Traceback" not in output
     assert not agent_workspace.exists()
 
-    # 4) Gateway entrypoints fail before managed start when WebUI is disabled and no provider is configured.
     def unexpected_managed_start(*_args, **_kwargs) -> RuntimeResult:
         pytest.fail("provider validation must fail before a managed gateway start")
 
@@ -329,7 +317,6 @@ def test_gateway_unconfigured_webui_setup_mode(tmp_path, monkeypatch) -> None:
     webui_port = 18776
     bootstrap_secret = "must-not-appear-in-gateway-output"
 
-    # 1) Managed start/restart allows WebUI setup mode with redacted bootstrap credentials.
     for args, start_mode in (
         (["gateway", "--background"], "background"),
         (["gateway", "restart"], "restart"),
@@ -421,7 +408,6 @@ def test_gateway_unconfigured_webui_setup_mode(tmp_path, monkeypatch) -> None:
             ], case_label
             assert not workspace.exists(), case_label
 
-    # 2) Invalid WebUI port blocks entering unconfigured setup mode.
     invalid_dir = tmp_path / "invalid_webui_setup"
     invalid_dir.mkdir()
     invalid_config = invalid_dir / "invalid-webui-config.json"
@@ -453,7 +439,6 @@ def test_gateway_unconfigured_webui_setup_mode(tmp_path, monkeypatch) -> None:
 
 
 def test_runtime_websocket_config_validation_and_redaction(tmp_path) -> None:
-    # 1) Invalid runtime port errors are redacted, actionable, and avoid creating workspace.
     for idx, (args, summary, retry_command) in enumerate(
         (
             (["webui", "--yes", "--no-open"], "WebUI configuration is invalid.", "nanobot webui --config"),
@@ -487,7 +472,6 @@ def test_runtime_websocket_config_validation_and_redaction(tmp_path) -> None:
         assert "Traceback" not in output, args
         assert not workspace.exists(), args
 
-    # 2) Wildcard hosts require auth and display field names in camelCase.
     for host_idx, host in enumerate(("0.0.0.0", "::")):
         for cmd_idx, args in enumerate((["webui", "--yes", "--no-open"], ["gateway"])):
             case_dir = tmp_path / f"wildcard_{host_idx}_{cmd_idx}"
@@ -511,7 +495,6 @@ def test_runtime_websocket_config_validation_and_redaction(tmp_path) -> None:
             assert "Value does not satisfy this setting's requirements." not in output, case_label
             assert "Traceback" not in output, case_label
 
-    # 3) publicWsUrl rules redact embedded credentials and enforce matching path.
     secret = "super-secret-url-password"
     for idx, args in enumerate((["webui", "--yes", "--no-open"], ["gateway"])):
         case_dir = tmp_path / f"ws_url_case_{idx}"
@@ -555,3 +538,100 @@ def test_runtime_websocket_config_validation_and_redaction(tmp_path) -> None:
         assert "publicWsUrl path must match path." in mismatch_output, args
         assert "public_ws_url" not in mismatch_output, args
         assert "Value does not satisfy this setting's requirements." not in mismatch_output, args
+
+
+class TestSessionStartup:
+    @pytest.fixture(autouse=True)
+    def isolate_config_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("nanobot.config.loader._current_config_path", None)
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["agent", "--message", "hello"],
+            ["gateway", "--foreground"],
+            ["gateway", "--background"],
+            ["webui", "--yes", "--no-open"],
+        ],
+    )
+    @pytest.mark.parametrize("override", [False, True])
+    def test_startup_rejects_nested_sessions_before_writing_files(
+        self, tmp_path: Path, args: list[str], override: bool
+    ) -> None:
+        workspace = tmp_path / "work [personal]"
+        config_path = workspace / "_nanobot" / "config.json"
+        config_path.parent.mkdir(parents=True)
+        configured_workspace = tmp_path / "safe-workspace" if override else workspace
+        config_path.write_text(
+            json.dumps({"agents": {"defaults": {"workspace": str(configured_workspace)}}}),
+            encoding="utf-8",
+        )
+        before = config_path.read_bytes()
+        command = [*args, "--config", str(config_path)]
+        if override:
+            command += ["--workspace", str(workspace)]
+
+        result = runner.invoke(app, command)
+        output = "".join(result.stdout.splitlines())
+
+        assert result.exit_code == 1, result.output
+        assert "chat history must be outside" in output
+        assert config_path.name in output
+        assert str(workspace) in output
+        assert str(config_path.parent / "sessions") in output
+        source = "--workspace" if override else "agents.defaults.workspace"
+        assert f"Workspace ({source})" in output
+        assert "back up" in output
+        assert "--config pointing to the moved config file" in output
+        assert "Traceback" not in output
+        assert config_path.read_bytes() == before
+        assert set(workspace.rglob("*")) == {config_path.parent, config_path}
+
+    def test_startup_rejects_sessions_equal_to_workspace(self, tmp_path: Path) -> None:
+        config_path = tmp_path / "config.json"
+        workspace = tmp_path / "sessions"
+        config_path.write_text(
+            json.dumps({"agents": {"defaults": {"workspace": str(workspace)}}}),
+            encoding="utf-8",
+        )
+
+        result = runner.invoke(app, ["gateway", "--config", str(config_path)])
+
+        assert result.exit_code == 1
+        assert "chat history must be outside" in result.stdout
+        assert not workspace.exists()
+
+    def test_workspace_override_can_resolve_conflict_without_saving(self, tmp_path: Path) -> None:
+        config_path = tmp_path / "config.json"
+        config_path.write_text(
+            json.dumps({"agents": {"defaults": {"workspace": str(tmp_path)}}}),
+            encoding="utf-8",
+        )
+        before = config_path.read_bytes()
+        workspace = tmp_path / "workspace"
+
+        config = _load_runtime_config(str(config_path), str(workspace))
+
+        assert config.workspace_path == workspace
+        assert config.runtime_data_dir == tmp_path
+        assert config_path.read_bytes() == before
+        assert not workspace.exists()
+        assert not (tmp_path / "sessions").exists()
+
+    def test_webui_checks_resolved_workspace_before_saving(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config_path = tmp_path / "config.json"
+        config_path.write_text(
+            json.dumps({"agents": {"defaults": {"workspace": "${TEST_WORKSPACE}"}}}),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("TEST_WORKSPACE", str(tmp_path))
+        before = config_path.read_bytes()
+
+        result = runner.invoke(app, ["webui", "--config", str(config_path), "--yes", "--no-open"])
+
+        assert result.exit_code == 1
+        assert "chat history must be outside" in result.stdout
+        assert config_path.read_bytes() == before
+        assert set(tmp_path.iterdir()) == {config_path}

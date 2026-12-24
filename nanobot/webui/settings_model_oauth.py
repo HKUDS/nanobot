@@ -1,6 +1,3 @@
-"""WebUI OAuth provider adapters; the service registry still owns live flows."""
-
-# oauth-cli-kit does not publish type stubs.
 # pyright: reportMissingTypeStubs=false
 
 from __future__ import annotations
@@ -85,7 +82,6 @@ class OAuthProviderAdapter:
         login = self.create_login(_LoginContext(config, config_path, remote_browser, oauth_flows))
         flow = login.flow
         flow_id = secrets.token_urlsafe(24)
-        # Register before network I/O so cancellation also owns in-flight starts.
         try:
             oauth_flows.register(provider, flow_id, flow)
             flow.start()
@@ -154,7 +150,6 @@ def _copilot_login(context: _LoginContext) -> _PendingLogin:
     with _oauth_cli_kit_import():
         from nanobot.providers.github_copilot_oauth import GitHubCopilotOAuthFlow
 
-    # Replace even an existing sign-in: its token might have been revoked.
     context.oauth_flows.clear("github_copilot")
     flow = GitHubCopilotOAuthFlow()
     return _PendingLogin(flow, lambda: flow.user_code)

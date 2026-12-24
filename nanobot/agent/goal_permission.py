@@ -6,8 +6,8 @@ from contextvars import ContextVar
 from typing import Self
 
 from nanobot.bus.events import InboundMessage
-from nanobot.session.automation_turns import automation_history_overrides
 from nanobot.session.turn_continuation import internal_continuation_inbound
+from nanobot.triggers.local_session_turns import local_trigger
 
 _GOAL_MUTATION_ALLOWED: ContextVar[bool] = ContextVar(
     "nanobot_goal_mutation_allowed",
@@ -25,7 +25,6 @@ def revoke_goal_mutation_permission() -> None:
 
 @contextmanager
 def goal_mutation_permission(allowed: bool):
-    """Bind goal permission for one agent-run or direct tool execution scope."""
     token = _GOAL_MUTATION_ALLOWED.set(allowed)
     try:
         yield
@@ -34,15 +33,12 @@ def goal_mutation_permission(allowed: bool):
 
 
 class GoalInputScope(ExitStack):
-    """Own goal authorization for fresh inputs consumed during one agent run."""
-
     def __enter__(self) -> Self:
         super().__enter__()
         self.enter_context(goal_mutation_permission(False))
         return self
 
     def consume_inputs(self, messages: Iterable[InboundMessage]) -> None:
-        """Authorize consumed user requests, never queued or replayed history."""
         if any(self._authorizes(message) for message in messages):
             self.enter_context(goal_mutation_permission(True))
 
@@ -55,5 +51,4 @@ class GoalInputScope(ExitStack):
             or message.metadata.get("goal_requested") is not True
         ):
             return False
-        _, automation_metadata = automation_history_overrides(message.metadata)
-        return not automation_metadata
+        return not local_trigger(message.metadata)

@@ -22,8 +22,6 @@ from nanobot.utils.helpers import split_message
 
 
 class _FakeHTTPClient:
-    """Mock httpx.AsyncClient that records calls and returns canned responses."""
-
     def __init__(self) -> None:
         self.get_calls: list[dict[str, Any]] = []
         self.post_calls: list[dict[str, Any]] = []
@@ -149,7 +147,6 @@ def _posted_event(
 
 
 def test_config_defaults_aliases_and_setup_contract():
-    # Defaults
     config = MattermostConfig()
     assert config.enabled is False
     assert config.server_url == ""
@@ -161,7 +158,6 @@ def test_config_defaults_aliases_and_setup_contract():
     assert config.reply_in_thread is True
     assert config.group_policy_in_thread == "mention"
 
-    # groupPolicyInThread inherits groupPolicy when omitted, honors explicit value
     inherited = MattermostConfig.model_validate({"groupPolicy": "open"})
     assert inherited.group_policy_in_thread == "open"
     explicit = MattermostConfig.model_validate({
@@ -170,13 +166,11 @@ def test_config_defaults_aliases_and_setup_contract():
     })
     assert explicit.group_policy_in_thread == "mention"
 
-    # Setup spec exposes thread policy enum
     field = SETUP_SPEC.fields["groupPolicyInThread"]
     assert field.kind == "enum"
     assert field.choices == {"open", "mention", "allowlist"}
     assert field.default == "mention"
 
-    # CamelCase aliases
     aliased = MattermostConfig.model_validate({
         "serverUrl": "https://mm.example.com",
         "token": "abc123",
@@ -190,7 +184,6 @@ def test_config_defaults_aliases_and_setup_contract():
     assert aliased.reply_in_thread is False
     assert aliased.send_tool_hints is False
 
-    # Channel default_config classmethod
     d = MattermostChannel.default_config()
     assert d["enabled"] is False
     assert d["sendToolHints"] is True
@@ -217,7 +210,6 @@ def test_server_url_normalization_and_message_splitting():
 
 @pytest.mark.asyncio
 async def test_start_lifecycle_identifies_bot_and_handles_missing_or_failed_auth():
-    # Successful start identifies bot and runs listen loop until stopped
     channel, fake = _make_channel({"serverUrl": "https://chat.example.com", "token": "tok"})
     calls_before = len(fake.get_calls)
 
@@ -243,12 +235,10 @@ async def test_start_lifecycle_identifies_bot_and_handles_missing_or_failed_auth
     except asyncio.CancelledError:
         pass
 
-    # Missing config prevents start
     missing_channel, _ = _make_channel({"serverUrl": "", "token": ""})
     await missing_channel.start()
     assert missing_channel._self_id is None
 
-    # Auth failure prevents start
     auth_fail_channel, auth_fail_fake = _make_channel()
     auth_fail_fake.set_get_response("/api/v4/users/me", {"id": "", "username": ""})
     with patch.object(auth_fail_fake, "get", side_effect=Exception("401 Unauthorized")):
@@ -258,7 +248,6 @@ async def test_start_lifecycle_identifies_bot_and_handles_missing_or_failed_auth
 
 @pytest.mark.asyncio
 async def test_posted_event_routing_self_and_system_filtering():
-    # DM posted event routes to _handle_message
     channel, _ = _make_channel()
     channel._self_id = "botuserid123"
     channel._self_username = "nanobot"
@@ -280,7 +269,6 @@ async def test_posted_event_routing_self_and_system_filtering():
         assert kwargs["content"] == "hello"
         assert kwargs["is_dm"] is True
 
-    # Self message ignored
     channel._self_id = "bot_id"
     with patch.object(channel, "_handle_message", AsyncMock()) as mock_handle:
         await channel._handle_ws_message(
@@ -288,7 +276,6 @@ async def test_posted_event_routing_self_and_system_filtering():
         )
         mock_handle.assert_not_awaited()
 
-    # Channel type detection across D/O/P/G
     for code, expected_dm in [("D", True), ("O", False), ("P", False), ("G", False)]:
         with (
             patch.object(channel, "_handle_message", AsyncMock()) as mock_handle,
@@ -299,7 +286,6 @@ async def test_posted_event_routing_self_and_system_filtering():
             mock_handle.assert_called_once()
             assert mock_handle.call_args.kwargs["is_dm"] == expected_dm, f"channel_type={code}"
 
-    # System posts ignored even when groupPolicy is open
     open_channel, _ = _make_channel({"groupPolicy": "open"})
     open_channel._self_id = "bot_id"
     for post_type in ("system_join_channel", "system_leave_channel"):
@@ -323,7 +309,6 @@ async def test_posted_event_mention_stripping_and_is_mentioned():
     channel._self_id = "bot_id"
     channel._self_username = "nanobot"
 
-    # Strips leading bot mention on incoming channel post
     with (
         patch.object(channel, "_handle_message", AsyncMock()) as mock_handle,
         patch.object(channel, "_is_allowed", AsyncMock(return_value=True)),
@@ -334,20 +319,17 @@ async def test_posted_event_mention_stripping_and_is_mentioned():
         )
         assert mock_handle.call_args.kwargs["content"] == "hello there"
 
-    # Exact mention boundary checks
     assert channel._is_mentioned("hello @nanobot how are you") is True
     assert channel._is_mentioned("hello @nanobotty") is False
     assert channel._is_mentioned("@nanobot_extra") is False
     assert channel._is_mentioned("plain text") is False
 
-    # Missing bot username never matches
     channel._self_username = None
     assert channel._is_mentioned("hello @nanobot") is False
 
 
 @pytest.mark.asyncio
 async def test_thread_policy_and_session_keys():
-    # Thread reply uses groupPolicyInThread="open" without requiring mention
     thread_open_channel, _ = _make_channel({
         "groupPolicy": "mention",
         "groupPolicyInThread": "open",
@@ -369,7 +351,6 @@ async def test_thread_policy_and_session_keys():
     mock_handle.assert_awaited_once()
     assert mock_handle.call_args.kwargs["session_key"] == "mattermost:channel_1:root_1"
 
-    # Thread reply builds mattermost:<channel>:<root_id> session key
     channel, _ = _make_channel()
     channel._self_id = "bot_id"
     with (
@@ -387,7 +368,6 @@ async def test_thread_policy_and_session_keys():
         )
         assert mock_handle.call_args.kwargs["session_key"] == "mattermost:c1:root_99"
 
-    # Top-level mention with replyInThread starts thread session keyed on post_id
     reply_thread_channel, _ = _make_channel({"replyInThread": True})
     reply_thread_channel._self_id = "bot_id"
     reply_thread_channel._self_username = "nanobot"
@@ -410,20 +390,16 @@ async def test_thread_policy_and_session_keys():
 
 @pytest.mark.asyncio
 async def test_dm_policies_pairing_and_denied_dm_flow():
-    # Open DM policy
     open_ch, _ = _make_channel({"dm": {"policy": "open"}})
     assert await open_ch._is_allowed("any_user", "dm_chan", "dm") is True
 
-    # Allowlist DM policy (by id)
     allow_ch, _ = _make_channel({"dm": {"policy": "allowlist", "allowFrom": ["user_1", "user_2"]}})
     assert await allow_ch._is_allowed("user_1", "dm_chan", "dm") is True
     assert await allow_ch._is_allowed("user_3", "dm_chan", "dm") is False
 
-    # Disabled DM
     disabled_ch, _ = _make_channel({"dm": {"enabled": False}})
     assert await disabled_ch._is_allowed("u1", "dm_chan", "dm") is False
 
-    # Allowlist DM policy with username match
     user_ch, user_fake = _make_channel({
         "allowFromMatchMode": "username",
         "dm": {"policy": "allowlist", "allowFrom": ["alice"]},
@@ -432,12 +408,10 @@ async def test_dm_policies_pairing_and_denied_dm_flow():
     assert await user_ch._is_allowed("u1", "dm_chan", "dm") is True
     assert await user_ch._is_allowed("u2", "dm_chan", "dm") is False
 
-    # Allowlist DM accepts pairing approval
     paired_ch, _ = _make_channel({"dm": {"policy": "allowlist", "allowFrom": ["u_allowed"]}})
     with patch("nanobot.channels.mattermost.runtime.is_approved", return_value=True):
         assert await paired_ch._is_allowed("u_paired", "dm_chan", "dm") is True
 
-    # Denied DM sends pairing prompt and publishes no inbound event
     denied_ch, _ = _make_channel({"dm": {"policy": "allowlist", "allowFrom": ["u_allowed"]}})
     denied_ch._self_id = "botuserid123"
     denied_ch._self_username = "nanobot"
@@ -467,7 +441,6 @@ async def test_dm_policies_pairing_and_denied_dm_flow():
 
 @pytest.mark.asyncio
 async def test_group_policies_and_thread_policy_overrides():
-    # Mention policy (also verifies groupPolicyInThread defaults to groupPolicy)
     mention_ch, _ = _make_channel({"groupPolicy": "mention"})
     mention_ch._self_username = "nanobot"
     assert mention_ch._should_respond_in_channel("hello", "c1") is False
@@ -477,16 +450,13 @@ async def test_group_policies_and_thread_policy_overrides():
     assert mention_ch._should_respond_in_channel("hello", "c1", in_thread=True) is False
     assert mention_ch._should_respond_in_channel("@nanobot hello", "c1", in_thread=True) is True
 
-    # Open policy
     open_ch, _ = _make_channel({"groupPolicy": "open"})
     assert open_ch._should_respond_in_channel("anything", "c1") is True
 
-    # Allowlist policy
     allow_ch, _ = _make_channel({"groupPolicy": "allowlist", "groupAllowFrom": ["c1"]})
     assert allow_ch._should_respond_in_channel("msg", "c1") is True
     assert allow_ch._should_respond_in_channel("msg", "c2") is False
 
-    # Explicit groupPolicyInThread="mention"
     thread_mention_ch, _ = _make_channel({
         "groupPolicy": "mention",
         "groupPolicyInThread": "mention",
@@ -495,14 +465,12 @@ async def test_group_policies_and_thread_policy_overrides():
     assert thread_mention_ch._should_respond_in_channel("hello", "c1", in_thread=True) is False
     assert thread_mention_ch._should_respond_in_channel("@nanobot hello", "c1", in_thread=True) is True
 
-    # Explicit groupPolicyInThread="open"
     thread_open_ch, _ = _make_channel({
         "groupPolicy": "mention",
         "groupPolicyInThread": "open",
     })
     assert thread_open_ch._should_respond_in_channel("hello", "c1", in_thread=True) is True
 
-    # Explicit groupPolicyInThread="allowlist"
     thread_allow_ch, _ = _make_channel({
         "groupPolicy": "mention",
         "groupPolicyInThread": "allowlist",
@@ -514,12 +482,10 @@ async def test_group_policies_and_thread_policy_overrides():
 
 @pytest.mark.asyncio
 async def test_sender_identity_matching_and_cache():
-    # Match by id
     id_ch, _ = _make_channel({"allowFromMatchMode": "id", "allowFrom": ["u1", "u2"]})
     assert await id_ch._match_sender("u1", ["u1", "u2"]) is True
     assert await id_ch._match_sender("u3", ["u1", "u2"]) is False
 
-    # Match by username + verify identity cache avoids repeat GET
     user_ch, user_fake = _make_channel({"allowFromMatchMode": "username", "allowFrom": ["alice"]})
     user_fake.set_get_response(
         "/api/v4/users/u1",
@@ -532,7 +498,6 @@ async def test_sender_identity_matching_and_cache():
     assert len(user_fake.get_calls) == calls_before + 1
     assert await user_ch._match_sender("u2", ["alice"]) is False
 
-    # Match by email
     email_ch, email_fake = _make_channel({
         "allowFromMatchMode": "email",
         "allowFrom": ["alice@x.com"],
@@ -547,7 +512,6 @@ async def test_sender_identity_matching_and_cache():
 
 @pytest.mark.asyncio
 async def test_team_filtering_for_posted_events():
-    # Wrong team in broadcast is rejected
     channel, fake = _make_channel({"teamId": "team_a"})
     channel._self_id = "bot_id"
     with patch.object(channel, "_handle_message", AsyncMock()) as mock_handle:
@@ -556,7 +520,6 @@ async def test_team_filtering_for_posted_events():
         )
         mock_handle.assert_not_awaited()
 
-    # Correct team is allowed
     with (
         patch.object(channel, "_handle_message", AsyncMock()) as mock_handle,
         patch.object(channel, "_is_allowed", AsyncMock(return_value=True)),
@@ -567,7 +530,6 @@ async def test_team_filtering_for_posted_events():
         )
         mock_handle.assert_awaited_once()
 
-    # DM bypasses team filter
     with patch.object(channel, "_handle_message", AsyncMock()) as mock_handle:
         await channel._handle_ws_message(
             _posted_event(
@@ -578,7 +540,6 @@ async def test_team_filtering_for_posted_events():
         )
         mock_handle.assert_awaited_once()
 
-    # Missing broadcast.team_id resolves channel metadata and rejects wrong team
     fake.set_get_response("/api/v4/channels/c1", {"id": "c1", "type": "O", "team_id": "team_b"})
     with patch.object(channel, "_handle_message", AsyncMock()) as mock_handle:
         await channel._handle_ws_message(
@@ -599,7 +560,6 @@ async def test_action_events_routing_dm_and_team_guards():
         "broadcast": {},
     }
 
-    # Allowed public channel action event
     ch, fake = _make_channel()
     ch._self_id = "bot_id"
     fake.set_get_response("/api/v4/channels/c1", {"id": "c1", "type": "O"})
@@ -612,7 +572,6 @@ async def test_action_events_routing_dm_and_team_guards():
             metadata={"mattermost": {"channel_type": "public", "is_action": True}},
         )
 
-    # Denied DM action event
     dm_ch, dm_fake = _make_channel({"dm": {"policy": "allowlist", "allowFrom": ["u_other"]}})
     dm_ch._self_id = "bot_id"
     dm_fake.set_get_response("/api/v4/channels/c1", {"id": "c1", "type": "D"})
@@ -620,7 +579,6 @@ async def test_action_events_routing_dm_and_team_guards():
         await dm_ch._handle_ws_message(action_msg)
         mock_handle.assert_not_awaited()
 
-    # Wrong team action event
     team_ch, team_fake = _make_channel({"teamId": "team_a"})
     team_ch._self_id = "bot_id"
     team_fake.set_get_response(
@@ -634,7 +592,6 @@ async def test_action_events_routing_dm_and_team_guards():
 
 @pytest.mark.asyncio
 async def test_send_post_thread_and_file_upload():
-    # Basic post
     ch, fake = _make_channel()
     ch._self_id = "bot_id"
     await ch.send(OutboundMessage(channel="mattermost", chat_id="chan_1", content="hello world"))
@@ -643,7 +600,6 @@ async def test_send_post_thread_and_file_upload():
     assert posts[0]["json"]["channel_id"] == "chan_1"
     assert posts[0]["json"]["message"] == "hello world"
 
-    # Reply in thread sets root_id
     thread_ch, thread_fake = _make_channel({"replyInThread": True})
     thread_ch._self_id = "bot_id"
     await thread_ch.send(
@@ -658,7 +614,6 @@ async def test_send_post_thread_and_file_upload():
     assert len(thread_posts) == 1
     assert thread_posts[0]["json"]["root_id"] == "root_42"
 
-    # File upload attaches file_ids
     file_ch, file_fake = _make_channel()
     file_ch._self_id = "bot_id"
     file_fake.set_post_response(
@@ -706,7 +661,6 @@ async def test_upload_failure_propagates_before_any_post(tmp_path):
 
 @pytest.mark.asyncio
 async def test_reactions_helpers_and_completion_after_final_reply():
-    # Direct add/remove reaction helpers
     helper_ch, helper_fake = _make_channel()
     helper_ch._self_id = "bot_id"
     await helper_ch._add_reaction("post_1", "eyes")
@@ -719,7 +673,6 @@ async def test_reactions_helpers_and_completion_after_final_reply():
     assert "post_1" in helper_fake.delete_calls[-1]["path"]
     assert "eyes" in helper_fake.delete_calls[-1]["path"]
 
-    # Progress event does not complete reactions; final reply swaps eyes -> white_check_mark
     channel, fake = _make_channel()
     channel._self_id = "bot_id"
     await channel.send(
@@ -755,7 +708,6 @@ async def test_reactions_helpers_and_completion_after_final_reply():
 
 @pytest.mark.asyncio
 async def test_stream_buffering_and_completion():
-    # First delta buffers without posting; subsequent delta appends without PUT edit; end posts & marks done
     channel, fake = _make_channel()
     channel._self_id = "bot_id"
     fake.set_post_response("/api/v4/posts", {"id": "stream_post_1"})
@@ -779,7 +731,6 @@ async def test_stream_buffering_and_completion():
     assert len(reactions) >= 1
     assert channel._stream_posts.get("s1") is None
 
-    # Coalesced stream_end posts inline content with thread root_id
     coal_ch, coal_fake = _make_channel()
     coal_ch._self_id = "bot_id"
     coal_fake.set_post_response("/api/v4/posts", {"id": "stream_post_1"})
@@ -798,7 +749,6 @@ async def test_stream_buffering_and_completion():
 
 @pytest.mark.asyncio
 async def test_stream_resuming_and_merge_next():
-    # resuming=True clears buffer without posting or marking done
     res_ch, res_fake = _make_channel()
     res_ch._self_id = "bot_id"
     await res_ch.send_delta("chan_1", "Working", stream_id="s1")
@@ -814,7 +764,6 @@ async def test_stream_resuming_and_merge_next():
     assert [c for c in res_fake.post_calls if c["path"] == "/api/v4/reactions"] == []
     assert "s1" not in res_ch._stream_buffers
 
-    # merge_next=True preserves buffer across intermediate stream_end until final end
     merge_ch, merge_fake = _make_channel()
     merge_ch._self_id = "bot_id"
     merge_fake.set_post_response("/api/v4/posts", {"id": "stream_post_1"})
@@ -840,7 +789,6 @@ async def test_stream_resuming_and_merge_next():
 
 @pytest.mark.asyncio
 async def test_stream_end_failure_retry_and_post_deleted_cleanup():
-    # Failure on stream_end retains buffer and committed text for retry
     channel, _ = _make_channel()
     channel._self_id = "bot_id"
     await channel.send_delta("chan_1", "final answer", stream_id="s1")
@@ -855,7 +803,6 @@ async def test_stream_end_failure_retry_and_post_deleted_cleanup():
     assert channel._stream_buffers["s1"] == "final answer"
     assert channel._stream_committed["s1"] == "final answer"
 
-    # post_deleted cleans only the deleted stream post entry
     del_ch, _ = _make_channel()
     del_ch._stream_posts["s1"] = "del_post_1"
     del_ch._stream_posts["s2"] = "keep_post_2"

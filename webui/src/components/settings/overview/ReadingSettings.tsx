@@ -39,7 +39,6 @@ const STREAM_HELP_KEYS: Record<StreamingTextMode, string> = {
 
 const PREVIEW_CODE = 'const reply = formatStreamPreview({ greeting: "Hello, nanobot.", mode: "blur-in", paceCps: 110, wrapLongLines: true });';
 
-/** Uneven burst schedule (fraction of text + delay ms) to mirror real LLM streaming. */
 const PREVIEW_BURST_SCHEDULE: ReadonlyArray<{ fraction: number; delayMs: number }> = [
   { fraction: 0.14, delayMs: 20 },
   { fraction: 0.28, delayMs: 180 },
@@ -98,7 +97,6 @@ export function ReadingSettings({ preferences, onChange }: {
 
   useEffect(() => clearReplayTimers, [clearReplayTimers]);
 
-  // If language changes mid-replay, settle cleanly to the new localized text.
   useEffect(() => {
     if (replayState && replayState.sourceText !== fullPreviewText) {
       clearReplayTimers();
@@ -135,7 +133,6 @@ export function ReadingSettings({ preferences, onChange }: {
       ));
     }, endDelay));
 
-    // Release height lock after pacing drain (~300ms) + Blur-in settle (400ms).
     replayTimersRef.current.push(window.setTimeout(() => {
       setLockedHeight(null);
     }, endDelay + 800));
@@ -193,21 +190,20 @@ export function ReadingSettings({ preferences, onChange }: {
   useEffect(() => {
     setDraft(String(preferences.customReadingTextSize));
     setShowError(false);
-    // A preset selected in another tab ends an unfinished custom edit.
     if (!custom) {
       setHintOpen(false);
       if (document.activeElement === inputRef.current) inputRef.current?.blur();
     }
   }, [preferences.customReadingTextSize, custom]);
 
-  const commitDraft = () => {
+  const commitDraft = (keepHintOpen = true) => {
     if (!custom) return true;
     const value = draft.trim() ? Number(draft) : preferences.customReadingTextSize;
     // Native number inputs expose unfinished values such as "-" as an empty string.
     if (inputRef.current?.validity.badInput || !Number.isInteger(value) || value < MIN_READING_SIZE || value > MAX_READING_SIZE) {
       setShowError(true);
       setErrorCount((count) => count + 1);
-      setHintOpen(true);
+      setHintOpen(keepHintOpen);
       return false;
     }
     setDraft(String(value));
@@ -217,6 +213,8 @@ export function ReadingSettings({ preferences, onChange }: {
     return true;
   };
 
+  const errorId = `${id}-error`;
+  const rangeId = `${id}-range`;
   const isPlaying = replayState?.status === "playing";
   const activePreviewText = replayState ? replayState.text : fullPreviewText;
   const activePreviewStreaming = isPlaying;
@@ -224,6 +222,7 @@ export function ReadingSettings({ preferences, onChange }: {
 
   return <div className="appearance-reading-card" data-settings-target="appearance:reading-size">
     <div className="appearance-reading-controls space-y-4">
+      <div className="space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-control-label" id={`${id}-label`}>
           <SettingsHint description={t("settings.appearance.readingHelp")}>{t("settings.rows.readingTextSize")}</SettingsHint>
@@ -255,9 +254,9 @@ export function ReadingSettings({ preferences, onChange }: {
                     <span className="appearance-custom-label">{t("settings.appearance.custom")}</span>
                     <span className="appearance-custom-value">
                       <input ref={inputRef} id={`${id}-custom`} type="number" inputMode="numeric" min={MIN_READING_SIZE} max={MAX_READING_SIZE} step={1}
-                        className="appearance-size-input touch-text-input h-[calc(var(--appearance-preset-size)-16px)] w-[3ch] border-0 bg-transparent p-0 text-right text-ui-label tabular-nums focus-visible:outline-none"
+                        className="appearance-size-input touch-text-input h-[calc(var(--appearance-preset-size)-16px)] w-[3ch] border-0 bg-transparent p-0 text-right text-ui-label tabular-nums focus:outline-none"
                         aria-label={t("settings.appearance.customSize")}
-                        aria-describedby={`${id}-range`}
+                        aria-describedby={showError ? `${errorId} ${rangeId}` : rangeId}
                         aria-invalid={showError || undefined}
                         value={draft}
                         onFocus={(event) => {
@@ -274,13 +273,12 @@ export function ReadingSettings({ preferences, onChange }: {
                             onChange((previous) => ({ ...previous, readingTextSize: "custom", customReadingTextSize: value }));
                           }
                         }}
-                        onBlur={(event) => {
-                          if (!commitDraft()) event.preventDefault();
+                        onBlur={() => {
+                          commitDraft(false);
                         }}
                         onKeyDown={(event) => {
                           if (event.key === "Enter") {
                             event.preventDefault();
-                            // Keep an invalid edit focused so hover/blur dismissal cannot hide its feedback.
                             if (commitDraft()) event.currentTarget.blur();
                           }
                           if (event.key === "Escape") {
@@ -304,6 +302,12 @@ export function ReadingSettings({ preferences, onChange }: {
             </TooltipProvider>
           </ShakeBox>
         </div>
+      </div>
+      {showError ? (
+        <p id={errorId} role="alert" className="whitespace-pre-line text-[12px] leading-5 text-destructive">
+          {hint}
+        </p>
+      ) : null}
       </div>
 
       <div
@@ -362,7 +366,7 @@ export function ReadingSettings({ preferences, onChange }: {
         </div>
       </div>
 
-      <span className="sr-only" id={`${id}-range`} aria-live="polite">{hint}</span>
+      <span className="sr-only" id={rangeId} aria-live="polite">{hint}</span>
     </div>
 
     <div className="reading-typography appearance-reading-preview"

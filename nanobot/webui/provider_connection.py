@@ -1,5 +1,3 @@
-"""Read-only provider checks shared with WebUI model discovery."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -92,13 +90,11 @@ def check_connection(
     proxy: str | None,
     http_get: Callable[..., httpx.Response],
 ) -> ConnectionCheck:
-    """Never follow redirects, try other regions, or send a completion."""
     try:
         url = httpx.URL(base)
         if url.scheme not in {"http", "https"} or not url.host or url.userinfo or url.query or url.fragment:
             return ConnectionCheck("invalid")
         messages = draft.api is not None and draft.api.to_capabilities().preferred_api == "anthropic_messages"
-        # Public catalogs are inconclusive. Use authenticated metadata on the official service only.
         metadata = spec.name if base == spec.default_api_base and spec.name in {"openrouter", "opencode_go"} else ""
 
         def fetch(key: str | None) -> ConnectionCheck:
@@ -121,7 +117,6 @@ def check_connection(
         status = fetch(draft.api_key)
         if status.result != "reachable" or not draft.api_key:
             return status
-        # A public catalog can accept any string. Change only the API key for the control request.
         try:
             anonymous = fetch(None)
         except httpx.HTTPError:

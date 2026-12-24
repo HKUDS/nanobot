@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useClient } from "@/providers/ClientProvider";
 import { normalizeWorkbenchState } from "@/components/workbench/workbench-model";
-import { fetchSidebarState } from "@/lib/api";
+import { fetchSidebarState } from "@/lib/endpoints/sessions";
 import { normalizeWorkspacePath } from "@/lib/workspace";
 import type { ChatSummary, SidebarStatePayload } from "@/lib/types";
 
@@ -108,6 +108,16 @@ function pruneMissingSessions(
   sessions: readonly ChatSummary[],
 ): SidebarStatePayload {
   const valid = new Set(sessions.map((session) => session.key));
+  const missingInList = (keys: string[]) => keys.some((key) => !valid.has(key));
+  const missingInMap = (map: Record<string, unknown>) => Object.keys(map).some((key) => !valid.has(key));
+  if (
+    !missingInList(state.pinned_keys)
+    && !missingInList(state.session_order)
+    && !missingInMap(state.title_overrides)
+    && !missingInMap(state.tags_by_key)
+  ) {
+    return state;
+  }
   const filterKeys = (keys: string[]) => keys.filter((key) => valid.has(key));
   const filterMap = <T,>(map: Record<string, T>): Record<string, T> => {
     const out: Record<string, T> = {};
@@ -144,6 +154,11 @@ type SidebarUpdater = (current: SidebarStatePayload) => SidebarStatePayload;
 type Confirmation = { resolve: () => void; reject: (error: unknown) => void };
 type PendingRename = Confirmation & { key: string; title: string };
 
+const SIDEBAR_LOAD_RETRY_DELAY_MS = 3_000;
+const SIDEBAR_LOAD_MAX_AUTO_RETRIES = 2;
+const SIDEBAR_SAVE_RETRY_BASE_MS = 1_000;
+const SIDEBAR_SAVE_MAX_RETRIES = 3;
+
 export function useSidebarState(
   sessions: readonly ChatSummary[],
   catalogLoaded: boolean,
@@ -158,44 +173,73 @@ export function useSidebarState(
   const renames = useRef<PendingRename[]>([]);
   const activeRename = useRef<PendingRename | undefined>(undefined);
   const saving = useRef(false);
+  const unmountedRef = useRef(false);
+  const loadRetryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const loadGeneration = useRef(0);
+  const saveRetryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const saveRetryCount = useRef(0);
   const [state, setState] = useState<SidebarStatePayload>(DEFAULT_SIDEBAR_STATE);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   tokenRef.current = token;
   const publish = useCallback((next: SidebarStatePayload) => {
     stateRef.current = next;
-    // Overlay unacknowledged intent for display only. Preference writes still
-    // start from the base snapshot and never persist a queued rename early.
     let visible = next;
     if (activeRename.current) visible = withTitleOverride(visible, activeRename.current.key, activeRename.current.title);
     for (const rename of renames.current) visible = withTitleOverride(visible, rename.key, rename.title);
     setState(visible);
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    setLoading(true);
-    const load = async () => {
-      if (cancelled || loadedRef.current) return;
+  const runLoad = useCallback(function load(attempt = 0) {
+    clearTimeout(loadRetryTimer.current);
+    loadRetryTimer.current = undefined;
+    if (unmountedRef.current || loadedRef.current) return;
+    const generation = ++loadGeneration.current;
+    void (async () => {
       try {
         const loaded = normalizeSidebarState(await fetchSidebarState(tokenRef.current));
-        if (cancelled || loadedRef.current) return;
+        if (unmountedRef.current || loadedRef.current || generation !== loadGeneration.current) return;
         loadedRef.current = true;
+        setLoadError(null);
         publish(loaded);
         setLoading(false);
-      } catch {
-        if (cancelled || loadedRef.current) return;
-        // A failed read is not an empty store. Keep writes blocked until a
-        // retry can load the saved state, including after gateway restarts.
-        retryTimer = setTimeout(() => void load(), 3_000);
+      } catch (error) {
+        if (unmountedRef.current || loadedRef.current || generation !== loadGeneration.current) return;
+        setLoadError(error instanceof Error ? error.message : String(error));
+        if (attempt < SIDEBAR_LOAD_MAX_AUTO_RETRIES) {
+          loadRetryTimer.current = setTimeout(() => {
+            loadRetryTimer.current = undefined;
+            load(attempt + 1);
+          }, SIDEBAR_LOAD_RETRY_DELAY_MS);
+        } else {
+          setLoading(false);
+        }
       }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-      clearTimeout(retryTimer);
-    };
+    })();
   }, [publish]);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    setLoading(true);
+    setLoadError(null);
+    runLoad(0);
+    return () => {
+      unmountedRef.current = true;
+      loadGeneration.current += 1;
+      clearTimeout(loadRetryTimer.current);
+      loadRetryTimer.current = undefined;
+      clearTimeout(saveRetryTimer.current);
+      saveRetryTimer.current = undefined;
+    };
+  }, [runLoad]);
+
+  const retryLoad = useCallback(() => {
+    if (unmountedRef.current || loadedRef.current) return;
+    setLoading(true);
+    setLoadError(null);
+    runLoad(0);
+  }, [runLoad]);
 
   const rejectPending = useCallback((error: unknown) => {
     for (const confirmation of confirmations.current) confirmation.reject(error);
@@ -205,13 +249,14 @@ export function useSidebarState(
     publish(stateRef.current);
   }, [publish]);
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async function drain() {
     if (saving.current) return;
     saving.current = true;
+    clearTimeout(saveRetryTimer.current);
+    saveRetryTimer.current = undefined;
     while (connectionOpenRef.current && (dirty.current || renames.current.length)) {
       const rename = dirty.current ? undefined : renames.current.shift();
       activeRename.current = rename;
-      // Later edits wait for the next snapshot, not the write already in flight.
       const batch = [...confirmations.current];
       dirty.current = false;
       try {
@@ -219,6 +264,10 @@ export function useSidebarState(
         const next = rename ? normalizeSidebarState(withTitleOverride(current, rename.key, rename.title)) : current;
         const saved = normalizeSidebarState(await client.setSidebarState(next));
         activeRename.current = undefined;
+        if (!rename) {
+          saveRetryCount.current = 0;
+          setSaveError(null);
+        }
         if (!dirty.current) publish(saved);
         else if (rename) publish(withTitleOverride(stateRef.current, rename.key, saved.title_overrides[rename.key]));
         for (const confirmation of batch) {
@@ -233,7 +282,21 @@ export function useSidebarState(
         } else {
           dirty.current = true;
           rejectPending(error);
-          break; // Retry preferences on reconnect; never silently retry a rename.
+          if (connectionOpenRef.current && !unmountedRef.current) {
+            if (saveRetryCount.current < SIDEBAR_SAVE_MAX_RETRIES) {
+              const delay = SIDEBAR_SAVE_RETRY_BASE_MS * (2 ** saveRetryCount.current);
+              saveRetryCount.current += 1;
+              saveRetryTimer.current = setTimeout(() => {
+                saveRetryTimer.current = undefined;
+                if (!unmountedRef.current && connectionOpenRef.current && dirty.current) {
+                  void drain();
+                }
+              }, delay);
+            } else {
+              setSaveError(error instanceof Error ? error.message : String(error));
+            }
+          }
+          break;
         }
       }
     }
@@ -242,13 +305,22 @@ export function useSidebarState(
 
   useEffect(() => client.onStatus((status) => {
     connectionOpenRef.current = status === "open";
-    if (connectionOpenRef.current) void flush();
-    else rejectPending(new Error("WebUI connection is not open"));
+    clearTimeout(saveRetryTimer.current);
+    saveRetryTimer.current = undefined;
+    if (connectionOpenRef.current) {
+      saveRetryCount.current = 0;
+      void flush();
+    } else {
+      rejectPending(new Error("WebUI connection is not open"));
+    }
   }), [client, flush, rejectPending]);
 
   useEffect(() => client.onSidebarStateUpdate((incoming) => {
     if (saving.current || dirty.current) return;
     loadedRef.current = true;
+    clearTimeout(loadRetryTimer.current);
+    loadRetryTimer.current = undefined;
+    setLoadError(null);
     publish(normalizeSidebarState(incoming));
     setLoading(false);
   }), [client, publish]);
@@ -259,7 +331,12 @@ export function useSidebarState(
         confirmation?.reject(new Error("Sidebar state is not loaded"));
         return;
       }
-      const next = normalizeSidebarState(updater(stateRef.current));
+      const raw = updater(stateRef.current);
+      if (raw === stateRef.current) {
+        confirmation?.resolve();
+        return;
+      }
+      const next = normalizeSidebarState(raw);
       if (sameState(next, stateRef.current)) {
         confirmation?.resolve();
         return;
@@ -272,11 +349,33 @@ export function useSidebarState(
         confirmations.current.add(confirmation);
       }
       dirty.current = true;
+      saveRetryCount.current = 0;
+      setSaveError(null);
+      clearTimeout(saveRetryTimer.current);
+      saveRetryTimer.current = undefined;
       publish(next);
       void flush();
     },
     [flush, publish],
   );
+
+  const retrySave = useCallback(() => {
+    if (unmountedRef.current) return;
+    clearTimeout(saveRetryTimer.current);
+    saveRetryTimer.current = undefined;
+    setSaveError(null);
+    if (!dirty.current) return;
+    if (!connectionOpenRef.current) {
+      queueMicrotask(() => {
+        if (!unmountedRef.current && !connectionOpenRef.current && dirty.current) {
+          setSaveError("WebUI connection is not open");
+        }
+      });
+      return;
+    }
+    saveRetryCount.current = SIDEBAR_SAVE_MAX_RETRIES;
+    void flush();
+  }, [flush]);
 
   const update = useCallback((updater: SidebarUpdater) => enqueueUpdate(updater), [enqueueUpdate]);
   const updateConfirmed = useCallback((updater: SidebarUpdater) => new Promise<void>((resolve, reject) => {
@@ -297,7 +396,7 @@ export function useSidebarState(
 
   useEffect(() => {
     if (catalogLoaded && !loading) update(current => pruneMissingSessions(current, sessions));
-  }, [loading, sessions, catalogLoaded, state, update]);
+  }, [loading, sessions, catalogLoaded, update]);
 
-  return { state, loading, update, updateConfirmed, rename };
+  return { state, loading, loadError, retryLoad, saveError, retrySave, update, updateConfirmed, rename };
 }

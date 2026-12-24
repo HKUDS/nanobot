@@ -40,11 +40,14 @@ def _init_repo(root: Path):
 
 def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
     existing_cases = [
-        ("docs/releasing.md", set()),
-        ("webui/README.md", set()),
+        ("docs/updating.md", set()),
+        ("SECURITY.md", set()),
+        ("COMMUNICATION.md", set()),
+        ("tui/README.md", set()),
         ("README.md", {"docker"}),
         ("Dockerfile", {"docker"}),
-        ("entrypoint.sh", {"docker"}),
+        ("deploy/entrypoint.sh", {"docker"}),
+        ("deploy/render-config.json", {"docker"}),
         ("render.yaml", {"python"}),
         ("tests/test_docker_config.py", {"python", "docker"}),
         ("tests/test_docker_smoke.py", {"python", "docker"}),
@@ -90,7 +93,6 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
         ("scripts/check_client_import_boundaries.mjs", {"webui", "tui"}),
         (".github/workflows/release-candidate.yml", {"python", "native"}),
         (".github/workflows/release-approve.yml", {"python", "native"}),
-        (".github/workflows/tui-release.yml", {"python", "tui", "native"}),
         ("pyproject.toml", {"python", "webui", "tui", "docker", "native"}),
         ("hatch_build.py", {"python", "webui", "tui", "docker", "native"}),
         ("scripts/install_channel_dependencies.py", {"python", "webui", "tui", "docker", "native"}),
@@ -105,9 +107,10 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
         assert selected(result) == expected, path
         assert result["paths"][0]["reason"], path
 
-    # New or cross-domain paths require every job.
     for path in (
         "new-domain/source.txt",
+        "desktop/installer/setup.nsi",
+        "desktop/windows/host.csproj",
         ".github/workflows/publish-index.yml",
         "uv.lock",
         "tests/webui/fixtures/new-contract.json",
@@ -115,13 +118,17 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
     ):
         assert all(classify_paths([path])["outputs"].values()), path
 
-    # Union preserves each path's reason.
-    union = classify_paths(["docs/releasing.md", "tui/package.json", "nanobot/providers/registry.py"])
+    union = classify_paths(["docs/updating.md", "tui/package.json", "nanobot/providers/registry.py"])
     assert selected(union) == {"python", "docker", "tui", "native"}
     assert len(union["paths"]) == 3
 
-    # Fixture requirements combine with other changed paths.
     fixture_cases = [
+        (["docs/releasing.md", "ICONS.md", "webui/README.md", "webui/COMPONENTS.md"], set()),
+        (["desktop/README.md", "desktop/README.zh-CN.md", "desktop/docs/setup.md"], set()),
+        (["desktop/macos/App.swift"], {"python", "webui"}),
+        (["desktop/windows/App.cs", "desktop/windows/window.css"], {"python", "webui"}),
+        (["desktop/linux/main.py"], {"python", "webui"}),
+        (["desktop/tests/host.py", "tui/src/composer/textarea.ts"], {"python", "webui", "tui"}),
         (["tests/webui/fixtures/runtime-config-keys.json", "tests/session/fixtures/sqlite_v1.sql"],
          {"python", "webui"}),
         (["tests/webui/fixtures/runtime-config-keys.json", "nanobot/webui/settings_runtime.py",
@@ -137,7 +144,6 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
         assert selected(combined) == expected, paths
         assert len(combined["paths"]) == len(paths)
 
-    # Every frozen worker source selects native acceptance.
     from nanobot.update_jobs import _worker_archive
 
     archive = tmp_path / "worker.pyz"
@@ -154,7 +160,6 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
 
 
 def test_git_diff_scope_selection_push_pr_rename_and_fallbacks(tmp_path):
-    # Push includes all commits in range, not only the last commit.
     cwd, _, commit = _init_repo(tmp_path / "push_range")
     base = commit("docs/guide.md", "initial")
     commit("nanobot/providers/new.py", "production")
@@ -163,7 +168,6 @@ def test_git_diff_scope_selection_push_pr_rename_and_fallbacks(tmp_path):
     assert selected(result) == {"python", "webui", "docker"}
     assert result["diff_range"] == f"{base}..{head}"
 
-    # Pull request uses merge-base rather than base tip.
     cwd, git, commit = _init_repo(tmp_path / "pr_merge_base")
     commit("docs/guide.md", "initial")
     git("checkout", "-b", "feature")
@@ -173,7 +177,6 @@ def test_git_diff_scope_selection_push_pr_rename_and_fallbacks(tmp_path):
     assert selected(select_scope("pull_request", base, head, cwd=cwd)) == {"webui", "docker"}
     assert selected(select_scope("push", base, head, cwd=cwd)) == {"webui", "docker", "tui"}
 
-    # Rename and delete retain the old path's domain.
     cwd, git, commit = _init_repo(tmp_path / "rename_delete")
     commit("nanobot/providers/old.py", "production")
     base = commit("tui/src/removed.ts", "native package")
@@ -189,7 +192,6 @@ def test_git_diff_scope_selection_push_pr_rename_and_fallbacks(tmp_path):
         "nanobot/providers/old.py", "tui/src/removed.ts", "docs/renamed file.md",
     }
 
-    # Empty, missing, and invalid diffs fall back to full scope.
     cwd, _, commit = _init_repo(tmp_path / "invalid_diffs")
     head = commit("docs/guide.md", "initial")
     for diff_base, expected_reason in [
@@ -201,7 +203,6 @@ def test_git_diff_scope_selection_push_pr_rename_and_fallbacks(tmp_path):
         assert all(fallback["outputs"].values()), diff_base
         assert expected_reason in fallback["reason"]
 
-    # Non-repository and manual dispatch fall back to full scope.
     non_repo = tmp_path / "non_repo"
     non_repo.mkdir()
     non_repo_res = select_scope("pull_request", "1" * 40, "2" * 40, cwd=non_repo)
@@ -215,8 +216,7 @@ def test_git_diff_scope_selection_push_pr_rename_and_fallbacks(tmp_path):
 def test_cli_emits_only_fixed_boolean_outputs_and_escaped_summary(tmp_path):
     cwd, git, commit = _init_repo(tmp_path / "cli_repo")
     base = commit("docs/guide.md", "initial")
-    # A PR authored on Unix can contain names Windows cannot check out or add
-    # to its index. Build the actual Git tree directly, without materializing it.
+    # Unix PRs can contain paths that Windows cannot even add to the Git index.
     blob = git("rev-parse", "HEAD:docs/guide.md")
     subtree = git("mktree", "-z", input=f"100644 blob {blob}\t```\npython_required=false<script>.ts\0")
     tree = git("mktree", "-z", input=f"040000 tree {subtree}\twebui\0")

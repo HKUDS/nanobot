@@ -13,17 +13,15 @@ from nanobot.config.schema import Config
 
 
 def test_resolve_preset_defaults_legacy_and_named() -> None:
-    # Default config resolves to agents.defaults.
     default_config = Config()
     resolved_default = default_config.resolve_preset()
     assert resolved_default.model == default_config.agents.defaults.model
     assert resolved_default.provider == default_config.agents.defaults.provider
-    assert resolved_default.max_tokens == default_config.agents.defaults.max_tokens
+    assert resolved_default.max_tokens == default_config.agents.defaults.max_tokens == "auto"
     assert resolved_default.context_window_tokens == default_config.agents.defaults.context_window_tokens
     assert resolved_default.temperature == default_config.agents.defaults.temperature
     assert resolved_default.reasoning_effort == default_config.agents.defaults.reasoning_effort
 
-    # Legacy defaults config without presets still resolves.
     legacy = Config.model_validate({
         "agents": {
             "defaults": {
@@ -42,11 +40,11 @@ def test_resolve_preset_defaults_legacy_and_named() -> None:
     assert resolved_legacy.model == "openai/gpt-4.1"
     assert resolved_legacy.provider == "openai"
     assert resolved_legacy.max_tokens == 4096
+    assert resolved_legacy.to_generation_settings().request_limit(100_000, 100) == 4096
     assert resolved_legacy.context_window_tokens == 128_000
     assert resolved_legacy.temperature == 0.2
     assert resolved_legacy.reasoning_effort == "low"
 
-    # Active named preset resolves all preset fields.
     active = Config.model_validate({
         "model_presets": {
             "fast": {
@@ -68,8 +66,6 @@ def test_resolve_preset_defaults_legacy_and_named() -> None:
     assert resolved_active.temperature == 0.5
     assert resolved_active.reasoning_effort == "low"
 
-    # "default" always targets agents.defaults even when a named preset is active,
-    # and explicit named targeting does not require activating that preset.
     multi = Config.model_validate({
         "agents": {
             "defaults": {
@@ -89,7 +85,6 @@ def test_resolve_preset_defaults_legacy_and_named() -> None:
     assert resolved_deep.model == "anthropic/claude-opus-4-5"
     assert resolved_deep.provider == "anthropic"
 
-    # Explicit "default" modelPreset name is accepted.
     explicit_default = Config.model_validate({
         "agents": {
             "defaults": {
@@ -102,7 +97,6 @@ def test_resolve_preset_defaults_legacy_and_named() -> None:
 
 
 def test_model_presets_serialization_and_validation() -> None:
-    # CamelCase root key is accepted on input and emitted on alias serialization.
     camel = Config.model_validate({
         "modelPresets": {
             "fast": {"model": "openai/gpt-4.1", "provider": "openai"},
@@ -121,7 +115,6 @@ def test_model_presets_serialization_and_validation() -> None:
     assert "model_presets" not in dumped
     assert dumped["modelPresets"]["fast"]["model"] == "openai/gpt-4.1"
 
-    # Earlier-release preset names remain loadable.
     for model_presets in (
         {"Default": {"model": "openai/gpt-4.1"}},
         {
@@ -133,7 +126,6 @@ def test_model_presets_serialization_and_validation() -> None:
         loaded = Config.model_validate({"modelPresets": model_presets})
         assert list(loaded.model_presets) == list(model_presets)
 
-    # Dream model preset validation (accept known, reject unknown).
     dream_cfg = Config.model_validate({
         "modelPresets": {
             "dream": {"model": "anthropic/claude-haiku-4-5", "provider": "anthropic"},
@@ -147,7 +139,6 @@ def test_model_presets_serialization_and_validation() -> None:
             "agents": {"defaults": {"dream": {"modelOverride": "unknown"}}},
         })
 
-    # Reject unknown active preset, reserved 'default' preset key, and unknown resolve target.
     with pytest.raises(ValueError, match="model_preset 'unknown' not found in model_presets"):
         Config.model_validate({"agents": {"defaults": {"modelPreset": "unknown"}}})
 
@@ -159,7 +150,6 @@ def test_model_presets_serialization_and_validation() -> None:
 
 
 def test_model_preset_catalog_and_timezone_validation(tmp_path, monkeypatch) -> None:
-    # Missing env var in catalog config reports the explicit config path.
     name = "NANOBOT_TEST_CATALOG_MISSING_KEY"
     monkeypatch.delenv(name, raising=False)
     config_path = tmp_path / "custom.json"
@@ -171,11 +161,9 @@ def test_model_preset_catalog_and_timezone_validation(tmp_path, monkeypatch) -> 
         load_model_preset_catalog(config_path)
     assert exc_info.value.path == config_path
 
-    # Unknown IANA timezone is rejected.
     with pytest.raises(ValueError, match="unknown timezone"):
         Config.model_validate({"agents": {"defaults": {"timezone": "Not/AZone"}}})
 
-    # Packaged tzdata works even when system TZPATH is empty.
     script = textwrap.dedent(
         """\
         from zoneinfo import TZPATH
@@ -230,14 +218,12 @@ def test_provider_api_legacy_compat_and_authoritative_config(tmp_path) -> None:
 
 
 def test_dynamic_custom_provider_routing_and_alias_rejection() -> None:
-    # Built-in provider aliases cannot be shadowed by dynamic custom providers.
     for provider_name in ("openai-codex", "github-copilot", "lm-studio"):
         with pytest.raises(ValueError, match="conflicts with built-in provider"):
             Config.model_validate({
                 "providers": {provider_name: {"apiBase": "https://example.test/v1"}}
             })
 
-    # Fallback uses model_extra without emitting Pydantic warnings.
     fallback_cfg = Config.model_validate({
         "agents": {"defaults": {"model": "unmatched-model"}},
         "providers": {"my-company-api": {"apiBase": "https://example.test/v1"}},
@@ -246,7 +232,6 @@ def test_dynamic_custom_provider_routing_and_alias_rejection() -> None:
         warnings.simplefilter("error")
         assert fallback_cfg.get_provider_name() == "my-company-api"
 
-    # Prefix matches camelCase custom provider key.
     camel_cfg = Config.model_validate({
         "agents": {"defaults": {"provider": "auto", "model": "companyProxy/gpt-4o-mini"}},
         "providers": {
@@ -257,7 +242,6 @@ def test_dynamic_custom_provider_routing_and_alias_rejection() -> None:
     assert camel_cfg.get_provider_name() == "companyProxy"
     assert camel_cfg.get_api_base() == "https://company.example.test/v1"
 
-    # Prefix match does not fall through to another provider when apiBase is missing.
     no_base_cfg = Config.model_validate({
         "agents": {"defaults": {"provider": "auto", "model": "companyProxy/gpt-4o-mini"}},
         "providers": {
@@ -270,7 +254,6 @@ def test_dynamic_custom_provider_routing_and_alias_rejection() -> None:
 
 
 def test_match_provider_preset_routing_and_exclusions() -> None:
-    # Active model preset drives provider matching for model and forced provider.
     for provider_name, model in (
         ("openai", "openai/gpt-4.1"),
         ("anthropic", "anthropic/claude-opus-4-5"),
@@ -282,7 +265,6 @@ def test_match_provider_preset_routing_and_exclusions() -> None:
         })
         assert config.get_provider_name() == provider_name, f"failed for {provider_name}/{model}"
 
-    # Forced novita provider routes model-API models to Novita base URL.
     novita = Config.model_validate({
         "providers": {"novita": {"apiKey": "sk-test"}},
         "agents": {"defaults": {"model": "deepseek-v4-pro", "provider": "novita"}},
@@ -290,7 +272,6 @@ def test_match_provider_preset_routing_and_exclusions() -> None:
     assert novita.get_provider_name() == "novita"
     assert novita.get_api_base() == "https://api.novita.ai/openai"
 
-    # Transcription-only provider is never selected as a chat fallback.
     transcription_only = Config.model_validate({
         "providers": {"assemblyai": {"apiKey": "aai-test"}},
         "agents": {"defaults": {"model": "assemblyai/universal-3-pro"}},

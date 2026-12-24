@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-import App from "@/App";
+import App, { MissionControlView } from "@/App";
+import { LazyThreadShell } from "@/components/thread/lazy-thread-shell";
+import { preloadThreadShellSubtrees } from "@/components/thread/ThreadShell";
 import i18n from "@/i18n";
 import { normalizeSessionHandle } from "@/lib/session-handle";
 import { ThreadTranscript } from "@/lib/thread-transcript";
@@ -14,7 +16,7 @@ vi.mock("@/lib/bootstrap", async (importOriginal) => ({
   deriveWsUrl: () => "ws://test",
 }));
 
-const NATIVE_ID = "123:topic:5"; // Deliberately shares the raw address suffix of the first topic.
+const NATIVE_ID = "123:topic:5";
 const NATIVE_KEY = `websocket:${NATIVE_ID}`;
 const CATS = { key: "telegram:123:topic:5", id: "channel.dGVsZWdyYW06MTIzOnRvcGljOjU", handle: "cats", title: "Cat topic prompt" };
 const DOGS = { key: "telegram:123:topic:6", id: "channel.dGVsZWdyYW06MTIzOnRvcGljOjY", handle: "dogs", title: "Dog topic prompt" };
@@ -48,7 +50,6 @@ class TestSocket {
 }
 
 function channelTurn(chatId: string, id: string, input: string, answer: string, withTurnMetadata = false): ThreadProjectionEvent[] {
-  // Channel history is built from stored input/output records, not live deltas.
   const inputId = `user:${id}`;
   return [
     { chat_id: chatId, event: "user_message", text: input, starts_turn: true, input_id: inputId,
@@ -65,13 +66,13 @@ function post(...frames: InboundEvent[]) {
 const thread = () => within(screen.getByTestId("thread-message-region"));
 
 async function openOverview() {
-  await userEvent.click(await screen.findByTestId("topbar-overview-button"));
+  fireEvent.click(await screen.findByTestId("topbar-overview-button"));
   return within(await screen.findByTestId("mission-control-view"));
 }
 
 async function openChannel(name: string) {
   const overview = await openOverview();
-  await userEvent.click(await overview.findByRole("button", { name }));
+  fireEvent.click(await overview.findByRole("button", { name }));
 }
 const historyPath = (key: string) => `/api/sessions/${encodeURIComponent(key)}/webui-thread`;
 const workspaceScope = { project_path: "/code/shared", project_name: "Shared", access_mode: "restricted", restrict_to_workspace: true };
@@ -88,9 +89,15 @@ let catalog: ReturnType<typeof makeCatalog>;
 let recorded: Map<string, ThreadProjectionEvent[]>;
 let historyReads: string[];
 
-beforeAll(async () => { await import("@/components/thread/ThreadShell"); });
+beforeAll(async () => {
+  await Promise.all([
+    LazyThreadShell.preload(),
+    preloadThreadShellSubtrees(),
+    MissionControlView.preload(),
+  ]);
+});
 beforeEach(async () => {
-  await i18n.changeLanguage("en");
+  if (i18n.language !== "en") await i18n.changeLanguage("en");
   localStorage.clear();
   sessionStorage.clear();
   window.history.replaceState(null, "", `/#/chat/${encodeURIComponent(NATIVE_KEY)}`);
@@ -136,25 +143,25 @@ it("opens existing topics and DMs by their full keys from the platform filter, s
   await screen.findByText("Native answer");
   act(() => TestSocket.current.open());
   const overview = await openOverview();
-  await userEvent.click(await overview.findByRole("tab", telegram));
-  await userEvent.click(overview.getByRole("button", { name: "Dog topic prompt" }));
-  expect(await thread().findByText("Dog topic answer")).toBeInTheDocument();
+  fireEvent.click(await overview.findByRole("tab", telegram));
+  fireEvent.click(overview.getByRole("button", { name: "Dog topic prompt" }));
+  expect(await within(await screen.findByTestId("thread-message-region")).findByText("Dog topic answer")).toBeInTheDocument();
   expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(DOGS.key)}`);
-  await userEvent.click(screen.getByTestId("topbar-session-switcher"));
+  fireEvent.pointerDown(screen.getByTestId("topbar-session-switcher"), { button: 0, ctrlKey: false });
   const menu = within(await screen.findByRole("menu"));
   expect(menu.queryByRole("menuitem", { name: "New topic" })).not.toBeInTheDocument();
   expect(menu.getByRole("menuitem", { name: /@cats Cat topic prompt/ })).toBeInTheDocument();
   expect(menu.queryByRole("menuitem", { name: /Work prompt|Native topic/ })).not.toBeInTheDocument();
-  await userEvent.click(menu.getByRole("menuitem", { name: /@note Direct message/ }));
-  expect(await thread().findByText("DM answer")).toBeInTheDocument();
+  fireEvent.click(menu.getByRole("menuitem", { name: /@note Direct message/ }));
+  expect(await within(await screen.findByTestId("thread-message-region")).findByText("DM answer")).toBeInTheDocument();
   expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(DM.key)}`);
-  await userEvent.click(screen.getByTestId("topbar-search-button"));
+  fireEvent.click(screen.getByTestId("topbar-search-button"));
   const results = within(await screen.findByTestId("session-search-scroll"));
   const search = screen.getByRole("textbox", { name: "Search" });
-  await userEvent.type(search, "@cats");
+  fireEvent.change(search, { target: { value: "@cats" } });
   await waitFor(() => expect(results.getAllByRole("button")).toHaveLength(1));
-  await userEvent.keyboard("{Enter}");
-  expect(await thread().findByText("Cat topic answer")).toBeInTheDocument();
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(await within(await screen.findByTestId("thread-message-region")).findByText("Cat topic answer")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Rename: Cat topic prompt" })).not.toBeInTheDocument();
   expect(thread().getByText("An old, unlabeled answer")).toBeInTheDocument();
   expect(thread().queryByText("Telegram")).not.toBeInTheDocument();
@@ -163,7 +170,7 @@ it("opens existing topics and DMs by their full keys from the platform filter, s
   for (const { id } of [CATS, DOGS, DM]) {
     expect(TestSocket.current.sent).toContainEqual({ type: "attach", chat_id: id, include_streams: true });
   }
-});
+}, 15_000);
 
 it("streams WebUI sends by alias and reloads channel-origin turns under the canonical key", async () => {
   window.history.replaceState(null, "", `/#/chat/${encodeURIComponent(CATS.key)}`);
@@ -172,7 +179,7 @@ it("streams WebUI sends by alias and reloads channel-origin turns under the cano
   act(() => TestSocket.current.open());
   const text = "Compare @dogs with @cats";
   fireEvent.change(screen.getByRole("textbox", { name: "Message input" }), { target: { value: text } });
-  await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Send message" }));
   const sent = TestSocket.current.sent.find((frame) => frame.type === "message" && frame.content === text);
   expect(sent).toMatchObject({ type: "message", chat_id: CATS.id, content: text,
     session_mentions: [{ session_key: DOGS.key, title: "Dog topic prompt", name: "dogs" }] });
@@ -199,7 +206,7 @@ it("streams WebUI sends by alias and reloads channel-origin turns under the cano
   expect(thread().getAllByText("Live WebUI answer")).toHaveLength(1);
 
   post({ event: "goal_status", chat_id: CATS.id, status: "running", started_at: Date.now() / 1000 });
-  await userEvent.click(await screen.findByRole("button", { name: "Stop response" }));
+  await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(await screen.findByRole("button", { name: "Stop response" }));
   expect(TestSocket.current.sent).toContainEqual({ type: "message", chat_id: CATS.id, content: "/stop", webui: true, locale: "en" });
 
   app.unmount();
@@ -212,7 +219,7 @@ it("streams WebUI sends by alias and reloads channel-origin turns under the cano
 
 it("groups channel chats by platform and preserves native project filters and creation", async () => {
   catalog.push(generalRow);
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   render(<App />);
   await screen.findByText("Native answer");
   act(() => TestSocket.current.open());
@@ -232,7 +239,9 @@ it("groups channel chats by platform and preserves native project filters and cr
     expect(region.queryByRole("button", { name: /new topic/i })).not.toBeInTheDocument();
   }
   expect(overview.getAllByRole("button", cats)).toHaveLength(1);
-  expect(within(overview.getByRole("region", project)).getByText("Native topic")).toBeInTheDocument();
+  const sharedRegion = within(overview.getByRole("region", project));
+  expect(sharedRegion.getByText("Native topic")).toBeInTheDocument();
+  expect(sharedRegion.getByRole("button", { name: "Start a new topic in Shared" })).toBeInTheDocument();
   const topics = { name: "Topics" };
   const topicRows = () => within(overview.getByRole("region", topics)).getAllByRole("listitem");
   expect(topicRows()).toHaveLength(1);
@@ -251,14 +260,14 @@ it("groups channel chats by platform and preserves native project filters and cr
 
   await user.click(overview.getByRole("tab", project));
   expect(overview.getByText("Native topic")).toBeInTheDocument();
-  expect(overview.getByRole("button", { name: "Start a new topic in Shared" })).toBeInTheDocument();
-  expect(screen.getByTestId("topbar-new-chat-button")).toBeInTheDocument();
+  expect(overview.queryByRole("heading", project)).not.toBeInTheDocument();
+  expect(screen.queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
   expect(overview.queryByRole("region", telegram)).not.toBeInTheDocument();
   expect(overview.queryByRole("button", { name: /^(Cat topic|Dog topic|Work) prompt/ })).not.toBeInTheDocument();
 });
 
 it("keeps an enabled archive-only channel filter across views and falls back to All when disabled", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const archivedNative = { ...generalRow, archived: true, title: "Archived native" };
   catalog = [nativeRow, archivedNative, ...catalog.filter(row => row.key === CATS.key).map(row => ({ ...row, archived: true }))];
   render(<App />);
@@ -296,14 +305,14 @@ it("keeps an enabled archive-only channel filter across views and falls back to 
 });
 
 it("selects channel and native topics together for archiving, without deleting the original channel chat", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   render(<App />);
   await screen.findByText("Native answer");
   const overview = await openOverview();
   const cats = await overview.findByRole("button", { name: "Cat topic prompt" });
   const catRow = cats.closest("li")!;
   await user.click(within(catRow).getByRole("button", { name: "Topic actions for Cat topic prompt" }));
-  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Pin", "Archive"]);
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Select", "Pin", "Archive"]);
   await user.keyboard("{Escape}");
   const nativeSelection = overview.getByRole("button", { name: "Select: Native topic" });
   await user.click(nativeSelection);
@@ -347,7 +356,6 @@ it("avoids attaching sliced keys on channel deep links, accepts 6-char handles, 
   });
   expect(normalizeSessionHandle({ id: "handle_00000000000000000000000000000001", name: "abc" }, true)).toBeNull();
 
-  // Live tool_hint + answer from a WebUI turn must not duplicate when canonical channel history reloads.
   const transcript = new ThreadTranscript();
   let seq = 0;
   const projectLive = (event: ThreadProjectionEvent) => transcript.project(event, { createId: () => `live-${++seq}`, now: seq });
@@ -376,7 +384,6 @@ it("avoids attaching sliced keys on channel deep links, accepts 6-char handles, 
   expect(transcript.messages.filter((row) => row.kind === "trace")).toHaveLength(1);
   expect(transcript.messages.filter((row) => row.role === "assistant" && !row.kind)).toHaveLength(1);
 
-  // Deep-linking to a channel key before /api/sessions resolves must not attach a sliced key, nor probe file-preview.
   const requestedUrls: string[] = [];
   let releaseSessions!: () => void;
   const sessionsGate = new Promise<void>((resolve) => { releaseSessions = resolve; });

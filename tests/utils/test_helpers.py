@@ -1,6 +1,7 @@
 import errno
 import os
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 from pathlib import Path
 
@@ -12,6 +13,14 @@ from nanobot.utils.helpers import (
     atomic_write_lines,
     atomic_write_text,
     split_message,
+)
+from nanobot.utils.path import abbreviate_path
+from nanobot.utils.restart import (
+    RestartNotice,
+    consume_restart_notice_from_env,
+    format_restart_completed_message,
+    set_restart_notice_to_env,
+    should_show_cli_restart_notice,
 )
 
 
@@ -80,10 +89,39 @@ def test_split_message_exhaustive_invariants():
             assert split_message(text, limit) == [head, " " * (padding % limit) + "x"]
 
 
+def test_concurrent_writes_keep_existing_file_and_each_payload(tmp_path: Path) -> None:
+    original = tmp_path / "report.csv"
+    original.write_bytes(b"original")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writes = [
+            pool.submit(file_io.write_bytes_unique, tmp_path, original.name, data) for data in (b"v1", b"v2")
+        ]
+        paths = [write.result() for write in writes]
+
+    assert original.read_bytes() == b"original"
+    assert set(paths) == {tmp_path / "report_1.csv", tmp_path / "report_2.csv"}
+    assert [p.read_bytes() for p in paths] == [b"v1", b"v2"]
+
+
+def test_unique_write_skips_dangling_symlink(tmp_path: Path, create_symlink) -> None:
+    media = tmp_path / "media"
+    media.mkdir()
+    target = tmp_path / "outside"
+    create_symlink(media / "photo.png", target)
+    saved = file_io.write_bytes_unique(media, "photo.png", b"image")
+    assert saved == media / "photo_1.png"
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "../report.csv"])
+def test_unique_write_requires_a_filename(tmp_path: Path, name: str) -> None:
+    with pytest.raises(ValueError):
+        file_io.write_bytes_unique(tmp_path, name, b"data")
+
+
 def test_write_text_atomic_fsync_behavior(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Fsyncs both file and parent directory when directory open succeeds.
     dir_supported = tmp_path / "supported"
     dir_supported.mkdir()
     target = dir_supported / "pairing.json"
@@ -103,7 +141,6 @@ def test_write_text_atomic_fsync_behavior(
     assert fsync_calls[1] == 12345
     assert closed_fds == [12345]
 
-    # Keeps file when directory fsync is unsupported.
     dir_unsupported = tmp_path / "unsupported"
     dir_unsupported.mkdir()
     target2 = dir_unsupported / "pairing.json"
@@ -123,7 +160,6 @@ def test_write_text_atomic_fsync_behavior(
 
 
 def test_atomic_write_text_and_lines_round_trip_and_siblings(tmp_path: Path) -> None:
-    # atomic_write_text creates parent and preserves exact newline bytes.
     for index, newline in enumerate(["\n", "\r\n", "\r"]):
         case_dir = tmp_path / f"text_{index}"
         target = case_dir / "runs" / "record.json"
@@ -137,7 +173,6 @@ def test_atomic_write_text_and_lines_round_trip_and_siblings(tmp_path: Path) -> 
         atomic_write_text(target, "")
         assert target.read_text(encoding="utf-8") == ""
 
-    # atomic_write_lines round-trip replaces target and cleans temp files.
     lines_dir = tmp_path / "lines_round_trip"
     lines_dir.mkdir()
     target = lines_dir / "history.jsonl"
@@ -147,7 +182,6 @@ def test_atomic_write_text_and_lines_round_trip_and_siblings(tmp_path: Path) -> 
     assert target.read_bytes() == '{"a": 1}\ncafé\n'.encode("utf-8")
     assert list(lines_dir.glob("*.tmp")) == []
 
-    # Empty lines input replaces target with empty file.
     empty_dir = tmp_path / "lines_empty"
     empty_dir.mkdir()
     empty_target = empty_dir / "history.jsonl"
@@ -156,7 +190,6 @@ def test_atomic_write_text_and_lines_round_trip_and_siblings(tmp_path: Path) -> 
     assert empty_target.read_text(encoding="utf-8") == ""
     assert list(empty_dir.glob("*.tmp")) == []
 
-    # Leaves unrelated .tmp sibling untouched.
     sibling_dir = tmp_path / "lines_sibling"
     sibling_dir.mkdir()
     sibling_target = sibling_dir / "history.jsonl"
@@ -211,12 +244,6 @@ def test_atomic_writes_clean_temp_when_replace_fails(
 def test_atomic_writes_fsync_options_and_directory_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Covers disabled fsync, directory open PermissionError suppression, and directory fsync errors.
-
-    The directory fd is faked in the directory-fsync cases so that path runs where ``os.open``
-    of a directory raises ``PermissionError`` (Windows).
-    """
-    # Skips fsync when disabled.
     no_fsync_dir = tmp_path / "no_fsync"
     no_fsync_dir.mkdir()
     no_fsync_target = no_fsync_dir / "session.jsonl"
@@ -227,7 +254,6 @@ def test_atomic_writes_fsync_options_and_directory_errors(
     assert no_fsync_target.read_text(encoding="utf-8") == "line\n"
     assert disabled_fsync_calls == []
 
-    # Suppresses directory PermissionError on os.open.
     perm_dir = tmp_path / "perm_denied"
     perm_dir.mkdir()
     perm_target = perm_dir / "history.jsonl"
@@ -246,7 +272,6 @@ def test_atomic_writes_fsync_options_and_directory_errors(
     assert perm_target.read_text(encoding="utf-8") == "ok\n"
     assert perm_opened == [(str(atomic_file.io_path(perm_dir)), os.O_RDONLY)]
 
-    # Only unsupported directory fsync errors are ignored; descriptors always close.
     writers: list[tuple[str, Callable[[Path, str], None], str]] = [
         ("text", atomic_write_text, "ok"),
         ("lines", lambda path, text: atomic_write_lines(path, [text]), "ok\n"),
@@ -304,3 +329,161 @@ def test_atomic_writes_fsync_options_and_directory_errors(
             assert fsync_calls == 2, (label, error_number)
             assert opened == [(str(atomic_file.io_path(case_dir)), directory_fd)], (label, error_number)
             assert closed == [directory_fd], (label, error_number)
+
+
+def test_abbreviate_filesystem_paths() -> None:
+    for path, max_len, expected in [
+        ("/a/b/c", 6, "/a/b/c"),
+        ("file.py", None, "file.py"),
+        ("", None, ""),
+    ]:
+        result = abbreviate_path(path) if max_len is None else abbreviate_path(path, max_len=max_len)
+        assert result == expected, f"unexpected result for {path!r} (max_len={max_len})"
+
+    home = os.path.expanduser("~")
+    home_project = abbreviate_path(f"{home}/project/file.py")
+    assert home_project.startswith("~/")
+    assert home_project.endswith("file.py")
+
+    assert abbreviate_path(f"{home}/a.py") == "~/a.py"
+
+    home_nested = abbreviate_path(os.path.join(home, ".nanobot", "workspace", "log.txt"))
+    assert home_nested.startswith("~/")
+    assert "log.txt" in home_nested
+
+    long_filename = abbreviate_path("/a/b/c/d/e/f/g/h/very_long_filename.py", max_len=30)
+    assert long_filename.endswith("very_long_filename.py")
+    assert "\u2026" in long_filename
+
+    with_parent = abbreviate_path("/a/b/c/d/e/f/g/h/src/loop.py", max_len=30)
+    assert "loop.py" in with_parent
+    assert "src" in with_parent
+
+    tight = abbreviate_path(
+        "/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z/file.py",
+        max_len=20,
+    )
+    assert tight.endswith("file.py")
+    assert len(tight) <= 20
+
+    win_result = abbreviate_path("D:\\Documents\\GitHub\\nanobot\\src\\utils\\helpers.py", max_len=40)
+    assert win_result.endswith("helpers.py")
+    assert "nanobot" in win_result
+
+
+def test_abbreviate_urls() -> None:
+    for url in [
+        "https://example.com/api",
+        "https://example.com",
+    ]:
+        assert abbreviate_path(url) == url, f"short URL changed: {url!r}"
+
+    cases = [
+        (
+            "https://example.com/api/v2/long/path/resource.json",
+            40,
+            ("resource.json", "example.com"),
+        ),
+        (
+            "https://example.com/api/v2/endpoint?key=value&other=123",
+            40,
+            ("example.com", "\u2026"),
+        ),
+        (
+            "https://example.com/path/very_long_resource_name_file.json",
+            35,
+            ("example.com", "\u2026"),
+        ),
+        (
+            "https://a.co/very/deep/path/with/lots/of/segments/and/a/long/basename.txt",
+            20,
+            ("a.co", "/\u2026/"),
+        ),
+    ]
+    for url, max_len, expected_parts in cases:
+        result = abbreviate_path(url, max_len=max_len)
+        for part in expected_parts:
+            assert part in result, f"expected {part!r} in {result!r} for {url!r}"
+
+
+def test_set_and_consume_restart_notice_env_roundtrip(monkeypatch):
+    monkeypatch.delenv("NANOBOT_RESTART_NOTIFY_CHANNEL", raising=False)
+    monkeypatch.delenv("NANOBOT_RESTART_NOTIFY_CHAT_ID", raising=False)
+    monkeypatch.delenv("NANOBOT_RESTART_NOTIFY_METADATA", raising=False)
+    monkeypatch.delenv("NANOBOT_RESTART_STARTED_AT", raising=False)
+
+    set_restart_notice_to_env(channel="feishu", chat_id="oc_123")
+
+    notice = consume_restart_notice_from_env()
+    assert notice is not None
+    assert notice.channel == "feishu"
+    assert notice.chat_id == "oc_123"
+    assert notice.started_at_raw
+    assert notice.metadata == {}
+
+    assert consume_restart_notice_from_env() is None
+    assert "NANOBOT_RESTART_NOTIFY_CHANNEL" not in os.environ
+    assert "NANOBOT_RESTART_NOTIFY_CHAT_ID" not in os.environ
+    assert "NANOBOT_RESTART_NOTIFY_METADATA" not in os.environ
+    assert "NANOBOT_RESTART_STARTED_AT" not in os.environ
+
+
+def test_restart_notice_preserves_metadata_across_env(monkeypatch):
+    monkeypatch.delenv("NANOBOT_RESTART_NOTIFY_CHANNEL", raising=False)
+    monkeypatch.delenv("NANOBOT_RESTART_NOTIFY_CHAT_ID", raising=False)
+    monkeypatch.delenv("NANOBOT_RESTART_NOTIFY_METADATA", raising=False)
+    monkeypatch.delenv("NANOBOT_RESTART_STARTED_AT", raising=False)
+
+    set_restart_notice_to_env(
+        channel="slack",
+        chat_id="C123",
+        metadata={"slack": {"thread_ts": "1700.42", "channel_type": "channel"}},
+    )
+
+    notice = consume_restart_notice_from_env()
+    assert notice is not None
+    assert notice.metadata == {
+        "slack": {"thread_ts": "1700.42", "channel_type": "channel"}
+    }
+    assert "NANOBOT_RESTART_NOTIFY_METADATA" not in os.environ
+
+
+def test_restart_notice_drops_process_local_webui_turn_metadata(monkeypatch):
+    monkeypatch.delenv("NANOBOT_RESTART_NOTIFY_METADATA", raising=False)
+
+    set_restart_notice_to_env(
+        channel="websocket",
+        chat_id="chat-1",
+        metadata={
+            "webui": True,
+            "_history_generation": "admitted-generation",
+            "locale": "zh-CN",
+            "webui_turn_id": "turn-from-old-process",
+            "_websocket_turn_owner": "old-owner",
+        },
+    )
+
+    notice = consume_restart_notice_from_env()
+    assert notice is not None
+    assert notice.metadata == {"webui": True, "_history_generation": "admitted-generation", "locale": "zh-CN"}
+
+
+def test_restart_notice_clears_stale_metadata(monkeypatch):
+    monkeypatch.setenv("NANOBOT_RESTART_NOTIFY_METADATA", '{"stale": true}')
+    set_restart_notice_to_env(channel="cli", chat_id="direct")
+    assert "NANOBOT_RESTART_NOTIFY_METADATA" not in os.environ
+
+
+def test_format_restart_completed_message_with_elapsed(monkeypatch):
+    monkeypatch.setattr("nanobot.utils.restart.time.time", lambda: 102.0)
+    assert format_restart_completed_message("100.0") == "Restart completed in 2.0s."
+
+
+def test_should_show_cli_restart_notice():
+    notice = RestartNotice(channel="cli", chat_id="direct", started_at_raw="100")
+    assert should_show_cli_restart_notice(notice, "cli:direct") is True
+    assert should_show_cli_restart_notice(notice, "cli:other") is False
+    assert should_show_cli_restart_notice(notice, "direct") is True
+
+    non_cli = RestartNotice(channel="feishu", chat_id="oc_1", started_at_raw="100")
+    assert should_show_cli_restart_notice(non_cli, "cli:direct") is False

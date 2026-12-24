@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from agent.session_helpers import append_session_history
 
 import nanobot.webui.transcript as transcript_module
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
@@ -63,21 +64,18 @@ def _numbered_turn_texts(start: int, end: int) -> list[str]:
 def test_append_read_timestamps_schema_and_revision(history, tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
 
-    # Roundtrip
     key_rt = "websocket:t1"
     history.append(key_rt, {"event": "user", "chat_id": "t1", "text": "hello"})
     lines = history.read(key_rt)
     assert len(lines) == 1
     assert lines[0]["text"] == "hello"
 
-    # Created-at timestamp
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.webui.transcript.time.time", lambda: 1_700_000_000.0)
         key_ts = "websocket:t-created-at"
         history.append(key_ts, {"event": "user", "chat_id": "t-created-at", "text": "hello"})
         assert history.read(key_ts)[0]["created_at_ms"] == 1_700_000_000_000
 
-    # Schema response
     key_schema = "websocket:t3"
     history.append(key_schema, {"event": "user", "chat_id": "t3", "text": "x"})
     out = history.build(key_schema, augment_user_media=None)
@@ -86,7 +84,6 @@ def test_append_read_timestamps_schema_and_revision(history, tmp_path, monkeypat
     assert out["sessionKey"] == key_schema
     assert len(_conversation_events(out)) == 1
 
-    # Revision tracking across variants and appends
     key_rev = "websocket:revision"
     history.append(key_rev, {"event": "user", "chat_id": "revision", "text": "one"})
     first = history.revision(key_rev, variant={"limit": 40})
@@ -129,7 +126,6 @@ def test_markdown_image_search_keeps_only_the_visible_label(text: str, expected:
 def test_stream_identity_augmentation_and_legacy_delta_folding(history, tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
 
-    # Phase-qualified stream identity
     for event in ("stream_end", "reasoning_end"):
         key = f"websocket:stream-identity-{event}"
         history.append(key, {"event": "user", "chat_id": f"stream-identity-{event}", "text": "question"})
@@ -147,7 +143,6 @@ def test_stream_identity_augmentation_and_legacy_delta_folding(history, tmp_path
         assert segment["stream_id"] == "stream-one"
         assert segment["turn_seq"] == 2
 
-    # Preserves optional stream_ids without mutating raw history
     for delta_event, end_event, phase in (
         ("delta", "stream_end", "answer"),
         ("reasoning_delta", "reasoning_end", "reasoning"),
@@ -174,7 +169,6 @@ def test_stream_identity_augmentation_and_legacy_delta_folding(history, tmp_path
         assert all("stream_id" not in ev for ev in stream_events[-2:])
         assert history.read(key) == original_rows
 
-    # Complete turn folds legacy deltas into authoritative snapshots
     for delta_event, end_event, phase in (
         ("delta", "stream_end", "answer"),
         ("reasoning_delta", "reasoning_end", "reasoning"),
@@ -216,7 +210,6 @@ def test_stream_identity_augmentation_and_legacy_delta_folding(history, tmp_path
             ]
             assert history.read(key) == original_rows
 
-    # Event projection augments complete stream text only
     key_aug = "websocket:project-stream-media"
     for ev in (
         {"event": "delta", "chat_id": "project-stream-media", "text": "![plot](output.png)"},
@@ -237,11 +230,10 @@ def test_stream_identity_augmentation_and_legacy_delta_folding(history, tmp_path
 def test_sqlite_pagination_default_bounds_cursor_stability_and_fork_marker(
     history, tmp_path, monkeypatch,
 ) -> None:
-    # Paginates latest and older without overlap and keeps stable projection IDs
     key = "websocket:paged"
     _write_history_turns(history, tmp_path, monkeypatch, key, "paged", 6)
 
-    latest = history.build(key, limit=4, direction="latest")
+    latest = history.build(key, limit=4)
     assert latest is not None
     assert latest["page"]["has_more_before"] is True
     assert latest["page"]["user_message_offset"] == 4
@@ -252,7 +244,7 @@ def test_sqlite_pagination_default_bounds_cursor_stability_and_fork_marker(
     assert older["page"]["user_message_offset"] == 2
     assert _message_contents(older) == _numbered_turn_texts(3, 4)
 
-    latest_again = history.build(key, limit=4, direction="latest")
+    latest_again = history.build(key, limit=4)
     full = history.build(key)
     assert latest_again is not None and full is not None
     assert [m["id"] for m in _conversation_events(latest_again)] == [
@@ -263,7 +255,6 @@ def test_sqlite_pagination_default_bounds_cursor_stability_and_fork_marker(
         m["id"] for m in _conversation_events(latest)
     ]
 
-    # Missing page query uses bounded default
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.webui.transcript._DEFAULT_TRANSCRIPT_PAGE_LIMIT", 4)
         key_default = "websocket:bounded-default"
@@ -273,12 +264,11 @@ def test_sqlite_pagination_default_bounds_cursor_stability_and_fork_marker(
         assert bounded is not None
         assert _message_contents(bounded) == _numbered_turn_texts(3, 4)
         assert bounded["page"]["has_more_before"] is True
-        assert bounded["page"]["loaded_event_count"] == 6
+        assert len(bounded["events"]) == 6
 
-    # Page cursor survives appends after latest page
     key_cursor = "websocket:stable-cursor"
     _write_history_turns(history, tmp_path, monkeypatch, key_cursor, "stable-cursor", 7)
-    latest_c = history.build(key_cursor, limit=4, direction="latest")
+    latest_c = history.build(key_cursor, limit=4)
     assert latest_c is not None
     cursor = latest_c["page"]["before_cursor"]
     assert cursor
@@ -289,7 +279,6 @@ def test_sqlite_pagination_default_bounds_cursor_stability_and_fork_marker(
     assert older_c is not None
     assert _message_contents(older_c) == _numbered_turn_texts(4, 5)
 
-    # Fork boundary from marker
     key_fork = "websocket:fork"
     for ev in (
         {"event": "user", "chat_id": "fork", "text": "round1"},
@@ -341,12 +330,12 @@ def test_compaction_reason_and_model_request_persist_across_sqlite_reload(histor
         reopened = SessionManager(tmp_path)
 
         def build(k=key, mgr=reopened, **kwargs):
-            return mgr.project_history(
+            return mgr._store.project_history(
                 k,
                 lambda snapshot: transcript_module.build_webui_thread_response(k, history=snapshot, **kwargs),
             )
 
-        latest = build(limit=2, direction="latest")
+        latest = build(limit=2)
         assert latest is not None
         older = build(limit=2, before=latest["page"]["before_cursor"])
         assert older is not None
@@ -381,7 +370,7 @@ def test_compaction_reason_and_model_request_persist_across_sqlite_reload(histor
             record = {**projection.payload, "turn_id": "turn", "turn_seq": 2}
             history.append(key, record)
             reopened = SessionManager(tmp_path)
-            response = reopened.project_history(
+            response = reopened._store.project_history(
                 key,
                 lambda snapshot, k=key: transcript_module.build_webui_thread_response(
                     k, history=snapshot, include_model_requests=True,
@@ -403,7 +392,6 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
 ) -> None:
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
 
-    # Large trace deferred & resolved (both with and without trailing assistant message)
     trace = f'exec({json.dumps({"command": "x" * 40_000})})'
     for chat_id, include_done in (("deferred-trace", True), ("event-trace-fallback", False)):
         key = f"websocket:{chat_id}"
@@ -415,7 +403,7 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         ]
         for ev in events:
             history.append(key, ev)
-        payload = history.build(key, limit=40, direction="latest") if include_done else history.build(key)
+        payload = history.build(key, limit=40) if include_done else history.build(key)
         assert payload is not None
         if not include_done:
             assert "messages" not in payload
@@ -432,7 +420,6 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         assert detail["events"][0]["text"] == trace
         assert "trace_detail" not in detail["events"][0]
 
-    # Active trace details match compacted event page
     for delta_event, end_event in (("reasoning_delta", "reasoning_end"), ("delta", "stream_end")):
         key = f"websocket:legacy-active-traces-{delta_event}"
         traces = [f'exec({json.dumps({"command": label * 40_000})})' for label in ("A", "B")]
@@ -449,7 +436,7 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         ):
             history.append(key, rec)
         original_rows = history.read(key)
-        payload = history.build(key, limit=40, direction="latest")
+        payload = history.build(key, limit=40)
         assert payload is not None
         trace_events = [ev for ev in payload["events"] if ev.get("kind") == "progress"]
         assert len(trace_events) == 2
@@ -460,7 +447,6 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
             assert detail["events"][0]["text"] == expected_trace
         assert history.read(key) == original_rows
 
-    # Large structured trace error bounded and resolved
     key_err = "websocket:deferred-trace-error"
     full_error = "failure: " + "界" * 40_000
     for ev in (
@@ -481,7 +467,7 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         {"event": "turn_end", "chat_id": "deferred-trace-error"},
     ):
         history.append(key_err, ev)
-    err_payload = history.build(key_err, limit=40, direction="latest")
+    err_payload = history.build(key_err, limit=40)
     assert err_payload is not None
     err_trace = next(ev for ev in err_payload["events"] if ev.get("kind") == "progress")
     assert len(json.dumps(err_trace).encode("utf-8")) < 4_096
@@ -489,7 +475,6 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
     assert err_detail is not None
     assert err_detail["events"][0]["tool_events"][0]["error"] == full_error
 
-    # Many short trace rows bounded and resolved
     key_many = "websocket:deferred-many-traces"
     trace_count = 2_000
     rows = [
@@ -506,11 +491,12 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         {"event": "message", "chat_id": "deferred-many-traces", "text": "done"},
         {"event": "turn_end", "chat_id": "deferred-many-traces"},
     ]
-    history.sessions.append_history(
+    append_session_history(
+        history.sessions,
         key_many,
         [fact_from_record({**row, "created_at_ms": 1_700_000_000_000}) for row in rows],
     )
-    many_payload = history.build(key_many, limit=40, direction="latest")
+    many_payload = history.build(key_many, limit=40)
     assert many_payload is not None
     many_trace = next(ev for ev in many_payload["events"] if ev.get("kind") == "progress")
     assert many_trace["trace_detail"]["traceCount"] == trace_count
@@ -525,7 +511,6 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
 def test_summary_receipts_and_oversized_turn_slicing(history, tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
 
-    # Summary receipts preserve holes and turn membership
     for with_model_requests in (False, True):
         key = f"websocket:summary-receipts-{with_model_requests}"
         history.append(key, {"event": "user", "text": "run tools", "turn_id": "turn-T", "turn_seq": 1})
@@ -576,7 +561,6 @@ def test_summary_receipts_and_oversized_turn_slicing(history, tmp_path, monkeypa
         assert [(ev["turn_id"], ev["turn_seq"]) for ev in detail["events"]] == members
         assert history.read(key) == original_rows
 
-    # Single oversized turn bounded and marked
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_RECORDS", 5)
         mp.setattr("nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_BYTES", 1_200)
@@ -603,7 +587,6 @@ def test_summary_receipts_and_oversized_turn_slicing(history, tmp_path, monkeypa
         assert latest["page"]["record_range"] == {"turn": 0, "start": 18, "end": 23}
         assert _message_contents(latest) == ["final answer"]
 
-    # Sliced turn keeps full trace details inline
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_RECORDS", 6)
         mp.setattr("nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_BYTES", 1_000_000)
@@ -625,7 +608,7 @@ def test_summary_receipts_and_oversized_turn_slicing(history, tmp_path, monkeypa
                 })
         history.append(key_slice, {"event": "message", "chat_id": "truncated-trace-detail", "text": "done"})
         history.append(key_slice, {"event": "turn_end", "chat_id": "truncated-trace-detail"})
-        sliced = history.build(key_slice, limit=40, direction="latest")
+        sliced = history.build(key_slice, limit=40)
         assert sliced is not None
         assert sliced["page"]["truncated_oversized_turn"] is True
         traces = [ev for ev in sliced["events"] if ev.get("kind") == "progress"]
@@ -636,7 +619,6 @@ def test_summary_receipts_and_oversized_turn_slicing(history, tmp_path, monkeypa
 def test_turn_completion_pending_tool_tail_and_active_registry(history, tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
 
-    # Completed message tool tail is not pending
     key_cron = "websocket:cron-tail"
     turn_id = "cron:job:run"
     for ev in (
@@ -696,7 +678,6 @@ def test_turn_completion_pending_tool_tail_and_active_registry(history, tmp_path
     assert cron_out["events"][-2]["kind"] == "progress"
     assert _conversation_events(cron_out)[-1]["content"] == "Cron test"
 
-    # Unfinished tool tail marked pending
     key_active = "websocket:active-tail"
     history.append(key_active, {
         "event": "message",
@@ -709,7 +690,6 @@ def test_turn_completion_pending_tool_tail_and_active_registry(history, tmp_path
     assert active_out["has_pending_tool_calls"] is True
     assert active_out["completed_turn_ids"] == []
 
-    # Active registry without transcript
     reg_out = history.build(
         "websocket:active-without-transcript",
         active_turn_started_at=1_700_000_000.0,
@@ -721,7 +701,6 @@ def test_turn_completion_pending_tool_tail_and_active_registry(history, tmp_path
     assert reg_out["has_pending_tool_calls"] is True
     assert reg_out["active_turn_id"] == "turn-active"
 
-    # Explicit completion without assistant row
     key_empty = "websocket:empty-answer"
     history.append(key_empty, {"event": "user", "chat_id": "empty-answer", "text": "stop", "turn_id": "turn-empty-answer"})
     history.append(key_empty, {"event": "turn_end", "chat_id": "empty-answer", "turn_id": "turn-empty-answer"})
@@ -731,7 +710,6 @@ def test_turn_completion_pending_tool_tail_and_active_registry(history, tmp_path
     assert empty_out["has_pending_tool_calls"] is False
     assert empty_out["completed_turn_ids"] == ["turn-empty-answer"]
 
-    # Incomplete turn with ambiguous session match stays pending
     key_ambig = "websocket:ambiguous-incomplete"
     history.append(key_ambig, {"event": "user", "chat_id": "ambiguous-incomplete", "text": "repeat", "turn_id": "turn-ambiguous"})
     history.append(key_ambig, {
@@ -754,7 +732,6 @@ def test_turn_completion_pending_tool_tail_and_active_registry(history, tmp_path
     assert ambig_out["completed_turn_ids"] == []
     assert ambig_out["has_pending_tool_calls"] is True
 
-    # Later completion does not hide older incomplete turn
     key_older = "websocket:older-incomplete"
     for ev in (
         {"event": "user", "text": "first", "turn_id": "turn-first"},
@@ -769,7 +746,6 @@ def test_turn_completion_pending_tool_tail_and_active_registry(history, tmp_path
     assert older_out["completed_turn_ids"] == ["turn-second"]
     assert older_out["has_pending_tool_calls"] is True
 
-    # Active registry does not hide newer queued turn
     key_queued = "websocket:queued-tail"
     for ev in (
         {"event": "user", "text": "first", "turn_id": "turn-old"},
@@ -790,7 +766,6 @@ def test_turn_completion_pending_tool_tail_and_active_registry(history, tmp_path
 def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
 
-    # Restores session users for legacy transcript
     key_legacy = "websocket:legacy-users"
     for ev in (
         {"event": "message", "chat_id": "legacy-users", "text": "assistant one"},
@@ -816,7 +791,6 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
         ("assistant", "assistant two"),
     ]
 
-    # Complete transcript does not load session messages
     key_fast = "websocket:complete-fast-path"
     for ev in (
         {"event": "user", "chat_id": "complete-fast-path", "text": "question"},
@@ -828,14 +802,13 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
     def fail_if_loaded() -> list[dict]:
         raise AssertionError("complete transcripts must not read canonical session history")
 
-    fast_out = history.build(key_fast, limit=4, direction="latest", session_messages_loader=fail_if_loaded)
+    fast_out = history.build(key_fast, limit=4, session_messages_loader=fail_if_loaded)
     assert fast_out is not None
     assert [(m["role"], m["content"]) for m in _conversation_events(fast_out)] == [
         ("user", "question"),
         ("assistant", "answer"),
     ]
 
-    # Lazy legacy recovery loads session and builds backfill turns once
     key_lazy = "websocket:lazy-legacy-recovery"
     history.append(key_lazy, {"event": "message", "chat_id": "lazy-legacy-recovery", "text": "answer"})
     history.append(key_lazy, {
@@ -869,7 +842,6 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
     ]
     assert lazy_out["has_pending_tool_calls"] is False
 
-    # Restores session users without duplicating new transcript users
     key_mixed = "websocket:mixed-users"
     for ev in (
         {"event": "message", "chat_id": "mixed-users", "text": "old assistant"},
@@ -896,7 +868,6 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
         ("assistant", "new assistant"),
     ]
 
-    # Backfills legacy SSE-only transcripts
     key_sse = "websocket:t-legacy"
     for ev in (
         {"event": "delta", "chat_id": "t-legacy", "text": "first answer"},
@@ -923,7 +894,6 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
         ("assistant", "second answer"),
     ]
 
-    # Does not duplicate existing user transcript
     key_curr = "websocket:t-current"
     for ev in (
         {"event": "user", "chat_id": "t-current", "text": "already stored"},
@@ -938,7 +908,6 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
         ("assistant", "answer"),
     ]
 
-    # Does not misalign when session only has transcript tail
     key_tail = "websocket:t-tail"
     for ev in (
         {"event": "message", "chat_id": "t-tail", "text": "old answer"},
@@ -961,7 +930,6 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
         ("assistant", "tail answer"),
     ]
 
-    # Backfill skips hidden history entries
     key_hidden = "websocket:t-hidden"
     for ev in (
         {"event": "message", "chat_id": "t-hidden", "text": "summary one"},
@@ -992,7 +960,6 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
 def test_shell_output_formatting_reload_and_canonical_command_identity(history, tmp_path) -> None:
     from nanobot.session.manager import SessionManager
 
-    # Recorded shell output survives reload and paging without loading model history
     key = "websocket:shell-output"
     output = "Path\n----\n  __pycache__\n```mermaid\nflowchart LR\n```\n![preview](local.png)\n"
     history.append(key, {"event": "user", "text": "!pwd", "turn_id": "shell-turn"})
@@ -1005,7 +972,7 @@ def test_shell_output_formatting_reload_and_canonical_command_identity(history, 
         pytest.fail("Recorded output formatting must not load model history")
 
     def build(**kwargs):
-        return reopened.project_history(
+        return reopened._store.project_history(
             key,
             lambda snapshot: transcript_module.build_webui_thread_response(
                 key,
@@ -1016,7 +983,7 @@ def test_shell_output_formatting_reload_and_canonical_command_identity(history, 
             ),
         )
 
-    latest = build(limit=2, direction="latest")
+    latest = build(limit=2)
     older = build(limit=2, before=latest["page"]["before_cursor"])
     [answer] = [ev for ev in older["events"] if ev["event"] == "message"]
     assert answer["text"] == output
@@ -1024,7 +991,6 @@ def test_shell_output_formatting_reload_and_canonical_command_identity(history, 
     assert history.read(key)[1]["text"] == output
     assert history.read(key)[1]["render_as"] == "text"
 
-    # Existing shell output uses canonical _command identity rather than bang prefix
     for command in (True, False):
         key_cmd = f"websocket:existing-shell-output-{command}"
         cmd_output = "Path\n----\n__pycache__"

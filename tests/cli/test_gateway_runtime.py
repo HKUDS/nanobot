@@ -1,15 +1,10 @@
-"""Regression tests for gateway runtime resource teardown on stop.
-
-Covers the lifecycle contract of ``_close_gateway_runtime``: runtime tasks
-(including the agent loop and in-flight turns) are cancelled and awaited --
-bounded -- before exec sessions, subagents, and MCP servers are closed, the
-close is deterministic and idempotent, and a stuck or failing cleanup cannot
-block the stop.
-"""
-
 import asyncio
+import errno
+import socket
 import time
 from contextlib import suppress
+
+import pytest
 
 from nanobot.agent.hook import AgentRunHookContext
 from nanobot.agent.tools.mcp import MCPProvider
@@ -19,6 +14,7 @@ from nanobot.cli.gateway_runtime import (
     _gateway_readiness_payload,
     _MCPReadinessHook,
 )
+from nanobot.gateway.home_endpoints import ListenerSpec, reserve_home_endpoints
 
 
 class _FakeAgent:
@@ -78,7 +74,6 @@ async def _cancellable_task(events: list[str]) -> None:
 
 
 async def _stubborn_task(events: list[str]) -> None:
-    """Task that swallows cancellation and keeps running."""
     try:
         while True:
             await asyncio.sleep(3600)
@@ -90,7 +85,6 @@ async def _stubborn_task(events: list[str]) -> None:
 async def test_readiness_mcp_hook_and_health_status_publication(tmp_path) -> None:
     from nanobot.gateway import GatewayRuntime, GatewayRuntimePaths, GatewayStartOptions
 
-    # Degraded readiness when required websocket channel is not running
     channels = type(
         "Channels",
         (),
@@ -114,13 +108,11 @@ async def test_readiness_mcp_hook_and_health_status_publication(tmp_path) -> Non
         "websocket": "starting",
     }
 
-    # MCP readiness hook delegates before_run to provider.connect
     provider = _TrackingMCPProvider()
     hook = _MCPReadinessHook(provider)
     await hook.before_run(AgentRunHookContext(messages=[]))
     assert provider.connect_calls == 1
 
-    # publish_health_host records webui endpoint for gateway status
     paths = GatewayRuntimePaths.for_instance(data_dir=tmp_path)
     runtime = GatewayRuntime(paths=paths)
     options = GatewayStartOptions(port=18790, config_path=str(tmp_path / "config.json"))
@@ -135,13 +127,12 @@ async def test_readiness_mcp_hook_and_health_status_publication(tmp_path) -> Non
 
 
 async def test_close_gateway_runtime_cancels_tasks_drains_work_and_handles_gather_states() -> None:
-    # 1. Runtime tasks cancelled before resources closed
     events: list[str] = []
     agent = _FakeAgent(events)
     provider = _FakeMCPProvider(events)
     channels = _FakeChannels()
     task = asyncio.create_task(_cancellable_task(events))
-    await asyncio.sleep(0)  # let the task start (cancellation pre-start skips its body)
+    await asyncio.sleep(0)
 
     await _close_gateway_runtime(agent, provider, channels, [task], None)
     assert events == ["cancelled", "aclose", "mcp_closed"]
@@ -149,7 +140,6 @@ async def test_close_gateway_runtime_cancels_tasks_drains_work_and_handles_gathe
     assert agent.close_calls == 1
     assert task.cancelled()
 
-    # 2. Pending background work is drained before close returns
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     channels = _FakeChannels()
@@ -164,7 +154,6 @@ async def test_close_gateway_runtime_cancels_tasks_drains_work_and_handles_gathe
     assert done["done"] is True
     assert agent.close_calls == 1
 
-    # 3. Finished runtime_tasks gather is retrieved cleanly
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     channels = _FakeChannels()
@@ -178,7 +167,6 @@ async def test_close_gateway_runtime_cancels_tasks_drains_work_and_handles_gathe
     assert agent.close_calls == 1
     assert provider.close_calls == 1
 
-    # 4. Cancelled runtime_tasks gather does not raise
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     channels = _FakeChannels()
@@ -194,13 +182,12 @@ async def test_close_gateway_runtime_cancels_tasks_drains_work_and_handles_gathe
 
 
 async def test_close_gateway_runtime_bounds_stubborn_tasks_and_close_failures() -> None:
-    # 1. Stubborn task does not block past wait timeout
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     channels = _FakeChannels()
     events: list[str] = []
     task = asyncio.create_task(_stubborn_task(events))
-    await asyncio.sleep(0)  # let the task start (cancellation pre-start skips its body)
+    await asyncio.sleep(0)
     runtime_tasks = asyncio.gather(task)
 
     start = time.monotonic()
@@ -223,7 +210,6 @@ async def test_close_gateway_runtime_bounds_stubborn_tasks_and_close_failures() 
     assert provider.close_calls == 1
     assert elapsed < 1.0
 
-    # 2. Hanging close is bounded and does not raise
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     agent.hang_on_close = True
@@ -245,7 +231,6 @@ async def test_close_gateway_runtime_bounds_stubborn_tasks_and_close_failures() 
     assert channels.stopped == 1
     assert elapsed < 1.0
 
-    # 3. Failing close is logged but shutdown proceeds
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     agent.raise_on_close = True
@@ -255,3 +240,45 @@ async def test_close_gateway_runtime_bounds_stubborn_tasks_and_close_failures() 
     assert agent.close_calls == 1
     assert provider.close_calls == 1
     assert channels.stopped == 1
+
+
+_ENDPOINT_HOST = "127.0.0.1"
+
+
+@pytest.fixture(params=["health", "webui"])
+def port_conflict(request):
+    busy_role = request.param
+    with socket.create_server((_ENDPOINT_HOST, 0)) as busy:
+        with socket.socket() as free:
+            free.bind((_ENDPOINT_HOST, 0))
+            free_port = free.getsockname()[1]
+        other = "webui" if busy_role == "health" else "health"
+        yield {busy_role: busy.getsockname()[1], other: free_port}, busy_role
+
+
+def test_only_conflicting_port_falls_back(port_conflict):
+    ports, busy = port_conflict
+    specs = {role: ListenerSpec(_ENDPOINT_HOST, port, pinned=role != busy) for role, port in ports.items()}
+    with reserve_home_endpoints(**specs) as endpoints:
+        chosen = {role: getattr(endpoints, role).getsockname()[1] for role in specs}
+        assert [role for role in ports if chosen[role] != ports[role]] == [busy]
+        for port in chosen.values():
+            with socket.socket() as competitor, pytest.raises(OSError):
+                competitor.bind((_ENDPOINT_HOST, port))
+
+
+def test_pin_conflict_fails_and_releases_other_socket(port_conflict):
+    ports, busy = port_conflict
+    specs = {role: ListenerSpec(_ENDPOINT_HOST, port, pinned=True) for role, port in ports.items()}
+    with pytest.raises(OSError), reserve_home_endpoints(**specs):
+        pytest.fail("must not move a pinned port")
+    with socket.socket() as competitor:
+        competitor.bind((_ENDPOINT_HOST, ports["webui" if busy == "health" else "health"]))
+
+
+def test_invalid_bind_is_not_treated_as_a_port_conflict():
+    with pytest.raises(OSError) as exc, reserve_home_endpoints(
+        health=ListenerSpec("192.0.2.17", 12345), webui=None,
+    ):
+        pytest.fail("must not hide a bad address")
+    assert exc.value.errno in (errno.EADDRNOTAVAIL, 10049)

@@ -23,7 +23,6 @@ const CodeChunk = memo(function CodeChunk({ lines, text, start, highlighted, lin
   );
 });
 
-/** Keep the complete source searchable/selectable; only offscreen token spans are omitted. */
 export function ViewportCodeRows({ lines }: { lines: CodeLine[] }) {
   const rootRef = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(() => new Set([0]));
@@ -41,7 +40,7 @@ export function ViewportCodeRows({ lines }: { lines: CodeLine[] }) {
     if (!root || typeof IntersectionObserver === "undefined") return;
     const intersecting = new Set<number>();
     const update = () => {
-      // Replacing spans during a drag/keyboard selection would destroy its Range.
+      // Replacing token spans can collapse a live selection even when the text is identical.
       const selection = document.getSelection();
       if (selection && !selection.isCollapsed && selection.rangeCount
         && selection.getRangeAt(0).intersectsNode(root)) return;

@@ -31,6 +31,7 @@ export function HistoryFixture() {
 
 export function SessionMessagesFixture() {
   const [quote, setQuote] = useState("");
+  const automationKind = new URLSearchParams(location.search).get("automationKind") || "local_trigger";
   const messages: UIMessage[] = [
     { id: "own-input", role: "user", content: "Please review the update.", createdAt: 1 },
     {
@@ -45,7 +46,7 @@ export function SessionMessagesFixture() {
     { id: "reply", turnId: "review", role: "assistant", content: "Thanks, I will keep those details.", createdAt: 4 },
     { ...trace, turnId: "monitor", createdAt: 5 },
     { id: "trigger", turnId: "monitor", role: "assistant", content: "The scheduled update is ready.", createdAt: 6,
-      source: { kind: "local_trigger", label: "Release monitor" },
+      source: { kind: automationKind, label: "Release monitor" },
       responseSources: [{ provider: "xai", model: "grok", preset: "Release fallback model", fallback: true }] },
   ];
   return <main className="thread-viewport mx-auto max-w-3xl px-6 py-8" aria-label="Session messages">

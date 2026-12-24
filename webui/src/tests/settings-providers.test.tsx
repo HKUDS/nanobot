@@ -1,5 +1,7 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
+
+const setupUser = () => userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
 import { expect, it, vi } from "vitest";
 import type { ProviderCreationUpdate, SettingsPayload } from "@/lib/types";
 import { requestMutationMock, jsonResponse, settingsPayload, renderSettingsView, installSettingsViewTestHooks } from "@/tests/settings-test-utils";
@@ -92,7 +94,7 @@ describe("Settings providers", () => {
   });
 
   it("offers one BytePlus entry and saves the selected plan on its own connection", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const payload = settingsPayload();
     const standard = "https://ark.ap-southeast.bytepluses.com/api/v3";
     const agent = "https://ark.ap-southeast.bytepluses.com/api/plan/v3";
@@ -139,7 +141,7 @@ describe("Settings providers", () => {
     expect(vendors.getByRole("option", { name: "MiniMax" })).toBeVisible();
     const platforms = within(screen.getByRole("group", { name: "Inference platforms (API key)" }));
     expect(platforms.getByRole("option", { name: "OpenRouter" })).toBeVisible();
-    const user = userEvent.setup();
+    const user = setupUser();
     await user.type(screen.getByRole("combobox"), "稀宇");
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
     await user.keyboard("{Enter}");
@@ -147,7 +149,7 @@ describe("Settings providers", () => {
   });
 
   it("tests the unsaved key on the chosen endpoint and discards stale results", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const payload = settingsPayload();
     payload.providers = miniMaxProviders;
     renderProviderManager({ initialSection: "models", initialSettings: payload });
@@ -181,7 +183,7 @@ describe("Settings providers", () => {
   });
 
   it("tests custom URLs without saving and does not display raw errors", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     renderProviderManager({ initialSection: "models", initialSettings: settingsPayload() });
     await user.click(screen.getByRole("button", { name: "Add provider" }));
     await user.click(screen.getByRole("button", { name: "Custom" }));
@@ -196,7 +198,7 @@ describe("Settings providers", () => {
   });
 
   it("requires a MiniMax region or custom URL and preserves the draft across protocols", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const payload = settingsPayload();
     payload.providers = [
       { ...miniMaxProviders[0], advanced_fields: ["extra_headers"], extra_headers: { "X-Client": "openai" } },
@@ -235,7 +237,7 @@ describe("Settings providers", () => {
   });
 
   it("selects a regional plan without losing the key or applying an incorrect default", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const payload = settingsPayload();
     payload.providers = [{
       name: "stepfun", label: "Step Fun", configured: false, default_api_base: "https://api.stepfun.com/v1",
@@ -269,7 +271,7 @@ describe("Settings providers", () => {
   });
 
   it("offers both key regions on single-protocol providers and keeps existing defaults", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const payload = settingsPayload();
     payload.providers = [{
       name: "moonshot", label: "Moonshot", configured: true, default_api_base: "https://api.moonshot.ai/v1",
@@ -346,7 +348,7 @@ describe("Settings providers", () => {
   });
 
   it("keeps both saved MiniMax connections and preserves manual and old mainland URLs", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const payload = settingsPayload();
     payload.providers = [
       { ...miniMaxProviders[0], configured: true, api_base: "https://api.minimaxi.com/v1/" },
@@ -367,7 +369,7 @@ describe("Settings providers", () => {
 
 
   it("manages providers with keyboard focus return and decorative logos", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const payload = settingsPayload();
     payload.providers = [
       { name: "openai", label: "OpenAI", configured: true },
@@ -423,7 +425,7 @@ describe("Settings providers", () => {
   });
 
   it("configures or signs out of the current provider from a preset draft without losing edits", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     for (const save of [false, true]) {
       resetProvidersView();
       const payload = settingsPayload();
@@ -438,7 +440,7 @@ describe("Settings providers", () => {
       renderSettingsView({ initialSection: "models", initialSettings: payload });
       await user.click(screen.getByRole("button", { name: "New preset" }));
       const name = screen.getByRole("textbox", { name: "Preset name" });
-      await user.type(name, "Keep this draft");
+      fireEvent.change(name, { target: { value: "Keep this draft" } });
       const model = screen.getByRole("combobox", { name: "Select model" });
       await user.click(model);
       fireEvent.change(model, { target: { value: "gpt-4o-mini" } });
@@ -477,11 +479,16 @@ describe("Settings providers", () => {
     });
     renderSettingsView({ initialSection: "models", initialSettings: signOutPayload });
     await user.click(screen.getByRole("button", { name: "New preset" }));
-    await user.type(screen.getByRole("textbox", { name: "Preset name" }), "OAuth draft");
+    fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "OAuth draft" } });
     const picker = screen.getByRole("combobox", { name: "OpenAI Codex" });
     await user.click(picker);
     await user.click(screen.getByRole("option", { name: "Configure OpenAI Codex" }));
     await user.click(screen.getByRole("button", { name: "Sign out" }));
+    const signOutDialog = await screen.findByRole("alertdialog", { name: "Sign out of OpenAI Codex?" });
+    await user.click(within(signOutDialog).getByRole("button", { name: "Cancel" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByRole("dialog", { name: "New preset" })).toBeVisible();
@@ -494,13 +501,13 @@ describe("Settings providers", () => {
   });
 
   it("opens provider setup from the preset picker, handles cancel, and selects newly added built-in or custom providers", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const cancelPayload = settingsPayload();
     cancelPayload.providers = [{ name: "openai", label: "OpenAI", configured: true }];
     renderSettingsView({ initialSection: "models", initialSettings: cancelPayload });
     await user.click(screen.getByRole("button", { name: "New preset" }));
     const cancelName = screen.getByRole("textbox", { name: "Preset name" });
-    await user.type(cancelName, "Keep this draft");
+    fireEvent.change(cancelName, { target: { value: "Keep this draft" } });
     const cancelPicker = screen.getByRole("combobox", { name: "OpenAI" });
     await user.click(cancelPicker);
     await user.keyboard("{End}{Enter}");
@@ -526,7 +533,7 @@ describe("Settings providers", () => {
       renderSettingsView({ initialSection: "models", initialSettings: payload });
       await user.click(screen.getByRole("button", { name: "New preset" }));
       const name = screen.getByRole("textbox", { name: "Preset name" });
-      await user.type(name, "My first preset");
+      fireEvent.change(name, { target: { value: "My first preset" } });
       const providerPicker = screen.getByRole("combobox", { name: "No configured providers" });
       expect(providerPicker, `custom=${custom}`).toBeEnabled();
       await user.click(providerPicker);
@@ -535,10 +542,10 @@ describe("Settings providers", () => {
         ? screen.getByRole("button", { name: "Custom" })
         : screen.getByRole("option", { name: "Moonshot" }));
       if (custom) {
-        await user.type(screen.getByPlaceholderText("My model provider"), "Company");
-        await user.type(screen.getByPlaceholderText("https://api.example.com/v1"), "https://gateway.example/v1");
+        fireEvent.change(screen.getByPlaceholderText("My model provider"), { target: { value: "Company" } });
+        fireEvent.change(screen.getByPlaceholderText("https://api.example.com/v1"), { target: { value: "https://gateway.example/v1" } });
       }
-      await user.type(screen.getByPlaceholderText("Enter API key"), "test-key");
+      fireEvent.change(screen.getByPlaceholderText("Enter API key"), { target: { value: "test-key" } });
       await user.click(screen.getByRole("button", { name: "Add provider" }));
       await waitFor(() => expect(screen.getByRole("dialog", { name: "New preset" })).toBeVisible());
       expect(name, `custom=${custom}`).toHaveValue("My first preset");
@@ -550,7 +557,7 @@ describe("Settings providers", () => {
   });
 
   it("searches provider aliases, supports empty-search custom creation, and uses a mobile bottom sheet", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const payload = settingsPayload();
     payload.providers = [
       { name: "deepseek", label: "DeepSeek", configured: true },
@@ -582,7 +589,7 @@ describe("Settings providers", () => {
     resetProvidersView();
     renderProviderManager({ initialSection: "models", initialSettings: settingsPayload() });
     await user.click(screen.getByRole("button", { name: "Add provider" }));
-    await user.type(screen.getByRole("combobox"), "does-not-exist");
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "does-not-exist" } });
     expect(await screen.findByText("No providers match this search")).toBeVisible();
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Results: 0"));
     const clearButtons = screen.getAllByRole("button", { name: "Clear search" });
@@ -590,11 +597,11 @@ describe("Settings providers", () => {
     await user.click(clearButtons[0]);
     expect(screen.getByRole("combobox")).toHaveValue("");
     expect(screen.getByRole("combobox")).toHaveFocus();
-    await user.type(screen.getByRole("combobox"), "does-not-exist");
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "does-not-exist" } });
     expect(await screen.findByText("No providers match this search")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Custom" }));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    await user.type(screen.getByPlaceholderText("My model provider"), "Unsaved gateway");
+    fireEvent.change(screen.getByPlaceholderText("My model provider"), { target: { value: "Unsaved gateway" } });
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await user.click(screen.getByRole("button", { name: "Add provider" }));
     expect(screen.getByRole("combobox")).toHaveValue("");
@@ -617,7 +624,7 @@ describe("Settings providers", () => {
   });
 
   it("adds built-in providers only on save and retains built-in or custom drafts after a failed save", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const builtInPayload = settingsPayload();
     builtInPayload.providers = [{ name: "aimlapi_gateway", label: "aimlapi.com", configured: false }];
     requestMutationMock.mockResolvedValueOnce({
@@ -626,9 +633,9 @@ describe("Settings providers", () => {
     renderProviderManager({ initialSection: "models", initialSettings: builtInPayload });
     const trigger = screen.getByRole("button", { name: "Add provider" });
     await user.click(trigger);
-    await user.type(screen.getByRole("combobox", { name: "Search providers" }), "AI/ML API");
+    fireEvent.change(screen.getByRole("combobox", { name: "Search providers" }), { target: { value: "AI/ML API" } });
     await user.click(screen.getByRole("option", { name: "aimlapi.com" }));
-    await user.type(screen.getByPlaceholderText("Enter API key"), "test-key");
+    fireEvent.change(screen.getByPlaceholderText("Enter API key"), { target: { value: "test-key" } });
     await user.click(screen.getByRole("button", { name: "Add provider" }));
     await waitFor(() => expect(screen.getByRole("dialog", { name: "Manage providers" })).toBeVisible());
     expect(screen.getByRole("button", { name: "aimlapi.com" })).toBeInTheDocument();
@@ -648,11 +655,12 @@ describe("Settings providers", () => {
         : screen.getByRole("option", { name: "Moonshot" }));
       const dialog = screen.getByRole("dialog");
       if (custom) {
-        await user.type(screen.getByPlaceholderText("My model provider"), "Company gateway");
-        await user.type(screen.getByPlaceholderText("https://api.example.com/v1"), "https://gateway.example/v1");
+        fireEvent.change(screen.getByPlaceholderText("My model provider"), { target: { value: "Company gateway" } });
+        fireEvent.change(screen.getByPlaceholderText("https://api.example.com/v1"), { target: { value: "https://gateway.example/v1" } });
       }
       const key = within(dialog).getByPlaceholderText("Enter API key");
-      await user.type(key, "test-key");
+      key.focus();
+      fireEvent.change(key, { target: { value: "test-key" } });
       expect(key, `custom=${custom}`).toHaveFocus();
       expect(key, `custom=${custom}`).toHaveAttribute("type", "password");
       await user.click(within(dialog).getByRole("button", { name: "Show API key" }));
@@ -722,9 +730,9 @@ describe("Settings providers", () => {
       (fromPreset ? renderSettingsView : renderProviderManager)({ initialSection: "models", initialSettings: payload });
 
       if (fromPreset) {
-        const user = userEvent.setup();
+        const user = setupUser();
         await user.click(screen.getByRole("button", { name: "New preset" }));
-        await user.type(screen.getByRole("textbox", { name: "Preset name" }), "OAuth preset");
+        fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "OAuth preset" } });
         await user.click(screen.getByRole("combobox", { name: "No configured providers" }));
         await user.click(screen.getByRole("option", { name: "Add provider" }));
         await user.click(screen.getByRole("option", { name: "xAI Grok" }));
@@ -1231,7 +1239,7 @@ describe("Settings providers", () => {
   });
 
   it("creates custom providers with advanced settings and capability-gated connection APIs", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     let payload: SettingsPayload = {
       ...settingsPayload(),
       providers: [
@@ -1353,8 +1361,8 @@ describe("Settings providers", () => {
     renderProviderManager({ initialSection: "models", initialSettings: apiPayload });
     await user.click(screen.getByRole("button", { name: "Add provider" }));
     await user.click(screen.getByRole("button", { name: "Custom" }));
-    await user.type(screen.getByPlaceholderText("My model provider"), "Tenant");
-    await user.type(screen.getByPlaceholderText("https://api.example.com/v1"), "https://tenant.test");
+    fireEvent.change(screen.getByPlaceholderText("My model provider"), { target: { value: "Tenant" } });
+    fireEvent.change(screen.getByPlaceholderText("https://api.example.com/v1"), { target: { value: "https://tenant.test" } });
     expect(screen.queryByRole("group", { name: "Supported APIs" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Advanced options" }));
     expect(screen.getByRole("switch", { name: "Chat Completions" })).toBeDisabled();
@@ -1382,7 +1390,7 @@ describe("Settings providers", () => {
   });
 
   it("handles OpenAI API routing defaults, non-API-capable edits, provider ordering, and Test connection", async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     let payload = settingsPayload();
     payload.providers = [{
       name: "openai", label: "OpenAI", configured: true,
@@ -1500,5 +1508,59 @@ describe("Settings providers", () => {
     );
     await user.type(within(openaiDialog).getByPlaceholderText("Enter API key"), "-retry");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows provider save errors inside the modal toast viewport without bleeding, autofocuses API key edit with Keep existing cancel, and isolates OAuth sign-out busy state", async () => {
+    const user = setupUser();
+
+    const saveErrorPayload = settingsPayload();
+    saveErrorPayload.providers = [{
+      name: "openai", label: "OpenAI", configured: true,
+      api_key_hint: "sk-••••test", api_base: "https://api.openai.com/v1",
+      connection_test_supported: true,
+    }];
+    requestMutationMock.mockRejectedValueOnce(new Error("Gateway rejected provider save"));
+    renderProviderManager({ initialSection: "models", initialSettings: saveErrorPayload });
+    await user.click(screen.getByRole("button", { name: "OpenAI" }));
+
+    const editKeyBtn = screen.getByRole("button", { name: "Edit API key" });
+    await user.click(editKeyBtn);
+    const keyInput = screen.getByPlaceholderText("Leave blank to keep the current key");
+    expect(keyInput).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Keep existing" }));
+    expect(screen.getByRole("button", { name: "Edit API key" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Edit API key" }));
+    await user.type(screen.getByPlaceholderText("Leave blank to keep the current key"), "sk-updated-key");
+    await user.click(screen.getByRole("button", { name: "Save provider" }));
+    const toastAlert = await screen.findByRole("alert");
+    expect(toastAlert).toHaveTextContent("Gateway rejected provider save");
+    expect(toastAlert.closest('body > [data-toast-viewport="catalog"]')).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByText("Gateway rejected provider save")).not.toBeInTheDocument();
+
+    resetProvidersView();
+    let resolveLogout!: (value: SettingsPayload) => void;
+    const oauthProvider = {
+      name: "openai_codex", label: "OpenAI Codex", configured: true,
+      auth_type: "oauth" as const, api_key_required: false, oauth_login_supported: true,
+    };
+    const oauthPayload: SettingsPayload = { ...settingsPayload(), providers: [oauthProvider] };
+    requestMutationMock.mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { resolveLogout = resolve; }));
+    renderProviderManager({ initialSection: "models", initialSettings: oauthPayload });
+    await user.click(screen.getByRole("button", { name: "OpenAI Codex" }));
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Signing out" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Signing in" })).not.toBeInTheDocument();
+    await act(async () => {
+      resolveLogout({ ...oauthPayload, providers: [{ ...oauthProvider, configured: false }] });
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
   });
 });

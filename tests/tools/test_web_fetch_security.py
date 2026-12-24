@@ -11,9 +11,14 @@ import httpx
 import pytest
 
 from nanobot.agent.tools import web as web_module
-from nanobot.agent.tools.registry import is_tool_error_result
-from nanobot.agent.tools.web import WebFetchTool
-from nanobot.config.schema import WebFetchConfig
+from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
+from nanobot.agent.tools.web import (
+    WebFetchTool,
+    _redact_url_for_log,
+    _url_carries_credentials,
+    _validate_url,
+)
+from nanobot.agent.tools.web_config import WebFetchConfig
 from nanobot.execution.http import open_redirected_get
 from nanobot.security.network import PinnedDNSAsyncTransport, validate_url_target
 from nanobot.security.workspace_access import (
@@ -30,8 +35,6 @@ _PROXY_ENV_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "http
 def _clear_proxy_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (*_PROXY_ENV_VARS, "NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
-    # getproxies() falls back to OS-level proxy settings (e.g. the Windows
-    # registry) when no environment variables are set; keep tests hermetic.
     monkeypatch.setattr("nanobot.security.network.getproxies", getproxies_environment)
 
 
@@ -62,7 +65,6 @@ def _patch_web_fetch_fake_client(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, monkeypatch):
-    # Private IP blocked both directly and with configured proxy
     for proxy in (None, "http://config-proxy.example:7890"):
         tool = WebFetchTool(proxy=proxy)
         with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_private):
@@ -72,7 +74,6 @@ async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, m
         assert "error" in data
         assert "private" in data["error"].lower() or "blocked" in data["error"].lower()
 
-    # Localhost blocked both in default and full workspace scopes
     def _resolve_localhost(hostname, port, family=0, type_=0):
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 0))]
 
@@ -89,7 +90,6 @@ async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, m
         reset_workspace_scope(token)
     assert is_tool_error_result(result) and "error" in json.loads(result)
 
-    # Concurrent safe redirect requests use independent pinned DNS
     public_ips = {"a.example": "93.184.216.34", "b.example": "93.184.216.35"}
     concurrent_calls: dict[str, int] = {host: 0 for host in public_ips}
     seen: dict[str, str] = {}
@@ -123,7 +123,6 @@ async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, m
     assert seen == {"https://a.example/": "93.184.216.34", "https://b.example/": "93.184.216.35"}
     assert concurrent_calls == {"a.example": 2, "b.example": 2}
 
-    # No fallback to Jina/Readability after pinned DNS rebind rejection
     rebind_calls = {"evil.example": 0}
 
     def _rebinding_resolver(hostname, port, family=0, type_=0, proto=0, flags=0):
@@ -230,7 +229,6 @@ async def test_web_fetch_rechecks_no_proxy_on_redirects(monkeypatch, shared_prox
 
 @pytest.mark.asyncio
 async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
-    # Text result contract for Jina vs local extractor
     for use_jina in (True, False):
         with monkeypatch.context() as mp:
             tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=use_jina))
@@ -245,7 +243,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
                 "truncated": True, "length": len(text), "untrusted": True, "text": text,
             }
 
-    # Skip Jina and propagate custom User-Agent
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False), user_agent="nanobot-test-agent")
         seen_headers: list[str] = []
@@ -272,7 +269,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
         assert seen_headers == ["nanobot-test-agent", "nanobot-test-agent"]
         assert bodies_read == [2]
 
-    # Closes redirect bodies without reading them
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
         events: list[str] = []
@@ -300,7 +296,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
         assert "page contents" in data["text"]
         assert events == ["start", "closed redirect", "end"] * 2
 
-    # Falls back to raw html extractor when readability dependency is missing
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
 
@@ -319,7 +314,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
         assert data["untrusted"] is True
         assert "Hello world" in data["text"]
 
-    # Jina fallback keeps JSON payload with an "error" key as a successful document
     with monkeypatch.context() as mp:
         url = "https://93.184.216.34/page"
         tool = WebFetchTool()
@@ -350,7 +344,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
             return _REAL_GETADDRINFO(hostname, port, family, type_)
         return _resolve
 
-    # 1. Blocks private redirect before readability request
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
         requested: list[str] = []
@@ -369,7 +362,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
         assert "redirect blocked" in data["error"].lower()
         assert requested == ["https://attacker.example/start"] * 2
 
-    # 2. Blocks private redirect before returning image
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
 
@@ -397,7 +389,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
         assert is_tool_error_result(result)
         assert "redirect blocked" in data["error"].lower()
 
-    # 3. Does not even issue HTTP request to private redirect target
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
         requested3: list[str] = []
@@ -430,7 +421,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_web_fetch_image_media_types_and_terminal_failures(monkeypatch):
-    # Case-insensitive image media types across stream & preflight-fallback paths
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/"
         "iZk9HQAAAABJRU5ErkJggg=="
@@ -473,7 +463,6 @@ async def test_web_fetch_image_media_types_and_terminal_failures(monkeypatch):
                 assert base64.b64decode(encoded, validate=True) == png
                 assert len(requests) == (2 if preflight_fails else 1)
 
-    # Terminal HTTP / timeout / proxy failures marked as tool errors
     url = "https://93.184.216.34/page"
     for failure, error_text in (
         ("http", "404"),
@@ -496,3 +485,251 @@ async def test_web_fetch_image_media_types_and_terminal_failures(monkeypatch):
             data = json.loads(result)
             assert data["url"] == url
             assert error_text in data["error"]
+
+
+class _RecordingJinaClient:
+    requested: list[str] = []
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def get(self, url, **kwargs):
+        _RecordingJinaClient.requested.append(url)
+
+        class _Response:
+            status_code = 200
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"data": {"title": "T", "content": "body", "url": url}}
+
+        return _Response()
+
+
+@pytest.fixture
+def jina_client():
+    _RecordingJinaClient.requested = []
+    with patch("nanobot.agent.tools.web.httpx.AsyncClient", _RecordingJinaClient):
+        yield _RecordingJinaClient
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://user:secret@example.com/report",
+        "https://user@example.com/report",
+        "https://example.com/download?token=abc123",
+        "https://example.com/download?access_token=abc123",
+        "https://example.com/doc?Signature=xyz&Expires=1700000000",
+        "https://bucket.s3.amazonaws.com/key?X-Amz-Signature=deadbeef",
+        "https://storage.googleapis.com/o/file?X-Goog-Signature=deadbeef",
+        "https://example.com/blob?sig=sas-token-material",
+        "https://maps.example.com/api?key=AIzaFixture",
+        "https://example.com/callback?code=oauth-code",
+        "https://example.com/download?API-KEY=secret",
+        "https://example.com/download?file=report;token=secret",
+    ],
+)
+def test_credential_urls_are_detected(url: str) -> None:
+    assert _url_carries_credentials(url) is True
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/",
+        "https://example.com/watch?v=abc123",
+        "https://example.com/search?q=token+design&page=2",
+        "https://example.com/page#section-3",
+    ],
+)
+def test_plain_urls_are_not_detected(url: str) -> None:
+    assert _url_carries_credentials(url) is False
+
+
+def test_log_label_excludes_every_credential_bearing_component() -> None:
+    url = "https://user:secret@example.com:8443/private/webhook-token?token=abc#secret"
+    assert _redact_url_for_log(url) == "https://example.com:8443"
+
+
+def test_log_label_preserves_ipv6_origin_without_credentials() -> None:
+    url = "https://user:secret@[2001:db8::1]:8443/private?token=abc"
+    assert _redact_url_for_log(url) == "https://[2001:db8::1]:8443"
+
+
+async def test_jina_skip_log_does_not_contain_url_credentials(
+    jina_client, monkeypatch
+) -> None:
+    logged: list[tuple[object, ...]] = []
+    monkeypatch.setattr(web_module.logger, "debug", lambda *args: logged.append(args))
+
+    result = await WebFetchTool()._fetch_jina(
+        ("https://user:secret@example.com/private/webhook-token?token=abc",),
+        max_chars=1000,
+    )
+
+    assert result is None
+    assert jina_client.requested == []
+    rendered_log_arguments = " ".join(str(item) for call in logged for item in call)
+    assert "secret" not in rendered_log_arguments
+    assert "webhook-token" not in rendered_log_arguments
+    assert "token=abc" not in rendered_log_arguments
+
+
+async def test_jina_still_used_for_plain_urls(jina_client) -> None:
+    tool = WebFetchTool()
+    result = await tool._fetch_jina(("https://example.com/watch?v=abc123",), max_chars=1000)
+    assert result is not None
+    assert json.loads(result)["extractor"] == "jina"
+    assert jina_client.requested == [
+        "https://r.jina.ai/https://example.com/watch?v=abc123"
+    ]
+
+
+async def test_fragment_is_never_forwarded(jina_client) -> None:
+    tool = WebFetchTool()
+    result = await tool._fetch_jina(
+        ("https://example.com/page?q=1#access_token=leaked",), max_chars=1000
+    )
+    assert result is not None
+    assert jina_client.requested == ["https://r.jina.ai/https://example.com/page?q=1"]
+
+
+@pytest.mark.parametrize("scenario", ["direct", "userinfo", "final-hop", "middle-hop", "failed-preflight"])
+async def test_execute_keeps_unverified_or_credentialed_urls_local(monkeypatch, scenario: str) -> None:
+    tool = WebFetchTool()
+    requested: list[str] = []
+    short_url = "https://example.com/short"
+    signed_url = "https://cdn.example.com/file?token=secret"
+    public_url = "https://cdn.example.com/result"
+    chains = {
+        "direct": [signed_url],
+        "userinfo": ["https://user:secret@example.com/report"],
+        "final-hop": [short_url, signed_url],
+        "middle-hop": [short_url, signed_url, public_url],
+        "failed-preflight": [short_url, public_url],
+    }
+    chain = chains[scenario]
+    redirects = dict(zip(chain, chain[1:]))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requested.append(url)
+        if scenario == "failed-preflight" and len(requested) == len(chain):
+            raise httpx.ReadError("preflight interrupted", request=request)
+        if url in redirects:
+            return httpx.Response(302, headers={"location": redirects[url]})
+        assert url == chain[-1]
+        return httpx.Response(
+            200, headers={"content-type": "text/html"}, text="<html><body>ok</body></html>",
+        )
+
+    async def unexpected_jina(*args, **kwargs):
+        pytest.fail("No HTTP request to Jina is allowed for this chain")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", unexpected_jina)
+    monkeypatch.setattr(tool, "_extract_readable_html", lambda html, mode: "ok")
+    monkeypatch.setattr(web_module, "PinnedDNSAsyncTransport", lambda: httpx.MockTransport(handler))
+    monkeypatch.setattr("nanobot.security.network.getproxies", lambda: {})
+
+    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_public):
+        result = await tool.execute(url=chain[0])
+
+    data = json.loads(result)
+    assert data["extractor"] == "readability"
+    assert requested == chain * 2
+
+
+@pytest.mark.parametrize("dirty_url", [
+    "`https://example.com/page`",
+    " `https://example.com/page` ",
+    '"https://example.com/page"',
+    "'https://example.com/page'",
+    '  "https://example.com/page"  ',
+])
+def test_dirty_urls_fail_validation(dirty_url):
+    is_valid, _msg = _validate_url(dirty_url)
+    assert not is_valid
+
+
+def test_clean_url_passes_validation():
+    is_valid, _msg = _validate_url("https://example.com/page")
+    assert is_valid
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("`https://example.com/page`", id="backticks"),
+        pytest.param('"https://example.com/page"', id="double-quotes"),
+        pytest.param("'https://example.com/page'", id="single-quotes"),
+        pytest.param("  `https://example.com/page`  ", id="space-and-backticks"),
+        pytest.param('"`https://example.com/page`"', id="mixed-markdown-and-quotes"),
+        pytest.param("HTTPS://example.com/page", id="uppercase-scheme"),
+    ],
+)
+async def test_execute_accepts_cleanable_http_urls(url, monkeypatch):
+    tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == "https://example.com/page"
+        return httpx.Response(200, text="page contents")
+
+    monkeypatch.setattr(web_module, "PinnedDNSAsyncTransport", lambda: httpx.MockTransport(handler))
+    monkeypatch.setattr("nanobot.security.network.getproxies", lambda: {})
+    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_public):
+        result = await tool.execute(url=url)
+    data = json.loads(result)
+    assert data["status"] == 200
+    assert "page contents" in data["text"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("ftp://example.com/file", id="non_http_url_after_cleaning"),
+        pytest.param("`not a url at all`", id="garbage_after_cleaning"),
+        pytest.param("`example.com/page`", id="bare_domain_after_cleaning"),
+    ],
+)
+async def test_execute_rejects_invalid_url_after_cleaning(url):
+    tool = WebFetchTool()
+    result = await tool.execute(url=url)
+    data = json.loads(result)
+    assert "error" in data
+    assert "URL validation failed" in data["error"]
+
+
+async def test_web_fetch_accepts_json_integer_character_limit(monkeypatch):
+    async_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/plain"}, text="x" * 200)
+
+    def mock_client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return async_client(*args, **kwargs)
+
+    monkeypatch.setattr(web_module.httpx, "AsyncClient", mock_client)
+    monkeypatch.setattr("nanobot.security.network.getproxies", lambda: {})
+    registry = ToolRegistry()
+    registry.register(WebFetchTool(config=WebFetchConfig(use_jina_reader=False)))
+    arguments = {"url": "https://example.com/page", "maxChars": 100.0}
+
+    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_public):
+        result = await registry.execute("web_fetch", arguments)
+
+    data = json.loads(result)
+    assert data["text"].partition("\n\n")[2] == "x" * 100
+    assert data["truncated"] is True
+    assert type(arguments["maxChars"]) is float

@@ -8,6 +8,8 @@ import {
   Columns2,
   ComposeIcon,
   ListChecks,
+  Maximize2,
+  Minimize2,
   MoreHorizontal,
   PanelsTopLeft,
   Pencil,
@@ -17,7 +19,7 @@ import {
   Ungroup,
   X,
 } from "@/icons";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { OverviewRowsSkeleton } from "@/components/StartupConversation";
@@ -37,11 +39,16 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/hover-hint";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
-import { RollingNumber, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { BlurMorph, RollingNumber, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { useToast } from "@/components/ui/toast";
 import { MAX_WORKBENCH_PANES } from "@/components/workbench/workbench-model";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
@@ -54,21 +61,26 @@ import {
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
 import { deriveTitle } from "@/lib/format";
+import { useLiquidGlass } from "@/lib/liquid-glass";
 import type { ChatSummary, SessionDeleteItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import "@/components/conversation-placeholders.css";
 import { useArchiveRowMotion } from "./useArchiveRowMotion";
 import "./session-zen.css";
 
-export type MissionControlTab = "open" | "done";
+type MissionControlTab = "open" | "done";
 
 function canArchiveSession(item: EnrichedSession) {
   return !item.archived && item.attention !== "running" && item.attention !== "recovery";
 }
 
-type Selection = Map<string, "manual" | "stale">;
+type SelectionSource = "manual" | "stale";
+type Selection = Map<string, SelectionSource>;
+type BatchRetrySnapshot = ReadonlyMap<string, { source: SelectionSource; updatedMs: number }>;
 
 export interface MissionControlViewProps {
+  request?: { expand: boolean };
   refreshAutomationCounts: () => Promise<ReadonlyMap<string, number> | null>;
   intelligence: SessionIntelligenceSnapshot;
   temporarySessions?: ChatSummary[];
@@ -95,6 +107,7 @@ export interface MissionControlViewProps {
 }
 
 export function MissionControlView({
+  request,
   intelligence,
   refreshAutomationCounts,
   temporarySessions = [],
@@ -120,7 +133,10 @@ export function MissionControlView({
   onDissolveTab,
 }: MissionControlViewProps) {
   const { t, i18n } = useTranslation();
+  const showToast = useToast();
   const [tab, setTab] = useState<MissionControlTab>("open");
+  const [expanded, setExpanded] = useState(request?.expand ?? false);
+  const expandLabel = t(expanded ? "chat.activePanel.collapseGroup" : "chat.activePanel.expandGroup", { title: t("chat.groups.all") });
   const projectFilter = typeof scope === "object" ? scope.projectId : null;
   const [selection, setSelection] = useState<Selection>(() => new Map());
   const [recentlyGroupedKeys, setRecentlyGroupedKeys] = useState<Set<string>>(() => new Set());
@@ -130,8 +146,12 @@ export function MissionControlView({
   const groupFeedbackTimersRef = useRef<number[]>([]);
   const [doneFilter, setDoneFilter] = useState("");
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
-  const headerRef = useRef<HTMLElement>(null);
+  const pendingRenameFocusRef = useRef<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const innerScrollRef = useRef<HTMLDivElement | null>(null);
+  const suppressMoreMenuCloseFocusRef = useRef(false);
+  useLiquidGlass(panelRef, { rim: "diagonal", refract: false });
   const captureArchiveRows = useArchiveRowMotion(containerRef);
   const motionAllowed = useMotionAllowed();
   const archiveRows = useCallback((keys: string[]) => {
@@ -158,8 +178,6 @@ export function MissionControlView({
     }
   }, [loading, projectFilter, selectedProject, onScopeChange]);
 
-  // Live items (recovery + running) get the quiet top grid ONLY in "All projects" view.
-  // They are excluded from the project list below so NO session ever renders twice!
   const liveNowItems = useMemo(() => {
     if (scope !== "all") return [];
     return [...intelligence.recovery, ...intelligence.running];
@@ -255,10 +273,26 @@ export function MissionControlView({
     [includesChannel, joinableGroups, onAttachPanesToTab, selectedKeysList],
   );
 
-  const latest = useRef({ byKey: intelligence.byKey, selectedKeys, selection });
+  const latest = useRef({
+    byKey: intelligence.byKey,
+    selectedKeys,
+    selection,
+    refreshAutomationCounts,
+    archiveRows,
+    onRequestDeleteMany,
+    showToast,
+  });
   useLayoutEffect(() => {
-    latest.current = { byKey: intelligence.byKey, selectedKeys, selection };
-  }, [intelligence.byKey, selectedKeys, selection]);
+    latest.current = {
+      byKey: intelligence.byKey,
+      selectedKeys,
+      selection,
+      refreshAutomationCounts,
+      archiveRows,
+      onRequestDeleteMany,
+      showToast,
+    };
+  }, [intelligence.byKey, selectedKeys, selection, refreshAutomationCounts, archiveRows, onRequestDeleteMany, showToast]);
 
   const archiveSession = useCallback((key: string) => {
     const item = latest.current.byKey.get(key);
@@ -266,7 +300,56 @@ export function MissionControlView({
   }, [archiveRows]);
 
   useEffect(() => {
-    if (tab !== "open" || renamingKey !== null) return;
+    setRenamingKey(null);
+    if (innerScrollRef.current) innerScrollRef.current.scrollTop = 0;
+  }, [request, scope, tab]);
+
+  const expansionFrom = useRef<DOMRect | null>(null);
+  const changeExpansion = useCallback((next: boolean) => {
+    if (containerRef.current?.hasAttribute("data-expanded-topics") === next) return;
+    const panel = panelRef.current;
+    // Capture the current frame before React cancels an interrupted transition.
+    if (panel && getComputedStyle(panel).visibility === "visible") {
+      expansionFrom.current = panel.getBoundingClientRect();
+    }
+    setExpanded(next);
+  }, []);
+
+  useLayoutEffect(() => {
+    changeExpansion(request?.expand ?? false);
+  }, [request, changeExpansion]);
+
+  useLayoutEffect(() => {
+    const from = expansionFrom.current;
+    expansionFrom.current = null;
+    const panel = panelRef.current;
+    const container = containerRef.current;
+    if (!from || !container || !panel || !motionAllowed || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    // The grid switches rows immediately. Animate the glass edges without scaling the text.
+    const origin = container.getBoundingClientRect().top;
+    const frames = [from, panel.getBoundingClientRect()].map(rect => ({
+      position: "absolute", top: `${rect.top - origin}px`, height: `${rect.height}px`, maxHeight: "none",
+    }));
+    const animation = panel.animate(frames, {
+      duration: expanded ? 320 : 260, easing: "cubic-bezier(0.28, 0.1, 0.16, 1)",
+    });
+    return () => animation.cancel();
+  }, [expanded, motionAllowed]);
+
+  useLayoutEffect(() => {
+    if (renamingKey !== null || !pendingRenameFocusRef.current) return;
+    const targetKey = pendingRenameFocusRef.current;
+    pendingRenameFocusRef.current = null;
+    const root = containerRef.current;
+    if (!root) return;
+    const button = Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]"))
+      .find((node) => node.dataset.missionSessionRow === targetKey);
+    button?.focus({ preventScroll: true });
+  }, [renamingKey]);
+
+  useEffect(() => {
+    if (renamingKey !== null) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || hasAnyOverlayMounted()) return;
       const root = containerRef.current;
@@ -274,13 +357,42 @@ export function MissionControlView({
       const target = event.target instanceof HTMLElement ? event.target : document.activeElement;
       const row = target instanceof HTMLButtonElement && root.contains(target) && target.dataset.missionSessionRow
         ? target : null;
-      // Native controls, including other buttons in this row, retain their own Enter/arrow behavior.
-      if (!row && target !== document.body && target !== root) return;
-      if (event.key === "Escape") {
-        if (hasSelection) setSelection(new Map());
-        else if (row) row.blur();
-        else return;
+      const isEditable = target instanceof HTMLElement && (
+        target.isContentEditable
+        || Boolean(target.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]'))
+      );
+      if (isEditable) return;
+      if (event.key === "Escape" && expanded && !hasSelection) {
+        changeExpansion(false);
         event.preventDefault();
+        return;
+      }
+      if (tab !== "open" || getComputedStyle(root).visibility === "hidden") return;
+      if (event.key === "Escape") {
+        if (hasSelection) {
+          setSelection(new Map());
+          event.preventDefault();
+          return;
+        }
+        if (row) {
+          row.blur();
+          event.preventDefault();
+          return;
+        }
+        return;
+      }
+      const isPassiveSurface =
+        target === document.body
+        || target === root
+        || target === panelRef.current
+        || target === innerScrollRef.current;
+      if (!row && !isPassiveSurface) return;
+      if (event.key === "F2" && row && !hasSelection) {
+        const key = row.dataset.missionSessionRow!;
+        const item = latest.current.byKey.get(key);
+        if (!item || item.session.kind === "channel") return;
+        event.preventDefault();
+        setRenamingKey(item.session.key);
         return;
       }
       const down = event.key === "j" || event.key === "ArrowDown";
@@ -303,11 +415,18 @@ export function MissionControlView({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [archiveSession, hasSelection, renamingKey, tab]);
+  }, [archiveSession, changeExpansion, expanded, hasSelection, renamingKey, tab]);
 
   const beginInlineRename = (item: EnrichedSession) => {
     setRenamingKey(item.session.key);
   };
+
+  const closeInlineRename = useCallback((reason: "save" | "cancel" | "outside") => {
+    setRenamingKey((current) => {
+      if (current && reason !== "outside") pendingRenameFocusRef.current = current;
+      return null;
+    });
+  }, []);
 
   const toggleSelectKey = useCallback((key: string) => {
     setSelection((current) => {
@@ -326,27 +445,69 @@ export function MissionControlView({
     [selectableSessions, selectedKeys],
   );
   const applyingBatch = useRef(false);
-  const applyBatch = async (action: "archive" | "delete") => {
+  const [batchAction, setBatchAction] = useState<"archive" | "delete" | null>(null);
+  const applyBatch = async (
+    action: "archive" | "delete",
+    retrySnapshot?: BatchRetrySnapshot,
+  ) => {
     if (applyingBatch.current) return;
     applyingBatch.current = true;
+    setBatchAction(action);
     try {
-      const smart = selectedKeysList.some((key) => selection.get(key) === "stale");
-      const counts = smart ? await refreshAutomationCounts() : null;
+      const initial = latest.current;
+      const targetEntries: BatchRetrySnapshot = retrySnapshot ?? new Map(
+        Array.from(initial.selectedKeys).flatMap((key) => {
+          const source = initial.selection.get(key);
+          const item = initial.byKey.get(key);
+          return source && item ? [[key, { source, updatedMs: item.updatedMs }]] : [];
+        }),
+      );
+      const targetKeys = Array.from(targetEntries.keys());
+      const smart = targetKeys.some((key) => targetEntries.get(key)?.source === "stale");
+      const counts = smart ? await initial.refreshAutomationCounts() : null;
       if (!containerRef.current) return;
       const current = latest.current;
-      const items = selectedKeysList.flatMap((key) => {
+      if (smart && !counts) {
+        current.showToast?.({
+          tone: "error",
+          dedupeKey: "mission-control-batch-check-failed",
+          message: t("missionControl.batchCheckFailed"),
+          action: { label: t("common.retry"), run: () => { void applyBatch(action, targetEntries); } },
+        });
+        return;
+      }
+      const items = targetKeys.flatMap((key) => {
         const item = current.byKey.get(key);
-        if (!item || !current.selectedKeys.has(key) || current.selection.get(key) !== selection.get(key)) return [];
+        const entry = targetEntries.get(key);
+        if (!item || !entry) return [];
+        if (!retrySnapshot && (!current.selectedKeys.has(key) || current.selection.get(key) !== entry.source)) return [];
+        if (retrySnapshot && item.archived) return [];
         if (action === "archive" && !canArchiveSession(item)) return [];
-        if (selection.get(key) === "stale" && (item.cleanupReason !== "stale" || !counts || (counts.get(key) ?? 0) !== 0)) return [];
+        if (entry.source === "stale") {
+          if (!counts || (counts.get(key) ?? 0) !== 0) return [];
+          if (retrySnapshot) {
+            if (
+              item.session.kind === "channel"
+              || item.pinned
+              || item.attention !== "idle"
+              || item.session.projectLocked === false
+              || item.updatedMs !== entry.updatedMs
+            ) {
+              return [];
+            }
+          } else if (item.cleanupReason !== "stale") {
+            return [];
+          }
+        }
         return [item];
       });
       if (!items.length || (action === "delete" && items.some(item => item.session.kind === "channel"))) return;
-      if (action === "archive") archiveRows(items.map((item) => item.session.key));
-      else onRequestDeleteMany(items.map((item) => ({ key: item.session.key, label: item.title })));
+      if (action === "archive") current.archiveRows(items.map((item) => item.session.key));
+      else current.onRequestDeleteMany(items.map((item) => ({ key: item.session.key, label: item.title })));
       setSelection(new Map());
     } finally {
       applyingBatch.current = false;
+      setBatchAction(null);
     }
   };
 
@@ -401,7 +562,6 @@ export function MissionControlView({
     groupFeedbackTimersRef.current = [];
   }, []);
 
-  // Detect newly created groups so their row animates in smoothly.
   useEffect(() => {
     const nextKeys = new Set(intelligence.workbenchGroups.map((group) => group.tabKey));
     const prevKeys = prevGroupKeysRef.current;
@@ -487,7 +647,7 @@ export function MissionControlView({
       renamingKey={renamingKey}
       onBeginRename={beginInlineRename}
       onCommitRename={onRequestRename}
-      onCancelRename={() => setRenamingKey(null)}
+      onCloseRename={closeInlineRename}
       selectedKeys={selectedKeys}
       onToggleSelect={toggleSelectKey}
       onSelectSession={onSelectSession}
@@ -504,32 +664,41 @@ export function MissionControlView({
 
   const showTemporary = scope === "all" && temporarySessions.length > 0;
   const empty = !visibleProjects.length && !liveNowItems.length && !showTemporary && !filteredWorkbenchGroups.length;
-  const scopeTabs: { key: string; label: string; scope: OverviewScope }[] = [
+  const compactSingleScope = tab === "open" && projectFilter !== null && filteredWorkbenchGroups.length === 0 && !showTemporary;
+  const canRenameSelectedProject = Boolean(
+    projectFilter !== null && selectedProject && !selectedProject.project.isGeneral && selectedProject.project.key,
+  );
+  const scopeTabs: { key: string; label: string; scope: OverviewScope; path?: string; isGeneral?: boolean }[] = [
     { key: "all", label: t("common.all"), scope: "all" },
-    ...projectTabs.map(({ project }) => ({ key: project.id, label: project.name, scope: { projectId: project.id } })),
+    ...projectTabs.map(({ project }) => ({
+      key: project.id,
+      label: project.name,
+      scope: { projectId: project.id },
+      path: project.path ?? undefined,
+      isGeneral: project.isGeneral,
+    })),
   ];
-  const handleEmptyNewChat = () => {
-    if (selectedProject && !selectedProject.project.isGeneral && selectedProject.project.path) {
-      onNewChatInProject(selectedProject.project.path, selectedProject.project.name);
-      return;
-    }
-    onNewChat();
-  };
 
   return (
     <div
       ref={containerRef}
       data-testid="mission-control-view"
-      data-theme-surface
-      onScroll={(event) => headerRef.current?.toggleAttribute("data-scrolled", event.currentTarget.scrollTop > 4)}
-      className="zen-surface-enter relative h-full min-h-0 w-full overflow-y-auto overscroll-contain bg-background [scrollbar-gutter:stable] sm:[scrollbar-gutter:stable_both-edges]"
+      data-expanded-topics={expanded || undefined}
+      className={cn("mx-auto w-full max-w-[58rem]", request ? "relative flex h-full flex-col justify-end sm:justify-start" : "mt-2")}
     >
-      <div className="mx-auto flex w-full max-w-[780px] flex-col gap-8 px-5 pb-16 sm:gap-9 sm:px-10">
-        {/* Single Quiet Navigation Row: Full-width Projects + compact overflow menu */}
+      <div
+        ref={panelRef}
+        data-testid="mission-control-glass-panel"
+        className={cn(
+          "thread-composer-surface liquid-glass-surface relative flex w-full flex-col overflow-clip rounded-prominent px-6 pb-6 pt-4 sm:px-7 sm:pb-7 sm:pt-5",
+          expanded ? "h-full" : "min-h-0 max-h-full",
+        )}
+      >
         <header
-          ref={headerRef}
-          data-mission-header=""
-          className="sticky top-0 z-20 flex items-end justify-between gap-2 border-b border-border/40 bg-background pt-6 sm:pt-8"
+          className={cn(
+            "flex shrink-0 items-end justify-between gap-2 border-b border-foreground/[0.08] bg-transparent pt-1 dark:border-white/[0.08]",
+            compactSingleScope ? "mb-2.5 sm:mb-3" : "mb-5 sm:mb-6",
+          )}
         >
           <div
             ref={tabRailRef}
@@ -544,7 +713,7 @@ export function MissionControlView({
           >
             {scopeTabs.map((entry) => {
               const selected = entry.key === (projectFilter ?? scope);
-              return (
+              const tabButton = (
                 <button
                   key={entry.key}
                   type="button"
@@ -570,11 +739,39 @@ export function MissionControlView({
                   ) : null}
                 </button>
               );
+              if (!entry.isGeneral && entry.path) {
+                return (
+                  <HoverHint key={entry.key} content={entry.path} side="top" align="start">
+                    {tabButton}
+                  </HoverHint>
+                );
+              }
+              return tabButton;
             })}
           </div>
 
-          <div className="shrink-0 pb-2">
-            <DropdownMenu modal={false}>
+          <div className="flex shrink-0 items-center gap-1 pb-2">
+            {request && (
+              <HoverHint content={expandLabel}>
+                <button
+                  type="button"
+                  aria-label={expandLabel}
+                  aria-expanded={expanded}
+                  onClick={() => changeExpansion(!expanded)}
+                  className="icon-action relative inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-muted-foreground/65 [@media(hover:hover)]:hover:bg-foreground/[0.05] [@media(hover:hover)]:hover:text-foreground active:bg-[var(--control-active-fill)]"
+                >
+                  <BlurMorph contentKey={Number(expanded)} variant="icon">
+                    {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                  </BlurMorph>
+                </button>
+              </HoverHint>
+            )}
+            <DropdownMenu
+              modal={false}
+              onOpenChange={(open) => {
+                if (open) suppressMoreMenuCloseFocusRef.current = false;
+              }}
+            >
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
@@ -585,7 +782,16 @@ export function MissionControlView({
                   <MoreHorizontal className="h-4 w-4" aria-hidden />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuContent
+                align="end"
+                className="w-40"
+                onCloseAutoFocus={(event) => {
+                  if (suppressMoreMenuCloseFocusRef.current) {
+                    suppressMoreMenuCloseFocusRef.current = false;
+                    event.preventDefault();
+                  }
+                }}
+              >
                 {tab === "open" && staleKeys.size > 0 ? (
                   <DropdownMenuItem
                     data-testid="mission-control-select-stale-menu"
@@ -611,17 +817,37 @@ export function MissionControlView({
                     </>
                   )}
                 </DropdownMenuItem>
+                {canRenameSelectedProject && selectedProject ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      data-testid="mission-control-rename-project-menu"
+                      onSelect={() => {
+                        suppressMoreMenuCloseFocusRef.current = true;
+                        onRequestRenameProject(selectedProject.project.key!, selectedProject.project.name);
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden />
+                      {t("chat.rename")}
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </header>
 
-        {tab === "open" ? (
-          <div key="tab-open" className={cn("zen-tab-enter flex flex-col gap-9 sm:gap-10", hasSelection && "pb-16")}>
-            {/* Running / Waiting — same serene flat editorial list as projects */}
+        <div
+          ref={innerScrollRef}
+          data-testid="mission-control-scrollport"
+          className="relative -mx-6 min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-6 sm:-mx-7 sm:px-7"
+        >
+          <Scrollbar />
+          {tab === "open" ? (
+          <div key="tab-open" className={cn("zen-tab-enter flex flex-col gap-7 sm:gap-8", hasSelection && "pb-16")}>
             {liveNowItems.length > 0 ? (
               <section aria-label={t("missionControl.liveSessions")} className="space-y-1">
-                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
+                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-foreground/[0.08] pb-1.5 dark:border-white/[0.08]">
                   <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
                     {t("missionControl.liveSessions")}
                   </h2>
@@ -630,10 +856,9 @@ export function MissionControlView({
               </section>
             ) : null}
 
-            {/* Split Workspace Groups — same serene flat editorial list as projects (desktop only) */}
             {filteredWorkbenchGroups.length > 0 ? (
               <section aria-label={t("missionControl.groups")} className="hidden space-y-1 md:block">
-                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
+                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-foreground/[0.08] pb-1.5 dark:border-white/[0.08]">
                   <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
                     {t("missionControl.groups")}
                   </h2>
@@ -655,7 +880,6 @@ export function MissionControlView({
               </section>
             ) : null}
 
-            {/* Temporary Chats (ephemeral, unpersisted) */}
             {showTemporary ? (
               <section
                 aria-label={t("temporaryChat.sectionTitle")}
@@ -708,13 +932,12 @@ export function MissionControlView({
               </section>
             ) : null}
 
-            {/* Borderless Single-Line Project Lists (Zero duplication with Live tiles above!) */}
             {empty && loading ? (
               <SkeletonStatus label={t("chat.loading")} className="w-full">
                 <OverviewRowsSkeleton />
               </SkeletonStatus>
             ) : empty ? (
-              <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
+              <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
                 <p className="text-[14px] text-muted-foreground/80">
                   {t("missionControl.noActiveSessions")}
                 </p>
@@ -722,21 +945,10 @@ export function MissionControlView({
                   <p className="max-w-xs text-[12.5px] text-muted-foreground/65">
                     {t("missionControl.channelEmptyHint")}
                   </p>
-                ) : <button
-                  type="button"
-                  onClick={handleEmptyNewChat}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/[0.06] ps-3 pe-3.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.1]"
-                >
-                  <ComposeIcon className="h-3.5 w-3.5" aria-hidden />
-                  <span>
-                    {selectedProject && !selectedProject.project.isGeneral
-                      ? t("chat.newInProject", { project: selectedProject.project.name })
-                      : t("sidebar.newChat")}
-                  </span>
-                </button>}
+                ) : null}
               </div>
             ) : (
-              <div className="space-y-8">
+              <div className={projectFilter !== null ? "space-y-1" : "space-y-8"}>
                 {visibleProjects.map((group) => (
                   <ProjectSection
                     key={group.project.id}
@@ -756,7 +968,6 @@ export function MissionControlView({
             )}
           </div>
         ) : (
-          /* Serene Done View */
           <section key="tab-done" className="zen-tab-enter space-y-5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -794,7 +1005,7 @@ export function MissionControlView({
             </div>
 
             {filteredArchived.length === 0 ? (
-              <div className="py-16 text-center text-[13.5px] text-muted-foreground/70">
+              <div className="py-10 text-center text-[13.5px] text-muted-foreground/70">
                 {archiveSearch.query.trim()
                   ? t("common.noMatches")
                   : t("missionControl.noArchivedSessions")}
@@ -817,7 +1028,7 @@ export function MissionControlView({
                       <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground/75 transition-colors group-hover:text-foreground">
                         <SearchMark text={item.title} query={archiveSearch.query} />
                       </span>
-                      <span className="shrink-0 text-[12px] text-muted-foreground/50"><SearchMark text={item.project.name} query={archiveSearch.query} /></span>
+                      <span className="max-w-[50%] shrink-0 truncate text-[12px] text-muted-foreground/50"><SearchMark text={item.project.name} query={archiveSearch.query} /></span>
                       {item.automationCount ? (
                         <span className="inline-flex shrink-0 self-center">
                           <AutomationProtectedBadge count={item.automationCount} />
@@ -825,11 +1036,11 @@ export function MissionControlView({
                       ) : null}
                     </button>
 
-                    <div className="relative flex shrink-0 items-center gap-1">
-                      <span className="text-[12px] tabular-nums text-muted-foreground/55 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0">
+                    <div className="flex shrink-0 items-center gap-1 media-hover:grid media-hover:justify-items-end">
+                      <span className="text-[12px] tabular-nums text-muted-foreground/55 transition-opacity duration-150 media-hover:pointer-events-none media-hover:col-start-1 media-hover:row-start-1 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0">
                         <SessionAge updatedMs={item.updatedMs} locale={i18n.resolvedLanguage} />
                       </span>
-                      <div className="flex items-center gap-0.5 transition-opacity duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:opacity-100">
+                      <div className="flex items-center gap-0.5 transition-opacity duration-150 media-hover:pointer-events-none media-hover:col-start-1 media-hover:row-start-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:opacity-100">
                         <button
                           type="button"
                           aria-label={t("missionControl.restoreNamed", { title: item.title })}
@@ -856,13 +1067,13 @@ export function MissionControlView({
               </ul>
             )}
           </section>
-        )}
+          )}
+        </div>
       </div>
 
-      {/* Floating Concentric Pill Bar for Batch Selection */}
       {tab === "open" && hasSelection ? (
         <div className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
-          <motion.div
+          <m.div
             data-testid="mission-control-batch-bar"
             layout={motionAllowed}
             initial={motionAllowed ? { opacity: 0, y: 14, scale: 0.96, filter: "blur(4px)" } : false}
@@ -953,20 +1164,27 @@ export function MissionControlView({
 
             <button
               type="button"
-              disabled={selectedArchivableKeys.length === 0}
+              disabled={batchAction !== null || selectedArchivableKeys.length === 0}
+              aria-busy={batchAction === "archive"}
               onClick={() => void applyBatch("archive")}
               className="icon-action inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full font-medium text-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35 sm:h-8 sm:w-auto sm:ps-2.5 sm:pe-3.5"
             >
-              <Archive className="size-4 sm:size-3.5" aria-hidden />
+              {batchAction === "archive"
+                ? <LoadingRing className="size-4 sm:size-3.5" />
+                : <Archive className="size-4 sm:size-3.5" aria-hidden />}
               <span className="sr-only sm:not-sr-only">{t("chat.archive")}</span>
             </button>
 
             {!includesChannel && <button
               type="button"
+              disabled={batchAction !== null}
+              aria-busy={batchAction === "delete"}
               onClick={() => void applyBatch("delete")}
               className="icon-action inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full font-medium text-destructive transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35 sm:h-8 sm:w-auto sm:ps-2.5 sm:pe-3.5"
             >
-              <Trash2 className="size-4 sm:size-3.5" aria-hidden />
+              {batchAction === "delete"
+                ? <LoadingRing className="size-4 sm:size-3.5" />
+                : <Trash2 className="size-4 sm:size-3.5" aria-hidden />}
               <span className="sr-only sm:not-sr-only">{t("chat.delete")}</span>
             </button>}
 
@@ -978,14 +1196,13 @@ export function MissionControlView({
             >
               <X className="size-4 sm:size-3.5" aria-hidden />
             </button>
-          </motion.div>
+          </m.div>
         </div>
       ) : null}
     </div>
   );
 }
 
-/** Flat editorial single-line row for split workspace groups, aligned 1:1 with project rows. */
 function GroupSessionRow({
   group,
   isNewlyCreated,
@@ -1004,6 +1221,7 @@ function GroupSessionRow({
   onDissolve?: () => void;
 }) {
   const { t } = useTranslation();
+  const suppressMenuCloseFocusRef = useRef(false);
   const paneCountLabel = t("workbench.paneCount", { count: group.panes.length });
   return (
     <li>
@@ -1040,7 +1258,7 @@ function GroupSessionRow({
           </span>
           {onDetachPane || onRename || onDissolve ? (
             <div className="flex items-center transition-opacity duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:opacity-100 media-hover:group-has-[[data-state=open]]:pointer-events-auto media-hover:group-has-[[data-state=open]]:opacity-100">
-              <DropdownMenu modal={false}>
+              <DropdownMenu modal={false} onOpenChange={(open) => { if (open) suppressMenuCloseFocusRef.current = false; }}>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
@@ -1050,7 +1268,16 @@ function GroupSessionRow({
                     <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuContent
+                  align="end"
+                  className="w-56"
+                  onCloseAutoFocus={(event) => {
+                    if (suppressMenuCloseFocusRef.current) {
+                      suppressMenuCloseFocusRef.current = false;
+                      event.preventDefault();
+                    }
+                  }}
+                >
                   {onDetachPane && group.panes.length > 0 ? (
                     <>
                       {group.panes.map((pane) => (
@@ -1069,7 +1296,12 @@ function GroupSessionRow({
                     </>
                   ) : null}
                   {onRename ? (
-                    <DropdownMenuItem onSelect={onRename}>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        suppressMenuCloseFocusRef.current = true;
+                        onRename();
+                      }}
+                    >
                       {t("chat.rename")}
                     </DropdownMenuItem>
                   ) : null}
@@ -1107,14 +1339,15 @@ function ProjectSection({
 }) {
   const { t } = useTranslation();
   const { project } = group;
+  const suppressMenuCloseFocusRef = useRef(false);
   const [visibleLimit, setVisibleLimit] = useState(40);
   const visibleSessions = group.openSessions.slice(0, visibleLimit);
   const remainingCount = Math.max(0, group.openSessions.length - visibleSessions.length);
 
   return (
     <section aria-label={project.name} className="group/section space-y-1">
-      {/* Whisper-quiet Project Header — hairline anchor, path in tooltip, calm rest opacity on touch */}
-      <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
+      {!isFilteredProject ? (
+      <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-foreground/[0.08] pb-1.5 dark:border-white/[0.08]">
         <div className="flex min-w-0 items-center gap-2">
           <HoverHint enabled={Boolean(!project.isGeneral && project.path)} content={project.path ?? ""} side="top" align="start">
             <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
@@ -1123,14 +1356,7 @@ function ProjectSection({
           </HoverHint>
         </div>
 
-        <div
-          className={cn(
-            "flex shrink-0 items-center gap-1 transition-opacity duration-150",
-            isFilteredProject
-              ? "opacity-75 hover:opacity-100"
-              : "opacity-55 media-hover:opacity-0 media-hover:group-hover/section:opacity-100 media-hover:focus-within:opacity-100 media-hover:has-[[data-state=open]]:opacity-100",
-          )}
-        >
+        <div className="flex shrink-0 items-center gap-1 opacity-55 transition-opacity duration-150 media-hover:opacity-0 media-hover:group-hover/section:opacity-100 media-hover:focus-within:opacity-100 media-hover:has-[[data-state=open]]:opacity-100">
           {!isChannelWorkspace(project.id) && <button
             type="button"
             aria-label={t("chat.newInProject", { project: project.name })}
@@ -1145,7 +1371,7 @@ function ProjectSection({
           >
             <ComposeIcon className="h-3.5 w-3.5" aria-hidden />
           </button>}
-          <DropdownMenu modal={false}>
+          <DropdownMenu modal={false} onOpenChange={(open) => { if (open) suppressMenuCloseFocusRef.current = false; }}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
@@ -1155,7 +1381,16 @@ function ProjectSection({
                 <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-40">
+            <DropdownMenuContent
+              align="end"
+              className="w-40"
+              onCloseAutoFocus={(event) => {
+                if (suppressMenuCloseFocusRef.current) {
+                  suppressMenuCloseFocusRef.current = false;
+                  event.preventDefault();
+                }
+              }}
+            >
               <DropdownMenuItem onSelect={onOpenArchived}>
                 <Archive className="h-3.5 w-3.5" aria-hidden />
                 {t("chat.groups.archived")}
@@ -1163,7 +1398,12 @@ function ProjectSection({
               {!project.isGeneral && project.key ? (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => onRequestRenameProject(project.key!, project.name)}>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      suppressMenuCloseFocusRef.current = true;
+                      onRequestRenameProject(project.key!, project.name);
+                    }}
+                  >
                     <Pencil className="h-3.5 w-3.5" aria-hidden />
                     {t("chat.rename")}
                   </DropdownMenuItem>
@@ -1173,6 +1413,7 @@ function ProjectSection({
           </DropdownMenu>
         </div>
       </div>
+      ) : null}
 
       {renderSessions(visibleSessions)}
       {remainingCount > 0 ? (
@@ -1191,7 +1432,7 @@ function ProjectSection({
 }
 
 function SessionRows({
-  items, showProject, locale, renamingKey, onBeginRename, onCommitRename, onCancelRename,
+  items, showProject, locale, renamingKey, onBeginRename, onCommitRename, onCloseRename,
   selectedKeys, onToggleSelect, onSelectSession, onTogglePin, onCompleteSession, onRequestDeleteMany,
   onCreateTab, joinableGroups, onAttachPaneToTab, onDetachPaneFromTab, recentlyGroupedKeys,
 }: {
@@ -1201,7 +1442,7 @@ function SessionRows({
   renamingKey: string | null;
   onBeginRename: (item: EnrichedSession) => void;
   onCommitRename: (key: string, title: string) => Promise<void>;
-  onCancelRename: () => void;
+  onCloseRename: (reason: "save" | "cancel" | "outside") => void;
   selectedKeys: ReadonlySet<string>;
   onToggleSelect: (key: string) => void;
   onSelectSession: (key: string) => void;
@@ -1264,25 +1505,25 @@ function SessionRows({
                   isRecentlyGrouped && "zen-row-grouped",
                 )}
               >
-                {/* Left slot: 16px box aligns SessionStatusDot and selection circle on the exact same optical axis */}
                 <div className="relative flex h-4 w-4 shrink-0 items-center justify-center">
                   {showStatus ? (
-                    <span className="absolute inset-0 inline-flex items-center justify-center transition-[opacity,transform] duration-150 motion-reduce:transition-none group-hover:opacity-0 motion-safe:group-hover:scale-75 group-focus-within:opacity-0 group-focus-within:transition-none">
+                    <span className="pointer-events-none absolute inset-0 inline-flex items-center justify-center transition-[opacity,transform] duration-150 motion-reduce:transition-none group-hover:opacity-0 motion-safe:group-hover:scale-75 group-focus-within:opacity-0 group-focus-within:transition-none">
                       <SessionStatusDot state={item.attention} size="md" />
                     </span>
                   ) : null}
-                  <div className={cn("flex items-center justify-center", showStatus && "pointer-events-none opacity-0 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-safe:scale-90 group-hover:pointer-events-auto group-hover:opacity-100 motion-safe:group-hover:scale-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 motion-safe:group-focus-within:scale-100 group-focus-within:transition-none")}>
+                  <div className={cn("flex items-center justify-center", showStatus && (canHover
+                    ? "pointer-events-none opacity-0 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-safe:scale-90 group-hover:pointer-events-auto group-hover:opacity-100 motion-safe:group-hover:scale-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 motion-safe:group-focus-within:scale-100 group-focus-within:transition-none"
+                    : "opacity-0 focus-within:opacity-100"))}>
                     {selectCircle}
                   </div>
                 </div>
 
-                {/* Single Clean Title Line */}
-                <div className="min-w-0 flex-1">
+                <div className="flex h-full min-w-0 flex-1 items-center">
                   {isRenaming ? (
                     <SidebarTopicRename
                       title={item.title}
                       onSave={(title) => onCommitRename(item.session.key, title)}
-                      onClose={onCancelRename}
+                      onClose={onCloseRename}
                     />
                   ) : (
                     <button
@@ -1298,12 +1539,7 @@ function SessionRows({
                           onSelectSession(item.session.key);
                         }
                       }}
-                      onDoubleClick={nativeSession ? (event) => {
-                        if (hasSelection) return;
-                        event.preventDefault();
-                        onBeginRename(item);
-                      } : undefined}
-                      className="flex w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/30"
+                      className="flex h-full w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/30"
                     >
                       <span className="min-w-0 truncate text-[14px] font-normal leading-[1.3] text-foreground/90 group-hover:text-foreground">
                         {item.title}
@@ -1320,7 +1556,6 @@ function SessionRows({
                   )}
                 </div>
 
-                {/* Right: Quiet time -> smooth hover actions (Archive, Pin, overflow) */}
                 {!isRenaming ? (
                   <div className="flex h-7 shrink-0 items-center gap-1 media-hover:grid media-hover:justify-items-end">
                     <span className="text-[12px] tabular-nums text-muted-foreground/50 media-hover:pointer-events-none media-hover:col-start-1 media-hover:row-start-1 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0 media-hover:group-has-[[data-state=open]]:opacity-0">
@@ -1342,6 +1577,7 @@ function SessionRows({
                           <HoverHint content={t("chat.archive")} side="top">
                             <button
                               type="button"
+                              tabIndex={-1}
                               aria-label={t("missionControl.archiveNamed", { title: item.title })}
                               onClick={() => onCompleteSession(item.session.key)}
                               className="icon-action inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
@@ -1353,6 +1589,7 @@ function SessionRows({
                         <HoverHint content={item.pinned ? t("chat.unpin") : t("chat.pin")} side="top">
                           <button
                             type="button"
+                            tabIndex={-1}
                             aria-label={item.pinned ? t("chat.unpin") : t("chat.pin")}
                             onClick={() => onTogglePin(item.session.key)}
                             className="icon-action inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
@@ -1364,6 +1601,7 @@ function SessionRows({
                           <HoverHint content={t("missionControl.removeFromGroup")} side="top">
                             <button
                               type="button"
+                              tabIndex={-1}
                               aria-label={t("missionControl.removeFromGroupNamed", { title: item.title })}
                               onClick={() => onDetachPaneFromTab(item.workbenchTabKey!, item.session.key)}
                               className="icon-action inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
@@ -1377,6 +1615,7 @@ function SessionRows({
                               <DropdownMenuTrigger asChild>
                                 <button
                                   type="button"
+                                  tabIndex={-1}
                                   aria-label={t("missionControl.groupNamed", { title: item.title })}
                                   className="icon-action relative inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
                                 >
@@ -1415,7 +1654,13 @@ function SessionRows({
                             <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
                           </button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-40">
+                        <DropdownMenuContent
+                          align="end"
+                          className="w-44"
+                        >
+                          <DropdownMenuItem onSelect={() => onToggleSelect(item.session.key)}>
+                            {isSelected ? t("missionControl.deselect") : t("missionControl.select")}
+                          </DropdownMenuItem>
                           {nativeSession ? (
                             <DropdownMenuItem onSelect={() => onBeginRename(item)}>
                               {t("chat.rename")}
@@ -1424,10 +1669,32 @@ function SessionRows({
                           <DropdownMenuItem onSelect={() => onTogglePin(item.session.key)}>
                             {item.pinned ? t("chat.unpin") : t("chat.pin")}
                           </DropdownMenuItem>
+                          {item.workbenchTabKey && onDetachPaneFromTab ? (
+                            <DropdownMenuItem onSelect={() => onDetachPaneFromTab(item.workbenchTabKey!, item.session.key)}>
+                              {t("missionControl.removeFromGroup")}
+                            </DropdownMenuItem>
+                          ) : null}
                           {nativeSession && onCreateTab && !item.workbenchTabKey ? (
                             <DropdownMenuItem onSelect={() => onCreateTab(item.session.key)}>
                               {t("workbench.openInSplit", { defaultValue: "Open in split" })}
                             </DropdownMenuItem>
+                          ) : null}
+                          {nativeSession && !item.workbenchTabKey && joinableGroups.length > 0 && onAttachPaneToTab ? (
+                            <DropdownMenuSub>
+                              <DropdownMenuSubTrigger>
+                                {t("missionControl.addToGroup")}
+                              </DropdownMenuSubTrigger>
+                              <DropdownMenuSubContent className="w-48">
+                                {joinableGroups.map((group) => (
+                                  <DropdownMenuItem
+                                    key={group.tabKey}
+                                    onSelect={() => onAttachPaneToTab(group.tabKey, item.session.key)}
+                                  >
+                                    <span className="min-w-0 flex-1 truncate">{group.title}</span>
+                                  </DropdownMenuItem>
+                                ))}
+                              </DropdownMenuSubContent>
+                            </DropdownMenuSub>
                           ) : null}
                           {canArchive ? (
                             <DropdownMenuItem onSelect={() => onCompleteSession(item.session.key)}>

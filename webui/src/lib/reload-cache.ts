@@ -7,12 +7,10 @@ type Slot = "activeSessions" | "thread";
 
 export function gatewayScope(wsUrl: string, gatewayId?: string) {
   const url = new URL(wsUrl, window.location.href);
-  // Loopback proxies rotate their private socket path independently of the gateway.
   if (gatewayId && url.pathname.startsWith("/remote-session/")) return `remote:${gatewayId}`;
   return `${url.protocol}//${url.host}${url.pathname}`;
 }
 
-/** Created after authenticated bootstrap. Retired clients cannot overwrite a successor's slots. */
 export class ReloadCache {
   private readonly prefix: string;
   private active = true;
@@ -70,7 +68,6 @@ export function readReloadSessions(cache: ReloadCache): ChatSummary[] {
       title: typeof row.title === "string" ? row.title : undefined,
       createdAt: typeof row.createdAt === "string" ? row.createdAt : null,
       updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : null,
-      conversationActivityMs: typeof row.conversationActivityMs === "number" ? row.conversationActivityMs : null,
       ...(typeof row.modelPreset === "string" ? { modelPreset: row.modelPreset } : {}),
       ...(typeof row.runStartedAt === "number" ? { runStartedAt: row.runStartedAt } : {}),
       ...(workspaceScope ? { workspaceScope } : {}),

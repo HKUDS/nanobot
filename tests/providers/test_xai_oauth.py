@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import queue
+import socketserver
 import threading
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -35,8 +36,17 @@ def _use_temp_credentials(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.setattr(xai_oauth, "get_data_dir", lambda: tmp_path)
 
 
+@pytest.fixture(autouse=True)
+def _fast_http_server_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
+    orig_serve_forever = socketserver.BaseServer.serve_forever
+
+    def fast_serve_forever(self, poll_interval: float = 0.5) -> None:
+        return orig_serve_forever(self, poll_interval=min(poll_interval, 0.01))
+
+    monkeypatch.setattr(socketserver.BaseServer, "serve_forever", fast_serve_forever)
+
+
 def test_oauth_url_endpoint_validation_and_callback_server() -> None:
-    # PKCE and frozen authorize URL scope contract
     verifier, challenge = _generate_pkce()
     url = _build_authorize_url(
         "https://auth.x.ai/oauth2/authorize",
@@ -59,7 +69,6 @@ def test_oauth_url_endpoint_validation_and_callback_server() -> None:
         "referrer": ["nanobot"],
     }
 
-    # Discovery endpoint validation rejects unsafe schemes, hosts, ports, and userinfo
     unsafe_endpoints = [
         "http://auth.x.ai/oauth2/token",
         "https://evil.example/oauth2/token",
@@ -71,7 +80,6 @@ def test_oauth_url_endpoint_validation_and_callback_server() -> None:
         with pytest.raises(XAIOAuthError, match="unsafe token endpoint"):
             _validate_xai_endpoint(endpoint, "token")
 
-    # Loopback callback server validates state, allows accounts origin, and hides code
     results: queue.Queue[_CallbackResult] = queue.Queue(maxsize=1)
     server = _make_callback_server("expected-state", results)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -99,7 +107,6 @@ def test_oauth_login_loopback_and_remote_code_flows(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
 ) -> None:
-    # Case 1: local browser loopback login persists credentials in auth/xai.json
     loopback_dir = tmp_path / "loopback"
     loopback_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -154,7 +161,6 @@ def test_oauth_login_loopback_and_remote_code_flows(
         assert saved["refresh"] == "refresh-secret"
         assert get_xai_oauth_login_status() == token
 
-    # Case 2: pending login accepts authorization code from a remote browser
     remote_dir = tmp_path / "remote"
     remote_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -236,7 +242,6 @@ def test_oauth_token_refresh_missing_credentials_and_logout_races(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
 ) -> None:
-    # Case 1: missing credentials yields actionable login command
     missing_dir = tmp_path / "missing"
     missing_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -244,7 +249,6 @@ def test_oauth_token_refresh_missing_credentials_and_logout_races(
         with pytest.raises(XAIOAuthError, match="nanobot provider login xai-grok"):
             get_xai_oauth_token()
 
-    # Case 2: expired token refreshes once via proxy and persists rotated refresh token
     refresh_dir = tmp_path / "refresh"
     refresh_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -275,7 +279,6 @@ def test_oauth_token_refresh_missing_credentials_and_logout_races(
         assert calls == [(expired, "http://127.0.0.1:7890")]
         assert get_xai_oauth_login_status() == refreshed
 
-    # Case 3: logout waits for inflight refresh and removes the rotated token
     inflight_dir = tmp_path / "inflight_logout"
     inflight_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -332,7 +335,6 @@ def test_oauth_token_refresh_missing_credentials_and_logout_races(
         assert logout_results == [True]
         assert not get_xai_oauth_storage_path().exists()
 
-    # Case 4: refresh does not restore credentials removed after its initial read
     raced_dir = tmp_path / "raced_refresh"
     raced_dir.mkdir()
     with monkeypatch.context() as mp:

@@ -3,6 +3,7 @@ import type { CliAppInfo, ToolProgressEvent, UIMessage } from "@/lib/types";
 import { isReasoningOnlyAssistant } from "@/lib/activity-timeline";
 import { canonicalToolTrace, formatToolCallTrace } from "@/lib/tool-traces";
 
+import { clockSleepSeconds, isClockInterrupted } from "./clock-activity-model";
 import {
   execEventCommand,
   isExecSessionError,
@@ -50,19 +51,10 @@ export interface TrajectoryBranchEdge {
   id: string;
   lane: number;
   color: BranchColorToken;
-  /**
-   * "async" = long-lived background exec/subagent branch;
-   * "parallel" = simultaneous tool-call batch strand;
-   * "sync-to-branch" = main agent messaging/syncing into an active subagent branch (main -> branch merge).
-   */
   kind: "async" | "parallel" | "sync-to-branch";
-  /** Row index where this branch's commit node sits (-1 if inherited from an earlier segment). */
   fromRow: number;
-  /** For parallel batches: first row of the batch where all strands fork together from the trunk. */
   forkAtRow?: number;
-  /** Row index where this branch merges back into lane 0 (null if still running/open). */
   toRow: number | null;
-  /** For parallel batches: last row of the batch where settled strands converge back into the trunk. */
   joinAfterRow?: number;
   outcome: "merged" | "open" | "error" | "stopped";
 }
@@ -75,6 +67,7 @@ type TrajectoryRowPayload =
   | { type: "web-search"; run: WebSearchRunModel }
   | { type: "exec-session"; event: ToolProgressEvent; commandOverride?: string }
   | { type: "exec-session-checks"; events: ToolProgressEvent[] }
+  | { type: "clock"; event?: ToolProgressEvent; status: GenericToolStatus; error?: string }
   | { type: "trace-line"; line: string; status: GenericToolStatus; error?: string; result?: unknown }
   | { type: "catalog-cli"; name: string; args: string[]; json: boolean; status: GenericToolStatus; app?: CliAppInfo }
   | { type: "catalog-mcp"; toolName: string; args: unknown; status: GenericToolStatus };
@@ -83,14 +76,11 @@ export interface TrajectoryRow {
   id: string;
   index: number;
   kind: TrajectoryNodeKind;
-  /** 0 = main agent context trunk; >= 1 = parallel/async side branch lane. */
   lane: number;
   branchColor?: BranchColorToken;
   status: "running" | "done" | "error" | "stopped";
   mergeColor?: BranchColorToken;
-  /** Subagent label for binding interactive subagent task snapshots to branch rows. */
   subagentLabel?: string;
-  /** Optional subagent task ID for exact lookup when available. */
   subagentTaskId?: string;
   payload: TrajectoryRowPayload;
 }
@@ -119,22 +109,16 @@ const SESSION_CHECK_FOLD_THRESHOLD = 5;
 interface RawStep {
   id: string;
   kind: TrajectoryNodeKind;
-  status: "running" | "done" | "error";
-  /** Shared parallel batch ID from Python execution.py (or simultaneous live start events). */
+  status: "running" | "done" | "error" | "stopped";
   batchId?: string;
-  /** For async exec start: session_id spawned. */
   spawnsSessionId?: string;
   spawnCommand?: string;
-  /** For exec_session passive follow-up: session_id observed. */
   followsSessionId?: string;
-  /** Whether this exec_session is a terminal observation (exited / error / timeout). */
   closesSession?: boolean;
-  /** For subagent create/send/check/cancel pairing and read_session merges. */
   spawnsSubagentKey?: string;
   waitsForSubagent?: boolean;
   subagentTaskId?: string;
   candidateSubagentTaskId?: string;
-  /** True when read_session observed an active (queued/running/stopping) subagent and must not close its branch. */
   subagentCheckOnly?: boolean;
   sendsSubagentKey?: string;
   closesSubagentKey?: string;
@@ -226,7 +210,6 @@ function extractRawSteps(
     const webSearchByLine = webSearchRunsByTraceLine(events);
     const renderedWebKeys = new Set<string>();
 
-    // Single pass: index states by line and deduplicate structured tool events
     type TraceItem = { line: string; event?: ToolProgressEvent };
     const stateByLine = new Map<string, { status: GenericToolStatus; error?: string; result?: unknown; event?: ToolProgressEvent }>();
     const entries: TraceItem[] = [];
@@ -294,7 +277,6 @@ function extractRawSteps(
       }
     }
 
-    // Parallel batch membership directly from gateway execution.py batch_id
     const explicitBatchCounts = new Map<string, number>();
     for (const entry of entries) {
       const bId = entry.event?.batch_id;
@@ -309,7 +291,6 @@ function extractRawSteps(
       if (bId) effectiveBatchCounts.set(bId, (effectiveBatchCounts.get(bId) ?? 0) + 1);
     }
 
-    // Fold long runs of passive exec_session running checks
     let genericBuf: GenericToolRunItem[] = [];
     let genericBufBatchId: string | undefined;
     let genericBufFirstId: string | undefined;
@@ -431,7 +412,6 @@ function extractRawSteps(
       const isLastEntry = msgActive && idx === entries.length - 1;
       const entryBatchId = entryBatchIds[idx];
 
-      // Passive running check folding for exec_session
       const passiveId = event ? passiveRunningCheckSessionId(event) : undefined;
       if (passiveId) {
         let end = idx + 1;
@@ -456,7 +436,6 @@ function extractRawSteps(
         }
       }
 
-      // exec_session row
       if ((event && toolEventName(event) === "exec_session") || /^exec_session\(/.test(trimmed)) {
         flushGeneric(String(idx));
         const sessionEvent: ToolProgressEvent = event ?? {
@@ -480,7 +459,6 @@ function extractRawSteps(
         continue;
       }
 
-      // web_search run
       const wsRun = webSearchByLine.get(traceKey);
       if (wsRun) {
         flushGeneric(String(idx));
@@ -496,8 +474,26 @@ function extractRawSteps(
         continue;
       }
 
-      // CLI / MCP catalog tools
       const evName = event ? toolEventName(event) : (trimmed.split("(", 1)[0] ?? "");
+      if (evName.toLowerCase() === "clock") {
+        flushGeneric(String(idx));
+        const st = event ? phaseStatus(event.phase) : (isLastEntry ? "running" : "done");
+        const status: GenericToolStatus = st === "running" && !msgActive ? "done" : st;
+        steps.push({
+          id: `${message.id}:clock:${event?.call_id ?? idx}`,
+          kind: clockSleepSeconds(event) > 0 ? "tool" : "inspect",
+          status: status === "done" && isClockInterrupted(event) ? "stopped" : status,
+          ...(entryBatchId ? { batchId: entryBatchId } : {}),
+          payload: {
+            type: "clock",
+            event,
+            status,
+            error: status === "error" ? toolProgressError(event?.error) : undefined,
+          },
+        });
+        idx += 1;
+        continue;
+      }
       if (CLI_RUN_TOOL_NAMES.has(evName)) {
         flushGeneric(String(idx));
         const rawArgs = event ? parseToolEventArgs(event) : parseInlineTraceArgs(trimmed, "cli");
@@ -543,7 +539,6 @@ function extractRawSteps(
         continue;
       }
 
-      // Generic tool (read_file, list_dir, rg, glob, spawn, subagent, etc.)
       const genericTrace = parseGenericToolTrace(line);
       if (genericTrace) {
         const eventStatus = event ? phaseStatus(event.phase) : undefined;
@@ -561,8 +556,6 @@ function extractRawSteps(
           error: state?.error,
         };
         const prev = genericBuf[genericBuf.length - 1];
-        // Never group subagent create/check, subagent read_session merges, cross-batch items,
-        // or small parallel batches (2..4 calls) so simultaneous tool calls visibly fan out onto separate strands.
         const isSubagentReadNode = (name: string | undefined, ev: typeof event, raw: string | undefined) => {
           const key = name === "read_session" ? readSessionKeyArg(ev, raw ?? "") : undefined;
           return Boolean(key && (key.startsWith("subagent:") || key.startsWith("websocket:")));
@@ -596,7 +589,6 @@ function extractRawSteps(
         continue;
       }
 
-      // Shell exec or other trace line
       flushGeneric(String(idx));
       const eventStatus = event ? phaseStatus(event.phase) : undefined;
       const state = eventStatus
@@ -641,7 +633,6 @@ function extractRawSteps(
       });
     }
 
-    // File edits belong as first-class commit nodes on the trunk
     for (const edit of fileEdits) {
       steps.push({
         id: `${message.id}:edit:${edit.key}`,
@@ -655,15 +646,6 @@ function extractRawSteps(
   return steps;
 }
 
-/**
- * Turn linear activity steps into a Git-like trajectory graph:
- * - Sequential single-step async commands (exec immediately followed by its own exec_session)
- *   are squashed into one clean commit on lane 0 (zero noise!).
- * - Overlapping async commands (exec spawns a session, other work happens, then exec_session merges back)
- *   fork cleanly onto a side lane (lane 1, lane 2...) and merge back into lane 0 when resolved!
- * - Subagent spawns fork onto a side lane and merge back into lane 0 when checked/completed!
- * - Open/unfinished async waits or stopped turns keep clear open/capped branch geometry.
- */
 export function buildTrajectoryGraph(
   messages: UIMessage[],
   fileEditsByMessage: Map<string, FileEditSummary[]>,
@@ -674,8 +656,6 @@ export function buildTrajectoryGraph(
 ): TrajectoryGraph {
   const raw = extractRawSteps(messages, fileEditsByMessage, active, cliAppsByName, knownSubagentTaskIds);
 
-  // Step 1: Squash immediately adjacent exec -> passive exec_session for the SAME session_id
-  // when nothing else happens in between (no needless 1-row branch bump!).
   const lastSessionFollowup = new Map<string, number>();
   raw.forEach((step, idx) => {
     if (step.followsSessionId) lastSessionFollowup.set(step.followsSessionId, idx);
@@ -706,8 +686,6 @@ export function buildTrajectoryGraph(
     squashed.push(current);
   }
 
-  // Step 2: Identify real overlapping branches (async exec_session with intervening steps, or subagent forks)
-  // Pre-scan which spawned sessions actually have a follow-up later in this cluster.
   const followupIndicesBySession = new Map<string, number[]>();
   const followupIndicesBySubagent = new Map<string, number[]>();
   squashed.forEach((step, idx) => {
@@ -724,7 +702,6 @@ export function buildTrajectoryGraph(
     }
   });
 
-  // Track active side lanes (lane >= 1)
   interface ActiveBranch {
     key: string;
     lane: number;
@@ -752,11 +729,6 @@ export function buildTrajectoryGraph(
     return { lane, color };
   };
 
-  /**
-   * Allocate a lane for a cross-turn inherited branch (fromRow: -1) that extends from topY
-   * down to the merge row. Never reuse any lane already drawn above this row so incoming
-   * dashed branches never collide with earlier solid branches or stack on top of each other.
-   */
   const allocInheritedLane = (keepOpen = false): { lane: number; color: BranchColorToken } => {
     let lane = 1;
     while (everUsedLanes.has(lane) || usedLanes.has(lane)) lane += 1;
@@ -869,7 +841,6 @@ export function buildTrajectoryGraph(
   for (let i = 0; i < squashed.length; i += 1) {
     const step = squashed[i];
 
-    // Skip intermediate passive running-check rows for an already-tracked branch if a later terminal row exists
     if (step.followsSessionId && !step.closesSession) {
       const followups = followupIndicesBySession.get(step.followsSessionId) ?? [];
       const hasLater = followups.some((pos) => pos > i);
@@ -878,8 +849,6 @@ export function buildTrajectoryGraph(
       }
     }
 
-    // Case 0: Simultaneous Parallel Tool Call Batch (asyncio.gather batch_id)
-    // Fans out from a single fork point on the trunk and converges back after the batch!
     if (
       step.batchId
       && !step.spawnsSessionId
@@ -909,7 +878,6 @@ export function buildTrajectoryGraph(
 
     const rowIndex = rows.length;
 
-    // Case 1: Async exec spawns a session that overlaps with later steps (or stays open at tail)
     if (step.spawnsSessionId) {
       const followups = followupIndicesBySession.get(step.spawnsSessionId) ?? [];
       const overlaps = followups.length > 0 || active || outcome === "stopped";
@@ -938,9 +906,7 @@ export function buildTrajectoryGraph(
       }
     }
 
-    // Case 2: Subagent fork branches out onto a side lane
     if (step.spawnsSubagentKey) {
-      // Blocking subagent(create, wait=true) merges directly back into Lane 0 once settled.
       if (step.waitsForSubagent) {
         let end = i + 1;
         while (
@@ -983,7 +949,6 @@ export function buildTrajectoryGraph(
       continue;
     }
 
-    // Case 2b: Main agent sends a message into an active subagent branch (main -> branch merge!)
     if (step.sendsSubagentKey) {
       const match = findSubagentBranch(step.sendsSubagentKey);
       if (match) {
@@ -1013,7 +978,6 @@ export function buildTrajectoryGraph(
       }
     }
 
-    // Case 2c: Main agent cancels an active subagent branch -> terminates branch with stopped cap
     if (step.cancelsSubagentKey) {
       const match = findSubagentBranch(step.cancelsSubagentKey, step.subagentTaskId);
       if (match) {
@@ -1043,7 +1007,6 @@ export function buildTrajectoryGraph(
       }
     }
 
-    // Case 3: exec_session resolves / merges an active session branch back into Lane 0!
     if (step.followsSessionId) {
       const branch = activeBranches.get(`session:${step.followsSessionId}`);
       if (branch) {
@@ -1080,7 +1043,6 @@ export function buildTrajectoryGraph(
           });
           continue;
         }
-        // Still running on that open branch
         rows.push({
           id: step.id,
           index: rowIndex,
@@ -1094,7 +1056,6 @@ export function buildTrajectoryGraph(
         });
         continue;
       }
-      // Orphan exec_session from an earlier segment (e.g. live waiting across assistant commentary)
       if (step.kind === "command-wait" && step.status === "running") {
         const { lane, color } = allocLane();
         maxLane = Math.max(maxLane, lane);
@@ -1102,7 +1063,7 @@ export function buildTrajectoryGraph(
           key: `orphan:${step.id}`,
           lane,
           color,
-          fromRow: -1, // inherited from earlier segment
+          fromRow: -1,
           kind: "session",
         });
         statsCommands += 1;
@@ -1119,7 +1080,6 @@ export function buildTrajectoryGraph(
       }
     }
 
-    // Case 4: Subagent check / read_session merge back to Lane 0
     if (step.closesSubagentKey || step.candidateSubagentTaskId) {
       const targetTaskId = step.subagentTaskId ?? step.candidateSubagentTaskId;
       const followupKey = targetTaskId ?? step.closesSubagentKey;
@@ -1134,7 +1094,6 @@ export function buildTrajectoryGraph(
         );
       if (match) {
         if (step.subagentCheckOnly) {
-          // Intermediate running poll while a later read_session exists: elide like passive exec_session polls.
           if (hasLaterFollowup) continue;
           rows.push({
             id: step.id,
@@ -1188,7 +1147,6 @@ export function buildTrajectoryGraph(
           || mergedSubagentIds.has(`subagent:${step.closesSubagentKey}`),
         );
         if (alreadyMerged) {
-          // Re-reading a subagent already merged earlier in this turn stays a clean Lane 0 step.
           rows.push({
             id: step.id,
             index: rowIndex,
@@ -1228,7 +1186,6 @@ export function buildTrajectoryGraph(
           });
           continue;
         }
-        // Unmatched subagent check / read_session (from an earlier turn): render distinct inherited incoming branch.
         const { lane, color } = allocInheritedLane(false);
         maxLane = Math.max(maxLane, lane);
         if (targetTaskId) mergedSubagentIds.add(targetTaskId);
@@ -1258,7 +1215,6 @@ export function buildTrajectoryGraph(
       }
     }
 
-    // Standard commit on Lane 0 (Main Agent Context Trunk)
     if (step.kind === "command" || step.kind === "command-merge" || step.kind === "command-wait") statsCommands += 1;
     else if (step.kind === "inspect" || step.kind === "web-search") statsInspects += 1;
     else if (step.kind === "tool") statsOther += 1;
@@ -1273,7 +1229,6 @@ export function buildTrajectoryGraph(
     });
   }
 
-  // Close any still-open branches at the tail (either live/running or stopped/abandoned!)
   for (const branch of activeBranches.values()) {
     const isStoppedBranch = !active && outcome === "stopped";
     if (isStoppedBranch && branch.fromRow >= 0 && rows[branch.fromRow]) {
@@ -1326,10 +1281,6 @@ export function buildTrajectoryGraph(
   };
 }
 
-/**
- * Derive an informative live activity verb (e.g. "读取中", "运行命令中", "并行执行中", "调用 Linear 中")
- * from the active trajectory graph instead of a generic "处理中".
- */
 export function describeLiveTrajectoryActivity(
   graph: TrajectoryGraph,
   mcpPresetsByName: Map<string, McpServer>,
@@ -1361,6 +1312,11 @@ export function describeLiveTrajectoryActivity(
   if (focus.kind === "web-search") return t("message.activityLive.webSearch", { defaultValue: "Searching web" });
   if (focus.kind === "subagent-fork" || focus.kind === "subagent-send" || focus.kind === "subagent-wait" || focus.kind === "subagent-merge") {
     return t("message.activityLive.subagent", { defaultValue: "Running subtask" });
+  }
+  if (focus.payload.type === "clock") {
+    return clockSleepSeconds(focus.payload.event) > 0
+      ? t("message.activityLive.waiting", { defaultValue: "Waiting" })
+      : t("message.agentActivity.checkingCurrentTime", { defaultValue: "Checking time" });
   }
   if (focus.payload.type === "catalog-mcp") {
     const { displayName } = splitMcpToolName(focus.payload.toolName, mcpPresetsByName);

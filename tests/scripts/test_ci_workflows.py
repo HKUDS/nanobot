@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from scripts.ci_impact import PYTHON_TEST_MATRIX
+
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 
 
@@ -20,7 +22,6 @@ def test_release_candidate_and_native_acceptance_contracts():
     native_wf = workflow("native-acceptance.yml")
     native_jobs = native_wf["jobs"]
 
-    # Native consumers receive immutable producer artifact IDs.
     key = "candidate_artifact_id"
     step = "native_input"
     producer = rc_jobs["candidate"]
@@ -34,7 +35,6 @@ def test_release_candidate_and_native_acceptance_contracts():
     assert "name" not in download["with"]
     assert download["with"]["merge-multiple"] == "true"
 
-    # Candidate runs all five native wheels without expanding PR default matrix.
     assert native_jobs["native"]["strategy"]["matrix"]["include"] == "${{ fromJSON(inputs.platforms) }}"
     defaults = json.loads(native_wf["on"]["workflow_call"]["inputs"]["platforms"]["default"])
     assert {item["target"] for item in defaults} == {"linux-x64", "win32-x64"}
@@ -48,7 +48,6 @@ def test_release_candidate_and_native_acceptance_contracts():
         ("macos-15-intel", "darwin-x64", "macosx_13_0_x86_64"),
     }
 
-    # Accepted handoff uses prepared artifact ID and gates on build + native success.
     assert rc_jobs["candidate"]["outputs"]["prepared_artifact_id"] == "${{ steps.prepared.outputs.artifact-id }}"
     verified = rc_jobs["verified"]
     assert set(verified["needs"]) == {"plan", "candidate", "native"}
@@ -60,7 +59,6 @@ def test_release_candidate_and_native_acceptance_contracts():
     assert verified_dl["with"]["merge-multiple"] == "true"
     assert "name" not in verified_dl["with"]
 
-    # Native acceptance shards cover every packaged update scenario exactly once.
     assigned = []
     for name in ("native", "native_updates_1", "native_updates_2", "native_updates_3"):
         job = native_jobs[name]
@@ -80,14 +78,12 @@ def test_ci_concurrency_only_groups_first_pr_attempts_across_revisions():
         "${{ github.event_name == 'pull_request' && github.run_attempt == '1' && 'auto' || github.sha }}"
     )
     assert concurrency["cancel-in-progress"] == "true"
-    # An unconditional gate would keep a superseded run holding the group until it gets a runner.
     assert ci["jobs"]["required"]["if"] == "${{ github.event_name != 'pull_request' || !cancelled() }}"
 
 
 def test_ci_windows_jobs_and_sharding():
     jobs = workflow("ci.yml")["jobs"]
 
-    # Windows installer matrix is an independent required job.
     installer = jobs["windows_installers"]
     assert installer["runs-on"] == "windows-latest"
     assert "native_required" in installer["if"] and "python_required" in installer["if"]
@@ -100,19 +96,24 @@ def test_ci_windows_jobs_and_sharding():
     )
     assert "windows_installers" in jobs["required"]["needs"]
 
-    # Windows gateway stop checks run serially without losing coverage.
     test_job = jobs["test"]
     stop_path = "tests/test_update_stop.py"
-    entries = test_job["strategy"]["matrix"]["include"]
+    assert test_job["strategy"]["matrix"]["include"] == "${{ fromJSON(needs.changes.outputs.python_test_matrix) }}"
+    entries = list(PYTHON_TEST_MATRIX)
     windows = next(item for item in entries if item["os"] == "windows-latest" and not item.get("windows_clients"))
     for item in entries:
-        assert (f"--ignore={stop_path}" in item["pytest_args"].split()) == (item == windows)
+        assert (f"--ignore={stop_path}" in str(item["pytest_args"]).split()) == (item == windows)
     stop_steps = [step for step in test_job["steps"] if stop_path in step.get("run", "").split()]
     assert len(stop_steps) == 1
-    assert stop_steps[0]["if"] == "runner.os == 'Windows' && !matrix.windows_clients"
+    assert stop_steps[0]["if"] == "steps.lane_active.outputs.run == 'true' && runner.os == 'Windows' && !matrix.windows_clients"
     assert "-n" not in stop_steps[0]["run"].split()
 
-    # Windows update jobs and installers are sharded and required.
+    setup_python = next(step for step in test_job["steps"] if step.get("uses") == "actions/setup-python@v5")
+    assert setup_python["if"] == "steps.lane_active.outputs.run == 'true'"
+    upload_timings = next(step for step in test_job["steps"] if step.get("name") == "Upload Python test timings")
+    assert upload_timings["if"] == "always() && steps.lane_active.outputs.run == 'true'"
+    assert upload_timings["with"]["if-no-files-found"] == "ignore"
+
     for job_name, test_file, shard_count in (
         ("windows_installers", "tests/test_install_scripts.py", 3),
         ("windows_update_jobs", "tests/test_update_jobs.py", 2),
@@ -128,7 +129,6 @@ def test_ci_windows_jobs_and_sharding():
 def test_ci_webui_lanes_coverage_and_tia_contracts():
     jobs = workflow("ci.yml")["jobs"]
 
-    # WebUI full suite lanes run in parallel and are all required.
     lanes = {"webui_checks", "webui_unit", "webui_browser"}
     assert any(step.get("run") == "bun run build" for step in jobs["webui_checks"]["steps"])
     assert lanes <= set(jobs["required"]["needs"])
@@ -138,7 +138,6 @@ def test_ci_webui_lanes_coverage_and_tia_contracts():
     assert strategy["fail-fast"] == "false"
     assert strategy["matrix"]["shard"] == ["1", "2", "3", "4"]
 
-    # WebUI coverage runs full suite and retains native reports.
     unit_steps = jobs["webui_unit"]["steps"]
     run = next(step for step in unit_steps if step.get("name") == "Run all unit tests with original coverage thresholds")
     assert run["run"] == (
@@ -150,7 +149,6 @@ def test_ci_webui_lanes_coverage_and_tia_contracts():
     assert "webui/coverage/coverage-summary.json" in upload["with"]["path"].splitlines()
     assert upload["with"]["if-no-files-found"] == "error"
 
-    # TIA workflow exports coverage map on main push and defaults fail-closed.
     changes = jobs["changes"]
     assert changes["outputs"]["python_impact_mode"].endswith("|| 'full' }}")
     for lane_out in (
@@ -162,6 +160,14 @@ def test_ci_webui_lanes_coverage_and_tia_contracts():
         "windows_update_jobs_required",
     ):
         assert changes["outputs"][lane_out].endswith("|| 'true' }}")
+    matrix_expr = changes["outputs"]["python_test_matrix"]
+    prefix = "${{ steps.python_impact.outputs.python_test_matrix || '"
+    suffix = "' }}"
+    assert matrix_expr.startswith(prefix) and matrix_expr.endswith(suffix)
+    assert json.loads(matrix_expr.removeprefix(prefix).removesuffix(suffix)) == [
+        dict(entry) for entry in PYTHON_TEST_MATRIX
+    ]
+    assert jobs["test"]["strategy"]["matrix"]["include"] == "${{ fromJSON(needs.changes.outputs.python_test_matrix) }}"
     assert any(
         step.get("name") == "Export Python coverage-context test map"
         and "github.event_name == 'push'" in step.get("if", "")
@@ -183,13 +189,11 @@ def test_ci_pytest_shard_collection_and_partitioning(tmp_path, monkeypatch):
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
 
-    # Windows pytest shards collect each root exactly once.
     roots_dir = tmp_path / "roots"
     roots_dir.mkdir()
     jobs = workflow("ci.yml")["jobs"]
-    windows = [item for item in jobs["test"]["strategy"]["matrix"]["include"] if item["os"] == "windows-latest"]
-    # An ini testpaths root behaves like an explicit CLI argument: --ignore on
-    # the channels root itself doesn't stop pytest from collecting its tests.
+    assert jobs["test"]["strategy"]["matrix"]["include"] == "${{ fromJSON(needs.changes.outputs.python_test_matrix) }}"
+    windows = [item for item in PYTHON_TEST_MATRIX if item["os"] == "windows-latest"]
     (roots_dir / "pytest.ini").write_text("[pytest]\ntestpaths = tests nanobot/channels\n")
     files = {"tests/test_core.py", "tests/webui/test_webui.py", "nanobot/channels/demo/tests/test_demo.py"}
     for file in files:
@@ -198,7 +202,7 @@ def test_ci_pytest_shard_collection_and_partitioning(tmp_path, monkeypatch):
         path.write_text("def test_example(): pass\n")
     collected_files = []
     for item in windows:
-        targets = [arg for arg in item["pytest_args"].split() if "/" in arg]
+        targets = [arg for arg in str(item["pytest_args"]).split() if "/" in arg]
         result = subprocess.run(
             [sys.executable, "-m", "pytest", "--collect-only", "-q", *targets],
             cwd=roots_dir,
@@ -209,7 +213,6 @@ def test_ci_pytest_shard_collection_and_partitioning(tmp_path, monkeypatch):
         collected_files.extend(line.split("::")[0] for line in result.stdout.splitlines() if "::test_example" in line)
     assert sorted(collected_files) == sorted(files)
 
-    # Pytest --shard partitions collected items without loss or duplication.
     shard_dir = tmp_path / "shards"
     shard_dir.mkdir()
     test_file = shard_dir / "test_sample.py"
@@ -235,3 +238,75 @@ def test_ci_pytest_shard_collection_and_partitioning(tmp_path, monkeypatch):
         collected_items.extend(line.split("::")[-1] for line in result.stdout.splitlines() if "::test_case_" in line)
     assert len(collected_items) == 7
     assert set(collected_items) == {f"test_case_{i}" for i in range(7)}
+
+
+def test_docker_upgrade_baseline_tracks_latest_stable_release():
+    repo_root = Path(__file__).resolve().parents[2]
+    ci_text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    docker_steps = workflow("ci.yml")["jobs"]["docker"]["steps"]
+
+    checkout_step = next(
+        step for step in docker_steps
+        if step.get("with", {}).get("path") == ".docker-baseline"
+    )
+    baseline_ref = checkout_step["with"]["ref"]
+    assert re.fullmatch(r"[0-9a-f]{40}", baseline_ref), baseline_ref
+
+    ref_comment_match = re.search(
+        rf"^\s*ref:\s*{re.escape(baseline_ref)}\s*#\s*v(\d+\.\d+\.\d+)\s*$",
+        ci_text,
+        re.MULTILINE,
+    )
+    assert ref_comment_match is not None, "Expected '# vX.Y.Z' comment on .docker-baseline ref"
+    baseline_version = ref_comment_match.group(1)
+
+    build_step = next(
+        step for step in docker_steps
+        if step.get("with", {}).get("tags") == "nanobot:baseline"
+    )
+    for key in ("cache-from", "cache-to"):
+        cache_match = re.search(
+            r"(?:^|,)scope=docker-baseline-v(\d+\.\d+\.\d+)(?:,|$)",
+            build_step["with"][key],
+        )
+        assert cache_match is not None, f"Missing docker-baseline-vX.Y.Z scope in {key}"
+        assert cache_match.group(1) == baseline_version
+
+    smoke_text = (repo_root / "scripts/docker_upgrade_smoke.py").read_text(encoding="utf-8")
+    default_match = re.search(
+        r"""["']--baseline-version["']\s*,\s*default=["'](\d+\.\d+\.\d+)["']""",
+        smoke_text,
+    )
+    assert default_match is not None, "Missing --baseline-version default in scripts/docker_upgrade_smoke.py"
+    assert default_match.group(1) == baseline_version
+
+    try:
+        tag_result = subprocess.run(
+            ["git", "tag", "--list", "v*.*.*"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return
+    if tag_result.returncode != 0:
+        return
+    stable_tags = [
+        (tuple(int(part) for part in match.groups()), tag)
+        for line in tag_result.stdout.splitlines()
+        if (tag := line.strip()) and (match := re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag))
+    ]
+    if not stable_tags:
+        return
+
+    _, latest_tag = max(stable_tags)
+    assert f"v{baseline_version}" == latest_tag
+    rev_result = subprocess.run(
+        ["git", "rev-list", "-n", "1", latest_tag],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert rev_result.stdout.strip() == baseline_ref

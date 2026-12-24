@@ -52,8 +52,9 @@
 
 .user-message-toggle {
   --composer-shadow-color: 240 10% 16%;
-  --user-message-sheet-bg-1: color-mix(in srgb, hsl(var(--secondary)) 72%, hsl(var(--background)));
-  --user-message-sheet-bg-2: color-mix(in srgb, hsl(var(--secondary)) 52%, hsl(var(--background)));
+  --user-message-paper: var(--style-message, hsl(var(--secondary)));
+  --user-message-sheet-bg-1: color-mix(in srgb, var(--user-message-paper) 72%, hsl(var(--background)));
+  --user-message-sheet-bg-2: color-mix(in srgb, var(--user-message-paper) 52%, hsl(var(--background)));
   --user-message-sheet-border-1: hsl(var(--border) / 0.92);
   --user-message-sheet-border-2: hsl(var(--border) / 0.78);
   padding: 0;
@@ -63,20 +64,21 @@
 
 .dark .user-message-toggle {
   --composer-shadow-color: 240 12% 3%;
-  --user-message-sheet-bg-1: hsl(0 0% 23%);
-  --user-message-sheet-bg-2: hsl(0 0% 21%);
   --user-message-sheet-border-1: hsl(0 0% 100% / 0.14);
   --user-message-sheet-border-2: hsl(0 0% 100% / 0.1);
 }
 
-/* Generous invisible fold-edge hit zone without stealing readable text selection. */
+:where(.dark:not([data-theme-style])) .user-message-toggle {
+  --user-message-sheet-bg-1: hsl(0 0% 23%);
+  --user-message-sheet-bg-2: hsl(0 0% 21%);
+}
+
 .user-message-toggle::before {
   content: "";
   position: absolute;
   inset: -0.5rem 0 -0.5rem;
 }
 
-/* Clip above the fold without isolating the upper sheet's shadow from the tab. */
 .user-message-toggle[aria-expanded="false"] {
   clip-path: inset(0 -16px -40px);
 }
@@ -138,18 +140,16 @@
   box-shadow: none;
 }
 
-/* Cast one shadow around the paper and its tab, not across their join. */
 .user-message-toggle[aria-expanded="false"]:not([data-temporary="true"]) {
   filter: drop-shadow(0 2px 3px hsl(var(--composer-shadow-color) / 0.1));
 }
 
-/* With the paper stack hidden, the tab joins the message surface itself. */
 .user-message-toggle[aria-expanded="true"] {
   z-index: 2;
 }
 
 .user-message-toggle[aria-expanded="true"] .user-message-pull-tab {
-  background-color: color-mix(in srgb, hsl(var(--secondary)) 70%, hsl(var(--background)));
+  background-color: var(--style-message, color-mix(in srgb, hsl(var(--secondary)) 70%, hsl(var(--background))));
   border-color: hsl(var(--border) / 0.75);
 }
 
@@ -167,7 +167,6 @@
   color: hsl(var(--foreground) / 0.72);
 }
 
-/* Cover the paper edge even at fractional zoom and mid-transition. */
 .user-message-pull-tab::before {
   content: "";
   position: absolute;
@@ -192,7 +191,6 @@
   white-space: nowrap;
 }
 
-/* Touch / no-hover devices show the concise label directly in the compact pull-tab. */
 @media (hover: none) {
   .user-message-pull-tab {
     padding-inline: 0.625rem 0.5rem;
@@ -205,27 +203,29 @@
   }
 }
 
-/* Tactile hover unfolding tendency on hover-capable devices: stacked sheets fan downward & pull-tab unfurls label. */
 @media (hover: hover) {
   .user-message-toggle:hover .user-message-stack-sheet-first {
     border-color: hsl(var(--foreground) / 0.18);
-    background-color: color-mix(in srgb, hsl(var(--secondary)) 84%, hsl(var(--background)));
     box-shadow: 0 4px 10px -3px hsl(var(--composer-shadow-color) / 0.16);
   }
 
   .user-message-toggle:hover {
     --user-message-sheet-border-2: hsl(var(--foreground) / 0.16);
-    --user-message-sheet-bg-2: color-mix(in srgb, hsl(var(--secondary)) 68%, hsl(var(--background)));
+    --user-message-sheet-bg-1: color-mix(in srgb, var(--user-message-paper) 84%, hsl(var(--background)));
+    --user-message-sheet-bg-2: color-mix(in srgb, var(--user-message-paper) 68%, hsl(var(--background)));
   }
 
   .dark .user-message-toggle:hover .user-message-stack-sheet-first {
     border-color: hsl(0 0% 100% / 0.22);
-    background-color: hsl(0 0% 25.5%);
     box-shadow: 0 4px 12px -3px rgb(0 0 0 / 0.45);
   }
 
   .dark .user-message-toggle:hover {
     --user-message-sheet-border-2: hsl(0 0% 100% / 0.18);
+  }
+
+  :where(.dark:not([data-theme-style])) .user-message-toggle:hover {
+    --user-message-sheet-bg-1: hsl(0 0% 25.5%);
     --user-message-sheet-bg-2: hsl(0 0% 23.5%);
   }
 
@@ -270,7 +270,6 @@
   }
 }
 
-/* Keyboard focus mirrors the reveal cleanly without gating on pointer hover. */
 :where(:root:not([data-focus-modality="pointer"])) .user-message-toggle:focus-visible .user-message-pull-tab {
   padding-inline: 0.625rem 0.5rem;
   color: hsl(var(--foreground));
@@ -337,6 +336,17 @@ html[data-custom-background] .user-message-toggle:not([data-temporary="true"]) {
 }
 
 .user-message-sending-indicator {
+  position: absolute;
+  top: calc(
+    var(--message-text-inset, 0px) +
+    (var(--text-reading-size, 0.9375rem) * var(--reading-line-height, 1.65) - var(--message-block-control-size, 1.75rem)) / 2
+  );
+  right: calc(100% + 0.25rem);
+  display: inline-flex;
+  width: var(--message-block-action-width, 1.75rem);
+  height: var(--message-block-control-size, 1.75rem);
+  align-items: center;
+  justify-content: center;
   opacity: 0;
   animation: pending-edge-fade-in 180ms ease-out 180ms forwards;
 }

@@ -1,5 +1,3 @@
-"""Named-home launch selectors, independent of config contents and live PID state."""
-
 import json
 from pathlib import Path
 from typing import cast
@@ -10,7 +8,7 @@ _BINDING = "gateway-selectors.json"
 
 
 class HomeSelectorMismatchError(ValueError):
-    """Another launch owns the selected home."""
+    pass
 
 
 def require_home_selectors(
@@ -24,7 +22,6 @@ def require_home_selectors(
 def resolve_home_selectors(
     home: Path | None, config: str | None, workspace: str | None, *, live: tuple[str | None, str | None] | None = None,
 ) -> tuple[str | None, str | None]:
-    """Overlay each launch flag on this home's last ready gateway; leave legacy selectors alone."""
     if home is None:
         return config, workspace
 
@@ -64,7 +61,6 @@ def _read_binding(path: Path, reset: str) -> tuple[str | None, str | None]:
 
 
 def remember_home_selectors(home: Path, config: Path, workspace: str | None) -> None:
-    """Publish the ready owner's resolved selectors, never its config or runtime settings."""
     path = home / _BINDING
     custom_config = str(config) if config != home / "config.json" else None
     if custom_config is not None or workspace is not None or path.exists():

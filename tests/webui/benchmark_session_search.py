@@ -1,13 +1,8 @@
-"""Non-CI endpoint benchmark: python -m pytest -qs tests/webui/benchmark_session_search.py
-
-Cold = empty gateway body cache, not a flushed OS page cache. Includes auth, scoping,
-SQL, Python search, and JSON encoding; excludes network time and fixture construction.
-"""
-
 from statistics import median
 from time import perf_counter
 
 import pytest
+from agent.session_helpers import append_session_history
 from webui.test_session_search import search_api  # noqa: F401
 
 from nanobot.webui.history import fact_from_record
@@ -29,7 +24,7 @@ async def test_session_search_latency(search_api, turns):  # noqa: F811
                          {'event': 'message', 'kind': 'tool_hint', 'text': 'trace-only ' * 100},
                          {'event': 'stream_end', 'text': f'Here is the resulting explanation for question {i} in project {n}.'},
                          {'event': 'turn_end'}])
-        manager.append_history('websocket:' + chat_id, [fact_from_record(row) for row in rows])
+        append_session_history(manager, 'websocket:' + chat_id, [fact_from_record(row) for row in rows])
 
     async def measure(query, expected):
         start = perf_counter()

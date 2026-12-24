@@ -43,8 +43,6 @@ SCENARIOS = ("upgrade", "upgrade-again", "skipped-preview", "import-failure", "r
              "backup-failure", "worker-exit", "metadata-loss", "restore-interruption")
 TWO_JOURNEY_SCENARIOS = {"upgrade-again", "import-failure", "restart-failure", "backup-failure",
                          "metadata-loss", "restore-interruption"}
-# Each lane retains the existing per-command deadlines and cleanup. This outer
-# bound also covers a stuck controller; it is not permission to leave it running.
 LANE_TIMEOUT = 30 * 60
 PREFLIGHT_MODULES = {"update_handoff.py", "update_worker.py", "update_plan.py", "update_stop.py",
                      "update_profiles.py", "release_feed.py", "installation_lock.py", "data_access.py"}
@@ -67,7 +65,6 @@ def write(path: Path, value) -> None:
 
 
 def phase_failure(root: Path, phase: str, error: Exception) -> None:
-    """Export a failed probe location, not exception values or private journals."""
     lines = []
     traceback = error.__traceback__
     while traceback is not None:
@@ -75,8 +72,6 @@ def phase_failure(root: Path, phase: str, error: Exception) -> None:
             lines.append(traceback.tb_lineno)
         traceback = traceback.tb_next
     record = {"phase": phase, "error_type": type(error).__name__, "probe_lines": lines}
-    # Read with stdlib only: the target package can be deliberately unimportable.
-    # Messages, commands, paths, identifiers and arbitrary phase values stay local.
     with suppress(OSError, ValueError, KeyError, TypeError):
         directory = Path(read(root / "launch.json")["directory"])
         status = read(directory / "status.json")
@@ -102,8 +97,6 @@ def phase_failure(root: Path, phase: str, error: Exception) -> None:
 
 
 class Timings:
-    """Separate, incrementally persisted evidence; never include commands or logs."""
-
     def __init__(self, output: Path):
         self.output = output
         self.records: list[dict] = []
@@ -125,8 +118,6 @@ class Timings:
             print(f"TIMING {label}: {record['seconds']:.3f}s ({record['status']})", flush=True)
 
     def checkpoint(self) -> None:
-        # Each controller owns its file. The parent imports only settled lane
-        # checkpoints, never raw logs or concurrent writes to a shared report.
         temporary = self.output.with_suffix(".tmp")
         write(temporary, {"schema_version": 1, "clock": "perf_counter", "timings": self.records})
         temporary.replace(self.output)
@@ -169,7 +160,6 @@ def _source_digests(source: Path) -> dict[str, tuple[str, int]]:
 
 
 def _copy_raw_zip_entry(raw_in, archive: ZipFile, item: ZipInfo, target_name: str) -> None:
-    """Copy an unmodified ZIP entry without decompressing and re-deflating large binaries."""
     raw_in.seek(item.header_offset)
     local_header = raw_in.read(30)
     signature, _, _, _, _, _, _, _, _, name_len, extra_len = struct.unpack("<4sHHHHHLLLHH", local_header)
@@ -202,7 +192,6 @@ def _copy_raw_zip_entry(raw_in, archive: ZipFile, item: ZipInfo, target_name: st
 
 def fixture_wheel(source: Path, output: Path, version: str, *, feed: Path | None = None,
                   scenario: str = "upgrade") -> Path:
-    """Private instrumentation only; never overwrite or relabel the supplied target."""
     from packaging.utils import parse_wheel_filename
 
     _, previous, _, _ = parse_wheel_filename(source.name)
@@ -229,10 +218,6 @@ def fixture_wheel(source: Path, output: Path, version: str, *, feed: Path | None
     metadata = replacement + "METADATA"
     modified[metadata] = replace_once(loaded[metadata], f"Version: {previous}\n".encode(), f"Version: {version}\n".encode())
     if feed is not None:
-        # This existing injectable transport runs in both planner and preflight
-        # processes. It cannot reach external hosts. These private packages are
-        # not approved public releases: signature admission is exercised by the
-        # separate trust tests, not this installation/recovery fixture.
         modified["nanobot/_acceptance_feed.py"] = f'''import json
 from pathlib import Path
 import httpx
@@ -252,11 +237,7 @@ def transport():
             modified["nanobot/release_feed.py"] = replace_once(
                 modified["nanobot/release_feed.py"], b"await self._authorize(target)",
                 b"pass  # Private unsigned acceptance fixture, never a distributable wheel.")
-        # Windows source archives can contain CRLF. Normalize only the private
-        # instrumentation copy; the final target's bytes remain untouched.
         worker = loaded["nanobot/update_worker.py"].replace(b"\r\n", b"\n")
-        # Inject into the first job in this disposable account. The recovered
-        # updater must subsequently install a release without re-injecting it.
         fault = f"__import__('pathlib').Path({str(feed.parent / 'injected-fault')!r})"
         if scenario == "worker-exit":
             needle = b'            env = {key: value for key, value in os.environ.items() if not key.upper().startswith("PIP_")}\n'
@@ -282,8 +263,6 @@ def transport():
                     raise OSError('Injected backup write failure')
 '''.encode() + needle)
         modified["nanobot/update_worker.py"] = worker
-        # Observe an old-runtime preflight refusal without changing its decision,
-        # shutdown, worker or recovery semantics. Never export exception values.
         handoff = loaded["nanobot/update_handoff.py"].replace(b"\r\n", b"\n")
         modified["nanobot/update_handoff.py"] = replace_once(handoff, b"    except Exception:\n", f'''    except Exception as acceptance_error:
         from nanobot.update_worker import read_record, write_record
@@ -300,8 +279,6 @@ def transport():
                             if (value := read_record(path).get('state')) in {sorted(STOP_STATES)!r}],
         }})
 '''.encode())
-        # Diagnose a real idle-admission refusal in the disposable old gateway.
-        # Observe booleans only, after the original guard has already refused.
         stop = loaded.get("nanobot/update_stop.py")
         if stop is not None:
             needle = b"        except (RuntimeBusyError, RuntimeMaintenanceError):\n"
@@ -477,23 +454,49 @@ def history(root: Path, key: str):
     rows = request(root, "/api/sessions")["sessions"]
     assert key in {row["key"] for row in rows}, rows
     response = request(root, "/api/sessions/" + quote(key, safe="") + "/webui-thread")
-    # Revision/ETag and gateway identity must change after restart. Compare the
-    # persisted transcript, not that intentionally volatile response envelope.
     return {name: response[name] for name in ("events", "completed_turn_ids")}
 
 
 def canonical_records(path: Path, tables: tuple[str, ...] = ("sessions", "messages", "checkpoints", "pending_inputs")) -> dict:
-    """Compare logical records, not SQLite's transient WAL/checkpoint layout."""
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         return {table: [list(row) for row in db.execute(f"SELECT * FROM {table} ORDER BY 1, 2")]
                 for table in tables}
 
 
+def assert_preserved_canonical(before: dict, current: dict, workspace: Path, *, restored: bool = False) -> None:
+    source = workspace / "HEARTBEAT.md"
+    if restored or not source.exists():
+        assert current == before, "canonical records changed without a successful import"
+        return
+    from nanobot.cron.service import CronService
+    from nanobot.cron.session_turns import is_bound_cron_job
+
+    cron = CronService(workspace / "cron/jobs.json")
+    assert cron.has_completed_import("heartbeat-to-scheduled-task-v1"), "missing Heartbeat import receipt"
+    imports = [job for job in cron.list_jobs(include_disabled=True)
+               if job.name == "Imported Heartbeat" and job.id.startswith("import-")]
+    assert len(imports) == 1, "upgrade must create exactly one ordinary imported task"
+    job = imports[0]
+    assert is_bound_cron_job(job), "import must be a session-bound scheduled task"
+    assert job.payload.origin_channel == "websocket"
+    assert job.payload.session_key == f"websocket:{job.payload.origin_chat_id}"
+    assert not job.enabled and job.state.next_run_at_ms is None
+    assert job.schedule.kind == "every" and job.schedule.every_ms == 1_800_000
+    assert job.payload.message == source.read_text(encoding="utf-8")
+    assert job.payload.origin_metadata["workspace_scope"]["project_path"] == str(workspace.resolve())
+    old_keys = {row[0] for row in before["sessions"]}
+    if job.payload.session_key in old_keys:
+        assert current == before, "repeat upgrade changed canonical records"
+        return
+    added_keys = {row[0] for row in current["sessions"]} - old_keys
+    assert added_keys == {job.payload.session_key}, "only the imported task may add a topic"
+    preserved = {**current, "sessions": [row for row in current["sessions"] if row[0] in old_keys]}
+    assert preserved == before
+
+
 def canonical_context(root: Path) -> dict:
     context = request(root, "/api/sessions/websocket%3Acanonical-only/context")
-    # Tokenizer availability can alter estimates; stored message content is
-    # checked separately against every canonical SQLite record.
     return {key: value for key, value in context.items() if not key.startswith("estimated_")}
 
 
@@ -545,12 +548,13 @@ def seed_history(root: Path) -> None:
     for key in ("websocket:mixed-history", "websocket:canonical-only"):
         sessions.save(Session(key=key, metadata={"title": "升级前的聊天"},
                               messages=[{"role": "user", "content": "配置和聊天不能丢失"}]))
+    sessions.save(Session(key="websocket:display-only"))
     for chat_id in ("mixed-history", "display-only"):
-        sessions.append_history("websocket:" + chat_id, [
+        sessions._store.append_history("websocket:" + chat_id, [
             HistoryFact(HistoryKind.INPUT, {"text": "配置和聊天不能丢失"}, turn_id="fixture-" + chat_id),
             HistoryFact(HistoryKind.ANSWER, {"text": "独立验收数据"}, turn_id="fixture-" + chat_id),
             HistoryFact(HistoryKind.COMPLETION, turn_id="fixture-" + chat_id),
-        ])
+        ], expected_generation=None)
 
 
 def seed(root: Path) -> None:
@@ -575,7 +579,6 @@ def seed(root: Path) -> None:
     config.network.proxy = "http://127.0.0.1:9"
     config.providers.custom.use_proxy = True
     config.gateway.host, config.gateway.port = "127.0.0.1", free_port()
-    config.gateway.heartbeat.enabled = False
     config.channels.websocket = {"enabled": True, "host": "127.0.0.1", "port": free_port(),
                                  "tokenIssueSecret": secrets.token_urlsafe(32), "websocketRequiresToken": True}
     save_config(config, config_path)
@@ -617,10 +620,11 @@ def snapshot(root: Path) -> None:
     assert "独立验收数据" in json.dumps(display_before, ensure_ascii=False)
     delivery_before = canonical_records(delivery, ("deliveries",))
     assert any(row[1] == "acceptance-run" and row[5] == "pending" for row in delivery_before["deliveries"])
-    # SQLite/WAL bytes may change on shutdown; compare their logical records.
+    files = [config_path, config.workspace_path / "HEARTBEAT.md"]
     write(root / "before.json", {"chat_id": chat_id, "history": before, "mixed": mixed_before,
                                 "display_only": display_before, "canonical_only": context_before,
-                                "files": {str(config_path): digest(config_path)}, "run_id": receipt.run_id,
+                                "files": {str(path): digest(path) for path in files if path.exists()},
+                                "run_id": receipt.run_id,
                                 "database": str(sessions / "sessions.sqlite3"), "delivery": delivery_before,
                                 "canonical": canonical_records(sessions / "sessions.sqlite3")})
 
@@ -649,9 +653,7 @@ def prepare(root: Path) -> None:
         async with ReleaseFeed(state / "feed") as feed:
             return await prepare_job(plan, feed)
     directory = asyncio.run(plan_update())
-    # Capture the production launch, then let the outer, stdlib-only controller
-    # execute it after this process exits. Otherwise Windows DLL locks from the
-    # *test controller* prevent restoring the live venv directory.
+    # Starting the update before this process exits leaves DLLs locked during Windows rollback.
     with patch("nanobot.update_jobs.subprocess.Popen") as spawn:
         start_handoff(directory, once=True)
         command = spawn.call_args.args[0]
@@ -677,7 +679,7 @@ def verify(root: Path) -> dict:
     if not restored:
         assert COMMIT == case["commit"]
         assert digest(Path(case["target_wheel"])) == case["target_sha256"]
-    verify_data(root, expected)
+    verify_data(root, expected, restored=restored)
     if case["scenario"] in {"worker-exit", "metadata-loss"}:
         assert (directory / "fault-fired").exists()
     if case["scenario"] in {"worker-exit", "metadata-loss", "backup-failure"}:
@@ -693,8 +695,7 @@ def verify(root: Path) -> dict:
             "dock_restart_verified": True if _dock_supported(root) else None}
 
 
-def verify_data(root: Path, expected: str) -> None:
-    """Public reads and subsequent writes, shared by inline and owner-driven updates."""
+def verify_data(root: Path, expected: str, *, restored: bool = False) -> None:
     from nanobot.config.loader import load_config, set_config_path
 
     config_path = root / "account/.nanobot/config.json"
@@ -719,7 +720,7 @@ def verify_data(root: Path, expected: str) -> None:
     assert canonical_context(root) == before["canonical_only"]
     database = Path(before["database"])
     canonical = canonical_records(database)
-    assert canonical == before["canonical"]
+    assert_preserved_canonical(before["canonical"], canonical, config.workspace_path, restored=restored)
     delivery = root / "account/.nanobot/delivery/outbox.sqlite3"
     assert canonical_records(delivery, ("deliveries",)) == before["delivery"]
     assert not any(row[0] == "websocket:display-only" for row in canonical["messages"])
@@ -781,8 +782,6 @@ def check_coverage(results: list[dict], scenarios: list[str]) -> None:
 
 
 def stop_controller(process: subprocess.Popen, owner: WindowsJob | None) -> None:
-    # Tree ownership outlives the controller: an exited supervisor can leave an
-    # installer running. Clear that tree before stopping its detached gateways.
     if owner is not None:
         owner.terminate()
     else:
@@ -794,11 +793,8 @@ def stop_controller(process: subprocess.Popen, owner: WindowsJob | None) -> None
 
 
 def cleanup_lane(output: Path, scenarios: list[str]) -> None:
-    """After abnormal controller exit, stop only its explicitly configured gateways."""
     from scripts.verify_installed_release import _wait_for_closed_listeners
 
-    # Use the controller's installed package, not the potentially interrupted
-    # managed venv. Gateway stop validates the recorded process identity itself.
     failed = False
     with (output.parent / "cleanup.log").open("w", encoding="utf-8") as log:
         for scenario in scenarios:
@@ -833,8 +829,6 @@ def run_parallel(args, root: Path, target: Path, version: str, original_hash: st
                 lane.mkdir(mode=0o700)
                 output = lane / "run"
                 env = isolated_environment(lane)
-                # Controller dependencies are shared read-only; do not write
-                # bytecode into their environment from either lane.
                 command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--wheel", str(target),
                            "--commit", args.commit, "--output", str(output), "--workers", "1"]
                 if args.baseline_wheel:
@@ -845,8 +839,6 @@ def run_parallel(args, root: Path, target: Path, version: str, original_hash: st
                     command.append("--dock")
                 for scenario in selected:
                     command.extend(("--scenario", scenario))
-                # No child stdout/stderr is replayed. It can contain credentials,
-                # including assertion messages and dynamically issued API tokens.
                 log = stack.enter_context((lane / "controller.log").open("w", encoding="utf-8"))
                 owner = None
                 flags = 0
@@ -906,7 +898,6 @@ def run_parallel(args, root: Path, target: Path, version: str, original_hash: st
 
 @contextmanager
 def _pip_cache_lock(cache_dir: Path, *, timeout: float = 600.0):
-    """Serialize concurrent pip installs sharing one HTTP/wheel cache."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     lock_path = cache_dir / ".verify-packaged-update.lock"
     with lock_path.open("a+b") as handle:
@@ -930,7 +921,7 @@ def _pip_cache_lock(cache_dir: Path, *, timeout: float = 600.0):
                 if remaining <= 0:
                     raise TimeoutError(f"Timed out waiting for pip cache lock: {lock_path}") from None
                 time.sleep(min(0.05, remaining))
-        yield  # Closing the handle releases the lock on both platforms.
+        yield
 
 
 def run_serial(args, root: Path, target: Path, version: str, original_hash: str,
@@ -956,9 +947,6 @@ def run_serial(args, root: Path, target: Path, version: str, original_hash: str,
         raise ValueError("Baseline must precede the target; select an earlier baseline wheel")
     results = []
     system = isolated_environment(root)
-    # Version-only fixtures share the target's dependency constraints. Real
-    # historical packages must resolve their own dependencies for every case.
-    # No mutable venv or dependency snapshot crosses lanes.
     with timings.measure("venv"):
         subprocess.run([sys.executable, "-I", "-B", "-m", "venv", str(environment)], check=True, env=system, timeout=90)
     if not args.baseline_wheel:
@@ -991,8 +979,6 @@ def run_serial(args, root: Path, target: Path, version: str, original_hash: str,
                     intermediate = Version(version).base_version + ".dev0"
                     if not Version(baseline_version) < Version(intermediate) < Version(version):
                         raise ValueError("Consecutive updates require baseline < target.dev0 < target")
-                    # Faults and the instrumented intermediate get a distinct version:
-                    # never overwrite a previously observed version with healthy bytes.
                     selected = fixture_wheel(target, case_root / "intermediate", intermediate,
                                              feed=feed if scenario == "upgrade-again" else None, scenario=scenario)
                 write(feed, feed_records(selected, args.commit))
@@ -1015,7 +1001,6 @@ def run_serial(args, root: Path, target: Path, version: str, original_hash: str,
                                 "--force-reinstall", str(baseline)], check=True, env=env,
                                timeout=600 if args.baseline_wheel else 120, stdout=subprocess.DEVNULL)
             child = [str(python), "-I", str(Path(__file__).resolve())]
-            # Raw logs stay private to this local evidence root, including on success.
             with (case_root / "acceptance.log").open("w", encoding="utf-8") as log:
                 def journey(number):
                     with timings.measure("prepare", scenario=scenario, journey=number):
@@ -1075,8 +1060,6 @@ def run_serial(args, root: Path, target: Path, version: str, original_hash: str,
 def run(args) -> dict:
     from packaging.utils import parse_wheel_filename
 
-    # The build environment supplies dependencies for metadata construction only.
-    # Product phases run in the separately installed wheel, never this checkout.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from scripts.build_tui_wheels import wheel_files
 
@@ -1093,7 +1076,7 @@ def run(args) -> dict:
     if len(set(scenarios)) != len(scenarios):
         raise ValueError("Select each scenario only once")
     root = args.output.resolve()
-    root.mkdir(mode=0o700)  # Exclusive evidence root. Never use a user's installation.
+    root.mkdir(mode=0o700)
     timings = Timings(root / "packaged-update-timings.json")
     workers = min(args.workers, len(scenarios))
     runner = run_parallel if workers > 1 else run_serial
@@ -1146,8 +1129,6 @@ def main() -> None:
         result = run(args)
         write(args.output / "packaged-update-report.json", result)
     except Exception as error:
-        # Exception values/commands can include temporary credentials. Only the
-        # structured checkpoints and this safe class name may leave the account.
         raise SystemExit(f"Packaged update verification failed ({type(error).__name__}); raw logs remain private") from None
 
 

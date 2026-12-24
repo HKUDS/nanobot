@@ -23,6 +23,7 @@ export { editSourceId } from "./validation"
 export type {
   ApiReauthenticator,
   ChannelFeatureInfo,
+  ChannelSetupField,
   ChannelValidationResult,
   CodexFastMode,
   ConnectionStatus,

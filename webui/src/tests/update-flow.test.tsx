@@ -5,7 +5,8 @@ import * as api from "@/lib/api";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type { ConnectionStatus } from "@/lib/types";
-import { UpdateFlowProvider, useUpdateFlow } from "@/providers/UpdateFlowProvider";
+import { preloadUpdateFlowDialog, UpdateFlowProvider, useUpdateFlow } from "@/providers/UpdateFlowProvider";
+import { VersionCheckProvider, useVersionCheck } from "@/providers/VersionCheckProvider";
 import { ClientProvider } from "@/providers/ClientProvider";
 import { AboutSettings } from "@/components/settings/overview/OverviewSettings";
 import { settingsPayload } from "@/tests/settings-test-utils";
@@ -54,7 +55,10 @@ function resetScenario() {
   vi.mocked(api.executeUpdate).mockResolvedValue({ job: job("checking", "confirmed") });
   vi.mocked(api.checkVersion).mockResolvedValue({ updateAvailable: null });
 }
-beforeEach(resetScenario);
+beforeEach(async () => {
+  await preloadUpdateFlowDialog();
+  resetScenario();
+});
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.useRealTimers(); });
 
 describe("Real update consent and recovery", () => {
@@ -71,7 +75,6 @@ describe("Real update consent and recovery", () => {
     expect(api.prepareUpdate).not.toHaveBeenCalled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Can reopen a hidden saved update from About even after the new version is installed.
     resetScenario();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     vi.mocked(api.readUpdateJob).mockResolvedValue({ job: {
@@ -89,7 +92,6 @@ describe("Real update consent and recovery", () => {
     expect(api.prepareUpdate).not.toHaveBeenCalled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Ignores an old gateway's late review without starting an installation.
     resetScenario();
     let resolveReview!: (value: api.UpdateReviewResponse) => void;
     vi.mocked(api.createUpdateReview).mockImplementation(() => new Promise(done => { resolveReview = done; }));
@@ -100,7 +102,6 @@ describe("Real update consent and recovery", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(api.prepareUpdate).not.toHaveBeenCalled();
 
-    // Keeps unsupported or unauthorized installations read-only.
     resetScenario();
     vi.mocked(api.createUpdateReview).mockResolvedValue({ ...review, installation_allowed: false });
     render(view());
@@ -110,7 +111,6 @@ describe("Real update consent and recovery", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
     expect(api.prepareUpdate).not.toHaveBeenCalled();
 
-    // Does not offer the flow to older hosts without its optional capability.
     resetScenario();
     render(view("gateway-a", false));
     expect(screen.getByText("Update entry")).toBeDisabled();
@@ -134,7 +134,6 @@ describe("Real update consent and recovery", () => {
     expect(api.prepareUpdate).not.toHaveBeenCalled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Retains safe fallback for an older host without optional guidance.
     resetScenario();
     vi.mocked(api.createUpdateReview).mockResolvedValue({ ...review, execution_available: false,
       plan: { ...review.plan, execution_blocked_reason: "installation_owner" } });
@@ -144,7 +143,6 @@ describe("Real update consent and recovery", () => {
     expect(screen.queryByRole("button", { name: "Update & restart" })).not.toBeInTheDocument();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Guides an already installed target through restart without offering another installation.
     resetScenario();
     vi.mocked(api.createUpdateReview).mockResolvedValue({ ...externalReview,
       plan: { ...externalReview.plan, action: "restart", execution_blocked_reason: "not_upgrade",
@@ -174,7 +172,6 @@ describe("Real update consent and recovery", () => {
     expect(api.fetchSettings).toHaveBeenLastCalledWith("gateway-a");
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Discards an old gateway's late verification on a credential switch.
     resetScenario();
     vi.mocked(api.createUpdateReview).mockResolvedValue(externalReview);
     let resolve!: (value: Awaited<ReturnType<typeof api.fetchSettings>>) => void;
@@ -201,7 +198,6 @@ describe("Real update consent and recovery", () => {
       expect(api.executeUpdate).not.toHaveBeenCalled();
     }
 
-    // Reviews on open and stages/executes the same exact plan only after confirmation.
     resetScenario();
     render(view());
     fireEvent.click(screen.getByText("Update entry"));
@@ -213,7 +209,6 @@ describe("Real update consent and recovery", () => {
     expect(api.prepareUpdate).toHaveBeenCalledOnce();
     expect(api.prepareUpdate).toHaveBeenCalledWith(client, id);
 
-    // Keeps one preparation when double-clicked, hidden, and reopened.
     resetScenario();
     let resolve!: (value: { job: api.UpdateJob }) => void;
     vi.useFakeTimers();
@@ -243,8 +238,6 @@ describe("Real update consent and recovery", () => {
   });
 
   it("handles preparation failures and lost execution responses without creating or executing duplicate jobs", async () => {
-    // Another tab changed the channel after this plan was reviewed. The gateway
-    // rejects preparation before creating a job; a 404 alone is not that proof.
     vi.mocked(api.prepareUpdate).mockRejectedValue(new api.ApiError(409, "Preparation refused"));
     vi.mocked(api.readUpdateJob).mockRejectedValue(new api.ApiError(404, "No saved update"));
     render(view());
@@ -260,7 +253,6 @@ describe("Real update consent and recovery", () => {
     expect(api.prepareUpdate).toHaveBeenCalledOnce();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Retains an unknown preparation outcome even if the job is not visible yet.
     resetScenario();
     vi.mocked(api.prepareUpdate).mockRejectedValue(new api.ApiError(504, "Request timed out"));
     vi.mocked(api.readUpdateJob).mockRejectedValue(new api.ApiError(404, "No saved update"));
@@ -275,7 +267,6 @@ describe("Real update consent and recovery", () => {
     expect(api.prepareUpdate).toHaveBeenCalledOnce();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Preserves a durable job after a preparation error instead of granting new consent.
     resetScenario();
     vi.mocked(api.prepareUpdate).mockRejectedValue(new api.ApiError(409, "Read the saved state"));
     render(view());
@@ -288,7 +279,6 @@ describe("Real update consent and recovery", () => {
     expect(api.prepareUpdate).toHaveBeenCalledOnce();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Never creates or executes a second job after a lost execution response.
     resetScenario();
     vi.mocked(api.executeUpdate).mockRejectedValue(new Error("connection closed"));
     vi.mocked(api.readUpdateJob).mockResolvedValueOnce({ job: job("ready") }).mockResolvedValue({ job: job("ready", "confirmed") });
@@ -315,7 +305,6 @@ describe("Real update consent and recovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update & restart" }));
     await waitFor(() => expect(api.executeUpdate).toHaveBeenCalledOnce());
 
-    // Waits for the restored review before enabling confirmation.
     resetScenario();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     let resolveReview!: (value: api.UpdateReviewResponse) => void;
@@ -329,7 +318,6 @@ describe("Real update consent and recovery", () => {
     expect(screen.getByRole("button", { name: "Update & restart" })).toBeEnabled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Stops polling a forbidden restored review and allows a manual retry.
     resetScenario();
     vi.useFakeTimers();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
@@ -346,7 +334,6 @@ describe("Real update consent and recovery", () => {
     expect(screen.getByRole("button", { name: "Update & restart" })).toBeEnabled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Retries a transient restored review failure and recovers without consent.
     resetScenario();
     vi.useFakeTimers();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
@@ -359,7 +346,6 @@ describe("Real update consent and recovery", () => {
     expect(screen.getByRole("button", { name: "Update & restart" })).toBeEnabled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Offers a manual check and delayed recovery after repeated review failures.
     resetScenario();
     vi.useFakeTimers();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
@@ -395,7 +381,6 @@ describe("Real update consent and recovery", () => {
       expect(screen.queryByRole("button", { name: "Review update" })).not.toBeInTheDocument();
       mounted.unmount();
 
-      // A refresh restores the durable ID, not the old tab's installation consent.
       render(view("gateway-a", true, false));
       await act(async () => {});
       expect(screen.getByRole("button", { name: "Review update" })).toBeEnabled();
@@ -450,7 +435,6 @@ describe("Real update consent and recovery", () => {
     expect(api.executeUpdate).not.toHaveBeenCalled();
     expect(sessionStorage.getItem("nanobot.pending-update.v1")).toBe(id);
 
-    // Keeps a lost preparation-settlement response recoverable without creating another job.
     resetScenario();
     vi.useFakeTimers();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
@@ -484,7 +468,6 @@ describe("Real update consent and recovery", () => {
   });
 
   it("handles handoff and expired READY settlements and avoids unsupported settlement on older hosts", async () => {
-    // Retires a restored failed handoff and reviews a fresh plan before new consent.
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     vi.mocked(api.readUpdateJob).mockResolvedValue({ job: job("handoff_failed", "previous") });
     vi.mocked(api.settleUpdate).mockResolvedValue({ job: job("cancelled", "previous") });
@@ -504,7 +487,6 @@ describe("Real update consent and recovery", () => {
     await waitFor(() => expect(api.executeUpdate).toHaveBeenCalledWith(client, nextId));
     expect(api.executeUpdate).toHaveBeenCalledOnce();
 
-    // Keeps a refused settlement recoverable and Check again strictly read-only.
     resetScenario();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     vi.mocked(api.readUpdateJob).mockResolvedValue({ job: job("handoff_failed", "previous") });
@@ -520,7 +502,6 @@ describe("Real update consent and recovery", () => {
     expect(api.settleUpdate).toHaveBeenCalledOnce();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Can leave an expired READY review without bypassing gateway settlement.
     resetScenario();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     vi.mocked(api.readUpdateReview).mockResolvedValue({ ...review, execution_available: false,
@@ -532,7 +513,6 @@ describe("Real update consent and recovery", () => {
     expect(api.settleUpdate).toHaveBeenCalledWith(client, id);
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Recovers a lost settlement response after reload without restoring consent.
     resetScenario();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     vi.mocked(api.readUpdateJob).mockResolvedValue({ job: job("cancelled", "previous") });
@@ -542,7 +522,6 @@ describe("Real update consent and recovery", () => {
     await screen.findByRole("button", { name: "Update & restart" });
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Does not retry execution or send unsupported settlement to older hosts.
     resetScenario();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     vi.mocked(api.readUpdateJob).mockResolvedValue({ job: job("handoff_failed", "previous") });
@@ -554,7 +533,6 @@ describe("Real update consent and recovery", () => {
   });
 
   it("verifies completion version, waits for authenticated reconnect on 401, and surfaces journal errors", async () => {
-    // Does not report completion until the actual running version matches.
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     vi.mocked(api.readUpdateJob).mockResolvedValue({ job: job("succeeded", "confirmed") });
     const mountedVersion = render(view());
@@ -567,7 +545,6 @@ describe("Real update consent and recovery", () => {
     expect(screen.getByText("Now running v0.3.6.")).toBeVisible();
     expect(screen.getAllByRole("button").filter(button => button.textContent === "Done")).toHaveLength(1);
 
-    // Waits for authenticated reconnect when a restart invalidates an in-flight journal read.
     resetScenario();
     vi.useFakeTimers();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
@@ -583,7 +560,6 @@ describe("Real update consent and recovery", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(api.readUpdateJob).toHaveBeenCalledTimes(1);
 
-    // Bootstrap renews the API token before the socket finishes reconnecting.
     mounted.rerender(view("renewed-gateway-a"));
     expect(api.readUpdateJob).toHaveBeenCalledTimes(1);
     vi.mocked(api.readUpdateJob).mockResolvedValue({ job: {
@@ -597,7 +573,6 @@ describe("Real update consent and recovery", () => {
     expect(api.prepareUpdate).not.toHaveBeenCalled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Still reports rejected journal access on an authenticated connection.
     resetScenario();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     vi.mocked(api.readUpdateJob).mockRejectedValue(new api.ApiError(401, "Unauthorized"));
@@ -606,7 +581,6 @@ describe("Real update consent and recovery", () => {
     expect(screen.getByRole("button", { name: "Check again" })).toBeEnabled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Replaces a prolonged reconnect with the actual journal error and allows a read-only retry.
     resetScenario();
     vi.useFakeTimers();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
@@ -643,7 +617,6 @@ describe("Real update consent and recovery", () => {
     expect(api.executeUpdate).not.toHaveBeenCalled();
     expect(api.readUpdateJob).not.toHaveBeenCalled();
 
-    // Reports a restored service without claiming the update succeeded or asking for terminal repair.
     resetScenario();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     vi.mocked(api.readUpdateJob).mockResolvedValue({ job: {
@@ -657,7 +630,6 @@ describe("Real update consent and recovery", () => {
     expect(screen.queryByDisplayValue("private recovery command")).not.toBeInTheDocument();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Keeps polling a failed attempt while its independent recovery owner is active.
     resetScenario();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     vi.mocked(api.readUpdateJob).mockResolvedValueOnce({ job: {
@@ -693,7 +665,6 @@ describe("Real update consent and recovery", () => {
     expect(api.prepareUpdate).not.toHaveBeenCalled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
 
-    // Shows the saved host recovery command after mutation failure without executing it.
     resetScenario();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     const mutationCommand = `python3 -I -S ~/.nanobot/updates/recover.py ${id} --repair`;
@@ -711,7 +682,6 @@ describe("Real update consent and recovery", () => {
     expect(api.executeUpdate).not.toHaveBeenCalled();
     expect(JSON.parse(sessionStorage.getItem("nanobot.pending-update-recovery.v1") || "{}").command).toBe(mutationCommand);
 
-    // Shows recovery after an admitted job fails during backup before package mutation.
     resetScenario();
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     const backupCommand = `python3 -I -S /private/update/recover.py ${id} --repair`;
@@ -727,5 +697,38 @@ describe("Real update consent and recovery", () => {
     expect(api.createUpdateReview).not.toHaveBeenCalled();
     expect(api.prepareUpdate).not.toHaveBeenCalled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
+  });
+
+  it("offers Dismiss update notice inside the update modal and persists dismissal to VersionCheckProvider", async () => {
+    vi.mocked(api.checkVersion).mockResolvedValue({
+      installation_method: "uv",
+      updateAvailable: { currentVersion: "0.3.5", latestVersion: "0.3.6" },
+    });
+    function Harness() {
+      const flow = useUpdateFlow();
+      const version = useVersionCheck();
+      return (
+        <>
+          <button onClick={() => void version.check()}>Check</button>
+          <button onClick={flow.open}>Open update</button>
+          <span data-testid="dismissed">{version.dismissedVersion ?? ""}</span>
+        </>
+      );
+    }
+    render(
+      <VersionCheckProvider token="gateway-a">
+        <UpdateFlowProvider client={client} token="gateway-a" enabled>
+          <Harness />
+        </UpdateFlowProvider>
+      </VersionCheckProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await waitFor(() => expect(api.checkVersion).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "Open update" }));
+    const dismissButton = await screen.findByRole("button", { name: "Dismiss update notice" });
+    expect(dismissButton).toBeVisible();
+    fireEvent.click(dismissButton);
+    expect(screen.getByTestId("dismissed")).toHaveTextContent("0.3.6");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 });

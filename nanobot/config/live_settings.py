@@ -1,4 +1,3 @@
-"""Live scalar settings for one gateway. Resource lifecycles belong to their owners."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -19,7 +18,6 @@ class SettingsSnapshot:
     restart_mode: str
 
 
-# These paths are also the acknowledgement keys reported to the settings coordinator.
 _FIELDS = {
     "agents.defaults.max_tool_iterations": "max_tool_iterations",
     "agents.defaults.max_tool_result_chars": "max_tool_result_chars",
@@ -32,8 +30,6 @@ _FIELDS = {
 
 
 class SettingsStore:
-    """Publish one immutable snapshot at a time; readers may retain it across awaits."""
-
     def __init__(self, initial: SettingsSnapshot) -> None:
         self._current = initial
         self._writer = Lock()
@@ -59,7 +55,6 @@ class SettingsStore:
             self._current = replace(self._current, **changes)
 
     def apply_config(self, config: Config, paths: frozenset[str]) -> frozenset[str]:
-        """Merge just the persisted changes so unrelated runtime overrides survive."""
         selected = paths.intersection(_FIELDS)
         if selected:
             self.update(**{_FIELDS[path]: attrgetter(path)(config) for path in selected})

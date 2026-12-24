@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>NanobotTray</AssemblyName>
+    <RootNamespace>Nanobot.DesktopAgent</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>assets\nanobot.ico</ApplicationIcon>
+    <DesktopVersion Condition="'$(DesktopVersion)' == ''">0.0.0</DesktopVersion>
+    <Version>$(DesktopVersion)</Version>
+    <FileVersion>$(DesktopVersion).0</FileVersion>
+    <AssemblyVersion>$(DesktopVersion).0</AssemblyVersion>
+    <Company>nanobot</Company>
+    <Product>Nanobot Desktop Agent</Product>
+    <Description>Windows desktop host for the nanobot gateway and shared WebUI.</Description>
+    <WebView2Version>1.0.4191.47</WebView2Version>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(DesktopChannel)' == 'beta'">
+    <DefineConstants>$(DefineConstants);NANOBOT_BETA</DefineConstants>
+    <ApplicationIcon>..\resources\beta\nanobot.ico</ApplicationIcon>
+    <Product>nanobot (beta)</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NanobotTraySmoke" />
+    <EmbeddedResource Include="Titlebar.css" LogicalName="Titlebar.css" />
+    <PackageReference Include="Microsoft.Web.WebView2"
+                      Version="$(WebView2Version)"
+                      GeneratePathProperty="true" />
+    <None Include="$(PkgMicrosoft_Web_WebView2)\LICENSE.txt"
+          Link="ThirdPartyNotices\WebView2-LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(PkgMicrosoft_Web_WebView2)\NOTICE.txt"
+          Link="ThirdPartyNotices\WebView2-NOTICE.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The WebView2 SDK references both UI stacks; this host only uses WinForms. -->
+  <Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)"
+                 Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The self-contained desktop pack includes both stacks even for a WinForms-only app. -->
+  <Target Name="OmitWpfRuntime" AfterTargets="ResolveRuntimePackAssets"
+          Condition="'$(SelfContained)' == 'true' and '$(UseWPF)' != 'true'">
+    <XmlPeek XmlInputPath="%(ResolvedTargetingPack.Path)/data/FrameworkList.xml"
+             Condition="'%(ResolvedTargetingPack.Profile)' == 'WPF'"
+             Query="/FileList/File[@Profile='WPF']/@AssemblyName">
+      <Output TaskParameter="Result" ItemName="_WpfAssembly" />
+    </XmlPeek>
+    <ItemGroup Condition="'@(_WpfAssembly)' != ''">
+      <_WpfFile Include="@(_WpfAssembly->'%(Identity).dll');@(_WpfAssembly->'%(Identity).resources.dll')" />
+      <!-- Runtime-only WPF bridges and renderer, absent from the reference pack. -->
+      <_WpfFile Include="WindowsFormsIntegration.dll;DirectWriteForwarder.dll;PresentationNative_cor3.dll;wpfgfx_cor3.dll;PenImc_cor3.dll;D3DCompiler_47_cor3.dll" />
+      <_WpfFile Include="@(RuntimePackAsset)" Condition="$([System.String]::Copy('%(RuntimePackAsset.Filename)').StartsWith('PresentationFramework-'))" />
+      <RuntimePackAsset Remove="@(_WpfFile)" MatchOnMetadata="Filename;Extension" />
+      <ReferenceCopyLocalPaths Remove="@(_WpfFile)" MatchOnMetadata="Filename;Extension" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -8,8 +8,6 @@ type ResolvedSlashCommandLifecycle =
   | "agent_turn";
 
 export function isRegisteredSlashCommand(content: string, slashCommands: SlashCommand[]): boolean {
-  // Argument validation belongs to the gateway. Even invalid commands must not
-  // wait behind the active response; paths and unknown names are ordinary text.
   const { name } = commandParts(content);
   return slashCommands.some((item) => item.command === name);
 }

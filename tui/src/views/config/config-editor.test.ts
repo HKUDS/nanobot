@@ -6,13 +6,34 @@ import {
   type ChannelFeatureInfo,
   type ProviderModelsResult,
   type SettingsPayloadSnapshot,
+  type SettingsProvider,
 } from "../../client"
 import { DARK, configEditorTheme } from "../../app/theme"
 import { ConfigEditor } from "./config-editor"
-import { buildCustomProviderRows, buildSetupConnectRows } from "./pages/models-providers"
+import { decodeChannelValidationResult } from "./drafts"
+import { configColumns, truncateCell } from "./grid"
+import { buildCustomProviderRows, buildSetupConnectRows, buildSetupPresetRows } from "./pages/models-providers"
+import {
+  decodeOAuthAuthorization,
+  filterProviders,
+  formatContextWindow,
+  oauthStatusFromCatalog,
+  parseContextWindow,
+  providerRequestToggles,
+  providerStatusBadge,
+  suggestedPresetName,
+} from "./provider-catalog"
+import {
+  RUNTIME_FIELDS,
+  RUNTIME_GROUPS,
+  decodeSandboxCheck,
+  formatRuntimeFieldValue,
+  isRuntimeFieldVisible,
+  parseRuntimeFieldInput,
+  sandboxCheckNotice,
+} from "./runtime-fields"
 import type { ConfigEditorOptions } from "./types"
 
-// Deliberately vary the order to check that the picker follows the gateway.
 const customApis = ["responses", "anthropic_messages", "chat_completions"]
 
 function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -49,8 +70,8 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["responses"],
         api: null,
         provider_api_configurable: false,
-        model_api_configurable: false,
         codex_fast_mode_supported: true,
+        supports_output_limit: false,
         codex_ultrafast_models: ["gpt-5.3-codex-spark"],
         advanced_fields: ["extra_body", "use_proxy"],
         extra_headers: null,
@@ -82,7 +103,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["chat_completions", "responses"],
         api: null,
         provider_api_configurable: false,
-        model_api_configurable: true,
         codex_fast_mode_supported: false,
         advanced_fields: [],
         extra_headers: null,
@@ -114,7 +134,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["responses"],
         api: null,
         provider_api_configurable: false,
-        model_api_configurable: false,
         codex_fast_mode_supported: false,
         advanced_fields: ["extra_body", "use_proxy"],
         extra_headers: null,
@@ -146,7 +165,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["chat_completions", "responses"],
         api: null,
         provider_api_configurable: true,
-        model_api_configurable: true,
         codex_fast_mode_supported: false,
         advanced_fields: ["extra_headers", "extra_body", "extra_query", "use_proxy"],
         extra_headers: null,
@@ -175,7 +193,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["messages"],
         api: null,
         provider_api_configurable: false,
-        model_api_configurable: false,
         codex_fast_mode_supported: false,
         advanced_fields: ["extra_headers", "extra_body", "extra_query", "use_proxy"],
         extra_headers: null,
@@ -204,7 +221,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["chat_completions"],
         api: null,
         provider_api_configurable: false,
-        model_api_configurable: false,
         codex_fast_mode_supported: false,
         advanced_fields: ["extra_headers", "extra_body", "extra_query", "use_proxy"],
         extra_headers: null,
@@ -266,7 +282,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
     model_configuration_migratable: false,
     model_api_resolution_supported: true,
     provider_api_configuration_supported: true,
-    model_request_overrides_supported: true,
     requires_restart: false,
     restart_required_sections: [],
     restart_required_reasons: [],
@@ -353,7 +368,7 @@ function channelFixture(): ChannelFeatureInfo[] {
     configValues: {},
     configuredFields: [],
     setupFields: [
-      { key: "token", field: "token", kind: "secret", choices: [], required: true, defaultValue: null },
+      { key: "channels.telegram.token", field: "token", kind: "secret", choices: [], required: true, defaultValue: null },
     ],
     verifiesConnection: true,
     officialUrl: "https://core.telegram.org/bots",
@@ -407,7 +422,6 @@ async function mountEditor(overrides: Partial<ConfigEditorOptions> = {}, initial
     requestMutation: async <T = unknown>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
       mutations.push({ action, payload })
       if (action === "settings.provider.test") {
-        // A public catalog succeeds even without credentials.
         return { ok: true, verification: payload.api_key ? "reachable" : null, model_count: 12, message: "Connected." } as T
       }
       if (action === "settings.provider.update") {
@@ -467,7 +481,20 @@ async function mountEditor(overrides: Partial<ConfigEditorOptions> = {}, initial
         return { status: "ok", message: "Hello there!", elapsed_seconds: 0.7 } as T
       }
       if (action === "settings.channel.validate") {
-        return { ok: true, status: "connected", message: "Bot @demo_bot verified", field_errors: {} } as T
+        return {
+          name: String(payload.name ?? "telegram"),
+          status: "connected",
+          checks: [
+            { id: "field:token", label: "Token", status: "pass", message: "Configured." },
+            { id: "get_me", label: "Bot identity", status: "pass", message: "Telegram accepted the bot token." },
+          ],
+          identity: { name: "demo_bot", account: "12345" },
+          missing_fields: [],
+          can_enable: true,
+          requires_restart: false,
+          checked_at: "2026-12-17T00:00:00+00:00",
+          message: "Connection verified.",
+        } as T
       }
       if (action === "settings.channel.configure") {
         return { name: payload.name, saved: true } as T
@@ -488,7 +515,15 @@ async function mountEditor(overrides: Partial<ConfigEditorOptions> = {}, initial
         return structuredClone(currentRaw) as T
       }
       if (action === "settings.sandbox.check") {
-        return { sandbox: { ok: true, status: "ready", message: "bwrap sandbox ready" } } as T
+        return {
+          sandbox: {
+            state: "passed",
+            reason: "",
+            launcher: "/usr/bin/bwrap",
+            revision: "rev-bwrap-1",
+            supported_backend: "bwrap",
+          },
+        } as T
       }
       if (action === "settings.runtime_config.update") {
         const values = payload.values as Record<string, unknown>
@@ -554,11 +589,9 @@ describe("ConfigEditor WebUI-parity flows", () => {
       expect(home).toContain("Capabilities")
       expect(home).toContain("Runtime & security")
 
-      // Live OAuth account checks run via WebUI's /api/settings/provider-models?refresh=1.
       const checks = providerModelCalls.filter((call) => call.refresh)
       expect(checks.map((c) => c.provider).sort()).toEqual(["openai_codex", "xai_grok"])
 
-      // Open Providers (row index 2) and verify live OAuth badges from the catalog response.
       setup.mockInput.pressArrow("down")
       setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
@@ -574,7 +607,6 @@ describe("ConfigEditor WebUI-parity flows", () => {
       setup.mockInput.pressEscape()
       await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"))
 
-      // Open Models & presets (row index 1) and verify primary promotion & fallback ordering.
       setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await flush(setup)
@@ -582,19 +614,24 @@ describe("ConfigEditor WebUI-parity flows", () => {
       expect(modelsFrame).toContain("1. Primary   sonnet")
       expect(modelsFrame).toContain("2. Fallback   backup")
 
-      // Move down to backup preset and press 'p' to promote it to primary.
-      setup.mockInput.pressArrow("down") // sonnet
-      setup.mockInput.pressArrow("down") // backup
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressArrow("down")
       await setup.mockInput.typeText("p")
       await flush(setup)
       expect(mutations.some((m) => m.action === "settings.model_call_order.update")).toBe(true)
       expect(setup.captureCharFrame()).toContain("1. Primary   backup")
 
-      // Press 't' to run live 256-token model reply probe right from Models list.
       await setup.mockInput.typeText("t")
       await flush(setup)
       expect(mutations.some((m) => m.action === "settings.model.probe")).toBe(true)
       expect(setup.captureCharFrame()).toContain("Hello there!")
+
+      for (const name of ["backup", "sonnet"]) {
+        editor.openEditPreset(editor.settings!.modelPresets.find((p) => p.name === name)!, "models")
+        editor.presetDraft!.showAdvanced = true
+        const rows = buildSetupPresetRows(editor)
+        expect(rows.some((r) => r.kind === "action" && r.id === "preset-max-tokens")).toBe(name === "sonnet")
+      }
     } finally {
       editor.destroy()
       setup.renderer.destroy()
@@ -676,7 +713,6 @@ describe("ConfigEditor WebUI-parity flows", () => {
           if (row?.kind !== "action") throw new Error(`missing row ${id}`)
           row.run()
         }
-        // Change the protocol before the response arrives. A late success must not reappear.
         const pending = probe()
         edit("api")
         await pending
@@ -706,41 +742,35 @@ describe("ConfigEditor WebUI-parity flows", () => {
       await editor.open(true)
       await flush(setup)
 
-      // Navigate to "Connect a local model" -> Ollama.
       for (let i = 0; i < 5; i += 1) setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await flush(setup)
       expect(setup.captureCharFrame()).toContain("Ollama")
 
-      // Select Ollama.
       setup.mockInput.pressEnter()
       await flush(setup)
       expect(setup.captureCharFrame()).toContain("http://localhost:11434/v1")
 
-      // Press Ctrl+S to save Ollama with its pre-filled default API base (Bug #3 fix!).
       setup.mockInput.pressKey("s", { ctrl: true })
       await flush(setup)
       const saveProvider = mutations.find((m) => m.action === "settings.provider.update")
       expect(saveProvider?.payload.provider).toBe("ollama")
       expect(saveProvider?.payload.api_base).toBe("http://localhost:11434/v1")
 
-      // Now in Step 3/4 Configure preset: select Model row -> pick "Model Pro".
-      setup.mockInput.pressArrow("down") // Provider
-      setup.mockInput.pressArrow("down") // Model
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await flush(setup)
       expect(setup.captureCharFrame()).toContain("Model Pro")
       expect(setup.captureCharFrame()).toContain("256k")
 
-      setup.mockInput.pressEnter() // picks Model Pro
+      setup.mockInput.pressEnter()
       await flush(setup)
       const presetFrame = setup.captureCharFrame()
-      // Auto-suggested preset name, 256k context, and capped 4096 max tokens!
       expect(presetFrame).toContain("model-pro")
       expect(presetFrame).toContain("256k")
       expect(presetFrame).toContain("4096")
 
-      // Save preset via Ctrl+S -> transitions to 4/4 Test & chat.
       setup.mockInput.pressKey("s", { ctrl: true })
       await flush(setup)
       const created = mutations.find((m) => m.action === "settings.model_configuration.create")
@@ -749,7 +779,6 @@ describe("ConfigEditor WebUI-parity flows", () => {
       expect(created?.payload.max_tokens).toBe(4096)
       expect(setup.captureCharFrame()).toContain("4/4 Test & chat")
 
-      // Run test message on done page.
       setup.mockInput.pressEnter()
       await flush(setup)
       expect(setup.captureCharFrame()).toContain("Reply (0.7s): Hello there!")
@@ -783,30 +812,25 @@ describe("ConfigEditor WebUI-parity flows", () => {
     try {
       await editor.open(true)
       await flush(setup)
-      // Open "Sign in with an account"
       for (let i = 0; i < 3; i += 1) setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await flush(setup)
-      // Filter for copilot
       await setup.mockInput.typeText("copilot")
       await flush(setup)
       expect(setup.captureCharFrame()).toContain("GitHub Copilot")
 
       setup.mockInput.pressEnter()
       await flush(setup)
-      // Move down past "Account status" to "Sign in to GitHub Copilot"
       setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await flush(setup)
       expect(openedUrls).toEqual(["https://github.com/login/device"])
       expect(setup.captureCharFrame()).toContain("WXYZ-1234")
 
-      // First row is Device code -> Enter copies it!
       setup.mockInput.pressEnter()
       await flush(setup)
       expect(copied).toEqual(["WXYZ-1234"])
 
-      // Esc cancels OAuth flow cleanly with cancel: true!
       setup.mockInput.pressEscape()
       await waitForFrame(setup, (frame) => frame.includes("Sign-in cancelled"))
       expect(mutations.some((m) =>
@@ -825,18 +849,15 @@ describe("ConfigEditor WebUI-parity flows", () => {
     try {
       await editor.open(false)
       await flush(setup)
-      // Press / to open Global Search from Home.
       await setup.mockInput.typeText("/")
       await flush(setup)
       expect(setup.captureCharFrame()).toContain("Configuration   Search")
       expect(setup.captureCharFrame()).toContain("type filter")
 
-      // Filter for port -> finds Gateway health port from validated runtime_config.
       await setup.mockInput.typeText("port")
       await flush(setup)
       expect(setup.captureCharFrame()).toContain("Gateway health port")
 
-      // Escape returns cleanly to Home and restores Home footer across resize.
       setup.mockInput.pressEscape()
       await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"))
       editor.resize(64)
@@ -844,16 +865,14 @@ describe("ConfigEditor WebUI-parity flows", () => {
       expect(setup.captureCharFrame()).toContain("Configuration   Overview")
       expect(setup.captureCharFrame()).toContain("esc back/close")
 
-      // Open Runtime & security -> Gateway & storage -> edit Gateway health port -> saves via runtime_config.update.
       for (let i = 0; i < 9; i += 1) setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Configuration   Runtime & security"), "runtime hub")
-      // 4 quick controls + 6 preceding groups = 11 downs to Gateway & storage.
       for (let i = 0; i < 11; i += 1) setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Runtime & security   Gateway & storage"), "gateway group")
-      setup.mockInput.pressArrow("down") // Gateway bind host
-      setup.mockInput.pressArrow("down") // Gateway health port
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await flush(setup)
       for (let i = 0; i < 8; i += 1) setup.mockInput.pressBackspace()
@@ -885,12 +904,10 @@ describe("ConfigEditor WebUI-parity flows", () => {
       await editor.open(false)
       await flush(setup)
 
-      // 1. Open "Add a custom provider" (index 6 in Home when model is configured).
       for (let i = 0; i < 6; i += 1) setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Add custom provider"))
 
-      // Fill Display name & API base URL.
       setup.mockInput.pressEnter()
       await flush(setup)
       await setup.mockInput.typeText("My Gateway")
@@ -905,14 +922,14 @@ describe("ConfigEditor WebUI-parity flows", () => {
       await flush(setup)
 
       setup.mockInput.pressArrow("down")
-      setup.mockInput.pressArrow("down") // API protocol
+      setup.mockInput.pressArrow("down")
       setup.mockInput.pressArrow("right")
       setup.mockInput.pressEnter()
       await flush(setup)
       expect(setup.captureCharFrame()).toMatch(/API protocol +Messages/)
 
       setup.mockInput.pressArrow("down")
-      setup.mockInput.pressArrow("down") // Test connection
+      setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Connected (12 models available)"))
       const tested = mutations.find((m) =>
@@ -926,46 +943,41 @@ describe("ConfigEditor WebUI-parity flows", () => {
       expect(tested?.extra_query).toBe("")
 
       setup.mockInput.pressArrow("up")
-      setup.mockInput.pressArrow("up") // API protocol
-      setup.mockInput.pressArrow("right") // Messages -> Chat Completions
+      setup.mockInput.pressArrow("up")
+      setup.mockInput.pressArrow("right")
       await flush(setup)
       expect(setup.captureCharFrame()).toMatch(/API protocol +Chat Completions/)
       expect(setup.captureCharFrame()).not.toContain("Connected (12 models available)")
 
-      // Create custom provider via Ctrl+S -> transitions into preset creation.
       setup.mockInput.pressKey("s", { ctrl: true })
       await waitForFrame(setup, (frame) => frame.includes("Configure preset"))
       const created = mutations.find((m) => m.action === "settings.provider.create")!.payload
       expect(created.name).toBe("My Gateway")
       expect(JSON.parse(String(created.api))).toEqual({ supported_apis: customApis, preferred_api: "chat_completions" })
 
-      // Esc returns straight back to Home (does not jump to unvisited provider picker!).
       setup.mockInput.pressEscape()
       await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"), "back to home after custom provider")
 
-      // 2. Open Channels -> Telegram -> Validate credentials -> Save & enable.
       for (let i = 0; i < 7; i += 1) setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Telegram"))
-      setup.mockInput.pressArrow("down") // Telegram
+      setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Channels   Telegram"))
-      setup.mockInput.pressArrow("down") // token field
+      setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await flush(setup)
       await setup.mockInput.typeText("12345:SECRET")
       setup.mockInput.pressEnter()
       await flush(setup)
-      // Masked secret never appears in plain text!
       expect(setup.captureCharFrame()).not.toContain("12345:SECRET")
-      setup.mockInput.pressArrow("down") // Validate credentials
+      setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
-      await waitForFrame(setup, (frame) => frame.includes("Bot @demo_bot verified"))
+      await waitForFrame(setup, (frame) => frame.includes("Connected as demo_bot."))
       setup.mockInput.pressKey("s", { ctrl: true })
       await waitForFrame(setup, (frame) => frame.includes("Telegram saved and enabled"))
       expect(mutations.some((m) => m.action === "settings.channel.configure" && m.payload.name === "telegram")).toBe(true)
 
-      // Back to Home -> Capabilities -> switch DuckDuckGo to Tavily (prompts for masked API key!).
       setup.mockInput.pressEscape()
       await waitForFrame(
         setup,
@@ -977,9 +989,9 @@ describe("ConfigEditor WebUI-parity flows", () => {
       for (let i = 0; i < 8; i += 1) setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Configuration   Capabilities"))
-      setup.mockInput.pressArrow("down") // Web search & fetch
-      setup.mockInput.pressArrow("down") // Search provider
-      setup.mockInput.pressEnter() // Cycles to Tavily -> opens masked key input!
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Tavily API key"))
       await setup.mockInput.typeText("tvly-secret-key")
       setup.mockInput.pressEnter()
@@ -991,22 +1003,537 @@ describe("ConfigEditor WebUI-parity flows", () => {
         && m.payload.api_key === "tvly-secret-key",
       )).toBe(true)
 
-      // Back to Home -> Runtime & security -> cycle Shell sandbox to bwrap -> run live sandbox check!
       setup.mockInput.pressEscape()
       await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"))
       for (let i = 0; i < 9; i += 1) setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Configuration   Runtime & security"))
-      for (let i = 0; i < 3; i += 1) setup.mockInput.pressArrow("down") // Shell sandbox
-      setup.mockInput.pressEnter() // switches to bwrap
-      await waitForFrame(setup, (frame) => frame.includes("Check sandbox readiness"))
-      setup.mockInput.pressArrow("down") // Check sandbox readiness
+      for (let i = 0; i < 3; i += 1) setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
-      await waitForFrame(setup, (frame) => frame.includes("bwrap sandbox ready"))
+      await waitForFrame(setup, (frame) => frame.includes("Check sandbox readiness"))
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Sandbox check passed (/usr/bin/bwrap)"))
       expect(mutations.some((m) => m.action === "settings.sandbox.check")).toBe(true)
     } finally {
       editor.destroy()
       setup.renderer.destroy()
     }
+  })
+
+  test("decodes gateway channel validation payloads and maps missing_fields/checks onto setup field keys", () => {
+    const slackFields = [
+      { key: "channels.slack.appToken", field: "appToken", kind: "secret", choices: [], required: true, defaultValue: null },
+      { key: "channels.slack.botToken", field: "botToken", kind: "secret", choices: [], required: true, defaultValue: null },
+      { key: "channels.slack.dm.enabled", field: "dm.enabled", kind: "bool", choices: [], required: false, defaultValue: "true" },
+    ]
+
+    expect(decodeChannelValidationResult({
+      name: "slack",
+      status: "needs_setup",
+      checks: [
+        { id: "field:appToken", label: "App Token", status: "fail", message: "Required." },
+        { id: "field:botToken", label: "Bot Token", status: "pass", message: "Configured." },
+      ],
+      identity: {},
+      missing_fields: ["appToken", "dm.enabled"],
+      can_enable: false,
+      requires_restart: false,
+      message: "Required setup is missing.",
+    }, slackFields)).toEqual({
+      ok: false,
+      message: "Required setup is missing.",
+      fieldErrors: {
+        "channels.slack.appToken": "Required.",
+        "channels.slack.dm.enabled": "Required.",
+      },
+    })
+
+    expect(decodeChannelValidationResult({
+      name: "telegram",
+      status: "invalid",
+      checks: [
+        { id: "field:token", label: "Token", status: "pass", message: "Configured." },
+        { id: "token_format", label: "Token format", status: "fail", message: "Telegram tokens look like 123456:ABC..." },
+      ],
+      identity: {},
+      missing_fields: [],
+      can_enable: false,
+      requires_restart: false,
+      message: "Configuration was checked and looks invalid.",
+    }, [
+      { key: "channels.telegram.token", field: "token", kind: "secret", choices: [], required: true, defaultValue: null },
+    ])).toEqual({
+      ok: false,
+      message: "Telegram tokens look like 123456:ABC...",
+      fieldErrors: {},
+    })
+
+    expect(decodeChannelValidationResult({
+      name: "feishu",
+      status: "configured",
+      checks: [{ id: "field:appId", label: "App ID", status: "pass", message: "Configured." }],
+      identity: { name: "Feishu assistant" },
+      missing_fields: [],
+      can_enable: true,
+      requires_restart: false,
+      message: "Configuration is present, but full verification was not possible.",
+    }, [])).toEqual({
+      ok: true,
+      message: "Configuration is present, but full verification was not possible.",
+      fieldErrors: {},
+    })
+
+    expect(decodeChannelValidationResult({
+      ok: true,
+      field_errors: { "channels.slack.appToken": "legacy" },
+    }, slackFields)).toEqual({
+      ok: false,
+      message: "Unexpected validation response.",
+      fieldErrors: {},
+    })
+  })
+
+  test("surfaces inline channel missing_fields errors and failing sandbox checks against real gateway payloads", async () => {
+    const matrixChannel: ChannelFeatureInfo = {
+      name: "matrix",
+      displayName: "Matrix",
+      enabled: false,
+      running: false,
+      runtimeError: null,
+      configured: false,
+      installed: true,
+      installSupported: true,
+      restartPending: false,
+      settingsVisible: true,
+      alwaysEnabled: false,
+      dependencies: [],
+      configValues: { "channels.matrix.homeserver": "https://matrix.org" },
+      configuredFields: ["channels.matrix.homeserver"],
+      setupFields: [
+        { key: "channels.matrix.homeserver", field: "homeserver", kind: "string", choices: [], required: true, defaultValue: "https://matrix.org" },
+        { key: "channels.matrix.userId", field: "userId", kind: "string", choices: [], required: true, defaultValue: null },
+        { key: "channels.matrix.password", field: "password", kind: "secret", choices: [], required: false, defaultValue: null },
+      ],
+      verifiesConnection: true,
+      officialUrl: "https://matrix.org/ecosystem/clients/",
+    }
+    const { setup, editor } = await mountEditor({
+      loadChannels: async () => [...channelFixture(), matrixChannel],
+      requestMutation: async <T = unknown>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
+        if (action === "settings.channel.validate" && payload.name === "telegram") {
+          return {
+            name: "telegram",
+            status: "needs_setup",
+            checks: [{ id: "field:token", label: "Token", status: "fail", message: "Required." }],
+            identity: {},
+            missing_fields: ["token"],
+            can_enable: false,
+            requires_restart: false,
+            message: "Required setup is missing.",
+          } as T
+        }
+        if (action === "settings.channel.validate" && payload.name === "matrix") {
+          return {
+            name: "matrix",
+            status: "needs_setup",
+            checks: [
+              { id: "field:userId", label: "User Id", status: "fail", message: "Required." },
+              { id: "requirement:0", label: "Required setup", status: "fail", message: "Complete one of: Password or Access Token + Device ID." },
+            ],
+            identity: {},
+            missing_fields: ["userId", "password"],
+            can_enable: false,
+            requires_restart: false,
+            message: "Required setup is missing.",
+          } as T
+        }
+        if (action === "settings.sandbox.check") {
+          return {
+            sandbox: {
+              state: "unavailable",
+              reason: "probe_failed",
+              launcher: "/usr/bin/bwrap",
+              revision: "rev-bwrap-fail",
+              supported_backend: "bwrap",
+            },
+          } as T
+        }
+        return structuredClone(rawSettingsFixture({
+          runtime_config: {
+            ...(rawSettingsFixture().runtime_config as Record<string, unknown>),
+            ...((payload.values as Record<string, unknown> | undefined) ?? {}),
+          },
+        })) as T
+      },
+    })
+    try {
+      await editor.open()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"))
+
+      for (let i = 0; i < 7; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Telegram"))
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Channels   Telegram"))
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Required setup is missing."))
+      expect(editor.channelDraft?.fieldErrors).toEqual({ "channels.telegram.token": "Required." })
+      expect(setup.captureCharFrame()).toContain("(Required.)")
+
+      editor.openChannelDetail(matrixChannel)
+      await editor.validateChannel(matrixChannel, editor.channelDraft!)
+      expect(editor.channelDraft?.showAdvanced).toBe(true)
+      expect(editor.channelDraft?.fieldErrors).toEqual({
+        "channels.matrix.userId": "Required.",
+        "channels.matrix.password": "Required.",
+      })
+      expect(editor.channelValidation).toEqual({
+        ok: false,
+        message: "Complete one of: Password or Access Token + Device ID.",
+        fieldErrors: {
+          "channels.matrix.userId": "Required.",
+          "channels.matrix.password": "Required.",
+        },
+      })
+      await waitForFrame(setup, (frame) => frame.includes("channels.matrix.password"))
+
+      editor.navigate("runtime")
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Runtime & security"))
+      for (let i = 0; i < 3; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Check sandbox readiness"))
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Sandbox isolation test failed."))
+      expect(editor.sandboxCheckNotice).toEqual({
+        tone: "error",
+        text: "Sandbox isolation test failed. Check launcher installation and host limits.",
+      })
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+})
+
+describe("config grid alignment", () => {
+  test("aligns ASCII, CJK, and emoji labels into identical value columns", () => {
+    for (const width of [40, 64, 88, 120]) {
+      const cases: Array<[string, string]> = [
+        ["OpenAI", "Configured"],
+        ["智谱清言 GLM", "Available"],
+        ["🚀 Fast Model", "200k"],
+        ["A very long configuration label that exceeds the column budget", "Enabled"],
+      ]
+      const valueCols = cases.map(([label, value]) => {
+        const row = configColumns(label, value, width)
+        expect(Bun.stringWidth(row)).toBeLessThanOrEqual(width)
+        const idx = row.lastIndexOf(value)
+        expect(idx).toBeGreaterThan(0)
+        return Bun.stringWidth(row.slice(0, idx))
+      })
+      expect(new Set(valueCols).size).toBe(1)
+    }
+  })
+
+  test("truncates graphemes cleanly without splitting wide characters", () => {
+    expect(truncateCell("中文测试标题", 7)).toBe("中文测…")
+    expect(Bun.stringWidth(truncateCell("中文测试标题", 7))).toBeLessThanOrEqual(7)
+    expect(truncateCell("abc", 1)).toBe("…")
+  })
+})
+
+function catalogProvider(overrides: Partial<SettingsProvider>): SettingsProvider {
+  return {
+    name: "openai",
+    label: "OpenAI",
+    isCustom: false,
+    configured: false,
+    authType: "api_key",
+    isLocal: false,
+    apiKeyRequired: true,
+    apiBaseRequired: false,
+    apiKeyHint: null,
+    apiBase: null,
+    defaultApiBase: null,
+    endpointChoices: [],
+    connectionTestSupported: true,
+    modelSelectable: true,
+    modelCatalog: "official",
+    requestApis: ["chat_completions"],
+    adapterRequestApis: ["chat_completions"],
+    api: null,
+    providerApiConfigurable: false,
+    supportsOutputLimit: true,
+    codexFastModeSupported: false,
+    codexUltrafastModels: [],
+    advancedFields: [],
+    extraHeaders: null,
+    extraBody: null,
+    extraQuery: null,
+    thinkingStyle: null,
+    region: null,
+    profile: null,
+    useProxy: false,
+    oauthAccount: null,
+    oauthExpiresAt: null,
+    oauthLoginSupported: false,
+    ...overrides,
+  }
+}
+
+describe("provider-catalog", () => {
+  test("ranks popular providers ahead of obscure ones and matches CJK aliases", () => {
+    const list = [
+      catalogProvider({ name: "aihubmix", label: "AIHubMix" }),
+      catalogProvider({ name: "anthropic", label: "Anthropic" }),
+      catalogProvider({ name: "dashscope", label: "DashScope" }),
+      catalogProvider({ name: "openai", label: "OpenAI" }),
+      catalogProvider({ name: "ollama", label: "Ollama", isLocal: true, modelCatalog: "local" }),
+    ]
+    const ordered = filterProviders(list, "", "api").map((p) => p.name)
+    expect(ordered).toEqual(["openai", "anthropic", "dashscope", "aihubmix"])
+    expect(filterProviders(list, "千问", "api").map((p) => p.name)).toEqual(["dashscope"])
+    expect(filterProviders(list, "claude", "api").map((p) => p.name)).toEqual(["anthropic"])
+    expect(filterProviders(list, "本地", "local").map((p) => p.name)).toEqual(["ollama"])
+  })
+
+  test("auto-suggests unique preset names and parses context window shorthands", () => {
+    expect(suggestedPresetName("anthropic/claude-sonnet-4-5", [])).toBe("claude-sonnet-4-5")
+    expect(suggestedPresetName("anthropic/claude-sonnet-4-5", ["claude-sonnet-4-5"])).toBe("claude-sonnet-4-5 2")
+    expect(suggestedPresetName("default", [])).toBe("model")
+    expect(formatContextWindow(200_000)).toBe("200k")
+    expect(formatContextWindow(1_000_000)).toBe("1m")
+    expect(parseContextWindow("200k")).toBe(200_000)
+    expect(parseContextWindow("1.5m")).toBe(1_500_000)
+    expect(parseContextWindow("0")).toBeNull()
+    expect(parseContextWindow("nope")).toBeNull()
+  })
+
+  test("formats OAuth live access statuses and provider request toggles", () => {
+    const codex = catalogProvider({ name: "openai_codex", label: "OpenAI Codex", authType: "oauth", configured: true })
+    expect(providerStatusBadge(codex, "checking")).toEqual({ text: "Checking…", tone: "muted" })
+    expect(providerStatusBadge(codex, "available")).toEqual({ text: "Available", tone: "success" })
+    expect(providerStatusBadge(codex, "signin_required")).toEqual({ text: "Sign in again", tone: "error" })
+    expect(providerStatusBadge(codex, "unreachable")).toEqual({ text: "Network error", tone: "warning" })
+    expect(oauthStatusFromCatalog({
+      status: "available", source: "remote",
+      errorKind: null, models: [], message: null,
+    })).toBe("available")
+    expect(oauthStatusFromCatalog({
+      status: "available", source: "fallback",
+      errorKind: "auth_required", models: [], message: null,
+    })).toBe("signin_required")
+    expect(oauthStatusFromCatalog({
+      status: "available", source: "fallback",
+      errorKind: "unavailable", models: [], message: null,
+    })).toBe("unreachable")
+
+    const toggles = providerRequestToggles(codex)
+    expect(toggles).toHaveLength(1)
+    expect(toggles[0]!.isEnabled(null)).toBe(false)
+    const on = toggles[0]!.apply(null, true)
+    expect(on.extraBody).toEqual({ service_tier: "priority" })
+    expect(toggles[0]!.isEnabled(on.extraBody)).toBe(true)
+    expect(toggles[0]!.apply(on.extraBody, false).extraBody).toEqual({})
+
+    expect(providerRequestToggles(catalogProvider({ name: "openai", providerApiConfigurable: false }))).toEqual([])
+    const [openaiSearch] = providerRequestToggles(catalogProvider({ name: "openai", providerApiConfigurable: true }))
+    expect(openaiSearch!.isEnabled({ tools: [{ type: "web_search_preview" }] })).toBe(true)
+    expect(openaiSearch!.apply(null, true)).toEqual({
+      extraBody: { tools: [{ type: "web_search" }] },
+      forceResponses: true,
+    })
+    expect(openaiSearch!.apply({ tools: [{ type: "web_search_preview" }] }, false)).toEqual({
+      extraBody: {},
+      forceResponses: false,
+    })
+
+    const [grokSearch] = providerRequestToggles(catalogProvider({ name: "xai_grok", authType: "oauth" }))
+    expect(grokSearch!.isEnabled(null)).toBe(true)
+    expect(grokSearch!.apply(null, false)).toEqual({ extraBody: { tools: [] } })
+    expect(grokSearch!.isEnabled({ tools: [] })).toBe(false)
+  })
+
+  test("validates OAuth authorization payloads strictly", () => {
+    expect(decodeOAuthAuthorization({
+      status: "authorization_required",
+      provider: "github_copilot",
+      flow_id: "f1",
+      authorization_url: "https://github.com/login/device",
+      completion_input: "device_code",
+      user_code: "ABCD-1234",
+      expires_in: 900,
+    })).toEqual({
+      provider: "github_copilot",
+      flowId: "f1",
+      authorizationUrl: "https://github.com/login/device",
+      completionInput: "device_code",
+      userCode: "ABCD-1234",
+    })
+    expect(decodeOAuthAuthorization({
+      status: "authorization_required",
+      provider: "openai_codex",
+      flow_id: "f1",
+      authorization_url: "javascript:alert(1)",
+      completion_input: "callback_url",
+    })).toBeNull()
+  })
+})
+
+describe("runtime-fields", () => {
+  test("matches the gateway's editable runtime keys", async () => {
+    const fixture = new URL("../../../../tests/webui/fixtures/runtime-config-keys.json", import.meta.url)
+    const paths: string[] = await Bun.file(fixture).json()
+    expect(RUNTIME_FIELDS.map((field) => field.path).sort()).toEqual(paths.sort())
+  })
+
+  test("covers all WebUI runtime groups and enforces conditional visibility", () => {
+    const groupIds = new Set(RUNTIME_GROUPS.map((g) => g.id))
+    for (const field of RUNTIME_FIELDS) {
+      expect(groupIds.has(field.group)).toBe(true)
+    }
+    const tzField = RUNTIME_FIELDS.find((f) => f.path === "agents.defaults.timezone")!
+    expect(isRuntimeFieldVisible(tzField, { "agents.defaults.timezone_mode": "auto" })).toBe(false)
+    expect(isRuntimeFieldVisible(tzField, { "agents.defaults.timezone_mode": "manual" })).toBe(true)
+
+    const roBinds = RUNTIME_FIELDS.find((f) => f.path === "tools.exec.sandbox_ro_binds")!
+    expect(isRuntimeFieldVisible(roBinds, { "tools.exec.sandbox": "" })).toBe(false)
+    expect(isRuntimeFieldVisible(roBinds, { "tools.exec.sandbox": "bwrap" })).toBe(true)
+  })
+
+  test("formats and strictly parses numeric, nullable, and list runtime inputs", () => {
+    const port = RUNTIME_FIELDS.find((f) => f.path === "gateway.port")!
+    expect(parseRuntimeFieldInput(port, "19000")).toEqual({ ok: true, value: 19000 })
+    expect(parseRuntimeFieldInput(port, "70000").ok).toBe(false)
+    expect(parseRuntimeFieldInput(port, "abc").ok).toBe(false)
+
+    const proxy = RUNTIME_FIELDS.find((f) => f.path === "network.proxy")!
+    expect(parseRuntimeFieldInput(proxy, "   ")).toEqual({ ok: true, value: null })
+    expect(parseRuntimeFieldInput(proxy, "http://127.0.0.1:7890")).toEqual({
+      ok: true,
+      value: "http://127.0.0.1:7890",
+    })
+
+    const ssrf = RUNTIME_FIELDS.find((f) => f.path === "tools.ssrf_whitelist")!
+    expect(parseRuntimeFieldInput(ssrf, "10.0.0.0/8, 192.168.1.1\n127.0.0.1")).toEqual({
+      ok: true,
+      value: ["10.0.0.0/8", "192.168.1.1", "127.0.0.1"],
+    })
+    expect(formatRuntimeFieldValue(ssrf, ["10.0.0.0/8", "127.0.0.1"])).toBe("10.0.0.0/8, 127.0.0.1")
+    expect(formatRuntimeFieldValue(ssrf, ["a", "b", "c"])).toBe("3 items")
+  })
+
+  test("decodes gateway SandboxCheck payloads and rejects phantom legacy fields", () => {
+    const passed = decodeSandboxCheck({
+      sandbox: {
+        state: "passed",
+        reason: "",
+        launcher: "/usr/bin/bwrap",
+        revision: "rev-1",
+        supported_backend: "bwrap",
+      },
+    })
+    expect(passed).toEqual({
+      state: "passed",
+      reason: "",
+      launcher: "/usr/bin/bwrap",
+      revision: "rev-1",
+      supportedBackend: "bwrap",
+    })
+    expect(sandboxCheckNotice(passed)).toEqual({
+      tone: "success",
+      text: "Sandbox check passed (/usr/bin/bwrap)",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: { state: "disabled", reason: "", launcher: null, revision: "rev-2", supported_backend: "bwrap" },
+    }))).toEqual({
+      tone: "warning",
+      text: "Enable shell execution (tools.exec.enable) to use a sandbox.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: { state: "off", reason: "", launcher: null, revision: "rev-3", supported_backend: "bwrap" },
+    }))).toEqual({
+      tone: "warning",
+      text: "Shell sandbox is off.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: {
+        state: "unsupported",
+        reason: "platform_unsupported",
+        launcher: null,
+        revision: "rev-4",
+        supported_backend: "seatbelt",
+      },
+    }))).toEqual({
+      tone: "error",
+      text: "Choose macOS Seatbelt (sandbox-exec), which is supported on this gateway.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: {
+        state: "unsupported",
+        reason: "platform_unsupported",
+        launcher: null,
+        revision: "rev-5",
+        supported_backend: null,
+      },
+    }))).toEqual({
+      tone: "error",
+      text: "Shell sandboxing is not supported on this gateway's OS.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: {
+        state: "unavailable",
+        reason: "launcher_missing",
+        launcher: null,
+        revision: "rev-6",
+        supported_backend: "bwrap",
+      },
+    }))).toEqual({
+      tone: "error",
+      text: "Bubblewrap (bwrap) was not found on the gateway.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: {
+        state: "unavailable",
+        reason: "probe_failed",
+        launcher: "/usr/bin/bwrap",
+        revision: "rev-7",
+        supported_backend: "bwrap",
+      },
+    }))).toEqual({
+      tone: "error",
+      text: "Sandbox isolation test failed. Check launcher installation and host limits.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: {
+        state: "unavailable",
+        reason: "probe_timeout",
+        launcher: "/usr/bin/bwrap",
+        revision: "rev-8",
+        supported_backend: "bwrap",
+      },
+    }))).toEqual({
+      tone: "error",
+      text: "Sandbox check timed out. Check launcher installation and try again.",
+    })
+
+    expect(decodeSandboxCheck({ sandbox: { ok: true, status: "ready", message: "bwrap sandbox ready" } })).toBeNull()
+    expect(sandboxCheckNotice(null)).toEqual({
+      tone: "error",
+      text: "Unexpected sandbox check response.",
+    })
   })
 })

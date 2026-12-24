@@ -57,8 +57,7 @@ function Show-Usage {
 
 function Test-AvailableCommand {
     param([string]$Name)
-    # Get-Command can import modules for missing tools, even with an application filter.
-    # Enumerate session/PATH commands instead, retaining existing functions and aliases.
+    # Get-Command can auto-import modules for missing tools even with an application filter.
     foreach ($Command in $ExecutionContext.InvokeCommand.GetCommands(
         $Name, [System.Management.Automation.CommandTypes]::All, $false)) {
         return $true
@@ -181,9 +180,8 @@ if len(sys.argv) > 2 and sys.argv[2] and distribution("nanobot-ai").version != s
     raise SystemExit("The requested version was not installed. Check manager pins or locks; no setup was started.")
 print(json.dumps(str(Path(sys.executable).absolute())))
 '@
-    # Do not resolve the interpreter symlink or launch a new pipx/uv run environment.
-    # Send code on stdin so Windows PowerShell preserves its embedded quotes.
     $ExpectedRoot = if ($ExpectedEnvironment) { $ExpectedEnvironment } else { "-" }
+    # Passing the probe via -c lets Windows PowerShell strip embedded quotes.
     $Result = $Probe | & $Command -I - $ExpectedRoot $ExpectedVersion
     if ($LASTEXITCODE -ne 0 -or -not $Result) {
         Fail "The installed nanobot environment could not be verified. No setup or other installation was attempted."
@@ -272,8 +270,6 @@ try:
     main = record["main_package"]
     name = r"(?i)nanobot[-_.]ai(?:\[[a-z0-9_., -]+\])?"
     spec = main["package_or_url"]
-    # An explicit wheel may replace an earlier wheel source, but not discard
-    # registry constraints, lock workflows or recorded installer options.
     allowed = re.fullmatch(name, spec) or (sys.argv[2] != "-" and re.fullmatch(name + r"\s*@\s*\S+\.whl", spec))
     if record["pipx_metadata_version"] not in {"0.5", "0.12"} or not allowed or main.get("pip_args") or main.get("lock_file"):
         raise ValueError
@@ -352,8 +348,6 @@ function Install-WithManagedVenv {
         if ($Parent) {
             New-Item -ItemType Directory -Force -Path $Parent *> $null
         }
-        # Selection survives a failed first venv/pip operation. It is not an
-        # installed/readiness claim, nor adoption of an existing environment.
         $RecordSelection = @'
 import json, os, sys
 from pathlib import Path
@@ -401,7 +395,7 @@ else:
 
 $PreviousOutputEncoding = [Console]::OutputEncoding
 try {
-# uv/pipx emit UTF-8 paths; Windows PowerShell otherwise uses the console code page.
+# The default Windows console code page can corrupt UTF-8 paths printed by uv and pipx.
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 foreach ($Arg in $RemainingArgs) {
@@ -486,8 +480,6 @@ import tempfile
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-# Bootstrap has no installed nanobot/packaging dependency. This closed platform
-# set matches the five published wheel tags; the owner still checks compatibility.
 def native_platform():
     if struct.calcsize("P") != 8:
         raise SystemExit("No native release wheel is available for 32-bit Python")
@@ -644,7 +636,7 @@ if sys.argv[3] != "-" and record.is_file():
 requirement = "nanobot-ai" + ("[" + ",".join(extras) + "]" if extras else "")
 print(requirement + " @ " + path.as_uri() + "|" + version)
 '@
-    # Nonempty sentinels keep positional arguments intact on Windows PowerShell 5.1.
+    # Windows PowerShell 5.1 drops empty arguments, shifting every subsequent position.
     $WheelArg = if ($Wheel) { $Wheel } else { "-" }
     $HashArg = if ($Sha256) { $Sha256 } else { "-" }
     $ReleaseArg = if ($Release) { $Release } else { "-" }

@@ -70,6 +70,7 @@
     "expired": "El inicio de sesión de WeChat caducó. Escanea de nuevo para volver a conectarte.",
     "failed": "No se pudo conectar WeChat. Inténtalo de nuevo.",
     "verifyPlaceholder": "Código",
-    "verifySubmit": "Verificar"
+    "verifySubmit": "Verificar",
+    "switchAccount": "Cambiar / Reconectar"
   }
 }

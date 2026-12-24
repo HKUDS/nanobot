@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import asyncio
+from unittest.mock import AsyncMock
+
 import httpx
 import pytest
 
 from nanobot.channels.telegram import validation as telegram_validation
 from nanobot.channels.telegram.manifest import SETUP_SPEC
+from nanobot.channels.telegram.topic_titles import generate_topic_title
 from nanobot.channels.validation import validate_channel_config
 from nanobot.config.loader import save_config
 from nanobot.config.schema import Config
+from nanobot.providers.base import LLMProvider, LLMResponse
 
 
 def test_setup_spec_and_get_me_proxy_client_config(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -68,7 +73,6 @@ def test_validate_telegram_token_and_http_error_handling(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Bad token format fails validation immediately.
     bad_dir = tmp_path / "bad_token"
     bad_dir.mkdir()
     bad_config_path = bad_dir / "config.json"
@@ -80,7 +84,6 @@ def test_validate_telegram_token_and_http_error_handling(
     assert result["can_enable"] is False
     assert result["missing_fields"] == []
 
-    # HTTP status handling: 401/404 deny token; 503 stays retryable; never expose token.
     token = "123456:abcdefghijklmnopqrstuvwxyz"
     http_cases = [
         (401, "rejected", "invalid", False),
@@ -126,7 +129,6 @@ def test_validate_telegram_proxy_success_and_env_ref_resolution(
 ) -> None:
     token = "123456:abcdefghijklmnopqrstuvwxyz"
 
-    # Saved proxy with credentials is used without exposing credentials.
     saved_dir = tmp_path / "saved_proxy"
     saved_dir.mkdir()
     saved_proxy = "socks5://proxy-user:proxy-pass@127.0.0.1:1080"
@@ -155,7 +157,6 @@ def test_validate_telegram_proxy_success_and_env_ref_resolution(
     assert captured == {"token": token, "proxy": saved_proxy}
     assert saved_proxy not in str(result)
 
-    # Saved secret env refs for token and proxy resolve without exposing refs or raw values.
     env_dir = tmp_path / "env_refs"
     env_dir.mkdir()
     token_ref = "${TELEGRAM_TOKEN_TEST}"
@@ -186,7 +187,6 @@ def test_validate_telegram_proxy_success_and_env_ref_resolution(
     assert proxy_ref not in str(result)
     assert env_proxy not in str(result)
 
-    # Shared saved proxy is used when opt-in is submitted with a new token.
     opt_in_dir = tmp_path / "opt_in_new_token"
     opt_in_dir.mkdir()
     shared_proxy = "http://127.0.0.1:7890"
@@ -219,7 +219,6 @@ def test_validate_telegram_proxy_failures_and_invalid_proxy_rejection(
 ) -> None:
     token = "123456:abcdefghijklmnopqrstuvwxyz"
 
-    # Proxy transport failure stays configured/enableable and never leaks proxy credentials.
     transport_dir = tmp_path / "proxy_transport"
     transport_dir.mkdir()
     proxy = "http://proxy-user:proxy-pass@127.0.0.1:7890"
@@ -247,7 +246,6 @@ def test_validate_telegram_proxy_failures_and_invalid_proxy_rejection(
     assert proxy not in str(result)
     assert any(check["id"] == "proxy_connection" for check in result["checks"])
 
-    # Unset proxy env ref fails without connecting directly.
     unset_dir = tmp_path / "unset_proxy_ref"
     unset_dir.mkdir()
     proxy_ref = "${TELEGRAM_MISSING_PROXY_TEST}"
@@ -276,7 +274,6 @@ def test_validate_telegram_proxy_failures_and_invalid_proxy_rejection(
     assert proxy_ref not in str(result)
     assert any(check["id"] == "network_proxy" for check in result["checks"])
 
-    # Invalid proxy values resolved from env fail before trying the token.
     for idx, bad_proxy in enumerate(["http://[", "http://localhost:not-a-port"]):
         bad_dir = tmp_path / f"invalid_proxy_{idx}"
         bad_dir.mkdir()
@@ -301,3 +298,59 @@ def test_validate_telegram_proxy_failures_and_invalid_proxy_rejection(
         assert result["can_enable"] is False, bad_proxy
         assert bad_proxy not in str(result)
         assert any(check["id"] == "network_proxy" for check in result["checks"])
+
+
+async def test_title_uses_supplied_model_and_only_the_first_message():
+    provider = AsyncMock(spec=LLMProvider)
+    provider.chat_stream_with_retry.return_value = LLMResponse(
+        '<think>private</think>\n“Fix:  upload errors!”\nExtra commentary'
+    )
+    text = "Why does my upload fail?"
+    title = await generate_topic_title(text, 32, provider=provider, model="active")
+
+    assert title == "Fix upload errors"
+    provider.chat_stream_with_retry.assert_awaited_once()
+    kwargs = provider.chat_stream_with_retry.await_args.kwargs
+    assert kwargs["model"] == "active"
+    system, user = kwargs["messages"]
+    assert system["role"] == "system" and "32" in system["content"]
+    assert user == {"role": "user", "content": text}
+    assert not kwargs.get("tools")
+
+
+@pytest.mark.parametrize(("raw", "limit", "expected"), [
+    ("Telegram bot setup", 14, "Telegram bot"),
+    ("Telegram bot setup", 13, "Telegram bot"),
+    ("Telegram bot setup", 12, "Telegram bot"),
+    ("「自动生成话题标题。」", 4, "自动生成"),
+    ("Bot 话题标题", 6, "Bot 话题"),
+    ("Superlongword", 1, "S"),
+    ("話" * 129, 128, "話" * 128),
+    ("...！？", 48, None),
+    ("<think>hidden", 48, None),
+])
+async def test_title_cleanup_and_word_boundaries(raw, limit, expected):
+    provider = AsyncMock(spec=LLMProvider)
+    provider.chat_stream_with_retry.return_value = LLMResponse(raw)
+    assert await generate_topic_title("message", limit, provider=provider, model="m") == expected
+
+
+@pytest.mark.parametrize(("text", "limit"), [(" \n ", 48), ("text", 0), ("text", 129)])
+async def test_invalid_input_skips_provider(text, limit):
+    provider = AsyncMock(spec=LLMProvider)
+    assert await generate_topic_title(text, limit, provider=provider, model="m") is None
+    provider.chat_stream_with_retry.assert_not_awaited()
+
+
+async def test_provider_failures_are_not_titles_and_task_cancellation_propagates():
+    provider = AsyncMock(spec=LLMProvider)
+    provider.chat_stream_with_retry.side_effect = [
+        LLMResponse("provider error details", finish_reason="error"),
+        TimeoutError(),
+        RuntimeError(),
+        asyncio.CancelledError(),
+    ]
+    for _ in range(3):
+        assert await generate_topic_title("text", 48, provider=provider, model="m") is None
+    with pytest.raises(asyncio.CancelledError):
+        await generate_topic_title("text", 48, provider=provider, model="m")

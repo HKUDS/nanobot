@@ -1,0 +1,93 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt Matrix iestatīšanu",
+    "officialLabel": "Atvērt Matrix klientus",
+    "fields": {
+      "homeserver": {
+        "label": "Mājas serveris",
+        "placeholder": "https://matrix.org"
+      },
+      "userId": {
+        "label": "Lietotāja ID",
+        "placeholder": "@nanobot:matrix.org"
+      },
+      "password": {
+        "label": "Parole",
+        "placeholder": "••••••"
+      },
+      "accessToken": {
+        "label": "Piekļuves marķieris",
+        "placeholder": "Ievadiet piekļuves marķieri"
+      },
+      "deviceId": {
+        "label": "Ierīces ID",
+        "placeholder": "Nepieciešams ar piekļuves marķieri"
+      },
+      "groupPolicy": {
+        "label": "Grupu noteikumi",
+        "choices": {
+          "mention": "Tikai ar pieminēšanu",
+          "open": "Visi ziņojumi",
+          "allowlist": "Atļauto saraksts",
+          "listen": "Klausīties (atbildēt pēc pieminēšanas)"
+        }
+      },
+      "groupPolicyOverrides": {
+        "label": "Istabu noteikumu izņēmumi (JSON)"
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji"
+      },
+      "e2eeEnabled": {
+        "label": "Pilnīga šifrēšana (E2EE)",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "sasVerification": {
+        "label": "SAS verifikācija",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "syncStopGraceSeconds": {
+        "label": "Sinhronizācijas apturēšanas gaidīšana (sekundes)"
+      },
+      "maxMediaBytes": {
+        "label": "Multivides izmēra limits (baiti)"
+      },
+      "maxConcurrentMediaDownloads": {
+        "label": "Paralēlās lejupielādes"
+      },
+      "groupAllowFrom": {
+        "label": "Atļautās grupas"
+      },
+      "allowRoomMentions": {
+        "label": "Istabas pieminēšanas",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "replyToMessage": {
+        "label": "Citēt atbildes",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "streaming": {
+        "label": "Straumēšana",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "useProxy": {
+        "label": "Izmantot starpniekserveri"
+      }
+    }
+  }
+}

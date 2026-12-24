@@ -127,4 +127,76 @@ describe("terminal LaTeX rendering", () => {
       "x²",
     ].join(" "))
   })
+
+  test("handles indented code fences after newlines, inline $PATH, URLs/autolinks with $, and large mixed payloads", () => {
+    const indentedFences = [
+      "Before $a^2$ and $PATH.",
+      "   ```tex",
+      "   $x^2$",
+      "       ```",
+      "   $still_fenced$",
+      "   ```",
+      "Middle \\(b_1\\).",
+      "  ~~~sh",
+      "  echo $HOME/$USER $c^2$",
+      "  ~~~",
+      "After $d^3$.",
+    ].join("\n")
+    expect(renderLatexAsUnicode(indentedFences)).toBe([
+      "Before a² and $PATH.",
+      "   ```tex",
+      "   $x^2$",
+      "       ```",
+      "   $still_fenced$",
+      "   ```",
+      "Middle b₁.",
+      "  ~~~sh",
+      "  echo $HOME/$USER $c^2$",
+      "  ~~~",
+      "After d³.",
+    ].join("\n"))
+
+    const shellOnly = "Check $PATH and $HOME/$USER before running deploy scripts.\nNo math here."
+    expect(renderLatexAsUnicode(shellOnly)).toBe(shellOnly)
+
+    expect(renderLatexAsUnicode([
+      "[$x^2$](https://example.test/$y$/\\(raw\\))",
+      "](https://example.test/$a$)",
+      "]()](https://example.test/$b$)",
+      "foo\\](bar $c^2$) vs foo\\\\](bar $d^2$)",
+      "bare http://example.test/$e$ https://example.test/$f$ mailto:dev@example.test?sub=$g$ then $h^2$",
+      "<https://example.test/$i$> <dev@example.test> <div title=\"$j$\">if a < $k^2$ > b</div>",
+      "\\\\(x\\\\) and \\\\\\(x^2\\) and \\\\$m^2$",
+    ].join("\n"))).toBe([
+      "[x²](https://example.test/$y$/\\(raw\\))",
+      "](https://example.test/$a$)",
+      "]()](https://example.test/$b$)",
+      "foo\\](bar c²) vs foo\\\\](bar $d^2$)",
+      "bare http://example.test/$e$ https://example.test/$f$ mailto:dev@example.test?sub=$g$ then h²",
+      "<https://example.test/$i$> <dev@example.test> <div title=\"$j$\">if a < k² > b</div>",
+      "\\\\(x\\\\) and \\\\x² and \\\\m²",
+    ].join("\n"))
+
+    const sections: string[] = ["First check $PATH and environment variables before starting.\n\n"]
+    const expectedSections: string[] = ["First check $PATH and environment variables before starting.\n\n"]
+    for (let index = 0; index < 30; index += 1) {
+      const prose = `Section ${index + 1}: Inspect worker configuration and review `
+        + `[docs ${index + 1}](https://docs.example.test/w/${index + 1}?home=$HOME) or `
+        + `https://status.example.test/w/${index + 1}?node=$NODE_ID before deployment. `
+        + "Plain text spans without LaTeX delimiters should stream quickly.\n\n"
+      const fence = [
+        "   ```sh",
+        `   export PATH="$HOME/.local/bin:$PATH"`,
+        `   echo "worker=${index + 1} cost=$25 raw=$x^2$"`,
+        "   ```",
+        "",
+      ].join("\n")
+      sections.push(`${prose}${fence}\nFormula: $\\alpha_${index % 10} + x^2$ and \\(\\beta \\le 1\\).\n\n`)
+      const subDigit = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"][index % 10] ?? ""
+      expectedSections.push(`${prose}${fence}\nFormula: α${subDigit} + x² and β ≤ 1.\n\n`)
+    }
+    const largePayload = sections.join("")
+    expect(largePayload.length).toBeGreaterThan(10_000)
+    expect(renderLatexAsUnicode(largePayload)).toBe(expectedSections.join(""))
+  })
 })

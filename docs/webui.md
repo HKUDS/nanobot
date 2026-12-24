@@ -4,7 +4,7 @@
 
 The WebUI is nanobot's browser workbench. It is included with `nanobot-ai` and shares the same gateway, settings, and saved conversations as the terminal UI (TUI).
 
-For a visual tour, see the [README feature gallery](../README.md#-webui).
+The chat interface draws inspiration from [agent-chat-ui](https://github.com/langchain-ai/agent-chat-ui).
 
 ## Open the WebUI
 
@@ -72,7 +72,7 @@ The agent can name a saved topic once the task is clear, or rename it when you s
 - **Organize:** Use **Rename** in a topic's menu (or double-click its title) to edit a title inline. Renaming, archiving, and deleting update the list immediately. Use **Undo** on the notice to reverse an archive or cancel a pending deletion. If a topic has linked automations, review them before confirming deletion.
 - **Bulk actions:** Use a topic row's selection circle, `Cmd/Ctrl+Click`, or **More actions → Select stale 7d** to archive or delete multiple topics at once (press `Esc` to exit selection mode). Archived topics disappear from the ordinary list in every connected window. To bring one back, open **More actions → Archived** and restore it from its menu. Archiving keeps the conversation history and does not stop running tasks. If you archive a new topic before sending its first message, it disappears without an archived entry. This also works with unsent text or attachments. Choose **Undo** in the notification to get the topic and its draft back. In a split view, archiving a conversation removes just its pane from the group. The remaining panes stay open.
 - **Delete with undo:** Deleting a topic hides it with an 8-second **Undo** window. Topics with linked automations pause for confirmation in the toast before starting the undo countdown.
-- **Navigate long conversations:** Use the message rail on wide screens or prompt-summary search in the header to jump directly to earlier messages. Scroll past the top (or pull down on touch devices) to load older history.
+- **Navigate long conversations:** Press `Cmd/Ctrl+F` or open message navigation to search questions and replies in the current conversation, including older messages you haven’t loaded. Select a result to jump to it. Leave the search empty to browse your questions, or use the message rail on wide screens. Scroll past the top (or pull down on touch devices) to load older history. `Cmd/Ctrl+K` searches across conversations.
 
 ### Edit a sent message
 
@@ -97,7 +97,7 @@ Use **Active topics** to return to a recent conversation or one that needs atten
 
 Use the **Group by** and **Filter** icon controls in the panel header when you need to organize or narrow the list. By default, chats remain ungrouped in the order they were added. Grouping by **Status** or **Project** shows each group with its count—hover or open a group on desktop to pick a chat from its cascading submenu, or tap a group on mobile to drill in and return. When grouping by **Project**, standalone topics appear under **Topics**, marked with a speech bubble rather than a folder. The **Topics** group stays visible even when it is the only group. Choose **No grouping** to list topics directly. Filters work independently on both the flat list and any grouping: multiple selections within Status or Project match any selected option (union), combining Status and Project matches both (intersection), and active filters can be cleared at any time. The browser remembers your grouping choice. A fade at the bottom of the list means there are more chats below.
 
-Opening a saved conversation on your computer also adds it to the list on your phone if both are connected to the same gateway. Refreshing or switching devices preserves the order. Opening an existing entry keeps its place and renews its 8-hour **Recently viewed** window; a page refresh or an open background tab does not. Messaging has a separate 30-minute **Recently active** window. Use **Pin topic** on any saved row to lock an ongoing task at the top of the panel across the 8-hour expiry window and gateway restarts until you unpin or archive it. Temporary conversations stay on the device where you started them and cannot be pinned.
+Opening a saved conversation on your computer also adds it to the list on your phone if both are connected to the same gateway. Refreshing or switching devices preserves the order. Starting a saved topic, opening it, or sending a message in WebUI renews its 8-hour **Recently viewed** window without moving an existing entry. Refreshing the page or leaving a tab open doesn't renew it. Replies and automated updates count toward the separate 30-minute **Recently active** window. Use **Pin topic** on any saved row to lock an ongoing task at the top of the panel across the 8-hour expiry window and gateway restarts until you unpin or archive it. Temporary conversations stay on the device where you started them and cannot be pinned.
 
 On desktop, the panel appears automatically when there are active conversations and disappears when the list is empty. Choose **Unpin panel** to use the count in the top bar instead. Hover over the count to preview the list without leaving your draft, then move down to select a conversation. Click the count or press Enter on it to keep the list open. Use Tab to move through its controls and Escape to return to the count.
 
@@ -183,6 +183,8 @@ Open a new topic and toggle **Temporary chat** in the header when you want a thr
 
 In **Overview**, choose a workspace such as **WeChat**, **Feishu**, or **Telegram** to see that platform’s saved conversations. Private chats, groups, and separately recorded group threads open their own history. Accounts on the same platform share a workspace, not a conversation. Each conversation has its own title and `@handle`. If there’s no saved title, WebUI uses a preview of the conversation, or the channel name when there’s no usable preview. You can also find a conversation by `@handle` in the toolbar search.
 
+Sending a new message in WebUI or a connected chat app brings that conversation back to **Overview**. Stopping a reply or checking `/status` leaves it archived.
+
 If you disable a channel and all its conversations are archived, its tab disappears from the active view. Open **More actions → Archived** to find it again.
 
 Nanobot shares the conversation history across the channel and WebUI, but each reply goes only to the place that started the turn. Replies to messages you send in WebUI stream in the browser. For messages sent from the channel, WebUI shows when the conversation is running and refreshes the history after the turn ends. **Stop** can stop work started from either place.
@@ -223,9 +225,12 @@ Create automations from the topic where you want replies delivered. Local trigge
 
 ## Settings and Updates
 
+In the desktop app, open **Settings → System → Local data → Choose source** to copy data from another local nanobot installation. Only new chats are selected by default. You can also copy model settings and API keys if you have not configured a model yet. The current installation and sources with nothing new are excluded, including when you choose a folder manually. Browser tabs and remote connections do not offer this action.
+
 Saving settings does not restart the gateway or disconnect your chat. Run limits apply to newly started work; web search, fetching, and image generation can pick up changes without restarting nanobot. If a setting still needs a restart (for example, a new gateway port or freshly installed channel dependencies), restart when convenient. You can keep using unrelated channels and settings in the meantime. Reverting a pending configuration change clears its notice. Editing the same runtime fields in the gateway’s configuration file uses the same rules.
 
-- **Appearance:** Choose **System**, **Light**, or **Dark** theme, pick a reading text size (Small, Standard, Large, or custom 14–28 px), choose how much activity/diff detail to show, or set a custom background image (**Settings → Appearance → Background**—PNG, JPEG, or WebP up to 6 MiB, with adjustable blur and fade).
+- **Appearance:** Choose **System**, **Light**, or **Dark** theme, pick a reading text size (Small, Standard, Large, or custom 14–28 px), or choose how much activity/diff detail to show.
+- **Settings → Appearance → Style → Custom** accepts PNG, JPEG or WebP images up to 6 MiB each. **Texture** uses one image for both modes or a different one for each, stored in this browser. Like Paper and Sunset, it fades into the margins during conversations. **Wallpaper** fills the window and shares the image, blur and fade settings across the instance. Switching styles keeps both sets of images.
 - **Notifications:** Open **Settings → Notifications** to turn on **Browser notifications** (alerts you when a background task finishes or needs attention; click **Test notification** to verify) and **Completion sound**. Works on localhost or HTTPS (on iPhone/iPad, open from the Home Screen).
 - **Check for updates:** Open **Settings → About** to check for updates. nanobot does not run automatic background version checks or auto-install updates without your confirmation. See [Updating nanobot](./updating.md).
 

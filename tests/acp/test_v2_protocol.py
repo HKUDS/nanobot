@@ -1,5 +1,3 @@
-"""ACP wire contracts. The child uses the real nanobot adapter and a deterministic run stream."""
-
 import asyncio
 import sys
 from pathlib import Path
@@ -104,7 +102,7 @@ async def test_v2_stdio_lifecycle(tmp_path):
         end = await update("agent_message_chunk")
         assert end["content"]["text"] == "go\na: file:///a" and end["messageId"] != chunk["messageId"]
         assert (await update("state_update"))["stopReason"] == "end_turn"
-        assert await rpc("session/prompt", msg) == ack  # No duplicate run or updates.
+        assert await rpc("session/prompt", msg) == ack
 
         await rpc("session/close", {"sessionId": sid})
         assert (await error("session/prompt", prompt("closed"), -32002)) == {"sessionId": sid}
@@ -132,12 +130,12 @@ async def test_v2_stdio_lifecycle(tmp_path):
 
         await blocked()
         held = asyncio.create_task(error("session/prompt", prompt("queued"), -32800))
-        await rpc("session/list", {})  # Wire barrier: held prompt has reached the server.
+        await rpc("session/list", {})
         await conn.send_notification("session/cancel", {"sessionId": sid})
         await held
         assert (await update("state_update"))["stopReason"] == "cancelled"
         await blocked()
-        child.stdin.close()  # EOF during detached v2 work drains both adapter and model stream.
+        child.stdin.close()
         assert await child.wait() == 0
     assert (tmp_path / "closed").read_text() == "hold\nhold\n"
 

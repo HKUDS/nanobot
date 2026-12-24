@@ -19,8 +19,6 @@ _WEBUI_OAUTH_MAX_FLOWS = 8
 
 
 class WebUISettingsConfig:
-    """Path-scoped config access with process-safe read-modify-write operations."""
-
     def __init__(self, config_path: Path) -> None:
         self.path = config_path.expanduser().resolve(strict=False)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -29,12 +27,10 @@ class WebUISettingsConfig:
         self._file_lock = FileLock(str(lock_path))
 
     def load(self) -> Config:
-        """Load this gateway's config without consulting the process-global path."""
         with self._lock:
             return load_config(self.path)
 
     def update(self, mutation: Callable[[Config], _T]) -> _T:
-        """Apply and atomically persist one path-scoped read-modify-write operation."""
         with self._lock, self._file_lock:
             config = load_config(self.path)
             result = mutation(config)
@@ -42,7 +38,6 @@ class WebUISettingsConfig:
             return result
 
     def run_serialized(self, operation: Callable[[Path], _T]) -> _T:
-        """Run a path-aware read-modify-write operation under the config-file lock."""
         with self._lock, self._file_lock:
             return operation(self.path)
 
@@ -53,26 +48,20 @@ class WebUIOAuthToken(Protocol):
 
 
 class WebUIOAuthFlow(Protocol):
-    """Provider flow whose cancellation and actual worker exit are separate."""
-
     @property
     def expired(self) -> bool: ...
 
     @property
     def has_pending_work(self) -> bool:
-        """A nonblocking observation of live workers, including cleanup."""
         ...
 
     def complete(self, response: str | None = None, /) -> WebUIOAuthToken | None: ...
     def cancel(self) -> None: ...
     def wait_closed(self) -> None:
-        """Return only after the cancelled flow's workers have actually exited."""
         ...
 
 
 class WebUIOAuthFlowRegistry:
-    """Bounded, thread-safe OAuth ownership, including removed flows still stopping."""
-
     def __init__(self, *, max_flows: int = _WEBUI_OAUTH_MAX_FLOWS) -> None:
         if max_flows < 1:
             raise ValueError("max_flows must be at least one")
@@ -105,7 +94,6 @@ class WebUIOAuthFlowRegistry:
             self._cancelling.discard(id(flow))
 
     def register(self, provider_name: str, flow_id: str, flow: WebUIOAuthFlow) -> None:
-        """Register before start; reject capacity rather than losing a live worker."""
         discarded: list[WebUIOAuthFlow] = []
         with self._lock:
             if self._closed:
@@ -116,7 +104,6 @@ class WebUIOAuthFlowRegistry:
             if len(self._flows) >= self._max_flows:
                 oldest_id = next(iter(self._flows))
                 discarded.append(self._retire_locked(oldest_id))
-        # Never hold the registry lock while a provider waits for its commit lock.
         for existing in discarded:
             self._cancel(existing)
         with self._lock:
@@ -177,7 +164,6 @@ class WebUIOAuthFlowRegistry:
             self._cancel(flow)
 
     def close(self) -> None:
-        """Cancel and join all owned workers; failure retains ownership for retry."""
         with self._lock:
             self._closed = True
             self._closing = True
@@ -195,8 +181,6 @@ class WebUIOAuthFlowRegistry:
 
 @dataclass(frozen=True)
 class WebUISettingsServices:
-    """Settings dependencies composed once for a gateway instance."""
-
     config: WebUISettingsConfig
     oauth_flows: WebUIOAuthFlowRegistry
     rename_model_preset: Callable[[str, str], int] | None = None
@@ -227,7 +211,6 @@ class WebUISettingsServices:
         *args: Any,
         **kwargs: Any,
     ) -> _T:
-        """Run a settings read against this gateway's explicit config path."""
         return operation(*args, config_path=self.config.path, **kwargs)
 
     def mutate(
@@ -237,7 +220,6 @@ class WebUISettingsServices:
         *args: Any,
         **kwargs: Any,
     ) -> _T:
-        """Serialize a path-aware settings read-modify-write operation."""
         return self.config.run_serialized(
             lambda config_path: operation(
                 *args,

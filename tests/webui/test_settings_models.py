@@ -1,19 +1,26 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
 import httpx
 import pytest
 
-from nanobot.config.schema import Config
+from nanobot.config.schema import Config, ModelPresetConfig
+from nanobot.providers.base import LLMResponse
 from nanobot.providers.oauth_model_catalog import OAuthModelCatalogSnapshot
 from nanobot.providers.registry import find_by_name
 from nanobot.webui.settings_contracts import MutationParams
 from nanobot.webui.settings_models import (
     WebUISettingsError,
+    complete_oauth_provider,
     create_model_configuration,
+    login_oauth_provider,
+    logout_oauth_provider,
     model_settings_payload,
     provider_connection_test_payload,
     provider_models_payload,
@@ -22,6 +29,8 @@ from nanobot.webui.settings_models import (
     update_model_configuration,
     update_provider_settings,
 )
+from nanobot.webui.settings_probe import probe_model_reply
+from nanobot.webui.settings_services import WebUIOAuthFlowRegistry
 
 
 def _oauth_status(_spec: Any) -> dict[str, Any]:
@@ -43,7 +52,6 @@ def _catalog_http_get(body: object) -> Callable[..., httpx.Response]:
 def test_preset_request_overrides_secret_isolation_and_auto_routing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Redact, roundtrip masked secret, clear overrides, and reject invalid JSON.
     config = Config()
     config.providers.openai.api_key = "fixture"
     name = create_model_configuration(config, {
@@ -70,7 +78,6 @@ def test_preset_request_overrides_secret_isolation_and_auto_routing(
         update_model_configuration(config, {"name": [name], "extra_query": ["[]"]}, oauth_status=_oauth_status)
     assert config.model_presets[name].extra_query is None
 
-    # Switching preset provider clears previous secret headers.
     switch_cfg = Config()
     switch_cfg.providers.openai.api_key = "fixture"
     switch_cfg.providers.anthropic.api_key = "fixture"
@@ -83,7 +90,6 @@ def test_preset_request_overrides_secret_isolation_and_auto_routing(
     }, oauth_status=_oauth_status)
     assert switch_cfg.model_presets[name].extra_headers is None
 
-    # Auto preset model change preserves connection settings on same tenant and clears on tenant change.
     for target in ("tenant_a", "tenant_b"):
         for environment_model in (False, True):
             with monkeypatch.context() as mp:
@@ -111,7 +117,6 @@ def test_preset_request_overrides_secret_isolation_and_auto_routing(
                 assert (preset.extra_query or {}).get("key") == expected, (target, environment_model)
                 assert (preset.extra_body or {}).get("token") == expected, (target, environment_model)
 
-    # Auto routing retains same-connection settings, while switching connection rejects masked secrets and accepts new ones.
     route_cfg = Config.model_validate({
         "providers": {prov: {"apiKey": "fixture", "apiBase": "https://shared.test/v1"}
                       for prov in ("tenant_a", "tenant_b")},
@@ -136,7 +141,6 @@ def test_preset_request_overrides_secret_isolation_and_auto_routing(
 
 
 def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
-    # Domain owns DTO shape and updates agent + provider settings cleanly.
     config = Config()
     config.providers.openrouter.api_key = "sk-before"
     agent_changed = update_agent_model_settings(
@@ -171,12 +175,10 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
         "model_call_order_editable",
         "image_fallback_configured",
         "model_configuration_migratable",
-        "model_request_overrides_supported",
         "providers",
     }
     assert payload["agent"]["model"] == "openai/gpt-5.4"
 
-    # Context window accepts valid custom token counts.
     for tokens in (128_000, 131_072, 1_000_000):
         ctx_cfg = Config()
         assert update_agent_model_settings(
@@ -185,7 +187,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
         assert ctx_cfg.agents.defaults.context_window_tokens == tokens
         assert model_settings_payload(ctx_cfg, oauth_status=_oauth_status)["agent"]["context_window_tokens"] == tokens
 
-    # Context window rejects invalid values without mutating default.
     for value in ("", "0", "-1", "1.5", "abc"):
         ctx_cfg = Config()
         with pytest.raises(WebUISettingsError, match="context_window_tokens must"):
@@ -194,7 +195,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
             )
         assert ctx_cfg.agents.defaults.context_window_tokens == 200_000, value
 
-    # Known reasoning efforts preserve default, none, and custom roundtrips; unknown models fall back to standard values.
     reason_cfg = Config()
     reason_cfg.providers.deepseek.api_key = "fixture"
     name = create_model_configuration(reason_cfg, {
@@ -224,7 +224,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
     assert row["reasoning_effort"] == "future-effort"
     assert row["reasoning_effort_values"] == ["", "low", "medium", "high"]
 
-    # Model call order accepts JSON request and legacy alias, and rejects malformed inputs.
     order_cfg = Config.model_validate({
         "providers": {"openai": {"apiKey": "fixture"}},
         "modelPresets": {preset_name: {"model": "gpt-4o", "provider": "openai"} for preset_name in ("alpha", "beta")},
@@ -246,7 +245,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
     assert order_cfg.agents.defaults.model_preset == "beta"
     assert order_cfg.agents.defaults.fallback_models == ["alpha"]
 
-    # Structured API declarations can be set on providers/presets, validated, and cleared.
     api_cfg = Config()
     api_cfg.providers.openai.api_key = "fixture"
     api = {"supportedApis": ["responses"], "preferredApi": "responses"}
@@ -276,7 +274,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
 def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # OAuth provider model refresh reaches the OAuth catalog with expected refresh flag.
     for provider in ("openai_codex", "xai_grok", "github_copilot"):
         for refresh in (False, True):
             with monkeypatch.context() as mp:
@@ -291,7 +288,6 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
 
                 catalog.assert_called_once_with(provider, proxy=None, refresh=refresh)
 
-    # Normalizes official model metadata without mutating config budgets.
     config = Config()
     config.providers.deepseek.api_key = "fixture"
     before = config.model_dump()
@@ -327,7 +323,6 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
     }]
     assert config.model_dump() == before
 
-    # Enriches legacy known IDs from builtin metadata, but not unknown IDs or custom providers.
     spec = find_by_name("deepseek")
     assert spec is not None
     known_ids = [model_id for model in spec.builtin_models for model_id in (model.id, *model.aliases)]
@@ -359,7 +354,6 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
         "id": known_ids[0], "label": None, "owned_by": None, "context_window": None,
     }]
 
-    # Discards malformed optional fields while keeping model rows.
     malformed = provider_models_payload(config, {"provider": ["deepseek"]}, http_get=_catalog_http_get({
         "data": [
             {
@@ -390,7 +384,6 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
         {"id": "legacy-context", "label": None, "owned_by": None, "context_window": 8192},
     ]
 
-    # Combines valid online fields with known builtin fallback.
     combined = provider_models_payload(config, {"provider": ["deepseek"]}, http_get=_catalog_http_get({
         "data": [{
             "id": "deepseek-flash", "max_output_tokens": True, "input_modalities": [],
@@ -403,7 +396,6 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
         "reasoning_efforts": ["none", "adaptive"],
     }]
 
-    # Reports auth_error for 401 and 403 instead of not_configured.
     for status_code in (401, 403):
         auth_cfg = Config()
         auth_cfg.providers.deepseek.api_key = "sk-invalid"
@@ -437,7 +429,6 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
             return httpx.Response(502, text="bad gateway", request=httpx.Request("GET", url))
         return httpx.Response(200, json={"data": [{"id": "gpt-4o"}]}, request=httpx.Request("GET", url))
 
-    # Falls back to saved API key for configured OpenAI provider
     ok_saved = provider_connection_test_payload(config, MutationParams({"provider": "openai"}), http_get=fake_get)
     assert ok_saved["ok"] is True
     assert ok_saved["status"] == "ok"
@@ -445,7 +436,6 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert seen[-2][0] == "https://api.openai.com/v1/models"
     assert seen[-2][1]["Authorization"] == "Bearer sk-saved-openai"
 
-    # Anthropic draft probe uses the native list-models authentication scheme.
     ok_anthropic = provider_connection_test_payload(
         config,
         MutationParams({"provider": "anthropic", "apiKey": "sk-ant-draft"}),
@@ -457,7 +447,6 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert seen[-2][1]["Authorization"] == "Bearer sk-ant-draft"
     assert seen[-2][1]["anthropic-version"] == "2026-10-21"
 
-    # Local Ollama probe works without an API key
     ok_ollama = provider_connection_test_payload(
         config,
         MutationParams({"provider": "ollama", "apiBase": "http://localhost:11434/v1"}),
@@ -467,7 +456,6 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert ok_ollama["model_count"] == 2
     assert "Authorization" not in seen[-1][1]
 
-    # Custom unsaved provider probe with 401 returns auth_error
     auth_fail = provider_connection_test_payload(
         config,
         MutationParams({"provider": "custom", "apiBase": "https://unauthorized.test/v1", "apiKey": "bad"}),
@@ -477,7 +465,6 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert auth_fail["status"] == "auth_error"
     assert "401" in (auth_fail["message"] or "")
 
-    # Upstream 502 returns status=error with HTTP code
     server_fail = provider_connection_test_payload(
         config,
         MutationParams({"provider": "custom", "apiBase": "https://broken.test/v1"}),
@@ -487,15 +474,180 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert server_fail["status"] == "error"
     assert "502" in (server_fail["message"] or "")
 
-    # Missing API key for cloud provider returns not_configured without calling upstream
     missing_key = provider_connection_test_payload(config, MutationParams({"provider": "deepseek"}), http_get=fake_get)
     assert missing_key["ok"] is False
     assert missing_key["status"] == "not_configured"
 
-    # Unsupported provider returns unsupported
     unsupported = provider_connection_test_payload(config, MutationParams({"provider": "bedrock"}), http_get=fake_get)
     assert unsupported["ok"] is False
     assert unsupported["status"] == "unsupported"
 
-    # Never mutates config
     assert config.model_dump() == before
+
+
+class _StubProbeProvider:
+    def __init__(self, response: LLMResponse | None = None, error: Exception | None = None) -> None:
+        self._response = response
+        self._error = error
+        self.calls: list[dict[str, object]] = []
+        self.closed = False
+
+    async def chat(self, messages: list[dict[str, object]], **kwargs: object) -> LLMResponse:
+        self.calls.append({"messages": messages, **kwargs})
+        if self._error is not None:
+            raise self._error
+        assert self._response is not None
+        return self._response
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.asyncio
+async def test_probe_model_reply_caps_tokens_clears_fallbacks_and_redacts_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = Config()
+    cfg.agents.defaults.fallback_models = ["backup"]
+    cfg.model_presets["fast"] = ModelPresetConfig(
+        provider="openai",
+        model="gpt-5",
+        max_tokens=8192,
+        temperature=0.3,
+        reasoning_effort="low",
+    )
+
+    seen_configs: list[Config] = []
+    stub = _StubProbeProvider(LLMResponse(content="Hello back!", finish_reason="stop"))
+
+    def fake_make_provider(resolved_cfg: Config, *, preset: ModelPresetConfig) -> _StubProbeProvider:
+        seen_configs.append(resolved_cfg)
+        return stub
+
+    monkeypatch.setattr("nanobot.webui.settings_probe.make_provider", fake_make_provider)
+
+    result = await probe_model_reply(cfg, {"preset_name": "fast"})
+    assert result["status"] == "ok"
+    assert result["message"] == "Hello back!"
+    assert stub.closed is True
+    assert stub.calls[0]["max_tokens"] == 256
+    assert stub.calls[0]["reasoning_effort"] == "low"
+    assert seen_configs[0].agents.defaults.fallback_models == []
+
+    req = httpx.Request("POST", "https://api.openai.com/v1/responses")
+    resp = httpx.Response(401, request=req, text="invalid api key sk-secret-leak")
+    err_stub = _StubProbeProvider(error=httpx.HTTPStatusError("401", request=req, response=resp))
+    monkeypatch.setattr("nanobot.webui.settings_probe.make_provider", lambda *_a, **_kw: err_stub)
+
+    denied = await probe_model_reply(cfg, {"preset_name": "fast"})
+    assert denied["status"] == "error"
+    assert "Access denied" in denied["message"]
+    assert "sk-secret-leak" not in denied["message"]
+    assert err_stub.closed is True
+
+    missing_preset = await probe_model_reply(cfg, {"preset_name": "nonexistent"})
+    assert missing_preset["status"] == "error"
+
+
+def test_copilot_prompt_poll_and_owned_cancellation(monkeypatch):
+    stopped = threading.Event()
+
+    def login(*, on_authorization, cancelled, persist, **_kwargs):
+        assert persist is False
+        on_authorization("https://github.com/login/device", "ABCD-EFGH", 60)
+        cancelled.wait(2)
+        stopped.set()
+        raise RuntimeError("cancelled")
+
+    monkeypatch.setattr("nanobot.providers.github_copilot_oauth.login_github_copilot", login)
+    registry = WebUIOAuthFlowRegistry()
+    payload = login_oauth_provider(
+        Config(), {"provider": ["github_copilot"]}, oauth_flows=registry,
+        config_path=None,
+    )
+    assert set(payload) == {
+        "status", "provider", "flow_id", "authorization_url", "user_code",
+        "expires_in", "completion_input",
+    }
+    assert payload["user_code"] == "ABCD-EFGH"
+    assert payload["completion_input"] == "device_code"
+    query = {"provider": ["github_copilot"], "flow_id": [payload["flow_id"]]}
+    kwargs = dict(oauth_flows=registry, config_path=None, settings_payload=lambda **_: {})
+    try:
+        assert complete_oauth_provider(query, **kwargs)["status"] == "pending"
+        with pytest.raises(ValueError, match="expired"):
+            complete_oauth_provider({**query, "provider": ["openai_codex"], "cancel": ["true"]}, **kwargs)
+        assert registry.get("github_copilot", payload["flow_id"]) is not None
+        result = complete_oauth_provider({**query, "cancel": ["true"]}, **kwargs)
+        assert result["status"] == "cancelled"
+        assert registry.get("github_copilot", payload["flow_id"]) is None
+        assert stopped.wait(1)
+    finally:
+        registry.clear("github_copilot")
+
+
+@pytest.mark.parametrize("action", ["logout", "replacement"])
+def test_cancels_copilot_login_while_device_prompt_is_loading(monkeypatch, tmp_path, action):
+    entered = threading.Event()
+    release_prompt = threading.Event()
+    finished = threading.Event()
+    saved = []
+
+    def login(*, on_authorization, **_kwargs):
+        if not entered.is_set():
+            entered.set()
+            assert release_prompt.wait(3)
+            finished.set()
+        on_authorization("https://github.com/login/device", "ABCD-EFGH", 60)
+        return SimpleNamespace(access="late-account-secret")
+
+    monkeypatch.setattr("nanobot.providers.github_copilot_oauth.login_github_copilot", login)
+    monkeypatch.setattr("nanobot.providers.github_copilot_provider.get_storage", lambda: SimpleNamespace(
+        get_token_path=lambda: tmp_path / "copilot.json", save=saved.append,
+    ))
+    registry = WebUIOAuthFlowRegistry()
+    kwargs = dict(oauth_flows=registry, config_path=None)
+    query = {"provider": ["github_copilot"]}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        started = pool.submit(login_oauth_provider, Config(), query, **kwargs)
+        try:
+            assert entered.wait(2)
+            if action == "logout":
+                logout_oauth_provider(query, **kwargs, settings_payload=lambda **_: {})
+            else:
+                replacement = login_oauth_provider(Config(), query, **kwargs)
+                assert registry.get("github_copilot", replacement["flow_id"]) is not None
+            with pytest.raises(WebUISettingsError, match="GitHub sign-in failed"):
+                started.result(timeout=1)
+            assert saved == []
+        finally:
+            release_prompt.set()
+            assert finished.wait(1)
+            registry.clear("github_copilot")
+
+
+def test_failed_copilot_start_removes_registered_flow(monkeypatch):
+    from nanobot.providers.github_copilot_oauth import GitHubCopilotOAuthFlow
+
+    registered = []
+    registry = WebUIOAuthFlowRegistry()
+    register = registry.register
+
+    def capture(provider, flow_id, flow):
+        registered.append((provider, flow_id, flow))
+        register(provider, flow_id, flow)
+
+    def fail_start(_self):
+        raise RuntimeError("upstream failure")
+
+    monkeypatch.setattr(registry, "register", capture)
+    monkeypatch.setattr(GitHubCopilotOAuthFlow, "start", fail_start)
+    with pytest.raises(WebUISettingsError, match="GitHub sign-in failed"):
+        login_oauth_provider(
+            Config(), {"provider": ["github_copilot"]}, oauth_flows=registry,
+            config_path=None,
+        )
+    assert len(registered) == 1
+    provider, flow_id, flow = registered[0]
+    assert registry.get(provider, flow_id) is None
+    assert flow.expired

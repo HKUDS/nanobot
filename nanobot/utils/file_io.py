@@ -6,8 +6,36 @@ from pathlib import Path
 
 
 def ensure_dir(path: Path) -> Path:
-    """Ensure directory exists, return it."""
     path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def write_bytes_unique(directory: Path, filename: str, data: bytes) -> Path:
+    """Create a file, numbering collisions without racing other writers."""
+    base = Path(filename)
+    if not filename or filename == ".." or base.name != filename:
+        raise ValueError("Expected a single filename")
+
+    path = directory / base
+    index = 0
+    while True:
+        try:
+            # On Windows, "xb" can create the target of a dangling symlink.
+            if os.name == "nt" and path.is_symlink():
+                raise FileExistsError(path)
+            output = path.open("xb")
+            break
+        except FileExistsError:
+            index += 1
+            path = directory / f"{base.stem}_{index}{base.suffix}"
+
+    try:
+        with output:
+            output.write(data)
+    except OSError:
+        with suppress(OSError):
+            path.unlink()
+        raise
     return path
 
 

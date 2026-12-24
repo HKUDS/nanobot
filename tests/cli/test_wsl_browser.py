@@ -14,8 +14,6 @@ from nanobot.cli.windows_browser import _WSL_OPEN_SCRIPT, _redirect_html
 )
 @pytest.mark.parametrize("opens", [True, False])
 def test_windows_handoff_file_is_private_readable_and_removed(opens):
-    # Keep the native filesystem and helper lifecycle; replace only desktop
-    # activation so this regression never opens a user's browser during pytest.
     script = _WSL_OPEN_SCRIPT.replace(
         "return ShellExecuteEx(ref info);", f"return {str(opens).lower()};",
     ).replace("Start-Sleep -Seconds 120", "Start-Sleep -Milliseconds 30")
@@ -45,8 +43,6 @@ def test_windows_handoff_file_is_private_readable_and_removed(opens):
         "    if ($owned) { [IO.File]::Delete($path) }\n"
         "    [Console]::Write('removed=' + (-not [IO.File]::Exists($path)))",
     )
-    # A timeout must identify the native stage, not dump the encoded script.
-    # Keep the same deadline and all filesystem/security assertions.
     script = """
 $testTimer = [Diagnostics.Stopwatch]::StartNew()
 function Test-Trace($stage) {
@@ -69,7 +65,6 @@ Test-Trace 'PowerShell started'
         result = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand",
              base64.b64encode(script.encode("utf-16-le")).decode("ascii")],
-            # Cold C# compilation on a Windows runner is not the acknowledgement deadline.
             input=base64.b64encode(content) + b"\n", capture_output=True, timeout=60,
         )
     except subprocess.TimeoutExpired as exc:

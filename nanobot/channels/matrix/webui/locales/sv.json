@@ -1,0 +1,93 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för Matrix",
+    "officialLabel": "Öppna Matrix-klienter",
+    "fields": {
+      "homeserver": {
+        "label": "Hemserver",
+        "placeholder": "https://matrix.org"
+      },
+      "userId": {
+        "label": "Användar-ID",
+        "placeholder": "@nanobot:matrix.org"
+      },
+      "password": {
+        "label": "Lösenord",
+        "placeholder": "••••••"
+      },
+      "accessToken": {
+        "label": "Åtkomsttoken",
+        "placeholder": "Ange en åtkomsttoken"
+      },
+      "deviceId": {
+        "label": "Enhets-ID",
+        "placeholder": "Krävs vid användning av åtkomsttoken"
+      },
+      "groupPolicy": {
+        "label": "Gruppregler",
+        "choices": {
+          "mention": "Endast omnämnanden",
+          "open": "Alla meddelanden",
+          "allowlist": "Tillåtelselista",
+          "listen": "Lyssna (svara vid omnämnande)"
+        }
+      },
+      "groupPolicyOverrides": {
+        "label": "Åsidosättningar av rumsregler (JSON)"
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare"
+      },
+      "e2eeEnabled": {
+        "label": "Totalsträckskryptering",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "sasVerification": {
+        "label": "SAS-verifiering",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "syncStopGraceSeconds": {
+        "label": "Väntetid vid synkstopp (sekunder)"
+      },
+      "maxMediaBytes": {
+        "label": "Maxstorlek för media (byte)"
+      },
+      "maxConcurrentMediaDownloads": {
+        "label": "Parallella nedladdningar"
+      },
+      "groupAllowFrom": {
+        "label": "Tillåtna grupper"
+      },
+      "allowRoomMentions": {
+        "label": "Rumsomnämnanden (@room)",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "replyToMessage": {
+        "label": "Citera vid svar",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "streaming": {
+        "label": "Strömning",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "useProxy": {
+        "label": "Använd proxy"
+      }
+    }
+  }
+}

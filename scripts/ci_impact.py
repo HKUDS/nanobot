@@ -56,7 +56,90 @@ WINDOWS_COORDINATION_TESTS = (
     "tests/test_update_stop.py",
 )
 
-# Files whose change can affect every Python test or the CI execution contract.
+PYTHON_TEST_MATRIX: tuple[dict[str, object], ...] = (
+    {
+        "name": "minimum, 3.11",
+        "os": "ubuntu-latest",
+        "python-version": "3.11",
+        "coverage": False,
+        "lane": "linux_main",
+        "pytest_args": (
+            "-n 4 --dist loadfile "
+            "--ignore=tests/cli/test_commands.py "
+            "--ignore=tests/cli/test_cli_input.py "
+            "--ignore=tests/cli/test_desktop_target.py "
+            "--ignore=tests/cli/test_desktop_target_entrypoints.py "
+            "--ignore=tests/test_update_jobs.py "
+            "--ignore=tests/test_install_scripts.py"
+        ),
+    },
+    {
+        "name": "latest, 3.14 + coverage",
+        "os": "ubuntu-latest",
+        "python-version": "3.14",
+        "coverage": True,
+        "lane": "linux_main",
+        "pytest_args": (
+            "-n 4 --dist loadfile "
+            "--ignore=tests/cli/test_commands.py "
+            "--ignore=tests/cli/test_cli_input.py "
+            "--ignore=tests/cli/test_desktop_target.py "
+            "--ignore=tests/cli/test_desktop_target_entrypoints.py "
+            "--ignore=tests/test_update_jobs.py "
+            "--ignore=tests/test_install_scripts.py"
+        ),
+    },
+    {
+        "name": "minimum isolated, 3.11",
+        "os": "ubuntu-latest",
+        "python-version": "3.11",
+        "coverage": False,
+        "linux_isolated": True,
+        "lane": "linux_isolated",
+        "pytest_args": "-n 4 --dist load tests/test_update_jobs.py tests/test_install_scripts.py",
+    },
+    {
+        "name": "latest isolated, 3.14",
+        "os": "ubuntu-latest",
+        "python-version": "3.14",
+        "coverage": False,
+        "linux_isolated": True,
+        "lane": "linux_isolated",
+        "pytest_args": "-n 4 --dist load tests/test_update_jobs.py tests/test_install_scripts.py",
+    },
+    {
+        "name": "Windows, 3.14",
+        "os": "windows-latest",
+        "python-version": "3.14",
+        "coverage": False,
+        "lane": "windows_core",
+        "pytest_args": (
+            "-n 4 --dist loadfile "
+            "--ignore=tests/cli/test_commands.py "
+            "--ignore=tests/cli/test_cli_input.py "
+            "--ignore=tests/cli/test_desktop_target.py "
+            "--ignore=tests/cli/test_desktop_target_entrypoints.py "
+            "--ignore=tests/tools/test_exec_platform.py "
+            "--ignore=tests/cli/test_wsl_browser.py "
+            "--ignore=tests/test_install_scripts.py "
+            "--ignore=tests/test_update_jobs.py "
+            "--ignore=tests/test_update_profiles.py "
+            "--ignore=tests/test_update_stop.py "
+            "--ignore=tests/webui "
+            "--ignore-glob=nanobot/channels/*"
+        ),
+    },
+    {
+        "name": "Windows channels and WebUI, 3.14",
+        "os": "windows-latest",
+        "python-version": "3.14",
+        "coverage": False,
+        "windows_clients": True,
+        "lane": "windows_clients",
+        "pytest_args": "-n 4 --dist loadfile tests/webui nanobot/channels",
+    },
+)
+
 FULL_SUITE_PATTERNS = (
     ".github/workflows/*",
     "pyproject.toml",
@@ -78,7 +161,6 @@ FULL_SUITE_PATTERNS = (
     "nanobot/bus/events.py",
 )
 
-# Non-Python or non-test-relevant paths that cannot affect Python test outcomes.
 IGNORED_NON_PYTHON_PATTERNS = (
     "docs/*",
     ".agent/*",
@@ -87,6 +169,7 @@ IGNORED_NON_PYTHON_PATTERNS = (
     "CLAUDE.md",
     "COMMUNICATION.md",
     "CONTRIBUTING.md",
+    "ICONS.md",
     "SECURITY.md",
     "README.md",
     "LICENSE",
@@ -102,7 +185,6 @@ IGNORED_NON_PYTHON_PATTERNS = (
     "tests/fixtures/sigstore/LICENSE",
 )
 
-# Explicit mappings for non-.py files that Python tests read directly.
 EXPLICIT_DATA_TEST_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("scripts/install.sh", ("tests/test_install_scripts.py",)),
     ("scripts/install.ps1", ("tests/test_install_scripts.py",)),
@@ -110,8 +192,8 @@ EXPLICIT_DATA_TEST_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Dockerfile", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
     ("Dockerfile.*", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
     ("docker-compose*.yml", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
-    ("entrypoint.sh", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
-    ("render-config.json", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
+    ("deploy/entrypoint.sh", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
+    ("deploy/render-config.json", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
     ("nanobot/update_contract.json", ("tests/test_update_jobs.py", "tests/test_update.py", "tests/test_update_restart.py")),
     ("nanobot/webui/mcp_presets.json", ("tests/webui/test_mcp_presets_api.py",)),
     ("nanobot/command/locales/*.json", ("tests/command/", "tests/webui/")),
@@ -151,7 +233,6 @@ def _module_name_for_path(rel: str) -> str | None:
 
 
 def discover_python_files(root: Path) -> tuple[list[str], dict[str, str], dict[str, str]]:
-    """Return (all_py_rel_paths, module_to_path, path_to_module)."""
     paths: list[str] = []
     for base in ("nanobot", "tests", "scripts"):
         base_dir = root / base
@@ -176,7 +257,6 @@ def discover_python_files(root: Path) -> tuple[list[str], dict[str, str], dict[s
 
 
 def _resolve_module(name: str, mod_to_path: dict[str, str]) -> str | None:
-    """Resolve a dotted module or symbol reference to its owning .py file."""
     current = name
     while current:
         if current in mod_to_path:
@@ -197,7 +277,6 @@ def _is_type_checking_guard(node: ast.If) -> bool:
 
 
 def _walk_runtime_nodes(tree: ast.AST):
-    """Yield AST nodes outside ``if TYPE_CHECKING:`` blocks."""
     stack: list[ast.AST] = [tree]
     while stack:
         node = stack.pop()
@@ -211,7 +290,6 @@ def _walk_runtime_nodes(tree: ast.AST):
 def _extract_barrel_exports(
     rel: str, tree: ast.AST, current_mod: str | None, mod_to_path: dict[str, str],
 ) -> dict[str, str]:
-    """Extract symbol -> target file mapping for ``__init__.py`` barrels."""
     if not (rel.endswith("/__init__.py") and current_mod):
         return {}
     exports: dict[str, str] = {}
@@ -230,7 +308,6 @@ def _extract_barrel_exports(
         return _resolve_module(target_mod, mod_to_path)
 
     for node in _walk_runtime_nodes(tree):
-        # Lazy export dict literals like _EXPORTS = {"AgentLoop": "nanobot.agent.loop"}
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
             for key, val in zip(node.value.keys, node.value.values, strict=False):
                 if not (isinstance(key, ast.Constant) and isinstance(key.value, str)):
@@ -248,7 +325,6 @@ def _extract_barrel_exports(
                     resolved = resolve_target(val.elts[0].value)
                     if resolved and resolved != rel:
                         exports[key.value] = resolved
-        # Direct re-exports: from .sub import Foo
         elif isinstance(node, ast.ImportFrom):
             base_dotted: str | None = None
             if node.level > 0:
@@ -276,7 +352,6 @@ def _extract_dependencies(
     mod_to_path: dict[str, str],
     barrel_exports: dict[str, dict[str, str]],
 ) -> set[str]:
-    """Extract runtime repo .py dependencies of `rel`, resolving barrel symbols."""
     deps: set[str] = set()
     is_pkg_init = rel.endswith("/__init__.py") or rel == "__init__.py"
     pkg_parts = (current_mod.split(".") if current_mod else []) if is_pkg_init else (
@@ -297,13 +372,10 @@ def _extract_dependencies(
                     deps.add(base_file)
                 deps.update(t for t in exports.values() if t != rel)
                 continue
-            # Prefer exact submodule (e.g. from nanobot.channels import discord).
             sub_file = mod_to_path.get(f"{base_mod}.{name}")
             if sub_file and sub_file != rel:
                 deps.add(sub_file)
                 continue
-            # If base is a barrel that maps this exact symbol, link directly to
-            # the owning module rather than coupling to unrelated barrel siblings.
             if name in exports:
                 target = exports[name]
                 if target != rel:
@@ -328,8 +400,6 @@ def _extract_dependencies(
             elif node.module:
                 add_from_import(node.module, [a.name for a in node.names])
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            # Inside a barrel __init__.py, skip string-literal export table entries
-            # (already mapped by symbol in barrel_exports).
             if is_pkg_init and rel in barrel_exports:
                 continue
             val = node.value
@@ -340,7 +410,6 @@ def _extract_dependencies(
 
 
 def build_reverse_graph(root: Path = ROOT) -> tuple[dict[str, set[str]], list[str]]:
-    """Build dependency -> dependents adjacency map and sorted list of all test files."""
     all_py, mod_to_path, path_to_mod = discover_python_files(root)
     trees: dict[str, ast.AST] = {}
     barrel_exports: dict[str, dict[str, str]] = {}
@@ -363,7 +432,6 @@ def build_reverse_graph(root: Path = ROOT) -> tuple[dict[str, set[str]], list[st
         for dep in _extract_dependencies(rel, tree, path_to_mod.get(rel), mod_to_path, barrel_exports):
             reverse[dep].add(rel)
 
-    # Subdirectory conftest.py affects every test file underneath that directory.
     for rel in all_py:
         if rel.endswith("/conftest.py"):
             prefix = rel.removesuffix("conftest.py")
@@ -371,9 +439,6 @@ def build_reverse_graph(root: Path = ROOT) -> tuple[dict[str, set[str]], list[st
                 if test.startswith(prefix):
                     reverse[rel].add(test)
 
-    # Audited dynamic plugin / registry contract test edges:
-    # Link plugins directly to their own + domain contract tests instead of
-    # cascading back through the global plugin loader / CLI entrypoint.
     channel_contract_tests = [t for t in all_tests if t.startswith("tests/channels/")]
     provider_contract_tests = [
         t for t in all_tests
@@ -385,7 +450,7 @@ def build_reverse_graph(root: Path = ROOT) -> tuple[dict[str, set[str]], list[st
     ]
     audio_contract_tests = [
         t for t in all_tests
-        if "transcription" in t or t.startswith("tests/audio/")
+        if "transcription" in t
     ]
 
     for rel in all_py:
@@ -461,7 +526,6 @@ def analyze_impact(
     max_ratio: float = 0.50,
     graph: tuple[dict[str, set[str]], list[str]] | None = None,
 ) -> dict[str, object]:
-    """Select exact affected Python test files or fall back conservatively to full."""
     reverse, all_tests = graph if graph is not None else build_reverse_graph(root)
     all_tests_set = set(all_tests)
     normalized = sorted({p.replace("\\", "/") for p in changed_paths if p})
@@ -519,58 +583,27 @@ def analyze_impact(
                 normalized,
             )
 
-        # Production or helper Python file:
-        # - When the runtime coverage-context map from main has exact execution
-        #   edges for `path`, use those (capturing every direct and indirect
-        #   A -> B -> C runtime caller, including importlib/DI/monkeypatch,
-        #   without false cascades through multi-backend factories) UNION:
-        #     * direct test importers of `path`,
-        #     * cov_map entries of low-fanout direct importers (catching
-        #       top-level constant re-binds like `from A import CONST`).
-        # - Otherwise (new file or cold cache), compute the full conservative
-        #   static transitive reverse closure (A -> B -> C -> test_c.py).
         if path.startswith("nanobot/"):
             python_prod_changed = True
         file_tests: set[str] = set()
-        if path in cov_map:
-            affected_modules.add(path)
-            for cov_test in cov_map[path]:
+        queue: deque[str] = deque([path])
+        visited: set[str] = {path}
+        while queue:
+            cur = queue.popleft()
+            affected_modules.add(cur)
+            for cov_test in cov_map.get(cur, ()):
                 if cov_test in all_tests_set:
                     file_tests.add(cov_test)
-            direct_mods: list[str] = []
-            for dependent in reverse.get(path, ()):
+            for dependent in reverse.get(cur, ()):
                 if is_test_file(dependent):
                     if dependent in all_tests_set:
                         file_tests.add(dependent)
-                else:
-                    direct_mods.append(dependent)
-                    # Include tests executing direct non-hub importers to cover
-                    # module-level constant/type imports from `path`.
-                    if len(reverse.get(dependent, ())) <= 15:
-                        affected_modules.add(dependent)
-                        for cov_test in cov_map.get(dependent, ()):
-                            if cov_test in all_tests_set:
-                                file_tests.add(cov_test)
-            traces[path] = sorted(direct_mods)[:10]
-        else:
-            queue: deque[str] = deque([path])
-            visited: set[str] = {path}
-            while queue:
-                cur = queue.popleft()
-                affected_modules.add(cur)
-                for cov_test in cov_map.get(cur, ()):
-                    if cov_test in all_tests_set:
-                        file_tests.add(cov_test)
-                for dependent in reverse.get(cur, ()):
-                    if is_test_file(dependent):
-                        if dependent in all_tests_set:
-                            file_tests.add(dependent)
-                    elif dependent not in visited:
-                        visited.add(dependent)
-                        queue.append(dependent)
-            traces[path] = sorted(visited - {path})[:10]
+                elif dependent not in visited:
+                    visited.add(dependent)
+                    queue.append(dependent)
+        traces[path] = sorted(visited - {path})[:10]
 
-        if path.startswith("nanobot/") and not file_tests:
+        if path.startswith(("nanobot/", "desktop/")) and not file_tests:
             return _full_result(
                 f"production module {path} has no mapped tests; conservative full validation",
                 all_tests,
@@ -603,7 +636,6 @@ def analyze_impact(
             },
         }
 
-    # Always include lightweight architecture contract tests on any nanobot/ change.
     if python_prod_changed:
         selected_tests.update(t for t in all_tests if t.startswith("tests/architecture/"))
 
@@ -713,6 +745,21 @@ def _lane_flags(result: dict[str, object]) -> dict[str, bool]:
     }
 
 
+def build_python_test_matrix(result: dict[str, object]) -> list[dict[str, object]]:
+    flags = _lane_flags(result)
+    lane_required = {
+        "linux_main": True,
+        "linux_isolated": flags["linux_isolated_required"],
+        "windows_core": flags["windows_core_required"],
+        "windows_clients": flags["windows_clients_required"],
+    }
+    return [
+        dict(entry)
+        for entry in PYTHON_TEST_MATRIX
+        if lane_required.get(str(entry["lane"]), True)
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--event", choices=("pull_request", "push", "workflow_dispatch"))
@@ -775,21 +822,22 @@ def main() -> int:
         summary_view["selected_tests_preview"] = result["selected_tests"][:25]  # type: ignore[index]
         print(json.dumps(summary_view, indent=2, ensure_ascii=True))
 
+    matrix = build_python_test_matrix(result)
     if gh_out := os.environ.get("GITHUB_OUTPUT"):
         flags = _lane_flags(result)
+        matrix_json = json.dumps(matrix, separators=(",", ":"), ensure_ascii=True)
         with open(gh_out, "a", encoding="utf-8") as stream:
             stream.write(f"python_impact_mode={result['mode']}\n")
-            stream.write(f"mode={result['mode']}\n")
-            stream.write(f"selected_test_count={result['selected_test_count']}\n")
-            stream.write(f"coverage_map_used={str(result['coverage_map_used']).lower()}\n")
             for key, value in flags.items():
                 stream.write(f"{key}={str(value).lower()}\n")
+            stream.write(f"python_test_matrix={matrix_json}\n")
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as stream:
             stream.write(
                 f"### Python Test Impact Analysis (`{result['mode']}`)\n\n"
                 f"- Reason: `{html.escape(str(result['reason']))}`\n"
                 f"- Selected test files: **{result['selected_test_count']} / {result['total_test_files']}**\n"
+                f"- Scheduled Python matrix VMs: **{len(matrix)} / {len(PYTHON_TEST_MATRIX)}**\n"
                 f"- Coverage-context map used: `{result['coverage_map_used']}`\n\n"
             )
     return 0

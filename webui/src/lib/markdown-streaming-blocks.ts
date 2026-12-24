@@ -22,12 +22,20 @@ function containsMath(node: Nodes): boolean {
 interface StreamingBlockCacheEntry {
   source: string;
   blocks: string[];
-  /** Verified safe split points (index into blocks, char offset in source) after closed top-level AST nodes. */
   safeSplits: Array<{ blockIndex: number; offset: number }>;
 }
 
 const STREAMING_CACHE_LIMIT = 8;
 const streamingCache: StreamingBlockCacheEntry[] = [];
+const FOOTNOTE_RE = /\[\^[\w-]{1,200}\]/;
+const ATX_HEADING_RE = /^[ \t]{0,3}#{1,6}(?:[ \t]+[^\n]*)?$/;
+const THEMATIC_BREAK_RE = /^[ \t]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+const FENCE_OPEN_HEAD_RE = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)\n/;
+const INDENTED_START_RE = /^(?: {4,}|\t)/;
+const NON_PLAIN_BLOCK_START_RE = /^[ \t]{0,3}(?:[-*+][ \t]|\d{1,9}[.)][ \t]|>|<|`|~|\||\[[^\]]+\]:)/;
+const NESTED_STRUCTURAL_LINE_RE = /\n[ \t]{0,3}(?:<|`{3,}|~{3,}|\||>|[-*+][ \t]|\d{1,9}[.)][ \t]|#{1,6}(?:[ \t]|$)|(?:=|-){2,}[ \t]*$)/m;
+const TRAILING_BLANK_LINE_RE = /\n(?:[ \t]*\n)+$/;
+const BLANK_SPACE_TOKEN_RE = /^\n(?:[ \t]*\n)+[ \t]*$/;
 const SAFE_CLOSED_NODE_TYPES = new Set([
   "paragraph",
   "heading",
@@ -37,9 +45,56 @@ const SAFE_CLOSED_NODE_TYPES = new Set([
   "table",
 ]);
 
+function isClosingFenceSlice(
+  text: string,
+  start: number,
+  end: number,
+  char: string,
+  minLen: number,
+): boolean {
+  let pos = start;
+  let indent = 0;
+  while (pos < end && indent < 3 && (text.charCodeAt(pos) === 32 || text.charCodeAt(pos) === 9)) {
+    pos += 1;
+    indent += 1;
+  }
+  const fenceChar = char.charCodeAt(0);
+  let count = 0;
+  while (pos < end && text.charCodeAt(pos) === fenceChar) {
+    pos += 1;
+    count += 1;
+  }
+  if (count < minLen) return false;
+  while (pos < end) {
+    const code = text.charCodeAt(pos);
+    if (code !== 32 && code !== 9) return false;
+    pos += 1;
+  }
+  return true;
+}
+
+function isClosedNonMathContent(raw: string): boolean {
+  let end = raw.length;
+  while (end > 0 && raw.charCodeAt(end - 1) === 10) end -= 1;
+  if (end === 0) return false;
+  const content = end === raw.length ? raw : raw.slice(0, end);
+  if (ATX_HEADING_RE.test(content) || THEMATIC_BREAK_RE.test(content)) return true;
+
+  const fence = FENCE_OPEN_HEAD_RE.exec(content);
+  if (fence) {
+    if (fence[1][0] === "`" && fence[2].includes("`")) return false;
+    const lastLineStart = content.lastIndexOf("\n") + 1;
+    if (lastLineStart < fence[0].length) return false;
+    return isClosingFenceSlice(content, lastLineStart, content.length, fence[1][0], fence[1].length);
+  }
+
+  if (content.charCodeAt(0) === 10 || INDENTED_START_RE.test(content)) return false;
+  if (NON_PLAIN_BLOCK_START_RE.test(content)) return false;
+  return !NESTED_STRUCTURAL_LINE_RE.test(content);
+}
+
 function startsWithPrefix(source: string, reference: string, length: number): boolean {
   if (source.length < length || reference.length < length) return false;
-  // Fast mismatch check at the tail of the prefix (most likely place to differ) and start.
   if (source.charCodeAt(length - 1) !== reference.charCodeAt(length - 1)) return false;
   if (source.charCodeAt(0) !== reference.charCodeAt(0)) return false;
   return source.startsWith(reference.slice(0, length));
@@ -55,14 +110,40 @@ function recordCache(entry: StreamingBlockCacheEntry): void {
 function parseFull(source: string): {
   blocks: string[];
   safeSplits: Array<{ blockIndex: number; offset: number }>;
+  exactJoin: boolean;
 } {
   const blocks = parseMarkdownIntoBlocks(source);
-  if (blocks.length < 2 || !/\$\$|\\\[/.test(source)) {
-    return { blocks, safeSplits: [] };
+  if (blocks.length < 2) {
+    return { blocks, safeSplits: [], exactJoin: blocks.join("") === source };
   }
 
-  // Marked normalizes line endings. Do not compare its offsets against different source bytes.
-  if (blocks.join("") !== source) return { blocks: [source], safeSplits: [] };
+  if (!/\$\$|\\\[/.test(source)) {
+    const safeSplits: Array<{ blockIndex: number; offset: number }> = [];
+    let offset = 0;
+    let exact = true;
+    for (let b = 0; b < blocks.length; b += 1) {
+      const block = blocks[b];
+      if (exact && !source.startsWith(block, offset)) exact = false;
+      offset += block.length;
+      if (!exact) continue;
+      if (TRAILING_BLANK_LINE_RE.test(block)) {
+        if (b + 1 < blocks.length && /\S/.test(blocks[b + 1]) && isClosedNonMathContent(block)) {
+          safeSplits.push({ blockIndex: b + 1, offset });
+        }
+      } else if (
+        b + 2 < blocks.length
+        && BLANK_SPACE_TOKEN_RE.test(blocks[b + 1])
+        && /\S/.test(blocks[b + 2])
+        && source.startsWith(blocks[b + 1], offset)
+        && isClosedNonMathContent(block)
+      ) {
+        safeSplits.push({ blockIndex: b + 2, offset: offset + blocks[b + 1].length });
+      }
+    }
+    return { blocks, safeSplits, exactJoin: exact && offset === source.length };
+  }
+
+  if (blocks.join("") !== source) return { blocks: [source], safeSplits: [], exactJoin: false };
 
   const tree = boundaryParser.parse(source);
   const ranges: Array<{ start: number; end: number }> = [];
@@ -70,16 +151,15 @@ function parseFull(source: string): {
   for (const node of tree.children) {
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
-    if (start === undefined || end === undefined) return { blocks: [source], safeSplits: [] };
+    if (start === undefined || end === undefined) return { blocks: [source], safeSplits: [], exactJoin: false };
     if (containsMath(node)) {
-      // Protect the enclosing list/quote too: isolated continuation lines lose their container.
       ranges.push({ start, end });
     }
     if (SAFE_CLOSED_NODE_TYPES.has(node.type)) {
       closedEnds.add(end);
     }
   }
-  if (ranges.length === 0) return { blocks, safeSplits: [] };
+  if (ranges.length === 0) return { blocks, safeSplits: [], exactJoin: true };
 
   const merged: string[] = [];
   const safeSplits: Array<{ blockIndex: number; offset: number }> = [];
@@ -95,7 +175,6 @@ function parseFull(source: string): {
     if (range && range.start < offset && offset < range.end) continue;
     merged.push(pending);
     if (b < blocks.length - 1 && pending.endsWith("\n\n")) {
-      // Check whether the non-whitespace content before trailing newlines ended at a closed safe AST node.
       let contentEnd = offset;
       while (contentEnd > 0 && (source.charCodeAt(contentEnd - 1) === 10 || source.charCodeAt(contentEnd - 1) === 13 || source.charCodeAt(contentEnd - 1) === 32)) {
         contentEnd -= 1;
@@ -107,14 +186,13 @@ function parseFull(source: string): {
     pending = "";
   }
   if (pending) merged.push(pending);
-  return { blocks: merged, safeSplits };
+  return { blocks: merged, safeSplits, exactJoin: true };
 }
 
-/** Keep formula boundaries intact without replacing Streamdown's ordinary block grouping. */
 export function parseMathAwareMarkdownBlocks(source: string): string[] {
   if (!source) return [];
+  if (FOOTNOTE_RE.test(source)) return parseMarkdownIntoBlocks(source);
 
-  // Exact hit or streaming prefix hit
   let bestEntry: StreamingBlockCacheEntry | null = null;
   let bestSplit: { blockIndex: number; offset: number } | null = null;
   const hasCR = source.includes("\r");
@@ -141,7 +219,7 @@ export function parseMathAwareMarkdownBlocks(source: string): string[] {
   if (bestEntry && bestSplit) {
     const tail = source.slice(bestSplit.offset);
     const parsedTail = parseFull(tail);
-    if (parsedTail.blocks.join("") === tail) {
+    if (!/\$\$|\\\[/.test(source) || parsedTail.exactJoin) {
       const prefixBlocks = bestEntry.blocks.slice(0, bestSplit.blockIndex);
       const combinedBlocks = prefixBlocks.concat(parsedTail.blocks);
       const prefixSplits = bestEntry.safeSplits.filter((s) => s.blockIndex <= bestSplit!.blockIndex);

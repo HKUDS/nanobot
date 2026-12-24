@@ -35,7 +35,6 @@ const source = (label: string) => `flowchart LR\n A["${label}"]`
 
 describe.skipIf(!fixture)("Pele rich-text outlines with explicit local fonts", () => {
   test("renders scripted, styled, and underlined outlines matching Pele native metrics and pixels", async () => {
-    // Subscript and superscript metrics, baseline shifts, and centered advances
     {
       const asset = await renderDiagram({ ...input(), source: source("H<sub>H</sub>H<sup>H</sup>H") })
       const regular = fixture![0]!.font
@@ -55,14 +54,12 @@ describe.skipIf(!fixture)("Pele rich-text outlines with explicit local fonts", (
       expect(sub!.y).toBeGreaterThan(first!.y)
       expect(sup!.y).toBeLessThan(first!.y)
       for (let i = 1; i < runs.length; i++) expect(runs[i]!.x - runs[i - 1]!.x).toBeCloseTo(advance * runs[i - 1]!.scale, 10)
-      // Pele centers each node's label in its translated local group.
       expect((first!.x + last!.x + advance * scale) / 2).toBeCloseTo(0, 10)
       expect(asset.layout.svg).not.toContain("<text")
       expect(asset.layout.svg).not.toContain("NaN")
       expect(Array.from(asset.png.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
     }
 
-    // Underline geometry alongside bold, mono, italic, and scripted runs
     {
       const label = "<b>H<sub>H</sub></b><code>H</code><i>H</i>"
       const plain = await renderDiagram({ ...input(), source: source(label) })
@@ -101,7 +98,6 @@ describe.skipIf(!fixture)("Pele rich-text outlines with explicit local fonts", (
       expect(without.png).toEqual(plain.png)
     }
 
-    // Pixel parity with Pele native text using isolated font files
     for (const label of ["H<sub>H</sub>H<sup>H</sup>H", "<u>g<sub>g</sub>g<sup>g</sup>g</u>"]) {
       const request = { ...input(), source: source(label) }
       const asset = await renderDiagram(request)

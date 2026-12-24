@@ -9,7 +9,6 @@ type Entry = {
   session: ChatSummary;
   operation: symbol;
   archived: boolean;
-  // Only a read issued after the write can retire its optimistic overlay.
   phase: "saving" | "refreshing" | "refreshed" | "observed";
   dismissed: boolean;
   undoable: boolean;
@@ -59,7 +58,6 @@ export function useOptimisticArchive(
   const projection = useMemo(() => {
     const overlays = [...entries.values()].filter(entry => entry.phase !== "observed");
     if (!overlays.length) return { sessions, archivedKeys, pins };
-    // An active-only snapshot may omit the row that a pending Undo needs to reveal.
     const rows = new Map(sessions.map(row => [row.key, row]));
     const archived = new Set(archivedKeys);
     let projectedPins = pins;
@@ -86,16 +84,20 @@ export function useOptimisticArchive(
     const operation = Symbol();
     const keys = selected.map(row => row.key);
     const unsent = selected.filter(row => row.projectLocked === false).map(row => row.key);
-    // Archiving an unsent topic discards it. Keep the whole batch reversible until expiry.
-    const dismissed = archived && unsent.length > 0;
+    const deferCommit = archived && unsent.length > 0;
     const owned = () => keys.filter(key => live.current.get(key)?.operation === operation);
     for (const session of selected) live.current.set(session.key, {
-      session, operation, archived, dismissed, phase: "saving", undoable: true, restorePin: false,
+      session,
+      operation,
+      archived,
+      dismissed: archived && session.projectLocked === false,
+      phase: "saving",
+      undoable: true,
+      restorePin: false,
     });
     publish();
     const rollbackNavigation = archived ? navigateAway(keys) : undefined;
 
-    // The shared layout must release these panes before the gateway archives their sessions.
     async function persist(affected: string[], target: boolean): Promise<RestorePanes | undefined> {
       if (!target) {
         await save(affected, false);
@@ -124,7 +126,6 @@ export function useOptimisticArchive(
             if (previous) order = restorePinOrder(order, previous, new Set([key]));
           }
         } else {
-          // Preserve missing anchors from concurrent archives for out-of-order Undo.
           let anchors = order;
           for (const [key, entry] of live.current) {
             if (entry.pinOrder) anchors = restorePinOrder(anchors, entry.pinOrder, new Set([key]));
@@ -153,7 +154,7 @@ export function useOptimisticArchive(
     let restorePanes: RestorePanes | undefined;
     const commit = () => persist(keys, archived).then(restore => {
       restorePanes = restore;
-      if (dismissed) discardDrafts(unsent);
+      if (deferCommit) discardDrafts(unsent);
       writeSidebar(owned(), false);
       reconcile(owned(), archived);
       return true;
@@ -165,21 +166,22 @@ export function useOptimisticArchive(
       void refresh();
       return false;
     });
-    const forward = dismissed ? undefined : commit();
+    const forward = deferCommit ? undefined : commit();
     function undo() {
       const restoring = owned().filter(key => live.current.get(key)!.undoable);
       if (!restoring.length) return;
       if (!forward) {
         for (const key of restoring) live.current.delete(key);
         publish();
+        if (archived) rollbackNavigation?.();
         return;
       }
       for (const key of restoring) Object.assign(live.current.get(key)!, {
         archived: !archived, phase: "saving", undoable: false, restorePin: archived,
       });
       publish();
+      if (archived) rollbackNavigation?.();
       const rollbackUndoNavigation = !archived ? navigateAway(restoring) : undefined;
-      // Reverse immediately on screen, but never race the two writes on the gateway.
       void forward.then(async saved => {
         if (!saved) return;
         try {
@@ -201,7 +203,7 @@ export function useOptimisticArchive(
         if (entry.phase === "observed") live.current.delete(key);
       }
       publish();
-      if (dismissed) void commit();
+      if (deferCommit) void commit();
     }
     return { selected, undo, expire, forward };
   }

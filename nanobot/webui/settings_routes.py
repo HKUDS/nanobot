@@ -191,8 +191,6 @@ _CURRENT_ACCEPT_ENCODING: contextvars.ContextVar[str | None] = contextvars.Conte
 
 
 class WebUISettingsRouter:
-    """Authenticate and dispatch settings requests to transport-neutral domains."""
-
     def __init__(
         self,
         *,
@@ -239,7 +237,6 @@ class WebUISettingsRouter:
         self._system_ops = self._system_operations()
 
     async def close(self) -> None:
-        """Release state owned by settings domains."""
         await self._mcp_oauth.close()
         await self._models.close()
         await self._system.close()
@@ -278,14 +275,12 @@ class WebUISettingsRouter:
         result = await self._dispatch_domain(route, domain_request)
         response = self._render_result(result, accept_encoding=accept_encoding)
         if route.action.startswith("update-") or route.action == "version-check":
-            # A saved review is immutable, but its local validity and permission are not.
             response.headers["Cache-Control"] = "no-store"
         return response
 
     async def dispatch_mutation(
         self, connection: Any, headers: Any, action: str, params: MutationParams,
     ) -> MutationResult:
-        """Dispatch a settings mutation after the WebSocket ingress has authenticated it."""
         route = _SETTINGS_WS_ROUTES.get(action)
         channel_name: str | None = None
         connect_action = _CHANNEL_CONNECT_WS.get(action)
@@ -330,7 +325,7 @@ class WebUISettingsRouter:
         domain, action = route.domain, route.action
         if action.startswith("update-") and self._runtime_surface == "native":
             return SettingsRouteResult.failure(409, "Update this installation through Nanobot Desktop.")
-        if action in {"runtime-config-update", "agent-update", "model-update", "image-update", "provider-update", "web-search-update", "network-update"}:
+        if action in {"runtime-config-update", "agent-update", "model-update", "model-delete", "image-update", "provider-update", "web-search-update", "network-update"}:
             return await self._apply_state.save(
                 self.settings.config.load, partial(self._handle_domain, domain, action, domain_request),
                 self._reload_image_generation_runtime, retry_image=action == "image-update",
@@ -398,7 +393,6 @@ class WebUISettingsRouter:
                 outcome = payload.get(result.restart_payload_key) if result.restart_payload_key else payload
                 if isinstance(outcome, dict):
                     pending = bool(cast(dict[str, Any], outcome).get("requires_restart"))
-                    # Installed packages remain pending until process restart, even on a repeated install.
                     if pending or not result.restart_reason.startswith("feature:"):
                         self._apply_state.component(result.restart_reason, pending=pending)
             if result.restart_payload_key:
@@ -532,7 +526,6 @@ class WebUISettingsRouter:
             }
 
     async def _reload_mcp_runtime(self) -> dict[str, Any]:
-        # OAuth completion and preset mutations reconcile the same registry.
         result = await self._request_mcp_reload()
         self._apply_state.component("mcp", pending=bool(result.get("requires_restart")))
         return result

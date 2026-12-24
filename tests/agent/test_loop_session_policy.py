@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from loguru import logger
 
-from agent.session_helpers import make_agent_loop, run_session
+from agent.session_helpers import make_agent_loop, peek_session, run_session, set_session_policy
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.context import current_request_context
@@ -54,7 +54,6 @@ def _loop(tmp_path, responses: list[str], **kwargs) -> AgentLoop:
 
 @pytest.mark.asyncio
 async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> None:
-    # Case 1: Transient session keeps history without persisting or exposing durable tools/private context
     case1 = tmp_path / "case_history_and_tools"
     case1.mkdir()
     loop = _loop(case1, ["first answer", "second answer", "ordinary answer"], local_trigger_store=LocalTriggerStore(case1))
@@ -84,7 +83,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         await loop._process_message(_message(key, "second question"))
         await loop.process_direct("ordinary question $memory $helper $cron", session_key="cli:ordinary")
 
-        calls = loop.provider.chat_stream_with_retry.await_args_list
+        calls = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list
         private_markers = (
             "private durable memory", "private agent profile", "private user profile",
             "Memory skill discovery cue", "Memory skill body", "memory/wiki/index.md",
@@ -107,7 +106,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         assert {"create_goal", "update_goal", "cron", "local_trigger"}.isdisjoint(tool_names)
         assert {"local_trigger"} <= {item["function"]["name"] for item in calls[2].kwargs["tools"]}
         assert "first answer" in str(calls[1].kwargs["messages"])
-        session = loop.sessions.get_cached(key)
+        session = peek_session(loop.sessions.state, key)
         assert session is not None
         assert [message["role"] for message in session.messages] == [
             "user", "assistant", "user", "assistant",
@@ -117,7 +116,6 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         temporary_chats.close()
         await loop.aclose()
 
-    # Case 2: Temporary chat rejects unadvertised disabled tool call
     case2 = tmp_path / "case_unadvertised_cron"
     case2.mkdir()
     loop2 = _loop(case2, [])
@@ -128,7 +126,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
             default_restrict_to_workspace=True,
         ),
     )
-    loop2.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+    loop2.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content=None, finish_reason="tool_calls", tool_calls=[ToolCallRequest(
             id="schedule", name="cron", arguments={"action": "list"},
         )]),
@@ -137,7 +135,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
     try:
         key2 = f"websocket:{await chats.create(object(), trusted_webui=True)}"
         await loop2._process_message(_message(key2, "Do a small task."))
-        calls2 = loop2.provider.chat_stream_with_retry.await_args_list
+        calls2 = loop2.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list
         assert len(calls2) == 2
         tool_result = next(message for message in calls2[1].kwargs["messages"] if message["role"] == "tool")
         assert "Tool 'cron' not found" in tool_result["content"]
@@ -145,7 +143,6 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         chats.close()
         await loop2.aclose()
 
-    # Case 3: Transient session file tools block shared memory/profile and keep HEARTBEAT.md read-only
     case3 = tmp_path / "case_file_tools"
     case3.mkdir()
     loop3 = _loop(case3, [], tools_config=ToolsConfig(restrict_to_workspace=True))
@@ -164,7 +161,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
     key3 = "websocket:private-files"
     await loop3.sessions.state.register_transient(key3, disabled_tools={"cron"})
     try:
-        loop3.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        loop3.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(content="", tool_calls=[
                 ToolCallRequest(id="profile", name="read_file", arguments={"path": "USER.md"}),
                 ToolCallRequest(id="skill", name="read_file", arguments={"path": "skills/memory/SKILL.md"}),
@@ -177,6 +174,9 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
                     "path": "HEARTBEAT.md", "action": "replace",
                     "old_text": "Existing scheduled checks", "new_text": "New checks",
                 }]}),
+                ToolCallRequest(id="seed-heartbeat", name="write_file", arguments={
+                    "path": "heartbeat.md", "content": "New checks",
+                }),
                 ToolCallRequest(id="edit", name="apply_patch", arguments={"edits": [{
                     "path": "USER.md", "action": "replace", "old_text": "Private Marker", "new_text": "Remember this",
                 }]}),
@@ -188,7 +188,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         ])
         await loop3._process_message(_message(key3, "Work with these files"))
 
-        request = loop3.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        request = loop3.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
         results = {row["tool_call_id"]: row["content"] for row in request if row["role"] == "tool"}
         for tool_call_id in ("profile", "wiki", "skill", "project-skill", "shared-skill", "edit"):
             assert "This path is not available in this session" in results[tool_call_id]
@@ -198,10 +198,11 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         assert memory.user_file.read_text(encoding="utf-8") == "Profile contains Private Marker"
         assert "Existing scheduled checks" in results["read-heartbeat"]
         assert "read-only to file tools in this session" in results["edit-heartbeat"]
+        assert "read-only to file tools in this session" in results["seed-heartbeat"]
         assert heartbeat.read_text(encoding="utf-8") == "Existing scheduled checks"
         assert (case3 / "result.txt").read_text(encoding="utf-8") == "Project artifact"
 
-        loop3.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        loop3.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(content="", tool_calls=[
                 ToolCallRequest(id="read", name="read_file", arguments={"path": "memory/wiki/project.md"}),
                 ToolCallRequest(id="read-heartbeat", name="read_file", arguments={"path": "HEARTBEAT.md"}),
@@ -216,7 +217,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         ])
         await loop3.process_direct("Read project memory and update scheduled checks", session_key="cli:ordinary")
         assert heartbeat.read_text(encoding="utf-8") == "New checks"
-        request = loop3.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        request = loop3.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
         assert any(row["role"] == "tool" and "Wiki contains Private Marker" in row["content"] for row in request)
     finally:
         await loop3.aclose()
@@ -224,7 +225,6 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
 
 @pytest.mark.asyncio
 async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) -> None:
-    # Tool selection matrix: explicit_empty, disable_all, default
     for selection in ("explicit_empty", "disable_all", "default"):
         case_dir = tmp_path / f"selection_{selection}"
         case_dir.mkdir()
@@ -237,7 +237,7 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
             tool_context = RuntimeContextBlock(source="write_file", content="Write tool runtime context")
             provide_context = AsyncMock(return_value=tool_context)
             mp.setattr(write_tool, "runtime_context_provider", lambda: provide_context)
-            loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
                 LLMResponse(content="", tool_calls=[
                     ToolCallRequest(
                         id="write-1", name="write_file",
@@ -251,13 +251,13 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
                 kwargs["tools"] = ToolRegistry()
             elif selection == "disable_all":
                 await loop.sessions.state.get(key)
-                await loop.sessions.state.set_policy(
-                    key, SessionPolicy(disabled_tools=frozenset(loop.tools.tool_names))
+                await set_session_policy(
+                    loop.sessions.state, key, SessionPolicy(disabled_tools=frozenset(loop.tools.tool_names))
                 )
             try:
                 response = await loop.process_direct("Handle this request", session_key=key, **kwargs)
                 assert response is not None and response.content == "done", selection
-                requests = loop.provider.chat_stream_with_retry.await_args_list
+                requests = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list
                 assert len(requests) == 2
                 allowed = selection == "default"
                 expected_names = set(loop.tools.tool_names) if allowed else set()
@@ -281,7 +281,6 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
             finally:
                 await loop.aclose()
 
-    # Session policy controls tool logs and result offload across privacy x structured modes
     for privacy in ("temporary", "quiet", "ordinary"):
         for structured in (True, False):
             case_dir = tmp_path / f"privacy_{privacy}_{structured}"
@@ -294,7 +293,7 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
             else:
                 await loop.sessions.state.get(key)
                 policy = SessionPolicy(log_content=privacy != "quiet")
-                await loop.sessions.state.set_policy(key, policy)
+                await set_session_policy(loop.sessions.state, key, policy)
                 assert loop.sessions.state.peek_identity(key).policy == policy
             secret = "synthetic-private-query-测试"
             text = "synthetic-private-result-" * 1000 + "\nlast diagnostic"
@@ -302,7 +301,7 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
             result = [{"type": "text", "text": text}, image] if structured else text
             loop.tools.prepare_call = MagicMock(return_value=(None, {"query": secret}, None))
             loop.tools.execute = AsyncMock(return_value=result)
-            loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
                 LLMResponse(content="", tool_calls=[
                     ToolCallRequest(id="private_result", name="web_search", arguments={"query": secret}),
                 ]),
@@ -316,7 +315,7 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
                 logger.remove(sink)
 
             assert loop.tools.execute.await_count == 1
-            messages = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+            messages = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
             content = next(m["content"] for m in messages if m["role"] == "tool")
             preview = content[0]["text"] if structured else content
             offload_root = case_dir / ".nanobot" / "tool-results"
@@ -330,7 +329,7 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
                 assert "truncated; not saved" in preview
                 assert len(preview) <= 2048
                 await loop.discard_session(key)
-                assert loop.sessions.get_cached(key) is None
+                assert peek_session(loop.sessions.state, key) is None
                 assert loop.sessions.read_session_file(key) is None
                 assert not offload_root.exists()
             else:
@@ -338,7 +337,6 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
                 assert [p.read_text() for p in offload_root.rglob("*.txt")] == [text]
             await loop.aclose()
 
-    # Direct transient run never spills before cancellation
     cancel_dir = tmp_path / "case_cancel_private"
     cancel_dir.mkdir()
     loop = _loop(cancel_dir, [])
@@ -362,7 +360,7 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
         second_call.set()
         await asyncio.Event().wait()
 
-    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
     task = asyncio.create_task(loop._run_agent_loop(
         TranscriptInput(history=[], current_message="synthetic question"),
         runtime=loop.llm_runtime(), session=session,
@@ -395,10 +393,10 @@ async def test_session_worker_errors_keep_private_content_out_of_logs(tmp_path, 
                     await loop.sessions.state.get(key)
                 secret = "synthetic-private-worker-content"
                 if failure == "runner":
-                    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=ValueError(secret))
+                    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=ValueError(secret))
                 else:
                     async def fail_after_discard(*args, **kwargs):
-                        loop.sessions.invalidate(key)
+                        loop.sessions.state.forget_transient(key)
                         raise ValueError(secret)
 
                     target = "_process_message" if failure == "discard" else "_dispatch_one"
@@ -419,20 +417,18 @@ async def test_session_worker_errors_keep_private_content_out_of_logs(tmp_path, 
 
 @pytest.mark.asyncio
 async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypatch) -> None:
-    # Missing required transient session cannot fall back to disk
     c1 = tmp_path / "case_missing_required"
     c1.mkdir()
     loop1 = _loop(c1, [])
     key1 = "websocket:transient-stale"
     await loop1.sessions.state.register_transient(key1)
-    loop1.sessions.invalidate(key1)
+    loop1.sessions.state.forget_transient(key1)
     with pytest.raises(RuntimeError, match="required session is not active"):
         await loop1._process_message(_message(key1, "stale private message"))
-    loop1.provider.chat_stream_with_retry.assert_not_awaited()
+    loop1.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
     assert loop1.sessions.read_session_file(key1) is None
     await loop1.aclose()
 
-    # Required durable session survives cache eviction
     c2 = tmp_path / "case_durable_eviction"
     c2.mkdir()
     loop2 = _loop(c2, ["received"])
@@ -440,15 +436,14 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
     session2 = loop2.sessions.get_or_create(key2)
     session2.add_message("user", "earlier question")
     loop2.sessions.save(session2)
-    loop2.sessions.invalidate(key2)
+    loop2.sessions.state.forget_transient(key2)
     try:
         response = await loop2._process_message(_message(key2, "follow-up"))
         assert response is not None and response.content == "received"
-        assert "earlier question" in str(loop2.provider.chat_stream_with_retry.await_args.kwargs["messages"])
+        assert "earlier question" in str(loop2.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"])
     finally:
         await loop2.aclose()
 
-    # Session discard control cancels active turn and cleans up state/exec sessions
     c4 = tmp_path / "case_discard_control"
     c4.mkdir()
     provider_started = asyncio.Event()
@@ -460,7 +455,7 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
 
     with monkeypatch.context() as mp:
         loop4 = _loop(c4, [])
-        loop4.provider.chat_stream_with_retry = AsyncMock(side_effect=block_provider)
+        loop4.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=block_provider)
         mp.setattr(loop4, "aclose", AsyncMock())
         terminate_exec_sessions = AsyncMock(return_value=1)
         mp.setattr(loop4._exec_session_manager, "terminate_by_owner", terminate_exec_sessions)
@@ -491,7 +486,7 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(active_task, timeout=2)
         await asyncio.wait_for(loop4._pending_queues.wait_for_controls(key4), timeout=2)
-        assert loop4.sessions.get_cached(key4) is None
+        assert peek_session(loop4.sessions.state, key4) is None
         assert loop4._file_state_store.for_session(key4) is not previous_file_state
         terminate_exec_sessions.assert_awaited_once_with(key4)
 

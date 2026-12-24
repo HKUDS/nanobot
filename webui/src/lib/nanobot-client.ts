@@ -38,14 +38,6 @@ export type { CanonicalRunSnapshot };
 const WS_DEBUG_CACHE_TTL_MS = 1_000;
 let wsDebugCache: { checkedAt: number; enabled: boolean } | null = null;
 
-/** Inbound WebSocket ``console.log`` / parse-failure ``console.warn``.
- *
- * - **Dev** (non-production bundle): **on by default** — messages appear at default log level.
- * - **Production**: off unless ``localStorage.setItem('nanobot_debug_ws','1')`` (or ``true``).
- * - **Silence anywhere**: ``localStorage.setItem('nanobot_debug_ws','0')`` (or ``false`` / ``off``).
- * Values are cached briefly so toggling takes effect without reload while avoiding
- * synchronous ``localStorage`` reads on every streamed delta frame.
- */
 function wsInboundDebugEnabled(): boolean {
   if (typeof globalThis === "undefined") return false;
   if (import.meta.env.MODE === "test") return false;
@@ -116,16 +108,7 @@ type SidebarStateUpdateHandler = (state: SidebarStatePayload) => void;
 type PairingChangeHandler = () => void;
 type RunStatusHandler = (chatId: string, state: RunState) => void;
 
-/** Structured errors surfaced to the UI.
- *
- * Most entries are transport-level or protocol-level faults. Runtime and
- * workspace failures are promoted here when they must remain visible outside
- * the message stream.
- */
 export type StreamError =
-  /** Server rejected the inbound frame as too large (WS close code 1009).
-   * This is the transport fallback after text and attachment policies have
-   * already been checked independently. */
   | { kind: "message_too_big"; chatId?: string; turnId?: string }
   | {
       kind: "workspace_scope_rejected";
@@ -174,9 +157,7 @@ export interface NanobotClientOptions {
   url: string;
   reloadCache?: ReloadCache;
   reconnect?: boolean;
-  /** Maximum UTF-8 bytes accepted for one websocket message. */
   maxFrameBytes?: number;
-  /** Refresh authentication; discard side effects when the connection's signal aborts. */
   onReauth?: (signal: AbortSignal) => Promise<string | null>;
   socketFactory?: (url: string) => WebSocket;
   maxBackoffMs?: number;
@@ -221,7 +202,6 @@ function runObservation(event: InboundEvent): RunObservation | null {
     case "retry_status":
       return { ...base, lifecycleSignal: true, kind: event.state === "recovered" || event.state === "cleared" ? "progress" : "activity" };
     case "recovery_state":
-      // Supersession resolves the old recovery, not the new user turn that caused it.
       return event.status === "recovered" && event.reason === "superseded"
         ? { ...base, kind: "progress" }
         : { ...base, kind: "recovery", active: event.status === "resuming" };
@@ -236,13 +216,6 @@ function runObservation(event: InboundEvent): RunObservation | null {
   }
 }
 
-/**
- * Singleton WebSocket client that multiplexes chat streams.
- *
- * One socket carries many chat_ids: the server tags every outbound event with
- * ``chat_id``, and this class fans those events out to handlers registered
- * per chat. Reconnects are transparent and re-attach every known chat_id.
- */
 export class NanobotClient {
   private readonly connection: GatewayConnection;
   private upload: UploadCapability | null = null;
@@ -264,17 +237,13 @@ export class NanobotClient {
     readReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => string | undefined;
     readPrompt?: (turnId: string) => string | undefined;
   }>();
-  /** Inbound frames received while the transcript owner is absent, regardless of observers. */
   private pendingInboundByChat = new Map<string, InboundEvent[]>();
-  /** Unmounted streams that saw a transport disconnect before completion and may have missed middle deltas. */
   private disconnectedStreamsByChat = new Map<string, Set<string>>();
-  /** Latest user prompt per active turn for optional notification titles across mounted/unmounted chats. */
   private turnPromptsByChat = new Map<string, Map<string, string>>();
   private static readonly TURN_PROMPTS_MAX = 32;
   private static readonly PENDING_INBOUND_MAX = 2000;
   private static readonly PENDING_TEMP_INBOUND_MAX = 20_000;
   private knownChats = new Set<string>();
-  /** Temporary chats are connection-owned and intentionally not reattached. */
   private temporaryChatIds = new Set<string>();
   readonly threadCache: WebuiThreadCache;
   readonly sessionCatalog: ReturnType<typeof createSessionCatalog>;
@@ -356,12 +325,10 @@ export class NanobotClient {
     return this.sessionCatalog.sessionKeyForChat(chatId);
   }
 
-  /** Stable browser preference namespace without authentication or query parameters. */
   get preferenceScope(): string {
     return this.storageScope ?? gatewayScope(this.currentUrl);
   }
 
-  /** Set the URL and optional socket factory for the next connection. */
   updateUrl(url: string, socketFactory?: (url: string) => WebSocket): void {
     this.currentUrl = url;
     if (socketFactory) {
@@ -435,7 +402,6 @@ export class NanobotClient {
     };
   }
 
-  /** Live lifecycle events, independent of mounted chats. Never replays history. */
   onTaskNotice(handler: (notice: TaskNotice) => void): Unsubscribe {
     this.taskNoticeHandlers.add(handler);
     return () => { this.taskNoticeHandlers.delete(handler); };
@@ -452,12 +418,10 @@ export class NanobotClient {
     return this.runs.getSnapshot(chatId);
   }
 
-  /** Restore pending history only within its original lifecycle generation. */
   restorePendingRun(chatId: string, generation: number, turnId: string | null): void {
     this.applyRunEffects(this.runs.transition({ kind: "restore-pending", chatId, generation, turnId }));
   }
 
-  /** Canonical lifecycle turn currently owning the run, retained after completion. */
   getRunTurnId(chatId: string): string | null {
     return this.getRunState(chatId).latestTurnId;
   }
@@ -466,7 +430,6 @@ export class NanobotClient {
     return this.runs.isCompleted({ chatId, turnId });
   }
 
-  /** End the local optimistic run without confirming gateway cancellation. */
   finishRunLocally(chatId: string): void {
     this.applyRunEffects(this.runs.transition({ kind: "local-stop", chatId }));
   }
@@ -499,7 +462,6 @@ export class NanobotClient {
     return Math.floor(value);
   }
 
-  /** Pure preflight; it neither settles runs nor prunes queued frames. */
   canReconcileCanonicalCompletion(
     chatId: string,
     expectedRunGeneration: number,
@@ -511,7 +473,6 @@ export class NanobotClient {
     });
   }
 
-  /** Preserve explicit completion fences even when a newer run prevents adoption. */
   reconcileCanonicalCompletion(
     chatId: string,
     expectedRunGeneration: number,
@@ -529,17 +490,14 @@ export class NanobotClient {
     this.applyRunEffects(this.runs.transition({ kind: "fence", chatId, completedTurnIds }));
   }
 
-  /** Settle explicit completions without claiming coverage of live content. */
   settleCompletedRunLifecycle(chatId: string, completedTurnIds: readonly string[]): void {
     this.applyRunEffects(this.runs.transition({ kind: "settle-completed-lifecycle", chatId, completedTurnIds }));
   }
 
-  /** Whether a mounted transcript owns delivery for this chat. */
   hasTranscript(chatId: string): boolean {
     return this.transcriptHandlers.has(chatId);
   }
 
-  /** Last ``goal_state`` payload for *chatId*, if any frame has arrived this connection. */
   getGoalState(chatId: string): GoalStateWsPayload | undefined {
     return this.getRunState(chatId).goalState;
   }
@@ -590,7 +548,6 @@ export class NanobotClient {
     }
   }
 
-  /** Observe live chat events without consuming transcript replay. Auto-attaches. */
   onChat(chatId: string, handler: EventHandler): Unsubscribe {
     let handlers = this.chatHandlers.get(chatId);
     if (!handlers) {
@@ -620,7 +577,6 @@ export class NanobotClient {
       ?? this.transcriptHandlers.get(chatId)?.readPrompt?.(turnId);
   }
 
-  /** Own transcript delivery: consume the pending tail once, then receive live events. */
   onTranscript(
     chatId: string,
     handler: EventHandler,
@@ -647,7 +603,6 @@ export class NanobotClient {
   close(): void { this.connection.close(); }
   reconnectNow(): void { this.connection.reconnectNow(); }
 
-  /** Cancel an in-flight new_chat / fork_chat request so the composer is not wedged. */
   cancelPendingChat(): boolean {
     return this.requests.cancelPendingChat();
   }
@@ -658,12 +613,10 @@ export class NanobotClient {
     this.forgetTemporaryChat(chatId);
   }
 
-  /** Ask the server to provision a new chat_id; resolves with the assigned id. */
   newChat(timeoutMs?: number, workspaceScope?: WorkspaceScopePayload | null): Promise<string> {
     return this.requests.createChat({ type: "new_chat", workspace_scope: workspaceScope ?? undefined }, timeoutMs);
   }
 
-  /** Ask the WebUI gateway to create a connection-owned non-persistent chat. */
   newTemporaryChat(timeoutMs?: number): Promise<string> {
     return this.requests.createChat({ type: "new_temporary_chat" }, timeoutMs);
   }
@@ -683,7 +636,6 @@ export class NanobotClient {
     return this.requests.requestMutation<T>(action, payload, timeoutMs);
   }
 
-  /** Ask the server to create a non-destructive fork before a user-message index. */
   forkChat(
     sourceChatId: string,
     beforeUserIndex: number,
@@ -784,7 +736,6 @@ export class NanobotClient {
       modelOptions?: SessionModelOptions;
       workspaceScope?: WorkspaceScopePayload | null;
       turnId?: string;
-      /** False for side-channel or injected messages that do not own a lifecycle. */
       startsNewRun?: boolean;
     },
   ): boolean {
@@ -970,7 +921,6 @@ export class NanobotClient {
       const known = this.knownChats.has(parsed.chat_id) || this.temporaryChatIds.has(parsed.chat_id);
       const matches = this.requests.attached(parsed.request_id, parsed.chat_id);
       if (!matches && parsed.request_id !== undefined && !known) {
-        // A late success is not a new user selection; temporary resources need disposal.
         if (parsed.temporary) this.rawSend({ type: "discard_temporary_chat", chat_id: parsed.chat_id });
         return;
       }
@@ -1036,7 +986,6 @@ export class NanobotClient {
         const sessionKey = channelSession ? this.sessionKeyForChat(correlatedChatId) : null;
         if (!channelSession || sessionKey) {
           for (const handler of this.taskNoticeHandlers) {
-            // Optional browser features must not interrupt delivery or cleanup.
             try { handler({ event: parsed, temporary: this.temporaryChatIds.has(correlatedChatId), ...(sessionKey ? { sessionKey } : {}) }); }
             catch { /* The notification owner reports its own delivery failure. */ }
           }
@@ -1089,8 +1038,6 @@ export class NanobotClient {
         this.pendingInboundByChat.set(chatId, pending);
       }
       pending.push(ev);
-      // Temporary chats have no canonical history to recover evicted events from,
-      // but still keep a generous upper bound so an unmounted chat cannot OOM the tab.
       const maxPending = this.temporaryChatIds.has(chatId)
         ? NanobotClient.PENDING_TEMP_INBOUND_MAX
         : NanobotClient.PENDING_INBOUND_MAX;

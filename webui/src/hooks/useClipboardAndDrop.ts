@@ -1,45 +1,35 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { acceptedAttachmentKind } from "@/hooks/useAttachedImages";
-
-/** Extract supported attachment ``File``s from a paste / drop event.
- *
- * Deliberate behaviour:
- *   - Only items whose ``kind === "file"`` and match the Composer whitelist
- *     are returned; HTML fragments are ignored (defending against remote URL
- *     fetch + XSS surfaces).
- *   - Plain text pasted alongside attachments is *not* consumed by this helper,
- *     so the caller can still let the textarea receive it naturally.
- */
-function extractImageFilesFromPaste(
+function extractFilesFromPaste(
   event: ClipboardEvent | React.ClipboardEvent,
 ): File[] {
   const clipboard = (event as ClipboardEvent).clipboardData
     ?? (event as React.ClipboardEvent).clipboardData;
   if (!clipboard) return [];
   const files: File[] = [];
-  for (const item of Array.from(clipboard.items)) {
+  for (const item of Array.from(clipboard.items ?? [])) {
     if (item.kind !== "file") continue;
     const file = item.getAsFile();
-    if (file && acceptedAttachmentKind(file)) files.push(file);
+    if (file) files.push(file);
   }
   return files;
 }
 
-function extractImageFilesFromDrop(
+function extractFilesFromDrop(
   event: DragEvent | React.DragEvent,
 ): File[] {
   const dt = (event as DragEvent).dataTransfer
     ?? (event as React.DragEvent).dataTransfer;
   if (!dt) return [];
-  const files: File[] = [];
-  for (const item of Array.from(dt.files)) {
-    if (acceptedAttachmentKind(item)) files.push(item);
-  }
-  return files;
+  return Array.from(dt.files ?? []);
 }
 
-export interface UseClipboardAndDropApi {
+function hasTransferFiles(dt: DataTransfer | null | undefined): boolean {
+  if (!dt) return false;
+  return Array.from(dt.types ?? []).includes("Files") || (dt.files?.length ?? 0) > 0;
+}
+
+interface UseClipboardAndDropApi {
   isDragging: boolean;
   onPaste: (
     event: React.ClipboardEvent,
@@ -50,60 +40,76 @@ export interface UseClipboardAndDropApi {
   onDrop: (event: React.DragEvent) => void;
 }
 
-/** Wire paste + drag-and-drop to a callback.
- *
- * The hook owns ``isDragging`` state and the refcount that keeps it accurate
- * across nested ``dragenter`` / ``dragleave`` events (a known DOM gotcha: the
- * text cursor inside a textarea fires ``dragleave`` on entry, flicking the
- * highlight off otherwise). */
 export function useClipboardAndDrop(
   onImageFiles: (files: File[]) => void,
+  { disabled = false }: { disabled?: boolean } = {},
 ): UseClipboardAndDropApi {
   const [isDragging, setIsDragging] = useState(false);
+  // Entering a nested textarea can fire dragleave while the pointer is still inside the drop zone.
   const dragDepth = useRef(0);
+
+  useEffect(() => {
+    if (!disabled) return;
+    dragDepth.current = 0;
+    setIsDragging(false);
+  }, [disabled]);
+
+  useEffect(() => {
+    if (!isDragging) return;
+    const resetDrag = () => {
+      dragDepth.current = 0;
+      setIsDragging(false);
+    };
+    document.addEventListener("dragend", resetDrag);
+    window.addEventListener("blur", resetDrag);
+    return () => {
+      document.removeEventListener("dragend", resetDrag);
+      window.removeEventListener("blur", resetDrag);
+    };
+  }, [isDragging]);
 
   const onPaste = useCallback(
     (event: React.ClipboardEvent) => {
-      const files = extractImageFilesFromPaste(event);
+      const files = extractFilesFromPaste(event);
       if (files.length === 0) return;
-      // Consume only when an attachment is actually present; plain-text paste
-      // still reaches the textarea unmolested.
       event.preventDefault();
-      onImageFiles(files);
+      if (!disabled) onImageFiles(files);
     },
-    [onImageFiles],
+    [disabled, onImageFiles],
   );
 
   const onDragEnter = useCallback((event: React.DragEvent) => {
-    if (!Array.from(event.dataTransfer.types ?? []).includes("Files")) return;
+    if (!hasTransferFiles(event.dataTransfer)) return;
     event.preventDefault();
+    if (disabled) return;
     dragDepth.current += 1;
     setIsDragging(true);
-  }, []);
+  }, [disabled]);
 
   const onDragOver = useCallback((event: React.DragEvent) => {
-    if (!Array.from(event.dataTransfer.types ?? []).includes("Files")) return;
+    if (!hasTransferFiles(event.dataTransfer)) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-  }, []);
+    event.dataTransfer.dropEffect = disabled ? "none" : "copy";
+  }, [disabled]);
 
   const onDragLeave = useCallback((event: React.DragEvent) => {
-    if (!Array.from(event.dataTransfer.types ?? []).includes("Files")) return;
+    if (!hasTransferFiles(event.dataTransfer)) return;
     event.preventDefault();
+    if (disabled) return;
     dragDepth.current = Math.max(0, dragDepth.current - 1);
     if (dragDepth.current === 0) setIsDragging(false);
-  }, []);
+  }, [disabled]);
 
   const onDrop = useCallback(
     (event: React.DragEvent) => {
       dragDepth.current = 0;
       setIsDragging(false);
-      const files = extractImageFilesFromDrop(event);
-      if (files.length === 0) return;
+      const files = extractFilesFromDrop(event);
+      if (!hasTransferFiles(event.dataTransfer) && files.length === 0) return;
       event.preventDefault();
-      onImageFiles(files);
+      if (!disabled && files.length > 0) onImageFiles(files);
     },
-    [onImageFiles],
+    [disabled, onImageFiles],
   );
 
   return { isDragging, onPaste, onDragEnter, onDragOver, onDragLeave, onDrop };

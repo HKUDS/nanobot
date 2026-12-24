@@ -49,6 +49,8 @@ function isToolEvent(value: unknown): value is ToolProgressEvent {
     && optional(value.phase, "string")
     && optional(value.call_id, "string")
     && optional(value.name, "string")
+    && optional(value.started_at_ms, "number")
+    && optional(value.elapsed_ms, "number")
     && (value.files === undefined || Array.isArray(value.files))
     && (value.embeds === undefined || Array.isArray(value.embeds))
 }
@@ -88,9 +90,7 @@ export function isTokenUsage(value: unknown): value is TokenUsage {
     "total_tokens",
     "context_tokens",
     "request_count",
-    "provider_tokens",
     "estimated_tokens",
-    "cost_usd",
     "generation_ms",
     "measured_completion_tokens",
     "ttft_ms",
@@ -133,7 +133,7 @@ function isSidebarState(value: unknown): value is SidebarStatePayload {
   return true
 }
 
-export interface WebUIResponseEvent {
+interface WebUIResponseEvent {
   event: "webui_response"
   request_id: string
   ok: boolean
@@ -152,7 +152,6 @@ export function decodeWebUIResponse(value: unknown): WebUIResponseEvent | null |
     : null
 }
 
-/** Use on gateway rows or matching admission receipts, never on a pending local send. */
 export function editSourceId(input: UserEditInput): string | undefined {
   if (input.source || input.provenance?.session_message || input.input_id?.startsWith("session-message:") || input.cli_apps?.length
     || input.mcp_presets?.length || input.session_mentions?.length) return undefined
@@ -193,7 +192,7 @@ export function decodeInboundEvent(value: unknown): InboundEvent | null | undefi
       ? value as InboundEvent
       : null
   }
-  if (!CHAT_EVENTS.has(name)) return undefined // Forward-compatible additive event.
+  if (!CHAT_EVENTS.has(name)) return undefined
   if (typeof record.chat_id !== "string") return null
   if (
     name === "attached"

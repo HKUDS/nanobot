@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import socket
+import threading
+import time
 from contextlib import AsyncExitStack
+from ipaddress import ip_network
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import anyio
+import httpx
 import pytest
 from mcp import types as mcp_types
 from mcp.shared.exceptions import McpError
@@ -21,6 +26,7 @@ from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.loader import load_config, save_config
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import Config, MCPServerConfig
+from nanobot.security import network as security_network
 
 
 def _mcp_notification(method: str, params: dict[str, Any] | None = None) -> SessionMessage:
@@ -73,7 +79,6 @@ def _make_provider(
 
 @pytest.mark.asyncio
 async def test_mcp_progress_notification_filtering():
-    # Flattened SDK message shapes are classified accurately.
     malformed = SimpleNamespace(
         message=SimpleNamespace(
             method="notifications/progress",
@@ -89,7 +94,6 @@ async def test_mcp_progress_notification_filtering():
     assert mcp_runtime._is_malformed_mcp_progress_notification(malformed) is True
     assert mcp_runtime._is_malformed_mcp_progress_notification(valid) is False
 
-    # Stream read filter drops malformed progress notifications and forwards valid messages.
     send, receive = anyio.create_memory_object_stream(4)
     malformed_progress = _mcp_notification(
         "notifications/progress",
@@ -117,7 +121,6 @@ async def test_mcp_progress_notification_filtering():
 
 @pytest.mark.asyncio
 async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.MonkeyPatch):
-    # 1. _OwnedMCPConnection closes on its owner task, not the caller task.
     close_requested = asyncio.Event()
     ready = asyncio.Event()
     tasks: dict[str, asyncio.Task] = {}
@@ -138,7 +141,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
     assert tasks["close"] is owner
     assert tasks["close"] is not asyncio.current_task()
 
-    # 2. connect() retries when no servers connect and records failed status.
     with monkeypatch.context() as mp:
         provider, _registry = _make_provider()
         attempts = 0
@@ -155,7 +157,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
         assert provider.connected_server_names == set()
         assert provider.runtime_snapshot().statuses == {"test": "failed"}
 
-    # 3. connect() skips unauthorized OAuth servers without reporting failure.
     with monkeypatch.context() as mp:
         cfg = MCPServerConfig(
             type="streamableHttp",
@@ -173,7 +174,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
         connect.assert_not_awaited()
         assert provider.runtime_snapshot().statuses == {}
 
-    # 4. Provider closes connections on their owning task and unregisters tools.
     with monkeypatch.context() as mp:
         provider, registry = _make_provider(
             mcp_servers={"playwright": _stdio_server("playwright")}
@@ -202,7 +202,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
         assert provider.connected_server_names == set()
         assert registry.get("mcp_playwright_search") is None
 
-    # 5. Internal server CancelledError is ignored on single close and does not block closing others.
     class _ServerCancelledStack:
         async def aclose(self) -> None:
             raise asyncio.CancelledError()
@@ -227,7 +226,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
     assert closed == ["second"]
     assert provider.connected_server_names == set()
 
-    # 6. External cancellation finishes closing remaining connections before propagating.
     started = asyncio.Event()
     closed_after_cancel: list[str] = []
 
@@ -256,7 +254,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
     assert closed_after_cancel == ["second"]
     assert provider.connected_server_names == set()
 
-    # 7. External cancellation is re-raised for both _close_server and aclose.
     for close_all in (False, True):
         provider, _registry = _make_provider()
         case_started = asyncio.Event()
@@ -275,7 +272,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. Config-backed reload adds and removes servers/tools without restart.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "add_remove"
         case_dir.mkdir()
@@ -323,7 +319,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
         assert provider.connected_server_names == set()
         assert closed == ["browserbase"]
 
-    # 2. Direct provider reload via server_loader requires no agent loop or restart.
     with monkeypatch.context() as mp:
         configured: dict[str, MCPServerConfig] = {
             "browserbase": MCPServerConfig(type="stdio", command="browserbase-mcp")
@@ -361,7 +356,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
         assert not registry.has("mcp_browserbase_navigate")
         assert direct_closed == ["browserbase"]
 
-    # 3. Reload timeout marks attempted server failed and allows subsequent retry.
     with monkeypatch.context() as mp:
         server = _stdio_server("slow-mcp")
         started = asyncio.Event()
@@ -399,7 +393,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
         assert provider.runtime_snapshot().statuses == {"test": "connected"}
         await provider.aclose()
 
-    # 4. Reload retries a configured server that has no live connection stack.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "retry_unconnected"
         case_dir.mkdir()
@@ -434,7 +427,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
         assert registry.has("mcp_browserbase_navigate")
         await provider.aclose()
 
-    # 5. Reload skips OAuth servers waiting for authorization while connecting authorized ones.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "oauth_reload"
         case_dir.mkdir()
@@ -482,8 +474,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
 async def test_mcp_reconnect_on_session_terminated_and_concurrency(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. Tool reconnects before submission when send_ping reports terminated session,
-    #    both for plain server names and server names requiring prefix sanitization.
     for server_name, kwargs in [
         ("remote", {"symbol": "AAPL"}),
         ("remote_", {}),
@@ -554,7 +544,6 @@ async def test_mcp_reconnect_on_session_terminated_and_concurrency(
             assert provider.connected_server_names == {server_name}
             assert registry.get("mcp_remote_quote") is not old_tool
 
-    # 2. Concurrent resource reads hitting a terminated session share one reconnect.
     with monkeypatch.context() as mp:
         provider, registry = _make_provider(mcp_servers={"remote": _stdio_server("remote")})
         closed_concurrent: list[str] = []
@@ -803,7 +792,6 @@ async def test_proxy_workers_are_scoped_superseded_and_drained(monkeypatch):
         assert stopped.is_set()
         assert attempts == [("slow", True), ("fast", True), ("slow", False)]
         assert (await provider.reload())["changed"] == []
-        # An owner that dies after initialization must stop confirming the saved target.
         handles["fast"].active_target = None
         assert provider.runtime_snapshot().proxy["fast"].for_target(target("fast")) == "failed"
 
@@ -817,3 +805,200 @@ async def test_proxy_workers_are_scoped_superseded_and_drained(monkeypatch):
     assert stopped.is_set()
     assert provider.connected_server_names == set()
     assert not provider.runtime_snapshot().proxy
+
+
+_MCP_IDLE_TIMEOUT_SECONDS = 0.25
+_MCP_IDLE_EXPIRY_GRACE_SECONDS = 0.2
+_MCP_TOOL_TIMEOUT_SECONDS = 10
+
+
+def _free_mcp_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@pytest.fixture(scope="module")
+def _mcp_idle_server_url():
+    import inspect
+
+    import uvicorn
+    from mcp.server.fastmcp import FastMCP
+    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+    from starlette.responses import Response
+    from starlette.types import Receive, Scope, Send
+
+    port = _free_mcp_port()
+    mcp = FastMCP("IdleTimeoutDemo", json_response=True, port=port)
+
+    @mcp.tool()
+    def greet(name: str = "World") -> str:  # noqa: N802
+        return f"Hello, {name}!"
+
+    mgr_kwargs: dict[str, object] = {
+        "app": mcp._mcp_server,
+        "json_response": mcp.settings.json_response,
+        "stateless": mcp.settings.stateless_http,
+        "security_settings": mcp.settings.transport_security,
+    }
+    native_idle_timeout = (
+        "session_idle_timeout" in inspect.signature(StreamableHTTPSessionManager.__init__).parameters
+    )
+    if native_idle_timeout:
+        mgr_kwargs["session_idle_timeout"] = _MCP_IDLE_TIMEOUT_SECONDS
+    mcp._session_manager = StreamableHTTPSessionManager(**mgr_kwargs)  # type: ignore[arg-type]
+    app = mcp.streamable_http_app()
+    session_last_seen: dict[str, float] = {}
+
+    async def without_notification_stream(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] == "GET":
+            await Response(status_code=405, headers={"Allow": "POST, DELETE"})(scope, receive, send)
+            return
+        if not native_idle_timeout and scope["type"] == "http":
+            now = time.monotonic()
+            instances = mcp._session_manager._server_instances
+            for sid, seen_at in list(session_last_seen.items()):
+                if now - seen_at >= _MCP_IDLE_TIMEOUT_SECONDS:
+                    instances.pop(sid, None)
+                    session_last_seen.pop(sid, None)
+            headers = dict(scope.get("headers") or ())
+            req_sid = headers.get(b"mcp-session-id", b"").decode("latin-1")
+            await app(scope, receive, send)
+            after = time.monotonic()
+            for sid in list(instances):
+                if sid == req_sid or sid not in session_last_seen:
+                    session_last_seen[sid] = after
+            return
+        await app(scope, receive, send)
+
+    config = uvicorn.Config(
+        without_notification_stream, host="127.0.0.1", port=port, log_level="error", ws="none",
+    )
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    url = f"http://127.0.0.1:{port}/mcp"
+    deadline = time.monotonic() + 10.0
+    ready = False
+    while time.monotonic() < deadline and thread.is_alive():
+        if server.started:
+            try:
+                with httpx.Client(timeout=1.0, trust_env=False) as client:
+                    if client.get(url, headers={"Accept": "text/event-stream"}).status_code < 500:
+                        ready = True
+                        break
+            except Exception:
+                pass
+        time.sleep(0.02)
+
+    if not ready:
+        server.should_exit = True
+        thread.join(timeout=5.0)
+        pytest.skip(f"MCP repro server failed to start on {url}")
+
+    try:
+        yield url
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5.0)
+
+
+@pytest.fixture
+def _allow_loopback_mcp_urls(monkeypatch: pytest.MonkeyPatch):
+    class TestPinnedDNSAsyncTransport(security_network.PinnedDNSAsyncTransport):
+        _resolver_lock = asyncio.Lock()
+
+    monkeypatch.setattr(mcp_runtime, "PinnedDNSAsyncTransport", TestPinnedDNSAsyncTransport)
+    monkeypatch.setattr(security_network, "_allowed_networks", [ip_network("127.0.0.1/32")])
+    monkeypatch.setattr(security_network, "getproxies", lambda: {})
+
+
+@pytest.mark.asyncio
+async def test_mcp_reconnect_after_session_timeout(
+    _mcp_idle_server_url,
+    _allow_loopback_mcp_urls,
+):
+    cfg = MCPServerConfig(
+        type="streamableHttp",
+        url=_mcp_idle_server_url,
+        tool_timeout=_MCP_TOOL_TIMEOUT_SECONDS,
+        enabled_tools=["*"],
+    )
+    registry = ToolRegistry()
+    provider = MCPProvider({"repro": cfg}, registry)
+
+    await asyncio.create_task(provider.connect())
+    assert provider.connected_server_names == {"repro"}
+
+    tool = registry.get("mcp_repro_greet")
+    assert isinstance(tool, MCPToolWrapper)
+
+    output = await asyncio.create_task(tool.execute(name="first"))
+    assert "Hello, first" in output
+
+    await asyncio.sleep(_MCP_IDLE_TIMEOUT_SECONDS + _MCP_IDLE_EXPIRY_GRACE_SECONDS)
+
+    output = await asyncio.create_task(tool.execute(name="second"))
+    assert "Hello, second" in output
+    assert registry.get("mcp_repro_greet") is not tool
+
+    await asyncio.create_task(provider.aclose())
+
+
+@pytest.mark.asyncio
+async def test_mcp_reconnect_during_shutdown_does_not_crash(
+    _mcp_idle_server_url,
+    _allow_loopback_mcp_urls,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    cfg = MCPServerConfig(
+        type="streamableHttp",
+        url=_mcp_idle_server_url,
+        tool_timeout=_MCP_TOOL_TIMEOUT_SECONDS,
+        enabled_tools=["*"],
+    )
+    registry = ToolRegistry()
+    provider = MCPProvider({"repro": cfg}, registry)
+
+    await asyncio.create_task(provider.connect())
+    tool = registry.get("mcp_repro_greet")
+    assert isinstance(tool, MCPToolWrapper)
+
+    await asyncio.create_task(tool.execute(name="first"))
+    await asyncio.sleep(_MCP_IDLE_TIMEOUT_SECONDS + _MCP_IDLE_EXPIRY_GRACE_SECONDS)
+
+    reconnect_started = asyncio.Event()
+    finish_reconnect = asyncio.Event()
+    real_connect = mcp_runtime.connect_mcp_servers
+
+    async def gated_connect(*args, **kwargs):
+        reconnect_started.set()
+        await finish_reconnect.wait()
+        return await real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(mcp_runtime, "connect_mcp_servers", gated_connect)
+    call_task = asyncio.create_task(tool.execute(name="second"))
+    await asyncio.wait_for(reconnect_started.wait(), timeout=5)
+    close_task = asyncio.create_task(provider.aclose())
+    await asyncio.sleep(0)
+    finish_reconnect.set()
+
+    unhandled: list[BaseException] = []
+
+    def capture_unhandled(_loop, context):
+        exc = context.get("exception")
+        if exc is not None:
+            unhandled.append(exc)
+
+    asyncio.get_running_loop().set_exception_handler(capture_unhandled)
+
+    try:
+        await asyncio.wait_for(asyncio.gather(call_task, close_task), timeout=15)
+    except asyncio.CancelledError:
+        unhandled.append(asyncio.CancelledError("main task cancelled by leaked MCP cancel scope"))
+    except Exception as exc:
+        unhandled.append(exc)
+
+    assert not unhandled, f"Unhandled exception leaked during reconnect/shutdown: {unhandled[0]}"
+    assert provider.connected_server_names == set()

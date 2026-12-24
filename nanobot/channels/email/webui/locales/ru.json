@@ -119,6 +119,7 @@
       "postAction": {
         "label": "После обработки",
         "choices": {
+          "": "Оставить во входящих",
           "delete": "Удалить",
           "move": "Переместить"
         }
@@ -157,7 +158,8 @@
       },
       "trustedAuthservIds": {
         "label": "Доверенные службы аутентификации",
-        "placeholder": "mx.google.com, через запятую"
+        "placeholder": "mx.google.com, через запятую",
+        "description": "Обязательно при включённой проверке DKIM или SPF (например, mx.google.com). Отключите проверку DKIM и SPF в разделе «Дополнительно», если сервер не добавляет заголовок Authentication-Results."
       }
     }
   }

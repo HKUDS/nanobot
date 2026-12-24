@@ -71,6 +71,7 @@
     "expired": "微信登入已過期，請重新掃碼連線。",
     "failed": "無法連接微信，請重試。",
     "verifyPlaceholder": "驗證碼",
-    "verifySubmit": "驗證"
+    "verifySubmit": "驗證",
+    "switchAccount": "切換帳號 / 重新連線"
   }
 }

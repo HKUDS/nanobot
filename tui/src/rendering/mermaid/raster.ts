@@ -3,7 +3,6 @@ import { validateDiagramFrame } from "./geometry"
 import { frameDiagramSvg } from "./frame"
 import { OUTPUT_LIMIT, type DiagramFrame, type DiagramImage, type DiagramLayout } from "./types"
 
-/** Initial and interactive frames rasterize the same measured glyph outlines, without font loading. */
 export function rasterDiagram(layout: DiagramLayout, frame: DiagramFrame): DiagramImage {
   validateDiagramFrame(layout, frame)
   const raster = new Resvg(frameDiagramSvg(layout.svg, frame), { font: { loadSystemFonts: false } }).render()

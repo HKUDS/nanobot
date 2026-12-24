@@ -1,10 +1,14 @@
+import ctypes
 import json
 import os
 import socket
 import tempfile
 import threading
 import time
+import uuid
+from ctypes import wintypes
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from prompt_toolkit.application import create_app_session
@@ -44,7 +48,6 @@ def _write_descriptor(directory: Path, *, instance_id: str, transport: str, addr
 def test_discovery_descriptor_reply_and_webui_url_validation(monkeypatch, tmp_path: Path) -> None:
     instance_id = "0b47107a-cd31-4711-b1ca-3b53dcedf90a"
 
-    # macOS discovery with absolute and relative desktop root
     case_abs = tmp_path / "abs"
     case_abs.mkdir()
     terminal_abs = case_abs / "terminal"
@@ -66,7 +69,6 @@ def test_discovery_descriptor_reply_and_webui_url_validation(monkeypatch, tmp_pa
         mp.setenv("NANOBOT_DESKTOP_ROOT", ".")
         assert discover_desktop_target() == DesktopTarget(instance_id, "unix", address_rel)
 
-    # Descriptor transport bound to platform
     raw_win = json.dumps({
         "schemaVersion": 1,
         "instanceId": instance_id,
@@ -79,7 +81,6 @@ def test_discovery_descriptor_reply_and_webui_url_validation(monkeypatch, tmp_pa
             instance_id, "namedPipe", f"nanobot-desktop-v1-{instance_id}",
         )
 
-    # Reply must match selected instance
     raw_reply = json.dumps({
         "schemaVersion": 1,
         "instanceId": "7ebaf7ba-194e-4df5-a9a0-b9a760086a89",
@@ -89,7 +90,6 @@ def test_discovery_descriptor_reply_and_webui_url_validation(monkeypatch, tmp_pa
     with pytest.raises(DesktopTargetError, match="incompatible"):
         _parse_reply(raw_reply, expected_instance_id=instance_id)
 
-    # WebUI URL requires ready capability, loopback, and valid protocol URL
     assert (
         _desktop_webui_url(DesktopReply(
             "ready", frozenset({"webui"}), "http://127.0.0.1:8765/#/?bootstrapSecret=private",
@@ -113,7 +113,6 @@ def test_discovery_descriptor_reply_and_webui_url_validation(monkeypatch, tmp_pa
 
 
 def test_dispatch_bypass_absent_unready_and_completion(monkeypatch, capsys) -> None:
-    # Non-bare or non-interactive invocations do not discover
     with monkeypatch.context() as mp:
         mp.setattr(
             desktop_target,
@@ -127,7 +126,6 @@ def test_dispatch_bypass_absent_unready_and_completion(monkeypatch, capsys) -> N
         assert dispatch_bare_desktop_target([]) is None
         assert dispatch_bare_desktop_target(["webui"]) is None
 
-    # Completion never discovers Desktop
     for args in ([], ["webui"]):
         with monkeypatch.context() as mp:
             mp.setenv("_NANOBOT_COMPLETE", "complete_bash")
@@ -139,7 +137,6 @@ def test_dispatch_bypass_absent_unready_and_completion(monkeypatch, capsys) -> N
             )
             assert dispatch_bare_desktop_target(args) is None
 
-    # Absent Desktop selects current Python
     capsys.readouterr()
     with monkeypatch.context() as mp:
         mp.setattr(desktop_target, "_interactive_shell", lambda: True)
@@ -147,7 +144,6 @@ def test_dispatch_bypass_absent_unready_and_completion(monkeypatch, capsys) -> N
         assert dispatch_bare_desktop_target([]) is None
         assert "Using current Python environment:" in capsys.readouterr().out
 
-    # Unready Desktop states preserve Python before selection
     for args in ([], ["webui"]):
         for state in ("busy", "unavailable", "offline", "untrusted"):
             capsys.readouterr()
@@ -232,7 +228,6 @@ def test_target_picker_navigation_and_cancellation(monkeypatch, capsys) -> None:
 
 
 def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> None:
-    # Choosing python does not request desktop operation
     capsys.readouterr()
     with monkeypatch.context() as mp:
         calls: list[str] = []
@@ -249,7 +244,6 @@ def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> N
         assert calls == ["status"]
         assert "Using current Python environment:" in capsys.readouterr().out
 
-    # Choosing desktop webui revalidates and opens browser without leaking secret
     capsys.readouterr()
     with monkeypatch.context() as mp:
         calls_w: list[str] = []
@@ -275,7 +269,6 @@ def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> N
         assert "Closing the browser leaves Desktop running" in output
         assert "bootstrapSecret" not in output
 
-    # Choosing desktop TUI without tui capability fails without fallback
     capsys.readouterr()
     with monkeypatch.context() as mp:
         calls_t: list[str] = []
@@ -294,7 +287,6 @@ def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> N
         assert "unavailable or incompatible" in err
         assert "No backend was started" in err
 
-    # Disconnect after desktop selection never falls back
     capsys.readouterr()
     with monkeypatch.context() as mp:
         call_count = 0
@@ -314,7 +306,6 @@ def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> N
         assert call_count == 2
         assert "No backend was started" in capsys.readouterr().err
 
-    # Browser launch failure does not leak bootstrap secret or fall back
     capsys.readouterr()
     with monkeypatch.context() as mp:
         url = "http://localhost:8765/#/?bootstrapSecret=private"
@@ -340,7 +331,6 @@ def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> N
 def test_posix_discovery_permissions_special_files_and_venv_label(monkeypatch, tmp_path: Path) -> None:
     instance_id = "0b47107a-cd31-4711-b1ca-3b53dcedf90a"
 
-    # Rejects non-private directory
     perm_dir = tmp_path / "perm"
     perm_dir.mkdir()
     terminal = perm_dir / "terminal"
@@ -354,7 +344,6 @@ def test_posix_discovery_permissions_special_files_and_venv_label(monkeypatch, t
         with pytest.raises(DesktopTargetError, match="private"):
             discover_desktop_target()
 
-    # Rejects special files (fifo and symlink) without blocking
     for kind in ("fifo", "symlink"):
         case_dir = tmp_path / f"special_{kind}"
         case_dir.mkdir()
@@ -373,7 +362,6 @@ def test_posix_discovery_permissions_special_files_and_venv_label(monkeypatch, t
             with pytest.raises(DesktopTargetError):
                 discover_desktop_target()
 
-    # Python label preserves venv symlink path
     interpreter = tmp_path / "python"
     interpreter.symlink_to(desktop_target.sys.executable)
     with monkeypatch.context() as mp:
@@ -385,7 +373,6 @@ def test_posix_discovery_permissions_special_files_and_venv_label(monkeypatch, t
 def test_unix_socket_protocol_timeout_and_framing_limits(monkeypatch) -> None:
     instance_id = "0b47107a-cd31-4711-b1ca-3b53dcedf90a"
 
-    # Unix request revalidates instance identity
     with tempfile.TemporaryDirectory(prefix="nb-desktop-", dir="/tmp") as temporary:
         address = Path(temporary) / "connect-v1.sock"
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -422,12 +409,10 @@ def test_unix_socket_protocol_timeout_and_framing_limits(monkeypatch) -> None:
     assert reply == DesktopReply("ready", frozenset({"webui"}))
     assert received == [{"schemaVersion": 1, "instanceId": instance_id, "operation": "status"}]
 
-    # Response timeout bounded
     client, server = socket.socketpair()
     with client, server, pytest.raises(TimeoutError):
         desktop_target._read_socket_line(client, deadline=time.monotonic() + 0.02)
 
-    # Truncated or oversized reply rejected
     for raw_reply in (b"{}", b"x" * 17):
         with monkeypatch.context() as mp:
             mp.setattr(desktop_target, "_MAX_MESSAGE_BYTES", 16)
@@ -437,3 +422,151 @@ def test_unix_socket_protocol_timeout_and_framing_limits(monkeypatch) -> None:
                 s_sock.shutdown(socket.SHUT_WR)
                 with pytest.raises(DesktopTargetError):
                     desktop_target._read_socket_line(c_sock, deadline=time.monotonic() + 1)
+
+
+def _set_pointer(pointer, value, value_type=wintypes.LPVOID):
+    ctypes.cast(pointer, ctypes.POINTER(value_type)).contents.value = value
+
+
+@pytest.fixture
+def kernel(monkeypatch):
+    api = MagicMock()
+    api.WaitNamedPipeW.return_value = True
+    api.CreateFileW.return_value = 11
+    api.CreateEventW.return_value = 12
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_kw: api, raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 997, raising=False)
+    monkeypatch.setattr(desktop_target, "_verify_windows_pipe_owner", lambda *_a, **_kw: None)
+    return api
+
+
+def test_windows_pipe_authenticates_before_io(monkeypatch, kernel):
+    def deny(*_args, **_kwargs):
+        raise DesktopTargetError("wrong owner")
+
+    monkeypatch.setattr(desktop_target, "_verify_windows_pipe_owner", deny)
+    with pytest.raises(DesktopTargetError, match="wrong owner"):
+        desktop_target._windows_pipe_request("local-test", b"request\n")
+    kernel.WriteFile.assert_not_called()
+    kernel.ReadFile.assert_not_called()
+    kernel.CloseHandle.assert_called_once_with(11)
+    assert kernel.CreateFileW.call_args.args[5] == 0x40110000
+    assert kernel.CreateFileW.call_args.args[0] == r"\\.\pipe\local-test"
+
+
+@pytest.mark.parametrize("failure", ["timeout", "interrupt", "deadline"])
+def test_windows_pending_io_is_drained_before_buffers_are_freed(monkeypatch, kernel, failure):
+    lifecycle = []
+    kernel.WriteFile.return_value = False
+    kernel.WaitForSingleObject.return_value = 258
+    if failure == "interrupt":
+        kernel.WaitForSingleObject.side_effect = KeyboardInterrupt
+    elif failure == "deadline":
+        monkeypatch.setattr(
+            desktop_target, "_remaining_seconds",
+            MagicMock(side_effect=[1.0, 0.5, DesktopTargetError("timed out")]),
+        )
+    kernel.CancelIoEx.side_effect = lambda *_: lifecycle.append("cancel") or True
+    kernel.GetOverlappedResult.side_effect = (
+        lambda _h, _o, _n, wait: lifecycle.append(("drain", wait)) or False
+    )
+    kernel.CloseHandle.side_effect = lambda handle: lifecycle.append(("close", handle))
+    expected = KeyboardInterrupt if failure == "interrupt" else DesktopTargetError
+    with pytest.raises(expected):
+        desktop_target._windows_pipe_request("local-test", b"request\n")
+    assert lifecycle == ["cancel", ("drain", True), ("close", 12), ("close", 11)]
+
+
+def test_windows_synchronous_io_cannot_restart_expired_budget(monkeypatch, kernel):
+    def write(_handle, _buffer, size, count, _overlapped):
+        _set_pointer(count, size, wintypes.DWORD)
+        return True
+
+    kernel.WriteFile.side_effect = write
+    monkeypatch.setattr(
+        desktop_target, "_remaining_seconds",
+        MagicMock(side_effect=[1.0, 0.5, DesktopTargetError("timed out")]),
+    )
+    with pytest.raises(DesktopTargetError, match="timed out"):
+        desktop_target._windows_pipe_request("local-test", b"request\n")
+    kernel.ReadFile.assert_not_called()
+    kernel.CancelIoEx.assert_not_called()
+
+
+@pytest.mark.parametrize("same_user", [False, True])
+def test_windows_owner_sid_is_checked_and_handles_released(monkeypatch, same_user):
+    kernel = MagicMock()
+    security = MagicMock()
+    kernel.GetCurrentProcess.return_value = -1
+
+    def security_info(_handle, object_type, fields, owner, _g, _d, _s, descriptor):
+        assert object_type == 6 and fields == 1
+        _set_pointer(owner, 101)
+        _set_pointer(descriptor, 102)
+        return 0
+
+    def open_token(_process, access, token):
+        assert access == 8
+        _set_pointer(token, 13)
+        return True
+
+    def token_info(_token, kind, buffer, _length, required):
+        assert kind == 4
+        _set_pointer(required, 64, wintypes.DWORD)
+        if buffer is None:
+            return False
+        _set_pointer(buffer, 101 if same_user else 201)
+        return True
+
+    security.GetSecurityInfo.side_effect = security_info
+    security.OpenProcessToken.side_effect = open_token
+    security.GetTokenInformation.side_effect = token_info
+    security.EqualSid.side_effect = lambda owner, user: owner.value == user.value
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_kw: security, raising=False)
+    if same_user:
+        desktop_target._verify_windows_pipe_owner(11, kernel32=kernel)
+    else:
+        with pytest.raises(DesktopTargetError, match="not the current user"):
+            desktop_target._verify_windows_pipe_owner(11, kernel32=kernel)
+    security.EqualSid.assert_called_once()
+    assert kernel.CloseHandle.call_args.args[0].value == 13
+    assert kernel.LocalFree.call_args.args[0].value == 102
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires native Windows named pipes")
+def test_native_windows_pipe_roundtrip():
+    winapi = pytest.importorskip("_winapi")
+    address = f"nanobot-desktop-v1-{uuid.uuid4()}"
+    handle = winapi.CreateNamedPipe(
+        rf"\\.\pipe\{address}",
+        winapi.PIPE_ACCESS_DUPLEX | winapi.FILE_FLAG_OVERLAPPED,
+        0,
+        1, 8192, 8192, 1000, 0,
+    )
+    connected = winapi.ConnectNamedPipe(handle, overlapped=True)
+    received = []
+    failures = []
+
+    def serve():
+        try:
+            connected.GetOverlappedResult(True)
+            pending, _ = winapi.ReadFile(handle, 8192, True)
+            pending.GetOverlappedResult(True)
+            received.append(pending.getbuffer())
+            pending, _ = winapi.WriteFile(handle, b'{"state":"ready"}\n', True)
+            pending.GetOverlappedResult(True)
+        except OSError as exc:
+            failures.append(exc)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        assert desktop_target._windows_pipe_request(address, b"status\n") == b'{"state":"ready"}'
+        thread.join(timeout=2)
+        assert not thread.is_alive()
+        assert received == [b"status\n"]
+        assert not failures
+    finally:
+        connected.cancel()
+        winapi.CloseHandle(handle)
+        thread.join(timeout=2)

@@ -83,6 +83,13 @@
     "waiting": "승인을 기다리는 중...",
     "connected": "Feishu가 연결되었습니다.",
     "stopped": "연결이 중지되었습니다.",
-    "connecting": "연결 중..."
+    "connecting": "연결 중...",
+    "reauthorize": "다시 인증",
+    "removeAssistant": "제거",
+    "removeAssistantLabel": "{{name}} 제거",
+    "removeAssistantTitle": "{{name}}을(를) 제거할까요?",
+    "removeAssistantDescription": "이 어시스턴트와 페어링된 사용자를 중지하고 제거합니다. 다른 Feishu 어시스턴트는 영향을 받지 않습니다.",
+    "removeLastAssistantDescription": "이 어시스턴트를 중지하고 Feishu 자격 증명 및 페어링된 사용자를 지웁니다. 나중에 다시 인증할 수 있습니다.",
+    "removeAssistantConfirm": "어시스턴트 제거"
   }
 }

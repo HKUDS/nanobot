@@ -7,7 +7,7 @@ const SIDEBAR_SHORTCUTS = {
   settings: { key: ",", shift: false },
 } as const;
 
-export type SidebarShortcut = keyof typeof SIDEBAR_SHORTCUTS;
+type SidebarShortcut = keyof typeof SIDEBAR_SHORTCUTS;
 
 export function sidebarShortcutLabel(action: SidebarShortcut, apple: boolean): string {
   const { key, shift } = SIDEBAR_SHORTCUTS[action];

@@ -1,36 +1,32 @@
-/* All colors follow nanobot's 3-column brand palette (tokens.css):
- * Light triad (Row 3): #EF8E30 (orange) · #207781 (teal) · #646CA4 (indigo)
- * Dark  triad (Row 2): #F4A949 (orange) · #91D6DE (teal) · #C6C9E4 (indigo)
- */
 .activity-shell {
   --traj-trunk: var(--scrollbar-thumb);
   --traj-trunk-strong: var(--code-comment);
   --traj-ink: hsl(var(--foreground) / 0.78);
   --traj-muted: hsl(var(--muted-foreground) / 0.72);
   --traj-reasoning: var(--code-comment);
-  --traj-branch-1: var(--usage-series-first);       /* #EF8E30 */
-  --traj-branch-2: var(--content-link);             /* #207781 */
-  --traj-branch-3: var(--usage-series-second);      /* #646CA4 */
-  --traj-highlight-1: #fbcb89;                      /* Brand mark / highlight */
-  --traj-highlight-2: #d9ebe9;                      /* File reference / dark hover */
-  --traj-highlight-3: #e8e8f3;                      /* MCP badge / light fill */
-  --traj-active: var(--usage-series-first);         /* #EF8E30 */
-  --traj-edit: #c6681b;                             /* Brand mark / shadow */
-  --traj-stopped: var(--inline-token-highlight);    /* #AD450B */
+  --traj-branch-1: var(--usage-series-first);
+  --traj-branch-2: var(--content-link);
+  --traj-branch-3: var(--usage-series-second);
+  --traj-highlight-1: #fbcb89;
+  --traj-highlight-2: #d9ebe9;
+  --traj-highlight-3: #e8e8f3;
+  --traj-active: var(--usage-series-first);
+  --traj-edit: #c6681b;
+  --traj-stopped: var(--inline-token-highlight);
   --traj-error: hsl(var(--destructive));
   --traj-halo: hsl(var(--background));
 }
 
 .dark .activity-shell {
-  --traj-branch-1: var(--inline-reference-highlight); /* #F4A949 */
-  --traj-branch-2: var(--content-link);               /* #91D6DE */
-  --traj-branch-3: var(--mcp-badge-fg);               /* #C6C9E4 */
+  --traj-branch-1: var(--inline-reference-highlight);
+  --traj-branch-2: var(--content-link);
+  --traj-branch-3: var(--mcp-badge-fg);
   --traj-highlight-1: #fff3df;
   --traj-highlight-2: #eefaf9;
   --traj-highlight-3: #f2f3fb;
-  --traj-active: var(--inline-reference-highlight);   /* #F4A949 */
-  --traj-edit: var(--inline-reference-highlight);     /* #F4A949 */
-  --traj-stopped: #fbcb89;                            /* Brand mark / highlight */
+  --traj-active: var(--inline-reference-highlight);
+  --traj-edit: var(--inline-reference-highlight);
+  --traj-stopped: #fbcb89;
 }
 
 html[data-custom-background] .activity-shell {
@@ -89,7 +85,6 @@ html[data-custom-background] .activity-shell {
   --traj-fade-bottom: 20px;
 }
 
-/* Graph-native miniature commit minimap rail replacing the OS default scrollbar */
 .trajectory-scroll-rail {
   opacity: 0.72;
   transition: opacity 160ms ease-out;
@@ -118,7 +113,6 @@ html[data-custom-background] .activity-shell {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--traj-active) 55%, transparent);
 }
 
-/* Inline diff attached cleanly to a file-edit commit node on the git rail. */
 .trajectory-inline-diff {
   border-radius: var(--radius-compact);
   border: 1px solid hsl(var(--border));
@@ -143,7 +137,6 @@ html[data-custom-background] .trajectory-inline-diff {
   backdrop-filter: blur(12px);
 }
 
-/* Frameless in-place thought prose unfolding directly along the ○ git rail (zero card box / second border). */
 .trajectory-thought-prose {
   color: hsl(var(--muted-foreground) / 0.8);
 }
@@ -203,7 +196,6 @@ html[data-custom-background] .trajectory-inline-diff {
   color: var(--content-link);
 }
 
-/* Inline mini-terminal attached to a $ command commit node on the git rail. */
 .trajectory-terminal-drawer {
   border-radius: var(--radius-compact);
   border: 1px solid hsl(var(--border));
@@ -224,14 +216,10 @@ html[data-custom-background] .trajectory-inline-diff {
   background-color: hsl(var(--background) / 0.45);
 }
 
-/* Compact hover card for overflow multi-file read list */
-/* Inside the live wheel preview, keep steps flush without list padding. */
 [data-testid="latest-activity-wheel"] .activity-step-row {
   padding: 0;
   border-radius: 0;
 }
-
-/* ── Organic Ease-Out Graph & Node Growth Motion (zero bounce) ─────────────── */
 
 .trajectory-edge-stroke {
   transition:
@@ -264,6 +252,27 @@ html[data-custom-background] .trajectory-inline-diff {
   transform-box: fill-box;
   transform-origin: center;
   animation: trajectory-pulse 2.05s cubic-bezier(0.16, 1, 0.3, 1) infinite both;
+}
+
+.clock-activity-sweep {
+  animation: clock-activity-spin 1.8s linear infinite;
+}
+
+.clock-activity-wait-sweep {
+  animation: clock-activity-spin 4s linear infinite;
+}
+
+.clock-activity-progress {
+  transition: stroke-dashoffset 450ms linear;
+}
+
+@keyframes clock-activity-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @keyframes trajectory-node-bloom {
@@ -309,13 +318,16 @@ html[data-custom-background] .trajectory-inline-diff {
   .activity-shell-trigger,
   .trajectory-rows-column,
   .trajectory-edge-stroke,
-  .trajectory-node-shape {
+  .trajectory-node-shape,
+  .clock-activity-progress {
     transition: none;
   }
   .trajectory-node-grow,
   .trajectory-row-enter,
   .trajectory-shimmer-enter,
-  .trajectory-node-pulse {
+  .trajectory-node-pulse,
+  .clock-activity-sweep,
+  .clock-activity-wait-sweep {
     animation: none;
     opacity: 1;
     transform: none;

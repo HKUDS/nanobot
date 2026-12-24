@@ -39,8 +39,6 @@ def _as_json_list(value: Any) -> list[Any] | None:
 
 
 class _SlackWebAPI(Protocol):
-    """Subset of slack-sdk's dynamically typed Web API used by this channel."""
-
     async def auth_test(self, **kwargs: Any) -> Any: ...
     async def chat_postMessage(self, **kwargs: Any) -> Any: ...  # noqa: N802
     async def conversations_list(self, **kwargs: Any) -> Any: ...
@@ -76,20 +74,17 @@ class SlackConfig(Base):
     allow_from: list[str] = Field(default_factory=list)
     group_policy: str = "mention"
     group_allow_from: list[str] = Field(default_factory=list)
-    # When group_policy is "allowlist", also require the bot to be @mentioned
-    # before responding (so it only replies to mentions in approved channels,
-    # instead of every message). No effect for "mention"/"open" policies.
     group_require_mention: bool = False
     dm: SlackDMConfig = Field(default_factory=SlackDMConfig)
     use_proxy: bool = False
 
 
-SLACK_MAX_MESSAGE_LEN = 39_000  # Slack API allows ~40k; leave margin
-SLACK_SECTION_TEXT_MAX_LEN = 3_000  # Block Kit section text limit
+SLACK_MAX_MESSAGE_LEN = 39_000
+# Slack displays blocks instead of the fallback text, and caps each section at 3,000 characters.
+SLACK_SECTION_TEXT_MAX_LEN = 3_000
 SLACK_DOWNLOAD_TIMEOUT = 30.0
-# Abort Socket Mode WSS handshake after this many seconds. REST auth_test can still
-# succeed while WSS blocks (firewall / region). slack-sdk does not apply HTTP(S)_PROXY
-# to websockets.connect — see slack_sdk.socket_mode.websockets.SocketModeClient.connect.
+# slack_sdk.socket_mode.websockets.SocketModeClient.connect doesn't forward HTTP(S)_PROXY
+# to websockets.connect, so auth_test can succeed while the WSS handshake stalls.
 SLACK_SOCKET_CONNECT_TIMEOUT_S = 45.0
 _HTML_DOWNLOAD_PREFIXES = (b"<!doctype html", b"<html")
 
@@ -101,8 +96,6 @@ async def _validate_slack_download_request(request: httpx.Request) -> None:
 
 
 class SlackChannel(BaseChannel):
-    """Slack channel using Socket Mode."""
-
     name = "slack"
     display_name = "Slack"
     uses_shared_proxy = True
@@ -133,12 +126,9 @@ class SlackChannel(BaseChannel):
     def _require_web_api(self) -> _SlackWebAPI:
         if self._web_client is None:
             raise RuntimeError("Slack Web API client is not started")
-        # slack-sdk's public methods are runtime-stable but its annotations do
-        # not expose a useful shared interface, so narrow once at the SDK edge.
         return cast(_SlackWebAPI, self._web_client)
 
     async def start(self) -> None:
-        """Start the Slack Socket Mode client."""
         if not self.config.bot_token or not self.config.app_token:
             self.logger.error("bot/app token not configured")
             return
@@ -189,7 +179,6 @@ class SlackChannel(BaseChannel):
             await asyncio.sleep(1)
 
     async def stop(self) -> None:
-        """Stop the Slack client."""
         self._running = False
         if self._socket_client:
             try:
@@ -199,7 +188,6 @@ class SlackChannel(BaseChannel):
             self._socket_client = None
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Send a message through Slack."""
         if isinstance(msg.event, ContextCompactionEvent) and not (
             msg.event.notify or self.show_compaction_notices
         ):
@@ -218,15 +206,11 @@ class SlackChannel(BaseChannel):
             thread_ts = slack_meta.get("thread_ts")
             event_meta = cast(dict[str, Any], slack_meta.get("event", {}) or {})
             origin_chat_id = str(event_meta.get("channel") or msg.chat_id)
-            # Reply in the same thread the inbound message belongs to (works
-            # for both real channel threads and DM threads). When the agent
-            # is forwarding to a different channel, drop thread_ts because it
-            # only makes sense within the originating conversation.
             thread_ts_param = thread_ts if thread_ts and target_chat_id == origin_chat_id else None
 
             is_progress = isinstance(msg.event, ProgressEvent)
             if is_progress and not msg.content:
-                pass  # skip empty progress messages (e.g. tool-event-only updates)
+                pass
             elif msg.content or not (msg.media or []):
                 mrkdwn = self._to_mrkdwn(msg.content) if msg.content else " "
                 raw_buttons = getattr(msg, "buttons", None)
@@ -352,7 +336,6 @@ class SlackChannel(BaseChannel):
         if cache_key in self._target_cache:
             return self._target_cache[cache_key]
 
-        # A later page can supply a stronger match or make the current one ambiguous.
         username_matches: set[str] = set()
         profile_matches: set[str] = set()
         cursor: str | None = None
@@ -445,18 +428,16 @@ class SlackChannel(BaseChannel):
         chat_id = event.get("channel")
 
         subtype = event.get("subtype")
-        # Slack uses subtype=file_share for user messages with attachments.
-        # Ignore other subtypes such as bot_message / message_changed / deleted.
+        # Slack gives ordinary user messages with attachments the file_share subtype.
         if subtype and subtype != "file_share":
             return
         if self._bot_user_id and sender_id == self._bot_user_id:
             return
 
-        # Avoid double-processing: Slack sends both `message` and `app_mention`
-        # for mentions in channels. Prefer `app_mention`.
         text = event.get("text") or ""
         if not isinstance(text, str):
             return
+        # Slack delivers a channel mention twice, as both message and app_mention.
         if event_type == "message" and self._bot_user_id and f"<@{self._bot_user_id}>" in text:
             return
 
@@ -491,9 +472,6 @@ class SlackChannel(BaseChannel):
         raw_thread_ts = event.get("thread_ts")
         raw_thread_ts = raw_thread_ts if isinstance(raw_thread_ts, str) else None
         thread_ts = raw_thread_ts
-        # In DMs we don't auto-open a thread on top-level messages (it would
-        # bury replies under "1 reply"). But if the user explicitly opened a
-        # thread inside the DM, raw_thread_ts is set and we honor it.
         if (
             self.config.reply_in_thread
             and not thread_ts
@@ -511,10 +489,6 @@ class SlackChannel(BaseChannel):
         except Exception as e:
             self.logger.debug("reactions_add failed: {}", e)
 
-        # Thread-scoped session key whenever the turn lives in a thread: either the
-        # message arrived inside one (raw_thread_ts) or reply_in_thread opens a new
-        # thread for this channel message. DM roots have no thread_ts and keep the
-        # default per-chat session, so context doesn't bleed across thread boundaries.
         session_key = f"slack:{chat_id}:{thread_ts}" if thread_ts else None
         media_paths: list[str] = []
         file_markers: list[str] = []
@@ -727,10 +701,6 @@ class SlackChannel(BaseChannel):
 
     @staticmethod
     def _build_button_blocks(text: str, buttons: list[list[str]]) -> list[dict[str, Any]]:
-        """Build Slack Block Kit blocks with action buttons."""
-        # Slack renders ``blocks`` instead of ``text`` and caps each section's
-        # text at 3000 chars, so split the chunk across sections rather than
-        # dropping everything past the first 3000 chars.
         blocks: list[dict[str, Any]] = [
             {"type": "section", "text": {"type": "mrkdwn", "text": part}}
             for part in split_message(text, SLACK_SECTION_TEXT_MAX_LEN)
@@ -802,8 +772,6 @@ class SlackChannel(BaseChannel):
         )
 
     def is_allowed(self, sender_id: str) -> bool:
-        # Slack needs channel-aware policy checks, so _on_socket_request and
-        # _on_block_action call _is_allowed before handing off to BaseChannel.
         return True
 
     @staticmethod
@@ -828,7 +796,6 @@ class SlackChannel(BaseChannel):
 
     @classmethod
     def _to_mrkdwn(cls, text: str) -> str:
-        """Convert Markdown to Slack mrkdwn, including tables."""
         if not text:
             return ""
         code_blocks: list[str] = []
@@ -854,7 +821,6 @@ class SlackChannel(BaseChannel):
 
     @classmethod
     def _fixup_mrkdwn(cls, text: str) -> str:
-        """Fix markdown artifacts that slackify_markdown misses."""
         code_blocks: list[str] = []
 
         def _save_code(m: re.Match[str]) -> str:
@@ -876,7 +842,6 @@ class SlackChannel(BaseChannel):
 
     @staticmethod
     def _convert_table(match: re.Match[str]) -> str:
-        """Convert a Markdown table to a Slack-readable list."""
         lines = [ln.strip() for ln in match.group(0).strip().splitlines() if ln.strip()]
         if len(lines) < 2:
             return match.group(0)

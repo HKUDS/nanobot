@@ -188,8 +188,6 @@ function applySgrParams(state: AnsiState, params: number[]): void {
 }
 
 function styleFromState(state: AnsiState, theme: AnsiTheme): AnsiStyle | undefined {
-  // Explicit color pairs retain the output's palette; standalone foregrounds
-  // use colors selected for the UI surface. RGB and extended colors stay literal.
   const palette = state.backgroundColor === undefined ? ANSI_FOREGROUNDS[theme] : ANSI_PALETTE;
   const foreground = typeof state.color === "number" ? palette[state.color] : state.color;
   const background = typeof state.backgroundColor === "number"
@@ -236,4 +234,21 @@ export function parseAnsiSegments(value: string, theme: AnsiTheme): AnsiSegment[
   }
 
   return segments.filter((segment) => segment.text.length > 0);
+}
+
+export function parseAnsiLines(value: string, theme: AnsiTheme): AnsiSegment[][] {
+  const lines: AnsiSegment[][] = [[]];
+  for (const segment of parseAnsiSegments(value, theme)) {
+    const parts = segment.text.split("\n");
+    for (let index = 0; index < parts.length; index += 1) {
+      if (index > 0) lines.push([]);
+      if (parts[index].length > 0) {
+        lines[lines.length - 1].push({
+          text: parts[index],
+          ...(segment.style ? { style: segment.style } : {}),
+        });
+      }
+    }
+  }
+  return lines;
 }

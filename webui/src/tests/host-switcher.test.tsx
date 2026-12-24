@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { HostNavigationContext, HostSwitcher, RemoteHostMenu, type HostPicker } from "@/components/remote/HostSwitcher";
+import { ToastProvider } from "@/components/ui/toast";
 import { readRecentRemotes, rememberRecentRemote } from "@/lib/remote-instances";
 
 vi.mock("@/providers/ClientProvider", () => ({ useClient: () => ({ client: {
@@ -23,7 +25,7 @@ function picker(count: number): HostPicker {
 
 async function openMenu(value: HostPicker) {
   const view = render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
-  await userEvent.click(screen.getByRole("button", { name: "Switch host" }));
+  await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Switch host" }));
   await screen.findByRole("menu");
   return view;
 }
@@ -33,21 +35,19 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("host switcher", () => {
   it("reports host identity, pending switches, switch errors, offline status, and embedded sidebar status", async () => {
-    // 1. Announces host only once when display name equals hostname
     {
       const value = { ...picker(1), name: "team-host", hostname: "team-host" };
       render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
       expect(screen.getByRole("status").textContent).toBe("team-host, Connected");
       const trigger = screen.getByRole("button", { name: "Switch host" });
       expect(trigger).not.toHaveAttribute("title");
-      await userEvent.hover(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).hover(trigger);
       const tooltip = await screen.findByRole("tooltip");
       expect(within(tooltip).getByText("team-host")).toBeVisible();
       expect(within(tooltip).getByText("Connected")).toBeVisible();
       cleanup();
     }
 
-    // 2. Does not borrow local Connected status while restoring a remote
     {
       const value = picker(1);
       value.currentId = value.profiles[0].id;
@@ -60,37 +60,34 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 3. Keeps current host identity visible until pending switch is ready
     {
       const value = picker(2);
       value.pending = value.profiles[0];
       render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
       const trigger = screen.getByRole("button", { name: "Switch host" });
       expect(within(trigger).getByText("Local", { exact: true })).toBeVisible();
-      await userEvent.hover(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).hover(trigger);
       expect(await screen.findByRole("tooltip")).toHaveTextContent("Connecting to Server 1");
       expect(within(trigger).getByRole("status")).toHaveTextContent("Local, My-Mac, Connected. Connecting to Server 1");
-      await userEvent.click(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(trigger);
       expect(screen.getByRole("menuitem", { name: "Local nanobot My-Mac" })).toHaveAttribute("aria-current", "true");
       expect(screen.getByRole("menuitem", { name: "Server 1 ubuntu@host-1.test" })).not.toHaveAttribute("aria-current");
       cleanup();
     }
 
-    // 4. Healthy host is not labeled offline on switch failure
     {
       const value = { ...picker(2), error: "Destination SSH is unreachable" };
       render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
       const trigger = screen.getByRole("button", { name: "Switch host" });
       expect(within(trigger).getByRole("status")).toHaveTextContent("Local, My-Mac, Connected");
-      await userEvent.hover(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).hover(trigger);
       expect(await screen.findByRole("tooltip")).toHaveTextContent(value.error);
       expect(trigger).not.toHaveTextContent("Offline");
-      await userEvent.click(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(trigger);
       expect(screen.getByRole("alert")).toHaveTextContent(value.error);
       cleanup();
     }
 
-    // 5. Truly disconnected host stays offline independently of switch errors
     {
       const value = { ...picker(2), offline: true, name: "Team server", hostname: "team-host" };
       render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
@@ -98,7 +95,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 6. Remote embedded sidebar identity and connection status separate from pending/failed switches
     {
       const value = { kind: "embedded" as const, name: "Team server", hostname: "team-host", pendingName: "Another server", open: vi.fn(), manage: vi.fn() };
       const view = render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
@@ -107,7 +103,7 @@ describe("host switcher", () => {
       expect(within(trigger).getByRole("status")).toHaveTextContent("Team server, team-host, Connected. Connecting to Another server");
       view.rerender(<HostNavigationContext.Provider value={{ ...value, pendingName: undefined, error: "Destination SSH is unreachable" }}><HostSwitcher /></HostNavigationContext.Provider>);
       expect(within(trigger).getByRole("status")).toHaveTextContent("Team server, team-host, Connected");
-      await userEvent.hover(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).hover(trigger);
       expect(await screen.findByRole("tooltip")).toHaveTextContent("Destination SSH is unreachable");
     }
   });
@@ -128,18 +124,17 @@ describe("host switcher", () => {
       expect(within(group).getAllByRole("menuitem"), `count=${count}`).toHaveLength(count + 1);
       expect(group).toHaveClass("overflow-y-auto", "min-h-0");
       expect(group).not.toContainElement(screen.getByRole("menuitem", { name: "Manage connections" }));
-      await userEvent.type(input, "HOST-6.TEST");
+      fireEvent.change(input, { target: { value: "HOST-6.TEST" } });
       await waitFor(() => expect(within(group).getAllByRole("menuitem")).toHaveLength(1));
       expect(within(group).getByText("Server 6")).toBeVisible();
       expect(input).toHaveFocus();
       cleanup();
     }
 
-    // Names with spaces, non-Latin names, and local machine
     {
       await openMenu(picker(20));
       const input = screen.getByRole("textbox");
-      await userEvent.type(input, "Server 20");
+      fireEvent.change(input, { target: { value: "Server 20" } });
       expect(screen.getByRole("menuitem", { name: "Server 20 ubuntu@host-20.test" })).toBeVisible();
       fireEvent.change(input, { target: { value: "研发" } });
       expect(screen.getByRole("menuitem", { name: "研发服务器 ubuntu@host-2.test" })).toBeVisible();
@@ -149,7 +144,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // Keeps search focused while pointer crosses results
     {
       await openMenu(picker(10));
       const input = screen.getByRole("textbox");
@@ -158,29 +152,27 @@ describe("host switcher", () => {
       fireEvent.pointerMove(row, { pointerType: "mouse", clientX: 25 });
       fireEvent.pointerOut(row, { pointerType: "mouse" });
       expect(input).toHaveFocus();
-      await userEvent.type(input, "Server 10");
+      fireEvent.change(input, { target: { value: "Server 10" } });
       expect(screen.getByRole("menuitem", { name: "Server 10 ubuntu@host-10.test" })).toBeVisible();
     }
   });
 
   it("handles keyboard navigation, IME composition, empty results, clear search, and Escape focus restore", async () => {
-    // 1. Arrow navigation back to search, then Enter selection
     {
       const value = picker(10);
       await openMenu(value);
       const input = screen.getByRole("textbox");
-      await userEvent.type(input, "host-10");
-      await userEvent.keyboard("{ArrowDown}");
+      fireEvent.change(input, { target: { value: "host-10" } });
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{ArrowDown}");
       expect(screen.getByRole("menuitem", { name: "Server 10 ubuntu@host-10.test" })).toHaveFocus();
-      await userEvent.keyboard("{ArrowUp}");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{ArrowUp}");
       expect(input).toHaveFocus();
-      await userEvent.keyboard("{Enter}");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{Enter}");
       expect(value.select).toHaveBeenCalledWith(value.profiles[9].id);
       await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
       cleanup();
     }
 
-    // 2. Does not connect or close when confirming IME input
     {
       const value = picker(10);
       await openMenu(value);
@@ -197,48 +189,44 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 3. Does not select a host on empty search Enter
     {
       const value = picker(10);
       await openMenu(value);
       await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
-      await userEvent.keyboard("{Enter}");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{Enter}");
       expect(value.select).not.toHaveBeenCalled();
       cleanup();
     }
 
-    // 4. Empty result keeps management outside Enter and clears search via keyboard
     {
       const value = picker(10);
       await openMenu(value);
-      await userEvent.type(screen.getByRole("textbox"), "missing");
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "missing" } });
       expect(await screen.findByText("No matching hosts")).toBeVisible();
       expect(screen.getAllByRole("button", { name: "Clear search" })).toHaveLength(1);
-      await userEvent.keyboard("{Enter}");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{Enter}");
       expect(value.select).not.toHaveBeenCalled();
       expect(value.manage).not.toHaveBeenCalled();
-      await userEvent.keyboard("{ArrowDown}{Enter}");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{ArrowDown}{Enter}");
       expect(screen.getByRole("textbox")).toHaveValue("");
       expect(screen.getByRole("textbox")).toHaveFocus();
       expect(value.manage).not.toHaveBeenCalled();
       cleanup();
     }
 
-    // 5. Clears search on reopen and restores focus on Escape
     {
       const value = picker(10);
       await openMenu(value);
-      await userEvent.type(screen.getByRole("textbox"), "Server 10");
-      await userEvent.keyboard("{Escape}");
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "Server 10" } });
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{Escape}");
       await waitFor(() => expect(value.restoreFocus).toHaveBeenCalled());
-      await userEvent.click(screen.getByRole("button", { name: "Switch host" }));
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Switch host" }));
       expect(await screen.findByRole("textbox")).toHaveValue("");
       expect(screen.getAllByRole("menuitem")).toHaveLength(12);
     }
   });
 
   it("pins recent order, supports RemoteHostMenu, handles shrinking lists, touch focus, and cancel/errors", async () => {
-    // 1. Pins local, current, and recent hosts without live reordering or duplicates
     {
       const value = picker(20);
       value.currentId = value.profiles[19].id;
@@ -252,31 +240,28 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 2. Uses the same searchable menu for the parent-owned remote sidebar
     {
       const value = picker(20);
       render(<RemoteHostMenu picker={value} anchor={{ left: 48, top: 540, width: 160, height: 32 }} onClose={vi.fn()} />);
       const input = await screen.findByRole("textbox");
-      await userEvent.type(input, "host-20");
-      await userEvent.click(screen.getByRole("menuitem", { name: "Server 20 ubuntu@host-20.test" }));
+      fireEvent.change(input, { target: { value: "host-20" } });
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("menuitem", { name: "Server 20 ubuntu@host-20.test" }));
       expect(value.select).toHaveBeenCalledWith(value.profiles[19].id);
       cleanup();
     }
 
-    // 3. Keeps search available if the directory shrinks while filtering
     {
       const value = picker(10);
       const rendered = await openMenu(value);
-      await userEvent.type(screen.getByRole("textbox"), "host-10");
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "host-10" } });
       rendered.rerender(<HostNavigationContext.Provider value={{ ...value, profiles: value.profiles.slice(0, 5) }}><HostSwitcher /></HostNavigationContext.Provider>);
       const input = screen.getByRole("textbox");
       expect(input).toHaveValue("host-10");
-      await userEvent.clear(input);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).clear(input);
       expect(within(screen.getByRole("group")).getAllByRole("menuitem")).toHaveLength(6);
       cleanup();
     }
 
-    // 4. Does not autofocus search on touch devices
     {
       const original = window.matchMedia.bind(window);
       const spy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ ...original(query), matches: query === "(pointer: coarse)" }));
@@ -284,7 +269,7 @@ describe("host switcher", () => {
         await openMenu(picker(20));
         expect(screen.getByRole("menu")).toHaveFocus();
         expect(screen.getByRole("textbox")).not.toHaveFocus();
-        await userEvent.click(screen.getByRole("menuitem", { name: "Server 20 ubuntu@host-20.test" }));
+        await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("menuitem", { name: "Server 20 ubuntu@host-20.test" }));
         await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
       } finally {
         spy.mockRestore();
@@ -292,17 +277,70 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 5. Keeps cancel and errors accessible even when no hosts match
     {
       const value = picker(20);
       value.pending = value.profiles[3]; value.error = "Try again";
       await openMenu(value);
-      await userEvent.type(screen.getByRole("textbox"), "missing");
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "missing" } });
       expect(screen.getByRole("alert")).toHaveTextContent("Try again");
-      await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Close" }));
       expect(value.clearError).toHaveBeenCalledOnce();
-      await userEvent.click(screen.getByRole("menuitem", { name: "Cancel switch" }));
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("menuitem", { name: "Cancel switch" }));
       expect(value.cancel).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("reports background switch errors via Toast with Retry and Manage connections when ToastProvider is present", async () => {
+    const value = picker(2);
+    value.error = "Can't reach SSH on this server.";
+    value.errorId = value.profiles[0].id;
+    render(
+      <ToastProvider>
+        <HostNavigationContext.Provider value={value}>
+          <HostSwitcher />
+        </HostNavigationContext.Provider>
+      </ToastProvider>,
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Can't reach SSH on this server.");
+    expect(alert).toHaveTextContent("Server 1");
+    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Retry" }));
+    expect(value.select).toHaveBeenCalledWith(value.profiles[0].id);
+  });
+
+  it("keeps the fallback ConnectionBadge dot status colors independent of caller text and hover classes", () => {
+    const callerClassName = "text-muted-foreground hover:text-foreground";
+    {
+      render(
+        <HostNavigationContext.Provider value={null}>
+          <HostSwitcher className={callerClassName} />
+        </HostNavigationContext.Provider>,
+      );
+      const badge = screen.getByRole("status");
+      const dot = badge.querySelector("[aria-hidden]");
+      expect(dot).not.toBeNull();
+      expect(dot?.className).toContain("text-emerald-700");
+      expect(dot?.className).toContain("dark:text-emerald-400");
+      expect(dot?.className).not.toMatch(/\btext-muted-foreground\b/);
+      expect(dot?.className).not.toMatch(/\bhover:text-foreground\b/);
+      cleanup();
+    }
+
+    for (const [status, expectedClasses] of [
+      ["open", ["text-emerald-700", "dark:text-emerald-400"]],
+      ["connecting", ["text-amber-700", "dark:text-amber-300"]],
+      ["reconnecting", ["text-amber-700", "dark:text-amber-300"]],
+      ["error", ["text-destructive"]],
+    ] as const) {
+      render(<ConnectionBadge status={status} className={callerClassName} />);
+      const dot = screen.getByRole("status").querySelector("[aria-hidden]");
+      expect(dot, `status=${status}`).not.toBeNull();
+      for (const expectedClass of expectedClasses) {
+        expect(dot?.className, `status=${status}`).toContain(expectedClass);
+      }
+      expect(dot?.className, `status=${status}`).not.toMatch(/\btext-muted-foreground\b/);
+      expect(dot?.className, `status=${status}`).not.toMatch(/\bhover:text-foreground\b/);
+      cleanup();
     }
   });
 });

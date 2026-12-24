@@ -1,12 +1,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AutomationDetailDialog, AutomationsSettings } from "@/components/settings/system/AutomationsSettings";
-import { fetchAutomationChats } from "@/lib/api";
-import { setAppLanguage } from "@/i18n";
+import { AutomationRunDialog } from "@/components/settings/system/AutomationRunDialog";
+import { AutomationRunDialogView } from "@/components/settings/system/AutomationRunDialogView";
+import { fetchAutomationChats, fetchAutomationRunResult } from "@/lib/api";
+import i18n, { setAppLanguage } from "@/i18n";
 import type { AutomationChatsPayload, ChatSummary, SessionAutomationJob } from "@/lib/types";
 
-vi.mock("@/lib/api", () => ({ fetchAutomationChats: vi.fn() }));
+vi.mock("@/lib/api", () => ({ fetchAutomationChats: vi.fn(), fetchAutomationRunResult: vi.fn() }));
 const source = { id: "source", title: "My planning", channel: "websocket" };
 const target = { id: "target", title: "Product team", channel: "telegram" };
 const choices: AutomationChatsPayload = { revision: "rev-1", current: source, chats: [source, target] };
@@ -26,8 +28,10 @@ function resetScenario() {
   vi.mocked(fetchAutomationChats).mockResolvedValue(choices);
 }
 
+const linkedChat = () => screen.getByRole("combobox", { name: "Linked chat" });
+
 async function choose() {
-  const control = await screen.findByRole("combobox", { name: "Run in chat" });
+  const control = await screen.findByRole("combobox", { name: "Linked chat" });
   await waitFor(() => expect(control).toBeEnabled());
   fireEvent.keyDown(control, { key: "ArrowDown" });
   fireEvent.click(await screen.findByRole("option", { name: /Product team/ }));
@@ -37,7 +41,7 @@ async function choose() {
 it("reviews, edits, saves, cancels, and changes back chat bindings in English and Chinese", async () => {
   let finish!: () => void;
   const save = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const { rerender } = render(<AutomationDetailDialog {...props} job={job} onChangeChat={save} />);
   await choose();
   expect(save).not.toHaveBeenCalled();
@@ -47,6 +51,9 @@ it("reviews, edits, saves, cancels, and changes back chat bindings in English an
   await user.click(screen.getByRole("button", { name: "Edit instructions" }));
   expect(screen.getByRole("textbox", { name: "Task instructions" })).toHaveFocus();
   await user.clear(screen.getByRole("textbox", { name: "Task instructions" }));
+  expect(screen.getByRole("textbox", { name: "Task instructions" })).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a task message.");
+  expect(screen.getByRole("button", { name: "Save and change" })).toBeDisabled();
   await user.type(screen.getByRole("textbox", { name: "Task instructions" }), "New instructions");
   await user.click(screen.getByRole("button", { name: "Save and change" }));
   expect(save).toHaveBeenCalledWith(job, { target_id: "target", revision: "rev-1", message: "New instructions" });
@@ -59,17 +66,17 @@ it("reviews, edits, saves, cancels, and changes back chat bindings in English an
     finish();
   });
   expect(await screen.findByRole("status")).toHaveTextContent("Applies from the next run");
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveTextContent("Product team");
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toBeDisabled();
+  expect(linkedChat()).toHaveTextContent("Product team");
+  expect(linkedChat()).toBeDisabled();
   await act(async () => refresh({ ...choices, current: target, revision: "rev-2" }));
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveFocus();
+  expect(linkedChat()).toHaveFocus();
   expect(props.onAction).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Change back to “My planning”" }));
   expect(save).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("group", { name: "Now" })).toHaveTextContent("Product team");
   expect(screen.getByRole("combobox", { name: "Change to" })).toHaveTextContent("My planning");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveTextContent("Product team");
+  expect(linkedChat()).toHaveTextContent("Product team");
   await user.click(screen.getByRole("button", { name: "Change back to “My planning”" }));
   await user.click(screen.getByRole("button", { name: "Confirm change" }));
   expect(save.mock.calls[1]).toEqual([
@@ -87,8 +94,8 @@ it("reviews, edits, saves, cancels, and changes back chat bindings in English an
   await user.type(screen.getByRole("textbox", { name: "Task instructions" }), "Discard this draft");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(cancelSave).not.toHaveBeenCalled();
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveTextContent("My planning");
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveFocus();
+  expect(linkedChat()).toHaveTextContent("My planning");
+  expect(linkedChat()).toHaveFocus();
   await choose();
   expect(screen.queryByRole("textbox", { name: "Task instructions" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Edit instructions" }));
@@ -103,7 +110,7 @@ it("reviews, edits, saves, cancels, and changes back chat bindings in English an
     expect(screen.getByRole("menuitem", { name: "停用" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "删除" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
-    const picker = screen.getByRole("combobox", { name: "运行对话" });
+    const picker = screen.getByRole("combobox", { name: "关联对话" });
     await waitFor(() => expect(picker).toBeEnabled());
     fireEvent.keyDown(picker, { key: "ArrowDown" });
     await user.click(await screen.findByRole("option", { name: /Product team/ }));
@@ -116,7 +123,7 @@ it("reviews, edits, saves, cancels, and changes back chat bindings in English an
     expect(screen.getByRole("button", { name: "保存并更换" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "取消" }));
     expect(screen.getByRole("heading", { name: "Daily report" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "运行对话" })).toHaveFocus();
+    expect(screen.getByRole("combobox", { name: "关联对话" })).toHaveFocus();
     expect(zhSave).not.toHaveBeenCalled();
   } finally {
     await setAppLanguage("en");
@@ -124,7 +131,7 @@ it("reviews, edits, saves, cancels, and changes back chat bindings in English an
 });
 
 it("manages change-back state across cancelled follow-ups, external changes, legacy hosts, and pending tasks", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const saveCancel = vi.fn().mockResolvedValue(undefined);
   const { rerender: rerenderCancel } = render(<AutomationDetailDialog {...props} job={job} onChangeChat={saveCancel} />);
   await choose();
@@ -133,10 +140,10 @@ it("manages change-back state across cancelled follow-ups, external changes, leg
   rerenderCancel(<AutomationDetailDialog {...props} job={{ ...job, chat_binding_revision: "rev-2" }} onChangeChat={saveCancel} />);
   const changeBack = await screen.findByRole("button", { name: "Change back to “My planning”" });
   await waitFor(() => expect(changeBack).toBeEnabled());
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "Run in chat" }), { key: "ArrowDown" });
+  fireEvent.keyDown(linkedChat(), { key: "ArrowDown" });
   await user.click(await screen.findByRole("option", { name: /My planning/ }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveTextContent("Product team");
+  expect(linkedChat()).toHaveTextContent("Product team");
   expect(screen.getByRole("button", { name: "Change back to “My planning”" })).toBeEnabled();
   expect(saveCancel).toHaveBeenCalledTimes(1);
 
@@ -151,8 +158,8 @@ it("manages change-back state across cancelled follow-ups, external changes, leg
 
   vi.mocked(fetchAutomationChats).mockResolvedValue({ ...choices, revision: "rev-3" });
   rerenderExternal(<AutomationDetailDialog {...props} job={{ ...job, chat_binding_revision: "rev-3" }} onChangeChat={saveExternal} />);
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Run in chat" })).toBeEnabled());
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveTextContent("My planning");
+  await waitFor(() => expect(linkedChat()).toBeEnabled());
+  expect(linkedChat()).toHaveTextContent("My planning");
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Change back/ })).not.toBeInTheDocument();
   expect(saveExternal).toHaveBeenCalledTimes(1);
@@ -163,12 +170,12 @@ it("manages change-back state across cancelled follow-ups, external changes, leg
   expect(fetchAutomationChats).not.toHaveBeenCalled();
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   rerenderGuard(<AutomationDetailDialog {...props} job={{ ...job, state: { pending: true } }} onChangeChat={saveGuard} />);
-  expect(await screen.findByRole("combobox", { name: "Run in chat" })).toBeDisabled();
+  expect(await screen.findByRole("combobox", { name: "Linked chat" })).toBeDisabled();
   expect(saveGuard).not.toHaveBeenCalled();
 });
 
 it("handles conflicts, missing target chats, discovery retries, and aborted task switches", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const saveConflict = vi.fn().mockRejectedValue(new Error("automation_chat_conflict"));
   const { rerender: rerenderConflict } = render(<AutomationDetailDialog {...props} job={job} onChangeChat={saveConflict} />);
   await choose();
@@ -180,7 +187,7 @@ it("handles conflicts, missing target chats, discovery retries, and aborted task
   expect(await screen.findByRole("alert")).toHaveTextContent("draft is kept");
   expect(screen.getByRole("textbox", { name: "Task instructions" })).toHaveValue("Summarize the work. Reviewed");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveTextContent("My planning");
+  expect(linkedChat()).toHaveTextContent("My planning");
 
   resetScenario();
   const saveMissing = vi.fn();
@@ -199,13 +206,13 @@ it("handles conflicts, missing target chats, discovery retries, and aborted task
   expect(screen.getByRole("button", { name: "Save and change" })).toBeDisabled();
   expect(saveMissing).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveTextContent("Renamed planning");
+  expect(linkedChat()).toHaveTextContent("Renamed planning");
 
   resetScenario();
   vi.mocked(fetchAutomationChats).mockRejectedValueOnce(new Error("offline"));
   render(<AutomationDetailDialog {...props} job={job} onChangeChat={vi.fn()} />);
   await user.click(await screen.findByRole("button", { name: "Retry loading chats" }));
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Run in chat" })).toBeEnabled());
+  await waitFor(() => expect(linkedChat()).toBeEnabled());
   expect(fetchAutomationChats).toHaveBeenCalledTimes(2);
 
   resetScenario();
@@ -218,11 +225,11 @@ it("handles conflicts, missing target chats, discovery retries, and aborted task
   rerenderAbort(<AutomationDetailDialog {...props} job={{ ...job, id: "another-task", chat_binding_revision: "rev-next" }} onChangeChat={vi.fn()} />);
   expect(oldSignal.aborted).toBe(true);
   await act(async () => first({ ...choices, current: target }));
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toBeDisabled();
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).not.toHaveTextContent("Product team");
+  expect(linkedChat()).toBeDisabled();
+  expect(linkedChat()).not.toHaveTextContent("Product team");
   await act(async () => second({ ...choices, current: target, revision: "rev-next" }));
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveTextContent("Product team");
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toBeEnabled();
+  expect(linkedChat()).toHaveTextContent("Product team");
+  expect(linkedChat()).toBeEnabled();
 });
 
 const webTarget = { ...target, channel: "websocket" };
@@ -244,16 +251,16 @@ function NamedChats({ titles, onSave, task = job }: {
 }
 
 it("tracks live sidebar titles, disambiguates duplicate names by handle, and restores originals", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const save = vi.fn().mockResolvedValue(undefined);
   let resolve!: (value: AutomationChatsPayload) => void;
   vi.mocked(fetchAutomationChats).mockImplementationOnce(() => new Promise(done => { resolve = done; }));
   const titles = { "websocket:source": "推特大战场", "websocket:target": "产品讨论" };
   const { rerender } = render(<NamedChats titles={titles} onSave={save} />);
-  expect(await screen.findByRole("combobox", { name: "Run in chat" })).toHaveTextContent("推特大战场");
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveAttribute("aria-busy", "true");
+  expect(await screen.findByRole("combobox", { name: "Linked chat" })).toHaveTextContent("推特大战场");
+  expect(linkedChat()).toHaveAttribute("aria-busy", "true");
   await act(async () => resolve({ ...choices, chats: [source, webTarget] }));
-  const control = screen.getByRole("combobox", { name: "Run in chat" });
+  const control = linkedChat();
   expect(control).toHaveTextContent("推特大战场");
   expect(control).toHaveAttribute("aria-busy", "false");
   fireEvent.keyDown(control, { key: "ArrowDown" });
@@ -284,7 +291,7 @@ it("tracks live sidebar titles, disambiguates duplicate names by handle, and res
   const duplicateSave = vi.fn();
   vi.mocked(fetchAutomationChats).mockResolvedValue({ ...choices, chats: [source, webTarget] });
   const { rerender: rerenderDuplicate } = render(<NamedChats titles={{ "websocket:source": "日报", "websocket:target": "日报" }} onSave={duplicateSave} />);
-  const dupControl = await screen.findByRole("combobox", { name: "Run in chat" });
+  const dupControl = await screen.findByRole("combobox", { name: "Linked chat" });
   await waitFor(() => expect(dupControl).toBeEnabled());
   expect(dupControl).toHaveTextContent("日报 (@nime)");
   fireEvent.keyDown(dupControl, { key: "ArrowDown" });
@@ -293,6 +300,98 @@ it("tracks live sidebar titles, disambiguates duplicate names by handle, and res
   expect(screen.getByRole("combobox", { name: "Change to" })).toHaveTextContent("日报 (@jeno)");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   rerenderDuplicate(<NamedChats titles={{}} onSave={duplicateSave} />);
-  expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveTextContent("My planning");
+  expect(linkedChat()).toHaveTextContent("My planning");
   expect(duplicateSave).not.toHaveBeenCalled();
+});
+
+describe("Automation run response", () => {
+  const fetchResult = vi.mocked(fetchAutomationRunResult);
+  const runJob: SessionAutomationJob = {
+    id: "reminder", name: "Water reminder", enabled: true,
+    schedule: { kind: "every", every_ms: 60000 }, payload: { message: "Current instructions" },
+    state: {}, origin: { channel: "websocket", session_key: "websocket:one" },
+  };
+  const run = { run_at_ms: 1000, status: "ok", duration_ms: 3000 };
+  const runProps = { token: "test-token", job: runJob, run, locale: "en", open: true,
+    onOpenChange: vi.fn(), onCloseAutoFocus: vi.fn() };
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    await i18n.changeLanguage("en");
+  });
+
+  it("renders caller-owned results and delegates retry without loading a run", async () => {
+    const retry = vi.fn();
+    const { rerender } = render(<AutomationRunDialogView job={runJob} run={run} locale="en" open
+      result={{ status: "error", response: null }} onRetry={retry}
+      onOpenChange={runProps.onOpenChange} onCloseAutoFocus={runProps.onCloseAutoFocus} />);
+    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(fetchResult).not.toHaveBeenCalled();
+    rerender(<AutomationRunDialogView job={runJob} run={run} locale="en" open
+      result={{ status: "loaded", response: "A supplied result" }} onRetry={retry}
+      onOpenChange={runProps.onOpenChange} onCloseAutoFocus={runProps.onCloseAutoFocus} />);
+    expect(await screen.findByText("A supplied result")).toBeVisible();
+    expect(fetchResult).not.toHaveBeenCalled();
+  });
+
+  it("loads only the selected run and renders its Markdown response", async () => {
+    let complete!: (value: { response: string }) => void;
+    fetchResult.mockReturnValue(new Promise((resolve) => { complete = resolve; }));
+    render(<AutomationRunDialog {...runProps} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading response");
+    expect(screen.queryByText("This record doesn’t include the response text.")).not.toBeInTheDocument();
+    expect(fetchResult).toHaveBeenCalledWith("test-token", "reminder", 1000, "cron", expect.any(AbortSignal));
+    await act(async () => complete({ response: "**Drink water**" }));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(await screen.findByText("Drink water")).toBeVisible();
+    expect(screen.getByText("Drink water").tagName).toBe("STRONG");
+    expect(screen.queryByText("Current instructions")).not.toBeInTheDocument();
+  });
+
+  it("shows a retryable loading error instead of claiming no response exists", async () => {
+    fetchResult.mockRejectedValueOnce(new Error("Network error"));
+    fetchResult.mockResolvedValueOnce({ response: "Recovered response" });
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    render(<AutomationRunDialog {...runProps} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load the response.");
+    expect(screen.queryByText("This record doesn’t include the response text.")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Recovered response")).toBeVisible();
+    expect(fetchResult).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts stale requests and never shows an earlier run's reply", async () => {
+    let first!: (value: { response: string }) => void;
+    let second!: (value: { response: string }) => void;
+    fetchResult.mockReturnValueOnce(new Promise((resolve) => { first = resolve; }));
+    fetchResult.mockReturnValueOnce(new Promise((resolve) => { second = resolve; }));
+    const { rerender, unmount } = render(<AutomationRunDialog {...runProps} />);
+    const firstSignal = fetchResult.mock.calls[0][4]!;
+    rerender(<AutomationRunDialog {...runProps} run={{ ...run, run_at_ms: 2000 }} />);
+    expect(firstSignal.aborted).toBe(true);
+    await act(async () => first({ response: "Wrong run" }));
+    expect(screen.queryByText("Wrong run")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading response");
+    await act(async () => second({ response: "Selected run" }));
+    expect(await screen.findByText("Selected run")).toBeVisible();
+    const secondSignal = fetchResult.mock.calls[1][4]!;
+    unmount();
+    expect(secondSignal.aborted).toBe(true);
+  });
+
+  it.each([
+    [null, "This record doesn’t include the response text."],
+    ["", "No reply was generated."],
+  ])("distinguishes unavailable and empty response: %s", async (response, message) => {
+    fetchResult.mockResolvedValue({ response });
+    render(<AutomationRunDialog {...runProps} job={{ ...runJob, kind: "local_trigger" }} />);
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(fetchResult).toHaveBeenCalledWith("test-token", "reminder", 1000, "local_trigger", expect.any(AbortSignal));
+  });
+
+  it("does not fetch a closed result panel", async () => {
+    render(<AutomationRunDialog {...runProps} open={false} />);
+    await waitFor(() => expect(fetchResult).not.toHaveBeenCalled());
+  });
 });

@@ -250,7 +250,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
     run: () => ctx.navigate("home"),
   }]
 
-  // Web Search & Fetch
   rows.push({ kind: "divider", label: "Web search & browsing" })
   const toggleWeb = () => void ctx.saveRuntimeFields({ "tools.web.enable": !settings.web.enable }, "Web tools updated.")
   rows.push({
@@ -387,7 +386,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
     onLeftRight: toggleJina,
   })
 
-  // Image Generation
   rows.push({ kind: "divider", label: "Image generation" })
   const img = settings.imageGeneration
   const toggleImage = () => {
@@ -469,7 +467,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
     })
   }
 
-  // Voice / Transcription
   rows.push({ kind: "divider", label: "Voice transcription" })
   const tr = settings.transcription
   const toggleVoice = () => void ctx.mutateSettings(
@@ -505,7 +502,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
     })
   }
 
-  // Dream memory
   rows.push({ kind: "divider", label: "Memory" })
   const dreamEnabled = settings.runtimeConfig["agents.defaults.dream.enabled"] === true
   const toggleDream = () => void ctx.saveRuntimeFields(
@@ -587,7 +583,7 @@ export function buildRuntimeRows(ctx: ConfigPageController): ConfigRow[] {
       id: "rt-sandbox-check",
       label: "Check sandbox readiness",
       value: ctx.sandboxCheckNotice ? ctx.sandboxCheckNotice.text : `Verify ${currentSandbox} on this host`,
-      tone: ctx.sandboxCheckNotice ? (ctx.sandboxCheckNotice.ok ? "success" : "error") : "default",
+      tone: ctx.sandboxCheckNotice ? ctx.sandboxCheckNotice.tone : "default",
       description: "Run a live sandbox readiness check through the gateway.",
       run: () => void ctx.runSandboxCheck(),
     })
@@ -630,7 +626,7 @@ export function buildRuntimeGroupRows(ctx: ConfigPageController): ConfigRow[] {
         id: "rt-group-sandbox-check",
         label: "Check sandbox readiness",
         value: ctx.sandboxCheckNotice ? ctx.sandboxCheckNotice.text : `Verify ${String(rc[field.path])} on this host`,
-        tone: ctx.sandboxCheckNotice ? (ctx.sandboxCheckNotice.ok ? "success" : "error") : "default",
+        tone: ctx.sandboxCheckNotice ? ctx.sandboxCheckNotice.tone : "default",
         description: "Run a live sandbox readiness check through the gateway.",
         run: () => void ctx.runSandboxCheck(),
       })

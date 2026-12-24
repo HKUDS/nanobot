@@ -1,35 +1,60 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useSettledSearch } from "@/components/ui/search";
 import { searchSessionHistory, type HistorySearchHit } from "@/lib/api";
 
-/** Cache updates and unrelated catalog changes must not restart a gateway scan. */
-export function useHistorySearch(getToken: (() => string) | undefined, query: string, chatIds: string[]) {
-  // The request prioritizes the most recent conversations at launch, but a
-  // timestamp change during the scan only reorders the rendered results.
-  const scope = useMemo(() => JSON.stringify([...chatIds].sort()), [chatIds]);
+export function useHistorySearchInput(value: string) {
+  const normalizedQuery = value.trim().toLowerCase();
+  return { ...useSettledSearch(normalizedQuery, 120), normalizedQuery };
+}
+
+export function useHistorySearch(getToken: (() => string) | undefined, query: string, chatIds: string[] | string) {
+  const scope = useMemo(() => JSON.stringify(Array.isArray(chatIds) ? [...chatIds].sort() : chatIds), [chatIds]);
   const rankedIds = useRef(chatIds);
   useEffect(() => { rankedIds.current = chatIds; }, [chatIds]);
   const [attempt, setAttempt] = useState(0);
   const job = useMemo(() => getToken && query && scope !== "[]" ? { getToken, query, scope, attempt } : null,
     [getToken, query, scope, attempt]);
-  const [result, setResult] = useState<{ job: typeof job; pending: boolean; matches: Map<string, HistorySearchHit>; error?: string }>();
+  const [result, setResult] = useState<{ job: typeof job; pending: boolean; matches: readonly HistorySearchHit[];
+    more?: () => void; error?: string }>();
   useEffect(() => {
     if (!job) return;
     const controller = new AbortController();
     const { signal } = controller;
-    let matches = new Map<string, HistorySearchHit>();
-    const publish = (pending: boolean, error?: string) => {
-      if (!signal.aborted) setResult({ job, pending, matches, error });
+    const ids = rankedIds.current;
+    let matches: readonly HistorySearchHit[] = [];
+    const read = async (messageCursor?: string) => {
+      if (signal.aborted) return;
+      if (messageCursor) setResult({ job, pending: true, matches });
+      try {
+        while (true) {
+          const request = typeof ids === "string" ? { chatId: ids, messageCursor } : ids;
+          const page = await searchSessionHistory(job.getToken(), job.query, request, signal, hits => {
+            matches = hits;
+            if (!signal.aborted) setResult({ job, pending: true, matches });
+          });
+          if (signal.aborted) return;
+          if (typeof ids === "string") {
+            if (page.matches.some(hit => hit.chatId !== ids) || (page.messageCursor && page.messageCursor === messageCursor)) {
+              throw new Error("Invalid message search page");
+            }
+            matches = [...matches, ...page.matches];
+            messageCursor = page.messageCursor;
+            if (messageCursor && !page.matches.length) continue;
+          } else {
+            matches = page.matches;
+          }
+          setResult({ job, pending: false, matches, more: messageCursor ? () => void read(messageCursor) : undefined });
+          return;
+        }
+      } catch (error) {
+        if (!signal.aborted) setResult({ job, pending: false, matches, error: error instanceof Error ? error.message : String(error) });
+      }
     };
-    void searchSessionHistory(job.getToken(), job.query, rankedIds.current, signal, hits => {
-      matches = new Map(hits.map(hit => [hit.chatId, hit]));
-      publish(true);
-    }).then(() => publish(false)).catch((error: unknown) => {
-      publish(false, error instanceof Error ? error.message : String(error));
-    });
+    void read();
     return () => controller.abort();
   }, [job]);
   const current = result?.job === job ? result : undefined;
   return { pending: !!job && (current?.pending ?? true), matches: current?.matches, error: current?.error,
-    retry: () => setAttempt(n => n + 1) };
+    more: current?.more, retry: () => setAttempt(n => n + 1) };
 }

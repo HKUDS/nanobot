@@ -11,7 +11,10 @@
     "vi": "Cuộc trò chuyện mới",
     "id": "Obrolan baru",
     "he": "שיחה חדשה",
-    "ru": "Новый чат"
+    "ru": "Новый чат",
+    "sv": "Ny chatt",
+    "lv": "Jauna saruna",
+    "pl": "Nowa rozmowa"
   },
   "palette.new.description": {
     "en": "Reset this topic and start a new one.",
@@ -25,7 +28,10 @@
     "vi": "Đặt lại chủ đề này và bắt đầu chủ đề mới.",
     "id": "Reset topik ini dan mulai yang baru.",
     "he": "איפוס הנושא הנוכחי ופתיחת נושא חדש.",
-    "ru": "Сбросить эту тему и начать новую."
+    "ru": "Сбросить эту тему и начать новую.",
+    "sv": "Återställ det här ämnet och starta ett nytt.",
+    "lv": "Atiestatīt šo tēmu un sākt jaunu.",
+    "pl": "Zakończ bieżący wątek i rozpocznij nowy."
   },
   "palette.compact.title": {
     "en": "Compact context",
@@ -39,7 +45,10 @@
     "vi": "Nén ngữ cảnh",
     "id": "Ringkas konteks",
     "he": "דחיסת ההקשר",
-    "ru": "Сжать контекст"
+    "ru": "Сжать контекст",
+    "sv": "Komprimera kontext",
+    "lv": "Saspiest kontekstu",
+    "pl": "Kompaktuj kontekst"
   },
   "palette.compact.description": {
     "en": "Compact context and continue chatting.",
@@ -53,7 +62,10 @@
     "vi": "Nén ngữ cảnh và tiếp tục trò chuyện.",
     "id": "Ringkas konteks dan lanjutkan chat.",
     "he": "דחיסת ההקשר והמשך השיחה.",
-    "ru": "Сжать контекст и продолжить общение."
+    "ru": "Сжать контекст и продолжить общение.",
+    "sv": "Komprimera kontexten och fortsätt chatta.",
+    "lv": "Saspiest kontekstu un turpināt sarunu.",
+    "pl": "Skompaktuj kontekst i kontynuuj rozmowę."
   },
   "palette.stop.title": {
     "en": "Stop task",
@@ -67,7 +79,10 @@
     "vi": "Dừng tác vụ",
     "id": "Hentikan tugas",
     "he": "עצירת המשימה",
-    "ru": "Остановить задачу"
+    "ru": "Остановить задачу",
+    "sv": "Stoppa uppgift",
+    "lv": "Apturēt uzdevumu",
+    "pl": "Zatrzymaj zadanie"
   },
   "palette.stop.description": {
     "en": "Stop the active task in this chat.",
@@ -81,7 +96,10 @@
     "vi": "Dừng tác vụ đang chạy trong trò chuyện này.",
     "id": "Hentikan tugas aktif di chat ini.",
     "he": "עצירת המשימה הפעילה בשיחה הזו.",
-    "ru": "Остановить активную задачу в этом чате."
+    "ru": "Остановить активную задачу в этом чате.",
+    "sv": "Stoppa den aktiva uppgiften i den här chatten.",
+    "lv": "Apturēt aktīvo uzdevumu šajā sarunā.",
+    "pl": "Zatrzymaj aktywne zadanie w tej rozmowie."
   },
   "palette.restart.title": {
     "en": "Restart nanobot",
@@ -95,7 +113,10 @@
     "vi": "Khởi động lại nanobot",
     "id": "Mulai ulang nanobot",
     "he": "הפעלה מחדש של nanobot",
-    "ru": "Перезапустить nanobot"
+    "ru": "Перезапустить nanobot",
+    "sv": "Starta om nanobot",
+    "lv": "Restartēt nanobot",
+    "pl": "Uruchom ponownie nanobot"
   },
   "palette.restart.description": {
     "en": "Restart the nanobot process.",
@@ -109,7 +130,10 @@
     "vi": "Khởi động lại tiến trình nanobot.",
     "id": "Mulai ulang proses nanobot.",
     "he": "הפעלה מחדש של תהליך nanobot.",
-    "ru": "Перезапустить процесс nanobot."
+    "ru": "Перезапустить процесс nanobot.",
+    "sv": "Starta om processen för nanobot.",
+    "lv": "Restartēt nanobot procesu.",
+    "pl": "Uruchom ponownie proces nanobot."
   },
   "palette.status.title": {
     "en": "Show status",
@@ -123,7 +147,10 @@
     "vi": "Hiển thị trạng thái",
     "id": "Tampilkan status",
     "he": "הצגת מצב",
-    "ru": "Показать статус"
+    "ru": "Показать статус",
+    "sv": "Visa status",
+    "lv": "Rādīt statusu",
+    "pl": "Pokaż stan"
   },
   "palette.status.description": {
     "en": "Check runtime, provider, and channel status.",
@@ -137,7 +164,10 @@
     "vi": "Xem trạng thái chạy, nhà cung cấp và kênh.",
     "id": "Periksa status eksekusi, penyedia, dan kanal.",
     "he": "בדיקת מצב המערכת, הספק והערוצים.",
-    "ru": "Проверить состояние среды выполнения, провайдера и каналов."
+    "ru": "Проверить состояние среды выполнения, провайдера и каналов.",
+    "sv": "Kontrollera status för körmiljö, leverantör och kanaler.",
+    "lv": "Pārbaudīt izpildvides, nodrošinātāja un kanālu statusu.",
+    "pl": "Sprawdź stan środowiska, dostawcy i kanału."
   },
   "palette.model.title": {
     "en": "Model",
@@ -151,7 +181,10 @@
     "vi": "Mô hình",
     "id": "Model",
     "he": "מודל",
-    "ru": "Модель"
+    "ru": "Модель",
+    "sv": "Modell",
+    "lv": "Modelis",
+    "pl": "Model"
   },
   "palette.model.description": {
     "en": "View or switch the current model preset.",
@@ -165,7 +198,10 @@
     "vi": "Xem hoặc đổi bộ thiết lập mô hình hiện tại.",
     "id": "Lihat atau ganti preset model saat ini.",
     "he": "הצגת תצורת המודל הנוכחית או מעבר לתצורה אחרת.",
-    "ru": "Посмотреть или сменить текущий пресет модели."
+    "ru": "Посмотреть или сменить текущий пресет модели.",
+    "sv": "Visa eller byt aktuell modellförinställning.",
+    "lv": "Skatīt vai pārslēgt pašreizējo modeļa iestatījumu.",
+    "pl": "Wyświetl lub zmień bieżący profil modelu."
   },
   "palette.dream.title": {
     "en": "Run Dream",
@@ -179,7 +215,10 @@
     "vi": "Chạy Dream",
     "id": "Jalankan Dream",
     "he": "הפעלת Dream",
-    "ru": "Запустить Dream"
+    "ru": "Запустить Dream",
+    "sv": "Kör Dream",
+    "lv": "Palaist Dream",
+    "pl": "Uruchom Dream"
   },
   "palette.dream.description": {
     "en": "Organize memory now.",
@@ -193,7 +232,10 @@
     "vi": "Sắp xếp bộ nhớ ngay.",
     "id": "Atur memori sekarang.",
     "he": "ארגון הזיכרון כעת.",
-    "ru": "Организовать память прямо сейчас."
+    "ru": "Организовать память прямо сейчас.",
+    "sv": "Organisera minnet nu.",
+    "lv": "Sakārtot atmiņu tūlīt.",
+    "pl": "Uporządkuj pamięć teraz."
   },
   "palette.dream-log.title": {
     "en": "Dream log",
@@ -207,7 +249,10 @@
     "vi": "Nhật ký Dream",
     "id": "Log Dream",
     "he": "יומן Dream",
-    "ru": "Журнал Dream"
+    "ru": "Журнал Dream",
+    "sv": "Dream-logg",
+    "lv": "Dream žurnāls",
+    "pl": "Dziennik Dream"
   },
   "palette.dream-log.description": {
     "en": "View changes from the last Dream run.",
@@ -221,7 +266,10 @@
     "vi": "Xem thay đổi từ lần chạy Dream gần nhất.",
     "id": "Lihat perubahan dari eksekusi Dream terakhir.",
     "he": "הצגת השינויים מהרצת Dream האחרונה.",
-    "ru": "Посмотреть изменения после последнего запуска Dream."
+    "ru": "Посмотреть изменения после последнего запуска Dream.",
+    "sv": "Visa ändringar från senaste Dream-körningen.",
+    "lv": "Skatīt pēdējās Dream darbības izmaiņas.",
+    "pl": "Pokaż zmiany z ostatniego cyklu Dream."
   },
   "palette.dream-restore.title": {
     "en": "Restore memory",
@@ -235,7 +283,10 @@
     "vi": "Khôi phục bộ nhớ",
     "id": "Pulihkan memori",
     "he": "שחזור הזיכרון",
-    "ru": "Восстановить память"
+    "ru": "Восстановить память",
+    "sv": "Återställ minne",
+    "lv": "Atjaunot atmiņu",
+    "pl": "Przywróć pamięć"
   },
   "palette.dream-restore.description": {
     "en": "Restore a previous Dream memory snapshot.",
@@ -249,7 +300,10 @@
     "vi": "Khôi phục ảnh chụp bộ nhớ Dream trước đó.",
     "id": "Pulihkan snapshot memori Dream sebelumnya.",
     "he": "שחזור גרסה קודמת של הזיכרון ששמר Dream.",
-    "ru": "Восстановить предыдущий снимок памяти Dream."
+    "ru": "Восстановить предыдущий снимок памяти Dream.",
+    "sv": "Återställ en tidigare minnesversion från Dream.",
+    "lv": "Atjaunot iepriekšējo Dream atmiņas momentuzņēmumu.",
+    "pl": "Przywróć wcześniejszą migawkę pamięci Dream."
   },
   "palette.dream-prompt.title": {
     "en": "Dream settings",
@@ -263,7 +317,10 @@
     "vi": "Thiết lập Dream",
     "id": "Pengaturan Dream",
     "he": "הגדרות Dream",
-    "ru": "Настройки Dream"
+    "ru": "Настройки Dream",
+    "sv": "Dream-inställningar",
+    "lv": "Dream iestatījumi",
+    "pl": "Ustawienia Dream"
   },
   "palette.dream-prompt.description": {
     "en": "Set how Dream organizes this workspace's memory.",
@@ -277,7 +334,10 @@
     "vi": "Đặt cách Dream sắp xếp bộ nhớ vùng làm việc này.",
     "id": "Atur cara Dream mengelola memori ruang kerja ini.",
     "he": "קביעה כיצד Dream יארגן את הזיכרון בסביבת העבודה הזו.",
-    "ru": "Настроить, как Dream организует память этой рабочей области."
+    "ru": "Настроить, как Dream организует память этой рабочей области.",
+    "sv": "Ange hur Dream organiserar minnet i den här arbetsytan.",
+    "lv": "Iestatīt, kā Dream kārto šīs darbvietas atmiņu.",
+    "pl": "Określ, jak Dream porządkuje pamięć tego obszaru roboczego."
   },
   "palette.goal.title": {
     "en": "Long-running goal",
@@ -291,7 +351,10 @@
     "vi": "Mục tiêu dài hạn",
     "id": "Tujuan jangka panjang",
     "he": "יעד לטווח ארוך",
-    "ru": "Долгосрочная цель"
+    "ru": "Долгосрочная цель",
+    "sv": "Långsiktigt mål",
+    "lv": "Ilgtermiņa mērķis",
+    "pl": "Cel długoterminowy"
   },
   "palette.goal.description": {
     "en": "Have the assistant keep working toward this goal.",
@@ -305,7 +368,10 @@
     "vi": "Để trợ lý tiếp tục làm việc hướng đến mục tiêu này.",
     "id": "Minta asisten terus mengerjakan tujuan ini.",
     "he": "הגדרת יעד שהעוזר ימשיך לעבוד עליו.",
-    "ru": "Поручить помощнику продолжать работу над этой целью."
+    "ru": "Поручить помощнику продолжать работу над этой целью.",
+    "sv": "Låt assistenten fortsätta arbeta mot det här målet.",
+    "lv": "Likt asistentam turpināt darbu pie šī mērķa.",
+    "pl": "Zleć asystentowi dalszą pracę nad tym celem."
   },
   "palette.cancel_goal.title": {
     "en": "Cancel goal",
@@ -319,7 +385,10 @@
     "vi": "Hủy mục tiêu",
     "id": "Batalkan tujuan",
     "he": "ביטול היעד",
-    "ru": "Отменить цель"
+    "ru": "Отменить цель",
+    "sv": "Avbryt mål",
+    "lv": "Atcelt mērķi",
+    "pl": "Anuluj cel"
   },
   "palette.cancel_goal.description": {
     "en": "Cancel the active or blocked goal in this chat.",
@@ -333,7 +402,10 @@
     "vi": "Hủy mục tiêu đang chạy hoặc bị chặn trong cuộc trò chuyện này.",
     "id": "Batalkan tujuan aktif atau terblokir di chat ini.",
     "he": "ביטול היעד בשיחה הזו, בין שהוא פעיל ובין שהוא חסום.",
-    "ru": "Отменить активную или заблокированную цель в этом чате."
+    "ru": "Отменить активную или заблокированную цель в этом чате.",
+    "sv": "Avbryt det aktiva eller blockerade målet i den här chatten.",
+    "lv": "Atcelt aktīvo vai bloķēto mērķi šajā sarunā.",
+    "pl": "Anuluj aktywny lub zablokowany cel w tej rozmowie."
   },
   "palette.trigger.title": {
     "en": "CLI trigger",
@@ -347,7 +419,10 @@
     "vi": "Kích hoạt CLI",
     "id": "Pemicu CLI",
     "he": "טריגר CLI",
-    "ru": "CLI-триггер"
+    "ru": "CLI-триггер",
+    "sv": "CLI-utlösare",
+    "lv": "CLI trigeris",
+    "pl": "Wyzwalacz CLI"
   },
   "palette.trigger.description": {
     "en": "Create a CLI trigger for this chat.",
@@ -361,7 +436,10 @@
     "vi": "Tạo kích hoạt CLI cho trò chuyện này.",
     "id": "Buat pemicu CLI untuk chat ini.",
     "he": "יצירת טריגר לשיחה הזו דרך שורת הפקודה.",
-    "ru": "Создать CLI-триггер для этого чата."
+    "ru": "Создать CLI-триггер для этого чата.",
+    "sv": "Skapa en CLI-utlösare för den här chatten.",
+    "lv": "Izveidot CLI trigeri šai sarunai.",
+    "pl": "Utwórz wyzwalacz CLI dla tej rozmowy."
   },
   "palette.help.title": {
     "en": "Show help",
@@ -375,7 +453,10 @@
     "vi": "Hiển thị trợ giúp",
     "id": "Tampilkan bantuan",
     "he": "הצגת עזרה",
-    "ru": "Показать справку"
+    "ru": "Показать справку",
+    "sv": "Visa hjälp",
+    "lv": "Rādīt palīdzību",
+    "pl": "Pokaż pomoc"
   },
   "palette.help.description": {
     "en": "Show available slash commands.",
@@ -389,7 +470,10 @@
     "vi": "Hiện các lệnh slash có thể dùng.",
     "id": "Tampilkan perintah slash yang tersedia.",
     "he": "הצגת פקודות הלוכסן הזמינות.",
-    "ru": "Показать доступные слэш-команды."
+    "ru": "Показать доступные слэш-команды.",
+    "sv": "Visa tillgängliga slash-kommandon.",
+    "lv": "Rādīt pieejamās slīpsvītras komandas.",
+    "pl": "Pokaż dostępne polecenia ukośnikowe."
   },
   "palette.pairing.title": {
     "en": "Pairing",
@@ -403,7 +487,10 @@
     "vi": "Ghép nối",
     "id": "Pemasangan",
     "he": "שיוך",
-    "ru": "Сопряжение"
+    "ru": "Сопряжение",
+    "sv": "Parkoppling",
+    "lv": "Savienošana",
+    "pl": "Parowanie"
   },
   "palette.pairing.description": {
     "en": "Manage pairing requests.",
@@ -417,7 +504,10 @@
     "vi": "Quản lý yêu cầu ghép.",
     "id": "Kelola permintaan pemasangan.",
     "he": "ניהול בקשות שיוך.",
-    "ru": "Управляйте запросами на сопряжение."
+    "ru": "Управляйте запросами на сопряжение.",
+    "sv": "Hantera parkopplingsbegäranden.",
+    "lv": "Pārvaldīt savienošanas pieprasījumus.",
+    "pl": "Zarządzaj prośbami o sparowanie."
   },
   "palette.skill.title": {
     "en": "List skills",
@@ -431,7 +521,10 @@
     "vi": "Danh sách kỹ năng",
     "id": "Daftar keterampilan",
     "he": "רשימת המיומנויות",
-    "ru": "Список навыков"
+    "ru": "Список навыков",
+    "sv": "Visa färdigheter",
+    "lv": "Prasmju saraksts",
+    "pl": "Lista umiejętności"
   },
   "palette.skill.description": {
     "en": "List skills available to the agent.",
@@ -445,34 +538,9 @@
     "vi": "Liệt kê các kỹ năng hiện có.",
     "id": "Tampilkan keterampilan yang tersedia.",
     "he": "הצגת המיומנויות הזמינות לסוכן.",
-    "ru": "Показать навыки, доступные агенту."
-  },
-  "palette.evaluator-prompt.title": {
-    "en": "Heartbeat evaluator",
-    "zh-CN": "心跳评估器",
-    "zh-TW": "心跳評估器",
-    "fr": "Évaluateur Heartbeat",
-    "ja": "Heartbeat 評価設定",
-    "ko": "Heartbeat 평가기",
-    "es": "Evaluador de Heartbeat",
-    "pt-BR": "Avaliador do Heartbeat",
-    "vi": "Bộ đánh giá Heartbeat",
-    "id": "Evaluator Heartbeat",
-    "he": "הגדרות ההתראות של Heartbeat",
-    "ru": "Оценщик heartbeat-проверки"
-  },
-  "palette.evaluator-prompt.description": {
-    "en": "Customize when Heartbeat sends notifications.",
-    "zh-CN": "设置心跳任务何时发送通知。",
-    "zh-TW": "設定心跳工作何時傳送通知。",
-    "fr": "Choisir quand Heartbeat envoie des notifications.",
-    "ja": "Heartbeat の通知条件を設定します。",
-    "ko": "Heartbeat 알림 조건을 설정합니다.",
-    "es": "Configura cuándo Heartbeat envía notificaciones.",
-    "pt-BR": "Configure quando o Heartbeat envia notificações.",
-    "vi": "Đặt điều kiện gửi thông báo Heartbeat.",
-    "id": "Atur kapan Heartbeat mengirim notifikasi.",
-    "he": "קביעה מתי Heartbeat ישלח התראות.",
-    "ru": "Настроить условия, при которых heartbeat-проверка отправляет уведомления."
+    "ru": "Показать навыки, доступные агенту.",
+    "sv": "Visa färdigheter som är tillgängliga för agenten.",
+    "lv": "Rādīt aģentam pieejamās prasmes.",
+    "pl": "Pokaż umiejętności dostępne dla agenta."
   }
 }

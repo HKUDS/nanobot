@@ -42,7 +42,7 @@ class WhatsAppConfig(Base):
 
 
 class WhatsAppDependencyError(RuntimeError):
-    """A dependency failure with a safe, actionable message."""
+    pass
 
 
 class _NeonizeAPI(NamedTuple):
@@ -70,7 +70,7 @@ _LEGACY_BRIDGE_CONFIG_FIELDS = ("bridgeUrl", "bridgeToken", "bridge_url", "bridg
 _REMOTE_MEDIA_MAX_BYTES = 32 * 1024 * 1024
 _REMOTE_MEDIA_MAX_REDIRECTS = 5
 _REMOTE_MEDIA_TIMEOUT_SECONDS = 120.0
-# OGG is intentionally excluded: WhatsApp accepts only mono Opus, which MIME sniffing cannot prove.
+# WhatsApp accepts Ogg only with mono Opus, which the MIME type alone cannot establish.
 _DIRECT_AUDIO_MIMETYPES = {"audio/aac", "audio/amr", "audio/mp4", "audio/mpeg"}
 _MIMETYPE_ALIASES = {
     "audio/x-hx-aac-adts": "audio/aac",
@@ -336,8 +336,6 @@ def _media_message(message: Any) -> _MediaInfo | None:
 
 
 class WhatsAppChannel(BaseChannel):
-    """WhatsApp channel using neonize's async WhatsApp client."""
-
     name = "whatsapp"
     display_name = "WhatsApp"
     uses_shared_proxy = True
@@ -379,7 +377,6 @@ class WhatsAppChannel(BaseChannel):
         return Path(configured).expanduser() if configured else _default_database_path()
 
     def connect_database_path(self) -> Path:
-        """Return the session database target used by package-owned setup flows."""
         return self._database_path()
 
     def _load_lid_mappings(self) -> dict[str, str]:
@@ -408,7 +405,6 @@ class WhatsAppChannel(BaseChannel):
         self,
         qr_handler: Callable[[bytes], Awaitable[None]] | None = None,
     ) -> tuple[Any, asyncio.Future[None]]:
-        """Create a login-only client for CLI or package-owned WebUI setup."""
         client = self._new_client()
         result = asyncio.get_running_loop().create_future()
         self._register_handlers(
@@ -424,7 +420,6 @@ class WhatsAppChannel(BaseChannel):
         client: Any,
         result: asyncio.Future[None],
     ) -> asyncio.Task[Any] | None:
-        """Start a login client and watch neonize's optional background task."""
         connect_task = await self._connect_client(client)
         self._fail_login_on_connect_task_done(connect_task, result)
         return connect_task
@@ -724,7 +719,7 @@ class WhatsAppChannel(BaseChannel):
         if chat_jid == "status@broadcast":
             return
 
-        # Neonize encodes MessageInfo.Timestamp as Unix milliseconds.
+        # Neonize's MessageInfo.Timestamp is in Unix milliseconds.
         timestamp = float(_safe_attr(info, "Timestamp", 0) or 0) / 1000
         if self._started_at and timestamp and timestamp < self._started_at:
             return

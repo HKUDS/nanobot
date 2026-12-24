@@ -15,7 +15,6 @@ from typing import Any, cast
 from loguru import logger
 from PIL import Image, ImageOps
 
-# A soft transport target, including base64 expansion, rather than an API size limit.
 INLINE_IMAGE_BYTE_BUDGET = 1_000_000
 _SMALL_IMAGE_BYTES = 64_000
 
@@ -33,7 +32,6 @@ class _InlineImage:
 
 def _inline_images(body: dict[str, Any]) -> Iterator[_InlineImage]:
     items = body.get("input", body.get("messages"))
-    # Responses also accepts a plain-text input string.
     if not isinstance(items, list):
         return
     for item in cast(list[dict[str, Any]], items):
@@ -74,7 +72,6 @@ class _EncodeCache:
             return value
 
     def put(self, key: _EncodeKey, value: _Encoded) -> None:
-        # Charge metadata too, including candidates that didn't beat the original.
         cost = 512 + len(value[1])
         if cost > self.limit:
             return
@@ -129,7 +126,6 @@ class _ImageCopy:
 
 
 async def prepare_inline_images(body: dict[str, Any]) -> dict[str, Any]:
-    """Keep small requests unchanged and prepare large image batches off the event loop."""
     total_bytes = sum(len(image.url) for image in _inline_images(body))
     if total_bytes <= INLINE_IMAGE_BYTE_BUDGET:
         return body
@@ -137,7 +133,6 @@ async def prepare_inline_images(body: dict[str, Any]) -> dict[str, Any]:
 
 
 async def prepare_message_images(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Prepare public image_url messages before provider-specific conversion."""
     prepared = await prepare_inline_images({"messages": messages})
     return cast(list[dict[str, Any]], prepared["messages"])
 
@@ -156,7 +151,6 @@ def _prepare_copies(body: dict[str, Any], total_bytes: int) -> dict[str, Any]:
                     if getattr(original, "is_animated", False) is True:
                         continue
                     original.load()
-                    # Preserve PNG pixels and transparency instead of flattening them into JPEG.
                     format = "PNG" if (
                         original.format == "PNG" or "A" in original.getbands()
                         or "transparency" in original.info
@@ -168,7 +162,6 @@ def _prepare_copies(body: dict[str, Any], total_bytes: int) -> dict[str, Any]:
             except (ValueError, OSError, Image.DecompressionBombError) as exc:
                 logger.info("Inline image preparation skipped: type={}", type(exc).__name__)
 
-        # Re-encode at the original resolution first. Bound quality loss and any later scaling.
         copies.sort(key=lambda image: image.original_bytes, reverse=True)
         sent_bytes = total_bytes
         for quality, scale in ((85, 1.0), (75, 1.0), (65, 1.0), (65, 0.85), (65, 0.75)):

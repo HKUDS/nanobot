@@ -94,7 +94,7 @@ async def test_desktop_document_resolves_the_original_not_the_download(history, 
         assert json.loads(response.body) == {"path": str(source.resolve())}
         assert "no-store" in response.headers["Cache-Control"]
     assert (await resolve(ticket, secret="wrong")).status_code == 401
-    assert (await resolve(ticket, secret="错误")).status_code == 401
+    assert (await resolve(ticket, secret="erroné")).status_code == 401
     assert (await resolve(ticket, duplicate=True)).status_code == 401
     assert (await resolve(ticket, peer="192.0.2.1")).status_code == 403
     assert (await resolve("invalid")).status_code == 404
@@ -161,16 +161,22 @@ async def test_inline_image_and_attachment_share_a_sized_url_live_and_in_history
     source = tmp_path / "plot.png"
     Image.new("RGB", (13, 7)).save(source)
     gateway, channel = _gateway(history, tmp_path, monkeypatch)
+    project = tmp_path / "project"
+    project.mkdir()
+    await gateway.workspaces.persist_scope("images", default_workspace_scope(project, False))
     ws = AsyncMock()
     channel._attach(ws, "images")
     metadata = await history.metadata("images", {WEBUI_TURN_METADATA_KEY: "turn-one"})
     await gateway.transcripts.append_user_message("images", "draw it", metadata=metadata)
     await channel.send(OutboundMessage(
-        channel="websocket", chat_id="images", content="![plot](plot.png)", media=[str(source)], metadata=metadata,
+        channel="websocket", chat_id="images", content=f"![plot](<{source.as_posix()}>)",
+        media=[str(source)], metadata=metadata,
     ))
 
     live = next(event for event in _frames(ws) if event["event"] == "message")
-    replay = next(event for event in (await _http_thread(gateway, "images"))["events"] if event["event"] == "message")
+    thread = await _http_thread(gateway, "images")
+    assert thread["workspace_scope"]["project_path"] == str(project.resolve())
+    replay = next(event for event in thread["events"] if event["event"] == "message")
     url = live["media_urls"][0]["url"]
     assert urlsplit(url).fragment == "nb-size=13x7"
     assert replay["media_urls"][0]["url"] == url
@@ -178,9 +184,57 @@ async def test_inline_image_and_attachment_share_a_sized_url_live_and_in_history
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("prefix", ["", "sandbox:"])
+async def test_stream_images_are_signed_before_following_text_without_rewriting_examples(
+    history, tmp_path, monkeypatch, prefix,
+):
+    gateway, channel = _gateway(history, tmp_path, monkeypatch)
+    source = tmp_path / "media" / "generated" / "plot (1).png"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (13, 7)).save(source)
+    ws = AsyncMock()
+    channel._attach(ws, "images")
+    metadata = await history.metadata("images", {WEBUI_TURN_METADATA_KEY: "turn-one"})
+    await gateway.transcripts.append_user_message("images", "draw it", metadata=metadata)
+
+    def live_text():
+        return "".join(frame["text"] for frame in _frames(ws) if frame["event"] == "delta")
+
+    destination = prefix + source.as_posix()
+    image = f"![plot](<{destination}>)"
+    signed = gateway.media.rewrite_local_markdown_images(f"![plot](<{source.as_posix()}>)")
+    assert signed.startswith("![plot](/api/media/")
+    for part in ("Before !", "[plot]", "(<", destination):
+        await channel.send_delta("images", part, metadata, stream_id="answer")
+    assert live_text() == "Before ![plot]("
+    tab = AsyncMock()
+    channel._webui_connections.add(tab)
+    await channel._dispatch_envelope(tab, "browser", {"type": "attach", "chat_id": "images", "include_streams": True})
+    await channel.send_delta("images", ">)", metadata, stream_id="answer")
+    assert live_text() == "Before " + signed
+    assert "".join(frame["text"] for frame in _frames(tab) if frame["event"] == "delta") == live_text()
+
+    examples = f"\n\n```md\n{image}\n```\n\n![remote](https://example.com/plot.png)\n\n"
+    await channel.send_delta("images", examples + image + " ![plot", metadata, stream_id="answer")
+    await channel.send_delta("images", f'](<{destination}> "plot (1)', metadata, stream_id="answer")
+    await channel.send_delta("images", '")', metadata, stream_id="answer")
+    await channel.send_delta("images", " After", metadata, stream_id="answer")
+    assert live_text() == f'Before {signed}{examples}{signed} {signed[:-1]} "plot (1)") After'
+    await channel.send_delta("images", "", metadata, stream_id="answer", stream_end=True)
+    assert _frames(ws)[-1]["text"] == live_text()
+    assert history.read("websocket:images")[-1]["text"] == f'Before {image}{examples}{image} {image[:-1]} "plot (1)") After'
+    replay = await _http_thread(gateway, "images")
+    assert next(event["text"] for event in replay["events"] if event["event"] == "stream_end") == live_text()
+
+
+@pytest.mark.asyncio
 async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewriting_history(history, tmp_path, monkeypatch):
     Image.new("RGB", (18, 5)).save(tmp_path / "diagram.png")
     gateway, channel = _gateway(history, tmp_path, monkeypatch)
+    project = tmp_path / "project"
+    project.mkdir()
+    Image.new("RGB", (3, 2)).save(project / "diagram.png")
+    await gateway.workspaces.persist_scope("snapshots", default_workspace_scope(project, False))
     ws = AsyncMock()
     channel._attach(ws, "snapshots")
     metadata = await history.metadata("snapshots", {WEBUI_TURN_METADATA_KEY: "turn-one"})
@@ -194,8 +248,10 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
                                       event=ProgressEvent(content="tool()"), metadata=metadata))
     await channel.send_reasoning_delta("snapshots", "thinking", metadata, stream_id="primary")
     await delta(".png)")
+    # The browser renders the image as soon as the closing parenthesis arrives.
+    live_image = "".join(frame["text"] for frame in _frames(ws) if frame["event"] == "delta")
+    assert live_image.startswith("![plot](/api/media/") and live_image.endswith("#nb-size=18x5)")
 
-    # A second tab attaches before either stream ends. Nothing has been sealed yet.
     await channel.send_delta("elsewhere", "different chat", metadata, stream_id="primary")
     tab = AsyncMock()
     channel._webui_connections.add(tab)
@@ -203,7 +259,7 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
     await channel._dispatch_envelope(tab, "browser", attach)
     snapshots = [frame for frame in _frames(tab) if "text_from_seq" in frame]
     assert [(s["event"], s["text"], s["text_from_seq"], s["turn_seq"]) for s in snapshots] == [
-        ("delta", "![plot](diagram.png)", 2, 5), ("reasoning_delta", "thinking", 4, 4),
+        ("delta", live_image, 2, 5), ("reasoning_delta", "thinking", 4, 4),
     ]
     assert all(s["turn_id"] == "turn-one" and s["stream_id"] == "primary" for s in snapshots)
     assert not any("text_from_seq" in frame for frame in _frames(ws))
@@ -223,8 +279,8 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
     live = _frames(ws)
     frames = [frame for frame in live if frame["event"] == "delta"]
     first, second, _ = [frame for frame in live if frame["event"] == "stream_end"]
-    assert "diagram.png" in "".join(frame["text"] for frame in frames)
-    assert "/api/media/" in first["text"] and second["text"] == first["text"] + " more"
+    assert "".join(frame["text"] for frame in frames if frame["stream_id"] == "primary") == live_image + " more"
+    assert first["text"] == live_image and second["text"] == live_image + " more"
     stored = history.read("websocket:snapshots")
     ends = [row for row in stored if row["event"] == "stream_end"]
     assert [row["text"] for row in ends] == ["![plot](diagram.png)", "![plot](diagram.png) more", "unrelated"]
@@ -277,7 +333,6 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
         restarted, _ = _gateway(SimpleNamespace(sessions=restarted_sessions), tmp_path, monkeypatch)
         restarted_pages, replay = await all_pages(restarted)
         assert [page["page"] for page in restarted_pages] == [page["page"] for page in pages]
-        # Only the signed URL should change, in both the partial and final snapshots.
         new_url = check_image(restarted, next(e["text"] for e in replay if e["event"] == "stream_end"))
         assert new_url != signed_url
         assert replay == [

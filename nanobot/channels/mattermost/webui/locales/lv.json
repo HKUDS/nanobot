@@ -1,0 +1,112 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt Mattermost iestatīšanu",
+    "officialLabel": "Atvērt Mattermost bota pamācību",
+    "fields": {
+      "serverUrl": {
+        "label": "Servera URL",
+        "placeholder": "https://mattermost.example.com"
+      },
+      "token": {
+        "label": "Bota marķieris",
+        "placeholder": "Mattermost bota marķieris"
+      },
+      "teamId": {
+        "label": "Komandas ID",
+        "placeholder": "Neobligāts komandas ID"
+      },
+      "groupPolicy": {
+        "label": "Kanālu noteikumi",
+        "choices": {
+          "mention": "Tikai ar pieminēšanu",
+          "open": "Visi ziņojumi",
+          "allowlist": "Atļauto saraksts"
+        }
+      },
+      "groupPolicyInThread": {
+        "label": "Pavediena noteikumi",
+        "choices": {
+          "mention": "Tikai ar pieminēšanu",
+          "open": "Visi ziņojumi (pieminēšana nav vajadzīga)",
+          "allowlist": "Atļauto saraksts"
+        }
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji",
+        "placeholder": "Lietotāju ID, atdalīti ar komatu"
+      },
+      "allowFromMatchMode": {
+        "label": "Lietotāju atbilstība",
+        "choices": {
+          "email": "E-pasts",
+          "id": "Lietotāja ID",
+          "username": "Lietotājvārds"
+        }
+      },
+      "groupAllowFrom": {
+        "label": "Atļautie kanāli"
+      },
+      "replyInThread": {
+        "label": "Atbildes pavedienos",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "includeThreadContext": {
+        "label": "Pavediena konteksts",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "threadContextLimit": {
+        "label": "Konteksta limits"
+      },
+      "streaming": {
+        "label": "Straumēšana",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "reactEmoji": {
+        "label": "Izlasīšanas emocijzīme"
+      },
+      "doneEmoji": {
+        "label": "Pabeigšanas emocijzīme"
+      },
+      "sendProgress": {
+        "label": "Sūtīt progresu",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "sendToolHints": {
+        "label": "Rīku norādes",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "dm_enabled": {
+        "label": "Iespējot tiešos ziņojumus",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "dm_policy": {
+        "label": "Piekļuve tiešajiem ziņojumiem",
+        "choices": {
+          "allowlist": "Atļauto saraksts",
+          "open": "Atvērta"
+        }
+      },
+      "dm_allowFrom": {
+        "label": "Atļautie tiešo ziņojumu lietotāji"
+      }
+    }
+  }
+}

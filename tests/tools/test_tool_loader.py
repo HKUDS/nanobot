@@ -1,12 +1,22 @@
 from __future__ import annotations
 
 import shutil
+import sys
+from importlib.metadata import entry_points
+from pathlib import Path
+from types import ModuleType
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 from nanobot.agent.tools.base import Tool
-from nanobot.agent.tools.context import ToolContext
+from nanobot.agent.tools.context import RequestContext, ToolContext, request_context
 from nanobot.agent.tools.loader import ToolLoader
+from nanobot.agent.tools.local_trigger import LocalTriggerTool
+from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
+from nanobot.config.schema import ToolsConfig
+from nanobot.triggers.local_store import LocalTriggerStore
 
 
 class _MinimalTool(Tool):
@@ -50,7 +60,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     from nanobot.agent.tools.shell import ExecToolConfig
     from nanobot.config.schema import ToolsConfig
 
-    # 1. Discovery finds concrete tools and excludes abstract, MCP, and private classes
     discovered = ToolLoader().discover()
     class_names = {cls.__name__ for cls in discovered}
     for expected in (
@@ -63,7 +72,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     for cls in discovered:
         assert not cls.__name__.startswith("_")
 
-    # 2. Loader registers exec with real ToolsConfig and wires shared ExecSessionManager
     manager = ExecSessionManager()
     ctx = ToolContext(
         config=ToolsConfig(),
@@ -83,7 +91,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     definition_names = {d["function"]["name"] for d in registry.get_definitions()}
     assert "exec_session" in definition_names and "write_stdin" not in definition_names
 
-    # 3. Loader preserves caller-supplied tool instance
     custom_tool = ReadFileTool(workspace=tmp_path / "custom-root")
     reg_custom = ToolRegistry()
     reg_custom.register(custom_tool)
@@ -93,7 +100,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     assert reg_custom.get("read_file") is custom_tool
     assert "read_file" not in reg_custom_names
 
-    # 4. Loader registers full builtin set when dependencies are provided
     mock_config = MagicMock()
     mock_config.exec = ExecToolConfig(max_runtime=60)
     mock_config.restrict_to_workspace = False
@@ -153,10 +159,8 @@ async def test_builtin_tool_config_enablement_and_factories():
     from nanobot.agent.tools.web import WebFetchTool, WebSearchTool, WebToolsConfig
     from nanobot.config.schema import ProviderConfig, ProvidersConfig, ToolsConfig
 
-    # Message
     assert isinstance(MessageTool.create(ToolContext(config=MagicMock(), workspace="/tmp", bus=MagicMock())), MessageTool)
 
-    # Cron
     assert CronTool.enabled(ToolContext(config=MagicMock(), workspace="/tmp", cron_service=None)) is False
     cron_ctx = ToolContext(
         config=MagicMock(), workspace="/tmp", cron_service=MagicMock(), timezone="Asia/Shanghai",
@@ -164,7 +168,6 @@ async def test_builtin_tool_config_enablement_and_factories():
     assert CronTool.enabled(cron_ctx) is True
     assert isinstance(CronTool.create(cron_ctx), CronTool)
 
-    # Exec
     assert ExecTool.config_cls() is ExecToolConfig and ExecTool.config_key == "exec"
     exec_cfg = MagicMock()
     exec_cfg.exec.enable = True
@@ -184,7 +187,6 @@ async def test_builtin_tool_config_enablement_and_factories():
     for name in ("max_runtime", "timeout"):
         assert real_exec.parameters["properties"][name]["maximum"] == 900
 
-    # Web search & fetch
     assert WebSearchTool.config_key == "web" and WebSearchTool.config_cls() is WebToolsConfig
     assert WebFetchTool.config_key == "web" and WebFetchTool.config_cls() is WebToolsConfig
     web_cfg = MagicMock()
@@ -200,7 +202,6 @@ async def test_builtin_tool_config_enablement_and_factories():
     web_cfg.web.enable = False
     assert WebSearchTool.enabled(web_ctx) is False
 
-    # Image generation
     assert ImageGenerationTool.config_key == "image_generation"
     assert ImageGenerationTool.config_cls() is ImageGenerationToolConfig
     img_cfg = MagicMock()
@@ -216,8 +217,240 @@ async def test_builtin_tool_config_enablement_and_factories():
     img_cfg.image_generation.enabled = False
     assert ImageGenerationTool.enabled(img_ctx) is False
 
-    # Only the host's snapshot capability controls availability, not old profile flags.
     config = ToolsConfig.model_validate({"my": {"enable": False}, "learnAboutRuntime": {"enable": False}})
     assert not LearnAboutRuntimeTool.enabled(ToolContext(config=config, workspace="/tmp"))
     ctx = ToolContext(config=config, workspace="/tmp", runtime_control=MagicMock())
     assert LearnAboutRuntimeTool.enabled(ctx)
+
+
+class _CoreOnlyTool(Tool):
+    _scopes = {"core"}
+
+    @property
+    def name(self):
+        return "core_only"
+
+    @property
+    def description(self):
+        return "..."
+
+    @property
+    def parameters(self):
+        return {"type": "object"}
+
+    async def execute(self, **_):
+        return "ok"
+
+
+class _SubagentOnlyTool(Tool):
+    _scopes = {"subagent"}
+
+    @property
+    def name(self):
+        return "sub_only"
+
+    @property
+    def description(self):
+        return "..."
+
+    @property
+    def parameters(self):
+        return {"type": "object"}
+
+    async def execute(self, **_):
+        return "ok"
+
+
+class _UniversalTool(Tool):
+    _scopes = {"core", "subagent", "memory"}
+
+    @property
+    def name(self):
+        return "universal"
+
+    @property
+    def description(self):
+        return "..."
+
+    @property
+    def parameters(self):
+        return {"type": "object"}
+
+    async def execute(self, **_):
+        return "ok"
+
+
+@pytest.mark.asyncio
+async def test_loader_filters_by_scope():
+    loader = ToolLoader(test_classes=[_CoreOnlyTool, _SubagentOnlyTool, _UniversalTool])
+    registry = ToolRegistry()
+    ctx = ToolContext(config={}, workspace="/tmp")
+    loader.load(ctx, registry, scope="core")
+
+    assert registry.has("core_only")
+    assert not registry.has("sub_only")
+    assert registry.has("universal")
+
+
+def test_loader_discovers_entry_point_tools(tmp_path, monkeypatch):
+    class _FakeTool(Tool):
+        __name__ = "FakeTool"
+        _plugin_discoverable = True
+        _scopes = {"core"}
+
+        @property
+        def name(self) -> str:
+            return "fake_tool"
+
+        @property
+        def description(self) -> str:
+            return "A fake tool for testing."
+
+        @property
+        def parameters(self) -> dict:
+            return {"type": "object"}
+
+        @classmethod
+        def enabled(cls, ctx):
+            return True
+
+        @classmethod
+        def create(cls, ctx):
+            return MagicMock()
+
+        async def execute(self, **_):
+            return "ok"
+
+    plugin = ModuleType("test_tool_plugin")
+    monkeypatch.setattr(plugin, "FakeTool", _FakeTool, raising=False)
+    monkeypatch.setitem(sys.modules, plugin.__name__, plugin)
+    distribution = tmp_path / "test_tool_plugin-1.0.dist-info"
+    distribution.mkdir()
+    (distribution / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: test-tool-plugin\nVersion: 1.0\n", encoding="utf-8",
+    )
+    (distribution / "entry_points.txt").write_text(
+        "[nanobot.tools]\nmy_plugin = test_tool_plugin:FakeTool\n"
+        "[other.tools]\nother_plugin = test_tool_plugin:FakeTool\n", encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr("nanobot.agent.tools.loader.entry_points", entry_points)
+    discovered = ToolLoader()._discover_plugins()
+
+    assert "my_plugin" in discovered
+    assert discovered["my_plugin"] is _FakeTool
+    assert "other_plugin" not in discovered
+
+
+def test_loader_skips_abstract_entry_point_tools():
+    mock_ep = MagicMock()
+    mock_ep.name = "abstract_plugin"
+
+    class _AbstractTool(Tool):
+        __name__ = "AbstractTool"
+        _plugin_discoverable = True
+        _scopes = {"core"}
+
+        @classmethod
+        def enabled(cls, ctx):
+            return True
+
+        @classmethod
+        def create(cls, ctx):
+            return MagicMock()
+
+    mock_ep.load.return_value = _AbstractTool
+
+    with patch("nanobot.agent.tools.loader.entry_points", return_value=[mock_ep]):
+        loader = ToolLoader()
+        discovered = loader._discover_plugins()
+
+    assert "abstract_plugin" not in discovered
+
+
+@pytest.mark.asyncio
+async def test_loader_entry_point_error_wrapper_preserves_tool_api(tmp_path):
+    mock_ep = MagicMock()
+    mock_ep.name = "api_plugin"
+
+    class _ApiPluginTool(Tool):
+        config_key = "api_plugin"
+
+        @property
+        def name(self) -> str:
+            return "api_plugin"
+
+        @property
+        def description(self) -> str:
+            return "Entry-point plugin with custom tool API methods."
+
+        @property
+        def parameters(self) -> dict:
+            return {"type": "object", "properties": {"value": {"type": "string"}}}
+
+        @property
+        def read_only(self) -> bool:
+            return True
+
+        @property
+        def concurrency_safe(self) -> bool:
+            return False
+
+        def validate_params(self, params: dict) -> list[str]:
+            return [] if params == {"value": "1"} else ["bad value"]
+
+        def to_schema(self) -> dict:
+            return {"name": self.name, "custom": True}
+
+        async def execute(self, **_):
+            return "Error: plugin failed"
+
+    mock_ep.load.return_value = _ApiPluginTool
+
+    registry = ToolRegistry()
+    with patch("nanobot.agent.tools.loader.entry_points", return_value=[mock_ep]):
+        ToolLoader(test_classes=[]).load(
+            ToolContext(config=None, workspace=str(tmp_path)),
+            registry,
+        )
+
+    tool = registry.get("api_plugin")
+    assert tool is not None
+    assert tool.config_key == "api_plugin"
+    assert tool.read_only is True
+    assert tool.concurrency_safe is False
+    assert tool.validate_params({"value": "1"}) == []
+    assert tool.to_schema() == {"name": "api_plugin", "custom": True}
+
+    result = await tool.execute(value="1")
+    assert is_tool_error_result(result) is True
+    assert str(result) == "Error: plugin failed"
+
+
+async def test_local_trigger_lifecycle_is_session_scoped(tmp_path: Path) -> None:
+    store = LocalTriggerStore(tmp_path)
+    ctx = ToolContext(config=ToolsConfig(), workspace=str(tmp_path))
+    assert not LocalTriggerTool.enabled(ctx)
+    ctx.local_trigger_store = store
+    tool = LocalTriggerTool.create(ctx)
+    route = RequestContext(channel="websocket", chat_id="chat", session_key="websocket:topic", metadata={"webui": True})
+    other = store.create(name="other topic", channel="websocket", chat_id="chat", session_key="websocket:other")
+
+    assert (await tool.execute(action="create", name="no session")).is_error
+    with request_context(route):
+        assert (await tool.execute(action="create", name=" ")).is_error
+        created = await tool.execute(action="create", name="Build watcher")
+        trigger, = store.list_for_session("websocket:topic")
+        assert (trigger.name, trigger.channel, trigger.chat_id, trigger.origin_metadata) == (
+            "Build watcher", "websocket", "chat", {"webui": True},
+        )
+        assert store.command_for(trigger.id) in created
+        for action, enabled in (("disable", False), ("enable", True)):
+            await tool.execute(action=action, trigger_id=trigger.id)
+            assert store.get(trigger.id).enabled is enabled
+            listed = await tool.execute(action="list")
+            assert store.command_for(trigger.id) in listed and other.id not in listed
+        for action in ("enable", "disable", "remove"):
+            assert (await tool.execute(action=action, trigger_id=other.id)).is_error
+        await tool.execute(action="remove", trigger_id=trigger.id)
+        assert store.get(trigger.id) is None and store.get(other.id).enabled

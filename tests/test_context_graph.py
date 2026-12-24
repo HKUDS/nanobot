@@ -25,7 +25,6 @@ def test_source_receipt_markdown_links_tokens_cache_and_webui_boundary(tmp_path:
     from nanobot.webui.history import fact_from_record, record_from_fact
     from nanobot.webui.transcript import _client_projection_event
 
-    # Markdown discovers only real local links without reading targets
     c1 = tmp_path / "md_links"
     c1.mkdir()
     content = """[Guide](references/guide.md#setup)
@@ -45,13 +44,11 @@ def test_source_receipt_markdown_links_tokens_cache_and_webui_boundary(tmp_path:
     graph = graph_from_sources([source])
     assert [node["state"] for node in graph["nodes"]] == ["loaded", "discovered", "discovered"]
 
-    # Source receipt counts ordinary tokens
     with monkeypatch.context() as mp:
         token_text = "Hello world <|endoftext|>"
         mp.setattr(references, "get_token_encoding", lambda: cl100k_encoding)
         assert source_receipt(c1 / "source.txt", token_text)["tokens"] == len(cl100k_encoding.encode_ordinary(token_text))
 
-    # Source analysis cache evicts by byte budget and preserves LRU results
     c2 = tmp_path / "budget"
     c2.mkdir()
     with monkeypatch.context() as mp:
@@ -74,7 +71,6 @@ def test_source_receipt_markdown_links_tokens_cache_and_webui_boundary(tmp_path:
         source_receipt(budget_source, second)
         assert calls == [first, second, third, second]
 
-    # Graph survives WebUI history fact roundtrip and client projection
     g = graph_from_sources([source_receipt(c1 / "guide.md", "Read me")])
     event = {"event": "model_request", "request_id": "request", "run_id": "run",
              "sequence": 1, "phase": "completed", "context_graph": g}
@@ -106,34 +102,35 @@ def test_repeated_source_analysis_resolves_links_in_the_current_directory(tmp_pa
 
 
 def test_context_builder_system_defaults_and_explicit_skill_sources(tmp_path: Path):
-    from nanobot.agent.context import ContextBuilder
+    from nanobot.agent.context import ContextBuilder, TranscriptInput
     from nanobot.utils.helpers import load_bundled_template
 
-    # System sources track actual injection and skill metadata
     c1 = tmp_path / "system"
     c1.mkdir()
     (c1 / "SOUL.md").write_text("Be precise", encoding="utf-8")
     skill1 = c1 / "skills" / "example"
     skill1.mkdir(parents=True)
     (skill1 / "SKILL.md").write_text("---\nname: example\ndescription: Example\n---\n[Reference](ref.md)", encoding="utf-8")
-    graph1 = graph_from_build(lambda: ContextBuilder(c1).build_messages([], "Hello"))
+    graph1 = graph_from_build(
+        lambda: ContextBuilder(c1).build_transcript(TranscriptInput(history=[], current_message="Hello"))
+    )
     by_path = {node["path"]: node for node in graph1["nodes"]}
     assert by_path[str(c1 / "SOUL.md")]["state"] == "loaded"
     assert by_path[str(skill1 / "SKILL.md")]["state"] == "discovered"
     assert str(skill1 / "ref.md") not in by_path
 
-    # Default bundled workspace templates remain discoverable with 0 tokens
     c2 = tmp_path / "defaults"
     (c2 / "memory").mkdir(parents=True)
     for name in ("AGENTS.md", "USER.md", "memory/MEMORY.md"):
         (c2 / name).write_text(load_bundled_template(name), encoding="utf-8")
-    nodes2 = graph_from_build(lambda: ContextBuilder(c2).build_messages([], "Hello"))["nodes"]
+    nodes2 = graph_from_build(
+        lambda: ContextBuilder(c2).build_transcript(TranscriptInput(history=[], current_message="Hello"))
+    )["nodes"]
     for name in ("AGENTS.md", "USER.md", "MEMORY.md"):
         node = next(n for n in nodes2 if n["name"] == name)
         assert node["state"] == "discovered"
         assert node["tokens"] == 0
 
-    # Explicit skill sources in current message
     c3 = tmp_path / "explicit_skill"
     skill3 = c3 / "skills" / "example"
     skill3.mkdir(parents=True)
@@ -147,7 +144,6 @@ def test_context_builder_system_defaults_and_explicit_skill_sources(tmp_path: Pa
     assert nodes3[str(skill3 / "references/guide.md")]["state"] == "discovered"
     assert graph3["edges"] == [{"source": str(skill3 / "SKILL.md"), "target": str(skill3 / "references/guide.md")}]
 
-    # Image with explicit skill reports loaded skill source and edges
     c4 = tmp_path / "image_skill"
     skill4 = c4 / "skills" / "example"
     skill4.mkdir(parents=True)
@@ -179,7 +175,6 @@ async def test_async_context_observer_queued_skills_and_read_file_links(tmp_path
     from nanobot.webui.context_observer import ContextGraphObserver, read_source
     from nanobot.webui.context_source_hook import create_context_source_hook
 
-    # Prompt working set reuses analysis across chats and invalidates changed content
     c1 = tmp_path / "observer"
     c1.mkdir()
     with monkeypatch.context() as mp:
@@ -208,7 +203,6 @@ async def test_async_context_observer_queued_skills_and_read_file_links(tmp_path
         graph = await observer.snapshot("chat", {}, persistent=False)
         assert str(c1 / "new.md") in {node["path"] for node in graph["nodes"]}
 
-    # Queued skill sources reach the request and emit PromptSourcesEvent
     c2 = tmp_path / "queued_skill"
     skill = c2 / "skills" / "example"
     skill.mkdir(parents=True)
@@ -245,7 +239,6 @@ async def test_async_context_observer_queued_skills_and_read_file_links(tmp_path
     assert {"source": expected_path, "target": str(skill / "guide.md")} in q_graph["edges"]
     await loop.aclose()
 
-    # read_file ignores invalid markdown link targets
     c3 = tmp_path / "read_file"
     c3.mkdir()
     path = c3 / "guide.md"
@@ -254,3 +247,39 @@ async def test_async_context_observer_queued_skills_and_read_file_links(tmp_path
     assert "[Invalid](foo%00.md)" in str(result)
     source = read_source({"name": "read_file", "phase": "end", "arguments": {"path": str(path)}, "result": result})
     assert source["links"] == [str(c3 / "valid.md")]
+
+
+def test_build_user_content_with_no_media_returns_string(tmp_path: Path) -> None:
+    from nanobot.agent.context import ContextBuilder
+
+    builder = ContextBuilder(workspace=tmp_path, timezone="UTC")
+    result = builder.build_user_content("hello", None)
+    assert result == "hello"
+
+
+def test_build_user_content_ignores_non_image_files(tmp_path: Path) -> None:
+    from nanobot.agent.context import ContextBuilder
+
+    builder = ContextBuilder(workspace=tmp_path, timezone="UTC")
+    txt = tmp_path / "notes.txt"
+    txt.write_text("some text", encoding="utf-8")
+    result = builder.build_user_content("summarize", [str(txt)])
+    assert result == "summarize"
+
+
+def test_build_user_content_mixed_image_and_non_image(tmp_path: Path) -> None:
+    from nanobot.agent.context import ContextBuilder
+
+    builder = ContextBuilder(workspace=tmp_path, timezone="UTC")
+    png = tmp_path / "chart.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 100)
+    txt = tmp_path / "report.txt"
+    txt.write_text("report text", encoding="utf-8")
+
+    result = builder.build_user_content("analyze", [str(png), str(txt)])
+    assert isinstance(result, list)
+    source, image, caption = result
+    assert source["type"] == "text" and source["text"] == f"[image: {png}]"
+    assert image["type"] == "image_url"
+    assert image["image_url"]["url"].startswith("data:image/png;base64,")
+    assert caption == {"type": "text", "text": "analyze"}

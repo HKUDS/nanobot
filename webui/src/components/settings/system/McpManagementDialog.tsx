@@ -4,6 +4,8 @@ import {
   AppActionsIcon,
   Check,
   ExternalLink,
+  Eye,
+  EyeOff,
   RotateCcw,
   Search,
   Server,
@@ -18,9 +20,20 @@ import {
   AppsDialogHeader,
   AppsDialogTabBadge,
 } from "@/components/settings/system/apps-dialog-primitives";
+import { hasActionKey } from "@/components/settings/system/systemSettingsHelpers";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
-import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { Input } from "@/components/ui/input";
@@ -29,6 +42,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
 import type { McpPresetAction, McpPresetInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 export type McpManagementTab = "overview" | "tools" | "connection";
 
@@ -47,7 +61,7 @@ interface McpManagementDialogProps {
   onFieldChange: (presetName: string, fieldName: string, value: string) => void;
   onAction: (action: McpPresetAction, name: string, values?: Record<string, string>) => void;
   onOAuthConnect: (name: string, reset?: boolean, values?: Record<string, string>) => void;
-  onToolsChange: (name: string, enabledTools: string[]) => void;
+  onToolsChange: (name: string, enabledTools: string[]) => void | Promise<boolean | void>;
   onConfigureProxy?: () => void;
 }
 
@@ -81,6 +95,9 @@ export function McpManagementDialog({
   const [draftEnabledTools, setDraftEnabledTools] = useState<string[]>(
     preset.enabled_tools ?? ["*"],
   );
+  const [pendingDiscardAction, setPendingDiscardAction] = useState<"close" | "connect" | null>(null);
+  const [savingBeforeAction, setSavingBeforeAction] = useState(false);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const [tabNav, setTabNav] = useState<{ tab: McpManagementTab; direction: number }>({
     tab,
     direction: 1,
@@ -91,15 +108,15 @@ export function McpManagementDialog({
       direction: MCP_TAB_ORDER.indexOf(tab) >= MCP_TAB_ORDER.indexOf(tabNav.tab) ? 1 : -1,
     });
   }
-  const testBusy = actionKey === `test:${preset.name}`;
-  const reconnectBusy = actionKey === `reconnect:${preset.name}`;
-  const removeBusy = actionKey === `remove:${preset.name}`;
-  const enableBusy = actionKey === `enable:${preset.name}`;
-  const toolsBusy = actionKey === `tools:${preset.name}`;
-  const oauthBusy = actionKey === `oauth:${preset.name}`;
-  const proxyBusy = actionKey === `proxy:${preset.name}`;
+  const testBusy = hasActionKey(actionKey, `test:${preset.name}`);
+  const reconnectBusy = hasActionKey(actionKey, `reconnect:${preset.name}`);
+  const removeBusy = hasActionKey(actionKey, `remove:${preset.name}`);
+  const enableBusy = hasActionKey(actionKey, `enable:${preset.name}`);
+  const toolsBusy = hasActionKey(actionKey, `tools:${preset.name}`);
+  const oauthBusy = hasActionKey(actionKey, `oauth:${preset.name}`);
+  const proxyBusy = hasActionKey(actionKey, `proxy:${preset.name}`);
   const busy = testBusy || reconnectBusy || removeBusy || enableBusy || toolsBusy || oauthBusy || proxyBusy
-    || actionKey === `sign_out:${preset.name}`;
+    || hasActionKey(actionKey, `sign_out:${preset.name}`);
   const configuredInstalled = preset.installed && preset.configured;
   const isOAuth = preset.auth === "oauth";
   const inspectionRequestedRef = useRef(false);
@@ -110,6 +127,7 @@ export function McpManagementDialog({
   const missingFields = preset.required_fields
     .filter((field) => field.required && !field.configured && !values[field.name]?.trim());
   const initialTools = normalizeTools(preset.enabled_tools ?? ["*"]);
+  const persistedToolCount = initialTools.includes("*") ? knownToolCount : initialTools.length;
   const draftTools = normalizeTools(draftEnabledTools);
   const description = tx(
     `settings.mcp.presetDescriptions.${preset.name}`,
@@ -144,8 +162,7 @@ export function McpManagementDialog({
     setDraftEnabledTools(next.size === toolNames.length ? ["*"] : Array.from(next));
   };
 
-  const connect = () => {
-    if (busy || !preset.install_supported || (!configuredInstalled && missingFields.length > 0)) return;
+  const performConnect = () => {
     const { use_proxy: draftProxy, ...fields } = values;
     const savedProxy = String(preset.use_proxy ?? false);
     const connectionValues = preset.transport === "stdio" ? fields : {
@@ -159,6 +176,28 @@ export function McpManagementDialog({
     } else {
       onAction("enable", preset.name, connectionValues);
     }
+  };
+
+  const connect = () => {
+    if (busy || !preset.install_supported || (!configuredInstalled && missingFields.length > 0)) return;
+    if (toolsDirty && !toolsBusy) {
+      setPendingDiscardAction("connect");
+      return;
+    }
+    performConnect();
+  };
+
+  const requestClose = () => {
+    if (toolsDirty && !toolsBusy) {
+      setPendingDiscardAction("close");
+      return;
+    }
+    onOpenChange(false);
+  };
+
+  const completePendingAction = (action: "close" | "connect") => {
+    if (action === "connect") performConnect();
+    else onOpenChange(false);
   };
 
   const inspectTools = () => {
@@ -184,7 +223,11 @@ export function McpManagementDialog({
   const toolsPinnedLayout = tab === "tools" && (toolNames.length > 0 || testBusy);
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
+    <>
+    <Dialog open onOpenChange={(open) => {
+      if (!open) requestClose();
+      else onOpenChange(true);
+    }}>
       <DialogContent
         showCloseButton={false}
         className={cn(
@@ -199,7 +242,7 @@ export function McpManagementDialog({
           statusLabel={statusLabel}
           statusTone={statusTone}
           closeLabel={tx("common.close", "Close")}
-          onClose={() => onOpenChange(false)}
+          onClose={requestClose}
         >
           <SegmentedControl
             value={tab}
@@ -219,9 +262,10 @@ export function McpManagementDialog({
             "min-h-0 flex-1 px-5 sm:px-6",
             toolsPinnedLayout
               ? "flex flex-col overflow-hidden py-4 [&>div]:flex [&>div]:min-h-0 [&>div]:flex-1 [&>div]:flex-col"
-              : "overflow-y-auto overscroll-contain py-5 inset-scrollbar",
+              : "overflow-y-auto overscroll-contain py-5",
           )}
         >
+          {!toolsPinnedLayout && <Scrollbar />}
           <SlideSwap
             contentKey={tab}
             direction={tabNav.direction}
@@ -233,7 +277,7 @@ export function McpManagementDialog({
                 description={description}
                 statusLabel={statusLabel}
                 knownToolCount={knownToolCount}
-                selectedToolCount={selectedToolCount}
+                selectedToolCount={persistedToolCount}
               />
             ) : tab === "tools" ? (
               <ToolsPanel
@@ -267,16 +311,13 @@ export function McpManagementDialog({
                 onFieldChange={onFieldChange}
                 onConnect={connect}
                 onSignOut={() => onAction("sign_out", preset.name)}
-                onRemove={() => {
-                  onOpenChange(false);
-                  onAction("remove", preset.name);
-                }}
+                onRemove={() => setConfirmRemoveOpen(true)}
               />
             )}
           </SlideSwap>
         </div>
 
-        <AnimatedPresencePanel open={tab === "tools" && toolsDirty} className="shrink-0">
+        <AnimatedPresencePanel open={toolsDirty} className="shrink-0">
           <div className="flex shrink-0 items-center justify-between gap-3 border-t border-foreground/[0.07] bg-foreground/[0.025] px-5 py-3 dark:border-white/[0.08] dark:bg-white/[0.025] sm:px-6">
             <span className="inline-flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500 dark:bg-blue-400" aria-hidden />
@@ -296,7 +337,7 @@ export function McpManagementDialog({
               <Button
                 type="button"
                 disabled={toolsBusy || !toolNames.length}
-                onClick={() => onToolsChange(preset.name, draftEnabledTools)}
+                onClick={() => void onToolsChange(preset.name, draftEnabledTools)}
                 className="h-8 rounded-full ps-3 pe-3.5 text-[12.5px] font-semibold"
               >
                 {toolsBusy ? (
@@ -311,6 +352,101 @@ export function McpManagementDialog({
         </AnimatedPresencePanel>
       </DialogContent>
     </Dialog>
+    <AlertDialog
+      open={pendingDiscardAction !== null}
+      onOpenChange={(open) => {
+        if (!open && !savingBeforeAction) setPendingDiscardAction(null);
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {tx("settings.mcp.unsavedToolsTitle", "Unsaved tool changes")}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {tx(
+              "settings.mcp.unsavedToolsDescription",
+              "You have unsaved changes to enabled tools. Save them before continuing or discard them?",
+            )}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={savingBeforeAction}>
+            {tx("settings.actions.cancel", "Cancel")}
+          </AlertDialogCancel>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={savingBeforeAction}
+            onClick={() => {
+              const action = pendingDiscardAction;
+              setDraftEnabledTools(preset.enabled_tools ?? ["*"]);
+              setPendingDiscardAction(null);
+              if (action) completePendingAction(action);
+            }}
+          >
+            {tx("settings.runtimeConfig.discard", "Discard")}
+          </Button>
+          <Button
+            type="button"
+            disabled={savingBeforeAction || !toolNames.length}
+            onClick={async () => {
+              const action = pendingDiscardAction;
+              setSavingBeforeAction(true);
+              try {
+                const result = await onToolsChange(preset.name, draftEnabledTools);
+                setPendingDiscardAction(null);
+                if (result !== false && action) completePendingAction(action);
+              } finally {
+                setSavingBeforeAction(false);
+              }
+            }}
+          >
+            {savingBeforeAction ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
+            {savingBeforeAction
+              ? tx("settings.actions.saving", "Saving")
+              : tx("settings.mcp.applyChanges", "Save changes")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    <AlertDialog
+      open={confirmRemoveOpen}
+      onOpenChange={(open) => {
+        if (!open) setConfirmRemoveOpen(false);
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {t("settings.mcp.removeConfirmTitle", {
+              name: preset.display_name,
+              defaultValue: "Remove {{name}}?",
+            })}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("settings.mcp.removeConfirmDescription", {
+              name: preset.display_name,
+              defaultValue: "This will disconnect {{name}} and remove its saved MCP configuration.",
+            })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{tx("settings.actions.cancel", "Cancel")}</AlertDialogCancel>
+          <AlertDialogAction
+            className={buttonVariants({ variant: "destructive" })}
+            onClick={() => {
+              setConfirmRemoveOpen(false);
+              onOpenChange(false);
+              onAction("remove", preset.name);
+            }}
+          >
+            {tx("settings.mcp.remove", "Remove")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   );
 }
 
@@ -606,7 +742,8 @@ function ToolsPanel({
 
         <SearchSummary query={search.query} pending={search.pending || testBusy} count={filteredTools.length} />
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain inset-scrollbar">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <Scrollbar compact />
           {filteredTools.length ? filteredTools.map((toolName) => {
             const selected = selectedTools.has(toolName);
             const displayName = displayToolName(toolName, preset.name);
@@ -738,8 +875,10 @@ function ConnectionPanel({
 }) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
+  const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>({});
   const configuredInstalled = preset.installed && preset.configured;
   const hasFields = preset.required_fields.length > 0;
+  const hasCredentialDraft = preset.required_fields.some((field) => Boolean(values[field.name]?.trim()));
   const authentication = preset.auth === "oauth"
     ? "OAuth"
     : hasFields
@@ -845,31 +984,78 @@ function ConnectionPanel({
 
       {hasFields ? (
         <section>
-          <h3 className="text-[13px] font-semibold text-foreground">
-            {tx("settings.mcp.credentials", "Credentials")}
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[13px] font-semibold text-foreground">
+              {tx("settings.mcp.credentials", "Credentials")}
+            </h3>
+            {configuredInstalled && preset.install_supported && hasCredentialDraft ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy}
+                onClick={onConnect}
+                className="h-8 rounded-full ps-3 pe-3.5 text-[12.5px] font-semibold"
+              >
+                {connectBusy ? (
+                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
+                ) : (
+                  <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                )}
+                {tx("settings.mcp.saveAndReconnect", "Save & reconnect")}
+              </Button>
+            ) : null}
+          </div>
           <div className="mt-3 grid gap-3">
             {preset.required_fields.map((field) => {
               const inputId = `mcp-manage-${preset.name}-${field.name}`;
+              const secretVisible = Boolean(visibleSecrets[field.name]);
               return (
-                <label key={field.name} htmlFor={inputId} className="min-w-0">
-                  <span className="mb-1.5 flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
-                    {field.label}
+                <div key={field.name} className="min-w-0">
+                  <div className="mb-1.5 flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
+                    <label htmlFor={inputId}>{field.label}</label>
                     {field.configured ? (
                       <span className="font-normal text-emerald-600 dark:text-emerald-300">
                         {tx("settings.mcp.configured", "Configured")}
                       </span>
+                    ) : (
+                      <span className="font-normal text-muted-foreground/80">
+                        {tx("settings.values.notConfigured", "Not configured")}
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Input
+                      id={inputId}
+                      type={field.secret && !secretVisible ? "password" : "text"}
+                      value={values[field.name] ?? ""}
+                      onChange={(event) => onFieldChange(preset.name, field.name, event.target.value)}
+                      placeholder={field.configured ? tx("settings.mcp.keepExisting", "Leave blank to keep the current value") : field.placeholder}
+                      className={cn(
+                        "h-10 rounded-full bg-muted/35 text-[12.5px]",
+                        field.secret && "ps-4 pe-11",
+                      )}
+                    />
+                    {field.secret ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setVisibleSecrets((prev) => ({
+                          ...prev,
+                          [field.name]: !prev[field.name],
+                        }))}
+                        aria-label={t(secretVisible ? "settings.channels.hideSecret" : "settings.channels.showSecret")}
+                        className="absolute end-1.5 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
+                      >
+                        {secretVisible ? (
+                          <EyeOff className="h-3.5 w-3.5" aria-hidden />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" aria-hidden />
+                        )}
+                      </Button>
                     ) : null}
-                  </span>
-                  <Input
-                    id={inputId}
-                    type={field.secret ? "password" : "text"}
-                    value={values[field.name] ?? ""}
-                    onChange={(event) => onFieldChange(preset.name, field.name, event.target.value)}
-                    placeholder={field.configured ? tx("settings.mcp.keepExisting", "Leave blank to keep the current value") : field.placeholder}
-                    className="h-10 rounded-full bg-muted/35 text-[12.5px]"
-                  />
-                </label>
+                  </div>
+                </div>
               );
             })}
           </div>

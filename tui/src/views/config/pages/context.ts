@@ -20,6 +20,7 @@ import type {
   ProviderGroupKind,
   ProviderTestNotice,
   RowTone,
+  SandboxCheckNotice,
   SetupContext,
 } from "../types"
 
@@ -47,7 +48,7 @@ export interface ConfigPageController {
   readonly modelCatalog: ProviderModelsResult | null
   readonly modelCatalogLoading: boolean
   readonly probeNotice: { ok: boolean; text: string } | null
-  readonly sandboxCheckNotice: { ok: boolean; text: string } | null
+  readonly sandboxCheckNotice: SandboxCheckNotice | null
   readonly oauthAccess: Map<string, OAuthAccessStatus>
   readonly oauthFlow: OAuthAuthorizationFlow | null
   oauthManualHelp: boolean

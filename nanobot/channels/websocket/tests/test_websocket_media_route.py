@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import struct
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -12,7 +13,7 @@ import pytest
 
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
 from nanobot.session.manager import SessionManager
-from nanobot.utils.image_dimensions import record_image_dimensions
+from nanobot.utils.media_metadata import record_media_dimensions
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.media_api import (
     b64url_decode,
@@ -89,8 +90,6 @@ def _sign_media_path(channel: WebSocketChannel, path: Path) -> str | None:
 def test_sign_media_path_security_and_hmac_round_trip(
     bus: MagicMock, tmp_path: Path
 ) -> None:
-    """Paths outside ``get_media_dir()`` must never be signed; valid paths HMAC-round-trip."""
-    # 1. Reject paths that resolve outside media_dir (direct and via .. traversal).
     outside_case = tmp_path / "outside_case"
     outside = outside_case / "secrets" / "cred.txt"
     outside.parent.mkdir(parents=True)
@@ -102,7 +101,6 @@ def test_sign_media_path_security_and_hmac_round_trip(
         assert _sign_media_path(channel, outside) is None
         assert _sign_media_path(channel, media / ".." / "secrets" / "cred.txt") is None
 
-    # 2. Valid path signs with expected HMAC-SHA256[:16] and appends cached dimensions.
     round_trip_case = tmp_path / "round_trip_case"
     media = round_trip_case / "media"
     media.mkdir(parents=True)
@@ -111,7 +109,7 @@ def test_sign_media_path_security_and_hmac_round_trip(
     channel = _ch(bus, port=0)
     with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
         url = _sign_media_path(channel, image)
-        record_image_dimensions(image)
+        record_media_dimensions(image)
         assert _sign_media_path(channel, image) == f"{url}#nb-size=1x1"
     assert url is not None
     assert url.startswith("/api/media/")
@@ -123,11 +121,27 @@ def test_sign_media_path_security_and_hmac_round_trip(
     assert b64url_decode(payload).decode() == "a.png"
 
 
+def test_video_staging_keeps_rotated_display_size_on_replay(bus: MagicMock, tmp_path: Path) -> None:
+    def box(kind: bytes, payload: bytes) -> bytes:
+        return (len(payload) + 8).to_bytes(4, "big") + kind + payload
+
+    # A quarter-turn track matrix, followed by 16.16 fixed-point display dimensions.
+    matrix = struct.pack(">9i", 0, 65536, 0, -65536, 0, 0, 0, 0, 1 << 30)
+    track = box(b"tkhd", bytes(40) + matrix + struct.pack(">II", 640 << 16, 360 << 16))
+    path = tmp_path / "phone.mp4"
+    path.write_bytes(box(b"mdat", bytes(300000)) + box(b"moov", box(b"trak", track)))
+    channel = _ch(bus, workspace_path=tmp_path, port=0)
+    with patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(tmp_path / "media")):
+        first = channel.gateway.media.sign_or_stage_media_path(path)
+        assert first and first["url"].endswith("#nb-size=360x640")
+        with patch("os.open", side_effect=AssertionError("replay opened video")):
+            assert channel.gateway.media.sign_or_stage_media_path(path) == first
+
+
 def test_local_markdown_media_staging_rewriting_and_escape_guard(
     bus: MagicMock,
     tmp_path: Path,
 ) -> None:
-    # 1. Local image is staged once, rewritten with dimensions, and reused idempotently.
     case_img = tmp_path / "image"
     workspace = case_img / "workspace"
     workspace.mkdir(parents=True)
@@ -136,7 +150,7 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
     channel = _ch(bus, workspace_path=workspace, port=0)
     with (
         patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)),
-        patch("nanobot.webui.media_api.record_image_dimensions", wraps=record_image_dimensions) as record,
+        patch("nanobot.webui.media_api.record_media_dimensions", wraps=record_media_dimensions) as record,
     ):
         first = channel.gateway.media.rewrite_local_markdown_images(
             "The result:\n![Cloud Architecture Diagram](demo_arch.png)"
@@ -158,7 +172,6 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
         inline = channel.gateway.media.rewrite_local_markdown_images(f"![cat]({generated.as_posix()})")
     assert inline.startswith("![cat](/api/media/")
 
-    # 2. Modified local image gets a new immutable URL and stages a second file.
     case_mod = tmp_path / "modified"
     workspace = case_mod / "workspace"
     workspace.mkdir(parents=True)
@@ -174,7 +187,6 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
     assert second != first
     assert len(list((media / "websocket").iterdir())) == 2
 
-    # 3. Local video is staged and rewritten.
     case_vid = tmp_path / "video"
     workspace = case_vid / "workspace"
     workspace.mkdir(parents=True)
@@ -191,7 +203,6 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
     assert len(staged_videos) == 1
     assert staged_videos[0].read_bytes() == video_bytes
 
-    # 4. Workspace escape via .. is left unrewritten and nothing is staged.
     case_esc = tmp_path / "escape"
     workspace = case_esc / "workspace"
     workspace.mkdir(parents=True)
@@ -283,6 +294,21 @@ async def test_media_route_serves_signed_files_and_byte_ranges(
                 f"http://127.0.0.1:29920{mp4_url}",
                 headers={"Range": "bytes=-3"},
             )
+            full_resp = await _http_get(f"http://127.0.0.1:29920{mp4_url}")
+            etag = full_resp.headers.get("etag")
+            assert etag and etag.startswith('"') and etag.endswith('"')
+            cached = await _http_get(
+                f"http://127.0.0.1:29920{mp4_url}", headers={"If-None-Match": etag},
+            )
+            resumed = await _http_get(
+                f"http://127.0.0.1:29920{mp4_url}", headers={"Range": "bytes=6-", "If-Range": etag},
+            )
+            replacement = media / "new.mp4"
+            replacement.write_bytes(b"abcdefghij")
+            replacement.replace(mp4_target)
+            changed = await _http_get(
+                f"http://127.0.0.1:29920{mp4_url}", headers={"Range": "bytes=6-", "If-Range": etag},
+            )
             bad_range_resp = await _http_get(
                 f"http://127.0.0.1:29920{mp4_url}",
                 headers={"Range": "bytes=100-200"},
@@ -291,7 +317,6 @@ async def test_media_route_serves_signed_files_and_byte_ranges(
             await channel.stop()
             await server_task
 
-    # 1. Full signed PNG response with caching, range, and nosniff headers.
     assert png_resp.status_code == 200
     assert png_resp.content == _PNG_BYTES
     assert png_resp.headers["content-type"].startswith("image/png")
@@ -299,7 +324,12 @@ async def test_media_route_serves_signed_files_and_byte_ranges(
     assert png_resp.headers.get("accept-ranges") == "bytes"
     assert png_resp.headers.get("x-content-type-options") == "nosniff"
 
-    # 2. Explicit byte range on video returns 206 Partial Content.
+    assert range_resp.headers["etag"] == suffix_resp.headers["etag"] == etag
+    assert "immutable" in range_resp.headers["cache-control"]
+    assert cached.status_code == 304 and not cached.content
+    assert resumed.status_code == 206 and resumed.content == b"6789"
+    assert changed.status_code == 200 and changed.content == b"abcdefghij"
+    assert changed.headers["etag"] != etag
     assert range_resp.status_code == 206
     assert range_resp.content == b"2345"
     assert range_resp.headers["content-type"].startswith("video/mp4")
@@ -307,12 +337,10 @@ async def test_media_route_serves_signed_files_and_byte_ranges(
     assert range_resp.headers.get("content-range") == "bytes 2-5/10"
     assert range_resp.headers.get("content-length") == "4"
 
-    # 3. Suffix byte range returns trailing bytes.
     assert suffix_resp.status_code == 206
     assert suffix_resp.content == b"789"
     assert suffix_resp.headers.get("content-range") == "bytes 7-9/10"
 
-    # 4. Unsatisfiable byte range returns 416 with total length.
     assert bad_range_resp.status_code == 416
     assert bad_range_resp.headers.get("accept-ranges") == "bytes"
     assert bad_range_resp.headers.get("content-range") == "bytes */10"
@@ -331,7 +359,6 @@ async def test_media_route_rejects_bad_signature_traversal_and_missing_file(
 
     channel = _ch(bus, port=29921)
     with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
-        # 1. Forged signature signed with a different secret -> 401.
         good = _sign_media_path(channel, media / "f.png")
         assert good is not None
         _, payload = good[len("/api/media/"):].split("/", 1)
@@ -340,14 +367,12 @@ async def test_media_route_rejects_bad_signature_traversal_and_missing_file(
         ).digest()[:16]
         forged_url = f"/api/media/{b64url_encode(forged_mac)}/{payload}"
 
-        # 2. Validly-signed traversal payload -> 404 without leaking file content.
         trav_payload = b64url_encode(b"../secret.txt")
         trav_mac = hmac.new(
             channel.gateway.media.secret, trav_payload.encode("ascii"), hashlib.sha256
         ).digest()[:16]
         trav_url = f"/api/media/{b64url_encode(trav_mac)}/{trav_payload}"
 
-        # 3. Signed URL for deleted file -> 404.
         gone_url = _sign_media_path(channel, gone_target)
         assert gone_url is not None
         gone_target.unlink()
@@ -395,12 +420,10 @@ async def test_media_route_content_type_and_csp_hardening(
             await channel.stop()
             await server_task
 
-    # 1. Non-image HTML degrades to application/octet-stream with nosniff.
     assert html_resp.status_code == 200
     assert html_resp.headers["content-type"].startswith("application/octet-stream")
     assert html_resp.headers.get("x-content-type-options") == "nosniff"
 
-    # 2. SVG is served with nosniff and strict sandboxed CSP.
     assert svg_resp.status_code == 200
     assert svg_resp.headers["content-type"].startswith("image/svg+xml")
     assert svg_resp.headers.get("x-content-type-options") == "nosniff"

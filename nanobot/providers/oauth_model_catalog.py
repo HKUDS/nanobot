@@ -1,12 +1,6 @@
 from __future__ import annotations
 
 from nanobot.providers.oauth_catalog_cache import (
-    OAuthCatalogAuthRequiredError as OAuthCatalogAuthRequiredError,
-)
-from nanobot.providers.oauth_catalog_cache import (
-    OAuthModelCatalog as OAuthModelCatalog,
-)
-from nanobot.providers.oauth_catalog_cache import (
     OAuthModelCatalogSnapshot as OAuthModelCatalogSnapshot,
 )
 
@@ -17,7 +11,6 @@ def get_oauth_model_catalog(
     proxy: str | None = None,
     refresh: bool = False,
 ) -> OAuthModelCatalogSnapshot:
-    """Discover models through the owning provider module."""
     if provider_name == "openai_codex":
         from nanobot.providers.openai_codex_provider import get_openai_codex_model_catalog
 
@@ -34,7 +27,6 @@ def get_oauth_model_catalog(
 
 
 def invalidate_oauth_model_catalog(provider_name: str) -> None:
-    """Invalidate provider discovery after its OAuth identity changes."""
     if provider_name == "openai_codex":
         from nanobot.providers.openai_codex_provider import (
             invalidate_openai_codex_model_catalog,

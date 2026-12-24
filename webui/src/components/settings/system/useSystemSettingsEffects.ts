@@ -7,12 +7,15 @@ import {
   CLI_APPS_REFRESH_RETRY_MS,
 } from "@/components/settings/system/AppsSettings";
 import { catalogRequestErrorMessage } from "@/components/settings/system/catalog-request-error";
+import { registerAppsCatalogRetry } from "@/components/settings/system/systemSettingsHelpers";
 import type { SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
 import {
   fetchAutomations,
   fetchNanobotFeatures,
 } from "@/lib/api";
 import type { McpPresetInfo, RestartState, SettingsPayload } from "@/lib/types";
+import { AUTOMATIONS_POLL_MS, rememberAutomations, settingsRevisits } from "@/lib/settings-revisits";
+import { useClient } from "@/providers/ClientProvider";
 
 interface SystemSettingsEffectsOptions {
   latestSettings: RefObject<SettingsPayload>;
@@ -35,8 +38,13 @@ export function useSystemSettingsEffects({
   applyRestartState,
 }: SystemSettingsEffectsOptions) {
   const { t } = useTranslation();
+  const { client } = useClient();
   const {
     automationRevision,
+    mcpOAuthAbortRef,
+    mcpOAuthFlowRef,
+    mcpOAuthPollTimerRef,
+    mountedRef,
     setAutomations,
     setAutomationsError,
     setAutomationsLoading,
@@ -50,6 +58,28 @@ export function useSystemSettingsEffects({
     setNanobotFeaturesError,
     setNanobotFeaturesLoading,
   } = state;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      mcpOAuthFlowRef.current = null;
+      if (mcpOAuthPollTimerRef.current !== null) {
+        window.clearTimeout(mcpOAuthPollTimerRef.current);
+        mcpOAuthPollTimerRef.current = null;
+      }
+      mcpOAuthAbortRef.current?.abort();
+      mcpOAuthAbortRef.current = null;
+    };
+  }, [mcpOAuthAbortRef, mcpOAuthFlowRef, mcpOAuthPollTimerRef, mountedRef]);
+
+  useEffect(() => {
+    return registerAppsCatalogRetry(() => {
+      setCliAppsError(null);
+      setMcpError(null);
+      toolsCatalog.invalidate();
+    });
+  }, [setCliAppsError, setMcpError, toolsCatalog]);
 
   useEffect(() => {
     setCliAppsError(null);
@@ -192,53 +222,48 @@ export function useSystemSettingsEffects({
 
   const refreshAutomations = useCallback(
     async (showLoading = false) => {
+      if (!mountedRef.current) return;
+      const revision = automationRevision.current;
+      const visits = settingsRevisits(client);
+      const previous = visits.automations;
       if (showLoading) setAutomationsLoading(true);
       try {
-        const revision = automationRevision.current;
         const payload = await fetchAutomations(getToken());
-        if (automationRevision.current !== revision) return;
-        setAutomations(payload);
+        if (automationRevision.current !== revision || visits.automations !== previous) return;
+        setAutomations(rememberAutomations(client, payload));
         setAutomationsError(null);
       } catch (err) {
-        setAutomationsError((err as Error).message);
+        if (automationRevision.current === revision) setAutomationsError((err as Error).message);
       } finally {
-        if (showLoading) setAutomationsLoading(false);
+        if (showLoading && automationRevision.current === revision) setAutomationsLoading(false);
       }
     },
-    [automationRevision, getToken],
+    [automationRevision, client, getToken, mountedRef, setAutomations, setAutomationsError, setAutomationsLoading],
   );
 
   useEffect(() => {
     if (activeSection !== "automations" || !pageVisible) return;
-    let cancelled = false;
     let refreshing = false;
-    const refresh = async (showLoading = false) => {
-      if (cancelled || refreshing) return;
+    const refresh = (showLoading = false) => {
+      if (refreshing) return;
       refreshing = true;
-      if (showLoading) setAutomationsLoading(true);
-      try {
-        const revision = automationRevision.current;
-        const payload = await fetchAutomations(getToken());
-        if (cancelled || automationRevision.current !== revision) return;
-        setAutomations(payload);
-        setAutomationsError(null);
-      } catch (err) {
-        if (!cancelled) setAutomationsError((err as Error).message);
-      } finally {
-        refreshing = false;
-        if (!cancelled && showLoading) setAutomationsLoading(false);
-      }
+      void refreshAutomations(showLoading).finally(() => { refreshing = false; });
     };
-    void refresh(true);
-    const interval = window.setInterval(() => void refresh(false), 5000);
-    const refreshOnFocus = () => void refresh(false);
+    const last = settingsRevisits(client).automations;
+    if (last) {
+      setAutomations(last.data);
+      setAutomationsLoading(false);
+    }
+    if (!last || last.expires <= Date.now()) refresh(!last);
+    const interval = window.setInterval(refresh, AUTOMATIONS_POLL_MS);
+    const refreshOnFocus = () => refresh();
     window.addEventListener("focus", refreshOnFocus);
     return () => {
-      cancelled = true;
+      automationRevision.current++;
       window.clearInterval(interval);
       window.removeEventListener("focus", refreshOnFocus);
     };
-  }, [activeSection, automationRevision, getToken, pageVisible]);
+  }, [activeSection, automationRevision, client, pageVisible, refreshAutomations, setAutomations, setAutomationsLoading]);
 
   return { refreshAutomations };
 }

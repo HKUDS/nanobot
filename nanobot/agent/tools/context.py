@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.utils.llm_runtime import LLMRuntime
 
+BACKGROUND_CHECK_META = "_background_check"
+
 _CURRENT_REQUEST_CONTEXT: ContextVar["RequestContext | None"] = ContextVar(
     "nanobot_tool_request_context",
     default=None,
@@ -44,11 +46,10 @@ class RequestContext:
     workspace: Path | None = None
     attributes: dict[str, Any] = field(default_factory=dict)
     log_content: bool = True
-    # The host can consume completion messages after this request returns.
     can_receive_background_results: bool = True
     persist_session: bool = True
-    # Effective tool scope; injected inputs retain the active run's scope.
     workspace_scope: WorkspaceScope | None = None
+    inbox_empty: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
 
 
 @runtime_checkable
@@ -67,7 +68,6 @@ def reset_request_context(token: Token[RequestContext | None]) -> None:
 
 @contextmanager
 def request_context(ctx: RequestContext):
-    """Bind one immutable request snapshot and restore the previous value."""
     token = bind_request_context(ctx)
     try:
         yield ctx
@@ -80,7 +80,6 @@ def current_request_context() -> RequestContext | None:
 
 
 def tool_log_content_allowed() -> bool:
-    """Whether diagnostics may include content from the current tool request."""
     ctx = current_request_context()
     return ctx is None or ctx.log_content
 

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { hasInteractiveUpdateDialog, type UpdateMethod } from "@/lib/api";
+import { hasInteractiveUpdateDialog, type UpdateMethod } from "@/lib/endpoints/updates";
 
 export function UpdateNotice({ version, collapsed = false, placement = "sidebar", onOpen, onDismiss, onRequestUpdate, installationMethod }: {
   version: string;
@@ -14,7 +14,7 @@ export function UpdateNotice({ version, collapsed = false, placement = "sidebar"
   placement?: "sidebar" | "topbar";
   onOpen: () => void;
   onDismiss: () => void;
-  /** Opens the host's update confirmation, never installs from the entry itself. */
+  // Clicking the notice opens a confirmation dialog. It is not consent to install.
   onRequestUpdate?: () => void;
   installationMethod?: UpdateMethod | null;
 }) {

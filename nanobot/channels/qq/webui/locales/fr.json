@@ -26,6 +26,9 @@
           "markdown": "Markdown"
         }
       },
+      "streaming": {
+        "label": "Afficher progressivement les réponses privées en Markdown"
+      },
       "ackMessage": {
         "label": "Message de réception"
       },

@@ -1,4 +1,3 @@
-/* Match the solid dialog surface. Pele uses the border for lifelines and frames. */
 .mermaid-theme {
   --pele-bg: hsl(var(--background));
   --pele-fg: #242524;

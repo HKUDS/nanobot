@@ -4,8 +4,6 @@ CONSTANT Legacy
 VARIABLES identified, events, buffered, published, stopped, released
 vars == <<identified, events, buffered, published, stopped, released>>
 
-\* One successful ID resolution and an ordered pair of open/ready events.
-\* Close can interrupt either stream, including before either starts.
 Init == /\ identified = FALSE /\ stopped = FALSE /\ released = FALSE
         /\ events = <<>> /\ buffered = <<>> /\ published = <<>>
 

@@ -8,7 +8,6 @@ export class GatewayConnectionError extends Error {
   }
 }
 
-/** Resolve fresh short-lived credentials once the local gateway is reachable. */
 export async function fetchGatewayConnection(
   bootstrapUrl: string,
   bootstrapSecret: string,
@@ -57,7 +56,6 @@ export async function fetchGatewayConnection(
   }
 }
 
-/** Read gateway readiness without sending bootstrap or API credentials. */
 export async function fetchGatewayHealth(
   healthUrl: string,
   timeoutMs = 400,
@@ -86,7 +84,6 @@ export async function fetchGatewayHealth(
   }
 }
 
-/** Return only the authority users can act on, never credentials or an authenticated path. */
 export function connectionEndpoint(value: string | undefined): string {
   if (!value) return "local gateway"
   try {
@@ -96,7 +93,6 @@ export function connectionEndpoint(value: string | undefined): string {
   }
 }
 
-/** Reduce arbitrary fetch/WebSocket errors to a small set of credential-safe reasons. */
 export function sanitizeConnectionFailure(error: unknown): string {
   const signals: string[] = []
   const seen = new Set<unknown>()

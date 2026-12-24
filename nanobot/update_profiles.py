@@ -1,11 +1,3 @@
-"""Installation-scoped inventory of gateway profiles, not process-control authority.
-
-Receipts survive shutdown so a stopped profile's durable data is not forgotten by
-an update plan. Liveness is checked against the existing process identity, never a
-PID alone. This inventory cannot discover pre-receipt or other-account runtimes;
-the installation lease and an explicit process-owner handoff are still required.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -79,7 +71,6 @@ class ProfileReceipt(BaseModel):
     pid: int = Field(gt=0)
     process_identity: str | int | None
     active: bool
-    # Older receipts remain useful data inventory, but cannot prove launch intent.
     launch: ProfileLaunch | None = None
     stop_protocol: Literal[1] | None = None
     update_job_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
@@ -90,6 +81,9 @@ class ProfileReceipt(BaseModel):
         if not Path(value).is_absolute() or len(value) > 4096 or "\0" in value:
             raise ValueError("Profile paths must be bounded absolute paths")
         return value
+
+    def matches_file(self, path: Path) -> bool:
+        return path.stem == self.id == _profile_id(self.state_path)
 
     @property
     def health_identity(self) -> GatewayHealthIdentity:
@@ -102,8 +96,6 @@ class ProfileReceipt(BaseModel):
 
     @property
     def data_paths(self) -> tuple[Path, ...]:
-        # Preserve individual store paths: leases and backups must reject links,
-        # not resolve them into additional read/write authority.
         return profile_data_paths(home=Path(self.home), data_dir=Path(self.data_dir),
                                   config=Path(self.config), workspace=Path(self.workspace))
 
@@ -140,8 +132,6 @@ def _observe(receipt: ProfileReceipt) -> Literal["running", "stopped", "unconfir
         if match == "unknown":
             return "unconfirmed"
         if match == "match":
-            # The profile may now be used by a different installation. Its old
-            # inactive receipt does not grant a right to back up/restore live data.
             if claim.pid != receipt.pid:
                 return "unconfirmed"
             if receipt.process_identity is None:
@@ -154,7 +144,7 @@ def _observe(receipt: ProfileReceipt) -> Literal["running", "stopped", "unconfir
         match = (runtime.process_identity_match(receipt.process_identity, receipt.pid)
                  if receipt.process_identity is not None else "unknown")
         if match != "mismatch":
-            return "unconfirmed"  # Live process, but its runtime claim disappeared.
+            return "unconfirmed"
     return "stopped"
 
 
@@ -174,7 +164,6 @@ def record_gateway_profile(instance: GatewayInstance, runtime: GatewayRuntime, *
                            verbose: bool = False,
                            grant: DataStartupGrant | None = None,
                            cooperative_stop: bool = False) -> Generator[ProfileReceipt]:
-    """Record an already-claimed gateway and retain its profile after shutdown."""
     state_path = str(instance.paths.state_path.resolve())
     directory = installation_state_dir() / "profiles"
     ensure_lock_directory(directory)
@@ -207,13 +196,10 @@ def record_gateway_profile(instance: GatewayInstance, runtime: GatewayRuntime, *
             yield receipt
         finally:
             with FileLock(str(directory / "profiles.lock"), timeout=5):
-                # Persist the inactive receipt before releasing the data leases.
-                # A receipt alone does not prove every external writer has stopped.
                 _save(directory, receipt.model_copy(update={"active": False}))
 
 
 def inspect_profiles(environment: str) -> list[ObservedProfile]:
-    """Read known profiles without writing their runtime files or contacting hosts."""
     directory = installation_state_dir(environment) / "profiles"
     if not directory.exists():
         return []
@@ -223,24 +209,19 @@ def inspect_profiles(environment: str) -> list[ObservedProfile]:
             if len(profiles) >= 1024 or path.is_symlink() or path.stat().st_size > 32 * 1024:
                 raise ValueError("Invalid installation profile inventory")
             receipt = ProfileReceipt.model_validate_json(read_atomic_bytes(path))
-            if (receipt.environment != str(Path(environment).resolve()) or
-                receipt.id != path.stem or receipt.id != _profile_id(receipt.state_path)):
+            if receipt.environment != str(Path(environment).resolve()) or not receipt.matches_file(path):
                 raise ValueError("Profile receipt belongs to a different installation or instance")
             profiles.append(ObservedProfile(receipt=receipt, state=_observe(receipt)))
     return profiles
 
 
 def validate_profiles(expected: list[ObservedProfile], environment: str) -> None:
-    """Before confirming a plan, reject a newly started/reconfigured profile."""
     if inspect_profiles(environment) != expected:
         raise ValueError("Gateway profiles changed since this plan; check again before confirming")
 
 
 def require_stopped_profiles(expected: list[ObservedProfile], environment: str) -> None:
-    """Allow the reviewed gateways to exit, not a replacement or an unknown owner."""
     current = inspect_profiles(environment)
-    # A graceful exit only changes `active`; a restart/reconfiguration creates a
-    # new run_id and needs a new plan even if the file paths are unchanged.
     before = [item.receipt.model_dump(exclude={"active"}) for item in expected]
     after = [item.receipt.model_dump(exclude={"active"}) for item in current]
     if before != after:
@@ -251,7 +232,6 @@ def require_stopped_profiles(expected: list[ObservedProfile], environment: str) 
 
 def validate_restart_identity(previous: ProfileReceipt, current: ProfileReceipt, *,
                               version: str, job_id: str | None = None) -> None:
-    """Validate a new claim without mistaking it for running/healthy evidence."""
     if previous.launch is None:
         raise ValueError("The original gateway launch identity is unknown")
     changing = {"run_id", "pid", "process_identity", "version", "active", "update_job_id", "stop_protocol"}
@@ -263,11 +243,6 @@ def validate_restart_identity(previous: ProfileReceipt, current: ProfileReceipt,
 
 def verify_restarted_profile(previous: ProfileReceipt, *, version: str,
                              job_id: str | None = None, maintenance: bool | None = None) -> ProfileReceipt:
-    """Verify a fresh run of the reviewed local profile; never start/stop it.
-
-    Call under the update owner's lifecycle/maintenance handoff. A receipt or an
-    HTTP 200 alone is insufficient, and this does not grant restart authority.
-    """
     observed = next((item for item in inspect_profiles(previous.environment)
                      if item.receipt.id == previous.id), None)
     if observed is None or observed.state != "running":
@@ -277,7 +252,6 @@ def verify_restarted_profile(previous: ProfileReceipt, *, version: str,
     runtime = GatewayRuntime(paths=current.runtime_paths)
     if not runtime.verify_ready(current.health_identity, maintenance=maintenance):
         raise ValueError("Gateway readiness did not confirm the updated instance, run and version")
-    # Re-read the receipt as well: a new claim can precede its new receipt.
     final = next((item for item in inspect_profiles(previous.environment)
                   if item.receipt.id == previous.id), None)
     if final != observed:

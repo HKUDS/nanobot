@@ -71,7 +71,6 @@ class LinearConfig(Base):
 
 
 def validate_public_base_url(value: str) -> str:
-    """Require the externally reachable HTTPS origin Linear expects."""
     raw = value.strip()
     parsed = urlparse(raw)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
@@ -79,7 +78,7 @@ def validate_public_base_url(value: str) -> str:
     if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
         raise ValueError("publicBaseUrl must not include a path, query, or fragment")
     try:
-        parsed.port
+        _ = parsed.port
     except ValueError as exc:
         raise ValueError("publicBaseUrl contains an invalid port") from exc
     if parsed.netloc.endswith(":") or any(character.isspace() for character in parsed.netloc):

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
@@ -23,7 +23,6 @@ export function LatestActivityWheel({ row, visible }: { row: ReactElement; visib
       setFrame({ previous: previous.row, key: row.key, duration: time - previous.time < 280 ? FAST : SLOW });
       last.current = { row, time };
     } else {
-      // A tool's status or label can change without advancing the wheel.
       last.current = { ...previous, row };
     }
   }, [canRoll, row]);
@@ -36,7 +35,7 @@ export function LatestActivityWheel({ row, visible }: { row: ReactElement; visib
       data-testid="latest-activity-wheel"
       className="relative h-6 min-w-0 overflow-hidden pe-1 [mask-image:linear-gradient(transparent,black_10%,black_90%,transparent)] [&_[data-activity-marker]]:self-center"
     >
-      {canRoll ? <motion.div
+      {canRoll ? <m.div
         key={frame.key}
         initial={outgoing ? { y: "100%" } : false}
         animate={{ y: 0 }}
@@ -47,7 +46,7 @@ export function LatestActivityWheel({ row, visible }: { row: ReactElement; visib
       >
         {outgoing ? <div className={`absolute inset-x-0 bottom-full ${rowClass}`}>{outgoing}</div> : null}
         <div className={rowClass}>{row}</div>
-      </motion.div> : <div className={rowClass}>{row}</div>}
+      </m.div> : <div className={rowClass}>{row}</div>}
     </div>
   );
 }

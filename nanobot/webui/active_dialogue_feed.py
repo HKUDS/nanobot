@@ -1,5 +1,3 @@
-"""Gateway-local panel order and visit hints. Session history remains authoritative."""
-
 from __future__ import annotations
 
 import asyncio
@@ -67,7 +65,7 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
     now = time.time_ns() // 1_000_000
     rows: list[PanelRow] = []
     accepted = False
-    for session in reversed(stored):  # Oldest first when bootstrapping previously unseen activity.
+    for session in reversed(stored):
         key, metadata = session["key"], session["metadata"]
         chat_id = _panel_chat_id(key)
         if (chat_id is None or metadata.get(WEBUI_PRESET_DRAFT_KEY)
@@ -81,7 +79,6 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
         row.running = latest_live_websocket_turn(chat_id) is not None
         recovery = recovery_state_from_metadata(metadata) if webui_chat_id(key) is not None else None
         row.recovery = recovery is not None and recovery["status"] in ("awaiting_user", "failed")
-        # A restored slot has no cached runtime facts: resolve those before applying a new visit.
         keep_slot = row.live(now) if cold else old is not None and old.live(now)
         if key == target:
             accepted = True
@@ -149,7 +146,6 @@ class ActiveDialogueFeed:
 
     async def _refresh(self, keys: Sequence[str] | None, *, requester: ServerConnection | None = None,
                        hints: dict[str, bool] | None = None) -> bool:
-        """Join panel hints to current public sessions; a visit only reads panel keys plus the visited key."""
         sessions = self._sessions
         assert sessions is not None
         async with self._lock:
@@ -159,7 +155,6 @@ class ActiveDialogueFeed:
             if cold:
                 self._sequence = max((r.sequence for r in previous), default=0)
             target = keys[0] if hints and keys else None
-            # The first subscriber discovers recent sessions; peers join the existing panel.
             lookup = None if keys is None and not self._subscribers else list(slots.keys() | set(keys or ()))
             await ensure_webui_archives_imported(sessions.state)
             rows, accepted = await sessions.state.query_metadata(
@@ -169,7 +164,6 @@ class ActiveDialogueFeed:
             )
             if rows:
                 self._sequence = max(self._sequence, max(row.sequence for row in rows))
-            # Serialize only panel-owned fields. Running, recovery and interaction time are projections.
             recipients: set[ServerConnection] = set()
             if rows != previous:
                 saved = _SLOTS.dump_json(rows)

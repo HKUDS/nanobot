@@ -45,8 +45,22 @@ def _ch(bus: Any, port: int, **kw: Any) -> WebSocketChannel:
 @pytest.fixture()
 def bus() -> MagicMock:
     b = MagicMock()
-    b.publish_inbound = AsyncMock()
+    published: asyncio.Queue[Any] = asyncio.Queue()
+
+    async def _publish(msg: Any) -> None:
+        published.put_nowait(msg)
+
+    b.publish_inbound = AsyncMock(side_effect=_publish)
+    b._published = published
     return b
+
+
+async def _wait_inbound(bus: MagicMock, count: int = 1) -> list[Any]:
+    items = []
+    async with asyncio.timeout(3):
+        for _ in range(count):
+            items.append(await bus._published.get())
+    return items
 
 
 @pytest.mark.asyncio
@@ -54,7 +68,6 @@ async def test_handshake_inbound_payloads_and_ordering(bus: MagicMock) -> None:
     ch = _ch(bus, 29901)
     t = asyncio.create_task(ch.start())
     try:
-        # Ready event fields & anonymous client id & unique chat ids
         async with WsTestClient("ws://127.0.0.1:29901/", client_id="c1") as c1:
             r1 = await c1.recv_ready()
             assert r1.event == "ready"
@@ -66,44 +79,38 @@ async def test_handshake_inbound_payloads_and_ordering(bus: MagicMock) -> None:
                 assert r_anon.client_id.startswith("anon-")
                 assert r_anon.chat_id != r1.chat_id
 
-        # Plain text, JSON content/text/message fields, empty ignored, invalid JSON as plain text, ordering
         async with WsTestClient("ws://127.0.0.1:29901/", client_id="p") as c:
             await c.recv_ready()
 
             await c.send_text("hello world")
-            await asyncio.sleep(0.1)
-            inbound = bus.publish_inbound.call_args[0][0]
+            (inbound,) = await _wait_inbound(bus)
             assert inbound.content == "hello world"
             assert inbound.sender_id == "p"
 
             await c.send_json({"content": "structured"})
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].content == "structured"
+            assert (await _wait_inbound(bus))[0].content == "structured"
 
             await c.send_json({"text": "via text"})
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].content == "via text"
+            assert (await _wait_inbound(bus))[0].content == "via text"
 
             await c.send_json({"message": "via message"})
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].content == "via message"
+            assert (await _wait_inbound(bus))[0].content == "via message"
 
             await c.send_text("{broken json")
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].content == "{broken json"
+            assert (await _wait_inbound(bus))[0].content == "{broken json"
 
             bus.publish_inbound.reset_mock()
             await c.send_text("   ")
             await c.send_json({})
-            await asyncio.sleep(0.1)
-            bus.publish_inbound.assert_not_awaited()
+            await c.send_text("sentinel-after-empty")
+            assert (await _wait_inbound(bus))[0].content == "sentinel-after-empty"
+            assert bus.publish_inbound.await_count == 1
 
             bus.publish_inbound.reset_mock()
             for i in range(5):
                 await c.send_text(f"msg-{i}")
-            await asyncio.sleep(0.2)
-            contents = [call[0][0].content for call in bus.publish_inbound.call_args_list]
-            assert contents == [f"msg-{i}" for i in range(5)]
+            msgs = await _wait_inbound(bus, 5)
+            assert [m.content for m in msgs] == [f"msg-{i}" for i in range(5)]
     finally:
         await ch.stop()
         await t
@@ -114,7 +121,6 @@ async def test_outbound_messages_tool_hints_media_sessions_and_cleanup(bus: Magi
     ch = _ch(bus, 29909)
     t = asyncio.create_task(ch.start())
     try:
-        # Basic message, tool hints, progress events, media/reply
         async with WsTestClient("ws://127.0.0.1:29909/", client_id="h") as c:
             ready = await c.recv_ready()
 
@@ -175,7 +181,6 @@ async def test_outbound_messages_tool_hints_media_sessions_and_cleanup(bus: Magi
             assert media_msg.media == ["/tmp/a.png"]
             assert media_msg.reply_to == "m1"
 
-        # Independent sessions receive isolated messages
         async with WsTestClient("ws://127.0.0.1:29909/", client_id="u1") as c1:
             async with WsTestClient("ws://127.0.0.1:29909/", client_id="u2") as c2:
                 r1, r2 = await c1.recv_ready(), await c2.recv_ready()
@@ -184,10 +189,11 @@ async def test_outbound_messages_tool_hints_media_sessions_and_cleanup(bus: Magi
                 await ch.send(OutboundMessage(channel="websocket", chat_id=r2.chat_id, content="for-u2"))
                 assert (await c2.recv_message()).text == "for-u2"
 
-        # Disconnected client cleanup
         async with WsTestClient("ws://127.0.0.1:29909/", client_id="tmp") as c_tmp:
             orphan_chat_id = (await c_tmp.recv_ready()).chat_id
-        await asyncio.sleep(0.1)
+        async with asyncio.timeout(2):
+            while orphan_chat_id in ch._subs:
+                await asyncio.sleep(0.005)
         await ch.send(OutboundMessage(channel="websocket", chat_id=orphan_chat_id, content="orphan"))
         assert orphan_chat_id not in ch._subs
     finally:
@@ -200,7 +206,6 @@ async def test_streaming_deltas_interleaved_and_shared_session_projection(bus: M
     ch = _ch(bus, 29911, streaming=True)
     t = asyncio.create_task(ch.start())
     try:
-        # Streaming deltas and end
         async with WsTestClient("ws://127.0.0.1:29911/", client_id="s") as c:
             cid = (await c.recv_ready()).chat_id
             for part in ("Hello", " ", "world", "!"):
@@ -212,7 +217,6 @@ async def test_streaming_deltas_interleaved_and_shared_session_projection(bus: M
             assert "".join(d.text for d in deltas) == "Hello world!"
             assert len([m for m in msgs if m.event == "stream_end"]) == 1
 
-            # Interleaved streams
             await ch.send_delta(cid, "A1", stream_id="sa")
             await ch.send_delta(cid, "B1", stream_id="sb")
             await ch.send_delta(cid, "A2", stream_id="sa")
@@ -229,7 +233,6 @@ async def test_streaming_deltas_interleaved_and_shared_session_projection(bus: M
         await ch.stop()
         await t
 
-    # Same session projects one turn to both attached clients
     ch_shared = _ch(bus, 29925)
     t_shared = asyncio.create_task(ch_shared.start())
     try:
@@ -278,7 +281,6 @@ async def test_streaming_deltas_interleaved_and_shared_session_projection(bus: M
 
 @pytest.mark.asyncio
 async def test_token_authentication_and_issue_flow(bus: MagicMock) -> None:
-    # Static token accepted and rejected
     ch_static = _ch(bus, 29915, token="secret")
     t_static = asyncio.create_task(ch_static.start())
     try:
@@ -293,7 +295,6 @@ async def test_token_authentication_and_issue_flow(bus: MagicMock) -> None:
         await ch_static.stop()
         await t_static
 
-    # One-time token issue flow
     ch_issue = _ch(
         bus, 29917, path="/ws",
         tokenIssuePath="/auth/token", tokenIssueSecret="s",
@@ -357,25 +358,20 @@ async def test_large_unicode_and_rapid_fire_throughput(bus: MagicMock) -> None:
         async with WsTestClient("ws://127.0.0.1:29921/", client_id="perf") as c:
             ready = await c.recv_ready()
 
-            # Large 100KB message
             big = "x" * 100_000
             await c.send_text(big)
-            await asyncio.sleep(0.2)
-            assert bus.publish_inbound.call_args[0][0].content == big
+            assert (await _wait_inbound(bus))[0].content == big
 
-            # Unicode roundtrip
             text = "你好世界 🌍 日本語テスト"
             await c.send_text(text)
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].content == text
+            assert (await _wait_inbound(bus))[0].content == text
             await ch.send(OutboundMessage(channel="websocket", chat_id=ready.chat_id, content=text))
             assert (await c.recv_message()).text == text
 
-            # Rapid-fire 50 inbound + 50 outbound
             bus.publish_inbound.reset_mock()
             for i in range(50):
                 await c.send_text(f"in-{i}")
-            await asyncio.sleep(0.5)
+            await _wait_inbound(bus, 50)
             assert bus.publish_inbound.await_count == 50
             for i in range(50):
                 await ch.send(OutboundMessage(

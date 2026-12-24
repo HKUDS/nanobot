@@ -1,5 +1,5 @@
 import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import "./workspace-controls.css";
@@ -38,8 +38,9 @@ import type { WorkspaceScopePayload, ProjectDirectory, WorkspaceDirectoriesPaylo
 import { createWorkspaceDirectoryCache } from "@/lib/workspace-directory-cache";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
-import { isAbsoluteWorkspacePath, projectNameFromPath, sameWorkspacePath, scopeWithAccessMode, windowsDriveRoot, workspaceBreadcrumbs, workspacePathCompletionQuery, workspaceDirectoryPrefix, selectedProjectScope, type BrowseWorkspaceDirectories } from "@/lib/workspace";
+import { isAbsoluteWorkspacePath, projectNameFromPath, sameWorkspacePath, scopeWithAccessMode, windowsDriveRoot, workspaceBreadcrumbs, workspacePathCompletionQuery, workspaceDirectoryPrefix, type BrowseWorkspaceDirectories } from "@/lib/workspace";
 
 function WorkspaceFavoriteButton({ path, pinned, busy, onToggle }: {
   path: string; pinned: boolean; busy: boolean; onToggle: () => void;
@@ -56,7 +57,7 @@ function WorkspaceFavoriteButton({ path, pinned, busy, onToggle }: {
         onClick={() => { interacted.current = true; onToggle(); }}
         className="workspace-picker-favorite touch-target absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-control text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.055] hover:text-foreground motion-safe:active:scale-90 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none">
         {motionAllowed ? (
-          <motion.span
+          <m.span
             key={pinned ? "pinned" : "unpinned"}
             initial={interacted.current ? { scale: pinned ? 0.65 : 0.85 } : false}
             animate={{ scale: 1 }}
@@ -64,7 +65,7 @@ function WorkspaceFavoriteButton({ path, pinned, busy, onToggle }: {
             className="inline-flex items-center justify-center"
           >
             {icon}
-          </motion.span>
+          </m.span>
         ) : icon}
       </button>
     </HoverHint>
@@ -74,7 +75,6 @@ function WorkspaceFavoriteButton({ path, pinned, busy, onToggle }: {
 type PickerOption = ProjectDirectory & { kind: "directory" | "drive" | "manual" };
 type PickerColumn = { path: string; parent: string | null; options: PickerOption[]; selectedPath: string | null; hidden: boolean };
 type PickerAncestor = Pick<PickerColumn, "path" | "parent" | "selectedPath">;
-// A null path is the drive overview: navigable in history, never a project directory.
 type PickerVisit = { path: string | null; ancestors: PickerAncestor[]; filter: string; scrollLeft: number | null; scrollTops: number[] };
 type PickerHistory = { visits: PickerVisit[]; index: number; previous: PickerVisit | null; revision: number };
 
@@ -112,8 +112,6 @@ function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialS
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    // Measure the available slot so rounding the viewport cannot feed back into
-    // its own measurement. Whole rows fit at both edges when scrolling settles.
     const slot = viewport.parentElement!;
     const ruler = rulerRef.current!;
     let height = DIRECTORY_ROW_REM * 16;
@@ -146,11 +144,11 @@ function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialS
   }, [activeIndex, visibleRows, options, rowHeight, initialScrollTop, visitRevision]);
   const start = Math.max(0, firstRow - DIRECTORY_OVERSCAN);
   const end = Math.min(options.length, firstRow + visibleRows + DIRECTORY_OVERSCAN);
-  // Proximity snapping allows jumps to rows before their virtual DOM mounts.
   return (
     <div className="flex h-full min-h-0 min-w-0 shrink-0 flex-col justify-center" style={style}>
     <span ref={rulerRef} aria-hidden="true" className="invisible absolute w-0" style={{ height: `${DIRECTORY_ROW_REM}rem` }} />
     <div {...props} ref={viewportRef} aria-busy={loading} className={cn("snap-y snap-proximity", className)} style={{ height: options.length ? visibleRows * rowHeight : "100%" }} onScroll={event => setFirstRow(Math.floor(event.currentTarget.scrollTop / rowHeight))}>
+      <Scrollbar compact />
       <SidebarSelectionHighlight role="presentation" className="relative" style={{ height: options.length * rowHeight }}
         scope="workspace-directory" activeId={activeIndex === null ? selectedPath : options[activeIndex]?.path ?? null}
         targetSelector={activeIndex === null ? '[aria-selected="true"]' : '[data-keyboard-active]'}>
@@ -195,22 +193,56 @@ function WorkspacePickerPath({ path }: { path: string }) {
   );
 }
 
-export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls, error, onLoadProjects, onResolveProject, onFavoriteProject, onBrowseDirectories, layoutAnchor, hostOnline, onChange }: {
+type DirectoryPickerProps = {
   layoutAnchor?: HTMLElement | null;
   hostOnline?: boolean;
   disabled?: boolean;
-  scope: WorkspaceScopePayload | null;
-  defaultScope: WorkspaceScopePayload | null;
-  controls: WorkspacesPayload["controls"] | null;
   error?: string | null;
   onResolveProject?: (path: string) => Promise<ProjectDirectory>;
   onLoadProjects?: () => Promise<WorkspacesPayload>;
   onFavoriteProject?: (path: string, pinned: boolean) => Promise<ProjectDirectory[]>;
   onBrowseDirectories?: BrowseWorkspaceDirectories;
+};
+
+export function WorkspaceProjectPicker({ scope, defaultScope, controls, onChange, onOpenChange, ...picker }: DirectoryPickerProps & {
+  scope: WorkspaceScopePayload | null;
+  defaultScope: WorkspaceScopePayload | null;
+  controls: WorkspacesPayload["controls"] | null;
+  onOpenChange?: (open: boolean) => void;
   onChange?: (scope: WorkspaceScopePayload) => void;
 }) {
-  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const changeOpen = useCallback((next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  }, [onOpenChange]);
+  if (!defaultScope || !onChange || controls?.can_change_project === false) return null;
+  const base = scope ?? defaultScope;
+  const projectLabel = base.project_name || projectNameFromPath(base.project_path);
+  return (
+    <DirectoryPicker {...picker} initialPath={base.project_path} defaultPath={defaultScope.project_path}
+      open={open} onOpenChange={changeOpen} projectLabel={projectLabel}
+      onBrowseDirectories={controls?.can_browse_directories ? picker.onBrowseDirectories : undefined}
+      onResolveProject={controls?.can_resolve_project ? picker.onResolveProject : undefined}
+      onChoose={(path, name) => onChange({ ...base, project_path: path, project_name: name || projectNameFromPath(path) })} />
+  );
+}
+
+export function DirectoryPicker({
+  initialPath, defaultPath, projectLabel, disabled, error, onLoadProjects,
+  open, onOpenChange: changeOpen, onCloseAutoFocus,
+  onResolveProject, onFavoriteProject, onBrowseDirectories, layoutAnchor, hostOnline, onChoose,
+}: DirectoryPickerProps & {
+  initialPath: string;
+  defaultPath?: string;
+  projectLabel?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+  onChoose: (path: string, name?: string) => void;
+}) {
+  const { t } = useTranslation();
+  const label = t("workspace.picker.switchDirectory");
   const [pathDraft, setPathDraft] = useState("");
   const [editingPath, setEditingPath] = useState(false);
   const [pathFocused, setPathFocused] = useState(false);
@@ -218,7 +250,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
   const [showLocations, setShowLocations] = useState(false);
   const [hoveredLocation, setHoveredLocation] = useState<string | null>(null);
   const [history, setHistory] = useState<PickerHistory>(() => ({
-    visits: [directoryVisit(scope?.project_path ?? defaultScope?.project_path ?? "")], index: 0, previous: null, revision: 0,
+    visits: [directoryVisit(initialPath)], index: 0, previous: null, revision: 0,
   }));
   const currentVisit = history.visits[history.index];
   const basePath = currentVisit.path ?? "";
@@ -242,7 +274,6 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
   const breadcrumbRef = useRef<HTMLElement | null>(null);
   const attachBreadcrumb = useCallback((element: HTMLElement | null) => {
     breadcrumbRef.current = element;
-    // Dialog portals mount after the parent's layout effect on first open.
     if (element) {
       window.requestAnimationFrame(() => {
         if (!element.isConnected) return;
@@ -269,11 +300,8 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
   const confirmRef = useRef<HTMLButtonElement>(null);
   const optionsId = useId();
   const errorId = useId();
-  const currentProjectScope = selectedProjectScope(scope, defaultScope);
-  const displayedScope = scope ?? defaultScope;
-  const projectLabel = displayedScope ? displayedScope.project_name || projectNameFromPath(displayedScope.project_path) : "";
-  const visible = !!defaultScope && !!onChange && controls?.can_change_project !== false;
-  const canBrowse = controls?.can_browse_directories === true && !!onBrowseDirectories;
+  const canBrowse = !!onBrowseDirectories;
+  const customPath = defaultPath && !sameWorkspacePath(initialPath, defaultPath) ? initialPath : "";
   const directoryCache = useMemo(() => onBrowseDirectories ? createWorkspaceDirectoryCache(onBrowseDirectories) : null, [onBrowseDirectories]);
   const previousColumns = useMemo<PickerColumn[]>(() => currentVisit.ancestors.map(ancestor => {
     const listing = directoryCache?.peek(ancestor.path, "", showHidden, true)
@@ -298,8 +326,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
     if (!open) return;
     setActiveColumn(0);
     setHighlightActive(false);
-    const initialPath = scope?.project_path ?? defaultScope?.project_path ?? "";
-    setPathDraft(canBrowse ? workspaceDirectoryPrefix(initialPath) : currentProjectScope?.project_path ?? "");
+    setPathDraft(canBrowse ? workspaceDirectoryPrefix(initialPath) : customPath);
     setHistory(current => ({ visits: [directoryVisit(initialPath)], index: 0, previous: null, revision: current.revision + 1 }));
     setEditingPath(false);
     setShowLocations(false);
@@ -307,7 +334,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
     setDirectory(null);
     setActiveIndex(0);
     setPathError(null);
-  }, [scope?.project_path, defaultScope?.project_path, open, canBrowse]);
+  }, [initialPath, customPath, open, canBrowse]);
 
   useEffect(() => {
     if (!open || !onLoadProjects) return;
@@ -340,12 +367,12 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
     return () => { active = false; window.clearTimeout(timer); };
   }, [open, canBrowse, directoryCache, requestedPath, folderQuery, filterPending, showHidden, revision, absoluteDraft, pathDraft, editingPath]);
 
-  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+  useEffect(() => { if (disabled) changeOpen(false); }, [changeOpen, disabled]);
   useEffect(() => {
-    if (!error || !visible || disabled) return;
+    if (!error || disabled) return;
     const frame = window.requestAnimationFrame(() => triggerRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
-  }, [disabled, error, visible]);
+  }, [disabled, error]);
   useEffect(() => {
     if (!open || pickingFolder) return;
     const frame = window.requestAnimationFrame(() => {
@@ -432,7 +459,6 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
     window.requestAnimationFrame(() => columnsRef.current?.querySelector<HTMLElement>("[data-current-directory]")?.focus());
   }
   function captureVisit(): PickerVisit {
-    // A draft preview is not a committed navigation visit.
     if (previewingPath) return currentVisit;
     const viewport = columnsRef.current;
     const scrollTops = [...currentVisit.scrollTops];
@@ -479,18 +505,16 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
   }
 
   const applyProjectPath = useCallback((path: string, name?: string) => {
-    const base = scope ?? defaultScope;
     const trimmed = path.trim();
-    if (!base || !onChange) return;
     if (!trimmed || !isAbsoluteWorkspacePath(trimmed)) { setPathError(t("workspace.dialog.absolutePathRequired")); return; }
-    onChange({ ...base, project_path: trimmed, project_name: name || projectNameFromPath(trimmed) });
+    onChoose(trimmed, name);
     setPathError(null);
-    setOpen(false);
-  }, [defaultScope, onChange, scope, t]);
+    changeOpen(false);
+  }, [changeOpen, onChoose, t]);
 
   const chooseProject = useCallback(async (path: string, name?: string) => {
     const session = pickerSession.current;
-    if (controls?.can_resolve_project !== true || !onResolveProject) { applyProjectPath(path, name); return; }
+    if (!onResolveProject) { applyProjectPath(path, name); return; }
     setPickingFolder(true); setPathError(null);
     try {
       const project = await onResolveProject(path);
@@ -498,7 +522,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
     } catch (err) {
       if (session === pickerSession.current) setPathError((err as Error).message);
     } finally { setPickingFolder(false); }
-  }, [applyProjectPath, controls?.can_resolve_project, onResolveProject]);
+  }, [applyProjectPath, onResolveProject]);
 
   const confirmedFavorites = catalog?.favorite_projects ?? [];
   const favorites = !pendingFavorite || pendingFavorite.session !== pickerSession.current ? confirmedFavorites
@@ -526,8 +550,8 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
 
   const recentProjects = [
     ...(catalog?.recent_projects ?? []),
-    ...(defaultScope ? [{ name: projectNameFromPath(defaultScope.project_path), path: defaultScope.project_path }] : []),
-    ...(currentProjectScope ? [{ name: projectLabel, path: currentProjectScope.project_path }] : []),
+    ...(defaultPath ? [{ name: projectNameFromPath(defaultPath), path: defaultPath }] : []),
+    ...(customPath && projectLabel ? [{ name: projectLabel, path: customPath }] : []),
   ].filter((project, index, all) => all.findIndex(item => sameWorkspacePath(item.path, project.path)) === index && !isFavorite(project.path));
   const locations = catalog?.locations;
   const currentPath = editingPath ? basePath : directory?.path ?? basePath;
@@ -552,7 +576,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
   const browsedSelectionPath = atComputer || directoryError || directory?.partial ? null : directory?.path ?? basePath;
   const selectionPath = canBrowse
     ? editingPath ? resolvedDraftPath : browsedSelectionPath
-    : (pathDraft.trim() ? absoluteDraft ? pathDraft.trim() : null : scope?.project_path ?? defaultScope?.project_path);
+    : (pathDraft.trim() ? absoluteDraft ? pathDraft.trim() : null : initialPath);
   const displayedError = pathError ?? error ?? directoryError;
   let savedSelectionJoin: "top" | "bottom" | null = null;
   for (const projects of [favorites, recentProjects]) {
@@ -645,32 +669,35 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
     {!atComputer && <IconSearchField inputRef={filterInput} {...filter.inputProps} placeholder={t("workspace.picker.filter")} value={filterQuery} disabled={pickingFolder || editingPath || compact && showLocations} onChange={event => { setFilterQuery(event.target.value); setActiveIndex(0); setActiveColumn(currentColumnIndex); setHighlightActive(false); }} onClear={() => { setFilterQuery(""); setActiveIndex(0); setActiveColumn(currentColumnIndex); setHighlightActive(false); filterInput.current?.focus(); }} className={cn("rounded-[var(--picker-field-radius)] border-transparent bg-background/80 text-[16px] leading-5 shadow-none sm:h-9 sm:text-[13px]", compact && "h-10")} />}
   </div>;
 
-  if (!visible || !defaultScope || !onChange) return null;
   return (
     <div className="inline-flex min-w-0 max-w-[17.5rem] shrink items-center">
-      <Dialog open={open} onOpenChange={setOpen}>
-        <HoverHint content={`${t("workspace.picker.switchDirectory")}\n${displayedScope?.project_path ?? ""}`}>
-          <DialogTrigger asChild>
-            <button ref={triggerRef} {...escapeFocus.triggerProps} onClick={event => { openedWithKeyboard.current = event.detail === 0; }} onPointerDown={() => setKeyboardInteraction(false)} onKeyDown={() => setKeyboardInteraction(true)} type="button" disabled={disabled} aria-label={t("workspace.picker.switchDirectory")} className="thread-composer-workspace touch-target inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 text-[12px] font-medium text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-55">
+      <Dialog open={open} onOpenChange={changeOpen}>
+        {projectLabel && <HoverHint content={`${label}\n${initialPath}`}>
+          <DialogTrigger asChild ref={triggerRef} {...escapeFocus.triggerProps}
+            onClick={event => { openedWithKeyboard.current = event.detail === 0; }}
+            onPointerDown={() => setKeyboardInteraction(false)} onKeyDown={() => setKeyboardInteraction(true)}>
+            <button type="button" disabled={disabled} aria-label={label} className="thread-composer-workspace touch-target inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 text-[12px] font-medium text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-55">
               <WorkspaceIcon className="h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 truncate">{projectLabel}</span>
               <ChevronDown className="h-3 w-3 shrink-0" aria-hidden />
             </button>
           </DialogTrigger>
-        </HoverHint>
+        </HoverHint>}
         <DialogContent showCloseButton={false} layoutAnchor={layoutAnchor} centerInLayoutAnchor className="flex h-[min(37rem,calc(100%-2rem))] max-w-5xl flex-col gap-0 overflow-hidden p-0 text-[13px] leading-5 [--picker-sidebar-width:12rem] [--picker-toolbar-inset:0.75rem] [--picker-field-radius:calc(var(--radius-modal)_-_var(--picker-toolbar-inset))] sm:[--picker-toolbar-inset:1rem] dark:bg-background"
           onOpenAutoFocus={event => { event.preventDefault(); if (canBrowse) focusDirectory(); else inputRef.current?.focus(); }}
           onPointerDownCapture={() => setKeyboardInteraction(false)}
           onKeyDownCapture={event => {
             if (!["Alt", "Control", "Meta", "Shift"].includes(event.key)) setKeyboardInteraction(true);
-            if (!canBrowse || pickingFolder || event.nativeEvent.isComposing) return;
+            if (!canBrowse || pickingFolder || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             if ((event.metaKey || event.ctrlKey) && (event.key.toLowerCase() === "l" || event.shiftKey && event.key.toLowerCase() === "g")) { event.preventDefault(); editPath(); }
           }}
           onEscapeKeyDown={event => {
+            if (event.isComposing || event.keyCode === 229) { event.preventDefault(); return; }
             if (editingPath) { event.preventDefault(); cancelPathEditing(); }
             else escapeFocus.contentProps.onEscapeKeyDown();
           }}
           onCloseAutoFocus={event => {
+            onCloseAutoFocus?.(event);
             escapeFocus.contentProps.onCloseAutoFocus(event);
             if (!openedWithKeyboard.current) event.preventDefault();
           }}>
@@ -685,7 +712,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
             </div>}
             <div className="relative flex min-w-0 flex-1 items-center rounded-[var(--picker-field-radius)] bg-background/80">
             {editingPath || !canBrowse ? <Input ref={inputRef} role="combobox" aria-expanded={canBrowse ? suggestions.length > 0 : open} aria-controls={canBrowse ? suggestions.length ? `${optionsId}-suggestions` : undefined : `${optionsId}-${activeColumn}`} aria-activedescendant={suggestions[suggestionIndex] ? `${optionsId}-suggestion-${suggestionIndex}` : undefined} aria-autocomplete="list" aria-busy={loading} value={pathDraft} disabled={disabled || pickingFolder} onChange={event => changeDraft(event.target.value)} onFocus={() => setPathFocused(true)} onBlur={event => { setPathFocused(false); if (canBrowse && !keyboardInteraction && event.relatedTarget !== confirmRef.current) cancelPathEditing(false); }} placeholder={t("workspace.dialog.manual")} aria-label={t("workspace.dialog.manual")} aria-invalid={displayedError ? true : undefined} aria-describedby={displayedError ? errorId : undefined} className="h-11 min-w-0 flex-1 rounded-[var(--picker-field-radius)] border-transparent shadow-none focus-visible:ring-0 text-[16px] leading-5 sm:h-9 sm:text-[13px]" onKeyDown={event => {
-              if (event.nativeEvent.isComposing) return;
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
               if (suggestions.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                 event.preventDefault();
                 const next = event.key === "ArrowDown" ? suggestionIndex + 1 : Math.max(0, suggestionIndex) - 1;
@@ -730,9 +757,16 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
             {!compact && filterToolbar}
           </div>
           {compact && filterToolbar}
+          {displayedError && (
+            <div className="flex shrink-0 items-center justify-between gap-2 bg-muted px-[var(--picker-toolbar-inset)] pb-2.5">
+              <p id={errorId} role="alert" className="min-w-0 flex-1 text-xs leading-5 text-destructive">{displayedError}</p>
+              {directoryError && <Button variant="ghost" size="sm" onClick={() => setRevision(value => value + 1)} className="h-8 shrink-0 text-[13px] leading-5">{t("workspace.picker.retry")}</Button>}
+            </div>
+          )}
           <div className={cn("flex min-h-0 flex-1 bg-muted", compact && !canBrowse && "flex-col")}>
             {(!compact || showLocations || !canBrowse) && <nav aria-label={t("workspace.picker.shortcuts")}
-              className={cn("sidebar-scrollbar flex shrink-0 flex-col overflow-auto bg-muted p-2", compact && canBrowse ? "w-full px-[var(--picker-toolbar-inset)]" : compact && !canBrowse ? "max-h-[45%] w-full px-[var(--picker-toolbar-inset)]" : "w-[var(--picker-sidebar-width)]")}>
+              className={cn("flex shrink-0 flex-col overflow-auto bg-muted p-2", compact && canBrowse ? "w-full px-[var(--picker-toolbar-inset)]" : compact && !canBrowse ? "max-h-[45%] w-full px-[var(--picker-toolbar-inset)]" : "w-[var(--picker-sidebar-width)]")}>
+              <Scrollbar compact />
               {hostName && (browseHostRoot
                 ? <Button size="sm" variant="ghost" title={`${hostName} (/)`} disabled={pickingFolder} aria-current={currentPath === "/" ? "location" : undefined}
                     onClick={() => navigate("/")} className={cn(PLACE_BUTTON_CLASS, "font-medium")}>
@@ -773,23 +807,25 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
               ))}
               </SidebarSelectionHighlight>
             </nav>}
-            <div className={cn("mr-[var(--picker-toolbar-inset)] flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--picker-field-radius)] bg-[#fcfcfc] dark:bg-muted", compact && "ml-[var(--picker-toolbar-inset)]", compact && showLocations && canBrowse && "hidden")}>
+            <div className={cn("relative mr-[var(--picker-toolbar-inset)] flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--picker-field-radius)] bg-[#fcfcfc] dark:bg-muted", compact && "ml-[var(--picker-toolbar-inset)]", compact && showLocations && canBrowse && "hidden")}>
             <SearchSummary query={folderQuery} pending={filter.pending || loading || !!displayedError || !atComputer && !directory} count={options.length} />
             {atComputer && <h3 className="shrink-0 px-5 pb-1 pt-4 text-xs font-medium text-muted-foreground">{t("workspace.picker.drives")}</h3>}
-            <div ref={attachColumns} data-workspace-columns className="sidebar-scrollbar flex flex-1 min-h-0 min-w-0 overflow-x-auto overscroll-x-contain">
+            <div ref={attachColumns} data-workspace-columns className="flex flex-1 min-h-0 min-w-0 overflow-x-auto overscroll-x-contain">
               {columns.map((column, columnIndex) => (!compact || columnIndex === currentColumnIndex) && <WorkspaceDirectoryColumn key={columnIndex} options={column.options} selectedPath={column.selectedPath} initialScrollTop={previewingPath ? 0 : currentVisit.scrollTops[columnIndex] ?? 0} visitRevision={history.revision} activeIndex={highlightActive && columnIndex === activeColumn ? activeOption : null}
-                id={`${optionsId}-${columnIndex}`} data-workspace-column={columnIndex} data-current-directory={columnIndex === currentColumnIndex ? "" : undefined} role="listbox" tabIndex={0} aria-activedescendant={highlightActive && columnIndex === activeColumn && column.options.length ? `${optionsId}-${columnIndex}-${activeOption}` : undefined} aria-label={atComputer ? computerLabel : column.path || t("thread.composer.workspace.projectAria")} loading={columnIndex === currentColumnIndex && loading} style={{ width: `${compact ? 100 : 100 / columnCount}%` }} className="sidebar-scrollbar relative min-w-0 shrink-0 overflow-x-hidden overflow-y-scroll px-2 outline-none [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
+                id={`${optionsId}-${columnIndex}`} data-workspace-column={columnIndex} data-current-directory={columnIndex === currentColumnIndex ? "" : undefined} role="listbox" tabIndex={0} aria-activedescendant={highlightActive && columnIndex === activeColumn && column.options.length ? `${optionsId}-${columnIndex}-${activeOption}` : undefined} aria-label={atComputer ? computerLabel : column.path || t("thread.composer.workspace.projectAria")} loading={columnIndex === currentColumnIndex && loading} style={{ width: `${compact ? 100 : 100 / columnCount}%` }} className="relative min-w-0 shrink-0 overflow-x-hidden overflow-y-auto px-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
                 onFocus={event => { if (event.target === event.currentTarget) { setActiveColumn(columnIndex); setActiveIndex(0); } }}
                 onKeyDown={event => {
-                  if (event.target !== event.currentTarget || event.altKey || event.metaKey || event.ctrlKey || pickingFolder) return;
+                  if (event.target !== event.currentTarget || event.altKey || event.metaKey || event.ctrlKey || pickingFolder || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                   const count = column.options.length;
                   if (count && (event.key === "Home" || event.key === "End")) {
                     event.preventDefault(); setHighlightActive(true); setActiveColumn(columnIndex);
                     setActiveIndex(event.key === "Home" ? 0 : count - 1);
-                  } else if (atComputer && count && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                    event.preventDefault(); setHighlightActive(true);
+                  } else if (count && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                    event.preventDefault(); setHighlightActive(true); setActiveColumn(columnIndex);
                     const delta = event.key === "ArrowDown" ? 1 : -1;
-                    setActiveIndex(highlightActive ? Math.min(count - 1, Math.max(0, activeIndex + delta)) : delta > 0 ? 0 : count - 1);
+                    setActiveIndex(highlightActive && activeColumn === columnIndex
+                      ? Math.min(count - 1, Math.max(0, activeIndex + delta))
+                      : delta > 0 ? 0 : count - 1);
                   } else if (count && event.key === "Enter") {
                     event.preventDefault(); activate(column.options[Math.min(activeIndex, count - 1)], columnIndex);
                   }
@@ -804,7 +840,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
                     {option.kind === "drive" ? <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
                       <bdi className="truncate font-medium"><SearchMark text={option.name} query={folderQuery} /></bdi><bdi className="shrink-0 text-xs text-muted-foreground" dir="ltr">({option.path.slice(0, 2)})</bdi>
                     </span> : option.kind === "manual" ? <WorkspacePickerPath path={option.path} /> : <span className="min-w-0 flex-1 truncate"><SearchMark text={option.name} query={columnIndex === currentColumnIndex ? folderQuery : ""} /></span>}
-                    {sameWorkspacePath(option.path, scope?.project_path ?? defaultScope.project_path) && <Check className="h-4 w-4 shrink-0 text-muted-foreground" />}
+                    {sameWorkspacePath(option.path, initialPath) && <Check className="h-4 w-4 shrink-0 text-muted-foreground" />}
                   </button>
                   {option.kind !== "drive" && favoriteButton(option.path)}
               </div>}>
@@ -817,20 +853,21 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
                   ) : null}
                 </div>
               )}
-              {columnIndex === currentColumnIndex && directory?.truncated && <p className="px-3 py-2 text-xs leading-4 text-muted-foreground">{t("workspace.picker.truncated")}</p>}
-              {columnIndex === currentColumnIndex && displayedError && <div className="px-3 py-3"><p id={errorId} role="alert" className="text-xs leading-5 text-destructive">{displayedError}</p>{directoryError && <Button variant="ghost" size="sm" onClick={() => setRevision(value => value + 1)} className="mt-2 text-[13px] leading-5">{t("workspace.picker.retry")}</Button>}</div>}
               </WorkspaceDirectoryColumn>)}
             </div>
+            <Scrollbar horizontal viewport={columnsRef} />
+            {!atComputer && directory?.truncated && (
+              <p className="shrink-0 border-t border-border/50 px-3 py-2 text-xs leading-4 text-muted-foreground">{t("workspace.picker.truncated")}</p>
+            )}
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-2 bg-muted px-[var(--picker-toolbar-inset)] py-2.5 sm:gap-x-3 sm:px-4 sm:py-3">
             {canBrowse && !atComputer && <label className="mr-auto flex items-center gap-2 text-xs text-muted-foreground sm:text-[13px]"><ToggleButton checked={showHidden} onChange={setShowHidden} label={t("workspace.picker.hidden")} /><span>{t("workspace.picker.hidden")}</span></label>}
-            <Button variant="ghost" size="sm" onClick={() => setOpen(false)} className="h-10 rounded-control px-3.5 text-[13px] leading-5 sm:px-4">{t("workspace.picker.cancel")}</Button>
+            <Button variant="ghost" size="sm" onClick={() => changeOpen(false)} className="h-10 rounded-control px-3.5 text-[13px] leading-5 sm:px-4">{t("workspace.picker.cancel")}</Button>
             <Button ref={confirmRef} size="sm" className="h-10 rounded-control px-4 text-[13px] leading-5" disabled={!selectionPath || pickingFolder || (editingPath && !absoluteDraft)} onClick={() => selectionPath && void chooseProject(selectionPath)}>{t("workspace.picker.select")}</Button>
           </div>
         </DialogContent>
       </Dialog>
-      {error && !open && <span role="alert" className="ml-2 min-w-0 truncate text-[11.5px] font-medium text-destructive">{error}</span>}
     </div>
   );
 }
@@ -871,8 +908,6 @@ export function WorkspaceAccessMenu({
     const placeHint = () => {
       const triggerBounds = trigger.getBoundingClientRect();
       const belowFits = triggerBounds.bottom + 8 + hint.offsetHeight <= window.innerHeight;
-      // A locked thread has no project row below the toolbar. Flip above the
-      // whole composer, not above the permission button into the draft.
       const next = belowFits
         ? { side: "bottom" as const, sideOffset: 8 }
         : { side: "top" as const, sideOffset: triggerBounds.top - boundary.getBoundingClientRect().top + 8 };
@@ -919,7 +954,7 @@ export function WorkspaceAccessMenu({
       <DropdownMenuContent side="top" align="start" sideOffset={8} aria-label={t("thread.composer.workspace.accessAria")}
         onPointerDownCapture={() => { restoreTriggerFocus.current = false; }}
         onKeyDownCapture={() => { restoreTriggerFocus.current = true; }}
-        // Radix handles Escape at the document layer, before React's content key handler.
+        // Radix handles Escape at the document layer before React's content key handler.
         onEscapeKeyDown={() => { restoreTriggerFocus.current = true; }}
         onPointerDownOutside={() => { restoreTriggerFocus.current = false; }}
         onCloseAutoFocus={event => { if (!restoreTriggerFocus.current) event.preventDefault(); }}

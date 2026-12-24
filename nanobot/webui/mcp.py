@@ -1,5 +1,3 @@
-"""Gateway-owned MCP operations. No listener, subprocess, or model-supplied routing."""
-
 from __future__ import annotations
 
 from copy import deepcopy
@@ -101,8 +99,6 @@ class _RenameSessionTool(MCPTool):
 
         if self._server is None:
             self._server = create_nanobot_op_server(self._sessions, self._bus)
-        # A call-scoped memory session inherits the caller's ContextVar. A shared
-        # server task would instead retain the context that opened the transport.
         async with create_connected_server_and_client_session(self._server) as client:
             result = await client.call_tool(_RENAME_TOOL_NAME, arguments=kwargs)
         text = "\n".join(block.text for block in result.content if isinstance(block, types.TextContent))

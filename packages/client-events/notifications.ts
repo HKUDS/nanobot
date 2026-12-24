@@ -1,4 +1,4 @@
-export type RecoveryStatus = "resuming" | "awaiting_user" | "recovered" | "failed"
+type RecoveryStatus = "resuming" | "awaiting_user" | "recovered" | "failed"
 
 export interface RecoveryState {
   status: RecoveryStatus
@@ -13,7 +13,7 @@ export interface RecoveryState {
   reply_preserved?: boolean
 }
 
-export type CompactionReason = "idle" | "context_pressure" | "manual" | "provider_native"
+type CompactionReason = "idle" | "context_pressure" | "manual" | "provider_native"
 
 export interface ContextCompaction {
   reason?: CompactionReason
@@ -29,7 +29,7 @@ export interface RetryStatus {
   retry_after_s?: number
 }
 
-export type TurnFailureNotice = {
+type TurnFailureNotice = {
   event: "turn_failure_notice"
   chat_id: string
   failure_kind: "model" | "internal" | "tool"
@@ -80,7 +80,6 @@ export function isRecoveryState(value: unknown): value is RecoveryState {
     && optional(value.reply_preserved, "boolean")
 }
 
-/** Undefined means another protocol family; null means a malformed notification. */
 export function decodeNotification(value: unknown): NotificationEvent | null | undefined {
   if (!isRecord(value)) return undefined
   if (!["turn_failure_notice", "recovery_state", "context_compaction", "retry_status"].includes(String(value.event))) return undefined
@@ -118,7 +117,6 @@ function isRetryStatus(value: Record<string, unknown>): boolean {
         && value.retry_after_s >= 0))
 }
 
-/** A terminal history row must not regress when an older live event arrives. */
 export function acceptsCompactionPhase(
   current: ContextCompaction["phase"] | undefined,
   incoming: ContextCompaction["phase"],

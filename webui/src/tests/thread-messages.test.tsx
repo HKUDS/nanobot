@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Window as HappyWindow } from "happy-dom";
@@ -12,7 +13,6 @@ import { preloadMarkdownText } from "@/components/MarkdownText";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import type { UIMessage } from "@/lib/types";
 
-// These DOM tests exercise disclosure/source contracts; the real shadow renderer runs in browser tests.
 vi.mock("@/components/thread/activity/DiffSyntaxHighlight", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/thread/activity/DiffSyntaxHighlight")>();
   return { ...actual, DiffSyntaxHighlight: actual.PlainDiffLines };
@@ -67,7 +67,6 @@ describe("ThreadMessages", () => {
     expect(link).toHaveFocus();
     expect(link).toHaveAttribute("href", "https://example.com/?q=one#two");
     expect(link).toHaveAttribute("target", "_blank");
-    // Happy DOM follows native links; verify the event without accessing the network.
     const navigation = (window as unknown as HappyWindow).happyDOM.settings.navigation;
     const previous = navigation.disableMainFrameNavigation;
     navigation.disableMainFrameNavigation = true;
@@ -122,6 +121,14 @@ describe("ThreadMessages", () => {
 
     expect(onQuoteSelection).toHaveBeenCalledWith("selected answer", { unit: "a1", start: 4, end: 19 }, true);
     expect(removeAllRanges).toHaveBeenCalled();
+
+    fireEvent.pointerDown(screen.getByText("The selected answer excerpt"), { button: 0, pointerType: "mouse" });
+    document.dispatchEvent(new Event("selectionchange"));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(screen.queryByRole("button", { name: "Ask about selection" })).not.toBeInTheDocument();
+
+    fireEvent.pointerUp(window, { button: 0, pointerType: "mouse" });
+    expect(await screen.findByRole("button", { name: "Ask about selection" })).toBeInTheDocument();
   });
 
   it("preserves mounted markdown trees across completion, next prompt, and late tool activity", async () => {
@@ -232,7 +239,7 @@ describe("ThreadMessages", () => {
     }
   });
 
-  it("keeps tail answers mounted on new turns and recycles historical content via intersection batches", () => {
+  it("keeps tail answers mounted on new turns and recycles historical content via intersection batches", async () => {
     {
       const completed: UIMessage[] = [
         { id: "u1", role: "user", content: "question", createdAt: 1 },
@@ -258,7 +265,7 @@ describe("ThreadMessages", () => {
     resetScenario();
 
     {
-      let notify: (entries: Array<{ isIntersecting: boolean }>) => void = () => {};
+      let notify: (entries: Array<{ isIntersecting: boolean; boundingClientRect?: DOMRect }>) => void = () => {};
       vi.stubGlobal("IntersectionObserver", class {
         constructor(callback: typeof notify) { notify = callback; }
         observe() {}
@@ -272,7 +279,8 @@ describe("ThreadMessages", () => {
       const unit = screen.getByText("historical answer").closest<HTMLElement>("[data-thread-display-unit]")!;
       vi.spyOn(unit, "getBoundingClientRect").mockReturnValue({ height: 240 } as DOMRect);
 
-      act(() => notify([{ isIntersecting: false }]));
+      // The split pane added an action row after the observer sampled the message.
+      act(() => notify([{ isIntersecting: false, boundingClientRect: new DOMRect(0, 0, 640, 192) }]));
       expect(unit.style.height).toBe("240px");
       expect(unit.childElementCount).toBe(0);
       act(() => notify([{ isIntersecting: false }, { isIntersecting: true }]));
@@ -285,6 +293,68 @@ describe("ThreadMessages", () => {
       expect(screen.getByText("historical answer")).toBeVisible();
       expect(unit.style.height).toBe("");
       expect(view.container).toHaveTextContent("old question");
+    }
+
+    resetScenario();
+
+    {
+      let notifyIntersection: (entries: Array<{ isIntersecting: boolean }>) => void = () => {};
+      const resizeCallbacks: Array<ResizeObserverCallback> = [];
+      vi.stubGlobal("IntersectionObserver", class {
+        constructor(callback: typeof notifyIntersection) { notifyIntersection = callback; }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      });
+      vi.stubGlobal("ResizeObserver", class {
+        constructor(callback: ResizeObserverCallback) { resizeCallbacks.push(callback); }
+        observe() {}
+        disconnect() {}
+      });
+      const rootStyle = document.documentElement.style;
+      const previousSize = rootStyle.getPropertyValue("--text-reading-size");
+      rootStyle.setProperty("--text-reading-size", "16px");
+      try {
+        const view = render(<ThreadMessages messages={[
+          { id: "u1", role: "user", content: "old question", createdAt: 1 },
+          { id: "a1", role: "assistant", content: "historical answer", createdAt: 2 },
+          { id: "u2", role: "user", content: "latest question", createdAt: 3 },
+        ]} isStreaming={false} />);
+        const list = view.container.firstElementChild as HTMLElement;
+        const triggerResize = (width: number) => {
+          const entry = { target: list, contentRect: { width, height: 600 } } as unknown as ResizeObserverEntry;
+          for (const callback of resizeCallbacks) callback([entry], {} as ResizeObserver);
+        };
+        act(() => triggerResize(800));
+
+        const unit = screen.getByText("historical answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+        vi.spyOn(unit, "getBoundingClientRect").mockReturnValue({ height: 240, width: 800 } as DOMRect);
+
+        act(() => notifyIntersection([{ isIntersecting: false }]));
+        expect(unit.style.height).toBe("240px");
+
+        const getComputedStyleSpy = vi.spyOn(window, "getComputedStyle");
+        act(() => {
+          triggerResize(600);
+          triggerResize(500);
+          triggerResize(400);
+        });
+        const readingStyleCalls = () => getComputedStyleSpy.mock.calls.filter(
+          ([target]) => target === list || target === document.documentElement,
+        );
+        expect(readingStyleCalls()).toHaveLength(0);
+        expect(unit.style.height).toBe("320px");
+        await waitFor(() => expect(unit.style.height).toBe("480px"));
+        expect(readingStyleCalls()).toHaveLength(0);
+
+        act(() => {
+          rootStyle.setProperty("--text-reading-size", "24px");
+        });
+        await waitFor(() => expect(unit.style.height).toBe("720px"));
+      } finally {
+        if (previousSize) rootStyle.setProperty("--text-reading-size", previousSize);
+        else rootStyle.removeProperty("--text-reading-size");
+      }
     }
   });
 
@@ -1437,8 +1507,12 @@ describe("ThreadMessages", () => {
     }
   });
 
-  it("shows automated provenance labels alongside message timestamps", () => {
-    for (const kind of ["cron", "local_trigger", "trigger"] as const) {
+  it("shows custom automation provenance icons alongside message timestamps", () => {
+    for (const [kind, icon] of [
+      ["cron", "scheduled-automation"],
+      ["local_trigger", "trigger"],
+      ["trigger", "trigger"],
+    ] as const) {
       render(<ThreadMessages messages={[
         {
           id: "answer",
@@ -1452,7 +1526,11 @@ describe("ThreadMessages", () => {
       const side = within(sideActions(answer));
       const time = side.getByRole("time");
       expect(time, `kind=${kind}`).toHaveAttribute("datetime", new Date(2).toISOString());
-      expect(time.nextElementSibling, `kind=${kind}`).toHaveTextContent(/^trigger$/);
+      const indicator = time.nextElementSibling!;
+      expect(indicator, `kind=${kind}`).toHaveAttribute("data-automation-trigger");
+      expect(indicator, `kind=${kind}`).toHaveAccessibleName("Review schedule");
+      expect(indicator, `kind=${kind}`).toHaveTextContent("");
+      expect(indicator.querySelector(`svg[data-icon="${icon}"]`), `kind=${kind}`).toBeInTheDocument();
       resetScenario();
     }
   });
@@ -1724,5 +1802,39 @@ describe("ThreadMessages", () => {
         ["stopped", false],
       ]);
     }
+  });
+
+  it("toggles data-context-block-active on hover without re-rendering ThreadMessages", () => {
+    const onRender = vi.fn();
+    render(
+      <Profiler id="thread-messages-hover" onRender={onRender}>
+        <ThreadMessages
+          messages={[
+            { id: "u1", role: "user", content: "first prompt", createdAt: 100 },
+            { id: "a1", role: "assistant", content: "first answer", createdAt: 200 },
+            { id: "u2", role: "user", content: "second prompt", createdAt: 250 },
+            { id: "a2", role: "assistant", content: "second answer", createdAt: 300 },
+          ]}
+          isStreaming={false}
+        />
+      </Profiler>,
+    );
+
+    const row1 = screen.getByText("first answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+    const row2 = screen.getByText("second answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+    const initialRenders = onRender.mock.calls.length;
+
+    fireEvent.pointerEnter(row1, { pointerType: "mouse" });
+    expect(row1).toHaveAttribute("data-context-block-active", "true");
+    expect(row2).not.toHaveAttribute("data-context-block-active");
+
+    fireEvent.pointerEnter(row2, { pointerType: "mouse" });
+    expect(row1).not.toHaveAttribute("data-context-block-active");
+    expect(row2).toHaveAttribute("data-context-block-active", "true");
+
+    fireEvent.pointerLeave(row2, { pointerType: "mouse" });
+    expect(row2).not.toHaveAttribute("data-context-block-active");
+
+    expect(onRender).toHaveBeenCalledTimes(initialRenders);
   });
 });

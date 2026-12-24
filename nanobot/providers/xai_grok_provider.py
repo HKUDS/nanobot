@@ -38,6 +38,7 @@ from nanobot.providers.xai_oauth import (
 DEFAULT_XAI_GROK_MODEL = "xai-grok/grok-4.6"
 DEFAULT_XAI_GROK_URL = "https://cli-chat-proxy.grok.com/v1/responses"
 DEFAULT_XAI_GROK_MODELS_URL = "https://cli-chat-proxy.grok.com/v1/models"
+# xAI leaves the default unspecified. Its balanced setting allows follow-up searches after a miss.
 _HOSTED_SEARCH_MAX_TURNS = 5
 _MAX_ERROR_BODY_CHARS = 1000
 _SENSITIVE_ERROR_KEYS = {
@@ -63,10 +64,6 @@ def _is_named_x_search_tool(value: object) -> bool:
 
 
 class XAIGrokProvider(LLMProvider):
-    """Call xAI's subscription proxy and expose supported hosted tools."""
-
-    # An incomplete hosted-tool stream can already have emitted answer text. Let the
-    # provider close that stream segment before its one bounded recovery attempt.
     supports_stream_recover_callback = True
 
     def __init__(
@@ -157,9 +154,6 @@ class XAIGrokProvider(LLMProvider):
                 "reasoning": _build_reasoning_options(reasoning_effort),
             })
             if hosted_search_enabled:
-                # xAI's global default is intentionally unspecified. Five turns is
-                # their documented balanced setting and prevents a search from
-                # stopping after a single unsuccessful lookup.
                 body["max_turns"] = _HOSTED_SEARCH_MAX_TURNS
             if self._extra_body:
                 body.update(
@@ -338,9 +332,7 @@ class _XAIHTTPError(RuntimeError):
 
 
 class _XAIIncompleteHostedToolError(RuntimeError):
-    """A nominally successful xAI stream ended before a hosted tool did."""
-
-    should_retry = False  # _call_xai already performs the one safe recovery attempt.
+    should_retry = False
 
     def __init__(
         self,
@@ -405,7 +397,6 @@ async def _request_xai(
     result = await ResponsesBackend.sse_request(
         url, headers, body, proxy=proxy, error_factory=_build_xai_http_error,
         on_content_delta=(_forward_content_delta if on_content_delta is not None else None),
-        # Observe hosted-tool completion even without a UI progress callback.
         on_tool_call_delta=_track_and_forward_tool_event,
         on_thinking_delta=(_forward_thinking_delta if on_thinking_delta is not None else None),
         on_response_event=_on_response_event,
@@ -483,8 +474,6 @@ def _xai_hosted_tool_event(event: dict[str, Any]) -> dict[str, Any] | None:
         "call_id": str(call_id),
         "name": "x_search",
         "arguments": _xai_hosted_tool_arguments(item.get("input", item.get("arguments"))),
-        # Keep the useful search subtype, but do not persist large hosted results
-        # in WebUI activity messages. The model answer already carries citations.
         "result": {"name": tool_name},
     }
 

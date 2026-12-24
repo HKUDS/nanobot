@@ -1,11 +1,14 @@
-"""Wire parsing and error-classification contracts for the Agent Platform.
-
-These tests pin the documented protocol facts that the runtime depends on but
-cannot verify against the live API in CI.
-"""
-
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from nanobot.channels._setup import channel_setup_spec
+from nanobot.channels.contracts import ChannelValidationContext
+from nanobot.channels.plugin import load_channel_package
 from nanobot.channels.whatsapp_agent.protocol import (
     classify_error,
     media_limit_for,
@@ -16,6 +19,11 @@ from nanobot.channels.whatsapp_agent.protocol import (
     parse_status,
     quote_safe_url,
 )
+from nanobot.channels.whatsapp_agent.state import (
+    WhatsAppAgentState,
+    token_fingerprint,
+)
+from nanobot.channels.whatsapp_agent.validation import validate
 
 
 def _poll_body(messages=None, statuses=None, next_offset=1287):
@@ -42,7 +50,6 @@ def _poll_body(messages=None, statuses=None, next_offset=1287):
 
 
 def test_parse_inbound_messages_media_audio_and_reactions():
-    # 1. Text message with quote context.
     batch = parse_poll_batch(
         _poll_body(
             messages=[
@@ -63,12 +70,10 @@ def test_parse_inbound_messages_media_audio_and_reactions():
     assert message.sender == "user:55"
     assert message.timestamp == 1736844652
     assert message.text == "Hello agent"
-    # Inbound quoting names the field ``id``; outbound uses ``message_id``.
     assert message.context_id == "wamid.q"
     assert message.context_from == "agent:9"
     assert message.is_user_authored is True
 
-    # 2. Media kinds: image, video, document, sticker.
     media_cases = [
         ("image", {"id": "m1", "mime_type": "image/jpeg", "caption": "look"}, "caption"),
         ("video", {"id": "m2", "mime_type": "video/mp4"}, None),
@@ -86,7 +91,6 @@ def test_parse_inbound_messages_media_audio_and_reactions():
         if attribute:
             assert getattr(parsed.media, attribute) == payload[attribute], kind
 
-    # 3. Audio voice key distinguishes voice notes from plain audio files.
     voice_note = parse_message(
         {
             "from": "user:55",
@@ -110,7 +114,6 @@ def test_parse_inbound_messages_media_audio_and_reactions():
     assert audio_file is not None and audio_file.media is not None
     assert audio_file.media.voice is False
 
-    # 4. Empty reaction emoji indicates a removed reaction.
     reaction = parse_message(
         {
             "from": "user:55",
@@ -127,7 +130,6 @@ def test_parse_inbound_messages_media_audio_and_reactions():
 
 
 def test_parse_poll_batch_statuses_offsets_and_malformed_payloads():
-    # 1. Status-only poll batch.
     batch = parse_poll_batch(
         _poll_body(
             statuses=[
@@ -144,16 +146,13 @@ def test_parse_poll_batch_statuses_offsets_and_malformed_payloads():
     assert [status.status for status in batch.statuses] == ["delivered"]
     assert batch.next_offset == 1287
 
-    # 2. Missing contact profile name does not crash or fabricate messages.
     body = _poll_body()
     body["entry"][0]["changes"][0]["value"]["contacts"] = [{"wa_id": "user:55"}]
     assert parse_poll_batch(body).messages == []
 
-    # 3. 64-bit integer offset beyond float53 precision is preserved intact.
     offset = 9007199254740993
     assert parse_poll_batch(_poll_body(next_offset=offset)).next_offset == offset
 
-    # 4. Malformed payloads degrade cleanly.
     assert parse_poll_batch(None).messages == []
     assert parse_poll_batch({"entry": "nope"}).next_offset is None
     assert parse_message({"type": "text"}) is None
@@ -192,58 +191,45 @@ def test_media_url_ssrf_guard():
 
 
 def test_classify_error_auth_and_media_endpoint_boundaries():
-    # Missing authorization header -> 401/190 is an auth failure.
     assert classify_error(401, {"error": {"code": 190}}).invalid_token is True
 
-    # Invalid token uses 400/100 rather than 401.
     assert (
         classify_error(400, {"error": {"code": 100, "message": "(#100) Invalid token"}}).invalid_token
         is True
     )
 
-    # 400/100 is shared between an invalid token and an over-length field; the
-    # over-length case sets ``message`` to the bare field name.
     assert (
         classify_error(400, {"error": {"code": 100, "message": "text.body"}}).invalid_token
         is False
     )
 
-    # Media methods share 400/100 between a bad token, an unknown or expired
-    # media id, and a length cap, so an expired id must not stop the channel.
     expired = classify_error(
         400, {"error": {"code": 100, "message": "unknown media id"}}, media_endpoint=True
     )
     assert expired.invalid_token is False
 
-    # The same response on a non-media endpoint is the documented bad-token case.
     bad_token = classify_error(
         400, {"error": {"code": 100, "message": "(#100) invalid"}}, media_endpoint=False
     )
     assert bad_token.invalid_token is True
 
-    # A malformed header is 401 everywhere, including media.
     assert classify_error(401, {"error": {"code": 190}}, media_endpoint=True).invalid_token is True
 
 
 def test_classify_error_retryability_poll_replacement_and_formatting():
-    # Only confirmed non-delivery statuses are retryable.
     assert classify_error(429, {"error": {"code": 130429}}).retryable is True
     assert classify_error(503, {"error": {"code": 131016}}).retryable is True
-    # A 500 may have been delivered, so it is ambiguous rather than retryable.
     ambiguous = classify_error(500, {"error": {"code": 2}})
     assert ambiguous.retryable is False
     assert ambiguous.ambiguous is True
-    # A plain 4xx fails identically until the request changes.
     fatal = classify_error(400, {"error": {"code": 131009}})
     assert fatal.retryable is False
     assert fatal.ambiguous is False
 
-    # Duplicate poller reports poll_replaced and is not retryable.
     replaced = classify_error(409, {"error": {"code": 1752041}})
     assert replaced.poll_replaced is True
     assert replaced.retryable is False
 
-    # String rendering includes code and fbtrace_id.
     formatted = str(
         classify_error(
             500,
@@ -252,3 +238,136 @@ def test_classify_error_retryability_poll_replacement_and_formatting():
     )
     assert "code=2" in formatted
     assert "fbtrace_id=AW7bqWj4" in formatted
+
+
+_VALIDATION_CONTEXT = ChannelValidationContext(allow_local_service_access=False)
+
+
+def test_manifest_and_setup_contract_properties() -> None:
+    plugin = load_channel_package("whatsapp_agent")
+    assert plugin is not None
+    assert plugin.name == "whatsapp_agent"
+    assert plugin.display_name == "WhatsApp Agent Platform"
+    assert plugin.runtime == "nanobot.channels.whatsapp_agent.runtime:WhatsAppAgentChannel"
+    assert plugin.dependencies == ()
+    assert plugin.default_enabled is False
+    assert plugin.setup is not None
+    assert plugin.setup.simple_required_fields == ("token",)
+
+    spec = channel_setup_spec("whatsapp_agent")
+    assert spec is not None
+    assert spec.secrets == {"token"}
+    assert spec.route_field_types["token"] == "secret"
+    assert spec.is_configured({"token": "abc"}) is True
+    assert spec.is_configured({"token": ""}) is False
+
+    public = spec.to_public_dict("whatsapp_agent")
+    fields = [field["field"] for field in public["fields"]]
+    assert fields == list(spec.fields)
+    assert "token" in fields
+    assert public["verifies_connection"] is True
+    assert public["official_url"].startswith("https://faq.whatsapp.com/")
+
+    assert spec.fields["sendProgress"].default is False
+    assert spec.fields["sendToolHints"].default is False
+    assert spec.fields["retryAmbiguousSends"].default is False
+
+
+def test_validate_token_status_and_error_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
+    missing = validate({}, _VALIDATION_CONTEXT)
+    assert missing["status"] == "needs_setup"
+    assert missing["can_enable"] is False
+    assert "token" in missing["missing_fields"]
+
+    response_cases = [
+        (httpx.Response(204), "connected", True),
+        (httpx.Response(400, json={"error": {"code": 100}}), "invalid", False),
+        (httpx.Response(401, json={"error": {"code": 190}}), "invalid", False),
+        (httpx.Response(409, json={"error": {"code": 1752041}}), "connected", True),
+    ]
+    for response, expected_status, expected_enable in response_cases:
+        with monkeypatch.context() as mp:
+            mp.setattr(httpx, "get", lambda *a, _r=response, **k: _r)
+            payload = validate({"token": "abc"}, _VALIDATION_CONTEXT)
+            assert payload["status"] == expected_status, response.status_code
+            if response.status_code != 401:
+                assert payload["can_enable"] is expected_enable, response.status_code
+
+    def fail(*_args, **_kwargs):
+        raise httpx.ConnectError("offline")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(httpx, "get", fail)
+        net_payload = validate({"token": "abc"}, _VALIDATION_CONTEXT)
+        assert net_payload["status"] == "configured"
+        assert net_payload["can_enable"] is True
+
+
+def test_state_persistence_and_recovery(tmp_path: Path):
+    round_trip_path = tmp_path / "round_trip" / "state.json"
+    state = WhatsAppAgentState()
+    state.reset_for_token("super-secret-token")
+    state.ignore_before = 100
+    state.accept_offset(9007199254740993)
+    state.note_message("wamid.1")
+    state.note_message("wamid.2")
+    state.note_status("wamid.out", "read")
+    state.note_creator("user:55")
+    state.save(round_trip_path)
+
+    raw_text = round_trip_path.read_text(encoding="utf-8")
+    assert "super-secret-token" not in raw_text
+    assert state.token_fingerprint == token_fingerprint("super-secret-token")
+
+    reloaded = WhatsAppAgentState.load(round_trip_path)
+    assert reloaded.offset == 9007199254740993
+    assert reloaded.initialized is True
+    assert reloaded.ignore_before == 100
+    assert reloaded.has_message("wamid.1") is True
+    assert list(reloaded.seen) == ["wamid.1", "wamid.2"]
+    assert reloaded.last_status["wamid.out"] == "read"
+    assert reloaded.creator_id == "user:55"
+
+    corrupt_path = tmp_path / "corrupt" / "state.json"
+    assert WhatsAppAgentState.load(corrupt_path).initialized is False
+    corrupt_path.parent.mkdir(parents=True)
+    corrupt_path.write_text("{not json", encoding="utf-8")
+    recovered = WhatsAppAgentState.load(corrupt_path)
+    assert recovered.initialized is False
+    assert recovered.offset is None
+
+    legacy_path = tmp_path / "legacy" / "state.json"
+    legacy_path.parent.mkdir(parents=True)
+    legacy_path.write_text(
+        json.dumps({"offset": 5, "initialized": True, "token_fingerprint": "abc"}),
+        encoding="utf-8",
+    )
+    legacy = WhatsAppAgentState.load(legacy_path)
+    assert legacy.offset == 5
+    assert legacy.creator_id == ""
+    assert legacy.ignore_before is None
+
+
+def test_token_rotation_and_dedup_window():
+    state = WhatsAppAgentState()
+    state.reset_for_token("token-a")
+    state.accept_offset(42)
+    state.ignore_before = 100
+    state.note_message("wamid.1")
+
+    assert state.reset_for_token("token-a") is False
+    assert state.offset == 42
+    assert state.initialized is True
+
+    assert state.reset_for_token("token-b") is True
+    assert state.offset is None
+    assert state.initialized is False
+    assert state.ignore_before is None
+    assert state.has_message("wamid.1") is False
+
+    dedup = WhatsAppAgentState()
+    for index in range(2500):
+        dedup.note_message(f"wamid.{index}")
+    assert len(dedup.seen) == 2000
+    assert dedup.has_message("wamid.2499") is True
+    assert dedup.has_message("wamid.0") is False

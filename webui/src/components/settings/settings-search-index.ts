@@ -25,7 +25,7 @@ export interface SettingsSearchItem extends SettingsSearchDestination {
   pathLeafLower: string;
 }
 
-export interface BuildSettingsSearchOptions {
+interface BuildSettingsSearchOptions {
   t: TFunction;
   englishT?: TFunction | null;
   settings: SettingsPayload | null;
@@ -47,12 +47,19 @@ interface StaticSettingEntry {
 }
 
 const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
-  // Appearance
   {
     id: "appearance:theme",
     section: "appearance",
     labelKey: "settings.rows.theme",
     helpKeys: ["settings.appearance.system", "settings.values.light", "settings.values.dark"],
+  },
+  {
+    id: "appearance:style",
+    section: "appearance",
+    labelKey: "settings.appearance.style",
+    helpKeys: ["settings.appearance.paper", "settings.appearance.sunset", "settings.appearance.customStyle",
+      "settings.appearance.texture", "settings.appearance.wallpaper", "settings.appearance.background",
+      "settings.appearance.backgroundBlur", "settings.appearance.backgroundFade"],
   },
   {
     id: "appearance:reading-size",
@@ -83,12 +90,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     helpKeys: ["sidebar.language.ariaLabel"],
   },
   {
-    id: "appearance:background",
-    section: "appearance",
-    labelKey: "settings.appearance.background",
-    helpKeys: ["settings.appearance.backgroundBlur", "settings.appearance.backgroundFade"],
-  },
-  {
     id: "appearance:brand-logos",
     section: "appearance",
     labelKey: "settings.rows.brandLogos",
@@ -116,7 +117,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     ],
   },
 
-  // Notifications
   {
     id: "notifications:browser",
     section: "notifications",
@@ -137,7 +137,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     helpKeys: ["settings.help.notificationSound"],
   },
 
-  // Usage
   {
     id: "section:usage",
     section: "usage",
@@ -146,7 +145,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     targetId: "",
   },
 
-  // Models & Providers
   {
     id: "models:presets",
     section: "models",
@@ -178,7 +176,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     requiresSettings: true,
   },
 
-  // Capabilities
   {
     id: "capabilities:image",
     section: "capabilities",
@@ -290,7 +287,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     requiresSettings: true,
   },
 
-  // Advanced safety, System & About
   {
     id: "advanced:local-service-access",
     section: "advanced",

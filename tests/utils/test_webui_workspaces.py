@@ -1,3 +1,7 @@
+import os
+import stat
+import sys
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -9,6 +13,7 @@ from nanobot.security.workspace_access import (
 )
 from nanobot.session.manager import SessionManager
 from nanobot.session.sqlite_store import SqliteSessionStore
+from nanobot.webui.workspace_browser import browse_workspace_directories, workspace_locations
 from nanobot.webui.workspaces import (
     WebUIWorkspaceController,
     read_webui_default_access_mode,
@@ -20,7 +25,6 @@ from nanobot.webui.workspaces import (
 
 
 def test_workspace_state_and_payload_defaults(tmp_path, monkeypatch) -> None:
-    # Missing file defaults and payload scoping.
     case1 = tmp_path / "defaults"
     case1.mkdir()
     default = case1 / "default"
@@ -60,7 +64,6 @@ def test_workspace_state_and_payload_defaults(tmp_path, monkeypatch) -> None:
         assert updated_payload["default_scope"]["project_path"] == str(default.resolve())
         assert updated_payload["default_scope"]["access_mode"] == "full"
 
-    # Legacy "restricted" value maps to "default".
     case2 = tmp_path / "legacy_restricted"
     case2.mkdir()
     with monkeypatch.context() as mp:
@@ -70,7 +73,6 @@ def test_workspace_state_and_payload_defaults(tmp_path, monkeypatch) -> None:
 
 
 async def test_webui_default_and_indexed_scope_resolution(tmp_path, monkeypatch) -> None:
-    # Unscoped old sessions inherit WebUI default access mode.
     case1 = tmp_path / "unscoped"
     case1.mkdir()
     default = case1 / "default"
@@ -92,7 +94,6 @@ async def test_webui_default_and_indexed_scope_resolution(tmp_path, monkeypatch)
         assert scope.access_mode == "full"
         assert new_scope.access_mode == "full"
 
-        # Indexed metadata distinguishes missing vs explicit null scope.
         webui_default = controller.default_scope()
         missing = controller.scope_for_indexed_metadata(
             None, scope_present=False, default_scope=webui_default,
@@ -103,7 +104,6 @@ async def test_webui_default_and_indexed_scope_resolution(tmp_path, monkeypatch)
         assert missing.access_mode == "full"
         assert explicit_null.access_mode == "restricted"
 
-    # Connection authority for legacy sessions with missing vs explicit null scope.
     for idx, scope_present in enumerate((False, True)):
         case_dir = tmp_path / f"authority_{idx}"
         case_dir.mkdir()
@@ -136,7 +136,6 @@ async def test_webui_default_and_indexed_scope_resolution(tmp_path, monkeypatch)
 
 
 async def test_explicit_session_scope_lookup_and_store_freshness(tmp_path, monkeypatch) -> None:
-    # Explicit session scope is preserved and read via metadata without full history.
     case1 = tmp_path / "explicit"
     case1.mkdir()
     default = case1 / "default"
@@ -162,7 +161,6 @@ async def test_explicit_session_scope_lookup_and_store_freshness(tmp_path, monke
         assert scope.project_path == project.resolve()
         assert scope.access_mode == "full"
 
-    # scope_for_session_key always reads the active store instead of stale cache.
     case2 = tmp_path / "fresh_store"
     case2.mkdir()
     default2 = case2 / "default"
@@ -213,7 +211,6 @@ async def test_explicit_session_scope_lookup_and_store_freshness(tmp_path, monke
 
 
 async def test_draft_staging_locking_and_project_selection(tmp_path, monkeypatch) -> None:
-    # Draft staging, locking after persist, and access reduction on existing chat.
     case1 = tmp_path / "staging"
     case1.mkdir()
     default = case1 / "default"
@@ -242,7 +239,6 @@ async def test_draft_staging_locking_and_project_selection(tmp_path, monkeypatch
         await controller.stage_scope("draft-chat", default_workspace_scope(project, True))
         assert controller.scope_for_session_key("websocket:draft-chat").access_mode == "restricted"
 
-        # Remote existing chat can reduce workspace access via scope_for_set_request.
         await controller.persist_scope(
             "remote-chat",
             default_workspace_scope(project, restrict_to_workspace=False),
@@ -256,7 +252,6 @@ async def test_draft_staging_locking_and_project_selection(tmp_path, monkeypatch
         assert reduced.project_path == project.resolve()
         assert reduced.access_mode == "restricted"
 
-    # Missing bound project still refuses rebinding to default.
     case2 = tmp_path / "missing_bound"
     case2.mkdir()
     missing_proj = case2 / "project"
@@ -274,7 +269,6 @@ async def test_draft_staging_locking_and_project_selection(tmp_path, monkeypatch
         saved = sessions.read_session_metadata("websocket:missing-project")
         assert saved["metadata"][WORKSPACE_SCOPE_METADATA_KEY]["project_path"] == str(missing_proj)
 
-    # New chat allows project selection in either access mode, but blocks untrusted connections.
     selection_cases = [
         (False, "default", "restricted"),
         (True, "default", "full"),
@@ -324,7 +318,6 @@ async def test_draft_staging_locking_and_project_selection(tmp_path, monkeypatch
 
 
 async def test_recent_and_favorite_projects_persistence(tmp_path, monkeypatch) -> None:
-    # Recent projects survive controller restart without changing default access.
     recent_dir = tmp_path / "recent"
     recent_dir.mkdir()
     r_default = recent_dir / "default"
@@ -359,7 +352,6 @@ async def test_recent_and_favorite_projects_persistence(tmp_path, monkeypatch) -
         other.rmdir()
         assert restarted.payload(can_change_project=True)["recent_projects"] == payload["recent_projects"]
 
-    # Favorites keep pin order across restart and allow removing deleted folder.
     fav_dir = tmp_path / "favorites"
     fav_dir.mkdir()
     f_default, alpha, beta = (fav_dir / name for name in ("default", "alpha", "beta"))
@@ -386,3 +378,90 @@ async def test_recent_and_favorite_projects_persistence(tmp_path, monkeypatch) -
         assert restarted.set_favorite_project(str(beta), False) == [{"name": "alpha", "path": str(alpha)}]
         with pytest.raises(WorkspaceScopeError, match="existing directory"):
             restarted.set_favorite_project(str(beta), True)
+
+
+def test_locations_use_the_host_desktop_without_creating_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    desktop = tmp_path / "Synced Desktop"
+    monkeypatch.setattr("nanobot.webui.workspace_browser.user_desktop_path", lambda: desktop)
+    assert workspace_locations()["desktop"] is None
+    desktop.mkdir()
+    assert workspace_locations()["desktop"] == str(desktop)
+    assert workspace_locations()["home"] == str(Path.home())
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires the Windows drive inventory")
+def test_locations_include_the_windows_system_drive() -> None:
+    system_drive = Path(os.environ["SystemRoot"]).anchor
+    assert any(drive["path"] == system_drive and drive["fixed"] for drive in workspace_locations()["drives"])
+
+
+def test_directory_browser_filters_folders_and_exposes_navigation(tmp_path: Path) -> None:
+    (tmp_path / "Beta").mkdir()
+    (tmp_path / "alpha").mkdir()
+    (tmp_path / ".hidden").mkdir()
+    (tmp_path / "secret.txt").write_text("file contents")
+    result = browse_workspace_directories(str(tmp_path), default_workspace=tmp_path)
+    assert [entry["name"] for entry in result["entries"]] == ["alpha", "Beta"]
+    assert result["path"] == str(tmp_path)
+    assert result["parent"] == str(tmp_path.parent)
+    hidden = browse_workspace_directories(str(tmp_path), default_workspace=tmp_path, show_hidden=True, query="HID")
+    assert hidden["entries"] == [{"name": ".hidden", "path": str(tmp_path / ".hidden")}]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Finder hidden flags are macOS metadata")
+def test_directory_browser_honors_finder_hidden_flag(tmp_path: Path) -> None:
+    hidden = tmp_path / "Finder hidden"
+    hidden.mkdir()
+    os.chflags(hidden, stat.UF_HIDDEN)
+    visible = browse_workspace_directories(str(tmp_path), default_workspace=tmp_path)
+    assert visible["entries"] == []
+    shown = browse_workspace_directories(str(tmp_path), default_workspace=tmp_path, show_hidden=True)
+    assert shown["entries"] == [{"name": hidden.name, "path": str(hidden)}]
+
+
+def test_directory_filter_reaches_folders_beyond_display_limit(tmp_path: Path) -> None:
+    for index in range(501):
+        (tmp_path / f"project-{index:03}").mkdir()
+    result = browse_workspace_directories(str(tmp_path), default_workspace=tmp_path)
+    assert len(result["entries"]) == 500
+    assert result["truncated"] is True
+    filtered = browse_workspace_directories(str(tmp_path), default_workspace=tmp_path, query="500")
+    assert filtered["entries"] == [{"name": "project-500", "path": str(tmp_path / "project-500")}]
+    assert filtered["truncated"] is False
+
+
+@pytest.mark.parametrize("path", ["relative/project", "invalid\0path"])
+def test_directory_browser_rejects_invalid_user_paths(tmp_path: Path, path: str) -> None:
+    with pytest.raises(WorkspaceScopeError):
+        browse_workspace_directories(path, default_workspace=tmp_path)
+
+
+def test_partial_address_lists_matching_parent_folders_and_exact_address_lists_children(tmp_path: Path) -> None:
+    for name in ("workspace", "workspace-two", "other"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "workspace" / "src").mkdir()
+    (tmp_path / "worksp-file").write_text("not a folder")
+    partial = browse_workspace_directories(str(tmp_path / "worksp"), default_workspace=tmp_path, allow_partial=True)
+    assert partial["path"] == str(tmp_path)
+    assert partial["partial"] is True
+    assert [entry["name"] for entry in partial["entries"]] == ["workspace", "workspace-two"]
+    exact = browse_workspace_directories(str(tmp_path / "workspace"), default_workspace=tmp_path, allow_partial=True)
+    assert exact["partial"] is False
+    assert exact["entries"] == [{"name": "src", "path": str(tmp_path / "workspace" / "src")}]
+    missing = browse_workspace_directories(str(tmp_path / "missing"), default_workspace=tmp_path, allow_partial=True)
+    assert missing["partial"] is True
+    assert missing["entries"] == []
+    with pytest.raises(WorkspaceScopeError):
+        browse_workspace_directories(str(tmp_path / "worksp"), default_workspace=tmp_path)
+
+
+def test_partial_address_matches_before_display_limit_and_explicit_hidden_prefix(tmp_path: Path) -> None:
+    for index in range(501):
+        (tmp_path / f"a-workspace-{index:03}").mkdir()
+    (tmp_path / "workspace").mkdir()
+    (tmp_path / ".private").mkdir()
+    result = browse_workspace_directories(str(tmp_path / "worksp"), default_workspace=tmp_path, allow_partial=True)
+    assert result["entries"] == [{"name": "workspace", "path": str(tmp_path / "workspace")}]
+    assert result["truncated"] is False
+    hidden = browse_workspace_directories(str(tmp_path / ".priv"), default_workspace=tmp_path, allow_partial=True)
+    assert hidden["entries"] == [{"name": ".private", "path": str(tmp_path / ".private")}]

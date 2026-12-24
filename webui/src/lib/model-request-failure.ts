@@ -1,7 +1,7 @@
 import type { i18n, TFunction } from "i18next";
 import { contextWindowFailureLine } from "../../../packages/client-events/turn-failure";
 
-export interface ModelRequestFailureDetails {
+interface ModelRequestFailureDetails {
   errorKind?: string;
   attempts?: number;
 }

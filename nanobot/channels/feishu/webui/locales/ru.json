@@ -83,6 +83,13 @@
     "waiting": "Ожидание авторизации...",
     "connected": "Feishu подключён.",
     "stopped": "Подключение остановлено.",
-    "connecting": "Подключение..."
+    "connecting": "Подключение...",
+    "reauthorize": "Повторно авторизовать",
+    "removeAssistant": "Удалить",
+    "removeAssistantLabel": "Удалить {{name}}",
+    "removeAssistantTitle": "Удалить {{name}}?",
+    "removeAssistantDescription": "Этот ассистент и его сопряжённые пользователи будут остановлены и удалены. Другие ассистенты Feishu не будут затронуты.",
+    "removeLastAssistantDescription": "Ассистент будет остановлен, а его учётные данные Feishu и сопряжённые пользователи очищены. Вы сможете авторизоваться снова позже.",
+    "removeAssistantConfirm": "Удалить ассистента"
   }
 }

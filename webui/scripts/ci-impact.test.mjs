@@ -13,7 +13,6 @@ function writeRepoFile(root, rel, content) {
 function createSampleWebuiRepo() {
   const root = mkdtempSync(path.join(tmpdir(), "nanobot-webui-impact-"));
 
-  // Chain A -> B -> C -> unit test + browser fixture
   writeRepoFile(root, "webui/src/lib/modA.ts", "export const A = 1;\n");
   writeRepoFile(root, "webui/src/lib/modB.ts", 'import { A } from "@/lib/modA";\nexport const B = A + 1;\n');
   writeRepoFile(root, "webui/src/components/CompC.tsx", 'import { B } from "@/lib/modB";\nexport const CompC = () => B;\n');
@@ -25,7 +24,6 @@ function createSampleWebuiRepo() {
     'import type { A } from "@/lib/modA";\nexport const fn = (x: typeof A) => x;\n',
   );
 
-  // Entrypoints & channel registry with brace glob
   writeRepoFile(root, "webui/src/globals.css", "body { margin: 0; }\n");
   writeRepoFile(root, "webui/src/main.tsx", 'import { CompC } from "@/components/CompC";\nconsole.log(CompC);\n');
   writeRepoFile(
@@ -35,7 +33,6 @@ function createSampleWebuiRepo() {
   );
   writeRepoFile(root, "nanobot/channels/discord/webui/index.ts", "export default { id: 'discord' };\n");
 
-  // Unit tests (plus unrelated ones so fan-out stays < 50%)
   writeRepoFile(root, "webui/src/tests/comp-c.test.tsx", 'import { CompC } from "@/components/CompC";\nexport const x = CompC;\n');
   writeRepoFile(root, "webui/src/tests/mocked-a.test.ts", 'vi.mock("@/lib/modA", () => ({ A: 2 }));\n');
   writeRepoFile(root, "webui/src/tests/type-only.test.ts", 'import { fn } from "@/components/TypeOnlyUser";\nexport const y = fn;\n');
@@ -52,7 +49,6 @@ function createSampleWebuiRepo() {
     );
   }
 
-  // Browser fixture router + isolated specs + full-app spec
   writeRepoFile(
     root,
     "webui/browser/fixture.tsx",
@@ -161,6 +157,7 @@ test("fail-closed fallbacks trigger full suites for global, untested, deleted, o
       { changedFiles: ["webui/src/components/Deleted.tsx"] },
       { changedFiles: ["packages/client-events/events.ts"] },
       { changedFiles: ["packages/client-core/client-run-ledger.ts"] },
+      { changedFiles: ["desktop/windows/App.cs"] },
       { changedFiles: ["nanobot/webui/server.py"] },
     ];
     for (const opts of cases) {

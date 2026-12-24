@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { motion, useAnimationControls } from "motion/react";
+import { m, useAnimationControls } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 import { BellRing } from "@/icons";
@@ -118,9 +118,9 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
               disabled={busy || checking || !!problem || !!workerProblem} onClick={() => void test()}>
               <BlurMorph contentKey={busy ? "busy" : "idle"} variant="icon">
                 {busy ? <LoadingRing className="h-4 w-4" /> : (
-                  <motion.span animate={bellControls} className="inline-flex origin-top">
+                  <m.span animate={bellControls} className="inline-flex origin-top">
                     <BellRing className="h-4 w-4" aria-hidden />
-                  </motion.span>
+                  </m.span>
                 )}
               </BlurMorph>
             </Button>

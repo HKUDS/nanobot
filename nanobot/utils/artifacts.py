@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from nanobot.config.paths import get_media_dir
 from nanobot.utils.helpers import detect_image_mime, ensure_dir
-from nanobot.utils.image_dimensions import record_image_dimensions
+from nanobot.utils.media_metadata import record_media_dimensions
 
 _DATA_IMAGE_RE = re.compile(r"^data:(image/[A-Za-z0-9.+-]+);base64,(.*)$", re.DOTALL)
 _MIME_EXTENSIONS = {
@@ -23,11 +23,10 @@ _MIME_EXTENSIONS = {
 }
 
 class ArtifactError(ValueError):
-    """Raised when an artifact cannot be safely decoded or stored."""
+    pass
 
 
 def decode_image_data_url(data_url: str) -> tuple[bytes, str]:
-    """Decode a base64 image data URL and return ``(bytes, mime)``."""
     match = _DATA_IMAGE_RE.match(data_url.strip())
     if match is None:
         raise ArtifactError("expected a base64 image data URL")
@@ -76,7 +75,6 @@ def store_generated_image_artifact(
     provider: str = "openrouter",
     created_at: datetime | None = None,
 ) -> dict[str, Any]:
-    """Persist a generated image and sidecar metadata under the media root."""
     raw, mime = decode_image_data_url(data_url)
     ext = _MIME_EXTENSIONS.get(mime)
     if ext is None:
@@ -89,7 +87,7 @@ def store_generated_image_artifact(
     metadata_path = day_dir / f"{artifact_id}.json"
 
     image_path.write_bytes(raw)
-    record_image_dimensions(image_path)
+    record_media_dimensions(image_path)
     metadata: dict[str, Any] = {
         "id": artifact_id,
         "path": str(image_path),
@@ -108,7 +106,6 @@ def store_generated_image_artifact(
 
 
 def generated_image_tool_result(artifacts: list[dict[str, Any]], *, text: str = "") -> str:
-    """Return saved images and a reply hint for built-in and MCP tools."""
     payload: dict[str, Any] = {
         "artifacts": [
             {**artifact, "markdown_path": quote(Path(artifact["path"]).as_posix(), safe="/:")}

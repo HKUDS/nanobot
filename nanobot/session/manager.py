@@ -16,7 +16,6 @@ from nanobot.runtime_context import (
     RUNTIME_CONTEXT_HISTORY_META,
     public_history_message,
 )
-from nanobot.session.display_history import HistoryFact, HistoryReader
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META, is_hidden_history_message
 from nanobot.session.image_attachments import replay_user_image_blocks
 from nanobot.session.location import SessionLocation
@@ -60,7 +59,6 @@ def _text_preview(content: object) -> str:
 
 
 def message_preview_text(message: dict[str, Any]) -> str:
-    """Session list preview text."""
     message = public_history_message(message)
     return _text_preview(cast(object, message.get("content")))
 
@@ -77,8 +75,6 @@ def metadata_title(metadata: object) -> str:
 
 @dataclass(frozen=True)
 class SessionPolicy:
-    """Runtime rules that do not belong in durable session data."""
-
     persist: bool = True
     log_content: bool = True
     disabled_tools: frozenset[str] = frozenset()
@@ -86,31 +82,23 @@ class SessionPolicy:
 
 @dataclass(frozen=True)
 class SessionIdentity:
-    """Cached generation and immutable runtime policy for one session."""
-
     generation: str
     policy: SessionPolicy
 
 
 @dataclass
 class Session:
-    """Message history, runtime state, and metadata for one agent session."""
-
-    key: str  # namespace:identity
+    key: str
     messages: list[dict[str, Any]] = field(default_factory=list)
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)
     metadata: dict[str, Any] = field(default_factory=dict)
-    # Keep the legacy storage name while persisted sessions and SDK callers migrate.
     last_consolidated: int = 0
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
     policy: SessionPolicy = field(default_factory=SessionPolicy, repr=False, compare=False)
 
-    # Owner-private committed snapshot. Never mutate or expose its records as draft data.
     _baseline: Session | None = field(default=None, repr=False, compare=False)
-    # Number of archived prefix messages omitted when loaded as a replay-only window.
     _message_offset: int = field(default=0, repr=False, compare=False)
-    # Explicit draft command, committed with history against the latest owner journal.
     consumed_followup_ids: frozenset[str] = field(default_factory=frozenset, repr=False, compare=False)
     persisted: bool = field(default=False, repr=False, compare=False)
     revision: int = field(default=0, repr=False, compare=False)
@@ -121,7 +109,6 @@ class Session:
             self.metadata = {}
         if not isinstance(cast(object, self.provider_state), ProviderConversationState):
             self.provider_state = None
-        # An out-of-range offset (corrupt metadata) would hide all history; reset it.
         last_consolidated = cast(object, self.last_consolidated)
         if (
             isinstance(last_consolidated, bool)
@@ -132,17 +119,14 @@ class Session:
 
     @property
     def message_offset(self) -> int:
-        """Number of archived prefix messages omitted from ``self.messages``."""
         return self._message_offset
 
     @property
     def total_message_count(self) -> int:
-        """Total message count, including any omitted archived prefix."""
         return self._message_offset + len(self.messages)
 
     @property
     def last_archived(self) -> int:
-        """End of the latest committed Memory checkpoint."""
         return self.last_consolidated
 
     @last_archived.setter
@@ -150,7 +134,6 @@ class Session:
         self.last_consolidated = value
 
     def add_message(self, role: str, content: str | list[_T], **kwargs: Any) -> None:
-        """Add a message to the session."""
         msg = {
             "role": role,
             "content": content,
@@ -167,7 +150,6 @@ class Session:
         insert_at: int | None = None,
         last_active: datetime | None = None,
     ) -> None:
-        """Replace replay before a hidden boundary while preserving the transcript."""
         boundary = self.total_message_count if insert_at is None else insert_at
         local_boundary = boundary - self._message_offset
         if not 0 <= local_boundary <= len(self.messages):
@@ -185,7 +167,6 @@ class Session:
         self.last_archived = boundary
 
     def replay_messages(self, *, end: int | None = None) -> list[dict[str, Any]]:
-        """Raw unarchived records up to an optional global message boundary."""
         start = self.last_archived - self._message_offset
         stop = None if end is None else end - self._message_offset
         return self.messages[start:stop]
@@ -199,22 +180,12 @@ class Session:
         include_runtime_context: bool = True,
         positions: list[int] | None = None,
     ) -> list[dict[str, Any]]:
-        """Return recent replayable messages for LLM input.
-
-        A committed summary checkpoint replaces its old prefix with the stored
-        summary and resumes replay after its hidden boundary marker. The marker
-        is not a user request and must not resume an old task on the next turn.
-        A positive ``max_messages`` applies an additional caller-owned count limit.
-        """
         return self._history(
             max_messages, max_tokens=max_tokens, extend_to_user=extend_to_user,
             view="model" if include_runtime_context else "public", positions=positions,
         )
 
     def unfitted_tool_batch(self) -> int | None:
-        # Only the last tool response can still be pending. An actual subsequent
-        # assistant response proves the earlier batch was consumed; a recovery
-        # notice or a newly persisted user question does not.
         for index in range(len(self.messages) - 1, self.last_archived - self.message_offset - 1, -1):
             row = self.messages[index]
             if (row.get("role") != "assistant" or row.get("_command") or row.get("_recovery_interrupted")
@@ -243,9 +214,8 @@ class Session:
         return history, None
 
     def commit_history_summary(self, checkpoint: SessionSummaryCheckpoint, positions: list[int]) -> int:
-        """Translate a transcript cut to the first stored row that must survive."""
         batch = checkpoint.recovered_batch
-        index = checkpoint.transcript_boundary - 1  # Skip the system prompt.
+        index = checkpoint.transcript_boundary - 1
         if batch and batch.transcript_boundary == checkpoint.transcript_boundary:
             insert_at = batch.session_boundary
         elif 0 <= index < len(positions):
@@ -276,7 +246,6 @@ class Session:
     def get_text_history(
         self, *, max_tokens: int = 0, include_runtime_context: bool = True,
     ) -> list[dict[str, Any]]:
-        """Return the replayable context for archives and estimates without loading images."""
         return self._history(max_tokens=max_tokens, view="text" if include_runtime_context else "public")
 
     def _history(
@@ -295,10 +264,7 @@ class Session:
             )
         sliced = replayable[start_idx:]
 
-        # Avoid starting mid-turn when possible, except for proactive
-        # assistant deliveries that the user may be replying to.
         for i, message in enumerate(sliced):
-            # A checkpoint anchors its unsummarized suffix; a shortcut does not.
             if message.get("role") == "user" and not message.get("_command"):
                 start = i
                 if i > 0 and sliced[i - 1].get("_channel_delivery"):
@@ -362,13 +328,11 @@ class Session:
                     positions.append(position)
             entry: dict[str, Any] = {"role": message["role"], "content": content}
             if view == "model" and role == "user" and isinstance(content, list):
-                # Resolve sources only after the replay window has been selected.
                 entry["media"] = message.get("media")
             if include_runtime_context and "input_id" in message and not is_hidden_history_message(message):
                 entry["_meta"] = {"input_id": message["input_id"]}
             marker = message.get(HIDDEN_HISTORY_META)
             if include_runtime_context and isinstance(marker, dict) and cast(dict[str, Any], marker).get("kind") == "internal_continuation":
-                # Attribution must distinguish persisted continuations from no-ID automation inputs.
                 entry[HIDDEN_HISTORY_META] = {"kind": "internal_continuation"}
             for key in ("tool_calls", "tool_call_id", "name", "reasoning_content", "thinking_blocks"):
                 if key in message:
@@ -388,14 +352,10 @@ class Session:
                 used += tokens
             kept.reverse()
 
-            # Keep history aligned to the first visible user turn.
             first_user = next((i for i, m in enumerate(kept) if m.get("role") == "user"), None)
             if first_user is not None:
                 kept = kept[first_user:]
             else:
-                # Tight token budgets can otherwise leave assistant-only tails.
-                # If a user turn exists in the unsliced output, recover the
-                # nearest one even if it slightly exceeds the token budget.
                 recovered_user = next(
                     (i for i in range(len(out) - 1, -1, -1) if out[i].get("role") == "user"),
                     None,
@@ -403,7 +363,6 @@ class Session:
                 if recovered_user is not None:
                     kept = out[recovered_user:]
 
-            # And keep a legal tool-call boundary at the front.
             start = find_legal_message_start(kept)
             if start:
                 kept = kept[start:]
@@ -421,13 +380,11 @@ class Session:
         return out
 
     def invalidate_model_context(self) -> None:
-        """Drop continuation and usage when the transcript no longer matches the model input."""
         self.provider_state = None
         self.metadata.pop("_last_usage", None)
         self.metadata.pop("_archive_input_digest", None)
 
     def clear(self) -> None:
-        """Clear all messages and reset session to initial state."""
         self.messages = []
         self._message_offset = 0
         self.last_archived = 0
@@ -465,7 +422,6 @@ class SessionInfo(TypedDict):
 
 
 def history_prefix_boundary(source: Session, before_user_index: int) -> int | None:
-    """Locate a global visible-user boundary, shared by new forks and replacement."""
     if source.message_offset:
         raise ValueError("history_prefix_boundary requires full session history")
     if before_user_index < 0:
@@ -483,7 +439,6 @@ def fork_session(
     source: Session, target_key: str, before_user_index: int,
     *, exclude_metadata: frozenset[str] = frozenset(),
 ) -> Session | None:
-    """Build a portable fork ending before the requested visible user message."""
     boundary = history_prefix_boundary(source, before_user_index)
     if boundary is None:
         return None
@@ -501,8 +456,6 @@ def fork_session(
 
 
 class SessionManager:
-    """Locate session storage and expose synchronous administrative operations."""
-
     def __init__(
         self,
         workspace: Path,
@@ -522,12 +475,10 @@ class SessionManager:
         self._state: SessionState | None = None
 
     def exclude_generation_metadata(self, keys: frozenset[str]) -> None:
-        """Register feature metadata that cannot cross a fork or reset."""
         self._generation_exclusions.update(keys)
 
     @property
     def state(self) -> SessionState:
-        """The asynchronous owner of session state transitions."""
         if self._state is None:
             from nanobot.session.state import SessionState
 
@@ -541,15 +492,10 @@ class SessionManager:
         if self._delete_observer is not None:
             self._delete_observer(key)
 
-    def get_cached(self, key: str) -> Session | None:
-        return self.state.peek(key)
-
     def get_cached_metadata(self, key: str) -> dict[str, Any] | None:
-        """Return detached committed metadata without copying conversation history."""
         return self._state.peek_metadata(key) if self._state is not None else None
 
     def set_delete_observer(self, observer: Callable[[str], None]) -> None:
-        """Observe explicit session deletion for process-local state cleanup."""
         self._delete_observer = observer
 
     def _require_offline_mutation(self) -> None:
@@ -559,23 +505,12 @@ class SessionManager:
             )
 
     def get_or_create(self, key: str) -> Session:
-        """Load a detached snapshot for synchronous administrative callers."""
         return self._store.load(key) or Session(key=key)
 
-    def get_existing(self, key: str) -> Session | None:
-        """Read an existing session without recreating a deleted conversation."""
-        return self.get_cached(key) or self._store.load(key)
-
-    def child_session_keys(self, parent_key: str) -> list[str]:
-        """Find persisted children through their declared parent."""
-        return self._store.child_session_keys(parent_key)
-
     def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
-        """Read persisted child headers without transcripts, checkpoints, or pending inputs."""
         return self._store.list_child_session_metadata(parent_key)
 
     def is_private(self, key: str) -> bool:
-        """Return whether *key* is a persisted/cached non-public (background) session."""
         meta = self.get_cached_metadata(key)
         if meta is None:
             payload = self.read_session_metadata(key)
@@ -583,13 +518,11 @@ class SessionManager:
         return isinstance(meta, dict) and not self.types.public_history(cast(dict[str, Any], meta))
 
     def save(self, session: Session) -> None:
-        """Commit an offline administrative snapshot, rejecting obsolete history."""
         self._require_offline_mutation()
         if session.policy.persist:
             self._store.save(session)
 
     def rename_model_preset(self, old_name: str, new_name: str) -> int:
-        """Rename references offline or bridge a settings worker to the async owner."""
         if self._state is not None and self._state.is_bound:
             loop = self._state.bound_loop
             assert loop is not None
@@ -612,81 +545,15 @@ class SessionManager:
 
         return len(self._store.rename_model_preset(old_name, new_name))
 
-    def invalidate(self, key: str) -> None:
-        if self._state is not None:
-            self._state.forget_transient(key)
-
-    def delete_session(self, key: str) -> bool:
-        """Delete a session and its persisted descendants in one transaction."""
-        self._require_offline_mutation()
-        def delete() -> bool:
-            pending = [key]
-            collected: set[str] = set()
-            while pending:
-                current = pending.pop()
-                if current in collected:
-                    continue
-                collected.add(current)
-                for child_key in self.child_session_keys(current):
-                    child_meta = self._store.read_metadata(child_key)
-                    if child_meta is None or not self.types.public_history(child_meta["metadata"]):
-                        pending.append(child_key)
-            deleted = False
-            for current in collected:
-                deleted = self._store.delete(current) or deleted
-                self.invalidate(current)
-                self._notify_delete(current)
-            return deleted
-
-        return self._store.run_write(delete)
-
-    def fork_session_before_user_index(
-        self, source_key: str, target_key: str, before_user_index: int,
-    ) -> Session | None:
-        self._require_offline_mutation()
-
-        def fork() -> Session | None:
-            source = self._store.load(source_key)
-            if source is None:
-                return None
-            target = fork_session(
-                source, target_key, before_user_index, exclude_metadata=frozenset(self._generation_exclusions),
-            )
-            if target is not None:
-                self._store.save(target)
-                self._store.copy_history_prefix(source_key, target, before_user_index)
-            return target
-
-        return self._store.run_write(fork)
-
-    def project_history(self, key: str, project: Callable[[HistoryReader], _T]) -> _T:
-        """Read an administrative display snapshot; runtime uses state.project_history."""
-        return self._store.project_history(key, project)
-
-    def append_history(self, key: str, facts: list[HistoryFact]) -> None:
-        """Append offline fixture/import facts with the current admitted generation."""
-        self._require_offline_mutation()
-
-        def append() -> None:
-            session = self._store.load(key, history=False)
-            if session is None:
-                session = self.get_or_create(key)
-                self._store.save(session)
-            self._store.append_history(key, facts, expected_generation=session.generation)
-        self._store.run_write(append)
-
     def read_consistently(
         self, operation: Callable[[], _T], *, cancelled: threading.Event | None = None,
     ) -> _T:
-        """Run nested repository reads against one committed snapshot."""
         return self._store.run_read(operation, cancelled=cancelled)
 
     def read_batch(self, operation: Callable[[], _T]) -> _T:
-        """Reuse a connection without extending nested read snapshots."""
         return self._store.run_read_batch(operation)
 
     def read_history_header(self, key: str) -> SessionHistoryPayload | None:
-        """Read the metadata and generation needed by persisted history tools."""
         return self._store.read_history_header(key)
 
     def project_session_messages(
@@ -694,60 +561,30 @@ class SessionManager:
         key: str,
         project: Callable[[SessionHistoryPayload, Iterator[tuple[int, dict[str, Any]]]], _T],
     ) -> _T | None:
-        """Project a session header and reverse message stream within one snapshot.
-
-        The stream is valid only during the callback.
-        """
         return self._store.project_session_messages(key, project)
-
-    def list_handle_metadata(self) -> list[dict[str, Any]]:
-        return self._store.list_handle_metadata()
 
     def project_session_handle_names(
         self, project: Callable[[Iterator[tuple[str, object]]], _T],
     ) -> _T:
-        """Project stored handle names within the caller's read snapshot."""
         return self._store.project_session_handle_names(project)
 
     def read_session_file(self, key: str) -> dict[str, Any] | None:
-        """Read a session without populating the cache."""
         return cast(dict[str, Any] | None, self._store.read(key))
 
     def read_session_snapshot(self, key: str) -> Session | None:
-        """Load a detached session snapshot without populating the runtime cache."""
         return self._store.load(key)
 
     def read_session_version(self, key: str) -> tuple[str, int] | None:
-        """Return a cheap committed version, including delete/recreate identity."""
         return self._store.read_version(key)
 
     def read_session_metadata(self, key: str) -> dict[str, Any] | None:
-        """Read session metadata without loading the transcript."""
         return cast(dict[str, Any] | None, self._store.read_metadata(key))
-
-    def ensure_session_handles_offline(self) -> dict[str, str]:
-        """Allocate missing handles during offline administration."""
-        from nanobot.session.session_handles import (
-            SESSION_HANDLE_METADATA_KEY,
-            allocate_session_handles,
-        )
-
-        self._require_offline_mutation()
-
-        def ensure() -> dict[str, str]:
-            names, updates = allocate_session_handles(self.list_handle_metadata(), self.types)
-            for key, name in updates.items():
-                self._store.update_metadata(key, {SESSION_HANDLE_METADATA_KEY: name})
-            return names
-
-        return self._store.run_write(ensure)
 
     def update_session_metadata(
         self,
         key: str,
         updates: dict[str, Any],
     ) -> bool:
-        """Atomically update metadata while the async owner is not running."""
         self._require_offline_mutation()
         return self._store.update_metadata(key, updates)
 

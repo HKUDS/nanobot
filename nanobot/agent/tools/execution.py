@@ -20,8 +20,6 @@ from nanobot.utils.runtime import (
     repeated_workspace_violation_error,
 )
 
-# SSRF is a hard security block at the tool boundary, but the agent turn
-# should recover conversationally instead of aborting the runtime.
 _SSRF_MARKERS: tuple[str, ...] = (
     "internal/private url detected",
     "private/internal address",
@@ -63,10 +61,8 @@ async def execute_tool_calls(
     compacted_tool_results: set[str] | None = None,
     on_settled: Callable[[list[ToolCallResult]], Awaitable[None]] | None = None,
 ) -> None:
-    """Own tool tasks through settlement, including results whose notification failed."""
     @cache
     def read_results() -> dict[str, str]:
-        """Index once, on the first read-dedup check in this batch."""
         return {
             message["tool_call_id"]: message["content"]
             for message in model_messages or []
@@ -101,8 +97,6 @@ async def execute_tool_calls(
             cancelled = replace(call_context, tool_results=["Tool execution cancelled"], tool_events=[{
                 "name": event_call.name, "status": "error", "detail": "cancelled",
             }])
-            # Give immediate consumers a terminal event, but do not wait for a
-            # blocked consumer during cancellation. Own and drain the attempt.
             notification = asyncio.create_task(hook.on_tool_execution_event(cancelled))
             try:
                 await asyncio.sleep(0)
@@ -110,7 +104,6 @@ async def execute_tool_calls(
                 notification.cancel()
                 await asyncio.gather(notification, return_exceptions=True)
             raise
-        # Notification failure or cancellation must not discard an actual result.
         tool_results[index] = ToolCallResult(tool_call, result, event)
         await hook.on_tool_execution_event(replace(
             call_context, tool_results=[result], tool_events=[event],
@@ -128,8 +121,7 @@ async def execute_tool_calls(
                 try:
                     await asyncio.gather(*tasks)
                 except BaseException:
-                    # gather propagates ordinary errors before siblings finish.
-                    # The run must not release ownership while they can act.
+                    # gather propagates the first error while sibling tools can still act.
                     for task in tasks:
                         task.cancel()
                     await asyncio.gather(*tasks, return_exceptions=True)
@@ -196,13 +188,11 @@ async def _execute_tool_call_inner(
             return handled
         return payload, event
 
-    # Capture the MCP wrapper; direct calls keep their normal prepare/execute contract.
     binding = tools.get(tool_call.name) if tools is not run_tools else None
     await hook.before_execute_tool(context, tool_call, tool, params)
     try:
         with file_read_context(tool_call.id, read_results):
-            # The hook can yield through a reconnect or permission change. Don't invoke
-            # a retired wrapper, or transfer its authorization to a new same-name tool.
+            # A reconnect during the hook can put a different tool under the approved name.
             current, _ = discovery_target(run_tools, wire_call)
             if current is not tools or (binding is not None and tools.get(tool_call.name) is not binding):
                 result = ToolResult.error("Tool availability changed before execution. Check the available tools again.")
@@ -264,7 +254,6 @@ async def _execute_tool_call_inner(
 
 
 def is_ssrf_violation(text: str) -> bool:
-    """Return whether a tool error describes a blocked private-network request."""
     if not text:
         return False
     lowered = text.lower()

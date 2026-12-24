@@ -41,27 +41,33 @@ def test_first_boot_generates_valid_container_config(tmp_path):
 
 
 @pytest.mark.parametrize("secret", ['review&secret', 'review|secret', 'review"secret', r'review\secret'])
-def test_custom_secrets_survive_json_serialization(tmp_path, secret):
+def test_custom_secrets_survive_json_serialization(tmp_path, monkeypatch, secret):
+    from nanobot.cli.docker_bootstrap import initialize_config
+
     path = tmp_path / "config.json"
-    result = _initialize(path, secret)
-    assert result.returncode == 0, result.stderr
+    monkeypatch.setenv("NANOBOT_WEB_TOKEN", secret)
+    initialize_config(path)
     config = resolve_config_env_vars(load_config(path))
     ws = WebSocketConfig.model_validate(config.channels.model_dump()["websocket"])
     assert ws.token_issue_secret == secret
 
 
-def test_restart_preserves_user_settings_and_credentials(tmp_path):
+def test_restart_preserves_user_settings_and_credentials(tmp_path, monkeypatch, capsys):
+    from nanobot.cli.docker_bootstrap import initialize_config
+
     path = tmp_path / "config.json"
-    assert _initialize(path, "original-web").returncode == 0
+    monkeypatch.setenv("NANOBOT_WEB_TOKEN", "original-web")
+    initialize_config(path)
+    capsys.readouterr()
     data = json.loads(path.read_text(encoding="utf-8"))
     data["api"] = {"host": "0.0.0.0", "apiKey": "${RETIRED_SERVE_TOKEN}"}
     data["providers"]["custom"] = {"apiKey": "provider-key", "apiBase": "http://model:8000/v1"}
     path.write_text(json.dumps(data), encoding="utf-8")
     previous = path.read_bytes()
-    result = _initialize(path, "replacement-web")
-    assert result.returncode == 0, result.stderr
+    monkeypatch.setenv("NANOBOT_WEB_TOKEN", "replacement-web")
+    initialize_config(path)
     assert path.read_bytes() == previous
-    assert "replacement-web" not in result.stdout
+    assert "replacement-web" not in capsys.readouterr().out
 
 
 def test_failed_write_does_not_leave_an_existing_config(tmp_path):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import builtins
 import mimetypes
 import sys
 import types
@@ -162,7 +163,6 @@ def test_whatsapp_config_dependencies_and_database_reset(monkeypatch, tmp_path) 
     from nanobot import optional_features
     from nanobot.channels.whatsapp.manifest import PLUGIN
 
-    # Compatible neonize versions avoid reinstall; older versions trigger upgrade.
     for installed_version, needs_upgrade in [
         ("0.4.3.post0", True),
         ("0.5.2", False),
@@ -195,7 +195,6 @@ def test_whatsapp_config_dependencies_and_database_reset(monkeypatch, tmp_path) 
         assert failures == {}, installed_version
         assert installs == ([("whatsapp", list(PLUGIN.dependencies))] if needs_upgrade else [])
 
-    # Default config, legacy bridge detection, and lidMappings.
     assert WhatsAppChannel.default_config()["databasePath"] == ""
     assert _legacy_bridge_config_fields({"bridgeUrl": "ws://localhost:3001"}) == ["bridgeUrl"]
     assert _legacy_bridge_config_fields({"bridgeToken": "secret"}) == ["bridgeToken"]
@@ -206,7 +205,6 @@ def test_whatsapp_config_dependencies_and_database_reset(monkeypatch, tmp_path) 
     )
     assert ch._lid_to_phone == {"123456789012345": "15551234567"}
 
-    # Database reset removes SQLite WAL/SHM sidecars.
     db = tmp_path / "neonize.db"
     wal = tmp_path / "neonize.db-wal"
     shm = tmp_path / "neonize.db-shm"
@@ -220,7 +218,6 @@ def test_whatsapp_config_dependencies_and_database_reset(monkeypatch, tmp_path) 
 
 @pytest.mark.asyncio
 async def test_whatsapp_connection_proxy_and_login(monkeypatch) -> None:
-    # Proxy without scheme is normalized when useProxy=True.
     class ProxySettings:
         def __init__(self, *, proxy_address: str) -> None:
             self.proxy_address = proxy_address
@@ -239,7 +236,6 @@ async def test_whatsapp_connection_proxy_and_login(monkeypatch) -> None:
     settings = client.connect.await_args.args[0]
     assert settings.proxy_address == "http://127.0.0.1:23458"
 
-    # Without proxy opt-in, default connect() is called without proxy settings.
     direct_channel = WhatsAppChannel(
         {"useProxy": False}, MessageBus(), network=NetworkConfig(proxy="127.0.0.1:23458"),
     )
@@ -247,7 +243,6 @@ async def test_whatsapp_connection_proxy_and_login(monkeypatch) -> None:
     await direct_channel._connect_client(direct_client)
     direct_client.connect.assert_awaited_once_with()
 
-    # Login succeeds when ConnectedEv fires, and fails cleanly when connect task fails.
     with monkeypatch.context() as mp:
         _patch_neonize_api(mp)
         ok_client = _FakeLoginClient()
@@ -268,7 +263,6 @@ async def test_whatsapp_connection_proxy_and_login(monkeypatch) -> None:
 async def test_whatsapp_outbound_text_and_local_media_dispatch(monkeypatch) -> None:
     jid = ("12345", "s.whatsapp.net")
 
-    # Plain text send and standard local media dispatch by mimetype.
     with monkeypatch.context() as mp:
         _patch_neonize_api(mp)
         text_client = _make_send_client()
@@ -300,7 +294,6 @@ async def test_whatsapp_outbound_text_and_local_media_dispatch(monkeypatch) -> N
             mimetype="application/pdf",
         )
 
-    # Mislabeled audio (.mpeg with audio/x-wav) and unsupported audio/ogg fall back to document.
     for filename, detected_mime, unexpected_method in [
         ("recording.mpeg", "audio/x-wav", "send_video"),
         ("voice.ogg", "audio/ogg", "send_audio"),
@@ -327,7 +320,6 @@ async def test_whatsapp_outbound_text_and_local_media_dispatch(monkeypatch) -> N
         )
         getattr(client, unexpected_method).assert_not_awaited()
 
-    # Supported audio magic aliases send inline via send_audio.
     for detected_mimetype, filename in [
         ("audio/x-m4a", "recording.m4a"),
         ("audio/x-hx-aac-adts", "recording.aac"),
@@ -349,7 +341,6 @@ async def test_whatsapp_outbound_text_and_local_media_dispatch(monkeypatch) -> N
         client.send_audio.assert_awaited_once_with(jid, filename)
         client.send_document.assert_not_awaited()
 
-    # Disconnected channel raises RuntimeError.
     disconnected = _make_channel()
     with pytest.raises(RuntimeError, match="not connected"):
         await disconnected.send(OutboundMessage(channel="whatsapp", chat_id="123", content="hi"))
@@ -359,7 +350,6 @@ async def test_whatsapp_outbound_text_and_local_media_dispatch(monkeypatch) -> N
 async def test_whatsapp_outbound_remote_media_fetch_and_security_guards(monkeypatch) -> None:
     jid = ("12345", "s.whatsapp.net")
 
-    # Remote mislabeled audio is fetched via PinnedDNSAsyncTransport and inspected via detect_buffer.
     payload = b"remote wav payload"
     media_url = "https://cdn.example/recording.mpeg?token=secret"
 
@@ -399,7 +389,6 @@ async def test_whatsapp_outbound_remote_media_fetch_and_security_guards(monkeypa
     )
     client.send_video.assert_not_awaited()
 
-    # Remote media blocks private/internal URLs.
     with monkeypatch.context() as mp:
         _patch_neonize_api(mp)
         client = _make_send_client()
@@ -418,7 +407,6 @@ async def test_whatsapp_outbound_remote_media_fetch_and_security_guards(monkeypa
     client.send_video.assert_not_awaited()
     client.send_document.assert_not_awaited()
 
-    # Remote media enforces _REMOTE_MEDIA_MAX_BYTES download limit.
     with monkeypatch.context() as mp:
         mp.setattr(whatsapp_module, "_REMOTE_MEDIA_MAX_BYTES", 3)
         mp.setattr(
@@ -443,7 +431,6 @@ async def test_whatsapp_outbound_remote_media_fetch_and_security_guards(monkeypa
     client.send_video.assert_not_awaited()
     client.send_document.assert_not_awaited()
 
-    # Remote media uses shared proxy without bypassing the private URL guard.
     network = NetworkConfig(proxy="http://user:pass@127.0.0.1:7890")
     proxies = []
     requests = []
@@ -472,7 +459,6 @@ async def test_whatsapp_outbound_remote_media_fetch_and_security_guards(monkeypa
 
 @pytest.mark.asyncio
 async def test_whatsapp_group_policy_and_allow_from() -> None:
-    # groupPolicy="mention" skips unmentioned group messages.
     skip_ch = _make_channel({"groupPolicy": "mention"})
     skip_ch._self_jids = {"bot@s.whatsapp.net", "bot"}
     skip_ch._handle_message = AsyncMock()
@@ -487,7 +473,6 @@ async def test_whatsapp_group_policy_and_allow_from() -> None:
     )
     skip_ch._handle_message.assert_not_called()
 
-    # Mention accepted and prefers phone sender_alt over LID.
     mention_ch = _make_channel({"groupPolicy": "mention"})
     mention_ch._self_jids = {"bot@s.whatsapp.net", "bot"}
     mention_ch._handle_message = AsyncMock()
@@ -513,7 +498,6 @@ async def test_whatsapp_group_policy_and_allow_from() -> None:
     assert kwargs["metadata"]["lid"] == "LID99"
     assert kwargs["metadata"]["phone"] == "15559998888"
 
-    # Reply to bot satisfies mention policy.
     reply_ch = _make_channel({"groupPolicy": "mention"})
     reply_ch._self_jids = {"bot@s.whatsapp.net", "bot"}
     reply_ch._handle_message = AsyncMock()
@@ -534,7 +518,6 @@ async def test_whatsapp_group_policy_and_allow_from() -> None:
     )
     assert reply_ch._handle_message.await_args.kwargs["metadata"]["is_reply_to_bot"] is True
 
-    # Group sender_id uses participant JID rather than group JID.
     part_ch = WhatsAppChannel({"enabled": True, "allowFrom": ["SENDERLID"]}, MagicMock())
     part_ch._started_at = 0
     part_ch._handle_message = AsyncMock()
@@ -551,7 +534,6 @@ async def test_whatsapp_group_policy_and_allow_from() -> None:
     assert part_kwargs["sender_id"] == "SENDERLID"
     assert part_kwargs["metadata"]["participant"] == "SENDERLID@lid"
 
-    # allowFrom accepts full group JID or bare group ID, without leaking to other groups.
     for allowed_group in ["120363000@g.us", "120363000"]:
         bus = MessageBus()
         ch = WhatsAppChannel({"enabled": True, "allowFrom": [allowed_group]}, bus)
@@ -589,7 +571,6 @@ async def test_whatsapp_group_policy_and_allow_from() -> None:
 
 @pytest.mark.asyncio
 async def test_whatsapp_startup_timestamp_filter_and_lid_cache() -> None:
-    # Message before startup (ms timestamp) is dropped without sending a read receipt.
     old_bus = MessageBus()
     old_ch = WhatsAppChannel({"enabled": True, "allowFrom": ["*"]}, old_bus)
     old_ch._started_at = 1_700_000_000.250
@@ -601,7 +582,6 @@ async def test_whatsapp_startup_timestamp_filter_and_lid_cache() -> None:
     assert old_bus.inbound_size == 0
     old_ch._send_read_receipt.assert_not_awaited()
 
-    # Messages after startup normalize millisecond timestamps to integer seconds.
     for timestamp in [1_700_000_000_251, 1_700_000_001_987]:
         bus = MessageBus()
         ch = WhatsAppChannel({"enabled": True, "allowFrom": ["*"]}, bus)
@@ -615,7 +595,6 @@ async def test_whatsapp_startup_timestamp_filter_and_lid_cache() -> None:
         assert msg.content == "new message"
         assert msg.metadata["timestamp"] == timestamp // 1000
 
-    # LID-to-phone cache resolves subsequent LID-only messages.
     lid_ch = _make_channel()
     lid_ch._handle_message = AsyncMock()
     await lid_ch._handle_neonize_message(
@@ -642,7 +621,6 @@ async def test_whatsapp_startup_timestamp_filter_and_lid_cache() -> None:
 
 @pytest.mark.asyncio
 async def test_whatsapp_dedup_and_read_receipts(monkeypatch) -> None:
-    # Duplicate message IDs only trigger one read receipt and one delivery.
     ch = _make_channel()
     ch._send_read_receipt = AsyncMock()
     ch._handle_message = AsyncMock()
@@ -656,7 +634,6 @@ async def test_whatsapp_dedup_and_read_receipts(monkeypatch) -> None:
     ch._send_read_receipt.assert_awaited_once_with(client, event.Info.MessageSource, "m1")
     ch._handle_message.assert_awaited_once()
 
-    # _send_read_receipt calls mark_read with ReceiptType.READ and swallows failures.
     with monkeypatch.context() as mp:
         receipt_type = _patch_receipt_type(mp)
         receipt_ch = _make_channel()
@@ -680,7 +657,6 @@ async def test_whatsapp_dedup_and_read_receipts(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_whatsapp_inbound_media_and_voice_transcription(monkeypatch, tmp_path) -> None:
-    # Image media is downloaded and forwarded with caption and .jpg extension.
     img_dir = tmp_path / "image"
     img_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -699,7 +675,6 @@ async def test_whatsapp_inbound_media_and_voice_transcription(monkeypatch, tmp_p
     assert len(img_kwargs["media"]) == 1
     assert img_kwargs["media"][0].endswith(".jpg")
 
-    # Voice message transcribes and drops raw media when transcription succeeds.
     voice_dir = tmp_path / "voice"
     voice_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -721,7 +696,6 @@ async def test_whatsapp_inbound_media_and_voice_transcription(monkeypatch, tmp_p
 
 @pytest.mark.asyncio
 async def test_whatsapp_unauthorized_dm_guards_and_pairing(monkeypatch, tmp_path) -> None:
-    # Unauthorized voice DM does not download or transcribe media before forwarding for pairing.
     unauth_dir = tmp_path / "unauth_voice"
     unauth_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -748,7 +722,6 @@ async def test_whatsapp_unauthorized_dm_guards_and_pairing(monkeypatch, tmp_path
     assert kwargs["media"] == []
     assert kwargs["is_dm"] is True
 
-    # Unauthorized DM uses base pairing flow and replies with pairing code.
     with monkeypatch.context() as mp:
         _patch_neonize_api(mp)
         mp.setattr("nanobot.channels.base.generate_code", lambda _ch, _sid, *, on_change=None: "ABCD-EFGH")
@@ -770,3 +743,106 @@ async def test_whatsapp_unauthorized_dm_guards_and_pairing(monkeypatch, tmp_path
     pair_client.send_message.assert_awaited_once()
     assert pair_client.send_message.await_args.args[0] == ("blocked", "s.whatsapp.net")
     assert "ABCD-EFGH" in pair_client.send_message.await_args.args[1]
+
+
+def _fail_import(monkeypatch, module, error):
+    original = builtins.__import__
+
+    def import_with_failure(name, *args, **kwargs):
+        if name == module:
+            raise error
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_with_failure)
+    monkeypatch.setattr(whatsapp_module, "_NEONIZE_API", None)
+
+
+@pytest.mark.parametrize(
+    ("module", "error", "expected", "platform", "hint"),
+    [
+        (
+            "magic", ModuleNotFoundError("No module named 'magic'", name="magic"),
+            "python-magic", "linux", "nanobot plugins enable whatsapp",
+        ),
+        (
+            "magic", ImportError("failed to find libmagic. Check your installation"),
+            "libmagic", "darwin", "brew install libmagic",
+        ),
+        (
+            "magic", ImportError("failed to find libmagic. Check your installation"),
+            "libmagic", "linux", "apt install libmagic1",
+        ),
+        (
+            "magic", OSError("Could not load libmagic.dll"),
+            "libmagic", "win32", "python-magic-bin",
+        ),
+        (
+            "neonize.aioze.client",
+            ModuleNotFoundError("No module named 'neonize'", name="neonize"),
+            "Neonize", "linux", "nanobot plugins enable whatsapp",
+        ),
+    ],
+)
+def test_dependency_failure_reports_the_actual_dependency(
+    monkeypatch, module, error, expected, platform, hint,
+):
+    monkeypatch.setattr(whatsapp_module, "sys", types.SimpleNamespace(platform=platform))
+    if module != "magic":
+        magic = types.ModuleType("magic")
+        magic.from_file = lambda *args, **kwargs: "text/plain"
+        magic.from_buffer = lambda *args, **kwargs: "text/plain"
+        monkeypatch.setitem(sys.modules, "magic", magic)
+    _fail_import(monkeypatch, module, error)
+
+    with pytest.raises(RuntimeError, match=expected) as caught:
+        whatsapp_module._load_neonize()
+
+    assert caught.value.__cause__ is error
+    assert hint in str(caught.value)
+
+
+def test_incompatible_magic_module_has_an_actionable_error(monkeypatch):
+    monkeypatch.setitem(sys.modules, "magic", types.ModuleType("magic"))
+    monkeypatch.setattr(whatsapp_module, "_NEONIZE_API", None)
+
+    with pytest.raises(RuntimeError, match="magic.*python-magic"):
+        whatsapp_module._load_neonize()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ModuleNotFoundError("No module named 'magic_dependency'", name="magic_dependency"),
+        ImportError("cannot import name 'libmagic' from 'magic'"),
+    ],
+)
+def test_unrelated_magic_import_failure_is_not_misreported(monkeypatch, error):
+    _fail_import(monkeypatch, "magic", error)
+
+    with pytest.raises(type(error)) as caught:
+        whatsapp_module._load_neonize()
+
+    assert caught.value is error
+
+
+@pytest.mark.asyncio
+async def test_missing_libmagic_is_visible_in_gateway_status(monkeypatch, tmp_path):
+    from nanobot.channels import registry
+    from nanobot.channels.manager import ChannelManager
+    from nanobot.channels.whatsapp.manifest import PLUGIN
+    from nanobot.config.schema import Config
+
+    monkeypatch.setattr(registry, "discover_plugins", lambda: {"whatsapp": PLUGIN})
+    monkeypatch.setattr(
+        "nanobot.optional_features.ensure_enabled_channel_dependencies", lambda *_: {},
+    )
+    bus = MessageBus()
+    config = Config.model_validate({"channels": {"whatsapp": {"enabled": True}}})
+    manager = ChannelManager(config, bus, config_path=tmp_path / "config.json")
+    channel = manager.channels["whatsapp"]
+    _fail_import(
+        monkeypatch, "magic", ImportError("failed to find libmagic. Check your installation"),
+    )
+
+    await manager._start_channel("whatsapp", channel)
+    assert "libmagic" in manager.get_status()["whatsapp"]["error"]

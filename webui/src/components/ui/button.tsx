@@ -14,7 +14,7 @@ const buttonVariants = cva(
         destructive:
           "glass-tint bg-destructive text-destructive-foreground hover:bg-destructive/90 disabled:hover:bg-destructive",
         outline:
-          "glass-control border enabled:hover:text-accent-foreground",
+          "glass-control border border-border enabled:hover:text-accent-foreground",
         secondary: "glass-control text-secondary-foreground",
         ghost: "quiet-control hover:text-accent-foreground disabled:hover:bg-transparent disabled:hover:text-current",
         icon: "icon-action relative hover:text-foreground active:text-foreground disabled:hover:text-current",

@@ -26,7 +26,6 @@ from nanobot.webui.http_utils import query_first as _query_first
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.session_automations import (
     all_automations_payload,
-    automation_session_key,
     session_automation_counts,
     session_automation_jobs,
     session_automations_payload,
@@ -43,8 +42,6 @@ if TYPE_CHECKING:
 
 
 class WebUIAutomationRoutes:
-    """Own automation reads, WebSocket writes, and session-deletion integration."""
-
     def __init__(
         self,
         *,
@@ -214,17 +211,15 @@ class WebUIAutomationRoutes:
         elif action == "run":
             if not job.enabled:
                 return MutationResult.failure(409, "automation is disabled")
-            task = asyncio.create_task(self.cron_service.run_job(job_id, force=False))
-            task.add_done_callback(self._log_automation_run_result)
+            if not self.cron_service.run_now(job_id):
+                return MutationResult.failure(409, "automation is already running")
         elif action == "change-chat":
             values = _automation_values(params.values)
             if (not isinstance(values, dict)
                     or set(values) != {"target_id", "revision", "message"}
                     or not all(isinstance(v, str) for v in values.values())):
                 return MutationResult.failure(400, "invalid automation chat payload")
-            key = automation_session_key(job)
-            if (key and self.pending_automations_for_session
-                    and ("cron", job.id) in self.pending_automations_for_session(key)):
+            if self.cron_service.is_running(job.id):
                 return MutationResult.failure(409, "automation_chat_busy")
             target = next((chat for chat in await self._automation_chats(job)
                            if chat.id == values["target_id"]), None)
@@ -293,16 +288,6 @@ class WebUIAutomationRoutes:
 
         return MutationResult.success(self._automations_payload())
 
-    @staticmethod
-    def _log_automation_run_result(task: asyncio.Task[bool]) -> None:
-        try:
-            ran = task.result()
-        except Exception:
-            logger.exception("WebUI automation run-now task failed")
-            return
-        if not ran:
-            logger.warning("WebUI automation run-now task did not execute")
-
 
 def _automation_values(payload: dict[str, Any]) -> dict[str, Any] | None:
     if "values" not in payload:
@@ -329,7 +314,7 @@ def _text_updates(values: dict[str, Any], *fields: str) -> dict[str, Any] | str:
 def _parse_automation_update(
     values: dict[str, Any],
     *,
-    current_job: CronJob | None = None,
+    current_job: CronJob,
 ) -> dict[str, Any] | str:
     update = _text_updates(values, "name", "message")
     if isinstance(update, str):
@@ -341,7 +326,7 @@ def _parse_automation_update(
         parsed_schedule = _parse_automation_schedule(cast(dict[str, Any], raw_schedule))
         if isinstance(parsed_schedule, str):
             return parsed_schedule
-        if current_job is not None and _schedule_matches_job(parsed_schedule, current_job):
+        if _schedule_matches_job(parsed_schedule, current_job):
             return update
         schedule_error = _validate_automation_schedule(parsed_schedule)
         if schedule_error:
@@ -398,11 +383,7 @@ def _schedule_matches_job(schedule: CronSchedule, job: CronJob) -> bool:
         return schedule.at_ms == current.at_ms
     if schedule.kind == "every":
         return schedule.every_ms == current.every_ms
-    if schedule.kind == "cron":
-        return (schedule.expr or "") == (current.expr or "") and (
-            schedule.tz or None
-        ) == (current.tz or None)
-    return False
+    return schedule.expr == current.expr and schedule.tz == (current.tz or None)
 
 
 def _validate_automation_schedule(schedule: CronSchedule) -> str | None:

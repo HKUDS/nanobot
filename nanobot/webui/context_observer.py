@@ -1,9 +1,8 @@
-"""Observe completed reads on the ordered display stream, outside agent execution."""
-
 from __future__ import annotations
 
 import asyncio
 import re
+from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,7 +31,6 @@ from nanobot.webui.session_identity import webui_session_key
 
 
 def read_source(event: Mapping[str, Any]) -> SourceReceipt | None:
-    """Use only the returned numbered text, never reread a source or link target."""
     if event.get("name") != "read_file" or event.get("phase") != "end":
         return None
     arguments, result = event.get("arguments"), event.get("result")
@@ -47,8 +45,6 @@ def read_source(event: Mapping[str, Any]) -> SourceReceipt | None:
         if not isinstance(directory, str) or not Path(directory).is_absolute():
             return None
         file = Path(directory) / file
-    # ReadFileTool uses numbered lines even for a clipped first line. Its notices
-    # and unchanged-file response have no such prefix and must not count twice.
     lines: list[str] = []
     for line in result.splitlines():
         match = re.match(r"^\d+\| ?(.*)$", line)
@@ -62,8 +58,6 @@ def read_source(event: Mapping[str, Any]) -> SourceReceipt | None:
 
 @dataclass
 class _State:
-    # Prompt sources and reads belong to the compaction stage; system sources
-    # belong to the current turn's prompt and are replaced on each rebuild.
     graph: ContextGraph = field(default_factory=lambda: {"nodes": [], "edges": []})
     reads: ContextGraph = field(default_factory=lambda: {"nodes": [], "edges": []})
     system_graph: ContextGraph = field(default_factory=lambda: {"nodes": [], "edges": []})
@@ -128,12 +122,13 @@ def _restore(history: HistoryReader, generation: str | None) -> _State:
     return state
 
 
-class ContextGraphObserver:
-    """Display delivery serializes each chat; other chats have independent state."""
+_MAX_CONTEXT_STATES = 256
 
+
+class ContextGraphObserver:
     def __init__(self, sessions: SessionManager | None) -> None:
         self._sessions = sessions
-        self._states: dict[tuple[str, str | None], _State] = {}
+        self._states: OrderedDict[tuple[str, str | None], _State] = OrderedDict()
 
     def discard(self, chat_id: str) -> None:
         for key in tuple(self._states):
@@ -144,13 +139,18 @@ class ContextGraphObserver:
         raw_generation = metadata.get(HISTORY_GENERATION_METADATA_KEY)
         generation = raw_generation if isinstance(raw_generation, str) else None
         key = (chat_id, generation)
-        if key not in self._states:
-            self.discard(chat_id)
-            state = await self._sessions.state.project_history(
-                webui_session_key(chat_id), lambda history: _restore(history, generation),
-            ) if persistent and self._sessions is not None else _State()
-            self._states[key] = state
-        return self._states[key]
+        if key in self._states:
+            self._states.move_to_end(key)
+            return self._states[key]
+        self.discard(chat_id)
+        state = await self._sessions.state.project_history(
+            webui_session_key(chat_id), lambda history: _restore(history, generation),
+        ) if persistent and self._sessions is not None else _State()
+        self._states[key] = state
+        self._states.move_to_end(key)
+        while len(self._states) > _MAX_CONTEXT_STATES:
+            self._states.popitem(last=False)
+        return state
 
     async def observe_tools(
         self, chat_id: str, events: list[dict[str, Any]], metadata: Mapping[str, Any], *, persistent: bool,
@@ -166,7 +166,6 @@ class ContextGraphObserver:
                     turn_id = metadata.get(WEBUI_TURN_METADATA_KEY)
                     state.apply(event, turn_id if isinstance(turn_id, str) else None)
             except Exception:
-                # A presentation parser failure must not lose the tool result.
                 logger.exception("Unable to observe file read for context graph")
 
     async def observe_prompt(

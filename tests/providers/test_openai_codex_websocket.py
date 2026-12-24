@@ -177,7 +177,6 @@ async def test_codex_exports_langfuse_usage(monkeypatch):
             try:
                 await web.TCPSite(runner, "127.0.0.1", 0).start()
                 langfuse_url = f"http://127.0.0.1:{runner.addresses[0][1]}"
-                # Isolate the SDK's global client and export threads from the test process.
                 script = dedent('''
                     import asyncio
                     import os
@@ -239,7 +238,6 @@ async def test_codex_exports_langfuse_usage(monkeypatch):
 
 
 async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, tmp_path):
-    # Subcase 1: image turn followed by PDF attachment turn on one websocket peer.
     attach_dir = tmp_path / "attachments"
     attach_dir.mkdir()
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
@@ -259,7 +257,7 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
                 "Describe this image.", session_key="websocket:attachments",
                 channel="websocket", chat_id="attachments", media=[str(image)],
             )
-            image.unlink()  # A deleted source must not break previous_response_id continuation.
+            image.unlink()
             second = await agent.process_direct(
                 "Summarize this PDF.", session_key="websocket:attachments",
                 channel="websocket", chat_id="attachments", media=[str(pdf)],
@@ -281,16 +279,18 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
             await agent.aclose()
         await asyncio.wait_for(server.peers[0].closed.wait(), 2)
 
-    # Subcase 2: large image batch fits budget, preserves originals, and drops images on continuation.
     batch_dir = tmp_path / "batch"
     batch_dir.mkdir()
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
-        random_bytes = random.Random(234).randbytes(900 * 1800)
-        image = Image.frombytes("L", (900, 1800), random_bytes).point(lambda x: 240 + x // 16)
+        random_bytes = random.Random(234).randbytes(700 * 1100)
+        image = Image.frombytes("L", (700, 1100), random_bytes).point(lambda x: 240 + x // 16)
+        encoded = io.BytesIO()
+        image.save(encoded, "JPEG", quality=95)
+        screenshot_bytes = encoded.getvalue()
         paths = [batch_dir / f"screenshot-{number}.jpg" for number in range(3)]
         for path in paths:
-            image.save(path, "JPEG", quality=95)
-        originals = [path.read_bytes() for path in paths]
+            path.write_bytes(screenshot_bytes)
+        originals = [screenshot_bytes] * len(paths)
         original_sizes = [4 * ((len(raw) + 2) // 3) for raw in originals]
         assert max(original_sizes) < 1_000_000 < sum(original_sizes)
         small = batch_dir / "thumbnail.jpg"
@@ -317,7 +317,7 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
             assert sum(map(len, urls)) <= 1_000_000
             for url in urls[:3]:
                 with Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))) as sent:
-                    assert sent.size == (900, 1800)
+                    assert sent.size == (700, 1100)
             assert base64.b64decode(urls[3].split(",", 1)[1]) == small_bytes
             assert [path.read_bytes() for path in paths] == originals
 
@@ -334,13 +334,12 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
 
 
 async def test_codex_image_preparation_and_downscaling_budget(monkeypatch):
-    # Tool images: compresses JPEG, preserves RGBA PNG transparency, does not mutate caller message.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         random_bytes = random.Random(234).randbytes(1080 * 2376)
         image = Image.frombytes("L", (1080, 2376), random_bytes).point(lambda x: 240 + x // 16)
         image_data = io.BytesIO()
         image.save(image_data, "JPEG", quality=98)
-        transparent = Image.new("RGBA", (700, 700), (20, 60, 100, 80))
+        transparent = Image.new("RGBA", (460, 460), (20, 60, 100, 80))
         png_data = io.BytesIO()
         transparent.save(png_data, "PNG", compress_level=0)
         images = [
@@ -367,7 +366,6 @@ async def test_codex_image_preparation_and_downscaling_budget(monkeypatch):
             assert sent_png.tobytes() == transparent.tobytes()
         assert json.dumps(message) == original_message
 
-    # Single oversized JPEG downscales conservatively within budget.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         image = Image.frombytes("RGB", (1600, 1600), random.Random(234).randbytes(1600 * 1600 * 3))
         original = io.BytesIO()
@@ -387,7 +385,6 @@ async def test_codex_image_preparation_and_downscaling_budget(monkeypatch):
 
 
 async def test_codex_continuation_concurrent_sessions_and_context_replay(monkeypatch):
-    # Subcase 1: multi-turn attachment, reasoning, and tool continuation without replaying history.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         reasoning = {
             "type": "reasoning", "id": "rs_1", "status": "completed",
@@ -456,7 +453,6 @@ async def test_codex_continuation_concurrent_sessions_and_context_replay(monkeyp
         assert headers["chatgpt-account-id"] == "acct"
         assert headers["session-id"] == hashlib.sha256(b"session-a").hexdigest()
 
-    # Subcase 2: concurrent sessions stay isolated on distinct sockets and response chains.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         first_a, first_b = await asyncio.gather(*(
             provider.chat(_messages(session), provider_context=_context(session=session))
@@ -475,7 +471,6 @@ async def test_codex_continuation_concurrent_sessions_and_context_replay(monkeyp
             assert len(peer.requests[1]["input"]) == 1
         assert server.peers[0].requests[1]["previous_response_id"] != server.peers[1].requests[1]["previous_response_id"]
 
-    # Subcase 3: changing instructions, tools, model, or history forces full input replay.
     for change in ("instructions", "tools", "model", "history"):
         async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
             first = await provider.chat(_messages(), provider_context=_context())
@@ -501,7 +496,6 @@ async def test_codex_continuation_concurrent_sessions_and_context_replay(monkeyp
 
 
 async def test_codex_reconnect_and_cache_recovery(monkeypatch):
-    # Reconnects with fresh auth headers and full replay after credentials change.
     async with _open_codex_peer(monkeypatch) as (provider, server, token, _):
         first = await provider.chat(_messages(), provider_context=_context())
         token.account_id = "other-account"
@@ -515,7 +509,6 @@ async def test_codex_reconnect_and_cache_recovery(monkeypatch):
         assert "previous_response_id" not in server.requests[-1][1]
         assert len(server.requests[-1][1]["input"]) == 3
 
-    # Reconnects with durable history after server-initiated disconnect.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         async def respond_and_close(peer, _body):
             await _complete(peer, f"resp_{len(server.requests)}")
@@ -531,7 +524,6 @@ async def test_codex_reconnect_and_cache_recovery(monkeypatch):
         assert "previous_response_id" not in server.requests[-1][1]
         assert len(server.requests[-1][1]["input"]) == 3
 
-    # Recovers expired connection cache once via fresh socket and full replay.
     for code in ("previous_response_not_found", "websocket_connection_limit_reached"):
         async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
             async def respond_expired(peer, _body, _server=server, _code=code):
@@ -556,7 +548,6 @@ async def test_codex_reconnect_and_cache_recovery(monkeypatch):
 
 
 async def test_codex_cancellation_eviction_and_runtime_shutdown(monkeypatch):
-    # Cancelled stream closes socket before next request replays full input.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         delta_received = asyncio.Event()
 
@@ -585,7 +576,6 @@ async def test_codex_cancellation_eviction_and_runtime_shutdown(monkeypatch):
         assert "previous_response_id" not in server.requests[-1][1]
         assert len(server.requests[-1][1]["input"]) == 3
 
-    # Idle socket eviction under max_sessions=1 preserves full replay on return.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         provider._responses.websocket_options = replace(provider._responses.websocket_options, max_sessions=1)
         first = await provider.chat(_messages(), provider_context=_context())
@@ -597,7 +587,6 @@ async def test_codex_cancellation_eviction_and_runtime_shutdown(monkeypatch):
         assert "previous_response_id" not in server.requests[-1][1]
         assert len(server.requests[-1][1]["input"]) == 3
 
-    # ModelRuntimeResolver shutdown idempotently closes both original and replaced providers.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         replacement = OpenAICodexProvider(default_model="gpt-6-astra")
         resolver = ModelRuntimeResolver(
@@ -622,7 +611,6 @@ async def test_codex_cancellation_eviction_and_runtime_shutdown(monkeypatch):
 
 
 async def test_codex_http_fallback_and_retry_budgets(monkeypatch):
-    # Unsupported upgrade (426) switches stickily to HTTP full replay.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         server.reject_upgrade = True
         first = await provider.chat(_messages(), provider_context=_context())
@@ -633,7 +621,6 @@ async def test_codex_http_fallback_and_retry_budgets(monkeypatch):
         assert len(server.http_requests[1]["input"]) == 3
         assert all("previous_response_id" not in body for body in server.http_requests)
 
-    # Transport retry budget switches only the failing session to HTTP.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, mp):
         mp.setattr(provider, "_CHAT_RETRY_DELAYS", (0, 0, 0))
 
@@ -658,7 +645,6 @@ async def test_codex_http_fallback_and_retry_budgets(monkeypatch):
         assert len(server.requests) == 4
         assert len(server.http_requests) == 2
 
-    # Streaming fallback does not repeat already-emitted partial output, then uses HTTP next turn.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, mp):
         mp.setattr(provider, "_CHAT_RETRY_DELAYS", (0, 0, 0))
         deltas = []
@@ -685,10 +671,9 @@ async def test_codex_http_fallback_and_retry_budgets(monkeypatch):
         assert len(server.requests) == 3
         assert len(server.http_requests) == 1
 
-    # Stream idle timeout budget switches session to HTTP.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, mp):
         mp.setattr(provider, "_CHAT_RETRY_DELAYS", (0, 0, 0))
-        mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.05")
+        mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.02")
 
         async def silent(_peer, _body):
             pass
@@ -701,7 +686,6 @@ async def test_codex_http_fallback_and_retry_budgets(monkeypatch):
 
 
 async def test_codex_websocket_errors_redaction_and_interrupted_stream(monkeypatch):
-    # Rejected 401 handshake accepts repeated response headers and redacts private input.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         server.reject_upgrade = True
         server.upgrade_status = 401
@@ -714,7 +698,6 @@ async def test_codex_websocket_errors_redaction_and_interrupted_stream(monkeypat
         assert "PRIVATE INPUT" not in result.content
         assert not server.http_requests
 
-    # WebSocket 429 errors preserve retry policy, Retry-After, and redact message/token echoes.
     for code, retry in (("insufficient_quota", False), ("rate_limit_exceeded", True)):
         async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
             async def respond_429(peer, _body, _code=code):
@@ -735,7 +718,6 @@ async def test_codex_websocket_errors_redaction_and_interrupted_stream(monkeypat
             assert "test-token" not in result.content, code
             assert not server.http_requests, code
 
-    # Interrupted stream does not replay accepted request and redacts close reason in logs.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         deltas = []
 
@@ -768,7 +750,6 @@ async def test_codex_websocket_errors_redaction_and_interrupted_stream(monkeypat
         assert "PRIVATE INPUT" not in log
         assert "test-token" not in log
 
-    # Both failed response envelopes keep server_error retryable and redact message.
     envelopes = [
         {"type": "response.failed", "response": {"error": {"code": "server_error", "message": "PRIVATE INPUT"}}},
         {"type": "error", "status_code": 503, "error": {"code": "server_error", "message": "PRIVATE INPUT"}},
@@ -787,10 +768,44 @@ async def test_codex_websocket_errors_redaction_and_interrupted_stream(monkeypat
             assert not server.http_requests, event["type"]
 
 
+@pytest.mark.parametrize("failure", ["idle", "websocket_connection_limit_reached"])
+async def test_optional_compaction_reconnects_after_first_event(monkeypatch, failure):
+    async with _open_codex_peer(monkeypatch) as (provider, server, _, mp):
+        mp.setattr(provider, "_CHAT_RETRY_DELAYS", (0,))
+        mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.04")
+        first = await provider.chat(_messages(), provider_context=_context())
+
+        async def respond(peer, body):
+            if len(server.requests) == 2:
+                await peer.socket.send_json({"type": "response.created", "response": {"id": "partial"}})
+                if failure != "idle":
+                    await peer.socket.send_json({
+                        "type": "error", "status": 400, "error": {"code": failure},
+                    })
+            elif body["input"][-1].get("type") == "compaction_trigger":
+                await _complete(peer, "compact", [{"type": "compaction", "encrypted_content": "short"}])
+            else:
+                await _complete(peer, "answer")
+
+        server.respond = respond
+        result = await provider.chat_stream_with_retry(
+            _messages("next"), max_tokens=1, provider_context=_context(first, context_window_tokens=16),
+        )
+        assert result.content == "answer"
+        assert result.provider_compaction_applied
+        _, (old, trigger), (new, retry), (_, generation) = server.requests
+        assert old is not new
+        assert trigger["input"] == [{"type": "compaction_trigger"}]
+        assert "previous_response_id" not in retry
+        assert retry["input"][-1] == {"type": "compaction_trigger"}
+        assert [item["content"][0]["text"] for item in retry["input"][:-1]] == ["hello", "answer"]
+        assert any(item.get("type") == "compaction" for item in generation["input"])
+        assert generation["input"][-1]["content"][0]["text"] == "next"
+
+
 async def test_codex_compaction_flows_and_capability_handling(monkeypatch):
     compaction = {"type": "compaction", "id": "cmp_1", "encrypted_content": "compacted"}
 
-    # Triggered compaction restarts continuation from rewritten compacted history.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         async def respond_compaction(peer, _body):
             await _complete(
@@ -814,7 +829,6 @@ async def test_codex_compaction_flows_and_capability_handling(monkeypatch):
         assert "previous_response_id" not in server.requests[2][1]
         assert any(item.get("type") == "compaction" for item in server.requests[2][1]["input"])
 
-    # Required compaction errors keep native capability unless explicitly unsupported.
     for unsupported in (False, True):
         async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
             first = await provider.chat(_messages(), provider_context=_context())
@@ -838,7 +852,6 @@ async def test_codex_compaction_flows_and_capability_handling(monkeypatch):
             assert server.requests[-1][1]["input"] == [{"type": "compaction_trigger"}], unsupported
             assert not server.http_requests, unsupported
 
-    # Inline compaction starts next request directly with compacted state.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         async def respond_inline(peer, _body):
             await _complete(
@@ -854,3 +867,42 @@ async def test_codex_compaction_flows_and_capability_handling(monkeypatch):
         assert "previous_response_id" not in server.requests[1][1]
         assert server.requests[1][1]["input"][0] == {"type": "compaction", "encrypted_content": "compacted"}
         assert len(server.requests[1][1]["input"]) == 2
+
+
+async def test_persistent_new_deadline_continues_previous_response(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from nanobot.providers import codex_persistent
+    from nanobot.providers.oauth_catalog_cache import OAuthModelCatalogSnapshot
+    from nanobot.providers.openai_codex_provider import _parse_openai_codex_models
+
+    async with _open_codex_peer(monkeypatch) as (provider, server, _, mp):
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        mp.setattr(codex_persistent, "utc_now", lambda: now)
+        models = _parse_openai_codex_models({"models": [{
+            "slug": "gpt-6-astra", "supported_reasoning_levels": ["high", "persistent"],
+            "model_messages": {"persistent_turn_budget": {
+                "instructions": "Check results.", "deadline_template": "Finish by {{ deadline }}.",
+                "budget_seconds": 3600,
+            }},
+        }]})
+        mp.setattr("nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog",
+                   lambda _: OAuthModelCatalogSnapshot(models, "remote", 0))
+        first = await provider.chat(
+            _messages("prior input"), reasoning_effort="persistent",
+            provider_context=_context(turn_clock=codex_persistent.TurnClock()),
+        )
+        now += timedelta(minutes=5)
+        second = await provider.chat(
+            _messages("next"), reasoning_effort="persistent",
+            provider_context=_context(first, turn_clock=codex_persistent.TurnClock()),
+        )
+        followup = server.requests[-1][1]
+        assert followup.get("previous_response_id") == "resp_1"
+        assert "prior input" not in json.dumps(followup)
+        assert "Finish by 2026-01-01 01:05:00 UTC" in json.dumps(followup["input"])
+        await provider.chat(_messages(), reasoning_effort="high", provider_context=_context(second))
+        ordinary = server.requests[-1][1]
+        assert ordinary["instructions"] == "You are nanobot."
+        assert "prior input" in json.dumps(ordinary["input"])
+        assert "Finish by" not in json.dumps(ordinary["input"])

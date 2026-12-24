@@ -104,8 +104,6 @@ describe("channel locale registry", () => {
 
 describe("channel locale registry concurrency", () => {
   it("registers every locale loaded concurrently for the same channel", async () => {
-    // A fresh module instance starts with an empty registry, which is the state
-    // startup reaches when the stored locale differs from the fallback locale.
     vi.resetModules();
     const registry = await import("@/channel-plugins/locale-registry");
 

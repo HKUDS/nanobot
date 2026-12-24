@@ -1,0 +1,131 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för Linear",
+    "officialLabel": "Skapa OAuth-app i Linear",
+    "fields": {
+      "clientId": {
+        "label": "OAuth-klient-ID",
+        "placeholder": "OAuth-klient-ID för Linear"
+      },
+      "clientSecret": {
+        "label": "OAuth-klienthemlighet",
+        "placeholder": "••••••"
+      },
+      "webhookSigningSecret": {
+        "label": "Signeringshemlighet för webhook",
+        "placeholder": "••••••"
+      },
+      "publicBaseUrl": {
+        "label": "Publik HTTPS-URL",
+        "placeholder": "https://nanobot.example.com"
+      },
+      "host": {
+        "label": "Lyssningsvärd",
+        "placeholder": "0.0.0.0"
+      },
+      "port": {
+        "label": "Lyssningsport",
+        "placeholder": "3979"
+      },
+      "webhookPath": {
+        "label": "Webhook-sökväg",
+        "placeholder": "/linear/webhook"
+      },
+      "oauthCallbackPath": {
+        "label": "OAuth-återuppringningssökväg",
+        "placeholder": "/linear/oauth/callback"
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare i Linear",
+        "placeholder": "Användar-ID:n i Linear, kommaseparerade"
+      },
+      "showReasoning": {
+        "label": "Visa resonemang",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      }
+    }
+  },
+  "custom": {
+    "secretSaved": "Sparad",
+    "replaceSecret": "Ersätt",
+    "replaceSecretLabel": "Ersätt {{name}}",
+    "enterSecret": "Ange hemlighet",
+    "secretSaveFailed": "Det gick inte att bekräfta att ändringen sparades. Försök igen eller avbryt.",
+    "authorizeTitle": "Auktorisera i Linear",
+    "authorizeDescription": "Auktorisera i Linear och återvänd sedan hit.\n\nFortsätt i Linear för att välja en arbetsyta och auktorisera nanobot. Återvänd hit när du är klar.",
+    "waiting": "Väntar på auktorisering i Linear...",
+    "connected": "Linear har anslutits.",
+    "stopped": "Auktoriseringen stoppades.",
+    "connecting": "Ansluter...",
+    "connect": "Anslut Linear",
+    "openLinear": "Fortsätt i Linear",
+    "createApp": "Skapa Linear-app",
+    "savePublicUrl": "Ange en publik HTTPS-URL för att skapa en Linear-app.",
+    "retrySave": "Försök igen",
+    "channelRunning": "Kanalen körs",
+    "configureTools": "Konfigurera Linear MCP",
+    "workspacesTitle": "Auktoriserade arbetsytor",
+    "refreshWorkspaces": "Uppdatera arbetsytor",
+    "loadingWorkspaces": "Läser in arbetsytor",
+    "noWorkspaces": "Inga arbetsytor är auktoriserade. Anslut en arbetsyta för att ta emot agentbegäranden från Linear.",
+    "refreshRequired": "Uppdatering av auktorisering krävs",
+    "missingScopes": "Anslut igen för att bevilja: {{scopes}}",
+    "authorized": "Auktoriserad",
+    "confirmDisconnect": "Ta bort arbetsyta",
+    "disconnect": "Ta bort arbetsyta",
+    "workspaceActions": "Hantera {{name}}",
+    "reauthorize": "Auktorisera igen",
+    "disconnectTitle": "Ta bort {{name}}?",
+    "disconnectDescription": "Ta bort åtkomst till arbetsytan, men behåll historiken.\n\nÅterkalla den här arbetsytans auktorisering och rensa dess inställningar för medlemsåtkomst i nanobot. Ärenden och kommentarer i Linear samt konversationshistorik i nanobot behålls. Andra arbetsytor påverkas inte. Du kan auktorisera arbetsytan igen senare.",
+    "disconnectLast": "Det här är den sista anslutna arbetsytan, så kanalen för Linear kommer också att slås av.",
+    "disconnecting": "Tar bort…",
+    "addWorkspace": "Anslut arbetsyta",
+    "addWorkspaceDetails": "Om att ansluta arbetsytor",
+    "addWorkspaceHelp": "Använder den nuvarande Linear-appen. För att ansluta en annan arbetsyta måste appen tillåta installation i andra arbetsytor. Privata appar fungerar bara i sin egen arbetsyta. Om du auktoriserar en befintlig arbetsyta uppdateras dess anslutning utan att någon dubblett skapas.",
+    "resetConnection": "Återställ anslutning till Linear",
+    "resetTitle": "Återställ Linear?",
+    "resetDescription": "Koppla från alla arbetsytor som är kopplade via den här appen och stoppa kanalen.",
+    "resetClears": "Rensar",
+    "resetClearsDetail": "Inställningar för medlemsåtkomst och den här instansens appkonfiguration, inklusive sparade inloggningsuppgifter.",
+    "resetKeeps": "Behåller",
+    "resetKeepsDetail": "Linear-appen, ärenden, kommentarer, chatthistorik och godkända parkopplingar.",
+    "resetConfirm": "Återställ",
+    "resetting": "Återställer…",
+    "resetIncomplete": "Återställningen är ofullständig. Arbetsytor som redan tagits bort förblir borttagna. Försök igen för att slutföra återstående steg.",
+    "resetInspectFailed": "Det gick inte att verifiera anslutna arbetsytor. Appinställningarna behölls.",
+    "resetChanged": "En annan arbetsyta anslöts. Granska anslutningarna och försök igen.",
+    "resetStopFailed": "Det gick inte att stoppa kanalen för Linear. Appinställningarna behölls.",
+    "resetSaveFailed": "Det gick inte att rensa appinställningarna. Försök igen.",
+    "requiredScopes": "nödvändiga behörigheter",
+    "webhookUrl": "Webhook-URL",
+    "redirectUri": "OAuth-återuppringnings-URL",
+    "copyUrl": "Kopiera",
+    "copyWebhookUrl": "Kopiera webhook-URL",
+    "copyRedirectUri": "Kopiera OAuth-återuppringnings-URL",
+    "unsavedSecretTitle": "Osparat utkast för hemlighet",
+    "unsavedSecretDescription": "Du har angett en hemlighet som inte har sparats ännu. Stanna kvar för att spara den eller förkasta utkastet.",
+    "keepEditing": "Fortsätt redigera",
+    "discardDraft": "Förkasta utkast"
+  },
+  "members": {
+    "title": "Medlemsåtkomst",
+    "help": "Låt medlemmar använda nanobot utan parkopplingskod. Befintlig auktorisering i Linear gäller fortfarande. Detta ger inte åtkomst till admingränssnittet för nanobot. Om du slår av åtkomst blockeras nya begäranden, men inte uppgifter som redan körs.",
+    "allowAll": "Avancerade inställningar tillåter just nu alla medlemmar (*), inklusive nya medlemmar. Individuella avstängningar har fortfarande företräde. Ta bort * för att kräva godkännande för nya medlemmar.",
+    "search": "Sök medlemmar",
+    "refresh": "Uppdatera medlemmar",
+    "working": "Sparar…",
+    "saved": "Sparat",
+    "retry": "Uppdatera medlemmar för att kontrollera aktuellt tillstånd och försök igen.",
+    "empty": "Inga matchande aktiva medlemmar",
+    "allow": "Tillåt {{name}} att använda nanobot",
+    "saveUnconfirmed": "Åtkomsten kunde inte bekräftas. Uppdatera medlemmar innan du försöker igen.",
+    "guide": "Använd Medlemsåtkomst för att godkänna kollegor utan parkopplingskoder. Befintliga godkännanden fungerar fortfarande om de inte slås av. Anslut Linear MCP för att söka efter eller redigera ärenden.",
+    "details": "Om medlemsåtkomst",
+    "summary": "Aktiverade: {{allowed}}",
+    "loading": "Söker efter medlemmar…",
+    "refreshing": "Söker efter uppdateringar…"
+  }
+}

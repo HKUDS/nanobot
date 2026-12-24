@@ -1,5 +1,3 @@
-"""Regression tests for turns that stop at the tool-iteration limit (#5924)."""
-
 from __future__ import annotations
 
 import json
@@ -90,7 +88,7 @@ async def test_stop_survives_restart_and_keeps_history_prefix(tmp_path):
     try:
         await loop.process_direct("hello", session_key="cli:limit")
         await loop.process_direct("run the tests", session_key="cli:limit")
-        schemas = loop.provider.schemas
+        schemas = loop.runtime_resolver.runtime.provider.schemas
     finally:
         await loop.aclose()
 
@@ -100,7 +98,7 @@ async def test_stop_survives_restart_and_keeps_history_prefix(tmp_path):
         await loop.process_direct("what is 2 + 2?", session_key="cli:limit")
         assert _STOP_MARKER in _last_user_content(current[0])
         assert json.dumps(previous[0]) == json.dumps(current[0][:len(previous[0])])
-        assert schemas[0] == loop.provider.schemas[0]
+        assert schemas[0] == loop.runtime_resolver.runtime.provider.schemas[0]
         assert [m for m in previous[-1] if m["role"] == "tool"] == [
             m for m in current[0] if m["role"] == "tool"
         ]
@@ -119,7 +117,7 @@ async def test_stop_survives_restart_and_keeps_history_prefix(tmp_path):
 async def test_goal_completed_after_iteration_limit_is_not_an_abandoned_turn(tmp_path):
     requests: list[list[dict[str, Any]]] = []
     loop = _make_loop(tmp_path, requests)
-    chat = loop.provider.chat
+    chat = loop.runtime_resolver.runtime.provider.chat
 
     async def complete_after_overrun(messages, tools=None, **kwargs):
         if len(requests) == 3:
@@ -129,7 +127,7 @@ async def test_goal_completed_after_iteration_limit_is_not_an_abandoned_turn(tmp
             )])
         return await chat(messages, tools=tools, **kwargs)
 
-    loop.provider.chat = complete_after_overrun
+    loop.runtime_resolver.runtime.provider.chat = complete_after_overrun
     loop.runner.run = AsyncMock(wraps=loop.runner.run)
     try:
         await loop.sessions.state.get("cli:goal")

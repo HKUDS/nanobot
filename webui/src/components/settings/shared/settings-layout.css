@@ -34,7 +34,6 @@
   }
   .settings-breadcrumb-page .settings-feature-header { margin-block-end: 0; }
   .settings-breadcrumb-page .settings-feature-header h1 { @apply sr-only; }
-  /* Match the main sidebar's lg visibility; its collapsed rail has no labels. */
   @media (min-width: 1024px) {
     .settings-feature-page[data-main-navigation-expanded="true"] .settings-feature-header {
       margin-block-end: 0;
@@ -43,7 +42,6 @@
       @apply sr-only;
     }
   }
-  /* In a glass dialog the shell already supplies the form's background. */
   .settings-group:not(:where(.liquid-glass-modal *)) { @apply bg-settings-surface; }
   .settings-stack > :not([hidden]) ~ :not([hidden]) {
     margin-block-start: var(--settings-module-gap, 20px);
@@ -74,8 +72,15 @@
   .settings-row > * { min-inline-size: 0; max-inline-size: 100%; }
   .settings-row > :first-child { flex-grow: 1; }
   .settings-row > .settings-control { margin-inline-start: auto; }
-  /* Fluid editors need a useful line length; compact controls keep their intrinsic width. */
   .settings-row > .settings-control:has(> .w-full) { inline-size: min(16rem, 100%); }
+  @media (max-width: 639px) {
+    .settings-row > .settings-control { margin-inline-start: 0; }
+    .settings-row > .settings-control:has(> .w-full) { inline-size: 100%; }
+  }
+  @container (max-width: 480px) {
+    .settings-grid .settings-row > .settings-control { margin-inline-start: 0; }
+    .settings-grid .settings-row > .settings-control:has(> .w-full) { inline-size: 100%; }
+  }
   .settings-footer { display: grid; grid-template-columns: repeat(var(--settings-columns, 4), minmax(0, 1fr)); }
   .settings-footer > * { grid-column: 1 / -1; min-inline-size: 0; }
   .settings-disclosure-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; }

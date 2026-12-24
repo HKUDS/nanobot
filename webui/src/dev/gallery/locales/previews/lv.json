@@ -1,0 +1,425 @@
+{
+  "goal": {
+    "title": "GoalIsland - Mērķis",
+    "description": "Priekšskatiet mērķi un tā detaļas.",
+    "options": "Nododiet mērķa statusu, kopsavilkumu, uzdevumu un neobligātu atskaiti.",
+    "state": "Statuss",
+    "summary": "Sagatavot laidienu",
+    "objective": "Pārskatiet izmaiņas un pārbaudiet laidienu.\n\n- Pārbaudīt testus\n- Pārskatīt dokumentāciju\n- Apstiprināt gatavību",
+    "recap": "Gaida apstiprinājumu."
+  },
+  "rename": {
+    "title": "RenameDialog - Grupu un projektu pārdēvēšana",
+    "description": "Izmēģiniet pārdēvēšanas dialoglodziņu grupām un projektiem. Tēmas tiek pārdēvētas tieši tērzēšanu sarakstā.",
+    "options": "Izsaucējs nodrošina dialogTitle, description un placeholder. title iestata sākotnējo vērtību; onConfirm saņem apgriezto nosaukumu. Tukšus nosaukumus nevar saglabāt.",
+    "hint": "Saglabāšana atjaunina virsrakstu augstāk."
+  },
+  "inlineTokens": {
+    "title": "Iekļautās pilnvaras - Komandas un sesiju rokturi",
+    "description": "Rediģējiet komandas un rokturus, lai redzētu izcelšanu un stabilas sesiju krāsas.",
+    "options": "SlashCommandText pieņem command; InlineTokenHighlight pieņem color un content. SessionHandleLabel atvasina savu krāsu no id.",
+    "command": "Komandas teksts",
+    "run": "Palaidiet <command/>, lai pārbaudītu statusu.",
+    "handle": "Sesijas rokturis",
+    "continue": "Turpiniet darbu sesijā <session/>.",
+    "highlight": "Kopīgā izcelšana",
+    "review": "Izmantojiet <skill/>, lai pārskatītu izmaiņas.",
+    "skill": "Prasme: {{name}}"
+  },
+  "sessionLinks": {
+    "selected": "Atlasītā sesija: {{name}}.",
+    "hint": "Atlasiet sesijas pieminēšanu, lai redzētu atgriezenisko saiti."
+  },
+  "userText": {
+    "title": "UserMessageText - Ziņojuma pieminēšanas",
+    "description": "Rediģējiet ziņojumu ar prasmju, lietotņu, MCP un sesiju pieminēšanām.",
+    "options": "text ir sākotnējais ziņojums. cliApps, mcpPresets un sessionMentions atrisina pieminēšanas. Prasmes izmanto $name; pārējās pieminēšanas izmanto @name.",
+    "message": "Ziņojuma teksts"
+  },
+  "capabilityTokens": {
+    "title": "CapabilityMentionToken - Lietotņu pieminēšanas",
+    "description": "Salīdziniet lietotņu, MCP un sesiju pieminēšanas rakstīšanas laukā un ziņojumos.",
+    "options": "segment norāda cli, mcp vai session un tā metadatus. variant izvēlas composer vai message. Šajā piemērā izmantots lokāls zīmola attēls.",
+    "position": "Pieminēšanas vieta"
+  },
+  "productIcons": {
+    "title": "Produkta ikonas - Ikonu katalogs",
+    "description": "Pārlūkojiet produkta ikonas, mainiet to izmēru un atlasiet izcēlumu.",
+    "options": "Ikonas pieņem LucideProps, piemēram, size, strokeWidth un className. Krāsa manto currentColor; pogām ir pieejami darbību nosaukumi.",
+    "size": "Ikonas izmērs",
+    "selected": "Atlasīts: {{name}}"
+  },
+  "startup": {
+    "title": "StartupShell - Startēšanas vietturis",
+    "description": "Priekšskatiet kluso vietturi, kamēr lietotne izveido savienojumu.",
+    "options": "embedded renderē section; citādi elements ir main. aria-busy un ielādes statuss paliek pieejams. Viettura stili nāk no lietotnes ieejas punkta."
+  },
+  "fileActions": {
+    "title": "FileActions - Failu izvēlne",
+    "description": "Ar peles labo pogu noklikšķiniet uz faila, lai nokopētu tā pilno ceļu, relatīvo ceļu vai atsauces tekstu.",
+    "options": "path ir atsauces teksts. metadata nodrošina pilno ceļu un neobligātu relatīvo ceļu. Galerija nodrošina metadatus, neielādējot failu.",
+    "scope": "Faila tvērums",
+    "hint": "Noklikšķiniet ar peles labo pogu kopēšanas izvēlnei vai fokusējiet failu un nospiediet Shift+F10."
+  },
+  "workbench": {
+    "title": "PaneWorkbench - Vairākas rūtis",
+    "description": "Pārslēdziet izkārtojumus, aktivizējiet vai pievienojiet rūtis un pielāgojiet to novietojumu un izmēru.",
+    "options": "Izsaucējs kontrolē panes, activePaneKey, layout un splitRatios. renderPane nodrošina saturu; atzvanījumi atjaunina lokālo priekšskatījuma stāvokli. Šauros ekrānos tiek rādīta aktīvā rūts.",
+    "layout": "Rūšu izkārtojums",
+    "limit": "Līdz četrām rūtīm",
+    "notes": "{{title}} piezīmes",
+    "active": "Aktīvā rūts",
+    "activate": "Atlasiet šo rūti, lai to aktivizētu",
+    "hint": "Aktīva: {{title}}. Velciet apakšējo turi, lai pārvietotu rūti; velciet tās malas, lai mainītu izmēru."
+  },
+  "hostConnection": {
+    "title": "HostConnectionStatus - Savienojuma statuss",
+    "description": "Salīdziniet savienoto, atvienoto, savienojuma veidošanas un kļūdas stāvokli.",
+    "options": "state kontrolē ikonu un tekstu. compact paslēpj redzamo tekstu, bet saglabā pieejamības statusu un rīka padomu.",
+    "state": "Savienojuma stāvoklis",
+    "withText": "Statuss ar tekstu",
+    "compact": "Kompakts attēlojums"
+  },
+  "compatibility": {
+    "title": "HostCompatibilityDialog - Versiju saderība",
+    "description": "Pārbaudiet versijas, sagatavošanas piezīmes un jaunināšanas ceļvedi katram saderības rezultātam.",
+    "options": "Profils atver dialoglodziņu; compatibility nodrošina rezultātu un versijas. onClose to aizver. Šis komponents tikai attēlo informāciju.",
+    "state": "Versiju saderība",
+    "open": "Skatīt saderības detaļas"
+  },
+  "composer": {
+    "title": "ThreadComposer - Ziņojuma ievade",
+    "description": "Izmēģiniet ziņojumu, pielikumu, komandu un citātu sūtīšanu aizņemtā un atspējotā stāvoklī.",
+    "options": "Veiksmīgs onSend notīra ievadi. isStreaming kontrolē apturēšanu un rindā likšanu; variant izvēlas pavediena vai sākumlapas noformējumu. Iesniegumi paliek šajā priekšskatījumā.",
+    "statusCommand": "Sesijas statuss",
+    "statusDescription": "Skatīt pašreizējās sesijas statusu",
+    "compactCommand": "Saspiest kontekstu",
+    "compactDescription": "Saspiest pašreizējās sesijas kontekstu",
+    "helpCommand": "Komandu palīdzība",
+    "helpDescription": "Skatīt pieejamās komandas",
+    "state": "Ievades stāvoklis",
+    "addQuote": "Pievienot citātu",
+    "input": "Piemēra ziņojums",
+    "placeholder": "Ierakstiet ziņojumu vai / komandām",
+    "stopped": "Piemēra uzdevums apturēts.",
+    "sent": "Nosūtīts: {{content}}{{attachments}}",
+    "attachments": ", Pielikumi: {{amount}}",
+    "hint": "Izmēģiniet nosūtīt ziņojumu, atlasīt pielikumus, pārslēgt modeļus un atvērt komandas."
+  },
+  "modelPreset": {
+    "title": "ModelPresetBadge - Modeļu sagataves",
+    "description": "Izmēģiniet modeļu izvēlni, tastatūras navigāciju un iestatīšanas stāvokli.",
+    "options": "modelPresets nodrošina sagataves; modelPreset un onPresetChange kontrolē atlasi. needsSetup rāda iestatīšanas ierakstu.",
+    "state": "Modeļa vadīklas stāvoklis",
+    "manage": "Atvērta modeļu pārvaldība.",
+    "settings": "Atvērti modeļu iestatījumi.",
+    "hint": "Pašreizējā sagatave: {{preset}}. Atveriet izvēlni vai izmantojiet bultiņu taustiņus, lai pārslēgtos."
+  },
+  "usage": {
+    "title": "ComposerUsagePopover - Konteksta lietojums",
+    "description": "Skatiet kontekstu, kešatmiņu un ģenerēšanas laiku ar brīdinājuma stāvokļiem un apakšējo paneli.",
+    "options": "context nodrošina ietilpību; rounds nodrošina katras kārtas statistiku. bottomSheet izvēlas mobilo paneli.",
+    "state": "Lietojuma stāvoklis",
+    "hint": "Atveriet lietojuma detaļas kontekstam, kešatmiņai un ģenerēšanas laikam pa kārtām."
+  },
+  "workspace": {
+    "title": "WorkspaceControls - Darba direktorijs",
+    "description": "Izvēlieties piemēra projektu un mainiet šī priekšskatījuma piekļuves režīmu.",
+    "options": "scope un onChange kontrolē atlasi; onLoadProjects nodrošina piemēra direktorijus. Vārteja atrisina īstos ceļus un piemēro atļaujas.",
+    "state": "Darba direktorija stāvoklis"
+  },
+  "navigator": {
+    "title": "PromptNavigator - Ziņojumu navigācija",
+    "description": "Meklējiet agrākus jautājumus un pārbaudiet lēciena atzvanījumu.",
+    "options": "messages nodrošina pilno sarunu; komponents izgūst lietotāja jautājumus. onJumpToPrompt saņem mērķa ziņojuma ID.",
+    "hint": "Atveriet ziņojumu navigāciju, pēc tam meklējiet un atlasiet jautājumu.",
+    "empty": "Vēl nav atlasīts neviens jautājums"
+  },
+  "header": {
+    "title": "ThreadHeader - Tērzēšanas galvene",
+    "description": "Izmēģiniet sānu joslas, motīva, pagaidu tērzēšanas un ziņojumu navigācijas vadīklas.",
+    "options": "title, handle, theme un temporaryChatEnabled nodrošina attēlojuma stāvokli. Atzvanījumi nodod darbības izsaucējam.",
+    "jump": "Pārlēca uz {{id}}",
+    "sidebar": "Pārslēgta sānu josla",
+    "hint": "Izmēģiniet galvenes darbības",
+    "temporary": "Pagaidu tērzēšana",
+    "regular": "Parasta tērzēšana"
+  },
+  "messages": {
+    "title": "ThreadMessages - Ziņojumu saraksts",
+    "description": "Izpētiet vairāku kārtu sarunu, ziņojumu izvēlnes, zarus un atlasītā teksta citātus.",
+    "options": "messages satur projicētos ziņojumus. onForkFromMessage saņem lietotāja jautājuma indeksu; onQuoteSelection saņem atlasīto atbildes tekstu.",
+    "quoted": "Citēts: {{text}}",
+    "forked": "Izveidots zars no jautājuma {{index}}",
+    "hint": "Atveriet ziņojuma izvēlni vai atlasiet atbildes tekstu un izvēlieties Citēt."
+  },
+  "viewport": {
+    "title": "ThreadViewport - Tērzēšanas ritināšana",
+    "description": "Ritiniet garu sarunu ar jautājumu marķieriem, navigāciju un atgriešanos apakšā.",
+    "options": "Priekšskatījumam ir fiksēts augstums. messages darbina vēsturi; ref.jumpToUserPrompt atrod jautājumu. emptyState nodrošina tukšas tērzēšanas saturu.",
+    "state": "Tērzēšanas skats",
+    "empty": "Ierakstiet ziņojumu, lai sāktu tērzēšanu",
+    "hint": "Ritiniet, lai izpētītu jautājumu marķierus, vai izmantojiet navigāciju un atgriezieties apakšā."
+  },
+  "history": {
+    "title": "ThreadHistoryStatus - Vēstures statuss",
+    "description": "Parādiet ielādi, vēstures sākumu un kļūdas ar atkārtošanu.",
+    "options": "loading norāda uz pieprasījumu, exhausted nozīmē, ka agrāku ziņojumu nav, error nodrošina kļūdas detaļas, un onRetry atkārto ielādi.",
+    "state": "Vēstures stāvoklis",
+    "error": "Piemēra vēsture nav pieejama.",
+    "retries": "Atkārtojumi: {{amount}}"
+  },
+  "recovery": {
+    "title": "RecoveryNotice - Uzdevuma atkopšana",
+    "description": "Salīdziniet pārtrauktu, atsākšanas, neveiksmīgu un nepieejamu stāvokli; izmēģiniet Turpināt un Noraidīt.",
+    "options": "state nodrošina atkopšanas momentuzņēmumu. onContinue un onDismiss atgriež Promise. Šie atzvanījumi atjaunina tikai priekšskatījumu.",
+    "state": "Atkopšanas stāvoklis",
+    "continued": "Piemēra uzdevums turpināts.",
+    "dismissed": "Atkopšanas paziņojums noraidīts.",
+    "reset": "Atiestatīt priekšskatījumu",
+    "hint": "Atlasiet atkopšanas stāvokli, pēc tam izmēģiniet turpināt vai noraidīt."
+  },
+  "sandbox": {
+    "gateway": "Piemēra vārteja",
+    "unknownGateway": "Nav norādīts",
+    "title": "Komandas paziņojums",
+    "description": "Izmantojiet produkcijas paziņojumu, lai salīdzinātu trūkstošus komponentus, neaizsargātas instalācijas un startēšanas kļūmes.",
+    "options": "Paziņojums nepārņem fokusu un neatkārto komandas. Mainiet tā stāvokli, noraidiet to un turpiniet rakstīt.",
+    "missing": "Komponents nav atrasts",
+    "permissions": "Instalācijai nepieciešama uzmanība",
+    "startup": "Startēšana nav pieejama",
+    "hint": "Tikai komponenta demonstrācija. Komandas netiek palaistas un iestatījumi nemainās.",
+    "settingsAction": "Pieprasīti smilškastes iestatījumi (demonstrācija)."
+  },
+  "fallback": {
+    "title": "ModelFallbackNotice - Modeļa rezerves variants",
+    "description": "Skatiet rezerves modeļa un beigušās autorizācijas paziņojumus, iestatījumus un noraidīšanu.",
+    "options": "model identificē rezerves modeli; reauthProviderLabel nosauc beigušos autorizāciju. Izsaucējs nodrošina onOpenSettings un onDismiss.",
+    "state": "Rezerves modeļa stāvoklis",
+    "showAgain": "Rādīt vēlreiz",
+    "hint": "Izmēģiniet modeļa iestatījumu saiti un noraidīšanas pogu."
+  },
+  "compaction": {
+    "title": "ContextCompactionNotice - Konteksta saspiešana",
+    "description": "Salīdziniet saspiešanas sākto, veiksmīgo, neveiksmīgo un atcelto stāvokli.",
+    "options": "compaction.phase izvēlas paziņojumu; announce kontrolē ekrānlasītāja paziņojumus.",
+    "phase": "Konteksta saspiešanas posms"
+  },
+  "streamError": {
+    "title": "StreamErrorNotice - Ziņojumu kļūdas",
+    "description": "Salīdziniet ziņojuma izmēra, direktorija atļaujas, kārtas noraidīšanas un modeļa pieprasījuma kļūdas.",
+    "options": "error.kind izvēlas kļūdas ziņojumu; onDismiss aizver paziņojumu.",
+    "kind": "Ziņojuma kļūdas veids"
+  },
+  "cluster": {
+    "title": "AgentActivityCluster - Pilna aktivitāte",
+    "description": "Skatiet spriešanas un rīku ierakstus darbojošā, pabeigtā un neveiksmīgā stāvoklī.",
+    "options": "messages satur spriešanas un izsekošanas projekcijas. isTurnStreaming kontrolē aktivitāti; expanded var kontrolēt izsaucējs.",
+    "state": "Aktivitātes stāvoklis",
+    "error": "Failu neizdevās nolasīt."
+  },
+  "search": {
+    "title": "WebSearchRun - Meklēšanas aktivitāte",
+    "description": "Skatiet meklēšanas gaitu un avotus tīmekļa un X meklēšanai.",
+    "options": "run nodrošina vaicājumu, mērķi, statusu un avotus; turnActive kontrolē darbības efektu. Kopīgie komponenti ielādē avotu vietņu ikonas.",
+    "state": "Meklēšanas stāvoklis",
+    "source": "Meklēšanas avots"
+  },
+  "responseSources": {
+    "title": "FallbackResponseSources - Atbildes avoti",
+    "description": "Skatiet rezerves sagataves, modeļus un pakalpojumu sniedzējus, kas izmantoti agrākās atbildēs.",
+    "options": "sources saglabā modeļa momentuzņēmumu atbildes brīdī. Tikai avoti, kuriem fallback iestatīts uz true, rāda emblēmu.",
+    "hint": "Atlasiet rezerves emblēmu, lai redzētu šai atbildei izmantoto sagatavi, modeli un pakalpojumu sniedzēju."
+  },
+  "filePreview": {
+    "title": "FilePreviewPanelView - Faila saturs",
+    "description": "Salīdziniet tekstu, attēlus, saīsināšanu, ielādi un kļūdas. Atlasiet attēlu, lai tālummainītu.",
+    "options": "state nodrošina attēlojuma momentuzņēmumu; path nosaka faila tipu un nosaukumu. Attēla atvēršanas un kļūdas atzvanījumi atjaunina priekšskatījumu.",
+    "state": "Faila priekšskatījuma stāvoklis"
+  },
+  "session": {
+    "title": "SessionInfoPopoverView - Sesijas automatizācijas",
+    "description": "Skatiet, rediģējiet, atspējojiet un dzēsiet uzdevumus ar ielādes un kļūdu stāvokļiem.",
+    "options": "Izsaucējs nodrošina jobs, loading, loadFailed un now. onAction un onEdit atgriež atjauninātos uzdevumus; skats koordinē dialoglodziņus, fokusu un atgriezenisko saiti.",
+    "state": "Sesijas automatizācijas stāvoklis",
+    "saveError": "Piemēra saglabāšana neizdevās. Mēģiniet vēlreiz.",
+    "providerError": "Piemēra pakalpojumu sniedzējs nav pieejams.",
+    "saved": "Automatizācija saglabāta.",
+    "openedChat": "Atvērta piemēra tērzēšana.",
+    "openedCalendar": "Atvērts automatizācijas kalendārs.",
+    "actionError": "Piemēra darbība neizdevās. Mēģiniet vēlreiz.",
+    "delete": "Dzēsts: {{name}}",
+    "run": "Pieprasīta izpilde: {{name}}",
+    "enable": "Iespējots: {{name}}",
+    "disable": "Atspējots: {{name}}",
+    "hint": "Atveriet sesijas detaļas, lai skatītu, pārslēgtu, rediģētu un dzēstu automatizācijas."
+  },
+  "subagent": {
+    "title": "SubagentThreadView - Apakšaģenta ziņojumi",
+    "description": "Skatiet apakšaģenta ziņojumus, spriešanu, ielādi un kļūmi; izmēģiniet atkārtošanas atzvanījumu.",
+    "options": "Izpildvide projicē ziņojumus. loading un error izmanto kopīgo vēstures statusu; isStreaming un activeTurnId identificē aktivitāti. Skats neiegūst vēsturi.",
+    "state": "Apakšaģenta tērzēšanas stāvoklis"
+  },
+  "pairRoute": {
+    "title": "PairRouteSettingsView - Pārošanas maršruts",
+    "description": "Atlasiet un lokāli saglabājiet maršrutus ar saglabātu, saglabāšanas, kļūdas un atsvaidzināšanas kļūmes stāvokļiem.",
+    "options": "Izsaucējs pārvalda route un original; routes nodrošina SSH maršrutus. Saglabāšanas panākumi un direktorija atsvaidzināšanas kļūme tiek rādītas atsevišķi. Galerija un iestatījumi koplieto šo skatu.",
+    "state": "Maršruta stāvoklis"
+  },
+  "quickPair": {
+    "title": "QuickPairSetupView - Ātrā pārošana",
+    "description": "Izmēģiniet uzaicinājuma kopēšanu, kvīts ievadi, piekļuves apstiprināšanu, esošos resursdatorus un atkārtojumus.",
+    "options": "state nodrošina pārošanas un attēlojuma stāvokli; atzvanījumi veic darbības. routeSettings komponē maršruta iestatījumus. Galerija izmanto fiksētus datus un lokālus atzvanījumus; QuickPairSetup pārvalda īstu pārošanu.",
+    "state": "Pārošanas posms",
+    "open": "Atvērt ātro pārošanu",
+    "connected": "Atlasītais savienojums: {{name}}.",
+    "ssh": "Atlasīts SSH savienojums.",
+    "hint": "Piemēra uzaicinājumi un kvītis ir tikai attēlošanai. Apstiprināšana atjaunina lokālo atgriezenisko saiti."
+  },
+  "sshHost": {
+    "title": "SSHHostPickerView - SSH adrese",
+    "description": "Filtrējiet SSH aizstājvārdus, atlasiet ar bultiņu taustiņiem un salīdziniet importēšanas, ielādes un kļūdu stāvokļus.",
+    "options": "discovery nodrošina resursdatorus no pašreizējās konfigurācijas. Izsaucējs kontrolē value, busy, error un atzvanījumus. customConfig saglabā pielāgotas konfigurācijas aizstājvārdu atklāšanu; inputRef atjauno fokusu pēc atlases.",
+    "state": "SSH adreses stāvoklis",
+    "refreshed": "Piemēra adreses atsvaidzinātas.",
+    "entered": "Ievadīts: {{value}}",
+    "hint": "Rakstiet, lai filtrētu adreses; izmantojiet bultiņu taustiņus, lai atlasītu SSH aizstājvārdu."
+  },
+  "connectionBadge": {
+    "title": "ConnectionBadge - Savienojuma indikators",
+    "description": "Salīdziniet savienojuma krāsas, animācijas un pieejamības statusa tekstu.",
+    "options": "Izsaucējs nodrošina status. Lapas konteineram pieder savienojuma abonements.",
+    "state": "Savienojuma stāvoklis",
+    "idle": "Dīkstāvē",
+    "connecting": "Savienojas",
+    "open": "Savienots",
+    "reconnecting": "Atkārtoti savienojas",
+    "closed": "Atvienots",
+    "error": "Savienojuma kļūda"
+  },
+  "hostPicker": {
+    "title": "HostSwitcherView - Resursdatoru izvēlne",
+    "description": "Izvēlieties lokālos vai piemēra resursdatorus; salīdziniet gaidošo, bezsaistes un sakļauto stāvokli.",
+    "options": "picker nodrošina resursdatoru datus un atzvanījumus; status ir pašreizējais savienojuma stāvoklis. Produkcijas HostSwitcher abonē klientu.",
+    "state": "Resursdatora izvēlnes stāvoklis",
+    "offline": "Piemēra resursdators ir atvienots.",
+    "manage": "Atvērta savienojumu pārvaldība.",
+    "cancelled": "Piemēra resursdatora pārslēgšana atcelta.",
+    "selected": "Priekšskatījuma resursdators: {{name}}"
+  },
+  "language": {
+    "title": "LanguageSwitcher - Saskarnes valoda",
+    "description": "Pārslēdziet Galerijas un produkcijas komponentu valodu.",
+    "options": "Izmanto lietotnes i18n un pārlūka valodas preferenci bez vārtejas. Augšējais valodas atlasītājs ir tas pats komponents."
+  },
+  "channelMarks": {
+    "title": "Kanālu zīmes - Kanāla identitāte",
+    "description": "Skatiet avatāra rezerves tekstu, darbvietas ikonas un WebSocket zīmi.",
+    "options": "LinearAvatar pieņem name, url un workspace. Bez derīga attēla tas rāda rezerves tekstu vai ikonu.",
+    "name": "Avatāra nosaukums",
+    "member": "Dalībnieka avatārs",
+    "workspace": "Darbvietas ikona"
+  },
+  "secret": {
+    "title": "LinearSecretField - Noslēpuma rediģēšana",
+    "description": "Rediģējiet, parādiet, saglabājiet un nomainiet noslēpumu; pārbaudiet melnraksta saglabāšanos pēc neveiksmīgas saglabāšanas.",
+    "options": "configured norāda saglabāto stāvokli; onSave saglabā noslēpumu. Galerijas atzvanījumi atjaunina tikai lokālo stāvokli.",
+    "state": "Noslēpuma stāvoklis",
+    "error": "Piemēra saglabāšana neizdevās.",
+    "hint": "Ievadiet piemēra tekstu un saglabājiet vai atlasiet kļūdas stāvokli, lai pārbaudītu melnraksta saglabāšanos."
+  },
+  "channelHelp": {
+    "title": "LinearHelpContent - Kanāla palīdzība",
+    "description": "Skatiet kanāla palīdzību īstajā nolaižamajā izvēlnē.",
+    "options": "Saturs izmanto esošos kanāla tulkojumus; izsaucējs nodrošina izvēlnes konteineru.",
+    "open": "Atvērt kanāla palīdzību"
+  },
+  "channel": {
+    "title": "{{channel}} - Kanāla iestatīšana",
+    "description": "Izpētiet īsto kanāla iestatīšanas formu un stāvokļus.",
+    "options": "Izmanto kanālu reģistrācijas, Python iestatīšanas līguma momentuzņēmumus un produkcijas ChannelSetupSurfaceView. Ievades, akreditācijas datu redzamība, sagataves, pārbaudes un slēdži ietekmē tikai šo priekšskatījumu.",
+    "state": "Kanāla iestatīšanas stāvoklis",
+    "credentialsError": "Piemēra akreditācijas dati tika noraidīti. Atjauniniet priekšskatījuma vērtības un mēģiniet vēlreiz.",
+    "validation": "Priekšskatījuma konfigurācija"
+  },
+  "channelConnect": {
+    "state": "{{channel}} savienojuma stāvoklis",
+    "error": "Autorizācija īslaicīgi nav pieejama. Mēģiniet vēlreiz."
+  },
+  "qqConnect": {
+    "title": "QQConnectFlowView - QQ QR savienojums",
+    "description": "Izpētiet QQ QR pieteikšanos, atkārtojumus un App Secret nomaiņas brīdinājumu.",
+    "options": "Skats saņem savienojuma stāvokli un atzvanījumus. Priekšskatījuma darbības paliek lokālas; izpildlaika ieejas punkts izveido sesijas un aptaujā QQ portālu."
+  },
+  "feishuConnect": {
+    "title": "FeishuConnectFlowView - Feishu QR autorizācija",
+    "description": "Izmēģiniet īsto Feishu QR plūsmu ar gaidīšanu, panākumiem, derīguma termiņu, atcelšanu un kļūdām.",
+    "options": "connect, busy un error nodrošina attēlojuma stāvokli; QR kodi tiek ģenerēti lokāli. Funkcijai pieder sākšana, atcelšana un aptauja; priekšskatījuma atzvanījumi maina tikai šo piemēru."
+  },
+  "feishuAssistants": {
+    "title": "FeishuAssistantsPanelView - Feishu asistenti",
+    "description": "Izpētiet asistentu kartītes, izpildlaika un autorizācijas stāvokļus, slēdžus, papildu iestatījumus un asistenta pievienošanu.",
+    "options": "feature un instances nodrošina asistentu momentuzņēmumus. Skatam pieder melnraksti un saglabāšanas atgriezeniskā saite; onToggleInstance, onSaveInstance un renderConnectFlow savieno izpildlaika darbības.",
+    "state": "Asistenta izpildlaika stāvoklis",
+    "error": "Asistents apstājās. Pirms atkārtotas palaišanas pārbaudiet tā akreditācijas datus.",
+    "on": "{{name}}: ieslēgts",
+    "off": "{{name}}: izslēgts",
+    "saved": "{{name}}: priekšskatījuma lauki saglabāti: {{amount}}"
+  },
+  "whatsappConnect": {
+    "title": "WhatsAppConnectFlowView - WhatsApp ierīces piesaiste",
+    "description": "Salīdziniet automātisko piesaisti, panākumus, derīguma termiņu un kļūdas minimālajā QR izkārtojumā; izmēģiniet cita konta piesaisti.",
+    "options": "Skats saglabā automātiskās startēšanas un minimālā izkārtojuma attēlošanas noteikumus. Izsaucējs kontrolē stāvokli un atkārtojumus. Īstajam savienojuma ieejas punktam pieder automātiskā startēšana, piespiedu atkārtojumi un aptauja."
+  },
+  "linearPanel": {
+    "title": "LinearPanelView - Linear iestatīšana",
+    "description": "Izpētiet lietotnes detaļas, noslēpumus, papildu iestatījumus, darbvietas, dalībnieku piekļuvi un pārlūka autorizāciju.",
+    "options": "state un workspaces nodrošina momentuzņēmumus; atzvanījumi savieno darbvietas, saglabāšanas un MCP darbības. Trīs ligzdas komponē produkcijas dalībnieku, autorizācijas un atiestatīšanas skatus.",
+    "state": "Linear iestatīšanas stāvoklis",
+    "runtimeError": "Neizdevās palaist Linear tīmekļa aizķeri.",
+    "saveError": "Neizdevās saglabāt iestatījumus. Jūsu melnraksts tika saglabāts.",
+    "inspectionError": "Neizdevās pārbaudīt pievienotās darbvietas.",
+    "refreshed": "Piemēra darbvietas atsvaidzinātas.",
+    "removed": "Noņemta piemēra darbvieta: {{name}}",
+    "mcp": "Atlasīta Linear MCP iestatīšana."
+  },
+  "linearMembers": {
+    "title": "LinearMemberAccessView - Dalībnieku piekļuve",
+    "description": "Meklējiet dalībniekus, mainiet piekļuvi un salīdziniet ielādes, tukšu, saglabāšanas un neapstiprinātu stāvokli.",
+    "options": "snapshot satur apstiprinātu dalībnieku stāvokli. onLoad un onSetAllowed pieder kanāla ieejas punktam; vārteja joprojām validē atļaujas.",
+    "state": "Dalībnieku stāvoklis",
+    "loadError": "Dalībnieku saraksts nav pieejams.",
+    "saveError": "Piekļuve netika apstiprināta."
+  },
+  "linearConnect": {
+    "title": "LinearConnectFlowView - Linear autorizācija",
+    "description": "Izmēģiniet pārlūka autorizāciju un gaidīšanas paziņojumus ar sākšanas, atcelšanas, panākumu un neveiksmes posmiem.",
+    "options": "Atkārtoti izmanto ChannelQrConnectFlowView. Linear nodrošina pārlūka autorizācijas attēlojumu, etiķetes un fokusa apstrādi; izpildlaika ieejas punktam pieder sesijas izveide un aptauja.",
+    "state": "Autorizācijas posms",
+    "error": "Autorizāciju neizdevās pabeigt.",
+    "hint": "Autorizācijas saite un darbvieta ir piemēri. Sākt un Atcelt maina tikai priekšskatījuma posmu."
+  },
+  "linearReset": {
+    "title": "LinearResetConnectionView - Savienojuma atiestatīšana",
+    "description": "Pārskatiet, kas tiek notīrīts vai saglabāts, aizņemtības stāvokli un atkārtojumus pēc daļējas atiestatīšanas.",
+    "options": "onReset veic pilnu atsaukšanas un tīrīšanas transakciju. Skats pārvalda apstiprinājumu, kļūdas, aizvēršanas ierobežojumus un fokusa atjaunošanu.",
+    "state": "Atiestatīšanas rezultāts",
+    "error": "Kanālu neizdevās apturēt. Lietotnes iestatījumi tika saglabāti.",
+    "completed": "Priekšskatījuma darbvieta un lietotnes iestatījumi notīrīti."
+  },
+  "weixinPanel": {
+    "title": "WeixinPanelView - Weixin iestatījumi",
+    "description": "Izpētiet Weixin iestatījumus, papildu opcijas, saglabāšanas atgriezenisko saiti un beigušās pieteikšanās atkopšanu.",
+    "options": "Lauki nāk no kanāla iestatīšanas līguma. Skatam pieder izvēršana un noslēpuma redzamība; izpildlaika ieejas punktam pieder automātiskā saglabāšana, melnrakstu sapludināšana un pieteikšanās atkopšana.",
+    "state": "Weixin paneļa stāvoklis"
+  },
+  "weixinConnect": {
+    "title": "WeixinConnectFlowView - Weixin QR un verifikācija",
+    "description": "Salīdziniet QR skenēšanu, verifikācijas kodus, panākumus, derīguma termiņu, atcelšanu un savienojuma kļūdas.",
+    "options": "Skats pieņem savienojuma momentuzņēmumus un atzvanījumus, saglabājot verifikācijas melnrakstu. QR kodi tiek ģenerēti pārlūkā. Īstajam ieejas punktam pieder autorizācija, aptaujas pauzes, atsvaidzināšana un atcelšana.",
+    "state": "Weixin savienojuma stāvoklis",
+    "error": "Savienojums pārtraukts. Mēģiniet vēlreiz.",
+    "refreshed": "Tiek rādīts jauns priekšskatījuma QR kods.",
+    "hint": "Ievadiet 123456, lai pabeigtu verifikācijas priekšskatījumu. Cita ievade saglabā jūsu melnrakstu un parāda kļūdu."
+  }
+}

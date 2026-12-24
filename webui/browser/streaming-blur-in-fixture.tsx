@@ -54,7 +54,6 @@ export function StreamingBlurInFixture({ parameters }: { parameters: URLSearchPa
     setContent("");
     setIsStreaming(true);
 
-    // Uneven burst schedule to exercise backlog pacing + completion drain.
     const schedule = [
       { delay: 60, text: SAMPLE_CHUNKS[0] },
       { delay: 150, text: SAMPLE_CHUNKS[1] },

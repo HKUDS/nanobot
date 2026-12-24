@@ -2,7 +2,7 @@ import asyncio
 import contextlib
 import socket
 import sys
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from websockets.asyncio.client import connect
@@ -29,6 +29,7 @@ def ssh_child(monkeypatch):
     children = []
     state = {"script": ECHO, "port": 0, "gate": None, "started": asyncio.Event()}
     monkeypatch.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
+    monkeypatch.setattr(remote_ssh.SSHMaster, "arguments", AsyncMock(side_effect=lambda channel: channel))
 
     async def spawn(*args, **kwargs):
         assert args[-3:] == ("-W", "127.0.0.1:8765", "fixture.test")
@@ -58,7 +59,6 @@ async def test_tunnel_streams_binary_http_and_websocket(ssh_child):
 
     state, children = ssh_child
 
-    # Large binary stream and half-close
     tunnel = await open_tunnel(PROFILE, 8765)
     state["port"] = tunnel.port
     reader, writer = await asyncio.open_connection("127.0.0.1", tunnel.port)
@@ -79,7 +79,6 @@ async def test_tunnel_streams_binary_http_and_websocket(ssh_child):
         await tunnel.close()
     assert children and all(child.returncode is not None for child in children)
 
-    # HTTP keepalive and chunked upload
     http_script = """
 import sys
 stream = sys.stdin.buffer
@@ -117,7 +116,6 @@ while stream.readline():
     finally:
         await tunnel.close()
 
-    # WebSocket upgrade and bidirectional messages
     async def echo(websocket):
         async for message in websocket:
             await websocket.send(message)
@@ -150,7 +148,6 @@ while data := upstream.recv(65536):
 async def test_tunnel_pause_resume_and_listener_release(ssh_child, tmp_path):
     state, children = ssh_child
 
-    # Pause keeps origin reserved, rejects new connections without spawning, and resume reuses it
     tunnel = await open_tunnel(PROFILE, 8765)
     state["port"] = tunnel.port
     reader, writer = await asyncio.open_connection("127.0.0.1", tunnel.port)
@@ -185,7 +182,6 @@ async def test_tunnel_pause_resume_and_listener_release(ssh_child, tmp_path):
         await tunnel.close()
     assert all(child.returncode is not None for child in children)
 
-    # Idle listener is released only on final close, not on pause
     idle_tunnel = await open_tunnel(PROFILE, 8765)
     try:
         assert_owned(idle_tunnel.port)
@@ -201,7 +197,6 @@ async def test_tunnel_pause_resume_and_listener_release(ssh_child, tmp_path):
 async def test_tunnel_ssh_failure_and_cancellation_cleanup(ssh_child):
     state, children = ssh_child
 
-    # Failed SSH records ssh_auth_failed and never releases origin before or after pause
     _reset_ssh_child(
         state, children,
         script="import sys\nsys.stderr.write('Permission denied\\n' + 'x' * 100000)\nsys.exit(255)",
@@ -222,7 +217,6 @@ async def test_tunnel_ssh_failure_and_cancellation_cleanup(ssh_child):
         await tunnel.close()
     assert children[0].returncode == 255
 
-    # Cancellation during subprocess creation waits and reaps child
     _reset_ssh_child(state, children, script=ECHO, gate=asyncio.Event())
     tunnel = await open_tunnel(PROFILE, 8765)
     state["port"] = tunnel.port
@@ -243,7 +237,6 @@ async def test_tunnel_ssh_failure_and_cancellation_cleanup(ssh_child):
         await writer.wait_closed()
         await tunnel.close()
 
-    # Cancellation before relay starts closes client writer and clears stream set
     stub_tunnel = remote_ssh.Tunnel([], 0)
     stub_tunnel.server = MagicMock(is_serving=lambda: True)
     stub_writer = MagicMock()
@@ -254,7 +247,6 @@ async def test_tunnel_ssh_failure_and_cancellation_cleanup(ssh_child):
 
 
 async def test_listener_binding_exclusivity_and_retired_ports(monkeypatch):
-    # Occupied port is rejected even when existing owner uses SO_REUSEADDR
     with monkeypatch.context() as mp:
         mp.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
         with socket.socket() as owner:
@@ -264,7 +256,6 @@ async def test_listener_binding_exclusivity_and_retired_ports(monkeypatch):
             with pytest.raises(RemoteError, match="local_port_in_use"):
                 await open_tunnel(PROFILE, 8765, local_port=owner.getsockname()[1])
 
-    # Windows listener uses exclusive bind when SO_EXCLUSIVEADDRUSE is present
     with monkeypatch.context() as mp:
         listener = MagicMock()
         listener.getsockname.return_value = ("127.0.0.1", 24000)
@@ -274,7 +265,6 @@ async def test_listener_binding_exclusivity_and_retired_ports(monkeypatch):
         listener.setsockopt.assert_called_once_with(socket.SOL_SOCKET, 123456, 1)
         listener.bind.assert_called_once_with(("127.0.0.1", 24000))
 
-    # New origin skips retired ports without releasing them early
     with monkeypatch.context() as mp:
         retired, fresh = MagicMock(), MagicMock()
         retired.getsockname.return_value = ("127.0.0.1", 24000)

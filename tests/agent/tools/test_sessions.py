@@ -64,11 +64,9 @@ def _webui_request(
 
 
 def test_session_tools_discovery_visibility_and_runtime_context(tmp_path) -> None:
-    # Tool discovery includes ReadSessionTool and SearchSessionsTool
     discovered = {tool.__name__ for tool in ToolLoader().discover()}
     assert {"ReadSessionTool", "SearchSessionsTool"} <= discovered
 
-    # Registered session tools stay visible and do not own runtime context
     manager = SessionManager(tmp_path)
     registry = ToolRegistry()
     registry.register(SearchSessionsTool(manager))
@@ -84,7 +82,6 @@ def test_session_tools_discovery_visibility_and_runtime_context(tmp_path) -> Non
 
 @pytest.mark.asyncio
 async def test_search_sessions_ranking_scan_coverage_and_body_read_budget(tmp_path, monkeypatch):
-    # No hidden content scan cutoff beyond 200 sessions
     async with _open_manager(tmp_path, "scan_cutoff") as manager:
         with manager._store.transaction():
             for index in range(200):
@@ -110,7 +107,6 @@ async def test_search_sessions_ranking_scan_coverage_and_body_read_budget(tmp_pa
             result = _decode(await SearchSessionsTool(manager).execute(query="needle"))
         assert [row["session_key"] for row in result["results"]] == ["websocket:old-target"]
 
-    # Ranks title matches ahead of body matches and excludes current session
     async with _open_manager(tmp_path, "ranking") as manager:
         _save_session(
             manager,
@@ -132,7 +128,7 @@ async def test_search_sessions_ranking_scan_coverage_and_body_read_budget(tmp_pa
             messages=[{"role": "assistant", "content": "The pricing model is BYOK."}],
             updated_at=datetime(2025, 1, 1),
         )
-        handles = SessionHandleResolver(manager).list_all_by_key()
+        handles = await SessionHandleResolver(manager).alist_all_by_key()
         with _webui_request():
             result = _decode(await SearchSessionsTool(manager).execute(query="pricing"))
 
@@ -145,15 +141,15 @@ async def test_search_sessions_ranking_scan_coverage_and_body_read_budget(tmp_pa
         assert rows[0]["session_ref"] == "#session/websocket%3Atitle"
         assert rows[1]["excerpts"][0]["content"] == "The pricing model is BYOK."
 
-    # Stops reading bodies after five matches (both title-match and body-match modes)
     for matches_title in (True, False):
         async with _open_manager(tmp_path, f"budget_title_{matches_title}") as manager:
-            for i in range(9):
-                _save_session(
-                    manager, f"sdk:{i}", title="needle title" if matches_title else "notes",
-                    messages=[{"role": "user", "content": "needle body"}],
-                    updated_at=datetime(2025, 1, i + 1),
-                )
+            with manager._store.transaction():
+                for i in range(9):
+                    _save_session(
+                        manager, f"sdk:{i}", title="needle title" if matches_title else "notes",
+                        messages=[{"role": "user", "content": "needle body"}],
+                        updated_at=datetime(2025, 1, i + 1),
+                    )
             tool = SearchSessionsTool(manager)
             original = tool._access.read
             scanned: list[str] = []
@@ -175,7 +171,6 @@ async def test_search_sessions_ranking_scan_coverage_and_body_read_budget(tmp_pa
 
 @pytest.mark.asyncio
 async def test_read_session_filtering_privacy_and_validation(tmp_path):
-    # Hides private, tool, and runtime-context blocks across search and read
     async with _open_manager(tmp_path, "privacy") as manager:
         content, marker = append_runtime_context(
             "visible question",
@@ -207,7 +202,6 @@ async def test_read_session_filtering_privacy_and_validation(tmp_path):
         assert [message["message_index"] for message in messages] == [1, 3]
         assert all("secret runtime context" not in message["content"] for message in messages)
 
-    # Filters by query and returns recent matching messages with untrusted notice
     async with _open_manager(tmp_path, "filter_query") as manager:
         _save_session(
             manager,
@@ -233,23 +227,23 @@ async def test_read_session_filtering_privacy_and_validation(tmp_path):
             "cloud sync is the decision",
         ]
 
-    # Accepts unfiltered query forms (omitted, empty, whitespace)
-    for idx, query in enumerate((None, "", " ")):
-        async with _open_manager(tmp_path, f"unfiltered_{idx}") as manager:
-            _save_session(
-                manager,
-                "websocket:history",
-                title="History",
-                messages=[
-                    {"role": "user", "content": "first visible message"},
-                    {"role": "assistant", "content": "second visible message"},
-                ],
-            )
+    async with _open_manager(tmp_path, "unfiltered") as manager:
+        _save_session(
+            manager,
+            "websocket:history",
+            title="History",
+            messages=[
+                {"role": "user", "content": "first visible message"},
+                {"role": "assistant", "content": "second visible message"},
+            ],
+        )
+        tool = ReadSessionTool(manager)
+        for query in (None, "", " "):
             kwargs: dict[str, object] = {"session_key": "websocket:history"}
             if query is not None:
                 kwargs["query"] = query
             with _webui_request():
-                result = _decode(await ReadSessionTool(manager).execute(**kwargs))
+                result = _decode(await tool.execute(**kwargs))
 
             assert result["query"] is None, f"query={query!r}"
             assert [message["content"] for message in result["messages"]] == [
@@ -257,7 +251,6 @@ async def test_read_session_filtering_privacy_and_validation(tmp_path):
                 "second visible message",
             ], f"query={query!r}"
 
-    # Rejects match-all patterns with retry guidance and reports missing sessions
     async with _open_manager(tmp_path, "validation") as manager:
         tool = ReadSessionTool(manager)
         with _webui_request():
@@ -273,7 +266,6 @@ async def test_read_session_filtering_privacy_and_validation(tmp_path):
 
 @pytest.mark.asyncio
 async def test_session_tools_cross_channel_handles_and_ambient_context(tmp_path):
-    # Cross-channel search, handle read, self-read rejection, and message sending
     async with _open_manager(tmp_path, "cross_channel") as manager:
         _save_session(
             manager,
@@ -324,7 +316,6 @@ async def test_session_tools_cross_channel_handles_and_ambient_context(tmp_path)
         assert inbound.session_key_override == "slack:history"
         assert inbound.content == "Please follow up on the needle."
 
-    # Reading by a persisted @handle succeeds and omits raw session_key
     async with _open_manager(tmp_path, "persisted_handle") as manager:
         _save_session(
             manager,
@@ -332,7 +323,7 @@ async def test_session_tools_cross_channel_handles_and_ambient_context(tmp_path)
             title="Slack history",
             messages=[{"role": "user", "content": "needle"}],
         )
-        handle = SessionHandleResolver(manager).handle_for_session("slack:history")
+        handle = await SessionHandleResolver(manager).ahandle_for_session("slack:history")
         assert handle is not None
 
         with _webui_request():
@@ -344,7 +335,6 @@ async def test_session_tools_cross_channel_handles_and_ambient_context(tmp_path)
         assert [message["content"] for message in result["messages"]] == ["needle"]
         assert "session_key" not in result
 
-    # Search and read work without an active RequestContext
     async with _open_manager(tmp_path, "no_request_ctx") as manager:
         _save_session(
             manager,
@@ -361,7 +351,6 @@ async def test_session_tools_cross_channel_handles_and_ambient_context(tmp_path)
 
 @pytest.mark.asyncio
 async def test_session_tools_reject_stale_private_and_reassigned_handles(tmp_path, monkeypatch):
-    # Drops stale (reset/recreate/delete) or newly private matches before handle lookup
     cases = (("reset", False), ("recreate", True), ("delete", True), ("private", False))
     for change, match_title in cases:
         async with _open_manager(tmp_path, f"stale_{change}_{match_title}") as manager:
@@ -404,7 +393,6 @@ async def test_session_tools_reject_stale_private_and_reassigned_handles(tmp_pat
 
             assert result["results"] == [], f"change={change}, match_title={match_title}"
 
-    # Read by handle rejects a handle reassigned between resolve and read
     async with _open_manager(tmp_path, "reassigned_handle") as manager:
         key = "slack:history"
         _save_session(
@@ -431,13 +419,13 @@ async def test_session_tools_reject_stale_private_and_reassigned_handles(tmp_pat
 
 @pytest.mark.asyncio
 async def test_search_retains_and_refills_candidates_after_resets(tmp_path, monkeypatch):
-    # Retains valid matches when top candidate is reset before handle lookup
     async with _open_manager(tmp_path, "retain_after_reset") as manager:
-        for i in range(6):
-            _save_session(
-                manager, f"sdk:{i}", title=f"needle {i}", messages=[],
-                updated_at=datetime(2025, 1, i + 1),
-            )
+        with manager._store.transaction():
+            for i in range(6):
+                _save_session(
+                    manager, f"sdk:{i}", title=f"needle {i}", messages=[],
+                    updated_at=datetime(2025, 1, i + 1),
+                )
         tool = SearchSessionsTool(manager)
         lookup = tool._handles.alist_all_by_key
 
@@ -452,21 +440,21 @@ async def test_search_retains_and_refills_candidates_after_resets(tmp_path, monk
             result = _decode(await tool.execute(query="needle"))
         assert [row["session_key"] for row in result["results"]] == [f"sdk:{i}" for i in (4, 3, 2, 1, 0)]
 
-    # Refills from remaining candidates across title/body match combinations and reset counts
     for first_matches_title, sixth_matches_title in ((True, True), (True, False), (False, False)):
         for reset_count in (5, 11):
             case_name = f"refill_{first_matches_title}_{sixth_matches_title}_{reset_count}"
             async with _open_manager(tmp_path, case_name) as manager:
-                for i in range(reset_count + 1):
-                    _save_session(
-                        manager, f"sdk:{i}",
-                        title="Straße plan" if (first_matches_title if i else sixth_matches_title) else "notes",
-                        messages=[
-                            {"role": "tool", "content": "Straße hidden"},
-                            {"role": "user", "content": f"Straße stable {i}"},
-                        ],
-                        updated_at=datetime(2025, 1, i + 1),
-                    )
+                with manager._store.transaction():
+                    for i in range(reset_count + 1):
+                        _save_session(
+                            manager, f"sdk:{i}",
+                            title="Straße plan" if (first_matches_title if i else sixth_matches_title) else "notes",
+                            messages=[
+                                {"role": "tool", "content": "Straße hidden"},
+                                {"role": "user", "content": f"Straße stable {i}"},
+                            ],
+                            updated_at=datetime(2025, 1, i + 1),
+                        )
                 tool = SearchSessionsTool(manager)
                 lookup = tool._handles.alist_all_by_key
                 list_sessions = manager.list_sessions
@@ -505,13 +493,13 @@ async def test_search_retains_and_refills_candidates_after_resets(tmp_path, monk
 
 @pytest.mark.asyncio
 async def test_search_refill_revalidates_and_reranks_changed_candidates(tmp_path, monkeypatch):
-    # Refill revalidates both retained and newly drawn candidates without redundant ambiguity scans
     async with _open_manager(tmp_path, "revalidate") as manager:
-        for i in range(12):
-            _save_session(
-                manager, f"sdk:{i}", title="needle", messages=[],
-                updated_at=datetime(2025, 1, i + 1),
-            )
+        with manager._store.transaction():
+            for i in range(12):
+                _save_session(
+                    manager, f"sdk:{i}", title="needle", messages=[],
+                    updated_at=datetime(2025, 1, i + 1),
+                )
         tool = SearchSessionsTool(manager)
         lookup = tool._handles.alist_all_by_key
         validate = tool._access._validate
@@ -545,7 +533,6 @@ async def test_search_refill_revalidates_and_reranks_changed_candidates(tmp_path
             task = asyncio.create_task(tool.execute(query="needle"))
             try:
                 assert await asyncio.to_thread(validated.wait, 5)
-                # One retained match and the next cached candidate both become stale.
                 for key in ("sdk:10", "sdk:6"):
                     await manager.state.reset(key)
                     await manager.state.update_metadata(key, {"title": "other"})
@@ -561,16 +548,16 @@ async def test_search_refill_revalidates_and_reranks_changed_candidates(tmp_path
                 if not task.done():
                     await task
 
-    # Refill reranks a candidate whose title changed to match before lookup
     async with _open_manager(tmp_path, "rerank") as manager:
-        for i in range(5):
+        with manager._store.transaction():
+            for i in range(5):
+                _save_session(
+                    manager, f"sdk:{i}", title="needle plan", messages=[],
+                    updated_at=datetime(2025, 1, i + 1),
+                )
             _save_session(
-                manager, f"sdk:{i}", title="needle plan", messages=[],
-                updated_at=datetime(2025, 1, i + 1),
+                manager, "sdk:newest", title="notes", messages=[], updated_at=datetime(2026, 1, 1),
             )
-        _save_session(
-            manager, "sdk:newest", title="notes", messages=[], updated_at=datetime(2026, 1, 1),
-        )
         tool = SearchSessionsTool(manager)
         lookup = tool._handles.alist_all_by_key
 
@@ -590,16 +577,16 @@ async def test_search_refill_revalidates_and_reranks_changed_candidates(tmp_path
 
 @pytest.mark.asyncio
 async def test_session_tools_hide_duplicate_or_stolen_sdk_handles(tmp_path, monkeypatch):
-    # Refilled match does not expose a handle duplicated via SDK ingest
     async with _open_manager(tmp_path, "duplicate_refill") as manager:
-        for i in range(6):
+        with manager._store.transaction():
+            for i in range(6):
+                _save_session(
+                    manager, f"sdk:{i}", title="needle", messages=[],
+                    updated_at=datetime(2025, 1, i + 1),
+                )
             _save_session(
-                manager, f"sdk:{i}", title="needle", messages=[],
-                updated_at=datetime(2025, 1, i + 1),
+                manager, "sdk:older", title="notes", messages=[], updated_at=datetime(2020, 1, 1),
             )
-        _save_session(
-            manager, "sdk:older", title="notes", messages=[], updated_at=datetime(2020, 1, 1),
-        )
         tool = SearchSessionsTool(manager)
         lookup = tool._handles.alist_all_by_key
         original = await lookup()
@@ -619,7 +606,6 @@ async def test_session_tools_hide_duplicate_or_stolen_sdk_handles(tmp_path, monk
         assert [row["session_key"] for row in result["results"]] == ["sdk:0"]
         assert result["results"][0]["handle"] is None
 
-    # Handle is hidden on search and rejected on read if another session acquires the same name
     async with _open_manager(tmp_path, "stolen_handle") as manager:
         _save_session(manager, "sdk:older", title="older", messages=[])
         _save_session(
@@ -635,7 +621,6 @@ async def test_session_tools_hide_duplicate_or_stolen_sdk_handles(tmp_path, monk
 
         async def restore_after_lookup():
             handles = await lookup()
-            # SDK restore carries the exported handle into an existing empty session.
             await client.restore(snapshot, session_key="sdk:older")
             return handles
 

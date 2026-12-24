@@ -5,15 +5,23 @@ import os
 import re
 import time
 from pathlib import Path
+from unittest.mock import Mock
+from urllib.parse import urlsplit
 
 import pytest
 from PIL import Image
+from websockets.datastructures import Headers
+from websockets.http11 import Request
 
 from nanobot.channels.websocket.attachment_policy import MAX_VIDEO_BYTES, AttachmentIngressLimits
 from nanobot.channels.websocket.attachment_store import AttachmentStore, AttachmentUploadError
+from nanobot.security.workspace_access import default_workspace_scope
 from nanobot.session.manager import SessionManager
-from nanobot.utils.image_dimensions import read_image_dimensions
 from nanobot.utils.media_decode import save_base64_data_url
+from nanobot.utils.media_metadata import read_media_dimensions, record_media_dimensions
+from nanobot.webui.attachments import inspect_local_attachment
+from nanobot.webui.file_preview import WebUIFilePreviewError
+from nanobot.webui.media_gateway import WebUIMediaGateway
 
 
 async def chunks(raw: bytes):
@@ -25,8 +33,16 @@ async def upload(store, raw=b"attachment", owner="owner", mime="image/png", **kw
     return await store.upload(chunks(raw), owner=owner, mime=mime, size=len(raw), **kwargs)
 
 
+async def test_webm_upload_records_video_display_dimensions(tmp_path):
+    # Segment of unknown length, Tracks, TrackEntry, Video, PixelWidth and PixelHeight.
+    raw = bytes.fromhex("1a45dfa3 80 18538067 ff 1654ae6b 8c ae 8a e0 88 b0 82 0280 ba 82 0168")
+    store = AttachmentStore(tmp_path)
+    ref = await upload(store, raw, mime="video/webm")
+    path, = store.commit([ref], owner="owner")
+    assert read_media_dimensions(Path(path)) == (640, 360)
+
+
 async def test_upload_layout_orientation_and_session_persistence(tmp_path):
-    # Records EXIF-oriented dimensions before commit.
     orient_dir = tmp_path / "orient"
     orient_dir.mkdir()
     store = AttachmentStore(orient_dir)
@@ -36,9 +52,8 @@ async def test_upload_layout_orientation_and_session_persistence(tmp_path):
     Image.new("RGB", (19, 37)).save(raw_img, format="JPEG", exif=exif)
     ref = await upload(store, raw_img.getvalue(), mime="image/jpeg")
     path, = store.commit([ref], owner="owner")
-    assert read_image_dimensions(Path(path)) == (37, 19)
+    assert read_media_dimensions(Path(path)) == (37, 19)
 
-    # Binary larger than WebSocket limit preserves layout and survives store.clear() after commit.
     large_dir = tmp_path / "large"
     large_dir.mkdir()
     raw = b"x" * (1024 * 1024 + 1)
@@ -55,7 +70,6 @@ async def test_upload_layout_orientation_and_session_persistence(tmp_path):
     with pytest.raises(AttachmentUploadError):
         large_store.resolve([large_ref], owner="owner")
 
-    # Document and video filename layouts match legacy save_base64_data_url behavior.
     layout_cases = [
         ("application/pdf", "../../report.pdf", r"[0-9a-f]{12}_.+\.pdf"),
         ("video/webm", "ignored.webm", r"[0-9a-f]{12}\.webm"),
@@ -76,7 +90,6 @@ async def test_upload_layout_orientation_and_session_persistence(tmp_path):
         assert legacy is not None
         assert case_path.name[12:] == Path(legacy).name[12:], mime
 
-    # Committed paths persist as session media metadata without leaking upload references.
     media_store = AttachmentStore(tmp_path / "session_media")
     reference = await upload(media_store)
     committed_paths = media_store.commit([reference], owner="owner")
@@ -95,7 +108,6 @@ async def test_upload_layout_orientation_and_session_persistence(tmp_path):
 
 
 async def test_commit_atomicity_and_batch_limits(tmp_path):
-    # Ownership, unknown, duplicate, and traversal refs fail atomically without consuming valid refs.
     atomic_dir = tmp_path / "atomic"
     atomic_dir.mkdir()
     store = AttachmentStore(atomic_dir)
@@ -110,7 +122,6 @@ async def test_commit_atomicity_and_batch_limits(tmp_path):
             store.commit(references, owner=owner)
     assert len(store.resolve([ref], owner="owner")) == 1
 
-    # Batch size and count limit rejections leave all references retryable and clearable.
     batch_dir = tmp_path / "batch"
     batch_dir.mkdir()
     batch_store = AttachmentStore(batch_dir, limits=AttachmentIngressLimits(
@@ -129,7 +140,6 @@ async def test_commit_atomicity_and_batch_limits(tmp_path):
 
 
 async def test_upload_validation_and_body_length_cleanup(tmp_path):
-    # Metadata rejections fail before consuming the request body stream.
     meta_dir = tmp_path / "meta"
     meta_dir.mkdir()
     store = AttachmentStore(meta_dir)
@@ -148,7 +158,6 @@ async def test_upload_validation_and_body_length_cleanup(tmp_path):
             await store.upload(unread(), owner=owner, mime=mime, size=size)
     assert not [path for path in meta_dir.rglob("*") if path.is_file()]
 
-    # Oversized video rejection explains exact byte and MiB limit before reading body.
     video_dir = tmp_path / "video_limit"
     video_dir.mkdir()
     with pytest.raises(AttachmentUploadError) as error:
@@ -159,7 +168,6 @@ async def test_upload_validation_and_body_length_cleanup(tmp_path):
     assert "20,971,521" in str(error.value)
     assert not list(video_dir.iterdir())
 
-    # Body length mismatch (too long or too short) cleans file and releases capacity.
     for size, raw in [(4, b"12345"), (6, b"12345")]:
         case_dir = tmp_path / f"length_{size}"
         case_dir.mkdir()
@@ -171,7 +179,6 @@ async def test_upload_validation_and_body_length_cleanup(tmp_path):
 
 
 async def test_upload_inflight_cancellation_and_timeouts(tmp_path):
-    # In-flight upload reserves capacity and releases it cleanly upon cancellation.
     cancel_dir = tmp_path / "cancel"
     cancel_dir.mkdir()
     cancel_store = AttachmentStore(cancel_dir, max_pending_bytes=10)
@@ -192,7 +199,6 @@ async def test_upload_inflight_cancellation_and_timeouts(tmp_path):
     assert not [path for path in cancel_dir.rglob("*") if path.is_file()]
     assert await upload(cancel_store, b"1234567890")
 
-    # Overall upload timeout cleans partial upload.
     timeout_dir = tmp_path / "timeout"
     timeout_dir.mkdir()
     timeout_store = AttachmentStore(timeout_dir, upload_timeout=0.01)
@@ -205,7 +211,6 @@ async def test_upload_inflight_cancellation_and_timeouts(tmp_path):
         await timeout_store.upload(partial_stall(), owner="owner", mime="image/png", size=2)
     assert not [path for path in timeout_dir.rglob("*") if path.is_file()]
 
-    # Progressing upload can outlast idle timeout.
     progress_dir = tmp_path / "progress"
     progress_dir.mkdir()
     progress_store = AttachmentStore(progress_dir, upload_timeout=1, upload_idle_timeout=.1)
@@ -218,7 +223,6 @@ async def test_upload_inflight_cancellation_and_timeouts(tmp_path):
     ref = await progress_store.upload(steady(), owner="owner", mime="image/png", size=3)
     assert Path(progress_store.commit([ref], owner="owner")[0]).read_bytes() == b"xxx"
 
-    # Stalled upload hits idle timeout and releases file and capacity.
     idle_dir = tmp_path / "idle"
     idle_dir.mkdir()
     idle_store = AttachmentStore(
@@ -239,7 +243,6 @@ async def test_upload_inflight_cancellation_and_timeouts(tmp_path):
 async def test_lifecycle_prune_restart_and_disconnect_cleanup(tmp_path, monkeypatch):
     import nanobot.channels.websocket.attachment_store as module
 
-    # TTL expiry prunes staged files while preserving committed files.
     expiry_dir = tmp_path / "expiry"
     expiry_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -256,7 +259,6 @@ async def test_lifecycle_prune_restart_and_disconnect_cleanup(tmp_path, monkeypa
         with pytest.raises(AttachmentUploadError):
             store.resolve([staged], owner="owner")
 
-    # Restart prunes expired crash-journal remnants without touching committed media.
     restart_dir = tmp_path / "restart"
     restart_dir.mkdir()
     first = AttachmentStore(restart_dir)
@@ -273,7 +275,6 @@ async def test_lifecycle_prune_restart_and_disconnect_cleanup(tmp_path, monkeypa
     assert not marker.exists()
     assert keep.read_bytes() == b"attachment"
 
-    # Owner disconnect releases staged capacity while preserving commits.
     disconnect_dir = tmp_path / "disconnect"
     disconnect_dir.mkdir()
     disconnect_store = AttachmentStore(disconnect_dir, max_pending=1)
@@ -290,7 +291,6 @@ async def test_lifecycle_prune_restart_and_disconnect_cleanup(tmp_path, monkeypa
 async def test_filename_collision_preserves_existing_files_and_markers(tmp_path, monkeypatch):
     import nanobot.channels.websocket.attachment_store as module
 
-    # Colliding with an existing committed/external file never unlinks it.
     existing_dir = tmp_path / "existing"
     existing_dir.mkdir()
     existing = existing_dir / "existing.png"
@@ -301,7 +301,6 @@ async def test_filename_collision_preserves_existing_files_and_markers(tmp_path,
             await upload(AttachmentStore(existing_dir))
     assert existing.read_bytes() == b"keep"
 
-    # Colliding with another upload preserves both the file and its crash marker.
     marker_dir = tmp_path / "marker"
     marker_dir.mkdir()
     store = AttachmentStore(marker_dir)
@@ -314,3 +313,167 @@ async def test_filename_collision_preserves_existing_files_and_markers(tmp_path,
     assert (marker_dir / ".pending-attachments" / path.name).exists()
     assert path.read_bytes() == b"attachment"
     store.clear()
+
+
+def test_inspect_literal_relative_path_without_reading_or_copying(tmp_path, monkeypatch):
+    source = tmp_path / "clip #100%.mp4"
+    source.write_bytes(b"\0video")
+    monkeypatch.setattr(type(source), "read_bytes", lambda *_: pytest.fail("inspection read file body"))
+    scope = default_workspace_scope(tmp_path, True)
+    result = inspect_local_attachment(source.name, scope=scope, limits=AttachmentIngressLimits())
+    assert result == {"path": str(source), "name": source.name, "size": 6, "mime": "video/mp4", "kind": "video"}
+    assert [path for path in tmp_path.rglob("*") if path.is_file()] == [source]
+
+
+@pytest.mark.parametrize("name", ["image.png", "notes.md", "document.pdf", "video.mov", "video.webm"])
+def test_local_supported_formats_do_not_consume_upload_byte_limits(tmp_path, name):
+    source = tmp_path / name
+    size = 64 * 1024 * 1024 + 1
+    with source.open("wb") as output:
+        output.truncate(size)
+    limits = AttachmentIngressLimits(max_file_bytes=3, max_total_bytes=3)
+    assert inspect_local_attachment(name, scope=default_workspace_scope(tmp_path, True), limits=limits)["size"] == size
+
+
+def test_reject_missing_directory_outside_empty_and_unreadable(tmp_path, monkeypatch):
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    source = tmp_path / "outside.mp4"
+    source.write_bytes(b"x")
+    scope = default_workspace_scope(workspace, True)
+    for path, status in [("missing.mp4", 404), (str(workspace), 404), (str(source), 403)]:
+        with pytest.raises(WebUIFilePreviewError) as error:
+            inspect_local_attachment(path, scope=scope, limits=AttachmentIngressLimits())
+        assert error.value.status == status
+    video = workspace / "large.mp4"
+    video.touch()
+    with pytest.raises(WebUIFilePreviewError, match="[Ee]mpty"):
+        inspect_local_attachment(str(video), scope=scope, limits=AttachmentIngressLimits())
+    monkeypatch.setattr("nanobot.webui.attachments.os.open", Mock(side_effect=PermissionError))
+    with pytest.raises(WebUIFilePreviewError, match="readable"):
+        inspect_local_attachment(str(video), scope=scope, limits=AttachmentIngressLimits())
+
+
+def test_local_media_ranges_latest_contents_and_current_scope_without_staging(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    source = tmp_path / "original.mp4"
+    source.write_bytes(b"first video")
+    media = tmp_path / "media"
+    gateway = WebUIMediaGateway(workspace_path=project, logger=Mock(), media_dir=lambda _: media)
+    attachments = gateway.augment_transcript_user_media([str(source)], [str(source)], session_key="websocket:local")
+    sig, payload = attachments[0]["url"].split("/")[-2:]
+    scope = default_workspace_scope(project, False)
+
+    def fetch(range_header=None):
+        return gateway.serve_signed_media(
+            sig, payload, scope_for_session=lambda _: scope,
+            request=Request("/", Headers({"Range": range_header} if range_header else {})),
+        )
+
+    assert bytes(fetch().body) == b"first video"
+    source.write_bytes(b"latest video")
+    response = fetch("bytes=0-5")
+    assert response.status_code == 206
+    assert bytes(response.body) == b"latest"
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "ETag" not in response.headers
+    assert not media.exists()
+    scope = default_workspace_scope(project, True)
+    assert fetch().status_code == 403
+    scope = default_workspace_scope(project, False)
+    source.unlink()
+    assert fetch().status_code == 404
+    assert gateway.augment_transcript_user_media([str(source)], [str(source)], session_key="websocket:local")[0]["url"] == ""
+
+
+def test_referenced_file_in_media_storage_is_not_treated_as_immutable_upload(tmp_path):
+    media = tmp_path / "media"
+    media.mkdir()
+    source = media / "original.mp4"
+    source.write_bytes(b"before")
+    gateway = WebUIMediaGateway(workspace_path=tmp_path, logger=Mock(), media_dir=lambda _: media)
+    attachment = gateway.augment_transcript_user_media([str(source)], [str(source)], session_key="websocket:local")[0]
+    sig, payload = attachment["url"].split("/")[-2:]
+    source.write_bytes(b"updated")
+    response = gateway.serve_signed_media(
+        sig, payload, scope_for_session=lambda _: default_workspace_scope(tmp_path, True),
+    )
+    assert bytes(response.body) == b"updated"
+    assert response.headers["Cache-Control"] == "no-store"
+    assert list(media.iterdir()) == [source]
+
+
+def test_legacy_media_filename_starting_with_bracket_keeps_working(tmp_path):
+    source = tmp_path / "[recording].mp4"
+    source.write_bytes(b"uploaded video")
+    gateway = WebUIMediaGateway(workspace_path=tmp_path, logger=Mock(), media_dir=lambda _: tmp_path)
+    attachment = gateway.sign_or_stage_media_path(source)
+    sig, payload = attachment["url"].split("/")[-2:]
+    response = gateway.serve_signed_media(sig, payload)
+    assert bytes(response.body) == b"uploaded video"
+
+
+async def test_mixed_media_replay_keeps_uploaded_cache_and_borrowed_freshness(tmp_path, history):
+    from nanobot.webui.transcript import WebUITranscriptRecorder
+    media = tmp_path / "media"
+    media.mkdir()
+    uploaded = media / "upload.png"
+    borrowed = media / "borrowed.png"
+    Image.new("RGB", (7, 5)).save(uploaded)
+    Image.new("RGB", (3, 6)).save(borrowed)
+    for image in (uploaded, borrowed):
+        record_media_dimensions(image)
+    paths = [str(uploaded), str(borrowed)]
+    metadata = {"local_media_paths": [str(borrowed)]}
+    gateway = WebUIMediaGateway(workspace_path=tmp_path, logger=Mock(), media_dir=lambda _: media)
+
+    def augment(paths, local):
+        return gateway.augment_transcript_user_media(paths, local, session_key="websocket:cache")
+
+    assert await WebUITranscriptRecorder(history.sessions).append_user_message(
+        "cache", "look", media_paths=paths, metadata=await history.metadata("cache", metadata),
+    )
+    response = history.build("websocket:cache", session_messages=[], augment_user_media=augment)
+    urls = response["events"][0]["media_urls"]
+    scope = default_workspace_scope(tmp_path, True)
+    assert [urlsplit(item["url"]).fragment for item in urls] == ["nb-size=7x5", ""]
+    borrowed.write_bytes(b"updated")
+    for attachment, expected, cache in zip(urls, [uploaded.read_bytes(), b"updated"], ["private, max-age=31536000, immutable", "no-store"], strict=True):
+        sig, payload = urlsplit(attachment["url"]).path.split("/")[-2:]
+        served = gateway.serve_signed_media(sig, payload, scope_for_session=lambda _: scope)
+        assert bytes(served.body) == expected
+        assert served.headers["Cache-Control"] == cache
+    assert sorted(path.name for path in media.iterdir()) == ["borrowed.png", "upload.png"]
+
+
+@pytest.mark.parametrize("role", ["assistant", "user"])
+def test_replayed_media_keeps_missing_files_in_order_without_download_urls(tmp_path, monkeypatch, role):
+    media = tmp_path / "media"
+    media.mkdir()
+    first = media / "first.json"
+    missing = media / "missing.txt"
+    last = media / "last.pdf"
+    first.write_bytes(b'{"synthetic":true}')
+    last.write_bytes(b"synthetic pdf")
+    paths = [str(path) for path in (first, missing, last)]
+    gateway = WebUIMediaGateway(workspace_path=tmp_path, logger=Mock(), media_dir=lambda _: media)
+
+    def project():
+        if role == "assistant":
+            return gateway.augment_transcript_media(paths)
+        return gateway.augment_transcript_user_media(paths, [], session_key="websocket:files")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(first), "read_bytes", lambda *_: pytest.fail("projection read file contents"))
+        attachments = project()
+    assert [item["name"] for item in attachments] == ["first.json", "missing.txt", "last.pdf"]
+    assert attachments[1] == {"kind": "file", "name": "missing.txt", "url": ""}
+    sig, payload = attachments[0]["url"].split("/")[-2:]
+    assert bytes(gateway.serve_signed_media(sig, payload).body) == b'{"synthetic":true}'
+    assert attachments[2]["url"]
+
+    last.unlink()
+    refreshed = project()
+    assert [item["name"] for item in refreshed] == [item["name"] for item in attachments]
+    assert refreshed[2]["url"] == ""

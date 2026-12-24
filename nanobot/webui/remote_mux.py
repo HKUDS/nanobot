@@ -7,8 +7,6 @@ from pathlib import Path
 
 
 class SSHMaster:
-    """One authenticated transport per pinned connection, reaped on pause."""
-
     def __init__(self, args: list[str], host: str) -> None:
         self.args = args
         self.host = host
@@ -26,12 +24,11 @@ class SSHMaster:
                 await self.close()
                 self._directory = tempfile.TemporaryDirectory(prefix="nb-ssh-")
                 path = str(Path(self._directory.name) / "s")
-                # Unix-domain socket paths have a small platform-dependent limit.
                 if len(path.encode()) >= 100:
                     await self.close()
                     return channel
                 self._error.clear()
-                args = [self.args[0], "-o", "ControlMaster=yes", "-o", f"ControlPath={path}",
+                args = [self.args[0], "-o", "ControlMaster=yes", "-S", path,
                         "-o", "ControlPersist=no", *self.args[1:], "-N", self.host]
                 spawn = asyncio.create_task(asyncio.create_subprocess_exec(
                     *args, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
@@ -69,8 +66,6 @@ class SSHMaster:
                     await self.close()
                     raise
             assert self._directory is not None
-            # OpenSSH uses the first occurrence. Our private path overrides the
-            # explicit no-sharing defaults, not host/agent/forwarding safeguards.
             return [channel[0], "-S", str(Path(self._directory.name) / "s"), *channel[1:]]
 
     async def close(self) -> None:

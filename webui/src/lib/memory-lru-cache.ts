@@ -1,4 +1,3 @@
-/** Byte- and entry-bounded LRU; non-evictable working state is outside that budget. */
 export class MemoryLruCache<T> {
   private entries = new Map<string, { value: T; bytes: number }>();
 
@@ -16,14 +15,12 @@ export class MemoryLruCache<T> {
     return entry.value;
   }
 
-  /** Read without making a background observer retain an otherwise old entry. */
   peek(key: string): T | undefined {
     return this.entries.get(key)?.value;
   }
 
   set(key: string, value: T): void {
     const bytes = this.estimate(value);
-    // A rejected replacement must not leave a stale snapshot under this key.
     this.delete(key);
     if (this.canEvict(key) && (bytes > this.maxBytes || this.maxEntries < 1)) return;
     this.entries.set(key, { value, bytes });

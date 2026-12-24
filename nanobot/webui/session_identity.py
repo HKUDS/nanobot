@@ -13,22 +13,18 @@ _WEBUI_CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_:-]{1,64}$")
 
 
 def is_valid_webui_chat_id(value: Any) -> TypeGuard[str]:
-    """Validate the compact chat IDs accepted by the WebUI protocol."""
     return isinstance(value, str) and _WEBUI_CHAT_ID_RE.fullmatch(value) is not None
 
 
 def webui_session_key(chat_id: str) -> str:
-    """Return the backward-compatible persisted key for a WebUI chat."""
     return f"{WEBUI_SESSION_STORAGE_PREFIX}{chat_id}"
 
 
 def is_webui_session_key(session_key: str) -> bool:
-    """Return whether *session_key* belongs to the WebUI session namespace."""
     return session_key.startswith(WEBUI_SESSION_STORAGE_PREFIX)
 
 
 def webui_chat_id(session_key: str) -> str | None:
-    """Extract a non-empty WebUI chat ID from a persisted session key."""
     if not is_webui_session_key(session_key):
         return None
     chat_id = session_key.removeprefix(WEBUI_SESSION_STORAGE_PREFIX)
@@ -42,7 +38,6 @@ _CHANNEL_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,2731}")
 
 @cache
 def _channel_titles() -> dict[str, tuple[str, bool]]:
-    # Descriptors are available even when the channel is disconnected or its SDK is absent.
     return {
         name: (plugin.display_name, plugin.management.multi_instance)
         for name, plugin in discover_plugins().items() if name != "websocket"
@@ -51,7 +46,6 @@ def _channel_titles() -> dict[str, tuple[str, bool]]:
 
 @cache
 def session_catalog_key_patterns() -> tuple[str, ...]:
-    """SQLite GLOB ranges for native WebUI and installed channel namespaces."""
     return (
         WEBUI_SESSION_STORAGE_PREFIX + "*",
         *(f"{name}:*" for name in _channel_titles()),
@@ -87,7 +81,6 @@ def is_channel_chat_reference(chat_id: object) -> TypeGuard[str]:
 
 
 def channel_session_key(chat_id: object) -> str | None:
-    """Decode the reference, not authorization to open or execute the session."""
     if not is_channel_chat_reference(chat_id):
         return None
     token = chat_id[len(_CHANNEL_CHAT_PREFIX):]
@@ -101,5 +94,4 @@ def channel_session_key(chat_id: object) -> str | None:
 
 
 def webui_display_session_key(chat_id: str) -> str:
-    """Use only with a chat ID already admitted by the gateway."""
     return channel_session_key(chat_id) or webui_session_key(chat_id)

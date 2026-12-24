@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { MotionConfig } from "motion/react";
+import { LazyMotion, MotionConfig } from "motion/react";
+
+import { loadMotionFeatures } from "@/components/ui/motion-primitives";
 
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/input";
@@ -99,7 +101,7 @@ export function Gallery() {
   const relatedExamples = current && !example ? examples.filter((item) => item.files.some((file) =>
     current.usedBy.includes(file) || inventory.find((source) => source.path === file)?.usedBy.includes(current.path))) : [];
 
-  return <MotionConfig reducedMotion="user"><ThemeProvider theme={theme}>
+  return <LazyMotion features={loadMotionFeatures}><MotionConfig reducedMotion="user"><ThemeProvider theme={theme}>
     <div className="component-gallery">
       <header className="gallery-header">
         <div className="flex min-w-0 items-center gap-3">
@@ -189,5 +191,5 @@ export function Gallery() {
         </main>
       </div>
     </div>
-  </ThemeProvider></MotionConfig>;
+  </ThemeProvider></MotionConfig></LazyMotion>;
 }

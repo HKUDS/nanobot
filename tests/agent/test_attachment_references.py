@@ -120,7 +120,7 @@ async def test_document_reference_survives_session_reload(tmp_path: Path) -> Non
         await loop._process_message(msg)
 
     session_key = "websocket:persisted-attachment"
-    loop.sessions.invalidate(session_key)
+    loop.sessions.state.forget_transient(session_key)
     persisted = loop.sessions.get_or_create(session_key)
 
     assert [message["role"] for message in persisted.messages] == ["user"]
@@ -148,7 +148,7 @@ async def test_pending_document_attachment_keeps_body_out_of_prompt(
         return LLMResponse(content=f"answer-{call_count}", tool_calls=[], usage=None)
 
     loop = _make_loop(workspace)
-    loop.provider.chat_stream_with_retry = chat_stream_with_retry
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_stream_with_retry
     loop.tools.get_definitions = MagicMock(return_value=[])
 
     pending_queue: asyncio.Queue[InboundMessage] = asyncio.Queue()
@@ -257,7 +257,7 @@ async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -
     )
     with pytest.raises(RuntimeError, match="interrupt"):
         await loop._process_message(message)
-    loop.sessions.invalidate(message.session_key)
+    loop.sessions.state.forget_transient(message.session_key)
     persisted = loop.sessions.get_or_create(message.session_key)
     assert persisted.messages[0]["local_media_paths"] == [str(source)]
 
@@ -309,7 +309,6 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
     finally:
         await loop.aclose()
 
-    # Changes on disk must not rewrite a previously sent model prefix.
     first.unlink()
     second.write_bytes(b"GIF89a" + bytes(second.stat().st_size - 6))
     cold = new_loop()
