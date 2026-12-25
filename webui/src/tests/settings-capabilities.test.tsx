@@ -8,6 +8,13 @@ import type { SettingsPayload } from "@/lib/types";
 import { DEFAULT_TRANSCRIPTION_SETTINGS } from "@/components/settings/capabilities/TranscriptionSettings";
 import { requestMutationMock, jsonResponse, settingsPayload, renderSettingsView, openPopover, installSettingsViewTestHooks } from "@/tests/settings-test-utils";
 
+function delaySettingsRead() {
+  let resolve!: (response: Response) => void;
+  const read = new Promise<Response>((done) => { resolve = done; });
+  vi.stubGlobal("fetch", vi.fn((url: string) => url === "/api/settings" ? read : new Promise<Response>(() => {})));
+  return (payload: SettingsPayload) => act(async () => resolve(jsonResponse(payload)));
+}
+
 async function resetScenario() {
   cleanup();
   await act(async () => {});
@@ -36,6 +43,52 @@ async function resetScenario() {
 
 describe("Settings capabilities", () => {
   installSettingsViewTestHooks();
+
+  it.each(["refresh", "save"])("does not write back stale settings when an image edit overlaps a %s", async (source) => {
+    const cached = settingsPayload();
+    cached.image_generation.enabled = true;
+    cached.image_generation.providers = [{ name: "openrouter", label: "OpenRouter", configured: true }];
+    const fresh = structuredClone(cached);
+    fresh.advanced.webui_allow_local_service_access = false;
+    fresh.web_search.timeout = fresh.web.search.timeout = 60;
+    const saved = { ...fresh, image_generation: { ...fresh.image_generation, max_images_per_turn: 7 } };
+    const refresh = delaySettingsRead();
+    requestMutationMock.mockImplementation((action) =>
+      action === "settings.image_generation.update" ? Promise.resolve(saved) : new Promise(() => {}));
+    const publish = vi.fn();
+    renderSettingsView({ initialSection: "image", initialSettings: cached, onSettingsChange: publish });
+    fireEvent.click(screen.getByRole("button", { name: "Advanced options" }));
+    const field = screen.getByRole("spinbutton");
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "7" } });
+    if (source === "refresh") {
+      await refresh(fresh);
+      expect(publish).toHaveBeenCalledWith(fresh);
+      expect(field).toHaveValue(7);
+      expect(requestMutationMock).not.toHaveBeenCalled();
+    }
+    fireEvent.blur(field);
+    await waitFor(() => expect(publish).toHaveBeenCalledWith(saved));
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+    expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.image_generation.update", expect.objectContaining({ max_images_per_turn: 7 }), 20_000,
+    );
+  });
+
+  it("does not interpret an open key editor as clearing a different provider's key on refresh", async () => {
+    const cached = settingsPayload();
+    cached.web_search = { ...cached.web_search, provider: "deepseek", api_key_hint: "old-key", providers: [
+      { name: "deepseek", label: "DeepSeek", credential: "api_key" },
+      { name: "keenable", label: "Keenable", credential: "optional_api_key" },
+    ] };
+    const refresh = delaySettingsRead();
+    requestMutationMock.mockImplementation(() => new Promise(() => {}));
+    renderSettingsView({ initialSection: "browser", initialSettings: cached });
+    fireEvent.click(within(screen.getByText("old-key").parentElement!).getByRole("button", { name: "Edit" }));
+    await refresh({ ...cached, web_search: { ...cached.web_search, provider: "keenable", api_key_hint: "new-key" } });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(screen.getByText("new-key")).toBeVisible();
+  });
 
   it("manages named image connections, missing connections, provider-specific models, and image-only parameters", async () => {
     const payload = settingsPayload();

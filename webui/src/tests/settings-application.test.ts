@@ -14,11 +14,11 @@ const payload = () => ({ ...ready } as SettingsPayload);
 
 function visit(initial: SettingsPayload | null = null) {
   const read = vi.fn<(token?: string) => Promise<SettingsPayload>>();
-  const drafts = { agent: {}, capabilities: [{}, {}] };
+  const drafts = { agent: {} };
   const publish = vi.fn();
   const onSettings = vi.fn();
   const setError = vi.fn();
-  const model = createSettingsModel(initial, { read, drafts: () => ({ ...drafts }), publish, onSettings, setError });
+  const model = createSettingsModel(initial, { read, agentDraft: () => drafts.agent, publish, onSettings, setError });
   return { model, read, drafts, publish, onSettings, setError };
 }
 
@@ -80,7 +80,7 @@ describe("settings snapshots", () => {
     model.applyMutation(saved);
     await refresh;
     expect(model.getSettings()).toBe(saved);
-    expect(onSettings).toHaveBeenLastCalledWith(saved, { agent: false, capabilities: false });
+    expect(onSettings).toHaveBeenLastCalledWith(saved, { resetAgent: false });
   });
 
   it("merges early catalog reasons once and never resurrects them after a restart", async () => {
@@ -99,7 +99,7 @@ describe("settings snapshots", () => {
     model.receiveShellSnapshot(restarted);
     lateCatalog(pendingRestart);
     expect(model.getSettings()).toBe(restarted);
-    expect(onSettings).toHaveBeenLastCalledWith(restarted, { agent: false, capabilities: false });
+    expect(onSettings).toHaveBeenLastCalledWith(restarted, { resetAgent: false });
   });
 
   const native: SettingsPayload = {
@@ -107,23 +107,22 @@ describe("settings snapshots", () => {
     runtime_capabilities: { can_restart_engine: true, can_open_logs: true, can_export_diagnostics: true },
   };
 
-  it("resets only untouched draft groups on revalidation and native engine restart", async () => {
+  it("resets only an untouched agent draft on revalidation and native engine restart", async () => {
     const { model, drafts, read, onSettings } = visit(native);
     const gateway = vi.fn();
     read.mockResolvedValue({ ...native });
     const loading = model.load();
     drafts.agent = {};
     await loading;
-    expect(onSettings).toHaveBeenLastCalledWith(native, { agent: false, capabilities: true });
+    expect(onSettings).toHaveBeenLastCalledWith(native, { resetAgent: false });
     const applying = model.restart(gateway, async () => "fresh");
     const saved = { ...native, ...pendingRestart };
     model.applyMutation(saved);
     model.receiveShellSnapshot(saved);
-    drafts.capabilities = [drafts.capabilities[0], {}];
     await applying;
     expect(gateway).not.toHaveBeenCalled();
     expect(read).toHaveBeenLastCalledWith("fresh");
-    expect(onSettings).toHaveBeenLastCalledWith(native, { agent: true, capabilities: false });
+    expect(onSettings).toHaveBeenLastCalledWith(native, { resetAgent: true });
   });
 
   it("surfaces a native restart failure even if a blur save finished first", async () => {
