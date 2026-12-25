@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="${1:?app bundle path is required}"
 DMG="${2:?output DMG path is required}"
-VOLUME_NAME="Nanobot Installer"
+VOLUME_NAME="nanobot"
 APP_NAME="$(basename "$APP")"
 if [[ "$APP_NAME" == 'nanobot (beta).app' ]]; then VOLUME_NAME="nanobot (beta)"; fi
 
@@ -45,7 +45,9 @@ APPLESCRIPT
 mkdir -p "$STAGING/.background" "$MOUNT" "$(dirname "$DMG")"
 cp -R "$APP" "$STAGING/$APP_NAME"
 ln -s /Applications "$STAGING/Applications"
-swift "$ROOT/scripts/macos/create-dmg-background.swift" "$STAGING/.background/install.png"
+# Finder positions icons in points. Keep the 2× artwork on the 660 × 420 canvas.
+sips -s format png -s dpiWidth 144 -s dpiHeight 144 \
+  "$ROOT/resources/macos/installer.svg" --out "$STAGING/.background/install.png" >/dev/null
 
 hdiutil create -quiet -fs HFS+ -volname "$VOLUME_NAME" -srcfolder "$STAGING" \
   -ov -format UDRW "$RW_DMG"
