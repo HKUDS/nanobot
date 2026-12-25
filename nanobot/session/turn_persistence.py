@@ -44,12 +44,14 @@ def extract_tool_call_ids(tool_calls: object) -> list[str]:
     return ids
 
 
-def extract_declared_tool_call_ids(messages: Iterable[Mapping[str, Any]]) -> set[str]:
-    declared: set[str] = set()
+def _pending_tool_call_ids(messages: Iterable[Mapping[str, Any]]) -> set[str]:
+    pending: set[str] = set()
     for message in messages:
         if message.get("role") == "assistant":
-            declared.update(extract_tool_call_ids(message.get("tool_calls")))
-    return declared
+            pending.update(extract_tool_call_ids(message.get("tool_calls")))
+        elif message.get("role") == "tool" and message.get("tool_call_id"):
+            pending.discard(str(message["tool_call_id"]))
+    return pending
 
 
 def redact_persisted_tool_images(content: list[object]) -> list[object]:
@@ -91,13 +93,7 @@ def append_turn_rows(
     if boundary is not None and not skip - 1 <= boundary <= len(messages):
         logger.warning("Ignoring invalid summary boundary {} for {}", boundary, session.key)
         boundary = None
-    replay_messages = session.replay_messages()
-    declared_tool_call_ids = extract_declared_tool_call_ids(replay_messages)
-    fulfilled_tool_call_ids = {
-        str(m["tool_call_id"])
-        for m in replay_messages
-        if m.get("role") == "tool" and m.get("tool_call_id")
-    }
+    pending_tool_call_ids = _pending_tool_call_ids(session.replay_messages())
     last_assistant_idx: int | None = None
     saved_followup_ids: set[str] = set()
     insert_at = session.total_message_count - int(input_persisted_early) if boundary == skip - 1 else None
@@ -113,18 +109,14 @@ def append_turn_rows(
         if role == "tool":
             tool_call_id = entry.get("tool_call_id")
             tool_call_id_str = str(tool_call_id) if tool_call_id else ""
-            if (
-                not tool_call_id_str
-                or tool_call_id_str not in declared_tool_call_ids
-                or tool_call_id_str in fulfilled_tool_call_ids
-            ):
+            if tool_call_id_str not in pending_tool_call_ids:
                 logger.warning(
                     "Dropping invalid tool result {} from session {} during persistence",
                     tool_call_id_str or "(missing id)",
                     session.key,
                 )
                 continue
-            fulfilled_tool_call_ids.add(tool_call_id_str)
+            pending_tool_call_ids.remove(tool_call_id_str)
             if isinstance(content, list):
                 filtered = redact_persisted_tool_images(cast(list[object], content))
                 if not filtered:
@@ -145,7 +137,7 @@ def append_turn_rows(
             saved_followup_ids.add(followup_id)
         if role == "assistant":
             last_assistant_idx = len(session.messages) - 1
-            declared_tool_call_ids.update(extract_tool_call_ids(entry.get("tool_calls")))
+            pending_tool_call_ids.update(extract_tool_call_ids(entry.get("tool_calls")))
     if turn_latency_ms is not None and last_assistant_idx is not None:
         session.messages[last_assistant_idx]["latency_ms"] = int(turn_latency_ms)
     session.consumed_followup_ids |= saved_followup_ids

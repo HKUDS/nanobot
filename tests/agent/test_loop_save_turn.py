@@ -537,6 +537,13 @@ def test_save_turn_tool_result_integrity_and_orphan_guards() -> None:
     assert [m["role"] for m in s_prior.messages] == ["assistant", "tool"]
     assert s_prior.messages[1]["content"] == "ok"
 
+    s_prior.add_message("assistant", "again", tool_calls=s_prior.messages[0]["tool_calls"])
+    loop._save_turn(s_prior, [
+        {"role": "tool", "tool_call_id": "call_prior", "name": "exec", "content": "new"},
+        {"role": "tool", "tool_call_id": "call_prior", "name": "exec", "content": "duplicate"},
+    ], skip=0)
+    assert [m["content"] for m in s_prior.messages if m["role"] == "tool"] == ["ok", "new"]
+
     s_dupe = Session(key="test:duplicate-tool-result")
     loop._save_turn(s_dupe, [
         {"role": "assistant", "content": "", "tool_calls": [{
