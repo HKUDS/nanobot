@@ -220,14 +220,14 @@
       }
 
       .ink {
-        animation: ink-in 380ms linear both;
+        animation: ink-in 240ms linear both;
       }
     }
 
     @keyframes -global-ink-in {
       from {
         opacity: 0;
-        filter: blur(4px);
+        filter: blur(2.5px);
       }
     }
 

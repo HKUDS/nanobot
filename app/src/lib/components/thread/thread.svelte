@@ -2,6 +2,7 @@
   import ArrowDown from '@lucide/svelte/icons/arrow-down'
   import { tick, untrack } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
+  import { prefersReducedMotion } from 'svelte/motion'
 
   import NanobotMark from '#lib/components/brand/nanobot-mark.svelte'
   import Button from '#lib/components/ui/button.svelte'
@@ -34,6 +35,11 @@
     { background: 'var(--well)', boxShadow: '0 0 0 0.5rem var(--well)' },
     { background: 'transparent', boxShadow: '0 0 0 0.5rem transparent' },
   ]
+
+  /**
+   * Frames. The end may come before the place can reach the top.
+   */
+  const LONGEST = 60
 
   let view = $state<HTMLElement>()
 
@@ -81,16 +87,31 @@
     const node = view?.querySelector<HTMLElement>(
       `[data-turn='${CSS.escape(turn.id)}']`,
     )
-    if (node) settle(node, 12)
+    if (node) settle(node, LONGEST)
   }
 
   /**
-   * What lies between is measured only once it comes near, so the place
-   * moves a few times on the way there.
+   * How much of the way left to go in this frame. Only the last of a long
+   * way is seen.
+   */
+  function stepOf(way: number, height: number): number {
+    if (prefersReducedMotion.current) return way
+    const length = Math.abs(way)
+    const step =
+      length > 2 * height ? length - height : Math.max(1, length * 0.18)
+    return Math.sign(way) * step
+  }
+
+  /**
+   * What lies between is measured only once it comes near, so the way is
+   * looked at anew in every frame.
    */
   function settle(node: HTMLElement, frames: number) {
-    node.scrollIntoView({ block: 'start' })
-    if (frames > 0) {
+    if (!view) return
+    const way =
+      node.getBoundingClientRect().top - view.getBoundingClientRect().top
+    if (frames > 0 && Math.abs(way) >= 1) {
+      view.scrollTop += stepOf(way, view.clientHeight)
       requestAnimationFrame(() => settle(node, frames - 1))
       return
     }

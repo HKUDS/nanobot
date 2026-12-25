@@ -45,6 +45,10 @@ export function followEnd(onChange: (atEnd: boolean) => void): EndFollower {
   let then = 0
   let top = 0
   let touched = -Infinity
+  /**
+   * On the way to another place, which may begin near the end.
+   */
+  let away = false
 
   function touch() {
     touched = performance.now()
@@ -79,19 +83,33 @@ export function followEnd(onChange: (atEnd: boolean) => void): EndFollower {
     frame = requestAnimationFrame(glide)
   }
 
-  function handleScroll() {
-    if (!view) return
+  function look(node: HTMLElement) {
     const byHand = performance.now() - touched < HAND_MS
     // The page also moves up by itself, when something above it folds.
-    if (view.scrollTop < top - 1 && byHand) hold(left(view) < 1)
-    else if (left(view) < NEAR) hold(true)
+    if (node.scrollTop < top - 1 && byHand) hold(left(node) < 1)
+    else if (left(node) < NEAR) hold(true)
     else follow()
-    top = view.scrollTop
+    top = node.scrollTop
+  }
+
+  function handleScroll() {
+    if (view && !away) look(view)
+  }
+
+  /**
+   * Of a long way, only the last is seen.
+   */
+  function skip(node: HTMLElement, all: boolean) {
+    const end = node.scrollHeight
+    if (all) node.scrollTop = end
+    else if (left(node) > FAR) node.scrollTop = end - 2 * node.clientHeight
   }
 
   return {
     attach: (node) => {
       view = node
+      // It glides by itself, and must not be smoothed twice.
+      node.style.scrollBehavior = 'auto'
       node.scrollTop = node.scrollHeight
       top = node.scrollTop
       const resize = new ResizeObserver(follow)
@@ -110,14 +128,18 @@ export function followEnd(onChange: (atEnd: boolean) => void): EndFollower {
       }
     },
     settle: () => {
+      away = false
+      if (view) top = view.scrollTop
       if (view && left(view) < NEAR) hold(true)
     },
     letGo: () => {
+      away = true
       hold(false)
     },
     toEnd: (jump = false) => {
+      away = false
       hold(true)
-      if (jump && view) view.scrollTop = view.scrollHeight
+      if (view) skip(view, jump)
       follow()
     },
   }

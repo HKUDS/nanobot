@@ -28,7 +28,7 @@
   const room = getRoom()
 
   /**
-   * Longer ones are a letter, not a heading.
+   * Longer ones are a letter, and not a heading to find it by.
    */
   const HEADING_LENGTH = 180
   const LONG = 900
@@ -58,6 +58,10 @@
       !input.from &&
       mentions.length === 0 &&
       input.text.length > 0,
+  )
+
+  const hasWords = $derived(
+    [input.text, input.quote, input.from, ...mentions].some(Boolean),
   )
 
   const lost = $derived(
@@ -96,11 +100,26 @@
 </script>
 
 <header
-  class="question ui-margin"
-  data-heading={(heading && !joined && !editing) || undefined}
+  class="question"
   data-pending={input.delivery === 'sending' || undefined}
   id={input.id}
 >
+  {#if !editing}
+    <div class="acts">
+      <CopyButton text={input.text} />
+      {#if editable}
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          aria-label={m.input_edit()}
+          onclick={edit}
+        >
+          <Pencil size={14} aria-hidden="true" />
+        </Button>
+      {/if}
+    </div>
+  {/if}
   <time
     class="ui-fact"
     datetime={new Date(input.at).toISOString()}
@@ -109,12 +128,6 @@
     {clockTime(input.at)}
   </time>
   <div class="body">
-    {#if input.from}
-      <p class="from">
-        {m.input_from({ name: input.from.session.name })}
-      </p>
-    {/if}
-    {#if input.quote}<blockquote>{input.quote}</blockquote>{/if}
     {#if editing}
       <div class="editor" in:soft bind:this={editor}>
         <Textarea
@@ -136,30 +149,42 @@
           </Button>
         </div>
       </div>
-    {:else if input.text}
-      <svelte:element
-        this={heading && !joined ? 'h2' : 'p'}
-        class="text"
-        data-code={isShell(input.text) || undefined}
-        data-clamped={(long && !opened) || undefined}
-      >
-        {input.text}
-      </svelte:element>
-      {#if long}
-        <button
-          type="button"
-          class="more"
-          aria-expanded={opened}
-          onclick={() => (opened = !opened)}
-        >
-          {opened ? m.input_less() : m.input_more()}
-        </button>
-      {/if}
-    {/if}
-    {#if mentions.length > 0}
-      <ul class="mentions">
-        {#each mentions as mention, index (index)}<li>{mention}</li>{/each}
-      </ul>
+    {:else if hasWords}
+      <div class="bubble">
+        {#if input.from}
+          <p class="from">
+            {m.input_from({ name: input.from.session.name })}
+          </p>
+        {/if}
+        {#if input.quote}<blockquote>{input.quote}</blockquote>{/if}
+        {#if input.text}
+          <svelte:element
+            this={heading && !joined ? 'h2' : 'p'}
+            class="text"
+            data-code={isShell(input.text) || undefined}
+            data-clamped={(long && !opened) || undefined}
+          >
+            {input.text}
+          </svelte:element>
+          {#if long}
+            <button
+              type="button"
+              class="more"
+              aria-expanded={opened}
+              onclick={() => (opened = !opened)}
+            >
+              {opened ? m.input_less() : m.input_more()}
+            </button>
+          {/if}
+        {/if}
+        {#if mentions.length > 0}
+          <ul class="mentions">
+            {#each mentions as mention, index (index)}
+              <li>{mention}</li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
     {/if}
     {#if input.media.length > 0}<Media media={input.media} compact />{/if}
     {#if notes[input.delivery]}
@@ -180,64 +205,32 @@
       </p>
     {/if}
   </div>
-  {#if !editing}
-    <div class="acts">
-      <CopyButton text={input.text} />
-      {#if editable}
-        <Button
-          variant="ghost"
-          size="sm"
-          icon
-          aria-label={m.input_edit()}
-          onclick={edit}
-        >
-          <Pencil size={14} aria-hidden="true" />
-        </Button>
-      {/if}
-    </div>
-  {/if}
 </header>
 
 <style>
   @layer components {
+    /* Yours stands on the right, and the answer below it on the left. */
     .question {
-      position: relative;
-      align-items: baseline;
-      padding-block: var(--space-5) var(--space-2);
-      scroll-margin-block-start: 0;
+      display: flex;
+      gap: var(--space-2);
+      align-items: end;
+      justify-content: end;
+      padding-block: var(--space-5) var(--space-3);
+    }
 
-      /* What was asked stays in view for as long as its answer does. */
-      &[data-heading] {
-        position: sticky;
-        inset-block-start: 0;
-        z-index: 2;
-        padding-block-end: var(--space-3);
-        container-type: scroll-state;
+    .question > time {
+      padding-block-end: 0.5rem;
+      white-space: nowrap;
+    }
 
-        /* Only a heading with answers passing under it needs a ground. */
-        &::before {
-          position: absolute;
-          inset: 0;
-          z-index: -1;
-          background: color-mix(in oklab, var(--plane) 92%, transparent);
-          backdrop-filter: blur(18px);
-          mask: linear-gradient(black calc(100% - 0.75rem), transparent);
-          content: '';
-
-          @supports (container-type: scroll-state) {
-            opacity: 0;
-            transition: opacity var(--time-tint) linear;
-
-            @container scroll-state(stuck: top) {
-              opacity: 1;
-            }
-          }
-        }
-      }
+    .bubble {
+      max-width: 100%;
+      padding: 0.5rem 0.875rem;
+      border-radius: var(--radius-xl);
+      background: var(--well);
     }
 
     .text {
-      max-width: 42rem;
       font-size: var(--reading-size);
       line-height: var(--reading-leading);
       overflow-wrap: break-word;
@@ -262,15 +255,20 @@
     }
 
     h2.text {
-      font-size: calc(var(--reading-size) + 0.125rem);
-      font-weight: 650;
-      line-height: 1.4;
-      letter-spacing: -0.014em;
-      text-wrap: pretty;
+      font-weight: inherit;
     }
 
     .body {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      align-items: end;
       min-width: 0;
+      max-width: min(80%, 36rem);
+
+      &:has(> .editor) {
+        flex: 1;
+      }
     }
 
     .from,
@@ -331,6 +329,7 @@
 
     .editor {
       display: flex;
+      width: 100%;
       flex-direction: column;
       gap: var(--space-2);
     }
@@ -348,11 +347,9 @@
     }
 
     .acts {
-      position: absolute;
-      inset: auto 0 0.5rem auto;
       display: flex;
-      border-radius: var(--radius-sm);
-      background: var(--plane);
+      flex: none;
+      padding-block-end: 0.25rem;
       opacity: 0;
       transition: opacity var(--time-tint) linear;
 

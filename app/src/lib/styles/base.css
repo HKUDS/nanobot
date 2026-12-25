@@ -52,6 +52,13 @@ a {
   stroke-width: 1.75;
 }
 
+/* Whatever is brought into view glides there. */
+@media (prefers-reduced-motion: no-preference) {
+  * {
+    scroll-behavior: smooth;
+  }
+}
+
 /* One scrollbar for everything that scrolls: only a thumb, and only while
    the pointer is there. No track, whatever the system would draw. */
 @supports selector(::-webkit-scrollbar) {

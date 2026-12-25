@@ -36,6 +36,7 @@
 <Popover
   bind:open
   align="end"
+  flush
   onOpenChange={(next) => {
     if (next) void shelf.load()
   }}
@@ -74,12 +75,13 @@
 <style>
   @layer components {
     h2 {
-      padding: 0.5rem 0.75rem 0.25rem;
+      padding: 0.875rem 1.125rem 0.25rem;
     }
 
     ol {
-      width: min(24rem, 80vw);
-      padding: 0;
+      width: 22rem;
+      max-width: 100%;
+      padding: 0 0.375rem 0.375rem;
       margin: 0;
       list-style: none;
       max-height: min(28rem, 60vh);
