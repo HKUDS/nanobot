@@ -582,6 +582,29 @@ class SessionState:
         return (start > 0 and current.total_message_count == baseline.total_message_count
                 and current.messages[start:] == baseline.messages)
 
+    @staticmethod
+    def _prefix_compatible(
+        baseline_msgs: Sequence[dict[str, Any]],
+        current_msgs: Sequence[dict[str, Any]],
+    ) -> bool:
+        if len(current_msgs) < len(baseline_msgs):
+            return False
+        for old, new in zip(baseline_msgs, current_msgs):
+            if old == new:
+                continue
+            if (
+                old.get("role") == "assistant"
+                and old.get("_in_flight_placeholder") is True
+                and isinstance(tid := old.get("subagent_task_id"), str)
+                and tid
+                and new.get("role") == "assistant"
+                and new.get("subagent_task_id") == tid
+                and new.get("_in_flight_placeholder") is not True
+            ):
+                continue
+            return False
+        return True
+
     def _merge_turn_history(self, current: Session, baseline: Session, draft: Session) -> bool:
         if self._matches_turn_history(current, baseline):
             if draft.messages != baseline.messages:
@@ -589,7 +612,9 @@ class SessionState:
             return True
         if draft.messages != baseline.messages:
             boundary = len(baseline.messages)
-            if draft.messages[:boundary] != baseline.messages or current.messages[:boundary] != baseline.messages:
+            if draft.messages[:boundary] != baseline.messages or not self._prefix_compatible(
+                baseline.messages, current.messages,
+            ):
                 raise SessionConflictError("session history changed")
             current.messages = current.messages + deepcopy(draft.messages[boundary:])
             current.invalidate_model_context()
@@ -858,6 +883,59 @@ class SessionState:
             lambda: self._change(key, change, history="replay"),
             operation_name="record_delivery",
         )
+
+    async def resolve_detached_turn_answer(
+        self,
+        key: str,
+        *,
+        task_id: str,
+        content: str | None,
+        cancelled: bool = False,
+        expected_generation: str | None = None,
+    ) -> bool:
+        from nanobot.session.history_visibility import HIDDEN_HISTORY_META
+
+        def commit() -> bool:
+            def write() -> tuple[Session | None, bool, int]:
+                session = self._load(key, history="replay")
+                if session is None:
+                    return None, False, 0
+                if expected_generation is not None and session.generation != expected_generation:
+                    return None, False, 0
+                target_idx: int | None = None
+                for idx in range(len(session.messages) - 1, -1, -1):
+                    msg = session.messages[idx]
+                    if msg.get("role") == "assistant" and msg.get("subagent_task_id") == task_id:
+                        target_idx = idx
+                        break
+                if target_idx is None:
+                    return None, False, 0
+                existing = session.messages[target_idx]
+                if cancelled and existing.get("_in_flight_placeholder") is not True:
+                    return None, False, 0
+                updated = deepcopy(existing)
+                updated.pop("_in_flight_placeholder", None)
+                updated.pop("background_handoff_task_id", None)
+                if cancelled:
+                    updated[HIDDEN_HISTORY_META] = {
+                        "kind": "detached_turn_cancelled",
+                        "subagent_task_id": task_id,
+                    }
+                else:
+                    updated["content"] = content or ""
+                    updated["timestamp"] = datetime.now().isoformat()
+                session.messages[target_idx] = updated
+                session.invalidate_model_context()
+                message_start = session.message_offset + target_idx
+                self._commit(session, message_start=message_start)
+                return session, True, message_start
+
+            session, changed, message_start = self._store.run_write(write)
+            if changed and session is not None:
+                self._publish(session, history=True, message_start=message_start)
+            return changed
+
+        return await self._execute(key, commit, operation_name="resolve_detached_turn_answer")
 
     async def queue_followup(self, key: str, message: InboundMessage) -> str | None:
         from nanobot.session.recovery import record_pending_followup

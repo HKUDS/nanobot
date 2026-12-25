@@ -2046,7 +2046,20 @@
         "submit": "Отправить ответ",
         "clarificationOnly": "Только уточняет эту задачу и не разрешает дополнительные действия.",
         "answerFailed": "Не удалось отправить ответ.",
-        "alreadyAnswered": "Этот вопрос уже решён."
+        "alreadyAnswered": "Этот вопрос уже решён.",
+        "situationLabel": "Текущее препятствие",
+        "backgroundLabel": "Исходная цель",
+        "assessmentLabel": "Требуется решение",
+        "recommendedBadge": "Рекомендуется"
+      },
+      "inline": {
+        "running": "Обрабатывается…",
+        "waitingDecision": "Ждёт вашего решения",
+        "viewSteps": "Посмотреть шаги",
+        "answerNow": "Решить сейчас",
+        "cancelled": "Отменено",
+        "failed": "Не удалось выполнить этот запрос",
+        "jumpToQuestion": "Перейти к вопросу"
       }
     },
     "responseStopped": "Ответ остановлен",

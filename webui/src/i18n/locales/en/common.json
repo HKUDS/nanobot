@@ -2044,7 +2044,20 @@
         "submit": "Send reply",
         "clarificationOnly": "Clarifies this task only; does not authorize actions.",
         "answerFailed": "Could not send your reply.",
-        "alreadyAnswered": "This question was already resolved."
+        "alreadyAnswered": "This question was already resolved.",
+        "situationLabel": "Current blocker",
+        "backgroundLabel": "Original goal",
+        "assessmentLabel": "Decision needed",
+        "recommendedBadge": "Recommended"
+      },
+      "inline": {
+        "running": "Working on this…",
+        "waitingDecision": "Needs your decision",
+        "viewSteps": "View steps",
+        "answerNow": "Decide now",
+        "cancelled": "Cancelled",
+        "failed": "Could not finish this request",
+        "jumpToQuestion": "Jump to question"
       }
     },
     "responseStopped": "Response stopped",

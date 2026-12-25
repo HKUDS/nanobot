@@ -17,8 +17,6 @@ import type {
   SubagentHandoffMessage,
 } from "@/components/thread/SubagentTasks";
 import { isWaitingSubagentTask, latestSubagentInputKey, resolveParentSession } from "@/lib/subagent-tasks";
-import { ApiError } from "@/lib/api";
-import type { SendAttachment } from "@/hooks/useNanobotStream";
 import type { ComposerDraftStore, DraftQuote } from "@/lib/composer-draft";
 import { SelectionToolbarContext } from "./selection-toolbar-context";
 import { QuoteHighlights, revealQuote } from "./quote-ranges";
@@ -287,8 +285,6 @@ function ThreadShellContent({
   const [conversationElement, setConversationElement] = useState<HTMLDivElement | null>(null);
   const [subagentContext, setSubagentContext] = useState<SubagentTasksContextValue | null>(null);
   const [composerTyping, setComposerTyping] = useState(false);
-  const [backgroundTurnPending, setBackgroundTurnPending] = useState(false);
-  const backgroundTurnPendingRef = useRef(false);
   const viewportRef = useRef<ThreadViewportHandle | null>(null);
   const anchorMessageEdit = useCallback((messageId: string) => {
     viewportRef.current?.cancelAutoScroll();
@@ -492,68 +488,19 @@ function ThreadShellContent({
   const asyncJobsEnabled = subagentsEnabled && !channelSession && webuiCapabilities.includes("webui.subagents.async-jobs.v1");
   const hasSubagentDockTasks = subagentsEnabled && Boolean(subagentContext?.available && subagentContext.tasks.length > 0);
   const hasWaitingSubagentTasks = subagentsEnabled && Boolean(subagentContext?.available && subagentContext.tasks.some(isWaitingSubagentTask));
-  const activeRunTurnId = session && turnActive && chatId
-    ? client.getRunTurnId(chatId) ?? historyActiveTurnId
-    : null;
 
   useEffect(() => {
     setComposerTyping(false);
-    setBackgroundTurnPending(false);
-    backgroundTurnPendingRef.current = false;
   }, [session?.key]);
 
-  const handleSpawnBackground = useCallback(async (
-    content: string,
-    images?: SendAttachment[],
-  ): Promise<boolean> => {
-    if (!asyncJobsEnabled || !session) return false;
-    const media = images?.map((attachment) => attachment.media);
-    try {
-      const task = await client.spawnSubagentTask(session.key, {
-        content,
-        ...(media?.length ? { media } : {}),
-        model_preset: modelControls.modelPreset,
-      });
-      subagentContext?.observe(task);
-      return true;
-    } catch (reason) {
-      showThreadToastRef.current?.({
-        tone: "error",
-        message: t("thread.composer.spawnBackgroundFailed"),
-        detail: reason instanceof Error ? reason.message : undefined,
-      });
-      return false;
-    }
-  }, [asyncJobsEnabled, client, modelControls.modelPreset, session, showThreadToastRef, subagentContext, t]);
-
-  const handleBackgroundTurn = useCallback(async (): Promise<boolean> => {
-    if (!asyncJobsEnabled || !session || !turnActive || backgroundTurnPendingRef.current) return false;
-    backgroundTurnPendingRef.current = true;
-    setBackgroundTurnPending(true);
-    try {
-      const task = await client.backgroundActiveTurn(session.key, activeRunTurnId);
-      subagentContext?.observe(task);
-      return true;
-    } catch (reason) {
-      if (reason instanceof ApiError && reason.status === 409) {
-        showThreadToastRef.current?.({
-          tone: "info",
-          message: t("thread.composer.backgroundTurnAlreadyFinished"),
-          dedupeKey: `background-turn-409:${session.key}`,
-        });
-      } else {
-        showThreadToastRef.current?.({
-          tone: "error",
-          message: t("thread.composer.backgroundTurnFailed"),
-          detail: reason instanceof Error ? reason.message : undefined,
-        });
-      }
-      return false;
-    } finally {
-      backgroundTurnPendingRef.current = false;
-      setBackgroundTurnPending(false);
-    }
-  }, [activeRunTurnId, asyncJobsEnabled, client, session, showThreadToastRef, subagentContext, t, turnActive]);
+  const handleJumpToTurn = useCallback((turnId: string) => {
+    const match = displayMessages.find(
+      (message) => message.role === "user" && message.turnId === turnId,
+    );
+    if (!match) return;
+    viewportRef.current?.cancelAutoScroll();
+    viewportRef.current?.jumpToUserPrompt(match.id);
+  }, [displayMessages]);
 
   // Assigning the first chat ID transfers the same draft. Every other switch needs a clean form.
   const [form, setForm] = useState({ draftKey, id: 0 });
@@ -568,12 +515,12 @@ function ThreadShellContent({
     >
       {hasWaitingSubagentTasks ? (
         <Suspense fallback={null}>
-          <SubagentDecisionCard />
+          <SubagentDecisionCard onJumpToTurn={handleJumpToTurn} />
         </Suspense>
       ) : null}
       {hasSubagentDockTasks ? (
         <Suspense fallback={null}>
-          <SubagentTaskDock inputKey={subagentInputKey} />
+          <SubagentTaskDock inputKey={subagentInputKey} onJumpToTurn={handleJumpToTurn} />
         </Suspense>
       ) : null}
       <ThreadComposer
@@ -582,9 +529,7 @@ function ThreadShellContent({
         draftStore={activeDraftStore}
         persistDraft={persistDraft}
         onSend={session ? handleThreadSend : handleWelcomeSend}
-        onSpawnBackground={asyncJobsEnabled ? handleSpawnBackground : undefined}
-        onBackgroundTurn={asyncJobsEnabled ? handleBackgroundTurn : undefined}
-        backgroundTurnPending={backgroundTurnPending}
+        nonBlockingSend={asyncJobsEnabled && !currentGoalState?.active}
         onActiveTypingChange={setComposerTyping}
         autoFocus={!searchTarget && composerActive && (!session || !openingHistoryKey)}
         onNavigationFocus={onNavigationFocus}

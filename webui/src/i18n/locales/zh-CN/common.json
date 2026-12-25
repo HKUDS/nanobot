@@ -2044,7 +2044,20 @@
         "submit": "发送回复",
         "clarificationOnly": "仅澄清当前任务，不授权额外操作。",
         "answerFailed": "无法发送回复。",
-        "alreadyAnswered": "该问题已处理。"
+        "alreadyAnswered": "该问题已处理。",
+        "situationLabel": "当前卡点",
+        "backgroundLabel": "原定目标",
+        "assessmentLabel": "需要拍板",
+        "recommendedBadge": "推荐"
+      },
+      "inline": {
+        "running": "正在处理…",
+        "waitingDecision": "等待你拍板",
+        "viewSteps": "查看步骤",
+        "answerNow": "去拍板",
+        "cancelled": "已取消",
+        "failed": "未能完成该请求",
+        "jumpToQuestion": "定位到提问"
       }
     },
     "responseStopped": "回复已停止",

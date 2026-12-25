@@ -272,8 +272,13 @@ class WebuiTurnRoutePolicy:
                 })
                 if subagent_wakeup and WEBUI_MESSAGE_SOURCE_METADATA_KEY in msg.metadata:
                     metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY] = msg.metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY]
-                if (isinstance(subagent_run_id, str) and subagent_run_id and is_webui_session_key(session_key)
-                        and not msg.metadata.get(BACKGROUND_CHECK_META)):
+                if (
+                    isinstance(subagent_run_id, str)
+                    and subagent_run_id
+                    and is_webui_session_key(session_key)
+                    and not msg.metadata.get(BACKGROUND_CHECK_META)
+                    and self.sessions.types.public_history(metadata_snapshot)
+                ):
                     tools_scope = [route.chat_id, session_key]
                     metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = tools_scope
                     msg.metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = tools_scope

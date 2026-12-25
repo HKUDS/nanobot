@@ -2044,7 +2044,20 @@
         "submit": "送出回覆",
         "clarificationOnly": "僅釐清目前任務，不授權額外操作。",
         "answerFailed": "無法送出回覆。",
-        "alreadyAnswered": "此問題已處理。"
+        "alreadyAnswered": "此問題已處理。",
+        "situationLabel": "目前卡點",
+        "backgroundLabel": "原定目標",
+        "assessmentLabel": "需要拍板",
+        "recommendedBadge": "推薦"
+      },
+      "inline": {
+        "running": "正在處理…",
+        "waitingDecision": "等待你拍板",
+        "viewSteps": "查看步驟",
+        "answerNow": "去拍板",
+        "cancelled": "已取消",
+        "failed": "未能完成該請求",
+        "jumpToQuestion": "定位到提問"
       }
     },
     "responseStopped": "回覆已停止",

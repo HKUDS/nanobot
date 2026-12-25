@@ -2044,7 +2044,20 @@
         "submit": "Skicka svar",
         "clarificationOnly": "Förtydligar endast den här uppgiften och ger inte tillstånd till åtgärder.",
         "answerFailed": "Kunde inte skicka ditt svar.",
-        "alreadyAnswered": "Den här frågan är redan löst."
+        "alreadyAnswered": "Den här frågan är redan löst.",
+        "situationLabel": "Aktuellt hinder",
+        "backgroundLabel": "Ursprungligt mål",
+        "assessmentLabel": "Beslut behövs",
+        "recommendedBadge": "Rekommenderas"
+      },
+      "inline": {
+        "running": "Arbetar med detta…",
+        "waitingDecision": "Väntar på ditt beslut",
+        "viewSteps": "Visa steg",
+        "answerNow": "Besluta nu",
+        "cancelled": "Avbruten",
+        "failed": "Kunde inte slutföra den här begäran",
+        "jumpToQuestion": "Hoppa till frågan"
       }
     },
     "responseStopped": "Svaret stoppades",

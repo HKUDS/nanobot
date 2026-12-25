@@ -9,6 +9,7 @@ import { SubagentDecisionCard } from "@/components/thread/SubagentDecisionCard";
 import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
 import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
+import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { ThreadToastViewport, ToastProvider } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useActiveDialogues, useDialogueFeed } from "@/hooks/use-active-dialogues";
@@ -27,7 +28,13 @@ import { createSubagentTaskStore } from "@/lib/subagent-task-store";
 import { historyContentSnapshot, projectWebuiThreadMessages } from "@/lib/thread-display-projection";
 import { ThreadTranscript } from "@/lib/thread-transcript";
 import { WebuiThreadCache } from "@/lib/webui-thread-cache";
-import type { ActiveDialogueRow, SubagentPendingQuestion, SubagentTaskSnapshot, ThreadProjectionEvent } from "@/lib/types";
+import type {
+  ActiveDialogueRow,
+  SubagentPendingQuestion,
+  SubagentTaskSnapshot,
+  ThreadProjectionEvent,
+  UIMessage,
+} from "@/lib/types";
 
 function makeQuestion(overrides: Partial<SubagentPendingQuestion> = {}): SubagentPendingQuestion {
   return {
@@ -113,12 +120,18 @@ describe("Async job control & attention-preserving decision card", () => {
     onSpawnBackground,
     onBackgroundTurn,
     onOpenPromotedChat,
+    onJumpToTurn,
+    messages,
+    nonBlockingSend = false,
     isStreaming = false,
   }: {
     onSend?: ReturnType<typeof vi.fn>;
     onSpawnBackground?: ReturnType<typeof vi.fn>;
     onBackgroundTurn?: ReturnType<typeof vi.fn>;
     onOpenPromotedChat?: ReturnType<typeof vi.fn>;
+    onJumpToTurn?: ReturnType<typeof vi.fn>;
+    messages?: UIMessage[];
+    nonBlockingSend?: boolean;
     isStreaming?: boolean;
   }) {
     const [composerTyping, setComposerTyping] = useState(false);
@@ -138,15 +151,23 @@ describe("Async job control & attention-preserving decision card", () => {
               onOpenPromotedChat={onOpenPromotedChat}
             >
               <div className="thread-conversation">
+                {messages ? (
+                  <ThreadMessages
+                    messages={messages}
+                    isStreaming={isStreaming}
+                    activeTurnId={isStreaming ? [...messages].reverse().find((m) => m.role === "user")?.turnId ?? null : null}
+                  />
+                ) : null}
                 <div className="thread-composer-stack">
-                  <SubagentDecisionCard />
-                  <SubagentTaskDock inputKey="prompt-1" />
+                  <SubagentDecisionCard onJumpToTurn={onJumpToTurn} />
+                  <SubagentTaskDock inputKey="prompt-1" onJumpToTurn={onJumpToTurn} />
                   <ThreadComposer
                     onSend={onSend}
                     onStop={vi.fn()}
                     onSpawnBackground={onSpawnBackground}
                     onBackgroundTurn={onBackgroundTurn}
                     onActiveTypingChange={setComposerTyping}
+                    nonBlockingSend={nonBlockingSend}
                     isStreaming={isStreaming}
                     autoFocus={false}
                   />
@@ -946,5 +967,310 @@ describe("Async job control & attention-preserving decision card", () => {
       view.unmount();
       copySpy.mockRestore();
     }
+  });
+
+  it("unlocks single nonBlockingSend composer during streaming without queued guidance or extra background buttons, while keeping default nonBlockingSend=false untouched", async () => {
+    const onSend = vi.fn(() => true);
+
+    // nonBlockingSend={true}: Enter while streaming sends immediately as a fresh turn without continueActiveTurn or queued preview.
+    const view = render(
+      <ToastProvider scopeKey="websocket:parent-1">
+        <ThreadToastViewport />
+        <ThreadComposer
+          onSend={onSend}
+          onStop={vi.fn()}
+          nonBlockingSend
+          narrow
+          isStreaming
+          autoFocus={false}
+        />
+      </ToastProvider>,
+    );
+
+    const input = screen.getByLabelText("Message input");
+    expect(screen.queryByTestId("composer-background-turn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("composer-background-send")).not.toBeInTheDocument();
+    expect(input).toHaveClass("pe-[2.5rem]");
+    expect(input).not.toHaveClass("pe-[5.25rem]");
+
+    fireEvent.change(input, { target: { value: "Follow-up independent question B" } });
+    expect(screen.queryByTestId("composer-background-send")).not.toBeInTheDocument();
+    expect(input).toHaveClass("pe-[2.5rem]");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenLastCalledWith("Follow-up independent question B", undefined, undefined);
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
+    expect(input).toHaveValue("");
+
+    // Default nonBlockingSend={false}: preserves queued-guidance behavior 100% untouched.
+    onSend.mockClear();
+    view.rerender(
+      <ToastProvider scopeKey="websocket:parent-1">
+        <ThreadToastViewport />
+        <ThreadComposer
+          onSend={onSend}
+          onStop={vi.fn()}
+          isStreaming
+          autoFocus={false}
+        />
+      </ToastProvider>,
+    );
+
+    fireEvent.change(input, { target: { value: "Queued guidance prompt" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toBeVisible();
+    expect(screen.queryByTestId("queued-prompt-background")).not.toBeInTheDocument();
+  });
+
+  it("projects inline_turn tasks in-place directly under User A above User B across running, waiting_input, done, error, and cancelled states without fake handoff text", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const onJumpToTurn = vi.fn();
+    let tasks: SubagentTaskSnapshot[] = [
+      makeTask({
+        task_id: "task-inline-a",
+        session_key: "websocket:task-inline-a",
+        title: "Investigate flaky test",
+        origin_turn_id: "turn-A",
+        delivery_mode: "inline_turn",
+        state: "running",
+        revision: 1,
+        elapsed_seconds: 12,
+      }),
+    ];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/subagents")) return jsonResponse({ tasks });
+      if (url.includes("/webui-thread")) {
+        return jsonResponse({
+          schemaVersion: 3,
+          sessionKey: "websocket:task-inline-a",
+          projection: "events",
+          revision: "rev-1",
+          events: [],
+          page: { has_more_before: false, user_message_offset: 0 },
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const baseMessages: UIMessage[] = [
+      { id: "msg-user-a", role: "user", turnId: "turn-A", content: "Question A about flaky test", createdAt: 100_000 },
+      { id: "msg-user-b", role: "user", turnId: "turn-B", content: "Question B unrelated quick ask", createdAt: 105_000 },
+      { id: "msg-asst-b", role: "assistant", turnId: "turn-B", content: "Immediate Answer B", answerClosed: true, createdAt: 106_000 },
+    ];
+
+    const view = render(
+      <Harness
+        messages={baseMessages}
+        nonBlockingSend
+        onJumpToTurn={onJumpToTurn}
+      />,
+    );
+
+    // 1. Running state renders calm inline status directly under User A and strictly above User B.
+    const runningRow = await screen.findByTestId("inline-subagent-status");
+    expect(runningRow).toHaveAttribute("data-task-state", "running");
+    expect(runningRow).toHaveTextContent("Working on this…");
+    expect(runningRow).toHaveTextContent("12s");
+    expect(screen.queryByText(/Moved to background/)).not.toBeInTheDocument();
+
+    const userAEl = screen.getByText("Question A about flaky test");
+    const userBEl = screen.getByText("Question B unrelated quick ask");
+    expect(userAEl.compareDocumentPosition(runningRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(runningRow.compareDocumentPosition(userBEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Clicking View steps opens the trace drawer.
+    await user.click(within(runningRow).getByTestId("inline-subagent-view-steps"));
+    expect(await screen.findByRole("complementary", { name: "Investigate flaky test" })).toBeVisible();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Investigate flaky test" })).not.toBeInTheDocument());
+
+    // Clicking the inline_turn task in SubagentTaskDock jumps to Question A, and secondary View steps opens drawer.
+    await user.click(screen.getByTestId("subagent-task-dock-trigger"));
+    await user.click(await screen.findByRole("button", { name: /^Investigate flaky test/ }));
+    expect(onJumpToTurn).toHaveBeenCalledWith("turn-A");
+
+    // 2. waiting_input renders warm-amber inline prompt with Decide now action.
+    const mainInput = screen.getByLabelText("Message input");
+    fireEvent.focus(mainInput);
+    fireEvent.change(mainInput, { target: { value: "Typing another thought" } });
+
+    tasks = [
+      makeTask({
+        task_id: "task-inline-a",
+        session_key: "websocket:task-inline-a",
+        title: "Investigate flaky test",
+        origin_turn_id: "turn-A",
+        delivery_mode: "inline_turn",
+        state: "waiting_input",
+        revision: 2,
+        stop_reason: "ask_user",
+        pending_question: makeQuestion({
+          id: "q-inline",
+          situation: "Both sqlite and memory adapters fail under parallel writes.",
+          background: "Fixing flaky CI test reported in Question A.",
+          assessment: "Should I patch sqlite locking first or both adapters together?",
+          option_details: [
+            { label: "Patch sqlite first", tradeoff: "Minimal diff, unblocks CI fastest", recommended: true },
+            { label: "Patch both adapters", tradeoff: "Larger change but fixes both paths", recommended: false },
+          ],
+        }),
+      }),
+    ];
+    act(() => {
+      for (const listener of sessionListeners) listener("parent-1", "subagents");
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("inline-subagent-status")).toHaveAttribute("data-task-state", "waiting_input");
+    });
+    const waitingRow = screen.getByTestId("inline-subagent-status");
+    expect(waitingRow).toHaveTextContent("Needs your decision");
+    expect(screen.queryByTestId("subagent-decision-card")).not.toBeInTheDocument();
+
+    await user.click(within(waitingRow).getByTestId("inline-subagent-answer-now"));
+    const decisionCard = await screen.findByTestId("subagent-decision-card");
+    expect(within(decisionCard).getByTestId("subagent-decision-situation")).toHaveTextContent("Both sqlite and memory adapters fail");
+    expect(within(decisionCard).getByTestId("subagent-decision-background")).toHaveTextContent("Fixing flaky CI test");
+    expect(within(decisionCard).getByTestId("subagent-decision-question")).toHaveTextContent("Should I patch sqlite locking first");
+    expect(within(decisionCard).getByTestId("subagent-decision-recommended")).toHaveTextContent("Recommended");
+    expect(within(decisionCard).getAllByTestId("subagent-decision-tradeoff")[0]).toHaveTextContent("Minimal diff, unblocks CI fastest");
+    expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
+
+    // Clicking Jump to question in Decision Card header jumps to turn-A.
+    onJumpToTurn.mockClear();
+    await user.click(within(decisionCard).getByTestId("subagent-decision-jump"));
+    expect(onJumpToTurn).toHaveBeenCalledWith("turn-A");
+
+    // 3. Done state replaces the status row with a real full Markdown assistant answer right under User A above User B!
+    tasks = [
+      makeTask({
+        task_id: "task-inline-a",
+        session_key: "websocket:task-inline-a",
+        title: "Investigate flaky test",
+        origin_turn_id: "turn-A",
+        delivery_mode: "inline_turn",
+        state: "done",
+        revision: 3,
+        completed_at: 118,
+        elapsed_seconds: 18,
+        result: "Root cause was **WAL lock contention** in `sqlite_store.py`.",
+      }),
+    ];
+    act(() => {
+      for (const listener of sessionListeners) listener("parent-1", "subagents");
+    });
+
+    await waitFor(() => expect(screen.queryByTestId("inline-subagent-status")).not.toBeInTheDocument());
+    const boldText = await screen.findByText("WAL lock contention");
+    expect(boldText.tagName).toBe("STRONG");
+    expect(boldText.closest("[data-assistant-selectable='true']")).toBeInTheDocument();
+    expect(userAEl.compareDocumentPosition(boldText) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(boldText.compareDocumentPosition(userBEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Dock briefly displays non-intrusive completion jump hint for finished inline_turn task.
+    expect(screen.getByTestId("subagent-dock-completed")).toHaveTextContent("Completed: 1");
+
+    // 4. Reloaded persisted history with an existing normal foreground answer for turn-A must NOT duplicate!
+    view.rerender(
+      <Harness
+        messages={[
+          baseMessages[0],
+          {
+            id: "persisted-asst-a",
+            role: "assistant",
+            turnId: "turn-A",
+            content: "Root cause was **WAL lock contention** in `sqlite_store.py`.",
+            answerClosed: true,
+            createdAt: 118_000,
+          },
+          baseMessages[1],
+          baseMessages[2],
+        ]}
+        nonBlockingSend
+        onJumpToTurn={onJumpToTurn}
+      />,
+    );
+    expect(screen.getAllByText("WAL lock contention")).toHaveLength(1);
+
+    // 5. Error and cancelled states render cleanly inline under their origin user message.
+    tasks = [
+      makeTask({
+        task_id: "task-inline-err",
+        session_key: "websocket:task-inline-err",
+        title: "Broken check",
+        origin_turn_id: "turn-err",
+        delivery_mode: "inline_turn",
+        state: "error",
+        revision: 2,
+        error: "Remote host timed out",
+      }),
+      makeTask({
+        task_id: "task-inline-cancel",
+        session_key: "websocket:task-inline-cancel",
+        title: "Stopped check",
+        origin_turn_id: "turn-cancel",
+        delivery_mode: "inline_turn",
+        state: "cancelled",
+        revision: 2,
+      }),
+    ];
+    act(() => {
+      for (const listener of sessionListeners) listener("parent-1", "subagents");
+    });
+    view.rerender(
+      <Harness
+        messages={[
+          { id: "u-err", role: "user", turnId: "turn-err", content: "Run check 1", createdAt: 120_000 },
+          { id: "u-cancel", role: "user", turnId: "turn-cancel", content: "Run check 2", createdAt: 121_000 },
+        ]}
+        nonBlockingSend
+      />,
+    );
+    const statuses = await screen.findAllByTestId("inline-subagent-status");
+    expect(statuses).toHaveLength(2);
+    expect(statuses[0]).toHaveTextContent("Remote host timed out");
+    expect(statuses[1]).toHaveTextContent("Cancelled");
+  });
+
+  it("renders 4-part SubagentDecisionCard labels in zh-CN while preserving backward compatibility with legacy questions", async () => {
+    await loadLocaleResources("zh-CN");
+    await i18n.changeLanguage("zh-CN");
+
+    const tasks: SubagentTaskSnapshot[] = [
+      makeTask({
+        task_id: "task-zh",
+        session_key: "websocket:task-zh",
+        title: "迁移支付模块",
+        origin_turn_id: "turn-zh",
+        delivery_mode: "inline_turn",
+        state: "waiting_input",
+        revision: 2,
+        stop_reason: "ask_user",
+        pending_question: makeQuestion({
+          id: "q-zh",
+          situation: "目标目录中不存在 billing.ts，现有计费代码在 payments.ts。",
+          background: "按你的要求给账单导出增加重试机制。",
+          assessment: "直接改 payments.ts，还是新建 billing.ts？",
+          option_details: [
+            { label: "直接改 payments.ts", tradeoff: "改动最小，与现有逻辑一致", recommended: true },
+            { label: "新建 billing.ts", tradeoff: "拆出新模块，调用方需要同步调整", recommended: false },
+          ],
+        }),
+      }),
+    ];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input).endsWith("/subagents")) return jsonResponse({ tasks });
+      return jsonResponse({ events: [], page: { has_more_before: false, user_message_offset: 0 } });
+    });
+
+    render(<Harness />);
+    const card = await screen.findByTestId("subagent-decision-card");
+    expect(within(card).getByText("当前卡点")).toBeVisible();
+    expect(within(card).getByText("原定目标")).toBeVisible();
+    expect(within(card).getByText("需要拍板")).toBeVisible();
+    expect(within(card).getByTestId("subagent-decision-recommended")).toHaveTextContent("推荐");
+    expect(within(card).getByText("改动最小，与现有逻辑一致")).toBeVisible();
   });
 });

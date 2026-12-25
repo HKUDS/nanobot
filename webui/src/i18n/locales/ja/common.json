@@ -2044,7 +2044,20 @@
         "submit": "返信を送信",
         "clarificationOnly": "このタスクの確認のみを行い、追加操作は許可しません。",
         "answerFailed": "返信を送信できませんでした。",
-        "alreadyAnswered": "この質問はすでに解決済みです。"
+        "alreadyAnswered": "この質問はすでに解決済みです。",
+        "situationLabel": "現在の課題",
+        "backgroundLabel": "当初の目的",
+        "assessmentLabel": "判断が必要",
+        "recommendedBadge": "おすすめ"
+      },
+      "inline": {
+        "running": "処理しています…",
+        "waitingDecision": "判断をお待ちしています",
+        "viewSteps": "手順を見る",
+        "answerNow": "今すぐ判断",
+        "cancelled": "キャンセル済み",
+        "failed": "このリクエストを完了できませんでした",
+        "jumpToQuestion": "質問へ移動"
       }
     },
     "responseStopped": "応答が停止しました",

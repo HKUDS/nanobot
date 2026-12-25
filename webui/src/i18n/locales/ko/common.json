@@ -2044,7 +2044,20 @@
         "submit": "답변 보내기",
         "clarificationOnly": "이 작업의 내용만 명확히 하며, 별도 작업을 승인하지 않습니다.",
         "answerFailed": "답변을 보낼 수 없습니다.",
-        "alreadyAnswered": "이미 처리된 질문입니다."
+        "alreadyAnswered": "이미 처리된 질문입니다.",
+        "situationLabel": "현재 막힌 점",
+        "backgroundLabel": "원래 목표",
+        "assessmentLabel": "결정 필요",
+        "recommendedBadge": "추천"
+      },
+      "inline": {
+        "running": "처리하는 중…",
+        "waitingDecision": "결정이 필요합니다",
+        "viewSteps": "단계 보기",
+        "answerNow": "지금 결정",
+        "cancelled": "취소됨",
+        "failed": "이 요청을 완료하지 못했습니다",
+        "jumpToQuestion": "질문으로 이동"
       }
     },
     "responseStopped": "응답이 중지되었습니다",

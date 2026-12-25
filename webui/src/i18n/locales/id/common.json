@@ -2044,7 +2044,20 @@
         "submit": "Kirim balasan",
         "clarificationOnly": "Hanya memperjelas tugas ini; tidak memberi izin tindakan.",
         "answerFailed": "Tidak dapat mengirim balasan Anda.",
-        "alreadyAnswered": "Pertanyaan ini sudah diselesaikan."
+        "alreadyAnswered": "Pertanyaan ini sudah diselesaikan.",
+        "situationLabel": "Kendala saat ini",
+        "backgroundLabel": "Tujuan awal",
+        "assessmentLabel": "Perlu keputusan",
+        "recommendedBadge": "Disarankan"
+      },
+      "inline": {
+        "running": "Sedang memproses…",
+        "waitingDecision": "Menunggu keputusan Anda",
+        "viewSteps": "Lihat langkah",
+        "answerNow": "Putuskan sekarang",
+        "cancelled": "Dibatalkan",
+        "failed": "Tidak dapat menyelesaikan permintaan ini",
+        "jumpToQuestion": "Lompat ke pertanyaan"
       }
     },
     "responseStopped": "Respons dihentikan",

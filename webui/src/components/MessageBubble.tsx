@@ -43,6 +43,7 @@ import { ReasoningRow } from "@/components/thread/activity/ReasoningRow";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
+import { InlineSubagentStatusRow } from "@/components/thread/InlineSubagentStatus";
 import { UserMessageText } from "@/components/UserMessageText";
 import { isAnswerClosed } from "@/lib/activity-timeline";
 import { linkMessageAttachments, type LinkedAttachment } from "@/lib/inline-attachments";
@@ -385,6 +386,10 @@ export const MessageBubble = memo(function MessageBubble({
 
   if (message.kind === "compaction" && message.compaction) {
     return <ContextCompactionNotice compaction={message.compaction} />;
+  }
+
+  if (message.kind === "inline_subagent" && message.inlineSubagentTaskId) {
+    return <InlineSubagentStatusRow taskId={message.inlineSubagentTaskId} />;
   }
 
   if (message.kind === "trace") {

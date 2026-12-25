@@ -266,6 +266,16 @@ function projectOrderedTurn(
       absorbDisplayNoop();
       continue;
     }
+    if (message.kind === "inline_subagent") {
+      flushActivity();
+      flushAnswers();
+      units.push({
+        type: "message",
+        message,
+        sourceMessageCount: claimLeadingNoops(),
+      });
+      continue;
+    }
     if (message.kind === "compaction" || message.kind === "turn_stopped" || message.renderAs === "text" || message.sideChannel) {
       flushActivity();
       flushAnswers();
@@ -291,7 +301,7 @@ function projectOrderedTurn(
       flushActivity();
       answerSourceMessageCount += claimLeadingNoops();
       answers.push(stripInlineReasoning(message));
-      answerSourceMessageCount += 1;
+      answerSourceMessageCount += message.id.startsWith("inline-subagent-answer:") ? 0 : 1;
       continue;
     }
     appendActivity(message, 1);

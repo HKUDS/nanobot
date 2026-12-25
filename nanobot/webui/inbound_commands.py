@@ -970,6 +970,15 @@ class WebUICommandRouter:
         if create_trigger:
             metadata[INBOUND_META_TRIGGER_CONTROL] = True
         show_user_message = is_webui and not (model_control or restart_control or stop_control or create_trigger)
+        if (
+            show_user_message
+            and temporary_policy is None
+            and channel_key is None
+            and not system_command
+            and not is_user_shell
+            and not content.lstrip().startswith("/")
+        ):
+            await self.gateway.auto_detach_active_turn(session_key)
         queued_owner = None
         if is_webui and not is_user_shell and builtin_command_starts_agent_turn(content):
             queued_owner = register_queued_websocket_turn_if_idle(chat_id, turn_id)

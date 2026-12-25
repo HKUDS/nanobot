@@ -2045,7 +2045,20 @@
         "submit": "Nosūtīt atbildi",
         "clarificationOnly": "Tikai precizē šo uzdevumu; nepiešķir atļauju darbībām.",
         "answerFailed": "Neizdevās nosūtīt atbildi.",
-        "alreadyAnswered": "Šis jautājums jau ir atrisināts."
+        "alreadyAnswered": "Šis jautājums jau ir atrisināts.",
+        "situationLabel": "Pašreizējais šķērslis",
+        "backgroundLabel": "Sākotnējais mērķis",
+        "assessmentLabel": "Nepieciešams lēmums",
+        "recommendedBadge": "Ieteicams"
+      },
+      "inline": {
+        "running": "Strādā pie tā…",
+        "waitingDecision": "Gaida jūsu lēmumu",
+        "viewSteps": "Skatīt soļus",
+        "answerNow": "Izlemt tūlīt",
+        "cancelled": "Atcelts",
+        "failed": "Neizdevās pabeigt šo pieprasījumu",
+        "jumpToQuestion": "Pāriet uz jautājumu"
       }
     },
     "responseStopped": "Atbilde apturēta",

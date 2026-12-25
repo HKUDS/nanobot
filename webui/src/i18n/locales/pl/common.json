@@ -2046,7 +2046,20 @@
         "submit": "Wyślij odpowiedź",
         "clarificationOnly": "Wyjaśnia wyłącznie to zadanie; nie autoryzuje żadnych działań.",
         "answerFailed": "Nie udało się wysłać odpowiedzi.",
-        "alreadyAnswered": "To pytanie zostało już rozstrzygnięte."
+        "alreadyAnswered": "To pytanie zostało już rozstrzygnięte.",
+        "situationLabel": "Obecna przeszkoda",
+        "backgroundLabel": "Pierwotny cel",
+        "assessmentLabel": "Wymagana decyzja",
+        "recommendedBadge": "Zalecane"
+      },
+      "inline": {
+        "running": "Pracuję nad tym…",
+        "waitingDecision": "Wymaga Twojej decyzji",
+        "viewSteps": "Zobacz kroki",
+        "answerNow": "Zdecyduj teraz",
+        "cancelled": "Anulowano",
+        "failed": "Nie udało się ukończyć tego żądania",
+        "jumpToQuestion": "Przejdź do pytania"
       }
     },
     "responseStopped": "Zatrzymano generowanie odpowiedzi",

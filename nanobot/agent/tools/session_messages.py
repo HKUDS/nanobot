@@ -140,7 +140,8 @@ class SendSessionMessageTool(Tool):
             source="subagent",
             content=(
                 f"Parent session address for send_session_message: @task-{request.metadata[SUBAGENT_RUN_META]}. "
-                "Use it for milestones or questions. The final result returns automatically."
+                "Use it only for optional progress milestones — never for blocking questions (use ask_user instead). "
+                "The final result returns automatically."
             ),
         )
 

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Scrollbar } from "@/components/ui/scrollbar";
 
 import { MarkdownText } from "@/components/MarkdownText";
-import { Eye, HelpIcon, StopIcon } from "@/icons";
+import { Check, Eye, HelpIcon, PromptNavigationIcon, StopIcon } from "@/icons";
 import { SubagentTaskButton, useSubagentTasks } from "@/components/thread/SubagentTasks";
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
@@ -22,13 +22,27 @@ function releaseEasing(from: number, to: number, maxHeight: number, velocity: nu
   return `cubic-bezier(${1 / 3}, ${(controlHeight - from) / (to - from)}, ${2 / 3}, 1)`;
 }
 
-export const SubagentTaskDock = memo(function SubagentTaskDock({ inputKey = null }: { inputKey?: string | null }) {
+export const SubagentTaskDock = memo(function SubagentTaskDock({
+  inputKey = null,
+  onJumpToTurn,
+}: {
+  inputKey?: string | null;
+  onJumpToTurn?: (turnId: string) => void;
+}) {
   const context = useSubagentTasks();
   if (!context?.available || !context.tasks.length) return null;
-  return <TaskDock key={context.sessionKey} allTasks={context.tasks} inputKey={inputKey} />;
+  return <TaskDock key={context.sessionKey} allTasks={context.tasks} inputKey={inputKey} onJumpToTurn={onJumpToTurn} />;
 });
 
-function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentTask[]; inputKey: string | null }) {
+function TaskDock({
+  allTasks,
+  inputKey,
+  onJumpToTurn,
+}: {
+  allTasks: readonly ObservedSubagentTask[];
+  inputKey: string | null;
+  onJumpToTurn?: (turnId: string) => void;
+}) {
   const { t } = useTranslation("common");
   const showToast = useToast();
   const context = useSubagentTasks()!;
@@ -344,6 +358,15 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
               <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--usage-series-first)] motion-reduce:animate-none" />
               <span className="truncate tabular-nums">{t("thread.subagents.running", { count: running })}</span>
             </span>
+          ) : !open && completed > 0 && tasks.some(task => task.delivery_mode === "inline_turn" && task.state === "done" && Boolean(task.origin_turn_id)) ? (
+            <span
+              aria-hidden
+              data-testid="subagent-dock-completed"
+              className="inline-flex min-w-0 max-w-full items-center gap-1.5 px-3 text-[11px] font-medium leading-4 text-muted-foreground group-hover:text-foreground"
+            >
+              <Check className="h-3 w-3 shrink-0" />
+              <span className="truncate tabular-nums">{t("thread.subagents.completed", { count: completed })}</span>
+            </span>
           ) : (
             <span aria-hidden className="h-1 w-8 rounded-full bg-current opacity-30 transition-opacity group-hover:opacity-60 motion-reduce:transition-none" />
           )}
@@ -356,7 +379,12 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
         <p id={progressId} className="sr-only">{progress}</p>
         <div ref={content}>
           {treeMounted ? (
-            <TaskTree tasks={tasks} maxHeight={listMaxHeight} onCloseDock={() => changeOpen(false)} />
+            <TaskTree
+              tasks={tasks}
+              maxHeight={listMaxHeight}
+              onCloseDock={() => changeOpen(false)}
+              onJumpToTurn={onJumpToTurn}
+            />
           ) : null}
         </div>
       </div>
@@ -372,16 +400,23 @@ function TaskTree({
   tasks,
   maxHeight,
   onCloseDock,
+  onJumpToTurn,
 }: {
   tasks: readonly ObservedSubagentTask[];
   maxHeight: number;
   onCloseDock: () => void;
+  onJumpToTurn?: (turnId: string) => void;
 }) {
   const { t } = useTranslation("common");
   const context = useSubagentTasks()!;
   const activateTask = (task: ObservedSubagentTask, triggerEl: HTMLButtonElement | null) => {
     if (isWaitingSubagentTask(task)) {
       context.focusDecision(task.task_id);
+      onCloseDock();
+      return;
+    }
+    if (task.delivery_mode === "inline_turn" && task.origin_turn_id && onJumpToTurn) {
+      onJumpToTurn(task.origin_turn_id);
       onCloseDock();
       return;
     }
@@ -392,6 +427,9 @@ function TaskTree({
     <ol className="space-y-0.5">
       {tasks.map(task => {
         const waitingTask = isWaitingSubagentTask(task);
+        const inlineTurnJumpable = Boolean(
+          task.delivery_mode === "inline_turn" && task.origin_turn_id && onJumpToTurn,
+        );
         const stoppable = !task.promoted && (task.state === "queued" || task.state === "running" || task.state === "waiting_input");
         return <li key={task.task_id} data-task-state={task.state}
           onClick={event => {
@@ -405,14 +443,33 @@ function TaskTree({
           className="subagent-task-row cursor-pointer">
           <div className="flex min-w-0 items-center gap-0.5">
             <SubagentTaskButton task={task} onSelect={activateTask} />
-            {waitingTask ? (
-              <HoverHint content={t("thread.subagents.decision.inspect")}>
+            {waitingTask && inlineTurnJumpable ? (
+              <HoverHint content={t("thread.subagents.inline.jumpToQuestion")}>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
+                  data-testid="subagent-task-jump-question"
                   className="h-11 w-11 shrink-0 rounded-lg text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:ring-inset focus-visible:ring-offset-0 motion-reduce:transition-none sm:h-9 sm:w-9"
-                  aria-label={`${t("thread.subagents.decision.inspect")}: ${task.title}`}
+                  aria-label={`${t("thread.subagents.inline.jumpToQuestion")}: ${task.title}`}
+                  onClick={() => {
+                    onJumpToTurn!(task.origin_turn_id!);
+                    onCloseDock();
+                  }}
+                >
+                  <PromptNavigationIcon className="h-3.5 w-3.5" aria-hidden />
+                </Button>
+              </HoverHint>
+            ) : null}
+            {waitingTask || inlineTurnJumpable ? (
+              <HoverHint content={t(waitingTask ? "thread.subagents.decision.inspect" : "thread.subagents.inline.viewSteps")}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  data-testid={waitingTask ? "subagent-task-inspect" : "subagent-task-view-steps"}
+                  className="h-11 w-11 shrink-0 rounded-lg text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:ring-inset focus-visible:ring-offset-0 motion-reduce:transition-none sm:h-9 sm:w-9"
+                  aria-label={`${t(waitingTask ? "thread.subagents.decision.inspect" : "thread.subagents.inline.viewSteps")}: ${task.title}`}
                   onClick={(event) => context.open(task, event.currentTarget)}
                 >
                   <Eye className="h-3.5 w-3.5" aria-hidden />

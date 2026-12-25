@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -597,11 +598,6 @@ async def test_background_active_turn_preserves_tool_rounds_unlocks_parent_and_k
         all_user_text = "\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "user")
         last_user = str(next((m["content"] for m in reversed(messages) if m.get("role") == "user"), ""))
 
-        if "Sibling watch job" in all_user_text and "[Subagent" not in last_user:
-            sibling_started.set()
-            await sibling_release.wait()
-            return LLMResponse(content="Sibling stayed alive and finished.")
-
         if "[Foreground turn moved to background." in last_user:
             adopted_messages_seen.append(list(messages))
             return LLMResponse(content="Continued from probe-result:step1 and finished.")
@@ -620,6 +616,11 @@ async def test_background_active_turn_preserves_tool_rounds_unlocks_parent_and_k
             fg_round2_entered.set()
             await fg_round2_gate.wait()
             return LLMResponse(content="Should not finish in foreground.")
+
+        if "Sibling watch job" in all_user_text and "[Subagent" not in last_user:
+            sibling_started.set()
+            await sibling_release.wait()
+            return LLMResponse(content="Sibling stayed alive and finished.")
 
         return LLMResponse(content="Parent saw completion.")
 
@@ -908,4 +909,582 @@ async def test_ask_user_non_standalone_does_not_yield_and_multi_round_ask_user_w
         done = await _wait_for_task(loop, parent_key, task["task_id"], lambda t: t["state"] == "done")
         assert done["result"] == "Completed multi-round Python async setup."
     finally:
+        await stop_loop(loop, worker, timeout=5.0)
+
+
+class _SlowGateTool(Tool):
+    def __init__(self, tool_name: str = "slow_gate") -> None:
+        self._name = tool_name
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+        self.cancelled = False
+        self.completed = False
+        self.calls: list[str] = []
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def description(self) -> str:
+        return "Async gate tool that stays in-flight until released."
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {"tag": {"type": "string"}},
+            "required": ["tag"],
+        }
+
+    async def execute(self, **kwargs: Any) -> str:
+        tag = str(kwargs["tag"])
+        self.calls.append(tag)
+        self.started.set()
+        try:
+            await self.release.wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        self.completed = True
+        return f"slow-result:{tag}"
+
+
+@pytest.mark.asyncio
+async def test_four_part_ask_user_schema_legacy_compat_and_background_policy(tmp_path: Path) -> None:
+    from nanobot.agent.subagent import SUBAGENT_RUN_META
+    from nanobot.agent.tools.ask_user import DecisionOption, PendingQuestion
+    from nanobot.agent.tools.context import RequestContext
+
+    tool = AskUserTool()
+    assert tool.parameters["required"] == ["situation", "background", "assessment"]
+
+    # 1. Structured 4-part call
+    structured_args = {
+        "situation": "Found two deploy targets in repo.",
+        "background": "staging.yaml and prod.yaml both define service api-v2.",
+        "assessment": "Deploy to staging first? Staging is safer to verify migrations.",
+        "options": [
+            {"label": "Deploy staging", "tradeoff": "Zero prod risk, adds 2 min", "recommended": True},
+            {"label": "Deploy prod", "tradeoff": "Immediate rollout, higher risk", "recommended": False},
+        ],
+    }
+    assert tool.validate_params(structured_args) == []
+    res = await tool.execute(**structured_args)
+    assert isinstance(res, QuestionResult)
+    payload = res.question.to_payload()
+    assert payload["situation"] == "Found two deploy targets in repo."
+    assert payload["background"] == "staging.yaml and prod.yaml both define service api-v2."
+    assert payload["assessment"] == "Deploy to staging first? Staging is safer to verify migrations."
+    assert payload["context"] == (
+        "Found two deploy targets in repo. — staging.yaml and prod.yaml both define service api-v2."
+    )
+    assert payload["question"] == payload["assessment"]
+    assert payload["options"] == ["Deploy staging", "Deploy prod"]
+    assert payload["option_details"] == [
+        {"label": "Deploy staging", "tradeoff": "Zero prod risk, adds 2 min", "recommended": True},
+        {"label": "Deploy prod", "tradeoff": "Immediate rollout, higher risk", "recommended": False},
+    ]
+    round_trip = PendingQuestion.from_payload(payload)
+    assert round_trip == res.question
+    assert "(Recommended)" in round_trip.render()
+
+    # 2. Legacy payload & legacy tool call compatibility
+    legacy_payload = {
+        "id": "legacy-q-1",
+        "context": "Checked config files.",
+        "question": "Which port should I bind?",
+        "options": ["8080", "9090"],
+        "asked_at": 1234.5,
+    }
+    parsed_legacy = PendingQuestion.from_payload(legacy_payload)
+    assert parsed_legacy is not None
+    assert parsed_legacy.id == "legacy-q-1"
+    assert parsed_legacy.context == "Checked config files."
+    assert parsed_legacy.question == "Which port should I bind?"
+    assert parsed_legacy.options == ("8080", "9090")
+    assert parsed_legacy.option_details == (DecisionOption(label="8080"), DecisionOption(label="9090"))
+
+    legacy_args = {"context": "Checked repo.", "question": "Pick mode?", "options": ["Fast", "Safe"]}
+    assert tool.validate_params(legacy_args) == []
+    legacy_res = await tool.execute(**legacy_args)
+    assert isinstance(legacy_res, QuestionResult)
+    assert legacy_res.question.options == ("Fast", "Safe")
+
+    # 3. Runtime context policy: None for foreground, ask_user_policy for unpromoted background subagent
+    provider_fn = tool.runtime_context_provider()
+    fg_block = await provider_fn(RequestContext(channel="websocket", chat_id="c1", session_key="websocket:c1"))
+    assert fg_block is None
+    bg_block = await provider_fn(
+        RequestContext(
+            channel="system",
+            chat_id="websocket:child",
+            session_key="websocket:child",
+            metadata={SUBAGENT_RUN_META: "task-123"},
+        )
+    )
+    assert bg_block is not None and bg_block.source == "ask_user_policy"
+    assert "ask_user" in bg_block.content
+
+    # 4. End-to-end: unpromoted subagent turn receives ask_user_policy and NO "or questions" conflict
+    bus = MessageBus()
+    captured_child_prompts: list[str] = []
+
+    def handle(call: dict[str, Any]) -> LLMResponse:
+        messages = call["messages"]
+        last_user = str(next((m["content"] for m in reversed(messages) if m.get("role") == "user"), ""))
+        if "[Subagent" in last_user:
+            return LLMResponse(content="Parent ack")
+        captured_child_prompts.append(last_user)
+        return LLMResponse(content="Child done.")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    parent_key = "websocket:policy-parent"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True})
+    worker = asyncio.create_task(loop.run())
+    try:
+        task = await loop.subagents.spawn_from_parent(parent_key, "Audit deployment config")
+        await _wait_for_task(loop, parent_key, task["task_id"], lambda t: t["state"] == "done")
+        assert captured_child_prompts
+        assert "Never finish a turn with a clarifying question in plain text" in captured_child_prompts[0]
+        assert "or questions" not in captured_child_prompts[0]
+    finally:
+        await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_live_non_cancelling_detach_concurrent_completion_and_inplace_resolution(
+    tmp_path: Path,
+) -> None:
+    from nanobot.session.goal_state import GOAL_STATE_KEY
+    from nanobot.webui.channel_history import channel_message_record
+    from nanobot.webui.transcript import _session_assistant_event, session_display_facts
+
+    bus = MessageBus()
+    tool_a = _SlowGateTool("slow_tool_a")
+    tool_b = _SlowGateTool("slow_tool_b")
+    parent_wakeups: list[str] = []
+    turn_b_seen_context: list[str] = []
+    turn_b_finished = asyncio.Event()
+    long_answer_a = "Final deep analysis A: " + ("x" * 3500)
+
+    async def handle(call: dict[str, Any]) -> LLMResponse:
+        messages = call["messages"]
+        last_user = str(next((m["content"] for m in reversed(messages) if m.get("role") == "user"), ""))
+        tool_msgs = [str(m.get("content", "")) for m in messages if m.get("role") == "tool"]
+        if "[Subagent" in last_user:
+            parent_wakeups.append(last_user)
+            return LLMResponse(content="Unexpected parent wakeup")
+
+        if "Quick foreground B" in last_user:
+            turn_b_seen_context.append(last_user)
+            if not any("slow-result:b1" in t for t in tool_msgs):
+                return LLMResponse(
+                    content=None,
+                    tool_calls=[ToolCallRequest(id="call_b1", name="slow_tool_b", arguments={"tag": "b1"})],
+                )
+            turn_b_finished.set()
+            return LLMResponse(content="Foreground answer B.")
+
+        if "Deep analysis A" in "\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "user"):
+            if not any("slow-result:a1" in t for t in tool_msgs):
+                return LLMResponse(
+                    content=None,
+                    tool_calls=[ToolCallRequest(id="call_a1", name="slow_tool_a", arguments={"tag": "a1"})],
+                )
+            return LLMResponse(content=long_answer_a)
+
+        return LLMResponse(content="Fallback")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    loop.tools.register(tool_a)
+    loop.tools.register(tool_b)
+    parent_key = "websocket:live-detach-parent"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True})
+
+    worker = asyncio.create_task(loop.run())
+    try:
+        # 1. Start Turn A (blocks inside slow_tool_a)
+        await bus.publish_inbound(InboundMessage(
+            channel="websocket",
+            sender_id="user",
+            chat_id="live-detach-parent",
+            content="Deep analysis A",
+            metadata={"webui": True, WEBUI_TURN_METADATA_KEY: "turn-live-a"},
+        ))
+        await asyncio.wait_for(tool_a.started.wait(), timeout=5.0)
+
+        # 2. Send Message B while Turn A is mid-tool -> triggers live non-cancelling detach!
+        await bus.publish_inbound(InboundMessage(
+            channel="websocket",
+            sender_id="user",
+            chat_id="live-detach-parent",
+            content="Quick foreground B",
+            metadata={"webui": True, WEBUI_TURN_METADATA_KEY: "turn-live-b"},
+        ))
+        await asyncio.wait_for(tool_b.started.wait(), timeout=5.0)
+
+        # Turn A's in-flight tool MUST NOT have been cancelled!
+        assert tool_a.cancelled is False
+
+        tasks = await loop.subagents.alist_for_parent(parent_key)
+        assert len(tasks) == 1
+        task_a = tasks[0]
+        assert task_a["state"] == "running"
+        assert task_a["delivery_mode"] == "inline_turn"
+        assert task_a["origin_turn_id"] == "turn-live-a"
+
+        # Turn B received active_subagents runtime context listing Turn A
+        assert turn_b_seen_context
+        assert task_a["task_id"] in turn_b_seen_context[0]
+
+        # Placeholder exists in main_session, and backfill/channel_history SKIP it while in-flight!
+        mid_session = await loop.sessions.state.read_replay(parent_key)
+        assert mid_session is not None
+        placeholder = next(
+            (m for m in mid_session.messages if m.get("subagent_task_id") == task_a["task_id"]),
+            None,
+        )
+        assert placeholder is not None
+        assert placeholder.get("_in_flight_placeholder") is True
+        assert _session_assistant_event(parent_key, placeholder) is None
+        assert channel_message_record(parent_key, "live-detach-parent", mid_session.generation, 1, placeholder) is None
+        assert not any(
+            task_a["task_id"] in str(fact.content.get("text", ""))
+            for fact in session_display_facts(mid_session)
+        )
+
+        # 3. Complete Turn A WHILE Turn B is still running (exercises concurrent _merge_turn_history!)
+        tool_a.release.set()
+        done_a = await _wait_for_task(loop, parent_key, task_a["task_id"], lambda t: t["state"] == "done")
+        assert tool_a.completed is True
+        assert tool_a.cancelled is False
+        assert done_a["result"] == long_answer_a  # Preserves >2000 chars (up to 32_000)
+
+        # Now finish Turn B -> must persist cleanly with ZERO SessionConflictError!
+        tool_b.release.set()
+        await asyncio.wait_for(turn_b_finished.wait(), timeout=5.0)
+        for _ in range(100):
+            final_session = await loop.sessions.state.read_replay(parent_key)
+            if final_session is not None and any(
+                "Foreground answer B." in str(m.get("content", "")) for m in final_session.messages
+            ):
+                break
+            await asyncio.sleep(0.01)
+
+        # ZERO parent LLM wakeups for inline_turn completion!
+        await asyncio.sleep(0.05)
+        assert parent_wakeups == []
+
+        final_session = await loop.sessions.state.read_replay(parent_key)
+        assert final_session is not None
+        resolved_a = next(
+            (m for m in final_session.messages if m.get("subagent_task_id") == task_a["task_id"]),
+            None,
+        )
+        assert resolved_a is not None
+        assert resolved_a["content"] == long_answer_a
+        assert "_in_flight_placeholder" not in resolved_a
+        assert "background_handoff_task_id" not in resolved_a
+
+        # Backfill projects resolved answer WITHOUT background_handoff_task_id (per #38)
+        projected_a = _session_assistant_event(parent_key, resolved_a)
+        assert projected_a is not None
+        assert projected_a["text"] == long_answer_a
+        assert "background_handoff_task_id" not in projected_a
+
+        # Verify in-place ordering: User A -> Answer A -> User B -> Answer B
+        roles_and_snippets = [
+            (m["role"], str(m.get("content", ""))[:24])
+            for m in final_session.messages
+            if m.get("role") in {"user", "assistant"} and not m.get("tool_calls")
+        ]
+        assert roles_and_snippets[0][0] == "user" and "Deep analysis A" in roles_and_snippets[0][1]
+        assert roles_and_snippets[1] == ("assistant", "Final deep analysis A: x")
+        assert roles_and_snippets[2][0] == "user" and "Quick foreground B" in roles_and_snippets[2][1]
+        assert roles_and_snippets[3] == ("assistant", "Foreground answer B.")
+
+        # 4. Active /goal session MUST NOT auto-detach
+        goal_key = "websocket:goal-no-detach"
+        await loop.sessions.state.get_header(goal_key)
+        await loop.sessions.state.update_metadata(
+            goal_key,
+            {"webui": True, GOAL_STATE_KEY: {"status": "active", "objective": "Finish release"}},
+        )
+        assert await loop.detach_active_turn_to_background(goal_key) is None
+    finally:
+        tool_a.release.set()
+        tool_b.release.set()
+        await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_live_detached_turn_ask_user_steer_answer_cancel_and_idle_zero_tokens(
+    tmp_path: Path,
+) -> None:
+    from nanobot.agent.tools.context import RequestContext, request_context
+
+    bus = MessageBus()
+    gate1 = _SlowGateTool("gate_one")
+    gate2 = _SlowGateTool("gate_two")
+    seen_tools_after_detach: list[list[str]] = []
+    seen_steers: list[str] = []
+    answer_seen: list[str] = []
+    fg_b_contexts: list[str] = []
+    fg_b_done = asyncio.Event()
+    fg_c_done = asyncio.Event()
+
+    async def handle(call: dict[str, Any]) -> LLMResponse:
+        messages = call["messages"]
+        tools = [t["function"]["name"] for t in (call["tools"] or [])]
+        last_user = str(next((m["content"] for m in reversed(messages) if m.get("role") == "user"), ""))
+        all_user = "\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "user")
+        tool_msgs = [str(m.get("content", "")) for m in messages if m.get("role") == "tool"]
+
+        if "User answer to your ask_user question" in last_user:
+            answer_seen.append(last_user)
+            return LLMResponse(content="Finished with staging after decision.")
+
+        if "Steer and check B" in last_user:
+            fg_b_contexts.append(last_user)
+            fg_b_done.set()
+            return LLMResponse(content="Ack B.")
+
+        if "Unrelated D" in last_user:
+            fg_c_done.set()
+            return LLMResponse(content="Ack D.")
+
+        if "Cancelable job C" in last_user:
+            if not any("slow-result:c1" in t for t in tool_msgs):
+                return LLMResponse(
+                    content=None,
+                    tool_calls=[ToolCallRequest(id="call_c1", name="gate_two", arguments={"tag": "c1"})],
+                )
+            return LLMResponse(content="Should have been cancelled.")
+
+        if "Deploy service A" in all_user:
+            if not any("slow-result:a1" in t for t in tool_msgs):
+                return LLMResponse(
+                    content=None,
+                    tool_calls=[ToolCallRequest(id="call_a1", name="gate_one", arguments={"tag": "a1"})],
+                )
+            seen_tools_after_detach.append(tools)
+            if "focus on staging" in all_user:
+                seen_steers.append(all_user)
+            return LLMResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="ask_detached_1",
+                        name="ask_user",
+                        arguments={
+                            "situation": "Multiple environments match deploy target.",
+                            "background": "Found staging and prod manifests; user steered toward staging.",
+                            "assessment": "Confirm deploying to staging?",
+                            "options": [
+                                {"label": "Use staging", "tradeoff": "Safe verification", "recommended": True},
+                                {"label": "Use prod", "tradeoff": "Live traffic impact", "recommended": False},
+                            ],
+                        },
+                    )
+                ],
+            )
+
+        return LLMResponse(content="Fallback")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    loop.tools.register(gate1)
+    loop.tools.register(gate2)
+    parent_key = "websocket:inband-control-parent"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True})
+
+    subagent_tool = loop.tools.get("subagent")
+    assert subagent_tool is not None
+    rc_provider = subagent_tool.runtime_context_provider()
+    assert rc_provider is not None
+
+    # 0 tokens when idle!
+    idle_block = await rc_provider(RequestContext(channel="websocket", chat_id="inband-control-parent", session_key=parent_key))
+    assert idle_block is None
+
+    worker = asyncio.create_task(loop.run())
+    try:
+        # 1. Start Turn A -> auto-detach with Message B
+        await bus.publish_inbound(InboundMessage(
+            channel="websocket",
+            sender_id="user",
+            chat_id="inband-control-parent",
+            content="Deploy service A",
+            metadata={"webui": True, WEBUI_TURN_METADATA_KEY: "turn-a"},
+        ))
+        await asyncio.wait_for(gate1.started.wait(), timeout=5.0)
+
+        await bus.publish_inbound(InboundMessage(
+            channel="websocket",
+            sender_id="user",
+            chat_id="inband-control-parent",
+            content="Steer and check B",
+            metadata={"webui": True, WEBUI_TURN_METADATA_KEY: "turn-b"},
+        ))
+        await asyncio.wait_for(fg_b_done.wait(), timeout=5.0)
+        tasks = await loop.subagents.alist_for_parent(parent_key)
+        task_a = tasks[0]
+        prefix_a = task_a["task_id"][:8]
+        assert fg_b_contexts and task_a["task_id"] in fg_b_contexts[0]
+
+        # 2. Steer the live detached task via SubagentTool using unique prefix!
+        parent_header = await loop.sessions.state.read_header(parent_key)
+        assert parent_header is not None
+        with request_context(RequestContext(
+            channel="websocket",
+            chat_id="inband-control-parent",
+            session_key=parent_key,
+            session_generation=parent_header.generation,
+        )):
+            steer_out = await subagent_tool.execute(
+                action="steer", task_id=prefix_a, content="Please focus on staging only",
+            )
+        assert json.loads(steer_out)["status"] == "steered"
+
+        # 3. Release gate1 -> live detached turn sees dynamically added ask_user + steer, calls 4-part ask_user!
+        gate1.release.set()
+        waiting = await _wait_for_task(loop, parent_key, task_a["task_id"], lambda t: t["state"] == "waiting_input")
+        assert seen_tools_after_detach and "ask_user" in seen_tools_after_detach[0]
+        assert seen_steers
+        assert waiting["delivery_mode"] == "inline_turn"
+        assert waiting["origin_turn_id"] == "turn-a"
+        assert waiting["pending_question"] is not None
+        assert waiting["pending_question"]["situation"] == "Multiple environments match deploy target."
+
+        # Runtime context now includes waiting_input task details (situation, assessment, options, question_id)
+        waiting_block = await rc_provider(
+            RequestContext(channel="websocket", chat_id="inband-control-parent", session_key=parent_key)
+        )
+        assert waiting_block is not None and waiting_block.source == "active_subagents"
+        assert waiting["pending_question"]["id"] in waiting_block.content
+        assert "Use staging" in waiting_block.content
+
+        # 4. Answer via SubagentTool WITHOUT task_id or question_id (single-waiting auto-target)!
+        with request_context(RequestContext(
+            channel="websocket",
+            chat_id="inband-control-parent",
+            session_key=parent_key,
+            session_generation=parent_header.generation,
+        )):
+            answer_out = await subagent_tool.execute(action="answer", reply="Use staging")
+        assert json.loads(answer_out)["state"] == "queued"
+
+        done_a = await _wait_for_task(loop, parent_key, task_a["task_id"], lambda t: t["state"] == "done")
+        assert done_a["delivery_mode"] == "inline_turn"
+        assert done_a["result"] == "Finished with staging after decision."
+        assert answer_seen and "Use staging" in answer_seen[0]
+
+        # In-place placeholder resolved in main_session!
+        sess_after = await loop.sessions.state.read_replay(parent_key)
+        assert sess_after is not None
+        resolved = next(m for m in sess_after.messages if m.get("subagent_task_id") == task_a["task_id"])
+        assert resolved["content"] == "Finished with staging after decision."
+        assert "_in_flight_placeholder" not in resolved
+
+        # Back to 0 tokens when idle!
+        assert await rc_provider(
+            RequestContext(channel="websocket", chat_id="inband-control-parent", session_key=parent_key)
+        ) is None
+
+        # 5. Live detached cancel via SubagentTool(action="cancel", task_id=<prefix>) cancels tool & hides placeholder!
+        await bus.publish_inbound(InboundMessage(
+            channel="websocket",
+            sender_id="user",
+            chat_id="inband-control-parent",
+            content="Cancelable job C",
+            metadata={"webui": True, WEBUI_TURN_METADATA_KEY: "turn-c"},
+        ))
+        await asyncio.wait_for(gate2.started.wait(), timeout=5.0)
+        await bus.publish_inbound(InboundMessage(
+            channel="websocket",
+            sender_id="user",
+            chat_id="inband-control-parent",
+            content="Unrelated D",
+            metadata={"webui": True, WEBUI_TURN_METADATA_KEY: "turn-d"},
+        ))
+        await asyncio.wait_for(fg_c_done.wait(), timeout=5.0)
+
+        tasks_now = await loop.subagents.alist_for_parent(parent_key)
+        task_c = next(t for t in tasks_now if t["task_description"] == "Cancelable job C")
+        with request_context(RequestContext(
+            channel="websocket",
+            chat_id="inband-control-parent",
+            session_key=parent_key,
+            session_generation=parent_header.generation,
+        )):
+            cancel_out = await subagent_tool.execute(action="cancel", task_id=task_c["task_id"][:8])
+        assert json.loads(cancel_out)["state"] == "cancelled"
+        assert gate2.cancelled is True
+
+        sess_final = await loop.sessions.state.read_replay(parent_key)
+        assert sess_final is not None
+        cancelled_msg = next(m for m in sess_final.messages if m.get("subagent_task_id") == task_c["task_id"])
+        assert "_in_flight_placeholder" not in cancelled_msg
+        assert cancelled_msg.get("_hidden_history", {}).get("kind") == "detached_turn_cancelled"
+    finally:
+        gate1.release.set()
+        gate2.release.set()
+        await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_im_channel_live_detach_sends_direct_inline_reply(tmp_path: Path) -> None:
+    bus = MessageBus()
+    gate = _SlowGateTool("im_gate")
+    turn_b_done = asyncio.Event()
+
+    async def handle(call: dict[str, Any]) -> LLMResponse:
+        messages = call["messages"]
+        last_user = str(next((m["content"] for m in reversed(messages) if m.get("role") == "user"), ""))
+        all_user = "\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "user")
+        tool_msgs = [str(m.get("content", "")) for m in messages if m.get("role") == "tool"]
+        if "Quick IM B" in last_user:
+            turn_b_done.set()
+            return LLMResponse(content="Quick IM reply B")
+        if "Slow IM A" in all_user:
+            if not any("slow-result:im1" in t for t in tool_msgs):
+                return LLMResponse(
+                    content=None,
+                    tool_calls=[ToolCallRequest(id="call_im1", name="im_gate", arguments={"tag": "im1"})],
+                )
+            return LLMResponse(content="Completed IM A result.")
+        return LLMResponse(content="Other")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    loop.tools.register(gate)
+    parent_key = "telegram:chat-im-1"
+    await loop.sessions.state.get_header(parent_key)
+
+    worker = asyncio.create_task(loop.run())
+    try:
+        await bus.publish_inbound(InboundMessage(
+            channel="telegram", sender_id="u1", chat_id="chat-im-1", content="Slow IM A",
+        ))
+        await asyncio.wait_for(gate.started.wait(), timeout=5.0)
+        await bus.publish_inbound(InboundMessage(
+            channel="telegram", sender_id="u1", chat_id="chat-im-1", content="Quick IM B",
+        ))
+        await asyncio.wait_for(turn_b_done.wait(), timeout=5.0)
+        assert gate.cancelled is False
+
+        tasks = await loop.subagents.alist_for_parent(parent_key)
+        assert len(tasks) == 1 and tasks[0]["delivery_mode"] == "inline_turn"
+
+        gate.release.set()
+        await _wait_for_task(loop, parent_key, tasks[0]["task_id"], lambda t: t["state"] == "done")
+
+        outbound_texts: list[str] = []
+        while bus.outbound_size:
+            outbound_texts.append((await bus.consume_outbound()).content)
+        assert any("↩" in text and "Completed IM A result." in text for text in outbound_texts)
+    finally:
+        gate.release.set()
         await stop_loop(loop, worker, timeout=5.0)

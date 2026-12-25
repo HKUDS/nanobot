@@ -1,6 +1,11 @@
 import { expect, mock, test } from "bun:test";
 import { ClientSubagentTasks } from "../../packages/client-core/client-subagent-tasks.ts";
-import { isSubagentTask, isWaitingSubagentTask } from "../../packages/client-core/subagent-tasks.ts";
+import {
+  isSubagentDecisionOption,
+  isSubagentPendingQuestion,
+  isSubagentTask,
+  isWaitingSubagentTask,
+} from "../../packages/client-core/subagent-tasks.ts";
 
 const key = "websocket:a";
 const running = {
@@ -237,4 +242,55 @@ test("validates waiting_input snapshots, allows waiting_input -> queued/running 
 
   a.close();
   b.close();
+});
+
+test("validates 4-part pending_question option_details and delivery_mode while keeping legacy snapshots compatible", () => {
+  const structuredQuestion = {
+    id: "q-structured",
+    context: "Target file missing — Migrating billing module",
+    question: "Create src/billing.ts or update existing src/payments.ts?",
+    options: ["Update src/payments.ts", "Create src/billing.ts"],
+    asked_at: 105,
+    situation: "Target file src/billing.ts does not exist; src/payments.ts handles billing.",
+    background: "Migrating legacy invoice hooks requested in the original prompt.",
+    assessment: "Should I update src/payments.ts instead of creating a new file?",
+    option_details: [
+      { label: "Update src/payments.ts", tradeoff: "Keeps billing logic consolidated", recommended: true },
+      { label: "Create src/billing.ts", tradeoff: "Splits module into a separate file", recommended: false },
+    ],
+  };
+
+  expect(isSubagentDecisionOption(structuredQuestion.option_details[0])).toBe(true);
+  expect(isSubagentDecisionOption({ label: "Plain option" })).toBe(true);
+  expect(isSubagentDecisionOption({ label: "   " })).toBe(false);
+  expect(isSubagentDecisionOption({ label: "Bad", recommended: "yes" })).toBe(false);
+  expect(isSubagentDecisionOption({ label: "Bad", tradeoff: 42 })).toBe(false);
+
+  expect(isSubagentPendingQuestion(structuredQuestion)).toBe(true);
+  expect(isSubagentPendingQuestion({
+    id: "q-legacy",
+    context: "Legacy context",
+    question: "Continue?",
+    options: ["Yes", "No"],
+    asked_at: 100,
+  })).toBe(true);
+  expect(isSubagentPendingQuestion({ ...structuredQuestion, situation: 123 })).toBe(false);
+  expect(isSubagentPendingQuestion({ ...structuredQuestion, background: null })).toBe(false);
+  expect(isSubagentPendingQuestion({ ...structuredQuestion, assessment: [] })).toBe(false);
+  expect(isSubagentPendingQuestion({
+    ...structuredQuestion,
+    option_details: [{ label: "" }],
+  })).toBe(false);
+
+  expect(isSubagentTask({ ...running, delivery_mode: "inline_turn" })).toBe(true);
+  expect(isSubagentTask({ ...running, delivery_mode: "announce" })).toBe(true);
+  expect(isSubagentTask({ ...running, delivery_mode: null })).toBe(true);
+  expect(isSubagentTask({ ...running, delivery_mode: undefined })).toBe(true);
+  expect(isSubagentTask({ ...running, delivery_mode: "invalid_mode" })).toBe(false);
+  expect(isSubagentTask({
+    ...running,
+    state: "waiting_input",
+    delivery_mode: "inline_turn",
+    pending_question: structuredQuestion,
+  })).toBe(true);
 });

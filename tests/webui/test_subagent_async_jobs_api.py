@@ -727,3 +727,285 @@ async def test_webui_subagent_spawn_media_validation_upload_reference_and_defaul
         assert ok_str_res.status_code == 200
     finally:
         await stop_loop(loop, worker, timeout=5.0)
+
+
+class _SlowWebUITool(Tool):
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+        self.cancelled = False
+        self.completed = False
+
+    @property
+    def name(self) -> str:
+        return "slow_webui_probe"
+
+    @property
+    def description(self) -> str:
+        return "Slow tool for WebUI live non-cancelling detach tests."
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {"tag": {"type": "string"}},
+            "required": ["tag"],
+        }
+
+    async def execute(self, **kwargs: Any) -> str:
+        self.started.set()
+        try:
+            await self.release.wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        self.completed = True
+        return f"webui-slow:{kwargs['tag']}"
+
+
+@pytest.mark.asyncio
+async def test_webui_live_non_cancelling_detach_zero_fake_bubble_and_four_part_question(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.webui.mcp import register_nanobot_op_tools
+    from nanobot.webui.metadata import WEBUI_SESSION_TOOLS_METADATA_KEY
+
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path / "data")
+    bus = MessageBus()
+    slow_tool = _SlowWebUITool()
+    turn_b_done = asyncio.Event()
+    subagent_seen_metadata: list[dict[str, Any]] = []
+
+    async def handle(messages: list[dict[str, Any]]) -> LLMResponse:
+        from nanobot.agent.tools.context import current_request_context
+
+        last_user = str(next((m["content"] for m in reversed(messages) if m.get("role") == "user"), ""))
+        all_user = "\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "user")
+        tool_msgs = [str(m.get("content", "")) for m in messages if m.get("role") == "tool"]
+
+        if "User answer to your ask_user question" in last_user:
+            req = current_request_context()
+            if req is not None:
+                subagent_seen_metadata.append(dict(req.metadata))
+            return LLMResponse(content="Resolved live inline answer for Turn A.")
+
+        if "Second concurrent WebUI message" in last_user:
+            turn_b_done.set()
+            return LLMResponse(content="Immediate foreground reply B.")
+
+        if "First long WebUI request" in all_user:
+            if not any("webui-slow:w1" in t for t in tool_msgs):
+                return LLMResponse(
+                    content=None,
+                    tool_calls=[ToolCallRequest(id="call_w1", name="slow_webui_probe", arguments={"tag": "w1"})],
+                )
+            req = current_request_context()
+            if req is not None:
+                subagent_seen_metadata.append(dict(req.metadata))
+            return LLMResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="ask_w1",
+                        name="ask_user",
+                        arguments={
+                            "situation": "Two build profiles found.",
+                            "background": "Checked Makefile and pyproject.toml.",
+                            "assessment": "Run release build? It validates bundle hashes.",
+                            "options": [
+                                {"label": "Release", "tradeoff": "Full verification, slower", "recommended": True},
+                                {"label": "Debug", "tradeoff": "Faster, skips hash check", "recommended": False},
+                            ],
+                        },
+                    )
+                ],
+            )
+        return LLMResponse(content="ok")
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
+    loop = make_agent_loop(workspace=workspace, bus=bus, provider=_ScriptedProvider(handle))
+    loop.tools.register(slow_tool)
+    register_nanobot_op_tools(loop.tools, loop.sessions, bus)
+    loop.turn_delivery_factory = TurnDeliveryFactory(
+        bus, route_policy=WebuiTurnRoutePolicy(loop.sessions),
+    )
+    coordinator = WebuiTurnCoordinator(bus=bus, sessions=loop.sessions)
+    gateway = build_gateway_services(
+        config=WebSocketConfig(),
+        bus=bus,
+        session_manager=loop.sessions,
+        static_dist_path=None,
+        workspace_path=workspace,
+        default_restrict_to_workspace=True,
+        runtime_model_name=lambda: "test-model",
+        runtime_surface="gateway",
+        runtime_capabilities_overrides=None,
+        subagent_service=loop.subagents,
+    )
+    channel = WebSocketChannel(WebSocketConfig(), bus, gateway=gateway)
+    token = gateway.tokens.issue_api_token(60)
+    headers = Headers({"Authorization": f"Bearer {token}"})
+    http_conn = _FakeConn(12345)
+    ws_conn = _FakeConn(54321)
+
+    chat_id = "live-detach-ui"
+    parent_key = f"websocket:{chat_id}"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True, "title": "Live Detach Chat"})
+
+    live_frames: list[dict[str, Any]] = []
+
+    async def capture_send(_conn: Any, event: str, **fields: Any) -> None:
+        live_frames.append({"event": event, **fields})
+
+    async def capture_raw(_conn: Any, raw: str, **_kwargs: Any) -> None:
+        live_frames.append(json.loads(raw))
+
+    monkeypatch.setattr(channel, "webui_send_event", capture_send)
+    monkeypatch.setattr(channel, "webui_send_raw", capture_raw)
+    channel.webui_attach(ws_conn, chat_id)
+
+    with coordinator.connected():
+        worker = asyncio.create_task(loop.run())
+
+        async def _pump() -> None:
+            while True:
+                msg = await bus.consume_outbound()
+                if msg.channel == "websocket":
+                    await channel.send(msg)
+
+        pump = asyncio.create_task(_pump())
+        try:
+            # 1. Send Message A via WebUICommandRouter
+            await channel._commands.dispatch(
+                ws_conn,
+                "client-1",
+                {
+                    "type": "message",
+                    "chat_id": chat_id,
+                    "content": "First long WebUI request",
+                    "webui": True,
+                    "turn_id": "ws-turn-a",
+                },
+            )
+            await asyncio.wait_for(slow_tool.started.wait(), timeout=5.0)
+
+            # 2. Send Message B via WebUICommandRouter while Turn A is awaiting slow_tool!
+            await channel._commands.dispatch(
+                ws_conn,
+                "client-1",
+                {
+                    "type": "message",
+                    "chat_id": chat_id,
+                    "content": "Second concurrent WebUI message",
+                    "webui": True,
+                    "turn_id": "ws-turn-b",
+                },
+            )
+            await asyncio.wait_for(turn_b_done.wait(), timeout=5.0)
+            assert slow_tool.cancelled is False
+
+            # Zero fake "Moved to background" assistant bubble!
+            assert not any(
+                "Moved to background" in str(frame.get("text", ""))
+                for frame in live_frames
+            )
+
+            # Subagent API lists running inline_turn task linked to ws-turn-a
+            list_resp = await gateway.http.dispatch(
+                http_conn, Request(f"/api/sessions/{parent_key}/subagents", headers),
+            )
+            assert list_resp is not None and list_resp.status_code == 200
+            tasks = json.loads(list_resp.body)["tasks"]
+            assert len(tasks) == 1
+            task_a = tasks[0]
+            assert task_a["state"] == "running"
+            assert task_a["delivery_mode"] == "inline_turn"
+            assert task_a["origin_turn_id"] == "ws-turn-a"
+
+            # 3. Release slow_tool -> Turn A asks a 4-part question!
+            slow_tool.release.set()
+            waiting_task: dict[str, Any] | None = None
+            for _ in range(200):
+                resp = await gateway.http.dispatch(
+                    http_conn, Request(f"/api/sessions/{parent_key}/subagents", headers),
+                )
+                assert resp is not None and resp.status_code == 200
+                items = json.loads(resp.body)["tasks"]
+                if items and items[0]["state"] == "waiting_input":
+                    waiting_task = items[0]
+                    break
+                await asyncio.sleep(0.01)
+
+            assert waiting_task is not None
+            pq = waiting_task["pending_question"]
+            assert pq["situation"] == "Two build profiles found."
+            assert pq["background"] == "Checked Makefile and pyproject.toml."
+            assert pq["assessment"] == "Run release build? It validates bundle hashes."
+            assert pq["options"] == ["Release", "Debug"]
+            assert pq["option_details"] == [
+                {"label": "Release", "tradeoff": "Full verification, slower", "recommended": True},
+                {"label": "Debug", "tradeoff": "Faster, skips hash check", "recommended": False},
+            ]
+
+            # 4. Answer via WebUI mutation -> Turn A resumes and resolves in place!
+            ans_res = await gateway.http.dispatch_webui_mutation(
+                ws_conn,
+                "subagent.answer",
+                {
+                    "session_key": parent_key,
+                    "task_id": task_a["task_id"],
+                    "question_id": pq["id"],
+                    "reply": "Release",
+                },
+            )
+            assert ans_res.status_code == 200
+
+            done_task: dict[str, Any] | None = None
+            for _ in range(200):
+                resp = await gateway.http.dispatch(
+                    http_conn, Request(f"/api/sessions/{parent_key}/subagents", headers),
+                )
+                assert resp is not None and resp.status_code == 200
+                items = json.loads(resp.body)["tasks"]
+                if items and items[0]["state"] == "done":
+                    done_task = items[0]
+                    break
+                await asyncio.sleep(0.01)
+
+            assert done_task is not None
+            assert done_task["delivery_mode"] == "inline_turn"
+            assert done_task["origin_turn_id"] == "ws-turn-a"
+            assert done_task["result"] == "Resolved live inline answer for Turn A."
+
+            # Unpromoted subagent turns NEVER received WEBUI_SESSION_TOOLS_METADATA_KEY!
+            assert subagent_seen_metadata
+            assert all(WEBUI_SESSION_TOOLS_METADATA_KEY not in meta for meta in subagent_seen_metadata)
+
+            # Parent thread has ZERO "Moved to background" fake bubbles
+            thread_resp = await gateway.http.dispatch(
+                http_conn, Request(f"/api/sessions/{parent_key}/webui-thread", headers),
+            )
+            assert thread_resp is not None and thread_resp.status_code == 200
+            thread_events = json.loads(thread_resp.body)["events"]
+            assert not any("Moved to background" in str(ev.get("text", "")) for ev in thread_events)
+
+            # Main session resolved the in-place placeholder cleanly without background_handoff_task_id
+            parent_sess = await loop.sessions.state.read_replay(parent_key)
+            assert parent_sess is not None
+            resolved_msg = next(
+                (m for m in parent_sess.messages if m.get("subagent_task_id") == task_a["task_id"]),
+                None,
+            )
+            assert resolved_msg is not None
+            assert resolved_msg["content"] == "Resolved live inline answer for Turn A."
+            assert "_in_flight_placeholder" not in resolved_msg
+            assert "background_handoff_task_id" not in resolved_msg
+        finally:
+            slow_tool.release.set()
+            pump.cancel()
+            await asyncio.gather(pump, return_exceptions=True)
+            await channel._commands.close()
+            await stop_loop(loop, worker, timeout=5.0)

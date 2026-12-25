@@ -2045,7 +2045,20 @@
         "submit": "שליחת תשובה",
         "clarificationOnly": "מבהיר את המשימה הזו בלבד; אינו מאשר ביצוע פעולות.",
         "answerFailed": "לא ניתן היה לשלוח את התשובה שלך.",
-        "alreadyAnswered": "השאלה הזו כבר טופלה."
+        "alreadyAnswered": "השאלה הזו כבר טופלה.",
+        "situationLabel": "החסם הנוכחי",
+        "backgroundLabel": "היעד המקורי",
+        "assessmentLabel": "נדרשת החלטה",
+        "recommendedBadge": "מומלץ"
+      },
+      "inline": {
+        "running": "עובד על זה…",
+        "waitingDecision": "ממתין להחלטה שלך",
+        "viewSteps": "הצגת שלבים",
+        "answerNow": "להחליט עכשיו",
+        "cancelled": "בוטל",
+        "failed": "לא ניתן היה להשלים את הבקשה הזו",
+        "jumpToQuestion": "מעבר לשאלה"
       }
     },
     "responseStopped": "התגובה נעצרה",

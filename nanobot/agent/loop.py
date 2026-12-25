@@ -40,7 +40,7 @@ from nanobot.agent.subagent import (
     SubagentRecord,
     SubagentService,
 )
-from nanobot.agent.tools.ask_user import PendingQuestion, with_ask_user_tool
+from nanobot.agent.tools.ask_user import AskUserTool, PendingQuestion, with_ask_user_tool
 from nanobot.agent.tools.context import (
     BACKGROUND_CHECK_META,
     RequestContext,
@@ -68,6 +68,7 @@ from nanobot.bus.events import (
     OutboundMessage,
 )
 from nanobot.bus.outbound_events import (
+    SessionUpdatedEvent,
     StreamDeltaEvent,
     StreamEndEvent,
 )
@@ -105,6 +106,7 @@ from nanobot.security.workspace_access import (
     reset_workspace_scope,
 )
 from nanobot.session import turn_continuation, turn_persistence
+from nanobot.session.goal_state import explicit_goal_requested, sustained_goal_active
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META, internal_continuation_meta
 from nanobot.session.image_attachments import persist_user_image_blocks
 from nanobot.session.keys import is_internal_session
@@ -138,7 +140,8 @@ from nanobot.utils.cancellation import shield_and_drain, task_is_cancelling
 from nanobot.utils.document import reference_non_image_attachments
 from nanobot.utils.llm_runtime import LLMRuntime
 from nanobot.utils.progress_events import output_events
-from nanobot.webui.metadata import WEBUI_TURN_METADATA_KEY
+from nanobot.webui.metadata import WEBUI_SESSION_TOOLS_METADATA_KEY, WEBUI_TURN_METADATA_KEY
+from nanobot.webui.session_identity import is_webui_session_key
 
 if TYPE_CHECKING:
     from nanobot.config.schema import Config
@@ -184,6 +187,34 @@ def _extract_completed_turn_messages(checkpoint: object) -> list[dict[str, Any]]
     return messages
 
 
+def _copy_tool_registry(source: ToolRegistry) -> ToolRegistry:
+    copied = ToolRegistry()
+    copied.disabled_names = source.disabled_names
+    for name in source.tool_names:
+        if (tool := source.get(name)) is not None:
+            copied.register(tool)
+    return copied
+
+
+class _SwitchableEventSink:
+    def __init__(self, target: EventSink) -> None:
+        self._target = target
+
+    def switch(self, target: EventSink) -> None:
+        self._target = target
+
+    def accepts(self, event_type: type[AgentEvent]) -> bool:
+        return self._target.accepts(event_type)
+
+    async def publish(self, event: AgentEvent) -> None:
+        target = self._target
+        if target.publish is not None and target.accepts(type(event)):
+            await target.publish(event)
+
+    def as_sink(self) -> EventSink:
+        return EventSink(self.publish, self.accepts)
+
+
 @dataclass(slots=True)
 class _ActiveForegroundTurn:
     session_key: str
@@ -191,12 +222,25 @@ class _ActiveForegroundTurn:
     internal_turn_id: str
     msg: InboundMessage
     ctx: TurnContext
+    switchable_events: _SwitchableEventSink
+    turn_tools: ToolRegistry
+    turn_followups: list[dict[str, Any]] = field(default_factory=list)
     turn_task: asyncio.Task[OutboundMessage | None] | None = None
     scope: WorkspaceScope | None = None
     latest_checkpoint: dict[str, Any] | None = None
     backgrounding: bool = False
+    detached: bool = False
+    committing_foreground: bool = False
+    detached_task_id: str | None = None
+    detached_child_key: str | None = None
+    detached_child_generation: str | None = None
+    detached_record: SubagentRecord | None = None
     handoff_record: SubagentRecord | None = None
     handoff_future: asyncio.Future[SubagentRecord] | None = None
+    handoff_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    run_ready: asyncio.Event = field(default_factory=asyncio.Event)
+    detached_event: asyncio.Event = field(default_factory=asyncio.Event)
+    lock_released: asyncio.Event = field(default_factory=asyncio.Event)
 
     def resolve_handoff(self) -> None:
         if self.handoff_future is None or self.handoff_future.done():
@@ -269,6 +313,7 @@ class TurnContext:
     on_runtime_admitted: Callable[[LLMRuntime], Awaitable[None]] | None = None
 
     pending_queue: asyncio.Queue[InboundMessage] | None = None
+    turn_only_inbox: list[dict[str, Any]] | None = None
     pending_summary: SessionSummary | None = None
     summary_checkpoint: SessionSummaryCheckpoint | None = None
     provider_compaction_applied: bool = False
@@ -357,6 +402,7 @@ class AgentLoop:
         self._runtime_context_providers: list[RuntimeContextProvider] = []
         self._active_tasks: dict[str, set[asyncio.Task[Any]]] = {}
         self._foreground_turns: dict[str, _ActiveForegroundTurn] = {}
+        self._detached_turn_tasks: set[asyncio.Task[Any]] = set()
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._close_lock = asyncio.Lock()
         self._session_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
@@ -376,6 +422,7 @@ class AgentLoop:
             cleanup_session_processes=self._exec_session_manager.terminate_by_owner,
             resolve_preset=self._normalize_model_preset,
             background_active_turn=self.background_active_turn,
+            detach_active_turn=self.detach_active_turn_to_background,
             max_concurrent_subagents=settings.max_concurrent_subagents,
         )
         max_concurrent_requests = int(os.environ.get("NANOBOT_MAX_CONCURRENT_REQUESTS", "0"))
@@ -808,7 +855,8 @@ class AgentLoop:
     def _has_pending_work(self) -> bool:
         return bool(
             self.bus.inbound_size or self._pending_queues
-            or self.bus.has_pending_events or self._active_tasks or self._background_tasks
+            or self.bus.has_pending_events or self._active_tasks
+            or self._detached_turn_tasks or self._background_tasks
             or self._close_lock.locked()
             or self._exec_session_manager.has_pending_work
             or self.subagents.has_pending_work
@@ -853,7 +901,23 @@ class AgentLoop:
 
         return await self._pending_queues.enqueue_if_idle(message, prepare_input)
 
+    def _should_auto_detach_for_incoming(self, msg: InboundMessage) -> bool:
+        if msg.channel == "system" or not msg.is_user_input:
+            return False
+        if not self._is_user_turn(msg):
+            return False
+        if self.commands.is_dispatchable_command(command_text(msg)):
+            return False
+        if msg.metadata.get(INBOUND_META_USER_SHELL) is True:
+            return False
+        if msg.channel == "websocket" and not is_webui_session_key(msg.session_key):
+            return False
+        active = self._foreground_turns.get(msg.session_key)
+        return active is not None and active.msg.channel == msg.channel
+
     async def _enqueue_session_message(self, msg: InboundMessage) -> None:
+        if self._should_auto_detach_for_incoming(msg):
+            await self.detach_active_turn_to_background(msg.session_key)
         await self._pending_queues.enqueue(msg)
 
     async def _submit_subagent_turn(self, msg: InboundMessage) -> None:
@@ -1079,12 +1143,16 @@ class AgentLoop:
                         msg, pending_queue=pending, delivery=delivery, session=session,
                         _handoff_out=active_handoffs,
                     )
-                    failure = await delivery.complete(response, publish_completion=not silent_route)
-                    if response is not None and delivery.after_command_reply:
-                        delivery.after_command_reply()
-                    self._automation_turns.complete(
-                        msg, response=response, error=AutomationTurnError(failure) if failure else None,
-                    )
+                    if any(handoff.detached for handoff in active_handoffs):
+                        skip_idle = True
+                        self._automation_turns.complete(msg, response=None, error=None)
+                    else:
+                        failure = await delivery.complete(response, publish_completion=not silent_route)
+                        if response is not None and delivery.after_command_reply:
+                            delivery.after_command_reply()
+                        self._automation_turns.complete(
+                            msg, response=response, error=AutomationTurnError(failure) if failure else None,
+                        )
                 except asyncio.CancelledError as exc:
                     skip_idle = await self._handle_cancelled_turn(
                         msg, session_key, delivery, exc,
@@ -1104,6 +1172,7 @@ class AgentLoop:
             if registered_task is not None and recovery_admission is not None:
                 recovery_admission.unregister_recovery_task(session_key, registered_task)
             for handoff in active_handoffs:
+                handoff.lock_released.set()
                 handoff.resolve_handoff()
 
     def _track_active_task(self, key: str, task: asyncio.Task[Any]) -> None:
@@ -1188,12 +1257,16 @@ class AgentLoop:
             for key, tasks in active_task_groups.items()
             if key in self._pending_queues and any(task is not current_task for task in tasks)
         }
-        active_tasks = tuple({task for tasks in active_task_groups.values() for task in tasks})
+        active_tasks = tuple({
+            *(task for tasks in active_task_groups.values() for task in tasks),
+            *self._detached_turn_tasks,
+        })
         active_tasks = tuple(task for task in active_tasks if task is not current_task)
         self._request_worker_cancellation(active_tasks)
         try:
             if active_tasks:
                 await asyncio.shield(asyncio.gather(*active_tasks, return_exceptions=True))
+            self._detached_turn_tasks.difference_update(active_tasks)
             for key, tasks in tuple(active_task_groups.items()):
                 for task in tuple(tasks):
                     if task.done():
@@ -1350,6 +1423,7 @@ class AgentLoop:
                 if delivery is not None:
                     delivery.clear()
                 for handoff in active_handoffs:
+                    handoff.lock_released.set()
                     handoff.resolve_handoff()
 
     async def _resolve_turn_targets(
@@ -1404,25 +1478,196 @@ class AgentLoop:
 
         ctx.events = EventSink(track_output, ctx.events.accepts)
 
+    def _adopt_detached_task(self, task: asyncio.Task[Any]) -> None:
+        self._detached_turn_tasks.add(task)
+
+        def _done(finished: asyncio.Task[Any]) -> None:
+            self._detached_turn_tasks.discard(finished)
+            if finished.cancelled():
+                return
+            exc = finished.exception()
+            if exc is not None:
+                logger.opt(exception=exc).error(
+                    "Detached foreground turn '{}' failed",
+                    finished.get_name(),
+                )
+
+        task.add_done_callback(_done)
+
+    async def detach_active_turn_to_background(
+        self,
+        session_key: str,
+    ) -> SubagentRecord | None:
+        active = self._foreground_turns.get(session_key)
+        if active is None:
+            return None
+        turn_task = active.turn_task
+        if turn_task is None or turn_task.done():
+            return None
+
+        if not active.run_ready.is_set() and not active.detached and not active.backgrounding:
+            ready_waiter = asyncio.create_task(active.run_ready.wait())
+            try:
+                await asyncio.wait(
+                    {ready_waiter, turn_task},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                if not ready_waiter.done():
+                    ready_waiter.cancel()
+                    await asyncio.gather(ready_waiter, return_exceptions=True)
+
+        detached_record: SubagentRecord | None = None
+        should_wait_lock_release = False
+        async with active.handoff_lock:
+            if active.detached:
+                detached_record = active.detached_record
+                should_wait_lock_release = True
+            elif (
+                active.committing_foreground
+                or active.backgrounding
+                or active.turn_task is None
+                or active.turn_task.done()
+            ):
+                return None
+            else:
+                ctx = active.ctx
+                if (
+                    not ctx.commit_session
+                    or ctx.ephemeral
+                    or not ctx.session.policy.persist
+                    or not self._is_public_session(ctx.session)
+                ):
+                    return None
+                parent_session = await self.sessions.state.read_replay(session_key) or ctx.session
+                if sustained_goal_active(parent_session.metadata):
+                    return None
+
+                async def _cancel_live_turn() -> None:
+                    target_task = active.turn_task
+                    if target_task is not None and not target_task.done():
+                        target_task.cancel()
+                        await asyncio.gather(target_task, return_exceptions=True)
+
+                child_session, record = await self.subagents.register_live_detached_turn(
+                    session_key,
+                    task=ctx.msg.content,
+                    origin_turn_id=active.turn_id,
+                    origin_message_id=ctx.msg.metadata.get("message_id"),
+                    parent_generation=parent_session.generation,
+                    workspace_scope=active.scope,
+                    session_policy=ctx.session.policy,
+                    turn_followups=active.turn_followups,
+                    cancel_live_turn=_cancel_live_turn,
+                    media=list(ctx.msg.media) or None,
+                )
+                task_id = record["task_id"]
+
+                if (
+                    "ask_user" not in active.turn_tools.disabled_names
+                    and not active.turn_tools.has("ask_user")
+                ):
+                    active.turn_tools.register(AskUserTool())
+                active.turn_followups.append({
+                    "role": "user",
+                    "content": (
+                        "[System notice: The user sent a new message in the main chat, so this turn is now "
+                        "continuing independently in the background. Finish the original request autonomously; "
+                        "your final plain-text response will be delivered directly under the user's original question. "
+                        "Never end with a clarifying question in plain text — if you are blocked on ambiguity, "
+                        "call `ask_user` alone with situation, background, assessment, and concrete options.]"
+                    ),
+                    HIDDEN_HISTORY_META: {
+                        "kind": "detached_to_background",
+                        "subagent_task_id": task_id,
+                    },
+                })
+
+                active.switchable_events.switch(NO_EVENTS)
+                await ctx.delivery.abort_stream()
+                await ctx.delivery.complete(None, publish_completion=not ctx.delivery.is_silent_route)
+                if not ctx.delivery.is_silent_route:
+                    await ctx.delivery.idle()
+
+                turn_persistence.clear_pending_user_turn(parent_session)
+                turn_persistence.clear_runtime_checkpoint(parent_session)
+                parent_session.provider_state = None
+                if not ctx.input_persisted_early and ctx.msg.content.strip():
+                    parent_session.add_message("user", ctx.msg.content)
+                parent_session.add_message(
+                    "assistant",
+                    (
+                        f"[Background task {task_id} is currently handling the user's request above and "
+                        "will deliver its answer directly in place. Do not re-answer that request unless "
+                        "the user explicitly asks you to modify, steer, or cancel it.]"
+                    ),
+                    subagent_task_id=task_id,
+                    origin_turn_id=active.turn_id,
+                    _in_flight_placeholder=True,
+                )
+                await self.sessions.state.finish_turn(parent_session)
+
+                ctx.msg.metadata[SUBAGENT_RUN_META] = task_id
+                ctx.msg.metadata.pop(WEBUI_SESSION_TOOLS_METADATA_KEY, None)
+                if ctx.request_context is not None:
+                    ctx.request_context.metadata[SUBAGENT_RUN_META] = task_id
+                    ctx.request_context.metadata.pop(WEBUI_SESSION_TOOLS_METADATA_KEY, None)
+                ctx.session = child_session
+                ctx.session_key = child_session.key
+
+                active.detached = True
+                active.detached_task_id = task_id
+                active.detached_child_key = child_session.key
+                active.detached_child_generation = child_session.generation
+                active.detached_record = record
+                if self._foreground_turns.get(session_key) is active:
+                    self._foreground_turns.pop(session_key, None)
+
+                active.detached_event.set()
+                detached_record = record
+                should_wait_lock_release = True
+
+        if should_wait_lock_release:
+            await active.lock_released.wait()
+            if detached_record is not None:
+                channel, sep, chat_id = session_key.partition(":")
+                if sep and channel == "websocket" and chat_id:
+                    await self.bus.publish_event(
+                        SessionUpdatedEvent(scope="subagents"),
+                        channel="websocket",
+                        chat_id=chat_id,
+                    )
+        return detached_record
+
     async def background_active_turn(
         self,
         session_key: str,
         turn_id: str | None = None,
     ) -> SubagentRecord:
         active = self._foreground_turns.get(session_key)
-        if active is None or active.backgrounding or active.turn_task is None or active.turn_task.done():
+        if active is None:
             raise SubagentControlError("no active foreground turn", status_code=409)
-        if turn_id is not None and turn_id not in {active.turn_id, active.internal_turn_id}:
-            raise SubagentControlError("no active foreground turn", status_code=409)
-        if not active.ctx.commit_session or active.ctx.ephemeral or not active.ctx.session.policy.persist:
-            raise SubagentControlError("temporary session cannot be moved to background", status_code=409)
-        if not self._is_public_session(active.ctx.session):
-            raise SubagentControlError("private session cannot be moved to background", status_code=409)
+        async with active.handoff_lock:
+            if (
+                active.detached
+                or active.backgrounding
+                or active.committing_foreground
+                or active.turn_task is None
+                or active.turn_task.done()
+            ):
+                raise SubagentControlError("no active foreground turn", status_code=409)
+            if turn_id is not None and turn_id not in {active.turn_id, active.internal_turn_id}:
+                raise SubagentControlError("no active foreground turn", status_code=409)
+            if not active.ctx.commit_session or active.ctx.ephemeral or not active.ctx.session.policy.persist:
+                raise SubagentControlError("temporary session cannot be moved to background", status_code=409)
+            if not self._is_public_session(active.ctx.session):
+                raise SubagentControlError("private session cannot be moved to background", status_code=409)
 
-        loop = asyncio.get_running_loop()
-        active.backgrounding = True
-        active.handoff_future = loop.create_future()
-        active.turn_task.cancel()
+            loop = asyncio.get_running_loop()
+            active.backgrounding = True
+            active.handoff_future = loop.create_future()
+            active.turn_task.cancel()
+        assert active.handoff_future is not None
         return await active.handoff_future
 
     async def _finalize_backgrounded_turn(
@@ -1540,6 +1785,9 @@ class AgentLoop:
             and not ephemeral
             and resolved_session.policy.persist
             and self._is_public_session(resolved_session)
+            and not (msg.channel == "websocket" and not is_webui_session_key(key))
+            and not sustained_goal_active(resolved_session.metadata)
+            and not explicit_goal_requested(msg.metadata)
             and not self.commands.is_dispatchable_command(command_text(msg))
         )
         if not eligible_foreground:
@@ -1555,6 +1803,15 @@ class AgentLoop:
                 await self._report_execution_failure(ctx, ctx.execution_failure)
             return response
 
+        switchable_events = _SwitchableEventSink(ctx.events)
+        ctx.events = switchable_events.as_sink()
+        turn_tools = _copy_tool_registry(self._session_tools(ctx.tools, resolved_session))
+        ctx.tools = turn_tools
+        turn_followups: list[dict[str, Any]] = []
+        if ctx.pending_queue is None or isinstance(ctx.pending_queue, SessionInbox):
+            ctx.pending_queue = asyncio.Queue()
+        ctx.turn_only_inbox = turn_followups
+
         raw_client_turn_id = msg.metadata.get(WEBUI_TURN_METADATA_KEY) or resolved_delivery.route.turn_id
         active_turn_id = (
             raw_client_turn_id
@@ -1567,14 +1824,39 @@ class AgentLoop:
             internal_turn_id=ctx.turn_id,
             msg=msg,
             ctx=ctx,
+            switchable_events=switchable_events,
+            turn_tools=turn_tools,
+            turn_followups=turn_followups,
         )
-        turn_task = asyncio.create_task(self._execute_turn(ctx, active_foreground=active_turn))
+        turn_task = asyncio.create_task(
+            self._run_foreground_turn(ctx, active_turn),
+            name=f"fg-turn:{key}:{active_turn_id}",
+        )
         active_turn.turn_task = turn_task
         self._foreground_turns[key] = active_turn
+        detached_waiter = asyncio.create_task(active_turn.detached_event.wait())
         try:
             try:
+                await asyncio.wait(
+                    {turn_task, detached_waiter},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if active_turn.detached:
+                    self._adopt_detached_task(turn_task)
+                    if _handoff_out is not None:
+                        _handoff_out.append(active_turn)
+                    else:
+                        active_turn.lock_released.set()
+                    return None
                 response = await turn_task
             except asyncio.CancelledError:
+                if active_turn.detached:
+                    self._adopt_detached_task(turn_task)
+                    if _handoff_out is not None:
+                        _handoff_out.append(active_turn)
+                    else:
+                        active_turn.lock_released.set()
+                    return None
                 if not turn_task.done():
                     turn_task.cancel()
                     await asyncio.gather(turn_task, return_exceptions=True)
@@ -1600,13 +1882,41 @@ class AgentLoop:
                 await self._report_execution_failure(ctx, "exception")
                 raise
         finally:
+            if not detached_waiter.done():
+                detached_waiter.cancel()
+                await asyncio.gather(detached_waiter, return_exceptions=True)
             if self._foreground_turns.get(key) is active_turn:
                 self._foreground_turns.pop(key, None)
+            if not active_turn.detached:
+                active_turn.lock_released.set()
             if active_turn.backgrounding and active_turn.handoff_record is None:
                 active_turn.resolve_handoff()
         if ctx.execution_failure:
             await self._report_execution_failure(ctx, ctx.execution_failure)
         return response
+
+    async def _run_foreground_turn(
+        self,
+        ctx: TurnContext,
+        active_turn: _ActiveForegroundTurn,
+    ) -> OutboundMessage | None:
+        try:
+            return await self._execute_turn(ctx, active_foreground=active_turn)
+        except asyncio.CancelledError as exc:
+            if active_turn.detached:
+                self.subagents.complete_turn(ctx.msg, error=exc)
+                return None
+            raise
+        except Exception as exc:
+            if active_turn.detached:
+                logger.opt(exception=self._should_log_content(ctx.session, ephemeral=ctx.ephemeral)).error(
+                    "Detached background turn {} failed for {}",
+                    active_turn.detached_task_id,
+                    active_turn.detached_child_key,
+                )
+                self.subagents.complete_turn(ctx.msg, error=exc)
+                return None
+            raise
 
     async def _report_execution_failure(self, ctx: TurnContext, reason: str) -> None:
         if self.execution_policy is None or ctx.ephemeral or not ctx.commit_session or not ctx.session.policy.persist:
@@ -1642,8 +1952,12 @@ class AgentLoop:
                 active_foreground.scope = scope
             with self.context.prompt_scope(scope.project_path):
                 await self._run_turn_stage(ctx, "build", partial(self._build_turn, scope=scope))
+                if active_foreground is not None:
+                    active_foreground.run_ready.set()
                 try:
-                    await self._run_turn_stage(ctx, "run", self._run_turn)
+                    await self._run_turn_stage(
+                        ctx, "run", partial(self._run_turn, active_foreground=active_foreground),
+                    )
                 except (ArchiveError, ContextWindowExceededError):
                     if ctx.commit_session and not ctx.ephemeral:
                         failed = await self.sessions.state.read(ctx.session_key)
@@ -1651,8 +1965,17 @@ class AgentLoop:
                             if restore_runtime_checkpoint(failed) or restore_pending_interruption(failed):
                                 await self.sessions.state.finish_turn(failed)
                     raise
-            await self._run_turn_stage(ctx, "save", self._persist_turn)
-            await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
+            if active_foreground is not None:
+                async with active_foreground.handoff_lock:
+                    if not active_foreground.detached:
+                        active_foreground.committing_foreground = True
+            await self._run_turn_stage(
+                ctx, "save", partial(self._persist_turn, active_foreground=active_foreground),
+            )
+            if active_foreground is not None and active_foreground.detached:
+                ctx.outbound = None
+            else:
+                await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
             self.subagents.complete_turn(
                 ctx.msg,
                 final_content=ctx.final_content,
@@ -1754,6 +2077,15 @@ class AgentLoop:
         await ctx.delivery.bind_session_generation(session.generation)
         ctx.ephemeral = ctx.ephemeral or not session.policy.persist
         ctx.tools = self._session_tools(ctx.tools, session)
+        subagent_run_id = msg.metadata.get(SUBAGENT_RUN_META)
+        if (
+            isinstance(subagent_run_id, str)
+            and bool(subagent_run_id)
+            and not msg.metadata.get(BACKGROUND_CHECK_META)
+            and not self.subagents.is_blocking_wait(subagent_run_id)
+            and not self._is_public_session(session)
+        ):
+            ctx.tools = with_ask_user_tool(ctx.tools)
 
         if ctx.kind is TurnKind.SYSTEM:
             logger.info("Processing system message from {}", msg.sender_id)
@@ -1900,7 +2232,12 @@ class AgentLoop:
             await self.sessions.state.prepare_input(session)
         ctx.transcript_input = self._build_transcript_input(ctx)
 
-    async def _run_turn(self, ctx: TurnContext) -> None:
+    async def _run_turn(
+        self,
+        ctx: TurnContext,
+        *,
+        active_foreground: _ActiveForegroundTurn | None = None,
+    ) -> None:
         runtime = ctx.require_runtime()
         ctx.run_started_at = time.time()
         await ctx.delivery.running(started_at=ctx.run_started_at)
@@ -1911,6 +2248,8 @@ class AgentLoop:
             streaming=ctx.streaming,
             session=ctx.session,
             pending_queue=ctx.pending_queue,
+            turn_only_inbox=ctx.turn_only_inbox,
+            active_foreground=active_foreground,
             ephemeral=ctx.ephemeral,
             run_extra_hooks_for_ephemeral=ctx.run_extra_hooks_for_ephemeral,
             hooks=ctx.hooks,
@@ -1925,6 +2264,7 @@ class AgentLoop:
         )
         ctx.final_content = result.final_content
         ctx.all_messages = result.messages
+        ctx.provider_state = result.provider_state
         ctx.summary_checkpoint = result.summary_checkpoint
         ctx.provider_compaction_applied = result.provider_compaction_applied
         if not ctx.ephemeral and result.usage is not None:
@@ -1938,7 +2278,16 @@ class AgentLoop:
         ctx.usage = result.usage
         ctx.delivery.record_usage(result.round_usages)
 
-    async def _persist_turn(self, ctx: TurnContext) -> None:
+    async def _persist_turn(
+        self,
+        ctx: TurnContext,
+        *,
+        active_foreground: _ActiveForegroundTurn | None = None,
+    ) -> None:
+        if active_foreground is not None and active_foreground.detached:
+            await self._persist_detached_turn(ctx, active_foreground)
+            return
+
         session = ctx.session
 
         latency_started_at = (
@@ -1992,6 +2341,54 @@ class AgentLoop:
                 turn_id=ctx.turn_id,
                 attributes=ctx.attributes,
             )
+
+    async def _persist_detached_turn(
+        self,
+        ctx: TurnContext,
+        active_foreground: _ActiveForegroundTurn,
+    ) -> None:
+        child_key = active_foreground.detached_child_key
+        if not child_key:
+            return
+        child_session = await self.sessions.state.read_replay(child_key)
+        if child_session is None or (
+            active_foreground.detached_child_generation is not None
+            and child_session.generation != active_foreground.detached_child_generation
+        ):
+            return
+        ctx.session = child_session
+        ctx.session_key = child_session.key
+        ctx.turn_latency_ms = max(0, int((time.time() - ctx.turn_wall_started_at) * 1000))
+        assert ctx.transcript_input is not None
+        ctx.save_skip = ctx.transcript_input.message_count
+        if ctx.usage is not None and not ctx.ephemeral:
+            usage = (
+                dataclasses.replace(ctx.usage, context_tokens=None)
+                if ctx.provider_compaction_applied and ctx.summary_checkpoint is not None
+                else ctx.usage
+            )
+            child_session.metadata["_last_usage"] = usage.to_dict()
+        if not ctx.ephemeral:
+            turn_continuation.record_iteration_limit(child_session.metadata, ctx.stop_reason)
+        await shield_and_drain(asyncio.to_thread(
+            self._save_turn, child_session, ctx.all_messages, ctx.save_skip,
+            turn_latency_ms=ctx.turn_latency_ms,
+            summary_checkpoint=None,
+            input_persisted_early=True,
+            store_images=ctx.commit_session,
+        ))
+        child_session.provider_state = (
+            None
+            if (not ctx.ephemeral and ctx.provider_compaction_applied and ctx.summary_checkpoint is not None)
+            else ctx.provider_state
+        )
+        turn_persistence.clear_pending_user_turn(child_session)
+        turn_persistence.clear_runtime_checkpoint(child_session)
+        if ctx.commit_session:
+            try:
+                await self.sessions.state.finish_turn(child_session)
+            except SessionConflictError:
+                logger.debug("Detached child session {} changed before persist", child_key)
 
     async def _prepare_outbound(self, ctx: TurnContext) -> None:
         failure = ctx.delivery.record_stop_reason(
@@ -2139,13 +2536,21 @@ class AgentLoop:
         session: Session | None,
         events: EventSink,
         streaming: bool,
+        active_foreground: _ActiveForegroundTurn | None = None,
     ) -> None:
-        if session is not None and run_ctx.retain_session_state:
+        if session is not None and run_ctx.retain_session_state and not (
+            active_foreground is not None and active_foreground.detached
+        ):
             session.provider_state = result.provider_state
         if result.stop_reason == "max_iterations":
             logger.warning("Max iterations ({}) reached", run_ctx.settings.max_tool_iterations)
         if result.stop_reason == "max_iterations" or result.pending_stream_content is not None:
-            if events.publish is not None and streaming and not result.reply_delivered:
+            if (
+                events.publish is not None
+                and streaming
+                and not result.reply_delivered
+                and not (active_foreground is not None and active_foreground.detached)
+            ):
                 stream_content = (
                     result.pending_stream_content
                     if result.pending_stream_content is not None
@@ -2170,6 +2575,8 @@ class AgentLoop:
         runtime: LLMRuntime,
         session: Session | None = None,
         pending_queue: asyncio.Queue[InboundMessage] | None = None,
+        turn_only_inbox: list[dict[str, Any]] | None = None,
+        active_foreground: _ActiveForegroundTurn | None = None,
         ephemeral: bool = False,
         run_extra_hooks_for_ephemeral: bool = False,
         hooks: list[AgentHook] | None = None,
@@ -2235,7 +2642,11 @@ class AgentLoop:
                     session=session, tools=run_ctx.effective_tools,
                 ),
                 consume=execution_scope.consume_inputs if execution_scope is not None else None,
-                turn_only=self.subagents.task_inbox(request_ctx),
+                turn_only=(
+                    turn_only_inbox
+                    if turn_only_inbox is not None
+                    else self.subagents.task_inbox(request_ctx)
+                ),
             ) if pending_queue is not None else None
             hook = build_agent_turn_hook(AgentTurnHookSpec(
                 events=events,
@@ -2287,14 +2698,16 @@ class AgentLoop:
                         initial_message_count=transcript_input.message_count,
                         input_persisted_early=input_persisted_early,
                         history_positions=history_positions,
+                        active_foreground=active_foreground,
                     ) if session is not None and run_ctx.retain_session_state else None
                 ),
                 consolidate_history=partial(
-                    self.consolidator.summarize_history,
+                    self._consolidate_turn_history,
                     runtime=runtime,
                     session_key=consolidation_session_key,
                     tools=tool_definitions,
                     saved_session=session if run_ctx.retain_session_state else None,
+                    active_foreground=active_foreground,
                 ),
                 consolidate_provider_compaction=partial(
                     self.consolidator.summarize_provider_compaction,
@@ -2320,8 +2733,38 @@ class AgentLoop:
             ))
         await self._finalize_run_result(
             result, run_ctx, session=session, events=events, streaming=streaming,
+            active_foreground=active_foreground,
         )
         return result
+
+    async def _consolidate_turn_history(
+        self,
+        *args: Any,
+        runtime: LLMRuntime,
+        session_key: str,
+        tools: list[dict[str, Any]],
+        saved_session: Session | None,
+        active_foreground: _ActiveForegroundTurn | None,
+        **kwargs: Any,
+    ) -> Any:
+        effective_session = (
+            None
+            if active_foreground is not None and active_foreground.detached
+            else saved_session
+        )
+        effective_key = (
+            active_foreground.detached_child_key or session_key
+            if active_foreground is not None and active_foreground.detached
+            else session_key
+        )
+        return await self.consolidator.summarize_history(
+            *args,
+            runtime=runtime,
+            session_key=effective_key,
+            tools=tools,
+            saved_session=effective_session,
+            **kwargs,
+        )
 
     def _build_transcript_input(self, ctx: TurnContext) -> TranscriptInput:
         is_internal_continuation = turn_continuation.internal_continuation_inbound(ctx.msg.metadata)
@@ -2594,14 +3037,20 @@ class AgentLoop:
     async def _checkpoint_turn(
         self, session: Session, payload: AgentCheckpoint, *,
         initial_message_count: int, input_persisted_early: bool, history_positions: list[int],
+        active_foreground: _ActiveForegroundTurn | None = None,
     ) -> None:
         summary = payload.get("summary_checkpoint")
         historical = turn_persistence.is_historical_summary(summary, initial_message_count)
         has_provider_state = "provider_state" in payload
+        target_session = (
+            active_foreground.ctx.session
+            if active_foreground is not None and active_foreground.detached
+            else session
+        )
         public_payload = await shield_and_drain(asyncio.to_thread(
             turn_persistence.build_runtime_checkpoint_payload,
-            session.key,
-            session.policy,
+            target_session.key,
+            target_session.policy,
             payload,
             preceding_messages=payload["preceding_messages"],
             initial_message_count=initial_message_count,
@@ -2611,6 +3060,38 @@ class AgentLoop:
             has_provider_state=has_provider_state,
             now_fn=datetime.now,
         ))
+        if active_foreground is not None:
+            async with active_foreground.handoff_lock:
+                if active_foreground.detached:
+                    child_target = active_foreground.ctx.session
+                    if has_provider_state:
+                        child_target.provider_state = payload["provider_state"]
+                    try:
+                        await self._set_runtime_checkpoint(child_target, public_payload)
+                    except SessionConflictError:
+                        logger.debug("Skipping stale checkpoint on detached child {}", child_target.key)
+                    return
+                previous_state = session.provider_state
+                if has_provider_state:
+                    session.provider_state = payload["provider_state"]
+                try:
+                    if summary and historical:
+                        insert_at = await asyncio.to_thread(session.commit_history_summary, summary, history_positions)
+                        session.metadata[RUNTIME_CHECKPOINT_KEY] = public_payload
+                        await self.sessions.state.prepare_input(session)
+                        for i, position in enumerate(history_positions):
+                            if position >= insert_at:
+                                history_positions[i] += 1
+                    else:
+                        await self._set_runtime_checkpoint(session, public_payload)
+                except BaseException:
+                    session.provider_state = previous_state
+                    raise
+                active_foreground.latest_checkpoint = public_payload
+            if summary and self._is_public_session(session):
+                await self.consolidator.append_summary(session, summary.summary)
+            return
+
         previous_state = session.provider_state
         if has_provider_state:
             session.provider_state = payload["provider_state"]

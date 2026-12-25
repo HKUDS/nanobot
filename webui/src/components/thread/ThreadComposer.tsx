@@ -119,6 +119,7 @@ interface ThreadComposerProps {
   expandable?: boolean;
   narrow?: boolean;
   isStreaming?: boolean;
+  nonBlockingSend?: boolean;
   activeTurnId?: string | null;
   completedTurnIds?: readonly string[];
   modelLabel?: string | null;
@@ -237,6 +238,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   expandable = true,
   narrow = false,
   isStreaming = false,
+  nonBlockingSend = false,
   activeTurnId = null,
   completedTurnIds,
   modelLabel = null,
@@ -527,7 +529,8 @@ export const ThreadComposer = memo(function ThreadComposer({
   const showBackgroundTurnButton = !onCancelSend && isStreaming && Boolean(onBackgroundTurn);
   const backgroundTurnDisabled = interactionDisabled || stopPending || backgroundTurnPending || connectionOffline;
   const canQueueGuidance =
-    isStreaming
+    !nonBlockingSend
+    && isStreaming
     && !isUserShell
     && !sendDisabled
     && !modelNeedsSetup
@@ -1025,7 +1028,7 @@ export const ThreadComposer = memo(function ThreadComposer({
       if (draftKey && draftStore && draftStore.get(draftKey) !== submittedDraft) return;
       if (!preservesQuoteOnSlash && draftKey) draftStore?.discard(draftKey);
       if (hasTouchPrimaryPointer) textareaRef.current?.blur();
-      if ((!isStreaming && !isUserShell) || finalizeActiveTurn) clearQueuedPrompt();
+      if ((!isStreaming && !isUserShell) || finalizeActiveTurn || nonBlockingSend) clearQueuedPrompt();
       if (!preservesQuoteOnSlash) clear();
       clearComposerText(!hasTouchPrimaryPointer);
       if (!preservesQuoteOnSlash) onQuotedContextChange?.(null);
@@ -1041,7 +1044,7 @@ export const ThreadComposer = memo(function ThreadComposer({
             ...(finalizeActiveTurn ? { finalizeActiveTurn } : {}),
             ...(isPlainNamedLocalTrigger ? { createLocalTrigger: true } : {}),
           }
-        : isStreaming ? { ...options, continueActiveTurn: true } : options,
+        : (isStreaming && !nonBlockingSend) ? { ...options, continueActiveTurn: true } : options,
     );
     if (result instanceof Promise) {
       setSendPending(true);
@@ -1078,6 +1081,7 @@ export const ThreadComposer = memo(function ThreadComposer({
     isStreaming,
     isUserShell,
     maxTextBytes,
+    nonBlockingSend,
     offlineBlocked,
     pathInspection,
     promptModelSetup,

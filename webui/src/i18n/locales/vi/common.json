@@ -2044,7 +2044,20 @@
         "submit": "Gửi phản hồi",
         "clarificationOnly": "Chỉ làm rõ tác vụ này, không cấp quyền cho thao tác khác.",
         "answerFailed": "Không thể gửi phản hồi của bạn.",
-        "alreadyAnswered": "Câu hỏi này đã được xử lý."
+        "alreadyAnswered": "Câu hỏi này đã được xử lý.",
+        "situationLabel": "Điểm đang vướng",
+        "backgroundLabel": "Mục tiêu ban đầu",
+        "assessmentLabel": "Cần quyết định",
+        "recommendedBadge": "Đề xuất"
+      },
+      "inline": {
+        "running": "Đang xử lý…",
+        "waitingDecision": "Cần bạn quyết định",
+        "viewSteps": "Xem các bước",
+        "answerNow": "Quyết định ngay",
+        "cancelled": "Đã hủy",
+        "failed": "Không thể hoàn thành yêu cầu này",
+        "jumpToQuestion": "Đi đến câu hỏi"
       }
     },
     "responseStopped": "Đã dừng phản hồi",

@@ -5,7 +5,7 @@ import type { SessionHandle } from "../../../../packages/client-core/sessions";
 
 type Role = "user" | "assistant" | "tool" | "system";
 
-type MessageKind = "message" | "trace" | "compaction" | "turn_stopped";
+type MessageKind = "message" | "trace" | "compaction" | "turn_stopped" | "inline_subagent";
 
 export interface UIContextCompaction extends ContextCompaction {
   contextSnapshot?: ContextSnapshot;
@@ -85,6 +85,7 @@ export interface UIMessage {
   renderAs?: "text";
   sideChannel?: true;
   backgroundHandoffTaskId?: string;
+  inlineSubagentTaskId?: string;
   responseSources?: ResponseSource[];
   inputId?: string;
   responseInputIds?: string[];

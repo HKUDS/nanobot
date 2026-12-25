@@ -2044,7 +2044,20 @@
         "submit": "Envoyer la réponse",
         "clarificationOnly": "Précise uniquement cette tâche ; n’autorise aucune action.",
         "answerFailed": "Impossible d’envoyer votre réponse.",
-        "alreadyAnswered": "Cette question a déjà été traitée."
+        "alreadyAnswered": "Cette question a déjà été traitée.",
+        "situationLabel": "Point bloquant",
+        "backgroundLabel": "Objectif initial",
+        "assessmentLabel": "Décision requise",
+        "recommendedBadge": "Recommandé"
+      },
+      "inline": {
+        "running": "En cours de traitement…",
+        "waitingDecision": "Votre décision est attendue",
+        "viewSteps": "Voir les étapes",
+        "answerNow": "Décider maintenant",
+        "cancelled": "Annulé",
+        "failed": "Impossible de terminer cette demande",
+        "jumpToQuestion": "Aller à la question"
       }
     },
     "responseStopped": "Réponse arrêtée",
