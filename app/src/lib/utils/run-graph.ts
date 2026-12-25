@@ -47,6 +47,10 @@ export interface GraphTask {
    */
   from: number
   to?: number
+  /**
+   * It goes on in what comes after this part of the graph.
+   */
+  onward?: boolean
 }
 
 export interface RunGraph {
@@ -135,27 +139,38 @@ function graphTask(
 }
 
 /**
+ * Whether a step sent someone off, and did not call one back.
+ */
+function sendsOff(step: Step): boolean {
+  return (
+    step.type === 'tool' &&
+    toolKind(step.name) === 'delegate' &&
+    step.args.action !== 'cancel' &&
+    step.state !== 'failed'
+  )
+}
+
+/**
  * The steps they were sent off in, one for each. If they do not match it is
- * whatever the agent did at that time.
+ * the last one before that did so, or whatever the agent did at that time.
  */
 function originsOf(
   tasks: readonly ObservedSubagentTask[],
   steps: readonly Step[],
 ): number[] {
   const senders = steps.flatMap((step, index) =>
-    step.type === 'tool' &&
-    toolKind(step.name) === 'delegate' &&
-    step.state !== 'failed'
-      ? [index]
-      : [],
+    sendsOff(step) ? [index] : [],
   )
   if (senders.length === tasks.length) return senders
-  return tasks.map(({ created_at: at }) =>
-    Math.max(
+  return tasks.map(({ created_at: at }) => {
+    const before = steps.findLastIndex(
+      ({ startedAt }) => startedAt <= at * 1000,
+    )
+    return Math.max(
       0,
-      steps.findLastIndex(({ startedAt }) => startedAt <= at * 1000),
-    ),
-  )
+      senders.findLast((index) => index <= before) ?? before,
+    )
+  })
 }
 
 /**
@@ -198,6 +213,33 @@ export function runGraph(
 }
 
 /**
+ * Some of the steps, with everyone who was at work during them. Who came
+ * from before them is there at the start, and who stays longer goes on past
+ * the end.
+ */
+export function partOf(
+  graph: RunGraph,
+  start: number,
+  count: number,
+): RunGraph {
+  const end = start + count
+  const more = end < graph.steps.length
+  return {
+    ...graph,
+    steps: graph.steps.slice(start, end),
+    tasks: graph.tasks
+      .filter(({ from, to = Infinity }) => from < end && to >= start)
+      .map((task) => {
+        const { to = Infinity } = task
+        const from = Math.max(-1, task.from - start)
+        if (to < end) return { ...task, from, to: to - start }
+        const onward = { live: false, onward: true }
+        return { ...task, from, to: undefined, ...(more && onward) }
+      }),
+  }
+}
+
+/**
  * What of the graph is drawn next to one step in the list.
  */
 export interface Row {
@@ -212,21 +254,13 @@ export interface Row {
   joining: readonly GraphTask[]
 }
 
-export function rowAt(
-  { steps, tasks }: RunGraph,
-  index: number,
-  /**
-   * Steps that something to read comes before. The line does not run past
-   * that, and begins anew below it.
-   */
-  breaks: ReadonlySet<number> = new Set(),
-): Row {
+export function rowAt({ steps, tasks }: RunGraph, index: number): Row {
   const { length } = steps
   const joinsAt = ({ to = length }: GraphTask) => to
   return {
     step: steps[index],
-    first: index === 0 || breaks.has(index),
-    last: index >= length - 1 || breaks.has(index + 1),
+    first: index === 0,
+    last: index >= length - 1,
     leaving: tasks.filter(({ from }) => from === index),
     passing: tasks.filter(
       (task) => task.from < index && joinsAt(task) > index,
@@ -236,21 +270,8 @@ export function rowAt(
 }
 
 /**
- * What runs on between two steps, beside something said there.
- */
-export function rowBefore(graph: RunGraph, index: number): Row {
-  const row = rowAt(graph, index)
-  return {
-    ...row,
-    passing: [...row.passing, ...row.joining],
-    leaving: [],
-    joining: [],
-  }
-}
-
-/**
  * Some of it is not over where the steps end.
  */
 export function hasTail({ tasks }: RunGraph): boolean {
-  return tasks.some(({ to }) => to === undefined)
+  return tasks.some(({ to, onward }) => to === undefined && !onward)
 }

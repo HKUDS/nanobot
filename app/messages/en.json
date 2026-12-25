@@ -937,7 +937,6 @@
   "turn_compacted": "Earlier messages were summarised",
   "turn_compacting": "Summarising earlier messages",
   "turn_copy": "Copy answer",
-  "turn_done": "Done",
   "turn_failed": "Stopped by an error",
   "turn_fallback": "fallback model",
   "turn_files": [

@@ -919,7 +919,6 @@
   "turn_compacted": "이전 메시지를 요약했습니다",
   "turn_compacting": "이전 메시지 요약 중",
   "turn_copy": "답변 복사",
-  "turn_done": "완료",
   "turn_failed": "오류로 중단됨",
   "turn_fallback": "대체 모델",
   "turn_files": "파일 {count}개 변경",

@@ -16,9 +16,9 @@ import type {
   ToolStep,
   TurnFailure,
   Waiting,
+  Work,
 } from '#lib/types/thread.js'
 import { isRecord, isString, update } from '#lib/utils/guard.js'
-import { isRemark } from '#lib/utils/remark.js'
 
 export type ThreadEvent = InboundEvent & {
   projection_id?: string
@@ -112,6 +112,23 @@ function pathOf(edit: UIFileEdit): string {
   return edit.absolute_path ?? edit.path
 }
 
+/**
+ * What was changed, file by file.
+ */
+export function filesOf(
+  steps: readonly Step[],
+): ReadonlyMap<string, readonly UIFileEdit[]> {
+  const files = new Map<string, UIFileEdit[]>()
+  for (const step of steps) {
+    const edits = step.type === 'tool' ? step.edits : []
+    for (const edit of edits) {
+      const path = pathOf(edit)
+      files.set(path, [...(files.get(path) ?? []), edit])
+    }
+  }
+  return files
+}
+
 function isOpenAnswer(block: Block | undefined): block is Answer {
   return block?.type === 'answer' && block.live
 }
@@ -148,6 +165,11 @@ export class Turn {
   fallback = $state(false)
   ms = $state(0)
   startedAt = $state(0)
+
+  /**
+   * It said something, and goes on to work.
+   */
+  resuming = $state(false)
 
   /**
    * How far the turn has been told. Anything up to here is a repeat.
@@ -200,29 +222,30 @@ export class Turn {
 
   /**
    * The answer the turn came to. Until it ends, any text may turn out to be
-   * a remark on the way. A step or two may still follow it, such as to note
+   * said on the way. A step or two may still follow it, such as to note
    * something down.
    */
   readonly answer = $derived.by(() =>
-    this.ended
-      ? this.blocks.findLast((block) => block.type === 'answer')
-      : undefined,
+    this.ended ? this.lastAnswer : undefined,
   )
 
   /**
-   * All there is to read: the answer, and whatever was written before it
-   * that is more than a remark. None of it is ever put away with the
-   * steps.
+   * All there is to read.
    */
-  readonly body = $derived.by(() => {
-    const last = this.ended ? this.answer : this.blocks.at(-1)
-    return this.blocks
-      .filter((block) => block.type === 'answer')
-      .filter(
-        (block) =>
-          block === last || block.aside === true || !isRemark(block.text),
-      )
-  })
+  readonly body = $derived(
+    this.blocks.filter((block) => block.type === 'answer'),
+  )
+
+  /**
+   * It is saying something, or has just done so and may be done.
+   */
+  readonly writing = $derived(
+    this.blocks.at(-1)?.type === 'answer' && !this.resuming,
+  )
+
+  readonly latestWork = $derived(
+    this.blocks.findLast((block) => block.type === 'work'),
+  )
 
   readonly steps = $derived(
     this.blocks.flatMap((block) =>
@@ -244,17 +267,7 @@ export class Turn {
     return last.steps.findLast((step) => step.state === 'running')
   })
 
-  readonly edits = $derived.by(() => {
-    const files = new Map<string, UIFileEdit[]>()
-    for (const step of this.steps) {
-      const edits = step.type === 'tool' ? step.edits : []
-      for (const edit of edits) {
-        const path = pathOf(edit)
-        files.set(path, [...(files.get(path) ?? []), edit])
-      }
-    }
-    return files
-  })
+  readonly edits = $derived(filesOf(this.steps))
 
   /**
    * Its message has not left this computer, so nobody works on it.
@@ -266,6 +279,12 @@ export class Turn {
         (block) => block.type === 'input' && block.delivery === 'sending',
       )
     )
+  }
+
+  workOf(stepId: string): Work | undefined {
+    return this.blocks
+      .filter((block) => block.type === 'work')
+      .find(({ steps }) => steps.some(({ id }) => id === stepId))
   }
 
   beginAfter(before: Turn | undefined) {
@@ -289,6 +308,7 @@ export class Turn {
   }
 
   add(block: Block) {
+    this.resuming = false
     this.blocks = [...this.blocks, block]
   }
 
@@ -450,6 +470,7 @@ export class Turn {
       this.#rewrite(this.#answerFor(event).id, event, event.text)
     }
     if (event.resuming && event.merge_next) return
+    this.resuming = event.resuming ?? false
     this.blocks = this.blocks.map((block) =>
       block.type === 'answer' ? { ...block, live: false } : block,
     )
@@ -460,12 +481,8 @@ export class Turn {
    * on now, or begin some after an answer.
    */
   #step<T extends Step>(step: T, change?: (old: T) => T) {
-    const owner = this.blocks.find(
-      (block) =>
-        block.type === 'work' &&
-        block.steps.some(({ id }) => id === step.id),
-    )
-    if (owner?.type === 'work') {
+    const owner = this.workOf(step.id)
+    if (owner) {
       const steps = owner.steps.map((old) =>
         old.id === step.id && change ? change(old as T) : old,
       )

@@ -10,16 +10,12 @@
   interface Props {
     answer: Answer
     /**
-     * Said on the way, before the answer proper.
-     */
-    passing?: boolean
-    /**
      * Printed by a machine, line by line.
      */
     code?: boolean
   }
 
-  let { answer, passing = false, code = false }: Props = $props()
+  let { answer, code = false }: Props = $props()
 
   const room = getRoom()
 
@@ -30,7 +26,7 @@
   }
 </script>
 
-<div class="answer" data-aside={answer.aside || passing || undefined}>
+<div class="answer" data-aside={answer.aside || undefined}>
   {#if answer.source}
     <p class="source">
       {m.answer_from({ name: answer.source.label ?? m.nav_automations() })}
@@ -64,7 +60,6 @@
   @layer components {
     .answer {
       padding-block: 0.375rem 0.625rem;
-      transition: color 300ms linear;
 
       &[data-aside] {
         color: var(--ink-2);

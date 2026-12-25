@@ -186,9 +186,9 @@
       node.parentElement?.closest<HTMLElement>(`[data-${name}]`)?.dataset[
         name
       ]
-    const [turn, step] = [around('turn'), around('step')]
-    if (turn && node.parentElement?.closest('[inert]')) {
-      room().turnsOpen.set(turn, true)
+    const [work, step] = [around('work'), around('step')]
+    if (work && node.parentElement?.closest('[inert]')) {
+      room().worksOpen.set(work, true)
       await tick()
     }
     if (!step) return undefined

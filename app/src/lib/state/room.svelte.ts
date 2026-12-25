@@ -55,10 +55,10 @@ export class Room {
    */
   reading = $state<string>()
   /**
-   * Which turns and which steps the user opened or closed. The others see
-   * to themselves.
+   * Which work and which steps the user opened or closed. The others see to
+   * themselves.
    */
-  readonly turnsOpen = new SvelteMap<string, boolean>()
+  readonly worksOpen = new SvelteMap<string, boolean>()
   readonly stepsOpen = new SvelteMap<string, boolean>()
   /**
    * How often something was quoted here. Whoever sees it change can let the
@@ -158,7 +158,10 @@ export class Room {
    * Opens a step, and whatever it is folded away in, and goes there.
    */
   goToStep(turnId: string, id: string) {
-    this.turnsOpen.set(turnId, true)
+    const work = this.thread.turns
+      .find((turn) => turn.id === turnId)
+      ?.workOf(id)
+    if (work) this.worksOpen.set(work.id, true)
     this.stepsOpen.set(id, true)
     this.place = { type: 'step', id }
   }

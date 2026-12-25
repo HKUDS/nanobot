@@ -65,12 +65,15 @@
   }
 
   function pathOf(task: GraphTask): string {
-    const from = atOf(task.from)
+    const from = Math.max(0, atOf(task.from))
     const to = task.to === undefined ? end + tail : atOf(task.to)
     const y = depthOf(task)
     const bend = Math.min(GAP.most * 0.7, (to - from) / 2)
-    const down = `M${from} ${LINE}C${from + bend / 2} ${LINE} ${from + bend / 2} ${y} ${from + bend} ${y}`
-    if (task.live) return `${down}H${to}`
+    const down =
+      task.from < 0
+        ? `M0 ${y}`
+        : `M${from} ${LINE}C${from + bend / 2} ${LINE} ${from + bend / 2} ${y} ${from + bend} ${y}`
+    if (task.live || task.onward) return `${down}H${to}`
     return `${down}H${to - bend}C${to - bend / 2} ${y} ${to - bend / 2} ${LINE} ${to} ${LINE}`
   }
 

@@ -5,6 +5,7 @@
   import { m } from '#lib/paraglide/messages.js'
   import { tenths } from '#lib/state/clock.svelte.js'
   import type { Turn } from '#lib/state/turn.svelte.js'
+  import type { Step } from '#lib/types/thread.js'
   import { formatDuration } from '#lib/utils/duration.js'
   import { spread } from '#lib/utils/motion.js'
   import type {
@@ -12,54 +13,81 @@
     GraphTask,
     RunGraph,
   } from '#lib/utils/run-graph.js'
-  import { summarise } from '#lib/utils/turn-summary.js'
+  import { sayDone, sayLive, timeOf } from '#lib/utils/turn-summary.js'
 
   import RunGraphView from './run-graph.svelte'
 
-  interface Pointed {
-    id: string
-    ms: number
-    text: string
-  }
-
   interface Props {
     turn: Turn
+    steps: readonly Step[]
+    /**
+     * The agent is at it now.
+     */
+    live: boolean
+    /**
+     * Nothing came before it in the turn.
+     */
+    first: boolean
     open: boolean
     graph: RunGraph
     /**
-     * What is looked at in the graph, said here for as long as it is.
+     * What is looked at, in the graph or in the list.
      */
-    pointed?: Pointed
+    pointed?: string
     onToggle: () => void
     onPoint: (id: string | undefined) => void
     onOpen: (mark: GraphStep | GraphTask) => void
   }
 
-  let { turn, open, graph, pointed, onToggle, onPoint, onOpen }: Props =
-    $props()
+  let {
+    turn,
+    steps,
+    live,
+    first,
+    open,
+    graph,
+    pointed,
+    onToggle,
+    onPoint,
+    onOpen,
+  }: Props = $props()
 
   /**
    * Fewer say nothing by their shape.
    */
   const FEWEST = 2
 
-  const live = $derived(!turn.ended)
   const now = $derived(live ? tenths.now : 0)
-  const whole = $derived(live ? Math.max(0, now - turn.startedAt) : turn.ms)
-  const ms = $derived(pointed?.ms ?? whole)
-  const summary = $derived(pointed?.text ?? summarise(turn, now))
+  /**
+   * The turn came to an end right here.
+   */
+  const outcome = $derived(
+    turn.blocks.at(-1)?.type === 'work' && turn.latestWork?.steps === steps
+      ? turn.outcome
+      : undefined,
+  )
+  const ms = $derived(
+    timeOf(steps, live ? now : undefined, first ? turn.startedAt : 0),
+  )
+  const summary = $derived(
+    live ? sayLive(turn, steps, now) : sayDone(steps, outcome),
+  )
+  /**
+   * A number that goes up is no reason to say it all again.
+   */
+  const kind = $derived(live ? summary.replaceAll(/\d+/gu, '') : '')
   const count = $derived(graph.steps.length + graph.tasks.length)
 </script>
 
 <!--
-  One quiet line for the work behind an answer: how long, and what it was
-  or is. Press it for every step.
+  One quiet line for some of the work: how long, and how much of it. Press
+  it for every step.
 -->
 <button
   type="button"
   class="bar ui-margin"
   aria-expanded={open}
-  data-failed={turn.outcome === 'failed' || undefined}
+  data-failed={outcome === 'failed' || undefined}
   onclick={onToggle}
 >
   <span class="ui-fact" data-live={live || undefined}>
@@ -67,8 +95,8 @@
   </span>
   <span class="line">
     {#if live}<Stripes size={12} class="working" />{/if}
-    {#key live || pointed ? summary : ''}
-      <span class="summary" data-moving={live || pointed ? '' : undefined}>
+    {#key kind}
+      <span class="summary" data-moving={live || undefined}>
         {summary}
       </span>
     {/key}
@@ -80,8 +108,8 @@
         <RunGraphView
           {graph}
           {live}
-          stopped={turn.outcome === 'cancelled'}
-          pointed={pointed?.id}
+          stopped={outcome === 'cancelled'}
+          {pointed}
           {onPoint}
           {onOpen}
         />
@@ -123,6 +151,7 @@
     .summary {
       min-width: 0;
       overflow: hidden;
+      font-variant-numeric: tabular-nums;
       text-overflow: ellipsis;
       white-space: nowrap;
 

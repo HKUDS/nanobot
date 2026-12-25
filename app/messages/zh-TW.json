@@ -919,7 +919,6 @@
   "turn_compacted": "已壓縮上下文",
   "turn_compacting": "正在壓縮上下文",
   "turn_copy": "複製回答",
-  "turn_done": "已完成",
   "turn_failed": "因錯誤停止",
   "turn_fallback": "備用模型",
   "turn_files": "變更 {count} 個檔案",

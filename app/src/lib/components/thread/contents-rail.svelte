@@ -265,16 +265,26 @@
     }
 
     .sheet {
+      /* Well clear of the longest tick. */
+      --away: 3.25rem;
       position: absolute;
-      inset-inline-start: 2.5rem;
+      inset-inline-start: var(--away);
       display: flex;
       flex-direction: column;
-      width: min(21rem, calc(100cqi - 3rem));
+      width: min(21rem, calc(100cqi - var(--away) - 0.5rem));
       max-height: min(28rem, calc(100% - 2 * var(--dock)));
       padding: 0.25rem;
 
       @container pane (width < 40rem) {
-        inset-inline-start: 1.5rem;
+        --away: 2rem;
+      }
+
+      /* The way there from the ticks belongs to it. */
+      &::before {
+        position: absolute;
+        inset: 0 100% 0 auto;
+        width: 0.75rem;
+        content: '';
       }
     }
 

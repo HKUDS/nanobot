@@ -919,7 +919,6 @@
   "turn_compacted": "以前のメッセージを要約しました",
   "turn_compacting": "以前のメッセージを要約中",
   "turn_copy": "回答をコピー",
-  "turn_done": "完了",
   "turn_failed": "エラーで停止",
   "turn_fallback": "予備のモデル",
   "turn_files": "{count} 件のファイルを変更",

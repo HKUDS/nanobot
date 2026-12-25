@@ -42,6 +42,12 @@
     return sight?.type === 'task' ? titleOf(sight.taskId) : undefined
   })
 
+  /**
+   * Two subagents may go by the same name, so that does not tell them
+   * apart.
+   */
+  const taskId = $derived(sight?.type === 'task' ? sight.taskId : undefined)
+
   function titleOf(taskId: string): string {
     const { tasks } = room().crew
     const task = tasks.find((item) => item.task_id === taskId)
@@ -100,7 +106,7 @@
       <X size={16} aria-hidden="true" />
     </Button>
   </header>
-  <Swap of={detail ?? sight?.type} fill>
+  <Swap of={taskId ?? detail ?? sight?.type} fill>
     <div class="view" role="group" aria-label={detail}>
       {#if sight?.type === 'files'}
         <FilesView turnId={sight.turnId} />

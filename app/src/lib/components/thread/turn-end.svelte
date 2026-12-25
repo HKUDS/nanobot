@@ -13,9 +13,11 @@
   import type { Turn } from '#lib/state/turn.svelte.js'
   import type { UIFileEdit } from '#lib/types/messages.js'
   import { attempt } from '#lib/utils/attempt.js'
+  import { formatDuration } from '#lib/utils/duration.js'
   import { failureNote, failureTitle } from '#lib/utils/failure.js'
   import { topicLink } from '#lib/utils/links.js'
   import { tokens } from '#lib/utils/number.js'
+  import { sayOutcome } from '#lib/utils/turn-summary.js'
 
   interface Props {
     turn: Turn
@@ -35,6 +37,14 @@
     })),
   )
   /**
+   * Where the steps come last, they say it.
+   */
+  const outcome = $derived(
+    turn.failure || turn.blocks.at(-1)?.type === 'work'
+      ? ''
+      : sayOutcome(turn.outcome),
+  )
+  /**
    * The largest change of all. The others are drawn next to it.
    */
   const most = $derived(
@@ -46,6 +56,7 @@
       model,
       turn.usage?.completion_tokens &&
         m.turn_tokens({ count: tokens(turn.usage.completion_tokens) }),
+      turn.ms > 0 && formatDuration(turn.ms),
     ].filter(Boolean),
   )
 
@@ -91,6 +102,8 @@
     />
   </div>
 {/if}
+
+{#if outcome}<p class="outcome">{outcome}</p>{/if}
 
 {#if files.length > 0}
   <ul class="files" aria-label={m.change_title()}>
@@ -189,6 +202,13 @@
 
     .failure {
       padding-block: var(--space-2) var(--space-3);
+    }
+
+    .outcome {
+      margin-inline-start: var(--margin);
+      padding-block-end: 0.25rem;
+      font-size: var(--text-sm);
+      color: var(--ink-3);
     }
 
     .files {

@@ -11,10 +11,6 @@
      * More may come below it.
      */
     open?: boolean
-    /**
-     * Runs beside something other than a step, such as a remark.
-     */
-    bare?: boolean
     pointed?: string
     onPoint?: (id: string | undefined) => void
     onOpen?: (task: GraphTask) => void
@@ -24,13 +20,12 @@
     row,
     offset,
     open = false,
-    bare = false,
     pointed,
     onPoint,
     onOpen,
   }: Props = $props()
 
-  const step = $derived(bare ? undefined : row.step)
+  const step = $derived(row.step)
   const tail = $derived(!row.step)
 
   function laneOf({ lane }: GraphTask): number {
@@ -81,32 +76,30 @@
 <span class="lanes" aria-hidden="true" data-tail={tail || undefined}>
   <span
     class="main"
-    data-first={(row.first && !bare) || undefined}
-    data-last={(row.last && !open && !bare) || undefined}
+    data-first={row.first || undefined}
+    data-last={(row.last && !open) || undefined}
     data-live={step?.live || (tail && open) || undefined}
   ></span>
   {#each row.passing as task (task.id)}
     {@render strand(task, 'whole')}
   {/each}
-  {#if !bare}
-    {#each row.leaving as task (task.id)}
-      {@render curve(
-        'leaves',
-        'M1 0C1 .7 0 .3 0 1',
-        laneOf(task),
-        task,
-        step?.beside ? 1 : 0,
-      )}
-      {@render strand(task, 'rest')}
-    {/each}
-    {#each row.joining as task (task.id)}
-      {#if task.live}
-        {@render strand(task, 'end')}
-      {:else}
-        {@render curve('joins', 'M0 0C0 .7 1 .3 1 1', laneOf(task), task)}
-      {/if}
-    {/each}
-  {/if}
+  {#each row.leaving as task (task.id)}
+    {@render curve(
+      'leaves',
+      'M1 0C1 .7 0 .3 0 1',
+      laneOf(task),
+      task,
+      step?.beside ? 1 : 0,
+    )}
+    {@render strand(task, 'rest')}
+  {/each}
+  {#each row.joining as task (task.id)}
+    {#if task.live}
+      {@render strand(task, 'end')}
+    {:else}
+      {@render curve('joins', 'M0 0C0 .7 1 .3 1 1', laneOf(task), task)}
+    {/if}
+  {/each}
   {#if step}
     {#if step.beside}
       {@render curve('joins out', 'M1 0C1 .7 0 .3 0 1', 1)}
