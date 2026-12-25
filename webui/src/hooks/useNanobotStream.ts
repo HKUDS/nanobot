@@ -1203,17 +1203,48 @@ export function useNanobotStream(
     [recoveryAction],
   );
 
+  const derivedMessageCacheRef = useRef<WeakMap<UIMessage, UIMessage> | null>(null);
+
   const visibleMessages = useMemo(() => {
     const inputs = liveInputs?.chatId === messageScope.chatId && liveInputs?.client === messageScope.client
       ? liveInputs : null;
     if (!closedAssistantIds.size && !inputs?.waiting.size && !inputs?.consumed.size) return messages;
-    return messages.map((row): UIMessage => {
-      if (row.isStreaming && closedAssistantIds.has(row.id)) return { ...row, answerClosed: true };
+    const derivedCache = derivedMessageCacheRef.current ?? new WeakMap<UIMessage, UIMessage>();
+    if (derivedMessageCacheRef.current !== derivedCache) {
+      derivedMessageCacheRef.current = derivedCache;
+    }
+    let changed = false;
+    const nextMessages = messages.map((row): UIMessage => {
+      if (row.isStreaming && closedAssistantIds.has(row.id)) {
+        if (row.answerClosed === true) return row;
+        const cached = derivedCache.get(row);
+        if (cached && cached.answerClosed === true && cached.processingStatus === row.processingStatus) {
+          changed = true;
+          return cached;
+        }
+        const derived: UIMessage = { ...row, answerClosed: true };
+        derivedCache.set(row, derived);
+        changed = true;
+        return derived;
+      }
       if (row.role !== "user" || !row.inputId || !inputs) return row;
-      if (inputs.waiting.has(row.inputId)) return { ...row, processingStatus: "pending" };
-      if (inputs.consumed.has(row.inputId)) return { ...row, processingStatus: "consumed" };
-      return row;
+      const targetStatus = inputs.waiting.has(row.inputId)
+        ? "pending"
+        : inputs.consumed.has(row.inputId)
+          ? "consumed"
+          : undefined;
+      if (!targetStatus || row.processingStatus === targetStatus) return row;
+      const cached = derivedCache.get(row);
+      if (cached && cached.processingStatus === targetStatus && cached.answerClosed === row.answerClosed) {
+        changed = true;
+        return cached;
+      }
+      const derived: UIMessage = { ...row, processingStatus: targetStatus };
+      derivedCache.set(row, derived);
+      changed = true;
+      return derived;
     });
+    return changed ? nextMessages : messages;
   }, [closedAssistantIds, liveInputs, messageScope, messages]);
 
   return {
