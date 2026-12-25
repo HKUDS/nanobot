@@ -940,6 +940,53 @@ describe("Settings providers", () => {
     }
   });
 
+  it.each([
+    ["kimi_coding", "Kimi Coding", "api_key"],
+    ["azure_openai", "Azure OpenAI", "api_key"],
+    ["bedrock", "Amazon Bedrock", "api_key"],
+    ["assemblyai", "AssemblyAI", "api_key"],
+    ["github_copilot", "GitHub Copilot", "oauth"],
+  ] as const)("saves and clears the Advanced proxy for %s", async (name, label, authType) => {
+    const payload = settingsPayload();
+    payload.providers = [{
+      name, label, configured: authType !== "oauth", auth_type: authType,
+      api_key_required: false, use_proxy: false,
+      api_base: authType === "oauth" ? null : "https://api.example.test/v1",
+      advanced_fields: ["use_proxy"], oauth_login_supported: true,
+    }];
+    requestMutationMock.mockImplementation(async (action, values) => {
+      if (action === "settings.provider.update") {
+        payload.providers = payload.providers.map((provider) => ({
+          ...provider, use_proxy: values.use_proxy,
+        }));
+      }
+      return payload;
+    });
+    renderProviderManager({ initialSection: "models", initialSettings: payload });
+    if (authType === "oauth") await chooseProviderToConfigure(label);
+    else fireEvent.click(screen.getByRole("button", { name: label }));
+    fireEvent.click(screen.getByRole("button", { name: "Advanced options" }));
+    const useProxy = screen.getByRole("switch", { name: "Use proxy" });
+    expect(useProxy).not.toBeChecked();
+    fireEvent.click(useProxy);
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.provider.update", expect.objectContaining({ provider: name, use_proxy: true }), 20_000,
+    ));
+    if (authType !== "oauth") {
+      fireEvent.click(await screen.findByRole("button", { name: label }));
+      fireEvent.click(screen.getByRole("button", { name: "Advanced options" }));
+    }
+    const saved = screen.getByRole("switch", { name: "Use proxy" });
+    expect(saved).toBeChecked();
+    fireEvent.click(saved);
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.provider.update", expect.objectContaining({ provider: name, use_proxy: false }), 20_000,
+    ));
+    expect(payload.providers[0].use_proxy).toBe(false);
+  });
+
   it("saves proxy switches for OAuth providers before sign-in and API-key providers without changing credentials", async () => {
     const base = settingsPayload();
     const providers: SettingsPayload["providers"] = [

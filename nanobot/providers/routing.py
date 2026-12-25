@@ -108,15 +108,6 @@ def resolve_provider_route(
     if preset.codex_fast_mode is not None and backend != "openai_codex":
         raise ValueError("Codex Fast mode is only supported by Codex presets.")
     provider_config = apply_request_overrides(provider_config, preset)
-    if (
-        provider_config
-        and provider_config.use_proxy
-        and backend not in {"openai_compat", "openai_codex", "xai_grok", "anthropic"}
-    ):
-        raise ValueError(
-            f"providers.{provider_name}.use_proxy is only supported for "
-            "OpenAI-compatible providers, Anthropic Messages, OpenAI Codex, and xAI Grok."
-        )
 
     if provider_config:
         config.network.resolve_proxy(provider_config.use_proxy)

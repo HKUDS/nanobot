@@ -51,7 +51,7 @@ class _LoginContext:
     remote_browser: Callable[[], bool]
     oauth_flows: WebUIOAuthFlowRegistry
 
-    def proxy(self, provider: Literal["openai_codex", "xai_grok"]) -> str | None:
+    def proxy(self, provider: Literal["openai_codex", "xai_grok", "github_copilot"]) -> str | None:
         try:
             resolved = resolve_config_env_vars(self.config, config_path=self.config_path)
             return resolved.network.resolve_proxy(getattr(resolved.providers, provider).use_proxy)
@@ -71,7 +71,6 @@ class OAuthProviderAdapter:
     prepare_logout: Callable[[], Callable[[], object]]
     login_failure: Callable[[Exception], str]
     complete: Callable[[WebUIOAuthFlow, str | None], WebUIOAuthToken | None] = _complete
-    supports_proxy: bool = False
     allow_refresh_token: bool = False
     disclose_login_error: bool = True
 
@@ -150,8 +149,9 @@ def _copilot_login(context: _LoginContext) -> _PendingLogin:
     with _oauth_cli_kit_import():
         from nanobot.providers.github_copilot_oauth import GitHubCopilotOAuthFlow
 
+    proxy = context.proxy("github_copilot")
     context.oauth_flows.clear("github_copilot")
-    flow = GitHubCopilotOAuthFlow()
+    flow = GitHubCopilotOAuthFlow(proxy=proxy)
     return _PendingLogin(flow, lambda: flow.user_code)
 
 
@@ -215,7 +215,6 @@ _OAUTH_ADAPTERS = {
         prepare_logout=_codex_logout,
         login_failure=lambda exc: f"OpenAI Codex OAuth login failed: {exc}",
         complete=_complete_codex,
-        supports_proxy=True,
         allow_refresh_token=True,
     ),
     "github_copilot": OAuthProviderAdapter(
@@ -232,7 +231,6 @@ _OAUTH_ADAPTERS = {
         create_login=_xai_login,
         prepare_logout=_xai_logout,
         login_failure=_xai_login_failure,
-        supports_proxy=True,
         allow_refresh_token=True,
     ),
 }

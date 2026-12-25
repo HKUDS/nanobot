@@ -901,9 +901,14 @@ def test_plugin_setup_save_validation_and_duplicate_feishu_rejection(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("proxy_pair", [
+    (None, None),
+    ("http://127.0.0.1:7000", "http://127.0.0.1:8000"),
+])
 async def test_base_channel_transcription_config_reload_and_disable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    proxy_pair: tuple[str | None, str | None],
 ):
     from nanobot.providers import transcription as transcription_mod
 
@@ -917,6 +922,8 @@ async def test_base_channel_transcription_config_reload_and_disable(
         config.transcription.language = "en"
         config.providers.openai.api_key = "openai-key"
         config.providers.openai.api_base = "http://openai.local/v1/audio/transcriptions"
+        config.network.proxy = proxy_pair[0]
+        config.providers.openai.use_proxy = bool(proxy_pair[0])
         save_config(config, config_path)
         mp.setattr("nanobot.config.loader._current_config_path", config_path)
 
@@ -924,9 +931,10 @@ async def test_base_channel_transcription_config_reload_and_disable(
         calls: list[dict[str, object]] = []
 
         class _StubOpenAI:
-            def __init__(self, api_key=None, api_base=None, language=None, model=None):
+            def __init__(self, api_key=None, api_base=None, language=None, model=None, proxy=None):
                 calls.append({
                     "provider": "openai",
+                    "proxy": proxy,
                     "api_key": api_key,
                     "api_base": api_base,
                     "language": language,
@@ -937,9 +945,10 @@ async def test_base_channel_transcription_config_reload_and_disable(
                 return "openai-ok"
 
         class _StubGroq:
-            def __init__(self, api_key=None, api_base=None, language=None, model=None):
+            def __init__(self, api_key=None, api_base=None, language=None, model=None, proxy=None):
                 calls.append({
                     "provider": "groq",
+                    "proxy": proxy,
                     "api_key": api_key,
                     "api_base": api_base,
                     "language": language,
@@ -960,6 +969,8 @@ async def test_base_channel_transcription_config_reload_and_disable(
             config.transcription.language = "ko"
             config.providers.groq.api_key = "groq-key"
             config.providers.groq.api_base = "http://groq.local/v1/audio/transcriptions"
+            config.network.proxy = proxy_pair[1]
+            config.providers.groq.use_proxy = bool(proxy_pair[1])
             save_config(config, config_path)
 
             assert await channel.transcribe_audio("/tmp/does-not-matter.wav") == "groq-ok"
@@ -971,6 +982,7 @@ async def test_base_channel_transcription_config_reload_and_disable(
                 "api_base": "http://openai.local/v1/audio/transcriptions",
                 "language": "en",
                 "model": "whisper-custom",
+                "proxy": proxy_pair[0],
             },
             {
                 "provider": "groq",
@@ -978,6 +990,7 @@ async def test_base_channel_transcription_config_reload_and_disable(
                 "api_base": "http://groq.local/v1/audio/transcriptions",
                 "language": "ko",
                 "model": "whisper-large-v3-turbo",
+                "proxy": proxy_pair[1],
             },
         ]
 

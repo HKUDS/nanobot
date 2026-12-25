@@ -83,11 +83,15 @@ These fields answer different questions:
 | `model` | `modelPresets.<name>.model` | The model ID expected by that provider or gateway. |
 | `apiKey` | `providers.<provider>.apiKey` | Credential for that provider. Use `${ENV_VAR}` for secrets. |
 | `apiBase` | `providers.<provider>.apiBase` | HTTP base URL of the provider endpoint. |
-| `use_proxy` | `providers.<provider>.useProxy` | Use the shared `network.proxy` address for this provider. Supported for OpenAI-compatible providers, Anthropic Messages, OpenAI Codex, and xAI OAuth. |
+| `use_proxy` | `providers.<provider>.useProxy` | Use the shared `network.proxy` address for this provider. Supported by all providers; defaults to `false`. |
 
 You usually omit `apiBase` for hosted built-in providers such as OpenRouter, Anthropic direct, OpenAI direct, Groq, or Bedrock because nanobot knows their default endpoints. Set `apiBase` for `custom`, local OpenAI-compatible servers, provider proxies, regional endpoints, or subscription endpoints. Include the API version path when the endpoint requires it, for example `https://api.example.com/v1` or `http://localhost:11434/v1`.
 
-Configure `network.proxy` and enable `providers.<provider>.useProxy` when one provider must send HTTP traffic through a proxy without changing process-wide `HTTP_PROXY` / `HTTPS_PROXY`. Supported providers include `openai`, `custom`, named custom providers, OpenRouter-style gateways, local OpenAI-compatible servers, Anthropic Messages, `openai_codex`, and `xai_grok`. For OAuth providers, this also covers exchanging and refreshing tokens. `bedrock`, `azure_openai`, and `github_copilot` reject `useProxy`; use their endpoint-specific configuration instead.
+Configure `network.proxy` and enable `providers.<provider>.useProxy` when one provider must send HTTP traffic through a proxy without changing process-wide `HTTP_PROXY` / `HTTPS_PROXY`. Every provider exposes **Use proxy** under **Advanced options**, including Anthropic-compatible services such as Kimi Coding, Azure OpenAI, Bedrock, GitHub Copilot, custom providers, and transcription-only providers. For OAuth providers, save this setting before signing in so login, token requests, model discovery, and inference use the proxy.
+
+The shared proxy takes precedence over environment proxy settings, including `NO_PROXY`, for that provider's requests. Turn off **Use proxy** to restore the provider's default network behavior. Configure only trusted proxies because they control outbound routing and may handle sensitive credentials. `apiBase` remains the provider endpoint URL.
+
+The provider setting does not change networking for external credential helpers such as Azure CLI, Azure PowerShell, or AWS `credential_process`, or for cloud instance metadata credential discovery. Configure those separately if needed.
 
 Tool calling requires a model and endpoint that return structured tool calls (if replies show raw `<tool_call>` or `<function=...>` text, enable your server's tool-call parser or switch to a tool-capable model).
 

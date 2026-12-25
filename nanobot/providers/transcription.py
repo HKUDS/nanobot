@@ -163,6 +163,7 @@ async def _post_transcription_with_retry(
     model: str,
     provider_label: str,
     language: str | None = None,
+    proxy: str | None = None,
 ) -> str:
     headers = {"Authorization": f"Bearer {api_key}"}
 
@@ -176,7 +177,7 @@ async def _post_transcription_with_retry(
             files[field] = (None, language)
         return {"url": url, "headers": headers, "files": files, "timeout": 60.0}
 
-    return await _post_with_retry(build_request, provider_label, _text_from_transcription_payload)
+    return await _post_with_retry(build_request, provider_label, _text_from_transcription_payload, proxy=proxy)
 
 
 async def _post_json_transcription_with_retry(
@@ -188,6 +189,7 @@ async def _post_json_transcription_with_retry(
     model: str,
     provider_label: str,
     language: str | None = None,
+    proxy: str | None = None,
 ) -> str:
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -206,7 +208,7 @@ async def _post_json_transcription_with_retry(
             body["language"] = language
         return {"url": url, "headers": headers, "json": body, "timeout": 60.0}
 
-    return await _post_with_retry(build_request, provider_label, _text_from_transcription_payload)
+    return await _post_with_retry(build_request, provider_label, _text_from_transcription_payload, proxy=proxy)
 
 
 async def _post_xiaomi_mimo_asr_with_retry(
@@ -218,6 +220,7 @@ async def _post_xiaomi_mimo_asr_with_retry(
     model: str,
     provider_label: str,
     language: str | None = None,
+    proxy: str | None = None,
 ) -> str:
     body: dict[str, Any] = {
         "model": model,
@@ -248,7 +251,7 @@ async def _post_xiaomi_mimo_asr_with_retry(
     def build_request() -> dict[str, Any]:
         return {"url": url, "headers": headers, "json": body, "timeout": 60.0}
 
-    return await _post_with_retry(build_request, provider_label, _text_from_chat_payload)
+    return await _post_with_retry(build_request, provider_label, _text_from_chat_payload, proxy=proxy)
 
 
 async def _post_stepfun_asr_with_retry(
@@ -260,6 +263,7 @@ async def _post_stepfun_asr_with_retry(
     model: str,
     provider_label: str,
     language: str | None = None,
+    proxy: str | None = None,
 ) -> str:
     suffix = path.suffix.lstrip(".").lower()
     audio_type = suffix if suffix in ("ogg", "mp3", "wav", "pcm") else "wav"
@@ -285,7 +289,7 @@ async def _post_stepfun_asr_with_retry(
         "Accept": "text/event-stream",
     }
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(**_proxy_client_kwargs(proxy)) as client:
         async def request_once() -> str | None:
             async with client.stream(
                 "POST", url, headers=headers, json=body, timeout=60.0
@@ -357,8 +361,10 @@ async def _post_with_retry(
     build_request: Callable[[], dict[str, Any]],
     provider_label: str,
     extract_text: Callable[[dict[str, Any]], str],
+    *,
+    proxy: str | None = None,
 ) -> str:
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(**_proxy_client_kwargs(proxy)) as client:
         payload = await _request_json_with_retry(
             lambda: client.post(**build_request()),
             provider_label=provider_label,
@@ -383,6 +389,10 @@ def _assemblyai_speech_models(model: str | None) -> list[str]:
     return [part for part in (part.strip() for part in (model or "").split(",")) if part]
 
 
+def _proxy_client_kwargs(proxy: str | None) -> dict[str, Any]:
+    return {"proxy": proxy, "trust_env": False} if proxy else {}
+
+
 class AssemblyAITranscriptionProvider:
     def __init__(
         self,
@@ -390,7 +400,10 @@ class AssemblyAITranscriptionProvider:
         api_base: str | None = None,
         language: str | None = None,
         model: str | None = None,
+        *,
+        proxy: str | None = None,
     ):
+        self._proxy = proxy
         base = api_base or os.environ.get("ASSEMBLYAI_BASE_URL")
         self.api_key = api_key or os.environ.get("ASSEMBLYAI_API_KEY")
         self.upload_url = _resolve_api_path(base, _ASSEMBLYAI_DEFAULT_API_BASE, "upload")
@@ -414,7 +427,7 @@ class AssemblyAITranscriptionProvider:
             return ""
 
         headers = {"Authorization": self.api_key}
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(**_proxy_client_kwargs(self._proxy)) as client:
             upload = await _request_json_with_retry(
                 partial(
                     client.post,
@@ -491,7 +504,10 @@ class _SingleRequestTranscriptionProvider:
         api_base: str | None = None,
         language: str | None = None,
         model: str | None = None,
+        *,
+        proxy: str | None = None,
     ):
+        self._proxy = proxy
         self.api_key = api_key or os.environ.get(self._key_env)
         self.api_url = self._endpoint(api_base)
         self.language = language or None
@@ -524,6 +540,7 @@ class _SingleRequestTranscriptionProvider:
             model=self.model,
             provider_label=self._label,
             language=self.language,
+            proxy=self._proxy,
         )
 
 

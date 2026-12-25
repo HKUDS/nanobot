@@ -270,10 +270,8 @@ def _provider_advanced_field_names(spec: ProviderSpec) -> list[str]:
     if spec.backend in {"openai_compat", "anthropic", "bedrock", "openai_codex", "xai_grok"}:
         fields.append("extra_body")
     if spec.backend in {"openai_compat", "anthropic"}:
-        fields.extend(("extra_query", "use_proxy"))
-    adapter = oauth_provider_adapter(spec)
-    if adapter is not None and adapter.supports_proxy and "use_proxy" not in fields:
-        fields.append("use_proxy")
+        fields.append("extra_query")
+    fields.append("use_proxy")
     if spec.backend == "bedrock":
         fields.extend(("region", "profile"))
     if spec.is_named_custom:
@@ -1740,13 +1738,11 @@ def update_provider_settings(
         except ValueError as exc:
             raise WebUISettingsError(str(exc)) from None
     if spec.is_oauth:
-        adapter = oauth_provider_adapter(spec)
-        if adapter is None or not adapter.supports_proxy:
-            raise WebUISettingsError("unknown provider")
-        unsupported = set(updates) - {"use_proxy", "extra_body"}
+        allowed = _provider_advanced_field_names(spec)
+        unsupported = set(updates) - set(allowed)
         if unsupported:
             raise WebUISettingsError(
-                "OAuth provider only supports use_proxy and extra_body settings"
+                f"OAuth provider only supports {', '.join(allowed)} settings"
             )
     else:
         allowed = {

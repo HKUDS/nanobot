@@ -94,7 +94,6 @@ import {
   type ProviderRequestOptionSpec,
 } from "../../../../../packages/client-events/provider-catalog";
 
-const OAUTH_PROXY_PROVIDERS = new Set(["openai_codex", "xai_grok"]);
 const PROVIDER_REQUEST_OPTION_COPY: Record<ProviderRequestOptionId, {
   titleKey: string;
   title: string;
@@ -895,7 +894,7 @@ function ProvidersSettingsContent({
     const isOauthProvider = provider.auth_type === "oauth";
     const oauthAuthenticated = provider.configured;
     const supportsOauthAdvancedSettings =
-      isOauthProvider && OAUTH_PROXY_PROVIDERS.has(provider.name);
+      isOauthProvider && (provider.advanced_fields?.length ?? 0) > 0;
     const keyVisible = !!visibleProviderKeys[provider.name];
     const apiKeyRequired = provider.api_key_required ?? true;
     const apiKey = form.apiKey.trim();

@@ -285,6 +285,7 @@ async def test_transcribe_audio_file_routes_providers(audio_file: Path) -> None:
         assert captured == {
             "api_key": api_key,
             "api_base": api_base,
+            "proxy": None,
             "language": language,
             "model": model,
             "file_path": audio_file,
