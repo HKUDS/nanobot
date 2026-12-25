@@ -13,6 +13,7 @@
   import CopyButton from '#lib/components/ui/copy-button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
+  import { toastStore } from '#lib/state/toast.svelte.js'
   import { attempt } from '#lib/utils/attempt.js'
 
   const host = getHost()
@@ -26,6 +27,12 @@
     value,
     label: value.replaceAll('_', ' '),
   }))
+
+  async function stop() {
+    if (await attempt(() => host().gateway.mutate('gateway.stop'))) {
+      toastStore.push({ title: m.runtime_stopping(), tone: 'success' })
+    }
+  }
 
   /**
    * Choosing a zone by hand also stops following the computer.
@@ -156,19 +163,19 @@
           </Button>
         {/snippet}
       </AlertDialog>
-      <AlertDialog
-        title={m.runtime_stop_title()}
-        description={m.runtime_stop_text()}
-        confirmLabel={m.runtime_stop()}
-        tone="danger"
-        onConfirm={() =>
-          void attempt(() => host().gateway.mutate('gateway.stop'))
-        }
-      >
-        {#snippet trigger(props)}
-          <Button {...props} variant="ghost">{m.runtime_stop()}</Button>
-        {/snippet}
-      </AlertDialog>
+      {#if host().capabilities.has('webui.gateway-stop.v1')}
+        <AlertDialog
+          title={m.runtime_stop_title()}
+          description={m.runtime_stop_text()}
+          confirmLabel={m.runtime_stop()}
+          tone="danger"
+          onConfirm={() => void stop()}
+        >
+          {#snippet trigger(props)}
+            <Button {...props} variant="ghost">{m.runtime_stop()}</Button>
+          {/snippet}
+        </AlertDialog>
+      {/if}
     </div>
   </Section>
 

@@ -4,10 +4,22 @@
   import { m } from '#lib/paraglide/messages.js'
   import { getDesk } from '#lib/state/desk.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
+  import type { PaneSet } from '#lib/state/topics.svelte.js'
+  import type { MenuEntry } from '#lib/types/ui.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { drag } from '#lib/utils/drag.js'
   import { pressed } from '#lib/utils/keys.js'
   import { soft } from '#lib/utils/motion.js'
+  import {
+    arrange,
+    type Border,
+    borderStyle,
+    type Box,
+    boxStyle,
+    clampRatio,
+    MAX_PANES,
+  } from '#lib/utils/pane-layout.js'
+  import { besideMenu, layoutMenu, moveMenu } from '#lib/utils/pane-menu.js'
 
   import Pane from './pane.svelte'
 
@@ -21,14 +33,15 @@
 
   let { chatId, at }: Props = $props()
 
-  const MAX_PANES = 4
-  const LEAST = 0.18
+  const MOST_BESIDE = 9
+  const STEP = 0.02
 
   const host = getHost()
   const desk = getDesk()
   const topics = $derived(host().topics)
   const set = $derived(topics.beside(chatId))
   const panes = $derived([chatId, ...set.others])
+  const full = $derived(panes.length >= MAX_PANES)
 
   let area = $state<HTMLElement>()
   let hovering = $state(false)
@@ -37,30 +50,39 @@
    */
   let moved = $state.raw<readonly number[]>()
 
-  const shares = $derived.by(() => {
-    const known = moved ?? set.shares
-    if (known.length === panes.length - 1) return evenOut(known)
-    return panes.map(() => 1 / panes.length)
-  })
+  const plan = $derived(
+    arrange(set.layout, panes.length, moved ?? set.ratios),
+  )
   const welcome = $derived(
-    desk.dragged !== undefined &&
-      !panes.includes(desk.dragged) &&
-      panes.length < MAX_PANES,
+    desk.dragged !== undefined && !panes.includes(desk.dragged) && !full,
   )
 
-  function evenOut(known: readonly number[]): number[] {
-    const taken = known.reduce((sum, share) => sum + share, 0)
-    return [...known, Math.max(LEAST, 1 - taken)]
-  }
-
-  function save(others: readonly string[], widths?: number[]) {
-    void attempt(() => topics.setBeside(chatId, others, widths))
+  function save(next: Partial<PaneSet>) {
+    return attempt(() =>
+      topics.setBeside(chatId, { ...set, ratios: [], ...next }),
+    )
   }
 
   function add(id: string) {
-    if (panes.includes(id) || panes.length >= MAX_PANES) return
-    save([...set.others, id])
+    if (panes.includes(id) || full) return
+    void save({ others: [...set.others, id] })
   }
+
+  const menu = $derived.by((): MenuEntry[] => {
+    const near = topics.open
+      .filter((topic) => !panes.includes(topic.chatId))
+      .slice(0, MOST_BESIDE)
+    return [
+      ...(full || !topics.byChat.has(chatId)
+        ? []
+        : besideMenu(chatId, near, add)),
+      ...(panes.length > 1
+        ? layoutMenu(set.layout, (layout) => {
+            void save({ layout })
+          })
+        : []),
+    ]
+  })
 
   onMount(() => {
     desk.openBeside = add
@@ -74,24 +96,44 @@
     desk.dragged = undefined
   }
 
-  /**
-   * Moves the border after one pane. Those further away keep their size.
-   */
-  function resize(index: number, x: number) {
+  function setRatio({ index }: Border, ratio: number) {
+    moved = plan.ratios.with(index, clampRatio(ratio))
+  }
+
+  function resize(border: Border, point: { x: number; y: number }) {
     if (!area) return
-    const { left, width } = area.getBoundingClientRect()
-    const before = shares
-      .slice(0, index)
-      .reduce((sum, share) => sum + share, 0)
-    const both = (shares[index] ?? 0) + (shares[index + 1] ?? 0)
-    const share = Math.min(
-      both - LEAST,
-      Math.max(LEAST, (x - left) / width - before),
-    )
-    moved = shares
-      .with(index, share)
-      .with(index + 1, both - share)
-      .slice(0, -1)
+    const { axis, box } = border
+    const page = area.getBoundingClientRect()
+    const across = axis === 'x'
+    const share = across
+      ? (point.x - page.left) / page.width
+      : (point.y - page.top) / page.height
+    const size = across ? box.width : box.height
+    setRatio(border, (share - box[axis]) / size)
+  }
+
+  const STEPS: Record<string, number> = {
+    ArrowLeft: -STEP,
+    ArrowUp: -STEP,
+    ArrowRight: STEP,
+    ArrowDown: STEP,
+  }
+
+  function nudge(border: Border, event: KeyboardEvent) {
+    const by = STEPS[event.key]
+    if (!by) return
+    event.preventDefault()
+    setRatio(border, border.ratio + by)
+  }
+
+  /**
+   * It stays where it was put while that is being stored.
+   */
+  async function keep() {
+    const ratios = moved
+    if (!ratios) return
+    await save({ ratios })
+    if (moved === ratios) moved = undefined
   }
 
   function paneOf(node: Element | null): string | undefined {
@@ -108,45 +150,67 @@
     desk.finding = paneOf(document.activeElement) ?? chatId
   }
 
-  function keep() {
-    if (moved) save(set.others, [...moved])
-    moved = undefined
+  /**
+   * The buttons of a desktop window lie over the upper corners only.
+   */
+  function insets({ x, y, width }: Box): string {
+    const right = x + width > 0.999
+    return [
+      ...(y > 0 ? ['--window-top: 0px'] : []),
+      ...(y > 0 || !right ? ['--window-end: 0.625rem'] : []),
+    ].join('; ')
   }
 </script>
 
-<svelte:window onpointerup={keep} onkeydown={handleKeydown} />
+<svelte:window onpointerup={() => void keep()} onkeydown={handleKeydown} />
 
-<div
-  class="panes"
-  bind:this={area}
-  style:--columns={shares.map((share) => `minmax(0, ${share}fr)`).join(' ')}
->
+<div class="panes" bind:this={area} data-moving={moved ? '' : undefined}>
   {#each panes as id, index (id)}
+    {const box = $derived(plan.boxes[index])}
+    {#if box}
+      <div
+        class="cell"
+        data-chat={id}
+        data-extra={index > 0 || undefined}
+        style="{boxStyle(box)}; {insets(box)}"
+        in:soft
+      >
+        <Pane
+          chatId={id}
+          at={index === 0 ? at : undefined}
+          menu={
+            index === 0
+              ? menu
+              : moveMenu(id, set, (others) => void save({ others }))
+          }
+          onClose={
+            index > 0
+              ? () =>
+                  save({
+                    others: set.others.filter((other) => other !== id),
+                  })
+              : undefined
+          }
+        />
+      </div>
+    {/if}
+  {/each}
+  {#each plan.borders as border (border.index)}
+    <!-- A separator that can be moved is something to focus. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
-      class="cell"
-      data-chat={id}
-      data-extra={index > 0 || undefined}
-      in:soft
-    >
-      {#if index > 0}
-        <div
-          class="grip"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={m.pane_resize()}
-          {@attach drag(({ x }) => resize(index - 1, x))}
-        ></div>
-      {/if}
-      <Pane
-        chatId={id}
-        at={index === 0 ? at : undefined}
-        onClose={
-          index > 0
-            ? () => save(set.others.filter((other) => other !== id))
-            : undefined
-        }
-      />
-    </div>
+      class="grip"
+      data-axis={border.axis}
+      style={borderStyle(border)}
+      role="separator"
+      tabindex="0"
+      aria-orientation={border.axis === 'x' ? 'vertical' : 'horizontal'}
+      aria-valuenow={Math.round(border.ratio * 100)}
+      aria-label={m.pane_resize()}
+      onkeydown={(event) => nudge(border, event)}
+      onkeyup={() => void keep()}
+      {@attach drag((point) => resize(border, point))}
+    ></div>
   {/each}
   {#if welcome}
     <div
@@ -170,24 +234,24 @@
   @layer components {
     .panes {
       position: relative;
-      display: grid;
-      grid-template-columns: var(--columns);
       height: 100%;
+      overflow: hidden;
     }
 
     .cell {
-      position: relative;
-      min-width: 0;
-      height: 100%;
-      min-height: 0;
+      position: absolute;
+      transition-timing-function: var(--glide);
+      transition-duration: var(--time-settle);
+      transition-property: left, top, width, height;
 
-      /* Only the last one reaches the end of the window. */
-      &:has(+ .cell) {
-        --window-end: 0.625rem;
+      .panes[data-moving] & {
+        transition: none;
       }
 
       &[data-extra] {
-        box-shadow: -1px 0 0 var(--line);
+        box-shadow:
+          -1px 0 0 var(--line),
+          0 -1px 0 var(--line);
       }
     }
 
@@ -199,11 +263,31 @@
 
     .grip {
       position: absolute;
-      inset: 0 auto 0 -3px;
       z-index: 7;
-      width: 6px;
-      cursor: col-resize;
+      outline: none;
       touch-action: none;
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset: 0 -3px;
+      }
+
+      &[data-axis='x'] {
+        cursor: col-resize;
+      }
+
+      &[data-axis='y'] {
+        cursor: row-resize;
+
+        &::after {
+          inset: -3px 0;
+        }
+      }
+
+      &:focus-visible::after {
+        background: var(--edge);
+      }
     }
 
     .welcome {
@@ -230,11 +314,14 @@
 
     /* One at a time where there is no room for more. */
     @media (width < 60rem) {
-      .panes {
-        grid-template-columns: minmax(0, 1fr);
+      .cell {
+        inset: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
       }
 
-      .cell[data-extra] {
+      .cell[data-extra],
+      .grip {
         display: none;
       }
     }

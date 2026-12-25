@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { goto } from '$app/navigation'
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
+  import Columns2 from '@lucide/svelte/icons/columns-2'
   import Pin from '@lucide/svelte/icons/pin'
   import PinOff from '@lucide/svelte/icons/pin-off'
   import Tag from '@lucide/svelte/icons/tag'
@@ -14,6 +16,8 @@
   import type { Topic } from '#lib/types/topic.js'
   import type { IconComponent } from '#lib/types/ui.js'
   import { attempt } from '#lib/utils/attempt.js'
+  import { topicLink } from '#lib/utils/links.js'
+  import { MAX_PANES } from '#lib/utils/pane-layout.js'
   import {
     archiveTopics,
     deleteTopics,
@@ -43,6 +47,20 @@
     if (await archiveTopics(topics, selected, !archived)) onDone()
   }
 
+  const [first, ...rest] = $derived(selected.map(({ chatId }) => chatId))
+  const fits = $derived(
+    !archived && rest.length > 0 && selected.length <= MAX_PANES,
+  )
+
+  async function openTogether() {
+    if (!first) return
+    const to = first
+    const set = { ...topics.beside(to), others: rest, ratios: [] }
+    if (await attempt(() => topics.setBeside(to, set))) {
+      await goto(topicLink(to))
+    }
+  }
+
   function remove() {
     void deleteTopics(host(), desk, selected)
     onDone()
@@ -64,6 +82,9 @@
   <span class="count" role="status">
     {m.topics_selected({ count: selected.length })}
   </span>
+  {#if fits}
+    {@render act(Columns2, m.pane_together(), openTogether)}
+  {/if}
   {@render act(
     pinned ? PinOff : Pin,
     pinned ? m.topic_unpin() : m.topic_pin(),

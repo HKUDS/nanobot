@@ -34,9 +34,13 @@
      * Puts it away. Only what stands beside the topic of the page can go.
      */
     onClose?: () => void
+    /**
+     * How it stands among the others. The first pane decides for all.
+     */
+    menu?: readonly MenuEntry[]
   }
 
-  let { chatId, at, onClose }: Props = $props()
+  let { chatId, at, onClose, menu = [] }: Props = $props()
 
   const host = getHost()
   const desk = getDesk()
@@ -56,25 +60,6 @@
   )
 
   const jobs = $derived(topic ? host().automations.of(topic.key) : [])
-
-  const MOST_BESIDE = 9
-  /**
-   * What could stand next to this one, the latest first.
-   */
-  const others = $derived.by((): MenuEntry[] => {
-    const list = host()
-      .topics.open.filter((other) => other.chatId !== chatId)
-      .slice(0, MOST_BESIDE)
-    if (list.length === 0) return []
-    return [
-      { type: 'label', id: 'beside', label: m.pane_drop() },
-      ...list.map((other) => ({
-        id: other.key,
-        label: other.title,
-        onSelect: () => desk.openBeside?.(other.chatId),
-      })),
-    ]
-  })
 
   const findEntry = $derived<MenuEntry>({
     id: 'find',
@@ -143,16 +128,17 @@
       </Tooltip>
     </div>
   {/if}
-  {#if !onClose && others.length > 0}
-    <div class="ui-slot beside-menu">
-      <DropdownMenu items={others} align="end">
+  {#if !onClose && menu.length > 0}
+    <div class="ui-slot">
+      <DropdownMenu items={menu} align="end">
         {#snippet trigger(props)}
           <Button
             {...props}
             variant="ghost"
             icon
-            aria-label={m.pane_drop()}
-            title={m.pane_drop()}
+            class="beside-menu"
+            aria-label={m.pane_layout()}
+            title={m.pane_layout()}
           >
             <Columns2 size={16} aria-hidden="true" />
           </Button>
@@ -227,7 +213,15 @@
         {heading}
         {tools}
         first={!onClose}
-        menu={topic ? [findEntry, ...topicMenu(topic, host(), desk)] : []}
+        menu={
+          topic
+            ? [
+                findEntry,
+                ...(onClose ? menu : []),
+                ...topicMenu(topic, host(), desk),
+              ]
+            : []
+        }
       />
       {#key room}<Conversation />{/key}
     </div>
@@ -305,8 +299,7 @@
 
     @container pane (width < 40rem) {
       .project,
-      .project + :global(.under),
-      .beside-menu {
+      .project + :global(.under) {
         display: none;
       }
     }

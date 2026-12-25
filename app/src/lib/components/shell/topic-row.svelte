@@ -1,5 +1,6 @@
 <script lang="ts">
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
+  import Columns2 from '@lucide/svelte/icons/columns-2'
   import Ellipsis from '@lucide/svelte/icons/ellipsis'
   import Repeat from '@lucide/svelte/icons/repeat'
 
@@ -86,6 +87,9 @@
       </span>
       <span class="title">{topic.title}</span>
       {#if placed}<span class="project">{topic.project.name}</span>{/if}
+      {#if host().topics.beside(topic.chatId).others.length > 0}
+        <Columns2 size={12} class="mark" aria-hidden="true" />
+      {/if}
       {#if topic.automations > 0}
         <Repeat size={12} class="mark" aria-hidden="true" />
       {/if}

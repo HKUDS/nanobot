@@ -17,6 +17,7 @@
   import { NEW } from '#lib/state/post.svelte.js'
   import type { Project } from '#lib/types/topic.js'
   import { keyLabel } from '#lib/utils/keys.js'
+  import { topicLink } from '#lib/utils/links.js'
   import { soft } from '#lib/utils/motion.js'
   import { takeReturned } from '#lib/utils/pairing.js'
   import { samePath } from '#lib/utils/path.js'
@@ -56,6 +57,26 @@
     composer?.focus()
   }
 
+  /**
+   * The topic that the new one is to stand beside.
+   */
+  const partner = $derived(
+    draft.setting.private
+      ? undefined
+      : topics.byChat.get(page.url.searchParams.get('beside') ?? ''),
+  )
+
+  async function enter(chatId: string) {
+    if (!partner) return goto(topicLink(chatId))
+    const set = topics.beside(partner.chatId)
+    await topics.setBeside(partner.chatId, {
+      ...set,
+      others: [...set.others, chatId],
+      ratios: [],
+    })
+    return goto(topicLink(partner.chatId))
+  }
+
   function atEnd(target: EventTarget | null): boolean {
     return (
       target instanceof HTMLTextAreaElement &&
@@ -80,6 +101,12 @@
     { until: 18, say: m.home_afternoon },
     { until: 24, say: m.home_evening },
   ].find(({ until }) => hour < until)
+
+  const opening = $derived.by(() => {
+    if (draft.setting.private) return m.home_private_note()
+    if (partner) return m.pane_new_beside({ title: partner.title })
+    return greeting?.say()
+  })
 
   /**
    * Links to here can say what the topic is to be about.
@@ -112,9 +139,9 @@
 
 <Page title={m.nav_new()} bare>
   {#snippet heading()}
-    <Swap of={draft.setting.private}>
+    <Swap of={opening}>
       <h1>
-        {draft.setting.private ? m.home_private_note() : greeting?.say()}
+        {opening}
       </h1>
     </Swap>
   {/snippet}
@@ -148,7 +175,7 @@
       role="presentation"
       onkeydown={handleKeydown}
     >
-      <Composer bind:this={composer} high />
+      <Composer bind:this={composer} high onOpen={enter} />
     </div>
     <div class="scroll">
       <div class="column">

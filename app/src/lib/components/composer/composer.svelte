@@ -65,6 +65,10 @@
      */
     onSeek?: (quote: Quote) => void
     onSent?: () => void
+    /**
+     * Goes to the topic that the first message has opened.
+     */
+    onOpen?: (chatId: string) => Promise<void>
   }
 
   let {
@@ -77,6 +81,7 @@
     top: above,
     onSeek,
     onSent,
+    onOpen = (to) => goto(topicLink(to)),
   }: Props = $props()
 
   const host = getHost()
@@ -284,7 +289,7 @@
       const opened = await post.open(message, draft.setting, draft)
       draft.clear()
       draft.setting = { private: false }
-      await goto(topicLink(opened))
+      await onOpen(opened)
     }, m.compose_open_failed())
     opening = false
   }

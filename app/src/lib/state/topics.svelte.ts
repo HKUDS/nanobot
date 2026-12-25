@@ -14,6 +14,7 @@ import type { ActiveDialogueRow } from '#lib/types/sessions.js'
 import type { Project, Topic, TopicState } from '#lib/types/topic.js'
 import type {
   SidebarStatePayload,
+  WorkbenchLayout,
   WorkbenchTabState,
 } from '#lib/types/workspaces.js'
 import { messageOf } from '#lib/utils/guard.js'
@@ -48,10 +49,11 @@ const RANK: Record<TopicState, number> = {
 
 export interface PaneSet {
   others: readonly string[]
+  layout: WorkbenchLayout
   /**
-   * The part of the width each has, but for the last.
+   * How the room is shared. None yet means evenly.
    */
-  shares: readonly number[]
+  ratios: readonly number[]
 }
 
 type SortMode = SidebarStatePayload['view']['sort']
@@ -337,14 +339,18 @@ export class Topics {
   }
 
   /**
-   * The topics kept beside this one, and how the width is shared.
+   * The topics kept beside this one, and how they share the page.
    */
   beside(chatId: string): PaneSet {
-    const { paneKeys = [], splitRatios = [] } = this.#tabOf(chatId) ?? {}
+    const {
+      paneKeys = [],
+      splitRatios: ratios = [],
+      layout = 'columns',
+    } = this.#tabOf(chatId) ?? {}
     const others = paneKeys
       .slice(1)
       .flatMap((key) => this.byKey.get(key)?.chatId ?? [])
-    return { others, shares: splitRatios }
+    return { others, layout, ratios }
   }
 
   #tabOf(chatId: string): Partial<WorkbenchTabState> | undefined {
@@ -354,7 +360,7 @@ export class Topics {
     )
   }
 
-  setBeside(chatId: string, others: readonly string[], shares?: number[]) {
+  setBeside(chatId: string, { others, layout, ratios }: PaneSet) {
     const keyOf = (id: string) => this.byChat.get(id)?.key ?? []
     const [key, ...rest] = [chatId, ...others].flatMap(keyOf)
     if (!key) return Promise.resolve()
@@ -370,8 +376,8 @@ export class Topics {
       title: null,
       paneKeys,
       layoutPaneKeys: paneKeys,
-      layout: 'columns',
-      splitRatios: shares ?? [],
+      layout,
+      splitRatios: [...ratios],
     }
     const own = rest.length > 0 ? [[`tab:${key}`, tab] as const] : []
     return this.save({
