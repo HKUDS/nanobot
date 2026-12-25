@@ -18,6 +18,10 @@
    */
   const FRAME_MS = 1000 / 15
   const FINEST = 2
+  /**
+   * How long the letters take to come in.
+   */
+  const COME_MS = 620
 
   const host = getHost()
 
@@ -38,6 +42,11 @@
       own.ground !== 'plain' &&
       !prefersReducedMotion.current,
   )
+  /**
+   * What it is made of. Letters come in anew when this is another.
+   */
+  const kind = $derived(`${own.ground} ${own.effect}`)
+  const lettered = $derived(own.effect === 'dither')
   const seen = $derived(
     own.ground !== 'plain' && (!isImage || backdrop.image !== undefined),
   )
@@ -58,6 +67,17 @@
     }
   }
 
+  /**
+   * Letters come in by themselves, so there is nothing to fade in.
+   */
+  function appear(node: Element) {
+    const fade = soft(node, { by: 0 })
+    return (options?: { direction?: 'in' | 'out' }) =>
+      lettered && options?.direction === 'in'
+        ? { duration: 0 }
+        : fade(options)
+  }
+
   function draw(canvas: HTMLCanvasElement) {
     const painter = painterFor(canvas)
     if (!painter) return
@@ -65,27 +85,55 @@
      * How long it has moved, so that it goes on from where it stood.
      */
     let elapsed = 0
+    let drawnKind: string | undefined
+    /**
+     * When letters began to come in. Infinite until the first frame is
+     * there, as making it takes long and would be missed.
+     */
+    let began = -COME_MS
+
+    /**
+     * Fast at first, then slower.
+     */
+    function shownAt(now: number): number {
+      const left = 1 - Math.min(1, Math.max(0, now - began) / COME_MS)
+      return 1 - left ** 3
+    }
+
+    function begin(isNew: boolean) {
+      const calm = !lettered || prefersReducedMotion.current
+      if (calm) began = -COME_MS
+      else if (isNew) began = Infinity
+    }
 
     $effect(() => {
-      painter.show(backdrop.image)
+      const isOther = painter.show(backdrop.image)
+      begin(isOther || kind !== drawnKind)
+      drawnKind = kind
       const frame = {
         width,
         height,
         scale: Math.min(FINEST, devicePixelRatio),
         dark: darkness.current,
       }
-      const paint = () =>
-        painter.paint(look, { ...frame, seconds: elapsed / 1000 })
-      paint()
-      if (!moves) return
       let last = performance.now()
-      let next = requestAnimationFrame(function step(now) {
-        next = requestAnimationFrame(step)
-        if (now - last < FRAME_MS) return
+      let shown = shownAt(last)
+      const paint = () =>
+        painter.paint(look, { ...frame, shown, seconds: elapsed / 1000 })
+      function advance(now: number) {
         // A tab that was away has not missed anything.
-        elapsed += Math.min(now - last, 2 * FRAME_MS)
+        if (moves) elapsed += Math.min(now - last, 2 * FRAME_MS)
         last = now
+        began = Math.min(began, now)
+        shown = shownAt(now)
         paint()
+      }
+      paint()
+      if (!moves && shown === 1) return
+      let next = requestAnimationFrame(function step(now) {
+        const comes = shown < 1
+        if (moves || comes) next = requestAnimationFrame(step)
+        if (comes || now - last >= FRAME_MS) advance(now)
       })
       return () => cancelAnimationFrame(next)
     })
@@ -97,7 +145,7 @@
 {#if seen}
   <div
     class="backdrop"
-    transition:soft={{ by: 0 }}
+    transition:appear
     bind:clientWidth={width}
     bind:clientHeight={height}
     aria-hidden="true"

@@ -1,6 +1,7 @@
 import type { Effect, Ground, Look } from '#lib/types/backdrop.js'
 
 import { FRAGMENT, VERTEX } from './backdrop-shader.js'
+import { glyphSheet } from './glyphs.js'
 
 const GROUNDS: Record<Ground, number> = {
   plain: 0,
@@ -14,12 +15,6 @@ const EFFECTS: Record<Effect, number> = {
   dither: 1,
   dots: 2,
 }
-
-/**
- * From empty to full, few enough that the dithering between them is seen.
- */
-const GLYPHS = [' ', '.', ':', '+', '*', '#', '@']
-const GLYPH = { width: 24, height: 40 }
 
 const INK = { light: [0.09, 0.09, 0.09], dark: [0.94, 0.94, 0.94] } as const
 
@@ -36,8 +31,10 @@ const NAMES = [
   'dark',
   'image',
   'imageSize',
+  'before',
+  'beforeSize',
+  'shown',
   'glyphs',
-  'glyphCount',
 ] as const
 
 type Place = (typeof NAMES)[number]
@@ -51,6 +48,11 @@ interface Frame {
   scale: number
   seconds: number
   dark: boolean
+  /**
+   * How far the letters have come in, or the image has given way to the
+   * next, from 0 to 1. All the way when left out.
+   */
+  shown?: number
 }
 
 function shaderOf(
@@ -76,25 +78,6 @@ function programOf(gl: WebGL2RenderingContext): WebGLProgram {
   return program
 }
 
-function drawGlyphs(): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
-  canvas.width = GLYPH.width * GLYPHS.length
-  canvas.height = GLYPH.height
-  const context = canvas.getContext('2d')
-  if (!context) return canvas
-  context.font = `600 ${GLYPH.height * 0.86}px ui-monospace, monospace`
-  context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  for (const [index, glyph] of GLYPHS.entries()) {
-    context.fillText(
-      glyph,
-      (index + 0.5) * GLYPH.width,
-      GLYPH.height * 0.52,
-    )
-  }
-  return canvas
-}
-
 /**
  * Draws a ground on a canvas. It knows nothing of where the canvas is or
  * when it is to be drawn again.
@@ -102,8 +85,14 @@ function drawGlyphs(): HTMLCanvasElement {
 export class Painter {
   readonly #gl: WebGL2RenderingContext
   readonly #places: Record<Place, WebGLUniformLocation | null>
-  readonly #image: WebGLTexture
+  #image: WebGLTexture
   #size: readonly [number, number] = [1, 1]
+  /**
+   * The one before, for as long as it gives way. Without a size there was
+   * none.
+   */
+  #before: WebGLTexture
+  #beforeSize: readonly [number, number] = [0, 0]
   #shown: ImageBitmap | undefined
 
   /**
@@ -123,18 +112,23 @@ export class Painter {
       NAMES.map((name) => [name, gl.getUniformLocation(program, name)]),
     ) as Record<Place, WebGLUniformLocation | null>
     this.#image = this.#texture(0)
+    this.#before = this.#texture(2)
     this.#texture(1)
+    const { width, height, dots } = glyphSheet()
     gl.texImage2D(
       gl.TEXTURE_2D,
       0,
-      gl.RGBA,
-      gl.RGBA,
+      gl.R8,
+      width,
+      height,
+      0,
+      gl.RED,
       gl.UNSIGNED_BYTE,
-      drawGlyphs(),
+      dots,
     )
     gl.uniform1i(this.#places.image, 0)
     gl.uniform1i(this.#places.glyphs, 1)
-    gl.uniform1f(this.#places.glyphCount, GLYPHS.length)
+    gl.uniform1i(this.#places.before, 2)
   }
 
   #texture(unit: number): WebGLTexture {
@@ -149,9 +143,18 @@ export class Painter {
     return texture
   }
 
-  show(image: ImageBitmap | undefined) {
-    if (!image || image === this.#shown) return
+  /**
+   * Whether it is another one than before.
+   */
+  show(image: ImageBitmap | undefined): boolean {
+    if (!image || image === this.#shown) return false
     const gl = this.#gl
+    const last = this.#image
+    this.#image = this.#before
+    this.#before = last
+    this.#beforeSize = this.#shown ? this.#size : [0, 0]
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, this.#before)
     this.#shown = image
     this.#size = [image.width, image.height]
     gl.activeTexture(gl.TEXTURE0)
@@ -170,17 +173,24 @@ export class Painter {
       gl.TEXTURE_MIN_FILTER,
       gl.LINEAR_MIPMAP_LINEAR,
     )
+    return true
+  }
+
+  #fit({ width, height, scale }: Frame): [number, number] {
+    const x = Math.max(1, Math.round(width * scale))
+    const y = Math.max(1, Math.round(height * scale))
+    if (this.canvas.width !== x) this.canvas.width = x
+    if (this.canvas.height !== y) this.canvas.height = y
+    this.#gl.viewport(0, 0, x, y)
+    return [x, y]
   }
 
   paint(look: Look, frame: Frame) {
+    const { shown = 1 } = frame
+    if (shown === 1) this.#beforeSize = [0, 0]
     const gl = this.#gl
     const at = this.#places
-    const width = Math.max(1, Math.round(frame.width * frame.scale))
-    const height = Math.max(1, Math.round(frame.height * frame.scale))
-    if (this.canvas.width !== width) this.canvas.width = width
-    if (this.canvas.height !== height) this.canvas.height = height
-    gl.viewport(0, 0, width, height)
-    gl.uniform2f(at.size, width, height)
+    gl.uniform2f(at.size, ...this.#fit(frame))
     gl.uniform1f(at.scale, frame.scale)
     gl.uniform1f(at.time, frame.seconds)
     gl.uniform1i(at.ground, GROUNDS[look.ground])
@@ -191,6 +201,8 @@ export class Painter {
     gl.uniform3fv(at.ink, INK[frame.dark ? 'dark' : 'light'])
     gl.uniform1f(at.dark, frame.dark ? 1 : 0)
     gl.uniform2fv(at.imageSize, this.#size)
+    gl.uniform2fv(at.beforeSize, this.#beforeSize)
+    gl.uniform1f(at.shown, shown)
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
