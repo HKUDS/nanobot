@@ -15,15 +15,28 @@ export function nextRun({ state }: SessionAutomationJob): number {
   return state.next_run_at_ms ?? 0
 }
 
+/**
+ * What says more about it than when it runs.
+ */
+const KINDS: readonly (readonly [
+  string,
+  (job: SessionAutomationJob) => boolean,
+])[] = [
+  ['system', ({ protected: kept }) => kept === true],
+  ['paused', ({ enabled }) => !enabled],
+  ['attention', ({ state }) => state.last_status === 'error'],
+  ['called', ({ schedule }) => schedule.kind === 'local'],
+]
+
 function groupOf(job: SessionAutomationJob, now: number): string {
-  if (job.protected) return 'system'
-  if (!job.enabled) return 'paused'
-  if (job.schedule.kind === 'local') return 'called'
+  const [kind] = KINDS.find(([, is]) => is(job)) ?? []
+  if (kind) return kind
   const days = Math.floor((nextRun(job) - startOfDay(now)) / DAY)
   return ['today', 'tomorrow'][Math.max(0, days)] ?? 'later'
 }
 
 const TITLES: Record<string, () => string> = {
+  attention: m.auto_attention,
   today: m.auto_today,
   tomorrow: m.auto_tomorrow,
   later: m.auto_later,

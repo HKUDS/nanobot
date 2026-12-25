@@ -168,9 +168,12 @@ export function scheduleOf(plan: Plan): Written {
 /**
  * The name of a day of the week, as cron counts them.
  */
-export function weekdayName(weekday: string): string {
+export function weekdayName(
+  weekday: string,
+  length: 'long' | 'short' = 'long',
+): string {
   return new Intl.DateTimeFormat(getLocale(), {
-    weekday: 'long',
+    weekday: length,
     timeZone: 'UTC',
     // The first of January 2023 was a Sunday.
   }).format(Date.UTC(2023, 0, 1 + Number(weekday)))

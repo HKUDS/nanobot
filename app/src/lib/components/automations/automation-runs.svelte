@@ -1,13 +1,11 @@
 <script lang="ts">
-  import { fetchRunResult } from '#lib/api/automations.js'
-  import Markdown from '#lib/components/markdown/markdown.svelte'
   import { m } from '#lib/paraglide/messages.js'
-  import { getHost } from '#lib/state/host.svelte.js'
   import type { SessionAutomationJob } from '#lib/types/automations.js'
   import { formatDuration } from '#lib/utils/duration.js'
-  import { messageOf } from '#lib/utils/guard.js'
   import { fold } from '#lib/utils/motion.js'
   import { fullTime } from '#lib/utils/time.js'
+
+  import RunResult from './run-result.svelte'
 
   interface Props {
     job: SessionAutomationJob
@@ -15,7 +13,6 @@
 
   let { job }: Props = $props()
 
-  const host = getHost()
   const runs = $derived(
     (job.state.run_history ?? []).toSorted(
       (a, b) => b.run_at_ms - a.run_at_ms,
@@ -53,27 +50,7 @@
         <span class="ui-fact">{lengthOf(run)}</span>
       </button>
       {#if open === run.run_at_ms}
-        <div class="result" transition:fold>
-          {#if run.error}
-            <p class="error">{run.error}</p>
-          {:else}
-            {#await
-              fetchRunResult(
-                host().gateway.http,
-                job,
-                run.run_at_ms,
-              ) then text
-            }
-              {#if text}
-                <Markdown {text} />
-              {:else}
-                <p class="none">{m.auto_no_result()}</p>
-              {/if}
-            {:catch error}
-              <p class="error">{messageOf(error)}</p>
-            {/await}
-          {/if}
-        </div>
+        <div transition:fold><RunResult {job} {run} /></div>
       {/if}
     {/each}
   </div>
@@ -115,22 +92,6 @@
       &[data-status='error'] .ui-fact {
         color: var(--danger);
       }
-    }
-
-    .result {
-      --margin: 0rem;
-      padding-block: 0.5rem 1rem;
-    }
-
-    .none,
-    .error {
-      font-size: var(--text-sm);
-      overflow-wrap: anywhere;
-      color: var(--ink-3);
-    }
-
-    .error {
-      color: var(--danger);
     }
   }
 </style>

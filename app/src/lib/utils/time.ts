@@ -36,6 +36,14 @@ export function shortDate(at: number): string {
   return format(at, 'date', { month: 'short', day: 'numeric' })
 }
 
+export function dateName(at: number): string {
+  return format(at, 'day', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  })
+}
+
 export function weekday(at: number): string {
   return format(at, 'weekday', { weekday: 'long' })
 }
