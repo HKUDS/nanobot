@@ -128,6 +128,7 @@ test("model picker, composer overlays, shared overlays, feature dialog, and prom
     await navInput.fill("budget");
     const row = navDialog.locator(".session-search-input");
     await expect(row).toHaveText("");
+    await navDialog.evaluate(async (node) => { await Promise.all(node.getAnimations().map((animation) => animation.finished)); });
     const [field, icon] = await Promise.all([navInput.boundingBox(), row.locator("svg").first().boundingBox()]);
     expect(Math.abs((field!.y + field!.height / 2) - (icon!.y + icon!.height / 2))).toBeLessThan(1);
     await expect(row.getByRole("button", { name: "Clear search" })).toBeVisible();
@@ -135,7 +136,6 @@ test("model picker, composer overlays, shared overlays, feature dialog, and prom
     await navInput.press("Tab");
     await expect(navDialog.getByRole("button", { name: "Clear search", exact: true })).toHaveCount(1);
     await expect(row.getByRole("button", { name: "Clear search" })).toBeFocused();
-    await navDialog.evaluate(async (node) => { await Promise.all(node.getAnimations().map((animation) => animation.finished)); });
     await settleClose(page, () => page.keyboard.press("Escape"));
     await expect(navTrigger).toBeFocused();
 

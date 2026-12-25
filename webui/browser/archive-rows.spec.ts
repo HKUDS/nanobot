@@ -121,6 +121,7 @@ test("desktop overview topics handle menus, keyboard nav, hover/archive actions,
       expect(await menu.evaluate(el => el.getBoundingClientRect().right)).toBe(right);
       await page.mouse.up();
       await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
 
       // Hover actions take clicks where timestamp was
       await page.getByRole("button", { name: "Check the illustrations", exact: true }).hover();
@@ -128,6 +129,7 @@ test("desktop overview topics handle menus, keyboard nav, hover/archive actions,
       await expect.poll(() => hoverActions.evaluate(el => getComputedStyle(el.parentElement!).opacity)).toBe("1");
       await hoverActions.click();
       await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+      await expect(menu).toHaveCSS("opacity", "1");
       await page.keyboard.press("Escape");
       await expect(page.getByRole("menu")).toHaveCount(0);
 
@@ -141,6 +143,7 @@ test("desktop overview topics handle menus, keyboard nav, hover/archive actions,
       await expect(firstActions).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeVisible();
+      await expect(menu).toHaveCSS("opacity", "1");
       await page.keyboard.press("Escape");
       await expect(firstActions).toBeFocused();
       await page.keyboard.press("Shift+Tab");
