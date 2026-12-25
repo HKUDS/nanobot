@@ -18,7 +18,6 @@
     auth_error: m.models_list_key,
     error: m.models_list_failed,
     missing_api_base: m.models_list_failed,
-    unavailable: m.models_list_failed,
     stale: m.models_list_old,
     fallback: m.models_list_old,
   }
