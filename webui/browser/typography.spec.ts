@@ -297,3 +297,122 @@ test.describe("touch composer typography", () => {
     await expect(page.locator("[data-user-text-bubble]").last()).toContainText("最后一行。追加文字");
   });
 });
+
+test("reading typography prose measure, heading proximity, settled text-wrap, and calibrated fallback metrics", async ({ context }) => {
+  test.setTimeout(120_000);
+  const loadedPage = await context.newPage();
+  const fallbackPage = await context.newPage();
+  try {
+    for (const page of [loadedPage, fallbackPage]) {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.addInitScript(() => {
+        localStorage.clear();
+        localStorage.setItem("nanobot.locale", "zh-CN");
+        localStorage.setItem("nanobot-webui.theme", "light");
+      });
+    }
+    await fallbackPage.route("**/*.woff2", (route) => route.abort());
+
+    await loadedPage.goto("/browser/fixture.html?case=typography");
+    await loadedPage.evaluate(() => document.fonts.ready);
+
+    const preview = loadedPage.locator('section[aria-label="Reading preview"] .markdown-content');
+    const firstParagraph = preview.locator("> p").first();
+    await expect(firstParagraph).toBeVisible();
+
+    const bodyStyle = await firstParagraph.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        family: style.fontFamily,
+        textWrap: style.getPropertyValue("text-wrap"),
+        width: node.getBoundingClientRect().width,
+      };
+    });
+    expect(bodyStyle.family).toContain("Open Sans");
+    expect(bodyStyle.family).toContain("Open Sans Fallback");
+    expect(bodyStyle.family).toContain("PingFang SC");
+    expect(bodyStyle.family).toContain("Noto Sans SC");
+    expect(bodyStyle.family).toContain("Microsoft YaHei");
+    expect(bodyStyle.textWrap).toBe("pretty");
+
+    // Streaming prose stays greedy-wrapped to prevent line bounces during reveal.
+    const streamingWrap = await preview.evaluate((node) => {
+      node.classList.add("markdown-streaming");
+      const wrap = getComputedStyle(node.querySelector("p")!).getPropertyValue("text-wrap");
+      node.classList.remove("markdown-streaming");
+      return wrap;
+    });
+    expect(streamingWrap).toBe("wrap");
+
+    // Two-tier editorial measure: 42 * reading-size for prose vs full column for tables/code.
+    expect(bodyStyle.width).toBeGreaterThanOrEqual(670);
+    expect(bodyStyle.width).toBeLessThanOrEqual(674);
+    const tableWidth = await preview.getByTestId("markdown-data-table").first().evaluate((node) => node.getBoundingClientRect().width);
+    const codeWidth = await preview.locator(".code-content").first().evaluate((node) => node.getBoundingClientRect().width);
+    expect(tableWidth).toBeGreaterThanOrEqual(750);
+    expect(codeWidth).toBeGreaterThanOrEqual(750);
+
+    // Heading optical tracking, tighter display leading, and proximity ("上宽下紧").
+    for (const selector of ["h1", "h2"] as const) {
+      const heading = await preview.locator(selector).first().evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          size: parseFloat(style.fontSize),
+          line: parseFloat(style.lineHeight),
+          letterSpacing: parseFloat(style.letterSpacing),
+        };
+      });
+      expect(heading.letterSpacing).toBeLessThan(0);
+      expect(heading.line / heading.size).toBeLessThanOrEqual(1.26);
+    }
+
+    for (const selector of ["h2", "h3", "h4"] as const) {
+      const gaps = await preview.locator(selector).first().evaluate((node) => {
+        const prev = node.previousElementSibling!.getBoundingClientRect();
+        const curr = node.getBoundingClientRect();
+        const next = node.nextElementSibling!.getBoundingClientRect();
+        return { above: curr.top - prev.bottom, below: next.top - curr.bottom };
+      });
+      expect(gaps.above).toBeGreaterThan(0);
+      expect(gaps.below).toBeGreaterThan(0);
+      expect(gaps.above / gaps.below).toBeGreaterThanOrEqual(2.5);
+    }
+
+    // Prose measure scales up proportionally at large reading size (42 * 18 = 756px).
+    await loadedPage.getByRole("radio", { name: "阅读字号：大", exact: true }).click();
+    await expect(loadedPage.locator("html")).toHaveAttribute("data-reading-text-size", "large");
+    const largeWidth = await firstParagraph.evaluate((node) => node.getBoundingClientRect().width);
+    expect(largeWidth).toBeGreaterThanOrEqual(754);
+    expect(largeWidth).toBeLessThanOrEqual(760);
+    await loadedPage.getByRole("radio", { name: "阅读字号：标准", exact: true }).click();
+    await expect(loadedPage.locator("html")).toHaveAttribute("data-reading-text-size", "standard");
+
+    // Appearance controls group by proximity without redundant inner top dividers.
+    await expect(loadedPage.locator('.appearance-reading-controls [data-settings-target="appearance:streaming-text"]')).toHaveCSS("border-top-width", "0px");
+    await expect(loadedPage.locator('.appearance-reading-controls [data-settings-target="appearance:code-wrap"]')).toHaveCSS("border-top-width", "0px");
+    await expect(loadedPage.locator(".appearance-reading-preview")).toHaveCSS("border-top-width", "1px");
+
+    // Calibrated Open Sans Fallback keeps paragraph line count and height aligned before webfont swap.
+    await fallbackPage.goto("/browser/fixture.html?case=typography");
+    await expect(fallbackPage.locator('section[aria-label="Reading preview"] .markdown-content > p').first()).toBeVisible();
+    await fallbackPage.evaluate(() => document.fonts.ready);
+    const measureParagraphs = async (page: typeof loadedPage) =>
+      page.locator('section[aria-label="Reading preview"] .markdown-content > p').evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const rect = node.getBoundingClientRect();
+          const line = parseFloat(getComputedStyle(node).lineHeight);
+          return { height: rect.height, lines: Math.round(rect.height / line) };
+        }),
+      );
+    const loadedMetrics = await measureParagraphs(loadedPage);
+    const fallbackMetrics = await measureParagraphs(fallbackPage);
+    expect(fallbackMetrics).toHaveLength(loadedMetrics.length);
+    for (let index = 0; index < loadedMetrics.length; index += 1) {
+      expect(fallbackMetrics[index].lines).toBe(loadedMetrics[index].lines);
+      expect(Math.abs(fallbackMetrics[index].height - loadedMetrics[index].height)).toBeLessThanOrEqual(4);
+    }
+  } finally {
+    await loadedPage.close();
+    await fallbackPage.close();
+  }
+});

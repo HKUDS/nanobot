@@ -1,7 +1,18 @@
 @layer base {
   :root {
     color-scheme: light;
-    --font-reading: "Open Sans", sans-serif;
+    --font-reading:
+      "Open Sans",
+      "Open Sans Fallback",
+      "PingFang SC",
+      "Hiragino Sans GB",
+      "Noto Sans CJK SC",
+      "Noto Sans SC",
+      "Microsoft YaHei UI",
+      "Microsoft YaHei",
+      sans-serif,
+      "Apple Color Emoji",
+      "Segoe UI Emoji";
     --media-paper: hsl(40 12% 98%);
     --media-ink: hsl(240 4% 10%);
     --sample-night: hsl(240 3% 19%);

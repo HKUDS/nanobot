@@ -142,6 +142,7 @@ html[data-custom-background] .trajectory-inline-diff {
 }
 
 .trajectory-thought-prose .markdown-content {
+  --reading-prose-measure: none;
   font-family: inherit;
   font-size: 12px;
   line-height: 20px;
@@ -149,6 +150,8 @@ html[data-custom-background] .trajectory-inline-diff {
 }
 
 .trajectory-thought-prose .markdown-content :is(p, ul, ol) {
+  --md-mt: 0.25em;
+  --md-mb: 0.25em;
   margin-block: 0.25em;
 }
 

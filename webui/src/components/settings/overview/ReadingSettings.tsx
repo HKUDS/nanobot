@@ -221,7 +221,7 @@ export function ReadingSettings({ preferences, onChange }: {
   const playbackLabel = t(isPlaying ? "settings.appearance.streamPause" : "settings.appearance.streamPlay");
 
   return <div className="appearance-reading-card" data-settings-target="appearance:reading-size">
-    <div className="appearance-reading-controls space-y-4">
+    <div className="appearance-reading-controls space-y-5">
       <div className="space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-control-label" id={`${id}-label`}>
@@ -311,7 +311,7 @@ export function ReadingSettings({ preferences, onChange }: {
       </div>
 
       <div
-        className="flex flex-wrap items-center justify-between gap-3 border-t border-border/55 pt-4"
+        className="flex flex-wrap items-center justify-between gap-3"
         data-settings-target="appearance:streaming-text"
         data-settings-highlight-host=""
       >
@@ -347,7 +347,7 @@ export function ReadingSettings({ preferences, onChange }: {
       </div>
 
       <div
-        className="flex flex-wrap items-center justify-between gap-3 border-t border-border/55 pt-4"
+        className="flex flex-wrap items-center justify-between gap-3"
         data-settings-target="appearance:code-wrap"
         data-settings-highlight-host=""
       >
