@@ -19,6 +19,14 @@ FINISH_REASON_MAP = {
 }
 
 
+class ResponsesServerError(RuntimeError):
+    should_retry = True
+
+    def __init__(self, code: str) -> None:
+        self.error_code = code
+        super().__init__(f"Response failed: {code}")
+
+
 @dataclass(slots=True)
 class ResponsesStreamCapture:
     completed: bool = False
@@ -529,14 +537,13 @@ async def consume_responses_events(
                         await on_reasoning_delta(summary)
             break
         elif event_type in {"error", "response.failed"}:
-            detail = str(event.get("error") or event.get("message") or event)[:500]
             response = _as_json_object(event.get("response")) or {}
             error = _as_json_object(event.get("error")) or _as_json_object(response.get("error")) or {}
             code = error.get("code") or event.get("code")
-            # Keep known server markers visible to the existing text matcher even after truncation.
-            if code in ("server_error", "overloaded") and code not in detail:
-                detail = f"{code}: {detail}"[:500]
-            raise RuntimeError(f"Response failed: {detail}")
+            if code in ("server_error", "overloaded"):
+                raise ResponsesServerError(code)
+            detail = event.get("error") or event.get("message") or event
+            raise RuntimeError(f"Response failed: {str(detail)[:500]}")
 
     if finish_reason is None:
         raise ConnectionError("Model stream ended before a terminal response event was received")

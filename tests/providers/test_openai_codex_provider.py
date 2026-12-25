@@ -768,12 +768,11 @@ async def test_codex_error_handling_retries_and_429_semantics(monkeypatch) -> No
             )
             return result, calls, deltas
 
-        server_error = {"type": "error", "code": "server_error", "message": "busy"}
-        for failure in (
-            server_error,
-            {"type": "response.failed", "response": {
-                "instructions": "x" * 600, "error": {"code": "overloaded", "message": "busy"},
-            }},
+        for code, failure in (
+            ("server_error", {"type": "error", "code": "server_error", "message": "busy"}),
+            ("overloaded", {"type": "response.failed", "response": {
+                "instructions": "PRIVATE INPUT" * 60, "error": {"code": "overloaded", "message": "busy"},
+            }}),
         ):
             resp, calls, deltas = await stream_sse(failure)
             assert calls == 2
@@ -781,13 +780,16 @@ async def test_codex_error_handling_retries_and_429_semantics(monkeypatch) -> No
             assert resp.content == "answer"
             assert deltas == ["answer"]
 
-        resp, calls, deltas = await stream_sse(
-            {"type": "response.output_text.delta", "delta": "partial"}, server_error,
-        )
-        assert calls == 1
-        assert deltas == ["partial"]
-        assert resp.finish_reason == "error"
-        assert provider_base.LLMProvider.is_transient_response(resp) is True
+            resp, calls, deltas = await stream_sse(
+                {"type": "response.output_text.delta", "delta": "partial"}, failure,
+            )
+            assert calls == 1
+            assert deltas == ["partial"]
+            assert resp.finish_reason == "error"
+            assert resp.error_code == code
+            assert resp.error_should_retry is True
+            assert "PRIVATE INPUT" not in resp.content
+            assert provider_base.LLMProvider.is_transient_response(resp) is True
 
         for code in ("invalid_request_error", "insufficient_quota", "rate_limit_exceeded"):
             resp, calls, deltas = await stream_sse({"type": "error", "code": code, "message": "Request failed"})
