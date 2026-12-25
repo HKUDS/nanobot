@@ -6,6 +6,7 @@ import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { sameHistoryRowIdentity, type HistoryRowIdentity, type HistoryRowSource } from "@/components/thread/history-row-identity";
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
+import { sameAnswerLayout, shallowMessageEqual, StreamingAnswer, streamingAnswer, useDisplayUnit } from "./streaming-answer";
 import { AssistantSelectionAction, type QuoteSelection } from "@/components/thread/AssistantSelectionAction";
 import { editSourceId, messageEditorSlots, useMessageEditing } from "@/components/thread/MessageEditing";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -166,7 +167,21 @@ function estimatePlaceholderHeight(
   return Math.max(24, Math.round(measured.height * widthRatio * fontRatio));
 }
 
-export function ThreadMessages({
+export function ThreadMessages(props: ThreadMessagesProps) {
+  const { messages, isStreaming } = props;
+  const units = useMemo(() => buildDisplayUnits(messages), [messages]);
+  const answer = isStreaming ? streamingAnswer(messages, units) : null;
+  return (
+    <StreamingAnswer.Provider value={answer}>
+      <ThreadList {...props} units={units} />
+    </StreamingAnswer.Provider>
+  );
+}
+
+type ThreadListProps = ThreadMessagesProps & { units: DisplayUnit[] };
+
+const ThreadList = memo(function ThreadList({
+  units,
   editScope,
   historyComplete = false,
   historyRows,
@@ -191,7 +206,7 @@ export function ThreadMessages({
   onForkFromMessage,
   quotedUnits,
   onQuoteSelection,
-}: ThreadMessagesProps) {
+}: ThreadListProps) {
   const { t } = useTranslation();
   const messageListRef = useRef<HTMLDivElement>(null);
   const noHover = useMediaQuery("(hover: none)");
@@ -298,7 +313,6 @@ export function ThreadMessages({
     };
   }, [noHover]);
   const mobileActions = noHover || narrowList;
-  const units = useMemo(() => buildDisplayUnits(messages), [messages]);
   const forkBoundaryAfterUnitIndex = useMemo(() => {
     if (forkBoundaryMessageCount != null && forkBoundaryMessageCount > 0
       && forkBoundaryMessageCount <= leadingDisplayNoopCount(messages)) return -1;
@@ -546,6 +560,7 @@ export function ThreadMessages({
           <ThreadDisplayUnit
             key={unitKeys[index]}
             unitKey={unitKeys[index]}
+            tail={index === units.length - 1}
             scrollAnchor={scrollAnchors[index]}
             historyRows={historyRows}
             unit={unit}
@@ -609,7 +624,15 @@ export function ThreadMessages({
       ) : null}
     </div>
   );
-}
+}, function sameList(previous, next) {
+  if (!next.isStreaming || !streamingAnswer(previous.messages, previous.units)
+    || !streamingAnswer(next.messages, next.units)) return false;
+  const keys = Object.keys(previous) as (keyof ThreadListProps)[];
+  return keys.length === Object.keys(next).length
+    && keys.every((key) => key === "messages" || key === "units"
+      || (Object.hasOwn(next, key) && Object.is(previous[key], next[key])))
+    && sameAnswerLayout(previous.messages, next.messages);
+});
 
 interface PendingTurnProjection {
   startedAtMs?: number;
@@ -656,6 +679,7 @@ function pendingTurnProjection(
 }
 
 interface ThreadDisplayUnitProps {
+  tail: boolean;
   mobileActions: boolean;
   unitKey: string;
   scrollAnchor: HistoryRowIdentity;
@@ -773,7 +797,8 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   unitKey,
   scrollAnchor,
   historyRows,
-  unit,
+  unit: row,
+  tail,
   marginTop,
   userPromptId,
   searchHitId,
@@ -808,6 +833,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   onContextBlockFocusChange,
   onContextBlockMenuOpenChange,
 }: ThreadDisplayUnitProps) {
+  const unit = useDisplayUnit(row, tail);
   const elementRef = useRef<HTMLDivElement>(null);
   const searchHitContentRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -973,7 +999,8 @@ function threadDisplayUnitPropsEqual(
   next: ThreadDisplayUnitProps,
 ): boolean {
   return (
-    displayUnitsEqual(previous.unit, next.unit)
+    previous.tail === next.tail
+    && displayUnitsEqual(previous.unit, next.unit)
     && previous.historyRows === next.historyRows
     && sameHistoryRowIdentity(previous.scrollAnchor, next.scrollAnchor)
     && previous.mobileActions === next.mobileActions
@@ -1057,14 +1084,6 @@ function displayUnitsEqual(previous: DisplayUnit, next: DisplayUnit): boolean {
     && previous.messages.every((message, index) =>
       shallowMessageEqual(message, next.messages[index]))
   );
-}
-
-function shallowMessageEqual(previous: UIMessage, next: UIMessage): boolean {
-  if (previous === next) return true;
-  const previousKeys = Object.keys(previous) as Array<keyof UIMessage>;
-  const nextKeys = Object.keys(next) as Array<keyof UIMessage>;
-  return previousKeys.length === nextKeys.length
-    && previousKeys.every((key) => previous[key] === next[key]);
 }
 
 function unitIndexAfterMessageCount(

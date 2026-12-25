@@ -131,6 +131,47 @@ describe("ThreadMessages", () => {
     expect(await screen.findByRole("button", { name: "Ask about selection" })).toBeInTheDocument();
   });
 
+  it("updates the live answer without revisiting historical quotes and rechecks them on a structural change", async () => {
+    await act(async () => { await preloadMarkdownText(); });
+    const prompt: UIMessage = { id: "u", role: "user", turnId: "t", content: "Question", createdAt: 1 };
+    const reply: UIMessage = {
+      id: "a", role: "assistant", turnId: "t", turnPhase: "answer", content: "First", createdAt: 2,
+      streamId: "stream", isStreaming: true, projectionStartSeq: 2, turnSeq: 2,
+    };
+    const quotedUnits = new Set<string>();
+    const lookup = vi.spyOn(quotedUnits, "has");
+    const list = (messages: UIMessage[]) => (
+      <ThreadMessages messages={messages} activeTurnId="t" isStreaming quotedUnits={quotedUnits} />
+    );
+    const { rerender } = render(list([prompt, reply]));
+    const row = (await screen.findByText("First")).closest("[data-thread-display-unit]");
+    expect(row).not.toBeNull();
+    expect(lookup).toHaveBeenCalled();
+    lookup.mockClear();
+    const updated = { ...reply, turnSeq: 3, content: "First second", responseInputIds: ["input"] };
+    rerender(list([{ ...prompt }, updated]));
+    await waitFor(() => expect(row?.textContent).toContain("First second"));
+    expect(lookup).not.toHaveBeenCalled();
+
+    // The previous answer can still carry its streaming flag during a handoff.
+    const next: UIMessage = { ...prompt, id: "u2", turnId: "t2", content: "Follow up" };
+    const second: UIMessage = { ...reply, id: "a2", turnId: "t2", content: "New" };
+    const nextList = (text: string) => (
+      <ThreadMessages messages={[prompt, updated, next, { ...second, content: text }]}
+        activeTurnId="t2" isStreaming quotedUnits={quotedUnits} />
+    );
+    rerender(nextList("New"));
+    expect(lookup).toHaveBeenCalled();
+    lookup.mockClear();
+    rerender(nextList("New answer"));
+    await waitFor(() => expect(document.body.textContent).toContain("New answer"));
+    expect(lookup).not.toHaveBeenCalled();
+    expect(row?.isConnected).toBe(true);
+    expect(row?.textContent).toContain("First second");
+    rerender(list([{ ...prompt, content: "Edited" }, updated]));
+    expect(screen.getByText("Edited")).toBeTruthy();
+  });
+
   it("preserves mounted markdown trees across completion, next prompt, and late tool activity", async () => {
     await act(async () => {
       await preloadMarkdownText();
