@@ -88,9 +88,8 @@ export function useSettingsController({
     setImageGenerationForm, setNetworkSafetyForm, setTranscriptionForm, setWebSearchForm,
     setWebSearchKeyEditing, setWebSearchKeyVisible, capabilityErrors, setCapabilityErrors,
   } = capabilities;
-  const drafts = { agent: form, capabilities: [imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm] };
-  const latest = useRef({ drafts, onSettingsChange });
-  latest.current = { drafts, onSettingsChange };
+  const latest = useRef({ form, syncCapabilities, onSettingsChange });
+  latest.current = { form, syncCapabilities, onSettingsChange };
 
   useEffect(() => { setActiveSection(initialSection); }, [initialSection]);
   const selectSection = useCallback((section: SettingsSectionKey) => {
@@ -100,27 +99,18 @@ export function useSettingsController({
     onSectionChange?.(section);
   }, [onSectionChange, setCapabilityErrors]);
 
-  function restoreProviders(payload: SettingsPayload, keepCredentials: boolean) {
-    setWebSearchForm(prev => webSearchFormFromPayload(payload, keepCredentials ? prev : undefined));
-    setImageGenerationForm(imageGenerationFormFromPayload(payload));
-    setTranscriptionForm(transcriptionFormFromPayload(payload));
-  }
-
   const model = useMemo(() => createSettingsModel(initialSettings, {
     read: (token = getToken()) => fetchSettings(token, "", client),
-    drafts: () => latest.current.drafts,
+    agentDraft: () => latest.current.form,
     publish, setError,
-    onSettings(payload, reset) {
-      if (reset) {
-        const next = reset.agent && agentDraftFromPayload(payload);
+    onSettings(payload, sync) {
+      if (sync) {
+        const next = sync.resetAgent && agentDraftFromPayload(payload);
         patchModel({
           modelCallOrder: payload.model_call_order ?? [],
           ...(next && { form: next, modelPresetEditingName: next.modelPreset, modelPresetCreating: false }),
         });
-      }
-      if (reset?.capabilities) {
-        restoreProviders(payload, true);
-        setNetworkSafetyForm(networkSafetyFormFromPayload(payload));
+        latest.current.syncCapabilities(payload);
       }
       latest.current.onSettingsChange?.(payload);
     },
@@ -194,6 +184,21 @@ export function useSettingsController({
       setWebSearchForm(prev => ({ ...prev, apiKey: "" }));
     },
   };
+  // Compare each editor against the previous snapshot. Keeping a clean sibling's
+  // old value would turn a server change into a local autosave.
+  function syncCapabilities(payload: SettingsPayload) {
+    if (!safety.dirty && !safety.saving) setNetworkSafetyForm(networkSafetyFormFromPayload(payload));
+    if (!image.dirty && !image.saving) setImageGenerationForm(imageGenerationFormFromPayload(payload));
+    if (!voice.dirty && !voice.saving) setTranscriptionForm(transcriptionFormFromPayload(payload));
+    if (!webDraft?.dirty && !web.saving) {
+      capabilities.setWeb(prev => ({
+        form: webSearchFormFromPayload(payload, prev.form),
+        editing: prev.editing && prev.form.provider === payload.web_search.provider,
+        visible: prev.visible && prev.form.provider === payload.web_search.provider,
+      }));
+    }
+  }
+
   const numberError = t("settings.runtimeConfig.numberError");
   const featureErrors = {
     image: missingImageKey ? t("settings.image.missingCredential") : imageValid ? image.error : numberError,
@@ -228,9 +233,11 @@ export function useSettingsController({
       section: "capabilities", editors: [image.editCompletion, voice.editCompletion, webEdits, editOwner("capabilities")],
       restore() {
         const current = getSettings();
-        if (current) restoreProviders(current, false);
-        setWebSearchKeyEditing(false);
-        setWebSearchKeyVisible(false);
+        if (current) {
+          setImageGenerationForm(imageGenerationFormFromPayload(current));
+          setTranscriptionForm(transcriptionFormFromPayload(current));
+          capabilities.setWeb({ form: webSearchFormFromPayload(current), editing: false, visible: false });
+        }
         setCapabilityErrors(prev => ({ safety: prev.safety }));
       },
     },

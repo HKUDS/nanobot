@@ -1,8 +1,5 @@
 import type { RestartState, SettingsPayload } from "@/lib/types";
 
-type Drafts = { agent: object; capabilities: readonly object[] };
-type ResetDrafts = { agent: boolean; capabilities: boolean };
-
 export function initialSettingsState(settings: SettingsPayload | null) {
   return {
     settings,
@@ -13,15 +10,15 @@ export function initialSettingsState(settings: SettingsPayload | null) {
 }
 
 type SettingsState = ReturnType<typeof initialSettingsState>;
+type DraftSync = { resetAgent: boolean };
 interface SettingsPorts {
   read: (token?: string) => Promise<SettingsPayload>;
-  drafts: () => Drafts;
+  agentDraft: () => object;
   publish: (state: SettingsState) => void;
-  onSettings: (payload: SettingsPayload, reset?: ResetDrafts) => void;
+  onSettings: (payload: SettingsPayload, sync?: DraftSync) => void;
   setError: (message: string | null) => void;
 }
 
-const keepDrafts = { agent: false, capabilities: false };
 const sameList = (a: readonly unknown[], b: readonly unknown[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 
@@ -37,11 +34,11 @@ export function createSettingsModel(initial: SettingsPayload | null, ports: Sett
     ports.publish(state);
   }
 
-  function apply(payload: SettingsPayload, reset?: ResetDrafts) {
+  function apply(payload: SettingsPayload, sync?: DraftSync) {
     const settings = earlyRestart ? { ...payload, ...earlyRestart } : payload;
     earlyRestart = null;
     update({ settings, loading: false, loadError: null });
-    ports.onSettings(settings, reset);
+    ports.onSettings(settings, sync);
   }
 
   function applyRestartState(payload: Partial<RestartState>) {
@@ -59,7 +56,7 @@ export function createSettingsModel(initial: SettingsPayload | null, ports: Sett
     const id = ++request;
     const { settings } = state;
     const source = shell;
-    const drafts = ports.drafts();
+    const agent = ports.agentDraft();
     if (restartEngine) update({ hostEngineApplying: true });
     else if (!settings) update({ loading: true, loadError: null });
     // A blur save can supersede a background read, but not an explicit restart.
@@ -68,11 +65,7 @@ export function createSettingsModel(initial: SettingsPayload | null, ports: Sett
     try {
       const payload = await ports.read(restartEngine ? await restartEngine() : undefined);
       if (!current()) return;
-      const latest = ports.drafts();
-      apply(payload, {
-        agent: latest.agent === drafts.agent,
-        capabilities: sameList(latest.capabilities, drafts.capabilities),
-      });
+      apply(payload, { resetAgent: ports.agentDraft() === agent });
       ports.setError(null);
     } catch (err) {
       if (!current()) return;
@@ -90,7 +83,7 @@ export function createSettingsModel(initial: SettingsPayload | null, ports: Sett
     receiveShellSnapshot(next: SettingsPayload | null) {
       const restarted = shell?.requires_restart && state.settings?.requires_restart && !next?.requires_restart;
       shell = next;
-      if (next && (!state.settings || restarted)) apply(next, state.settings ? keepDrafts : { agent: true, capabilities: true });
+      if (next && (!state.settings || restarted)) apply(next, { resetAgent: !state.settings });
     },
     applyRestartState,
     // A catalog read can finish after a save has already supplied newer restart reasons.
@@ -100,8 +93,8 @@ export function createSettingsModel(initial: SettingsPayload | null, ports: Sett
         if (state.settings === settings) applyRestartState(payload);
       };
     },
-    applyMutation(payload: SettingsPayload, { preserveAgentForm = true, preserveCapabilityForms = true } = {}) {
-      apply(payload, { agent: !preserveAgentForm, capabilities: !preserveCapabilityForms });
+    applyMutation(payload: SettingsPayload, { preserveAgentForm = true } = {}) {
+      apply(payload, { resetAgent: !preserveAgentForm });
     },
     load: () => refresh(),
     cancelLoad() { request++; },
