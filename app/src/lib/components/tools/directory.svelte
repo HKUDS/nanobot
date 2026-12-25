@@ -26,6 +26,10 @@
     groups: readonly DirectoryGroup[]
     loading?: boolean
     /**
+     * Something may still come, or cannot.
+     */
+    status?: string
+    /**
      * The name of something that is still there to be looked at.
      */
     nameOf: (id: string) => string | undefined
@@ -35,7 +39,14 @@
     detail: Snippet<[string]>
   }
 
-  let { note, groups, loading = false, nameOf, detail }: Props = $props()
+  let {
+    note,
+    groups,
+    loading = false,
+    status,
+    nameOf,
+    detail,
+  }: Props = $props()
 
   const asked = $derived(page.url.searchParams.get('item'))
   const chosen = $derived(asked && nameOf(asked) ? asked : null)
@@ -107,10 +118,13 @@
       {/each}
     </Shelf>
   {:else}
-    {#if !loading}
+    {#if !loading && !status}
       <p class="none" transition:soft>{m.tools_nothing()}</p>
     {/if}
   {/each}
+  {#if status}
+    <p class="none" role="status" transition:soft>{status}</p>
+  {/if}
 </Shelves>
 
 <Dialog

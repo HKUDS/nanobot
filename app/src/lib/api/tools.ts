@@ -10,6 +10,7 @@ import type {
   SkillDetail,
   SkillInstallPayload,
   SkillsSearchPayload,
+  SkillsTrendsPayload,
   SkillsTrendingPayload,
 } from '#lib/types/skills.js'
 
@@ -102,6 +103,21 @@ export function findSkills(
       ? withQuery('/api/webui/skills/search', { q: text, provider })
       : withQuery('/api/webui/skills/trending', { provider }),
   )
+}
+
+/**
+ * How many installed it each week. Only one of the markets knows.
+ */
+export async function fetchSkillWeeks(
+  http: Http,
+  { provider, source, skill_id }: MarketplaceSkillSummary,
+): Promise<readonly number[]> {
+  if (provider !== 'skills_sh') return []
+  const id = `${source}/${skill_id}`
+  const { trends } = await http.json<SkillsTrendsPayload>(
+    withQuery('/api/webui/skills/trends', { id }),
+  )
+  return trends[id] ?? []
 }
 
 export function installSkill(

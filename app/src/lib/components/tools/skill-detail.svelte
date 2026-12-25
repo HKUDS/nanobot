@@ -2,6 +2,7 @@
   import { deleteSkill, fetchSkill, useSkill } from '#lib/api/tools.js'
   import Markdown from '#lib/components/markdown/markdown.svelte'
   import SwitchField from '#lib/components/settings/switch-field.svelte'
+  import Button from '#lib/components/ui/button.svelte'
   import CopyButton from '#lib/components/ui/copy-button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
@@ -18,7 +19,15 @@
   let { skill }: Props = $props()
 
   const host = getHost()
-  const detail = $derived(fetchSkill(host().gateway.http, skill.name))
+  let detail = $derived(fetchSkill(host().gateway.http, skill.name))
+
+  /**
+   * What was missing may have been installed meanwhile.
+   */
+  function checkAgain() {
+    detail = fetchSkill(host().gateway.http, skill.name)
+    void host().catalog.skills.load()
+  }
 
   /**
    * What stands before the text is for machines, and shown above already.
@@ -79,6 +88,9 @@
         <CopyButton text={option.command} />
       </p>
     {/each}
+    <p class="again">
+      <Button size="sm" onclick={checkAgain}>{m.skills_again()}</Button>
+    </p>
   {/if}
   <div class="text ui-enter"><Markdown text={bodyOf(text)} /></div>
 {:catch error}
@@ -102,6 +114,10 @@
     align-items: center;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
+  }
+
+  .again {
+    margin-block: 0.5rem 1rem;
   }
 
   .text {

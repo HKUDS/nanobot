@@ -17,35 +17,35 @@
   import { matches } from '#lib/utils/tool-state.js'
 
   const PAUSE = 300
+  const MARKETS: Record<MarketplaceSkillSummary['provider'], string> = {
+    skills_sh: 'skills.sh',
+    skillhub: 'SkillHub',
+  }
   const host = getHost()
   const search = getToolSearch()
   const shelf = $derived(host().catalog.skills)
   const skills = $derived(shelf.current ?? [])
 
   let market = $state.raw<readonly MarketplaceSkillSummary[]>([])
-  let offline = $state(false)
+  let status = $state<string>()
 
   /**
-   * Looks elsewhere once the typing rests.
+   * Looks elsewhere once the typing rests. The markets may take a while.
    */
   $effect(() => {
     const text = search.text.trim()
     const { http } = host().gateway
     let current = true
-    const timer = setTimeout(
-      () => {
-        findSkills(http, text)
-          .then((result) => {
-            if (!current) return
-            market = result.skills
-            offline = false
-          })
-          .catch(() => {
-            offline = current
-          })
-      },
-      text ? PAUSE : 0,
-    )
+
+    async function look() {
+      status = m.skills_looking()
+      const found = await findSkills(http, text).catch(() => undefined)
+      if (!current) return
+      market = found?.skills ?? []
+      status = found ? undefined : m.skills_offline()
+    }
+
+    const timer = setTimeout(() => void look(), text ? PAUSE : 0)
     return () => {
       current = false
       clearTimeout(timer)
@@ -65,6 +65,15 @@
     }
   }
 
+  function offerOf(skill: MarketplaceSkillSummary): DirectoryItem {
+    return {
+      id: `market:${skill.id}`,
+      name: skill.name,
+      detail: skill.source,
+      state: skill.installed ? m.tools_state_installed() : undefined,
+    }
+  }
+
   const found = $derived(
     skills.filter((skill) =>
       matches(search.text, skill.name, skill.description),
@@ -81,16 +90,11 @@
       title: m.skills_builtin(),
       items: found.filter(({ source }) => source === 'builtin').map(itemOf),
     },
-    {
-      id: 'market',
-      title: offline ? m.skills_offline() : m.skills_market(),
-      items: market.map((skill) => ({
-        id: `market:${skill.id}`,
-        name: skill.name,
-        detail: skill.source,
-        state: skill.installed ? m.tools_state_installed() : undefined,
-      })),
-    },
+    ...Object.entries(MARKETS).map(([id, name]) => ({
+      id,
+      title: m.skills_market({ name }),
+      items: market.filter(({ provider }) => provider === id).map(offerOf),
+    })),
   ])
 
   function open(name: string) {
@@ -105,6 +109,7 @@
   note={m.tools_skills_note()}
   {groups}
   loading={!shelf.current}
+  {status}
   nameOf={(id) =>
     skills.find(({ name }) => name === id)?.name ??
     market.find((item) => `market:${item.id}` === id)?.name
