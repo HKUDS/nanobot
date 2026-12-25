@@ -1,5 +1,5 @@
 import { DiagramImageError } from "./svg-image";
-import type { DiagramInput } from "./types";
+import { validFontSize, type DiagramInput } from "./types";
 
 export function canvasTextMeasurer(fonts: DiagramInput["fonts"]): {
   width(text: string, size: number, style: number): number;
@@ -12,7 +12,7 @@ export function canvasTextMeasurer(fonts: DiagramInput["fonts"]): {
   const canvas = context;
   return {
     width(text, size, style) {
-      if (!Number.isFinite(size) || size <= 0 || size > 200 || (style & ~63) !== 0) {
+      if (!validFontSize(size) || (style & ~63) !== 0) {
         throw new DiagramImageError("unsupported");
       }
       // Pele 1.9 passes the unscaled size for subscript (8) and superscript (16).

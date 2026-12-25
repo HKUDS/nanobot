@@ -28,9 +28,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   const hosts = useHostSessions();
   const [managing, setManaging] = useState(false);
   const [switchFailure, setSwitchFailure] = useState<{ id: string; attempt: number } | null>(null);
-  const [versionOpen, setVersionOpen] = useState(false);
-  const [versionMounted, setVersionMounted] = useState(false);
-  if (versionOpen && !versionMounted) setVersionMounted(true);
+  const [versionOpen, setVersionOpen] = useState<boolean>(); // Keep mounted after first open for exit motion.
   const managementOpen = useRef(false);
   const managementConnect = useRef(false);
   const legacyFooter = useRef<HTMLDivElement>(null);
@@ -46,9 +44,16 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   const restoreLocalFocus = () => {
     if (lastLocalFocus.current?.isConnected) lastLocalFocus.current.focus({ preventScroll: true });
   };
-  const message = error ? t(`remote.errors.${error}`, { defaultValue: t("remote.errors.unknown") }) : "";
-  const bridge = useSidebarHostBridge(frames, selected?.id, frameNodes, restoreLocalFocus, { pendingName: pending?.name, error: message }, managing, (open) => changeManagement(open), (id) => {
-    if (hosts.reveal(id)) changeManagement(false);
+  const describeError = (code: string) => t(`remote.errors.${code}`, { defaultValue: t("remote.errors.unknown") });
+  const message = error && describeError(error);
+  const changeManagement = (open: boolean) => {
+    managementOpen.current = open;
+    if (!open && managementConnect.current) hosts.cancel();
+    setManaging(open);
+  };
+  const closeManagement = () => changeManagement(false);
+  const bridge = useSidebarHostBridge(frames, selected?.id, frameNodes, restoreLocalFocus, { pendingName: pending?.name, error: message }, managing, changeManagement, (id) => {
+    if (hosts.reveal(id)) closeManagement();
   });
   useEffect(() => {
     const revealLocal = () => {
@@ -84,23 +89,16 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   const recoveryTitle = compatibilityFailure
     ? `remote.compatibility.${recoveryCode === "host_update_required" ? "update_host" : recoveryCode === "client_update_required" ? "update_client" : "unknown"}`
     : "remote.offline";
-  const recoveryMessage = recoveryCode ? t(`remote.errors.${recoveryCode}`, { defaultValue: t("remote.errors.unknown") }) : t("remote.noFallback");
-  const changeManagement = (open: boolean) => {
-    managementOpen.current = open;
-    if (!open && managementConnect.current) hosts.cancel();
-    setManaging(open);
-  };
+  const recoveryMessage = recoveryCode ? describeError(recoveryCode) : t("remote.noFallback");
   const manage = () => { bridge.close(); changeManagement(true); };
-  const selectLocal = () => { hosts.local(); changeManagement(false); };
+  const selectLocal = () => { returnLocal(); closeManagement(); };
   const connect = async (id: string, stillWanted: () => boolean = () => true) => {
     const wanted = () => stillWanted() && (!managing || managementOpen.current);
     if (!wanted()) return;
     managementConnect.current = managing;
-    try {
-      await hosts.connect(id, wanted);
-      managementConnect.current = false;
-      if (wanted()) changeManagement(false);
-    } finally { managementConnect.current = false; }
+    try { await hosts.connect(id, wanted); }
+    finally { managementConnect.current = false; }
+    if (wanted()) closeManagement();
   };
   const hostStates: Record<string, HostConnectionState> = {};
   for (const profile of directory?.profiles || []) {
@@ -120,10 +118,12 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
     });
   };
   const activeSwitchFailure = switchFailure && error && hosts.errorId === switchFailure.id ? switchFailure : null;
+  const localName = directory?.machine_name || "nanobot";
+  const currentId = selected?.id || null;
   const picker: HostPicker = {
-    kind: "shell", name: selected?.name || t("remote.localShort"), hostname: selected?.hostname || directory?.machine_name || "nanobot",
-    localName: directory?.machine_name || "nanobot", currentId: selected?.id || null, recentIds: hosts.recentIds,
-    profiles: groupRemoteProfiles(directory?.profiles || [], selected?.id || null)
+    kind: "shell", name: selected?.name || t("remote.localShort"), hostname: selected?.hostname || localName,
+    localName, currentId, recentIds: hosts.recentIds,
+    profiles: groupRemoteProfiles(directory?.profiles || [], currentId)
       .map(({ profile: { id, name, host } }) => ({ id, name, host, state: hostStates[id] })),
     pending, error: message, errorId: hosts.errorId, switchFailure: activeSwitchFailure, managing, offline: !!offline, offlineLabel: compatibilityFailure ? t(recoveryTitle) : undefined,
     select: (id) => {
@@ -144,9 +144,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("focusin", rememberFocus);
   }, []);
   useLayoutEffect(() => {
-    if (managing) return;
-    if (selected) restoreFocus();
-    else restoreLocalFocus();
+    if (!managing) restoreFocus();
   }, [selected, managing]);
   useEffect(() => {
     if (!selected) return;
@@ -157,9 +155,9 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   }, [selected]);
 
   return <RemoteContext.Provider value={{ available, localActive: !selected, directory,
-    activeHostId: selected?.id || null, hostStates, managing: bridge.embedded ? bridge.hostedManagement : managing,
+    activeHostId: currentId, hostStates, managing: bridge.embedded ? bridge.hostedManagement : managing,
     embeddedManagement: !!bridge.embedded, reportManagementSurface: bridge.embedded ? bridge.reportSurface : undefined,
-    closeManagement: bridge.embedded ? bridge.leaveManagement : () => changeManagement(false), selectLocal,
+    closeManagement: bridge.embedded ? bridge.leaveManagement : closeManagement, selectLocal,
     openHostIds: frames.map((frame) => frame.connection.id),
     directoryError: hosts.directoryError, refresh: hosts.refresh, watchDirectory: hosts.watchDirectory, rename: hosts.rename, connect, disconnect: hosts.disconnect, remove: hosts.remove, cancel: hosts.cancel }}>
     <HostNavigationContext.Provider value={bridge.embedded || (available || selected ? picker : null)}>
@@ -186,7 +184,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
             className="absolute bottom-0 right-0 flex min-h-0 flex-col bg-background"
             style={{ left: offline ? 0 : Math.min(bridge.surface?.left || 0, Math.max(0, window.innerWidth - 280)), top: offline ? 0 : Math.min(bridge.surface?.top || 0, Math.max(0, window.innerHeight - 280)) }}>
             <ThemeProvider theme={bridge.surface?.theme || "light"}>
-              <LazyRemoteConnectionsPage onBackToChat={() => changeManagement(false)} showBackButton={offline} />
+              <LazyRemoteConnectionsPage onBackToChat={closeManagement} showBackButton={offline} />
             </ThemeProvider>
           </main>}
           {!managing && selected && (offline || !activeFrame?.loaded) && <div role="region" aria-label={t(offline ? recoveryTitle : "remote.opening")} className="absolute inset-0 overflow-y-auto bg-background p-6 text-center"><div className="flex min-h-full flex-col items-center justify-center gap-3">
@@ -208,7 +206,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
           <div className="flex w-52 min-w-0"><LazyHostSwitcher /></div>
         </div>}
         <LazyRemoteHostMenu picker={picker} anchor={bridge.anchor} onClose={bridge.close} />
-        {versionMounted ? (
+        {versionOpen !== undefined ? (
           <Suspense fallback={null}>
             <HostCompatibilityDialog profile={versionOpen ? directory?.profiles.find((profile) => profile.id === selected?.id) : undefined}
               clientVersion={directory?.client_version} onClose={() => setVersionOpen(false)} />

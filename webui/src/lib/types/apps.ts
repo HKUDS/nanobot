@@ -34,16 +34,19 @@ interface AppTrust {
   review_status: string;
 }
 
-export interface AppManifest {
-  schema: "agent-app.v1" | string;
-  id: string;
+interface AppPresentation {
   display_name: string;
-  version?: string;
   description: string;
   category: string;
-  source: string;
   logo_url?: string | null;
   brand_color?: string | null;
+}
+
+export interface AppManifest extends AppPresentation {
+  schema: "agent-app.v1" | string;
+  id: string;
+  version?: string;
+  source: string;
   docs_url?: string | null;
   capabilities: AppCapability[];
   install: AppPlan;
@@ -51,22 +54,29 @@ export interface AppManifest {
   trust: AppTrust;
 }
 
-export interface CliAppInfo {
+export interface AppListing extends AppPresentation {
   name: string;
-  display_name: string;
-  category: string;
-  description: string;
   requires: string;
-  source: string;
-  entry_point: string;
   install_supported: boolean;
   installed: boolean;
   available: boolean;
-  status: "installed" | "missing" | "available" | "unsupported" | "not_installed" | string;
-  logo_url?: string | null;
-  brand_color?: string | null;
-  skill_installed: boolean;
   manifest?: AppManifest;
+}
+
+export interface CliAppInfo extends AppListing {
+  source: string;
+  entry_point: string;
+  status: "installed" | "missing" | "available" | "unsupported" | "not_installed" | string;
+  skill_installed: boolean;
+}
+
+export interface AppInstallResult {
+  ok: boolean;
+  message: string;
+  installed?: boolean;
+  removed?: boolean;
+  verification?: string[];
+  verification_failed?: string[];
 }
 
 export interface CliAppsPayload {
@@ -74,14 +84,8 @@ export interface CliAppsPayload {
   installed_count: number;
   catalog_updated_at?: string | null;
   catalog_refresh_pending?: boolean;
-  last_action?: {
-    ok: boolean;
-    message: string;
-    installed?: boolean;
-    removed?: boolean;
+  last_action?: AppInstallResult & {
     output?: string | null;
     still_available?: boolean;
-    verification?: string[];
-    verification_failed?: string[];
   };
 }

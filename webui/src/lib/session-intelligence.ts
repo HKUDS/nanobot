@@ -1,25 +1,22 @@
 import { displayTitle } from "@/lib/format";
 import type { ChatSummary } from "@/lib/types";
-import { normalizeWorkspacePath, projectNameFromPath, sameWorkspacePath } from "@/lib/workspace";
+import { normalizeWorkspacePath, projectNameFromPath } from "@/lib/workspace";
 
-export type SessionAttentionState = "recovery" | "running" | "updated" | "idle";
-type CleanupReason = "stale" | "quick_chat";
+const ATTENTION_PRIORITY = { recovery: 0, running: 1, updated: 2, idle: 3 };
+export type SessionAttentionState = keyof typeof ATTENTION_PRIORITY;
+export type EnrichedSession = ReturnType<typeof enrichSession>;
+export type SessionIntelligenceSnapshot = ReturnType<typeof buildSessionIntelligence>;
+export type ProjectWorkspaceGroup = SessionIntelligenceSnapshot["projects"][number];
+export type OverviewScope = "all" | { projectId: string };
 
-const STALE_CLEANUP_DAYS = 7;
-const QUICK_CHAT_IDLE_HOURS = 24;
-const QUICK_CHAT_SPAN_MINUTES = 5;
-
-const STALE_THRESHOLD_MS = STALE_CLEANUP_DAYS * 24 * 60 * 60 * 1000;
-const QUICK_CHAT_IDLE_MS = QUICK_CHAT_IDLE_HOURS * 60 * 60 * 1000;
-const QUICK_CHAT_SPAN_MS = QUICK_CHAT_SPAN_MINUTES * 60 * 1000;
-
+const DAY_MS = 24 * 60 * 60_000;
+const QUICK_CHAT_SPAN_MS = 5 * 60_000;
 const GENERAL_PROJECT_ID = "workspace:general";
-
 const CHANNEL_WORKSPACE_PREFIX = "workspace:channel:";
+
 export function isChannelWorkspace(id: string | null | undefined): boolean {
   return id?.startsWith(CHANNEL_WORKSPACE_PREFIX) ?? false;
 }
-export type OverviewScope = "all" | { projectId: string };
 
 interface ProjectIdentity {
   id: string;
@@ -30,39 +27,22 @@ interface ProjectIdentity {
   isGeneral: boolean;
 }
 
-export interface EnrichedSession {
-  session: ChatSummary;
-  title: string;
-  preview: string;
-  project: ProjectIdentity;
-  attention: SessionAttentionState;
-  pinned: boolean;
-  archived: boolean;
-  automationCount: number | null;
-  updatedMs: number;
-  cleanupReason: CleanupReason | null;
-  workbenchTabKey: string | null;
-  workbenchTabTitle: string | null;
-}
-
-export interface ProjectWorkspaceGroup {
+interface ProjectSessions {
   project: ProjectIdentity;
   openSessions: EnrichedSession[];
   archivedSessionCount: number;
-  runningCount: number;
-  recoveryCount: number;
-  updatedCount: number;
-  latestUpdatedMs: number;
 }
 
-export interface DecoupledWorkbenchGroup {
+type GroupActivity = ReturnType<typeof activity>;
+export interface DecoupledWorkbenchGroup extends GroupActivity, Pick<PaneGroup, "tabKey" | "title"> {
+  panes: EnrichedSession[];
+}
+
+interface PaneGroup {
   tabKey: string;
   title: string;
-  panes: EnrichedSession[];
-  runningCount: number;
-  recoveryCount: number;
-  updatedCount: number;
-  latestUpdatedMs: number;
+  visible: boolean;
+  panes: ReadonlyArray<{ key: string }>;
 }
 
 export interface SessionIntelligenceOptions {
@@ -74,31 +54,13 @@ export interface SessionIntelligenceOptions {
   titleOverrides: Record<string, string>;
   projectNameOverrides: Record<string, string>;
   automationCountsByKey: ReadonlyMap<string, number> | null;
-  paneGroups: Readonly<Record<string, {
-    tabKey: string;
-    title: string;
-    visible: boolean;
-    panes: ReadonlyArray<{ key: string }>;
-  }>>;
+  paneGroups: Readonly<Record<string, PaneGroup>>;
   activeKey: string | null;
   defaultWorkspacePath?: string | null;
   generalLabel: string;
   channelLabel: (platform: string) => string;
   fallbackTitle: string;
   nowMs?: number;
-}
-
-export interface SessionIntelligenceSnapshot {
-  all: EnrichedSession[];
-  open: EnrichedSession[];
-  archived: EnrichedSession[];
-  attention: EnrichedSession[];
-  recovery: EnrichedSession[];
-  running: EnrichedSession[];
-  projects: ProjectWorkspaceGroup[];
-  cleanupCandidates: EnrichedSession[];
-  workbenchGroups: DecoupledWorkbenchGroup[];
-  byKey: Map<string, EnrichedSession>;
 }
 
 export function resolveProjectIdentity(
@@ -116,273 +78,152 @@ export function resolveProjectIdentity(
     };
   }
   const scope = session.workspaceScope;
-  const rawPath = scope?.project_path?.trim() || "";
-  if (!rawPath || sameWorkspacePath(rawPath, defaultWorkspacePath)) {
-    return {
-      id: GENERAL_PROJECT_ID,
-      key: null,
-      name: generalLabel,
-      path: defaultWorkspacePath ?? null,
-      isGeneral: true,
-    };
+  const path = scope?.project_path?.trim() ?? "";
+  const key = path && normalizeWorkspacePath(path);
+  if (!key || (defaultWorkspacePath && key === normalizeWorkspacePath(defaultWorkspacePath))) {
+    return { id: GENERAL_PROJECT_ID, key: null, name: generalLabel, path: defaultWorkspacePath ?? null, isGeneral: true };
   }
-  const normalized = normalizeWorkspacePath(rawPath);
-  const name = projectNameOverrides[normalized]?.trim()
-    || scope?.project_name?.trim()
-    || projectNameFromPath(rawPath);
-  return {
-    id: `project:${normalized}`,
-    key: normalized,
-    name,
-    path: rawPath,
-    isGeneral: false,
-  };
+  const name = projectNameOverrides[key]?.trim() || scope?.project_name?.trim() || projectNameFromPath(path);
+  return { id: `project:${key}`, key, name, path, isGeneral: false };
 }
 
-function parseTimestampMs(value: string | null | undefined): number {
-  if (!value) return 0;
-  const ts = Date.parse(value);
-  return Number.isFinite(ts) ? ts : 0;
-}
-
-export function classifyCleanupReason(params: {
-  archived: boolean;
-  pinned: boolean;
+interface SessionStatus {
   attention: SessionAttentionState;
+  pinned: boolean;
+  archived: boolean;
   automationCount: number | null;
+  updatedMs: number;
+}
+
+interface CleanupInput extends SessionStatus {
   projectLocked?: boolean;
   createdMs: number;
-  updatedMs: number;
   nowMs: number;
-}): CleanupReason | null {
-  const {
-    archived,
-    pinned,
-    attention,
-    automationCount,
-    projectLocked,
-    createdMs,
-    updatedMs,
-    nowMs,
-  } = params;
-  if (
-    archived
-    || pinned
-    || attention !== "idle"
-    || automationCount !== 0
-    || projectLocked === false
-  ) {
-    return null;
-  }
+}
+
+export function classifyCleanupReason(params: CleanupInput): "stale" | "quick_chat" | null {
+  const { archived, pinned, attention, automationCount, projectLocked } = params;
+  if (archived || pinned || attention !== "idle" || automationCount !== 0 || projectLocked === false) return null;
+  const { updatedMs, createdMs, nowMs } = params;
   const referenceMs = updatedMs || createdMs;
   if (!referenceMs) return null;
   const idleMs = nowMs - referenceMs;
-  if (idleMs >= STALE_THRESHOLD_MS) return "stale";
-  if (
-    createdMs > 0
-    && updatedMs > 0
-    && Math.abs(updatedMs - createdMs) <= QUICK_CHAT_SPAN_MS
-    && idleMs >= QUICK_CHAT_IDLE_MS
-  ) {
-    return "quick_chat";
-  }
-  return null;
+  if (idleMs >= 7 * DAY_MS) return "stale";
+  const short = createdMs > 0 && updatedMs > 0 && Math.abs(updatedMs - createdMs) <= QUICK_CHAT_SPAN_MS;
+  return short && idleMs >= DAY_MS ? "quick_chat" : null;
 }
-
-const ATTENTION_PRIORITY: Record<SessionAttentionState, number> = {
-  recovery: 0,
-  running: 1,
-  updated: 2,
-  idle: 3,
-};
 
 function compareByAttentionAndRecency(a: EnrichedSession, b: EnrichedSession): number {
-  const attentionDelta = ATTENTION_PRIORITY[a.attention] - ATTENTION_PRIORITY[b.attention];
-  if (attentionDelta !== 0) return attentionDelta;
-  const pinDelta = Number(b.pinned) - Number(a.pinned);
-  if (pinDelta !== 0) return pinDelta;
-  return b.updatedMs - a.updatedMs;
+  return ATTENTION_PRIORITY[a.attention] - ATTENTION_PRIORITY[b.attention]
+    || Number(b.pinned) - Number(a.pinned)
+    || b.updatedMs - a.updatedMs;
 }
 
-export function buildSessionIntelligence(
-  sessions: readonly ChatSummary[],
-  options: SessionIntelligenceOptions,
-): SessionIntelligenceSnapshot {
-  const nowMs = options.nowMs ?? Date.now();
-  const pinnedSet = new Set(options.pinnedKeys);
-  const archivedSet = new Set(options.archivedKeys);
-  const runningSet = new Set(options.runningChatIds);
-  const updatedSet = new Set(options.updatedChatIds);
-  const recoverySet = new Set(options.recoveryChatIds);
-
-  const workbenchMembership = new Map<string, { tabKey: string; title: string }>();
-  const visibleTabEntries: Array<{
-    tabKey: string;
-    title: string;
-    paneKeys: string[];
-  }> = [];
-  const seenTabs = new Set<string>();
-  for (const group of Object.values(options.paneGroups)) {
-    if (!group.visible || seenTabs.has(group.tabKey)) continue;
-    seenTabs.add(group.tabKey);
-    const paneKeys = group.panes.map((pane) => pane.key);
-    visibleTabEntries.push({
-      tabKey: group.tabKey,
-      title: group.title,
-      paneKeys,
-    });
-    for (const paneKey of paneKeys) {
-      workbenchMembership.set(paneKey, { tabKey: group.tabKey, title: group.title });
-    }
+function activity(items: EnrichedSession[]) {
+  const counts = { runningCount: 0, recoveryCount: 0, updatedCount: 0, latestUpdatedMs: 0 };
+  for (const { attention, updatedMs } of items) {
+    if (attention !== "idle") counts[`${attention}Count` as const]++;
+    counts.latestUpdatedMs = Math.max(counts.latestUpdatedMs, updatedMs);
   }
+  return counts;
+}
 
-  const all: EnrichedSession[] = [];
-  const byKey = new Map<string, EnrichedSession>();
+function urgency(group: GroupActivity) {
+  return group.recoveryCount * 100 + group.runningCount * 10 + group.updatedCount;
+}
 
-  for (const session of sessions) {
-    const pinned = pinnedSet.has(session.key);
-    const archived = archivedSet.has(session.key);
-    const isActive = session.key === options.activeKey;
-    const attention: SessionAttentionState = recoverySet.has(session.chatId)
-      ? "recovery"
-      : runningSet.has(session.chatId)
-        ? "running"
-        : updatedSet.has(session.chatId) && !isActive
-          ? "updated"
-          : "idle";
-    const updatedMs = parseTimestampMs(session.updatedAt ?? session.createdAt);
-    const createdMs = parseTimestampMs(session.createdAt ?? session.updatedAt);
-    const automationCount = options.automationCountsByKey === null ? null : options.automationCountsByKey.get(session.key) ?? 0;
-    const cleanupReason = session.kind === "channel" ? null : classifyCleanupReason({
-      archived,
-      pinned,
-      attention,
-      automationCount,
+function enrichSession(session: ChatSummary, options: SessionIntelligenceOptions, status: SessionStatus, nowMs: number, tab?: PaneGroup) {
+  const { projectNameOverrides, defaultWorkspacePath, generalLabel, channelLabel } = options;
+  const project = resolveProjectIdentity(session, projectNameOverrides, defaultWorkspacePath, generalLabel, channelLabel);
+  return {
+    session,
+    title: displayTitle(session, options.titleOverrides, options.fallbackTitle),
+    preview: session.preview?.trim() ?? "",
+    project,
+    ...status,
+    cleanupReason: session.kind === "channel" ? null : classifyCleanupReason({
+      ...status,
       projectLocked: session.projectLocked,
-      createdMs,
-      updatedMs,
+      createdMs: Date.parse(session.createdAt ?? session.updatedAt ?? "") || 0,
       nowMs,
-    });
-    const project = resolveProjectIdentity(
-      session,
-      options.projectNameOverrides,
-      options.defaultWorkspacePath,
-      options.generalLabel,
-      options.channelLabel,
-    );
-    const wb = workbenchMembership.get(session.key);
-    const enriched: EnrichedSession = {
-      session,
-      title: displayTitle(session, options.titleOverrides, options.fallbackTitle),
-      preview: session.preview?.trim() ?? "",
-      project,
-      attention,
-      pinned,
-      archived,
-      automationCount,
-      updatedMs,
-      cleanupReason,
-      workbenchTabKey: wb?.tabKey ?? null,
-      workbenchTabTitle: wb?.title ?? null,
-    };
-    all.push(enriched);
-    byKey.set(session.key, enriched);
+    }),
+    workbenchTabKey: tab?.tabKey ?? null,
+    workbenchTabTitle: tab?.title ?? null,
+  };
+}
+
+export function buildSessionIntelligence(sessions: readonly ChatSummary[], options: SessionIntelligenceOptions) {
+  const nowMs = options.nowMs ?? Date.now();
+  const { automationCountsByKey } = options;
+  const pinned = new Set(options.pinnedKeys);
+  const archivedKeys = new Set(options.archivedKeys);
+  const running = new Set(options.runningChatIds);
+  const updated = new Set(options.updatedChatIds);
+  const recovery = new Set(options.recoveryChatIds);
+  const tabs = new Map<string, PaneGroup>();
+  const membership = new Map<string, PaneGroup>();
+  for (const group of Object.values(options.paneGroups)) {
+    if (!group.visible || tabs.has(group.tabKey)) continue;
+    tabs.set(group.tabKey, group);
+    for (const pane of group.panes) membership.set(pane.key, group);
   }
 
-  const open = all.filter((item) => !item.archived).sort(compareByAttentionAndRecency);
-  const archived = all
-    .filter((item) => item.archived)
-    .sort((a, b) => b.updatedMs - a.updatedMs);
-
-  const recovery = open.filter((item) => item.attention === "recovery");
-  const running = open.filter((item) => item.attention === "running");
-  const updated = open.filter((item) => item.attention === "updated");
-  const attention = [...recovery, ...running, ...updated];
-  const cleanupCandidates = open
-    .filter((item) => item.cleanupReason !== null)
-    .sort((a, b) => a.updatedMs - b.updatedMs);
-
-  const projectMap = new Map<string, ProjectWorkspaceGroup>();
-  for (const item of all) {
-    let group = projectMap.get(item.project.id);
+  const byKey = new Map<string, EnrichedSession>();
+  const projectMap = new Map<string, ProjectSessions>();
+  const open: EnrichedSession[] = [];
+  const archived: EnrichedSession[] = [];
+  const all = sessions.map(session => {
+    const { chatId, key, createdAt, updatedAt } = session;
+    const item = enrichSession(session, options, {
+      attention: recovery.has(chatId) ? "recovery"
+        : running.has(chatId) ? "running"
+        : updated.has(chatId) && key !== options.activeKey ? "updated" : "idle",
+      pinned: pinned.has(key),
+      archived: archivedKeys.has(key),
+      updatedMs: Date.parse(updatedAt ?? createdAt ?? "") || 0,
+      automationCount: automationCountsByKey === null ? null : automationCountsByKey.get(key) ?? 0,
+    }, nowMs, membership.get(key));
+    byKey.set(key, item);
+    const { project } = item;
+    let group = projectMap.get(project.id);
     if (!group) {
-      group = {
-        project: item.project,
-        openSessions: [],
-        archivedSessionCount: 0,
-        runningCount: 0,
-        recoveryCount: 0,
-        updatedCount: 0,
-        latestUpdatedMs: 0,
-      };
-      projectMap.set(item.project.id, group);
+      group = { project, openSessions: [], archivedSessionCount: 0 };
+      projectMap.set(project.id, group);
     }
     if (item.archived) {
-      group.archivedSessionCount += 1;
-    } else {
-      group.openSessions.push(item);
-      if (item.attention === "running") group.runningCount += 1;
-      if (item.attention === "recovery") group.recoveryCount += 1;
-      if (item.attention === "updated") group.updatedCount += 1;
-      if (item.updatedMs > group.latestUpdatedMs) {
-        group.latestUpdatedMs = item.updatedMs;
-      }
-    }
+      archived.push(item);
+      group.archivedSessionCount++;
+    } else open.push(item);
+    return item;
+  });
+
+  // Every project's open list is a subsequence of the same stable ordering.
+  archived.sort((a, b) => b.updatedMs - a.updatedMs);
+  open.sort(compareByAttentionAndRecency);
+  for (const item of open) projectMap.get(item.project.id)!.openSessions.push(item);
+  const projects = Array.from(projectMap.values(), group => ({ ...group, ...activity(group.openSessions) }))
+    .sort((a, b) => urgency(b) - urgency(a)
+      || Number(a.project.isGeneral) - Number(b.project.isGeneral)
+      || b.latestUpdatedMs - a.latestUpdatedMs
+      || a.project.name.localeCompare(b.project.name, undefined, { numeric: true, sensitivity: "base" }));
+
+  const workbenchGroups: DecoupledWorkbenchGroup[] = [];
+  for (const { tabKey, title, panes: keys } of tabs.values()) {
+    const panes = keys.map(({ key }) => byKey.get(key)).filter((item): item is EnrichedSession => !!item);
+    if (panes.some(pane => !pane.archived)) workbenchGroups.push({ tabKey, title, panes, ...activity(panes) });
   }
+  workbenchGroups.sort((a, b) => urgency(b) - urgency(a) || b.latestUpdatedMs - a.latestUpdatedMs);
 
-  const projects = Array.from(projectMap.values())
-    .map((group) => ({
-      ...group,
-      openSessions: group.openSessions.sort(compareByAttentionAndRecency),
-    }))
-    .sort((a, b) => {
-      const aUrgent = a.recoveryCount * 100 + a.runningCount * 10 + a.updatedCount;
-      const bUrgent = b.recoveryCount * 100 + b.runningCount * 10 + b.updatedCount;
-      if (aUrgent !== bUrgent) return bUrgent - aUrgent;
-      if (a.project.isGeneral !== b.project.isGeneral) {
-        return a.project.isGeneral ? 1 : -1;
-      }
-      if (a.latestUpdatedMs !== b.latestUpdatedMs) {
-        return b.latestUpdatedMs - a.latestUpdatedMs;
-      }
-      return a.project.name.localeCompare(b.project.name, undefined, {
-        numeric: true,
-        sensitivity: "base",
-      });
-    });
-
-  const workbenchGroups: DecoupledWorkbenchGroup[] = visibleTabEntries
-    .map((entry) => {
-      const panes = entry.paneKeys
-        .map((key) => byKey.get(key))
-        .filter((item): item is EnrichedSession => item !== undefined);
-      return {
-        tabKey: entry.tabKey,
-        title: entry.title,
-        panes,
-        runningCount: panes.filter((pane) => pane.attention === "running").length,
-        recoveryCount: panes.filter((pane) => pane.attention === "recovery").length,
-        updatedCount: panes.filter((pane) => pane.attention === "updated").length,
-        latestUpdatedMs: panes.reduce((max, pane) => Math.max(max, pane.updatedMs), 0),
-      };
-    })
-    .filter((group) => group.panes.length > 0 && group.panes.some((pane) => !pane.archived))
-    .sort((a, b) => {
-      const aScore = a.recoveryCount * 100 + a.runningCount * 10 + a.updatedCount;
-      const bScore = b.recoveryCount * 100 + b.runningCount * 10 + b.updatedCount;
-      if (aScore !== bScore) return bScore - aScore;
-      return b.latestUpdatedMs - a.latestUpdatedMs;
-    });
-
+  const attention = open.filter(item => item.attention !== "idle");
   return {
     all,
     open,
     archived,
     attention,
-    recovery,
-    running,
+    recovery: attention.filter(item => item.attention === "recovery"),
+    running: attention.filter(item => item.attention === "running"),
     projects,
-    cleanupCandidates,
+    cleanupCandidates: open.filter(item => item.cleanupReason !== null).sort((a, b) => a.updatedMs - b.updatedMs),
     workbenchGroups,
     byKey,
   };

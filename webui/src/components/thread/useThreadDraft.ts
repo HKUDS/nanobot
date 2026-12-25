@@ -1,21 +1,21 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { draftScope, watchUpload } from "@/application/composer/draft";
-import type { WatchAttachmentDelivery } from "@/application/composer/delivery";
+import { recordNewTurn, type WatchAttachmentDelivery } from "@/application/composer/delivery";
 import type { useThreadSession } from "./useThreadSession";
 import { ComposerDraftStore, mergeDraftQuotes, type DraftQuotes } from "@/lib/composer-draft";
 import type { QuoteSelection } from "./AssistantSelectionAction";
 import { useToast, type ToastController } from "@/components/ui/toast";
 import type { ChatSummary } from "@/lib/types";
 
-interface ThreadDraftOptions {
+export interface ThreadDraftOptions {
   session: ChatSummary | null;
-  temporaryChatEnabled: boolean;
+  temporaryChatEnabled?: boolean;
   draftStore?: ComposerDraftStore;
 }
 
 export function useThreadDraft(
-  { session, temporaryChatEnabled, draftStore }: ThreadDraftOptions,
+  { session, temporaryChatEnabled = false, draftStore }: ThreadDraftOptions,
   target: ReturnType<typeof useThreadSession>["delivery"],
   t: TFunction,
 ) {
@@ -87,7 +87,7 @@ export function useThreadDraft(
       const session = live()?.target;
       if (!session) return null;
       const sent = session.sendToThread(payload.content, payload.images, payload.options);
-      if (sent && !sent.sideChannel && !payload.options?.continueActiveTurn) session.recordSubmittedTurn(targetChatId, sent.turnId);
+      recordNewTurn(targetChatId, sent, payload.options, session.recordSubmittedTurn);
       return sent;
     });
   }, [scope, t]);

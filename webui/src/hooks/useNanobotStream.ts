@@ -91,7 +91,8 @@ export function useNanobotStream(
     client.transcribeAudio(dataUrl, options), [client]);
 
   return {
-    ...view.snapshot,
+    ...view.session.getSnapshot(),
+    answerStream: view.session.answerStream,
     messagesKey: view.session.messagesKey,
     messagesReady: view.session === session,
     isStreaming, stopPending, runStartedAt, goalState,

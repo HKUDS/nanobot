@@ -1,11 +1,11 @@
 import type {
-  ChatSummary, SessionModelOptions, RecoveryState, SessionDeleteResult, SessionHandle,
-  SidebarStatePayload, WorkspacesPayload, WorkspaceDirectoriesPayload, WorkspaceScopePayload,
+  ChatSummary, SessionDeleteResult, SidebarStatePayload, WorkspacesPayload, WorkspaceDirectoriesPayload,
 } from "../types";
+import type { WireFields } from "../types/messages";
 import { normalizeSessionHandle } from "../session-handle";
 import { collectHistoryMatches, type HistorySearchHit, type HistorySearchPage } from "../history-search";
 import { isChannelChatAlias, isSessionKey } from "../session-identity";
-import { request, type WebUIMutationTransport, mutation, readEndpoint } from "./transport";
+import { request, type WebUIMutationTransport, mutation, readEndpoint, resourceEndpoint } from "./transport";
 import { notifyAutomationBindingsChanged } from "./automations";
 import { settingsRevisits } from "../settings-revisits";
 
@@ -30,31 +30,13 @@ export async function fetchWorkbenchKeys(token: string): Promise<string[]> {
   return keys;
 }
 
-export async function listSessions(
-  token: string,
-  archived?: boolean,
-): Promise<ChatSummary[]> {
-  type Row = {
-    key: string;
-    kind?: "channel";
-    channel_platform_enabled?: boolean;
-    chat_id?: string;
-    created_at: string | null;
-    updated_at: string | null;
-    title?: string;
-    preview?: string;
-    model_preset?: string | null;
-    model_options?: SessionModelOptions;
-    run_started_at?: number | null;
-    recovery_state?: RecoveryState | null;
-    workspace_scope?: WorkspaceScopePayload | null;
-    archived?: boolean;
-    project_locked?: boolean;
-    handle?: SessionHandle | null;
-    parent_session_key?: string | null;
-    parent_handle?: string | null;
-  };
-  const body = await request<{ sessions: Row[] }>(
+// Channel comes from the key; the client supplies missing chat IDs and previews.
+type SessionRow = WireFields<
+  Omit<ChatSummary, "channel" | "chatId" | "preview"> & Partial<Pick<ChatSummary, "chatId" | "preview">>
+>;
+
+export async function listSessions(token: string, archived?: boolean): Promise<ChatSummary[]> {
+  const body = await request<{ sessions: SessionRow[] }>(
     archived === undefined ? "/api/sessions" : `/api/sessions?archived=${archived}`,
     token,
   );
@@ -95,14 +77,10 @@ export async function deleteSession(
   optionsOrBase?: { confirmedAutomationIds?: string[] } | string,
 ): Promise<SessionDeleteResult> {
   const options = typeof optionsOrBase === "string" ? undefined : optionsOrBase;
-  const result = await mutation<SessionDeleteResult>(
-    transport,
-    "session.delete",
-    {
-      key,
-      ...(options?.confirmedAutomationIds?.length ? { confirmed_automation_ids: options.confirmedAutomationIds } : {}),
-    },
-  );
+  const result = await mutation<SessionDeleteResult>(transport, "session.delete", {
+    key,
+    ...(options?.confirmedAutomationIds?.length ? { confirmed_automation_ids: options.confirmedAutomationIds } : {}),
+  });
   if (options?.confirmedAutomationIds?.length && result.deleted) {
     delete settingsRevisits(transport).automations;
     notifyAutomationBindingsChanged();
@@ -110,22 +88,15 @@ export async function deleteSession(
   return result;
 }
 
-export async function fetchWorkspaces(
-  token: string,
-  { base = "", locations = false }: { base?: string; locations?: boolean } = {},
-): Promise<WorkspacesPayload> {
-  return request(`${base}/api/workspaces${locations ? "?locations=1" : ""}`, token);
-}
+export const fetchWorkspaces = /*#__PURE__*/ resourceEndpoint<WorkspacesPayload, [options?: { base?: string; locations?: boolean }]>(
+  ({ base = "", locations = false } = {}) => `${base}/api/workspaces${locations ? "?locations=1" : ""}`,
+);
 
-export async function fetchWorkspaceDirectories(
-  token: string,
-  path: string,
-  query: string,
-  showHidden: boolean,
-  allowPartial = false,
-): Promise<WorkspaceDirectoriesPayload> {
-  const params = new URLSearchParams({ path, q: query, hidden: showHidden ? "1" : "0", partial: allowPartial ? "1" : "0" });
-  return request(`/api/workspaces/directories?${params}`, token);
-}
+export const fetchWorkspaceDirectories = /*#__PURE__*/ resourceEndpoint<WorkspaceDirectoriesPayload, [
+  path: string, query: string, showHidden: boolean, allowPartial?: boolean,
+]>((path, q, showHidden, allowPartial) => {
+  const params = new URLSearchParams({ path, q, hidden: showHidden ? "1" : "0", partial: allowPartial ? "1" : "0" });
+  return `/api/workspaces/directories?${params}`;
+});
 
 export const fetchSidebarState = /*#__PURE__*/ readEndpoint<SidebarStatePayload>("/api/webui/sidebar-state");

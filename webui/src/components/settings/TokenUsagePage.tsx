@@ -1,27 +1,16 @@
 import { TokenUsageCard } from "@/components/settings/TokenUsageCard";
-import { useUsagePolling } from "@/components/settings/TokenUsageOverview";
+import { useUsagePolling, type UsageOptions } from "@/components/settings/TokenUsageOverview";
 import { TokenUsageStudio } from "@/components/settings/TokenUsageStudio";
-import type { SettingsPayload } from "@/lib/types";
 
-type Usage = NonNullable<SettingsPayload["usage"]>;
-
-export function TokenUsagePage({
-  initialUsage,
-  timeZone,
-}: {
-  initialUsage?: Usage;
-  timeZone?: string;
-}) {
-  const { usage, loading, error, retry } = useUsagePolling({ initialUsage, timeZone, details: true });
+export function TokenUsagePage(options: UsageOptions) {
+  const { retry, ...state } = useUsagePolling({ ...options, details: true });
   return (
     <div className="settings-stack select-none" data-testid="token-usage-page">
       <TokenUsageStudio
-        usage={usage}
-        timeZone={timeZone}
-        loading={loading}
-        error={error}
+        {...state}
+        timeZone={options.timeZone}
         onRetry={retry}
-        activityCard={<TokenUsageCard usage={usage} timeZone={timeZone} variant="studio" />}
+        activityCard={<TokenUsageCard usage={state.usage} timeZone={options.timeZone} variant="studio" />}
       />
     </div>
   );

@@ -19,18 +19,7 @@ import { cn } from "@/lib/utils";
 
 const CHANNEL_ACTION_CLASS = "relative h-7 w-[38px] min-w-0 shrink-0 rounded-full border-border/70 bg-background p-0 after:absolute after:left-1/2 after:top-1/2 after:h-11 after:w-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']";
 
-export function ChannelCatalogRow({
-  feature,
-  searchQuery = "",
-  showBrandLogos,
-  onSelect,
-  actionKey,
-  installationPending = false,
-  channelPending = false,
-  onAction,
-  onRestart,
-  isRestarting = false,
-}: {
+export function ChannelCatalogRow(props: {
   feature: NanobotFeatureInfo;
   searchQuery?: string;
   showBrandLogos: boolean;
@@ -42,38 +31,35 @@ export function ChannelCatalogRow({
   onRestart?: () => void;
   isRestarting?: boolean;
 }) {
+  const { feature, actionKey, onSelect, onRestart, isRestarting = false } = props;
   const { t } = useTranslation();
-  const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const displayName = localizedChannelDisplayName(feature, t);
-  const alwaysEnabled = feature.capabilities?.includes("always_enabled") ?? false;
-  const pendingChecked = actionKey === `enable:${feature.name}` ? true
-    : actionKey === `disable:${feature.name}` ? false : null;
-  const installing = actionKey === `install:${feature.name}`;
-  const checked = alwaysEnabled || (pendingChecked ?? feature.enabled);
-  const anyActionBusy = Boolean(actionKey);
-  const restartRequired = installationPending || channelPending;
-  const actionsDisabled = installationPending || isRestarting;
+  const alwaysEnabled = feature.capabilities?.includes("always_enabled");
+  const checked = alwaysEnabled || actionKey === `enable:${feature.name}`
+    || (feature.enabled && actionKey !== `disable:${feature.name}`);
+  const busy = isRestarting || !!actionKey;
+  const restartRequired = props.installationPending || props.channelPending;
+  const actionsDisabled = props.installationPending || isRestarting;
   const showInstallHint = !feature.install_supported || actionsDisabled;
-  const installHint = !feature.install_supported
-    ? tx(
-      "settings.channels.manualInstallShort",
-      "Automatic installation is not available in this environment. Open channel settings for required packages.",
-    )
-    : t(isRestarting ? "app.system.restarting" : "settings.channels.restartBeforeInstall");
+  const installLabel = t("settings.channels.installChannel", { name: displayName });
+  const installHint = feature.install_supported
+    ? t(isRestarting ? "app.system.restarting" : "settings.channels.restartBeforeInstall")
+    : t("settings.channels.manualInstallShort",
+      "Automatic installation is not available in this environment. Open channel settings for required packages.");
   const toggleRef = useRef<HTMLButtonElement | null>(null);
   const statusId = useId();
   const failed = feature.runtime_status === "failed";
 
   const channelIdentity = (
     <>
-      <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
+      <ChannelLogo feature={feature} showBrandLogos={props.showBrandLogos} />
       <div className="min-w-0 flex-1">
         <h3 className="text-[14px] font-semibold leading-5 text-foreground [overflow-wrap:anywhere]">
-          <SearchMark text={displayName} query={searchQuery} />
+          <SearchMark text={displayName} query={props.searchQuery ?? ""} />
         </h3>
         {failed ? (
           <div id={statusId} className="mt-0.5">
-            <ChannelStatusBadge status="failed">{channelStatusLabel(feature, tx)}</ChannelStatusBadge>
+            <ChannelStatusBadge status="failed">{channelStatusLabel(feature, (key, fallback) => t(key, fallback))}</ChannelStatusBadge>
           </div>
         ) : null}
       </div>
@@ -110,17 +96,17 @@ export function ChannelCatalogRow({
           <HoverHint enabled={showInstallHint} content={installHint}>
             <span role={showInstallHint ? "group" : undefined}
               tabIndex={showInstallHint ? 0 : undefined}
-              aria-label={showInstallHint ? t("settings.channels.installChannel", { name: displayName }) : undefined}
+              aria-label={showInstallHint ? installLabel : undefined}
               className="inline-flex rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
               <Button type="button" variant="outline" size="icon"
                 className={CHANNEL_ACTION_CLASS}
-                disabled={actionsDisabled || anyActionBusy || !feature.install_supported}
-                aria-label={t("settings.channels.installChannel", { name: displayName })}
-                onClick={() => onAction("enable", feature.name, { installOnly: true })}>
-                {installing
+                disabled={showInstallHint || busy}
+                aria-label={installLabel}
+                onClick={() => props.onAction("enable", feature.name, { installOnly: true })}>
+                {actionKey === `install:${feature.name}`
                   ? <LoadingRing className="h-3.5 w-3.5" />
                   : <Download className="h-3.5 w-3.5" aria-hidden />}
-                <span className="sr-only">{tx("settings.channels.install", "Install")}</span>
+                <span className="sr-only">{t("settings.channels.install", "Install")}</span>
               </Button>
             </span>
           </HoverHint>
@@ -130,7 +116,7 @@ export function ChannelCatalogRow({
               className="h-7 shrink-0 gap-1.5 rounded-full border-border/70 bg-background ps-2.5 pe-3 text-[12px] font-medium"
               aria-label={isRestarting ? t("app.system.restarting") : t("app.system.restart")}
               aria-busy={isRestarting}
-              disabled={isRestarting || anyActionBusy || !onRestart}
+              disabled={busy || !onRestart}
               onClick={onRestart}>
               {isRestarting
                 ? <LoadingRing className="h-3 w-3" />
@@ -141,12 +127,12 @@ export function ChannelCatalogRow({
         ) : null}
         {!restartRequired && (feature.installed || feature.enabled) ? (
           <ToggleButton ref={toggleRef} checked={checked}
-            label={checked ? tx("settings.values.on", "On") : tx("settings.values.off", "Off")}
-            disabled={alwaysEnabled || actionsDisabled || anyActionBusy}
+            label={checked ? t("settings.values.on", "On") : t("settings.values.off", "Off")}
+            disabled={alwaysEnabled || busy}
             ariaLabel={t("settings.channels.toggleChannel", { name: displayName, defaultValue: "{{name}} channel" })}
             onChange={(enabled) => {
               if (enabled && feature.configured === false) onSelect(toggleRef.current, true);
-              else onAction(enabled ? "enable" : "disable", feature.name);
+              else props.onAction(enabled ? "enable" : "disable", feature.name);
             }} />
         ) : null}
       </div>

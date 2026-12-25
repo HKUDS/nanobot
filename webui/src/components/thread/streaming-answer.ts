@@ -1,11 +1,25 @@
-import { createContext, useContext } from "react";
-import type { TurnUnit } from "@/lib/activity-timeline";
+import { createContext, useContext, useLayoutEffect, useState } from "react";
+import type { AnswerStream } from "@/application/thread/thread-session";
+import { singleAnswer, type TurnUnit } from "@/lib/activity-timeline";
 import type { UIMessage } from "@/lib/types";
 
 // Keep the same row mounted when it stops streaming or another row follows it.
 // Historical rows must not subscribe to every text change in the thread.
 export const StreamingAnswer = createContext<TurnUnit | null>(null);
 const History = createContext<TurnUnit | null>(null);
+export const AnswerStreamContext = createContext<AnswerStream | undefined>(undefined);
+
+export function useStreamingAnswer(messages: UIMessage[], units: TurnUnit[], streaming: boolean) {
+  const stream = useContext(AnswerStreamContext);
+  const answer = streaming ? streamingAnswer(messages, units) : null;
+  const seed = answer && messages.at(-1);
+  const [patch, setPatch] = useState<{ seed: UIMessage; row: UIMessage }>();
+  useLayoutEffect(() => {
+    if (stream && seed) return stream.observe(seed, row => setPatch({ seed, row }));
+  }, [stream, seed]);
+  if (answer?.type !== "message" || !patch || patch.seed !== seed) return answer;
+  return { ...answer, message: singleAnswer(patch.row) };
+}
 
 export function useDisplayUnit(unit: TurnUnit, tail: boolean): TurnUnit {
   return useContext(tail ? StreamingAnswer : History) ?? unit;
@@ -27,6 +41,7 @@ export function shallowMessageEqual(previous: UIMessage, next: UIMessage): boole
 }
 
 export function sameAnswerLayout(previous: UIMessage[], next: UIMessage[]): boolean {
+  if (previous === next) return true;
   if (!previous.length || previous.length !== next.length) return false;
   const last = previous.length - 1;
   const a = previous[last];

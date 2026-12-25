@@ -1,6 +1,7 @@
-.automation-calendar-grid { display: block; }
+.automation-calendar-grid,
 .automation-calendar-agenda { display: block; }
-.automation-calendar-weekdays {
+.automation-calendar-weekdays,
+.automation-calendar-month {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
@@ -10,10 +11,6 @@
   font-size: 0.75rem;
   line-height: 16px;
   text-align: end;
-}
-.automation-calendar-month {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 .automation-calendar-day {
   min-block-size: 112px;

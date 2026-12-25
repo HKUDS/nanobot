@@ -10,6 +10,7 @@ import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { BlurMorph, SegmentedHighlight, SlideSwap } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { useAutomationMonth } from "./AutomationCalendar";
 
 function dateKey(date: Date): string {
   return `${String(date.getFullYear()).padStart(4, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -22,6 +23,10 @@ function localDay(year: number, month: number, day: number): Date {
   return date;
 }
 
+function outOfRange(date: Date) {
+  return date.getFullYear() < 1 || date.getFullYear() > 9999;
+}
+
 function parseDay(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const [year, month, day] = value.split("-").map(Number);
@@ -31,31 +36,12 @@ function parseDay(value: string): Date | null {
 
 const ISO_DATETIME_RE = /^\s*(\d{4}-\d{2}-\d{2})[T\s]+(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\s*$/i;
 
-function applyDateFieldChange(raw: string, fallbackTime: string): string {
-  const iso = ISO_DATETIME_RE.exec(raw);
-  if (iso) return `${iso[1]}T${iso[2]}`;
-  const separator = raw.search(/[T\s]/);
-  if (separator >= 0) {
-    const candidateDate = raw.slice(0, separator).trim();
-    const candidateTime = raw.slice(separator + 1).replace(/T/gi, "").trim();
-    if (candidateDate && candidateTime) return `${candidateDate}T${candidateTime}`;
-    if (candidateDate) return `${candidateDate}T${fallbackTime}`;
-  }
-  return `${raw.replace(/T/gi, "")}T${fallbackTime}`;
-}
-
-function applyTimeFieldChange(raw: string, currentDate: string): string {
-  const iso = ISO_DATETIME_RE.exec(raw);
-  if (iso) return `${iso[1]}T${iso[2]}`;
-  const trimmed = raw.trim();
-  const hms = /^(\d{2}:\d{2}):\d{2}(?:\.\d+)?$/.exec(trimmed);
-  return `${currentDate}T${(hms ? hms[1] : raw).replace(/T/gi, "")}`;
-}
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function parseAutomationRunAt(value: string): Date | null {
   const [day, time, extra] = value.split("T");
   const date = parseDay(day);
-  if (!date || extra !== undefined || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time ?? "")) return null;
+  if (!date || extra !== undefined || !TIME_RE.test(time ?? "")) return null;
   const [hour, minute] = time.split(":").map(Number);
   date.setHours(hour, minute, 0, 0);
   return dateKey(date) === day && date.getHours() === hour && date.getMinutes() === minute ? date : null;
@@ -78,21 +64,41 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
   const locale = i18n.resolvedLanguage || i18n.language;
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [focusedDay, setFocusedDay] = useState(() => parseDay(value.split("T")[0]) ?? new Date());
-  const activeDay = useRef<HTMLButtonElement | null>(null);
-  const restoreGridFocus = useRef(false);
   const [dateValue, timeValue = ""] = value.split("T");
+  const initialDay = () => parseDay(dateValue) ?? new Date();
+  const [focusedDay, setFocusedDay] = useState(initialDay);
+  const activeDay = useRef<HTMLButtonElement>(null);
+  const restoreGridFocus = useRef(false);
   const month = localDay(focusedDay.getFullYear(), focusedDay.getMonth(), 1);
-  const monthKey = `${month.getFullYear()}-${month.getMonth()}`;
-  const [monthNav, setMonthNav] = useState(() => ({ time: month.getTime(), direction: 1 }));
-  if (month.getTime() !== monthNav.time) {
-    setMonthNav({ time: month.getTime(), direction: month.getTime() >= monthNav.time ? 1 : -1 });
-  }
-  const weekStart = (month.getDay() + 6) % 7;
-  const monthLabel = new Intl.DateTimeFormat(locale, { year: "numeric", month: "long" }).format(month);
-  const dayFormatter = new Intl.DateTimeFormat(locale, { dateStyle: "full" });
-  const weekdays = Array.from({ length: 7 }, (_, index) => localDay(2026, 0, 5 + index));
+  const { monthKey, direction, monthLabel, weekStart, weekdays, format } = useAutomationMonth(month, locale);
+  const formatDay = format({ dateStyle: "full" });
+  const formatWeekday = format({ weekday: "long" });
   const todayKey = dateKey(new Date());
+  const focusedKey = dateKey(focusedDay);
+
+  const chooseDate = t("settings.automations.fields.chooseDate");
+  const input = (field: "date" | "time") => {
+    const date = field === "date";
+    const text = date ? dateValue : timeValue;
+    const invalid = !!errorId || (text !== "" && !(date ? parseDay(text) : TIME_RE.test(text)));
+    return <Input id={`${id}-${field}`} type="text" value={text} placeholder={date ? "YYYY-MM-DD" : "HH:mm"}
+      aria-describedby={errorId} aria-invalid={invalid || undefined} autoComplete="off" spellCheck={false}
+      className={`${date ? "pe-11" : "ps-9"} text-[16px] tabular-nums sm:text-[13px]`}
+      onChange={event => edit(field, event.target.value)} />;
+  };
+  function edit(field: "date" | "time", raw: string) {
+    const iso = ISO_DATETIME_RE.exec(raw);
+    if (iso) return onChange(`${iso[1]}T${iso[2]}`);
+    const clean = raw.replace(/T/gi, "");
+    if (field === "time") {
+      const hms = /^(\d{2}:\d{2}):\d{2}(?:\.\d+)?$/.exec(raw.trim());
+      return onChange(`${dateValue}T${hms?.[1] ?? clean}`);
+    }
+    const separator = raw.search(/[T\s]/);
+    if (separator <= 0) return onChange(`${clean}T${timeValue}`);
+    const time = raw.slice(separator + 1).replace(/T/gi, "").trim();
+    onChange(`${raw.slice(0, separator)}T${time || timeValue}`);
+  }
 
   useLayoutEffect(() => {
     if (restoreGridFocus.current) {
@@ -102,7 +108,7 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
   }, [focusedDay]);
 
   const navigate = (next: Date, focus = false) => {
-    if (next.getFullYear() < 1 || next.getFullYear() > 9999) return;
+    if (outOfRange(next)) return;
     restoreGridFocus.current = focus;
     setFocusedDay(next);
   };
@@ -111,24 +117,21 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
     setOpen(false);
   };
   const onDayKeyDown = (event: KeyboardEvent<HTMLButtonElement>, day: Date) => {
-    const next = new Date(day);
     const weekday = (day.getDay() + 6) % 7;
-    const rtl = i18n.dir(locale) === "rtl";
-    switch (event.key) {
-      case "ArrowLeft": next.setDate(day.getDate() + (rtl ? 1 : -1)); break;
-      case "ArrowRight": next.setDate(day.getDate() + (rtl ? -1 : 1)); break;
-      case "ArrowUp": next.setDate(day.getDate() - 7); break;
-      case "ArrowDown": next.setDate(day.getDate() + 7); break;
-      case "Home": next.setDate(day.getDate() - weekday); break;
-      case "End": next.setDate(day.getDate() + 6 - weekday); break;
-      case "PageUp": case "PageDown":
-        event.preventDefault();
-        navigate(moveMonth(day, (event.key === "PageUp" ? -1 : 1) * (event.shiftKey ? 12 : 1)), true);
-        return;
-      default: return;
+    const right = i18n.dir(locale) === "rtl" ? -1 : 1;
+    const offsets: Record<string, number> = {
+      ArrowLeft: -right, ArrowRight: right, ArrowUp: -7, ArrowDown: 7, Home: -weekday, End: 6 - weekday,
+    };
+    const offset = offsets[event.key];
+    if (typeof offset === "number") {
+      const next = new Date(day);
+      next.setDate(day.getDate() + offset);
+      event.preventDefault();
+      navigate(next, true);
+    } else if (event.key === "PageUp" || event.key === "PageDown") {
+      event.preventDefault();
+      navigate(moveMonth(day, (event.key === "PageUp" ? -1 : 1) * (event.shiftKey ? 12 : 1)), true);
     }
-    event.preventDefault();
-    navigate(next, true);
   };
 
   return (
@@ -137,23 +140,19 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
       <div className="automation-run-at-fields grid min-w-0 gap-2">
         <div className="relative min-w-0">
           <label htmlFor={`${id}-date`} className="sr-only">{t("settings.automations.fields.runDate")}</label>
-          <Input id={`${id}-date`} type="text" value={dateValue} placeholder="YYYY-MM-DD"
-            aria-describedby={errorId}
-            aria-invalid={Boolean(errorId) || (dateValue !== "" && !parseDay(dateValue)) || undefined}
-            autoComplete="off" spellCheck={false} className="pe-11 text-[16px] tabular-nums sm:text-[13px]"
-            onChange={(event) => onChange(applyDateFieldChange(event.target.value, timeValue))} />
+          {input("date")}
           <Popover open={open} onOpenChange={(next) => {
             setOpen(next);
-            if (next) setFocusedDay(parseDay(dateValue) ?? new Date());
+            if (next) setFocusedDay(initialDay());
           }}>
             <PopoverTrigger asChild>
               <Button type="button" variant="ghost" size="icon" disabled={disabled}
-                aria-label={t("settings.automations.fields.chooseDate")}
+                aria-label={chooseDate}
                 className="absolute end-1 top-1 h-8 w-8 rounded-full text-muted-foreground">
                 <CalendarDays className="h-4 w-4" aria-hidden />
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" collisionPadding={12} aria-label={t("settings.automations.fields.chooseDate")}
+            <PopoverContent align="end" collisionPadding={12} aria-label={chooseDate}
               data-automation-date-calendar=""
               className="w-72 max-w-[calc(100vw-2rem)] overscroll-contain p-3"
               onEscapeKeyDown={(event) => {
@@ -165,27 +164,25 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
                 <span id={`${id}-month`} aria-live="polite" className="min-w-0 flex-1 ps-2 text-[13px] font-semibold">
                   <BlurMorph contentKey={monthKey} inline>{monthLabel}</BlurMorph>
                 </span>
-                <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0"
-                  disabled={month.getFullYear() === 1 && month.getMonth() === 0}
-                  aria-label={t("settings.automations.calendar.previousMonth")}
-                  onClick={() => navigate(moveMonth(focusedDay, -1))}>
-                  <ChevronLeft className="h-4 w-4 rtl:rotate-180" aria-hidden />
-                </Button>
-                <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0"
-                  disabled={month.getFullYear() === 9999 && month.getMonth() === 11}
-                  aria-label={t("settings.automations.calendar.nextMonth")}
-                  onClick={() => navigate(moveMonth(focusedDay, 1))}>
-                  <ChevronRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
-                </Button>
+                {[-1, 1].map(step => {
+                  const next = moveMonth(focusedDay, step);
+                  const Icon = step < 0 ? ChevronLeft : ChevronRight;
+                  return <Button key={step} type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0"
+                    disabled={outOfRange(next)}
+                    aria-label={t(step < 0 ? "settings.automations.calendar.previousMonth" : "settings.automations.calendar.nextMonth")}
+                    onClick={() => navigate(next)}>
+                    <Icon className="h-4 w-4 rtl:rotate-180" aria-hidden />
+                  </Button>;
+                })}
               </div>
               <div className="overflow-hidden">
-                <SlideSwap contentKey={monthKey} direction={monthNav.direction}>
+                <SlideSwap contentKey={monthKey} direction={direction}>
                   <LayoutGroup id={`${id}-days`}>
                     <table role="grid" aria-labelledby={`${id}-month`} className="w-full table-fixed border-collapse text-center text-[12px]">
-                      <thead><tr>{weekdays.map((day) => (
-                        <th key={day.getDay()} scope="col" className="h-8 font-normal text-muted-foreground"
-                          aria-label={new Intl.DateTimeFormat(locale, { weekday: "long" }).format(day)}>
-                          {new Intl.DateTimeFormat(locale, { weekday: "short" }).format(day)}
+                      <thead><tr>{weekdays.map(({ date, label }) => (
+                        <th key={date.getDay()} scope="col" className="h-8 font-normal text-muted-foreground"
+                          aria-label={formatWeekday(date)}>
+                          {label}
                         </th>
                       ))}</tr></thead>
                       <tbody>{Array.from({ length: 6 }, (_, week) => (
@@ -193,11 +190,11 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
                           const day = localDay(month.getFullYear(), month.getMonth(), 1 - weekStart + week * 7 + column);
                           const key = dateKey(day);
                           const selected = key === dateValue;
-                          const focused = key === dateKey(focusedDay);
+                          const focused = key === focusedKey;
                           return <td key={key} role="gridcell" aria-selected={selected} className="p-0.5">
                             <button ref={focused ? activeDay : undefined} type="button" tabIndex={focused ? 0 : -1}
-                              disabled={day.getFullYear() < 1 || day.getFullYear() > 9999}
-                              aria-label={dayFormatter.format(day)} aria-current={key === todayKey ? "date" : undefined}
+                              disabled={outOfRange(day)}
+                              aria-label={formatDay(day)} aria-current={key === todayKey ? "date" : undefined}
                               className={cn("relative flex h-8 w-full items-center justify-center rounded-full tabular-nums transition-colors motion-reduce:transition-none",
                                 formControlFocusClassName,
                                 !selected && "hover:bg-muted",
@@ -230,11 +227,7 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
         <div className="relative">
           <label htmlFor={`${id}-time`} className="sr-only">{t("settings.automations.fields.runTime")}</label>
           <Clock3 className="pointer-events-none absolute start-3 top-3 z-10 h-4 w-4 text-muted-foreground" aria-hidden />
-          <Input id={`${id}-time`} type="text" value={timeValue} placeholder="HH:mm"
-            aria-describedby={errorId}
-            aria-invalid={Boolean(errorId) || (timeValue !== "" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeValue)) || undefined}
-            autoComplete="off" spellCheck={false} className="ps-9 text-[16px] tabular-nums sm:text-[13px]"
-            onChange={(event) => onChange(applyTimeFieldChange(event.target.value, dateValue))} />
+          {input("time")}
         </div>
       </div>
     </fieldset>

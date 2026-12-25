@@ -58,12 +58,14 @@ export class ViewportNavigation {
 
   returnToLive(index: PromptIndex | undefined) {
     index?.latest();
-    if (index?.window) {
-      this.pendingLatest = true;
-      this.view.setCount(INITIAL_HISTORY_WINDOW);
-    } else {
-      this.view.scrollToEnd(true);
-    }
+    if (!index?.window) return this.view.scrollToEnd(true);
+    this.pendingLatest = true;
+    this.view.setCount(INITIAL_HISTORY_WINDOW);
+  }
+
+  private claimPrompt() {
+    this.view.clearPrepend();
+    this.pendingLatest = false;
   }
 
   private navigate(id: string) {
@@ -80,8 +82,7 @@ export class ViewportNavigation {
     if (this.navigate(id)) return;
     if (index?.prompts.some((prompt) => prompt.id === id && prompt.cursor)) {
       this.motion.takeUserControl();
-      index.jump(id);
-      return;
+      return index.jump(id);
     }
     const start = latest.findIndex((message) => message.id === id);
     if (start < 0) return;
@@ -92,8 +93,7 @@ export class ViewportNavigation {
   }
 
   target(target: PromptTarget, messages: UIMessage[]) {
-    this.view.clearPrepend();
-    this.pendingLatest = false;
+    this.claimPrompt();
     this.pendingPrompt = target.id;
     this.motion.takeUserControl();
     this.view.setCount(targetWindowSize(messages, target));
@@ -117,29 +117,29 @@ export class ViewportNavigation {
     if (running) {
       this.opening = messages;
       this.motion.followOpeningLayout();
+      // A direct answer append bypasses updateTurn but also ends the opening snapshot.
+      return () => this.advanceOpening();
     }
   }
 
+  private advanceOpening() {
+    // During welcome handoff the scrollport can briefly be as tall as the transcript.
+    this.opening = this.view.oversized() ? "await-layout" : null;
+    if (!this.opening) this.motion.finishOpeningLayout();
+  }
+
   updateTurn(messages: UIMessage[], active: string | null, streaming: boolean, submitted: string | null) {
-    if (Array.isArray(this.opening) && this.opening !== messages) {
-      // During welcome handoff the scrollport can briefly be as tall as the transcript.
-      this.opening = this.view.oversized() ? "await-layout" : null;
-      if (!this.opening) this.motion.finishOpeningLayout();
-    }
+    if (Array.isArray(this.opening) && this.opening !== messages) this.advanceOpening();
     this.motion.updateTurn(active, streaming);
     const turn = submitted ?? this.anchoredTurn;
     const prompt = turn && messages.find((message) => message.role === "user" && message.turnId === turn);
     if (!prompt) return;
-    if (submitted && this.anchoredTurn !== submitted) {
-      this.anchoredTurn = submitted;
-      this.view.clearPrepend();
-      this.pendingLatest = false;
-      if (this.opening === "await-layout") this.opening = null;
-      this.view.resetHeader();
-      this.motion.anchorSubmittedPrompt(prompt.id);
-    } else {
-      this.motion.updateSubmittedPromptId(prompt.id);
-    }
+    if (!submitted || this.anchoredTurn === submitted) return this.motion.updateSubmittedPromptId(prompt.id);
+    this.anchoredTurn = submitted;
+    this.claimPrompt();
+    if (this.opening === "await-layout") this.opening = null;
+    this.view.resetHeader();
+    this.motion.anchorSubmittedPrompt(prompt.id);
   }
 
   finishOpening(height: number, frame: number, following: boolean, jump: () => void) {

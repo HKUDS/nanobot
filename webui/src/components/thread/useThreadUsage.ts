@@ -1,101 +1,57 @@
 import { useMemo, useRef } from "react";
 import { composerUsageSnapshots, type ComposerUsageSnapshot } from "@/lib/model-request";
-import type { ComposerContextUsage, ComposerRoundUsage } from "@/components/thread/ComposerUsagePopover";
+import type { ComposerContextUsage, ComposerRoundUsage } from "./ComposerUsagePopover";
 import type { useNanobotStream } from "@/hooks/useNanobotStream";
-import type { RoundUsage } from "@/lib/types";
 import { composerContextSnapshots } from "@/lib/context-graph";
 
-function latestComposerContextUsage(messages: ComposerUsageSnapshot[]): ComposerContextUsage | null {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.compacted) {
-      return message.estimatedContextTokens !== undefined
-        ? { contextTokens: message.estimatedContextTokens, contextWindowTokens: message.contextWindowTokens, estimated: true }
-        : null;
-    }
-    const contextTokens = message.usage?.context_tokens;
-    if (
-      typeof contextTokens !== "number"
-      || !Number.isFinite(contextTokens)
-      || contextTokens < 0
-    ) {
-      continue;
-    }
-    return {
-      contextTokens,
-      ...(typeof message.contextWindowTokens === "number"
-        ? { contextWindowTokens: message.contextWindowTokens }
-        : {}),
-    };
-  }
-  return null;
-}
+type UsageSource = Pick<ReturnType<typeof useNanobotStream>, "messages" | "modelRequests" | "messagesReady">;
 
-function recentComposerRoundUsage(messages: ComposerUsageSnapshot[]): ComposerRoundUsage[] {
+function summarize(snapshots: ComposerUsageSnapshot[]) {
+  let composerContextUsage: ComposerContextUsage | null = null;
   const recent: ComposerRoundUsage[] = [];
-  const seenTurns = new Set<string>();
-  for (let index = messages.length - 1; index >= 0 && recent.length < 8; index -= 1) {
-    const message = messages[index];
-    if (message.compacted) break;
-    const turnKey = message.turnId || message.id;
-    if (seenTurns.has(turnKey)) {
-      continue;
-    }
-
-    const rounds: RoundUsage[] = message.roundUsages ?? [];
-    if (!rounds.length) continue;
-    seenTurns.add(turnKey);
-    for (let roundIndex = rounds.length - 1; roundIndex >= 0; roundIndex -= 1) {
-      const round = rounds[roundIndex];
-      const inputTokens = round.prompt_tokens;
-      if (
-        recent.length >= 8
-        || typeof inputTokens !== "number"
-        || !Number.isFinite(inputTokens)
-        || inputTokens <= 0
-      ) {
-        continue;
+  const seen = new Set<string>();
+  for (let i = snapshots.length - 1; i >= 0 && (!composerContextUsage || recent.length < 8); i--) {
+    const { compacted, estimatedContextTokens, contextWindowTokens, usage, turnId, id, roundUsages } = snapshots[i];
+    if (compacted) {
+      if (!composerContextUsage && estimatedContextTokens !== undefined) {
+        composerContextUsage = { contextTokens: estimatedContextTokens, contextWindowTokens, estimated: true };
       }
-      const cachedTokens = round.cached_tokens;
-      const generationMs = round.generation_ms;
-      recent.push({
-        inputTokens,
-        ...(typeof cachedTokens === "number" && Number.isFinite(cachedTokens)
-          ? { cachedTokens }
-          : {}),
-        ...(typeof generationMs === "number" && Number.isFinite(generationMs)
-          ? { generationMs }
-          : {}),
-      });
+      break;
+    }
+    const contextTokens = usage?.context_tokens;
+    if (!composerContextUsage && contextTokens !== undefined && Number.isFinite(contextTokens) && contextTokens >= 0) {
+      composerContextUsage = { contextTokens };
+      if (typeof contextWindowTokens === "number") composerContextUsage.contextWindowTokens = contextWindowTokens;
+    }
+    const turn = turnId || id;
+    if (!roundUsages?.length || seen.has(turn) || recent.length === 8) continue;
+    seen.add(turn);
+    for (let j = roundUsages.length - 1; j >= 0 && recent.length < 8; j--) {
+      const { prompt_tokens: inputTokens, cached_tokens, generation_ms } = roundUsages[j];
+      if (inputTokens === undefined || !Number.isFinite(inputTokens) || inputTokens <= 0) continue;
+      const round: ComposerRoundUsage = { inputTokens };
+      if (Number.isFinite(cached_tokens)) round.cachedTokens = cached_tokens;
+      if (Number.isFinite(generation_ms)) round.generationMs = generation_ms;
+      recent.push(round);
     }
   }
-  return recent.reverse();
+  return { composerContextUsage, composerRoundUsage: recent.reverse(), hasHistory: snapshots.length > 0 };
 }
 
-export function useThreadUsage({ messages, modelRequests, messagesReady }: Pick<
-  ReturnType<typeof useNanobotStream>, "messages" | "modelRequests" | "messagesReady"
->) {
-  const usageSourceRef = useRef<{
-    messagesReady: boolean;
+export function useThreadUsage({ messages, modelRequests, messagesReady }: UsageSource) {
+  // Streaming text changes the message array but not the sources of either projection.
+  const cache = useRef<{
     modelRequests: typeof modelRequests;
     signature: string;
-    usageSnapshots: ReturnType<typeof composerUsageSnapshots>;
-    contextGraphSnapshots: ReturnType<typeof composerContextSnapshots>;
-  } | null>(null);
-  const { usageSnapshots, contextGraphSnapshots } = useMemo(() => {
+    value: ReturnType<typeof summarize> & { contextGraphSnapshots: ReturnType<typeof composerContextSnapshots> };
+  }>();
+  return useMemo(() => {
     if (!messagesReady) {
-      const empty = { usageSnapshots: [] as ReturnType<typeof composerUsageSnapshots>, contextGraphSnapshots: [] as ReturnType<typeof composerContextSnapshots> };
-      usageSourceRef.current = {
-        messagesReady: false,
-        modelRequests,
-        signature: "",
-        ...empty,
-      };
-      return empty;
+      cache.current = undefined;
+      return { ...summarize([]), contextGraphSnapshots: [] };
     }
     let signature = "";
-    for (let i = 0; i < messages.length; i += 1) {
-      const m = messages[i];
+    for (const m of messages) {
       if (m.kind === "compaction" && m.compaction?.phase === "succeeded") {
         signature += `c:${m.id}:${m.turnId ?? ""}:${m.compaction.turnSeq ?? ""}|`;
       } else if (m.role === "assistant" && m.kind !== "trace" && !m.isStreaming) {
@@ -104,28 +60,13 @@ export function useThreadUsage({ messages, modelRequests, messagesReady }: Pick<
         signature += `t:${m.turnId}:${m.id}|`;
       }
     }
-    const prev = usageSourceRef.current;
-    if (prev && prev.messagesReady && prev.modelRequests === modelRequests && prev.signature === signature) {
-      return { usageSnapshots: prev.usageSnapshots, contextGraphSnapshots: prev.contextGraphSnapshots };
-    }
-    const nextUsage = composerUsageSnapshots(messages, modelRequests);
-    const nextContext = composerContextSnapshots(messages, modelRequests);
-    usageSourceRef.current = {
-      messagesReady: true,
-      modelRequests,
-      signature,
-      usageSnapshots: nextUsage,
-      contextGraphSnapshots: nextContext,
+    const prev = cache.current;
+    if (prev && prev.modelRequests === modelRequests && prev.signature === signature) return prev.value;
+    const value = {
+      ...summarize(composerUsageSnapshots(messages, modelRequests)),
+      contextGraphSnapshots: composerContextSnapshots(messages, modelRequests),
     };
-    return { usageSnapshots: nextUsage, contextGraphSnapshots: nextContext };
+    cache.current = { modelRequests, signature, value };
+    return value;
   }, [messages, modelRequests, messagesReady]);
-  const composerContextUsage = useMemo(
-    () => latestComposerContextUsage(usageSnapshots),
-    [usageSnapshots],
-  );
-  const composerRoundUsage = useMemo(
-    () => recentComposerRoundUsage(usageSnapshots),
-    [usageSnapshots],
-  );
-  return { composerContextUsage, composerRoundUsage, contextGraphSnapshots, hasHistory: usageSnapshots.length > 0 };
 }

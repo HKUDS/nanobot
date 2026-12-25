@@ -1,56 +1,34 @@
 import { useTranslation } from "react-i18next";
 
-import type {
-  ChannelConfigField,
-  ChannelFieldSection,
-  ChannelSetupRequirement,
-} from "@/channel-plugins/catalog";
-import {
-  CredentialForm,
-  channelFieldInputId,
-  type CredentialFormProps,
-} from "@/components/settings/channels/CredentialForm";
+import type { ChannelConfigField, ChannelFieldSection, ChannelSetupRequirement } from "@/channel-plugins/catalog";
+import { CredentialForm, channelFieldInputId, type CredentialFormProps } from "./CredentialForm";
 
-const CHANNEL_FIELD_SECTION_ORDER: ChannelFieldSection[] = [
-  "account",
-  "credentials",
-  "connection",
-  "access",
-  "behavior",
-  "security",
-];
+const primarySections: string[] = ["account", "credentials", "connection", "access", "behavior", "security"] satisfies ChannelFieldSection[];
 
-type ChannelFieldGroupsProps = Omit<CredentialFormProps, "fields" | "compact"> & {
-  fields: ChannelConfigField[];
+type ChannelFieldGroupsProps = Omit<CredentialFormProps, "compact"> & {
   requirements: ChannelSetupRequirement[];
   sectionLabels?: Record<string, string>;
 };
 
-export function ChannelFieldGroups({
-  fields,
-  requirements,
-  sectionLabels,
-  ...formProps
-}: ChannelFieldGroupsProps) {
+export function ChannelFieldGroups({ fields, requirements, sectionLabels, ...formProps }: ChannelFieldGroupsProps) {
   const { t } = useTranslation();
-  const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
-  const labels = new Map(fields.map((field) => [field.key, field.label]));
-  const compositeRequirements = requirements.filter(
-    (requirement) => requirement.alternatives.length > 1,
-  );
+  const labels = new Map(fields.map(field => [field.key, field.label]));
+  const compositeRequirements = requirements.filter(({ alternatives }) => alternatives.length > 1);
   const groups = new Map<string, ChannelConfigField[]>();
   for (const field of fields) {
     const section = field.section ?? "credentials";
-    const current = groups.get(section) ?? [];
-    current.push(field);
-    groups.set(section, current);
+    if (!groups.has(section)) groups.set(section, []);
+    groups.get(section)!.push(field);
   }
-  const orderedSections = [
-    ...CHANNEL_FIELD_SECTION_ORDER,
-    ...[...groups.keys()].filter(
-      (section) => !CHANNEL_FIELD_SECTION_ORDER.includes(section as ChannelFieldSection),
-    ),
-  ];
+  // Advanced and plugin-defined sections retain their order of first appearance.
+  const sections = [...new Set([...primarySections, ...groups.keys()])].filter(section => groups.has(section));
+  function sectionLabel(section: string) {
+    if (sectionLabels?.[section]) return sectionLabels[section];
+    const label = section.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, letter => letter.toUpperCase());
+    return section === "advanced" || primarySections.includes(section)
+      ? t(`settings.channels.sections.${section}`, label) : label;
+  }
 
   return (
     <div className="space-y-5">
@@ -60,12 +38,12 @@ export function ChannelFieldGroups({
           className="rounded-control border border-border/60 bg-background/55 px-3 py-2.5"
         >
           <div className="text-[11px] font-semibold text-foreground">
-            {tx("settings.channels.chooseCredentialMethod", "Choose one credential method")}
+            {t("settings.channels.chooseCredentialMethod", "Choose one credential method")}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
             {requirement.alternatives.map((alternative, alternativeIndex) => (
               <span key={alternative.join("|")} className="contents">
-                {alternativeIndex ? <span aria-hidden>{tx("settings.channels.or", "or")}</span> : null}
+                {alternativeIndex ? <span aria-hidden>{t("settings.channels.or", "or")}</span> : null}
                 <span className="rounded-full bg-muted px-2.5 py-0.5 text-foreground/85">
                   {alternative.map((key) => labels.get(key) ?? key.split(".").at(-1)).join(" + ")}
                 </span>
@@ -74,47 +52,18 @@ export function ChannelFieldGroups({
           </div>
         </div>
       ))}
-      {orderedSections.map((section) => {
-        const sectionFields = groups.get(section);
-        if (!sectionFields?.length) return null;
-        return (
-          <fieldset key={section} className="min-w-0">
-            <legend className={groups.size === 1 ? "sr-only" : "mb-2 text-ui-label text-muted-foreground"}>
-              {channelFieldSectionLabel(section, tx, sectionLabels)}
-            </legend>
-            <div>
-              <CredentialForm fields={sectionFields} {...formProps} compact />
-            </div>
-          </fieldset>
-        );
-      })}
+      {sections.map(section => (
+        <fieldset key={section} className="min-w-0">
+          <legend className={groups.size === 1 ? "sr-only" : "mb-2 text-ui-label text-muted-foreground"}>
+            {sectionLabel(section)}
+          </legend>
+          <div>
+            <CredentialForm fields={groups.get(section)!} {...formProps} compact />
+          </div>
+        </fieldset>
+      ))}
     </div>
   );
-}
-
-function channelFieldSectionLabel(
-  section: string,
-  tx: (key: string, fallback: string) => string,
-  sectionLabels?: Record<string, string>,
-): string {
-  const customLabel = sectionLabels?.[section];
-  if (customLabel) return customLabel;
-
-  const fallbacks: Record<ChannelFieldSection, string> = {
-    account: "Account",
-    credentials: "Credentials",
-    connection: "Connection",
-    access: "Access",
-    behavior: "Behavior",
-    security: "Security",
-    advanced: "Advanced",
-  };
-  const fallback = fallbacks[section as ChannelFieldSection];
-  if (fallback) return tx(`settings.channels.sections.${section}`, fallback);
-  return section
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 export function channelRequirementErrors(
@@ -126,23 +75,21 @@ export function channelRequirementErrors(
   message: string,
 ): Record<string, string> {
   const fieldByKey = new Map(fields.map((field) => [field.key, field]));
-  const present = (key: string) => {
+  const missing = (key: string) => {
     const field = fieldByKey.get(key);
-    if (!field || clearedSecrets.has(key)) return false;
-    const value = (values[key] ?? "").trim();
-    if (field.kind === "bool") return value === "true";
-    if (value) return true;
-    return Boolean(field.secret && configuredFields.has(key));
+    if (!field || clearedSecrets.has(key)) return true;
+    const value = values[key]?.trim();
+    return field.kind === "bool" ? value !== "true" : !value && !(field.secret && configuredFields.has(key));
   };
   const errors: Record<string, string> = {};
-  for (const requirement of requirements) {
-    if (requirement.alternatives.some((alternative) => alternative.every(present))) continue;
-    const closest = [...requirement.alternatives].sort(
-      (left, right) => left.filter((key) => !present(key)).length - right.filter((key) => !present(key)).length,
-    )[0] ?? [];
-    for (const key of closest) {
-      if (!present(key) && fieldByKey.has(key)) errors[key] = message;
+  for (const { alternatives } of requirements) {
+    let closest: string[] | undefined;
+    for (const alternative of alternatives) {
+      const absent = alternative.filter(missing);
+      if (!closest || absent.length < closest.length) closest = absent;
+      if (!absent.length) break;
     }
+    for (const key of closest ?? []) if (fieldByKey.has(key)) errors[key] = message;
   }
   return errors;
 }

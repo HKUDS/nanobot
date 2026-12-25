@@ -7,6 +7,23 @@ import { onFontsReady } from "@/lib/fonts-ready";
 const COMPACT_CONTROLS_WIDTH_PX = 512;
 const NARROW_USAGE_META_WIDTH_PX = 360;
 
+// A viewport resize can reposition the control even if its measured elements did not resize.
+export function watchComposerSize(measure: () => void, ...targets: (Element | null | undefined)[]) {
+  measure();
+  const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+  for (const target of targets) if (target) observer?.observe(target);
+  window.addEventListener("resize", measure);
+  return () => {
+    observer?.disconnect();
+    window.removeEventListener("resize", measure);
+  };
+}
+
+export function onNextFrame(callback: () => void) {
+  const id = requestAnimationFrame(callback);
+  return () => cancelAnimationFrame(id);
+}
+
 function autosizeTextarea(input: HTMLTextAreaElement) {
   const container = input.parentElement!;
   const previousMinHeight = container.style.minHeight;
@@ -35,16 +52,16 @@ export function useComposerSizing(
   const placeholderMeasureRef = useRef<HTMLSpanElement>(null);
   const mentionOverlayRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const [compactControls, setCompactControls] = useState(false);
-  const [narrowUsageControls, setNarrowUsageControls] = useState(false);
+  const [layout, setLayout] = useState<"wide" | "compact" | "narrow">("wide");
+  const compactControls = layout !== "wide";
   const nativeDraftSizing = globalThis.CSS?.supports?.("field-sizing", "content") ?? false;
 
-  const measureDraft = useCallback(() => {
+  const measureDraft = useCallback((resize = true) => {
     const input = textareaRef.current;
     if (!input) return;
-    if (!nativeDraftSizing) autosizeTextarea(input);
+    if (resize && !nativeDraftSizing) autosizeTextarea(input);
     if (expandable) setDraftOverflows(input.scrollHeight > input.clientHeight);
-    if (mentionOverlayRef.current) mentionOverlayRef.current.scrollTop = input.scrollTop;
+    if (resize && mentionOverlayRef.current) mentionOverlayRef.current.scrollTop = input.scrollTop;
   }, [expandable, nativeDraftSizing]);
 
   useLayoutEffect(() => {
@@ -55,24 +72,12 @@ export function useComposerSizing(
     const update = () => {
       const width = form.clientWidth || form.getBoundingClientRect().width;
       if (width <= 0) return;
-      if (width !== previousWidth) {
-        previousWidth = width;
-        setCompactControls(width <= COMPACT_CONTROLS_WIDTH_PX);
-        setNarrowUsageControls(width <= NARROW_USAGE_META_WIDTH_PX);
-        measureDraft();
-      } else if (expandable) {
-        setDraftOverflows(input.scrollHeight > input.clientHeight);
-      }
+      if (width === previousWidth) return measureDraft(false);
+      previousWidth = width;
+      setLayout(width <= NARROW_USAGE_META_WIDTH_PX ? "narrow" : width <= COMPACT_CONTROLS_WIDTH_PX ? "compact" : "wide");
+      measureDraft();
     };
-    update();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(form);
-    if (expandable) observer?.observe(input);
-    window.addEventListener("resize", update);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", update);
-    };
+    return watchComposerSize(update, form, expandable ? input : null);
   }, [expandable, measureDraft]);
 
   const resolvedPlaceholder = placeholder ?? t("thread.composer.placeholder");
@@ -88,16 +93,11 @@ export function useComposerSizing(
       const available = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       if (available > 0) setCompactPlaceholder(text.getBoundingClientRect().width > available);
     };
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    observer?.observe(input);
-    observer?.observe(text);
-    window.addEventListener("resize", measure);
+    const stop = watchComposerSize(measure, input, text);
     const stopFonts = onFontsReady(measure);
     return () => {
       stopFonts();
-      observer?.disconnect();
-      window.removeEventListener("resize", measure);
+      stop();
     };
   }, [placeholder, resolvedPlaceholder, compactControls, readingTextSize, customReadingTextSize]);
 
@@ -112,45 +112,18 @@ export function useComposerSizing(
     if (followCaret) requestAnimationFrame(() => { input.scrollTop = input.scrollHeight; });
   };
 
+  const syncDraft = useCallback((value: string, composing: boolean) => {
+    if (composing) return;
+    if (!value) setDraftExpanded(false);
+    const shortLine = value.length > 0 && value.length < 64 && !value.includes("\n");
+    if (nativeDraftSizing && !mentionOverlayRef.current && !draftOverflows && shortLine) return;
+    measureDraft();
+  }, [compactControls, draftExpanded, draftOverflows, measureDraft, nativeDraftSizing]);
+  useEffect(measureDraft, [readingTextSize, customReadingTextSize, measureDraft]);
+
   return {
-    formRef, mentionOverlayRef, compactControls, narrowUsageControls,
+    formRef, mentionOverlayRef, compactControls, narrowUsageControls: layout === "narrow",
     placeholderMeasureRef, resolvedPlaceholder, displayedPlaceholder, nativeDraftSizing,
-    resize: { draftExpanded, draftOverflows, draftResizeLabel, toggleDraftSize },
-    measurement: {
-      measureDraft, compactControls, draftExpanded, setDraftExpanded,
-      readingTextSize, customReadingTextSize, nativeDraftSizing, mentionOverlayRef, draftOverflows,
-    },
+    draftExpanded, draftOverflows, draftResizeLabel, toggleDraftSize, syncDraft,
   };
-}
-
-export function useComposerDraftMeasurement(
-  measurement: ReturnType<typeof useComposerSizing>["measurement"],
-  mentionInput: { value: string; isComposing: boolean },
-) {
-  const {
-    measureDraft, compactControls, draftExpanded, setDraftExpanded,
-    readingTextSize, customReadingTextSize, nativeDraftSizing, mentionOverlayRef, draftOverflows,
-  } = measurement;
-  useLayoutEffect(() => {
-    if (mentionInput.isComposing) return;
-    if (!mentionInput.value) setDraftExpanded(false);
-    if (
-      nativeDraftSizing
-      && !mentionOverlayRef.current
-      && !draftOverflows
-      && mentionInput.value.length > 0
-      && mentionInput.value.length < 64
-      && !mentionInput.value.includes("\n")
-    ) {
-      return;
-    }
-    measureDraft();
-  }, [
-    compactControls, draftExpanded, draftOverflows, measureDraft,
-    mentionInput.isComposing, mentionInput.value, mentionOverlayRef, nativeDraftSizing, setDraftExpanded,
-  ]);
-
-  useEffect(() => {
-    measureDraft();
-  }, [readingTextSize, customReadingTextSize, measureDraft]);
 }

@@ -14,8 +14,8 @@ import "./theme-transition.css";
 
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
-export type ThemePreference = "system" | "light" | "dark";
 type Theme = "light" | "dark";
+export type ThemePreference = Theme | "system";
 const STORAGE_KEY = "nanobot-webui.theme";
 const ThemeContext = createContext<Theme>("light");
 
@@ -32,25 +32,7 @@ function resolveTheme(preference: ThemePreference, systemDark: boolean): Theme {
   return preference === "system" ? (systemDark ? "dark" : "light") : preference;
 }
 
-function applyTheme(theme: Theme): void {
-  const root = document.documentElement;
-  if (theme === "dark") root.classList.add("dark");
-  else root.classList.remove("dark");
-
-  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  const color =
-    theme === "dark"
-      ? themeColor?.dataset.themeColorDark
-      : themeColor?.dataset.themeColorLight;
-  if (themeColor && color) themeColor.content = color;
-}
-
-export function useTheme(): {
-  theme: Theme;
-  preference: ThemePreference;
-  toggle: () => void;
-  setTheme: (value: ThemePreference) => void;
-} {
+export function useTheme() {
   const [preference, setPreference] = useState(readStored);
   const systemDark = useMediaQuery("(prefers-color-scheme: dark)");
   const theme = resolveTheme(preference, systemDark);
@@ -64,13 +46,18 @@ export function useTheme(): {
     pendingPreference.current = null;
     viewTransition.current?.skipTransition();
     viewTransition.current = null;
-    delete document.documentElement.dataset.themeTransition;
-    delete document.documentElement.dataset.themeSnapshot;
-    delete document.documentElement.dataset.themeFade;
+    const { dataset } = document.documentElement;
+    delete dataset.themeTransition;
+    delete dataset.themeSnapshot;
+    delete dataset.themeFade;
   }, []);
 
   useEffect(() => {
-    applyTheme(theme);
+    const dark = theme === "dark";
+    document.documentElement.classList.toggle("dark", dark);
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    const color = dark ? meta?.dataset.themeColorDark : meta?.dataset.themeColorLight;
+    if (meta && color) meta.content = color;
   }, [theme]);
 
   useEffect(() => {
@@ -90,16 +77,16 @@ export function useTheme(): {
     const selected = pending?.value ?? preference;
     if (value === selected) return;
     const next = resolveTheme(value, systemDark);
-    const changesPalette = next !== resolveTheme(selected, systemDark);
-    const root = document.documentElement;
+    const changesPalette = next !== (pending ? resolveTheme(selected, systemDark) : theme);
+    const { dataset } = document.documentElement;
     if (changesPalette) {
       if (switchTimer.current !== null || viewTransition.current !== null) return;
       finishSessionTransition();
-      root.dataset.themeTransition = next;
+      dataset.themeTransition = next;
       switchTimer.current = setTimeout(() => {
         switchTimer.current = null;
-        delete root.dataset.themeFade;
-        if (viewTransition.current === null) delete root.dataset.themeTransition;
+        delete dataset.themeFade;
+        if (viewTransition.current === null) delete dataset.themeTransition;
       }, 600);
     }
 
@@ -109,7 +96,7 @@ export function useTheme(): {
       && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const update = { value };
       pendingPreference.current = update;
-      root.dataset.themeSnapshot = "";
+      dataset.themeSnapshot = "";
       const transition = document.startViewTransition(() => {
         if (pendingPreference.current !== update) return;
         pendingPreference.current = null;
@@ -121,12 +108,12 @@ export function useTheme(): {
       const release = () => {
         if (viewTransition.current !== transition) return;
         viewTransition.current = null;
-        delete root.dataset.themeSnapshot;
-        if (switchTimer.current === null) delete root.dataset.themeTransition;
+        delete dataset.themeSnapshot;
+        if (switchTimer.current === null) delete dataset.themeTransition;
       };
       void transition.finished.then(release, release);
     } else {
-      if (changesPalette) root.dataset.themeFade = next;
+      if (changesPalette) dataset.themeFade = next;
       setPreference(value);
     }
     try {
@@ -134,7 +121,7 @@ export function useTheme(): {
     } catch {
       // Browser-only preferences should never block the interface.
     }
-  }, [preference, systemDark]);
+  }, [preference, systemDark, theme]);
   const toggle = useCallback(
     () => setTheme(theme === "dark" ? "light" : "dark"),
     [setTheme, theme],

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "reac
 import type { TFunction } from "i18next";
 import { FirstMessageDelivery, idle, scopedOptions, trackSubmission, type FirstMessageOptions, type OpeningState } from "@/application/composer/delivery";
 import type { Message, SendAttachment, SendOptions } from "@/application/composer/message";
+import type { ComposerDraft } from "@/lib/composer-draft";
 import type { useToast } from "@/components/ui/toast";
 import { createSendingMessage } from "@/hooks/useNanobotStream";
 import type { WorkspaceScopePayload } from "@/lib/types";
@@ -41,30 +42,28 @@ export function useThreadDelivery(
   const first = useMemo(() => new FirstMessageDelivery<Prompt>(activeDraftStore, setState), [activeDraftStore, client]);
   useLayoutEffect(() => first.cancel, [first]);
 
-  const send = useCallback(({ content, images, options }: Message, prompt?: Prompt) => {
-    if (!options?.createLocalTrigger || !chatId) return sendToThread(content, images, options, prompt);
-    const { workspaceScope, intent } = options;
-    return { sideChannel: true as const, delivery: createLocalTrigger(client, chatId, content, { workspaceScope, intent }, notify) };
-  }, [chatId, client, notify, sendToThread]);
   const withWorkspaceScope = useCallback((options?: SendOptions) => (
     scopedOptions(options, channelSession ? null : workspaceScope, selectedModelOptions())
   ), [channelSession, selectedModelOptions, workspaceScope]);
 
+  // A first prompt owns its original model and workspace. For an external
+  // handoff, scope the send here but keep the source payload for upload retries.
+  const submit = useCallback((message: Message & { draft?: ComposerDraft; prompt?: Prompt }, options = message.options) => {
+    const { content, images, prompt, draft } = message;
+    const submitted = options?.createLocalTrigger && chatId ? {
+      sideChannel: true as const,
+      delivery: createLocalTrigger(client, chatId, content, { workspaceScope: options.workspaceScope, intent: options.intent }, notify),
+    } : sendToThread(content, images, options, prompt);
+    const result = trackSubmission(chatId, submitted, message, draft, recordSubmittedTurn, watchAttachmentDelivery);
+    return { submitted, result };
+  }, [chatId, client, notify, recordSubmittedTurn, sendToThread, watchAttachmentDelivery]);
+
   useEffect(() => {
     if (!chatId) return;
-    first.land(chatId, pending => {
-      const submitted = send(pending, pending.prompt);
-      trackSubmission(chatId, submitted, pending, pending.draft, recordSubmittedTurn, watchAttachmentDelivery);
-      return submitted;
-    });
-    const consumed = first.consume(chatId, pendingFirstMessage, pending => {
-      const submitted = send({ ...pending, options: withWorkspaceScope(pending.options) });
-      trackSubmission(chatId, submitted, pending, undefined, recordSubmittedTurn, watchAttachmentDelivery);
-      return submitted;
-    });
+    first.land(chatId, pending => submit(pending).submitted);
+    const consumed = first.consume(chatId, pendingFirstMessage, pending => submit(pending, withWorkspaceScope(pending.options)).submitted);
     if (consumed !== undefined) onPendingFirstMessageConsumed?.(consumed);
-  }, [chatId, first, state.pendingFirstTargetChatId, onPendingFirstMessageConsumed, pendingFirstMessage, send,
-    recordSubmittedTurn, watchAttachmentDelivery, withWorkspaceScope]);
+  }, [chatId, first, state.pendingFirstTargetChatId, onPendingFirstMessageConsumed, pendingFirstMessage, submit, withWorkspaceScope]);
 
   const cancelOpeningMessage = useCallback(() => {
     first.cancel();
@@ -87,11 +86,10 @@ export function useThreadDelivery(
     }
     sendErrorToastRef.current?.dismiss();
     sendErrorToastRef.current = null;
-    const outgoingDraft = images?.length ? activeDraftStore.get(draftKey, persistDraft) : undefined;
-    const message = { content, images, options: withWorkspaceScope(options) };
-    const result = trackSubmission(chatId, send(message), message, outgoingDraft, recordSubmittedTurn, watchAttachmentDelivery);
+    const draft = images?.length ? activeDraftStore.get(draftKey, persistDraft) : undefined;
+    const { result } = submit({ content, images, options: withWorkspaceScope(options), draft });
     return result instanceof Promise ? result.then(() => true) : result;
-  }, [activeDraftStore, chatId, client, draftKey, persistDraft, send, t, recordSubmittedTurn, sendErrorToastRef, watchAttachmentDelivery, withWorkspaceScope]);
+  }, [activeDraftStore, client, draftKey, persistDraft, submit, t, sendErrorToastRef, withWorkspaceScope]);
 
   return {
     ...state, booting: state.openingMessage !== null,

@@ -4,11 +4,7 @@ import { attachmentCaption, readAnchors, type AttachmentAnchor } from "@/lib/inl
 import type { SendAttachment, SendMessage, SendOptions } from "./message";
 import { isDraftQuotes, mergeDraftQuotes, quoteText, type DraftQuotes } from "@/lib/composer-draft";
 import { isSessionKey } from "@/lib/session-identity";
-import type {
-  OutboundCliAppMention,
-  OutboundMcpPresetMention,
-  SessionMention,
-} from "@/lib/types";
+import type { SessionMention } from "@/lib/types";
 
 const QUEUED_PROMPTS_LIMIT = 20;
 
@@ -19,14 +15,11 @@ interface QueuedPromptImage {
   kind?: LocalAttachment["kind"];
 }
 
-export interface QueuedPromptContent {
+export interface QueuedPromptContent extends Pick<SendOptions, "sessionMentions" | "cliApps" | "mcpPresets"> {
   text: string;
   anchors?: AttachmentAnchor[];
   images?: QueuedPromptImage[];
   quotedContext?: DraftQuotes;
-  sessionMentions?: SessionMention[];
-  cliApps?: OutboundCliAppMention[];
-  mcpPresets?: OutboundMcpPresetMention[];
 }
 
 export interface QueuedPrompt extends QueuedPromptContent, WaitingPrompt {
@@ -35,102 +28,72 @@ export interface QueuedPrompt extends QueuedPromptContent, WaitingPrompt {
 
 function mergeQueuedPrompt(first: QueuedPrompt, next: QueuedPrompt): QueuedPrompt {
   const prompts = [first, next];
-  const mentions = new Map<string, SessionMention>();
-  const cliApps = new Map<string, OutboundCliAppMention>();
-  const mcpPresets = new Map<string, OutboundMcpPresetMention>();
-  for (const prompt of prompts) {
-    for (const mention of prompt.sessionMentions ?? []) {
-      if (!mentions.has(mention.session_key)) mentions.set(mention.session_key, mention);
-    }
-    for (const app of prompt.cliApps ?? []) {
-      if (!cliApps.has(app.name)) cliApps.set(app.name, app);
-    }
-    for (const preset of prompt.mcpPresets ?? []) {
-      if (!mcpPresets.has(preset.name)) mcpPresets.set(preset.name, preset);
-    }
+  function combine<T>(items: (prompt: QueuedPrompt) => T[] | undefined, key: (item: T) => string | undefined) {
+    const seen = new Set<string>();
+    return prompts.flatMap(prompt => items(prompt) ?? []).filter(item => {
+      const id = key(item);
+      if (id === undefined) return true;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
   }
   const shift = first.text ? first.text.length + 1 : 0;
   const anchors = [...(first.anchors ?? []), ...(next.anchors ?? []).map(r => ({ ...r, start: r.start + shift, end: r.end + shift }))];
-  const images = prompts.flatMap(prompt => prompt.images ?? []).filter((image, i, all) =>
-    !image.local || all.findIndex(other => other.local?.path === image.local!.path) === i);
-  const mergedCliApps = [...cliApps.values()];
-  const mergedMcpPresets = [...mcpPresets.values()];
+  const cliApps = combine(prompt => prompt.cliApps, item => item.name);
+  const mcpPresets = combine(prompt => prompt.mcpPresets, item => item.name);
   return {
     id: first.id,
     text: prompts.map((prompt) => prompt.text).filter(Boolean).join("\n"),
     ...(anchors.length ? { anchors } : {}),
-    images,
+    images: combine(prompt => prompt.images, image => image.local?.path),
     quotedContext: mergeDraftQuotes(first.quotedContext ?? null, next.quotedContext ?? null),
-    sessionMentions: [...mentions.values()],
-    ...(mergedCliApps.length > 0 ? { cliApps: mergedCliApps } : {}),
-    ...(mergedMcpPresets.length > 0 ? { mcpPresets: mergedMcpPresets } : {}),
+    sessionMentions: combine(prompt => prompt.sessionMentions, item => item.session_key),
+    ...(cliApps.length ? { cliApps } : {}),
+    ...(mcpPresets.length ? { mcpPresets } : {}),
     autoAfterTurnId: first.autoAfterTurnId,
     autoPaused: prompts.some((prompt) => prompt.autoPaused),
     autoSendPageId: first.autoSendPageId,
   };
 }
 
+function records(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter(item => item && typeof item === "object") : [];
+}
+
+function clipped(value: unknown, limit = 80) {
+  return typeof value === "string" ? value.trim().slice(0, limit) : "";
+}
+
 function normalizeQueuedSessionMentions(value: unknown): SessionMention[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
-    const candidate = item as Partial<SessionMention>;
-    const name = typeof candidate.name === "string" ? candidate.name.trim().slice(0, 80) : "";
-    const sessionKey = candidate.session_key;
-    if (
-      !name
-      || typeof sessionKey !== "string" || !isSessionKey(sessionKey) || sessionKey.length > 512
-      || !/^[\p{L}\p{N}_-]+$/u.test(name)
-    ) return [];
+  return records(value).flatMap(({ id, name: raw, session_key, title }) => {
+    const name = clipped(raw);
+    if (typeof session_key !== "string" || !isSessionKey(session_key) || session_key.length > 512) return [];
+    if (!/^[\p{L}\p{N}_-]+$/u.test(name)) return [];
     return [{
-      ...(typeof candidate.id === "string" && /^handle_[a-f0-9]{32}$/i.test(candidate.id)
-        ? { id: candidate.id }
-        : {}),
-      name,
-      session_key: sessionKey,
-      title: typeof candidate.title === "string" ? candidate.title.trim().slice(0, 160) : "",
+      ...(typeof id === "string" && /^handle_[a-f0-9]{32}$/i.test(id) ? { id } : {}),
+      name, session_key, title: clipped(title, 160),
     }];
   });
 }
 
-function normalizeQueuedCliApps(value: unknown): OutboundCliAppMention[] {
-  if (!Array.isArray(value)) return [];
+function capabilities(value: unknown, kind: "cli" | "mcp") {
   const seen = new Set<string>();
-  return value.flatMap((item): OutboundCliAppMention[] => {
-    if (!item || typeof item !== "object") return [];
-    const candidate = item as Partial<OutboundCliAppMention>;
-    const name = typeof candidate.name === "string" ? candidate.name.trim().slice(0, 80) : "";
+  return records(value).flatMap(item => {
+    const name = clipped(item.name);
     if (!name || seen.has(name)) return [];
     seen.add(name);
+    const { display_name, category, entry_point, transport, status, configured, logo_url, brand_color } = item;
     return [{
       name,
-      ...(typeof candidate.display_name === "string" ? { display_name: candidate.display_name.trim().slice(0, 160) } : {}),
-      ...(typeof candidate.category === "string" ? { category: candidate.category.trim().slice(0, 80) } : {}),
-      ...(typeof candidate.entry_point === "string" ? { entry_point: candidate.entry_point.trim().slice(0, 160) } : {}),
-      ...(candidate.logo_url === null || typeof candidate.logo_url === "string" ? { logo_url: candidate.logo_url } : {}),
-      ...(candidate.brand_color === null || typeof candidate.brand_color === "string" ? { brand_color: candidate.brand_color } : {}),
-    }];
-  });
-}
-
-function normalizeQueuedMcpPresets(value: unknown): OutboundMcpPresetMention[] {
-  if (!Array.isArray(value)) return [];
-  const seen = new Set<string>();
-  return value.flatMap((item): OutboundMcpPresetMention[] => {
-    if (!item || typeof item !== "object") return [];
-    const candidate = item as Partial<OutboundMcpPresetMention>;
-    const name = typeof candidate.name === "string" ? candidate.name.trim().slice(0, 80) : "";
-    if (!name || seen.has(name)) return [];
-    seen.add(name);
-    return [{
-      name,
-      ...(typeof candidate.display_name === "string" ? { display_name: candidate.display_name.trim().slice(0, 160) } : {}),
-      ...(typeof candidate.category === "string" ? { category: candidate.category.trim().slice(0, 80) } : {}),
-      ...(typeof candidate.transport === "string" ? { transport: candidate.transport.trim().slice(0, 80) } : {}),
-      ...(typeof candidate.status === "string" ? { status: candidate.status.trim().slice(0, 80) } : {}),
-      ...(typeof candidate.configured === "boolean" ? { configured: candidate.configured } : {}),
-      ...(candidate.logo_url === null || typeof candidate.logo_url === "string" ? { logo_url: candidate.logo_url } : {}),
-      ...(candidate.brand_color === null || typeof candidate.brand_color === "string" ? { brand_color: candidate.brand_color } : {}),
+      ...(typeof display_name === "string" ? { display_name: clipped(display_name, 160) } : {}),
+      ...(typeof category === "string" ? { category: clipped(category) } : {}),
+      ...(kind === "cli" && typeof entry_point === "string" ? { entry_point: clipped(entry_point, 160) } : {}),
+      ...(kind === "mcp" && typeof transport === "string" ? { transport: clipped(transport) } : {}),
+      ...(kind === "mcp" && typeof status === "string" ? { status: clipped(status) } : {}),
+      ...(kind === "mcp" && typeof configured === "boolean" ? { configured } : {}),
+      ...(logo_url === null || typeof logo_url === "string" ? { logo_url } : {}),
+      ...(brand_color === null || typeof brand_color === "string" ? { brand_color } : {}),
     }];
   });
 }
@@ -141,39 +104,24 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
   if (typeof record.text !== "string") return null;
   const anchors = readAnchors(record.anchors);
   const text = anchors.length ? record.text : record.text.trim();
-  const images = Array.isArray(record.images)
-    ? record.images.flatMap((image): QueuedPromptImage[] => {
-        if (!image || typeof image !== "object") return [];
-        const candidate = image as Partial<QueuedPromptImage>;
-        if (isLocalAttachment(candidate.local)) {
-          return [{ local: candidate.local, kind: candidate.local.kind, name: candidate.local.name }];
-        }
-        if (typeof candidate.dataUrl !== "string" || !candidate.dataUrl.startsWith("data:")) {
-          return [];
-        }
-        const kind = candidate.kind === "file" || candidate.kind === "image" || candidate.kind === "video"
-          ? candidate.kind
-          : candidate.dataUrl.startsWith("data:image/")
-            ? "image"
-            : "file";
-        return [{
-          dataUrl: candidate.dataUrl,
-          kind,
-          ...(typeof candidate.name === "string" && candidate.name.trim()
-            ? { name: candidate.name.trim() }
-            : {}),
-        }];
-      })
-    : [];
+  const images = records(record.images).flatMap(({ local, dataUrl, kind, name }): QueuedPromptImage[] => {
+    if (isLocalAttachment(local)) return [{ local, kind: local.kind, name: local.name }];
+    if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) return [];
+    return [{
+      dataUrl,
+      kind: kind === "file" || kind === "image" || kind === "video" ? kind : dataUrl.startsWith("data:image/") ? "image" : "file",
+      ...(typeof name === "string" && name.trim() ? { name: name.trim() } : {}),
+    }];
+  });
   const quotedContext = isDraftQuotes(record.quotedContext) ? record.quotedContext : null;
   const sessionMentions = normalizeQueuedSessionMentions(record.sessionMentions);
-  const cliApps = normalizeQueuedCliApps(record.cliApps);
-  const mcpPresets = normalizeQueuedMcpPresets(record.mcpPresets);
+  const cliApps = capabilities(record.cliApps, "cli");
+  const mcpPresets = capabilities(record.mcpPresets, "mcp");
   if (!text && images.length === 0) return null;
   const id = typeof record.id === "string" && record.id.trim()
     ? record.id
     : `queued-prompt-restored-${index}`;
-  const prompt: QueuedPrompt = {
+  return {
     id,
     text,
     ...(anchors.length ? { anchors } : {}),
@@ -188,7 +136,6 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
     ...(record.autoPaused === true ? { autoPaused: true } : {}),
     ...(typeof record.autoSendPageId === "string" ? { autoSendPageId: record.autoSendPageId } : {}),
   };
-  return prompt;
 }
 
 export function restoreQueuedPrompt(parsed: unknown, pageId: string): QueuedPrompt | null {
@@ -227,6 +174,10 @@ export function queuedImagesToSendImages(images?: QueuedPromptImage[]): SendAtta
       },
     }];
   });
+}
+
+export function promptCaption({ text, anchors, images }: QueuedPromptContent) {
+  return attachmentCaption(text, anchors, images).trim();
 }
 
 export function promptOptions(prompt: QueuedPromptContent, extra?: SendOptions): SendOptions | undefined {
@@ -269,14 +220,9 @@ export function queueActions(
     };
     return snapshot.prompt ? mergeQueuedPrompt(snapshot.prompt, next) : next;
   };
-  const enqueue = (prompt: QueuedPrompt) => {
-    if (!current() || !validate(prompt)) return false;
+  const replace = (prompt: QueuedPrompt | null) => {
+    if (!current() || (prompt && !validate(prompt))) return false;
     store.set(prompt);
-    return true;
-  };
-  const clear = () => {
-    if (!current()) return false;
-    store.set(null);
     return true;
   };
   const send = (prompt: QueuedPrompt, extra?: SendOptions) => {
@@ -286,7 +232,7 @@ export function queueActions(
       if (prompt === snapshot.prompt && current()) store.set(pausePrompt(prompt));
       return false;
     }
-    const text = attachmentCaption(prompt.text, prompt.anchors, prompt.images).trim();
+    const text = promptCaption(prompt);
     const images = queuedImagesToSendImages(prompt.images);
     const options = promptOptions(prompt, run.isStreaming ? { ...extra, continueActiveTurn: true } : extra);
     const attempted = store.send(snapshot.prompt, prompt, () => (
@@ -299,5 +245,9 @@ export function queueActions(
     const ready = store.observe(run, disabled || snapshot.sending || switched);
     if (ready && ready === snapshot.prompt) send(ready);
   };
-  return { snapshot, collect, enqueue, clear, pause: store.pause, send, observe };
+  return {
+    snapshot, collect, pause: store.pause, send, observe,
+    enqueue: (prompt: QueuedPrompt) => replace(prompt),
+    clear: () => replace(null),
+  };
 }

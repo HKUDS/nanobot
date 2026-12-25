@@ -12,17 +12,17 @@ import { switchModelPreset } from "@/lib/switch-model-preset";
 import { providerDisplayLabel } from "@/lib/provider-brand";
 import { useClient } from "@/providers/ClientProvider";
 
-interface ThreadModelOptions {
+export interface ThreadModelOptions {
   session: ChatSummary | null;
-  temporary: boolean;
-  settingsSnapshot: SettingsPayload | null;
-  settingsLoading: boolean;
+  temporary?: boolean;
+  settingsSnapshot?: SettingsPayload | null;
+  settingsLoading?: boolean;
   onInspectImagePreset?: (name: string) => void;
   onOpenModelSettings?: () => void;
 }
 
 export function useThreadModel({
-  session, temporary, settingsSnapshot, settingsLoading, onInspectImagePreset, onOpenModelSettings,
+  session, temporary = false, settingsSnapshot = null, settingsLoading = false, onInspectImagePreset, onOpenModelSettings,
 }: ThreadModelOptions, { messagesReady, streamError, dismissStreamError }: Pick<
   ReturnType<typeof useNanobotStream>, "messagesReady" | "streamError" | "dismissStreamError"
 >, t: TFunction) {
@@ -37,17 +37,11 @@ export function useThreadModel({
   } | null>(null);
   const sessionModelPreset = session?.modelPreset?.trim() || null;
   const [localModelPreset, setLocalModelPreset] = useState<string | null>(null);
-  useEffect(() => {
-    setLocalModelPreset(null);
-  }, [session?.key, sessionModelPreset]);
-  const configuredPresetNames = useMemo(
-    () => new Set(settings?.model_presets.map((preset) => preset.name) ?? []),
-    [settings],
-  );
+  useEffect(() => setLocalModelPreset(null), [session?.key, sessionModelPreset]);
+  const presets = useMemo(() => new Map(settings?.model_presets.map(preset => [preset.name, preset])), [settings]);
   const resolvePreset = useCallback((...candidates: (string | null | undefined)[]) => (
-    candidates.find(name => name && (!settings || configuredPresetNames.has(name)))
-    || settings?.agent.model_preset || "default"
-  ), [configuredPresetNames, settings]);
+    candidates.find(name => name && (!settings || presets.has(name))) || settings?.agent.model_preset || "default"
+  ), [presets, settings]);
   const activeModelPreset = resolvePreset(localModelPreset, sessionModelPreset);
   const inspectorFor = useCallback((preset: string) => onInspectImagePreset
     ? () => onInspectImagePreset(preset) : onOpenModelSettings, [onInspectImagePreset, onOpenModelSettings]);
@@ -61,10 +55,9 @@ export function useThreadModel({
       modelProviderLabel: badge.providerLabel,
       modelNeedsSetup: badge.needsSetup,
       onModelBadgeClick: badge.needsSetup ? onOpenModelSettings : undefined,
-      imageInputBlocked: settings?.image_fallback_configured === false
-        && settings.model_presets.find(item => item.name === preset)?.supports_images === false,
+      imageInputBlocked: settings?.image_fallback_configured === false && presets.get(preset)?.supports_images === false,
     };
-  }, [modelName, onOpenModelSettings, settings, t]);
+  }, [modelName, onOpenModelSettings, presets, settings, t]);
   const subagentModel = useCallback((name?: string | null) => {
     const preset = resolvePreset(name?.trim());
     return { ...composerModel(preset), onInspectImagePreset: inspectorFor(preset) };
@@ -89,26 +82,17 @@ export function useThreadModel({
     if (!chatId) return;
     return client.onChat(chatId, (event) => {
       if (event.event !== "turn_model_updated") return;
-      if (event.fallback !== true) {
-        setModelFallback(null);
-        return;
-      }
+      if (event.fallback !== true) return setModelFallback(null);
       const model = event.model_name.trim();
       if (!model) return;
-      const reauthProvider = typeof event.reauth_provider === "string"
-        ? event.reauth_provider.trim() || undefined : undefined;
-      setModelFallback((current) => {
-        if (current?.chatId === chatId && current.model === model) {
-          return reauthProvider && reauthProvider !== current.reauthProvider
-            ? { ...current, reauthProvider, dismissed: false } : current;
-        }
-        return { chatId, model, reauthProvider, dismissed: false };
-      });
+      const reauthProvider = typeof event.reauth_provider === "string" ? event.reauth_provider.trim() || undefined : undefined;
+      setModelFallback(current => current?.chatId === chatId && current.model === model
+        && (!reauthProvider || current.reauthProvider === reauthProvider)
+        ? current : { chatId, model, reauthProvider, dismissed: false });
     });
   }, [activeModelPreset, chatId, client]);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
-  const { data: modelOptionsData, select: selectModelOptions, reset: resetModelOptions,
-    sendValue: selectedModelOptions, moveToSession: moveModelOptionsToSession } = useSessionModelOptions({
+  const { data, select: onChange, reset, sendValue, moveToSession } = useSessionModelOptions({
     sessionKey: session?.key ?? null, preset: activeModelPreset, settings,
     open: modelMenuOpen, disabled: temporary, storedValue: session?.modelOptions,
   });
@@ -117,7 +101,7 @@ export function useThreadModel({
   useLayoutEffect(() => () => { modelScope.current++; }, [client, chatId]);
   const handleModelPresetChange = useCallback((name: string) => {
     const select = (preset: string) => {
-      resetModelOptions(preset);
+      reset(preset);
       setLocalModelPreset(preset);
     };
     if (!chatId) return select(name);
@@ -126,11 +110,9 @@ export function useThreadModel({
     return switchModelPreset(client, chatId, name).then((preset) => {
       if (request.scope === modelScope.current) select(preset);
     }).finally(() => setRequestedModel(current => current === request ? null : current));
-  }, [chatId, client, resetModelOptions]);
-  const modelPresetOptions = useMemo(
-    () => modelPresetOptionsFromSettings(settings),
-    [settings],
-  );
+  }, [chatId, client, reset]);
+  const modelPresets = useMemo(() => modelPresetOptionsFromSettings(settings), [settings]);
+  const modelOptionsControl = useMemo(() => ({ data, onChange }), [data, onChange]);
   const displayedModelPreset = requestedModel?.scope === modelScope.current ? requestedModel.name : activeModelPreset;
   const controls = useMemo(() => composerModel(activeModelPreset, displayedModelPreset),
     [activeModelPreset, composerModel, displayedModelPreset]);
@@ -144,23 +126,12 @@ export function useThreadModel({
   }, [getToken, settingsSnapshot]);
 
   useEffect(() => {
-    if (settingsSnapshot) {
-      setSettings(settingsSnapshot);
-      return;
-    }
-    if (!settingsLoading) void refreshModelSettings();
+    if (settingsSnapshot) setSettings(settingsSnapshot);
+    else if (!settingsLoading) void refreshModelSettings();
   }, [refreshModelSettings, settingsLoading, settingsSnapshot]);
 
-  useEffect(() => {
-    return client.onRuntimeModelUpdate(() => {
-      void refreshModelSettings();
-    });
-  }, [client, refreshModelSettings]);
+  useEffect(() => client.onRuntimeModelUpdate(refreshModelSettings), [client, refreshModelSettings]);
 
-  const modelOptionsControl = useMemo(
-    () => ({ data: modelOptionsData, onChange: selectModelOptions }),
-    [modelOptionsData, selectModelOptions],
-  );
   const fallbackNotice = modelFallback?.chatId === chatId && !modelFallback.dismissed ? (
     <ModelFallbackNotice
       model={modelFallback.model}
@@ -175,12 +146,10 @@ export function useThreadModel({
 
   return {
     settings, subagentModel, fallbackNotice, imageRequestError, imageInputBlocked: controls.imageInputBlocked, inspectImagePreset,
-    delivery: { localModelPreset, selectedModelOptions, moveModelOptionsToSession },
+    delivery: { localModelPreset, selectedModelOptions: sendValue, moveModelOptionsToSession: moveToSession },
     modelControls: {
-      ...controls,
+      ...controls, modelPresets, modelOptionsControl,
       onInspectImagePreset: inspectImagePreset,
-      modelPresets: modelPresetOptions,
-      modelOptionsControl,
       onModelMenuOpenChange: setModelMenuOpen,
       onModelPresetChange: handleModelPresetChange,
       onManageModels: onOpenModelSettings,

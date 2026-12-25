@@ -1,9 +1,4 @@
-import {
-  type HTMLAttributes,
-  type RefObject,
-  useLayoutEffect,
-  useRef,
-} from "react";
+import { type HTMLAttributes, type RefObject, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 interface SidebarSelectionHighlightProps extends HTMLAttributes<HTMLDivElement> {
@@ -14,23 +9,85 @@ interface SidebarSelectionHighlightProps extends HTMLAttributes<HTMLDivElement> 
   highlightClassName?: string;
 }
 
-interface HighlightTracker {
-  highlight: HTMLDivElement | null;
-  container: HTMLDivElement | null;
-  target: HTMLElement | null;
-  resizeObserver: ResizeObserver | null;
-  listeningResize: boolean;
-  restoreTransitionFrame: number | null;
-  positionFrame: number | null;
-  cancelRestoreTransition: () => void;
-  cancelScheduledPosition: () => void;
-  stopObserving: () => void;
-  position: () => void;
-  schedulePosition: () => void;
-}
-
 export const SIDEBAR_SELECTION_ITEM_CLASS =
   "relative z-[1] transition-[color,background-color] duration-150 ease-out motion-reduce:transition-none";
+
+// The container and highlight share a lifetime. Only the observed row changes.
+function trackSelection(container: HTMLElement, { style }: HTMLElement) {
+  let target: HTMLElement | null = null;
+  let observer: ResizeObserver | undefined;
+  let positionFrame: number | undefined;
+  let transitionFrame: number | undefined;
+  let positioned = false;
+
+  function restoreTransition() {
+    style.removeProperty("transition-property");
+    transitionFrame = undefined;
+  }
+
+  function hide() {
+    if (transitionFrame !== undefined) window.cancelAnimationFrame(transitionFrame);
+    restoreTransition();
+    style.opacity = "0";
+    positioned = false;
+  }
+
+  function position() {
+    positionFrame = undefined;
+    if (!target) return;
+    const origin = container.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    if (!rect.width || !rect.height) return hide();
+    if (!positioned) {
+      style.transitionProperty = "none";
+      transitionFrame = window.requestAnimationFrame(restoreTransition);
+      positioned = true;
+    }
+    style.left = "0px";
+    style.top = "0px";
+    style.width = `${rect.width}px`;
+    style.height = `${rect.height}px`;
+    style.transform = `translate3d(${rect.left - origin.left}px, ${rect.top - origin.top}px, 0)`;
+    style.opacity = "1";
+  }
+
+  function schedule() {
+    if (target && positionFrame === undefined) positionFrame = window.requestAnimationFrame(position);
+  }
+
+  function stop() {
+    if (positionFrame !== undefined) window.cancelAnimationFrame(positionFrame);
+    positionFrame = undefined;
+    if (target) {
+      observer?.disconnect();
+      window.removeEventListener("resize", schedule);
+      target = null;
+    }
+    hide();
+  }
+
+  function update(next: HTMLElement | null) {
+    if (!next) return stop();
+    const same = target === next;
+    if (!same) {
+      if (!target) window.addEventListener("resize", schedule);
+      if (typeof ResizeObserver !== "undefined") observer ??= new ResizeObserver(schedule);
+      if (target && observer?.unobserve) {
+        if (target !== container) observer.unobserve(target);
+      } else {
+        if (target) observer?.disconnect();
+        observer?.observe(container);
+      }
+      if (next !== container) observer?.observe(next);
+      target = next;
+    }
+    // Keep initial measurements synchronous until transitions are enabled.
+    if (positioned && (!same || transitionFrame === undefined)) return schedule();
+    if (positionFrame !== undefined) window.cancelAnimationFrame(positionFrame);
+    position();
+  }
+  return { update, stop };
+}
 
 export function SidebarSelectionHighlight({
   targetRef,
@@ -43,173 +100,18 @@ export function SidebarSelectionHighlight({
 }: SidebarSelectionHighlightProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
-  const positionedRef = useRef(false);
-  const trackerRef = useRef<HighlightTracker | null>(null);
+  const tracker = useRef<ReturnType<typeof trackSelection>>();
 
   useLayoutEffect(() => {
-    if (!trackerRef.current) {
-      const cancelRestoreTransition = () => {
-        const current = trackerRef.current;
-        if (!current || current.restoreTransitionFrame === null) return;
-        window.cancelAnimationFrame(current.restoreTransitionFrame);
-        current.restoreTransitionFrame = null;
-      };
-
-      const cancelScheduledPosition = () => {
-        const current = trackerRef.current;
-        if (!current || current.positionFrame === null) return;
-        window.cancelAnimationFrame(current.positionFrame);
-        current.positionFrame = null;
-      };
-
-      const position = () => {
-        const current = trackerRef.current;
-        const highlight = current?.highlight;
-        const container = current?.container;
-        const target = current?.target;
-        if (!current || !highlight || !container || !target) return;
-
-        const containerRect = container.getBoundingClientRect();
-        const targetRect = target.getBoundingClientRect();
-        if (targetRect.width === 0 || targetRect.height === 0) {
-          cancelRestoreTransition();
-          highlight.style.removeProperty("transition-property");
-          highlight.style.opacity = "0";
-          positionedRef.current = false;
-          return;
-        }
-
-        const firstPosition = !positionedRef.current;
-        if (firstPosition) highlight.style.transitionProperty = "none";
-
-        highlight.style.left = "0px";
-        highlight.style.top = "0px";
-        highlight.style.width = `${targetRect.width}px`;
-        highlight.style.height = `${targetRect.height}px`;
-        highlight.style.transform = `translate3d(${targetRect.left - containerRect.left}px, ${
-          targetRect.top - containerRect.top
-        }px, 0)`;
-        highlight.style.opacity = "1";
-        positionedRef.current = true;
-
-        if (firstPosition) {
-          cancelRestoreTransition();
-          current.restoreTransitionFrame = window.requestAnimationFrame(() => {
-            highlight.style.removeProperty("transition-property");
-            current.restoreTransitionFrame = null;
-          });
-        }
-      };
-
-      const schedulePosition = () => {
-        const current = trackerRef.current;
-        if (!current || !current.container || !current.target) return;
-        if (current.positionFrame !== null) return;
-        current.positionFrame = window.requestAnimationFrame(() => {
-          current.positionFrame = null;
-          position();
-        });
-      };
-
-      const stopObserving = () => {
-        const current = trackerRef.current;
-        if (!current) return;
-        if (current.container || current.target) {
-          current.resizeObserver?.disconnect();
-          current.container = null;
-          current.target = null;
-        }
-        if (current.listeningResize) {
-          window.removeEventListener("resize", schedulePosition);
-          current.listeningResize = false;
-        }
-      };
-
-      trackerRef.current = {
-        highlight: null,
-        container: null,
-        target: null,
-        resizeObserver: null,
-        listeningResize: false,
-        restoreTransitionFrame: null,
-        positionFrame: null,
-        cancelRestoreTransition,
-        cancelScheduledPosition,
-        stopObserving,
-        position,
-        schedulePosition,
-      };
-    }
-
-    const tracker = trackerRef.current;
-    const highlight = highlightRef.current;
-    const container = containerRef.current;
-    const target = targetRef?.current ?? (targetSelector
-      ? container?.querySelector<HTMLElement>(targetSelector) ?? null
-      : null);
-    tracker.highlight = highlight;
-    if (!highlight) {
-      tracker.cancelRestoreTransition();
-      tracker.cancelScheduledPosition();
-      tracker.stopObserving();
-      return;
-    }
-    if (!activeId || !container || !target) {
-      tracker.cancelRestoreTransition();
-      tracker.cancelScheduledPosition();
-      tracker.stopObserving();
-      highlight.style.removeProperty("transition-property");
-      highlight.style.opacity = "0";
-      positionedRef.current = false;
-      return;
-    }
-
-    const sameTarget = tracker.container === container && tracker.target === target;
-    if (!sameTarget) {
-      if (!tracker.resizeObserver && typeof ResizeObserver !== "undefined") {
-        tracker.resizeObserver = new ResizeObserver(tracker.schedulePosition);
-      }
-      const observer = tracker.resizeObserver;
-      if (observer) {
-        if (tracker.container === container && typeof observer.unobserve === "function") {
-          if (tracker.target && tracker.target !== container) {
-            observer.unobserve(tracker.target);
-          }
-          if (target !== container) observer.observe(target);
-        } else {
-          if (tracker.container || tracker.target) observer.disconnect();
-          observer.observe(container);
-          if (target !== container) observer.observe(target);
-        }
-      }
-      tracker.container = container;
-      tracker.target = target;
-    }
-
-    if (!tracker.listeningResize) {
-      window.addEventListener("resize", tracker.schedulePosition);
-      tracker.listeningResize = true;
-    }
-
-    if (!positionedRef.current || (sameTarget && tracker.restoreTransitionFrame !== null)) {
-      tracker.cancelScheduledPosition();
-      tracker.position();
-    } else {
-      tracker.schedulePosition();
-    }
-  });
-
-  useLayoutEffect(() => () => {
-    const tracker = trackerRef.current;
-    if (!tracker) return;
-    tracker.cancelRestoreTransition();
-    tracker.cancelScheduledPosition();
-    tracker.stopObserving();
-    tracker.resizeObserver = null;
-    tracker.highlight?.style.removeProperty("transition-property");
-    tracker.highlight = null;
-    positionedRef.current = false;
+    const selection = trackSelection(containerRef.current!, highlightRef.current!);
+    tracker.current = selection;
+    return selection.stop;
   }, []);
+
+  useLayoutEffect(() => {
+    const target = targetRef?.current ?? (targetSelector ? containerRef.current?.querySelector<HTMLElement>(targetSelector) : null);
+    tracker.current?.update(activeId && target ? target : null);
+  });
 
   return (
     <div {...containerProps} ref={containerRef}>

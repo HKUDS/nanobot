@@ -94,8 +94,21 @@ export class ViewportScroll {
     if (!state.hasMessages || this.view.destinations.pending || !this.motion.isBrowsingHistory()) return;
     if (port.scrollTop > Math.min(PREFETCH_MAX, Math.max(PREFETCH_MIN, port.clientHeight / 2))) return;
     // Local rows can be revealed early. Remote pages require the boundary or a touch pull.
-    if (!state.hiddenMessageCount && (this.touch || port.scrollTop > 1 || !state.hasMoreBefore || state.olderError)) return;
-    this.loadEarlier();
+    if (state.hiddenMessageCount || (!this.touch && port.scrollTop <= 1 && state.hasMoreBefore && !state.olderError)) this.loadEarlier();
+  }
+
+  // Explicit forward input can retry a failed page; passive scroll events cannot.
+  private advance(nav: ScrollContext["navigation"], port: ScrollMetrics, distance?: number, atTail?: boolean) {
+    if (!nav?.window || nav.loading || (distance !== undefined && nav.error)) return false;
+    if (nav.window.hasMoreAfter) {
+      if ((distance ?? port.scrollHeight - port.scrollTop - port.clientHeight) >= PREFETCH_MIN) return false;
+      if (distance === undefined) this.view.capture();
+      nav.newer();
+      return false;
+    }
+    if (!(atTail ?? this.view.endTop() - port.scrollTop < NEAR_BOTTOM) || nav.error || this.view.destinations.jumping) return false;
+    this.view.returnToLive();
+    return true;
   }
 
   scroll(port: ScrollMetrics, allowLoad = true) {
@@ -113,10 +126,7 @@ export class ViewportScroll {
       this.view.observeAnchor(port.scrollTop);
       if (!allowLoad) return;
       this.prefetch(port, state);
-      if (!nav?.window || nav.loading || nav.error) return;
-      if (nav.window.hasMoreAfter) {
-        if (distance < PREFETCH_MIN) nav.newer();
-      } else if (near && forward && !this.view.destinations.jumping) this.view.returnToLive();
+      this.advance(nav, port, distance, near && forward);
     } else if (owner === "navigation" && nav?.target?.search && this.motion.isBrowsingHistory()) {
       this.view.capture(nav.target.id);
     } else if (near) this.view.clearAnchor();
@@ -169,16 +179,7 @@ export class ViewportScroll {
       }
       if (this.canLoad(state)) return this.loadEarlier();
     }
-    if (delta > 0 && nav?.window && !nav.loading) {
-      if (nav.window.hasMoreAfter) {
-        if (port.scrollHeight - port.scrollTop - port.clientHeight < PREFETCH_MIN) {
-          this.view.capture();
-          nav.newer();
-        }
-      } else if (this.view.endTop() - port.scrollTop < NEAR_BOTTOM && !nav.error && !this.view.destinations.jumping) {
-        return this.view.returnToLive();
-      }
-    }
+    if (delta > 0 && this.advance(nav, port)) return;
     const canScroll = delta < 0 ? port.scrollTop > 0 : port.scrollTop < Math.max(0, port.scrollHeight - port.clientHeight);
     this.motion.handleUserScrollIntent(canScroll, delta > 0 && !nav?.window);
     this.view.updateVisibility();

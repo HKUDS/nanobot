@@ -1,239 +1,43 @@
 import type { TFunction } from "i18next";
-
 import { canonicalToolTrace, formatToolCallTrace } from "@/lib/tool-traces";
 import type { ToolProgressEvent } from "@/lib/types";
 
 import { redactActivityText, safeActivityDetail } from "./activity-text";
+import type { GenericToolStatus } from "./generic-tool-model";
+import { phaseStatus, recordOf, STATUS_RANK, stringField, toolEventArguments, toolEventName } from "./tool-event-utils";
 import { displayWebHost, formatCompactWebUrl, parseSafeActivityHttpUrl } from "./web-url";
-
-type WebSearchStatus = "running" | "done" | "error";
-type WebSearchTarget = "web" | "x";
-
-interface WebSearchSource {
-  title: string;
-  href: string;
-  host: string;
-  displayUrl: string;
-}
 
 export interface WebSearchRunModel {
   key: string;
   query: string;
-  target: WebSearchTarget;
-  status: WebSearchStatus;
-  sources: WebSearchSource[];
+  target: "web" | "x";
+  status: GenericToolStatus;
+  sources: { title: string; href: string; host: string; displayUrl: string }[];
   error?: string;
 }
 
-interface WebSearchQueryPresentation {
-  query: string;
-  scope?: string;
-}
-
-const WEB_SEARCH_STATUS_RANK: Record<WebSearchStatus, number> = {
-  running: 1,
-  done: 2,
-  error: 3,
-};
-const MAX_VISIBLE_SOURCES = 8;
-
-export function webSearchRunsByTraceLine(
-  events: ToolProgressEvent[],
-): Map<string, WebSearchRunModel> {
+export function webSearchRunsByTraceLine(events: ToolProgressEvent[]) {
   const runs = new Map<string, WebSearchRunModel>();
   for (const event of events) {
-    const run = webSearchRunFromEvent(event);
-    const line = run ? formatToolCallTrace(event) : null;
-    if (!run || !line) continue;
+    const name = toolEventName(event).toLowerCase().split(".").pop();
+    if (name !== "web_search" && name !== "x_search") continue;
+    const line = formatToolCallTrace(event);
+    if (!line) continue;
     const key = canonicalToolTrace(line);
-    runs.set(key, mergeWebSearchRun(runs.get(key), run));
+    const existing = runs.get(key);
+    const status = phaseStatus(event.phase);
+    if (existing && STATUS_RANK[status] < STATUS_RANK[existing.status]) continue;
+    const target = name === "x_search" ? "x" : "web";
+    const sources = status === "done" && target === "web" ? webSearchSources(event.result) : [];
+    runs.set(key, {
+      key: event.call_id ? `call:${event.call_id}` : line,
+      query: stringField(toolEventArguments(event), ["query", "q", "text"]) || existing?.query || "",
+      target, status,
+      sources: sources.length ? sources : existing?.sources ?? [],
+      error: status === "error" ? readableError(event.error) : undefined,
+    });
   }
   return runs;
-}
-
-function webSearchRunFromEvent(event: ToolProgressEvent): WebSearchRunModel | null {
-  const name = compactToolName(toolEventName(event));
-  if (name !== "web_search" && name !== "x_search") return null;
-
-  const args = toolEventArguments(event);
-  const query = stringField(args, ["query", "q", "text"]);
-  const target: WebSearchTarget = name === "x_search" ? "x" : "web";
-  const status: WebSearchStatus = event.phase === "error"
-    ? "error"
-    : event.phase === "end"
-      ? "done"
-      : "running";
-
-  return {
-    key: event.call_id ? `call:${event.call_id}` : formatToolCallTrace(event) ?? `${name}:${query}`,
-    query,
-    target,
-    status,
-    sources: status === "done" && target === "web" ? webSearchSources(event.result) : [],
-    error: status === "error" ? readableError(event.error) : undefined,
-  };
-}
-
-function presentWebSearchQuery(query: string): WebSearchQueryPresentation {
-  const scopes: string[] = [];
-  const safeQuery = redactActivityText(query);
-  const cleanQuery = safeQuery
-    .replace(/(^|\s)site:([^\s]+)/gi, (_match, prefix: string, rawSite: string) => {
-      const scope = webSearchScope(rawSite);
-      if (scope && !scopes.includes(scope)) scopes.push(scope);
-      return prefix;
-    })
-    .replace(/[^\S\n]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .trim();
-
-  return {
-    query: cleanQuery || safeQuery.trim(),
-    ...(scopes.length === 1 ? { scope: scopes[0] } : {}),
-  };
-}
-
-export function presentWebSearchAction(
-  query: string,
-  status: WebSearchStatus,
-  target: WebSearchTarget = "web",
-  t: TFunction,
-): { label: string; detail: string } {
-  const presentation = presentWebSearchQuery(query);
-  const key = status === "error" ? "searchFailed" : status === "running" ? "searching" : "searched";
-  const searchTarget = target === "x"
-    ? ["X", presentation.scope].filter(Boolean).join(" ")
-    : presentation.scope || t("message.agentActivity.web");
-  return {
-    label: t(`message.agentActivity.${key}`, { target: searchTarget }),
-    detail: presentation.query,
-  };
-}
-
-function mergeWebSearchRun(
-  existing: WebSearchRunModel | undefined,
-  incoming: WebSearchRunModel,
-): WebSearchRunModel {
-  if (!existing) return incoming;
-  if (WEB_SEARCH_STATUS_RANK[incoming.status] < WEB_SEARCH_STATUS_RANK[existing.status]) {
-    return existing;
-  }
-  return {
-    ...existing,
-    ...incoming,
-    query: incoming.query || existing.query,
-    sources: incoming.sources.length ? incoming.sources : existing.sources,
-  };
-}
-
-function webSearchSources(result: unknown): WebSearchSource[] {
-  const candidates = structuredCandidates(result);
-  if (typeof result === "string") candidates.push(...textCandidates(result));
-  if (result && typeof result === "object" && !Array.isArray(result)) {
-    const record = result as Record<string, unknown>;
-    for (const key of ["content", "text", "result"]) {
-      if (typeof record[key] === "string") candidates.push(...textCandidates(record[key]));
-    }
-  }
-
-  const seen = new Set<string>();
-  const sources: WebSearchSource[] = [];
-  for (const candidate of candidates) {
-    const url = parseSafeActivityHttpUrl(candidate.url);
-    if (!url || seen.has(url.href)) continue;
-    seen.add(url.href);
-    sources.push({
-      title: cleanTitle(candidate.title) || displayWebHost(url.hostname),
-      href: url.href,
-      host: displayWebHost(url.hostname),
-      displayUrl: formatCompactWebUrl(url),
-    });
-    if (sources.length >= MAX_VISIBLE_SOURCES) break;
-  }
-  return sources;
-}
-
-function structuredCandidates(value: unknown): Array<{ title: string; url: string }> {
-  const items: unknown[] = [];
-  if (Array.isArray(value)) items.push(...value);
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const record = value as Record<string, unknown>;
-    for (const key of ["results", "items", "sources", "data"]) {
-      if (Array.isArray(record[key])) items.push(...record[key]);
-    }
-  }
-
-  return items.flatMap((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-    const record = item as Record<string, unknown>;
-    const title = stringField(record, ["title", "name", "label"]);
-    const url = stringField(record, ["url", "href", "link", "uri"]);
-    return url ? [{ title, url }] : [];
-  });
-}
-
-function textCandidates(text: string): Array<{ title: string; url: string }> {
-  const lines = text.split(/\r?\n/).map((line) => line.trim());
-  const candidates: Array<{ title: string; url: string }> = [];
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (!line) continue;
-
-    const markdownLink = /^\s*(?:\d+[.)]\s*)?\[([^\]]+)]\((https?:\/\/[^)]+)\)\s*$/.exec(line);
-    if (markdownLink) {
-      candidates.push({ title: markdownLink[1], url: markdownLink[2] });
-      continue;
-    }
-
-    const numberedTitle = /^\d+[.)]\s+(.+)$/.exec(line);
-    if (!numberedTitle) continue;
-
-    const inlineUrl = firstHttpUrl(numberedTitle[1]);
-    if (inlineUrl) {
-      candidates.push({
-        title: numberedTitle[1].replace(inlineUrl, "").replace(/[\s:|\-–—]+$/, ""),
-        url: inlineUrl,
-      });
-      continue;
-    }
-
-    for (let next = index + 1; next < lines.length; next += 1) {
-      if (/^\d+[.)]\s+/.test(lines[next])) break;
-      const url = firstHttpUrl(lines[next]);
-      if (!url) continue;
-      candidates.push({ title: numberedTitle[1], url });
-      break;
-    }
-  }
-
-  return candidates;
-}
-
-function firstHttpUrl(value: string): string {
-  return value.match(/https?:\/\/[^\s<>"']+/i)?.[0]?.replace(/[),.;\]}]+$/, "") ?? "";
-}
-
-function cleanTitle(value: string): string {
-  return redactActivityText(value)
-    .replace(/^#+\s*/, "")
-    .replace(/^\*\*(.*)\*\*$/, "$1")
-    .replace(/^__(.*)__$/, "$1")
-    .trim();
-}
-
-function compactToolName(name: string): string {
-  return name.toLowerCase().split(".").pop() || name.toLowerCase();
-}
-
-function webSearchScope(rawSite: string): string | undefined {
-  const candidate = rawSite.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
-  let host = candidate.split("/")[0]?.toLowerCase();
-  if (!host) return undefined;
-  if (host.startsWith("www.")) host = host.slice(4);
-
-  const knownScope = WEB_SEARCH_SCOPE_NAMES[host];
-  return knownScope ?? displayWebHost(host);
 }
 
 const WEB_SEARCH_SCOPE_NAMES: Record<string, string> = {
@@ -247,43 +51,79 @@ const WEB_SEARCH_SCOPE_NAMES: Record<string, string> = {
   "youtube.com": "YouTube",
 };
 
-function toolEventName(event: ToolProgressEvent): string {
-  const functionName = (event as { function?: { name?: unknown } }).function?.name;
-  if (typeof functionName === "string") return functionName;
-  return typeof event.name === "string" ? event.name : "";
+export function presentWebSearchAction(
+  query: string, status: GenericToolStatus, target: WebSearchRunModel["target"] = "web", t: TFunction,
+): { label: string; detail: string } {
+  const scopes = new Set<string>();
+  const safe = redactActivityText(query);
+  const detail = safe.replace(/(^|\s)site:([^\s]+)/gi, (_, prefix: string, site: string) => {
+    const host = site.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split("/")[0].toLowerCase();
+    const domain = host.replace(/^www\./, "");
+    const scope = WEB_SEARCH_SCOPE_NAMES[domain] ?? displayWebHost(domain);
+    if (scope) scopes.add(scope);
+    return prefix;
+  }).replace(/[^\S\n]+/g, " ").replace(/ *\n */g, "\n").trim();
+  const scope = scopes.size === 1 ? scopes.values().next().value : undefined;
+  const searchTarget = target === "x" ? ["X", scope].filter(Boolean).join(" ") : scope || t("message.agentActivity.web");
+  const key = status === "error" ? "searchFailed" : status === "running" ? "searching" : "searched";
+  return { label: t(`message.agentActivity.${key}`, { target: searchTarget }), detail: detail || safe.trim() };
 }
 
-function toolEventArguments(event: ToolProgressEvent): unknown {
-  const functionArgs = (event as { function?: { arguments?: unknown } }).function?.arguments;
-  const raw = functionArgs ?? event.arguments;
-  if (typeof raw !== "string") return raw ?? {};
-  try {
-    return raw.trim() ? JSON.parse(raw) : {};
-  } catch {
-    return {};
+function webSearchSources(result: unknown) {
+  const seen = new Set<string>();
+  const sources: WebSearchRunModel["sources"] = [];
+  for (const candidate of candidates(result)) {
+    const url = parseSafeActivityHttpUrl(candidate.url);
+    if (!url || seen.has(url.href)) continue;
+    seen.add(url.href);
+    const host = displayWebHost(url.hostname);
+    const title = redactActivityText(candidate.title)
+      .replace(/^#+\s*/, "")
+      .replace(/^\*\*(.*)\*\*$/, "$1")
+      .replace(/^__(.*)__$/, "$1").trim() || host;
+    sources.push({ title, host, href: url.href, displayUrl: formatCompactWebUrl(url) });
+    if (sources.length === 8) break;
   }
+  return sources;
 }
 
-function stringField(value: unknown, keys: string[]): string {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
-  const record = value as Record<string, unknown>;
-  for (const key of keys) {
-    const field = record[key];
-    if (typeof field === "string" && field.trim()) return field.trim();
+// Structured sources win ties. Stop scanning as soon as the visible list fills.
+function* candidates(result: unknown) {
+  const { results, items, sources, data, content, text, result: nested } = recordOf(result);
+  for (const group of [result, results, items, sources, data]) {
+    if (!Array.isArray(group)) continue;
+    for (const item of group) {
+      const url = stringField(item, ["url", "href", "link", "uri"]);
+      if (url) yield { url, title: stringField(item, ["title", "name", "label"]) };
+    }
   }
-  return "";
+  for (const body of [result, content, text, nested]) {
+    if (typeof body !== "string") continue;
+    const lines = body.split(/\r?\n/).map(line => line.trim());
+    for (const [index, line] of lines.entries()) {
+      const link = /^(?:\d+[.)]\s*)?\[([^\]]+)]\((https?:\/\/[^)]+)\)$/.exec(line);
+      if (link) {
+        yield { title: link[1], url: link[2] };
+        continue;
+      }
+      const title = /^\d+[.)]\s+(.+)$/.exec(line)?.[1];
+      if (!title) continue;
+      for (let next = index; next < lines.length; next++) {
+        if (next !== index && /^\d+[.)]\s+/.test(lines[next])) break;
+        const url = lines[next].match(/https?:\/\/[^\s<>"']+/i)?.[0]?.replace(/[),.;\]}]+$/, "");
+        if (!url) continue;
+        yield { url, title: next === index ? title.replace(url, "").replace(/[\s:|\-–—]+$/, "") : title };
+        break;
+      }
+    }
+  }
 }
 
 function readableError(error: unknown): string | undefined {
-  if (typeof error === "string" && error.trim()) return safeErrorText(error);
-  if (!error) return undefined;
+  if (!error) return;
   try {
-    return safeErrorText(JSON.stringify(error));
+    return safeActivityDetail(typeof error === "string" && error.trim() ? error : JSON.stringify(error), 240);
   } catch {
     return "Web search failed";
   }
-}
-
-function safeErrorText(value: string): string {
-  return safeActivityDetail(value, 240);
 }

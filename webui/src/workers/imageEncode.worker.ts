@@ -35,56 +35,24 @@ const NORMALIZE_MAX_EDGE = 2048;
 
 const WEBP_QUALITY = 0.85;
 
-const NORMALIZE_LOSSY_MIMES = new Set(["image/jpeg", "image/webp"]);
-
-const SUPPORTED_MIMES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
+const NORMALIZE_AS = new Map([
+  ["image/png", "image/png"],
+  ["image/jpeg", "image/webp"],
+  ["image/webp", "image/webp"],
+  ["image/gif", "image/png"],
 ]);
 
-
-function sniffImageMime(bytes: Uint8Array): string | null {
-  if (bytes.length >= 8) {
-    if (
-      bytes[0] === 0x89 &&
-      bytes[1] === 0x50 &&
-      bytes[2] === 0x4e &&
-      bytes[3] === 0x47 &&
-      bytes[4] === 0x0d &&
-      bytes[5] === 0x0a &&
-      bytes[6] === 0x1a &&
-      bytes[7] === 0x0a
-    ) {
-      return "image/png";
-    }
-  }
-  if (bytes.length >= 3) {
-    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-      return "image/jpeg";
-    }
-  }
-  if (bytes.length >= 6) {
-    const g1 =
-      bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 &&
-      bytes[3] === 0x38 && bytes[5] === 0x61;
-    if (g1 && (bytes[4] === 0x37 || bytes[4] === 0x39)) {
-      return "image/gif";
-    }
-  }
-  if (bytes.length >= 12) {
-    const riff =
-      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
-    const webp =
-      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
-    if (riff && webp) return "image/webp";
-  }
+function sniffImageMime(buffer: ArrayBuffer): string | null {
+  // One code unit per byte, including non-ASCII magic and the RIFF length field.
+  const head = String.fromCharCode(...new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 12)));
+  if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (head.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (head.startsWith("GIF87a") || head.startsWith("GIF89a")) return "image/gif";
+  if (head.startsWith("RIFF") && head.startsWith("WEBP", 8)) return "image/webp";
   return null;
 }
 
-
-function bufferToBase64(buf: ArrayBuffer): string {
+function encoded(id: string, buf: ArrayBuffer, mime: string, size: number, normalized: boolean): EncodeSuccess {
   const bytes = new Uint8Array(buf);
   let binary = "";
   // Passing the whole image to fromCharCode.apply can exceed the engine's argument limit.
@@ -95,44 +63,26 @@ function bufferToBase64(buf: ArrayBuffer): string {
       bytes.subarray(i, i + CHUNK) as unknown as number[],
     );
   }
-  return self.btoa(binary);
+  const dataUrl = `data:${mime};base64,${self.btoa(binary)}`;
+  return { id, ok: true, dataUrl, bytes: size, normalized };
 }
 
-function computeScaledDims(
-  srcW: number,
-  srcH: number,
-  maxEdge: number,
-): { w: number; h: number } {
-  const longest = Math.max(srcW, srcH);
-  if (longest <= maxEdge) return { w: srcW, h: srcH };
-  const scale = maxEdge / longest;
-  return {
-    w: Math.max(1, Math.round(srcW * scale)),
-    h: Math.max(1, Math.round(srcH * scale)),
-  };
-}
-
-async function normalize(
-  file: File,
-  sourceMime: string,
-  maxBytes: number,
-): Promise<{ dataUrl: string; bytes: number } | { error: EncodeFailure["reason"] }> {
-  const targetMime = NORMALIZE_LOSSY_MIMES.has(sourceMime)
-    ? "image/webp"
-    : "image/png";
-  let bitmap: ImageBitmap;
+async function normalize(id: string, file: File, targetMime: string, maxBytes: number): Promise<EncodeResponse> {
+  let bitmap: ImageBitmap | undefined;
   try {
     bitmap = await createImageBitmap(file);
-  } catch {
-    return { error: "decode_failed" };
-  }
-  const { w, h } = computeScaledDims(bitmap.width, bitmap.height, NORMALIZE_MAX_EDGE);
-  try {
+    let { width: w, height: h } = bitmap;
+    const longest = Math.max(w, h);
+    if (longest > NORMALIZE_MAX_EDGE) {
+      const scale = NORMALIZE_MAX_EDGE / longest;
+      w = Math.max(1, Math.round(w * scale));
+      h = Math.max(1, Math.round(h * scale));
+    }
     const canvas = new OffscreenCanvas(w, h);
     const ctx = canvas.getContext("2d", { alpha: true });
     if (!ctx) {
       bitmap.close();
-      return { error: "decode_failed" };
+      return { id, ok: false, reason: "decode_failed" };
     }
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bitmap, 0, 0, w, h);
@@ -140,20 +90,15 @@ async function normalize(
     const options: ImageEncodeOptions = { type: targetMime };
     if (targetMime === "image/webp") options.quality = WEBP_QUALITY;
     const blob = await canvas.convertToBlob(options);
-    if (blob.size > maxBytes) {
-      return { error: "too_large_after_normalize" };
-    }
-    const buf = await blob.arrayBuffer();
-    const outputMime = blob.type || targetMime;
-    const dataUrl = `data:${outputMime};base64,${bufferToBase64(buf)}`;
-    return { dataUrl, bytes: blob.size };
+    if (blob.size > maxBytes) return { id, ok: false, reason: "too_large_after_normalize" };
+    return encoded(id, await blob.arrayBuffer(), blob.type || targetMime, blob.size, true);
   } catch {
     try {
-      bitmap.close();
+      bitmap?.close();
     } catch {
       // bitmap already closed
     }
-    return { error: "decode_failed" };
+    return { id, ok: false, reason: "decode_failed" };
   }
 }
 
@@ -173,44 +118,17 @@ export async function encodeImageInWorker(
     return { id, ok: false, reason: "io" };
   }
 
-  const head = new Uint8Array(buffer.slice(0, 12));
-  const sniffed = sniffImageMime(head);
+  const sniffed = sniffImageMime(buffer);
   if (!sniffed) return { id, ok: false, reason: "magic_mismatch" };
-  if (!SUPPORTED_MIMES.has(sniffed)) {
-    return { id, ok: false, reason: "invalid_mime" };
-  }
-
-  if (origBytes <= maxBytes) {
-    const dataUrl = `data:${sniffed};base64,${bufferToBase64(buffer)}`;
-    return {
-      id,
-      ok: true,
-      dataUrl,
-      bytes: origBytes,
-      normalized: false,
-    };
-  }
-
-  const result = await normalize(file, sniffed, maxBytes);
-  if ("error" in result) {
-    return { id, ok: false, reason: result.error };
-  }
-  return {
-    id,
-    ok: true,
-    dataUrl: result.dataUrl,
-    bytes: result.bytes,
-    normalized: true,
-  };
+  const targetMime = NORMALIZE_AS.get(sniffed);
+  if (!targetMime) return { id, ok: false, reason: "invalid_mime" };
+  if (origBytes <= maxBytes) return encoded(id, buffer, sniffed, origBytes, false);
+  return await normalize(id, file, targetMime, maxBytes);
 }
 
 declare const self: DedicatedWorkerGlobalScope;
 
-if (
-  typeof self !== "undefined" &&
-  typeof (self as unknown as { importScripts?: unknown }).importScripts ===
-    "function"
-) {
+if (typeof self !== "undefined" && typeof self.importScripts === "function") {
   self.addEventListener("message", async (event: MessageEvent<EncodeInput>) => {
     const response = await encodeImageInWorker(event.data);
     self.postMessage(response);

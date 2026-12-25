@@ -1,24 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo } from "react";
-
+import { useEffect, useLayoutEffect, useMemo, useState, type DragEvent } from "react";
 import { capabilityInitials, splitCapabilityMentionSegments } from "@/components/CliAppMentionText";
+import { withSkillReferences } from "@/components/SkillReferenceText";
 import type { AttachedImage } from "@/hooks/useAttachedImages";
+import type { useClipboardAndDrop } from "@/hooks/useClipboardAndDrop";
 import { isCapabilityMentionStart, type CapabilityMentionSegment } from "@/lib/composer-mention-text";
 import { boundAnchors, replaceRange, splitRanges, type AnchoredDraft } from "@/lib/inline-attachments";
 import { hasDraggedSession, readDraggedSession } from "@/lib/session-drag";
-import type {
-  ChatSummary, CliAppInfo, McpPresetInfo, OutboundCliAppMention, OutboundMcpPresetMention, SessionMention,
-} from "@/lib/types";
+import type { ChatSummary, CliAppInfo, McpPresetInfo, SessionMention } from "@/lib/types";
 import type { MentionCandidate } from "./ComposerPalette";
-import type { ComposerPaletteSearch } from "./useComposerPalette";
 import { readyImagesToQueuedImages } from "./useQueuedPrompt";
 
-interface CliAppMentionQuery {
-  query: string;
-  start: number;
-  end: number;
-}
+type Range = { start: number; end: number };
+type Capability = CliAppInfo | McpPresetInfo;
 
-export function mentionInsertion(draft: AnchoredDraft, name: string, start: number, end: number) {
+export function mentionInsertion(draft: AnchoredDraft, name: string, { start, end }: Range) {
   const { value } = draft;
   const from = Math.min(Math.max(start, 0), value.length);
   const to = Math.min(Math.max(end, from), value.length);
@@ -27,304 +22,149 @@ export function mentionInsertion(draft: AnchoredDraft, name: string, start: numb
   const tokenStart = from + leadingSpace.length;
   return {
     ...replaceRange(draft, { start: from, end: to }, `${leadingSpace}@${name}${trailingSpace}`),
-    tokenStart, tokenEnd: tokenStart + name.length + 1,
+    ghostRange: { start: tokenStart, end: tokenStart + name.length + 1 },
   };
 }
 
-function sessionMentionOptions(sessions: readonly ChatSummary[]): SessionMention[] {
-  return sessions.flatMap((session) => {
-    if (!session.handle) return [];
+function capabilityPayload({ name, display_name, category, logo_url, brand_color }: Capability) {
+  return { name, display_name, category, logo_url: logo_url ?? null, brand_color: brand_color ?? null };
+}
+
+function activeMentions(segments: CapabilityMentionSegment[]) {
+  const sessions = new Map<string, SessionMention>();
+  const apps = new Map<string, CliAppInfo>();
+  const presets = new Map<string, McpPresetInfo>();
+  for (const segment of segments) {
+    if (segment.kind === "session" && !sessions.has(segment.mention.session_key)) sessions.set(segment.mention.session_key, segment.mention);
+    if (segment.kind === "cli" && !apps.has(segment.app.name)) apps.set(segment.app.name, segment.app);
+    if (segment.kind === "mcp" && !presets.has(segment.preset.name)) presets.set(segment.preset.name, segment.preset);
+  }
+  return {
+    sessionMentions: [...sessions.values()],
+    ...(apps.size ? { cliApps: Array.from(apps.values(), app => ({ ...capabilityPayload(app), entry_point: app.entry_point })) } : {}),
+    ...(presets.size ? { mcpPresets: Array.from(presets.values(), preset => ({
+      ...capabilityPayload(preset), transport: preset.transport, status: preset.status, configured: preset.configured,
+    })) } : {}),
+  };
+}
+
+function candidates(query: string, sessions: SessionMention[], catalog: SessionMention[], apps: CliAppInfo[], presets: McpPresetInfo[]) {
+  const reserved = new Set(catalog.map(mention => mention.name.toLowerCase()));
+  function capability(item: Capability, kind: "cli" | "mcp", detail: string): MentionCandidate[] {
+    if (!item.installed || reserved.has(item.name.toLowerCase())) return [];
+    const text = [item.name, item.display_name, item.category, item.description, detail].join(" ");
+    if (!text.toLowerCase().includes(query)) return [];
     return [{
-      id: session.handle.id,
-      name: session.handle.name,
-      session_key: session.key,
-      title: session.title?.trim() || session.preview.trim(),
+      kind, name: item.name, displayName: item.display_name,
+      brandColor: item.brand_color ?? null, logoUrl: item.logo_url ?? null, initials: capabilityInitials(item),
     }];
+  }
+  const groups: MentionCandidate[][] = [
+    sessions.filter(item => [item.name, item.title].join(" ").toLowerCase().includes(query))
+      .map(mention => ({ kind: "session", name: mention.name, displayName: mention.title || mention.name, mention })),
+    apps.flatMap(app => capability(app, "cli", app.entry_point)),
+    presets.flatMap(preset => preset.configured ? capability(preset, "mcp", preset.transport) : []),
+  ];
+  // Reserve slots per source, then redistribute unused slots in display order.
+  const counts = groups.map((group, i) => Math.min(group.length, i === 0 ? 4 : 2));
+  let spare = 8 - counts.reduce((sum, count) => sum + count, 0);
+  return groups.flatMap((group, i) => {
+    const extra = Math.min(spare, group.length - counts[i]);
+    spare -= extra;
+    return group.slice(0, counts[i] + extra);
   });
 }
 
-export function cliAppMentionPayload(app: CliAppInfo): OutboundCliAppMention {
-  return {
-    name: app.name,
-    display_name: app.display_name,
-    category: app.category,
-    entry_point: app.entry_point,
-    logo_url: app.logo_url ?? null,
-    brand_color: app.brand_color ?? null,
-  };
+export interface MentionSources {
+  cliApps?: CliAppInfo[];
+  mcpPresets?: McpPresetInfo[];
+  sessions?: readonly ChatSummary[];
 }
 
-export function mcpPresetMentionPayload(preset: McpPresetInfo): OutboundMcpPresetMention {
-  return {
-    name: preset.name,
-    display_name: preset.display_name,
-    category: preset.category,
-    transport: preset.transport,
-    status: preset.status,
-    configured: preset.configured,
-    logo_url: preset.logo_url ?? null,
-    brand_color: preset.brand_color ?? null,
-  };
-}
+const empty: never[] = [];
 
-export function useComposerMentionQuery(
-  { value, cursorPosition, interactionDisabled, isUserShell }: ComposerPaletteSearch,
-  cliAppMenuDismissed: boolean,
-  onMentionSearch?: () => void,
+export function useComposerMentions(
+  { value, anchors }: AnchoredDraft, images: AttachedImage[], isUserShell: boolean,
+  { cliApps = empty, mcpPresets = empty, sessions = empty }: MentionSources, initial?: SessionMention[], query?: string,
 ) {
-  const cliAppMention = useMemo<CliAppMentionQuery | null>(() => {
-    if (interactionDisabled || isUserShell || cliAppMenuDismissed) return null;
-    const caret = Math.min(Math.max(cursorPosition, 0), value.length);
-    const beforeCaret = value.slice(0, caret);
-    const match = /@([\p{L}\p{N}_-]*)$/iu.exec(beforeCaret);
-    if (!match || !isCapabilityMentionStart(value, match.index)) return null;
-    const query = match[1].toLowerCase();
-    return {
-      query,
-      start: match.index,
-      end: caret,
-    };
-  }, [cliAppMenuDismissed, cursorPosition, interactionDisabled, isUserShell, value]);
-
-  const mentionSearchActive = cliAppMention !== null;
-  useEffect(() => {
-    if (mentionSearchActive) onMentionSearch?.();
-  }, [mentionSearchActive, onMentionSearch]);
-  return cliAppMention;
-}
-
-interface MentionSources {
-  cliApps: CliAppInfo[];
-  mcpPresets: McpPresetInfo[];
-  sessions: readonly ChatSummary[];
-  boundSessionMentions: SessionMention[];
-}
-
-export function useComposerMentionSegments(
-  { value, anchors }: AnchoredDraft,
-  images: AttachedImage[],
-  isUserShell: boolean,
-  { cliApps, mcpPresets, sessions, boundSessionMentions }: MentionSources,
-) {
-  const availableSessionMentions = useMemo(
-    () => sessionMentionOptions(sessions),
-    [sessions],
-  );
-  const sessionMentionCatalog = useMemo(
-    () => [...availableSessionMentions, ...boundSessionMentions],
-    [availableSessionMentions, boundSessionMentions],
-  );
+  const [bound, setBound] = useState<SessionMention[]>(initial ?? []);
+  const available = useMemo(() => sessions.flatMap(session => session.handle ? [{
+    id: session.handle.id, name: session.handle.name, session_key: session.key,
+    title: session.title?.trim() || session.preview.trim(),
+  }] : []), [sessions]);
+  const catalog = useMemo(() => [...available, ...bound], [available, bound]);
   const anchored = useMemo(() => anchors.length ? boundAnchors(value, anchors, readyImagesToQueuedImages(images)) : [], [value, anchors, images]);
-  const mentionSegments = useMemo<CapabilityMentionSegment[]>(
+  const segments = useMemo<CapabilityMentionSegment[]>(
     () => isUserShell ? [{ kind: "text", text: value }]
       : splitRanges(value, anchored).flatMap<CapabilityMentionSegment>(({ text, ref }) => ref
         ? [{ kind: "attachment", text }]
-        : splitCapabilityMentionSegments(text, cliApps, mcpPresets, sessionMentionCatalog)),
-    [anchored, cliApps, isUserShell, mcpPresets, sessionMentionCatalog, value],
+        : splitCapabilityMentionSegments(text, cliApps, mcpPresets, catalog)),
+    [anchored, cliApps, isUserShell, mcpPresets, catalog, value],
   );
-  return { anchored, mentionSegments, sessionMentionCatalog, availableSessionMentions };
-}
-
-export function useBoundSessionMentions(
-  mentionSegments: CapabilityMentionSegment[],
-  boundSessionMentions: SessionMention[],
-  setBoundSessionMentions: (mentions: SessionMention[]) => void,
-) {
-  const activeSessionMentions = useMemo(() => {
-    const seen = new Set<string>();
-    return mentionSegments.flatMap((segment) => {
-      if (segment.kind !== "session" || seen.has(segment.mention.session_key)) return [];
-      seen.add(segment.mention.session_key);
-      return [segment.mention];
-    });
-  }, [mentionSegments]);
+  const payload = useMemo(() => activeMentions(segments), [segments]);
+  const active = payload.sessionMentions;
   useLayoutEffect(() => {
-    if (activeSessionMentions.length !== boundSessionMentions.length
-      || activeSessionMentions.some((mention, index) => mention !== boundSessionMentions[index])) {
-      setBoundSessionMentions(activeSessionMentions);
-    }
-  }, [activeSessionMentions, boundSessionMentions]);
-  return activeSessionMentions;
-}
-
-export function useComposerMentionCandidates(
-  cliAppMention: CliAppMentionQuery | null,
-  { cliApps, mcpPresets }: Pick<MentionSources, "cliApps" | "mcpPresets">,
-  { availableSessionMentions, sessionMentionCatalog, activeSessionMentions }: {
-    availableSessionMentions: SessionMention[];
-    sessionMentionCatalog: SessionMention[];
-    activeSessionMentions: SessionMention[];
-  },
-) {
-  const insertableSessionMentions = useMemo(() => availableSessionMentions.filter((mention) => {
-    const bound = activeSessionMentions.find(
-      (active) => active.name.toLowerCase() === mention.name.toLowerCase(),
-    );
-    return !bound || bound.session_key === mention.session_key;
-  }), [activeSessionMentions, availableSessionMentions]);
-  const filteredMentionCandidates = useMemo<MentionCandidate[]>(() => {
-    if (!cliAppMention) return [];
-    const sessionCandidates: MentionCandidate[] = insertableSessionMentions
-      .filter((mention) => [
-        mention.name,
-        mention.title,
-      ].join(" ").toLowerCase().includes(cliAppMention.query))
-      .map((mention) => ({
-        kind: "session",
-        name: mention.name,
-        displayName: mention.title || mention.name,
-        mention,
-      }));
-    const sessionNames = new Set(
-      sessionMentionCatalog.map((mention) => mention.name.toLowerCase()),
-    );
-    const cliCandidates: MentionCandidate[] = cliApps
-      .filter((app) => app.installed)
-      .filter((app) => !sessionNames.has(app.name.toLowerCase()))
-      .filter((app) => {
-        const haystack = [
-          app.name,
-          app.display_name,
-          app.category,
-          app.description,
-          app.entry_point,
-        ].join(" ").toLowerCase();
-        return haystack.includes(cliAppMention.query);
-      })
-      .map((app) => ({
-        kind: "cli",
-        name: app.name,
-        displayName: app.display_name,
-        brandColor: app.brand_color ?? null,
-        logoUrl: app.logo_url ?? null,
-        initials: capabilityInitials(app),
-      }));
-    const mcpCandidates: MentionCandidate[] = mcpPresets
-      .filter((preset) => preset.installed && preset.configured)
-      .filter((preset) => !sessionNames.has(preset.name.toLowerCase()))
-      .filter((preset) => {
-        const haystack = [
-          preset.name,
-          preset.display_name,
-          preset.category,
-          preset.description,
-          preset.transport,
-        ].join(" ").toLowerCase();
-        return haystack.includes(cliAppMention.query);
-      })
-      .map((preset) => ({
-        kind: "mcp",
-        name: preset.name,
-        displayName: preset.display_name,
-        brandColor: preset.brand_color ?? null,
-        logoUrl: preset.logo_url ?? null,
-        initials: capabilityInitials(preset),
-      }));
-    const groups = [
-      { candidates: sessionCandidates, reserved: 4 },
-      { candidates: cliCandidates, reserved: 2 },
-      { candidates: mcpCandidates, reserved: 2 },
-    ];
-    let remaining = 8;
-    const counts = groups.map(({ candidates, reserved }) => {
-      const count = Math.min(candidates.length, reserved);
-      remaining -= count;
-      return count;
-    });
-    for (const index of [0, 1, 2]) {
-      const extra = Math.min(remaining, groups[index].candidates.length - counts[index]);
-      counts[index] += extra;
-      remaining -= extra;
-    }
-    return groups.flatMap(({ candidates }, index) => candidates.slice(0, counts[index]));
-  }, [cliAppMention, cliApps, insertableSessionMentions, mcpPresets, sessionMentionCatalog]);
-  return { insertableSessionMentions, filteredMentionCandidates };
-}
-
-export function useActiveCapabilityMentions(mentionSegments: CapabilityMentionSegment[]) {
-  const activeCliMentionApps = useMemo(() => {
-    const seen = new Set<string>();
-    return mentionSegments.flatMap((segment) => {
-      if (segment.kind !== "cli" || seen.has(segment.app.name)) return [];
-      seen.add(segment.app.name);
-      return [segment.app];
-    });
-  }, [mentionSegments]);
-  const activeMcpPresetMentions = useMemo(() => {
-    const seen = new Set<string>();
-    return mentionSegments.flatMap((segment) => {
-      if (segment.kind !== "mcp" || seen.has(segment.preset.name)) return [];
-      seen.add(segment.preset.name);
-      return [segment.preset];
-    });
-  }, [mentionSegments]);
-  return { activeCliMentionApps, activeMcpPresetMentions };
-}
-
-export interface SessionDragPreview {
-  mention: SessionMention;
-  start: number;
-  end: number;
+    if (active.length !== bound.length || active.some((item, index) => item !== bound[index])) setBound(active);
+  }, [active, bound]);
+  const insertable = useMemo(() => available.filter(mention => {
+    const match = active.find(item => item.name.toLowerCase() === mention.name.toLowerCase());
+    return !match || match.session_key === mention.session_key;
+  }), [active, available]);
+  const options = useMemo(() => query === undefined ? [] : candidates(query, insertable, catalog, cliApps, mcpPresets),
+    [query, insertable, catalog, cliApps, mcpPresets]);
+  return { anchored, segments, catalog, payload, insertable, options, setBound, cliApps, mcpPresets, isUserShell };
 }
 
 export function useComposerSessionDrop(
-  sessionDragPreview: SessionDragPreview | null,
-  setSessionDragPreview: React.Dispatch<React.SetStateAction<SessionDragPreview | null>>,
-  insertableSessionMentions: SessionMention[],
-  interactionDisabled: boolean,
-  rawSelection: () => { start: number; end: number },
-  insertMention: (name: string, start: number, end: number) => void,
+  draft: AnchoredDraft, { cliApps, mcpPresets, isUserShell, catalog, insertable }: ReturnType<typeof useComposerMentions>,
+  { segments: display, rawSelection }: { segments: CapabilityMentionSegment[]; rawSelection: () => Range },
+  disabled: boolean, clipboard: ReturnType<typeof useClipboardAndDrop>, insert: (name: string, range: Range) => void,
 ) {
-  const handleSessionDrop = useCallback((event: React.DragEvent) => {
-    if (!hasDraggedSession(event.dataTransfer)) return false;
-    event.preventDefault();
-    const preview = sessionDragPreview;
-    setSessionDragPreview(null);
-    if (interactionDisabled) return true;
-    const sessionKey = readDraggedSession(event.dataTransfer);
-    const mention = insertableSessionMentions.find(
-      (candidate) => candidate.session_key === (sessionKey ?? preview?.mention.session_key),
-    );
-    if (!mention) return true;
-    const caret = preview?.start ?? rawSelection().start;
-    insertMention(mention.name, caret, preview?.end ?? rawSelection().end);
-    return true;
-  }, [insertableSessionMentions, insertMention, interactionDisabled, rawSelection, sessionDragPreview]);
-
-  const previewSessionDrop = useCallback((event: React.DragEvent) => {
-    if (!hasDraggedSession(event.dataTransfer)) return false;
-    if (interactionDisabled) {
-      event.dataTransfer.dropEffect = "none";
-      setSessionDragPreview(null);
-      return true;
-    }
-    const sessionKey = readDraggedSession(event.dataTransfer);
-    const mention = insertableSessionMentions.find(
-      (candidate) => candidate.session_key === sessionKey,
-    );
-    if (!mention) {
-      event.dataTransfer.dropEffect = "none";
-      setSessionDragPreview(null);
-      return true;
-    }
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    const { start, end } = rawSelection();
-    setSessionDragPreview((current) => (
-      current?.mention.session_key === mention.session_key
-      && current.start === start
-      && current.end === end
-        ? current
-        : { mention, start, end }
-    ));
-    return true;
-  }, [insertableSessionMentions, interactionDisabled, rawSelection]);
-
+  const [preview, setPreview] = useState<(Range & { mention: SessionMention }) | null>(null);
   useEffect(() => {
-    if (!sessionDragPreview) return;
-    const clearPreview = () => setSessionDragPreview(null);
-    document.addEventListener("dragend", clearPreview);
-    return () => document.removeEventListener("dragend", clearPreview);
-  }, [sessionDragPreview]);
-  return { handleSessionDrop, previewSessionDrop };
+    if (!preview) return;
+    const clear = () => setPreview(null);
+    document.addEventListener("dragend", clear);
+    return () => document.removeEventListener("dragend", clear);
+  }, [preview]);
+
+  function drag(event: DragEvent, fallback: (event: DragEvent) => void, drop = false) {
+    const transfer = event.dataTransfer;
+    if (!hasDraggedSession(transfer)) return fallback(event);
+    const key = readDraggedSession(transfer) ?? (drop ? preview?.mention.session_key : undefined);
+    const mention = !disabled && insertable.find(item => item.session_key === key);
+    if (drop) {
+      event.preventDefault();
+      setPreview(null);
+      if (mention) insert(mention.name, preview ?? rawSelection());
+    } else if (!mention) {
+      transfer.dropEffect = "none";
+      setPreview(null);
+    } else {
+      event.preventDefault();
+      transfer.dropEffect = "copy";
+      const { start, end } = rawSelection();
+      setPreview(current => current?.mention.session_key === mention.session_key && current.start === start && current.end === end
+        ? current : { mention, start, end });
+    }
+  }
+
+  const insertion = preview && mentionInsertion(draft, preview.mention.name, preview);
+  const segments = useMemo(() => {
+    const source = insertion ? splitCapabilityMentionSegments(insertion.value, cliApps, mcpPresets, catalog) : display;
+    return isUserShell ? source : withSkillReferences(source);
+  }, [insertion?.value, cliApps, mcpPresets, catalog, display, isUserShell]);
+  return {
+    insertion, segments,
+    handlers: {
+      onDragEnter: (event: DragEvent) => drag(event, clipboard.onDragEnter),
+      onDragOver: (event: DragEvent) => drag(event, clipboard.onDragOver),
+      onDrop: (event: DragEvent) => drag(event, clipboard.onDrop, true),
+      onDragLeave(event: DragEvent) {
+        if (!hasDraggedSession(event.dataTransfer)) return clipboard.onDragLeave(event);
+        const target = event.relatedTarget;
+        if (!(target instanceof Node) || !event.currentTarget.contains(target)) setPreview(null);
+      },
+    },
+  };
 }

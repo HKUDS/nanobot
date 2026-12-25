@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { StrictMode, Profiler } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ThreadShell } from "@/components/thread/ThreadShell";
+import * as display from "@/lib/thread-display-projection";
+import * as windows from "@/application/viewport/history-window";
+import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { ToastProvider } from "@/components/ui/toast";
 import { useSessions } from "@/hooks/useSessions";
 import { makeClient, wrap, expectSendMessageWithTurn, session, resetThreadSubtest, setupThreadShell, findSideActions } from "./thread-shell-fixtures";
@@ -1039,6 +1042,33 @@ describe("ThreadShell", () => {
     }
   });
 
+  it("finds the live tail before and during an open conversation search", async () => {
+    const client = makeClient();
+    const chatId = "live-search";
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("/session-search")) return httpJson({ matches: [] });
+      if (String(input).includes("/webui-thread")) return httpJson(transcriptFromSimpleMessages([{ role: "user", content: "Earlier question" }]));
+      return new Response("{}", { status: 404 });
+    }));
+    render(wrap(client, <ThreadShell session={session(chatId)} title="Search" onToggleSidebar={() => {}} />));
+    await screen.findByText("Earlier question");
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "Next question" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    const delta = (turn_seq: number, text: string) => act(() => client._emitChat(chatId, {
+      event: "delta", chat_id: chatId, turn_id: client.getRunTurnId(chatId)!, stream_id: "answer", turn_seq, text,
+    }));
+    delta(2, "First");
+    await screen.findByText("First");
+    delta(3, " second");
+    await screen.findByText("First second");
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    const search = await screen.findByRole("combobox", { name: "Search messages" });
+    fireEvent.change(search, { target: { value: "second" } });
+    await screen.findByRole("option", { name: /second/ });
+    delta(4, " third");
+    expect(await screen.findByRole("option", { name: /third/ })).toBeVisible();
+  });
+
   it("does not re-render ThreadComposer or PromptRail across 40 consecutive assistant streaming delta flushes", async () => {
     const composerMemo = ThreadComposer as unknown as { type: (...args: unknown[]) => unknown };
     const railMemo = PromptRail as unknown as { type: (...args: unknown[]) => unknown };
@@ -1050,6 +1080,9 @@ describe("ThreadShell", () => {
       const composerSpy = vi.spyOn(composerMemo, "type");
       const railSpy = vi.spyOn(railMemo, "type");
       const onShellCommit = vi.fn();
+      const projection = vi.spyOn(display, "projectWebuiThreadMessages");
+      const windowProjection = vi.spyOn(windows, "projectHistory");
+      const messageCache = new ThreadMessageCache(() => false);
       const chatId = capabilities.includes("webui.prompt-navigation.v1")
         ? "stream-perf-indexed"
         : "stream-perf-local";
@@ -1103,6 +1136,7 @@ describe("ThreadShell", () => {
             <ThreadShell
               session={session(chatId)}
               title="Streaming perf"
+              messageCache={messageCache}
               onToggleSidebar={() => {}}
               settingsSnapshot={optionsSettings()}
             />
@@ -1149,6 +1183,8 @@ describe("ThreadShell", () => {
         composerSpy.mockClear();
         railSpy.mockClear();
         onShellCommit.mockClear();
+        projection.mockClear();
+        windowProjection.mockClear();
 
         for (let step = 1; step <= 40; step += 1) {
           await act(async () => {
@@ -1166,11 +1202,14 @@ describe("ThreadShell", () => {
         }
 
         expect(onShellCommit.mock.calls.length).toBeGreaterThanOrEqual(40);
+        expect(projection).not.toHaveBeenCalled();
+        expect(windowProjection).not.toHaveBeenCalled();
         expect(composerSpy).toHaveBeenCalledTimes(0);
         expect(railSpy).toHaveBeenCalledTimes(0);
         expect(screen.getByText(/chunk-0 chunk-1 .* chunk-40/)).toBeInTheDocument();
 
         const fullText = Array.from({ length: 41 }, (_, idx) => `chunk-${idx}`).join(" ");
+        expect(messageCache.readLoadedMessages(`websocket:${chatId}`)[0].at(-1)?.content).toBe(fullText);
         act(() => {
           client._emitChat(chatId, {
             event: "stream_end",
@@ -1202,6 +1241,8 @@ describe("ThreadShell", () => {
         vi.useRealTimers();
         composerSpy.mockRestore();
         railSpy.mockRestore();
+        projection.mockRestore();
+        windowProjection.mockRestore();
         await resetThreadSubtest();
       }
     }

@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 
 import type { SettingsSectionKey } from "@/components/settings/contracts";
 import {
+  LANGFUSE_TRACING_FIELD,
   RUNTIME_CONFIG_FIELDS,
   RUNTIME_CONFIG_GROUPS,
 } from "@/components/settings/system/runtime-config-fields";
@@ -33,331 +34,17 @@ interface BuildSettingsSearchOptions {
   sandboxSupported?: boolean;
 }
 
-interface StaticSettingEntry {
-  id: string;
-  section: SettingsSectionKey;
-  labelKey: string;
-  helpKeys?: readonly string[];
-  sectionLabelKey?: string;
-  targetId?: string;
-  fallbackTargetId?: string;
-  featureDialog?: "image" | "voice" | "browser";
-  openAdvanced?: boolean;
-  requiresSettings?: boolean;
-}
+const DIALOG_LABELS = {
+  image: "settings.rows.imageGeneration",
+  voice: "settings.rows.transcription",
+  browser: "settings.runtimeConfig.groups.web.title",
+};
+const groupsById = new Map(RUNTIME_CONFIG_GROUPS.map(group => [group.id, group]));
 
-const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
-  {
-    id: "appearance:theme",
-    section: "appearance",
-    labelKey: "settings.rows.theme",
-    helpKeys: ["settings.appearance.system", "settings.values.light", "settings.values.dark"],
-  },
-  {
-    id: "appearance:style",
-    section: "appearance",
-    labelKey: "settings.appearance.style",
-    helpKeys: ["settings.appearance.paper", "settings.appearance.sunset", "settings.appearance.customStyle",
-      "settings.appearance.texture", "settings.appearance.wallpaper", "settings.appearance.background",
-      "settings.appearance.backgroundBlur", "settings.appearance.backgroundFade"],
-  },
-  {
-    id: "appearance:reading-size",
-    section: "appearance",
-    labelKey: "settings.rows.readingTextSize",
-    helpKeys: ["settings.appearance.reading", "settings.appearance.readingHelp"],
-  },
-  {
-    id: "appearance:code-wrap",
-    section: "appearance",
-    labelKey: "settings.rows.codeWrap",
-    helpKeys: ["settings.help.codeWrap"],
-  },
-  {
-    id: "appearance:streaming-text",
-    section: "appearance",
-    labelKey: "settings.rows.streamingText",
-    helpKeys: [
-      "settings.appearance.streamLetterHelp",
-      "settings.appearance.streamWordHelp",
-      "settings.appearance.streamPhraseHelp",
-    ],
-  },
-  {
-    id: "appearance:language",
-    section: "appearance",
-    labelKey: "settings.rows.language",
-    helpKeys: ["sidebar.language.ariaLabel"],
-  },
-  {
-    id: "appearance:brand-logos",
-    section: "appearance",
-    labelKey: "settings.rows.brandLogos",
-    helpKeys: ["settings.legal.thirdPartyBrands"],
-  },
-  {
-    id: "appearance:activity-mode",
-    section: "appearance",
-    labelKey: "settings.rows.activityMode",
-    helpKeys: [
-      "settings.appearance.process",
-      "settings.appearance.processHelp",
-      "settings.appearance.autoHelp",
-      "settings.appearance.expandedHelp",
-    ],
-  },
-  {
-    id: "appearance:file-edit-display",
-    section: "appearance",
-    labelKey: "settings.rows.fileEditDisplay",
-    helpKeys: [
-      "settings.appearance.summaryHelp",
-      "settings.appearance.diffHelp",
-      "settings.appearance.collapsedHelp",
-    ],
-  },
-
-  {
-    id: "notifications:browser",
-    section: "notifications",
-    labelKey: "settings.rows.browserNotifications",
-    helpKeys: ["settings.help.browserNotifications"],
-  },
-  {
-    id: "notifications:reply-preview",
-    section: "notifications",
-    labelKey: "settings.rows.notificationReplyPreview",
-    helpKeys: ["settings.help.notificationReplyPreview"],
-    fallbackTargetId: "notifications:browser",
-  },
-  {
-    id: "notifications:sound",
-    section: "notifications",
-    labelKey: "settings.rows.notificationSound",
-    helpKeys: ["settings.help.notificationSound"],
-  },
-
-  {
-    id: "section:usage",
-    section: "usage",
-    labelKey: "settings.nav.usage",
-    sectionLabelKey: "settings.sidebar.title",
-    targetId: "",
-  },
-
-  {
-    id: "models:presets",
-    section: "models",
-    labelKey: "settings.models.presets",
-    helpKeys: [
-      "settings.models.newPresetHelp",
-      "settings.models.reasoningEffort",
-      "settings.rows.contextWindow",
-      "settings.models.temperature",
-      "settings.models.maxTokens",
-      "settings.models.imageInput",
-    ],
-    requiresSettings: true,
-  },
-  {
-    id: "models:new-preset",
-    section: "models",
-    labelKey: "settings.models.newPreset",
-    helpKeys: ["settings.models.newPresetHelp"],
-    fallbackTargetId: "models:presets",
-    requiresSettings: true,
-  },
-  {
-    id: "models:providers",
-    section: "models",
-    labelKey: "settings.providers.manageProviders",
-    helpKeys: ["settings.nav.providers", "settings.byok.apiKey"],
-    fallbackTargetId: "models:presets",
-    requiresSettings: true,
-  },
-
-  {
-    id: "capabilities:image",
-    section: "capabilities",
-    labelKey: "settings.rows.imageGeneration",
-    requiresSettings: true,
-  },
-  {
-    id: "image:model",
-    section: "capabilities",
-    featureDialog: "image",
-    labelKey: "settings.rows.imageModel",
-    sectionLabelKey: "settings.rows.imageGeneration",
-    requiresSettings: true,
-  },
-  {
-    id: "image:aspect-ratio",
-    section: "capabilities",
-    featureDialog: "image",
-    labelKey: "settings.rows.defaultAspectRatio",
-    sectionLabelKey: "settings.rows.imageGeneration",
-    requiresSettings: true,
-  },
-  {
-    id: "image:size",
-    section: "capabilities",
-    featureDialog: "image",
-    labelKey: "settings.rows.defaultImageSize",
-    sectionLabelKey: "settings.rows.imageGeneration",
-    requiresSettings: true,
-  },
-  {
-    id: "image:max-images",
-    section: "capabilities",
-    featureDialog: "image",
-    openAdvanced: true,
-    labelKey: "settings.rows.maxImagesPerTurn",
-    sectionLabelKey: "settings.rows.imageGeneration",
-    requiresSettings: true,
-  },
-  {
-    id: "capabilities:voice",
-    section: "capabilities",
-    labelKey: "settings.rows.transcription",
-    helpKeys: ["settings.help.transcription"],
-    requiresSettings: true,
-  },
-  {
-    id: "voice:language",
-    section: "capabilities",
-    featureDialog: "voice",
-    labelKey: "settings.rows.transcriptionLanguage",
-    helpKeys: ["settings.help.transcriptionLanguage"],
-    sectionLabelKey: "settings.rows.transcription",
-    requiresSettings: true,
-  },
-  {
-    id: "voice:duration",
-    section: "capabilities",
-    featureDialog: "voice",
-    openAdvanced: true,
-    labelKey: "settings.rows.voiceDuration",
-    sectionLabelKey: "settings.rows.transcription",
-    requiresSettings: true,
-  },
-  {
-    id: "voice:upload",
-    section: "capabilities",
-    featureDialog: "voice",
-    openAdvanced: true,
-    labelKey: "settings.rows.voiceUpload",
-    sectionLabelKey: "settings.rows.transcription",
-    requiresSettings: true,
-  },
-  {
-    id: "web:provider",
-    section: "capabilities",
-    featureDialog: "browser",
-    labelKey: "settings.byok.webSearch.provider",
-    helpKeys: ["settings.sections.webSearch", "settings.byok.apiKey", "settings.byok.webSearch.baseUrl"],
-    sectionLabelKey: "settings.runtimeConfig.groups.web.title",
-    requiresSettings: true,
-  },
-  {
-    id: "web:max-results",
-    section: "capabilities",
-    featureDialog: "browser",
-    openAdvanced: true,
-    labelKey: "settings.rows.maxResults",
-    sectionLabelKey: "settings.runtimeConfig.groups.web.title",
-    requiresSettings: true,
-  },
-  {
-    id: "web:timeout",
-    section: "capabilities",
-    featureDialog: "browser",
-    openAdvanced: true,
-    labelKey: "settings.rows.timeout",
-    sectionLabelKey: "settings.runtimeConfig.groups.web.title",
-    requiresSettings: true,
-  },
-  {
-    id: "web:jina-reader",
-    section: "capabilities",
-    featureDialog: "browser",
-    openAdvanced: true,
-    labelKey: "settings.rows.jinaReader",
-    helpKeys: ["settings.help.jinaReader"],
-    sectionLabelKey: "settings.runtimeConfig.groups.web.title",
-    requiresSettings: true,
-  },
-
-  {
-    id: "advanced:local-service-access",
-    section: "advanced",
-    labelKey: "settings.rows.localServiceAccess",
-    helpKeys: ["settings.help.localServiceAccess"],
-    requiresSettings: true,
-  },
-  {
-    id: "advanced:default-access",
-    section: "advanced",
-    labelKey: "settings.rows.webuiDefaultAccess",
-    helpKeys: [
-      "settings.help.webuiDefaultAccess",
-      "settings.values.defaultPermission",
-      "settings.values.fullAccess",
-    ],
-    requiresSettings: true,
-  },
-  {
-    id: "runtime:config-path",
-    section: "runtime",
-    labelKey: "settings.rows.configPath",
-    requiresSettings: true,
-  },
-  {
-    id: "about:version",
-    section: "about",
-    labelKey: "settings.about.version",
-    helpKeys: ["settings.about.checkForUpdates", "updates.channel.receivePreview"],
-    requiresSettings: true,
-  },
-];
-
-function makeItem(raw: {
-  id: string;
-  section: SettingsSectionKey;
-  title: string;
-  sectionLabel: string;
-  targetId?: string;
-  fallbackTargetId?: string;
-  featureDialog?: "image" | "voice" | "browser";
-  openAdvanced?: boolean;
-  configPath?: string;
-  searchableCopy: readonly string[];
-}): SettingsSearchItem {
-  const configPath = raw.configPath ?? "";
-  const pathLower = configPath.toLocaleLowerCase();
-  const pathLeafLower = (configPath.split(".").at(-1) ?? "").toLocaleLowerCase();
-  return {
-    id: raw.id,
-    section: raw.section,
-    title: raw.title,
-    sectionLabel: raw.sectionLabel,
-    targetId: raw.targetId,
-    fallbackTargetId: raw.fallbackTargetId,
-    featureDialog: raw.featureDialog,
-    openAdvanced: raw.openAdvanced,
-    titleLower: raw.title.toLocaleLowerCase(),
-    pathLower,
-    pathLeafLower,
-    searchText: [
-      raw.title,
-      raw.sectionLabel,
-      configPath,
-      configPath.replaceAll(".", " ").replaceAll("_", " "),
-      ...raw.searchableCopy,
-    ]
-      .join(" ")
-      .toLocaleLowerCase(),
-  };
-}
+type RowOptions = Pick<SettingsSearchDestination, "fallbackTargetId" | "openAdvanced"> & {
+  help?: string[];
+  providers?: readonly { name: string; label: string }[];
+};
 
 export function buildSettingsSearchItems({
   t,
@@ -366,173 +53,163 @@ export function buildSettingsSearchItems({
   runtimeValue,
   sandboxSupported = false,
 }: BuildSettingsSearchOptions): SettingsSearchItem[] {
-  const localizedCopy = (keys: readonly string[]): string[] => {
-    const out: string[] = [];
-    for (const key of keys) {
-      const active = t(key, { defaultValue: "" });
-      if (active) out.push(active);
-      if (englishT) {
-        const en = englishT(key, { defaultValue: "" });
-        if (en && en !== active) out.push(en);
-      }
-    }
-    return out;
-  };
-
-  const groupsById = new Map(RUNTIME_CONFIG_GROUPS.map((group) => [group.id, group]));
   const items: SettingsSearchItem[] = [];
 
-  for (const entry of STATIC_SETTING_ENTRIES) {
-    if (entry.requiresSettings && !settings) continue;
-    const sectionKey = entry.sectionLabelKey ?? `settings.nav.${entry.section}`;
-    const extraDynamicCopy: string[] = [];
-    if (settings && entry.id === "models:providers") {
-      for (const provider of settings.providers) {
-        extraDynamicCopy.push(provider.name, provider.label);
-      }
-    } else if (settings && entry.id === "web:provider") {
-      for (const provider of settings.web_search.providers) {
-        extraDynamicCopy.push(provider.name, provider.label);
-      }
+  function add(
+    destination: SettingsSearchDestination,
+    title: string,
+    labelKeys: string[],
+    { path = "", help = [], extra = [] }: { path?: string; help?: string[]; extra?: string[] } = {},
+  ) {
+    const { section, targetId, fallbackTargetId, featureDialog, openAdvanced } = destination;
+    const sectionKey = featureDialog ? DIALOG_LABELS[featureDialog]
+      : targetId ? `settings.nav.${section}` : "settings.sidebar.title";
+    const sectionLabel = t(sectionKey);
+    const copy = [title, sectionLabel, path, path.replaceAll(".", " ").replaceAll("_", " ")];
+    for (const key of [...labelKeys, sectionKey, ...help]) {
+      const active = t(key, { defaultValue: "" });
+      if (active) copy.push(active);
+      const en = englishT?.(key, { defaultValue: "" });
+      if (en && en !== active) copy.push(en);
     }
-    items.push(
-      makeItem({
-        id: entry.id,
-        section: entry.section,
-        title: t(entry.labelKey),
-        sectionLabel: t(sectionKey),
-        targetId: entry.targetId === "" ? undefined : (entry.targetId ?? entry.id),
-        fallbackTargetId: entry.fallbackTargetId,
-        featureDialog: entry.featureDialog,
-        openAdvanced: entry.openAdvanced,
-        searchableCopy: [
-          ...localizedCopy([entry.labelKey, sectionKey, ...(entry.helpKeys ?? [])]),
-          ...extraDynamicCopy,
-        ],
-      }),
-    );
+    items.push({
+      id: path ? `runtime:${path}` : targetId ?? `section:${section}`,
+      section, title, sectionLabel, targetId, fallbackTargetId, featureDialog, openAdvanced,
+      titleLower: title.toLocaleLowerCase(),
+      pathLower: path.toLocaleLowerCase(),
+      pathLeafLower: path.slice(path.lastIndexOf(".") + 1).toLocaleLowerCase(),
+      searchText: copy.concat(extra).join(" ").toLocaleLowerCase(),
+    });
   }
 
-  if (!settings?.runtime_config) return items;
+  function row(page: SettingsSectionKey, name: string, label: string, options: RowOptions = {}) {
+    const { help, providers, fallbackTargetId, openAdvanced } = options;
+    const featureDialog = page === "image" || page === "voice" || page === "browser" ? page : undefined;
+    const section = featureDialog ? "capabilities" : page;
+    const targetId = `${page === "browser" ? "web" : page}:${name}`;
+    const extra = providers?.flatMap(provider => [provider.name, provider.label]);
+    add({ section, targetId, featureDialog, fallbackTargetId, openAdvanced }, t(label), [label], { help, extra });
+  }
 
-  const readRuntime = (path: string) =>
-    runtimeValue ? runtimeValue(path) : settings.runtime_config?.[path];
-  const sandboxActive = Boolean(sandboxSupported && settings.advanced.exec_sandbox_status);
+  const appearance = (...keys: string[]) => ({ help: keys.map(key => `settings.appearance.${key}`) });
+  row("appearance", "theme", "settings.rows.theme", {
+    help: ["settings.appearance.system", "settings.values.light", "settings.values.dark"],
+  });
+  row("appearance", "style", "settings.appearance.style", appearance(
+    "paper", "sunset", "customStyle", "texture", "wallpaper", "background", "backgroundBlur", "backgroundFade",
+  ));
+  row("appearance", "reading-size", "settings.rows.readingTextSize", appearance("reading", "readingHelp"));
+  row("appearance", "code-wrap", "settings.rows.codeWrap", { help: ["settings.help.codeWrap"] });
+  row("appearance", "streaming-text", "settings.rows.streamingText", appearance("streamLetterHelp", "streamWordHelp", "streamPhraseHelp"));
+  row("appearance", "language", "settings.rows.language", { help: ["sidebar.language.ariaLabel"] });
+  row("appearance", "brand-logos", "settings.rows.brandLogos", { help: ["settings.legal.thirdPartyBrands"] });
+  row("appearance", "activity-mode", "settings.rows.activityMode", appearance("process", "processHelp", "autoHelp", "expandedHelp"));
+  row("appearance", "file-edit-display", "settings.rows.fileEditDisplay", appearance("summaryHelp", "diffHelp", "collapsedHelp"));
 
-  for (const field of RUNTIME_CONFIG_FIELDS) {
-    const group = groupsById.get(field.group);
-    if (group?.enabledBy && field.group !== "shell" && readRuntime(group.enabledBy) === false) {
-      continue;
-    }
-    if (
-      field.path === "tools.exec.sandbox_launcher" &&
-      (!sandboxActive || !settings.advanced.exec_sandbox_status?.supported_backend)
-    ) {
-      continue;
-    }
+  row("notifications", "browser", "settings.rows.browserNotifications", { help: ["settings.help.browserNotifications"] });
+  row("notifications", "reply-preview", "settings.rows.notificationReplyPreview", {
+    help: ["settings.help.notificationReplyPreview"], fallbackTargetId: "notifications:browser",
+  });
+  row("notifications", "sound", "settings.rows.notificationSound", { help: ["settings.help.notificationSound"] });
+  add({ section: "usage" }, t("settings.nav.usage"), ["settings.nav.usage"]);
+  if (!settings) return items;
 
-    const fieldKey = field.path.replaceAll(".", "_");
-    let title: string;
-    let copyKeys: string[];
+  row("models", "presets", "settings.models.presets", {
+    help: [
+      "settings.models.newPresetHelp", "settings.models.reasoningEffort", "settings.rows.contextWindow",
+      "settings.models.temperature", "settings.models.maxTokens", "settings.models.imageInput",
+    ],
+  });
+  row("models", "new-preset", "settings.models.newPreset", {
+    help: ["settings.models.newPresetHelp"], fallbackTargetId: "models:presets",
+  });
+  row("models", "providers", "settings.providers.manageProviders", {
+    help: ["settings.nav.providers", "settings.byok.apiKey"], fallbackTargetId: "models:presets",
+    providers: settings.providers,
+  });
 
-    if (field.path === "agents.defaults.langfuse_enabled") {
-      title = "Langfuse";
-      copyKeys = [
-        "settings.observability.title",
-        "settings.observability.allow",
-        "settings.observability.environment",
-      ];
-    } else if (field.kind === "idle-compaction") {
-      title = t("settings.runtimeConfig.idleCompaction.label");
-      copyKeys = [
-        "settings.runtimeConfig.idleCompaction.label",
-        "settings.runtimeConfig.idleCompaction.help",
-        `settings.runtimeConfig.groups.${field.group}.title`,
-      ];
-    } else if (field.path === "tools.exec.sandbox_launcher") {
-      title = t("settings.sandbox.path");
-      copyKeys = [
-        "settings.sandbox.title",
-        "settings.sandbox.path",
-        "settings.sandbox.pathHelp",
-      ];
-    } else {
-      title = t(`settings.runtimeConfig.fields.${fieldKey}.label`);
-      copyKeys = [
-        `settings.runtimeConfig.fields.${fieldKey}.label`,
-        `settings.runtimeConfig.fields.${fieldKey}.help`,
-        `settings.runtimeConfig.groups.${field.group}.title`,
-      ];
-    }
+  row("capabilities", "image", DIALOG_LABELS.image);
+  row("image", "model", "settings.rows.imageModel");
+  row("image", "aspect-ratio", "settings.rows.defaultAspectRatio");
+  row("image", "size", "settings.rows.defaultImageSize");
+  row("image", "max-images", "settings.rows.maxImagesPerTurn", { openAdvanced: true });
 
-    const page = group?.page;
-    let section: SettingsSectionKey = "advanced";
-    let sectionLabelKey = "settings.nav.advanced";
-    let featureDialog: SettingsSearchDestination["featureDialog"];
-    let openAdvanced = false;
-    let targetId = `runtime-${field.path}`;
-    let fallbackTargetId = field.when ? `runtime-${field.when.path}` : undefined;
+  row("capabilities", "voice", DIALOG_LABELS.voice, { help: ["settings.help.transcription"] });
+  row("voice", "language", "settings.rows.transcriptionLanguage", { help: ["settings.help.transcriptionLanguage"] });
+  row("voice", "duration", "settings.rows.voiceDuration", { openAdvanced: true });
+  row("voice", "upload", "settings.rows.voiceUpload", { openAdvanced: true });
 
-    if (page === "runtime" || field.group === "observability") {
-      section = "runtime";
-      sectionLabelKey = "settings.nav.runtime";
-      if (field.kind === "idle-compaction") {
-        fallbackTargetId = "runtime-agents.defaults.session_ttl_minutes-enabled";
-      }
+  row("browser", "provider", "settings.byok.webSearch.provider", {
+    help: ["settings.sections.webSearch", "settings.byok.apiKey", "settings.byok.webSearch.baseUrl"],
+    providers: settings.web_search.providers,
+  });
+  row("browser", "max-results", "settings.rows.maxResults", { openAdvanced: true });
+  row("browser", "timeout", "settings.rows.timeout", { openAdvanced: true });
+  row("browser", "jina-reader", "settings.rows.jinaReader", { openAdvanced: true, help: ["settings.help.jinaReader"] });
+
+  row("advanced", "local-service-access", "settings.rows.localServiceAccess", { help: ["settings.help.localServiceAccess"] });
+  row("advanced", "default-access", "settings.rows.webuiDefaultAccess", {
+    help: ["settings.help.webuiDefaultAccess", "settings.values.defaultPermission", "settings.values.fullAccess"],
+  });
+  row("runtime", "config-path", "settings.rows.configPath");
+  row("about", "version", "settings.about.version", {
+    help: ["settings.about.checkForUpdates", "updates.channel.receivePreview"],
+  });
+
+  if (!settings.runtime_config) return items;
+  const readRuntime = (path: string) => runtimeValue ? runtimeValue(path) : settings.runtime_config?.[path];
+  const sandbox = sandboxSupported && settings.advanced.exec_sandbox_status;
+
+  for (const { group, path, kind, when, options } of RUNTIME_CONFIG_FIELDS) {
+    const { page, enabledBy } = groupsById.get(group) ?? {};
+    if (enabledBy && group !== "shell" && readRuntime(enabledBy) === false) continue;
+    const launcher = path === "tools.exec.sandbox_launcher";
+    if (launcher && (!sandbox || !sandbox.supported_backend)) continue;
+
+    const destination: SettingsSearchDestination = {
+      section: "advanced",
+      targetId: `runtime-${path}`,
+      fallbackTargetId: when ? `runtime-${when.path}` : undefined,
+    };
+    if (page === "runtime" || group === "observability") {
+      destination.section = "runtime";
+      if (kind === "idle-compaction") destination.fallbackTargetId = `${destination.targetId}-enabled`;
     } else if (page === "memory" || page === "browser") {
-      section = "capabilities";
-      sectionLabelKey = "settings.nav.capabilities";
-    } else if (page === "network") {
-      section = "capabilities";
-      featureDialog = "browser";
-      openAdvanced = true;
-      sectionLabelKey = "settings.runtimeConfig.groups.web.title";
-    } else if (page === "image") {
-      section = "capabilities";
-      featureDialog = "image";
-      openAdvanced = true;
-      sectionLabelKey = "settings.rows.imageGeneration";
-      fallbackTargetId = "image:max-images";
-    } else if (field.group === "shell") {
-      if (!sandboxActive && group?.enabledBy && readRuntime(group.enabledBy) === false) {
-        section = "runtime";
-        sectionLabelKey = "settings.nav.runtime";
-        targetId = `runtime-${group.enabledBy}`;
-        fallbackTargetId = undefined;
-      } else if (sandboxActive && field.path !== "tools.exec.sandbox") {
-        openAdvanced = true;
-        fallbackTargetId = fallbackTargetId ?? "runtime-tools.exec.sandbox";
+      destination.section = "capabilities";
+    } else if (page === "network" || page === "image") {
+      destination.section = "capabilities";
+      destination.featureDialog = page === "image" ? "image" : "browser";
+      destination.openAdvanced = true;
+      if (page === "image") destination.fallbackTargetId = "image:max-images";
+    } else if (group === "shell") {
+      if (!sandbox && enabledBy && readRuntime(enabledBy) === false) {
+        destination.section = "runtime";
+        destination.targetId = `runtime-${enabledBy}`;
+        destination.fallbackTargetId = undefined;
+      } else if (sandbox && path !== "tools.exec.sandbox") {
+        destination.openAdvanced = true;
+        destination.fallbackTargetId ??= "runtime-tools.exec.sandbox";
       }
     }
 
-    items.push(
-      makeItem({
-        id: `runtime:${field.path}`,
-        section,
-        featureDialog,
-        openAdvanced: openAdvanced || undefined,
-        targetId,
-        fallbackTargetId,
-        title,
-        sectionLabel: t(sectionLabelKey),
-        configPath: field.path,
-        searchableCopy: [
-          ...localizedCopy([...copyKeys, sectionLabelKey]),
-          ...(field.options ?? []).filter(Boolean),
-        ],
-      }),
-    );
+    const field = { path, extra: options?.filter(Boolean) };
+    if (path === LANGFUSE_TRACING_FIELD.path) {
+      add(destination, "Langfuse", [
+        "settings.observability.title", "settings.observability.allow", "settings.observability.environment",
+      ], field);
+    } else if (launcher) {
+      add(destination, t("settings.sandbox.path"), [
+        "settings.sandbox.title", "settings.sandbox.path", "settings.sandbox.pathHelp",
+      ], field);
+    } else {
+      const key = kind === "idle-compaction" ? "settings.runtimeConfig.idleCompaction"
+        : `settings.runtimeConfig.fields.${path.replaceAll(".", "_")}`;
+      add(destination, t(`${key}.label`), [
+        `${key}.label`, `${key}.help`, `settings.runtimeConfig.groups.${group}.title`,
+      ], field);
+    }
   }
-
   return items;
-}
-
-function scoreItem(item: SettingsSearchItem, queryLower: string, words: readonly string[]): number {
-  if (!words.every((word) => item.searchText.includes(word))) return -1;
-  if (item.titleLower === queryLower || item.pathLower === queryLower || item.pathLeafLower === queryLower) return 0;
-  if (item.titleLower.startsWith(queryLower) || item.pathLower.startsWith(queryLower) || item.pathLeafLower.startsWith(queryLower)) return 1;
-  if (item.titleLower.includes(queryLower) || (item.pathLower && item.pathLower.includes(queryLower))) return 2;
-  return 3;
 }
 
 export function matchSettingsSearchItems(
@@ -540,15 +217,21 @@ export function matchSettingsSearchItems(
   rawQuery: string,
   limit = 8,
 ): SettingsSearchItem[] {
-  const queryLower = rawQuery.trim().toLocaleLowerCase();
-  if (!queryLower) return [];
+  const query = rawQuery.trim().toLocaleLowerCase();
+  if (!query) return [];
 
-  const words = queryLower.split(/\s+/).filter(Boolean);
-  const scored: Array<{ item: SettingsSearchItem; score: number; index: number }> = [];
-  items.forEach((item, index) => {
-    const score = scoreItem(item, queryLower, words);
-    if (score >= 0) scored.push({ item, score, index });
-  });
-  scored.sort((a, b) => a.score - b.score || a.index - b.index);
-  return scored.slice(0, limit).map(({ item }) => item);
+  const words = query.split(/\s+/);
+  const exact: SettingsSearchItem[] = [];
+  const prefixes: SettingsSearchItem[] = [];
+  const partial: SettingsSearchItem[] = [];
+  const other: SettingsSearchItem[] = [];
+  for (const item of items) {
+    if (!words.every(word => item.searchText.includes(word))) continue;
+    const { titleLower: title, pathLower: path, pathLeafLower: leaf } = item;
+    if (title === query || path === query || leaf === query) exact.push(item);
+    else if (title.startsWith(query) || path.startsWith(query) || leaf.startsWith(query)) prefixes.push(item);
+    else if (title.includes(query) || path.includes(query)) partial.push(item);
+    else other.push(item);
+  }
+  return exact.concat(prefixes, partial, other).slice(0, limit);
 }

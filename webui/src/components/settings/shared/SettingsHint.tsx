@@ -7,7 +7,7 @@ export function SettingsHint({ children, description }: { children: ReactNode; d
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const wasOpenOnPointerDownRef = useRef(false);
+  const pointerOpen = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -17,9 +17,7 @@ export function SettingsHint({ children, description }: { children: ReactNode; d
       setOpen(false);
     };
     document.addEventListener("pointerdown", onDocumentPointerDown);
-    return () => {
-      document.removeEventListener("pointerdown", onDocumentPointerDown);
-    };
+    return () => document.removeEventListener("pointerdown", onDocumentPointerDown);
   }, [open]);
 
   return (
@@ -29,21 +27,12 @@ export function SettingsHint({ children, description }: { children: ReactNode; d
           <button
             ref={triggerRef}
             type="button"
-            onPointerDown={() => {
-              wasOpenOnPointerDownRef.current = open;
-            }}
-            onClick={(event) => {
+            onPointerDown={() => { pointerOpen.current = open; }}
+            onClick={event => {
               event.preventDefault();
-              if (event.detail === 0) {
-                setOpen((current) => !current);
-                return;
-              }
-              if (wasOpenOnPointerDownRef.current) {
-                wasOpenOnPointerDownRef.current = false;
-                setOpen(false);
-              } else {
-                setOpen(true);
-              }
+              if (event.detail === 0) return setOpen(current => !current);
+              setOpen(!pointerOpen.current);
+              pointerOpen.current = false;
             }}
             className="touch-target-48 inline-flex max-w-full cursor-help items-center justify-center rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >

@@ -1,14 +1,12 @@
 import { DialogSearchRow, SearchMark, SearchSummary } from "@/components/ui/search";
 import { PromptNavigationIcon } from "@/icons";
-import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import {
-  type PromptAnchor,
-  userPromptAnchors,
-} from "@/components/thread/promptNavigation";
+import { type PromptAnchor, userPromptAnchors } from "@/components/thread/promptNavigation";
 import { fmtDateTime } from "@/lib/format-time";
 import { loadedMessageMatches } from "@/lib/loaded-message-search";
 import type { SearchMessageTarget } from "@/lib/api";
@@ -21,6 +19,8 @@ import { hasOpenDialogSurface } from "@/lib/dom-overlays";
 
 interface PromptNavigatorProps {
   messages: UIMessage[];
+  messageCache?: ThreadMessageCache;
+  historyKey?: string;
   prompts?: PromptAnchor[];
   onJumpToPrompt: (promptId: string) => void;
   chatId?: string;
@@ -32,18 +32,13 @@ interface PromptNavigatorProps {
 
 type NavigationRow = Pick<PromptAnchor, "id" | "label" | "preview" | "createdAt"> & { target?: SearchMessageTarget };
 
+const noSubscription = () => () => {};
 const ROW_HEIGHT = 64;
 const EMPTY_PROMPTS: PromptAnchor[] = [];
 
 export const PromptNavigator = memo(function PromptNavigator({
-  messages,
-  prompts: suppliedPrompts,
-  onJumpToPrompt,
-  chatId,
-  getToken,
-  onJumpToMessage,
-  shortcutEnabled = true,
-  hideTrigger = false,
+  messages, prompts: suppliedPrompts, onJumpToPrompt, chatId, getToken, onJumpToMessage,
+  shortcutEnabled = true, hideTrigger = false, messageCache, historyKey,
 }: PromptNavigatorProps) {
   const { i18n, t } = useTranslation();
   const listboxId = useId();
@@ -60,26 +55,24 @@ export const PromptNavigator = memo(function PromptNavigator({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
-  const available = (suppliedPrompts ? suppliedPrompts.length > 0 : false) || messages.length > 0;
+  const available = !!suppliedPrompts?.length || messages.length > 0;
 
   useEffect(() => {
-    const openNavigator = (requireVisibleAria = true) => {
-      if (!shortcutEnabled || !available) return;
-      const hostNode = triggerRef.current ?? anchorRef.current?.parentElement ?? null;
-      const hiddenSelector = requireVisibleAria ? "[hidden], [aria-hidden=true]" : "[hidden]";
-      if (!open && (hostNode?.closest(hiddenSelector) || hasOpenDialogSurface())) return;
-      setListTop(0); setOpen(true);
-      inputRef.current?.focus(); inputRef.current?.select();
+    if (!shortcutEnabled || !available) return;
+    const openNavigator = (event?: KeyboardEvent) => {
+      const host = triggerRef.current ?? anchorRef.current?.parentElement;
+      const hidden = event ? "[hidden], [aria-hidden=true]" : "[hidden]";
+      if (!open && (host?.closest(hidden) || hasOpenDialogSurface())) return;
+      event?.preventDefault();
+      setListTop(0);
+      setOpen(true);
+      inputRef.current?.focus();
+      inputRef.current?.select();
     };
-    const onOpenAction = () => openNavigator(false);
+    const onOpenAction = () => openNavigator();
     const keyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || event.isComposing
-        || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return;
-      if (!shortcutEnabled || !available) return;
-      const hostNode = triggerRef.current ?? anchorRef.current?.parentElement ?? null;
-      if (!open && (hostNode?.closest("[hidden], [aria-hidden=true]") || hasOpenDialogSurface())) return;
-      event.preventDefault();
-      openNavigator(true);
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") openNavigator(event);
     };
     window.addEventListener("keydown", keyDown);
     window.addEventListener("nanobot:open-prompt-navigator", onOpenAction);
@@ -94,46 +87,43 @@ export const PromptNavigator = memo(function PromptNavigator({
   const needle = open ? search.query : "";
   const scoped = !!chatId && !!getToken;
   const history = useHistorySearch(scoped && !search.pending ? getToken : undefined, needle, chatId ?? "");
+  // Streaming text bypasses the shell. Like global search, read the latest
+  // loaded window only while there is a local query to match.
+  const cache = needle && historyKey ? messageCache : undefined;
+  const searchable = useSyncExternalStore(cache?.subscribe ?? noSubscription,
+    () => (historyKey && cache?.readLoadedMessages(historyKey)[0]) || messages);
   const filteredPrompts = useMemo<NavigationRow[]>(() => {
     if (!needle) return prompts;
     const hits = new Map<string, NavigationRow>();
-    const local = loadedMessageMatches([messages], needle, { lead: 12, liveOnly: scoped });
+    const local = loadedMessageMatches([searchable], needle, { lead: 12, liveOnly: scoped });
     for (const hit of [...local, ...(history.matches ?? [])]) {
       hits.set(hit.messageId, { id: hit.messageId, label: hit.preview, preview: hit.preview,
         createdAt: hit.createdAt ?? 0, target: hit });
     }
     return [...hits.values()];
-  }, [needle, prompts, scoped, history.matches, messages]);
+  }, [needle, prompts, scoped, history.matches, searchable]);
   const firstRow = Math.max(0, Math.floor(listTop / ROW_HEIGHT) - 2);
   const lastRow = firstRow + Math.ceil(window.innerHeight / ROW_HEIGHT) + 5;
-  const activeOptionId = filteredPrompts[highlighted] && highlighted >= firstRow && highlighted < lastRow
-    ? `${listboxId}-option-${highlighted}`
-    : undefined;
+  const count = filteredPrompts.length;
+  const optionId = (index: number) => `${listboxId}-option-${index}`;
+  const activeOptionId = highlighted >= firstRow && highlighted < Math.min(lastRow, count) ? optionId(highlighted) : undefined;
 
   if (!available) return null;
 
-  const scrollRowIntoView = (index: number) => {
+  const highlight = (index: number, focus = false) => {
+    setHighlighted(index);
     const list = listRef.current;
     if (!list) return;
-    const rowTop = index * ROW_HEIGHT;
-    const rowBottom = rowTop + ROW_HEIGHT;
+    const top = index * ROW_HEIGHT;
     const style = getComputedStyle(list);
-    const paddingTop = Number.parseFloat(style.paddingTop) || 0;
-    const paddingBottom = Number.parseFloat(style.paddingBottom) || 0;
-    const viewportHeight = list.clientHeight - paddingTop - paddingBottom;
-    if (viewportHeight <= 0) {
-      list.scrollTop = rowTop;
-      setListTop(rowTop);
-      return;
+    const height = list.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
+    const bottom = top + ROW_HEIGHT - height;
+    const next = height <= 0 || top < list.scrollTop ? top : bottom > list.scrollTop ? Math.max(0, bottom) : null;
+    if (next !== null) {
+      list.scrollTop = next;
+      setListTop(next);
     }
-    if (rowTop < list.scrollTop) {
-      list.scrollTop = rowTop;
-      setListTop(rowTop);
-    } else if (rowBottom > list.scrollTop + viewportHeight) {
-      const nextTop = Math.max(0, rowBottom - viewportHeight);
-      list.scrollTop = nextTop;
-      setListTop(nextTop);
-    }
+    if (focus) requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>(`[data-prompt-row="${index}"]`)?.focus());
   };
 
   const changeQuery = (value: string) => {
@@ -146,6 +136,26 @@ export const PromptNavigator = memo(function PromptNavigator({
     setOpen(false);
     if (row.target && onJumpToMessage) onJumpToMessage(row.target);
     else onJumpToPrompt(row.id);
+  };
+
+  const renderRow = (prompt: NavigationRow, offset: number) => {
+    const index = firstRow + offset;
+    const selected = highlighted === index;
+    const timestamp = fmtDateTime(prompt.createdAt, i18n.resolvedLanguage || i18n.language);
+    const select = () => setHighlighted(index);
+    return <button key={prompt.id} id={optionId(index)} type="button" role="option" data-prompt-row={index}
+      aria-selected={selected} aria-label={t("thread.promptNavigator.jumpTo", { label: prompt.label })}
+      className={cn(
+        "h-16 w-full overflow-hidden rounded-xl px-2 py-2 text-left transition-colors",
+        "hover:bg-foreground/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.04]",
+        selected && "bg-foreground/[0.055] dark:bg-white/[0.07]",
+      )}
+      onClick={() => jump(prompt)} onFocus={select} onMouseEnter={select}>
+      <div className="truncate text-control-label text-foreground">
+        <SearchMark text={prompt.preview || prompt.label} query={search.query} />
+      </div>
+      {timestamp && <div className="mt-1 text-caption text-muted-foreground/75">{timestamp}</div>}
+    </button>;
   };
 
   return (
@@ -205,11 +215,9 @@ export const PromptNavigator = memo(function PromptNavigator({
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || search.pending) return;
                   if (event.key === "Enter" && filteredPrompts[highlighted]) { event.preventDefault(); jump(filteredPrompts[highlighted]); }
-                  if ((event.key === "ArrowDown" || event.key === "ArrowUp") && filteredPrompts.length) {
+                  if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count) {
                     event.preventDefault();
-                    const next = (highlighted + (event.key === "ArrowDown" ? 1 : -1) + filteredPrompts.length) % filteredPrompts.length;
-                    setHighlighted(next);
-                    scrollRowIntoView(next);
+                    highlight((highlighted + (event.key === "ArrowDown" ? 1 : -1) + count) % count);
                   }
                 }}
             />
@@ -239,27 +247,14 @@ export const PromptNavigator = memo(function PromptNavigator({
                 if (!event.shiftKey && index === lastRow - 1) next = index + 1;
                 if (event.shiftKey && index === firstRow && firstRow > 0) next = index - 1;
               }
-              if (next === undefined || next < 0 || next >= filteredPrompts.length) return;
+              if (next === undefined || next < 0 || next >= count) return;
               event.preventDefault();
-              setHighlighted(next);
-              scrollRowIntoView(next);
-              requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>(`[data-prompt-row="${next}"]`)?.focus());
+              highlight(next, true);
             }}>
             <Scrollbar compact />
-            {filteredPrompts.length > 0 ? (
-              <div role="presentation" style={{ paddingTop: firstRow * ROW_HEIGHT, paddingBottom: Math.max(0, filteredPrompts.length - lastRow) * ROW_HEIGHT }}>
-                {filteredPrompts.slice(firstRow, lastRow).map((prompt, offset) => (
-                  <PromptNavigatorRow
-                    key={prompt.id}
-                    id={`${listboxId}-option-${firstRow + offset}`}
-                    row={firstRow + offset}
-                    highlighted={highlighted === firstRow + offset}
-                    onHighlight={() => setHighlighted(firstRow + offset)}
-                    locale={i18n.resolvedLanguage || i18n.language}
-                    query={search.query} prompt={prompt}
-                    onJump={jump}
-                  />
-                ))}
+            {count > 0 ? (
+              <div role="presentation" style={{ paddingTop: firstRow * ROW_HEIGHT, paddingBottom: Math.max(0, count - lastRow) * ROW_HEIGHT }}>
+                {filteredPrompts.slice(firstRow, lastRow).map(renderRow)}
               </div>
             ) : !history.error && (
               <p className="px-2 py-7 text-center text-ui text-muted-foreground">
@@ -276,55 +271,3 @@ export const PromptNavigator = memo(function PromptNavigator({
     </>
   );
 });
-
-interface PromptNavigatorRowProps {
-  id: string;
-  row: number;
-  query: string;
-  locale: string;
-  onJump: (row: NavigationRow) => void;
-  prompt: NavigationRow;
-  highlighted: boolean;
-  onHighlight: () => void;
-}
-
-function PromptNavigatorRow({
-  id,
-  row,
-  locale,
-  onJump,
-  prompt,
-  query,
-  highlighted,
-  onHighlight,
-}: PromptNavigatorRowProps) {
-  const { t } = useTranslation();
-  const timestamp = fmtDateTime(prompt.createdAt, locale);
-  return (
-    <button
-      id={id}
-      type="button"
-      role="option"
-      aria-selected={highlighted}
-      data-prompt-row={row}
-      className={cn(
-        "h-16 w-full overflow-hidden rounded-xl px-2 py-2 text-left transition-colors",
-        "hover:bg-foreground/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.04]",
-        highlighted && "bg-foreground/[0.055] dark:bg-white/[0.07]",
-      )}
-      aria-label={t("thread.promptNavigator.jumpTo", { label: prompt.label })}
-      onClick={() => onJump(prompt)}
-      onFocus={onHighlight}
-      onMouseEnter={onHighlight}
-    >
-      <div className="truncate text-control-label text-foreground">
-        <SearchMark text={prompt.preview || prompt.label} query={query} />
-      </div>
-      {timestamp ? (
-        <div className="mt-1 text-caption text-muted-foreground/75">
-          {timestamp}
-        </div>
-      ) : null}
-    </button>
-  );
-}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon } from "@/components/ui/motion-primitives";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,22 @@ import { ExternalLink } from "@/icons";
 import { Button } from "@/components/ui/button";
 import { fetchSettings, type UpdateGuide as Guide } from "@/lib/api";
 import { copyTextToClipboard } from "@/lib/clipboard";
+
+export function UpdateDocs({ href, guide = false }: { href: string; guide?: boolean }) {
+  const { t } = useTranslation();
+  return <a href={href} target="_blank" rel="noreferrer"
+    className={`${guide ? "" : "mt-3"} inline-flex items-center gap-1 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}>
+    {t("updates.ownerGuide")}{guide && <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />}
+  </a>;
+}
+
+export function DismissUpdate({ onClick, className = "" }: { onClick: () => void; className?: string }) {
+  const { t } = useTranslation();
+  return <button type="button" onClick={onClick}
+    className={`${className} inline-flex w-full items-center justify-center rounded-full py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}>
+    {t("settings.about.dismissUpdate")}
+  </button>;
+}
 
 function CopyCommandBlock({ command, label }: { command: string; label: string }) {
   const { t } = useTranslation();
@@ -44,27 +60,26 @@ export function UpdateGuide({ guide, token, targetVersion, docsHref, onClose, on
   onDismissNotice?: () => void;
 }) {
   const { t } = useTranslation();
-  const active = useRef(true);
-  const [checking, setChecking] = useState(false);
-  const [status, setStatus] = useState<{ text: string; tone: "ok" | "muted" | "error" } | null>(null);
-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
-
+  // The dialog keys this local result by credential and plan, so a late check cannot affect the next guide.
+  const [result, setResult] = useState<"checking" | { text: string; color: string } | null>(null);
+  const checking = result === "checking";
+  const status = !checking && result;
   const check = async () => {
     if (checking) return;
-    setChecking(true);
-    setStatus(null);
+    setResult("checking");
     const feedback = new Promise(resolve => setTimeout(resolve, 400));
     try {
       const settings = await fetchSettings(token).finally(() => feedback);
       const version = settings.version?.current;
       if (!version) throw new Error("No running version");
-      if (active.current) {
-        const matched = version === targetVersion;
-        setStatus({ text: t(matched ? "updates.guide.verified" : "updates.guide.observed", { version, target: targetVersion }), tone: matched ? "ok" : "muted" });
-      }
+      const matched = version === targetVersion;
+      setResult({
+        text: t(matched ? "updates.guide.verified" : "updates.guide.observed", { version, target: targetVersion }),
+        color: matched ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground",
+      });
     } catch {
-      if (active.current) setStatus({ text: t("updates.guide.checkFailed"), tone: "error" });
-    } finally { if (active.current) setChecking(false); }
+      setResult({ text: t("updates.guide.checkFailed"), color: "text-destructive" });
+    }
   };
 
   return <div className="mt-4 flex flex-col gap-3.5 text-[13px] leading-5">
@@ -74,12 +89,10 @@ export function UpdateGuide({ guide, token, targetVersion, docsHref, onClose, on
     </div>
     {guide.update_command && <CopyCommandBlock command={guide.update_command} label={t("updates.guide.updateCommand")} />}
     <AnimatedPresencePanel open={Boolean(status)}>
-      {status ? <p role="status" className={`text-xs leading-5 ${status.tone === "error" ? "text-destructive" : status.tone === "ok" ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}>{status.text}</p> : null}
+      {status && <p role="status" className={`text-xs leading-5 ${status.color}`}>{status.text}</p>}
     </AnimatedPresencePanel>
     <div className="flex items-center justify-between gap-2 pt-1">
-      <a href={docsHref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {t("updates.ownerGuide")}<ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
-      </a>
+      <UpdateDocs href={docsHref} guide />
       <div className="flex items-center gap-2">
         <Button size="sm" variant="secondary" aria-disabled={checking} aria-busy={checking} className={`h-9 rounded-full px-4 text-[13px] ${checking ? "opacity-60" : ""}`} onClick={() => void check()}>
           {checking && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}
@@ -90,14 +103,6 @@ export function UpdateGuide({ guide, token, targetVersion, docsHref, onClose, on
         <Button size="sm" variant="default" className="h-9 rounded-full px-4 text-[13px]" onClick={onClose}>{t("updates.close")}</Button>
       </div>
     </div>
-    {onDismissNotice && (
-      <button
-        type="button"
-        onClick={onDismissNotice}
-        className="inline-flex w-full items-center justify-center rounded-full py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {t("settings.about.dismissUpdate")}
-      </button>
-    )}
+    {onDismissNotice && <DismissUpdate onClick={onDismissNotice} />}
   </div>;
 }

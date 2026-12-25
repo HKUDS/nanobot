@@ -108,26 +108,28 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    html[data-theme-style] [data-thread-art]::before {
+    html[data-theme-style] [data-thread-art]::before,
+    .theme-scene,
+    .theme-scene canvas {
       transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .theme-scene {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      overflow: hidden;
-      container-type: size;
-      transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
+    .theme-scene,
     .theme-scene canvas {
       position: absolute;
       inset: 0;
+    }
+
+    .theme-scene {
+      pointer-events: none;
+      overflow: hidden;
+      container-type: size;
+    }
+
+    .theme-scene canvas {
       width: 100%;
       height: 100%;
       opacity: 0;
-      transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .theme-scene canvas[data-ready] { opacity: 1; }

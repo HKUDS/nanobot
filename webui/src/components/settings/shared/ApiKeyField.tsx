@@ -1,19 +1,16 @@
 import type { InputHTMLAttributes } from "react";
-import { AnimatePresence, m } from "motion/react";
+import type { ValueField } from "./SettingsControls";
 import { Eye, EyeOff, Pencil } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
 import { BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
 
-export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, className, ...inputProps }: {
-  value: string;
+export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, className, ...inputProps }: ValueField & {
   hint?: string | null;
   visible: boolean;
-  onChange: (value: string) => void;
   onToggle: () => void;
   onEdit?: () => void;
   className?: string;
@@ -33,33 +30,10 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
   );
   return (
     <div className={cn("relative", className)}>
-      {motionAllowed ? (
-        <AnimatePresence mode="popLayout" initial={false}>
-          {onEdit ? (
-            <m.div
-              key="masked"
-              initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
-              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-              exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
-              transition={BLUR_MORPH_TRANSITION}
-              className={maskedClass}
-            >
-              {maskedText}
-            </m.div>
-          ) : (
-            <m.div
-              key="editing"
-              initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
-              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-              exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
-              transition={BLUR_MORPH_TRANSITION}
-            >
-              {inputField}
-            </m.div>
-          )}
-        </AnimatePresence>
-      ) : onEdit ? (
-        <div className={maskedClass}>{maskedText}</div>
+      {motionAllowed || onEdit ? (
+        <BlurMorph variant="block" contentKey={onEdit ? "masked" : "editing"} className={onEdit ? maskedClass : undefined}>
+          {onEdit ? maskedText : inputField}
+        </BlurMorph>
       ) : inputField}
       <Button type="button" variant="ghost" size="icon" onClick={onEdit ?? onToggle}
         aria-label={t(onEdit ? "settings.actions.edit" : visible ? "settings.byok.hideApiKey" : "settings.byok.showApiKey")}

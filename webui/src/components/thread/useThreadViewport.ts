@@ -1,4 +1,4 @@
-import { type ForwardedRef, type ReactNode, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ForwardedRef, type ReactNode, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HistoryAnchor } from "@/application/viewport/history-anchor";
 import { INITIAL_HISTORY_WINDOW, MessageLayout, projectHistory } from "@/application/viewport/history-window";
 import { ViewportNavigation } from "@/application/viewport/navigation";
@@ -6,6 +6,7 @@ import { ViewportScroll } from "@/application/viewport/scroll";
 import type { PromptHistoryNavigation } from "@/hooks/usePromptHistory";
 import type { UIMessage } from "@/lib/types";
 import { useMessageEditing } from "./MessageEditing";
+import { AnswerStreamContext } from "./streaming-answer";
 import { ThreadCameraController } from "./thread-camera";
 import { ThreadMotionCoordinator } from "./thread-motion";
 import { useViewportGeometry } from "./useViewportGeometry";
@@ -94,16 +95,13 @@ export function useThreadViewport({
     const motion: ThreadMotionCoordinator = new ThreadMotionCoordinator({
       camera, measure: dom.measure, onLatestNavigationSettled: updateVisibility,
       onGeometry(geometry) {
-        const { clientHeight, scrollTop, promptTop, contentEndTop, composerHeight, scrollHeight } = geometry;
+        const { clientHeight, contentEndTop, composerHeight, scrollHeight } = geometry;
         if (visibility !== "observing") visibility = null;
         destinations.finishOpening(clientHeight, viewportFrameRef.current?.clientHeight ?? 0,
           motion.snapshot().mode === "follow-latest", () => motion.jumpTo(contentEndTop));
         if (visibility !== "observing") {
-          const { mode } = motion.snapshot();
-          if ((mode === "follow-latest" && contentEndTop - scrollTop > 0.5)
-            || (mode === "reading-prompt" && promptTop !== null && Math.abs(promptTop - scrollTop) > 0.5)) {
-            visibility = "after-jump";
-          } else updateVisibility();
+          if (motion.layoutJump(geometry) !== null) visibility = "after-jump";
+          else updateVisibility();
         }
         current.current.onComposerLayoutChange?.();
         setComposerDockHeight((prev) => Math.abs(prev - composerHeight) >= 1 ? composerHeight : prev);
@@ -207,9 +205,12 @@ export function useThreadViewport({
     const frame = window.requestAnimationFrame(jump);
     return () => window.cancelAnimationFrame(frame);
   }, [destinations, visibleMessages, navigation?.target]);
+  const answerStream = useContext(AnswerStreamContext);
   useLayoutEffect(() => {
-    if (conversationReady) destinations.open(conversationKey, hasMessages, messages, !!activeTurnId && !submittedPromptTurnId);
-  }, [activeTurnId, conversationKey, conversationReady, destinations, hasMessages, messages, submittedPromptTurnId]);
+    if (!conversationReady) return;
+    const advance = destinations.open(conversationKey, hasMessages, messages, !!activeTurnId && !submittedPromptTurnId);
+    if (advance) return answerStream?.onNextAppend(advance);
+  }, [activeTurnId, answerStream, conversationKey, conversationReady, destinations, hasMessages, messages, submittedPromptTurnId]);
   useLayoutEffect(() => {
     if (conversationReady && loadingOlder && scrollRef.current?.scrollTop === 0 && !dom.slot) dom.holdHeader();
   }, [conversationReady, dom, loadingOlder, scrollRef]);

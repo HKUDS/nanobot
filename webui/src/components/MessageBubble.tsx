@@ -1,40 +1,22 @@
 import {
-  memo,
-  useCallback,
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
+  memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode,
 } from "react";
 import { m } from "motion/react";
 import {
-  ChevronDown,
-  ChevronRight,
-  CircleAlert,
-  EditIcon,
-  ForkArrow,
-  Quote,
-  ScheduledAutomationIcon,
-  TriggerIcon,
-  Wrench,
+  ChevronDown, ChevronRight, CircleAlert, EditIcon, ForkArrow, Quote, ScheduledAutomationIcon, TriggerIcon, Wrench,
 } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { MOTION_EASE } from "@/components/ui/motion-presets";
 import { BlurMorph, MorphCopyIcon, ShakeBox, useMotionAllowed } from "@/components/ui/motion-primitives";
-
 import { AttachmentTile } from "@/components/AttachmentTile";
 import { CodeBlock } from "@/components/CodeBlock";
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
-import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
+import { FallbackResponseSources, MessageDetailsButton } from "@/components/ResponseSourceBadge";
 import { ImageGallery } from "@/components/ImageGallery";
 import { InlineImageProvider, useInlineImages } from "@/components/InlineImageContext";
-import { INLINE_REFERENCE_HIGHLIGHT_COLOR, InlineTokenHighlight } from "@/components/InlineTokenHighlight";
+import { InlineReference } from "@/components/InlineTokenHighlight";
 import { MarkdownText } from "@/components/MarkdownText";
 import { PendingEdgeOverlay, usePendingEdgeState, type PendingEdgeState } from "@/components/PendingEdgeOverlay";
 import { SlashCommandText } from "@/components/SlashCommandText";
@@ -46,24 +28,16 @@ import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNo
 import { UserMessageText } from "@/components/UserMessageText";
 import { isAnswerClosed } from "@/lib/activity-timeline";
 import { linkMessageAttachments, type LinkedAttachment } from "@/lib/inline-attachments";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HoverHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
-import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
 import { fmtDateTime, formatMessageEndTime, formatMessageHoverTime } from "@/lib/format-time";
 import { toMediaAttachment } from "@/lib/media";
 import { matchingSlashCommand } from "@/lib/slash-command";
 import { parseQuotedUserMessage } from "@/lib/user-message-quote";
 import type {
-  CliAppInfo,
-  McpPresetInfo,
-  SlashCommand,
-  UICliAppAttachment,
-  UIMcpPresetAttachment,
-  UIMediaAttachment,
-  UIMessage,
-  MessageDeliveryErrorKind,
+  CliAppInfo, McpPresetInfo, SlashCommand, UICliAppAttachment, UIMcpPresetAttachment,
+  UIMediaAttachment, UIMessage, MessageDeliveryErrorKind,
 } from "@/lib/types";
 
 interface MessageBubbleProps {
@@ -77,31 +51,27 @@ interface MessageBubbleProps {
   editor?: { input: ReactNode; actions: ReactNode };
 }
 
-function ForkArrowIcon({ className }: { className?: string }) {
-  return <ForkArrow className={className} />;
-}
-
-function useMessageCopy(content: string) {
-  const { t } = useTranslation();
-  const { copied, copy: onCopy } = useCopyFeedback(content);
-  const label = copied ? t("message.copiedReply") : t("message.copyReply");
-  return { copied, label, onCopy };
-}
+const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const ACTION = cn(
+  "inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center",
+  "rounded-control text-muted-foreground hover:text-foreground", FOCUS_RING,
+);
 
 export function MessageCopyButton({ message, className }: { message: UIMessage; className?: string }) {
-  const content = message.content;
-  const { copied, label, onCopy } = useMessageCopy(content);
-  if (!content.trim()) return null;
-  return <HoverHint content={label} side="top" align="center"><button type="button" data-message-block-copy-action
-    onClick={onCopy} aria-label={label}
-    className={cn(
-      "icon-action relative inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control",
-      "text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-90",
-      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none",
-      className,
-    )}>
-    <MorphCopyIcon copied={copied} className="h-3.5 w-3.5" />
-  </button></HoverHint>;
+  const { t } = useTranslation();
+  const { copied, copy } = useCopyFeedback(message.content);
+  if (!message.content.trim()) return null;
+  const label = copied ? t("message.copiedReply") : t("message.copyReply");
+  return (
+    <HoverHint content={label}>
+      <button type="button" data-message-block-copy-action onClick={copy} aria-label={label} className={cn(
+        ACTION, "icon-action relative transition-[color,transform] duration-150 motion-safe:active:scale-90 motion-reduce:transform-none",
+        className,
+      )}>
+        <MorphCopyIcon copied={copied} className="h-3.5 w-3.5" />
+      </button>
+    </HoverHint>
+  );
 }
 
 interface MessageBlockMenuActionsProps {
@@ -114,831 +84,501 @@ interface MessageBlockMenuActionsProps {
 }
 
 export function MessageBlockMenuActions({
-  message,
-  isTurnStreaming = false,
-  onForkFromHere,
-  onEdit,
-  editDisabledReason,
-  sheet = false,
+  message, isTurnStreaming, onForkFromHere, onEdit, editDisabledReason, sheet = false,
 }: MessageBlockMenuActionsProps) {
   const { t } = useTranslation();
-  const content = message.content;
-  const hasText = content.trim().length > 0;
-  const showFork = message.role === "assistant"
-    && !message.isStreaming
-    && !isTurnStreaming
-    && hasText
-    && onForkFromHere !== undefined;
-  const timestamp = message.role === "assistant"
-    && typeof message.completedAt === "number"
-    && Number.isFinite(message.completedAt)
-    ? message.completedAt
-    : message.createdAt;
-  const timestampLabel = typeof timestamp === "number" && Number.isFinite(timestamp)
-    ? (sheet ? formatMessageEndTime(timestamp) : formatMessageHoverTime(timestamp))
-    : "";
-  const automationKind = message.role === "assistant"
-    && (message.source?.kind === "cron" || message.source?.kind === "local_trigger" || message.source?.kind === "trigger")
-    ? message.source.kind
-    : null;
-  const automationSourceLabel = automationKind
-    ? message.source?.label?.trim() || t("message.automationSourceFallback")
-    : "";
-  const AutomationIcon = automationKind === "cron" ? ScheduledAutomationIcon : TriggerIcon;
-
-  const fallbackSources = (
-    <FallbackResponseSources
-      sources={message.role === "assistant" ? message.responseSources : undefined}
-      showLabel={sheet}
-      className={cn(sheet ? "min-h-[var(--message-block-control-size)] gap-1" : "shrink-0 flex-nowrap gap-0")}
+  const assistant = message.role === "assistant";
+  const hasText = !!message.content.trim();
+  const showFork = assistant && !message.isStreaming && !isTurnStreaming && hasText && onForkFromHere !== undefined;
+  const editLabel = t("message.editMessage");
+  const forkLabel = t("message.forkFromHere");
+  const disabledHint = !sheet && editDisabledReason;
+  const actionClass = cn(ACTION, sheet && "w-full justify-start gap-2 px-2 text-sm");
+  const sources = assistant && (
+    <FallbackResponseSources sources={message.responseSources} showLabel={sheet}
+      className={sheet ? "min-h-[var(--message-block-control-size)] gap-1" : "shrink-0 flex-nowrap gap-0"}
       badgeClassName={cn(
         "h-[var(--message-block-control-size)] min-h-[var(--message-block-control-size)]",
-        sheet
-          ? "w-full"
-          : "w-[var(--message-block-action-width)]",
-      )}
-    />
-  );
-  const time = timestampLabel && (
-    <time data-message-timestamp data-message-hover-time={!sheet || undefined}
-      data-message-created-at={message.role === "user" || undefined}
-      data-assistant-completed-at={message.role === "assistant" && timestamp === message.completedAt || undefined}
-      dateTime={new Date(timestamp).toISOString()} tabIndex={sheet ? undefined : 0}
-      className={cn("tabular-nums", sheet ? "flex min-h-[var(--message-block-control-size)] items-center"
-        : "shrink-0 rounded-mark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
-      {timestampLabel}
-    </time>
+        sheet ? "w-full" : "w-[var(--message-block-action-width)]",
+      )} />
   );
   return (
     <div className={sheet ? "flex w-full flex-col gap-1" : "flex min-w-0 flex-col items-start"}>
       <div className={sheet ? "flex flex-col items-stretch gap-1" : "flex max-w-full items-center"}>
-        {!sheet && hasText ? <MessageCopyButton message={message} className="shrink-0" /> : null}
-        {!sheet && !isTurnStreaming && fallbackSources}
-        {onEdit ? (
-          <HoverHint enabled={!sheet} content={editDisabledReason || t("message.editMessage")}>
-            <span
-              className={cn(sheet ? "w-full" : "inline-flex rounded-control",
-                !sheet && editDisabledReason && "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
-              tabIndex={!sheet && editDisabledReason ? 0 : undefined}
-              aria-label={!sheet && editDisabledReason ? `${t("message.editMessage")}: ${editDisabledReason}` : undefined}
-            >
+        {!sheet && hasText && <MessageCopyButton message={message} className="shrink-0" />}
+        {!sheet && !isTurnStreaming && sources}
+        {onEdit && (
+          <HoverHint enabled={!sheet} content={editDisabledReason || editLabel}>
+            <span className={cn(sheet ? "w-full" : "inline-flex rounded-control", disabledHint && FOCUS_RING)}
+              tabIndex={disabledHint ? 0 : undefined} aria-label={disabledHint ? `${editLabel}: ${disabledHint}` : undefined}>
               <button type="button" data-message-block-edit-action onClick={onEdit}
-                disabled={!!editDisabledReason} aria-label={t("message.editMessage")}
-                className={cn("icon-action relative inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-                  sheet && "w-full justify-start gap-2 px-2 text-sm hover:bg-muted/70 disabled:hover:bg-transparent")}>
+                disabled={!!editDisabledReason} aria-label={editLabel} className={cn(
+                  actionClass, "icon-action relative disabled:cursor-not-allowed disabled:opacity-50",
+                  sheet && "hover:bg-muted/70 disabled:hover:bg-transparent",
+                )}>
                 <EditIcon className="h-3.5 w-3.5" aria-hidden />
-                {sheet ? t("message.editMessage") : null}
+                {sheet && editLabel}
               </button>
-              {sheet && editDisabledReason ? <span className="block px-2 pb-2 text-left text-xs text-muted-foreground">{editDisabledReason}</span> : null}
+              {sheet && editDisabledReason && (
+                <span className="block px-2 pb-2 text-left text-xs text-muted-foreground">{editDisabledReason}</span>
+              )}
             </span>
           </HoverHint>
-        ) : null}
-        {showFork ? (
-          <HoverHint content={t("message.forkFromHere")}>
-            <button type="button" onClick={onForkFromHere}
-              aria-label={t("message.forkFromHere")}
-              className={cn("inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                sheet && "w-full justify-start gap-2 px-2 text-sm")}>
-              <ForkArrowIcon className="h-3.5 w-3.5" />
-              {sheet ? t("message.forkFromHere") : null}
+        )}
+        {showFork && (
+          <HoverHint content={forkLabel}>
+            <button type="button" onClick={onForkFromHere} aria-label={forkLabel} className={actionClass}>
+              <ForkArrow className="h-3.5 w-3.5" />
+              {sheet && forkLabel}
             </button>
           </HoverHint>
-        ) : null}
+        )}
       </div>
-      {sheet && fallbackSources}
-      {!isTurnStreaming && (time || automationKind) && (
-        <div data-message-block-metadata className={cn("text-muted-foreground", sheet
-          ? "mt-0.5 w-full border-t border-border/45 px-2 pt-1 text-xs leading-4"
-          : "flex max-w-full items-center gap-0.5 ps-[calc((var(--message-block-action-width)-0.875rem)/2)] text-ui-label leading-4")}>
-          {time && !sheet ? <HoverHint content={fmtDateTime(timestamp)}>{time}</HoverHint> : time}
-          {automationKind && (sheet
-            ? (
-              <span
-                data-automation-trigger
-                className="flex min-h-[var(--message-block-control-size)] items-center gap-2 break-words"
-              >
-                <AutomationIcon className="h-3.5 w-3.5 shrink-0" />
-                <span className="min-w-0 break-words">{automationSourceLabel}</span>
-              </span>
-            )
-            : (
-              <HoverHint content={automationSourceLabel}>
-                <span
-                  data-automation-trigger
-                  tabIndex={0}
-                  role="img"
-                  aria-label={automationSourceLabel}
-                  className="inline-flex h-3.5 w-3.5 shrink-0 -translate-y-[0.5px] items-center justify-center rounded-mark text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <AutomationIcon className="h-3 w-3" />
-                </span>
-              </HoverHint>
-            ))}
-        </div>
-      )}
+      {sheet && sources}
+      {!isTurnStreaming && <MessageMetadata message={message} sheet={sheet} />}
     </div>
   );
 }
 
-function deliveryErrorCopy(
-  kind: MessageDeliveryErrorKind | undefined,
-  t: (key: string) => string,
-): { title: string; body: string } {
-  switch (kind) {
-    case "message_too_big":
-      return {
-        title: t("errors.messageTooBig.title"),
-        body: t("errors.messageTooBig.body"),
-      };
-    case "workspace_scope_rejected":
-      return {
-        title: t("errors.workspaceScopeRejected.title"),
-        body: t("errors.workspaceScopeRejected.body"),
-      };
-    case "turn_rejected":
-    case undefined:
-      return {
-        title: t("errors.turnRejected.title"),
-        body: t("errors.turnRejected.body"),
-      };
-    default: {
-      const _exhaustive: never = kind;
-      return { title: String(_exhaustive), body: "" };
-    }
-  }
+function MessageMetadata({ message, sheet }: { message: UIMessage; sheet: boolean }) {
+  const { t } = useTranslation();
+  const { role, source, completedAt, createdAt } = message;
+  const assistant = role === "assistant";
+  const completed = assistant && completedAt !== undefined && Number.isFinite(completedAt);
+  const timestamp = completed ? completedAt : createdAt;
+  const label = Number.isFinite(timestamp) && (sheet ? formatMessageEndTime(timestamp) : formatMessageHoverTime(timestamp));
+  const kind = assistant && source?.kind;
+  const automation = kind === "cron" || kind === "local_trigger" || kind === "trigger";
+  if (!label && !automation) return null;
+
+  const time = label && (
+    <time data-message-timestamp data-message-hover-time={!sheet || undefined}
+      data-message-created-at={role === "user" || undefined} data-assistant-completed-at={completed || undefined}
+      dateTime={new Date(timestamp).toISOString()} tabIndex={sheet ? undefined : 0}
+      className={cn("tabular-nums", sheet ? "flex min-h-[var(--message-block-control-size)] items-center" : ["shrink-0 rounded-mark", FOCUS_RING])}>
+      {label}
+    </time>
+  );
+  const Icon = kind === "cron" ? ScheduledAutomationIcon : TriggerIcon;
+  const name = automation ? source?.label?.trim() || t("message.automationSourceFallback") : "";
+  return (
+    <div data-message-block-metadata className={cn("text-muted-foreground", sheet
+      ? "mt-0.5 w-full border-t border-border/45 px-2 pt-1 text-xs leading-4"
+      : "flex max-w-full items-center gap-0.5 ps-[calc((var(--message-block-action-width)-0.875rem)/2)] text-ui-label leading-4")}>
+      {time && !sheet ? <HoverHint content={fmtDateTime(timestamp)}>{time}</HoverHint> : time}
+      {automation && (sheet ? (
+        <span data-automation-trigger className="flex min-h-[var(--message-block-control-size)] items-center gap-2 break-words">
+          <Icon className="h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 break-words">{name}</span>
+        </span>
+      ) : (
+        <HoverHint content={name}>
+          <span data-automation-trigger tabIndex={0} role="img" aria-label={name} className={cn(
+            "inline-flex h-3.5 w-3.5 shrink-0 -translate-y-[0.5px] items-center justify-center rounded-mark",
+            "text-muted-foreground transition-colors hover:text-foreground", FOCUS_RING,
+          )}>
+            <Icon className="h-3 w-3" />
+          </span>
+        </HoverHint>
+      ))}
+    </div>
+  );
 }
 
-function UserDeliveryFailure({
-  errorKind,
-  errorDetail,
-}: {
-  errorKind: MessageDeliveryErrorKind | undefined;
-  errorDetail?: string;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const escapeFocus = useOverlayEscapeFocus();
+const DELIVERY_ERROR_KEYS = {
+  message_too_big: "messageTooBig",
+  workspace_scope_rejected: "workspaceScopeRejected",
+  turn_rejected: "turnRejected",
+} as const satisfies Record<MessageDeliveryErrorKind, string>;
 
-  if (errorDetail === "temporary_chat_command_rejected") {
+function UserDeliveryFailure({ message }: { message: UIMessage }) {
+  const { t } = useTranslation();
+  if (message.deliveryErrorDetail === "temporary_chat_command_rejected") {
     return <span role="alert" className="text-[12px] text-destructive">{t("errors.turnRejected.temporaryCommand")}</span>;
   }
-
   const label = t("message.delivery.failed");
-  const { title, body } = deliveryErrorCopy(errorKind, t);
-  const details = (
-    <>
-      <p className="font-medium text-popover-foreground">{title}</p>
-      <p className="mt-1 leading-relaxed text-muted-foreground">{body}</p>
-    </>
-  );
-  return (
-    <>
-      <Popover open={open} onOpenChange={setOpen}>
-        <HoverHint
-          enabled={!open}
-          side="top"
-          align="end"
-          contentClassName="max-w-72 px-3 py-2.5 text-left"
-          content={details}
-        >
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              {...escapeFocus.triggerProps}
-              aria-label={`${label}: ${title}`}
-              className={cn(
-                "touch-target inline-flex items-center gap-1 rounded-sm text-[12px] leading-none",
-                "text-destructive/80 transition-colors hover:text-destructive",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                "dark:text-red-400/80 dark:hover:text-red-400",
-              )}
-            >
-              <CircleAlert className="h-3.5 w-3.5" aria-hidden />
-              {label}
-            </button>
-          </PopoverTrigger>
-        </HoverHint>
-        <PopoverContent
-          side="top"
-          align="end"
-          aria-label={title}
-          {...escapeFocus.contentProps}
-          onOpenAutoFocus={(event) => event.preventDefault()}
-          className="max-w-72 rounded-control px-3 py-2.5 text-left text-xs"
-        >
-          {details}
-        </PopoverContent>
-      </Popover>
-      <span role="alert" aria-live="assertive" className="sr-only">
-        {title}. {body}
-      </span>
-    </>
-  );
+  const kind = message.deliveryErrorKind ?? "turn_rejected";
+  const key = DELIVERY_ERROR_KEYS[kind];
+  const title = key ? t(`errors.${key}.title`) : kind;
+  const body = key ? t(`errors.${key}.body`) : "";
+  const details = <>
+    <p className="font-medium text-popover-foreground">{title}</p>
+    <p className="mt-1 leading-relaxed text-muted-foreground">{body}</p>
+  </>;
+  return <>
+    <MessageDetailsButton label={`${label}: ${title}`} title={title} details={details} align="end"
+      hintClassName="max-w-72 px-3 py-2.5 text-left" panelClassName="max-w-72 py-2.5 text-left"
+      className={cn(
+        "gap-1 rounded-sm text-[12px] leading-none text-destructive/80 transition-colors hover:text-destructive",
+        "dark:text-red-400/80 dark:hover:text-red-400",
+      )}>
+      <CircleAlert className="h-3.5 w-3.5" aria-hidden />
+      {label}
+    </MessageDetailsButton>
+    <span role="alert" aria-live="assertive" className="sr-only">{title}. {body}</span>
+  </>;
 }
 
-const EMPTY_CLI_APPS: CliAppInfo[] = [];
-const EMPTY_MCP_PRESETS: McpPresetInfo[] = [];
-const EMPTY_SLASH_COMMANDS: SlashCommand[] = [];
-
-export const MessageBubble = memo(function MessageBubble({
-  message,
-  temporary = false,
-  cliApps = EMPTY_CLI_APPS,
-  mcpPresets = EMPTY_MCP_PRESETS,
-  slashCommands = EMPTY_SLASH_COMMANDS,
-  onOpenFilePreview,
-  contextMenu,
-  editor,
-}: MessageBubbleProps) {
+export const MessageBubble = memo(function MessageBubble(props: MessageBubbleProps) {
+  const { message } = props;
   const { t } = useTranslation();
-  const mediaId = useId();
-  const mentionCliApps = useMemo(
-    () => mergeCliMentionApps(cliApps, message.cliApps),
-    [cliApps, message.cliApps],
-  );
-  const mentionMcpPresets = useMemo(
-    () => mergeMcpMentionPresets(mcpPresets, message.mcpPresets),
-    [mcpPresets, message.mcpPresets],
-  );
-  const motionAllowed = useMotionAllowed();
-  const [launchedLive] = useState(
-    () => message.role === "user" && message.deliveryStatus === "sending",
-  );
-  const { edgeState, completeSeal } = usePendingEdgeState(
-    message.id,
-    message.role === "user" ? message.processingStatus : undefined,
-    temporary || message.role !== "user",
-    message.role === "user" ? message.deliveryStatus : undefined,
-  );
-
   if (message.kind === "turn_stopped") {
     return <ThreadDivider role={message.announceStop ? "status" : undefined}>{t("thread.responseStopped")}</ThreadDivider>;
   }
+  if (message.kind === "compaction" && message.compaction) return <ContextCompactionNotice compaction={message.compaction} />;
+  if (message.kind === "trace") return <TraceGroup message={message} />;
+  return message.role === "user" ? <UserMessage {...props} /> : <AssistantMessageBody {...props} />;
+});
 
-  if (message.kind === "compaction" && message.compaction) {
-    return <ContextCompactionNotice compaction={message.compaction} />;
-  }
+const EMPTY: never[] = [];
 
-  if (message.kind === "trace") {
-    return <TraceGroup message={message} />;
-  }
+function UserMessage({
+  message, temporary = false, cliApps = EMPTY, mcpPresets = EMPTY, slashCommands = EMPTY,
+  onOpenFilePreview, contextMenu, editor,
+}: MessageBubbleProps) {
+  const { t } = useTranslation();
+  const mediaId = useId();
+  const { id, content, deliveryStatus, processingStatus } = message;
+  const sending = deliveryStatus === "sending";
+  const failed = deliveryStatus === "failed";
+  const [launchedLive] = useState(sending);
+  const animate = useMotionAllowed() && launchedLive;
+  const { edgeState, completeSeal } = usePendingEdgeState(id, processingStatus, temporary, deliveryStatus);
+  const edge = { edgeState, onSealEnd: completeSeal };
+  const mentions = useMemo(() => ({
+    cliApps: mergeMentions(cliApps, message.cliApps, cliMention),
+    mcpPresets: mergeMentions(mcpPresets, message.mcpPresets, mcpMention),
+  }), [cliApps, mcpPresets, message.cliApps, message.mcpPresets]);
 
-  if (message.role === "user" && message.sessionMessage) {
+  if (message.sessionMessage) {
     const { session } = message.sessionMessage;
     return (
       <div data-session-message className="group relative mr-auto w-fit min-w-0 max-w-[min(85%,36rem)] text-reading">
         <div className="mb-1.5 flex items-center px-4 text-[12px] text-muted-foreground">
           <SessionHandleLabel id={session.id}>{`@${session.name}`}</SessionHandleLabel>
         </div>
-        <UserTextBubble messageId={message.id} contentKey={message.content} contextMenu={contextMenu} bodyClassName="bg-secondary/70">
+        <UserTextBubble messageId={id} contentKey={content} controls={contextMenu} bodyClassName="bg-secondary/70">
           <div data-assistant-selectable="true" className="min-w-0">
-            <MarkdownText preserveStreamingLayout onOpenFilePreview={onOpenFilePreview}>{message.content}</MarkdownText>
+            <MarkdownText preserveStreamingLayout onOpenFilePreview={onOpenFilePreview}>{content}</MarkdownText>
           </div>
         </UserTextBubble>
       </div>
     );
   }
 
-  if (message.role === "user") {
-    const parsedMessage = parseQuotedUserMessage(message.content);
-    const userContent = parsedMessage.content;
-    const slashCommand = matchingSlashCommand(userContent, slashCommands);
-    const body = slashCommand ? userContent.slice(slashCommand.command.length) : userContent;
-    const { media, ranges } = linkMessageAttachments(body,
-      message.media?.length ? message.media : (message.images ?? []).map(image => ({ ...image, kind: "image" })), mediaId);
-    const showTextBubble = !!editor || userContent.trim().length > 0;
-    const isSending = message.deliveryStatus === "sending";
-    const isFailed = message.deliveryStatus === "failed";
-    const processingStatus = message.processingStatus;
-    const showProcessingStatus = !temporary && processingStatus === "pending";
-    const showDashedSurface = showProcessingStatus || (!temporary && isSending);
-    const mediaEdgeState: PendingEdgeState = edgeState;
-    const mediaSealEnd = completeSeal;
-    const userMedia = message.images?.length
-      ? <ImageGallery images={media} align="right" size="compact" edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
-      : media.length ? <MessageMedia media={media} align="right" pending={isSending} edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} /> : null;
-    const sendingIndicator = isSending ? (
-      <span
-        aria-hidden="true"
-        data-sending-indicator
-        className="user-message-sending-indicator pointer-events-none text-muted-foreground/65"
-      >
+  const { content: text, quotedContext } = parseQuotedUserMessage(content);
+  const slash = matchingSlashCommand(text, slashCommands);
+  const bang = /^(\s*)!/.exec(text);
+  const body = slash ? text.slice(slash.command.length) : text;
+  const { media, ranges } = linkMessageAttachments(body,
+    message.media?.length ? message.media : (message.images ?? []).map(image => ({ ...image, kind: "image" })), mediaId);
+  const showText = !!editor || !!text.trim();
+  const status = sending ? t("message.delivery.sending")
+    : !failed && !temporary && processingStatus === "pending" ? t("message.delivery.waiting") : null;
+  const controls = <>
+    {contextMenu}
+    {sending && (
+      <span aria-hidden="true" data-sending-indicator className="user-message-sending-indicator pointer-events-none text-muted-foreground/65">
         <LoadingRing className="size-3.5" strokeWidth="2.4" />
       </span>
-    ) : null;
-    const quotedContext = parsedMessage.quotedContext;
-    const bangPrefix = /^(\s*)!/.exec(userContent);
-    const messageText = bangPrefix ? (
-      <>
-        {bangPrefix[1]}
-        <InlineTokenHighlight testId="message-shell-prefix" className="font-normal" color={INLINE_REFERENCE_HIGHLIGHT_COLOR}>
-          <span className="opacity-90">!</span>
-        </InlineTokenHighlight>
-        {userContent.slice(bangPrefix[0].length)}
-      </>
-    ) : (
-      <>
-        {slashCommand && <SlashCommandText command={slashCommand.command} />}
-        <UserMessageText
-          text={body}
-          attachments={ranges}
-          cliApps={mentionCliApps}
-          mcpPresets={mentionMcpPresets}
-          sessionMentions={message.sessionMentions}
-        />
-      </>
-    );
-    const userStackClassName = cn(
-      "group relative ml-auto flex w-fit max-w-[min(85%,36rem)] flex-col items-end gap-1.5",
-      launchedLive && motionAllowed && "origin-bottom-right",
-    );
-    const userStackChildren = (
-      <>
-        {!showTextBubble ? contextMenu : null}
-        {!showTextBubble ? sendingIndicator : null}
-        {userMedia}
-        {quotedContext ? (
-          <UserQuotedContext
-            text={quotedContext}
-            label={t("thread.composer.quotedContext")}
-          />
-        ) : null}
-        {showTextBubble ? (
-          <UserTextBubble
-            messageId={message.id}
-            textEditor={editor?.input}
-            contentKey={userContent}
-            temporary={temporary}
-            sendingIndicator={sendingIndicator}
-            bodyClassName={cn(
-              "ml-auto w-fit text-left text-reading whitespace-pre-wrap [overflow-wrap:anywhere]",
-              temporary ? "border border-dashed border-muted-foreground/40 bg-transparent" : "user-message-surface bg-secondary/70",
-              showDashedSurface && "user-message-surface-dashed",
-            )}
-            edgeState={edgeState}
-            onSealEnd={completeSeal}
-            contextMenu={contextMenu}
-          >
-            {messageText}
-          </UserTextBubble>
-        ) : null}
-        {editor?.actions}
-        {isSending ? (
-          <span role="status" className="sr-only">
-            {t("message.delivery.sending")}
-          </span>
-        ) : !isFailed && showProcessingStatus ? (
-          <span role="status" className="sr-only">
-            {t("message.delivery.waiting")}
-          </span>
-        ) : null}
-        {isFailed ? (
-          <ShakeBox trigger={isFailed} className="flex min-h-6 items-center justify-end gap-1.5 text-muted-foreground">
-            <UserDeliveryFailure
-              errorKind={message.deliveryErrorKind}
-              errorDetail={message.deliveryErrorDetail}
-            />
-          </ShakeBox>
-        ) : null}
-      </>
-    );
-    return launchedLive && motionAllowed ? (
-      <m.div
-        initial={{ y: 6, scale: 0.985 }}
-        animate={{ y: 0, scale: 1 }}
-        transition={{ duration: 0.14, ease: MOTION_EASE }}
-        className={userStackClassName}
-      >
-        {userStackChildren}
-      </m.div>
-    ) : (
-      <div className={userStackClassName}>
-        {userStackChildren}
-      </div>
-    );
-  }
-
-  return (
-    <AssistantMessageBody
-      message={message}
-      contextMenu={contextMenu}
-      onOpenFilePreview={onOpenFilePreview}
-    />
+    )}
+  </>;
+  const children = <>
+    {!showText && controls}
+    {message.images?.length
+      ? <ImageGallery images={media} align="right" size="compact" {...edge} />
+      : media.length > 0 && <MessageMedia media={media} align="right" pending={sending} {...edge} />}
+    {quotedContext && (
+      <blockquote data-theme-surface data-theme-ink aria-label={t("thread.composer.quotedContext")} className={cn(
+        "ml-auto flex w-fit max-w-full min-w-0 items-start gap-2 rounded-floating",
+        "border border-border/60 bg-muted/35 px-3 py-2 text-left text-muted-foreground",
+      )}>
+        <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+        <p className="min-w-0 line-clamp-3 whitespace-pre-wrap text-reading-small [overflow-wrap:anywhere]">{quotedContext}</p>
+      </blockquote>
+    )}
+    {showText && (
+      <UserTextBubble messageId={id} contentKey={text} textEditor={editor?.input} temporary={temporary}
+        controls={controls} {...edge} bodyClassName={cn(
+          "ml-auto w-fit text-left text-reading whitespace-pre-wrap [overflow-wrap:anywhere]",
+          temporary ? "border border-dashed border-muted-foreground/40 bg-transparent" : "user-message-surface bg-secondary/70",
+          edgeState === "pending" && "user-message-surface-dashed",
+        )}>
+        {bang ? <>
+          {bang[1]}<InlineReference prefix="!" testId="message-shell-prefix" />{text.slice(bang[0].length)}
+        </> : <>
+          {slash && <SlashCommandText command={slash.command} />}
+          <UserMessageText text={body} attachments={ranges} sessionMentions={message.sessionMentions} {...mentions} />
+        </>}
+      </UserTextBubble>
+    )}
+    {editor?.actions}
+    {status && <span role="status" className="sr-only">{status}</span>}
+    {failed && (
+      <ShakeBox trigger={failed} className="flex min-h-6 items-center justify-end gap-1.5 text-muted-foreground">
+        <UserDeliveryFailure message={message} />
+      </ShakeBox>
+    )}
+  </>;
+  const className = cn(
+    "group relative ml-auto flex w-fit max-w-[min(85%,36rem)] flex-col items-end gap-1.5",
+    animate && "origin-bottom-right",
   );
-});
+  if (!animate) return <div className={className}>{children}</div>;
+  return (
+    <m.div className={className} initial={{ y: 6, scale: 0.985 }} animate={{ y: 0, scale: 1 }}
+      transition={{ duration: 0.14, ease: MOTION_EASE }}>
+      {children}
+    </m.div>
+  );
+}
 
-function AssistantMessageBody({
-  message,
-  contextMenu,
-  onOpenFilePreview,
-}: {
-  message: UIMessage;
-  contextMenu?: ReactNode;
-  onOpenFilePreview?: (path: string) => void;
-}) {
+function AssistantMessageBody({ message, contextMenu, onOpenFilePreview }: MessageBubbleProps) {
   const { t } = useTranslation();
-  const assistantContent = message.content;
-  const empty = assistantContent.trim().length === 0;
-  const media = message.media ?? [];
+  const { content, media, isStreaming: streaming = false } = message;
+  const empty = !content.trim();
   const reasoning = message.role === "assistant" ? message.reasoning ?? "" : "";
-  const reasoningStreaming = !!(message.role === "assistant" && message.reasoningStreaming);
-  const hasReasoning = reasoning.length > 0 || reasoningStreaming;
-  const [announceCompleted, setAnnounceCompleted] = useState(false);
-  const sawStreamingRef = useRef(!!message.isStreaming);
+  const reasoningStreaming = message.role === "assistant" && !!message.reasoningStreaming;
+  const hasReasoning = !!reasoning || reasoningStreaming;
+  const sawStream = useRef(streaming);
+  const [announceReady, setAnnounceReady] = useState(false);
   useEffect(() => {
-    if (message.isStreaming) {
-      sawStreamingRef.current = true;
-      setAnnounceCompleted(false);
-    } else if (sawStreamingRef.current && !empty) {
-      sawStreamingRef.current = false;
-      setAnnounceCompleted(true);
-    }
-  }, [empty, message.isStreaming]);
+    if (!streaming && (empty || !sawStream.current)) return;
+    sawStream.current = streaming;
+    setAnnounceReady(!streaming);
+  }, [empty, streaming]);
 
   return (
-    <div
-      data-assistant-message
-      aria-busy={message.isStreaming || undefined}
-      className="group/assistant relative w-full text-reading"
-    >
+    <div data-assistant-message aria-busy={streaming || undefined} className="group/assistant relative w-full text-reading">
       {contextMenu}
-      {hasReasoning ? (
-        <ReasoningBubble
-          text={reasoning}
-          streaming={reasoningStreaming}
-          hasBodyBelow={!empty}
-        />
-      ) : null}
-      {empty && message.isStreaming && !hasReasoning ? (
-        <ThinkingState />
-      ) : empty && message.isStreaming ? null : (
+      {hasReasoning && (
+        <ReasoningRow text={reasoning} streaming={reasoningStreaming}
+          className={cn("motion-safe:animate-in fade-in-0 slide-in-from-top-1 duration-200", !empty && "mb-2")} />
+      )}
+      {empty && streaming ? !hasReasoning && (
+        <span aria-label={t("message.assistantTyping")}
+          className="inline-flex min-h-7 items-center py-1 text-[13px] motion-safe:animate-in fade-in-0 duration-200">
+          <StreamingLabelSheen active>
+            {t("message.reasoningStreaming", { defaultValue: "Thinking…" })}
+          </StreamingLabelSheen>
+        </span>
+      ) : (
         <InlineImageProvider>
           <div data-assistant-selectable={isAnswerClosed(message) ? "true" : undefined}>
             {message.renderAs === "text" ? (
-              <CodeBlock
-                language="text"
-                code={assistantContent}
-                highlight={false}
-                ansi={false}
-                streamingBlur={!!message.isStreaming}
-                streamingPaced={!!message.isStreaming}
-              />
+              <CodeBlock language="text" code={content} highlight={false} ansi={false}
+                streamingBlur={streaming} streamingPaced={streaming} />
             ) : (
-              <MarkdownText
-                streaming={!!message.isStreaming}
-                preserveStreamingLayout
-                onOpenFilePreview={onOpenFilePreview}
-              >
-                {assistantContent}
+              <MarkdownText streaming={streaming} preserveStreamingLayout onOpenFilePreview={onOpenFilePreview}>
+                {content}
               </MarkdownText>
             )}
           </div>
-          {media.length > 0 ? <MessageMedia media={media} align="left" /> : null}
+          {!!media?.length && <MessageMedia media={media} align="left" />}
         </InlineImageProvider>
       )}
-      {announceCompleted ? (
-        <span role="status" aria-live="polite" className="sr-only">
-          {t("message.assistantAnswerReady")}
-        </span>
-      ) : null}
+      {announceReady && (
+        <span role="status" aria-live="polite" className="sr-only">{t("message.assistantAnswerReady")}</span>
+      )}
     </div>
   );
 }
 
-const USER_MESSAGE_COLLAPSE_THRESHOLD_RATIO = 0.5;
-const USER_MESSAGE_COLLAPSED_HEIGHT_RATIO = 0.38;
-const MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX = 200;
-const MIN_USER_MESSAGE_COLLAPSED_BUBBLE_PX = 160;
-const MIN_USER_MESSAGE_COLLAPSED_TEXT_PX = 96;
-const COLLAPSE_SCROLL_TOP_INSET_PX = 48;
-
-interface UserTextCollapseLayout {
-  fullTextHeight: number;
-  collapsedTextHeight: number;
+interface EdgeProps {
+  edgeState?: PendingEdgeState;
+  onSealEnd?: () => void;
 }
 
-interface UserTextBubbleProps {
+const MIN_COLLAPSE_THRESHOLD = 200;
+const COLLAPSE_SCROLL_INSET = 48;
+
+function UserTextBubble({
+  messageId, contentKey, textEditor, temporary, controls, bodyClassName, edgeState = "solid", onSealEnd, children,
+}: EdgeProps & {
   messageId: string;
   contentKey: string;
   textEditor?: ReactNode;
-  bodyClassName: string;
   temporary?: boolean;
-  sendingIndicator?: ReactNode;
-  edgeState?: PendingEdgeState;
-  onSealEnd?: () => void;
-  contextMenu?: ReactNode;
+  controls?: ReactNode;
+  bodyClassName: string;
   children: ReactNode;
-}
-
-function UserTextBubble({
-  messageId,
-  contentKey,
-  textEditor,
-  temporary,
-  sendingIndicator,
-  bodyClassName,
-  edgeState = "solid",
-  onSealEnd,
-  contextMenu,
-  children,
-}: UserTextBubbleProps) {
+}) {
   const { t } = useTranslation();
   const viewport = useContext(DiffViewportContext);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const contentId = useId();
-  const [layout, setLayout] = useState<UserTextCollapseLayout | null>(null);
+  const [layout, setLayout] = useState<{ open: number; closed: number } | null>(null);
   const [expandedForId, setExpandedForId] = useState<string | null>(null);
   const expanded = expandedForId === messageId;
   const editing = textEditor != null;
-  const isCollapsible = !editing && layout !== null;
-  const isCollapsed = isCollapsible && !expanded;
+  const collapsible = !editing && layout !== null;
+  const collapsed = collapsible && !expanded;
 
   useLayoutEffect(() => {
-    const bubble = bubbleRef.current;
-    if (!bubble || editing) return;
-    const scroller = viewport?.scroller.current ?? null;
+    if (!bubbleRef.current || editing) return;
+    const scroller = viewport?.scroller.current;
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    let watching = false;
 
-    let watchingViewport = false;
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure());
-
-    const syncViewportWatch = (mayCollapse: boolean) => {
-      if (mayCollapse === watchingViewport) return;
-      watchingViewport = mayCollapse;
-      if (mayCollapse) {
-        if (scroller) observer?.observe(scroller);
-        window.addEventListener("resize", measure);
-      } else {
-        if (scroller) observer?.unobserve(scroller);
-        window.removeEventListener("resize", measure);
-      }
-    };
-
-    const measure = () => {
-      const currentBubble = bubbleRef.current;
-      if (!currentBubble) return;
-      const scrollerHeight = scroller?.clientHeight ?? 0;
-      const referenceHeight = scrollerHeight > 0 ? scrollerHeight : window.innerHeight;
-      if (!Number.isFinite(referenceHeight) || referenceHeight <= 0) return;
-
-      const style = getComputedStyle(currentBubble);
-      const paddingTop = Number.parseFloat(style.paddingTop) || 0;
-      const paddingBottom = Number.parseFloat(style.paddingBottom) || 0;
-      const normalPaddingY = paddingTop * 2;
-      const content = contentRef.current;
-      const fullTextHeight = content
-        ? content.scrollHeight
-        : Math.max(0, currentBubble.scrollHeight - paddingTop - paddingBottom);
-      if (fullTextHeight <= 0) return;
-
-      const naturalBubbleHeight = fullTextHeight + normalPaddingY;
-      syncViewportWatch(naturalBubbleHeight > MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX);
-      const collapseThreshold = Math.max(
-        MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX,
-        Math.round(referenceHeight * USER_MESSAGE_COLLAPSE_THRESHOLD_RATIO),
-      );
-      if (naturalBubbleHeight <= collapseThreshold) {
-        setLayout(null);
-        return;
-      }
-      const targetBubbleHeight = Math.max(
-        MIN_USER_MESSAGE_COLLAPSED_BUBBLE_PX,
-        Math.round(referenceHeight * USER_MESSAGE_COLLAPSED_HEIGHT_RATIO),
-      );
-      const collapsedTextHeight = Math.min(
-        fullTextHeight,
-        Math.max(MIN_USER_MESSAGE_COLLAPSED_TEXT_PX, targetBubbleHeight - normalPaddingY),
-      );
-
-      setLayout((current) => (
-        current?.fullTextHeight === fullTextHeight
-        && current.collapsedTextHeight === collapsedTextHeight
-          ? current
-          : { fullTextHeight, collapsedTextHeight }
-      ));
-    };
-
-    measure();
-    observer?.observe(contentRef.current ?? bubble);
-    return () => {
-      observer?.disconnect();
-      if (watchingViewport) window.removeEventListener("resize", measure);
-    };
-  }, [contentKey, editing, isCollapsible, messageId, viewport]);
-
-  const toggleCollapsed = useCallback(() => {
-    if (expanded) {
+    function measure() {
       const bubble = bubbleRef.current;
-      if (bubble) {
-        const scroller = viewport?.scroller.current ?? null;
-        if (scroller) {
-          const scrollerRect = scroller.getBoundingClientRect();
-          const bubbleRect = bubble.getBoundingClientRect();
-          if (bubbleRect.top < scrollerRect.top + COLLAPSE_SCROLL_TOP_INSET_PX) {
-            const targetTop = Math.max(
-              0,
-              scroller.scrollTop + (bubbleRect.top - scrollerRect.top) - COLLAPSE_SCROLL_TOP_INSET_PX,
-            );
-            scroller.scrollTo({ top: targetTop, behavior: "auto" });
-          }
-        } else if (bubble.getBoundingClientRect().top < 16) {
-          bubble.scrollIntoView({ block: "nearest" });
+      if (!bubble) return;
+      const viewportHeight = scroller?.clientHeight || window.innerHeight;
+      if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) return;
+      const style = getComputedStyle(bubble);
+      const top = parseFloat(style.paddingTop) || 0;
+      const open = contentRef.current?.scrollHeight ?? bubble.scrollHeight - top - (parseFloat(style.paddingBottom) || 0);
+      if (open <= 0) return;
+
+      // A collapsed surface has extra bottom padding for the tab. Measure its natural height without it.
+      const padding = top * 2;
+      const height = open + padding;
+      const watch = height > MIN_COLLAPSE_THRESHOLD;
+      if (watch !== watching) {
+        watching = watch;
+        if (watch) {
+          if (scroller) observer?.observe(scroller);
+          window.addEventListener("resize", measure);
+        } else {
+          if (scroller) observer?.unobserve(scroller);
+          window.removeEventListener("resize", measure);
         }
       }
-      setExpandedForId(null);
-      return;
+      if (!watch || height <= Math.round(viewportHeight * 0.5)) return setLayout(null);
+      const target = Math.max(160, Math.round(viewportHeight * 0.38));
+      const closed = Math.min(open, Math.max(96, target - padding));
+      setLayout(prev => prev?.open === open && prev.closed === closed ? prev : { open, closed });
     }
-    setExpandedForId(messageId);
-  }, [expanded, messageId, viewport]);
 
-  const clipHeight = layout
-    ? (isCollapsed ? layout.collapsedTextHeight : layout.fullTextHeight)
-    : undefined;
+    measure();
+    observer?.observe(contentRef.current ?? bubbleRef.current);
+    return () => {
+      observer?.disconnect();
+      if (watching) window.removeEventListener("resize", measure);
+    };
+  }, [contentKey, editing, collapsible, messageId, viewport]);
 
+  function toggle() {
+    const bubble = bubbleRef.current;
+    if (expanded && bubble) {
+      const scroller = viewport?.scroller.current;
+      const top = bubble.getBoundingClientRect().top;
+      if (scroller) {
+        const delta = top - scroller.getBoundingClientRect().top - COLLAPSE_SCROLL_INSET;
+        if (delta < 0) scroller.scrollTo({ top: Math.max(0, scroller.scrollTop + delta), behavior: "auto" });
+      } else if (top < 16) {
+        bubble.scrollIntoView({ block: "nearest" });
+      }
+    }
+    setExpandedForId(expanded ? null : messageId);
+  }
+
+  const state = collapsed ? "closed" : "open";
   return (
-    <div
-      data-user-text-bubble
-      data-user-message-collapsible={isCollapsible ? "true" : undefined}
-      data-user-message-collapsed={isCollapsed ? "true" : undefined}
-      className="relative max-w-full min-w-0"
-    >
-      {contextMenu}
-      {sendingIndicator}
-      <div
-        data-user-message-body
-        data-editing={editing ? "true" : undefined}
-        ref={bubbleRef}
-        id={isCollapsible ? contentId : undefined}
-        data-theme-surface
-        data-temporary-message={temporary ? "true" : undefined}
+    <div data-user-text-bubble data-user-message-collapsible={collapsible || undefined}
+      data-user-message-collapsed={collapsed || undefined} className="relative max-w-full min-w-0">
+      {controls}
+      <div ref={bubbleRef} id={collapsible ? contentId : undefined} data-user-message-body data-theme-surface
+        data-editing={editing || undefined} data-temporary-message={temporary || undefined}
         data-pending-edge={edgeState !== "solid" ? edgeState : undefined}
-        className={cn(
-          "relative z-[2] max-w-full min-w-0 rounded-floating px-4 py-2",
-          bodyClassName,
-          isCollapsible && "user-message-collapsible",
-        )}
-      >
+        className={cn("relative z-[2] max-w-full min-w-0 rounded-floating px-4 py-2", bodyClassName,
+          collapsible && "user-message-collapsible")}>
         <PendingEdgeOverlay state={edgeState} onSealEnd={onSealEnd} />
-        {isCollapsible ? (
-          <div
-            data-user-message-clip
-            data-state={isCollapsed ? "closed" : "open"}
-            className={cn(
-              "block overflow-hidden",
-              isCollapsed && "user-message-collapsible-masked",
-            )}
-            style={clipHeight !== undefined ? { height: clipHeight } : undefined}
-          >
+        {collapsible ? (
+          <div data-user-message-clip data-state={state} style={{ height: layout[state] }}
+            className={cn("block overflow-hidden", collapsed && "user-message-collapsible-masked")}>
             <div ref={contentRef}>{children}</div>
           </div>
-        ) : (
-          textEditor ?? children
-        )}
+        ) : textEditor ?? children}
       </div>
-      {isCollapsible ? (
-        <button
-          type="button"
-          data-thread-disclosure=""
-          data-user-message-toggle
-          data-temporary={temporary ? "true" : undefined}
-          aria-expanded={!isCollapsed}
-          aria-controls={contentId}
-          onClick={toggleCollapsed}
-          className={cn(
+      {collapsible && (
+        <button type="button" data-thread-disclosure="" data-user-message-toggle data-temporary={temporary || undefined}
+          aria-expanded={expanded} aria-controls={contentId} onClick={toggle} className={cn(
             "user-message-toggle touch-target group/stack relative z-[1] flex w-full flex-col items-center",
             "cursor-pointer select-none focus-visible:outline-none",
-          )}
-        >
-          <span
-            data-user-message-stack
-            data-state={isCollapsed ? "visible" : "hidden"}
-            data-temporary={temporary ? "true" : undefined}
-            aria-hidden="true"
-            className="user-message-stack flex w-full flex-col"
-          >
+          )}>
+          <span data-user-message-stack data-state={collapsed ? "visible" : "hidden"} data-temporary={temporary || undefined}
+            aria-hidden="true" className="user-message-stack flex w-full flex-col">
             <span className="user-message-stack-sheet user-message-stack-sheet-first" />
             <span className="user-message-stack-sheet user-message-stack-sheet-second" />
           </span>
-          <span
-            data-user-message-pull-tab
-            className="user-message-pull-tab inline-flex items-center justify-center text-ui-label"
-          >
+          <span data-user-message-pull-tab className="user-message-pull-tab inline-flex items-center justify-center text-ui-label">
             <span className="user-message-pull-label-wrap">
               <span className="user-message-pull-label">
-                <BlurMorph contentKey={isCollapsed ? "expand" : "collapse"}>
-                  {isCollapsed ? t("message.expandUserMessage") : t("message.collapseUserMessage")}
+                <BlurMorph contentKey={collapsed ? "expand" : "collapse"}>
+                  {collapsed ? t("message.expandUserMessage") : t("message.collapseUserMessage")}
                 </BlurMorph>
               </span>
             </span>
-            <ChevronDown
-              className={cn(
-                "user-message-toggle-chevron h-3 w-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
-                !isCollapsed && "rotate-180",
-              )}
-              strokeWidth={2}
-              aria-hidden
-            />
+            <ChevronDown strokeWidth={2} aria-hidden className={cn(
+              "user-message-toggle-chevron h-3 w-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+              expanded && "rotate-180",
+            )} />
           </span>
         </button>
-      ) : null}
+      )}
     </div>
   );
 }
 
-function UserQuotedContext({ text, label }: { text: string; label: string }) {
-  return (
-    <blockquote
-      data-theme-surface
-      data-theme-ink
-      className={cn(
-        "ml-auto flex w-fit max-w-full min-w-0 items-start gap-2 rounded-floating",
-        "border border-border/60 bg-muted/35 px-3 py-2 text-left text-muted-foreground",
-      )}
-      aria-label={label}
-    >
-      <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-      <p className="min-w-0 line-clamp-3 whitespace-pre-wrap text-reading-small [overflow-wrap:anywhere]">
-        {text}
-      </p>
-    </blockquote>
-  );
-}
-
-function mergeMcpMentionPresets(
-  presets: McpPresetInfo[],
-  attachments: UIMcpPresetAttachment[] | undefined,
-): McpPresetInfo[] {
-  if (!attachments?.length) return presets;
-  const byName = new Map(presets.map((preset) => [preset.name.toLowerCase(), preset]));
+function mergeMentions<T extends CliAppInfo | McpPresetInfo, A extends UICliAppAttachment | UIMcpPresetAttachment>(
+  catalog: T[], attachments: A[] | undefined, merge: (attachment: A, existing?: T) => T,
+): T[] {
+  if (!attachments?.length) return catalog;
+  const byName = new Map(catalog.map(item => [item.name.toLowerCase(), item]));
   for (const attachment of attachments) {
     const name = attachment.name?.trim();
     if (!name) continue;
-    const existing = byName.get(name.toLowerCase());
-    byName.set(name.toLowerCase(), {
-      name,
-      display_name: attachment.display_name || existing?.display_name || name,
-      category: attachment.category || existing?.category || "mcp",
-      description: existing?.description || "",
-      docs_url: existing?.docs_url || "",
-      transport: attachment.transport || existing?.transport || "mcp",
-      requires: existing?.requires || "",
-      note: existing?.note || "",
-      install_supported: existing?.install_supported ?? true,
-      installed: true,
-      configured: attachment.configured ?? existing?.configured ?? true,
-      available: existing?.available ?? true,
-      status: attachment.status || existing?.status || "configured",
-      logo_url: attachment.logo_url ?? existing?.logo_url ?? null,
-      brand_color: attachment.brand_color ?? existing?.brand_color ?? null,
-      required_fields: existing?.required_fields || [],
-      connection_summary: existing?.connection_summary || "",
-    });
+    const key = name.toLowerCase();
+    byName.set(key, merge({ ...attachment, name }, byName.get(key)));
   }
   return Array.from(byName.values());
 }
 
-function mergeCliMentionApps(
-  cliApps: CliAppInfo[],
-  attachments: UICliAppAttachment[] | undefined,
-): CliAppInfo[] {
-  if (!attachments?.length) return cliApps;
-  const byName = new Map(cliApps.map((app) => [app.name.toLowerCase(), app]));
-  for (const attachment of attachments) {
-    const name = attachment.name?.trim();
-    if (!name) continue;
-    const existing = byName.get(name.toLowerCase());
-    byName.set(name.toLowerCase(), {
-      name,
-      display_name: attachment.display_name || existing?.display_name || name,
-      category: attachment.category || existing?.category || "cli",
-      description: existing?.description || "",
-      requires: existing?.requires || "",
-      source: existing?.source || "attached",
-      entry_point: attachment.entry_point || existing?.entry_point || "",
-      install_supported: existing?.install_supported ?? true,
-      installed: true,
-      available: existing?.available ?? true,
-      status: existing?.status || "installed",
-      logo_url: attachment.logo_url ?? existing?.logo_url ?? null,
-      brand_color: attachment.brand_color ?? existing?.brand_color ?? null,
-      skill_installed: existing?.skill_installed ?? true,
-    });
-  }
-  return Array.from(byName.values());
+function savedListing(item: UICliAppAttachment | UIMcpPresetAttachment, existing?: CliAppInfo | McpPresetInfo) {
+  return {
+    name: item.name,
+    display_name: item.display_name || existing?.display_name || item.name,
+    logo_url: item.logo_url ?? existing?.logo_url ?? null,
+    brand_color: item.brand_color ?? existing?.brand_color ?? null,
+    description: existing?.description || "",
+    requires: existing?.requires || "",
+    install_supported: existing?.install_supported ?? true,
+    installed: true,
+    available: existing?.available ?? true,
+  };
 }
 
-function MessageMedia({
-  media,
-  align,
-  pending = false,
-  edgeState = "solid",
-  onSealEnd,
-}: {
+function cliMention(item: UICliAppAttachment, existing?: CliAppInfo): CliAppInfo {
+  return {
+    ...savedListing(item, existing),
+    category: item.category || existing?.category || "cli",
+    source: existing?.source || "attached",
+    entry_point: item.entry_point || existing?.entry_point || "",
+    status: existing?.status || "installed",
+    skill_installed: existing?.skill_installed ?? true,
+  };
+}
+
+function mcpMention(item: UIMcpPresetAttachment, existing?: McpPresetInfo): McpPresetInfo {
+  return {
+    ...savedListing(item, existing),
+    category: item.category || existing?.category || "mcp",
+    docs_url: existing?.docs_url || "",
+    transport: item.transport || existing?.transport || "mcp",
+    note: existing?.note || "",
+    configured: item.configured ?? existing?.configured ?? true,
+    status: item.status || existing?.status || "configured",
+    required_fields: existing?.required_fields || [],
+    connection_summary: existing?.connection_summary || "",
+  };
+}
+
+function MessageMedia({ media, align, pending = false, edgeState = "solid", onSealEnd }: EdgeProps & {
   media: LinkedAttachment[];
   align: "left" | "right";
   pending?: boolean;
-  edgeState?: PendingEdgeState;
-  onSealEnd?: () => void;
 }) {
   const inlineImages = useInlineImages();
   const seen = new Set<string>();
@@ -958,124 +598,54 @@ function MessageMedia({
     <AttachmentTile key={`${item.kind}-${i}`} attachment={item} pending={pending} edgeState={edgeState}
       onSealEnd={item === first ? onSealEnd : undefined} className={item.kind === "video" ? "my-0" : undefined} />
   );
-
+  const right = align === "right";
   return (
-    <div
-      className={cn(
-        "mt-2 flex min-w-0 max-w-full flex-col gap-2",
-        align === "right" ? "items-end" : "items-start",
+    <div className={cn("mt-2 flex min-w-0 max-w-full flex-col gap-2", right ? "items-end" : "items-start")}>
+      {images.length > 0 && (
+        <ImageGallery images={images} align={align} size={right ? "compact" : "large"} edgeState={edgeState} onSealEnd={onSealEnd} />
       )}
-    >
-      {images.length > 0 ? (
-        <ImageGallery
-          images={images}
-          align={align}
-          size={align === "left" ? "large" : "compact"}
-          edgeState={edgeState}
-          onSealEnd={onSealEnd}
-        />
-      ) : null}
       {videos.map(tile)}
-      {files.length > 0 ? (
-        <div className={cn("flex w-full min-w-0 flex-wrap items-start gap-2", align === "right" && "justify-end")}>
+      {files.length > 0 && (
+        <div className={cn("flex w-full min-w-0 flex-wrap items-start gap-2", right && "justify-end")}>
           {files.map(tile)}
         </div>
-      ) : null}
+      )}
     </div>
   );
 }
 
-function ThinkingState() {
-  const { t } = useTranslation();
-  return (
-    <span
-      aria-label={t("message.assistantTyping")}
-      className="inline-flex min-h-7 items-center py-1 text-[13px] motion-safe:animate-in fade-in-0 duration-200"
-    >
-      <StreamingLabelSheen active>
-        {t("message.reasoningStreaming", { defaultValue: "Thinking…" })}
-      </StreamingLabelSheen>
-    </span>
-  );
-}
-
-interface ReasoningBubbleProps {
-  text: string;
-  streaming: boolean;
-  hasBodyBelow: boolean;
-}
-
-function ReasoningBubble({
-  text,
-  streaming,
-  hasBodyBelow,
-}: ReasoningBubbleProps) {
-  return (
-    <ReasoningRow
-      text={text}
-      streaming={streaming}
-      className={cn(
-        "motion-safe:animate-in fade-in-0 slide-in-from-top-1 duration-200",
-        hasBodyBelow && "mb-2",
-      )}
-    />
-  );
-}
-
-interface TraceGroupProps {
-  message: UIMessage;
-}
-
-function TraceGroup({ message }: TraceGroupProps) {
+function TraceGroup({ message }: { message: UIMessage }) {
   const { t } = useTranslation();
   const lines = message.traces ?? [message.content];
-  const count = lines.length;
-  const [open, setOpen] = useState(false);
-  const [hasOpened, setHasOpened] = useState(false);
-  const releaseContent = useCallback(() => setHasOpened(false), []);
+  const [state, setState] = useState<"closed" | "open" | "closing">("closed");
+  const open = state === "open";
+  const releaseContent = useCallback(() => setState(value => value === "closing" ? "closed" : value), []);
   const contentId = useId();
   return (
     <div className="w-full">
-      <button
-        type="button"
-        onClick={() => {
-          if (!open) setHasOpened(true);
-          setOpen((value) => !value);
-        }}
-        className={cn(
+      <button type="button" aria-expanded={open} aria-controls={contentId}
+        onClick={() => setState(value => value === "open" ? "closing" : "open")} className={cn(
           "group flex w-full items-center gap-2 rounded-md px-2 py-1.5",
           "text-xs text-muted-foreground transition-colors hover:bg-muted/45",
-        )}
-        aria-expanded={open}
-        aria-controls={contentId}
-      >
+        )}>
         <Wrench className="h-3.5 w-3.5" aria-hidden />
         <span className="font-medium">
-          {count === 1
-            ? t("message.toolSingle")
-            : t("message.toolMany", { count })}
+          {lines.length === 1 ? t("message.toolSingle") : t("message.toolMany", { count: lines.length })}
         </span>
-        <ChevronRight
-          aria-hidden
-          className={cn(
-            "ml-auto h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none",
-            open && "rotate-90",
-          )}
-        />
+        <ChevronRight aria-hidden className={cn(
+          "ml-auto h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90",
+        )} />
       </button>
       <DisclosureContent id={contentId} open={open} onExitComplete={releaseContent}>
-        {hasOpened && <ul
-          className="mt-1 space-y-0.5 border-l border-muted-foreground/20 pl-3"
-        >
-          {lines.map((line, i) => (
-            <li
-              key={i}
-              className="whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed text-muted-foreground/90"
-            >
-              {line}
-            </li>
-          ))}
-        </ul>}
+        {state !== "closed" && (
+          <ul className="mt-1 space-y-0.5 border-l border-muted-foreground/20 pl-3">
+            {lines.map((line, i) => (
+              <li key={i} className="whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed text-muted-foreground/90">
+                {line}
+              </li>
+            ))}
+          </ul>
+        )}
       </DisclosureContent>
     </div>
   );

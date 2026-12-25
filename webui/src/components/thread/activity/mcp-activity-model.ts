@@ -1,92 +1,47 @@
 import type { TFunction } from "i18next";
 
 import { safeActivityDetail } from "./activity-text";
+import { activityStatus, humanToolName, type GenericToolStatus } from "./generic-tool-model";
+import { recordOf } from "./tool-event-utils";
 import { formatCompactWebUrl, parseSafeActivityHttpUrl } from "./web-url";
 
-type McpActivityStatus = "running" | "done" | "error";
-
-interface McpActivityDescription {
-  action: string;
-  target?: string;
-}
+const input = ["element", "selector", "ref", "name"];
+const element = [...input, "text"];
+const actions: [RegExp, [string, string, string], string[]?][] = [
+  [/(?:^|_)(?:navigate|goto|open_url|visit)$/, ["opening", "opened", "openFailed"], ["url"]],
+  [/(?:^|_)(?:click|tap)$/, ["clicking", "clicked", "clickFailed"], element],
+  [/(?:^|_)(?:type|fill|enter_text|insert_text)$/, ["enteringText", "enteredText", "enterTextFailed"], input],
+  [/(?:^|_)(?:press_key|keypress)$/, ["pressing", "pressed", "pressFailed"], ["key"]],
+  [/(?:^|_)hover$/, ["hovering", "hovered", "hoverFailed"], element],
+  [/(?:^|_)(?:select|select_option)$/, ["selecting", "selected", "selectFailed"], element],
+  [/(?:^|_)(?:snapshot|inspect|page_content)$/, ["inspectingPage", "inspectedPage", "inspectPageFailed"]],
+  [/(?:^|_)screenshot$/, ["capturingScreenshot", "capturedScreenshot", "captureScreenshotFailed"]],
+  [/(?:^|_)(?:wait|wait_for)$/, ["waitingForPage", "waitedForPage", "pageNotReady"]],
+  [/(?:^|_)search$/, ["searchingPlain", "searchedPlain", "searchFailedPlain"], ["query", "q"]],
+];
 
 export function describeMcpActivity(
-  toolName: string,
-  args: unknown,
-  status: McpActivityStatus,
-  t: TFunction,
-): McpActivityDescription {
-  const name = toolName.toLowerCase();
-
-  if (matches(name, "navigate", "goto", "open_url", "visit")) {
-    return describe(status, t, "opening", "opened", "openFailed", value(args, ["url"]));
+  toolName: string, args: unknown, status: GenericToolStatus, t: TFunction,
+): { action: string; target?: string } {
+  const lower = toolName.toLowerCase();
+  const match = actions.find(([pattern]) => pattern.test(lower));
+  if (!match) {
+    const name = humanToolName(toolName.replace(/^(?:browser|page|playwright)[_.-]+/i, "")) || t("message.agentActivity.toolCall");
+    const key = status === "running" ? "runningTool" : status === "error" ? "toolFailed" : "toolCompleted";
+    return { action: t(`message.agentActivity.${key}`, { name }) };
   }
-  if (matches(name, "click", "tap")) {
-    return describe(status, t, "clicking", "clicked", "clickFailed", elementTarget(args));
+  const [, labels, fields] = match;
+  const action = activityStatus(t, status, ...labels);
+  const record = recordOf(args);
+  for (const field of fields ?? []) {
+    const value = record[field];
+    if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") continue;
+    const target = String(value).trim();
+    if (!target) continue;
+    const text = fields === input ? t("message.agentActivity.inTarget", { target }) : target;
+    return { action, target: text ? compactUrl(text, t) : undefined };
   }
-  if (matches(name, "type", "fill", "enter_text", "insert_text")) {
-    const target = value(args, ["element", "selector", "ref", "name"]);
-    return describe(status, t, "enteringText", "enteredText", "enterTextFailed", target && t("message.agentActivity.inTarget", { target }));
-  }
-  if (matches(name, "press_key", "keypress")) {
-    return describe(status, t, "pressing", "pressed", "pressFailed", value(args, ["key"]));
-  }
-  if (matches(name, "hover")) {
-    return describe(status, t, "hovering", "hovered", "hoverFailed", elementTarget(args));
-  }
-  if (matches(name, "select", "select_option")) {
-    return describe(status, t, "selecting", "selected", "selectFailed", elementTarget(args));
-  }
-  if (matches(name, "snapshot", "inspect", "get_page_content", "page_content")) {
-    return describe(status, t, "inspectingPage", "inspectedPage", "inspectPageFailed");
-  }
-  if (matches(name, "screenshot", "capture_screenshot")) {
-    return describe(status, t, "capturingScreenshot", "capturedScreenshot", "captureScreenshotFailed");
-  }
-  if (matches(name, "wait", "wait_for")) {
-    return describe(status, t, "waitingForPage", "waitedForPage", "pageNotReady");
-  }
-  if (matches(name, "search", "web_search")) {
-    return describe(status, t, "searchingPlain", "searchedPlain", "searchFailedPlain", value(args, ["query", "q"]));
-  }
-
-  const action = humanizeToolName(toolName, t);
-  if (status === "running") return { action: t("message.agentActivity.runningTool", { name: action }) };
-  if (status === "error") return { action: t("message.agentActivity.toolFailed", { name: action }) };
-  return { action: t("message.agentActivity.toolCompleted", { name: action }) };
-}
-
-function describe(
-  status: McpActivityStatus,
-  t: TFunction,
-  running: string,
-  done: string,
-  failed: string,
-  target?: string,
-): McpActivityDescription {
-  return {
-    action: t(`message.agentActivity.${status === "running" ? running : status === "error" ? failed : done}`),
-    target: target ? compactUrl(target, t) : undefined,
-  };
-}
-
-function matches(name: string, ...actions: string[]): boolean {
-  return actions.some((action) => name === action || name.endsWith(`_${action}`));
-}
-
-function elementTarget(args: unknown): string | undefined {
-  return value(args, ["element", "selector", "ref", "name", "text"]);
-}
-
-function value(args: unknown, keys: string[]): string | undefined {
-  if (!args || typeof args !== "object" || Array.isArray(args)) return undefined;
-  const record = args as Record<string, unknown>;
-  for (const key of keys) {
-    const candidate = record[key];
-    if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
-    if (typeof candidate === "number" || typeof candidate === "boolean") return String(candidate);
-  }
-  return undefined;
+  return { action, target: undefined };
 }
 
 function compactUrl(value: string, t: TFunction): string {
@@ -94,15 +49,4 @@ function compactUrl(value: string, t: TFunction): string {
   if (url) return formatCompactWebUrl(url);
   if (/^https?:\/\//i.test(value.trim())) return t("message.agentActivity.privateAddress");
   return safeActivityDetail(value, 80);
-}
-
-function humanizeToolName(value: string, t: TFunction): string {
-  const words = value
-    .replace(/^(?:browser|page|playwright)[_.-]+/i, "")
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_.-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-  return words ? `${words[0].toUpperCase()}${words.slice(1)}` : t("message.agentActivity.toolCall");
 }

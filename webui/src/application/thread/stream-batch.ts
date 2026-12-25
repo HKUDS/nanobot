@@ -47,6 +47,7 @@ export class StreamBatch {
     if (!scheduled) this.clock.cancel();
     const events = this.pending;
     if (!events.length) return;
+    const tail = owner.messages.at(-1);
     this.pending = [];
     for (let start = 0; start < events.length;) {
       const first = events[start];
@@ -67,6 +68,10 @@ export class StreamBatch {
       owner.project({ ...first, text, turn_seq: lastSeq, projection_receipts }, {
         createId: () => crypto.randomUUID(), now: Date.now(), startSeq: first.turn_seq, contributions,
       });
+      // A single projected answer append replaces just one row. Reasoning, late
+      // events and mixed batches still need the full structural publication.
+      if (!start && end === events.length && first.event === "delta" && tail?.isStreaming
+        && tail.role === "assistant" && tail.id === owner.messages.at(-1)?.id) return tail;
       start = end;
     }
   }

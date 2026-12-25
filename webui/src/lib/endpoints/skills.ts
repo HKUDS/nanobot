@@ -2,75 +2,44 @@ import type {
   MarketplaceProvider, SkillDetail, SkillActionPayload, SkillInstallPayload, SkillsPayload,
   SkillsSearchPayload, SkillsTrendsPayload, SkillsTrendingPayload,
 } from "../types";
-import {
-  readEndpoint, request, type WebUIMutationTransport, mutation, PACKAGE_MUTATION_TIMEOUT_MS,
-} from "./transport";
+import { mutationEndpoint, readEndpoint, resourceEndpoint, PACKAGE_MUTATION_TIMEOUT_MS } from "./transport";
 
-export const fetchSkills = /*#__PURE__*/ readEndpoint<SkillsPayload>("/api/webui/skills");
+const skills = "/api/webui/skills";
 
-export async function fetchSkillDetail(
-  token: string,
-  name: string,
-  base: string = "",
-): Promise<SkillDetail> {
-  return request(`${base}/api/webui/skills/${encodeURIComponent(name)}`, token);
-}
+export const fetchSkills = /*#__PURE__*/ readEndpoint<SkillsPayload>(skills);
 
-export async function updateSkillEnabled(
-  transport: WebUIMutationTransport,
-  name: string,
-  enabled: boolean,
-): Promise<SkillActionPayload> {
-  return mutation<SkillActionPayload>(transport, "skill.update", { name, enabled });
-}
+export const fetchSkillDetail = /*#__PURE__*/ resourceEndpoint<SkillDetail, [name: string, base?: string]>(
+  (name, base = "") => `${base}${skills}/${encodeURIComponent(name)}`,
+);
 
-export async function deleteSkill(
-  transport: WebUIMutationTransport,
-  name: string,
-): Promise<SkillActionPayload> {
-  return mutation<SkillActionPayload>(transport, "skill.delete", { name });
-}
+export const updateSkillEnabled = /*#__PURE__*/ mutationEndpoint<SkillActionPayload, [name: string, enabled: boolean]>(
+  "skill.update", (name, enabled) => ({ name, enabled }),
+);
 
-export async function searchMarketplaceSkills(
-  token: string,
-  query: string,
-  provider: MarketplaceProvider = "all",
-  base: string = "",
-): Promise<SkillsSearchPayload> {
-  const params = new URLSearchParams({ q: query, provider });
-  return request(`${base}/api/webui/skills/search?${params}`, token);
-}
+export const deleteSkill = /*#__PURE__*/ mutationEndpoint<SkillActionPayload, [name: string]>(
+  "skill.delete", name => ({ name }),
+);
 
-export async function fetchTrendingMarketplaceSkills(
-  token: string,
-  provider: MarketplaceProvider = "all",
-  base: string = "",
-): Promise<SkillsTrendingPayload> {
-  const params = new URLSearchParams({ provider });
-  return request(`${base}/api/webui/skills/trending?${params}`, token);
-}
+export const searchMarketplaceSkills = /*#__PURE__*/ resourceEndpoint<SkillsSearchPayload, [
+  query: string, provider?: MarketplaceProvider, base?: string,
+]>((q, provider = "all", base = "") => `${base}${skills}/search?${new URLSearchParams({ q, provider })}`);
 
-export async function fetchMarketplaceSkillTrends(
-  token: string,
-  skillIds: string[],
-  base: string = "",
-): Promise<SkillsTrendsPayload> {
-  const params = new URLSearchParams();
-  skillIds.forEach((id) => params.append("id", id));
-  return request(`${base}/api/webui/skills/trends?${params}`, token);
-}
+export const fetchTrendingMarketplaceSkills = /*#__PURE__*/ resourceEndpoint<SkillsTrendingPayload, [
+  provider?: MarketplaceProvider, base?: string,
+]>((provider = "all", base = "") => `${base}${skills}/trending?${new URLSearchParams({ provider })}`);
 
-export async function installMarketplaceSkill(
-  transport: WebUIMutationTransport,
-  provider: Exclude<MarketplaceProvider, "all">,
-  source: string,
-  skill: string,
-  version: string = "",
-): Promise<SkillInstallPayload> {
-  return mutation<SkillInstallPayload>(
-    transport,
-    "skill.install",
-    { provider, source, skill, ...(version ? { version } : {}) },
-    PACKAGE_MUTATION_TIMEOUT_MS,
-  );
-}
+export const fetchMarketplaceSkillTrends = /*#__PURE__*/ resourceEndpoint<SkillsTrendsPayload, [skillIds: string[], base?: string]>(
+  (skillIds, base = "") => {
+    const params = new URLSearchParams();
+    skillIds.forEach(id => params.append("id", id));
+    return `${base}${skills}/trends?${params}`;
+  },
+);
+
+export const installMarketplaceSkill = /*#__PURE__*/ mutationEndpoint<SkillInstallPayload, [
+  provider: Exclude<MarketplaceProvider, "all">, source: string, skill: string, version?: string,
+]>(
+  "skill.install",
+  (provider, source, skill, version) => ({ provider, source, skill, ...(version ? { version } : {}) }),
+  PACKAGE_MUTATION_TIMEOUT_MS,
+);

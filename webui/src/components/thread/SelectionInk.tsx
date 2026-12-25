@@ -1,16 +1,21 @@
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
-function textBlock(node: Node) {
-  return (node instanceof Element ? node : node.parentElement)?.closest(
-    "p, h1, h2, h3, h4, h5, h6, li, .whitespace-pre-wrap",
-  );
+type InkKind = "selection" | "quote";
+const TEXT_BLOCK = "p, h1, h2, h3, h4, h5, h6, li, .whitespace-pre-wrap";
+
+function elementFor(node: Node) {
+  return node instanceof Element ? node : node.parentElement;
 }
 
-export function selectionInk(range: Range, kind: "selection" | "quote", key = 0) {
-  const first = textBlock(range.startContainer);
-  const last = textBlock(range.endContainer);
-  if (!first?.closest("[data-assistant-selectable='true']") || first.closest("pre, table") ||
+export function selectableAncestor(node: Node) {
+  return elementFor(node)?.closest<HTMLElement>("[data-assistant-selectable='true']");
+}
+
+export function selectionInk(range: Range, kind: InkKind, key = 0) {
+  const first = elementFor(range.startContainer)?.closest(TEXT_BLOCK);
+  const last = elementFor(range.endContainer)?.closest(TEXT_BLOCK);
+  if (!first || !selectableAncestor(first) || first.closest("pre, table") ||
       !last || first.parentElement !== last.parentElement) return null;
 
   const ink = [];
@@ -32,7 +37,7 @@ export function selectionInk(range: Range, kind: "selection" | "quote", key = 0)
   return ink.length ? ink : null;
 }
 
-function blockInk(block: Element, range: Range, kind: "selection" | "quote", key: number) {
+function blockInk(block: Element, range: Range, kind: InkKind, key: number) {
   const bounds = block.getBoundingClientRect();
   const fragments = Array.from(range.getClientRects()).filter(r => r.width && r.height)
     .sort((a, b) => a.top - b.top || a.left - b.left);

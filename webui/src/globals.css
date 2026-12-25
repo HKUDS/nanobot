@@ -279,7 +279,7 @@
   }
 
   ::selection {
-    @apply bg-primary/15;
+    background-color: var(--assistant-selection-bg, hsl(var(--primary) / 0.15));
   }
 }
 
@@ -325,7 +325,7 @@
   outline-offset: -2px;
 }
 
-:where(:root:not([data-focus-modality="pointer"])) :where(div):has(> input.touch-text-input:not(.glass-field, .appearance-size-input):focus-visible) {
+:where(:root:not([data-focus-modality="pointer"])) :where(div:focus-within):has(> input.touch-text-input:not(.glass-field, .appearance-size-input):focus-visible) {
   box-shadow: inset 0 0 0 2px hsl(var(--ring) / 0.75);
 }
 
@@ -335,7 +335,7 @@
 
 @media (prefers-contrast: more), (forced-colors: active) {
   .settings-list-row:focus-visible,
-  :where(div):has(> input.touch-text-input:not(.glass-field, .appearance-size-input):focus-visible) {
+  :where(div:focus-within):has(> input.touch-text-input:not(.glass-field, .appearance-size-input):focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

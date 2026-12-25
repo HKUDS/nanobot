@@ -1,6 +1,6 @@
 const NAVIGATION_DURATION_MS = 220;
 const REDUCED_NAVIGATION_DURATION_MS = 80;
-const SETTLE_DISTANCE_PX = 0.5;
+export const SETTLE_DISTANCE_PX = 0.5;
 const FOLLOW_SPRING_OMEGA = 18;
 const FOLLOW_MAX_DT_SECONDS = 0.05;
 const FOLLOW_SETTLE_VELOCITY_PX_PER_SEC = 5;
@@ -18,6 +18,12 @@ export interface ThreadCameraScheduler {
   now: () => number;
 }
 
+export const frameScheduler: ThreadCameraScheduler = {
+  request: (callback) => window.requestAnimationFrame(callback),
+  cancel: (id) => window.cancelAnimationFrame(id),
+  now: () => performance.now(),
+};
+
 export type ThreadCameraFollowResult = "started" | "retargeted" | "settled";
 
 interface ThreadCameraOptions {
@@ -27,32 +33,21 @@ interface ThreadCameraOptions {
   onJump?: () => void;
 }
 
-function defaultScheduler(): ThreadCameraScheduler {
-  return {
-    request: (callback) => window.requestAnimationFrame(callback),
-    cancel: (id) => window.cancelAnimationFrame(id),
-    now: () => performance.now(),
-  };
+export function reducedMotionQuery() {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 }
 
-function defaultPrefersReducedMotion(): boolean {
-  return typeof window !== "undefined"
-    && typeof window.matchMedia === "function"
-    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
+type Flight = { deadline: number } | { position: number; velocity: number };
 
 export class ThreadCameraController {
   private readonly scheduler: ThreadCameraScheduler;
-  private readonly prefersReducedMotion: () => boolean;
+  private readonly reduced: () => boolean;
   private frameId: number | null = null;
-  private phase: "idle" | "following" = "idle";
-  private motion: "navigate" | "follow" = "navigate";
+  private flight: Flight | null = null;
   private target = 0;
-  private position = 0;
-  private velocity = 0;
-  private lastTimestamp: number | null = null;
-  private deadline = 0;
-  private lastScrollTop: number | null = null;
+  private lastTimestamp = 0;
+  private lastScrollTop = 0;
   private lastViewport: ThreadCameraViewport | null = null;
   private pendingNavigationScroll = false;
 
@@ -60,194 +55,115 @@ export class ThreadCameraController {
     private readonly getViewport: () => ThreadCameraViewport | null,
     private readonly options: ThreadCameraOptions = {},
   ) {
-    this.scheduler = options.scheduler ?? defaultScheduler();
-    this.prefersReducedMotion = options.prefersReducedMotion ?? defaultPrefersReducedMotion;
+    this.scheduler = options.scheduler ?? frameScheduler;
+    this.reduced = options.prefersReducedMotion ?? (() => !!reducedMotionQuery()?.matches);
   }
 
-  private scrollDelta(viewport: ThreadCameraViewport): number {
-    if (viewport !== this.lastViewport || this.lastScrollTop === null) return 0;
+  private scrollDelta(viewport: ThreadCameraViewport) {
+    if (viewport !== this.lastViewport) return 0;
     const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
     return viewport.scrollTop - Math.min(this.lastScrollTop, max);
   }
 
-  observeScroll(): number {
+  observeScroll() {
     const viewport = this.getViewport();
     if (!viewport) return 0;
     const delta = this.scrollDelta(viewport);
-    if (Math.abs(delta) > SETTLE_DISTANCE_PX) {
-      this.pendingNavigationScroll = false;
-    }
+    if (Math.abs(delta) > SETTLE_DISTANCE_PX) this.pendingNavigationScroll = false;
     this.lastScrollTop = viewport.scrollTop;
     this.lastViewport = viewport;
     return delta;
   }
 
-  consumeNavigationScroll(): boolean {
-    if (!this.pendingNavigationScroll) return false;
+  consumeNavigationScroll() {
+    const pending = this.pendingNavigationScroll;
     this.pendingNavigationScroll = false;
-    return true;
+    return pending;
   }
 
-  reset(): void {
+  reset() {
     this.cancel();
-    this.lastScrollTop = null;
+    this.lastViewport = null;
     this.pendingNavigationScroll = false;
   }
 
-  isFollowing(): boolean {
-    return this.phase === "following";
-  }
+  isFollowing() { return this.flight !== null; }
 
-  jumpTo(top: number): void {
+  jumpTo(top: number) {
     const viewport = this.getViewport();
     if (!viewport) return;
-    this.cancel();
-    this.pendingNavigationScroll = false;
-    this.target = Math.max(0, top);
-    this.write(viewport, this.target);
+    this.reset();
+    this.write(viewport, Math.max(0, top), false);
     this.options.onJump?.();
   }
 
-  navigateTo(top: number): ThreadCameraFollowResult | null {
-    return this.moveTo(top);
-  }
+  navigateTo(top: number) { return this.move(top, false); }
+  followTo(top: number) { return this.move(top, true); }
 
-  followTo(top: number): ThreadCameraFollowResult | null {
+  private move(top: number, follow: boolean): ThreadCameraFollowResult | null {
     const viewport = this.getViewport();
     if (!viewport) return null;
     this.target = Math.max(0, top);
-    if (this.prefersReducedMotion()) {
-      this.cancel();
-      this.write(viewport, this.target, true);
-      return "settled";
-    }
-    if (this.phase === "following" && this.motion === "follow") {
-      return "retargeted";
-    }
+    const active = this.flight;
+    const snap = follow && this.reduced();
+    // A moving target alone must not restart the deadline or discard spring velocity.
+    if (!snap && active && follow === ("velocity" in active)) return "retargeted";
     const current = viewport.scrollTop;
-    if (Math.abs(this.target - current) <= SETTLE_DISTANCE_PX) {
-      this.cancel();
-      this.write(viewport, this.target, true);
+    if (snap || ((!active || follow) && Math.abs(this.target - current) <= SETTLE_DISTANCE_PX)) {
+      if (follow) this.cancel();
+      this.write(viewport, this.target);
       return "settled";
     }
-    if (this.phase === "following") {
-      this.motion = "follow";
-      this.position = current;
-      this.velocity = 0;
-      return "retargeted";
-    }
-    this.motion = "follow";
-    this.position = current;
-    this.velocity = 0;
+    if (!active || !follow) this.lastTimestamp = this.scheduler.now();
+    this.flight = follow ? { position: current, velocity: 0 }
+      : { deadline: this.lastTimestamp + (this.reduced() ? REDUCED_NAVIGATION_DURATION_MS : NAVIGATION_DURATION_MS) };
+    if (active) return "retargeted";
     this.lastScrollTop = current;
     this.lastViewport = viewport;
-    this.phase = "following";
-    this.lastTimestamp = this.scheduler.now();
     this.frameId = this.scheduler.request(this.advance);
     return "started";
   }
 
-  private moveTo(top: number): ThreadCameraFollowResult | null {
-    const viewport = this.getViewport();
-    if (!viewport) return null;
-    const current = viewport.scrollTop;
-    this.target = Math.max(0, top);
-
-    if (this.phase === "following") {
-      if (this.motion !== "navigate") {
-        this.motion = "navigate";
-        this.velocity = 0;
-        this.lastTimestamp = this.scheduler.now();
-        this.deadline = this.lastTimestamp + (this.prefersReducedMotion()
-          ? REDUCED_NAVIGATION_DURATION_MS
-          : NAVIGATION_DURATION_MS);
-      }
-      return "retargeted";
-    }
-    if (Math.abs(this.target - current) <= SETTLE_DISTANCE_PX) {
-      this.write(viewport, this.target, true);
-      return "settled";
-    }
-
-    this.motion = "navigate";
-    this.velocity = 0;
-    this.lastScrollTop = current;
-    this.lastViewport = viewport;
-    this.phase = "following";
-    this.lastTimestamp = this.scheduler.now();
-    this.deadline = this.lastTimestamp + (this.prefersReducedMotion()
-      ? REDUCED_NAVIGATION_DURATION_MS
-      : NAVIGATION_DURATION_MS);
-    this.frameId = this.scheduler.request(this.advance);
-    return "started";
+  cancel() {
+    if (this.frameId !== null) this.scheduler.cancel(this.frameId);
+    this.frameId = this.flight = null;
   }
 
-  cancel(): void {
-    if (this.frameId !== null) {
-      this.scheduler.cancel(this.frameId);
-      this.frameId = null;
-    }
-    this.phase = "idle";
-    this.velocity = 0;
-    this.lastTimestamp = null;
-  }
+  dispose() { this.cancel(); }
 
-  dispose(): void {
-    this.cancel();
-  }
-
-  private readonly advance = (timestamp: number): void => {
+  private readonly advance = (timestamp: number) => {
     this.frameId = null;
     const viewport = this.getViewport();
-    if (!viewport || this.phase !== "following") {
-      this.cancel();
-      return;
-    }
-
+    const flight = this.flight;
     // Native scrolling can change scrollTop before the queued scroll event reaches us.
-    if (Math.abs(this.scrollDelta(viewport)) > SETTLE_DISTANCE_PX) {
-      this.cancel();
-      return;
-    }
-
-    const previousTimestamp = this.lastTimestamp ?? timestamp;
-    if (this.motion === "follow") {
-      const dt = Math.min(FOLLOW_MAX_DT_SECONDS, Math.max(0, (timestamp - previousTimestamp) / 1000));
-      const displacement = this.position - this.target;
+    if (!viewport || !flight || Math.abs(this.scrollDelta(viewport)) > SETTLE_DISTANCE_PX) return this.cancel();
+    if ("deadline" in flight) {
+      const remaining = Math.max(0, flight.deadline - timestamp);
+      if (!remaining) return this.settle(viewport);
+      const fraction = (remaining / Math.max(remaining, flight.deadline - this.lastTimestamp)) ** 3;
+      this.write(viewport, this.target + (viewport.scrollTop - this.target) * fraction);
+    } else {
+      const dt = Math.min(FOLLOW_MAX_DT_SECONDS, Math.max(0, (timestamp - this.lastTimestamp) / 1000));
+      const displacement = flight.position - this.target;
       const decay = Math.exp(-FOLLOW_SPRING_OMEGA * dt);
-      const nextDisplacement = (displacement + (this.velocity + FOLLOW_SPRING_OMEGA * displacement) * dt) * decay;
-      this.velocity = (this.velocity - FOLLOW_SPRING_OMEGA * (this.velocity + FOLLOW_SPRING_OMEGA * displacement) * dt) * decay;
-      this.position = this.target + nextDisplacement;
-      if (
-        Math.abs(this.target - this.position) <= SETTLE_DISTANCE_PX
-        && Math.abs(this.velocity) <= FOLLOW_SETTLE_VELOCITY_PX_PER_SEC
-      ) {
-        return this.settle(viewport);
-      }
-      this.write(viewport, this.position, true);
-      this.lastTimestamp = timestamp;
-      this.frameId = this.scheduler.request(this.advance);
-      return;
+      const slope = flight.velocity + FOLLOW_SPRING_OMEGA * displacement;
+      flight.position = this.target + (displacement + slope * dt) * decay;
+      flight.velocity = (flight.velocity - FOLLOW_SPRING_OMEGA * slope * dt) * decay;
+      if (Math.abs(this.target - flight.position) <= SETTLE_DISTANCE_PX
+        && Math.abs(flight.velocity) <= FOLLOW_SETTLE_VELOCITY_PX_PER_SEC) return this.settle(viewport);
+      this.write(viewport, flight.position);
     }
-
-    const remainingMs = Math.max(0, this.deadline - timestamp);
-    if (remainingMs === 0) return this.settle(viewport);
-
-    const previousRemainingMs = Math.max(remainingMs, this.deadline - previousTimestamp);
-    const remainingFraction = (remainingMs / previousRemainingMs) ** 3;
-    const current = viewport.scrollTop;
-    this.write(viewport, this.target + (current - this.target) * remainingFraction, true);
     this.lastTimestamp = timestamp;
     this.frameId = this.scheduler.request(this.advance);
   };
 
   private settle(viewport: ThreadCameraViewport) {
-    this.write(viewport, this.target, true);
+    this.write(viewport, this.target);
     this.cancel();
     this.options.onSettled?.();
   }
 
-  private write(viewport: ThreadCameraViewport, top: number, navigation = false): void {
+  private write(viewport: ThreadCameraViewport, top: number, navigation = true) {
     const previous = viewport.scrollTop;
     try {
       viewport.scrollTop = top;
@@ -258,9 +174,7 @@ export class ThreadCameraController {
         // Test DOMs can expose read-only scrollTop; browsers keep this writable.
       }
     }
-    if (navigation && viewport.scrollTop !== previous) {
-      this.pendingNavigationScroll = true;
-    }
+    if (navigation && viewport.scrollTop !== previous) this.pendingNavigationScroll = true;
     this.lastScrollTop = viewport.scrollTop;
     this.lastViewport = viewport;
   }

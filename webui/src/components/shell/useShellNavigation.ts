@@ -1,25 +1,27 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useTooltipGroup } from "@/components/ui/tooltip-primitives";
-import type { useRemoteConnections } from "@/components/remote/remote-context";
-import type { SettingsSectionKey } from "@/components/settings/SettingsView";
-import { type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
-import {
-  changesSettingsSurface, readShellRoute, shellRouteKey, shellViewForSettingsSection,
-  writeShellRoute, type ShellRoute, type ShellView,
-} from "@/shell-route";
-import { transitionSession, type ShellTransitionKind } from "@/components/thread/session-transition";
 import { workbenchTabForPane, type WorkbenchState } from "@/application/shell/workbench-model";
+import type { useRemoteConnections } from "@/components/remote/remote-context";
+import type { SettingsExitGuard, SettingsFocusTarget, SettingsSectionKey } from "@/components/settings/contracts";
+import { transitionSession, type ShellTransitionKind } from "@/components/thread/session-transition";
+import { useTooltipGroup } from "@/components/ui/tooltip-primitives";
 import type { useDialogueFeed } from "@/hooks/use-active-dialogues";
-import type { ChatSummary, WorkspaceScopePayload } from "@/lib/types";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SearchMessageTarget } from "@/lib/history-search";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import type { WorkspaceScopePayload } from "@/lib/types";
+import {
+  changesSettingsSurface, defaultShellRoute, overviewShellRoute, readShellRoute, shellRouteKey,
+  shellViewForSettingsSection, writeShellRoute, type ShellRoute,
+} from "@/shell-route";
+import type { ShellCatalog } from "./useShellCatalog";
+import type { TemporaryChats } from "./useTemporaryChats";
 
 let settingsViewLoaded = false;
-const loadSettingsView = () => import("@/components/settings/SettingsView").then((module) => {
+export const SettingsView = lazyWithPreload(async () => {
+  const { SettingsView } = await import("@/components/settings/SettingsView");
   settingsViewLoaded = true;
-  return { default: module.SettingsView };
+  return { default: SettingsView };
 });
-export const SettingsView = lazyWithPreload(loadSettingsView);
 
 interface NavigationOptions {
   replace?: boolean;
@@ -31,270 +33,181 @@ interface NavigationOptions {
 }
 
 export type Navigate = (route: ShellRoute, options?: NavigationOptions) => void;
+export type ShellNavigation = ReturnType<typeof useShellNavigation>;
+export const chatRoute = (activeKey: string | null): ShellRoute => ({ ...defaultShellRoute(), activeKey });
+const workspace = ({ view }: ShellRoute) => view === "chat" || view === "overview";
+const threadKey = (route: ShellRoute) => route.view === "overview" ? null : route.activeKey;
 
-interface ShellLocationOptions {
-  localActive: boolean;
-  managingConnections: boolean;
-  initialRoute: ShellRoute;
-  temporarySessions: Record<string, ChatSummary>;
+function transitionFor(from: ShellRoute, to: ShellRoute, mobile: boolean, tabs: WorkbenchState): ShellTransitionKind | null {
+  if (workspace(from) && workspace(to)) {
+    const a = threadKey(from);
+    const b = threadKey(to);
+    if (a === b) return null;
+    if (!a || !b) return "session-hero";
+    if (!mobile && workbenchTabForPane(tabs, a).tabKey === workbenchTabForPane(tabs, b).tabKey) return null;
+    return "session";
+  }
+  if (from.view === to.view || (!settingsViewLoaded && !workspace(to) && to.view !== "remote")) return null;
+  if (to.view === "settings") return "enter-settings";
+  if (from.view === "settings") return "exit-settings";
+  return "switch-view";
 }
 
-export function useShellLocation({
-  localActive, managingConnections, initialRoute, temporarySessions,
-}: ShellLocationOptions) {
-  const [activeKey, setActiveKey] = useState<string | null>(
-    initialRoute.activeKey,
-  );
-  const [view, setView] = useState<ShellView>(initialRoute.view);
-  const [pendingLanding, setPendingLanding] = useState(Boolean(initialRoute.landing));
-  const [chatVisited, setChatVisited] = useState(false);
-  const [blankRestoreRevision, setBlankRestoreRevision] = useState(0);
-  const renderChat = view === "chat" && !pendingLanding;
-  const renderWorkspace = (view === "chat" || view === "overview") && !pendingLanding;
+export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeof useRemoteConnections>,
+  catalog: ShellCatalog, temporary: TemporaryChats, recordView: ReturnType<typeof useDialogueFeed>["recordView"],
+  preload: (route: ShellRoute) => void) {
+  const localActive = remote?.localActive !== false;
+  const managing = remote?.managing === true && !remote.activeHostId;
+  const localVisible = localActive && !managing;
+  const mobile = useMediaQuery("(max-width: 767px)");
+  const { archivedPaneKeys, workbenchState, sessionsByKey, catalogLoaded, source } = catalog;
+  const { sessions, loading, error } = source;
+  const { get, sessions: temporarySessions } = temporary;
+  const [route, setRoute] = useState(initial);
+  const { activeKey, view, settingsSection } = route;
+  const [pendingLanding, setPendingLanding] = useState(Boolean(initial.landing));
+  const renderWorkspace = workspace(route) && !pendingLanding;
+  const [visited, setVisited] = useState(renderWorkspace);
+  const workspaceVisible = renderWorkspace && localVisible;
+  const chatVisible = view === "chat" && workspaceVisible;
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [destination, setDestination] = useState<{ key: string; target: SearchMessageTarget } | null>(null);
+  const [focus, setFocus] = useState<string | null>();
+  const consumeFocus = useCallback(() => setFocus(undefined), []);
+  const [draft, setDraft] = useState<WorkspaceScopePayload | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [temporaryEnabled, setTemporaryEnabled] = useState(false);
+  const visit = useRef(0);
+  const beginCreation = useCallback(() => {
+    const owner = ++visit.current;
+    return () => visit.current === owner;
+  }, []);
+  const pendingCreated = useRef<string | null>(null);
+  const expectSession = useCallback((key: string) => { pendingCreated.current = key; }, []);
+  const exitGuard = useRef<SettingsExitGuard | null>(null);
+  const registerExitGuard = useCallback((guard: SettingsExitGuard | null) => { exitGuard.current = guard; }, []);
+  const current = useRef({ route, remote });
+  current.current = { route, remote };
+  const applied = useRef(shellRouteKey(initial));
+  const hints = useTooltipGroup()?.hints;
+  useLayoutEffect(() => hints?.reset(), [hints, view, activeKey, settingsSection, managing, localActive]);
+  useEffect(() => () => { visit.current++; }, [localActive, managing]);
   useEffect(() => {
-    if (renderWorkspace) setChatVisited(true);
+    if (renderWorkspace) setVisited(true);
   }, [renderWorkspace]);
   useEffect(() => {
-    if (new URLSearchParams(window.location.hash.split("?")[1]).has("chat")) {
-      writeShellRoute(initialRoute, true);
-    }
-  }, []);
-  const [settingsInitialSection, setSettingsInitialSection] =
-    useState<SettingsSectionKey>(initialRoute.settingsSection);
-  const hints = useTooltipGroup()?.hints;
-  useLayoutEffect(() => {
-    hints?.reset();
-  }, [hints, view, activeKey, settingsInitialSection, managingConnections, localActive]);
-  const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | undefined>(initialRoute.settingsFocus);
-  const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
-  const [sessionSearchPresent, setSessionSearchPresent] = useState(false);
-  const creationNavigation = useRef(0);
-  useEffect(() => () => { creationNavigation.current++; }, [localActive, managingConnections]);
-  const settingsExitGuardRef = useRef<SettingsExitGuard | null>(null);
-  const currentShellRouteRef = useRef<ShellRoute>({ view, activeKey, settingsSection: settingsInitialSection });
-  currentShellRouteRef.current = {
-    view, activeKey, settingsSection: settingsInitialSection,
-    settingsFocus,
-    temporary: Boolean(activeKey && temporarySessions[activeKey]),
-  };
-  const registerSettingsExitGuard = useCallback((guard: SettingsExitGuard | null) => {
-    settingsExitGuardRef.current = guard;
-  }, []);
-  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
-  const [draftWorkspaceScope, setDraftWorkspaceScope] =
-    useState<WorkspaceScopePayload | null>(null);
-  const temporarySessionsRef = useRef<Record<string, ChatSummary>>({});
+    if (view !== "chat" || activeKey) setTemporaryEnabled(false);
+  }, [activeKey, view]);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.hash.split("?")[1]).has("chat")) writeShellRoute(initial, true);
+  }, [initial]);
 
-  return {
-    activeKey, setActiveKey, view, setView, pendingLanding, setPendingLanding, chatVisited,
-    blankRestoreRevision, setBlankRestoreRevision, renderChat,
-    settingsInitialSection, setSettingsInitialSection, settingsFocus, setSettingsFocus,
-    sessionSearchOpen, setSessionSearchOpen, sessionSearchPresent, setSessionSearchPresent,
-    creationNavigation, settingsExitGuardRef, currentShellRouteRef, registerSettingsExitGuard,
-    workspaceError, setWorkspaceError, draftWorkspaceScope, setDraftWorkspaceScope,
-    temporarySessionsRef,
-  };
-}
+  const commit = useCallback((next: ShellRoute, options: NavigationOptions = {}, history = false) => {
+    const key = next.activeKey;
+    const temporary = Boolean(next.temporary || (key && get(key)));
+    if (options.viewed && next.view === "chat" && key && !archivedPaneKeys.has(key)) recordView(key, temporary);
+    setRoute(next);
+    if (history) {
+      setWorkspaceError(null);
+      if (next.view === "chat" && !key) setDraft(null);
+      if (options.replace) writeShellRoute(next, true);
+      return;
+    }
+    visit.current++;
+    setDestination(key && options.searchTarget ? { key, target: { ...options.searchTarget } } : null);
+    setFocus(options.focusComposer ? key : undefined);
+    if (current.current.remote?.managing) current.current.remote.closeManagement();
+    const normalized = { ...next, temporary };
+    applied.current = shellRouteKey(normalized);
+    writeShellRoute(normalized, options.replace);
+  }, [archivedPaneKeys, get, recordView]);
 
-interface ShellNavigationOptions {
-  location: ReturnType<typeof useShellLocation>;
-  remoteConnections: ReturnType<typeof useRemoteConnections>;
-  initialRoute: ShellRoute;
-  mobileWorkbench: boolean;
-  workbenchState: WorkbenchState;
-  archivedPaneKeys: Set<string>;
-  recordView: ReturnType<typeof useDialogueFeed>["recordView"];
-  preloadRoute?: (route: ShellRoute) => void;
-}
-
-export function useShellNavigation({
-  location, remoteConnections, initialRoute, mobileWorkbench, workbenchState, archivedPaneKeys,
-  recordView, preloadRoute,
-}: ShellNavigationOptions) {
-  const {
-    activeKey, setActiveKey, setView, setPendingLanding, setSettingsInitialSection,
-    setSettingsFocus, setSessionSearchOpen, creationNavigation, settingsExitGuardRef,
-    currentShellRouteRef, setWorkspaceError, setDraftWorkspaceScope, temporarySessionsRef,
-  } = location;
-  const remoteConnectionsRef = useRef(remoteConnections);
-  remoteConnectionsRef.current = remoteConnections;
-  const lastAppliedRouteKeyRef = useRef(shellRouteKey(initialRoute));
-  const recordRouteView = useCallback((route: ShellRoute) => {
-    if (route.view === "chat" && route.activeKey && !archivedPaneKeys.has(route.activeKey)) {
-      recordView(route.activeKey, Boolean(route.temporary || temporarySessionsRef.current[route.activeKey]));
-    }
-  }, [archivedPaneKeys, recordView]);
-  const [searchDestination, setSearchDestination] = useState<{ key: string; target: SearchMessageTarget } | null>(null);
-  const [composerFocusTarget, setComposerFocusTarget] = useState<string | null>();
-  const consumeComposerFocus = useCallback(() => setComposerFocusTarget(undefined), []);
-  const commitNavigation = useCallback((route: ShellRoute, options?: NavigationOptions) => {
-    setSearchDestination(options?.searchTarget && route.activeKey ? { key: route.activeKey, target: { ...options.searchTarget } } : null);
-    setComposerFocusTarget(options?.focusComposer ? route.activeKey : undefined);
-    creationNavigation.current++;
-    if (options?.viewed) recordRouteView(route);
-    if (remoteConnectionsRef.current?.managing) remoteConnectionsRef.current.closeManagement();
-    setActiveKey(route.activeKey);
-    setView(route.view);
-    setSettingsInitialSection(route.settingsSection);
-    setSettingsFocus(route.settingsFocus);
-    const normalizedRoute: ShellRoute = {
-      ...route,
-      temporary: route.temporary || Boolean(route.activeKey && temporarySessionsRef.current[route.activeKey]),
-    };
-    lastAppliedRouteKeyRef.current = shellRouteKey(normalizedRoute);
-    writeShellRoute(normalizedRoute, options?.replace);
-  }, [recordRouteView]);
-  const isUnifiedHeroRoute = (route: ShellRoute) => (
-    route.view === "overview" || (route.view === "chat" && !route.activeKey)
-  );
-  const isWorkspaceSurfaceRoute = (route: ShellRoute) => (
-    route.view === "chat" || route.view === "overview"
-  );
-  const changesVisibleSession = useCallback((current: ShellRoute, next: ShellRoute) => {
-    if (!isWorkspaceSurfaceRoute(current) || !isWorkspaceSurfaceRoute(next)) return false;
-    const currentHero = isUnifiedHeroRoute(current);
-    const nextHero = isUnifiedHeroRoute(next);
-    if (currentHero && nextHero) return false;
-    if (currentHero || nextHero) return true;
-    if (current.activeKey === next.activeKey) return false;
-    if (mobileWorkbench || !current.activeKey || !next.activeKey) return true;
-    return workbenchTabForPane(workbenchState, current.activeKey).tabKey
-      !== workbenchTabForPane(workbenchState, next.activeKey).tabKey;
-  }, [mobileWorkbench, workbenchState]);
-  const shellTransitionFor = useCallback((current: ShellRoute, next: ShellRoute): ShellTransitionKind | null => {
-    if (changesVisibleSession(current, next)) {
-      return isUnifiedHeroRoute(current) || isUnifiedHeroRoute(next) ? "session-hero" : "session";
-    }
-    if (isUnifiedHeroRoute(current) && isUnifiedHeroRoute(next)) return null;
-    if (current.view === next.view) return null;
-    if (!settingsViewLoaded && (next.view === "settings" || next.view === "apps" || next.view === "automations")) {
-      return null;
-    }
-    if (next.view === "settings") return "enter-settings";
-    if (current.view === "settings") return "exit-settings";
-    return "switch-view";
-  }, [changesVisibleSession]);
-  const navigate = useCallback(
-    (route: ShellRoute, options?: NavigationOptions) => {
-      creationNavigation.current++;
+  // Browser navigation has already changed the URL. Roll it back while a settings
+  // guard is open, then replace it only when the guard accepts the destination.
+  const go = useCallback((next: ShellRoute, options: NavigationOptions = {}, history = false) => {
+    const from = current.current.route;
+    const guard = changesSettingsSurface(from, next) && exitGuard.current;
+    if (!history) {
+      visit.current++;
       setPendingLanding(false);
-      const current = currentShellRouteRef.current;
-      const transitionKind = shellTransitionFor(current, route);
-      const leave = () => {
-        preloadRoute?.(route);
-        if (options?.preserveTransition) {
-          commitNavigation(route, options);
-          return;
-        }
-        transitionSession(
-          () => commitNavigation(route, options),
-          options?.animate !== false && transitionKind !== null,
-          transitionKind ?? "session",
-        );
-      };
-      if (changesSettingsSurface(current, route) && settingsExitGuardRef.current) {
-        settingsExitGuardRef.current(leave, { promptRestart: current.view !== route.view });
-      } else leave();
-    },
-    [commitNavigation, preloadRoute, shellTransitionFor],
-  );
+    } else if (guard) {
+      writeShellRoute({ ...from, temporary: Boolean(from.activeKey && get(from.activeKey)) });
+    }
+    const leave = () => {
+      preload(next);
+      if (history) {
+        applied.current = shellRouteKey(next);
+        setDestination(null);
+        visit.current++;
+        setPendingLanding(Boolean(next.landing));
+        if (next.view === "remote") setSearchOpen(false);
+      }
+      if (history && guard) return commit(next, { viewed: true, replace: true }, true);
+      if (options.preserveTransition) return commit(next, options);
+      const kind = transitionFor(from, next, mobile, workbenchState);
+      transitionSession(() => commit(next, options, history), options.animate !== false && kind !== null, kind ?? "session");
+    };
+    if (guard) guard(leave, { promptRestart: from.view !== next.view });
+    else leave();
+  }, [commit, get, mobile, preload, workbenchState]);
+  useEffect(() => {
+    function apply() {
+      const next = readShellRoute();
+      if (shellRouteKey(next) !== applied.current) go(next, { viewed: true }, true);
+    }
+    window.addEventListener("hashchange", apply);
+    window.addEventListener("popstate", apply);
+    return () => {
+      window.removeEventListener("hashchange", apply);
+      window.removeEventListener("popstate", apply);
+    };
+  }, [go]);
 
   useEffect(() => {
-    const applyRoute = () => {
-      const route = readShellRoute();
-      const targetKey = shellRouteKey(route);
-      if (targetKey === lastAppliedRouteKeyRef.current) return;
-      const current = currentShellRouteRef.current;
-      if (changesSettingsSurface(current, route) && settingsExitGuardRef.current) {
-        writeShellRoute(current, false);
-        settingsExitGuardRef.current(() => {
-          preloadRoute?.(route);
-          lastAppliedRouteKeyRef.current = targetKey;
-          setSearchDestination(null);
-          creationNavigation.current++;
-          setPendingLanding(Boolean(route.landing));
-          if (route.view === "remote") setSessionSearchOpen(false);
-          recordRouteView(route);
-          setActiveKey(route.activeKey);
-          setView(route.view);
-          setSettingsInitialSection(route.settingsSection);
-          setSettingsFocus(route.settingsFocus);
-          writeShellRoute(route, true);
-          setWorkspaceError(null);
-          if (route.view === "chat" && !route.activeKey) setDraftWorkspaceScope(null);
-        }, { promptRestart: current.view !== route.view });
-        return;
-      }
-      preloadRoute?.(route);
-      lastAppliedRouteKeyRef.current = targetKey;
-      setSearchDestination(null);
-      creationNavigation.current++;
-      setPendingLanding(Boolean(route.landing));
-      if (route.view === "remote") setSessionSearchOpen(false);
-      const transitionKind = shellTransitionFor(current, route);
-      transitionSession(() => {
-        recordRouteView(route);
-        setActiveKey(route.activeKey);
-        setView(route.view);
-        setSettingsInitialSection(route.settingsSection);
-        setSettingsFocus(route.settingsFocus);
-        setWorkspaceError(null);
-        if (route.view === "chat" && !route.activeKey) {
-          setDraftWorkspaceScope(null);
-        }
-      }, transitionKind !== null, transitionKind ?? "session");
-    };
-    window.addEventListener("hashchange", applyRoute);
-    window.addEventListener("popstate", applyRoute);
+    if (loading) return;
+    const pending = pendingCreated.current;
+    if (pending && sessions.some(row => row.key === pending)) pendingCreated.current = null;
+    if (!activeKey || get(activeKey)) return;
+    const route = readShellRoute();
+    // WebKit can commit the new chat route before the optimistic catalog insert.
+    if (!route.temporary && (sessionsByKey.has(activeKey) || pending === activeKey || !catalogLoaded)) return;
+    go(route.view === "chat" ? defaultShellRoute() : { ...route, activeKey: null, temporary: false }, { replace: true });
+  }, [activeKey, catalogLoaded, get, go, loading, sessions, sessionsByKey, temporarySessions]);
+  useEffect(() => {
+    if (!pendingLanding || loading) return;
+    if (sessions.length || temporarySessions.length) go(overviewShellRoute(), { replace: true, animate: false });
+    else if (error === null) setPendingLanding(false);
+  }, [error, go, loading, pendingLanding, sessions.length, temporarySessions.length]);
+
+  const openSettings = useCallback((section: SettingsSectionKey = "overview", settingsFocus?: SettingsFocusTarget) => {
+    setSearchOpen(false);
+    go({ view: shellViewForSettingsSection(section), activeKey, settingsSection: section, settingsFocus });
+  }, [activeKey, go]);
+  const onSectionChange = useCallback((section: SettingsSectionKey) => {
+    const next = { view: shellViewForSettingsSection(section), activeKey, settingsSection: section };
+    if (current.current.route.view === next.view) commit(next);
+    else go(next);
+  }, [activeKey, commit, go]);
+  const onBackToChat = useCallback(() => {
+    const key = activeKey && (get(activeKey) || sessionsByKey.has(activeKey)) ? activeKey : null;
+    if (!key && sessionsByKey.size) go(overviewShellRoute());
+    else go(chatRoute(key), { viewed: true });
+  }, [activeKey, get, go, sessionsByKey]);
+  const replaceChat = useCallback((key: string | null, animate = false) => {
+    const previous = readShellRoute();
+    go(chatRoute(key), { replace: true, animate });
+    const fallback = window.location.hash;
     return () => {
-      window.removeEventListener("hashchange", applyRoute);
-      window.removeEventListener("popstate", applyRoute);
+      if (window.location.hash === fallback) go(previous, { replace: true, animate: false });
     };
-  }, [preloadRoute, recordRouteView, shellTransitionFor]);
+  }, [go]);
 
-  const onOpenSettings = useCallback((section: SettingsSectionKey = "overview") => {
-    setSessionSearchOpen(false);
-    navigate({ view: shellViewForSettingsSection(section), activeKey, settingsSection: section });
-  }, [activeKey, navigate]);
-
-  const onSettingsIntent = useCallback(() => {
-    void SettingsView.preload();
-  }, []);
-
-  const onOpenModelSettings = useCallback(() => {
-    onOpenSettings("models");
-  }, [onOpenSettings]);
-  const onInspectImagePreset = useCallback((name: string) => {
-    setSessionSearchOpen(false);
-    navigate({ view: "settings", activeKey, settingsSection: "models", settingsFocus: `image-input:${name}` });
-  }, [activeKey, navigate]);
-  const onOpenSandboxSettings = useCallback((target: SettingsFocusTarget) => {
-    setSessionSearchOpen(false);
-    navigate({ view: "settings", activeKey, settingsSection: "advanced", settingsFocus: target });
-  }, [activeKey, navigate]);
-
-  const onOpenApps = useCallback(() => {
-    setSessionSearchOpen(false);
-    navigate({ view: "apps", activeKey, settingsSection: "apps" });
-  }, [activeKey, navigate]);
-
-  const onOpenAutomations = useCallback(() => {
-    setSessionSearchOpen(false);
-    navigate({ view: "automations", activeKey, settingsSection: "automations" });
-  }, [activeKey, navigate]);
-
-  const onSettingsSectionChange = useCallback(
-    (section: SettingsSectionKey) => {
-      const route = { view: shellViewForSettingsSection(section), activeKey, settingsSection: section };
-      if (currentShellRouteRef.current.view === route.view) commitNavigation(route);
-      else navigate(route);
-    },
-    [activeKey, commitNavigation, navigate],
-  );
-
+  const navigate: Navigate = go;
   return {
-    searchDestination, composerFocusTarget, consumeComposerFocus, commitNavigation, navigate,
-    onOpenSettings, onSettingsIntent, onOpenModelSettings, onInspectImagePreset,
-    onOpenSandboxSettings, onOpenApps, onOpenAutomations, onSettingsSectionChange,
+    route, chatKey: threadKey(route), workspace: workspace(route), mounted: renderWorkspace || visited,
+    remote, localActive, managing, localVisible, mobile, pendingLanding, workspaceVisible, chatVisible,
+    searchOpen, setSearchOpen, destination, focus, consumeFocus, draft, setDraft, workspaceError, setWorkspaceError,
+    temporaryEnabled, setTemporaryEnabled, beginCreation, expectSession, navigate,
+    commit, openSettings, onBackToChat, replaceChat, settings: { registerExitGuard, onSectionChange },
   };
 }

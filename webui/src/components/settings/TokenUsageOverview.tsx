@@ -1,151 +1,110 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
 import { TokenUsageCard } from "@/components/settings/TokenUsageCard";
-import { todayInTimeZone } from "@/components/settings/usage-activity";
+import { useUsageError } from "@/components/settings/TokenUsageStudio";
+import { todayInTimeZone, type Usage } from "@/components/settings/usage-activity";
 import { settingsRevisits } from "@/lib/settings-revisits";
-import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
+import { LocalToastViewport } from "@/components/ui/toast";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { fetchSettingsUsage } from "@/lib/api";
-import type { SettingsPayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 
-type Usage = NonNullable<SettingsPayload["usage"]>;
 const POLL_MS = 5_000;
 
-export function useUsagePolling({
-  initialUsage,
-  timeZone,
-  details,
-}: {
+export interface UsageOptions {
   initialUsage?: Usage;
   timeZone?: string;
-  details: boolean;
-}) {
+}
+
+function snapshot(usage: Usage | undefined, details: boolean) {
+  return details && !usage?.model_days_30d ? undefined : usage;
+}
+
+export function useUsagePolling({ initialUsage, timeZone, details }: UsageOptions & { details: boolean }) {
   const { client, getToken } = useClient();
   const pageVisible = usePageVisibility();
   const visits = settingsRevisits(client);
   const day = todayInTimeZone(timeZone);
   const cache = useMemo(() => {
     const last = visits.usage;
-    const overview = last && last.day === day && last.timeZone === timeZone ? last.data : initialUsage;
-    return { overview, models: overview?.model_days_30d ? overview : undefined };
+    return { usage: last && last.day === day && last.timeZone === timeZone ? last.data : initialUsage };
   }, [visits, initialUsage, timeZone, day]);
-  const [usage, setUsage] = useState(cache.overview);
-  const [loading, setLoading] = useState(() => !(details ? cache.models : cache.overview));
+  const [usage, setUsage] = useState(cache.usage);
+  const [loading, setLoading] = useState(() => !snapshot(cache.usage, details));
   const [error, setError] = useState(false);
   const previousDetails = useRef(details);
   const retryRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const cached = details ? (cache.models ?? cache.overview) : cache.overview;
-    setUsage(cached);
-    setLoading(details ? !cache.models : !cache.overview);
-    if (details ? cache.models : cache.overview) setError(false);
+    const ready = snapshot(cache.usage, details);
+    setUsage(cache.usage);
+    setLoading(!ready);
+    if (ready) setError(false);
   }, [cache, details]);
 
   useEffect(() => {
     const closingDetails = previousDetails.current && !details;
     previousDetails.current = details;
-    if (!pageVisible) {
-      retryRef.current = null;
-      return;
-    }
-    if (details && cache.models) setUsage(cache.models);
+    if (!pageVisible) return;
     const controller = new AbortController();
+    const { signal } = controller;
     let refreshing = false;
     const refresh = async (interactive: boolean) => {
       if (refreshing) return;
       refreshing = true;
-      const key = details ? "models" : "overview";
-      const hasSnapshot = Boolean(cache[key]);
-      if (interactive && !hasSnapshot) {
+      const cached = snapshot(cache.usage, details);
+      if (interactive && !cached) {
         setError(false);
         setLoading(true);
       }
       try {
-        const next = await fetchSettingsUsage(getToken(), { details, cached: cache[key], signal: controller.signal });
-        if (!controller.signal.aborted) {
-          visits.usage = { day, timeZone, data: next, expires: Date.now() + POLL_MS };
-          cache.overview = next;
-          cache.models = next.model_days_30d ? next : undefined;
-          setUsage(next);
-          setError(false);
-        }
+        const next = await fetchSettingsUsage(getToken(), { details, cached, signal });
+        if (signal.aborted) return;
+        visits.usage = { day, timeZone, data: next, expires: Date.now() + POLL_MS };
+        cache.usage = next;
+        setUsage(next);
+        setError(false);
       } catch {
-        if (!controller.signal.aborted && !cache[key]) {
-          setError(true);
-        }
+        if (!signal.aborted && !cached) setError(true);
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!signal.aborted) setLoading(false);
         refreshing = false;
       }
     };
-    retryRef.current = () => { void refresh(true); };
-    const onFocus = () => { void refresh(false); };
+    retryRef.current = () => void refresh(true);
+    const poll = () => void refresh(false);
     const last = visits.usage;
-    const fresh = last && last.data === (details ? cache.models : cache.overview) && last.expires > Date.now();
+    const fresh = last && last.data === snapshot(cache.usage, details) && last.expires > Date.now();
     if (!closingDetails && !fresh) void refresh(true);
-    const interval = window.setInterval(() => void refresh(false), POLL_MS);
-    window.addEventListener("focus", onFocus);
+    const interval = window.setInterval(poll, POLL_MS);
+    window.addEventListener("focus", poll);
     return () => {
       retryRef.current = null;
       controller.abort();
       window.clearInterval(interval);
-      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("focus", poll);
     };
   }, [cache, day, details, getToken, pageVisible, timeZone, visits]);
 
-  const retry = useCallback(() => {
-    retryRef.current?.();
-  }, []);
-
+  const retry = useCallback(() => retryRef.current?.(), []);
   return { usage, loading, error, retry };
 }
 
-export function TokenUsageOverview({
-  initialUsage,
-  timeZone,
-  onOpenUsagePage,
-}: {
-  initialUsage?: Usage;
-  timeZone?: string;
-  onOpenUsagePage?: () => void;
-}) {
-  const { t } = useTranslation();
+export function TokenUsageOverview({ onOpenUsagePage, ...options }: UsageOptions & { onOpenUsagePage?: () => void }) {
   const [details, setDetails] = useState(false);
-  const [errorDismissed, setErrorDismissed] = useState(false);
-  const { usage, loading, error, retry } = useUsagePolling({ initialUsage, timeZone, details });
-
-  useEffect(() => {
-    if (!error) setErrorDismissed(false);
-  }, [error]);
-
-  const showErrorToast = !details && error && !usage && !errorDismissed;
-  const handleRetry = useCallback(() => {
-    setErrorDismissed(false);
-    retry();
-  }, [retry]);
-
+  const { usage, loading, error, retry } = useUsagePolling({ ...options, details });
+  const feedback = useUsageError(error, retry);
+  const showError = !details && error && !usage && !feedback.dismissed;
   return (
     <>
-      <LocalToastViewport surface="catalog">
-        {showErrorToast ? (
-          <PersistentToast
-            tone="error"
-            message={t("settings.usage.unavailable", { defaultValue: "Usage data is unavailable." })}
-            action={{ label: t("common.retry", { defaultValue: "Retry" }), run: handleRetry }}
-            secondaryAction={{ label: t("common.dismiss", { defaultValue: "Dismiss" }), run: () => setErrorDismissed(true) }}
-          />
-        ) : null}
-      </LocalToastViewport>
+      <LocalToastViewport surface="catalog">{showError && feedback.notice("overview")}</LocalToastViewport>
       <TokenUsageCard
         usage={usage}
-        timeZone={timeZone}
+        timeZone={options.timeZone}
         loading={loading && !usage}
-        unavailablePlaceholder={showErrorToast}
+        unavailablePlaceholder={showError}
         detailsLoading={details && loading}
         detailsError={details && error}
-        onRetryDetails={handleRetry}
+        onRetryDetails={feedback.retry}
         onDetailsOpenChange={setDetails}
         onOpenUsagePage={onOpenUsagePage}
       />

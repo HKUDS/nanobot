@@ -32,10 +32,8 @@ export interface OpeningState<P> {
   pendingFirstTargetChatId: string | null;
 }
 
-interface OpeningRequest<P> extends Message {
-  draftKey: string;
+interface OpeningRequest<P> extends Omit<OpeningMessage<P>, "finish" | "draft"> {
   persistDraft: boolean;
-  prompt?: P;
   workspaceScope: WorkspaceScopePayload | null;
   modelPreset: string | null;
   create: FirstMessageOptions["onCreateChat"];
@@ -50,8 +48,7 @@ export const idle = { openingMessage: null, landingChatId: null, pendingFirstTar
 // dispatch until the stream for that exact chat is mounted.
 export class FirstMessageDelivery<P> {
   private state: OpeningState<P> = idle;
-  private attempt: OpeningMessage<P> | null = null;
-  private timer?: ReturnType<typeof setTimeout>;
+  private transition?: { message: OpeningMessage<P>; timer: ReturnType<typeof setTimeout> };
   private consumed: string | null = null;
 
   constructor(
@@ -67,56 +64,54 @@ export class FirstMessageDelivery<P> {
   }
 
   cancel = () => {
-    if (!this.attempt) return;
-    clearTimeout(this.timer);
-    this.attempt.finish(false);
-    this.attempt = null;
+    const pending = this.transition?.message ?? this.state.openingMessage;
+    if (!pending) return;
+    clearTimeout(this.transition?.timer);
+    this.transition = undefined;
+    pending.finish(false);
     this.publish(idle);
   };
 
-  open(request: OpeningRequest<P>): Promise<boolean> {
-    if (this.attempt) return Promise.resolve(false);
-    const { content, images, options, prompt, draftKey, persistDraft } = request;
+  open({ transition, finishTransition, create, workspaceScope, modelPreset, moveOptions, persistDraft, ...message }: OpeningRequest<P>) {
+    if (this.transition || this.state.openingMessage) return Promise.resolve(false);
     return new Promise<boolean>((finish, reject) => {
-      const pending = { content, images, options, prompt, draftKey, draft: this.store.get(draftKey, persistDraft), finish };
-      this.attempt = pending;
+      const pending = { ...message, draft: this.store.get(message.draftKey, persistDraft), finish };
+      // Superseding a transition can skip entry entirely. Finishing it may also
+      // enter synchronously, so only cancel if this same message is still staged.
+      const timer = setTimeout(() => {
+        finishTransition();
+        if (this.transition?.message === pending) this.cancel();
+      }, 100);
+      this.transition = { message: pending, timer };
+      const current = () => this.state.openingMessage === pending;
       const assign = (landingChatId: string) => {
-        if (this.attempt === pending) this.publish({ ...this.state, landingChatId });
+        if (current()) this.publish({ ...this.state, landingChatId });
       };
-      const enter = async () => {
-        if (this.attempt !== pending || this.state.openingMessage) return;
-        clearTimeout(this.timer);
+      transition(async () => {
+        if (this.transition?.message !== pending) return;
+        clearTimeout(timer);
+        this.transition = undefined;
         this.publish({ ...idle, openingMessage: pending });
-        if (this.attempt !== pending) return;
+        if (!current()) return;
         try {
-          const id = await request.create?.(
-            request.workspaceScope, prompt ? content : undefined, request.modelPreset, prompt ? assign : undefined,
-          );
-          if (this.attempt !== pending) return;
+          const id = await create?.(workspaceScope, message.prompt ? message.content : undefined, modelPreset, message.prompt ? assign : undefined);
+          if (!current()) return;
           if (!id) return this.cancel();
-          request.moveOptions(`websocket:${id}`, options?.modelOptions);
-          this.publish({ ...this.state, pendingFirstTargetChatId: id });
+          moveOptions(`websocket:${id}`, message.options?.modelOptions);
+          if (current()) this.publish({ ...this.state, pendingFirstTargetChatId: id });
         } catch (error) {
-          if (this.attempt !== pending) return;
+          if (!current()) return;
           if (!(error instanceof ChatCreationCancelledError)) reject(error);
           this.cancel();
         }
-      };
-      // A superseded view transition may never call enter. Release only this attempt.
-      this.timer = setTimeout(() => {
-        if (this.attempt !== pending) return;
-        request.finishTransition();
-        if (this.attempt === pending && !this.state.openingMessage) this.cancel();
-      }, 100);
-      request.transition(enter);
+      });
     });
   }
 
   land(chatId: string, send: (message: OpeningMessage<P>) => Submission | null) {
     const pending = this.state.openingMessage;
     if (!pending || this.state.pendingFirstTargetChatId !== chatId) return;
-    this.attempt = null;
-    this.publish({ ...this.state, openingMessage: null, pendingFirstTargetChatId: null });
+    this.publish({ ...idle, landingChatId: this.state.landingChatId });
     const submitted = send(pending);
     if (submitted) consumeDraft(this.store, pending.draftKey, pending.draft);
     if (submitted?.delivery) void submitted.delivery.then(() => pending.finish(true), () => pending.finish(false));
@@ -142,7 +137,12 @@ export type WatchAttachmentDelivery = (
   payload: Message & { images: SendAttachment[]; outgoingDraft?: ComposerDraft },
 ) => void;
 
-// New turns update viewport ownership. Interjections and side channels do not.
+// A retry uses the same turn ownership rule but watchUpload already owns it.
+export function recordNewTurn(chatId: string | null, sent: Submission | null, options: SendOptions | undefined,
+  record: (chatId: string, turnId: string) => void) {
+  if (chatId && sent && !sent.sideChannel && !options?.continueActiveTurn) record(chatId, sent.turnId);
+}
+
 // Uploads are handed off immediately; other sends wait for delivery before clearing.
 export function trackSubmission(
   chatId: string | null,
@@ -153,7 +153,7 @@ export function trackSubmission(
   watch: WatchAttachmentDelivery,
 ) {
   if (!submitted) return false;
-  if (chatId && !submitted.sideChannel && !message.options?.continueActiveTurn) record(chatId, submitted.turnId);
+  recordNewTurn(chatId, submitted, message.options, record);
   if (chatId && submitted.delivery && message.images?.length && "turnId" in submitted) {
     watch(chatId, submitted.turnId, submitted.delivery, { ...message, images: message.images, outgoingDraft });
     return true;

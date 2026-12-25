@@ -46,19 +46,23 @@ export class Pane {
     }
   }
 
+  private show(slot: Inspector | "files") {
+    this.update({ slot, subagentDismissToken: this.state.subagentDismissToken + Number(slot !== "subagent") });
+  }
+
   openFile = (path: string) => {
-    this.update({ slot: "files", subagentDismissToken: this.state.subagentDismissToken + 1 });
+    this.show("files");
     if (this.key) this.files.open(this.key, path);
   };
 
   setInspector(kind: Inspector, open: boolean) {
-    if (!open) {
-      // A dismissal can arrive after a different surface has taken the slot.
-      if (this.state.slot === kind) this.update({ slot: "files" });
-      return;
+    if (open) {
+      this.show(kind);
+      if (this.key) this.files.close(this.key);
+    } else if (this.state.slot === kind) {
+      // Ignore late dismissals once another surface owns the slot.
+      this.update({ slot: "files" });
     }
-    this.update({ slot: kind, subagentDismissToken: this.state.subagentDismissToken + (kind === "context" ? 1 : 0) });
-    if (this.key) this.files.close(this.key);
   }
 
   closeFile(id?: string) {
@@ -92,10 +96,7 @@ export function paneSidebar(
 ) {
   const closing = typeof slot === "object" && slot.key === key;
   const visible = closing ? slot.closing : files;
-  const active = slot === "context" || slot === "subagent" ? undefined : visible.tabs.find(tab => tab.id === visible.activeId);
-  return {
-    active, tabs: visible.tabs, closing, subagentDismissToken,
-    contextOpen: slot === "context",
-    open: !!active || slot === "context" || slot === "subagent",
-  };
+  const inspecting = slot === "context" || slot === "subagent";
+  const active = inspecting ? undefined : visible.tabs.find(tab => tab.id === visible.activeId);
+  return { active, tabs: visible.tabs, closing, subagentDismissToken, contextOpen: slot === "context", open: inspecting || !!active };
 }

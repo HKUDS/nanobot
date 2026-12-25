@@ -1,41 +1,22 @@
-import { useEffect, useId, useRef, useState, type KeyboardEventHandler, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
+import { afterExit } from "./dom-effects";
 
-export function DisclosureContent({
-  open, children, id, className, onKeyDown, onExitComplete,
-}: {
+type ContentProps = Pick<ComponentPropsWithoutRef<"div">, "id" | "className" | "onKeyDown"> & {
   open: boolean;
   children: ReactNode;
-  id?: string;
-  className?: string;
-  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   onExitComplete?: () => void;
-}) {
+};
+
+export function DisclosureContent({ open, children, className, onExitComplete, ...props }: ContentProps) {
   const node = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (open || !onExitComplete) return;
-    const animations = node.current?.getAnimations?.() ?? [];
-    if (!animations.length) {
-      onExitComplete();
-      return;
-    }
-    let cancelled = false;
-    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
-      if (!cancelled) onExitComplete();
-    });
-    return () => { cancelled = true; };
+    if (!open && onExitComplete) return afterExit(onExitComplete, node.current);
   }, [open, onExitComplete]);
   return (
-    <div
-      ref={node}
-      id={id}
-      className="inline-disclosure"
-      data-state={open ? "open" : "closed"}
-      aria-hidden={open ? undefined : true}
-      onKeyDown={onKeyDown}
-      {...(!open ? { inert: "" } : {})}
-    >
+    <div ref={node} {...props} className="inline-disclosure" data-state={open ? "open" : "closed"}
+      {...(!open && { "aria-hidden": true, inert: "" })}>
       <div className="inline-disclosure-clip">
         <div className={cn("inline-disclosure-content", className)}>{children}</div>
       </div>

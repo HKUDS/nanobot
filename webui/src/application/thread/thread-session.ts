@@ -36,6 +36,37 @@ export function hasPendingActivity(messages: UIMessage[], completed: readonly st
   return hasPendingAgentActivity(messages.filter((row) => !row.turnId || !ended.has(row.turnId)));
 }
 
+/** Only an unmerged, mounted answer can take text updates directly. The row
+ * reference is the subscription token: a late frame cannot target a reused id. */
+export class AnswerStream {
+  private active?: { row: UIMessage; render: (row: UIMessage) => void };
+  private nextAppend?: () => void;
+
+  onNextAppend(listener: () => void) {
+    this.nextAppend = listener;
+    return () => { if (this.nextAppend === listener) this.nextAppend = undefined; };
+  }
+
+  observe(row: UIMessage, render: (row: UIMessage) => void) {
+    const active = this.active = { row, render };
+    return () => { if (this.active === active) this.active = undefined; };
+  }
+
+  append(prior: UIMessage, row: UIMessage) {
+    const active = this.active;
+    if (active?.row !== prior || row === prior || row.source !== prior.source
+      || row.streamId !== prior.streamId || row.turnId !== prior.turnId
+      || row.projectionStartSeq !== prior.projectionStartSeq || row.turnPhase !== prior.turnPhase
+      || row.responseInputIds?.length !== prior.responseInputIds?.length
+      || row.responseInputIds?.some((id, i) => id !== prior.responseInputIds?.[i])) return false;
+    active.row = row;
+    this.nextAppend?.();
+    this.nextAppend = undefined;
+    active.render(row);
+    return true;
+  }
+}
+
 /** A single mounted transcript subscriber. The client owns runs and stops, including while detached. */
 export class ThreadSession {
   readonly messagesKey: string | null;
@@ -44,7 +75,8 @@ export class ThreadSession {
   private readonly history?: ThreadHistory;
   private preview?: { saved?: ThreadTranscriptSnapshot; live: LiveThread };
   private live?: LiveThread;
-  private notify?: () => void;
+  readonly answerStream = new AnswerStream();
+  private notify?: (prior?: UIMessage) => void;
 
   constructor(private readonly scope: ThreadScope) {
     const { client, chatId, history } = scope;
@@ -95,7 +127,7 @@ export class ThreadSession {
     }
     return this.preview.live.getSnapshot();
   };
-  private publish = () => { this.notify?.(); };
+  private publish = (prior?: UIMessage) => { this.notify?.(prior); };
 
   restorePending(turnId: string | null) {
     const { chatId, client } = this.scope;
@@ -105,9 +137,17 @@ export class ThreadSession {
   attach(listener: (snapshot: ThreadSnapshot) => void): () => void {
     const { chatId, client, history } = this.scope;
     let published: ThreadSnapshot | undefined;
-    this.notify = () => {
+    this.notify = prior => {
       const next = this.current.getSnapshot();
-      if (next !== published) listener(published = next);
+      if (next === published) return;
+      const tail = next.messages.at(-1);
+      if (prior && tail && published?.messages.at(-1) === prior && published.history === next.history
+        && tail.id === prior.id && this.answerStream.append(prior, tail)) {
+        published = next;
+        if (this.messagesKey) this.scope.cache?.updateLoadedAnswer(this.messagesKey, tail);
+        return;
+      }
+      listener(published = next);
     };
     const unsubscribe: Array<() => void> = [];
     if (chatId) {

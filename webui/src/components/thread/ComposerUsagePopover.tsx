@@ -6,18 +6,14 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { RollingNumber } from "@/components/ui/motion-primitives";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
 import type { ContextSnapshot } from "@/lib/types";
-import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { lazyNamed } from "@/lib/lazy-with-preload";
 import { cn } from "@/lib/utils";
+import { watchComposerSize } from "./useComposerSizing";
 
-const ContextInspector = lazyWithPreload(() =>
-  import("./ContextInspector").then(({ ContextInspector: component }) => ({ default: component })),
-);
+const ContextInspector = lazyNamed(() => import("./ContextInspector"), m => m.ContextInspector);
 
 export async function preloadContextInspector(): Promise<void> {
-  const [mod] = await Promise.all([
-    import("./ContextInspector"),
-    ContextInspector.preload(),
-  ]);
+  const [mod] = await Promise.all([import("./ContextInspector"), ContextInspector.preload()]);
   await mod.preloadContextGraphScene();
 }
 
@@ -35,22 +31,12 @@ export interface ComposerRoundUsage {
 
 export type ComposerUsageControl = (layout: { showLabel: boolean; compactLabel: boolean }) => ReactNode;
 
-const RING_CIRCUMFERENCE = 2 * Math.PI * 6;
+const meterCircle = { cx: 8, cy: 8, r: 6, fill: "none", stroke: "currentColor", strokeWidth: 1.5 };
+const RING_CIRCUMFERENCE = 2 * Math.PI * meterCircle.r;
 
 export function ComposerUsagePopover({
-  context,
-  rounds,
-  snapshots = [],
-  hasHistory = false,
-  forceDrawer = false,
-  onOpenFile,
-  showLabel = false,
-  compactLabel = false,
-  sidebarHost,
-  sessionKey,
-  children,
-  open: controlledOpen,
-  onOpenChange,
+  context, rounds, snapshots = [], hasHistory = false, forceDrawer = false, onOpenFile,
+  showLabel = false, compactLabel = false, sidebarHost, sessionKey, children, open: controlledOpen, onOpenChange,
 }: {
   context: ComposerContextUsage | null;
   rounds: readonly ComposerRoundUsage[];
@@ -79,61 +65,31 @@ export function ComposerUsagePopover({
   }, [onOpenChange]);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
+  const panel = { id: panelId, "data-testid": "context-sidebar" };
+  const title = t("thread.composer.context.panelTitle");
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const measure = () => setNarrow((sidebarHost?.clientWidth ?? window.innerWidth) < 780);
-    measure();
-    const observer = new ResizeObserver(measure);
-    if (sidebarHost) observer.observe(sidebarHost);
-    window.addEventListener("resize", measure);
-    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+    return watchComposerSize(measure, sidebarHost);
   }, [sidebarHost]);
   const close = () => { setOpen(false); requestAnimationFrame(() => triggerRef.current?.focus()); };
-  const hasRounds = rounds.some((round) => Number.isFinite(round.inputTokens) && round.inputTokens > 0);
-  const hasContext = !!context
-    && Number.isFinite(context.contextTokens)
-    && context.contextTokens >= 0
-    && Number.isFinite(context.contextWindowTokens)
-    && (context.contextWindowTokens ?? 0) > 0;
-  const available = open || hasContext || hasRounds || snapshots.length > 0 || hasHistory;
-
-  const contextPercentage = hasContext
-    ? Math.min(
-        100,
-        Math.round(context!.contextTokens / context!.contextWindowTokens! * 100),
-      )
-    : null;
-  const meterPercentage = contextPercentage ?? 0;
-  const status = meterPercentage >= 90
-    ? "critical"
-    : meterPercentage >= 75
-      ? "caution"
-      : "normal";
-  const contextEstimated = Boolean(context?.estimated);
-  const detailsLabel = t("thread.composer.context.detailsLabel", {
-    defaultValue: "Open context usage",
-  });
-  const contextDescription = contextPercentage === null
-    ? detailsLabel
-    : t("thread.composer.context.tooltip", {
-        defaultValue: "Context {{percent}}%",
-        percent: `${contextEstimated ? "≈" : ""}${contextPercentage}`,
-      });
-  const triggerLabel = contextPercentage === null
-    ? detailsLabel
-    : `${contextDescription}. ${detailsLabel}`;
-  const ringLength = RING_CIRCUMFERENCE * meterPercentage / 100;
+  const { contextTokens: tokens = -1, contextWindowTokens: windowTokens = 0, estimated } = context ?? {};
+  const contextPercentage = Number.isFinite(tokens) && tokens >= 0 && Number.isFinite(windowTokens) && windowTokens > 0
+    ? Math.min(100, Math.round(tokens / windowTokens * 100)) : null;
+  const available = open || contextPercentage !== null || snapshots.length > 0 || hasHistory
+    || rounds.some(({ inputTokens }) => Number.isFinite(inputTokens) && inputTokens > 0);
+  const percent = `${estimated ? "≈" : ""}${contextPercentage}`;
+  const detailsLabel = t("thread.composer.context.detailsLabel", { defaultValue: "Open context usage" });
+  const contextDescription = contextPercentage === null ? detailsLabel
+    : t("thread.composer.context.tooltip", { defaultValue: "Context {{percent}}%", percent });
+  const triggerLabel = contextPercentage === null ? detailsLabel : `${contextDescription}. ${detailsLabel}`;
   const renderControl = useCallback<ComposerUsageControl>(({ showLabel, compactLabel }) => {
     const showTextLabel = showLabel && (!compactLabel || contextPercentage !== null);
+    const meter = contextPercentage ?? 0;
+    const color = meter >= 90 ? "text-destructive" : meter >= 75 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground";
     const trigger = (
-      <button
-        type="button"
-        ref={triggerRef}
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        data-testid="composer-context-usage"
-        aria-label={triggerLabel}
+      <button ref={triggerRef} type="button" data-testid="composer-context-usage" onClick={() => setOpen(!open)}
+        aria-expanded={open} aria-controls={open ? panelId : undefined} aria-label={triggerLabel}
         className={cn(
           "touch-target inline-flex size-5 shrink-0 items-center justify-center rounded-full",
           "text-muted-foreground transition-colors hover:text-foreground",
@@ -141,54 +97,20 @@ export function ComposerUsagePopover({
           showTextLabel && "w-auto gap-1.5 px-2 text-xs",
         )}
       >
-        <svg
-          viewBox="0 0 16 16"
-          aria-hidden="true"
-          className={cn(
-            "size-[15px] shrink-0 -rotate-90 transition-colors duration-300 motion-reduce:transition-none",
-            status === "critical" && "text-destructive",
-            status === "caution" && "text-amber-600 dark:text-amber-400",
-            status === "normal" && "text-muted-foreground",
+        <svg viewBox="0 0 16 16" aria-hidden="true"
+          className={cn("size-[15px] shrink-0 -rotate-90 transition-colors duration-300 motion-reduce:transition-none", color)}>
+          <circle {...meterCircle} className="opacity-25" />
+          {contextPercentage !== null && (
+            <circle {...meterCircle} data-testid="composer-context-meter" strokeLinecap="round"
+              strokeDasharray={RING_CIRCUMFERENCE} strokeDashoffset={RING_CIRCUMFERENCE - RING_CIRCUMFERENCE * meter / 100}
+              className="transition-[stroke-dashoffset,stroke] duration-300 ease-out motion-reduce:transition-none" />
           )}
-        >
-          <circle
-            cx="8"
-            cy="8"
-            r="6"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            className="opacity-25"
-          />
-          {contextPercentage !== null ? (
-            <circle
-              cx="8"
-              cy="8"
-              r="6"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeDasharray={RING_CIRCUMFERENCE}
-              strokeDashoffset={RING_CIRCUMFERENCE - ringLength}
-              className="transition-[stroke-dashoffset,stroke] duration-300 ease-out motion-reduce:transition-none"
-              data-testid="composer-context-meter"
-            />
-          ) : null}
         </svg>
         {showTextLabel ? (
           <span aria-hidden className="whitespace-nowrap tabular-nums">
-            {compactLabel && contextPercentage !== null ? (
-              <RollingNumber
-                value={`${contextEstimated ? "≈" : ""}${contextPercentage}%`}
-                numericValue={contextPercentage}
-              />
-            ) : contextPercentage !== null ? (
-              <RollingNumber
-                value={contextDescription}
-                numericValue={contextPercentage}
-              />
-            ) : contextDescription}
+            {contextPercentage === null ? contextDescription : (
+              <RollingNumber value={compactLabel ? `${percent}%` : contextDescription} numericValue={contextPercentage} />
+            )}
           </span>
         ) : null}
       </button>
@@ -200,7 +122,7 @@ export function ComposerUsagePopover({
         <TooltipContent side="top" className="text-xs">{contextDescription}</TooltipContent>
       </Tooltip>
     </TooltipProvider>;
-  }, [contextDescription, contextEstimated, contextPercentage, open, panelId, ringLength, setOpen, status, triggerLabel]);
+  }, [contextDescription, contextPercentage, open, panelId, percent, setOpen, triggerLabel]);
 
   const useDrawer = forceDrawer || narrow;
   const inspector = inspectorMounted ? (
@@ -216,8 +138,7 @@ export function ComposerUsagePopover({
   return <>
     {children ? children(available ? renderControl : undefined) : available && renderControl({ showLabel, compactLabel })}
     {available && (useDrawer ? <Dialog open={open} onOpenChange={setOpen} modal={!sidebarHost}>
-      <DialogContent portalContainer={sidebarHost} placement="bottom" id={panelId} aria-describedby={undefined}
-        data-testid="context-sidebar"
+      <DialogContent {...panel} portalContainer={sidebarHost} placement="bottom" aria-describedby={undefined}
         overlayClassName={cn("context-drawer-backdrop", sidebarHost && "absolute bg-black/25 backdrop-blur-[8px] sm:bg-transparent sm:backdrop-blur-none")}
         className={cn(
           "context-drawer-panel flex h-[85%] min-h-0 max-w-none flex-col gap-2 p-4 pt-5",
@@ -230,11 +151,11 @@ export function ComposerUsagePopover({
           if (event.target instanceof Node && triggerRef.current?.contains(event.target)) event.preventDefault();
           else interactedOutside.current = true;
         }}>
-        <DialogTitle className="sr-only">{t("thread.composer.context.panelTitle")}</DialogTitle>
+        <DialogTitle className="sr-only">{title}</DialogTitle>
         {inspector}
       </DialogContent>
-    </Dialog> : createPortal(<SidebarPanel open={open} width={420} floating={!sidebarHost} id={panelId}
-      aria-label={t("thread.composer.context.panelTitle")} data-testid="context-sidebar" onKeyDown={onPanelKeyDown}>
+    </Dialog> : createPortal(<SidebarPanel {...panel} open={open} width={420} floating={!sidebarHost}
+      aria-label={title} onKeyDown={onPanelKeyDown}>
       {inspector}
     </SidebarPanel>, sidebarHost ?? document.body))}
   </>;

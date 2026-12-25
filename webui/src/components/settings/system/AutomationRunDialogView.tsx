@@ -14,16 +14,17 @@ export type AutomationRunResult = {
   response: string | null;
 };
 
-export function AutomationRunDialogView({ job, run, locale, open, result, onRetry, onOpenChange, onCloseAutoFocus }: {
+export type AutomationRunProps = {
   job: SessionAutomationJob;
   run: AutomationRunRecord;
   locale: string;
   open: boolean;
-  result: AutomationRunResult;
-  onRetry: () => void;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus: (event: Event) => void;
-}) {
+};
+
+export function AutomationRunDialogView({ job, run, locale, open, result, onRetry, onOpenChange, onCloseAutoFocus }:
+  AutomationRunProps & { result: AutomationRunResult; onRetry: () => void }) {
   const { t } = useTranslation();
   const failed = run.status === "error";
   const status = run.status === "ok"

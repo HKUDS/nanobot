@@ -66,13 +66,10 @@ export class LiveThread {
   private readonly decorated = new WeakMap<UIMessage, UIMessage>();
   private snapshot?: ThreadSnapshot;
 
-  constructor(readonly transcript: ThreadTranscript, clock: StreamClock, publish: () => void) {
+  constructor(readonly transcript: ThreadTranscript, clock: StreamClock, publish: (prior?: UIMessage) => void) {
     this.delivery = new TurnDelivery(transcript);
     this.execSourceMessages = transcript.messages;
-    this.batch = new StreamBatch(clock, () => {
-      this.batch.flush(transcript, true);
-      publish();
-    });
+    this.batch = new StreamBatch(clock, () => publish(this.batch.flush(transcript, true)));
   }
 
   getSnapshot(): ThreadSnapshot {

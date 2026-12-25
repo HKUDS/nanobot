@@ -1,13 +1,13 @@
 import { useId, useRef, type ReactNode } from "react";
 import { m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { AlertCircle, ArrowLeft, Check, ChevronDown } from "@/icons";
+import { ArrowLeft, Check, ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Disclosure, DisclosureContent } from "@/components/ui/disclosure";
-import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { CheckMotion, RemoteAlert } from "./RemoteFeedback";
 import {
   AnimatedPresencePanel,
   BlurMorph,
@@ -54,6 +54,10 @@ export interface QuickPairSetupState {
   returned: boolean;
 }
 
+export function pairPending(status: ConnectionStatus, { busy, error }: Pick<QuickPairSetupState, "busy" | "error">) {
+  return busy || (status !== "open" && !error);
+}
+
 interface QuickPairSetupViewProps {
   state: QuickPairSetupState;
   routeSettings: ReactNode;
@@ -74,14 +78,13 @@ export function QuickPairSetupView({
   onPanelChange, onBack, onCancel, onSSH,
 }: QuickPairSetupViewProps) {
   const { t } = useTranslation();
-  const allowed = useMotionAllowed();
   const { request, preview, code, saved, busy, busyVisible, error, status, copied, expired, manual, panel, returned } = state;
   const manualInput = useRef<HTMLTextAreaElement>(null);
   const focusManual = useRef(false);
   const codeId = useId();
   const panelId = useId();
   const waitingForLocal = status !== "open";
-  const pending = busy || (waitingForLocal && !error);
+  const pending = pairPending(status, state);
   const invalidReturn = ["pair_invalid", "pair_expired", "pair_used"].some((code) => error === `remote.errors.${code}`);
   const requestUnavailable = error === "remote.errors.pair_expired" || error === "remote.errors.pair_used";
   const restartAvailable = !saved && (expired || requestUnavailable || (!!error && !request?.command && !preview && (!returned || invalidReturn)));
@@ -92,12 +95,16 @@ export function QuickPairSetupView({
   const description = visiblePreview || reviewingReturn ? "remote.pair.confirmLinkDescription" : restartAvailable ? "remote.pair.introHint"
     : manual ? "remote.pair.codeHint" : copied ? "remote.pair.afterCopyHint" : "remote.pair.introHint";
   const showCopied = copied && !manual && !visiblePreview && !restartAvailable;
-  const showIllustration = !visiblePreview && !manual && !reviewingReturn && !restartAvailable;
+  const review = manual || reviewingReturn;
+  const showIllustration = !visiblePreview && !review && !restartAvailable;
+  const submit = restartAvailable ? onStart : visiblePreview ? onConnect : review ? onReview : onCopyCommand;
+  const ready = restartAvailable || (request && (visiblePreview || (review ? code.trim() : request.command)));
   const showBusy = pending && busyVisible;
   const actionLabel = restartAvailable ? "remote.pair.restart" : reviewingReturn ? error ? "remote.retry" : "remote.pair.review" : visiblePreview ? saved ? "remote.retry" : visiblePreview.existing_connection ? "remote.sameInstance.saveAndOpen" : "remote.connect"
     : manual ? "remote.pair.review" : copied ? "remote.pair.copyAgain" : "remote.pair.copy";
   const busyLabel = waitingForLocal ? "remote.pair.waitingForLocal" : visiblePreview ? "remote.connecting" : !restartAvailable && (manual || returned)
     ? "remote.pair.checkingLink" : "remote.pair.preparing";
+  const label = showBusy ? busyLabel : actionLabel;
 
   return <div className="remote-pair flex min-h-0 flex-col">
     <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
@@ -107,20 +114,9 @@ export function QuickPairSetupView({
         <div aria-live="polite" aria-atomic="true" className="space-y-1.5">
           <DialogTitle className={showIllustration ? "flex min-h-5 items-center justify-center gap-2 text-xl leading-snug tracking-normal" : "flex min-h-5 items-center gap-2"}>
             <BlurMorph contentKey={`${title}:${showCopied}`} className="gap-2">
-              {showCopied ? (
-                allowed ? (
-                  <m.span
-                    initial={{ scale: 0.5, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={MOTION_SPRINGS.bouncy}
-                    className="inline-flex shrink-0 text-emerald-600 dark:text-emerald-400"
-                  >
-                    <Check aria-hidden="true" className="h-5 w-5 shrink-0" />
-                  </m.span>
-                ) : (
-                  <Check aria-hidden="true" className="h-5 w-5 shrink-0" />
-                )
-              ) : null}
+              {showCopied && <CheckMotion scale={0.5} className="inline-flex shrink-0 text-emerald-600 dark:text-emerald-400">
+                <Check aria-hidden="true" className="h-5 w-5 shrink-0" />
+              </CheckMotion>}
               <span className="min-w-0 [overflow-wrap:anywhere]">{t(title)}</span>
             </BlurMorph>
           </DialogTitle>
@@ -172,20 +168,17 @@ export function QuickPairSetupView({
         {expired && !saved ? <p role="status" className="mt-4 text-xs leading-5 text-muted-foreground">{t("remote.pair.expired")}</p> : null}
       </AnimatedPresencePanel>
       <AnimatedPresencePanel open={Boolean(error)}>
-        {error ? <p role="alert" className="remote-alert mt-4 items-start gap-2 text-[13px] leading-5 text-foreground"><AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><span>{t(error, { defaultValue: t("remote.errors.unknown") })}</span></p> : null}
+        {error ? <RemoteAlert spaced message={t(error, { defaultValue: t("remote.errors.unknown") })} /> : null}
       </AnimatedPresencePanel>
     </div>
     <div className={visiblePreview ? "remote-dialog-actions shrink-0 pt-5" : "flex shrink-0 flex-col gap-2 pt-5"}>
       {visiblePreview && (!saved ? <Button className="remote-action" variant="ghost" disabled={busy} onClick={onBack}><ArrowLeft className="mr-1 h-4 w-4" />{t("remote.back")}</Button>
           : <Button className="remote-action" variant="ghost" onClick={onCancel}>{t("common.cancel")}</Button>
       )}
-      <Button variant={showCopied ? "outline" : "default"} className={showCopied ? "remote-action bg-transparent" : "remote-action"} aria-label={t(showBusy ? busyLabel : actionLabel)} aria-busy={pending} disabled={busy || waitingForLocal || (!restartAvailable && (!request || (!visiblePreview && (manual || reviewingReturn ? !code.trim() : !request.command))))} onClick={() => { if (restartAvailable) onStart(); else if (visiblePreview) onConnect(); else if (manual || reviewingReturn) onReview(); else onCopyCommand(); }}>
-        {showBusy ? <LoadingRing className="mr-2 h-4 w-4 shrink-0" /> : !restartAvailable && !visiblePreview && !manual && !reviewingReturn ? <MorphCopyIcon copied={showCopied} className="mr-2 h-4 w-4 shrink-0" /> : null}
-        <span role="status" className="min-w-0">
-          <BlurMorph contentKey={showBusy ? busyLabel : actionLabel}>
-            {t(showBusy ? busyLabel : actionLabel)}
-          </BlurMorph>
-        </span>
+      <Button variant={showCopied ? "outline" : "default"} className={showCopied ? "remote-action bg-transparent" : "remote-action"}
+        aria-label={t(label)} aria-busy={pending} disabled={busy || waitingForLocal || !ready} onClick={() => submit()}>
+        {showBusy ? <LoadingRing className="mr-2 h-4 w-4 shrink-0" /> : showIllustration && <MorphCopyIcon copied={showCopied} className="mr-2 h-4 w-4 shrink-0" />}
+        <span role="status" className="min-w-0"><BlurMorph contentKey={label}>{t(label)}</BlurMorph></span>
       </Button>
       {!visiblePreview && <div className="remote-pair-alternatives -mx-3 gap-1">
         {!restartAvailable && request?.command ? manual ? <Button className="remote-action" variant="ghost" size="sm" disabled={busy} onClick={() => onManualChange(false)}>{t("remote.back")}</Button>
@@ -207,21 +200,14 @@ export function QuickPairSetupView({
 }
 
 function RemoteConnectionIllustration({ active = false }: { active?: boolean }) {
-  const allowed = useMotionAllowed();
-  const animateCable = active && allowed;
+  const animateCable = useMotionAllowed() && active;
+  const pulse = { duration: 1.75, repeat: Infinity, ease: "easeInOut" } as const;
+  const cable = { d: "M78 51 C111 65 114 28 146 36", strokeWidth: "2.5" };
   return <svg viewBox="0 0 208 88" width="184" height="78" aria-hidden="true" focusable="false" className="mx-auto mb-4 shrink-0 text-foreground/70" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M78 51 C111 65 114 28 146 36" className="text-muted-foreground/50" strokeWidth="2.5" />
-    {animateCable ? (
-      <m.path
-        d="M78 51 C111 65 114 28 146 36"
-        className="text-emerald-500/85 dark:text-emerald-400/85"
-        strokeWidth="2.5"
-        strokeDasharray="12 72"
-        initial={{ strokeDashoffset: 84, opacity: 0 }}
-        animate={{ strokeDashoffset: [84, 0], opacity: [0, 1, 1, 0] }}
-        transition={{ duration: 1.75, repeat: Infinity, ease: "easeInOut" }}
-      />
-    ) : null}
+    <path {...cable} className="text-muted-foreground/50" />
+    {animateCable && <m.path {...cable} className="text-emerald-500/85 dark:text-emerald-400/85" strokeDasharray="12 72"
+      initial={{ strokeDashoffset: 84, opacity: 0 }} animate={{ strokeDashoffset: [84, 0], opacity: [0, 1, 1, 0] }}
+      transition={pulse} />}
     <rect x="10" y="25" width="68" height="43" rx="3" />
     <path d="M4 68 H84 V70 A5 5 0 0 1 79 75 H9 A5 5 0 0 1 4 70 Z" />
     <g className="text-muted-foreground">
@@ -231,30 +217,9 @@ function RemoteConnectionIllustration({ active = false }: { active?: boolean }) 
     <rect x="146" y="10" width="50" height="70" rx="3" />
     <image href="/brand/nanobot_mark.svg" x="155" y="17" width="32" height="32" />
     <path d="M146 53 H196 M146 66 H196 M152 60 H177 M152 73 H177 M152 80 V83 H158 V80 M184 80 V83 H190 V80" />
-    {animateCable ? (
-      <>
-        <m.circle
-          cx="188"
-          cy="60"
-          r="1.8"
-          className="text-emerald-500 dark:text-emerald-400"
-          animate={{ opacity: [0.4, 1, 0.4] }}
-          transition={{ duration: 1.75, repeat: Infinity, ease: "easeInOut" }}
-        />
-        <m.circle
-          cx="188"
-          cy="73"
-          r="1.8"
-          className="text-emerald-500 dark:text-emerald-400"
-          animate={{ opacity: [0.4, 1, 0.4] }}
-          transition={{ duration: 1.75, delay: 0.35, repeat: Infinity, ease: "easeInOut" }}
-        />
-      </>
-    ) : (
-      <>
-        <circle cx="188" cy="60" r="1.8" />
-        <circle cx="188" cy="73" r="1.8" />
-      </>
-    )}
+    {[60, 73].map((cy, index) => animateCable
+      ? <m.circle key={cy} cx="188" cy={cy} r="1.8" className="text-emerald-500 dark:text-emerald-400"
+          animate={{ opacity: [0.4, 1, 0.4] }} transition={index ? { ...pulse, delay: 0.35 } : pulse} />
+      : <circle key={cy} cx="188" cy={cy} r="1.8" />)}
   </svg>;
 }

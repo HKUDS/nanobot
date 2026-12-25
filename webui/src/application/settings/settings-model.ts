@@ -38,12 +38,10 @@ export function createSettingsModel(initial: SettingsPayload | null, ports: Sett
   }
 
   function apply(payload: SettingsPayload, reset?: ResetDrafts) {
-    if (earlyRestart) {
-      payload = { ...payload, ...earlyRestart };
-      earlyRestart = null;
-    }
-    update({ settings: payload, loading: false, loadError: null });
-    ports.onSettings(payload, reset);
+    const settings = earlyRestart ? { ...payload, ...earlyRestart } : payload;
+    earlyRestart = null;
+    update({ settings, loading: false, loadError: null });
+    ports.onSettings(settings, reset);
   }
 
   function applyRestartState(payload: Partial<RestartState>) {
@@ -51,22 +49,10 @@ export function createSettingsModel(initial: SettingsPayload | null, ports: Sett
     if (requires_restart === undefined || !restart_required_sections || !restart_required_reasons) return;
     const restart = { requires_restart, restart_required_sections, restart_required_reasons };
     const { settings } = state;
-    if (!settings) {
-      earlyRestart = restart;
-      return;
-    }
-    if (settings.requires_restart === requires_restart &&
-      sameList(settings.restart_required_sections, restart_required_sections) &&
-      sameList(settings.restart_required_reasons, restart_required_reasons)) return;
-    apply({ ...settings, ...restart });
-  }
-
-  function receiveShellSnapshot(next: SettingsPayload | null) {
-    const restarted = shell?.requires_restart && !next?.requires_restart;
-    shell = next;
-    if (!next) return;
-    if (!state.settings) apply(next, { agent: true, capabilities: true });
-    else if (restarted && state.settings.requires_restart) apply(next, keepDrafts);
+    if (!settings) earlyRestart = restart;
+    else if (settings.requires_restart !== requires_restart ||
+      !sameList(settings.restart_required_sections, restart_required_sections) ||
+      !sameList(settings.restart_required_reasons, restart_required_reasons)) apply({ ...settings, ...restart });
   }
 
   async function refresh(restartEngine?: () => Promise<string>) {
@@ -101,7 +87,11 @@ export function createSettingsModel(initial: SettingsPayload | null, ports: Sett
 
   return {
     getSettings: () => state.settings,
-    receiveShellSnapshot,
+    receiveShellSnapshot(next: SettingsPayload | null) {
+      const restarted = shell?.requires_restart && state.settings?.requires_restart && !next?.requires_restart;
+      shell = next;
+      if (next && (!state.settings || restarted)) apply(next, state.settings ? keepDrafts : { agent: true, capabilities: true });
+    },
     applyRestartState,
     // A catalog read can finish after a save has already supplied newer restart reasons.
     captureCatalogRestart() {

@@ -1,151 +1,37 @@
-import {
-  Component,
-  Suspense,
-  lazy,
-  memo,
-  useEffect,
-  type ReactNode,
-} from "react";
+import { lazy, memo, useEffect, type ComponentProps } from "react";
 
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { useStreamingBuffer } from "@/hooks/useStreamingBuffer";
 import { cn } from "@/lib/utils";
-
-interface MarkdownTextProps {
-  children: string;
-  className?: string;
-  streaming?: boolean;
-  preserveStreamingLayout?: boolean;
-  onOpenFilePreview?: (path: string) => void;
-  documentPath?: string;
-}
+import { MarkdownRenderBoundary } from "./MarkdownRenderBoundary";
 
 const loadMarkdownRenderer = () => import("@/components/MarkdownTextRenderer");
-const LazyMarkdownRenderer = lazy(loadMarkdownRenderer);
-
-const MemoizedMarkdownRenderer = memo(function MemoizedMarkdownRenderer({
-  source,
-  className,
-  highlightCode,
-  streaming,
-  preserveStreamingLayout,
-  streamingBlur,
-  onOpenFilePreview,
-  documentPath,
-}: {
-  source: string;
-  className?: string;
-  highlightCode: boolean;
-  streaming: boolean;
-  preserveStreamingLayout: boolean;
-  streamingBlur?: boolean;
-  onOpenFilePreview?: (path: string) => void;
-  documentPath?: string;
-}) {
-  return (
-    <LazyMarkdownRenderer
-      className={className}
-      highlightCode={highlightCode}
-      streaming={streaming}
-      preserveStreamingLayout={preserveStreamingLayout}
-      streamingBlur={streamingBlur}
-      onOpenFilePreview={onOpenFilePreview}
-      documentPath={documentPath}
-    >
-      {source}
-    </LazyMarkdownRenderer>
-  );
-});
-
-class MarkdownRendererBoundary extends Component<
-  { children: ReactNode; fallback: ReactNode; resetKey: string },
-  { failed: boolean }
-> {
-  state = { failed: false };
-
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-
-  componentDidUpdate(previous: Readonly<{ resetKey: string }>) {
-    if (this.state.failed && previous.resetKey !== this.props.resetKey) {
-      this.setState({ failed: false });
-    }
-  }
-
-  render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}
+const MemoizedMarkdownRenderer = memo(lazy(loadMarkdownRenderer));
+type MarkdownTextProps = Omit<ComponentProps<typeof MemoizedMarkdownRenderer>, "highlightCode" | "streamingBlur">;
 
 export function preloadMarkdownText(): Promise<void> {
   return loadMarkdownRenderer().then(() => undefined);
 }
 
-export function MarkdownText({
-  children,
-  className,
-  streaming = false,
-  preserveStreamingLayout = false,
-  onOpenFilePreview,
-  documentPath,
-}: MarkdownTextProps) {
+export function MarkdownText({ children, streaming = false, preserveStreamingLayout = false, ...props }: MarkdownTextProps) {
   const { streamingTextMode } = useLocalPreferences();
-
-  const buffer = useStreamingBuffer(children, streaming, {
-    unit: streamingTextMode,
-    enabled: true,
-  });
-
-  const renderedSource = buffer.text;
-  const effectiveStreaming = buffer.active;
-  const renderPhase = effectiveStreaming ? "streaming" : "complete";
-  const highlightCode = !effectiveStreaming;
-
+  const { text, active } = useStreamingBuffer(children, streaming, { unit: streamingTextMode, enabled: true });
   useEffect(() => {
     if (streaming) void preloadMarkdownText();
   }, [streaming]);
 
-  const plainFallback = (
-    <div
-      data-theme-ink
-      className={cn(
-        "whitespace-pre-wrap break-words text-reading text-foreground/92",
-        effectiveStreaming && "streaming-text-fallback",
-        className,
-      )}
-    >
-      {renderedSource}
-    </div>
+  const fallback = (pending: boolean) => (
+    <div data-theme-ink className={cn(
+      "whitespace-pre-wrap break-words text-reading text-foreground/92",
+      pending && "opacity-0",
+      active && "streaming-text-fallback",
+      props.className,
+    )}>{text}</div>
   );
-
-  const suspenseFallback = effectiveStreaming ? (
-    <div
-      data-theme-ink
-      className={cn(
-        "whitespace-pre-wrap break-words text-reading text-foreground/92 opacity-0",
-        "streaming-text-fallback",
-        className,
-      )}
-    >
-      {renderedSource}
-    </div>
-  ) : plainFallback;
-
   return (
-    <MarkdownRendererBoundary resetKey={renderPhase} fallback={plainFallback}>
-      <Suspense fallback={suspenseFallback}>
-        <MemoizedMarkdownRenderer
-          source={renderedSource}
-          className={className}
-          highlightCode={highlightCode}
-          streaming={effectiveStreaming}
-          preserveStreamingLayout={preserveStreamingLayout}
-          streamingBlur
-          onOpenFilePreview={onOpenFilePreview}
-          documentPath={documentPath}
-        />
-      </Suspense>
-    </MarkdownRendererBoundary>
+    <MarkdownRenderBoundary resetKey={active} fallback={fallback(false)} pending={active ? fallback(true) : undefined}>
+      <MemoizedMarkdownRenderer {...props} streaming={active} preserveStreamingLayout={preserveStreamingLayout}
+        highlightCode={!active} streamingBlur>{text}</MemoizedMarkdownRenderer>
+    </MarkdownRenderBoundary>
   );
 }

@@ -1,4 +1,4 @@
-import type { CodexFastMode } from "../../../../packages/client-core/sessions";
+import type { CodexFastMode, SessionModelOptions } from "../../../../packages/client-core/sessions";
 
 export interface ModelOptionsCapability {
   reasoning_effort: { default: string | null; values: string[] };
@@ -12,8 +12,7 @@ export interface ModelAPIConfig {
   preferred_api?: ModelRequestAPI | null;
 }
 
-export type ProviderRequestAPI =
-  "chat_completions" | "responses" | "anthropic_messages" | "bedrock_converse" | "transcription";
+export type ProviderRequestAPI = ModelRequestAPI | "bedrock_converse" | "transcription";
 
 export interface AutomaticModelAPIPayload {
   provider: string;
@@ -36,16 +35,15 @@ interface ProviderModelInfo {
   api?: ModelAPIConfig | null;
 }
 
-export interface ProviderModelsPayload {
+interface ProviderResult<Success extends string> {
   provider: string;
+  status: Success | "unsupported" | "not_configured" | "auth_error" | "missing_api_base" | "error";
+  model_count: number;
+  message?: string | null;
+}
+
+export interface ProviderModelsPayload extends ProviderResult<"available"> {
   label: string;
-  status:
-    | "available"
-    | "unsupported"
-    | "not_configured"
-    | "auth_error"
-    | "missing_api_base"
-    | "error";
   catalog_kind:
     | "builtin"
     | "hybrid"
@@ -57,35 +55,26 @@ export interface ProviderModelsPayload {
   source?: "remote" | "cache" | "stale" | "fallback";
   error_kind?: "auth_required" | "unavailable" | null;
   models: ProviderModelInfo[];
-  model_count: number;
-  message?: string | null;
   fetched_at?: number;
 }
 
-export interface ProviderConnectionTestRequest {
+interface ProviderConnection {
   api?: ModelAPIConfig | null;
   extraHeaders?: string;
   extraQuery?: string;
-  provider: string;
   apiKey?: string;
   apiBase?: string;
   use_proxy?: boolean;
 }
 
-export interface ProviderConnectionTestPayload {
+export interface ProviderConnectionTestRequest extends ProviderConnection {
+  provider: string;
+}
+
+export interface ProviderConnectionTestPayload extends ProviderResult<"ok"> {
   verification?: "verified" | "reachable" | "unauthorized" | "forbidden" | "rateLimited" | "unsupported"
     | "invalid" | "reenter" | "networkError" | "timeout" | "failed" | null;
-  provider: string;
-  status:
-    | "ok"
-    | "auth_error"
-    | "not_configured"
-    | "missing_api_base"
-    | "unsupported"
-    | "error";
   ok: boolean;
-  model_count: number;
-  message?: string | null;
 }
 
 export interface ProviderOAuthAuthorizationRequired {
@@ -98,23 +87,17 @@ export interface ProviderOAuthAuthorizationRequired {
   user_code?: string;
 }
 
-export interface ProviderOAuthPending {
+export interface ProviderOAuthPending extends Pick<ProviderOAuthAuthorizationRequired, "provider" | "flow_id"> {
   status: "pending";
-  provider: string;
-  flow_id: string;
 }
 
-export interface ModelGenerationSettings {
+export interface ModelGenerationSettings extends Pick<ProviderConfiguration, "api" | "extraHeaders" | "extraQuery" | "extraBody"> {
   maxTokens?: number | "auto";
   contextWindowTokens?: number;
   temperature?: number;
-  reasoningEffort?: string | null;
-  codexFastMode?: CodexFastMode | null;
+  reasoningEffort?: SessionModelOptions["reasoning_effort"];
+  codexFastMode?: SessionModelOptions["codex_fast_mode"];
   supportsImages?: boolean;
-  api?: ModelAPIConfig | null;
-  extraHeaders?: string;
-  extraQuery?: string;
-  extraBody?: string;
 }
 
 export interface ModelConfigurationCreate extends ModelGenerationSettings {
@@ -123,36 +106,24 @@ export interface ModelConfigurationCreate extends ModelGenerationSettings {
   model: string;
 }
 
-export interface ModelConfigurationUpdate extends ModelGenerationSettings {
+export interface ModelConfigurationUpdate extends Partial<ModelConfigurationCreate> {
   name: string;
   newName?: string;
-  provider?: string;
-  model?: string;
 }
 
-export interface ProviderSettingsUpdate {
+interface ProviderConfiguration extends ProviderConnection {
+  extraBody?: string;
+  thinkingStyle?: string;
+}
+
+export interface ProviderSettingsUpdate extends ProviderConfiguration {
   provider: string;
   displayName?: string;
-  apiKey?: string;
-  apiBase?: string;
-  api?: ModelAPIConfig | null;
-  use_proxy?: boolean;
-  extraHeaders?: string;
-  extraBody?: string;
-  extraQuery?: string;
-  thinkingStyle?: string;
   region?: string;
   profile?: string;
 }
 
-export interface ProviderCreationUpdate {
+export interface ProviderCreationUpdate extends ProviderConfiguration {
   name: string;
-  apiKey?: string;
   apiBase: string;
-  api?: ModelAPIConfig | null;
-  use_proxy?: boolean;
-  extraHeaders?: string;
-  extraBody?: string;
-  extraQuery?: string;
-  thinkingStyle?: string;
 }

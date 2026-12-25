@@ -5,7 +5,7 @@ import type { UIMessage } from "./types";
 export type LoadedThreadMessages = readonly UIMessage[][];
 
 export class ThreadMessageCache extends MemoryLruCache<ThreadTranscriptSnapshot> {
-  private loaded = new Map<string, LoadedThreadMessages>();
+  private loaded = new Map<string, { groups: LoadedThreadMessages; answer?: UIMessage }>();
   private listeners = new Set<() => void>();
   private revision = 0;
   private updating = false;
@@ -27,13 +27,28 @@ export class ThreadMessageCache extends MemoryLruCache<ThreadTranscriptSnapshot>
 
   readLoadedMessages(key: string): LoadedThreadMessages {
     const mounted = this.loaded.get(key);
-    if (mounted) return mounted;
+    if (mounted) {
+      const { answer, groups } = mounted;
+      if (!answer) return groups;
+      const [rows, ...windows] = groups;
+      mounted.groups = [[...rows.slice(0, -1), answer], ...windows];
+      mounted.answer = undefined;
+      return mounted.groups;
+    }
     const saved = this.peek(key);
     return saved ? [saved.projection.messages] : [];
   }
 
   setLoadedMessages(key: string, messages: LoadedThreadMessages): void {
-    this.loaded.set(key, messages);
+    this.loaded.set(key, { groups: messages });
+    this.changed();
+  }
+
+  // Materialize a new search window only when search actually reads it.
+  updateLoadedAnswer(key: string, answer: UIMessage) {
+    const mounted = this.loaded.get(key);
+    if (mounted?.groups[0]?.at(-1)?.id !== answer.id) return;
+    mounted.answer = answer;
     this.changed();
   }
 

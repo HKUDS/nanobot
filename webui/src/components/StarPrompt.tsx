@@ -26,36 +26,35 @@ export function StarPrompt({ ready }: { ready: boolean }) {
   const beginDismiss = useToastAttempt(client);
   const { t } = useTranslation();
   const [error, setError] = useState(false);
-  const attempted = useRef(false);
-  const interacted = useRef(false);
+  const claim = useRef<"idle" | "claimed" | "interrupted">("idle");
   const previousFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    const cancel = () => { interacted.current = true; };
-    const events = ["pointerdown", "keydown", "input", "wheel"] as const;
-    for (const event of events) document.addEventListener(event, cancel, { capture: true, passive: true });
-    return () => {
-      for (const event of events) document.removeEventListener(event, cancel, true);
-    };
+    const controller = new AbortController();
+    const cancel = () => { claim.current = "interrupted"; };
+    for (const event of ["pointerdown", "keydown", "input", "wheel"]) {
+      document.addEventListener(event, cancel, { capture: true, passive: true, signal: controller.signal });
+    }
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    if (!ready || attempted.current) return;
-    let cancelled = false;
-    const unsubscribe = client.onStatus((status) => {
-      if (status !== "open" || attempted.current) return;
-      attempted.current = true;
-      if (interacted.current || document.visibilityState !== "visible"
-        || hasAnyDialogMounted()) return;
+    if (!ready || claim.current !== "idle") return;
+    const allowed = () => claim.current === "claimed" && document.visibilityState === "visible" && !hasAnyDialogMounted();
+    const unsubscribe = client.onStatus(status => {
+      if (status !== "open" || claim.current !== "idle") return;
+      claim.current = "claimed";
+      if (!allowed()) return;
       void starPromptAction(client, "claim").then(({ show }) => {
-        if (cancelled || !show || interacted.current || document.visibilityState !== "visible"
-          || hasAnyDialogMounted()) return;
-        previousFocus.current = document.activeElement instanceof HTMLElement
-          ? document.activeElement : null;
+        if (!show || !allowed()) return;
+        previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setOpen(true);
       }).catch(() => {});
     });
-    return () => { cancelled = true; unsubscribe(); };
+    return () => {
+      if (claim.current === "claimed") claim.current = "interrupted";
+      unsubscribe();
+    };
   }, [client, ready]);
 
   const dismissForever = async () => {
@@ -72,7 +71,7 @@ export function StarPrompt({ ready }: { ready: boolean }) {
   };
 
   return <StarPromptView open={open} saving={false} error={error}
-    onOpenChange={setOpen} onDismissForever={() => void dismissForever()} onStar={() => void dismissForever()}
+    onOpenChange={setOpen} onDismissForever={dismissForever} onStar={dismissForever}
     onCloseAutoFocus={event => {
       event.preventDefault();
       previousFocus.current?.focus({ preventScroll: true });

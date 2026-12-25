@@ -59,6 +59,7 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
     const thumb = rail.firstElementChild as HTMLElement;
     const scroll = horizontal ? "scrollLeft" : "scrollTop";
     const dimension = horizontal ? "width" : "height";
+    const client = horizontal ? "clientWidth" : "clientHeight";
     let direction = 1;
     const marker = horizontal ? "data-scroll-x" : "data-scroll-y";
     node.setAttribute(marker, "");
@@ -73,7 +74,7 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
       resized = scrolled = false;
       let inset = "", length = 0, size = 0;
       if (resizing) {
-        const visible = horizontal ? node.clientWidth : node.clientHeight;
+        const visible = node[client];
         const total = horizontal ? node.scrollWidth : node.scrollHeight;
         range = total - visible;
         const overflow = range > 1 && visible >= 32;
@@ -92,9 +93,8 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
           length = visible - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0) - 8;
         } else {
           const parent = rail.parentElement!;
-          const bottom = parseFloat(parent.style.getPropertyValue("--scrollbar-bottom")) || 0;
-          length = horizontal ? rail.clientWidth || (parent.clientWidth || visible) - 8
-            : rail.clientHeight || (parent.clientHeight || visible) - 8 - bottom;
+          const bottom = horizontal ? 0 : parseFloat(parent.style.getPropertyValue("--scrollbar-bottom")) || 0;
+          length = rail[client] || (parent[client] || visible) - 8 - bottom;
         }
         const maximum = compact ? length * 0.6 : length - 4;
         size = Math.max(0, Math.min(maximum, Math.max(28, length * visible / total)));

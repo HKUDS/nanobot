@@ -2,6 +2,7 @@ import { useState } from "react";
 import { matchHistoryRow, type HistoryRowIdentity } from "./history-row-identity";
 import { findPromptElement, promptTop } from "./promptNavigation";
 import { isSessionTransitionActive } from "./session-transition";
+import { reducedMotionQuery } from "./thread-camera";
 import { HISTORY_HOLD_PX, ThreadHistorySpring, type HistoryRevealPhase } from "./thread-history-spring";
 import type { ThreadMotionGeometry } from "./thread-motion";
 
@@ -42,7 +43,8 @@ function lastRow(parent: Element): HTMLElement | null {
 
 const divRef = () => ({ current: null as HTMLDivElement | null });
 
-function viewportElements() {
+function viewportElements(setPhase: (phase: HistoryRevealPhase) => void, setSlot: (key: string | null) => void,
+  setExhausted: (show: boolean) => void) {
   const scrollRef = divRef(), viewportFrameRef = divRef(), contentRef = divRef();
   const messageRegionRef = divRef(), messageContentRef = divRef(), emptyStateRef = divRef();
   const composerDockRef = divRef(), bottomRef = divRef(), promptSpaceRef = divRef(), endGapRef = divRef();
@@ -89,12 +91,9 @@ function viewportElements() {
     return unit ? unit.getBoundingClientRect().top - el.getBoundingClientRect().top - (slot ? HISTORY_HOLD_PX : 0) : null;
   }
 
-  function endTop() {
-    const el = scrollRef.current;
-    if (!el) return 0;
+  function endHeight(el: HTMLElement) {
     const end = bottomRef.current;
-    const height = end?.offsetParent === el ? end.offsetTop + end.offsetHeight : el.scrollHeight;
-    return Math.max(0, height - el.clientHeight);
+    return end?.offsetParent === el ? end.offsetTop + end.offsetHeight : null;
   }
 
   function measure(id: string | null, submitted = false): ThreadMotionGeometry | null {
@@ -108,13 +107,12 @@ function viewportElements() {
     const target = id && (submitted ? findPromptElement(el, id) : findPrompt(id));
     const targetTop = target === latest ? latestTop : target ? promptTop(el, target) - inset : null;
     const { scrollTop, clientHeight } = el;
-    const end = bottomRef.current;
-    const inFlow = end?.offsetParent === el;
-    const height = inFlow ? end.offsetTop + end.offsetHeight : el.scrollHeight;
+    const inFlow = endHeight(el);
+    const height = inFlow ?? el.scrollHeight;
     const space = promptSpaceRef.current;
     const next = latestTop === null ? "" : `calc(100% + ${latestTop}px)`;
     if (space && space.style.height !== next) space.style.height = next;
-    const scrollHeight = inFlow ? Math.max(height, clientHeight + (latestTop ?? 0)) : el.scrollHeight;
+    const scrollHeight = inFlow !== null ? Math.max(height, clientHeight + (latestTop ?? 0)) : el.scrollHeight;
     return {
       scrollTop, clientHeight, scrollHeight, composerHeight,
       contentEndTop: Math.max(0, height - clientHeight),
@@ -133,17 +131,40 @@ function viewportElements() {
       - (endGapRef.current?.getBoundingClientRect().height ?? 0));
   }
 
+  const firstKey = () => messageContentRef.current?.querySelector<HTMLElement>(UNIT)?.dataset.threadDisplayUnit;
+  let previous: HistoryRevealPhase = "hidden";
+  const spring = new ThreadHistorySpring({
+    onUpdate: present,
+    onPhaseChange(phase) {
+      setPhase(phase);
+      if (phase === "hidden" && previous === "feedback") setExhausted(false);
+      previous = phase;
+    },
+  });
   return {
     scrollRef, viewportFrameRef, contentRef, messageRegionRef, messageContentRef, emptyStateRef,
     composerDockRef, bottomRef, promptSpaceRef, endGapRef, diffViewport, historyRows,
-    findPrompt, measure, visibleRow, offsetTop, endTop, contentBelow, refreshTail, present,
+    findPrompt, measure, visibleRow, contentBelow, refreshTail, present, firstKey, spring,
+    transition: handoff(() => messageRegionRef.current ?? emptyStateRef.current),
+    holdHeader() {
+      if (!slot || (scrollRef.current && scrollRef.current.scrollTop <= 1)) {
+        const key = firstKey();
+        if (key) setSlot(key);
+      }
+      spring.hold();
+    },
+    resetHeader() { setSlot(null); spring.reset(); },
+    offsetTop,
+    endTop() {
+      const el = scrollRef.current;
+      return el ? Math.max(0, (endHeight(el) ?? el.scrollHeight) - el.clientHeight) : 0;
+    },
     disclosure(target: Element) {
       const unit = target.closest<HTMLElement>(UNIT);
       return unit ? visibleRow(unit) : null;
     },
     get slot() { return slot; },
     get distance() { return distance; },
-    firstKey: () => messageContentRef.current?.querySelector<HTMLElement>(UNIT)?.dataset.threadDisplayUnit,
     invalidateTail() { tail = null; },
     setMessageRegion(el: HTMLDivElement | null) {
       messageRegionRef.current?.style.removeProperty("transform");
@@ -167,8 +188,7 @@ function handoff(surface: () => HTMLElement | null) {
     animation?.cancel();
     animation = null;
     const el = surface();
-    if (!el || typeof el.animate !== "function" || isSessionTransitionActive()
-      || (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+    if (!el || typeof el.animate !== "function" || isSessionTransitionActive() || reducedMotionQuery()?.matches) return;
     const next = el.animate(enter ? [{ opacity: 0.82 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0.82 }], {
       easing: "cubic-bezier(0.2, 0, 0, 1)",
       ...(enter ? { duration: 140 } : { duration: 80, fill: "forwards" as const }),
@@ -187,28 +207,6 @@ export function useViewportGeometry() {
   const [historyPhase, setPhase] = useState<HistoryRevealPhase>("hidden");
   const [historySlotKey, setSlotKey] = useState<string | null>(null);
   const [showHistoryExhausted, setShowHistoryExhausted] = useState(false);
-  const [dom] = useState(() => {
-    const elements = viewportElements();
-    const { messageRegionRef, emptyStateRef, scrollRef } = elements;
-    const transition = handoff(() => messageRegionRef.current ?? emptyStateRef.current);
-    let previous: HistoryRevealPhase = "hidden";
-    const spring = new ThreadHistorySpring({
-      onPhaseChange(phase) {
-        setPhase(phase);
-        if (phase === "hidden" && previous === "feedback") setShowHistoryExhausted(false);
-        previous = phase;
-      },
-      onUpdate: elements.present,
-    });
-    function holdHeader() {
-      if (!elements.slot || (scrollRef.current && scrollRef.current.scrollTop <= 1)) {
-        const key = elements.firstKey();
-        if (key) setSlotKey(key);
-      }
-      spring.hold();
-    }
-    function resetHeader() { setSlotKey(null); spring.reset(); }
-    return Object.assign(elements, { spring, holdHeader, resetHeader, transition });
-  });
+  const [dom] = useState(() => viewportElements(setPhase, setSlotKey, setShowHistoryExhausted));
   return { dom, historyPhase, historySlotKey, showHistoryExhausted, setShowHistoryExhausted };
 }

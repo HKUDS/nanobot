@@ -287,7 +287,9 @@
 .thread-composer-meta:has(> [data-selection-follow-up]) {
   position: relative;
 }
-.thread-composer-meta:has(> [data-selection-follow-up]) > :not([data-selection-follow-up]) {
+/* The follow-up portal can mount on either side of the existing controls. */
+.thread-composer-meta > :not([data-selection-follow-up]):has(~ [data-selection-follow-up]),
+.thread-composer-meta > [data-selection-follow-up] ~ :not([data-selection-follow-up]) {
   visibility: hidden;
   pointer-events: none;
   opacity: 0;

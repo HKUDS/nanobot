@@ -48,23 +48,25 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
     if (!mobile) inputRef.current?.focus({ preventScroll: true });
   }, [mobile]);
   const search = useSettledSearch(query);
-  const filtered = useMemo(() => {
-    const normalizedQuery = normalizeProviderSearchText(search.query);
-    return providers.filter((choice) => (choice.variants ?? [choice]).some((provider) => normalizeProviderSearchText(
-      `${provider.name} ${provider.label} ${providerSearchAlias(provider.name)}
-      ${provider.endpoint_presets?.choices.map((choice) => choice.plan).join(" ") ?? ""}`,
-    ).includes(normalizedQuery)));
+  const { groups, values } = useMemo(() => {
+    const needle = normalizeProviderSearchText(search.query);
+    const matches = ({ name, label, endpoint_presets }: ProviderChoice) => {
+      const plans = endpoint_presets?.choices.map(choice => choice.plan).join(" ") ?? "";
+      return normalizeProviderSearchText(`${name} ${label} ${providerSearchAlias(name)} ${plans}`).includes(needle);
+    };
+    const buckets = new Map(PROVIDER_GROUPS.map(({ id }) => [id, new Array<ProviderChoice>()]));
+    for (const choice of providers) {
+      if (!(choice.variants ?? [choice]).some(matches)) continue;
+      const group = choice.auth_type === "oauth" ? "oauth" : choice.model_catalog === "local" ? "local"
+        : choice.is_inference_platform ? "platform" : "vendor";
+      buckets.get(group)!.push(choice);
+    }
+    const groups = PROVIDER_GROUPS.map(group => ({
+      ...group,
+      providers: buckets.get(group.id)!.sort((a, b) => providerDisplayRank(a.name) - providerDisplayRank(b.name)),
+    })).filter(group => group.providers.length);
+    return { groups, values: groups.flatMap(group => group.providers.map(provider => provider.name)) };
   }, [providers, search.query]);
-  const groups = useMemo(() => PROVIDER_GROUPS.map((group) => ({
-    ...group,
-    providers: sortProvidersForDisplay(
-      filtered.filter((provider) => providerGroup(provider) === group.id),
-    ),
-  })).filter((group) => group.providers.length > 0), [filtered]);
-  const values = useMemo(
-    () => groups.flatMap((group) => group.providers.map((provider) => provider.name)),
-    [groups],
-  );
   const { inputProps, listProps, getOptionProps } = useComboboxNavigation({
     open: true, values, selectedValue, onSelect, onClose,
   });
@@ -76,7 +78,7 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
         placeholder={searchLabel}
         className="rounded-xl border-transparent bg-muted/60" />
     </div>
-    <SearchSummary query={search.query} pending={search.pending} count={filtered.length} />
+    <SearchSummary query={search.query} pending={search.pending} count={values.length} />
     <div {...listProps} aria-label={searchLabel} ref={listRef} onScroll={(event) => onScroll?.(event.currentTarget.scrollTop)}
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-3">
       <Scrollbar compact />
@@ -104,7 +106,7 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
           </m.div>
         ))}
       </div>
-      <AnimatedPresencePanel open={filtered.length === 0}>
+      <AnimatedPresencePanel open={values.length === 0}>
         <p className="px-3 py-12 text-center text-sm text-muted-foreground">
           {t("settings.providers.noMatches", { defaultValue: "No matching providers" })}
         </p>
@@ -119,19 +121,3 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
     </div>
   </>;
 }
-
-function providerGroup(provider: SettingsPayload["providers"][number]): typeof PROVIDER_GROUPS[number]["id"] {
-  if (provider.auth_type === "oauth") return "oauth";
-  if (provider.model_catalog === "local") return "local";
-  return provider.is_inference_platform ? "platform" : "vendor";
-}
-
-function sortProvidersForDisplay(
-  providers: SettingsPayload["providers"],
-): SettingsPayload["providers"] {
-  return [...providers].sort(
-    (left, right) => providerDisplayRank(left.name) - providerDisplayRank(right.name),
-  );
-}
-
-

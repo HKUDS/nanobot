@@ -2,7 +2,7 @@ import { detectType, load, render, PeleError } from "pele/lazy";
 import { canvasTextMeasurer } from "./render";
 import { diagramImageTemplate, DiagramImageError } from "./svg-image";
 import {
-  MAX_DIMENSION, OUTPUT_LIMIT, SOURCE_LIMIT,
+  OUTPUT_LIMIT, SOURCE_LIMIT, validSize,
   type DiagramInput, type DiagramReply,
 } from "./types";
 
@@ -12,8 +12,7 @@ self.onmessage = async (event: MessageEvent<DiagramInput>) => {
   let started = false;
   try {
     const input = event.data;
-    if (input.source.length > SOURCE_LIMIT || !Number.isFinite(input.width)
-      || input.width <= 0 || input.width > MAX_DIMENSION) throw new DiagramImageError("limit");
+    if (input.source.length > SOURCE_LIMIT || !validSize(input.width)) throw new DiagramImageError("limit");
     const type = detectType(input.source);
     if (!await load(type)) throw new DiagramImageError("unsupported");
     const measurer = canvasTextMeasurer(input.fonts);

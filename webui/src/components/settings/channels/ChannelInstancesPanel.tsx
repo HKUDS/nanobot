@@ -6,38 +6,23 @@ import {
   disableNanobotFeature,
   enableNanobotFeature,
 } from "@/lib/api";
-import type { NanobotChannelInstanceInfo, NanobotFeatureInfo, NanobotFeaturesPayload } from "@/lib/types";
+import type { ChannelPluginPanelProps } from "@/channel-plugins/types";
 import { useClient } from "@/providers/ClientProvider";
 import {
   ChannelInstancesPanelView,
-  type ChannelInstancesPanelCustomization,
   type ChannelInstancesPanelViewProps,
 } from "./ChannelInstancesPanelView";
 
-export function ChannelInstancesPanel({
-  feature,
-  showBrandLogos,
-  instances,
-  onFeaturesUpdate,
-  onBeforeCloseChange,
-  customization,
-  renderView,
-}: {
-  feature: NanobotFeatureInfo;
-  showBrandLogos: boolean;
-  instances?: NanobotChannelInstanceInfo[];
-  onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
-  onBeforeCloseChange?: (handler: (() => Promise<boolean>) | null) => void;
-  customization?: ChannelInstancesPanelCustomization;
+type Props = Omit<ChannelInstancesPanelViewProps, "onToggleInstance" | "onSaveInstance"> & {
+  onFeaturesUpdate: ChannelPluginPanelProps["onFeaturesUpdate"];
   renderView?: (props: ChannelInstancesPanelViewProps) => ReactNode;
-}) {
+};
+
+export function ChannelInstancesPanel({ onFeaturesUpdate, renderView, ...props }: Props) {
   const { client } = useClient();
+  const { feature } = props;
   const viewProps: ChannelInstancesPanelViewProps = {
-    feature,
-    showBrandLogos,
-    instances,
-    onBeforeCloseChange,
-    customization,
+    ...props,
     onToggleInstance: async (instance, checked) => {
       const payload = checked
         ? await enableNanobotFeature(client, feature.name, { instanceId: instance.id })

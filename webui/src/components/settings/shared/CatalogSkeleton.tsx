@@ -1,4 +1,4 @@
-import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
+import { bar, block, SkeletonStatus } from "./SkeletonStatus";
 import { ToggleButtonSkeleton } from "@/components/ui/toggle-button";
 import { cn } from "@/lib/utils";
 
@@ -9,7 +9,8 @@ export function CatalogSkeleton({ label, layout, appActionLabel }: {
 }) {
   const channels = layout === "channels";
   const skills = layout === "skills";
-  const block = "rounded bg-muted-foreground/20";
+  const icon = bar(cn("shrink-0", skills ? "h-1.5 w-1.5 rounded-full"
+    : channels ? "h-8 w-8 rounded-[9px]" : "h-9 w-9 rounded-[10px]"));
 
   return (
     <SkeletonStatus
@@ -22,20 +23,14 @@ export function CatalogSkeleton({ label, layout, appActionLabel }: {
     >
       {skills ? (
         <div className="flex h-8 items-center gap-2 px-2 py-1.5">
-          <div className={cn(block, "h-3 w-16")} />
-          <div className={cn(block, "h-3 w-3 opacity-60")} />
+          {bar("h-3 w-16")}
+          {bar("h-3 w-3 opacity-60")}
         </div>
       ) : null}
       {Array.from({ length: 6 }, (_, index) => {
-        const icon = <div className={cn(block, "shrink-0", skills
-          ? "h-1.5 w-1.5 rounded-full" : channels ? "h-8 w-8 rounded-[9px]" : "h-9 w-9 rounded-[10px]")} />;
         const text = <div className="min-w-0 flex-1">
-          <div className="flex h-5 items-center">
-            <div className={cn(block, "h-3.5", index % 2 ? "w-1/2" : "w-2/3")} />
-          </div>
-          {!channels ? <div className="mt-0.5 flex h-5 items-center">
-            <div className={cn(block, "h-3 w-4/5 opacity-60")} />
-          </div> : null}
+          {bar(index % 2 ? "h-3.5 w-1/2" : "h-3.5 w-2/3", "flex h-5 items-center")}
+          {!channels && bar("h-3 w-4/5 opacity-60", "mt-0.5 flex h-5 items-center")}
         </div>;
         return <div key={index} className={cn(
           "flex min-w-0 items-center gap-3",
@@ -53,7 +48,7 @@ export function CatalogSkeleton({ label, layout, appActionLabel }: {
             {appActionLabel ? <div className={cn(block, "flex h-8 items-center gap-1.5 rounded-full ps-3 pe-3.5 text-[12px] font-semibold")}>
               <span className="h-4 w-4 shrink-0" />
               <span className="invisible">{appActionLabel}</span>
-            </div> : channels ? <ToggleButtonSkeleton /> : <div className={cn(block, skills ? "h-3 w-20" : "h-9 w-9 rounded-full")} />}
+            </div> : channels ? <ToggleButtonSkeleton /> : bar(skills ? "h-3 w-20" : "h-9 w-9 rounded-full")}
           </div>
         </div>;
       })}

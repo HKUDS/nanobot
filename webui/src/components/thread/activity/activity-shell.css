@@ -57,20 +57,15 @@ html[data-custom-background] .activity-shell {
   --traj-fade-bottom: 0px;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  -webkit-mask-image: linear-gradient(
+  --traj-mask: linear-gradient(
     to bottom,
     transparent,
     #000 var(--traj-fade-top),
     #000 calc(100% - var(--traj-fade-bottom)),
     transparent
   );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent,
-    #000 var(--traj-fade-top),
-    #000 calc(100% - var(--traj-fade-bottom)),
-    transparent
-  );
+  -webkit-mask-image: var(--traj-mask);
+  mask-image: var(--traj-mask);
 }
 
 .trajectory-scrollport::-webkit-scrollbar {
@@ -307,10 +302,7 @@ html[data-custom-background] .trajectory-inline-diff {
     transform: scale(1.02);
     opacity: 0.56;
   }
-  80% {
-    transform: scale(1.9);
-    opacity: 0;
-  }
+  80%,
   100% {
     transform: scale(1.9);
     opacity: 0;

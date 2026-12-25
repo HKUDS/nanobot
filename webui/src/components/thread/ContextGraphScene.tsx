@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import { Maximize2, Minimize2, Minus, Plus, RotateCcw, X } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -13,8 +13,15 @@ import { createGraphPresentation } from "./graph-presentation";
 import { paintGraph, readGraphPalette, type GraphPalette } from "./graph-canvas";
 
 const surface = "context-inspector-surface liquid-glass-modal select-none rounded-[20px]";
-
 const CONTROL_BATCH = 64;
+const control = "flex items-center justify-center rounded-full text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-muted motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const cornerControl = `${control} absolute top-2 z-10 size-9 bg-background/90`;
+const zoomControl = `${control} touch-target size-8 hover:text-foreground`;
+
+function pinchSpan(pointers: Map<number, GraphPosition>) {
+  const [a, b] = pointers.values();
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)) };
+}
 
 function GraphControls({ children }: { children: React.ReactElement[] }) {
   const [limit, setLimit] = useState(CONTROL_BATCH);
@@ -24,8 +31,59 @@ function GraphControls({ children }: { children: React.ReactElement[] }) {
     const frame = requestAnimationFrame(() => setLimit(next));
     return () => cancelAnimationFrame(frame);
   }, [limit, next]);
-
   return <div className="sr-only" aria-busy={limit < children.length}>{children.slice(0, limit)}</div>;
+}
+
+// Camera, physics and gestures share a single frame clock, independent of React renders.
+class Scene {
+  readonly presentation = createGraphPresentation();
+  readonly positions = new Map<string, GraphPosition>();
+  readonly pointers = new Map<number, GraphPosition>();
+  particles = new Map<string, GraphParticle>();
+  simulation?: ReturnType<typeof createGraphSimulation>;
+  settlement?: ReturnType<typeof startGraphSettlement>;
+  palette?: GraphPalette;
+  painted?: ContextGraph;
+  focused: string | null = null;
+  drag?: GraphPosition & { id: number; path: string; moved: boolean };
+  pan?: GraphPosition & { id: number };
+  pinch?: ReturnType<typeof pinchSpan>;
+  view = { x: 0, y: 0, k: 1 };
+  interacted = false;
+  fittedSize = "";
+  layoutKey = "";
+  pruning = false;
+  geometry = true;
+  visible = true;
+  frame = 0;
+  previous = 0;
+  draw!: FrameRequestCallback;
+  constructor(public epoch?: string) {}
+
+  schedule = () => {
+    if (!this.frame && this.visible && !document.hidden) this.frame = requestAnimationFrame(time => this.draw(time));
+  };
+  visibility = () => {
+    this.previous = 0;
+    if (this.visible && !document.hidden) return this.schedule();
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+  };
+  prune(retained = new Set<string>()) {
+    for (const node of this.presentation.frame.nodes) retained.add(node.path);
+    for (const path of this.positions.keys()) if (!retained.has(path)) this.positions.delete(path);
+  }
+  // Keep the point under the anchor fixed, even as a pinch midpoint moves.
+  zoom(factor: number, x: number, y: number, toX = x, toY = y) {
+    const old = this.view;
+    const k = Math.max(0.25, Math.min(4, old.k * factor));
+    this.view = { k, x: toX - (x - old.x) * k / old.k, y: toY - (y - old.y) * k / old.k };
+    this.schedule();
+  }
+}
+
+function onCanvas({ target, currentTarget }: React.MouseEvent, includeButtons = false) {
+  return target instanceof Node && currentTarget.contains(target) && (includeButtons || !(target instanceof Element && target.closest("button")));
 }
 
 export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch, expanded, onExpand, onClose, onOpenFile, onReady, sidebar = false }: {
@@ -35,351 +93,290 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
   const container = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const paletteProbe = useRef<HTMLSpanElement>(null);
-  const palette = useRef<GraphPalette>();
-  const nodeElements = useRef(new Map<string, HTMLButtonElement>());
-  const openFileButtonRef = useRef<HTMLButtonElement>(null);
-  const zoomInButtonRef = useRef<HTMLButtonElement>(null);
-  const focused = useRef<string | null>(null);
-  const positions = useRef(new Map<string, GraphPosition>());
-  const particles = useRef(new Map<string, GraphParticle>());
-  const simulation = useRef<ReturnType<typeof createGraphSimulation>>();
-  const settlement = useRef<ReturnType<typeof startGraphSettlement> | null>(null);
-  const paintedGraph = useRef<ContextGraph>();
-  const [presentation] = useState(createGraphPresentation);
+  const selectedButton = useRef<HTMLButtonElement>(null);
+  const openFileButton = useRef<HTMLButtonElement>(null);
+  const zoomInButton = useRef<HTMLButtonElement>(null);
+  const [scene] = useState(() => new Scene(epoch));
+  const { presentation, positions, pointers, schedule } = scene;
   const [frame, setFrame] = useState(presentation.frame);
   const [size, setSize] = useState({ width: 550, height: 300 });
   const [active, setActive] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
-  const currentNodes = useMemo(() => new Map(graph.nodes.map((node) => [node.path, node])), [graph]);
-  const discovered = useMemo(() => new Set(graph.nodes.filter((node) => node.state === "discovered").map((node) => node.path)), [graph]);
+  const currentNodes = useMemo(() => new Map(graph.nodes.map(node => [node.path, node])), [graph]);
+  const discovered = useMemo(() => new Set(graph.nodes.filter(node => node.state === "discovered").map(node => node.path)), [graph]);
   const selected = active ? currentNodes.get(active) : undefined;
-  const candidate = active ?? hovered;
-  const highlighted = candidate && currentNodes.has(candidate) ? candidate : null;
+  const retain = (path: string | null) => path && currentNodes.has(path) ? path : null;
+  const highlighted = retain(active ?? hovered);
   const reducedMotion = !!useReducedMotion();
-  const clock = useRef({ frame: 0, previous: 0, visible: true, geometry: true });
-  const draw = useRef<(time: number) => void>(() => {});
-  const view = useRef({ x: 0, y: 0, k: 1 });
-  const interacted = useRef(false);
-  const fittedSize = useRef("");
-  const layoutKey = useRef("");
-  const pruneEpoch = useRef(false);
-  const previousEpoch = useRef(epoch);
-  const pan = useRef<{ id: number; x: number; y: number } | null>(null);
-  const dragging = useRef<{ id: number; path: string; x: number; y: number; moved: boolean } | null>(null);
-  const activePointers = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ distance: number; centerX: number; centerY: number } | null>(null);
-  const schedule = useCallback(() => {
-    if (!clock.current.frame && clock.current.visible && !document.hidden) clock.current.frame = requestAnimationFrame((time) => draw.current(time));
-  }, []);
-  const setView = useCallback((next: typeof view.current) => {
-    view.current = next;
-    schedule();
-  }, [schedule]);
-  const zoomBy = useCallback((factor: number) => {
-    interacted.current = true;
-    const cx = size.width / 2, cy = size.height / 2;
-    const old = view.current;
-    const k = Math.max(0.25, Math.min(4, old.k * factor));
-    setView({ k, x: cx - (cx - old.x) * k / old.k, y: cy - (cy - old.y) * k / old.k });
+  const toggle = (path: string) => setActive(current => current === path ? null : path);
+  const zoom = (factor: number, x = size.width / 2, y = size.height / 2) => {
+    scene.interacted = true;
+    scene.zoom(factor, x, y);
     setActive(null);
-  }, [setView, size.height, size.width]);
-  const resetView = useCallback(() => {
-    const points = [...particles.current.values()];
-    if (!points.length) {
-      interacted.current = false;
-      setView({ k: 1, x: 0, y: 0 });
-      setActive(null);
-      return;
+  };
+  const resetView = () => {
+    scene.interacted = false;
+    setActive(null);
+    const points = [...scene.particles.values()];
+    if (!points.length) scene.view = { k: 1, x: 0, y: 0 };
+    else {
+      const xs = points.map(p => p.x), ys = points.map(p => p.y);
+      const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+      const k = Math.max(0.01, Math.min(1, (size.width - 140) / Math.max(1, right - left), (size.height - 110) / Math.max(1, bottom - top)));
+      scene.view = { k, x: size.width / 2 - (left + right) / 2 * k, y: (size.height + 22) / 2 - (top + bottom) / 2 * k };
     }
-    const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
-    const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
-    const k = Math.max(0.01, Math.min(1, (size.width - 140) / Math.max(1, right - left), (size.height - 110) / Math.max(1, bottom - top)));
-    interacted.current = false;
-    setView({ k, x: size.width / 2 - (left + right) / 2 * k, y: (size.height + 22) / 2 - (top + bottom) / 2 * k });
-    setActive(null);
-  }, [setView, size.height, size.width]);
-  draw.current = (time) => {
-    const state = clock.current;
-    state.frame = 0;
-    if (!state.visible || document.hidden) return;
-    const elapsed = state.previous ? time - state.previous : 1000 / 60;
-    state.previous = time;
-    const sim = simulation.current;
-    if (settlement.current) {
-      if (!settlement.current()) { schedule(); return; }
-      settlement.current = null; state.geometry = true;
+    schedule();
+  };
+  scene.draw = time => {
+    scene.frame = 0;
+    if (!scene.visible || document.hidden) return;
+    const elapsed = scene.previous ? time - scene.previous : 1000 / 60;
+    scene.previous = time;
+    const sim = scene.simulation;
+    if (scene.settlement) {
+      if (!scene.settlement()) return schedule();
+      scene.settlement = undefined;
+      scene.geometry = true;
     }
     const running = !!sim && (sim.alpha() > sim.alphaMin() || sim.alphaTarget() > 0);
-    if (sim && running && !reducedMotion) { advanceGraphSimulation(sim, elapsed); state.geometry = true; }
+    if (running && !reducedMotion) advanceGraphSimulation(sim, elapsed);
     const change = presentation.advance(elapsed, reducedMotion);
     if (change.removed) {
       setFrame(presentation.frame);
-      if (pruneEpoch.current) {
-        const retained = new Set(presentation.frame.nodes.map((node) => node.path));
-        for (const path of positions.current.keys()) if (!retained.has(path)) positions.current.delete(path);
-      }
+      if (scene.pruning) scene.prune();
     }
-    if (!change.moving) pruneEpoch.current = false;
-    if (state.geometry && sim) for (const particle of sim.nodes()) {
-      const point = positions.current.get(particle.path);
-      if (point) { point.x = particle.x; point.y = particle.y; }
-      else positions.current.set(particle.path, { x: particle.x, y: particle.y });
+    if (!change.moving) scene.pruning = false;
+    if (sim && (scene.geometry || (running && !reducedMotion))) for (const { path, x, y } of sim.nodes()) {
+      const point = positions.get(path);
+      if (point) { point.x = x; point.y = y; }
+      else positions.set(path, { x, y });
     }
     const bitmap = canvas.current;
     const context = bitmap?.getContext("2d");
-    if (bitmap && context && palette.current) {
+    if (bitmap && context && scene.palette) {
       const ratio = running || change.moving
         ? Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(1_000_000 / (size.width * size.height)))
         : window.devicePixelRatio || 1;
       const width = Math.round(size.width * ratio), height = Math.round(size.height * ratio);
       if (bitmap.width !== width || bitmap.height !== height) { bitmap.width = width; bitmap.height = height; }
-      paintGraph(context, presentation.frame, positions.current, view.current, palette.current, highlighted,
-        hasKeyboardFocusIntent(bitmap.ownerDocument) ? focused.current : null,
-        size.width, size.height, ratio, discovered);
-      if (paintedGraph.current !== graph) { paintedGraph.current = graph; onReady?.(graph); }
+      paintGraph(context, presentation.frame, positions, scene.view, scene.palette, highlighted,
+        hasKeyboardFocusIntent(bitmap.ownerDocument) ? scene.focused : null, size.width, size.height, ratio, discovered);
+      if (scene.painted !== graph) { scene.painted = graph; onReady?.(graph); }
     }
-    state.geometry = false;
+    scene.geometry = false;
     if (change.moving || (running && !reducedMotion)) schedule();
-    else state.previous = 0;
+    else scene.previous = 0;
   };
   useEffect(() => {
-    if (previousEpoch.current === epoch) return;
-    previousEpoch.current = epoch;
-    pruneEpoch.current = true;
-    palette.current?.labels.clear();
-    const retained = new Set(graph.nodes.map((node) => node.path));
-    for (const node of presentation.frame.nodes) retained.add(node.path);
-    for (const path of positions.current.keys()) if (!retained.has(path)) positions.current.delete(path);
-  }, [epoch, graph, presentation]);
+    if (scene.epoch === epoch) return;
+    scene.epoch = epoch;
+    scene.pruning = true;
+    scene.palette?.labels.clear();
+    scene.prune(new Set(currentNodes.keys()));
+  }, [epoch, currentNodes, scene]);
   useEffect(() => {
-    const element = container.current;
-    if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
+    const element = container.current!;
+    const observer = new ResizeObserver(([{ contentRect: { width, height } }]) => setSize({ width, height }));
     observer.observe(element);
-    const visibility = () => { clock.current.previous = 0; if (document.hidden) { cancelAnimationFrame(clock.current.frame); clock.current.frame = 0; } else schedule(); };
-    document.addEventListener("visibilitychange", visibility);
-    window.addEventListener("resize", schedule);
-    const intersection = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const intersection = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
       // Drawer entry can batch offscreen and onscreen records in one observer callback.
-      const entry = entries[entries.length - 1];
-      clock.current.visible = entry.isIntersecting;
-      if (entry.isIntersecting) { clock.current.previous = 0; schedule(); }
-      else { cancelAnimationFrame(clock.current.frame); clock.current.frame = 0; clock.current.previous = 0; }
+      scene.visible = entries[entries.length - 1].isIntersecting;
+      scene.visibility();
     });
     intersection?.observe(element);
-    return () => { observer.disconnect(); intersection?.disconnect(); document.removeEventListener("visibilitychange", visibility); window.removeEventListener("resize", schedule); cancelAnimationFrame(clock.current.frame); clock.current.frame = 0; simulation.current?.stop(); };
-  }, [schedule]);
+    element.addEventListener("wheel", event => {
+      event.preventDefault();
+      const rect = element.getBoundingClientRect();
+      zoom(Math.exp(-event.deltaY * 0.002), event.clientX - rect.left, event.clientY - rect.top);
+    }, { signal, passive: false });
+    document.addEventListener("visibilitychange", scene.visibility, { signal });
+    window.addEventListener("resize", schedule, { signal });
+    return () => {
+      controller.abort();
+      observer.disconnect();
+      intersection?.disconnect();
+      cancelAnimationFrame(scene.frame);
+      scene.frame = 0;
+      scene.simulation?.stop();
+    };
+  }, [scene, schedule]);
   useEffect(() => {
-    const sim = simulation.current ?? createGraphSimulation(graph, positions.current, size.width, size.height);
-    if (simulation.current) updateGraphSimulation(sim, graph, positions.current, size.width, size.height);
-    simulation.current = sim.stop();
-    particles.current = new Map(sim.nodes().map((node) => [node.path, node]));
-    const nextLayout = JSON.stringify([graph.nodes.map((node) => node.path), graph.edges, size]);
-    settlement.current = reducedMotion && (layoutKey.current !== nextLayout || sim.alpha() > sim.alphaMin()) ? startGraphSettlement(sim) : null;
-    if (!reducedMotion && layoutKey.current !== nextLayout) sim.alpha(Math.max(sim.alpha(), 0.3));
-    layoutKey.current = nextLayout;
-    clock.current.geometry = true;
-    const key = `${size.width}:${size.height}`;
-    if (!interacted.current && graph.nodes.length && fittedSize.current !== key) {
-      const radius = Math.sqrt(graph.nodes.length * (60 * 0.36) ** 2 / Math.PI);
-      const k = Math.max(0.01, Math.min(1, (size.width - 100) / Math.max(1, radius * 6), (size.height - 80) / Math.max(1, radius * 6)));
-      setView({ k, x: size.width / 2 * (1 - k), y: size.height / 2 * (1 - k) });
-      fittedSize.current = key;
+    const { width, height } = size;
+    if (scene.simulation) updateGraphSimulation(scene.simulation, graph, positions, width, height);
+    else scene.simulation = createGraphSimulation(graph, positions, width, height);
+    const sim = scene.simulation.stop();
+    scene.particles = new Map(sim.nodes().map(node => [node.path, node]));
+    const key = JSON.stringify([graph.nodes.map(node => node.path), graph.edges, size]);
+    const changed = scene.layoutKey !== key;
+    scene.layoutKey = key;
+    scene.settlement = reducedMotion && (changed || sim.alpha() > sim.alphaMin()) ? startGraphSettlement(sim) : undefined;
+    if (!reducedMotion && changed) sim.alpha(Math.max(sim.alpha(), 0.3));
+    scene.geometry = true;
+    if (!scene.interacted && graph.nodes.length && scene.fittedSize !== `${width}:${height}`) {
+      const diameter = Math.max(1, Math.sqrt(graph.nodes.length * (60 * 0.36) ** 2 / Math.PI) * 6);
+      const k = Math.max(0.01, Math.min(1, (width - 100) / diameter, (height - 80) / diameter));
+      scene.view = { k, x: width / 2 * (1 - k), y: height / 2 * (1 - k) };
+      scene.fittedSize = `${width}:${height}`;
     }
     schedule();
-  }, [graph, size, reducedMotion, schedule, setView]);
+  }, [graph, size, reducedMotion, scene, positions, schedule]);
   useEffect(() => {
-    setActive((path) => path && currentNodes.has(path) ? path : null);
-    setHovered((path) => path && currentNodes.has(path) ? path : null);
+    setActive(retain);
+    setHovered(retain);
   }, [currentNodes]);
   useEffect(() => {
     setFrame(presentation.update(graph, highlighted));
     schedule();
   }, [graph, highlighted, presentation, schedule]);
-  useLayoutEffect(() => { clock.current.geometry = true; schedule(); }, [frame, schedule]);
-  useEffect(() => {
-    const element = container.current;
-    if (!element) return;
-    const wheel = (event: WheelEvent) => {
-      event.preventDefault(); interacted.current = true;
-      const rect = element.getBoundingClientRect();
-      const x = event.clientX - rect.left, y = event.clientY - rect.top, old = view.current;
-      const k = Math.max(0.25, Math.min(4, old.k * Math.exp(-event.deltaY * 0.002)));
-      setView({ k, x: x - (x - old.x) * k / old.k, y: y - (y - old.y) * k / old.k });
-      setActive(null);
+  useLayoutEffect(() => { scene.geometry = true; schedule(); }, [frame, scene, schedule]);
+  useLayoutEffect(() => {
+    const update = (records?: MutationRecord[]) => {
+      if (!records || records.some(record => record.attributeName !== "data-focus-modality")) scene.palette = readGraphPalette(paletteProbe.current!);
+      else if (!scene.focused) return;
+      schedule();
     };
-    element.addEventListener("wheel", wheel, { passive: false });
-    return () => element.removeEventListener("wheel", wheel);
-  }, [setView]);
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-focus-modality"] });
+    return () => observer.disconnect();
+  }, [scene, schedule]);
   const anchor = useRef({ getBoundingClientRect: () => new DOMRect() });
   anchor.current.getBoundingClientRect = () => {
-    const rect = container.current?.getBoundingClientRect(), point = active ? positions.current.get(active) : undefined;
+    const rect = container.current?.getBoundingClientRect(), point = active ? positions.get(active) : undefined;
     if (!rect || !point) return new DOMRect();
     // Keyboard navigation can reach nodes outside the panned canvas.
-    const { x, y, k } = view.current;
+    const { x, y, k } = scene.view;
     const cx = Math.max(0, Math.min(rect.width, point.x * k + x));
     const cy = Math.max(0, Math.min(rect.height, point.y * k + y));
     return new DOMRect(rect.left + cx - 22, rect.top + cy - 22, 44, 44);
   };
-  const endDrag = (id: number, cancelled: boolean) => {
-    const drag = dragging.current;
-    if (!drag || drag.id !== id) return;
-    const particle = particles.current.get(drag.path);
+  const endDrag = (cancelled: boolean) => {
+    const drag = scene.drag;
+    if (!drag) return;
+    const particle = scene.particles.get(drag.path);
     if (particle) {
-      if (particle.fx != null) particle.x = particle.fx;
-      if (particle.fy != null) particle.y = particle.fy;
-      particle.fx = null; particle.fy = null;
-      clock.current.geometry = true;
+      particle.x = particle.fx ?? particle.x;
+      particle.y = particle.fy ?? particle.y;
+      particle.fx = particle.fy = null;
+      scene.geometry = true;
     }
-    simulation.current?.alphaTarget(0);
-    if (!cancelled && !drag.moved) setActive((path) => path === drag.path ? null : drag.path);
-    dragging.current = null;
+    scene.simulation?.alphaTarget(0);
+    if (!cancelled && !drag.moved) toggle(drag.path);
+    scene.drag = undefined;
     schedule();
   };
-  const nodeAt = (clientX: number, clientY: number, radius: number) => {
-    const rect = container.current?.getBoundingClientRect();
-    if (!rect) return null;
-    const x = clientX - rect.left, y = clientY - rect.top;
+  const nodeAt = (event: React.MouseEvent, radius: number) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left, y = event.clientY - rect.top;
+    const view = scene.view;
     let closest: string | null = null;
     let distance = Infinity;
     for (let index = presentation.frame.nodes.length - 1; index >= 0; index--) {
-      const node = presentation.frame.nodes[index], point = positions.current.get(node.path);
+      const node = presentation.frame.nodes[index], point = positions.get(node.path);
       if (!point || !currentNodes.has(node.path)) continue;
-      const candidateDistance = Math.hypot(point.x * view.current.k + view.current.x - x, point.y * view.current.k + view.current.y - y);
-      if (candidateDistance <= Math.max(radius, node.radius) && candidateDistance < distance) { closest = node.path; distance = candidateDistance; }
+      const d = Math.hypot(point.x * view.k + view.x - x, point.y * view.k + view.y - y);
+      if (d <= Math.max(radius, node.radius) && d < distance) { closest = node.path; distance = d; }
     }
     return closest;
   };
-  useLayoutEffect(() => {
-    const update = () => { if (paletteProbe.current) palette.current = readGraphPalette(paletteProbe.current); schedule(); };
-    update();
-    const observer = new MutationObserver(update);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
-    const modality = new MutationObserver(() => { if (focused.current) schedule(); });
-    modality.observe(document.documentElement, { attributes: true, attributeFilter: ["data-focus-modality"] });
-    return () => { observer.disconnect(); modality.disconnect(); };
-  }, [schedule]);
-  const controls = useMemo(() => (<GraphControls>
-      {graph.nodes.map((node) => <button key={node.path} type="button" data-context-node={node.path} aria-label={node.name} aria-expanded={active === node.path} aria-haspopup="dialog"
-        ref={(element) => { if (element) nodeElements.current.set(node.path, element); else nodeElements.current.delete(node.path); }}
-        onFocus={() => { focused.current = node.path; setHovered(node.path); schedule(); }}
-        onBlur={() => { focused.current = null; setHovered(null); schedule(); }}
-        onKeyDown={(event) => {
-          if (event.key === "Tab" && !event.shiftKey && active === node.path && openFileButtonRef.current) {
-            event.preventDefault();
-            openFileButtonRef.current.focus();
-          }
-        }}
-        onClick={() => setActive((path) => path === node.path ? null : node.path)}>{node.name}</button>)}
-    </GraphControls>), [graph.nodes, active, schedule]);
-  const releasePointer = (id: number, cancelled: boolean) => {
-    activePointers.current.delete(id);
-    if (activePointers.current.size < 2) pinch.current = null;
-    endDrag(id, cancelled);
-    if (pan.current?.id === id) pan.current = null;
+  const focusNode = (path: string | null) => {
+    scene.focused = path;
+    setHovered(path);
+    schedule();
+  };
+  const controls = useMemo(() => <GraphControls>
+    {graph.nodes.map(({ path, name }) => <button key={path} type="button" data-context-node={path} aria-label={name}
+      aria-expanded={active === path} aria-haspopup="dialog" ref={active === path ? selectedButton : undefined}
+      onFocus={() => focusNode(path)} onBlur={() => focusNode(null)} onClick={() => toggle(path)}
+      onKeyDown={event => {
+        if (event.key === "Tab" && !event.shiftKey && active === path && openFileButton.current) {
+          event.preventDefault();
+          openFileButton.current.focus();
+        }
+      }}>{name}</button>)}
+  </GraphControls>, [graph.nodes, active, scene]);
+  const releasePointer = ({ pointerId, type }: React.PointerEvent) => {
+    pointers.delete(pointerId);
+    if (pointers.size < 2) scene.pinch = undefined;
+    if (scene.drag?.id === pointerId) endDrag(type !== "pointerup");
+    if (scene.pan?.id === pointerId) scene.pan = undefined;
   };
   return <div ref={container} className={cn(surface, "relative isolate overflow-clip touch-none cursor-grab active:cursor-grabbing", sidebar ? "min-h-0 flex-1" : expanded ? "h-[min(82dvh,900px)]" : "h-[300px]")}
-    onKeyDown={(e) => {
+    onKeyDown={e => {
       if (e.key !== "Escape" || !selected || e.defaultPrevented) return;
       // The first Escape can arrive before the popover registers its dismiss handler.
       e.preventDefault();
       setActive(null);
-      nodeElements.current.get(selected.path)?.focus();
+      selectedButton.current?.focus();
     }}
-    onPointerDown={(e) => {
-      if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
-      if (e.target instanceof Element && e.target.closest("button")) return;
-      if (e.pointerType === "touch") {
-        activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (activePointers.current.size === 2) {
-          e.preventDefault();
-          if (dragging.current) endDrag(dragging.current.id, true);
-          pan.current = null;
-          setActive(null);
-          interacted.current = true;
-          const [first, second] = [...activePointers.current.values()];
-          pinch.current = {
-            distance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)),
-            centerX: (first.x + second.x) / 2,
-            centerY: (first.y + second.y) / 2,
-          };
-          e.currentTarget.setPointerCapture?.(e.pointerId);
-          return;
-        }
-        if (activePointers.current.size > 2) {
-          e.preventDefault();
-          e.currentTarget.setPointerCapture?.(e.pointerId);
-          return;
-        }
-      } else if (e.button !== 0 || !e.isPrimary) return;
+    onPointerDown={e => {
+      if (!onCanvas(e) || (e.pointerType !== "touch" && (e.button !== 0 || !e.isPrimary))) return;
       // A compatibility mouse event after touch can move focus and dismiss the popover.
       e.preventDefault();
-      interacted.current = true;
-      const path = nodeAt(e.clientX, e.clientY, e.pointerType === "mouse" ? 12 : 22);
-      if (path) {
-        dragging.current = { id: e.pointerId, path, x: e.clientX, y: e.clientY, moved: false };
-        pan.current = null;
-      } else { pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY }; setActive(null); }
       e.currentTarget.setPointerCapture?.(e.pointerId);
-    }}
-    onPointerMove={(e) => {
-      if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
-      if (activePointers.current.has(e.pointerId)) {
-        activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (pinch.current && activePointers.current.size >= 2) {
-          const [first, second] = [...activePointers.current.values()];
-          const nextDistance = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
-          const nextCenterX = (first.x + second.x) / 2;
-          const nextCenterY = (first.y + second.y) / 2;
-          const rect = container.current?.getBoundingClientRect();
-          if (rect) {
-            const px = pinch.current.centerX - rect.left;
-            const py = pinch.current.centerY - rect.top;
-            const nx = nextCenterX - rect.left;
-            const ny = nextCenterY - rect.top;
-            const old = view.current;
-            const k = Math.max(0.25, Math.min(4, old.k * (nextDistance / pinch.current.distance)));
-            setView({ k, x: nx - (px - old.x) * k / old.k, y: ny - (py - old.y) * k / old.k });
-          }
-          pinch.current = { distance: nextDistance, centerX: nextCenterX, centerY: nextCenterY };
+      scene.interacted = true;
+      const start = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      if (e.pointerType === "touch") {
+        pointers.set(start.id, start);
+        if (pointers.size > 2) return;
+        if (pointers.size === 2) {
+          endDrag(true);
+          scene.pan = undefined;
+          setActive(null);
+          scene.pinch = pinchSpan(pointers);
           return;
         }
       }
-      const drag = dragging.current;
-      if (drag && drag.id === e.pointerId) {
-        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-        if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-        drag.moved = true; drag.x = e.clientX; drag.y = e.clientY; setActive(null); setHovered(drag.path);
-        const particle = particles.current.get(drag.path);
-        if (particle) {
-          particle.fx = (particle.fx ?? particle.x) + dx / view.current.k; particle.fy = (particle.fy ?? particle.y) + dy / view.current.k;
-          if (reducedMotion) { particle.x = particle.fx; particle.y = particle.fy; clock.current.geometry = true; }
-          else simulation.current?.alphaTarget(0.25);
-          schedule();
-        }
-      } else if (pan.current?.id === e.pointerId) {
-        const old = view.current, previous = pan.current;
-        setView({ ...old, x: old.x + e.clientX - previous.x, y: old.y + e.clientY - previous.y });
-        pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
-      } else if (e.pointerType === "mouse") setHovered(nodeAt(e.clientX, e.clientY, 12));
+      const path = nodeAt(e, e.pointerType === "mouse" ? 12 : 22);
+      scene.pan = path ? undefined : start;
+      if (path) scene.drag = { ...start, path, moved: false };
+      else setActive(null);
     }}
-    onPointerLeave={() => { if (!dragging.current) setHovered(null); }}
-    onPointerUp={(e) => releasePointer(e.pointerId, false)}
-    onPointerCancel={(e) => releasePointer(e.pointerId, true)}
-    onLostPointerCapture={(e) => releasePointer(e.pointerId, true)}
-    onDoubleClick={(e) => {
-      if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
-      if ((e.target instanceof Element && e.target.closest("button")) || nodeAt(e.clientX, e.clientY, 22)) return;
-      if (!particles.current.size) return;
-      resetView();
+    onPointerMove={e => {
+      if (!onCanvas(e, true)) return;
+      const { pointerId: id, clientX: x, clientY: y } = e;
+      if (pointers.has(id)) {
+        pointers.set(id, { x, y });
+        const previous = scene.pinch;
+        if (previous) {
+          const next = scene.pinch = pinchSpan(pointers);
+          const { left, top } = e.currentTarget.getBoundingClientRect();
+          return scene.zoom(next.distance / previous.distance, previous.x - left, previous.y - top, next.x - left, next.y - top);
+        }
+      }
+      const { drag, pan, view } = scene;
+      if (drag && drag.id === id) {
+        const dx = x - drag.x, dy = y - drag.y;
+        if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+        Object.assign(drag, { moved: true, x, y });
+        setActive(null);
+        setHovered(drag.path);
+        const particle = scene.particles.get(drag.path);
+        if (!particle) return;
+        particle.fx = (particle.fx ?? particle.x) + dx / view.k;
+        particle.fy = (particle.fy ?? particle.y) + dy / view.k;
+        if (reducedMotion) { particle.x = particle.fx; particle.y = particle.fy; scene.geometry = true; }
+        else scene.simulation?.alphaTarget(0.25);
+        schedule();
+      } else if (pan?.id === id) {
+        scene.view = { ...view, x: view.x + x - pan.x, y: view.y + y - pan.y };
+        scene.pan = { id, x, y };
+        schedule();
+      } else if (e.pointerType === "mouse") setHovered(nodeAt(e, 12));
+    }}
+    onPointerLeave={() => { if (!scene.drag) setHovered(null); }}
+    onPointerUp={releasePointer} onPointerCancel={releasePointer} onLostPointerCapture={releasePointer}
+    onDoubleClick={e => {
+      if (onCanvas(e) && scene.particles.size && !nodeAt(e, 22)) resetView();
     }}>
     <span ref={paletteProbe} aria-hidden className="invisible absolute bg-background text-muted-foreground" />
-    {onClose && <button type="button" onClick={onClose} aria-label={t("common.close")}
-      className="absolute left-2 top-2 z-10 flex size-9 items-center justify-center rounded-full bg-background/90 text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-muted motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    {onClose && <button type="button" onClick={onClose} aria-label={t("common.close")} className={cn(cornerControl, "left-2")}>
       <X size={15} />
     </button>}
     {onExpand && <button type="button" onClick={onExpand} aria-label={t(expanded ? "thread.composer.context.collapse" : "thread.composer.context.expand")}
-      className="absolute right-2 top-2 z-10 flex size-9 items-center justify-center rounded-full bg-background/90 text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-muted motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      className={cn(cornerControl, "right-2")}>
       <BlurMorph contentKey={expanded ? "min" : "max"} variant="icon">
         {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
       </BlurMorph>
@@ -389,46 +386,35 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     {controls}
     {graph.nodes.length > 0 && (
       <div className="absolute bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-full bg-background/90 p-0.5 shadow-sm ring-1 ring-border/50">
-        <button ref={zoomInButtonRef} type="button" onClick={() => zoomBy(1.5)} aria-label={t("lightbox.zoomIn")}
-          className="touch-target flex size-8 items-center justify-center rounded-full text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-muted hover:text-foreground motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <button ref={zoomInButton} type="button" className={zoomControl} onClick={() => zoom(1.5)} aria-label={t("lightbox.zoomIn")}>
           <Plus size={14} aria-hidden />
         </button>
-        <button type="button" onClick={() => zoomBy(1 / 1.5)} aria-label={t("lightbox.zoomOut")}
-          className="touch-target flex size-8 items-center justify-center rounded-full text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-muted hover:text-foreground motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <button type="button" className={zoomControl} onClick={() => zoom(1 / 1.5)} aria-label={t("lightbox.zoomOut")}>
           <Minus size={14} aria-hidden />
         </button>
-        <button type="button" onClick={resetView} aria-label={t("thread.composer.context.resetZoom")}
-          className="touch-target flex size-8 items-center justify-center rounded-full text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-muted hover:text-foreground motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <button type="button" className={zoomControl} onClick={resetView} aria-label={t("thread.composer.context.resetZoom")}>
           <RotateCcw size={13} aria-hidden />
         </button>
       </div>
     )}
-    <Popover open={!!selected} onOpenChange={(open) => { if (!open) setActive(null); }}>
+    <Popover open={!!selected} onOpenChange={open => { if (!open) setActive(null); }}>
       <PopoverAnchor virtualRef={anchor} />
-      {selected && <PopoverContent updatePositionStrategy="always" side="bottom" sideOffset={12} collisionPadding={12} onOpenAutoFocus={(e) => e.preventDefault()}
-        onEscapeKeyDown={() => nodeElements.current.get(selected.path)?.focus()}
-        onCloseAutoFocus={(e) => e.preventDefault()} onInteractOutside={(e) => { if (e.target instanceof Element && container.current?.contains(e.target) && e.target.closest("[data-context-node],canvas")) e.preventDefault(); }} className="flex w-auto max-w-[min(22rem,calc(100vw-2rem))] select-none flex-col gap-1.5 rounded-xl px-3 py-2.5 font-sans text-ui-label">
+      {selected && <PopoverContent updatePositionStrategy="always" side="bottom" sideOffset={12} collisionPadding={12} onOpenAutoFocus={e => e.preventDefault()}
+        onEscapeKeyDown={() => selectedButton.current?.focus()}
+        onCloseAutoFocus={e => e.preventDefault()} onInteractOutside={e => { if (e.target instanceof Element && container.current?.contains(e.target) && e.target.closest("[data-context-node],canvas")) e.preventDefault(); }} className="flex w-auto max-w-[min(22rem,calc(100vw-2rem))] select-none flex-col gap-1.5 rounded-xl px-3 py-2.5 font-sans text-ui-label">
         <div className="select-text break-all font-mono text-xs leading-snug text-foreground">{selected.path}</div>
         <div className="flex items-center gap-4">
           <span className="text-muted-foreground">{t(selected.state === "loaded" ? "thread.composer.context.loaded" : "thread.composer.context.unloaded")}</span>
           {selected.state === "loaded" && <span className="tabular-nums text-muted-foreground">{t("thread.composer.context.estimatedNodeTokens", { value: formatCompactTokenCount(selected.tokens) })}</span>}
-          {onOpenFile && <button ref={openFileButtonRef} type="button"
+          {onOpenFile && <button ref={openFileButton} type="button"
             className="min-h-8 font-sans text-ui-label text-orange-600 dark:text-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onKeyDown={(event) => {
+            onKeyDown={event => {
               if (event.key !== "Tab") return;
-              if (event.shiftKey) {
-                event.preventDefault();
-                nodeElements.current.get(selected.path)?.focus();
-                return;
-              }
-              const index = graph.nodes.findIndex((item) => item.path === selected.path);
-              const nextNode = index >= 0 ? graph.nodes[index + 1] : undefined;
-              const nextTarget = nextNode ? nodeElements.current.get(nextNode.path) : zoomInButtonRef.current;
-              if (nextTarget) {
-                event.preventDefault();
-                setActive(null);
-                nextTarget.focus();
-              }
+              const next = event.shiftKey ? selectedButton.current : selected === graph.nodes.at(-1) ? zoomInButton.current : selectedButton.current?.nextElementSibling;
+              if (!event.shiftKey && !(next instanceof HTMLElement)) return;
+              event.preventDefault();
+              if (!event.shiftKey) setActive(null);
+              if (next instanceof HTMLElement) next.focus();
             }}
             onClick={() => onOpenFile(selected.path)}>{t("thread.composer.context.openFile")}</button>}
         </div>

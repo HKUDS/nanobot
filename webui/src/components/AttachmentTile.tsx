@@ -1,13 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download } from "@/icons";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { localDocumentOpener } from "@/lib/runtime";
-
 import { cn } from "@/lib/utils";
 import { signedMediaDimensions } from "@/lib/image-gallery-layout";
 import type { LinkedAttachment } from "@/lib/inline-attachments";
-import type { UIMediaAttachment } from "@/lib/types";
 import { ImageThumbnail } from "@/components/ImageGallery";
 import { ImageLightbox } from "@/components/ImageLightbox";
 import { useRegisterInlineImage } from "@/components/InlineImageContext";
@@ -24,65 +22,54 @@ interface AttachmentTileProps {
   onSealEnd?: () => void;
 }
 
-export function AttachmentTile({ attachment, className, inline = false, variant = "default", pending = false, edgeState = "solid", onSealEnd }: AttachmentTileProps) {
+export function AttachmentTile({ attachment, className, inline, variant, pending, edgeState = "solid", onSealEnd }: AttachmentTileProps) {
   const { t } = useTranslation();
-  const beginOpen = useToastAttempt(attachment.document);
-  const videoUrl = attachment.url;
-  const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
-  const failed = !!videoUrl && failedUrl === videoUrl;
+  const { kind, url, referenceId, document: ticket } = attachment;
+  const beginOpen = useToastAttempt(ticket);
+  const [failedUrl, setFailedUrl] = useState<string>();
   const [imageOpen, setImageOpen] = useState(false);
-  const hasUrl = typeof attachment.url === "string" && attachment.url.length > 0;
-  const label = attachmentLabel(attachment, t);
-  useRegisterInlineImage(inline && attachment.kind === "image" && hasUrl && !failed ? attachment.url : undefined);
+  const failed = !!url && failedUrl === url;
+  const available = typeof url === "string" && url.length > 0 && !failed;
+  const compact = variant === "compact";
+  const fail = () => setFailedUrl(url);
+  const label = kind === "video" ? t("message.videoAttachment", { defaultValue: "Video attachment" })
+    : kind === "image" ? t("message.imageAttachment", { defaultValue: "Image attachment" })
+    : t("message.fileAttachment", { defaultValue: "File attachment" });
+  useRegisterInlineImage(inline && kind === "image" && available ? url : undefined);
 
-  if (attachment.kind === "image" && hasUrl && !failed) {
-    return (
-      <span className={cn("not-prose my-3 block max-w-full", className)}>
-        <ImageThumbnail image={attachment}
-          size={variant === "compact" ? "compact" : "large"} edgeState={edgeState} onSealEnd={onSealEnd}
-          onOpen={() => setImageOpen(true)} onError={() => setFailedUrl(attachment.url)} />
-        <ImageLightbox images={[attachment]} index={imageOpen ? 0 : null}
-          onIndexChange={() => {}} onOpenChange={setImageOpen} />
-      </span>
-    );
+  if (available && kind === "image") {
+    return <span className={cn("not-prose my-3 block max-w-full", className)}>
+      <ImageThumbnail image={attachment} size={compact ? "compact" : "large"} edgeState={edgeState} onSealEnd={onSealEnd}
+        onOpen={() => setImageOpen(true)} onError={fail} />
+      <ImageLightbox images={[attachment]} index={imageOpen ? 0 : null} onIndexChange={() => {}} onOpenChange={setImageOpen} />
+    </span>;
   }
 
-  if (attachment.kind === "video" && hasUrl && !failed) {
-    const size = signedMediaDimensions(videoUrl);
-    return (
-      <AttachmentFrame
-        attachment={attachment}
-        className={className}
-        inline={inline}
-        variant={variant}
-        edgeState={edgeState}
-        onSealEnd={onSealEnd}
-      >
-        <video
-          id={attachment.referenceId}
-          src={videoUrl}
-          controls
-          preload="metadata"
-          onError={() => setFailedUrl(videoUrl)}
+  if (available && kind === "video") {
+    const size = signedMediaDimensions(url);
+    const Frame = inline ? "span" : "figure";
+    const Body = inline ? "span" : "div";
+    return <Frame className={cn(
+      "not-prose relative my-3 block max-w-full overflow-hidden rounded-control bg-muted/40",
+      edgeState === "solid" && "ring-1 ring-inset ring-border/60",
+      compact ? "my-1 rounded-xl shadow-none w-[min(100%,20rem)]" : "w-[min(100%,32rem)]", className,
+    )}>
+      <Body className="block max-w-full">
+        <video id={referenceId} src={url} controls preload="metadata" onError={fail}
           style={size ? { aspectRatio: `${size.width} / ${size.height}` } : undefined}
-          className={cn(
-            "block aspect-video w-full bg-[var(--media-ink)] object-contain",
-            variant === "compact" ? "max-h-40" : "max-h-[26rem]",
-          )}
-          aria-label={attachment.name ? `${t("message.videoAttachment", { defaultValue: "Video attachment" })}: ${attachment.name}` : t("message.videoAttachment", { defaultValue: "Video attachment" })}
-        />
-      </AttachmentFrame>
-    );
+          className={cn("block aspect-video w-full bg-[var(--media-ink)] object-contain", compact ? "max-h-40" : "max-h-[26rem]")}
+          aria-label={attachment.name ? `${label}: ${attachment.name}` : label} />
+      </Body>
+      <PendingEdgeOverlay state={edgeState} solidTone="media" onSealEnd={onSealEnd} />
+    </Frame>;
   }
 
-  const filePath = attachment.name || attachment.url?.split(/[?#]/, 1)[0] || "";
+  const filePath = attachment.name || url?.split(/[?#]/, 1)[0] || "";
   const name = attachment.name || label;
-  const isCompact = attachment.kind === "file";
-  const available = hasUrl && !failed;
-  const ticket = attachment.document;
+  const layout = kind === "file" ? "compact" : "square";
   const openDocument = ticket && localDocumentOpener();
-  const onOpen = openDocument && isCompact && available && !pending
-    && attachment.url?.startsWith("/api/media/") && !attachment.url.startsWith("/api/media/local/")
+  const onOpen = openDocument && kind === "file" && available && !pending
+    && url.startsWith("/api/media/") && !url.startsWith("/api/media/local/")
     ? async () => {
       const attempt = beginOpen();
       if (!await openDocument(ticket).catch(() => false)) {
@@ -90,80 +77,23 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
       }
     } : undefined;
   const status = available ? undefined : pending ? t("message.delivery.sending") : t("message.attachmentUnavailable");
-  const download = available ? <a href={attachment.url} download={name} title={name}
+  const download = available ? <a href={url} download={name} title={name}
     aria-label={t("message.downloadAttachment", { name })}
     className={cn(attachmentCardActionClassName, "text-muted-foreground hover:text-foreground")}>
     <Download aria-hidden className="size-4" />
   </a> : undefined;
 
-  return <span data-file-attachment className={cn("not-prose inline-flex max-w-full shrink-0 flex-col gap-1 align-top", isCompact ? "w-44" : "w-24", className)}
+  return <span data-file-attachment className={cn("not-prose inline-flex max-w-full shrink-0 flex-col gap-1 align-top", layout === "compact" ? "w-44" : "w-24", className)}
     onContextMenu={onOpen && (event => { event.preventDefault(); void onOpen(); })}>
-    <AttachmentCard buttonId={attachment.referenceId} name={name} description={status} action={download} onOpen={onOpen} edgeState={edgeState} layout={isCompact ? "compact" : "square"} onSealEnd={onSealEnd}>
-      <AttachmentTypeFace name={filePath} kind={attachment.kind} layout={isCompact ? "compact" : "square"} displayName={name} />
+    <AttachmentCard buttonId={referenceId} name={name} description={status} action={download} onOpen={onOpen} edgeState={edgeState} layout={layout} onSealEnd={onSealEnd}>
+      <AttachmentTypeFace name={filePath} kind={kind} layout={layout} displayName={name} />
     </AttachmentCard>
     {status ? <span className="break-words text-center text-[11px] leading-4 text-muted-foreground">{status}</span> : null}
-    {attachment.kind === "video" && failed && !pending ? (
+    {kind === "video" && failed && !pending ? (
       <button type="button" onClick={() => setFailedUrl(undefined)}
         className="min-h-11 rounded-sm px-1 text-xs text-foreground underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2">
         {t("common.retry")}
       </button>
     ) : null}
   </span>;
-}
-
-function AttachmentFrame({
-  attachment,
-  children,
-  className,
-  inline = false,
-  variant = "default",
-  edgeState = "solid",
-  onSealEnd,
-}: {
-  attachment: UIMediaAttachment;
-  children: ReactNode;
-  className?: string;
-  inline?: boolean;
-  variant?: "default" | "compact";
-  edgeState?: PendingEdgeState;
-  onSealEnd?: () => void;
-}) {
-  const frameClassName = cn(
-    "not-prose relative my-3 block w-fit max-w-full overflow-hidden rounded-control",
-    edgeState === "solid" && "ring-1 ring-inset ring-border/60",
-    "bg-muted/40",
-    attachment.kind === "image" && "bg-background/85",
-    attachment.kind === "video" ? "w-[min(100%,32rem)]" : "",
-    variant === "compact" && "my-1 rounded-xl shadow-none",
-    variant === "compact" && attachment.kind === "video" && "w-[min(100%,20rem)]",
-    className,
-  );
-  const bodyClassName = "block max-w-full";
-  const body = inline ? (
-    <span className={bodyClassName}>{children}</span>
-  ) : (
-    <div className={bodyClassName}>{children}</div>
-  );
-  const edgeOverlay = <PendingEdgeOverlay state={edgeState} solidTone="media" onSealEnd={onSealEnd} />;
-  return inline ? (
-    <span className={frameClassName}>
-      {body}
-      {edgeOverlay}
-    </span>
-  ) : (
-    <figure className={frameClassName}>
-      {body}
-      {edgeOverlay}
-    </figure>
-  );
-}
-
-function attachmentLabel(attachment: UIMediaAttachment, t: ReturnType<typeof useTranslation>["t"]): string {
-  if (attachment.kind === "video") {
-    return t("message.videoAttachment", { defaultValue: "Video attachment" });
-  }
-  if (attachment.kind === "image") {
-    return t("message.imageAttachment", { defaultValue: "Image attachment" });
-  }
-  return t("message.fileAttachment", { defaultValue: "File attachment" });
 }

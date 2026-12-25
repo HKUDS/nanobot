@@ -1,9 +1,10 @@
 import type {
-  ImageGenerationSettingsUpdate, NetworkSafetySettingsUpdate, SettingsPayload,
-  TranscriptionSettingsUpdate, WebSearchSettingsUpdate,
+  ImageGenerationSettingsUpdate, NetworkSafetySettingsUpdate, RuntimeConfigValue, SandboxCheck,
+  SettingsPayload, TranscriptionSettingsUpdate, WebSearchSettingsUpdate,
 } from "../types";
-import { fetchWithTimeout } from "../http";
-import { type WebUIMutationTransport, request, mutation, ApiError } from "./transport";
+import {
+  ApiError, fetchUncached, mutation, mutationEndpoint, optionalFields, request, type WebUIMutationTransport,
+} from "./transport";
 
 const settingsReads = new WeakMap<WebUIMutationTransport, Map<string, Promise<SettingsPayload>>>();
 
@@ -31,109 +32,70 @@ export function stopGatewayInstance(transport: WebUIMutationTransport): Promise<
   return mutation(transport, "gateway.stop", {});
 }
 
+type Usage = NonNullable<SettingsPayload["usage"]>;
+
 export async function fetchSettingsUsage(
   token: string,
-  options: { details?: boolean; cached?: NonNullable<SettingsPayload["usage"]>; signal?: AbortSignal } = {},
-): Promise<NonNullable<SettingsPayload["usage"]>> {
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-  if (options.cached?.revision) headers["If-None-Match"] = `W/"${options.cached.revision}"`;
-  const response = await fetchWithTimeout(`/api/settings/usage${options.details ? "?details=true" : ""}`, {
-    headers, credentials: "same-origin", cache: "no-store", signal: options.signal,
-  });
+  options: { details?: boolean; cached?: Usage; signal?: AbortSignal } = {},
+): Promise<Usage> {
+  const url = `/api/settings/usage${options.details ? "?details=true" : ""}`;
+  const revision = options.cached?.revision;
+  const response = await fetchUncached(url, token, options.signal, revision && `W/"${revision}"`);
   if (response.status === 304 && options.cached) return options.cached;
   if (!response.ok) throw new ApiError(response.status, `HTTP ${response.status}`);
-  return await response.json() as NonNullable<SettingsPayload["usage"]>;
+  return await response.json() as Usage;
 }
 
-export async function updateWebSearchSettings(
-  transport: WebUIMutationTransport,
-  update: WebSearchSettingsUpdate,
-): Promise<SettingsPayload> {
-  return mutation<SettingsPayload>(
-    transport,
-    "settings.web_search.update",
-    {
-      provider: update.provider,
-      ...(update.apiKey !== undefined ? { api_key: update.apiKey } : {}),
-      ...(update.baseUrl !== undefined ? { base_url: update.baseUrl } : {}),
-      ...(update.maxResults !== undefined ? { max_results: update.maxResults } : {}),
-      ...(update.timeout !== undefined ? { timeout: update.timeout } : {}),
-      ...(update.useJinaReader !== undefined
-        ? { use_jina_reader: update.useJinaReader }
-        : {}),
-    },
-  );
-}
+export const updateWebSearchSettings = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [update: WebSearchSettingsUpdate]>(
+  "settings.web_search.update",
+  update => ({
+    provider: update.provider,
+    ...optionalFields(update, "apiKey", "baseUrl", "maxResults", "timeout", "useJinaReader"),
+  }),
+);
 
-export async function updateNetworkSafetySettings(
-  transport: WebUIMutationTransport,
-  update: NetworkSafetySettingsUpdate,
-): Promise<SettingsPayload> {
-  return mutation<SettingsPayload>(
-    transport,
-    "settings.network_safety.update",
-    {
-      webui_allow_local_service_access: update.webuiAllowLocalServiceAccess,
-      webui_default_access_mode: update.webuiDefaultAccessMode,
-    },
-  );
-}
+export const updateNetworkSafetySettings = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [update: NetworkSafetySettingsUpdate]>(
+  "settings.network_safety.update",
+  update => ({
+    webui_allow_local_service_access: update.webuiAllowLocalServiceAccess,
+    webui_default_access_mode: update.webuiDefaultAccessMode,
+  }),
+);
 
-export async function updateImageGenerationSettings(
-  transport: WebUIMutationTransport,
-  update: ImageGenerationSettingsUpdate,
-): Promise<SettingsPayload> {
-  return mutation<SettingsPayload>(
-    transport,
-    "settings.image_generation.update",
-    {
-      enabled: update.enabled,
-      provider: update.provider,
-      model: update.model,
-      default_aspect_ratio: update.defaultAspectRatio,
-      default_image_size: update.defaultImageSize,
-      max_images_per_turn: update.maxImagesPerTurn,
-      ...(update.extraHeaders !== undefined ? { extra_headers: update.extraHeaders } : {}),
-      ...(update.extraBody !== undefined ? { extra_body: update.extraBody } : {}),
-    },
-  );
-}
+export const updateImageGenerationSettings = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [update: ImageGenerationSettingsUpdate]>(
+  "settings.image_generation.update",
+  update => ({
+    enabled: update.enabled,
+    provider: update.provider,
+    model: update.model,
+    default_aspect_ratio: update.defaultAspectRatio,
+    default_image_size: update.defaultImageSize,
+    max_images_per_turn: update.maxImagesPerTurn,
+    ...optionalFields(update, "extraHeaders", "extraBody"),
+  }),
+);
 
-export async function updateTranscriptionSettings(
-  transport: WebUIMutationTransport,
-  update: TranscriptionSettingsUpdate,
-): Promise<SettingsPayload> {
-  return mutation<SettingsPayload>(
-    transport,
-    "settings.transcription.update",
-    {
-      enabled: update.enabled,
-      provider: update.provider,
-      model: update.model,
-      language: update.language,
-      max_duration_sec: update.maxDurationSec,
-      max_upload_mb: update.maxUploadMb,
-    },
-  );
-}
+export const updateTranscriptionSettings = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [update: TranscriptionSettingsUpdate]>(
+  "settings.transcription.update",
+  update => ({
+    enabled: update.enabled,
+    provider: update.provider,
+    model: update.model,
+    language: update.language,
+    max_duration_sec: update.maxDurationSec,
+    max_upload_mb: update.maxUploadMb,
+  }),
+);
 
+export const updateRuntimeConfigSettings = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [values: Record<string, RuntimeConfigValue>]>(
+  "settings.runtime_config.update", values => ({ values }),
+);
 
-export async function updateRuntimeConfigSettings(
-  transport: WebUIMutationTransport,
-  values: Record<string, import("@/lib/types").RuntimeConfigValue>,
-): Promise<SettingsPayload> {
-  return mutation<SettingsPayload>(transport, "settings.runtime_config.update", { values });
-}
-
-export async function checkSandboxSettings(
-  transport: WebUIMutationTransport,
-): Promise<{ sandbox: import("@/lib/types").SandboxCheck }> {
-  return mutation(transport, "settings.sandbox.check", {});
-}
+export const checkSandboxSettings = /*#__PURE__*/ mutationEndpoint<{ sandbox: SandboxCheck }>("settings.sandbox.check");
 
 export function starPromptAction(
   transport: WebUIMutationTransport,
   action: "claim" | "dismiss",
 ): Promise<{ show: boolean }> {
-  return mutation<{ show: boolean }>(transport, `star_prompt.${action}`);
+  return mutation(transport, `star_prompt.${action}`);
 }

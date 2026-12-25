@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 
 import { useProviderModelCatalog } from "@/hooks/useProviderModelCatalog";
 import { codexUltrafastSupported, isCatalogAvailable, reasoningEffortValues } from "@/lib/provider-model-catalog";
@@ -14,11 +14,11 @@ const preferenceKey = (host: string, session: string | null) => `${PREFIX}${JSON
 function readPreference(key: string): Preference | null {
   try {
     const value = JSON.parse(localStorage.getItem(key) ?? "null");
-    const options = value?.options;
-    return typeof value?.preset === "string" && options
-      && (options.reasoning_effort === null || typeof options.reasoning_effort === "string")
-      && (options.codex_fast_mode === null || typeof options.codex_fast_mode === "boolean" || options.codex_fast_mode === "ultrafast")
-      ? { preset: value.preset, options: { reasoning_effort: options.reasoning_effort, codex_fast_mode: options.codex_fast_mode } } : null;
+    if (typeof value?.preset !== "string" || !value.options) return null;
+    const { reasoning_effort, codex_fast_mode } = value.options;
+    if (reasoning_effort !== null && typeof reasoning_effort !== "string") return null;
+    if (codex_fast_mode !== null && typeof codex_fast_mode !== "boolean" && codex_fast_mode !== "ultrafast") return null;
+    return { preset: value.preset, options: { reasoning_effort, codex_fast_mode } };
   } catch { return null; }
 }
 
@@ -42,25 +42,27 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
   const host = client.preferenceScope;
   const key = preferenceKey(host, sessionKey);
   const entries = useRef(new Map<string, Preference | null>());
-  const [, redraw] = useState(0);
-  if (!entries.current.has(key)) entries.current.set(key, readPreference(key));
-  const saved = entries.current.get(key);
+  const [, redraw] = useReducer((revision: number) => revision + 1, 0);
+  let saved = entries.current.get(key);
+  if (saved === undefined) {
+    saved = readPreference(key);
+    entries.current.set(key, saved);
+  }
   const localOptions = saved?.preset === preset ? saved.options : undefined;
   const value = localOptions ?? storedValue ?? INHERIT;
-  const pending = useRef(new Map<string, Preference | null>());
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirty = useRef(new Set<string>());
+  const timer = useRef<ReturnType<typeof setTimeout>>();
   const flush = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    pending.current.forEach((entry, entryKey) => storePreference(entryKey, entry));
-    pending.current.clear();
+    clearTimeout(timer.current);
+    for (const key of dirty.current) storePreference(key, entries.current.get(key) ?? null);
+    dirty.current.clear();
   }, []);
   const remember = useCallback((entryKey: string, entry: Preference | null) => {
     entries.current.set(entryKey, entry);
-    pending.current.set(entryKey, entry);
-    if (timer.current) clearTimeout(timer.current);
+    dirty.current.add(entryKey);
+    clearTimeout(timer.current);
     timer.current = setTimeout(flush, 250);
-    redraw((revision) => revision + 1);
+    redraw();
   }, [flush]);
   useEffect(() => {
     if (enabled && saved && saved.preset !== preset) remember(key, null);
@@ -77,7 +79,7 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
   const model = configuration?.model ?? "";
   const savedEfforts = capability?.reasoning_effort.values;
   const speed = capability?.codex_fast_mode;
-  const allowsEffortOverride = savedEfforts === undefined || savedEfforts.length > 0;
+  const allowsEffortOverride = savedEfforts?.length !== 0;
   const canLoadCatalog = enabled && !!capability && !!model && !!provider?.configured
     && (allowsEffortOverride || Boolean(speed)) && provider.model_catalog !== "unsupported";
   const { payload, loading, failed, retry } = useProviderModelCatalog({
@@ -97,9 +99,9 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
     () => allowsEffortOverride ? reasoningEffortValues(payload, model, savedEfforts) : [],
     [allowsEffortOverride, model, payload, savedEfforts],
   );
-  const catalogAvailable = isCatalogAvailable(payload);
-  const effortsPending = canLoadCatalog && allowsEffortOverride && (loading || (!payload && !failed));
-  const effortsFailed = canLoadCatalog && allowsEffortOverride && failed && !loading && !catalogAvailable;
+  const canLoadEfforts = canLoadCatalog && allowsEffortOverride;
+  const effortsPending = canLoadEfforts && (loading || (!payload && !failed));
+  const effortsFailed = canLoadEfforts && failed && !loading && !isCatalogAvailable(payload);
   const select = useCallback((options: SessionModelOptions) => {
     if (enabled) remember(key, { preset, options });
   }, [enabled, key, preset, remember]);
@@ -128,8 +130,5 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
       : null,
     [currentCapability, efforts, effortsFailed, effortsPending, enabled, onRetryEfforts, value],
   );
-  return {
-    data,
-    select, reset, moveToSession, sendValue,
-  };
+  return { data, select, reset, moveToSession, sendValue };
 }

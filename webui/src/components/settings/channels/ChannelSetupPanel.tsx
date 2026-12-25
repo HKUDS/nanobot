@@ -1,422 +1,173 @@
-import { channelApplyIssue } from "./channelApplyIssue";
-import { channelValidationMessage } from "./validationMessages";
-import { LoadingRing } from "@/components/ui/loading-ring";
-import {
-  Suspense,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentType,
-  type ReactNode,
-} from "react";
+import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Download } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelUiContribution } from "@/channel-plugins/registry";
-import type {
-  ChannelFeatureAction,
-  ChannelPluginConnectFlowProps,
-} from "@/channel-plugins/types";
-import { useEditCompletion } from "@/components/settings/shared/useEditCompletion";
-import {
-  type ChannelProviderPreset,
-  type ChannelSetupPresentation,
-} from "@/channel-plugins/catalog";
-import {
-  channelRequirementErrors,
-  channelServerValidationErrors,
-  focusFirstChannelFieldError,
-} from "@/components/settings/channels/ChannelCredentialFields";
-import {
-  channelValuesForSubmit,
-  defaultChannelFieldValues,
-} from "@/components/settings/channels/CredentialForm";
-import {
-  ChannelLogo,
-  ChannelRuntimeError,
-  CHANNEL_SETUP_PANEL_CLASS_NAME,
-  channelSetup,
-  localizedChannelDisplayName,
-} from "@/components/settings/channels/ChannelIdentity";
-import { ChannelSetupSurfaceView } from "@/components/settings/channels/ChannelSetupSurfaceView";
-import { ChannelInstancesPanel } from "@/components/settings/channels/ChannelInstancesPanel";
+import type { ChannelPluginPanelProps, ChannelUiContribution } from "@/channel-plugins/types";
+import type { ChannelConfigField, ChannelProviderPreset, ChannelSetupPresentation } from "@/channel-plugins/catalog";
 import { Button } from "@/components/ui/button";
-import {
-  configureChannel,
-  disableNanobotFeature,
-  validateChannel,
-} from "@/lib/api";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { configureChannel, disableNanobotFeature, validateChannel } from "@/lib/api";
 import { copyTextToClipboard } from "@/lib/clipboard";
-import type {
-  ChannelValidationPayload,
-  NanobotFeatureInfo,
-  NanobotFeaturesPayload,
-} from "@/lib/types";
+import type { ChannelValidationPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useClient } from "@/providers/ClientProvider";
+import { channelApplyIssue } from "./channelApplyIssue";
+import { channelRequirementErrors, channelServerValidationErrors, focusFirstChannelFieldError } from "./ChannelCredentialFields";
+import {
+  ChannelLogo, ChannelRuntimeError, CHANNEL_SETUP_PANEL_CLASS_NAME, channelSetup, localizedChannelDisplayName,
+} from "./ChannelIdentity";
+import { ChannelInstancesPanel } from "./ChannelInstancesPanel";
+import { ChannelSetupSurfaceView } from "./ChannelSetupSurfaceView";
+import { channelValuesForSubmit, defaultChannelFieldValues } from "./CredentialForm";
+import { useChannelDraft } from "./useChannelDraft";
+import { channelValidationMessage } from "./validationMessages";
 
-export function ChannelSetupPanel({
-  token,
-  feature,
-  actionKey,
-  showBrandLogos,
-  onAction,
-  onFeaturesUpdate,
-  connectRequestId = 0,
-  onBeforeCloseChange,
-  onConfigureMcp,
-}: {
-  token: string;
-  feature: NanobotFeatureInfo;
-  actionKey: string | null;
-  showBrandLogos: boolean;
-  onAction: ChannelFeatureAction;
-  onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
-  connectRequestId?: number;
-  onConfigureMcp?: (name: string) => void;
-  onBeforeCloseChange?: (handler: (() => Promise<boolean>) | null) => void;
-}) {
+function requiredFields(setup: ChannelSetupPresentation) {
+  const keys = new Set(setup.requirements?.flatMap((requirement) => requirement.alternatives.flat()));
+  return (field: ChannelConfigField) => !field.optional || keys.has(field.key);
+}
+
+export function ChannelSetupPanel(props: ChannelPluginPanelProps) {
+  const { feature, showBrandLogos, connectRequestId = 0, actionKey, onAction } = props;
   const { t, i18n } = useTranslation();
-  const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
-  const displayName = localizedChannelDisplayName(feature, t);
-  const uiContribution = channelUiContribution(feature.name, feature.webui);
-  const PluginPanel = uiContribution?.Panel;
-  const setup = channelSetup(feature, i18n.resolvedLanguage ?? i18n.language);
-  const missingSupport = !feature.installed;
-  if (PluginPanel && !missingSupport) {
+  const contribution = channelUiContribution(feature.name, feature.webui);
+  const PluginPanel = contribution?.Panel;
+  if (feature.installed && PluginPanel) {
     return (
       <Suspense fallback={<ChannelPluginLoading />}>
-        <PluginPanel
-          connectRequestId={connectRequestId}
-          token={token}
-          feature={feature}
-          actionKey={actionKey}
-          showBrandLogos={showBrandLogos}
-          onAction={onAction}
-          onFeaturesUpdate={onFeaturesUpdate}
-          onBeforeCloseChange={onBeforeCloseChange}
-          onConfigureMcp={onConfigureMcp}
-        />
+        <PluginPanel {...props} connectRequestId={connectRequestId} />
       </Suspense>
     );
   }
-  if (feature.instances !== undefined && !missingSupport) {
-    return (
-      <ChannelInstancesPanel
-        feature={feature}
-        showBrandLogos={showBrandLogos}
-        onFeaturesUpdate={onFeaturesUpdate}
-        onBeforeCloseChange={onBeforeCloseChange}
-      />
-    );
+  if (feature.installed && feature.instances !== undefined) {
+    return <ChannelInstancesPanel feature={feature} showBrandLogos={showBrandLogos}
+      onFeaturesUpdate={props.onFeaturesUpdate} onBeforeCloseChange={props.onBeforeCloseChange} />;
   }
-  const enableBusy = actionKey === `enable:${feature.name}` || actionKey === `install:${feature.name}`;
-  const anyActionBusy = Boolean(actionKey);
-  const allSetupFields = [...(setup.fields ?? []), ...(setup.manualFields ?? [])];
-  const requirementKeys = new Set(
-    (setup.requirements ?? []).flatMap((requirement) => requirement.alternatives.flat()),
-  );
-  const previewFields = allSetupFields.filter(
-    (field) => !field.optional || requirementKeys.has(field.key),
-  );
 
+  const displayName = localizedChannelDisplayName(feature, t);
+  const setup = channelSetup(feature, i18n.resolvedLanguage ?? i18n.language);
   const header = (
     <div className="flex min-w-0 items-center gap-3">
       <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
       <h3 className="text-ui-heading">{displayName}</h3>
     </div>
   );
+  if (feature.installed) {
+    return (
+      <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
+        <ChannelSetupSurface key={feature.name} {...props} header={header} setup={setup}
+          connectRequestId={connectRequestId} ConnectFlow={contribution?.ConnectFlow} />
+      </aside>
+    );
+  }
 
+  const previewFields = [...(setup.fields ?? []), ...(setup.manualFields ?? [])].filter(requiredFields(setup));
+  const installing = actionKey === `enable:${feature.name}` || actionKey === `install:${feature.name}`;
   return (
     <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
-      {missingSupport ? (
-        <div className="flex flex-col gap-4">
-          <div className="pe-20">{header}</div>
-          <ChannelRuntimeError message={feature.runtime_error} className="mt-0" />
-          <p className="text-pretty text-[13px] leading-5 text-muted-foreground">
-            {t("settings.channels.installDependenciesHint", {
-              name: displayName,
-              defaultValue: "Install required dependencies to configure and connect {{name}}.",
-            })}
-          </p>
-          {setup.privacyNotice ? (
-            <p className="text-pretty text-[13px] leading-5 text-muted-foreground">
-              {setup.privacyNotice}
-            </p>
-          ) : null}
-          {previewFields.length > 0 ? (
-            <section className="space-y-2">
-              <h4 className="text-[12px] font-medium text-muted-foreground">
-                {tx("settings.channels.requiredSetup", "Required setup")}
-              </h4>
-              <ul className="space-y-1.5 rounded-control border border-border/50 bg-background/60 p-3">
-                {previewFields.map((field) => (
-                  <li key={field.key} className="space-y-0.5 text-[13px]">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <span className="font-medium text-foreground">{field.label}</span>
-                      {field.placeholder ? (
-                        <span className="truncate text-[12px] text-muted-foreground">{field.placeholder}</span>
-                      ) : null}
-                    </div>
-                    {field.description ? (
-                      <p className="text-pretty text-[12px] leading-4 text-muted-foreground">
-                        {field.description}
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {feature.dependencies?.length ? (
-            <section className="space-y-2">
-              <h4 className="text-[12px] font-medium text-muted-foreground">
-                {tx("settings.channels.requiredPackages", "Packages to install")}
-              </h4>
-              <div className="flex flex-wrap gap-1.5">
-                {feature.dependencies.map((pkg) => (
-                  <code
-                    key={pkg}
-                    className="select-text rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 font-mono text-[12px] text-foreground"
-                  >
-                    {pkg}
-                  </code>
-                ))}
-              </div>
-            </section>
-          ) : null}
-          {feature.install_supported ? (
-            <div className="flex justify-end pt-2">
-              <Button
-                type="button"
-                size="sm"
-                disabled={anyActionBusy}
-                onClick={() => onAction("enable", feature.name, { installOnly: true, confirmed: true })}
-                className="h-9 rounded-full px-4 text-[13px] font-semibold"
-              >
-                {enableBusy ? (
-                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
-                ) : (
-                  <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                )}
-                {tx("settings.channels.installDependencies", "Install dependencies")}
-              </Button>
+      <div className="flex flex-col gap-4">
+        <div className="pe-20">{header}</div>
+        <ChannelRuntimeError message={feature.runtime_error} className="mt-0" />
+        <p className="text-pretty text-[13px] leading-5 text-muted-foreground">
+          {t("settings.channels.installDependenciesHint", {
+            name: displayName,
+            defaultValue: "Install required dependencies to configure and connect {{name}}.",
+          })}
+        </p>
+        {setup.privacyNotice && (
+          <p className="text-pretty text-[13px] leading-5 text-muted-foreground">{setup.privacyNotice}</p>
+        )}
+        {previewFields.length > 0 && (
+          <section className="space-y-2">
+            <h4 className="text-[12px] font-medium text-muted-foreground">
+              {t("settings.channels.requiredSetup", "Required setup")}
+            </h4>
+            <ul className="space-y-1.5 rounded-control border border-border/50 bg-background/60 p-3">
+              {previewFields.map((field) => (
+                <li key={field.key} className="space-y-0.5 text-[13px]">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="font-medium text-foreground">{field.label}</span>
+                    {field.placeholder && (
+                      <span className="truncate text-[12px] text-muted-foreground">{field.placeholder}</span>
+                    )}
+                  </div>
+                  {field.description && (
+                    <p className="text-pretty text-[12px] leading-4 text-muted-foreground">{field.description}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {feature.dependencies?.length ? (
+          <section className="space-y-2">
+            <h4 className="text-[12px] font-medium text-muted-foreground">
+              {t("settings.channels.requiredPackages", "Packages to install")}
+            </h4>
+            <div className="flex flex-wrap gap-1.5">
+              {feature.dependencies.map((pkg) => (
+                <code key={pkg} className="select-text rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 font-mono text-[12px] text-foreground">
+                  {pkg}
+                </code>
+              ))}
             </div>
-          ) : (
-            <p className="rounded-control border border-border/50 bg-muted/40 px-3 py-2 text-pretty text-[12px] leading-5 text-muted-foreground">
-              {tx(
-                "settings.channels.manualInstallHint",
-                "Automatic installation is not available in this environment. Install the required packages manually, then restart nanobot.",
-              )}
-            </p>
-          )}
-        </div>
-      ) : <ChannelSetupSurface
-        key={feature.name}
-        header={header}
-        token={token}
-        feature={feature}
-        setup={setup}
-        connectRequestId={connectRequestId}
-        ConnectFlow={uiContribution?.ConnectFlow}
-        onFeaturesUpdate={onFeaturesUpdate}
-        onBeforeCloseChange={onBeforeCloseChange}
-      />}
+          </section>
+        ) : null}
+        {feature.install_supported ? (
+          <div className="flex justify-end pt-2">
+            <Button type="button" size="sm" disabled={Boolean(actionKey)}
+              onClick={() => onAction("enable", feature.name, { installOnly: true, confirmed: true })}
+              className="h-9 rounded-full px-4 text-[13px] font-semibold">
+              {installing ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden />}
+              {t("settings.channels.installDependencies", "Install dependencies")}
+            </Button>
+          </div>
+        ) : (
+          <p className="rounded-control border border-border/50 bg-muted/40 px-3 py-2 text-pretty text-[12px] leading-5 text-muted-foreground">
+            {t("settings.channels.manualInstallHint",
+              "Automatic installation is not available in this environment. Install the required packages manually, then restart nanobot.")}
+          </p>
+        )}
+      </div>
     </aside>
   );
 }
 
-function ChannelSetupSurface({
-  header,
-  token,
-  feature,
-  setup,
-  connectRequestId,
-  ConnectFlow,
-  onFeaturesUpdate,
-  onBeforeCloseChange,
-}: {
+type Action = "enable" | "disable" | "check" | "clear";
+type SurfaceProps = ChannelPluginPanelProps & {
   header: ReactNode;
-  token: string;
-  feature: NanobotFeatureInfo;
   setup: ChannelSetupPresentation;
-  connectRequestId: number;
-  ConnectFlow?: ComponentType<ChannelPluginConnectFlowProps>;
-  onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
-  onBeforeCloseChange?: (handler: (() => Promise<boolean>) | null) => void;
-}) {
+  ConnectFlow: ChannelUiContribution["ConnectFlow"];
+};
+
+function ChannelSetupSurface({
+  header, token, feature, setup, connectRequestId, ConnectFlow, onFeaturesUpdate, onBeforeCloseChange,
+}: SurfaceProps) {
   const { client } = useClient();
   const { t } = useTranslation();
-  const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const [notice, setNotice] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [action, setAction] = useState<Action | null>(null);
   const [autoSaving, setAutoSaving] = useState(false);
   const [autoSaveState, setAutoSaveState] = useState<"idle" | "saved">("idle");
-  const [validating, setValidating] = useState(false);
-  const [pendingEnabled, setPendingEnabled] = useState<boolean | null>(null);
-  const actionPending = saving || validating || pendingEnabled !== null;
   const [validation, setValidation] = useState<ChannelValidationPayload | null>(null);
-  const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>({});
-  const [touchedFields, setTouchedFields] = useState<Set<string>>(() => new Set());
   const [clearedSecrets, setClearedSecrets] = useState<Set<string>>(() => new Set());
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const advancedPanelId = useId();
-  const configValuesKey = JSON.stringify(feature.config_values ?? {});
-  const configuredFields = useMemo(
-    () => new Set(feature.configured_fields ?? []),
-    [feature.configured_fields],
-  );
   const mode = setup.mode ?? "credentials";
   const fields = setup.fields ?? [];
   const manualFields = setup.manualFields ?? [];
-  const editableFields = mode === "credentials" ? fields : mode === "connect" ? manualFields : [];
-  const savedSecretFields = editableFields.filter(
-    (field) => field.secret && configuredFields.has(field.key),
-  );
-  const availablePresets = feature.configured ? [] : setup.presets ?? [];
-  const [fieldValues, setFieldValues] = useState<Record<string, string>>(() =>
-    defaultChannelFieldValues(editableFields, feature.config_values),
-  );
-  const requirementKeys = new Set(
-    (setup.requirements ?? []).flatMap((requirement) => requirement.alternatives.flat()),
-  );
-  const primaryFields = fields.filter(
-    (field) => !field.optional || requirementKeys.has(field.key) || Boolean(field.primaryWhen?.(fieldValues)),
-  );
-  const advancedFields = mode === "connect"
-    ? manualFields
-    : fields.filter((field) => !primaryFields.includes(field));
-  const presetFilledValuesRef = useRef<Record<string, string>>({});
-  const saveSeqRef = useRef(0);
-  const draftSavePromiseRef = useRef<Promise<boolean> | null>(null);
-  const explicitActionActiveRef = useRef(false);
-
-  useEffect(() => {
-    setNotice(null);
-    setVisibleSecrets({});
-    setSaving(false);
-    setValidating(false);
-    setValidation(null);
-    setTouchedFields(new Set());
-    setClearedSecrets(new Set());
-    setFieldErrors({});
-    presetFilledValuesRef.current = {};
-    setFieldValues(defaultChannelFieldValues(editableFields, feature.config_values));
-  }, [feature.name]);
-
-  useEffect(() => {
-    const saved = defaultChannelFieldValues(editableFields, feature.config_values);
-    setFieldValues((current) => ({
-      ...saved,
-      ...Object.fromEntries(Object.entries(current).filter(([key]) => touchedFields.has(key))),
-    }));
-  }, [configValuesKey]);
-
-  const toggleSecret = (key: string) => {
-    setVisibleSecrets((current) => ({ ...current, [key]: !current[key] }));
-  };
-
-  const setFieldValue = (key: string, value: string) => {
-    delete presetFilledValuesRef.current[key];
-    setFieldValues((current) => ({ ...current, [key]: value }));
-    setTouchedFields((current) => new Set(current).add(key));
-    setClearedSecrets((current) => {
-      if (!current.has(key)) return current;
-      const next = new Set(current);
-      next.delete(key);
-      return next;
-    });
-    setFieldErrors((current) => {
-      if (!current[key]) return current;
-      const next = { ...current };
-      delete next[key];
-      return next;
-    });
-    setAutoSaveState("idle");
-  };
-
-  const setSecretCleared = (key: string, clear: boolean) => {
-    setClearedSecrets((current) => {
-      const next = new Set(current);
-      if (clear) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-    setAutoSaveState("idle");
-  };
-
-  const applyPreset = (preset: ChannelProviderPreset) => {
-    edits.complete();
-    const defaults = defaultChannelFieldValues(editableFields);
-    const values = Object.fromEntries(
-      Object.entries(preset.values).filter(([key]) => {
-        const current = (fieldValues[key] ?? "").trim();
-        const prevPreset = presetFilledValuesRef.current[key];
-        const isDefault = current === (defaults[key] ?? "").trim();
-        return !current || (prevPreset !== undefined && current === prevPreset.trim()) || isDefault;
-      }),
-    );
-    if (!Object.keys(values).length) return;
-    for (const [key, val] of Object.entries(values)) {
-      presetFilledValuesRef.current[key] = val;
-    }
-    setFieldValues((current) => ({ ...current, ...values }));
-    setTouchedFields((current) => {
-      const next = new Set(current);
-      for (const key of Object.keys(values)) next.add(key);
-      return next;
-    });
-    setAutoSaveState("idle");
-  };
-
-  const autoDraftDirty = touchedFields.size > 0;
-  const saveChannelDraft = async (): Promise<boolean> => {
-    if (mode !== "credentials" && mode !== "connect") return true;
-    if (explicitActionActiveRef.current || saving || validating || pendingEnabled !== null) return false;
-    if (!touchedFields.size) return true;
-
-    const seq = ++saveSeqRef.current;
-    const submittedTouched = touchedFields;
-    const values = channelValuesForSubmit(editableFields, fieldValues, submittedTouched, new Set());
-    if (!Object.keys(values).length) return true;
-    setAutoSaving(true);
-    setAutoSaveState("idle");
-    setNotice(null);
-    const request = (async () => {
-      try {
-        const payload = await configureChannel(client, feature.name, values);
-        setTouchedFields((current) => current === submittedTouched ? new Set() : current);
-        if (seq === saveSeqRef.current && !explicitActionActiveRef.current) {
-          setAutoSaveState("saved");
-          if (payload.nanobot_features) onFeaturesUpdate(payload.nanobot_features);
-        }
-        return true;
-      } catch (err) {
-        if (seq === saveSeqRef.current && !explicitActionActiveRef.current) {
-          setNotice((err as Error).message);
-        }
-        return false;
-      } finally {
-        setAutoSaving(false);
-      }
-    })();
-    draftSavePromiseRef.current = request;
-    try {
-      return await request;
-    } finally {
-      if (draftSavePromiseRef.current === request) draftSavePromiseRef.current = null;
-    }
-  };
-  const edits = useEditCompletion(
-    { fieldValues, touchedFields: [...touchedFields] },
-    (mode === "credentials" || mode === "connect") && autoDraftDirty,
-    saveChannelDraft,
-    true,
-    feature.name,
-  );
+  const editable = mode === "credentials" ? fields : mode === "connect" ? manualFields : [];
+  const draft = useChannelDraft(feature.name, editable, feature.config_values, onBeforeCloseChange, saveDraft);
+  const { values, touched, edits } = draft;
+  const configuredFields = new Set(feature.configured_fields);
+  const required = requiredFields(setup);
+  const primaryFields = fields.filter((field) => required(field) || field.primaryWhen?.(values));
+  const advancedFields = mode === "connect" ? manualFields : fields.filter((field) => !primaryFields.includes(field));
+  const presetValues = useRef<Record<string, string>>({});
+  const draftSave = useRef<Promise<boolean> | null>(null);
+  const writing = useRef(false);
 
   useEffect(() => {
     if (autoSaveState !== "saved") return;
@@ -424,201 +175,157 @@ function ChannelSetupSurface({
     return () => window.clearTimeout(timeout);
   }, [autoSaveState]);
 
-  useEffect(() => {
-    if (!onBeforeCloseChange) return;
-    onBeforeCloseChange(autoDraftDirty ? edits.commit : null);
-    return () => onBeforeCloseChange(null);
-  }, [autoDraftDirty, onBeforeCloseChange, edits.commit]);
-
-  const copyCommand = (): Promise<boolean> => {
-    if (!setup.command) return Promise.resolve(false);
-    return copyTextToClipboard(setup.command).then((ok) => {
-      setNotice(
-        ok
-          ? tx("settings.channels.commandCopied", "Command copied.")
-          : tx("settings.channels.commandCopyFailed", "Could not copy command."),
-      );
-      return ok;
+  function setSecretCleared(key: string, clear: boolean) {
+    setClearedSecrets((current) => {
+      const next = new Set(current);
+      if (clear) next.add(key);
+      else next.delete(key);
+      return next;
     });
-  };
+    setAutoSaveState("idle");
+  }
 
-  const confirmClearSecrets = async () => {
-    if (actionPending || !clearedSecrets.size) return;
-    const secretsToClear = new Set(clearedSecrets);
-    explicitActionActiveRef.current = true;
-    saveSeqRef.current += 1;
-    setSaving(true);
+  function changeField(key: string, value: string) {
+    delete presetValues.current[key];
+    draft.change({ [key]: value });
+    setSecretCleared(key, false);
+    setFieldErrors(current => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function applyPreset(preset: ChannelProviderPreset) {
+    edits.complete();
+    const defaults = defaultChannelFieldValues(editable);
+    const patch = Object.fromEntries(Object.entries(preset.values).filter(([key]) => {
+      const current = values[key]?.trim();
+      return !current || current === defaults[key]?.trim() || current === presetValues.current[key]?.trim();
+    }));
+    if (!Object.keys(patch).length) return;
+    presetValues.current = { ...presetValues.current, ...patch };
+    draft.change(patch);
+    setAutoSaveState("idle");
+  }
+
+  async function saveDraft(): Promise<boolean> {
+    if (writing.current || action) return false;
+    if (!draft.dirty) return true;
+    // Removing a saved credential always requires an explicit action.
+    const patch = channelValuesForSubmit(editable, values, touched);
+    if (!Object.keys(patch).length) return true;
+    setAutoSaving(true);
+    setAutoSaveState("idle");
     setNotice(null);
-    try {
-      if (draftSavePromiseRef.current) {
-        await draftSavePromiseRef.current.catch(() => false);
+    const request = configureChannel(client, feature.name, patch).then(({ nanobot_features }) => {
+      draft.acknowledge();
+      if (!writing.current) {
+        setAutoSaveState("saved");
+        if (nanobot_features) onFeaturesUpdate(nanobot_features);
       }
-      const values = Object.fromEntries([...secretsToClear].map((key) => [key, null]));
-      const payload = await configureChannel(client, feature.name, values);
-      setClearedSecrets((current) => {
-        const next = new Set(current);
-        for (const key of secretsToClear) next.delete(key);
-        return next;
-      });
-      setAutoSaveState("saved");
-      if (payload.nanobot_features) onFeaturesUpdate(payload.nanobot_features);
-    } catch (err) {
-      setNotice((err as Error).message);
+      return true;
+    }).catch((error: Error) => {
+      if (!writing.current) setNotice(error.message);
+      return false;
+    });
+    draftSave.current = request;
+    try {
+      return await request;
     } finally {
-      explicitActionActiveRef.current = false;
-      setSaving(false);
+      draftSave.current = null;
+      setAutoSaving(false);
     }
-  };
+  }
 
-  const saveCredentialSettings = async () => {
-    if (actionPending) return;
-    const errors = channelRequirementErrors(
-      editableFields,
-      setup.requirements ?? [],
-      fieldValues,
-      configuredFields,
-      clearedSecrets,
-      tx("settings.channels.fieldRequired", "Required to complete setup."),
-    );
-    if (Object.keys(errors).length) {
-      setFieldErrors(errors);
-      if (advancedFields.some((field) => errors[field.key])) setAdvancedOpen(true);
-      setNotice(tx("settings.channels.validationFailed", "Check the required setup before enabling."));
-      focusFirstChannelFieldError(errors);
-      return;
+  const requiredMessage = t("settings.channels.fieldRequired", "Required to complete setup.");
+  function showErrors(errors: Record<string, string>, message?: string) {
+    setFieldErrors(errors);
+    if (advancedFields.some((field) => errors[field.key])) setAdvancedOpen(true);
+    setNotice(message ?? t("settings.channels.validationFailed", "Check the required setup before enabling."));
+    focusFirstChannelFieldError(errors);
+  }
+
+  async function run(next: Action) {
+    if (action || writing.current || (next === "clear" && !clearedSecrets.size)) return;
+    if (next === "enable") {
+      const errors = channelRequirementErrors(editable, setup.requirements ?? [], values,
+        configuredFields, clearedSecrets, requiredMessage);
+      if (Object.keys(errors).length) return showErrors(errors);
     }
-    explicitActionActiveRef.current = true;
-    saveSeqRef.current += 1;
-    setPendingEnabled(true);
-    setSaving(true);
-    setValidating(true);
+    setAction(next);
     setNotice(null);
-    const submittedTouched = touchedFields;
-    const submittedCleared = clearedSecrets;
-    const values = channelValuesForSubmit(editableFields, fieldValues, submittedTouched, submittedCleared);
+    writing.current = next !== "check";
+    if (next === "check") setValidation(null);
     try {
-      if (draftSavePromiseRef.current) {
-        await draftSavePromiseRef.current.catch(() => false);
-      }
-      const validationPayload = await validateChannel(client, feature.name, values);
-      setValidation(validationPayload);
-      if (!validationPayload.can_enable) {
-        const serverErrors = channelServerValidationErrors(
-          editableFields,
-          validationPayload.missing_fields,
-          tx("settings.channels.fieldRequired", "Required to complete setup."),
-        );
-        setFieldErrors(serverErrors);
-        if (advancedFields.some((field) => serverErrors[field.key])) setAdvancedOpen(true);
-        focusFirstChannelFieldError(serverErrors);
-        const failedCheck = validationPayload.checks.find((check) => check.status === "fail");
-        const failureMessage = failedCheck?.message ?? validationPayload.message;
-        setNotice(
-          (failureMessage ? channelValidationMessage(failureMessage, t) : undefined)
-            ?? tx("settings.channels.validationFailed", "Check the required setup before enabling."),
-        );
+      // Explicit mutations own the result even if blur already started a save.
+      if (writing.current && draftSave.current) await draftSave.current;
+      if (next === "disable") {
+        onFeaturesUpdate(await disableNanobotFeature(client, feature.name));
         return;
       }
-      const payload = await configureChannel(
-        client,
-        feature.name,
-        values,
-        { enable: true },
-      );
-      setTouchedFields((current) => current === submittedTouched ? new Set() : current);
-      setClearedSecrets((current) => current === submittedCleared ? new Set() : current);
-      if (payload.nanobot_features) {
-        onFeaturesUpdate(payload.nanobot_features);
+      const patch = next === "clear"
+        ? Object.fromEntries([...clearedSecrets].map((key) => [key, null]))
+        : channelValuesForSubmit(editable, values, touched, clearedSecrets);
+      if (next !== "clear") {
+        const result = await validateChannel(client, feature.name, patch);
+        setValidation(result);
+        const text = result.checks.find((check) => check.status === "fail")?.message ?? result.message;
+        const message = text ? channelValidationMessage(text, t) : undefined;
+        if (next === "check") {
+          const runtimeError = feature.runtime_error && channelValidationMessage(feature.runtime_error, t);
+          setNotice(result.status !== "connected" && message && message !== runtimeError ? message : null);
+          return;
+        }
+        if (!result.can_enable) {
+          return showErrors(channelServerValidationErrors(editable, result.missing_fields, requiredMessage), message);
+        }
       }
-      if (channelApplyIssue(payload.nanobot_features)) setAutoSaveState("saved");
-      else setNotice(tx("settings.channels.checkedAndEnabled", "Checked and enabled."));
+      const { nanobot_features } = await configureChannel(client, feature.name, patch,
+        next === "enable" ? { enable: true } : undefined);
+      if (next === "enable") draft.acknowledge();
+      setClearedSecrets((current) => current === clearedSecrets ? new Set() : current);
+      if (nanobot_features) onFeaturesUpdate(nanobot_features);
+      if (next === "clear" || channelApplyIssue(nanobot_features)) setAutoSaveState("saved");
+      else setNotice(t("settings.channels.checkedAndEnabled", "Checked and enabled."));
     } catch (err) {
       setNotice((err as Error).message);
     } finally {
-      explicitActionActiveRef.current = false;
-      setSaving(false);
-      setValidating(false);
-      setPendingEnabled(null);
+      writing.current = false;
+      setAction(null);
     }
-  };
+  }
 
-  const checkCurrentSettings = async () => {
-    if (actionPending) return;
-    setValidating(true);
-    setValidation(null);
-    setNotice(null);
-    try {
-      const payload = await validateChannel(
-        client,
-        feature.name,
-        channelValuesForSubmit(editableFields, fieldValues, touchedFields, clearedSecrets),
-      );
-      setValidation(payload);
-      const failedCheck = payload.checks.find((check) => check.status === "fail");
-      const resultMessage = failedCheck?.message ?? payload.message;
-      const localizedResult = resultMessage ? channelValidationMessage(resultMessage, t) : null;
-      const localizedRuntimeError = feature.runtime_error
-        ? channelValidationMessage(feature.runtime_error, t)
-        : null;
-      setNotice(
-        payload.status !== "connected"
-          && localizedResult
-          && localizedResult !== localizedRuntimeError
-          ? localizedResult
-          : null,
-      );
-    } catch (err) {
-      setNotice((err as Error).message);
-    } finally {
-      setValidating(false);
-    }
-  };
+  async function copyCommand() {
+    if (!setup.command) return false;
+    const ok = await copyTextToClipboard(setup.command);
+    setNotice(ok ? t("settings.channels.commandCopied", "Command copied.")
+      : t("settings.channels.commandCopyFailed", "Could not copy command."));
+    return ok;
+  }
 
-  const enabled = pendingEnabled ?? feature.enabled;
-  const toggleEnabled = async (next: boolean) => {
-    if (actionPending) return;
-    if (next) {
-      await saveCredentialSettings();
-      return;
-    }
-    explicitActionActiveRef.current = true;
-    saveSeqRef.current += 1;
-    setPendingEnabled(false);
-    setSaving(true);
-    setNotice(null);
-    try {
-      if (draftSavePromiseRef.current) {
-        await draftSavePromiseRef.current.catch(() => false);
-      }
-      onFeaturesUpdate(await disableNanobotFeature(client, feature.name));
-    } catch (err) {
-      setNotice((err as Error).message);
-    } finally {
-      explicitActionActiveRef.current = false;
-      setSaving(false);
-      setPendingEnabled(null);
-    }
-  };
-
-  return <div onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}><ChannelSetupSurfaceView
+  return <div {...draft.capture}><ChannelSetupSurfaceView
     header={header} feature={feature} setup={setup}
-    primaryFields={primaryFields} advancedFields={advancedFields} savedSecretFields={savedSecretFields}
-    availablePresets={availablePresets} configuredFields={configuredFields}
-    fieldValues={fieldValues} visibleSecrets={visibleSecrets} clearedSecrets={clearedSecrets} fieldErrors={fieldErrors}
-    actionPending={actionPending} enabled={enabled} autoSaving={autoSaving} autoSaveState={autoSaveState}
-    advancedOpen={advancedOpen} advancedPanelId={advancedPanelId} validation={validation} validating={validating} notice={notice}
-    onAdvancedOpenChange={(open) => {
-      if (!open && edits.needsCompletion()) {
-        void edits.commit().then((saved) => { if (saved) setAdvancedOpen(false); });
-      } else setAdvancedOpen(open);
-    }} onChangeField={setFieldValue}
-    onToggleSecret={toggleSecret} onClearSecret={setSecretCleared} onConfirmClearSecrets={confirmClearSecrets}
-    onApplyPreset={applyPreset}
-    onSubmit={saveCredentialSettings} onCheckConnection={checkCurrentSettings} onToggleEnabled={toggleEnabled}
+    primaryFields={primaryFields} advancedFields={advancedFields}
+    savedSecretFields={editable.filter((field) => field.secret && configuredFields.has(field.key))}
+    availablePresets={feature.configured ? [] : setup.presets ?? []} configuredFields={configuredFields}
+    fieldValues={values} visibleSecrets={draft.visibleSecrets} clearedSecrets={clearedSecrets} fieldErrors={fieldErrors}
+    actionPending={!!action} enabled={action === "enable" || (action !== "disable" && feature.enabled)}
+    autoSaving={autoSaving} autoSaveState={autoSaveState} notice={notice}
+    advancedOpen={advancedOpen} advancedPanelId={advancedPanelId}
+    validation={validation} validating={action === "check" || action === "enable"}
+    onAdvancedOpenChange={async (open) => {
+      if (open || !edits.needsCompletion() || await edits.commit()) setAdvancedOpen(open);
+    }}
+    onChangeField={changeField} onToggleSecret={draft.toggleSecret} onClearSecret={setSecretCleared}
+    onConfirmClearSecrets={() => run("clear")} onApplyPreset={applyPreset}
+    onSubmit={() => run("enable")} onCheckConnection={() => run("check")}
+    onToggleEnabled={(next) => run(next ? "enable" : "disable")}
     onCopyCommand={copyCommand} onNotice={setNotice}
     connectFlow={mode === "connect" && ConnectFlow ? <Suspense fallback={<ChannelPluginLoading compact />}>
       <ConnectFlow token={token} feature={feature}
-        idleLabel={setup.primaryActionLabel ?? tx("settings.channels.connect", "Connect")}
+        idleLabel={setup.primaryActionLabel ?? t("settings.channels.connect", "Connect")}
         connectRequestId={connectRequestId} manualOpen={advancedOpen}
         onOpenAdvanced={() => setAdvancedOpen(true)}
         onFeaturesUpdate={onFeaturesUpdate} />
@@ -629,15 +336,10 @@ function ChannelSetupSurface({
 function ChannelPluginLoading({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
   return (
-    <div
-      role="status"
-      className={cn(
-        "flex items-center justify-center gap-2 text-sm text-muted-foreground",
-        compact
-          ? "min-h-12"
-          : `${CHANNEL_SETUP_PANEL_CLASS_NAME} min-h-48`,
-      )}
-    >
+    <div role="status" className={cn(
+      "flex items-center justify-center gap-2 text-sm text-muted-foreground",
+      compact ? "min-h-12" : `${CHANNEL_SETUP_PANEL_CLASS_NAME} min-h-48`,
+    )}>
       <LoadingRing className="h-4 w-4" />
       {t("settings.status.loading")}
     </div>

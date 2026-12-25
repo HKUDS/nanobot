@@ -9,20 +9,14 @@ import { useClient } from "@/providers/ClientProvider";
 import { useThreadHistory } from "./useThreadHistory";
 
 function latestActiveTurnId(messages: UIMessage[], runStartedAt: number | null): string | null {
+  let latest: string | null = null;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.isStreaming && message.turnId) return message.turnId;
+    const { turnId, isStreaming, role, createdAt } = messages[index];
+    if (!turnId) continue;
+    if (isStreaming) return turnId;
+    if (!latest && role !== "user" && runStartedAt !== null && createdAt >= runStartedAt * 1000) latest = turnId;
   }
-  if (runStartedAt === null) return null;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (
-      message.role !== "user"
-      && message.turnId
-      && message.createdAt >= runStartedAt * 1000
-    ) return message.turnId;
-  }
-  return null;
+  return latest;
 }
 
 interface ThreadSessionOptions {
@@ -109,7 +103,8 @@ export function useThreadSession(
     recordSubmittedTurn: turns.recordSubmittedTurn,
   }), [chatId, stream.send, stream.recallTurn, temporary, turns]);
 
-  return { stream, history, turnActive, currentRunStartedAt, viewportTurnId, composerTurnId, handleForkFromMessage, delivery };
+  return { stream, history, turnActive, currentRunStartedAt, viewportTurnId, composerTurnId, handleForkFromMessage,
+    delivery, messageCache: messageCacheRef.current };
 }
 
 export function useThreadQueueCompletions(chatId: string | null, { completedTurnIds, hasPendingToolCalls }: Pick<

@@ -1,35 +1,26 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { m } from "motion/react";
+import { watchLayout } from "@/components/ui/dom-effects";
 import { IconSearchField } from "@/components/ui/search";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { BLUR_MORPH_TRANSITION, MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
-import { SETTINGS_SEARCH_INPUT_CLASS } from "@/components/settings/shared/SettingsControls";
+import { SETTINGS_SEARCH_INPUT_CLASS, type ValueField } from "./SettingsControls";
 import { cn } from "@/lib/utils";
 
-export const CatalogSectionTransitionContext = createContext<boolean>(false);
+export const CatalogSectionTransitionContext = createContext(false);
 
-export function CatalogAnimatedBody({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
+export function CatalogAnimatedBody({ children, className }: { children: ReactNode; className?: string }) {
   const motionAllowed = useMotionAllowed();
   const animateEnter = useContext(CatalogSectionTransitionContext);
-  if (!motionAllowed || !animateEnter) {
-    return <div className={cn("catalog-body min-w-0", className)}>{children}</div>;
-  }
+  const body = { className: cn("catalog-body min-w-0", className), children };
+  if (!motionAllowed || !animateEnter) return <div {...body} />;
   return (
-    <m.div
+    <m.div {...body}
       initial={{ opacity: 0, scale: 0.985, filter: "blur(3px)" }}
       animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
       transition={BLUR_MORPH_TRANSITION}
-      className={cn("catalog-body min-w-0", className)}
-    >
-      {children}
-    </m.div>
+    />
   );
 }
 
@@ -53,96 +44,57 @@ export function CatalogControls({ children }: { children: ReactNode }) {
   return <div className="catalog-controls text-ui-label">{children}</div>;
 }
 
-export function CatalogToggle({ label, checked, onChange }: {
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
+type Toggle = Pick<ComponentProps<typeof ToggleButton>, "label" | "checked" | "onChange">;
+
+export function CatalogToggle(props: Toggle) {
   return (
     <label className="catalog-toggle cursor-pointer text-muted-foreground hover:text-foreground">
-      <span>{label}</span>
-      <ToggleButton label={label} checked={checked} onChange={onChange} />
+      <span>{props.label}</span>
+      <ToggleButton {...props} />
     </label>
   );
 }
 
-export function CatalogFilter<T extends string>({ label, value, options, onChange }: {
+const pillClass = "pointer-events-none absolute left-0 top-0 z-0 rounded-compact bg-muted";
+type Pill = { x: number; y: number; width: number; height: number };
+
+export function CatalogFilter<T extends string>({ label, value, options, onChange }: ValueField<T> & {
   label: string;
-  value: T;
   options: ReadonlyArray<{ value: T; label: ReactNode }>;
-  onChange: (value: T) => void;
 }) {
   const groupId = useId();
   const motionAllowed = useMotionAllowed();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const labelRefs = useRef<Array<HTMLLabelElement | null>>([]);
-  const [pill, setPill] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
-  const selectedIndex = options.findIndex((option) => option.value === value);
-  const optionKeys = options.map((option) => option.value).join("\u0000");
+  const root = useRef<HTMLDivElement>(null);
+  const labels = useRef<Array<HTMLLabelElement | null>>([]);
+  const [pill, setPill] = useState<Pill | null>(null);
+  const selectedIndex = options.findIndex(option => option.value === value);
+  const optionKeys = options.map(option => option.value).join("\u0000");
 
   useLayoutEffect(() => {
     const measure = () => {
-      const node = labelRefs.current[selectedIndex];
-      if (!node || !node.offsetWidth || !node.offsetHeight) {
-        setPill(null);
-        return;
-      }
-      const next = {
-        left: node.offsetLeft,
-        top: node.offsetTop,
-        width: node.offsetWidth,
-        height: node.offsetHeight,
-      };
-      setPill((prev) => (
-        prev
-        && prev.left === next.left
-        && prev.top === next.top
-        && prev.width === next.width
-        && prev.height === next.height
-          ? prev
-          : next
-      ));
+      const node = labels.current[selectedIndex];
+      if (!node || !node.offsetWidth || !node.offsetHeight) return setPill(null);
+      const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = node;
+      setPill(last => last && last.x === x && last.y === y && last.width === width && last.height === height
+        ? last : { x, y, width, height });
     };
     measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    if (observer) {
-      if (rootRef.current) observer.observe(rootRef.current);
-      labelRefs.current.forEach((node) => { if (node) observer.observe(node); });
-    }
-    window.addEventListener("resize", measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", measure);
-    };
+    return watchLayout(measure, [root.current, ...labels.current]);
   }, [optionKeys, selectedIndex, value]);
 
   return (
-    <div ref={rootRef} className="catalog-choices relative isolate" role="radiogroup" aria-label={label}>
-      {pill ? (
-        motionAllowed ? (
-          <m.span
-            aria-hidden
-            initial={false}
-            animate={{ x: pill.left, y: pill.top, width: pill.width, height: pill.height }}
-            transition={MOTION_SPRINGS.smooth}
-            className="pointer-events-none absolute left-0 top-0 z-0 rounded-compact bg-muted"
-          />
-        ) : (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute left-0 top-0 z-0 rounded-compact bg-muted"
-            style={{ transform: `translate3d(${pill.left}px, ${pill.top}px, 0)`, width: pill.width, height: pill.height }}
-          />
-        )
-      ) : null}
+    <div ref={root} className="catalog-choices relative isolate" role="radiogroup" aria-label={label}>
+      {pill && (motionAllowed ? (
+        <m.span aria-hidden initial={false} animate={pill} transition={MOTION_SPRINGS.smooth} className={pillClass} />
+      ) : (
+        <span aria-hidden className={pillClass} style={{
+          transform: `translate3d(${pill.x}px, ${pill.y}px, 0)`, width: pill.width, height: pill.height,
+        }} />
+      ))}
       {options.map((option, index) => {
         const active = value === option.value;
         return (
-          <label
-            key={option.value}
-            ref={(node) => { labelRefs.current[index] = node; }}
-            className="relative z-10 cursor-pointer"
-          >
+          <label key={option.value} ref={node => { labels.current[index] = node; }} className="relative z-10 cursor-pointer">
             <input className="peer sr-only" type="radio" name={groupId} value={option.value}
               checked={active} onChange={() => onChange(option.value)} />
             <span className={cn(

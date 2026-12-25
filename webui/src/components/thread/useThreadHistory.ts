@@ -1,5 +1,4 @@
-import type { MutableRefObject } from "react";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { type MutableRefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { usePromptHistory } from "@/hooks/usePromptHistory";
 import { execSessionCommands } from "@/components/thread/activity/exec-session-model";
 import type { useNanobotStream } from "@/hooks/useNanobotStream";
@@ -29,28 +28,23 @@ export function useThreadHistory(
   const initialHistoryLoading = loading || (waitingForSession && !historyError && !displayMessages.length);
   const promptNavigation = usePromptHistory(historyKey, historyVersion, displayMessages, historyGeneration,
     messagesReady && !initialHistoryLoading ? searchTarget : undefined);
+  const { window, expandTraceDetail } = promptNavigation;
   const sessionCommands = useMemo(
-    () => messagesReady ? execSessionCommands(execSourceMessages ?? [], promptNavigation.window?.messages ?? []) : new Map<string, string>(),
-    [execSourceMessages, messagesReady, promptNavigation.window?.messages],
+    () => messagesReady ? execSessionCommands(execSourceMessages ?? [], window?.messages ?? []) : new Map<string, string>(),
+    [execSourceMessages, messagesReady, window?.messages],
   );
-  const expandNavigationTraceDetail = promptNavigation.expandTraceDetail;
   useEffect(() => {
     if (!historyKey || !messagesReady) return;
-    messageCacheRef.current.setLoadedMessages(historyKey, promptNavigation.window
-      ? [displayMessages, promptNavigation.window.messages] : [displayMessages]);
-  }, [historyKey, messagesReady, displayMessages, promptNavigation.window]);
+    messageCacheRef.current.setLoadedMessages(historyKey, window ? [displayMessages, window.messages] : [displayMessages]);
+  }, [historyKey, messagesReady, displayMessages, window]);
   useEffect(() => {
     const cache = messageCacheRef.current;
     return () => { if (historyKey) cache.deleteLoadedMessages(historyKey); };
   }, [historyKey]);
 
   const loadTraceDetails = useCallback(async (refs: string[]) => {
-    const details = await loadBodyTraceDetails(refs);
-    for (const detail of details) {
-      const projected = projectThreadEvents(detail.events);
-      expandNavigationTraceDetail(detail.ref, projected);
-    }
-  }, [expandNavigationTraceDetail, loadBodyTraceDetails]);
+    for (const { ref, events } of await loadBodyTraceDetails(refs)) expandTraceDetail(ref, projectThreadEvents(events));
+  }, [expandTraceDetail, loadBodyTraceDetails]);
 
   return { displayMessages, initialHistoryLoading, promptNavigation, sessionCommands, loadTraceDetails };
 }
@@ -62,58 +56,32 @@ export function useThreadHistoryRefresh(
   { history, refreshHistory }: Pick<Stream, "history" | "refreshHistory">,
 ) {
   const { client } = useClient();
-  const { loading, error: historyError, hasPendingToolCalls } = history;
+  const session = historyKey && chatId;
   useEffect(() => {
-    if (!historyKey || !chatId) return;
+    if (!session) return;
     return client.onSessionUpdate((updatedChatId, scope) => {
-      if (updatedChatId !== chatId) return;
-      if (scope === "metadata" || scope === "subagents") return;
-      refreshHistory();
+      if (updatedChatId === session && scope !== "metadata" && scope !== "subagents") refreshHistory();
     });
-  }, [chatId, client, historyKey, refreshHistory]);
+  }, [session, client, refreshHistory]);
 
-  const wasPageHiddenRef = useRef(document.visibilityState === "hidden");
+  const hidden = useRef(document.visibilityState === "hidden");
+  const { loading, error, hasPendingToolCalls } = history;
   useEffect(() => {
     const refreshOnReturn = () => {
-      if (document.visibilityState === "hidden") {
-        wasPageHiddenRef.current = true;
-        return;
-      }
-      if (!wasPageHiddenRef.current) return;
-      wasPageHiddenRef.current = false;
-      if (!historyKey || !chatId || client.status !== "open" || loading) return;
-      if (
-        !turnActive
-        && !hasPendingToolCalls
-        && !client.hasUnsettledRun(chatId)
-        && !historyError
-      ) {
-        return;
-      }
-      refreshHistory();
+      const wasHidden = hidden.current;
+      hidden.current = document.visibilityState === "hidden";
+      if (!wasHidden || hidden.current || !session || client.status !== "open" || loading) return;
+      if (turnActive || hasPendingToolCalls || client.hasUnsettledRun(session) || error) refreshHistory();
     };
     document.addEventListener("visibilitychange", refreshOnReturn);
     return () => document.removeEventListener("visibilitychange", refreshOnReturn);
-  }, [
-    chatId,
-    client,
-    hasPendingToolCalls,
-    historyKey,
-    historyError,
-    loading,
-    refreshHistory,
-    turnActive,
-  ]);
+  }, [session, client, loading, error, hasPendingToolCalls, turnActive, refreshHistory]);
 
   useEffect(() => {
-    let refreshOnNextOpen = client.status !== "open";
-    return client.onStatus((status) => {
-      if (status !== "open") {
-        refreshOnNextOpen = true;
-        return;
-      }
-      if (refreshOnNextOpen) refreshHistory();
-      refreshOnNextOpen = false;
+    let disconnected = client.status !== "open";
+    return client.onStatus(status => {
+      if (disconnected && status === "open") refreshHistory();
+      disconnected = status !== "open";
     });
   }, [client, refreshHistory]);
 }

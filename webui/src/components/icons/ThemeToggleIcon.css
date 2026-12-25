@@ -4,7 +4,8 @@
   transform-origin: center;
 }
 
-.theme-toggle-icon[data-theme="light"] .theme-toggle-moon {
+.theme-toggle-icon[data-theme="light"] .theme-toggle-moon,
+.theme-toggle-icon[data-theme="dark"] .theme-toggle-sun {
   opacity: 1;
   transform: rotate(0deg) scale(1);
 }
@@ -17,11 +18,6 @@
 .theme-toggle-icon[data-theme="dark"] .theme-toggle-moon {
   opacity: 0;
   transform: rotate(35deg) scale(0.65);
-}
-
-.theme-toggle-icon[data-theme="dark"] .theme-toggle-sun {
-  opacity: 1;
-  transform: rotate(0deg) scale(1);
 }
 
 @media (prefers-reduced-motion: no-preference) {

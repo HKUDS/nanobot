@@ -73,18 +73,27 @@ html[data-custom-background].dark {
 }
 
 @layer components {
+  .liquid-glass-capsule,
+  .liquid-glass-panel,
+  .thread-composer-surface.liquid-glass-surface {
+    --lg-edge: var(--liquid-glass-edge);
+    --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
+    background-image: var(--lg-rim, none);
+    background-size: 100% 100%;
+  }
+
+  .liquid-glass-capsule,
+  .liquid-glass-panel {
+    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
+    backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
+  }
+
   .liquid-glass-capsule {
     --lg-blur: var(--liquid-glass-blur);
     --lg-gain: var(--liquid-glass-capsule-gain);
     --lg-saturate: var(--liquid-glass-capsule-saturate);
     --lg-rim-shine: var(--liquid-glass-capsule-shine);
-    --lg-edge: var(--liquid-glass-edge);
-    --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
     background-color: var(--liquid-glass-capsule-bg);
-    background-image: var(--lg-rim, none);
-    background-size: 100% 100%;
-    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
-    backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
     box-shadow: var(--liquid-glass-capsule-drop);
   }
 
@@ -92,18 +101,16 @@ html[data-custom-background].dark {
     --lg-blur: var(--liquid-glass-refract-blur);
   }
 
-  .liquid-glass-panel {
-    --lg-blur: var(--liquid-glass-panel-blur);
+  .liquid-glass-panel,
+  .thread-composer-surface.liquid-glass-surface {
     --lg-gain: var(--liquid-glass-gain);
     --lg-saturate: var(--liquid-glass-saturate);
     --lg-rim-shine: var(--liquid-glass-rim-shine);
-    --lg-edge: var(--liquid-glass-edge);
-    --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
+  }
+
+  .liquid-glass-panel {
+    --lg-blur: var(--liquid-glass-panel-blur);
     background-color: var(--liquid-glass-panel-bg);
-    background-image: var(--lg-rim, none);
-    background-size: 100% 100%;
-    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
-    backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
     --tw-ring-shadow: 0 0 #0000;
     box-shadow: var(--liquid-glass-panel-shadow);
   }
@@ -119,14 +126,7 @@ html[data-custom-background].dark {
 
   .thread-composer-surface.liquid-glass-surface {
     --lg-blur: var(--liquid-glass-surface-blur);
-    --lg-gain: var(--liquid-glass-gain);
-    --lg-saturate: var(--liquid-glass-saturate);
-    --lg-rim-shine: var(--liquid-glass-rim-shine);
-    --lg-edge: var(--liquid-glass-edge);
-    --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
     background-color: var(--liquid-glass-surface-bg);
-    background-image: var(--lg-rim, none);
-    background-size: 100% 100%;
     -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
     backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
     --tw-shadow: var(--liquid-glass-surface-shadow);

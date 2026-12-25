@@ -2,26 +2,13 @@ import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/
 import { m } from "motion/react";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { onNextFrame, watchComposerSize } from "./useComposerSizing";
+import { navigatePicker } from "./picker-navigation";
 import "./workspace-controls.css";
 
 import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  FolderSearch,
-  FolderOpen,
-  FullAccessIcon,
-  History,
-  House,
-  Monitor,
-  Laptop,
-  Pencil,
-  RestrictedAccessIcon,
-  HardDrive,
-  Star,
-  WorkspaceIcon,
+  ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, FolderSearch, FolderOpen, FullAccessIcon,
+  History, House, Monitor, Laptop, Pencil, RestrictedAccessIcon, HardDrive, Star, WorkspaceIcon,
 } from "@/icons";
 import type { HTMLAttributes, ReactElement, RefObject } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -73,22 +60,31 @@ function WorkspaceFavoriteButton({ path, pinned, busy, onToggle }: {
 }
 
 type PickerOption = ProjectDirectory & { kind: "directory" | "drive" | "manual" };
-type PickerColumn = { path: string; parent: string | null; options: PickerOption[]; selectedPath: string | null; hidden: boolean };
-type PickerAncestor = Pick<PickerColumn, "path" | "parent" | "selectedPath">;
+type PickerAncestor = { path: string; selectedPath: string | null };
+type PickerColumn = PickerAncestor & { options: PickerOption[] };
 type PickerVisit = { path: string | null; ancestors: PickerAncestor[]; filter: string; scrollLeft: number | null; scrollTops: number[] };
-type PickerHistory = { visits: PickerVisit[]; index: number; previous: PickerVisit | null; revision: number };
 
-function directoryVisit(path: string | null, ancestors: PickerAncestor[] = [], scrollTops: number[] = []): PickerVisit {
-  return { path, ancestors: ancestors.map(({ path, parent, selectedPath }) => ({ path, parent, selectedPath })), filter: "", scrollLeft: null, scrollTops };
+function initialHistory(path: string, revision = 0) {
+  return { visits: [directoryVisit(path)], index: 0, previous: null as PickerVisit | null, revision };
 }
 
-function PickerToolButton({ label, disabled, onClick, children }: {
-  label: string; disabled?: boolean; onClick: () => void; children: ReactElement;
-}) {
-  return <HoverHint content={label}>
-    <Button type="button" variant="ghost" size="icon" aria-label={label} disabled={disabled} onClick={onClick}
-      className="h-11 w-11 shrink-0 rounded-control text-muted-foreground sm:h-9 sm:w-9">{children}</Button>
-  </HoverHint>;
+function composing(event: KeyboardEvent) {
+  return event.isComposing || event.keyCode === 229;
+}
+
+function directoryVisit(path: string | null, ancestors: PickerAncestor[] = [], scrollTops: number[] = []): PickerVisit {
+  return { path, ancestors: ancestors.map(({ path, selectedPath }) => ({ path, selectedPath })), filter: "", scrollLeft: null, scrollTops };
+}
+
+function directoryOptions(listing: WorkspaceDirectoriesPayload): PickerOption[] {
+  return listing.entries.map(entry => ({ ...entry, kind: "directory" }));
+}
+
+// Each effect owns its request. A later visit may still reuse the cached result.
+function loadListing<T>(request: Promise<T>, apply: (value: T) => void, fail: (message: string) => void) {
+  let active = true;
+  request.then(result => { if (active) apply(result); }).catch((error: Error) => { if (active) fail(error.message); });
+  return () => { active = false; };
 }
 
 const DIRECTORY_ROW_REM = 2.75;
@@ -106,8 +102,8 @@ function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialS
 } & HTMLAttributes<HTMLDivElement>) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const rulerRef = useRef<HTMLSpanElement>(null);
-  const [rowHeight, setRowHeight] = useState(DIRECTORY_ROW_REM * 16);
   const [firstRow, setFirstRow] = useState(0);
+  const [rowHeight, setRowHeight] = useState(DIRECTORY_ROW_REM * 16);
   const [visibleRows, setVisibleRows] = useState(1);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -249,40 +245,39 @@ export function DirectoryPicker({
   const [suggestionIndex, setSuggestionIndex] = useState(-1);
   const [showLocations, setShowLocations] = useState(false);
   const [hoveredLocation, setHoveredLocation] = useState<string | null>(null);
-  const [history, setHistory] = useState<PickerHistory>(() => ({
-    visits: [directoryVisit(initialPath)], index: 0, previous: null, revision: 0,
-  }));
+  const [history, setHistory] = useState(() => initialHistory(initialPath));
   const currentVisit = history.visits[history.index];
   const basePath = currentVisit.path ?? "";
   const filterQuery = currentVisit.filter;
   const compact = useMediaQuery("(max-width: 639px)");
   const [catalog, setCatalog] = useState<WorkspacesPayload | null>(null);
-  const [directory, setDirectory] = useState<WorkspaceDirectoriesPayload | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [listing, setListing] = useState<WorkspaceDirectoriesPayload | "loading" | { error: string } | null>(null);
+  const loading = listing === "loading";
+  const directory = listing && !loading && "entries" in listing ? listing : null;
+  const directoryError = listing && !loading && "error" in listing ? listing.error : null;
   const [showHidden, setShowHidden] = useState(false);
   const [ancestorData, setAncestorData] = useState<{ hidden: boolean; listings: WorkspaceDirectoriesPayload[] }>({ hidden: false, listings: [] });
   const [revision, setRevision] = useState(0);
-  const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [pathError, setPathError] = useState<string | null>(null);
   const [pickingFolder, setPickingFolder] = useState(false);
   const [pendingFavorite, setPendingFavorite] = useState<{ session: number; path: string; pinned: boolean } | null>(null);
   const favoriteBusy = !!pendingFavorite;
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [activeColumn, setActiveColumn] = useState(0);
-  const [highlightActive, setHighlightActive] = useState(false);
+  const [{ activeColumn, activeIndex, highlightActive }, setCursor] = useState({ activeColumn: 0, activeIndex: 0, highlightActive: false });
+  function pointTo(column: number, index = 0, keyboard = false) {
+    setCursor(old => column === old.activeColumn && index === old.activeIndex && keyboard === old.highlightActive
+      ? old : { activeColumn: column, activeIndex: index, highlightActive: keyboard });
+  }
   const columnsRef = useRef<HTMLDivElement | null>(null);
   const breadcrumbRef = useRef<HTMLElement | null>(null);
+  const [breadcrumbOverflowLeft, setBreadcrumbOverflowLeft] = useState(false);
+  function revealPath(element: HTMLElement | null) {
+    if (element) element.scrollLeft = element.scrollWidth;
+    setBreadcrumbOverflowLeft(!!element && element.scrollLeft > 2);
+  }
   const attachBreadcrumb = useCallback((element: HTMLElement | null) => {
     breadcrumbRef.current = element;
-    if (element) {
-      window.requestAnimationFrame(() => {
-        if (!element.isConnected) return;
-        element.scrollLeft = element.scrollWidth;
-        setBreadcrumbOverflowLeft(element.scrollLeft > 2);
-      });
-    } else {
-      setBreadcrumbOverflowLeft(false);
-    }
+    if (!element) return setBreadcrumbOverflowLeft(false);
+    requestAnimationFrame(() => { if (element.isConnected) revealPath(element); });
   }, []);
   const [columnsElement, setColumnsElement] = useState<HTMLDivElement | null>(null);
   const attachColumns = useCallback((element: HTMLDivElement | null) => {
@@ -306,12 +301,14 @@ export function DirectoryPicker({
   const previousColumns = useMemo<PickerColumn[]>(() => currentVisit.ancestors.map(ancestor => {
     const listing = directoryCache?.peek(ancestor.path, "", showHidden, true)
       ?? (ancestorData.hidden === showHidden ? ancestorData.listings.find(listing => sameWorkspacePath(listing.path, ancestor.path)) : undefined);
-    return { ...ancestor, hidden: showHidden, options: listing?.entries.map(entry => ({ ...entry, kind: "directory" as const })) ?? [] };
+    return { ...ancestor, options: listing ? directoryOptions(listing) : [] };
   }), [currentVisit.ancestors, directoryCache, showHidden, ancestorData]);
+  const draft = pathDraft.trim();
   const absoluteDraft = isAbsoluteWorkspacePath(pathDraft);
-  const requestedPath = editingPath && absoluteDraft ? pathDraft.trim() : basePath;
+  const endsWithSeparator = /[\\/]$/.test(pathDraft);
+  const requestedPath = editingPath && absoluteDraft ? draft : basePath;
   const atComputer = currentVisit.path === null && !editingPath;
-  const previewingPath = editingPath && !sameWorkspacePath(pathDraft.trim(), basePath);
+  const previewingPath = editingPath && !sameWorkspacePath(draft, basePath);
   const displayedAncestors = previewingPath ? [] : previousColumns;
   const currentColumnIndex = displayedAncestors.length;
   const columnCount = Math.min(visibleColumns, currentColumnIndex + 1);
@@ -324,78 +321,58 @@ export function DirectoryPicker({
     pickerSession.current += 1;
     completionRequest.current += 1;
     if (!open) return;
-    setActiveColumn(0);
-    setHighlightActive(false);
+    pointTo(0);
     setPathDraft(canBrowse ? workspaceDirectoryPrefix(initialPath) : customPath);
-    setHistory(current => ({ visits: [directoryVisit(initialPath)], index: 0, previous: null, revision: current.revision + 1 }));
+    setHistory(current => initialHistory(initialPath, current.revision + 1));
     setEditingPath(false);
     setShowLocations(false);
     setHoveredLocation(null);
-    setDirectory(null);
-    setActiveIndex(0);
+    setListing(previous => previous && previous !== "loading" && "entries" in previous ? null : previous);
     setPathError(null);
   }, [initialPath, customPath, open, canBrowse]);
 
   useEffect(() => {
     if (!open || !onLoadProjects) return;
-    let active = true;
     setCatalog(null);
-    onLoadProjects().then(payload => { if (active) setCatalog(payload); }).catch((err: Error) => { if (active) setPathError(err.message); });
-    return () => { active = false; };
+    return loadListing(onLoadProjects(), setCatalog, setPathError);
   }, [onLoadProjects, open]);
 
   useEffect(() => {
-    if (!open || !canBrowse || !directoryCache) return;
-    setDirectoryError(null);
-    if (!requestedPath || editingPath && !absoluteDraft) { setDirectory(null); setLoading(false); return; }
-    if (filterPending) { setLoading(true); setDirectory(null); return; }
-    let active = true;
-    const apply = (result: WorkspaceDirectoriesPayload) => {
-      if (!active) return;
-      setDirectory(result); setLoading(false);
-    };
-    const cached = directoryCache.peek(requestedPath, folderQuery, showHidden, true);
-    if (cached) { apply(cached); return; }
-    setLoading(true);
-    setDirectory(null);
-    const typing = editingPath && !/[\\/]$/.test(pathDraft);
+    if (!open || !directoryCache) return;
+    if (!requestedPath || editingPath && !absoluteDraft) return setListing(null);
+    if (filterPending) return setListing("loading");
+    const args = [requestedPath, folderQuery, showHidden, true] as const;
+    const cached = directoryCache.peek(...args);
+    if (cached) return setListing(cached);
+    setListing("loading");
+    let cancel: (() => void) | undefined;
     const timer = window.setTimeout(() => {
-      directoryCache.load(requestedPath, folderQuery, showHidden, true).then(apply).catch((err: Error) => {
-        if (active) { setDirectoryError(err.message); setLoading(false); }
-      });
-    }, typing ? 150 : 0);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [open, canBrowse, directoryCache, requestedPath, folderQuery, filterPending, showHidden, revision, absoluteDraft, pathDraft, editingPath]);
+      cancel = loadListing(directoryCache.load(...args), setListing, error => setListing({ error }));
+    }, editingPath && !endsWithSeparator ? 150 : 0);
+    return () => { window.clearTimeout(timer); cancel?.(); };
+  }, [open, directoryCache, requestedPath, folderQuery, filterPending, showHidden, revision, absoluteDraft, pathDraft, editingPath, endsWithSeparator]);
 
   useEffect(() => { if (disabled) changeOpen(false); }, [changeOpen, disabled]);
   useEffect(() => {
     if (!error || disabled) return;
-    const frame = window.requestAnimationFrame(() => triggerRef.current?.focus());
-    return () => window.cancelAnimationFrame(frame);
+    return onNextFrame(() => triggerRef.current?.focus());
   }, [disabled, error]);
   useEffect(() => {
-    if (!open || pickingFolder) return;
-    const frame = window.requestAnimationFrame(() => {
-      if (editingPath || !canBrowse) inputRef.current?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
+    if (!open || pickingFolder || (!editingPath && canBrowse)) return;
+    return onNextFrame(() => inputRef.current?.focus());
   }, [open, pickingFolder, pathError, editingPath, canBrowse]);
 
   const ancestorPaths = JSON.stringify(currentVisit.ancestors.map(column => column.path));
   useEffect(() => {
-    if (!open || !canBrowse || !directoryCache) return;
+    if (!open || !directoryCache) return;
     const paths: string[] = JSON.parse(ancestorPaths);
     if (!paths.length) {
       setAncestorData(current => current.listings.length ? { hidden: showHidden, listings: [] } : current);
       return;
     }
-    let active = true;
-    Promise.all(paths.map(path => directoryCache.load(path, "", showHidden, true))).then(results => {
-      if (!active) return;
-      setAncestorData({ hidden: showHidden, listings: results });
-    }).catch((err: Error) => { if (active) setPathError(err.message); });
-    return () => { active = false; };
-  }, [open, canBrowse, directoryCache, ancestorPaths, showHidden]);
+    const request = Promise.all(paths.map(path => directoryCache.load(path, "", showHidden, true)));
+    return loadListing(request, listings => setAncestorData({ hidden: showHidden, listings }), setPathError);
+  }, [open, directoryCache, ancestorPaths, showHidden]);
 
   useLayoutEffect(() => {
     const viewport = columnsElement;
@@ -441,19 +418,14 @@ export function DirectoryPicker({
     else if (right > viewport.scrollLeft + viewport.clientWidth) viewport.scrollLeft = right - viewport.clientWidth;
   }, [activeColumn, highlightActive, columnCount]);
 
-  function changeDraft(value: string, query = "") {
+  function changeDraft(value: string, query = "", column = sameWorkspacePath(value.trim(), basePath) ? previousColumns.length : 0) {
     setSuggestionIndex(-1);
-    setHighlightActive(false);
-    setActiveColumn(sameWorkspacePath(value.trim(), basePath) ? previousColumns.length : 0);
+    pointTo(column);
     completionRequest.current += 1;
     setPathDraft(value);
     const absolute = isAbsoluteWorkspacePath(value);
-    const cached = absolute ? directoryCache?.peek(value.trim(), query, showHidden, true) : null;
-    setDirectory(cached ?? null);
-    setLoading(canBrowse && absolute && !cached);
-    setDirectoryError(null);
+    setListing(absolute && directoryCache ? directoryCache.peek(value.trim(), query, showHidden, true) ?? "loading" : null);
     setPathError(null);
-    setActiveIndex(0);
   }
   function focusDirectory() {
     window.requestAnimationFrame(() => columnsRef.current?.querySelector<HTMLElement>("[data-current-directory]")?.focus());
@@ -467,24 +439,21 @@ export function DirectoryPicker({
     });
     return { ...currentVisit, scrollLeft: viewport?.scrollLeft ?? null, scrollTops };
   }
-  function visitDirectory(visit: PickerVisit, keepEditing = false, historyIndex?: number) {
-    const departed = captureVisit();
+  function visitDirectory(visit: PickerVisit, keepEditing = false, historyIndex?: number, departed = captureVisit()) {
     setShowLocations(false);
     setEditingPath(keepEditing);
     setHistory(current => {
       const visits = [...current.visits];
       visits[current.index] = departed;
       const sameVisit = departed.path === visit.path || sameWorkspacePath(departed.path, visit.path);
-      const previous = sameVisit ? current.previous : departed;
-      if (historyIndex !== undefined) return { visits, index: historyIndex, previous, revision: current.revision + 1 };
-      if (sameVisit) {
-        visits[current.index] = visit;
-        return { visits, index: current.index, previous, revision: current.revision + 1 };
+      const index = historyIndex ?? (sameVisit ? current.index : current.index + 1);
+      if (historyIndex === undefined) {
+        if (!sameVisit) visits.length = index;
+        visits[index] = visit;
       }
-      return { visits: [...visits.slice(0, current.index + 1), visit], index: current.index + 1, previous, revision: current.revision + 1 };
+      return { visits, index, previous: sameVisit ? current.previous : departed, revision: current.revision + 1 };
     });
-    changeDraft(workspaceDirectoryPrefix(visit.path ?? ""), visit.filter);
-    setActiveColumn(visit.ancestors.length);
+    changeDraft(workspaceDirectoryPrefix(visit.path ?? ""), visit.filter, visit.ancestors.length);
     setRevision(value => value + 1);
     if (keepEditing) inputRef.current?.focus();
     else focusDirectory();
@@ -493,36 +462,48 @@ export function DirectoryPicker({
     const source = columnIndex === undefined ? undefined : columns[columnIndex];
     const ancestors = columnIndex === undefined ? [] : columns.slice(0, columnIndex);
     if (source?.options.length && !sameWorkspacePath(source.path, path)) ancestors.push({ ...source, selectedPath: path });
-    visitDirectory(directoryVisit(path, ancestors, captureVisit().scrollTops.slice(0, ancestors.length)), keepEditing);
+    const departed = captureVisit();
+    const visit = directoryVisit(path, ancestors, departed.scrollTops.slice(0, ancestors.length));
+    visitDirectory(visit, keepEditing, undefined, departed);
   }
-  function setFilterQuery(filter: string) {
+  function replaceVisit(update: (visit: PickerVisit) => PickerVisit) {
     setHistory(current => {
       const visits = [...current.visits];
-      const visit = visits[current.index];
-      visits[current.index] = { ...visit, filter, scrollTops: visit.scrollTops.slice(0, visit.ancestors.length) };
+      visits[current.index] = update(visits[current.index]);
       return { ...current, visits };
     });
   }
+  function setFilterQuery(filter: string) {
+    pointTo(currentColumnIndex);
+    replaceVisit(visit => ({ ...visit, filter, scrollTops: visit.scrollTops.slice(0, visit.ancestors.length) }));
+  }
 
-  const applyProjectPath = useCallback((path: string, name?: string) => {
-    const trimmed = path.trim();
-    if (!trimmed || !isAbsoluteWorkspacePath(trimmed)) { setPathError(t("workspace.dialog.absolutePathRequired")); return; }
-    onChoose(trimmed, name);
-    setPathError(null);
-    changeOpen(false);
-  }, [changeOpen, onChoose, t]);
-
-  const chooseProject = useCallback(async (path: string, name?: string) => {
+  // Only the picker session that started an operation may use its result. Busy indicators
+  // outlive a close/reopen; release them even for a stale response.
+  async function runRequest<T>(request: () => Promise<T>, apply: (value: T) => void, finish?: () => void, completion?: number) {
     const session = pickerSession.current;
-    if (!onResolveProject) { applyProjectPath(path, name); return; }
-    setPickingFolder(true); setPathError(null);
+    const current = () => session === pickerSession.current && (completion === undefined || completion === completionRequest.current);
     try {
-      const project = await onResolveProject(path);
-      if (session === pickerSession.current) applyProjectPath(project.path, project.name);
+      const result = await request();
+      if (current()) apply(result);
     } catch (err) {
-      if (session === pickerSession.current) setPathError((err as Error).message);
-    } finally { setPickingFolder(false); }
-  }, [applyProjectPath, onResolveProject]);
+      if (current()) setPathError((err as Error).message);
+    } finally { finish?.(); }
+  }
+
+  function chooseProject(path: string, name?: string) {
+    function apply({ path, name }: { path: string; name?: string }) {
+      const trimmed = path.trim();
+      if (!trimmed || !isAbsoluteWorkspacePath(trimmed)) return setPathError(t("workspace.dialog.absolutePathRequired"));
+      onChoose(trimmed, name);
+      setPathError(null);
+      changeOpen(false);
+    }
+    if (!onResolveProject) return apply({ path, name });
+    setPickingFolder(true);
+    setPathError(null);
+    return runRequest(() => onResolveProject(path), apply, () => setPickingFolder(false));
+  }
 
   const confirmedFavorites = catalog?.favorite_projects ?? [];
   const favorites = !pendingFavorite || pendingFavorite.session !== pickerSession.current ? confirmedFavorites
@@ -531,22 +512,18 @@ export function DirectoryPicker({
   const canFavorite = catalog?.controls.can_manage_favorites === true && !!onFavoriteProject;
   const isFavorite = (path: string) => favorites.some(item => sameWorkspacePath(item.path, path));
   function favoriteButton(path: string) {
-    return canFavorite ? <WorkspaceFavoriteButton path={path} pinned={isFavorite(path)} busy={favoriteBusy || pickingFolder}
-      onToggle={() => { void toggleFavorite(path); inputRef.current?.focus(); }} /> : null;
+    if (!canFavorite || !onFavoriteProject) return null;
+    const pinned = isFavorite(path);
+    return <WorkspaceFavoriteButton path={path} pinned={pinned} busy={favoriteBusy || pickingFolder} onToggle={() => {
+      if (favoriteBusy) return;
+      setPendingFavorite({ session: pickerSession.current, path, pinned: !pinned });
+      setPathError(null);
+      void runRequest(() => onFavoriteProject(path, !pinned), favorite_projects => {
+        setCatalog(current => current && { ...current, favorite_projects });
+      }, () => setPendingFavorite(null));
+      inputRef.current?.focus();
+    }} />;
   }
-
-  const toggleFavorite = async (path: string) => {
-    if (!onFavoriteProject || favoriteBusy) return;
-    const session = pickerSession.current;
-    const pinned = !isFavorite(path);
-    setPendingFavorite({ session, path, pinned }); setPathError(null);
-    try {
-      const favorites = await onFavoriteProject(path, pinned);
-      if (session === pickerSession.current) setCatalog(current => current ? { ...current, favorite_projects: favorites } : current);
-    } catch (err) {
-      if (session === pickerSession.current) setPathError((err as Error).message);
-    } finally { setPendingFavorite(null); }
-  };
 
   const recentProjects = [
     ...(catalog?.recent_projects ?? []),
@@ -558,9 +535,9 @@ export function DirectoryPicker({
   const windowsDrives = locations?.drives ?? [];
   const computerLabel = t("workspace.picker.thisPc");
   const folderOptions = useMemo<PickerOption[]>(() => {
-    if (directory && !loading) return directory.entries.map(entry => ({ ...entry, kind: "directory" }));
-    return !canBrowse && absoluteDraft ? [{ name: projectNameFromPath(pathDraft.trim()), path: pathDraft.trim(), kind: "manual" }] : [];
-  }, [directory, loading, canBrowse, absoluteDraft, pathDraft]);
+    if (directory) return directoryOptions(directory);
+    return !canBrowse && absoluteDraft ? [{ name: projectNameFromPath(draft), path: draft, kind: "manual" }] : [];
+  }, [directory, loading, canBrowse, absoluteDraft, pathDraft, draft]);
   const options: PickerOption[] = atComputer ? windowsDrives.map(({ path, name, fixed }) => ({
     path, kind: "drive", name: name || t(fixed ? "workspace.picker.localDisk" : "workspace.picker.drive"),
   })) : folderOptions;
@@ -568,15 +545,13 @@ export function DirectoryPicker({
     if (!canBrowse) { void chooseProject(project.path, project.name); return; }
     navigate(project.path);
   }
-  const columns: PickerColumn[] = [...displayedAncestors, { path: directory?.path ?? requestedPath, parent: directory?.parent ?? null, options, selectedPath: null, hidden: showHidden }];
+  const columns: PickerColumn[] = [...displayedAncestors, { path: directory?.path ?? requestedPath, options, selectedPath: null }];
   const activeOptions = columns[activeColumn]?.options ?? options;
   const activeOption = Math.min(activeIndex, Math.max(activeOptions.length - 1, 0));
-  const suggestions = canBrowse && editingPath && pathFocused && (directory?.partial || /[\\/]$/.test(pathDraft)) ? options.slice(0, 6) : [];
-  const resolvedDraftPath = !loading && directory && !directory.partial ? directory.path : null;
-  const browsedSelectionPath = atComputer || directoryError || directory?.partial ? null : directory?.path ?? basePath;
-  const selectionPath = canBrowse
-    ? editingPath ? resolvedDraftPath : browsedSelectionPath
-    : (pathDraft.trim() ? absoluteDraft ? pathDraft.trim() : null : initialPath);
+  const suggestions = canBrowse && editingPath && pathFocused && (directory?.partial || endsWithSeparator) ? options.slice(0, 6) : [];
+  const selectionPath = !canBrowse ? (!draft ? initialPath : absoluteDraft ? draft : null)
+    : directory?.partial || atComputer || directoryError ? null
+    : directory?.path ?? (editingPath ? null : basePath);
   const displayedError = pathError ?? error ?? directoryError;
   let savedSelectionJoin: "top" | "bottom" | null = null;
   for (const projects of [favorites, recentProjects]) {
@@ -606,25 +581,11 @@ export function DirectoryPicker({
     { name: platform === "Darwin" ? projectNameFromPath(locations.home) : t(platform === "Linux" ? "workspace.picker.homeDirectory" : "workspace.picker.home"),
       path: locations.home, Icon: browseHostRoot ? House : WorkspaceIcon },
   ] : [];
-  const [breadcrumbOverflowLeft, setBreadcrumbOverflowLeft] = useState(false);
-
-  useLayoutEffect(() => {
-    const nav = breadcrumbRef.current;
-    if (!nav) {
-      setBreadcrumbOverflowLeft(false);
-      return;
-    }
-    nav.scrollLeft = nav.scrollWidth;
-    setBreadcrumbOverflowLeft(nav.scrollLeft > 2);
-  }, [currentPath, editingPath, open]);
+  useLayoutEffect(() => revealPath(breadcrumbRef.current), [currentPath, editingPath, open]);
 
   function editPath() {
     const visit = captureVisit();
-    setHistory(current => {
-      const visits = [...current.visits];
-      visits[current.index] = visit;
-      return { ...current, visits };
-    });
+    replaceVisit(() => visit);
     setEditingPath(true);
     changeDraft(workspaceDirectoryPrefix(currentPath));
     window.requestAnimationFrame(() => inputRef.current?.select());
@@ -635,23 +596,18 @@ export function DirectoryPicker({
     if (focusColumns) focusDirectory();
   }
 
-  async function completePath(keepEditing = true) {
-    if (!absoluteDraft) { setPathError(t("workspace.dialog.absolutePathRequired")); return; }
-    const request = workspacePathCompletionQuery(pathDraft) ?? { path: basePath, query: "" };
-    if (!directoryCache || !canBrowse) return;
-    const id = ++completionRequest.current;
-    const session = pickerSession.current;
-    try {
-      const result = await directoryCache.load(requestedPath, folderQuery, showHidden || request.query.startsWith("."), true);
-      if (id !== completionRequest.current || session !== pickerSession.current) return;
-      if (!result.partial) { navigate(result.path, undefined, keepEditing); return; }
-      const prefix = request.query.toLocaleLowerCase();
+  function completePath(keepEditing = true) {
+    if (!absoluteDraft) return setPathError(t("workspace.dialog.absolutePathRequired"));
+    if (!directoryCache) return;
+    const query = workspacePathCompletionQuery(pathDraft)?.query ?? "";
+    const load = () => directoryCache.load(requestedPath, folderQuery, showHidden || query.startsWith("."), true);
+    return runRequest(load, result => {
+      if (!result.partial) return navigate(result.path, undefined, keepEditing);
+      const prefix = query.toLocaleLowerCase();
       const first = result.entries.find(entry => entry.name.toLocaleLowerCase().startsWith(prefix));
       if (first) navigate(first.path, undefined, keepEditing);
       else setPathError(t("workspace.picker.pathNotFound"));
-    } catch (err) {
-      if (id === completionRequest.current && session === pickerSession.current) setPathError((err as Error).message);
-    }
+    }, undefined, ++completionRequest.current);
   }
   function activate(option: PickerOption, columnIndex = activeColumn) {
     if (pickingFolder) return;
@@ -659,14 +615,20 @@ export function DirectoryPicker({
     else void chooseProject(option.path, option.kind === "manual" ? undefined : option.name);
   }
 
-  function moveHistory(offset: number) {
-    const index = history.index + offset;
-    if (index >= 0 && index < history.visits.length) visitDirectory(history.visits[index], false, index);
+  function historyButton(label: string, Icon: typeof ArrowLeft, index?: number) {
+    const visit = index === undefined ? history.previous : history.visits[index];
+    return <HoverHint content={label}>
+      <Button type="button" variant="ghost" size="icon" aria-label={label} disabled={pickingFolder || !visit}
+        onClick={() => visit && visitDirectory(visit, false, index)}
+        className="h-11 w-11 shrink-0 rounded-control text-muted-foreground sm:h-9 sm:w-9">
+        <Icon className="h-4 w-4" />
+      </Button>
+    </HoverHint>;
   }
 
   const filterToolbar = canBrowse && !(compact && editingPath) && (compact || !atComputer) && <div className={cn("flex shrink-0 items-center gap-2", compact ? "bg-muted px-[var(--picker-toolbar-inset)] pb-2.5 pt-0" : "w-56 max-w-[40%]")}>
     {compact && <Button variant="ghost" size="sm" aria-expanded={showLocations} onClick={() => setShowLocations(value => !value)} className={cn("h-10 shrink-0 gap-1.5 rounded-[var(--picker-field-radius)] px-2.5 text-[13px] leading-5", showLocations ? "bg-foreground/[0.08] font-medium text-foreground" : "bg-background/70 text-muted-foreground hover:text-foreground")}><Star className="h-3.5 w-3.5" />{t("workspace.picker.shortcuts")}</Button>}
-    {!atComputer && <IconSearchField inputRef={filterInput} {...filter.inputProps} placeholder={t("workspace.picker.filter")} value={filterQuery} disabled={pickingFolder || editingPath || compact && showLocations} onChange={event => { setFilterQuery(event.target.value); setActiveIndex(0); setActiveColumn(currentColumnIndex); setHighlightActive(false); }} onClear={() => { setFilterQuery(""); setActiveIndex(0); setActiveColumn(currentColumnIndex); setHighlightActive(false); filterInput.current?.focus(); }} className={cn("rounded-[var(--picker-field-radius)] border-transparent bg-background/80 text-[16px] leading-5 shadow-none sm:h-9 sm:text-[13px]", compact && "h-10")} />}
+    {!atComputer && <IconSearchField inputRef={filterInput} {...filter.inputProps} placeholder={t("workspace.picker.filter")} value={filterQuery} disabled={pickingFolder || editingPath || compact && showLocations} onChange={event => setFilterQuery(event.target.value)} onClear={() => { setFilterQuery(""); filterInput.current?.focus(); }} className={cn("rounded-[var(--picker-field-radius)] border-transparent bg-background/80 text-[16px] leading-5 shadow-none sm:h-9 sm:text-[13px]", compact && "h-10")} />}
   </div>;
 
   return (
@@ -688,11 +650,11 @@ export function DirectoryPicker({
           onPointerDownCapture={() => setKeyboardInteraction(false)}
           onKeyDownCapture={event => {
             if (!["Alt", "Control", "Meta", "Shift"].includes(event.key)) setKeyboardInteraction(true);
-            if (!canBrowse || pickingFolder || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            if (!canBrowse || pickingFolder || composing(event.nativeEvent)) return;
             if ((event.metaKey || event.ctrlKey) && (event.key.toLowerCase() === "l" || event.shiftKey && event.key.toLowerCase() === "g")) { event.preventDefault(); editPath(); }
           }}
           onEscapeKeyDown={event => {
-            if (event.isComposing || event.keyCode === 229) { event.preventDefault(); return; }
+            if (composing(event)) return event.preventDefault();
             if (editingPath) { event.preventDefault(); cancelPathEditing(); }
             else escapeFocus.contentProps.onEscapeKeyDown();
           }}
@@ -705,21 +667,19 @@ export function DirectoryPicker({
           <DialogDescription className="sr-only">{t("workspace.picker.description")}</DialogDescription>
           <div className="flex shrink-0 items-center gap-1 bg-muted px-[var(--picker-toolbar-inset)] pt-[var(--picker-toolbar-inset)] pb-3">
             {canBrowse && <div className={cn("flex shrink-0 items-center", !compact && "w-[calc(var(--picker-sidebar-width)-var(--picker-toolbar-inset)-0.25rem)]")}>
-              <PickerToolButton label={t("workspace.picker.back")} disabled={pickingFolder || history.index === 0} onClick={() => moveHistory(-1)}><ArrowLeft className="h-4 w-4" /></PickerToolButton>
-              {!compact && <PickerToolButton label={t("workspace.picker.forward")} disabled={pickingFolder || history.index >= history.visits.length - 1} onClick={() => moveHistory(1)}><ArrowRight className="h-4 w-4" /></PickerToolButton>}
-              <PickerToolButton label={t("workspace.picker.history")} disabled={pickingFolder || !history.previous}
-                onClick={() => history.previous && visitDirectory(history.previous)}><History className="h-4 w-4" /></PickerToolButton>
+              {historyButton(t("workspace.picker.back"), ArrowLeft, history.index - 1)}
+              {!compact && historyButton(t("workspace.picker.forward"), ArrowRight, history.index + 1)}
+              {historyButton(t("workspace.picker.history"), History)}
             </div>}
             <div className="relative flex min-w-0 flex-1 items-center rounded-[var(--picker-field-radius)] bg-background/80">
             {editingPath || !canBrowse ? <Input ref={inputRef} role="combobox" aria-expanded={canBrowse ? suggestions.length > 0 : open} aria-controls={canBrowse ? suggestions.length ? `${optionsId}-suggestions` : undefined : `${optionsId}-${activeColumn}`} aria-activedescendant={suggestions[suggestionIndex] ? `${optionsId}-suggestion-${suggestionIndex}` : undefined} aria-autocomplete="list" aria-busy={loading} value={pathDraft} disabled={disabled || pickingFolder} onChange={event => changeDraft(event.target.value)} onFocus={() => setPathFocused(true)} onBlur={event => { setPathFocused(false); if (canBrowse && !keyboardInteraction && event.relatedTarget !== confirmRef.current) cancelPathEditing(false); }} placeholder={t("workspace.dialog.manual")} aria-label={t("workspace.dialog.manual")} aria-invalid={displayedError ? true : undefined} aria-describedby={displayedError ? errorId : undefined} className="h-11 min-w-0 flex-1 rounded-[var(--picker-field-radius)] border-transparent shadow-none focus-visible:ring-0 text-[16px] leading-5 sm:h-9 sm:text-[13px]" onKeyDown={event => {
-              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+              if (composing(event.nativeEvent)) return;
               if (suggestions.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                event.preventDefault();
-                const next = event.key === "ArrowDown" ? suggestionIndex + 1 : Math.max(0, suggestionIndex) - 1;
-                setSuggestionIndex((next + suggestions.length) % suggestions.length);
+                const next = navigatePicker(event, suggestionIndex < 0 ? null : suggestionIndex, suggestions.length, "wrap");
+                if (next !== undefined) setSuggestionIndex(next);
               } else if (suggestions[suggestionIndex] && !event.shiftKey && !event.metaKey && !event.ctrlKey && (event.key === "Enter" || event.key === "Tab")) {
                 event.preventDefault(); navigate(suggestions[suggestionIndex].path, undefined, event.key === "Tab");
-              } else if (event.key === "Tab" && !event.shiftKey && canBrowse && absoluteDraft && !/[\\/]$/.test(pathDraft)) {
+              } else if (event.key === "Tab" && !event.shiftKey && canBrowse && absoluteDraft && !endsWithSeparator) {
                 event.preventDefault(); void completePath();
               } else if (event.key === "Enter") {
                 event.preventDefault();
@@ -813,26 +773,22 @@ export function DirectoryPicker({
             <div ref={attachColumns} data-workspace-columns className="flex flex-1 min-h-0 min-w-0 overflow-x-auto overscroll-x-contain">
               {columns.map((column, columnIndex) => (!compact || columnIndex === currentColumnIndex) && <WorkspaceDirectoryColumn key={columnIndex} options={column.options} selectedPath={column.selectedPath} initialScrollTop={previewingPath ? 0 : currentVisit.scrollTops[columnIndex] ?? 0} visitRevision={history.revision} activeIndex={highlightActive && columnIndex === activeColumn ? activeOption : null}
                 id={`${optionsId}-${columnIndex}`} data-workspace-column={columnIndex} data-current-directory={columnIndex === currentColumnIndex ? "" : undefined} role="listbox" tabIndex={0} aria-activedescendant={highlightActive && columnIndex === activeColumn && column.options.length ? `${optionsId}-${columnIndex}-${activeOption}` : undefined} aria-label={atComputer ? computerLabel : column.path || t("thread.composer.workspace.projectAria")} loading={columnIndex === currentColumnIndex && loading} style={{ width: `${compact ? 100 : 100 / columnCount}%` }} className="relative min-w-0 shrink-0 overflow-x-hidden overflow-y-auto px-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
-                onFocus={event => { if (event.target === event.currentTarget) { setActiveColumn(columnIndex); setActiveIndex(0); } }}
+                onFocus={event => { if (event.target === event.currentTarget) pointTo(columnIndex, 0, highlightActive); }}
                 onKeyDown={event => {
-                  if (event.target !== event.currentTarget || event.altKey || event.metaKey || event.ctrlKey || pickingFolder || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                   const count = column.options.length;
-                  if (count && (event.key === "Home" || event.key === "End")) {
-                    event.preventDefault(); setHighlightActive(true); setActiveColumn(columnIndex);
-                    setActiveIndex(event.key === "Home" ? 0 : count - 1);
-                  } else if (count && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                    event.preventDefault(); setHighlightActive(true); setActiveColumn(columnIndex);
-                    const delta = event.key === "ArrowDown" ? 1 : -1;
-                    setActiveIndex(highlightActive && activeColumn === columnIndex
-                      ? Math.min(count - 1, Math.max(0, activeIndex + delta))
-                      : delta > 0 ? 0 : count - 1);
-                  } else if (count && event.key === "Enter") {
-                    event.preventDefault(); activate(column.options[Math.min(activeIndex, count - 1)], columnIndex);
+                  if (!count || pickingFolder || composing(event.nativeEvent) || event.target !== event.currentTarget
+                    || event.altKey || event.metaKey || event.ctrlKey) return;
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    return activate(column.options[Math.min(activeIndex, count - 1)], columnIndex);
                   }
+                  const index = highlightActive && activeColumn === columnIndex ? activeIndex : null;
+                  const next = navigatePicker(event, index, count, "clamp");
+                  if (next !== undefined) pointTo(columnIndex, next, true);
                 }}
                 renderOption={(option, index) => <div role="presentation" className={cn("workspace-picker-row h-full", SIDEBAR_SELECTION_ITEM_CLASS)} data-keyboard-active={highlightActive && columnIndex === activeColumn && index === activeOption ? "" : undefined}>
                   <button id={`${optionsId}-${columnIndex}-${index}`} type="button" role="option" tabIndex={-1} aria-label={option.kind === "drive" ? undefined : option.path} aria-selected={sameWorkspacePath(column.selectedPath, option.path)} aria-posinset={index + 1} aria-setsize={column.options.length} disabled={pickingFolder}
-                    onPointerMove={() => { setHighlightActive(false); setActiveColumn(columnIndex); setActiveIndex(index); }}
+                    onPointerMove={() => pointTo(columnIndex, index)}
                     onMouseDown={event => event.preventDefault()} onClick={() => activate(option, columnIndex)}
                     className={cn(floatingItemClassName, floatingItemFocusClassName, "flex h-full min-h-0 w-full min-w-0 items-center gap-2 px-3 py-2 text-left hover:bg-foreground/[0.055] dark:hover:bg-white/[0.08] disabled:opacity-50", canFavorite && "pr-12",
                       sameWorkspacePath(column.selectedPath, option.path) && "font-medium text-foreground hover:bg-transparent dark:hover:bg-transparent focus:bg-transparent dark:focus:bg-transparent")}>
@@ -872,12 +828,7 @@ export function DirectoryPicker({
   );
 }
 
-export function WorkspaceAccessMenu({
-  scope,
-  disabled,
-  onChange,
-  hintBoundaryRef,
-}: {
+export function WorkspaceAccessMenu({ scope, disabled, onChange, hintBoundaryRef }: {
   scope: WorkspaceScopePayload;
   disabled?: boolean;
   onChange?: (scope: WorkspaceScopePayload) => void;
@@ -888,16 +839,22 @@ export function WorkspaceAccessMenu({
   const [open, setOpen] = useState(false);
   const [hintOpen, setHintOpen] = useState(false);
   const [hint, setHint] = useState<HTMLDivElement | null>(null);
-  const [hintPosition, setHintPosition] = useState<{ side: "top" | "bottom"; sideOffset: number }>({ side: "bottom", sideOffset: 8 });
+  const [offsetAbove, setOffsetAbove] = useState<number | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const hintEnabled = !open && !coarsePointer;
   const restoreTriggerFocus = useRef(true);
+  const pointer = () => { restoreTriggerFocus.current = false; };
+  const keyboard = () => { restoreTriggerFocus.current = true; };
   const descriptionId = useId();
+  const modes = [
+    { mode: "restricted", Icon: RestrictedAccessIcon, label: t("thread.composer.workspace.default"),
+      description: t("thread.composer.workspace.defaultDescription") },
+    { mode: "full", Icon: FullAccessIcon, label: t("thread.composer.workspace.full"),
+      description: t("thread.composer.workspace.fullDescription") },
+  ] as const;
   const isFull = scope.access_mode === "full";
-  const label = t(isFull ? "thread.composer.workspace.full" : "thread.composer.workspace.default");
-  const description = t(isFull ? "thread.composer.workspace.fullDescription" : "thread.composer.workspace.defaultDescription");
-  const accessAriaLabel = `${t("thread.composer.workspace.accessAria")}: ${label}`;
-  const AccessIcon = isFull ? FullAccessIcon : RestrictedAccessIcon;
+  const { label, description, Icon: AccessIcon } = modes[isFull ? 1 : 0];
+  const accessLabel = t("thread.composer.workspace.accessAria");
 
   useEffect(() => { if (disabled || !onChange) setOpen(false); }, [disabled, onChange]);
   useEffect(() => { if (!hintEnabled) setHintOpen(false); }, [hintEnabled]);
@@ -905,20 +862,10 @@ export function WorkspaceAccessMenu({
     const trigger = triggerRef.current;
     const boundary = hintBoundaryRef.current;
     if (!hint || !trigger || !boundary) return;
-    const placeHint = () => {
-      const triggerBounds = trigger.getBoundingClientRect();
-      const belowFits = triggerBounds.bottom + 8 + hint.offsetHeight <= window.innerHeight;
-      const next = belowFits
-        ? { side: "bottom" as const, sideOffset: 8 }
-        : { side: "top" as const, sideOffset: triggerBounds.top - boundary.getBoundingClientRect().top + 8 };
-      setHintPosition(previous => previous.side === next.side && previous.sideOffset === next.sideOffset ? previous : next);
-    };
-    placeHint();
-    const observer = new ResizeObserver(placeHint);
-    observer.observe(hint);
-    observer.observe(boundary);
-    window.addEventListener("resize", placeHint);
-    return () => { observer.disconnect(); window.removeEventListener("resize", placeHint); };
+    return watchComposerSize(() => {
+      const { top, bottom } = trigger.getBoundingClientRect();
+      setOffsetAbove(bottom + 8 + hint.offsetHeight <= window.innerHeight ? null : top - boundary.getBoundingClientRect().top + 8);
+    }, hint, boundary);
   }, [hint, hintBoundaryRef]);
 
   return (
@@ -927,9 +874,8 @@ export function WorkspaceAccessMenu({
         <Tooltip open={hintEnabled && hintOpen} onOpenChange={next => setHintOpen(hintEnabled && next)}>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild disabled={disabled || !onChange}>
-              <button ref={triggerRef} type="button" aria-label={accessAriaLabel} aria-describedby={descriptionId}
-                onPointerDown={() => { restoreTriggerFocus.current = false; }}
-                onKeyDown={() => { restoreTriggerFocus.current = true; }}
+              <button ref={triggerRef} type="button" aria-label={`${accessLabel}: ${label}`} aria-describedby={descriptionId}
+                onPointerDown={pointer} onKeyDown={keyboard}
                 className={cn(
                   "thread-composer-access touch-target inline-flex h-7 min-w-0 max-w-full shrink items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium outline-none transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-55 sm:h-8",
                   isFull
@@ -947,38 +893,33 @@ export function WorkspaceAccessMenu({
               </button>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent ref={setHint} side={hintPosition.side} sideOffset={hintPosition.sideOffset}
+          <TooltipContent ref={setHint} side={offsetAbove === null ? "bottom" : "top"} sideOffset={offsetAbove ?? 8}
             className="max-w-[min(28rem,calc(100vw-2rem))] whitespace-pre-wrap break-words">{description}</TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      <DropdownMenuContent side="top" align="start" sideOffset={8} aria-label={t("thread.composer.workspace.accessAria")}
-        onPointerDownCapture={() => { restoreTriggerFocus.current = false; }}
-        onKeyDownCapture={() => { restoreTriggerFocus.current = true; }}
+      <DropdownMenuContent side="top" align="start" sideOffset={8} aria-label={accessLabel}
+        onPointerDownCapture={pointer} onPointerDownOutside={pointer}
         // Radix handles Escape at the document layer before React's content key handler.
-        onEscapeKeyDown={() => { restoreTriggerFocus.current = true; }}
-        onPointerDownOutside={() => { restoreTriggerFocus.current = false; }}
+        onKeyDownCapture={keyboard} onEscapeKeyDown={keyboard}
         onCloseAutoFocus={event => { if (!restoreTriggerFocus.current) event.preventDefault(); }}
         className="w-72 max-w-[calc(100vw-2rem)]">
-        {(["restricted", "full"] as const).map(mode => {
-          const full = mode === "full";
-          const optionLabel = t(full ? "thread.composer.workspace.full" : "thread.composer.workspace.default");
-          const optionDescription = t(full ? "thread.composer.workspace.fullDescription" : "thread.composer.workspace.defaultDescription");
+        {modes.map(({ mode, label, description, Icon }) => {
           const optionDescriptionId = `${descriptionId}-${mode}`;
-          const OptionIcon = full ? FullAccessIcon : RestrictedAccessIcon;
+          const accent = mode === "full" && "text-orange-600 dark:text-orange-300";
           const selected = scope.access_mode === mode;
-          return <DropdownMenuItem key={mode} role="menuitemradio" aria-checked={selected} aria-label={optionLabel}
+          return <DropdownMenuItem key={mode} role="menuitemradio" aria-checked={selected} aria-label={label}
             aria-describedby={optionDescriptionId}
             className="touch-target flex-col items-stretch gap-0.5 py-2"
-            onSelect={() => { if (!disabled && scope.access_mode !== mode) onChange?.(scopeWithAccessMode(scope, mode)); }}>
+            onSelect={() => { if (!disabled && !selected) onChange?.(scopeWithAccessMode(scope, mode)); }}>
             <span className="flex items-center gap-2">
-              <OptionIcon className={cn("h-3.5 w-3.5 shrink-0", full && "text-orange-600 dark:text-orange-300")} aria-hidden />
-              <span className={cn("min-w-0 flex-1 font-medium", selected && "text-foreground")}>{optionLabel}</span>
+              <Icon className={cn("h-3.5 w-3.5 shrink-0", accent)} aria-hidden />
+              <span className={cn("min-w-0 flex-1 font-medium", selected && "text-foreground")}>{label}</span>
               <span aria-hidden className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                {selected && <Check className={cn("h-3.5 w-3.5", full && "text-orange-600 dark:text-orange-300")} />}
+                {selected && <Check className={cn("h-3.5 w-3.5", accent)} />}
               </span>
             </span>
             <span id={optionDescriptionId} className="ps-[1.375rem] text-caption leading-4 text-muted-foreground">
-              {optionDescription}
+              {description}
             </span>
           </DropdownMenuItem>;
         })}

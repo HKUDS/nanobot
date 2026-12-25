@@ -23,19 +23,22 @@ export function useModelPresetDrag({
   const frame = useRef<number>();
   const suppressClick = useRef(false);
   const positions = useRef<Map<string, DOMRect> | null>(null);
-  const animations = useRef(new Map<string, Animation>());
-  const [preview, setPreview] = useState<{ key: string; keys: string[] } | null>(null);
+  const animations = useRef(new Set<Animation>()).current;
+  const [preview, setPreview] = useState<Pick<PresetDrag, "key" | "keys"> | null>(null);
 
   const surfaces = () => Array.from(
     listRef.current?.querySelectorAll<HTMLElement>("[data-preset-sort-surface]") ?? [],
   );
-  const rememberPositions = () => {
-    positions.current = new Map(surfaces().map((element) => [
+  function cancelAnimations() {
+    for (const animation of animations) animation.cancel();
+    animations.clear();
+  }
+  function rememberPositions() {
+    positions.current = new Map(surfaces().map(element => [
       element.dataset.presetSortSurface!, element.getBoundingClientRect(),
     ]));
-    for (const animation of animations.current.values()) animation.cancel();
-    animations.current.clear();
-  };
+    cancelAnimations();
+  }
   const followPointer = () => {
     const current = drag.current;
     if (!current?.active) return;
@@ -61,29 +64,20 @@ export function useModelPresetDrag({
       if (!before || reduceMotion || typeof element.animate !== "function") continue;
       const after = element.getBoundingClientRect();
       const offset = dragging ? 0 : before.top - after.top;
-      const resized = Math.abs(before.height - after.height) >= 0.5;
-      if (Math.abs(offset) < 0.5 && !resized) continue;
-      const from: Keyframe = { scale: `1 ${before.height / after.height}` };
-      const to: Keyframe = { scale: "1 1" };
-      if (!dragging) {
-        from.transform = `translateY(${offset}px)`;
-        to.transform = "translateY(0)";
-      }
-      const animation = element.animate(
-        [from, to],
-        { duration: 240, easing: "cubic-bezier(0.2, 0, 0, 1)" },
-      );
-      animations.current.set(key, animation);
-      animation.addEventListener("finish", () => {
-        if (animations.current.get(key) === animation) animations.current.delete(key);
-      }, { once: true });
+      if (Math.abs(offset) < 0.5 && Math.abs(before.height - after.height) < 0.5) continue;
+      const animation = element.animate({
+        scale: [`1 ${before.height / after.height}`, "1 1"],
+        ...(!dragging && { transform: [`translateY(${offset}px)`, "translateY(0)"] }),
+      }, { duration: 240, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+      animations.add(animation);
+      animation.addEventListener("finish", () => animations.delete(animation), { once: true });
     }
     followPointer();
   }, [preview]);
 
   useEffect(() => () => {
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
-    for (const animation of animations.current.values()) animation.cancel();
+    cancelAnimations();
   }, []);
 
   const finish = (save: boolean) => {
@@ -131,13 +125,13 @@ export function useModelPresetDrag({
           trackPointer();
         }
         event.preventDefault();
-        const otherRows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[data-preset-sort-key]"))
-          .filter((element) => element.dataset.presetSortKey !== current.key
-            && keys.includes(element.dataset.presetSortKey!));
-        const index = otherRows.filter((element) => {
-          const rect = element.getBoundingClientRect();
-          return current.pointerY > rect.top + rect.height / 2;
-        }).length;
+        let index = 0;
+        for (const row of event.currentTarget.querySelectorAll<HTMLElement>("[data-preset-sort-key]")) {
+          const key = row.dataset.presetSortKey!;
+          if (key === current.key || !keys.includes(key)) continue;
+          const rect = row.getBoundingClientRect();
+          if (current.pointerY > rect.top + rect.height / 2) index++;
+        }
         if (index !== current.keys.indexOf(current.key)) {
           rememberPositions();
           const next = current.keys.filter((key) => key !== current.key);

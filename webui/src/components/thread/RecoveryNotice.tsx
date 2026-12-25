@@ -4,10 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { PersistentToast } from "@/components/ui/toast";
 import {
-  modelFailureLine,
-  isConfigModelRequestFailure,
-  isImageRequestFailure,
-  resolveModelRequestFailureCopy,
+  modelFailureLine, isConfigModelRequestFailure, isImageRequestFailure, resolveModelRequestFailureCopy,
 } from "@/lib/model-request-failure";
 import type { RecoveryState } from "@/lib/types";
 
@@ -27,97 +24,57 @@ export function RecoveryNotice(props: RecoveryNoticeProps) {
   return <RecoveryDecision key={`${recovery_id}:${status}`} {...props} />;
 }
 
-function RecoveryDecision({
-  state,
-  onContinue,
-  onDismiss,
-  onOpenSettings,
-  onInspectImagePreset,
-  imageInputBlocked,
-  providerLabel,
-}: RecoveryNoticeProps) {
+function RecoveryDecision({ state, onContinue, onDismiss, onOpenSettings, onInspectImagePreset,
+  imageInputBlocked, providerLabel }: RecoveryNoticeProps) {
   const { t, i18n } = useTranslation();
-  const [submitted, setSubmitted] = useState(false);
-  const [actionFailed, setActionFailed] = useState(false);
-  if (submitted) return null;
+  const [action, setAction] = useState<"submitted" | "failed">();
+  if (action === "submitted") return null;
 
-  const failureLine = state.reason === "model_request_failed" && modelFailureLine(state.failure_error_kind, i18n);
-  const modelFailure = state.reason === "model_request_failed" && !failureLine
-    ? resolveModelRequestFailureCopy({ errorKind: state.failure_error_kind }, t) : null;
-  const imageFailure = modelFailure !== null && isImageRequestFailure(state.failure_error_kind);
-  const configFailure = modelFailure !== null && isConfigModelRequestFailure(state.failure_error_kind);
-  const openSettings = modelFailure && (imageFailure ? onInspectImagePreset : onOpenSettings);
-  const promoteSettingsAction = Boolean(configFailure && openSettings);
-  const canContinue = state.can_continue !== false && !(state.failure_error_kind === "unsupported_image" && imageInputBlocked);
-  const reasonKey = state.reason === "restart_requires_confirmation" ? "recovery.restart"
-    : state.reason === "tool_state_unknown" ? "recovery.uncertainTool"
-    : state.reason === "loop_guard" ? "recovery.interruptedAgain"
-    : state.status === "failed" || state.reason === "checkpoint_invalid" ? "recovery.failed" : "recovery.interrupted";
+  const { reason, failure_error_kind: errorKind, can_continue, status } = state;
+  const modelError = reason === "model_request_failed";
+  const failureLine = modelError && modelFailureLine(errorKind, i18n);
+  const modelFailure = modelError && !failureLine ? resolveModelRequestFailureCopy({ errorKind }, t) : null;
+  const imageFailure = isImageRequestFailure(errorKind);
+  const reasonKey = reason === "restart_requires_confirmation" ? "recovery.restart"
+    : reason === "tool_state_unknown" ? "recovery.uncertainTool"
+    : reason === "loop_guard" ? "recovery.interruptedAgain"
+    : status === "failed" || reason === "checkpoint_invalid" ? "recovery.failed" : "recovery.interrupted";
   const title = failureLine || modelFailure?.title || t(reasonKey);
-  const detail = state.can_continue === false || state.status === "failed" ? t("recovery.failedHelp")
+  const detail = can_continue === false || status === "failed" ? t("recovery.failedHelp")
     : modelFailure && !imageFailure && state.reply_preserved ? t("recovery.replyPreserved")
     : failureLine ? null : modelFailure?.body ?? t("recovery.review");
 
-  const diagnosticProvider = providerLabel?.trim() || state.failure_provider?.trim() || null;
-  const diagnosticModel = state.failure_model?.trim() || null;
-  const diagnosticDetail = state.failure_detail?.trim() || null;
-  const hasDiagnostics = Boolean(diagnosticProvider || diagnosticModel || diagnosticDetail);
+  const decision = (label: string, operation: () => Promise<void>) => ({ label, run() {
+    setAction("submitted");
+    void operation().catch(() => setAction("failed"));
+  } });
+  const resume = can_continue === false || (errorKind === "unsupported_image" && imageInputBlocked)
+    ? undefined : decision(t("recovery.continue"), onContinue);
+  const open = modelFailure && (imageFailure ? onInspectImagePreset : onOpenSettings);
+  const settings = open ? { label: t(imageFailure ? "settings.models.viewPreset" : "thread.composer.reauthSettings"), run: open } : undefined;
+  const [primary, extra] = settings && isConfigModelRequestFailure(errorKind) ? [settings, resume] : [resume, settings];
 
-  const run = (operation: () => Promise<void>) => {
-    setSubmitted(true);
-    void operation().catch(() => {
-      setSubmitted(false);
-      setActionFailed(true);
-    });
-  };
-  const primaryAction = promoteSettingsAction && openSettings
-    ? { label: t("thread.composer.reauthSettings"), run: openSettings }
-    : canContinue
-      ? { label: t("recovery.continue"), run: () => run(onContinue) }
-      : undefined;
-  const hasDetails = Boolean(
-    detail
-    || hasDiagnostics
-    || (openSettings && !promoteSettingsAction)
-    || (promoteSettingsAction && canContinue)
-    || actionFailed,
-  );
-  return <PersistentToast tone="error" message={actionFailed ? t("recovery.actionFailed") : title}
-    action={primaryAction}
-    secondaryAction={{ label: t("recovery.dismiss"), run: () => run(onDismiss) }}
-    details={hasDetails ? { label: t("recovery.details"), content: <div className="space-y-2.5 p-3 text-sm">
-      {actionFailed && <p>{title}</p>}
+  const diagnostics = [
+    ["providerLabel", providerLabel?.trim() || state.failure_provider?.trim(), "min-w-0 truncate text-foreground"],
+    ["modelLabel", state.failure_model?.trim(), "min-w-0 break-all font-mono text-[11px] text-foreground"],
+    ["errorSummaryLabel", state.failure_detail?.trim(), "break-words font-mono text-[11px] leading-4 text-foreground/90"],
+  ] as const;
+  const rows = diagnostics.filter(([, value]) => value);
+  return <PersistentToast tone="error" message={action ? t("recovery.actionFailed") : title}
+    action={primary} secondaryAction={decision(t("recovery.dismiss"), onDismiss)}
+    details={detail || rows.length || extra || action ? { label: t("recovery.details"), content: <div className="space-y-2.5 p-3 text-sm">
+      {action && <p>{title}</p>}
       {detail && <p>{detail}</p>}
-      {hasDiagnostics && (
-        <dl
-          data-testid="recovery-diagnostics"
-          className="space-y-1.5 rounded-compact border border-border/70 bg-muted/50 px-2.5 py-2 text-xs leading-5"
-        >
-          {diagnosticProvider && (
-            <div className="flex min-w-0 items-baseline gap-2">
-              <dt className="shrink-0 font-medium text-muted-foreground">{t("recovery.providerLabel")}</dt>
-              <dd className="min-w-0 truncate text-foreground">{diagnosticProvider}</dd>
-            </div>
-          )}
-          {diagnosticModel && (
-            <div className="flex min-w-0 items-baseline gap-2">
-              <dt className="shrink-0 font-medium text-muted-foreground">{t("recovery.modelLabel")}</dt>
-              <dd className="min-w-0 break-all font-mono text-[11px] text-foreground">{diagnosticModel}</dd>
-            </div>
-          )}
-          {diagnosticDetail && (
-            <div className="space-y-0.5">
-              <dt className="font-medium text-muted-foreground">{t("recovery.errorSummaryLabel")}</dt>
-              <dd className="break-words font-mono text-[11px] leading-4 text-foreground/90">{diagnosticDetail}</dd>
-            </div>
-          )}
-        </dl>
-      )}
-      {openSettings && !promoteSettingsAction && <Button variant="link" size="sm" className="h-auto p-0" onClick={openSettings}>
-        {t(imageFailure ? "settings.models.viewPreset" : "thread.composer.reauthSettings")}
-      </Button>}
-      {promoteSettingsAction && canContinue && <Button variant="link" size="sm" className="h-auto p-0" onClick={() => run(onContinue)}>
-        {t("recovery.continue")}
-      </Button>}
+      {rows.length > 0 && <dl data-testid="recovery-diagnostics"
+        className="space-y-1.5 rounded-compact border border-border/70 bg-muted/50 px-2.5 py-2 text-xs leading-5">
+        {rows.map(([key, value, style]) => {
+          const summary = key === "errorSummaryLabel";
+          return <div key={key} className={summary ? "space-y-0.5" : "flex min-w-0 items-baseline gap-2"}>
+            <dt className={summary ? "font-medium text-muted-foreground" : "shrink-0 font-medium text-muted-foreground"}>{t(`recovery.${key}`)}</dt>
+            <dd className={style}>{value}</dd>
+          </div>;
+        })}
+      </dl>}
+      {extra && <Button variant="link" size="sm" className="h-auto p-0" onClick={extra.run}>{extra.label}</Button>}
     </div> } : undefined} />;
 }

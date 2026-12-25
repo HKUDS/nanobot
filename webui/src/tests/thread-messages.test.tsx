@@ -9,8 +9,12 @@ import {
   ThreadMessages,
   unitKeysForDisplay,
 } from "@/components/thread/ThreadMessages";
+import { AnswerStream } from "@/application/thread/thread-session";
+import { AnswerStreamContext } from "@/components/thread/streaming-answer";
 import { preloadMarkdownText } from "@/components/MarkdownText";
+import { projectWebuiThreadMessages } from "@/lib/thread-display-projection";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
+import { ThreadTranscript } from "@/lib/thread-transcript";
 import type { UIMessage } from "@/lib/types";
 
 vi.mock("@/components/thread/activity/DiffSyntaxHighlight", async (importOriginal) => {
@@ -129,6 +133,31 @@ describe("ThreadMessages", () => {
 
     fireEvent.pointerUp(window, { button: 0, pointerType: "mouse" });
     expect(await screen.findByRole("button", { name: "Ask about selection" })).toBeInTheDocument();
+  });
+
+  it("keeps replayed reasoning out of the answer when more text arrives through the row stream", async () => {
+    await act(async () => { await preloadMarkdownText(); });
+    const transcript = new ThreadTranscript();
+    const turn = { chat_id: "chat", turn_id: "turn" };
+    const replay = { persisted: true, now: 0, createId: () => crypto.randomUUID() };
+    transcript.project({ ...turn, event: "user_message", starts_turn: true, turn_seq: 1, text: "Question" }, replay);
+    transcript.project({ ...turn, event: "reasoning_end", turn_seq: 2, text: "Check the evidence" }, replay);
+    const delta = { ...turn, event: "delta" as const, stream_id: "answer" };
+    transcript.project({ ...delta, turn_seq: 3, text: "First" }, replay);
+    const prior = transcript.messages.at(-1)!;
+    const stream = new AnswerStream();
+    render(
+      <AnswerStreamContext.Provider value={stream}>
+        <ThreadMessages messages={projectWebuiThreadMessages(transcript.messages)} activeTurnId="turn" isStreaming />
+      </AnswerStreamContext.Provider>,
+    );
+    const answer = (await screen.findByText("First")).closest<HTMLElement>("[data-assistant-message]")!;
+    expect(answer).not.toHaveTextContent("Check the evidence");
+
+    transcript.project({ ...delta, turn_seq: 4, text: " second" }, { now: Date.now(), createId: replay.createId });
+    act(() => { expect(stream.append(prior, transcript.messages.at(-1)!)).toBe(true); });
+    await waitFor(() => expect(answer).toHaveTextContent("First second"));
+    expect(answer).not.toHaveTextContent("Check the evidence");
   });
 
   it("updates the live answer without revisiting historical quotes and rechecks them on a structural change", async () => {

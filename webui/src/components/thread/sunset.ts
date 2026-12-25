@@ -71,8 +71,11 @@ export async function paintSunset(
     || "",
   );
   const softwareGl = /SwiftShader|llvmpipe|Software|Microsoft Basic Render/i.test(rendererName);
-  const frameInterval = (readingMode: boolean) =>
-    1000 / (softwareGl ? (readingMode ? 8 : 12) : (readingMode ? 12 : 24));
+  const renderMode = (reading: boolean) => ({
+    reading,
+    interval: 1000 / (softwareGl ? (reading ? 8 : 12) : (reading ? 12 : 24)),
+    budget: softwareGl ? (reading ? 240_000 : 360_000) : (reading ? 520_000 : 1_200_000),
+  });
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
     const shader = gl.createShader(type)!;
@@ -102,14 +105,12 @@ export async function paintSunset(
     gl.uniform1i(gl.getUniformLocation(program, name), index);
     return texture;
   });
-  let isReading = reading;
-  let interval = frameInterval(isReading);
-  let latestWidth = 0;
-  let latestHeight = 0;
+  let mode = renderMode(reading);
+  let latestSize: DOMRectReadOnly | undefined;
   let disposed = false;
   gl.uniform1i(gl.getUniformLocation(program, "dark"), Number(dark));
   const readingUniform = gl.getUniformLocation(program, "reading");
-  gl.uniform1i(readingUniform, Number(isReading));
+  gl.uniform1i(readingUniform, Number(mode.reading));
   const portrait = gl.getUniformLocation(program, "portrait");
   const resolution = gl.getUniformLocation(program, "resolution");
   const time = gl.getUniformLocation(program, "time");
@@ -126,35 +127,30 @@ export async function paintSunset(
     timer = 0;
   };
   const canRun = () => visible && active && !document.hidden && !disposed;
-  const queueNext = (delayMs: number) => {
+  const queueNext = (delayMs = 0) => {
     if (!canRun()) return;
-    if (delayMs <= 0) {
-      frame = requestAnimationFrame(draw);
-      return;
-    }
-    timer = window.setTimeout(() => {
+    if (delayMs <= 0) frame = requestAnimationFrame(draw);
+    else timer = window.setTimeout(() => {
       timer = 0;
-      if (canRun()) frame = requestAnimationFrame(draw);
+      queueNext();
     }, delayMs);
   };
-  const applySize = (width: number, height: number) => {
-    if (!width || !height || disposed) return;
-    latestWidth = width;
-    latestHeight = height;
-    const budget = softwareGl
-      ? (isReading ? 240_000 : 360_000)
-      : (isReading ? 520_000 : 1_200_000);
-    const scale = Math.min(devicePixelRatio, 1.5, Math.sqrt(budget / (width * height)));
+  const applySize = (size = latestSize) => {
+    if (!size?.width || !size.height || disposed) return;
+    latestSize = size;
+    const { width, height } = size;
+    const scale = Math.min(devicePixelRatio, 1.5, Math.sqrt(mode.budget / (width * height)));
     canvas.width = Math.round(width * scale);
     canvas.height = Math.round(height * scale);
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.uniform1i(portrait, Number(!dark && !isReading && width < 640 && width <= height * .9));
+    gl.uniform1i(portrait, Number(!dark && !mode.reading && width < 640 && width <= height * .9));
     gl.uniform2f(resolution, canvas.width, canvas.height);
     last = 0;
   };
   const draw = (now: number) => {
     frame = 0;
     if (!canRun()) return;
+    const { interval } = mode;
     const wait = last ? interval - 1 - (now - last) : 0;
     if (wait > 0) {
       queueNext(Math.ceil(wait));
@@ -173,11 +169,9 @@ export async function paintSunset(
   const schedule = () => {
     cancelLoop();
     last = 0;
-    if (canRun()) frame = requestAnimationFrame(draw);
+    queueNext();
   };
-  const resize = new ResizeObserver(([{ contentRect: { width, height } }]) => {
-    applySize(width, height);
-  });
+  const resize = new ResizeObserver(([entry]) => applySize(entry.contentRect));
   const intersection = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     schedule();
@@ -203,12 +197,11 @@ export async function paintSunset(
   canvas.addEventListener("webglcontextlost", dispose);
   return {
     setReading(nextReading: boolean) {
-      if (disposed || signal.aborted || nextReading === isReading) return;
-      isReading = nextReading;
-      interval = frameInterval(isReading);
+      if (disposed || signal.aborted || nextReading === mode.reading) return;
+      mode = renderMode(nextReading);
       gl.useProgram(program);
-      gl.uniform1i(readingUniform, Number(isReading));
-      if (latestWidth && latestHeight) applySize(latestWidth, latestHeight);
+      gl.uniform1i(readingUniform, Number(mode.reading));
+      applySize();
       schedule();
     },
     setActive(nextActive: boolean) {

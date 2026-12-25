@@ -1,9 +1,7 @@
-import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { lazyNamed } from "@/lib/lazy-with-preload";
 import { LazyThreadConversationViewport } from "./lazy-thread-viewport";
 
-export const LazyThreadShell = lazyWithPreload(() =>
-  import("./ThreadShell").then(({ ThreadShell }) => ({ default: ThreadShell })),
-);
+export const LazyThreadShell = lazyNamed(() => import("./ThreadShell"), m => m.ThreadShell);
 
 export function preloadThreadShell(): Promise<void> {
   return LazyThreadShell.preload().then(() => undefined, () => undefined);

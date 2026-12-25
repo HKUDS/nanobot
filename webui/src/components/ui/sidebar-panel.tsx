@@ -1,7 +1,8 @@
-import { createContext, forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { createContext, forwardRef, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { afterExit, useComposedRef } from "./dom-effects";
 
-const openSidebarPanels = new Set<symbol>();
+let openSidebarPanels = 0;
 const sidebarPanelListeners = new Set<() => void>();
 
 function notifySidebarPanels() {
@@ -13,12 +14,8 @@ function subscribeSidebarPanels(listener: () => void) {
   return () => { sidebarPanelListeners.delete(listener); };
 }
 
-function hasOpenSidebarPanel() {
-  return openSidebarPanels.size > 0;
-}
-
 export function useHasOpenSidebarPanel(): boolean {
-  return useSyncExternalStore(subscribeSidebarPanels, hasOpenSidebarPanel, () => false);
+  return useSyncExternalStore(subscribeSidebarPanels, () => openSidebarPanels > 0, () => false);
 }
 
 interface SidebarPanelProps extends HTMLAttributes<HTMLElement> {
@@ -37,34 +34,20 @@ export const SidebarPanel = forwardRef<HTMLElement, SidebarPanelProps>(function 
 }, ref) {
   const [present, setPresent] = useState(open);
   const panel = useRef<HTMLElement | null>(null);
-  const active = Boolean(open || present);
+  const active = open || present;
   useLayoutEffect(() => {
     if (!active) return;
-    const token = Symbol();
-    openSidebarPanels.add(token);
-    notifySidebarPanels();
+    if (++openSidebarPanels === 1) notifySidebarPanels();
     return () => {
-      openSidebarPanels.delete(token);
-      notifySidebarPanels();
+      if (--openSidebarPanels === 0) notifySidebarPanels();
     };
   }, [active]);
-  const setPanel = useCallback((node: HTMLElement | null) => {
-    panel.current = node;
-    if (typeof ref === "function") ref(node);
-    else if (ref) ref.current = node;
-  }, [ref]);
+  const setPanel = useComposedRef(panel, ref);
   useEffect(() => {
     if (open) { setPresent(true); return; }
-    const animations = [panel.current, panel.current?.firstElementChild]
-      .flatMap((element) => element?.getAnimations?.() ?? []);
-    if (!animations.length) { setPresent(false); return; }
-    let cancelled = false;
-    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
-      if (!cancelled) setPresent(false);
-    });
-    return () => { cancelled = true; };
+    return afterExit(() => setPresent(false), panel.current, panel.current?.firstElementChild);
   }, [open]);
-  return open || present ? <SidebarPanelContent {...props} ref={setPanel} isClosing={isClosing || !open} /> : null;
+  return active ? <SidebarPanelContent {...props} ref={setPanel} isClosing={isClosing || !open} /> : null;
 });
 
 const SidebarPanelContent = forwardRef<HTMLElement, SidebarPanelProps>(function SidebarPanelContent({

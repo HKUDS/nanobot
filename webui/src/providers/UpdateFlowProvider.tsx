@@ -1,14 +1,12 @@
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { lazyNamed } from "@/lib/lazy-with-preload";
 import type { NanobotClient } from "@/lib/nanobot-client";
 
 const STORAGE_KEY = "nanobot.pending-update.v1";
 const UpdateFlowContext = createContext<{ open: (() => void) | undefined; pending: boolean }>({ open: undefined, pending: false });
 
-const LazyUpdateFlowDialog = lazyWithPreload(() =>
-  import("./UpdateFlowDialog").then(({ UpdateFlowDialog }) => ({ default: UpdateFlowDialog })),
-);
+const LazyUpdateFlowDialog = lazyNamed(() => import("./UpdateFlowDialog"), m => m.UpdateFlowDialog);
 
 export function preloadUpdateFlowDialog(): Promise<void> {
   return LazyUpdateFlowDialog.preload();

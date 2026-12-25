@@ -19,19 +19,14 @@ export function useKeyboardInset(dock: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const update = () => setInset(keyboardInset(dock.current));
     update();
-    const viewport = window.visualViewport;
-    viewport?.addEventListener("resize", update);
-    viewport?.addEventListener("scroll", update);
-    window.addEventListener("resize", update);
-    document.addEventListener("focusin", update);
-    document.addEventListener("focusout", update);
-    return () => {
-      viewport?.removeEventListener("resize", update);
-      viewport?.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-      document.removeEventListener("focusin", update);
-      document.removeEventListener("focusout", update);
-    };
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    window.visualViewport?.addEventListener("resize", update, { signal });
+    window.visualViewport?.addEventListener("scroll", update, { signal });
+    window.addEventListener("resize", update, { signal });
+    document.addEventListener("focusin", update, { signal });
+    document.addEventListener("focusout", update, { signal });
+    return () => listeners.abort();
   }, [dock]);
   return inset;
 }
@@ -53,16 +48,8 @@ function nestedScroller(target: EventTarget | null, boundary: HTMLElement, delta
 
 const KEY_DELTA: Record<string, number> = { ArrowUp: -1, PageUp: -1, Home: -1, ArrowDown: 1, PageDown: 1, End: 1 };
 
-interface Gesture {
-  target: Node;
-  lastY: number;
-  startX: number;
-  startY: number;
-  horizontal: boolean;
-}
-
 export class ViewportTouch {
-  gesture: Gesture | null = null;
+  gesture: { target: Node; lastY: number; startX: number; startY: number; horizontal: boolean } | null = null;
   detach?: () => void;
 
   clear() {
@@ -74,97 +61,74 @@ export class ViewportTouch {
 
 function bindInput(el: HTMLElement, scroll: ViewportScroll, touch: ViewportTouch, anchor: (target: Element) => void) {
   scroll.scroll(el, false);
-  const onScroll = () => scroll.scroll(el);
-  const wheel = (event: WheelEvent) => {
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  el.addEventListener("scroll", () => scroll.scroll(el), { signal, passive: true });
+  el.addEventListener("wheel", event => {
     if (event.defaultPrevented || event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)
       || nestedScroller(event.target, el, event.deltaY)) return;
     const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
       : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? el.clientHeight : 1;
     scroll.intent(el, event.deltaY * unit, "wheel");
-  };
+  }, { signal, passive: true });
   const disclosure = (target: EventTarget | null) => {
     if (!(target instanceof Element) || !target.closest("[data-thread-disclosure]")) return false;
     scroll.yieldToUser();
     anchor(target);
     return true;
   };
-  const pointer = (event: PointerEvent) => {
-    if (event.button === 0 && !disclosure(event.target) && event.target === el) scroll.yieldToUser();
-  };
-  const key = (event: KeyboardEvent) => {
-    const target = event.target;
+  el.addEventListener("pointerdown", ({ button, target }) => {
+    if (button === 0 && !disclosure(target) && target === el) scroll.yieldToUser();
+  }, { signal });
+  el.addEventListener("keydown", event => {
+    const { target } = event;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || editable(target)) return;
     if ((event.key === "Enter" || event.key === " ") && disclosure(target)) return;
     if (target instanceof HTMLElement && target.closest("button, a[href], select, [role='button'], [role='menuitem'], [role='option']")) return;
     const delta = event.key === " " ? (event.shiftKey ? -1 : 1) : KEY_DELTA[event.key] ?? 0;
     if (!nestedScroller(target, el, delta)) scroll.intent(el, delta, "keyboard");
-  };
+  }, { signal });
   const finish = (cancelled: boolean) => {
     touch.clear();
     scroll.endTouch(el, cancelled);
   };
-  const cancel = () => finish(true);
-  const end = () => finish(false);
-  const move = (event: TouchEvent) => {
+  // A detached target keeps receiving touches but no longer bubbles them to the scrollport.
+  const gestureEvent = (event: Event) => {
+    if (event.currentTarget !== el && (event.currentTarget !== touch.gesture?.target || event.composedPath().includes(el))) return;
+    if (event.type !== "touchmove") return finish(event.type === "touchcancel");
+    const { touches } = event as TouchEvent;
     const gesture = touch.gesture;
-    const point = event.touches[0];
-    if (event.touches.length !== 1) return cancel();
+    const point = touches[0];
+    if (touches.length !== 1) return finish(true);
     if (!gesture || !point || event.defaultPrevented) return;
     const delta = gesture.lastY - point.clientY;
     gesture.lastY = point.clientY;
-    if (!scroll.isPulling && Math.abs(point.clientX - gesture.startX) > Math.abs(point.clientY - gesture.startY)) {
-      gesture.horizontal = true;
-    }
+    gesture.horizontal ||= !scroll.isPulling && Math.abs(point.clientX - gesture.startX) > Math.abs(point.clientY - gesture.startY);
     if (gesture.horizontal || (!scroll.isPulling && nestedScroller(gesture.target, el, delta))) return;
     scroll.intent(el, delta, "touch", () => { if (event.cancelable) event.preventDefault(); });
   };
-  // Touch events still target the original node after React detaches it, bypassing viewport listeners.
-  const watch = (target: Node) => {
-    if (target === el) return;
-    const detached = (handler: (event: TouchEvent) => void) => (event: Event) => {
-      if (touch.gesture?.target === target && !event.composedPath().includes(el)) handler(event as TouchEvent);
-    };
-    const onMove = detached(move);
-    const onEnd = detached(end);
-    const onCancel = detached(cancel);
-    target.addEventListener("touchmove", onMove, { passive: false });
-    target.addEventListener("touchend", onEnd, { passive: true });
-    target.addEventListener("touchcancel", onCancel, { passive: true });
-    touch.detach = () => {
-      target.removeEventListener("touchmove", onMove);
-      target.removeEventListener("touchend", onEnd);
-      target.removeEventListener("touchcancel", onCancel);
-    };
-  };
-  const start = (event: TouchEvent) => {
+  function watch(node: Node) {
+    const group = node === el ? listeners : new AbortController();
+    for (const type of ["touchmove", "touchend", "touchcancel"]) {
+      node.addEventListener(type, gestureEvent, { signal: group.signal, passive: type !== "touchmove" });
+    }
+    if (node !== el) touch.detach = () => group.abort();
+  }
+  watch(el);
+  if (touch.gesture && touch.gesture.target !== el) watch(touch.gesture.target);
+  el.addEventListener("touchstart", event => {
     const point = event.touches[0];
     scroll.startTouch();
-    if (event.touches.length !== 1 || !point) return cancel();
+    if (event.touches.length !== 1 || !point) return finish(true);
     touch.clear();
     const target = event.target as Node;
     touch.gesture = { target, lastY: point.clientY, startX: point.clientX, startY: point.clientY, horizontal: false };
-    watch(target);
-  };
-  if (touch.gesture) watch(touch.gesture.target);
-  el.addEventListener("scroll", onScroll, { passive: true });
-  el.addEventListener("wheel", wheel, { passive: true });
-  el.addEventListener("touchstart", start, { passive: true });
-  el.addEventListener("touchmove", move, { passive: false });
-  el.addEventListener("touchend", end, { passive: true });
-  el.addEventListener("touchcancel", cancel, { passive: true });
-  el.addEventListener("pointerdown", pointer);
-  el.addEventListener("keydown", key);
+    if (target !== el) watch(target);
+  }, { signal, passive: true });
   return () => {
     touch.detach?.();
     touch.detach = undefined;
-    el.removeEventListener("scroll", onScroll);
-    el.removeEventListener("wheel", wheel);
-    el.removeEventListener("touchstart", start);
-    el.removeEventListener("touchmove", move);
-    el.removeEventListener("touchend", end);
-    el.removeEventListener("touchcancel", cancel);
-    el.removeEventListener("pointerdown", pointer);
-    el.removeEventListener("keydown", key);
+    listeners.abort();
   };
 }
 

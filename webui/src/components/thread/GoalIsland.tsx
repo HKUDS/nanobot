@@ -1,5 +1,6 @@
 import { CircleAlert } from "@/icons";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useNarrowGoalViewport } from "./useNarrowGoalViewport";
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText, preloadMarkdownText } from "@/components/MarkdownText";
@@ -12,20 +13,6 @@ import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
 import type { GoalStateWsPayload } from "@/lib/types";
 
 import "./goal-island.css";
-
-const NARROW_MEDIA_QUERY = "(max-width: 767px)";
-
-function subscribeNarrowViewport(onStoreChange: () => void) {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
-  const mql = window.matchMedia(NARROW_MEDIA_QUERY);
-  mql.addEventListener("change", onStoreChange);
-  return () => mql.removeEventListener("change", onStoreChange);
-}
-
-function getNarrowViewportSnapshot() {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia(NARROW_MEDIA_QUERY).matches;
-}
 
 export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header" }: {
   goal: GoalStateWsPayload;
@@ -44,7 +31,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const escapeFocus = useOverlayEscapeFocus();
-  const narrow = useSyncExternalStore(subscribeNarrowViewport, getNarrowViewportSnapshot, () => false);
+  const narrow = useNarrowGoalViewport();
   const syncGeometry = (panel: HTMLDivElement) => {
     const triggerRect = triggerRef.current?.getBoundingClientRect();
     const panelRect = panel.getBoundingClientRect();
@@ -52,10 +39,6 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
       panel.style.setProperty("--goal-trigger-x", String(triggerRect.width / panelRect.width));
       panel.style.setProperty("--goal-trigger-y", String(triggerRect.height / panelRect.height));
     }
-  };
-  const setPanelNode = (node: HTMLDivElement | null) => {
-    panelRef.current = node;
-    if (node) syncGeometry(node);
   };
   const changeOpen = (nextOpen: boolean) => {
     const panel = panelRef.current;
@@ -76,13 +59,14 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
   const summary = goal.ui_summary?.trim() ?? "";
   const objective = goal.objective?.trim() ?? "";
   const label = summary || objective || t("thread.composer.goalStateFallback");
-  const status = goal.status === "blocked" ? "blocked" : "active";
-  const recap = goal.recap?.trim() ?? "";
-  const collapsedLabel = status === "blocked" ? (recap || t("thread.composer.goalBlocked")) : label;
-  const cancelButton = <Button
-    type="button"
-    variant="ghost"
-    size="sm"
+  const blocked = goal.status === "blocked";
+  const status = blocked ? "blocked" : "active";
+  const recap = goal.recap?.trim();
+  const blockedLabel = t("thread.composer.goalBlocked");
+  const sheetTitle = t("thread.composer.goalStateSheetTitle");
+  const expandLabel = () => t("thread.composer.goalStateExpandAria");
+  const collapsedLabel = blocked ? recap || blockedLabel : label;
+  const cancelButton = <Button type="button" variant="ghost" size="sm"
     className="goal-island-cancel -mt-0.5 ml-auto h-6 shrink-0 rounded-full px-2.5 text-[11.5px] font-medium leading-none"
     disabled={cancelDisabled || cancelling}
     aria-busy={cancelling}
@@ -94,7 +78,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
         await onCancel();
       } catch {
         attempt.show?.({ message: t("thread.composer.cancelGoalFailed"), tone: "error", dedupeKey: "cancel-goal",
-          action: { label: t("thread.composer.goalStateExpandAria"), run: () => changeOpen(true) } });
+          action: { label: expandLabel(), run: () => changeOpen(true) } });
       } finally {
         setCancelling(false);
       }
@@ -103,7 +87,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
 
   useLayoutEffect(() => {
     if (!scrollBody) return;
-    if (status === "blocked") scrollBody.scrollTop = 0;
+    if (blocked) scrollBody.scrollTop = 0;
     const measure = () => {
       scrollBody.toggleAttribute("data-overflow-top", scrollBody.scrollTop > 1);
       scrollBody.toggleAttribute("data-overflow-bottom", scrollBody.scrollHeight - scrollBody.clientHeight - scrollBody.scrollTop > 1);
@@ -117,7 +101,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
       observer.disconnect();
       scrollBody.removeEventListener("scroll", measure);
     };
-  }, [scrollBody, status]);
+  }, [scrollBody, blocked]);
 
   const isFooter = placement === "footer";
 
@@ -131,7 +115,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
           data-detail-mounted={!!scrollBody}
           data-animate-enter={!isFooter && animateEnter ? true : undefined}
           role="status"
-          aria-label={status === "blocked" ? [t("thread.composer.goalBlocked"), recap].filter(Boolean).join(": ") : t("thread.composer.goalStateStrip", { label })}
+          aria-label={blocked ? [blockedLabel, recap].filter(Boolean).join(": ") : t("thread.composer.goalStateStrip", { label })}
         >
           <PopoverTrigger asChild>
             <button
@@ -142,19 +126,19 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
                   ? "touch-target inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg px-1.5 text-[12px] font-normal leading-none text-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   : "goal-island-trigger"
               }
-              aria-label={t("thread.composer.goalStateExpandAria")}
+              aria-label={expandLabel()}
               {...escapeFocus.triggerProps}
-              onPointerEnter={() => { void preloadMarkdownText(); }}
-              onFocus={() => { void preloadMarkdownText(); }}
+              onPointerEnter={preloadMarkdownText}
+              onFocus={preloadMarkdownText}
             >
               {!isFooter ? <span className="goal-island-surface" aria-hidden /> : null}
               <BlurMorph contentKey={status} variant="icon" className="shrink-0">
-                {status === "blocked"
+                {blocked
                   ? <CircleAlert className="goal-island-status-icon h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   : <LoadingRing className={isFooter ? "h-3.5 w-3.5 shrink-0 text-muted-foreground" : "h-3 w-3 shrink-0 text-muted-foreground"} />}
               </BlurMorph>
               {collapsedLabel ? (
-                <span className={status === "blocked" ? "goal-island-label goal-island-reason min-w-0 truncate" : "goal-island-label min-w-0 truncate"}>
+                <span className={blocked ? "goal-island-label goal-island-reason min-w-0 truncate" : "goal-island-label min-w-0 truncate"}>
                   {collapsedLabel}
                 </span>
               ) : null}
@@ -162,7 +146,10 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
           </PopoverTrigger>
         </div>
         <PopoverContent
-          ref={isFooter ? undefined : setPanelNode}
+          ref={isFooter ? undefined : node => {
+            panelRef.current = node;
+            if (node) syncGeometry(node);
+          }}
           {...escapeFocus.contentProps}
           className={
             isFooter
@@ -174,31 +161,29 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
           data-narrow={!isFooter && narrow ? true : undefined}
           side={isFooter ? "top" : "bottom"}
           align={isFooter ? "start" : "center"}
-          sideOffset={isFooter ? 10 : narrow ? 10 : -28}
-          collisionPadding={isFooter ? { top: 12, bottom: 12, left: 12, right: 12 } : { top: 8, bottom: 12, left: 24, right: 24 }}
-          aria-label={t("thread.composer.goalStateSheetTitle")}
+          sideOffset={isFooter || narrow ? 10 : -28}
+          collisionPadding={isFooter ? 12 : { top: 8, bottom: 12, left: 24, right: 24 }}
+          aria-label={sheetTitle}
         >
           {!isFooter ? <div className="goal-island-surface" aria-hidden /> : null}
           <div className="goal-island-panel-content">
             <div className="goal-island-summary">
               <div className="markdown-content min-w-0 flex-1">
-                <h2>{summary || (status === "blocked" ? t("thread.composer.goalBlocked") : t("thread.composer.goalStateSheetTitle"))}</h2>
+                <h2>{summary || (blocked ? blockedLabel : sheetTitle)}</h2>
               </div>
               {cancelButton}
             </div>
             <div ref={setScrollBody} className="goal-island-body">
               <div className="goal-island-document">
-                {status === "blocked" ? (
+                {blocked && (
                   <div className="goal-island-blocked">
                     <CircleAlert className="goal-island-status-icon" aria-hidden="true" />
-                    <span className="sr-only">{t("thread.composer.goalBlocked")}</span>
-                    {recap ? <MarkdownText className="goal-island-reason flex-1">{recap}</MarkdownText> : null}
+                    <span className="sr-only">{blockedLabel}</span>
+                    {recap && <MarkdownText className="goal-island-reason flex-1">{recap}</MarkdownText>}
                   </div>
-                ) : null}
-                {objective ? <MarkdownText className={status === "blocked" ? "mt-2.5" : undefined}>{objective}</MarkdownText> : null}
-                {status !== "blocked" && recap ? (
-                  <MarkdownText className="goal-island-recap mt-2.5">{recap}</MarkdownText>
-                ) : null}
+                )}
+                {objective && <MarkdownText className={blocked ? "mt-2.5" : undefined}>{objective}</MarkdownText>}
+                {!blocked && recap && <MarkdownText className="goal-island-recap mt-2.5">{recap}</MarkdownText>}
               </div>
             </div>
           </div>

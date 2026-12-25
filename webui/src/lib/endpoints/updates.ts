@@ -1,9 +1,11 @@
 import { request, type WebUIMutationTransport, mutation } from "./transport";
 
 export type UpdateChannel = "stable" | "preview";
-export interface ReleaseStatus {
+interface ChannelRevision {
   channel: UpdateChannel;
   revision: number;
+}
+export interface ReleaseStatus extends ChannelRevision {
   currentVersion: string;
   state: "available" | "current" | "ahead" | "waiting_stable" | "withdrawn" | "unavailable" | "publishing" | "unsupported";
 }
@@ -32,7 +34,7 @@ export async function checkVersion(
   );
 }
 
-export function changeUpdateChannel(transport: WebUIMutationTransport, channel: UpdateChannel, revision: number): Promise<{ channel: UpdateChannel; revision: number }> {
+export function changeUpdateChannel(transport: WebUIMutationTransport, channel: UpdateChannel, revision: number): Promise<ChannelRevision> {
   return mutation(transport, "settings.nanobot.update.channel", { channel, revision });
 }
 
@@ -48,17 +50,19 @@ export interface UpdateGuide {
   update_command: string | null;
   reason: "registry" | "preview" | "policy" | "extras" | "manager" | "source" | "container" | "system" | "application" | "review" | "restart";
 }
-interface UpdateReview {
+interface UpdateTarget {
   id: string;
   installation_id: string;
-  host: string;
   running_version: string;
   target_version: string;
+  automatic_recovery?: boolean;
+}
+interface UpdateReview extends UpdateTarget {
+  host: string;
   channel?: UpdateChannel;
   action: "upgrade" | "downgrade" | "restart" | "none";
   validity: "current" | "expired" | "installation_changed" | "profiles_changed" | "channel_changed";
   execution_blocked_reason: string | null;
-  automatic_recovery?: boolean;
   guide?: UpdateGuide | null;
   profiles: { id: string; workspace: string; reviewed_state: string; stop: boolean; restart: boolean }[];
 }
@@ -70,15 +74,10 @@ export interface UpdateReviewResponse {
 export type UpdateJobPhase = "preparation_requested" | "preparing" | "preparation_failed" | "ready"
   | "checking" | "stopping" | "handoff_failed" | "backing_up" | "installing" | "verifying"
   | "installed" | "restarting" | "activating" | "finalizing" | "restart_failed" | "succeeded" | "failed" | "cancelled";
-export interface UpdateJob {
-  id: string;
-  installation_id: string;
-  target_version: string;
-  running_version: string;
+export interface UpdateJob extends UpdateTarget {
   recorded_phase: UpdateJobPhase;
   recovery_active?: boolean;
   service_restored?: boolean;
-  automatic_recovery?: boolean;
   previous_version?: string;
   mutation_started: boolean;
   execution_confirmation_id: string | null;

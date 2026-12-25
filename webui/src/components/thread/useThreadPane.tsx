@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { Pane, paneSidebar } from "@/application/pane/pane";
 import type { PaneTarget } from "@/application/pane/view";
@@ -6,18 +6,13 @@ import { FileActionsProvider } from "@/components/file-actions-context";
 import { LocalToastViewport, ToastProvider } from "@/components/ui/toast";
 import { useFilePreviewState, type FilePreviewStore } from "@/hooks/useFilePreviewState";
 import { useFilePreviewResize } from "@/hooks/useFilePreviewResize";
-import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
-import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { lazyNamed } from "@/lib/lazy-with-preload";
 import { useClient } from "@/providers/ClientProvider";
 import { useThreadFiles } from "./useThreadFiles";
-import { useThreadPaneLayout } from "./useThreadPaneLayout";
+import { usePanelEscape, useThreadPaneLayout } from "./useThreadPaneLayout";
 
-const FilePreviewPanel = lazyWithPreload(() =>
-  import("@/components/FilePreviewPanel").then(({ FilePreviewPanel: component }) => ({ default: component })),
-);
-const PreviewPane = lazyWithPreload(() =>
-  import("@/components/PreviewPane").then(({ PreviewPane: component }) => ({ default: component })),
-);
+const FilePreviewPanel = lazyNamed(() => import("@/components/FilePreviewPanel"), m => m.FilePreviewPanel);
+const PreviewPane = lazyNamed(() => import("@/components/PreviewPane"), m => m.PreviewPane);
 
 export function preloadThreadPreviewPane(): Promise<void[]> {
   return Promise.all([FilePreviewPanel.preload(), PreviewPane.preload()]);
@@ -25,16 +20,16 @@ export function preloadThreadPreviewPane(): Promise<void[]> {
 
 const FILE_PREVIEW_CLOSE_ANIMATION_MS = 320;
 
-interface ThreadPaneOptions {
+export interface ThreadPaneOptions {
   filePreviewStore?: FilePreviewStore;
-  multiplePanes: boolean;
-  headerActive: boolean;
-  composerActive: boolean;
+  multiplePanes?: boolean;
+  headerActive?: boolean;
+  composerActive?: boolean;
   composerPortalTarget?: HTMLElement | null;
 }
 
 export function useThreadPane(target: PaneTarget, {
-  filePreviewStore, multiplePanes, headerActive, composerActive, composerPortalTarget,
+  filePreviewStore, multiplePanes = false, headerActive = true, composerActive = true, composerPortalTarget,
 }: ThreadPaneOptions) {
   const { token } = useClient();
   const { previewSessionKey, chatId } = target;
@@ -55,46 +50,30 @@ export function useThreadPane(target: PaneTarget, {
     composerPortalTarget, composerActive, multiplePanes, sidebarOpen: sidebar.open, contextSidebarHost: sidebarHost,
   });
   const { width, panelRef, startResize, cancelResize } = useFilePreviewResize(shellRef, previewOpen, state.width, setWidth);
-  const closeTimer = useRef<number | null>(null);
-  const cancelExit = useCallback(() => {
-    cancelResize();
-    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
-    closeTimer.current = null;
-  }, [cancelResize]);
-  useEffect(() => cancelExit, [cancelExit, previewSessionKey]);
-
-  const closeFile = useCallback((id?: string) => {
-    cancelResize();
-    const finish = pane.closeFile(id);
-    if (finish) closeTimer.current = window.setTimeout(() => {
-      closeTimer.current = null;
-      finish();
-    }, FILE_PREVIEW_CLOSE_ANIMATION_MS);
-  }, [cancelResize, pane]);
-  const openFile = useCallback((path: string) => {
-    cancelExit();
-    pane.openFile(path);
-  }, [cancelExit, pane]);
-  const onContextChange = useCallback((open: boolean) => {
-    if (open) cancelExit();
-    pane.setInspector("context", open);
-  }, [cancelExit, pane]);
-  const onSubagentChange = useCallback((open: boolean) => {
-    if (open) cancelExit();
-    pane.setInspector("subagent", open);
-  }, [cancelExit, pane]);
-
-  useEffect(() => {
-    if (!previewOpen || !headerActive) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-      if (hasAnyOverlayMounted()) return;
-      event.preventDefault();
-      closeFile();
+  const { closeFile, openFile, context, subagent, cancelExit } = useMemo(() => {
+    let timer: number | undefined;
+    const cancelExit = () => {
+      cancelResize();
+      window.clearTimeout(timer);
+      timer = undefined;
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [previewOpen, headerActive, closeFile]);
+    const closeFile = (id?: string) => {
+      cancelResize();
+      const finish = pane.closeFile(id);
+      if (finish) timer = window.setTimeout(() => {
+        timer = undefined;
+        finish();
+      }, FILE_PREVIEW_CLOSE_ANIMATION_MS);
+    };
+    const inspector = (kind: "context" | "subagent") => (open: boolean) => {
+      if (open) cancelExit();
+      pane.setInspector(kind, open);
+    };
+    const openFile = (path: string) => { cancelExit(); pane.openFile(path); };
+    return { closeFile, openFile, context: inspector("context"), subagent: inspector("subagent"), cancelExit };
+  }, [cancelResize, pane]);
+  useEffect(() => cancelExit, [cancelExit, previewSessionKey]);
+  usePanelEscape(previewOpen && headerActive, closeFile);
 
   const previewPane = sidebar.active && previewSessionKey ? (
     <ToastProvider key={previewSessionKey} scopeKey={previewSessionKey}>
@@ -131,14 +110,15 @@ export function useThreadPane(target: PaneTarget, {
   const onOpenFilePreview = previewSessionKey ? openFile : undefined;
   return {
     shellRef, setSidebarHost, sidebarOpen: sidebar.open, layout, previewOpen, previewPane,
+    multiplePanes, headerActive, composerActive,
     fileActions: previewSessionKey ? fileActions : undefined, onOpenFilePreview,
     context: {
       sessionKey: previewSessionKey, sidebarHost, forceDrawer: multiplePanes,
-      open: sidebar.contextOpen, onOpenChange: onContextChange, onOpenFile: openFile,
+      open: sidebar.contextOpen, onOpenChange: context, onOpenFile: openFile,
     },
     subagent: {
       sidebarHost, forceDrawer: multiplePanes, dismissToken: sidebar.subagentDismissToken,
-      onDetailOpenChange: onSubagentChange, onOpenFilePreview,
+      onDetailOpenChange: subagent, onOpenFilePreview,
     },
     turns: pane,
     submittedTurnId: snapshot.submitted?.chatId === chatId ? snapshot.submitted.turnId : null,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Clipboard } from "@/icons";
+import { ChevronDown, Clipboard } from "@/icons";
+import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 
 import { channelUiPresentation } from "@/channel-plugins/registry";
@@ -12,6 +13,33 @@ import {
 import { copyTextToClipboard } from "@/lib/clipboard";
 import type { NanobotFeatureInfo } from "@/lib/types";
 
+export function ChannelAdvancedButton({ open, panelId, onClick }: {
+  open: boolean;
+  panelId: string;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <button type="button" aria-expanded={open} aria-controls={panelId} onClick={onClick}
+      className="inline-flex min-h-8 items-center gap-1.5 rounded px-1 text-[12px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-offset-2">
+      {t("settings.channels.advanced", "Advanced")}
+      <ChevronDown className={cn("h-3.5 w-3.5 transition-transform motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
+    </button>
+  );
+}
+
+export function useChannelCopy() {
+  const [copied, setCopied] = useState<string | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  function markCopied(id: string) {
+    setCopied(id);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCopied(null), 1600);
+  }
+  return { copied, markCopied };
+}
+
 export function ChannelSetupActions({
   feature,
   setup,
@@ -22,12 +50,16 @@ export function ChannelSetupActions({
   onNotice: (message: string | null) => void;
 }) {
   const { t } = useTranslation();
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const copyTimer = useRef<number | null>(null);
-
-  useEffect(() => () => {
-    if (copyTimer.current != null) window.clearTimeout(copyTimer.current);
-  }, []);
+  const { copied, markCopied } = useChannelCopy();
+  async function copy(action: NonNullable<ChannelSetupPresentation["actions"]>[number]) {
+    if (!action.copyText) return;
+    const ok = await copyTextToClipboard(action.copyText);
+    if (ok) markCopied(action.id);
+    onNotice(t(ok ? "settings.channels.helperCopied" : "settings.channels.helperCopyFailed", {
+      name: action.label,
+      defaultValue: ok ? "{{name}} copied." : "Could not copy {{name}}.",
+    }));
+  }
 
   if (!setup.actions?.length) return null;
   return (
@@ -39,32 +71,11 @@ export function ChannelSetupActions({
           size="sm"
           variant="secondary"
           className="h-8 rounded-full bg-background/80 px-3.5 text-[12px] font-semibold settings-hover"
-          onClick={() => {
-            if (action.copyText) {
-              void copyTextToClipboard(action.copyText).then((ok) => {
-                if (ok) {
-                  setCopiedId(action.id);
-                  if (copyTimer.current != null) window.clearTimeout(copyTimer.current);
-                  copyTimer.current = window.setTimeout(() => setCopiedId(null), 1600);
-                }
-                onNotice(
-                  ok
-                    ? t("settings.channels.helperCopied", {
-                      name: action.label,
-                      defaultValue: "{{name}} copied.",
-                    })
-                    : t("settings.channels.helperCopyFailed", {
-                      name: action.label,
-                      defaultValue: "Could not copy {{name}}.",
-                    }),
-                );
-              });
-            }
-          }}
+          onClick={() => void copy(action)}
         >
           {action.copyText ? (
             <MorphCopyIcon
-              copied={copiedId === action.id}
+              copied={copied === action.id}
               icon={Clipboard}
               className="mr-1.5 h-3.5 w-3.5"
             />

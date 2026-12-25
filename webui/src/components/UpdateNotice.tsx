@@ -36,15 +36,15 @@ export function UpdateNotice({ version, collapsed = false, placement = "sidebar"
     {!collapsed && <span className="truncate">{methodLabel ?? t("settings.about.updateNotice")}</span>}
   </Button>;
 
+  const trigger = directUpdate ? button : <PopoverTrigger asChild>{button}</PopoverTrigger>;
+  const entry = directUpdate || collapsed ? <TooltipProvider><Tooltip>
+    <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+    {(directUpdate || !open) && <TooltipContent side={tooltipSide}>{label}</TooltipContent>}
+  </Tooltip></TooltipProvider> : trigger;
+
   return <div className={cn("flex shrink-0 items-center", inTopBar ? "" : collapsed ? "w-14 justify-center pb-1" : "px-2.5")}>
-    {directUpdate ? <TooltipProvider><Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent side={tooltipSide}>{label}</TooltipContent>
-    </Tooltip></TooltipProvider> : <Popover open={open} onOpenChange={setOpen}>
-      {collapsed ? <TooltipProvider><Tooltip>
-        <TooltipTrigger asChild><PopoverTrigger asChild>{button}</PopoverTrigger></TooltipTrigger>
-        {!open && <TooltipContent side={tooltipSide}>{label}</TooltipContent>}
-      </Tooltip></TooltipProvider> : <PopoverTrigger asChild>{button}</PopoverTrigger>}
+    {directUpdate ? entry : <Popover open={open} onOpenChange={setOpen}>
+      {entry}
       <PopoverContent side={inTopBar ? "bottom" : "top"} align={inTopBar ? "end" : "start"} sideOffset={8} collisionPadding={12}
         aria-labelledby={titleId} className="w-64 max-w-[calc(100vw-1.5rem)] p-3.5">
         <h2 id={titleId} className="text-[13px] font-medium">{label}</h2>

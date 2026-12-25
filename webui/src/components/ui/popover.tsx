@@ -1,54 +1,27 @@
-import * as React from "react";
-import * as PopoverPrimitive from "@radix-ui/react-popover";
+import { forwardRef } from "react";
+import * as Primitive from "@radix-ui/react-popover";
+import { useFloatingLayer } from "./floating-portal";
 
-import {
-  floatingSurfaceClassName,
-  floatingSurfaceMotionClassName,
-} from "@/components/ui/floating-surface";
-import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
-import { cn } from "@/lib/utils";
-import { useFloatingPortal } from "@/components/ui/floating-portal";
+export const Popover = Primitive.Root;
+export const PopoverAnchor = Primitive.Anchor;
+export const PopoverTrigger = Primitive.Trigger;
 
-const Popover = PopoverPrimitive.Root;
-const PopoverAnchor = PopoverPrimitive.Anchor;
-const PopoverTrigger = PopoverPrimitive.Trigger;
-
-interface PopoverContentProps
-  extends React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> {
+interface PopoverContentProps extends Primitive.PopoverContentProps {
   portalContainer?: HTMLElement | null;
   motionClassName?: string;
 }
 
-const PopoverContent = React.forwardRef<
-  React.ElementRef<typeof PopoverPrimitive.Content>,
-  PopoverContentProps
->(({ className, sideOffset = 4, portalContainer, motionClassName = floatingSurfaceMotionClassName, ...props }, ref) => {
-  const dialogContainer = useFloatingPortal();
-  const container = portalContainer ?? dialogContainer ?? undefined;
-  const surfaceRef = useOverlaySurfaceRef("dialog", ref);
+const size = "origin-[var(--radix-popover-content-transform-origin)] max-h-[min(var(--radix-popover-content-available-height),28rem)]";
+
+export const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(({
+  className, sideOffset = 4, portalContainer, motionClassName, ...props
+}, ref) => {
+  const { container, surface } = useFloatingLayer("dialog", ref, size, className, portalContainer, motionClassName);
   return (
-  <PopoverPrimitive.Portal container={container}>
-    <PopoverPrimitive.Content
-      ref={surfaceRef}
-      sideOffset={sideOffset}
-      collisionBoundary={container}
-      collisionPadding={container ? 8 : 0}
-      className={cn(
-        floatingSurfaceClassName,
-        motionClassName,
-        "origin-[var(--radix-popover-content-transform-origin)] max-h-[min(var(--radix-popover-content-available-height),28rem)]",
-        className,
-      )}
-      {...props}
-    />
-  </PopoverPrimitive.Portal>
+    <Primitive.Portal container={container}>
+      <Primitive.Content {...surface} sideOffset={sideOffset} collisionBoundary={container}
+        collisionPadding={container ? 8 : 0} {...props} />
+    </Primitive.Portal>
   );
 });
-PopoverContent.displayName = PopoverPrimitive.Content.displayName;
-
-export {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-  PopoverTrigger,
-};
+PopoverContent.displayName = Primitive.Content.displayName;

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { UpdateGuide } from "@/components/UpdateGuide";
+import { DismissUpdate, UpdateDocs, UpdateGuide } from "@/components/UpdateGuide";
 import { useOptionalVersionCheck } from "@/providers/VersionCheckProvider";
 import { ApiError, createUpdateReview, readUpdateReview, readUpdateJob, prepareUpdate, executeUpdate, settleUpdate,
   type UpdateReviewResponse, type UpdateJob } from "@/lib/api";
@@ -13,23 +13,36 @@ import type { NanobotClient } from "@/lib/nanobot-client";
 
 export const UPDATE_STORAGE_KEY = "nanobot.pending-update.v1";
 const RECOVERY_KEY = "nanobot.pending-update-recovery.v1";
+const docsHref = "https://github.com/HKUDS/nanobot/blob/main/docs/updating.md#installation-owners";
 const terminal = new Set(["preparation_failed", "handoff_failed", "restart_failed", "succeeded", "failed", "cancelled"]);
+const empty = {
+  review: null as UpdateReviewResponse | null, job: null as UpdateJob | null,
+  recovery: "", automatic: false, error: "",
+};
 
-function savedJob(): string | null {
+function restore(enabled: boolean) {
   try {
-    const id = sessionStorage.getItem(UPDATE_STORAGE_KEY);
-    return id && /^[0-9a-f-]{36}$/.test(id) ? id : null;
-  } catch { return null; }
+    const id = enabled && sessionStorage.getItem(UPDATE_STORAGE_KEY);
+    const saved = JSON.parse(sessionStorage.getItem(RECOVERY_KEY) || "null");
+    if (id && /^[0-9a-f-]{36}$/.test(id) && saved?.id === id) {
+      return { ...empty, recovery: typeof saved.command === "string" ? saved.command : "", automatic: saved.automatic === true };
+    }
+  } catch { /* Storage may be disabled. */ }
+  return empty;
 }
 
-function remember(id: string | null) {
+function remember(id: string, automatic: boolean, command?: string) {
   try {
-    if (id) sessionStorage.setItem(UPDATE_STORAGE_KEY, id);
-    else {
-      sessionStorage.removeItem(UPDATE_STORAGE_KEY);
-      sessionStorage.removeItem(RECOVERY_KEY);
-    }
+    if (!command) sessionStorage.setItem(UPDATE_STORAGE_KEY, id);
+    sessionStorage.setItem(RECOVERY_KEY, JSON.stringify({ id, command, automatic }));
   } catch { /* Memory state still works. */ }
+}
+
+function forget() {
+  try {
+    sessionStorage.removeItem(UPDATE_STORAGE_KEY);
+    sessionStorage.removeItem(RECOVERY_KEY);
+  } catch { /* Storage may be disabled. */ }
 }
 
 export interface UpdateFlowDialogProps {
@@ -45,280 +58,224 @@ export interface UpdateFlowDialogProps {
   triggerRef: React.MutableRefObject<HTMLElement | null>;
 }
 
-export function UpdateFlowDialog({
-  client,
-  token,
-  enabled,
-  canSettleHandoff,
-  open,
-  onOpenChange,
-  pendingId,
-  onPendingIdChange,
-  openRequestSeq,
-  triggerRef,
-}: UpdateFlowDialogProps) {
+type Request = { kind: "review"; id?: string } | { kind: "prepare"; id: string; automatic: boolean } | { kind: "execute"; id: string };
+
+export function UpdateFlowDialog({ client, token, enabled, canSettleHandoff, open, onOpenChange,
+  pendingId, onPendingIdChange, openRequestSeq, triggerRef }: UpdateFlowDialogProps) {
   const { t } = useTranslation();
   const versionCheck = useOptionalVersionCheck();
-  const [review, setReview] = useState<UpdateReviewResponse | null>(null);
-  const [job, setJob] = useState<UpdateJob | null>(null);
+  const [{ review, job, recovery, automatic, error }, update] = useReducer(
+    (state: typeof empty, patch: Partial<typeof empty>) => ({ ...state, ...patch }), empty);
   const [submitting, setSubmitting] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
-  const [error, setError] = useState("");
-  const [offline, setOffline] = useState(false);
-  const [delayed, setDelayed] = useState(false);
-  const [pollAttempt, setPollAttempt] = useState(0);
-  const [recovery, setRecovery] = useState("");
-  const [automaticRecovery, setAutomaticRecovery] = useState(false);
-  const generation = useRef(0);
+  const [offline, setOffline] = useState<"reconnecting" | "delayed" | null>(null);
+  const [pollAttempt, retry] = useReducer((value: number) => value + 1, 0);
+  const flight = useRef<Request | null>(null);
   const approved = useRef<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const inFlight = useRef(false);
   const handledOpenSeq = useRef(0);
 
   useEffect(() => {
-    generation.current++;
+    flight.current = null;
     approved.current = null;
-    inFlight.current = false;
     setSubmitting(false);
     setCheckingStatus(false);
-    setReview(null);
-    setJob(null);
-    setError("");
-    const id = enabled ? savedJob() : null;
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(RECOVERY_KEY) || "null");
-      setRecovery(saved?.id === id && typeof saved.command === "string" ? saved.command : "");
-      setAutomaticRecovery(saved?.id === id && saved.automatic === true);
-    } catch { setRecovery(""); setAutomaticRecovery(false); }
+    update(restore(enabled));
   }, [client, token, enabled]);
 
-  const execute = useCallback(async (id: string) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
+  // Only the current request can publish a result or release the lock. Consent never survives a host change.
+  const submit = useCallback(async (request: Request) => {
+    if (flight.current) return;
+    flight.current = request;
+    const current = () => flight.current === request;
+    const { kind, id } = request;
+    approved.current = kind === "prepare" ? id : null;
     setSubmitting(true);
-    const current = generation.current;
-    approved.current = null;
+    if (kind !== "execute") update({ error: "" });
+    let settling = kind === "review" && !!id;
     try {
-      const response = await executeUpdate(client, id);
-      if (generation.current === current) setJob(response.job);
-    } catch {
-      if (generation.current === current) setError(t("updates.confirmationUnknown"));
+      if (kind === "review") {
+        if (id) {
+          const { job } = await settleUpdate(client, id);
+          if (!current()) return;
+          if (job.mutation_started || !["cancelled", "preparation_failed"].includes(job.recorded_phase)) {
+            throw new Error("Update not settled");
+          }
+          settling = false;
+        }
+        update(empty);
+        onPendingIdChange(null);
+        forget();
+        const review = await createUpdateReview(client);
+        if (current()) update({ review });
+        return;
+      }
+      if (kind === "prepare") {
+        remember(id, request.automatic);
+        update({ automatic: request.automatic });
+      }
+      const { job } = await (kind === "prepare" ? prepareUpdate(client, id) : executeUpdate(client, id));
+      if (!current()) return;
+      update({ job });
+      if (kind === "prepare") onPendingIdChange(id);
+    } catch (reason) {
+      if (!current()) return;
+      approved.current = null;
+      if (kind !== "prepare") {
+        const key = kind === "execute" ? "confirmationUnknown" : settling ? "settleFailed" : "reviewFailed";
+        update({ error: t(`updates.${key}`) });
+        return;
+      }
+      // An ambiguous preparation must be polled, not submitted again. Only a verified absence retires it.
+      if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500) {
+        try {
+          const { job } = await readUpdateJob(token, id);
+          if (current()) update({ job });
+        } catch (readError) {
+          if (current() && readError instanceof ApiError && readError.status === 404) {
+            forget();
+            update({ review: null, error: t("updates.reviewAgainDescription") });
+            return;
+          }
+        }
+      }
+      if (current()) onPendingIdChange(id);
     } finally {
-      if (generation.current === current) { inFlight.current = false; setSubmitting(false); }
+      if (current()) {
+        flight.current = null;
+        setSubmitting(false);
+      }
     }
-  }, [client, t]);
+  }, [client, token, onPendingIdChange, t]);
 
   useEffect(() => {
     if (!enabled || !pendingId) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     let missingSince = 0;
-    const reconnecting = () => {
+    const schedule = () => { timer = setTimeout(() => void refresh(), 1500); };
+    const reconnect = () => {
       missingSince ||= Date.now();
-      setOffline(true);
-      setDelayed(Date.now() - missingSince > 120_000);
+      setOffline(Date.now() - missingSince > 120_000 ? "delayed" : "reconnecting");
+    };
+    const connected = () => {
+      missingSince = 0;
+      setOffline(null);
     };
     const refresh = async (manual = false) => {
       const feedback = manual ? new Promise(resolve => setTimeout(resolve, 600)) : Promise.resolve();
       let readingReview = false;
       try {
         if (client.status !== "open") {
-          reconnecting();
-          timer = setTimeout(() => void refresh(), 1500);
-          return;
+          reconnect();
+          return schedule();
         }
-        const { job: next } = await readUpdateJob(token, pendingId).finally(() => feedback);
+        const { job } = await readUpdateJob(token, pendingId).finally(() => feedback);
         if (!active) return;
-        setJob(next);
-        setAutomaticRecovery(next.automatic_recovery === true);
-        if (next.recovery_command) {
-          setRecovery(next.recovery_command);
-          try { sessionStorage.setItem(RECOVERY_KEY, JSON.stringify({ id: next.id, command: next.recovery_command, automatic: next.automatic_recovery === true })); } catch { /* Still available until reload. */ }
-        }
-        if (next.recorded_phase !== "ready" || next.execution_confirmation_id) {
-          setOffline(false);
-          setDelayed(false);
-          missingSince = 0;
-        }
-        setError("");
-        if (next.recorded_phase === "ready" && approved.current === next.id) {
-          await execute(next.id);
-        }
+        const { id, recorded_phase: phase, recovery_command: command, running_version: running } = job;
+        const automatic = job.automatic_recovery === true;
+        update({ job, automatic, error: "", ...(command && { recovery: command }) });
+        if (command) remember(id, automatic, command);
+        const restoreReview = phase === "ready" && !job.execution_confirmation_id;
+        if (!restoreReview) connected();
+        if (phase === "ready" && approved.current === id) await submit({ kind: "execute", id });
         if (!active) return;
-        if (!next.recovery_active && terminal.has(next.recorded_phase)
-          && !(next.recorded_phase === "succeeded" && next.running_version !== next.target_version)
-          && !(next.service_restored && next.running_version !== next.previous_version)) return;
-        if (next.recorded_phase === "ready" && !next.execution_confirmation_id) {
+        if (!job.recovery_active && terminal.has(phase) && (phase !== "succeeded" || running === job.target_version)
+          && (!job.service_restored || running === job.previous_version)) return;
+        if (restoreReview) {
           readingReview = true;
-          const restored = await readUpdateReview(token, next.id);
-          if (active) {
-            setReview(restored);
-            setOffline(false);
-            setDelayed(false);
-            missingSince = 0;
-          }
+          const review = await readUpdateReview(token, id);
+          if (!active) return;
+          update({ review });
+          connected();
         }
       } catch (reason) {
         if (!active) return;
         if (reason instanceof ApiError && ([403, 404, 409].includes(reason.status)
           || (reason.status === 401 && client.status === "open"))) {
           approved.current = null;
-          setOffline(false);
-          setDelayed(false);
-          setError(t(readingReview ? "updates.reviewFailed" : "updates.statusFailed"));
+          connected();
+          update({ error: t(readingReview ? "updates.reviewFailed" : "updates.statusFailed") });
           return;
         }
-        if (readingReview) setError(t("updates.reviewFailed"));
-        reconnecting();
+        if (readingReview) update({ error: t("updates.reviewFailed") });
+        reconnect();
       } finally {
         if (manual) {
           await feedback;
           if (active) setCheckingStatus(false);
         }
       }
-      if (active) timer = setTimeout(() => void refresh(), 1500);
+      if (active) schedule();
     };
     void refresh(pollAttempt > 0);
     return () => { active = false; clearTimeout(timer); };
-  }, [client, enabled, pendingId, token, execute, t, pollAttempt]);
-
-  const inspect = useCallback(async (retireId?: string) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    const current = ++generation.current;
-    approved.current = null;
-    setSubmitting(true);
-    setError("");
-    let retired = !retireId;
-    try {
-      if (retireId) {
-        const response = await settleUpdate(client, retireId);
-        if (generation.current !== current) return;
-        if ((response.job.recorded_phase !== "cancelled" && response.job.recorded_phase !== "preparation_failed")
-          || response.job.mutation_started) throw new Error("Update not settled");
-        retired = true;
-      }
-      setJob(null);
-      setReview(null);
-      setRecovery("");
-      setAutomaticRecovery(false);
-      onPendingIdChange(null);
-      remember(null);
-      const next = await createUpdateReview(client);
-      if (generation.current === current) setReview(next);
-    } catch {
-      if (generation.current === current) setError(t(retired ? "updates.reviewFailed" : "updates.settleFailed"));
-    } finally {
-      if (generation.current === current) { setSubmitting(false); inFlight.current = false; }
-    }
-  }, [client, onPendingIdChange, t]);
+  }, [client, enabled, pendingId, token, submit, t, pollAttempt]);
 
   useEffect(() => {
     if (openRequestSeq === handledOpenSeq.current) return;
     handledOpenSeq.current = openRequestSeq;
-    if (!pendingId) void inspect();
-  }, [inspect, openRequestSeq, pendingId]);
-
-  const confirm = async () => {
-    if (inFlight.current || !review?.execution_available || !review.installation_allowed) return;
-    const id = review.plan.id;
-    if (job?.recorded_phase === "ready") {
-      if (job.execution_confirmation_id) return;
-      await execute(id);
-      setPollAttempt(value => value + 1);
-      return;
-    }
-    inFlight.current = true;
-    const current = generation.current;
-    approved.current = id;
-    setSubmitting(true);
-    setError("");
-    remember(id);
-    setAutomaticRecovery(review.plan.automatic_recovery === true);
-    try { sessionStorage.setItem(RECOVERY_KEY, JSON.stringify({ id, automatic: review.plan.automatic_recovery === true })); } catch { /* Memory state still works. */ }
-    try {
-      const response = await prepareUpdate(client, id);
-      if (generation.current === current) { setJob(response.job); onPendingIdChange(id); }
-    } catch (reason) {
-      if (generation.current === current) {
-        approved.current = null;
-        if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500) {
-          try {
-            const response = await readUpdateJob(token, id);
-            if (generation.current === current) setJob(response.job);
-          } catch (readError) {
-            if (generation.current !== current) return;
-            if (readError instanceof ApiError && readError.status === 404) {
-              remember(null);
-              setReview(null);
-              setError(t("updates.reviewAgainDescription"));
-              return;
-            }
-          }
-        }
-        if (generation.current === current) onPendingIdChange(id);
-      }
-    } finally {
-      if (generation.current === current) { setSubmitting(false); inFlight.current = false; }
-    }
-  };
+    if (!pendingId) void submit({ kind: "review" });
+  }, [submit, openRequestSeq, pendingId]);
 
   const phase = job?.recorded_phase;
+  const plan = review?.plan;
   const restored = job?.service_restored && job.running_version === job.previous_version;
   const done = restored || (phase === "succeeded" && job?.running_version === job?.target_version);
-  const awaitingRestart = phase === "succeeded" && !done;
+  const reconnecting = offline || (phase === "succeeded" && !done);
   const failed = !job?.recovery_active && !job?.service_restored && !!phase && terminal.has(phase) && phase !== "succeeded";
   const needsRecovery = failed && (job?.mutation_started || phase === "failed");
   const preparing = phase === "preparation_requested" || phase === "preparing";
   const reviewAgain = job && !job.mutation_started && ((enabled && preparing && approved.current !== job.id)
     || (canSettleHandoff && (phase === "handoff_failed" || phase === "cancelled"
-      || (phase === "ready" && review && review.plan.validity !== "current"))));
-  const restoringReview = !!pendingId && phase === "ready" && !job?.execution_confirmation_id && !review && !error;
+      || (phase === "ready" && plan && plan.validity !== "current"))));
+  const ready = phase === "ready" && !job?.execution_confirmation_id;
+  const restoringReview = !!pendingId && ready && !review && !error;
   const reviewing = (submitting && (!review || !!reviewAgain)) || restoringReview;
-  const busy = checkingStatus || submitting || restoringReview || (!!pendingId && !reviewAgain && !error && !failed && !done && (phase !== "ready" || !!job?.execution_confirmation_id));
-  const title = restored ? "restored" : done ? "done" : offline || awaitingRestart ? "reconnecting" : reviewing ? "reviewingTitle" : busy ? preparing ? "preparing" : phase === "installing" ? "installing" : "working" : failed ? "failed" : "confirm";
-  const blocked = !reviewAgain && !job?.execution_confirmation_id && review && (!review.installation_allowed ? "permission" : review.plan.execution_blocked_reason);
-  const guide = blocked && !busy && !error && !pendingId && review && ["upgrade", "restart"].includes(review.plan.action)
-    && review.plan.validity === "current" ? review.plan.guide : null;
-  const description = delayed ? t(automaticRecovery ? "updates.automaticRecovery" : "updates.delayed") : error || (restored ? t("updates.restoredDescription", { version: job?.previous_version }) : done ? t("updates.doneDescription", { version: job?.target_version })
-    : offline || awaitingRestart ? t("updates.reconnectingDescription") : reviewing ? t("updates.reviewing")
+  const busy = checkingStatus || submitting || restoringReview || (!!pendingId && !reviewAgain && !error && !failed && !done && !ready);
+  const blocked = !reviewAgain && !job?.execution_confirmation_id && review && (!review.installation_allowed ? "permission" : plan?.execution_blocked_reason);
+  const guide = blocked && !busy && !error && !pendingId && plan?.validity === "current"
+    && ["upgrade", "restart"].includes(plan.action) ? plan.guide : null;
+  const title = restored ? "restored" : done ? "done" : reconnecting ? "reconnecting" : reviewing ? "reviewingTitle"
+    : busy ? preparing ? "preparing" : phase === "installing" ? "installing" : "working" : failed ? "failed" : "confirm";
+  const delayed = offline === "delayed";
+  const description = delayed ? t(automatic ? "updates.automaticRecovery" : "updates.delayed") : error || (
+    restored ? t("updates.restoredDescription", { version: job?.previous_version }) : done ? t("updates.doneDescription", { version: job?.target_version })
+    : reconnecting ? t("updates.reconnectingDescription") : reviewing ? t("updates.reviewing")
     : reviewAgain ? t("updates.reviewAgainDescription") : failed ? t(job?.mutation_started ? "updates.repairRequired" : needsRecovery ? "updates.recoveryBeforeInstall" : "updates.preparationFailed")
     : busy ? t("updates.workingDescription") : guide ? t(`updates.guide.reasons.${guide.reason}`) : blocked ? t(`updates.blocked.${blocked}`)
-    : review ? t("updates.confirmDescription", { version: review.plan.target_version, host: review.plan.host }) : t("updates.reviewing"));
-  const startAgain = !pendingId || (failed && !needsRecovery && !job?.execution_confirmation_id);
+    : plan ? t("updates.confirmDescription", { version: plan.target_version, host: plan.host }) : t("updates.reviewing"));
+  const details = !busy && !blocked && plan;
+  const restarts = details && !done ? details.profiles.filter(p => p.restart).length : 0;
   const close = () => {
     onOpenChange(false);
     if (done) {
-      remember(null);
+      forget();
       onPendingIdChange(null);
       window.location.reload();
     }
   };
-  const primary = () => {
-    if (checkingStatus) return;
-    if (done) close();
-    else if (reviewAgain && !error) {
-      void inspect(job.id);
-    } else if (error || failed) {
-      if (startAgain) void inspect();
-      else { setCheckingStatus(true); setPollAttempt(value => value + 1); }
-    } else void confirm();
+  const primary = async () => {
+    if (blocked || done) return close();
+    if (reviewAgain && !error) return submit({ kind: "review", id: job.id });
+    if (error || failed) {
+      if (!pendingId || (failed && !needsRecovery && !job?.execution_confirmation_id)) return submit({ kind: "review" });
+      setCheckingStatus(true);
+      return retry();
+    }
+    if (flight.current || !review?.execution_available || !review.installation_allowed) return;
+    const { id, automatic_recovery } = review.plan;
+    if (phase !== "ready") return submit({ kind: "prepare", id, automatic: automatic_recovery === true });
+    if (ready) {
+      await submit({ kind: "execute", id });
+      retry();
+    }
   };
-  const canDismissNotice = Boolean(
-    versionCheck
-    && versionCheck.result?.type === "update"
-    && versionCheck.dismissedVersion !== versionCheck.result.latestVersion
-    && !done
-    && !busy
-    && !pendingId,
-  );
-  const dismissNotice = () => {
-    versionCheck?.dismiss();
-    onOpenChange(false);
-  };
-  const docsHref = "https://github.com/HKUDS/nanobot/blob/main/docs/updating.md#installation-owners";
-  const ownerInstructions = <a className="mt-3 inline-flex items-center gap-1 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={docsHref}
-    target="_blank" rel="noreferrer">{t("updates.ownerGuide")}</a>;
+  const dismiss = versionCheck?.result?.type === "update" && versionCheck.dismissedVersion !== versionCheck.result.latestVersion
+    && !done && !busy && !pendingId ? () => {
+      versionCheck.dismiss();
+      onOpenChange(false);
+    } : undefined;
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -334,52 +291,35 @@ export function UpdateFlowDialog({
               : t(checkingStatus ? "settings.about.checking" : `updates.${title}`)}</span>
           </AlertDialogTitle>
           <AlertDialogDescription className="mt-1.5 text-[13px] leading-5">{description}</AlertDialogDescription>
-          {review?.plan.automatic_recovery && !pendingId && !busy && !blocked && !error &&
+          {details && details.automatic_recovery && !pendingId && !error &&
             <p className="mt-2 text-xs leading-5 text-muted-foreground">{t("updates.automaticRecovery")}</p>}
-          {review && !busy && !blocked && !done && !failed && !error && /\.dev\d+$/.test(review.plan.target_version) &&
+          {details && !done && !failed && !error && /\.dev\d+$/.test(details.target_version) &&
             <p className="mt-2 text-xs leading-5 text-muted-foreground">{t("updates.channel.previewWarning")}</p>}
-          {review && !busy && !blocked && !done && review.plan.profiles.filter(p => p.restart).length > 1 &&
-            <p className="mt-2 text-xs text-muted-foreground">{t("updates.sharedInstallation", { count: review.plan.profiles.filter(p => p.restart).length })}</p>}
+          {restarts > 1 && <p className="mt-2 text-xs text-muted-foreground">{t("updates.sharedInstallation", { count: restarts })}</p>}
         </div>
-        {pendingId && recovery && !job?.recovery_active && ((delayed && !automaticRecovery) || needsRecovery) && <div className="mt-4 space-y-2 border-t pt-4">
+        {pendingId && recovery && !job?.recovery_active && ((delayed && !automatic) || needsRecovery) && <div className="mt-4 space-y-2 border-t pt-4">
           <p className="text-sm font-medium">{t("updates.recoveryTitle")}</p>
           <p className="text-xs leading-5 text-muted-foreground">{t("updates.recoveryDescription")}</p>
           <Textarea aria-label={t("updates.recoveryTitle")} readOnly value={recovery} rows={4}
             onFocus={event => event.currentTarget.select()}
             className="resize-none rounded-xl border-border/50 bg-muted/40 font-mono text-xs leading-5" />
         </div>}
-        {guide && review ? (
+        {guide && plan ? (
           <div className="min-h-0 overflow-y-auto overscroll-contain">
-            <UpdateGuide
-              key={`${token}:${review.plan.id}`}
-              guide={guide}
-              token={token}
-              targetVersion={review.plan.target_version}
-              docsHref={docsHref}
-              onClose={close}
-              onDismissNotice={canDismissNotice ? dismissNotice : undefined}
-            />
+            <UpdateGuide key={`${token}:${plan.id}`} guide={guide} token={token} targetVersion={plan.target_version}
+              docsHref={docsHref} onClose={close} onDismissNotice={dismiss} />
           </div>
         ) : <>
-          {blocked ? ownerInstructions : null}
+          {blocked && <UpdateDocs href={docsHref} />}
           <div className={`mt-5 grid shrink-0 ${done || blocked || busy ? "grid-cols-1" : "grid-cols-2"} gap-2.5`}>
             {!done && !blocked && <Button variant="secondary" className="rounded-full" onClick={close}>
               {t(failed || error ? "updates.close" : busy ? "updates.hide" : "updates.cancel")}
             </Button>}
-            {!busy && <Button variant={blocked ? "secondary" : "accent"} className="min-w-0 whitespace-normal rounded-full"
-              onClick={blocked ? close : primary}>
-              {t(blocked ? "updates.close" : done ? "updates.return" : error ? "updates.checkAgain" : reviewAgain ? "updates.reviewAgain" : failed ? "updates.checkAgain" : "updates.apply")}
+            {!busy && <Button variant={blocked ? "secondary" : "accent"} className="min-w-0 whitespace-normal rounded-full" onClick={primary}>
+              {t(blocked ? "updates.close" : done ? "updates.return" : reviewAgain && !error ? "updates.reviewAgain" : failed || error ? "updates.checkAgain" : "updates.apply")}
             </Button>}
           </div>
-          {canDismissNotice && (
-            <button
-              type="button"
-              onClick={dismissNotice}
-              className="mt-2.5 inline-flex w-full items-center justify-center rounded-full py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {t("settings.about.dismissUpdate")}
-            </button>
-          )}
+          {dismiss && <DismissUpdate onClick={dismiss} className="mt-2.5" />}
         </>}
       </AlertDialogContent>
     </AlertDialog>

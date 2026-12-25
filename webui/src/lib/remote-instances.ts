@@ -42,11 +42,11 @@ export function groupRemoteProfiles(profiles: RemoteProfile[], currentId: string
   const groups = new Map<string, RemoteProfile[]>();
   for (const profile of profiles) {
     const id = profile.instance_id || profile.id;
-    const group = groups.get(id) || [];
-    group.push(profile);
-    groups.set(id, group);
+    const group = groups.get(id);
+    if (group) group.push(profile);
+    else groups.set(id, [profile]);
   }
-  return [...groups].map(([id, connections]) => {
+  return Array.from(groups, ([id, connections]) => {
     const preferred = connections.find((item) => item.id === currentId)
       || connections.find((item) => item.connected)
       || [...connections].reverse().find((item) => item.authorized_until != null && item.authorized_until * 1000 > Date.now())
@@ -72,20 +72,13 @@ export interface SSHDiscovery {
   incomplete: boolean;
 }
 
-export interface RemoteConnection {
-  id: string;
-  name: string;
-  host: string;
+export interface RemoteConnection extends Pick<RemoteProfile, "id" | "name" | "host" | "config_path" | "view_id"> {
   hostname: string;
-  config_path: string;
   gateway_id: string;
-  view_id?: string;
   url: string;
 }
 
-interface RemoteLocation {
-  config_path: string;
-  runtime_user: string;
+interface RemoteLocation extends Pick<RemoteProfile, "config_path" | "runtime_user"> {
   service: string;
 }
 
@@ -123,17 +116,19 @@ export function validateRemoteConnection(connection: RemoteConnection): RemoteCo
 export type SelectedRemote = Pick<RemoteConnection, "id" | "name" | "hostname">;
 const SELECTED_REMOTE = "nanobot.remote-instance";
 const RECENT_REMOTES = "nanobot.recent-remote-instances";
+const REMOTE_ID = /^[a-f0-9-]{36}$/;
+const RECENT_LIMIT = 20;
 
 export function readRecentRemotes(): string[] {
   try {
     const value: unknown = JSON.parse(window.localStorage.getItem(RECENT_REMOTES) || "[]");
     return Array.isArray(value) ? [...new Set(value.filter((id): id is string =>
-      typeof id === "string" && /^[a-f0-9-]{36}$/.test(id)))].slice(0, 20) : [];
+      typeof id === "string" && REMOTE_ID.test(id)))].slice(0, RECENT_LIMIT) : [];
   } catch { return []; }
 }
 
 export function rememberRecentRemote(id: string, previous: string[]): string[] {
-  const next = [id, ...previous.filter((item) => item !== id)].slice(0, 20);
+  const next = [id, ...previous.filter((item) => item !== id)].slice(0, RECENT_LIMIT);
   try { window.localStorage.setItem(RECENT_REMOTES, JSON.stringify(next)); }
   catch { /* Switching still works when browser storage is disabled. */ }
   return next;
@@ -143,7 +138,7 @@ export function readSelectedRemote(): SelectedRemote | null {
   try {
     if (window.top !== window) return null;
     const value = JSON.parse(window.sessionStorage.getItem(SELECTED_REMOTE) || "null") as SelectedRemote | null;
-    return value && /^[a-f0-9-]{36}$/.test(value.id) && typeof value.name === "string"
+    return value && REMOTE_ID.test(value.id) && typeof value.name === "string"
       && typeof value.hostname === "string" ? value : null;
   } catch { return null; }
 }

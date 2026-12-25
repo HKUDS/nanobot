@@ -1,9 +1,10 @@
 import { AnimatePresence, m } from "motion/react";
-import { AlertCircle, Check } from "@/icons";
+import { Check } from "@/icons";
+import { CheckMotion, RemoteAlert } from "./RemoteFeedback";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { MOTION_EASE, MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { MOTION_EASE } from "@/components/ui/motion-presets";
 import {
   AnimatedPresencePanel,
   BlurMorph,
@@ -30,6 +31,13 @@ export function PairRouteSettingsView({
 }: PairRouteSettingsViewProps) {
   const { t } = useTranslation();
   const allowed = useMotionAllowed();
+  const status = {
+    role: "status", className: "mr-auto flex items-center gap-1.5 text-xs text-muted-foreground",
+    children: <><CheckMotion fade={false} className="inline-flex text-emerald-600 dark:text-emerald-400">
+      <Check aria-hidden className="h-3.5 w-3.5" />
+    </CheckMotion>{t("remote.saved")}</>,
+  };
+  const hidden = { opacity: 0, x: -4, filter: "blur(2px)" };
   return <div className="space-y-3">
     {showHint && <p className="text-xs leading-5 text-muted-foreground">{t("remote.pair.routeHint")}</p>}
     <Select value={route} onValueChange={onRouteChange} disabled={busy}><SelectTrigger className="w-full min-w-0" aria-label={t("remote.pair.route")}><SelectValue /></SelectTrigger>
@@ -40,39 +48,13 @@ export function PairRouteSettingsView({
       </SelectContent>
     </Select>
     <AnimatedPresencePanel open={Boolean(error)}>
-      {error ? <p role="alert" className="remote-alert items-start gap-2 text-[13px] leading-5 text-foreground"><AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><span>{error}</span></p> : null}
+      {error ? <RemoteAlert message={error} /> : null}
     </AnimatedPresencePanel>
     <div className="flex flex-wrap items-center justify-end gap-3">
-      {allowed ? (
-        <AnimatePresence initial={false}>
-          {saved ? (
-            <m.p
-              key="saved"
-              role="status"
-              initial={{ opacity: 0, x: -4, filter: "blur(2px)" }}
-              animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
-              exit={{ opacity: 0, x: -4, filter: "blur(2px)" }}
-              transition={{ duration: 0.16, ease: MOTION_EASE }}
-              className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground"
-            >
-              <m.span
-                initial={{ scale: 0.55 }}
-                animate={{ scale: 1 }}
-                transition={MOTION_SPRINGS.bouncy}
-                className="inline-flex text-emerald-600 dark:text-emerald-400"
-              >
-                <Check aria-hidden className="h-3.5 w-3.5" />
-              </m.span>
-              {t("remote.saved")}
-            </m.p>
-          ) : null}
-        </AnimatePresence>
-      ) : saved ? (
-        <p role="status" className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Check aria-hidden className="h-3.5 w-3.5" />
-          {t("remote.saved")}
-        </p>
-      ) : null}
+      {allowed ? <AnimatePresence initial={false}>
+        {saved && <m.p key="saved" {...status} initial={hidden} exit={hidden}
+          animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} transition={{ duration: 0.16, ease: MOTION_EASE }} />}
+      </AnimatePresence> : saved && <p {...status} />}
       <Button className="remote-action" size="sm" disabled={busy || route === original || route === "saved"} aria-busy={busy} onClick={onSave}>
         {busy && <LoadingRing className="mr-2 h-4 w-4" />}
         <BlurMorph contentKey={busy ? "saving" : "save"}>

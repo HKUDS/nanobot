@@ -33,22 +33,20 @@
   flex-shrink: 0;
 }
 
-.remote-dialog-actions {
+.remote-dialog-actions,
+.remote-pair-alternatives {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
+}
+
+.remote-dialog-actions {
   gap: 0.5rem;
 }
 
 .remote-alert {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-}
-
-.remote-pair-alternatives {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: stretch;
 }
 
 @media (max-width: 380px) {

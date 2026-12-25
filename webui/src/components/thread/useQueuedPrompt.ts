@@ -45,6 +45,9 @@ function queuedPromptStoreFor(
   const memoryKey = storageKey ?? (cleanTempId ? `temporary:${cleanTempId}` : null);
   const current = memoryKey ? queuedPromptStores.get(memoryKey) : undefined;
   if (current?.owner === owner) return current.store;
+  function retain() {
+    if (memoryKey && !owner.retired) queuedPromptStores.set(memoryKey, { owner, store });
+  }
   const store = new WaitingPromptStore<QueuedPrompt>(storageKey ? readQueuedPrompt(storageKey, owner) : null, {
     persistent: !!storageKey,
     retainInMemory: !!cleanTempId,
@@ -58,10 +61,10 @@ function queuedPromptStoreFor(
         owner.publishTemporary(cleanTempId, !!prompt);
       }
     },
-    retain: () => { if (memoryKey && !owner.retired) queuedPromptStores.set(memoryKey, { owner, store }); },
+    retain,
     release: () => { if (memoryKey && queuedPromptStores.get(memoryKey)?.store === store) queuedPromptStores.delete(memoryKey); },
   });
-  if (memoryKey && !owner.retired) queuedPromptStores.set(memoryKey, { owner, store });
+  retain();
   return store;
 }
 

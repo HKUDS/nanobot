@@ -1,11 +1,10 @@
 import { quoteText, type ComposerDraftStore } from "@/lib/composer-draft";
-import { attachmentCaption } from "@/lib/inline-attachments";
 import { isNamedLocalTriggerCommand, isSideChannelLifecycle, slashCommandLifecycle } from "@/lib/slash-command";
 import type { SlashCommand } from "@/lib/types";
 import { formatQuotedUserMessage } from "@/lib/user-message-quote";
 import { consumeDraft } from "./draft";
 import type { Message, SendMessage } from "./message";
-import { promptOptions, queuedImagesToSendImages, type QueuedPromptContent } from "./queue";
+import { promptCaption, promptOptions, queuedImagesToSendImages, type QueuedPromptContent } from "./queue";
 
 interface ComposerMode {
   isUserShell: boolean;
@@ -19,12 +18,17 @@ export function utf8Bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
+export function checkedCaption(prompt: QueuedPromptContent, maxTextBytes: number, quote = quoteText(prompt.quotedContext ?? null)) {
+  const content = promptCaption(prompt);
+  return utf8Bytes(formatQuotedUserMessage(content, quote)) > maxTextBytes ? null : content;
+}
+
 export function planSubmission(prompt: QueuedPromptContent, mode: ComposerMode) {
   const { isUserShell, isStreaming, canStop, slashCommands, maxTextBytes } = mode;
   const quote = quoteText(prompt.quotedContext ?? null);
   if (isUserShell && (prompt.images?.length || quote)) return { kind: "shellContext" } as const;
-  const content = attachmentCaption(prompt.text, prompt.anchors, prompt.images).trim();
-  if (utf8Bytes(formatQuotedUserMessage(content, quote)) > maxTextBytes) return { kind: "tooLarge" } as const;
+  const content = checkedCaption(prompt, maxTextBytes, quote);
+  if (content === null) return { kind: "tooLarge" } as const;
 
   const images = queuedImagesToSendImages(prompt.images);
   const plain = !prompt.cliApps?.length && !prompt.mcpPresets?.length && !prompt.sessionMentions?.length;

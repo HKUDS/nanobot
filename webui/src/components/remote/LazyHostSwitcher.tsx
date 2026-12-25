@@ -1,81 +1,46 @@
-import { Suspense, useContext, useEffect, useState, type ComponentProps } from "react";
-
+import { Suspense, useContext, useState, type ComponentProps, type ReactNode } from "react";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { useClient } from "@/providers/ClientProvider";
-import type { ConnectionStatus } from "@/lib/types";
-import type { HostAnchor } from "./host-bridge";
-import { HostNavigationContext, type HostPicker } from "./host-navigation";
-import type { HostSwitcherView as HostSwitcherViewComponent } from "./HostSwitcherView";
+import { HostNavigationContext, useHostStatus } from "./host-navigation";
 
-const LazyHostSwitcherView = lazyWithPreload(() =>
-  import("./HostSwitcherView").then(({ HostSwitcherView: component }) => ({ default: component })),
-);
-const LazyHostSwitcherMenuItemView = lazyWithPreload(() =>
-  import("./HostSwitcherView").then(({ HostSwitcherMenuItemView: component }) => ({ default: component })),
-);
-const LazyHostSwitcherSheetView = lazyWithPreload(() =>
-  import("./HostSwitcherView").then(({ HostSwitcherSheetView: component }) => ({ default: component })),
-);
-const LazyRemoteHostMenuView = lazyWithPreload(() =>
-  import("./HostSwitcherView").then(({ RemoteHostMenu: component }) => ({ default: component })),
-);
+type Views = typeof import("./HostSwitcherView");
+function lazyView<K extends keyof Views>(name: K) {
+  return lazyWithPreload<Views[K]>(() => import("./HostSwitcherView").then(views => ({ default: views[name] })));
+}
+const Switcher = lazyView("HostSwitcherView");
+const MenuItem = lazyView("HostSwitcherMenuItemView");
+const Sheet = lazyView("HostSwitcherSheetView");
+const Menu = lazyView("RemoteHostMenu");
 
 export function preloadHostSwitcherViews(): Promise<void[]> {
-  return Promise.all([
-    LazyHostSwitcherView.preload(),
-    LazyHostSwitcherMenuItemView.preload(),
-    LazyHostSwitcherSheetView.preload(),
-    LazyRemoteHostMenuView.preload(),
-  ]);
+  return Promise.all([Switcher, MenuItem, Sheet, Menu].map(view => view.preload()));
 }
 
-export function LazyHostSwitcher(props: Omit<ComponentProps<typeof HostSwitcherViewComponent>, "picker" | "status">) {
+export function LazyHostSwitcher(props: Omit<ComponentProps<typeof Switcher>, "picker" | "status">) {
   const picker = useContext(HostNavigationContext);
-  const { client } = useClient();
-  const [status, setStatus] = useState<ConnectionStatus>(client.status);
-  useEffect(() => client.onStatus(setStatus), [client]);
-  if (!picker) return <ConnectionBadge status={status} className={props.className} />;
-  return (
-    <Suspense fallback={<ConnectionBadge status={status} className={props.className} />}>
-      <LazyHostSwitcherView {...props} picker={picker} status={status} />
-    </Suspense>
-  );
+  const status = useHostStatus(useClient().client);
+  const badge = <ConnectionBadge status={status} className={props.className} />;
+  return picker ? <Suspense fallback={badge}><Switcher {...props} picker={picker} status={status} /></Suspense> : badge;
 }
 
-export function LazyHostSwitcherMenuItem({ onOpenSheet }: { onOpenSheet: () => void }) {
+export function LazyHostSwitcherMenuItem(props: Omit<ComponentProps<typeof MenuItem>, "picker">) {
   const picker = useContext(HostNavigationContext);
-  if (!picker) return null;
-  return (
-    <Suspense fallback={null}>
-      <LazyHostSwitcherMenuItemView picker={picker} onOpenSheet={onOpenSheet} />
-    </Suspense>
-  );
+  return picker && <Suspense fallback={null}><MenuItem picker={picker} {...props} /></Suspense>;
 }
 
-export function LazyHostSwitcherSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const picker = useContext(HostNavigationContext);
+// Delay the import until the first open, then retain the view across exits.
+function OnFirstOpen({ open, children }: { open: boolean; children: ReactNode }) {
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) setMounted(true);
-  if (!picker || picker.kind !== "shell" || !mounted) return null;
-  return (
-    <Suspense fallback={null}>
-      <LazyHostSwitcherSheetView picker={picker} open={open} onOpenChange={onOpenChange} />
-    </Suspense>
-  );
+  return mounted && children ? <Suspense fallback={null}>{children}</Suspense> : null;
 }
 
-export function LazyRemoteHostMenu({ picker, anchor, onClose }: {
-  picker: HostPicker;
-  anchor: HostAnchor | null;
-  onClose: () => void;
-}) {
-  const [mounted, setMounted] = useState(Boolean(anchor));
-  if (anchor && !mounted) setMounted(true);
-  if (!mounted) return null;
-  return (
-    <Suspense fallback={null}>
-      <LazyRemoteHostMenuView picker={picker} anchor={anchor} onClose={onClose} />
-    </Suspense>
-  );
+export function LazyHostSwitcherSheet(props: Omit<ComponentProps<typeof Sheet>, "picker">) {
+  const picker = useContext(HostNavigationContext);
+  return <OnFirstOpen open={props.open}>{picker?.kind === "shell" && <Sheet picker={picker} {...props} />}</OnFirstOpen>;
+}
+
+export function LazyRemoteHostMenu(props: ComponentProps<typeof Menu>) {
+  return <OnFirstOpen open={!!props.anchor}><Menu {...props} /></OnFirstOpen>;
 }

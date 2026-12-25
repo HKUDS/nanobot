@@ -16,16 +16,9 @@ import { cancelLayout, observeSize, scheduleLayout, type LayoutRead } from "@/li
 import { cn } from "@/lib/utils";
 import { useDiagramScope } from "./context";
 import { requestDiagram, type DiagramPalette, type DiagramRequest, type DiagramState } from "./runtime";
-import type { DiagramInput } from "./types";
+import { PALETTE_KEYS, type DiagramInput } from "./types";
 
 import "./mermaid-theme.css";
-
-const paletteKeys = ["bg", "fg", "muted", "line", "surface", "surface-alt", "border", "accent", "critical",
-  ...Array.from({ length: 8 }, (_, i) => `series-${i + 1}`)].map((role) => `--pele-${role}`);
-
-function readPalette(style: CSSStyleDeclaration): DiagramPalette {
-  return Object.fromEntries(paletteKeys.map((key) => [key, style.getPropertyValue(key).trim()]));
-}
 
 export default function MermaidBlock({ source }: { source: string }) {
   const { t } = useTranslation();
@@ -61,7 +54,7 @@ export default function MermaidBlock({ source }: { source: string }) {
       lastMeasuredWidth = width;
       const style = getComputedStyle(element);
       const fonts = { sans: style.fontFamily, mono: getComputedStyle(mono.current).fontFamily, size: 16 };
-      const nextPalette = readPalette(style);
+      const nextPalette = Object.fromEntries(PALETTE_KEYS.map(key => [key, style.getPropertyValue(key).trim()]));
       return () => {
         if (!active) return;
         if (!demand.current.open) {
@@ -127,7 +120,22 @@ export default function MermaidBlock({ source }: { source: string }) {
   const segmentButtonClass = "relative rounded px-2 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const canRetry = state.kind === "failed" && ["load", "worker", "deadline", "image"].includes(state.reason);
   const showSource = view === "source" || state.kind === "failed";
-  const activeView: "diagram" | "source" = showSource ? "source" : "diagram";
+  const showDiagram = () => {
+    setView("diagram");
+    if (canRetry) request.current?.retry();
+  };
+  const modeButton = (mode: typeof view, label: string) => {
+    const diagram = mode === "diagram";
+    const active = diagram ? !showSource : showSource;
+    const disabled = diagram && state.kind === "failed" && !canRetry;
+    return <button type="button" aria-pressed={active} disabled={disabled}
+      className={cn(segmentButtonClass, active && "text-foreground", disabled && "cursor-not-allowed opacity-50")}
+      onClick={diagram ? showDiagram : () => setView("source")}>
+      {active && <SegmentedHighlight layoutId={`mermaid-mode-${modeId}`} className="absolute inset-0 rounded bg-muted" />}
+      <span className="relative z-10">{label}</span>
+    </button>;
+  };
+  const dialogViewport = () => dialogViewerRef.current?.querySelector<HTMLElement>('[data-testid="image-viewport"]');
   const copyLabel = copied ? t("code.copied") : t("diagram.copy");
   const image = state.kind === "ready" ? state.image : null;
   const bodyKey = showSource ? "source" : image ? "diagram" : "loading";
@@ -137,27 +145,8 @@ export default function MermaidBlock({ source }: { source: string }) {
     <div className="flex flex-wrap items-center gap-1 border-b border-border/60 px-2 py-1">
       <span className="mr-auto px-1 text-xs text-muted-foreground">Mermaid</span>
       <div className="inline-flex items-center gap-0.5">
-        <button
-          type="button"
-          aria-pressed={activeView === "diagram"}
-          disabled={state.kind === "failed" && !canRetry}
-          className={cn(
-            segmentButtonClass,
-            activeView === "diagram" && "text-foreground",
-            state.kind === "failed" && !canRetry && "cursor-not-allowed opacity-50",
-          )}
-          onClick={() => {
-            setView("diagram");
-            if (canRetry) request.current?.retry();
-          }}
-        >
-          {activeView === "diagram" ? <SegmentedHighlight layoutId={`mermaid-mode-${modeId}`} className="absolute inset-0 rounded bg-muted" /> : null}
-          <span className="relative z-10">{t("diagram.graph")}</span>
-        </button>
-        <button type="button" aria-pressed={activeView === "source"} className={cn(segmentButtonClass, activeView === "source" && "text-foreground")} onClick={() => setView("source")}>
-          {activeView === "source" ? <SegmentedHighlight layoutId={`mermaid-mode-${modeId}`} className="absolute inset-0 rounded bg-muted" /> : null}
-          <span className="relative z-10">{t("diagram.source")}</span>
-        </button>
+        {modeButton("diagram", t("diagram.graph"))}
+        {modeButton("source", t("diagram.source"))}
       </div>
       <HoverHint content={copyLabel}>
         <button type="button" className={buttonClass} aria-label={copyLabel} onClick={() => void copy()}>
@@ -172,7 +161,7 @@ export default function MermaidBlock({ source }: { source: string }) {
           className="mermaid-theme mermaid-viewer h-[85dvh] max-w-[min(96vw,90rem)] gap-0 overflow-hidden p-3 sm:p-4"
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
-            const viewport = dialogViewerRef.current?.querySelector<HTMLElement>('[data-testid="image-viewport"]');
+            const viewport = dialogViewport();
             if (!viewport) return;
             event.preventDefault();
             viewport.focus({ preventScroll: true });
@@ -180,9 +169,8 @@ export default function MermaidBlock({ source }: { source: string }) {
           onKeyDown={(event) => {
             if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
             if (!["+", "=", "-", "0", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-            const viewport = dialogViewerRef.current?.querySelector<HTMLElement>('[data-testid="image-viewport"]');
-            if (!viewport) return;
-            if (event.target instanceof Node && viewport.contains(event.target)) return;
+            const viewport = dialogViewport();
+            if (!viewport || (event.target instanceof Node && viewport.contains(event.target))) return;
             event.preventDefault();
             viewport.dispatchEvent(new KeyboardEvent("keydown", {
               key: event.key,
@@ -199,7 +187,7 @@ export default function MermaidBlock({ source }: { source: string }) {
     </div>
     {state.kind === "failed" && <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs text-muted-foreground" role="status">
       <span>{t(`diagram.errors.${state.reason}`)}</span>
-      {canRetry && <button type="button" className={buttonClass} onClick={() => { setView("diagram"); request.current?.retry(); }}>{t("common.retry")}</button>}
+      {canRetry && <button type="button" className={buttonClass} onClick={showDiagram}>{t("common.retry")}</button>}
     </div>}
     <m.div
       key={bodyKey}
