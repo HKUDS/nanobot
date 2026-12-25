@@ -78,6 +78,26 @@ describe("trajectory-growth", () => {
       return { calls, getTotalLengthSpy };
     }
 
+    it("curves a background task back to the trunk below its fork without another row", () => {
+      setupEnv();
+      const row = makeRow("audit", 0, { kind: "subagent-fork", lane: 1 });
+      const edge: TrajectoryBranchEdge = {
+        id: "audit", lane: 1, color: "brand", kind: "async", fromRow: 0, toRow: null, outcome: "open",
+      };
+      const rail = (branch: TrajectoryBranchEdge) => (
+        <TrajectoryGraphRail rows={[row]} branches={[branch]} maxLane={1} geometry={{ height: 26, rowY: [13] }} active stopped={false} hasBodyBelow={false} />
+      );
+      const view = render(rail(edge));
+      expect(view.container.querySelector(".trajectory-shimmer-enter")).not.toBeNull();
+      view.rerender(rail({ ...edge, outcome: "merged", toRow: 0, joinAfterRow: 0 }));
+      expect(view.container.querySelector(".trajectory-shimmer-enter")).toBeNull();
+      const path = view.container.querySelector('[data-trajectory-stroke="async"]')!.getAttribute("d")!;
+      const [x, y] = path.split(" ").slice(-2).map(Number);
+      expect(x).toBe(9);
+      expect(y).toBeGreaterThan(13);
+      expect(y).toBeLessThan(26);
+    });
+
     it("grows only newly appended trunk and merge spans using pathLength=1 without calling getTotalLength()", () => {
       const { calls, getTotalLengthSpy } = setupEnv(false);
       const r0 = makeRow("r0", 0);

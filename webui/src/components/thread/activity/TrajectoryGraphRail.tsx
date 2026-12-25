@@ -377,7 +377,9 @@ export function TrajectoryGraphRail({
 
         const isMergedAsync = isEdgeSettled(edge, rowY);
         const yFrom = edge.fromRow >= 0 ? (rowY[edge.fromRow] ?? firstY) : topY;
-        const yTo = isMergedAsync && edge.toRow !== null ? rowY[edge.toRow] : Math.min(height - 2, lastY + 9);
+        const yTo = isMergedAsync && edge.toRow !== null
+          ? rowY[edge.toRow] + (edge.joinAfterRow !== undefined ? 8 : 0)
+          : Math.min(height - 2, lastY + 9);
         const forkStartY = edge.fromRow >= 0
           ? Math.max(topY, edge.fromRow > 0 ? (rowY[edge.fromRow - 1] ?? yFrom - 24) : topY)
           : topY;
@@ -393,7 +395,7 @@ export function TrajectoryGraphRail({
 
         const mergeSpan = edge.fromRow >= 0 ? yTo - yFrom : Math.max(18, yTo - topY);
         const desiredMergeDy = 17 + Math.min(edge.lane - 1, 2) * 7;
-        const mergeDy = Math.min(desiredMergeDy, Math.max(10, mergeSpan * 0.58));
+        const mergeDy = Math.min(mergeSpan, desiredMergeDy, Math.max(10, mergeSpan * 0.58));
         const mergeBendStartY = edge.fromRow >= 0 ? Math.max(yFrom, yTo - mergeDy) : Math.max(topY, yTo - mergeDy);
         const continuousAsyncPath = forkPath
           ? [

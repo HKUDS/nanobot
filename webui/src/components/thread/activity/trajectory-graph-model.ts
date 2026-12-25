@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { CliAppInfo, ToolProgressEvent, UIMessage } from "@/lib/types";
+import type { CliAppInfo, SubagentTaskSnapshot, ToolProgressEvent, UIMessage } from "@/lib/types";
 import { isReasoningOnlyAssistant } from "@/lib/activity-timeline";
 import { canonicalToolTrace, formatToolCallTrace } from "@/lib/tool-traces";
 
@@ -106,8 +106,11 @@ export interface TrajectoryGraph {
 const BRANCH_COLORS: BranchColorToken[] = ["brand", "teal", "indigo"];
 const SESSION_CHECK_FOLD_THRESHOLD = 5;
 
+type SubagentTasks = ReadonlyMap<string, Pick<SubagentTaskSnapshot, "state" | "completed_at">>;
+
 interface RawStep {
   id: string;
+  startedAtMs: number;
   kind: TrajectoryNodeKind;
   status: "running" | "done" | "error" | "stopped";
   batchId?: string;
@@ -172,7 +175,7 @@ function extractRawSteps(
   fileEditsByMessage: Map<string, FileEditSummary[]>,
   active: boolean,
   cliAppsByName: Map<string, CliAppInfo>,
-  knownSubagentTaskIds?: ReadonlySet<string>,
+  subagentTasks?: SubagentTasks,
 ): RawStep[] {
   const steps: RawStep[] = [];
 
@@ -185,6 +188,7 @@ function extractRawSteps(
         steps.push({
           id: message.id,
           kind: "model",
+          startedAtMs: message.createdAt,
           status: active && message.isStreaming ? "running" : "done",
           payload: { type: "model", message },
         });
@@ -196,6 +200,7 @@ function extractRawSteps(
       steps.push({
         id: message.id,
         kind: "reasoning",
+        startedAtMs: message.createdAt,
         status: active && message.reasoningStreaming ? "running" : "done",
         payload: { type: "reasoning", message },
       });
@@ -328,7 +333,7 @@ function extractRawSteps(
         ? readSessionKey.slice("websocket:".length).trim() || undefined : undefined;
       const readTaskState = name === "read_session" ? readSessionTaskState(genericBufFirstEvent?.result) : undefined;
       const knownWebsocketSubagentId = candidateSubagentTaskId
-        && (knownSubagentTaskIds?.has(candidateSubagentTaskId) || Boolean(readTaskState))
+        && (subagentTasks?.has(candidateSubagentTaskId) || Boolean(readTaskState))
         ? candidateSubagentTaskId : undefined;
       const mergedSubagentTaskId = readSubagentTaskId ?? knownWebsocketSubagentId;
       const subagentCheckOnly = Boolean(
@@ -368,6 +373,7 @@ function extractRawSteps(
 
       steps.push({
         id: `${message.id}:generic:${first.trace.groupKey}:${genericBufFirstId ?? suffix}`,
+        startedAtMs: genericBufFirstEvent?.started_at_ms ?? message.createdAt,
         kind,
         status,
         ...(genericBufBatchId ? { batchId: genericBufBatchId } : {}),
@@ -406,6 +412,7 @@ function extractRawSteps(
     while (idx < entries.length) {
       const item = entries[idx];
       const event = item.event;
+      const startedAtMs = event?.started_at_ms ?? message.createdAt;
       const line = item.line;
       const trimmed = line.trim();
       const traceKey = canonicalToolTrace(line);
@@ -425,6 +432,7 @@ function extractRawSteps(
           const checks = entries.slice(idx, end).map((e) => e.event!);
           steps.push({
             id: `${message.id}:checks:${checks[0].call_id ?? idx}`,
+            startedAtMs,
             kind: "command-wait",
             status: "done",
             followsSessionId: passiveId,
@@ -449,6 +457,7 @@ function extractRawSteps(
         const exitErr = isExecSessionError(sessionEvent);
         steps.push({
           id: `${message.id}:session:${sessionEvent.call_id ?? idx}`,
+          startedAtMs,
           kind: terminal ? "command-merge" : "command-wait",
           status: exitErr ? "error" : st === "running" && active ? "running" : "done",
           followsSessionId: passiveSid,
@@ -465,6 +474,7 @@ function extractRawSteps(
         renderedWebKeys.add(wsRun.key);
         steps.push({
           id: `${message.id}:ws:${wsRun.key}`,
+          startedAtMs,
           kind: "web-search",
           status: wsRun.status === "error" ? "error" : wsRun.status === "running" && msgActive ? "running" : "done",
           ...(entryBatchId ? { batchId: entryBatchId } : {}),
@@ -481,6 +491,7 @@ function extractRawSteps(
         const status: GenericToolStatus = st === "running" && !msgActive ? "done" : st;
         steps.push({
           id: `${message.id}:clock:${event?.call_id ?? idx}`,
+          startedAtMs,
           kind: clockSleepSeconds(event) > 0 ? "tool" : "inspect",
           status: status === "done" && isClockInterrupted(event) ? "stopped" : status,
           ...(entryBatchId ? { batchId: entryBatchId } : {}),
@@ -503,6 +514,7 @@ function extractRawSteps(
         const st = event ? phaseStatus(event.phase) : (isLastEntry ? "running" : "done");
         steps.push({
           id: `${message.id}:cli:${event?.call_id ?? idx}`,
+          startedAtMs,
           kind: "tool",
           status: st === "running" && !msgActive ? "done" : st,
           ...(entryBatchId ? { batchId: entryBatchId } : {}),
@@ -525,6 +537,7 @@ function extractRawSteps(
         const st = event ? phaseStatus(event.phase) : (isLastEntry ? "running" : "done");
         steps.push({
           id: `${message.id}:mcp:${event?.call_id ?? idx}`,
+          startedAtMs,
           kind: "tool",
           status: st === "running" && !msgActive ? "done" : st,
           ...(entryBatchId ? { batchId: entryBatchId } : {}),
@@ -606,6 +619,7 @@ function extractRawSteps(
         : undefined;
       steps.push({
         id: `${message.id}:trace:${event?.call_id ?? idx}`,
+        startedAtMs,
         kind: isShell ? "command" : /fetch|read|open/i.test(evName) ? "inspect" : "tool",
         status: effectiveStatus,
         ...(entryBatchId ? { batchId: entryBatchId } : {}),
@@ -627,6 +641,7 @@ function extractRawSteps(
       if (renderedWebKeys.has(wsRun.key)) continue;
       steps.push({
         id: `${message.id}:ws:${wsRun.key}:event`,
+        startedAtMs: message.createdAt,
         kind: "web-search",
         status: wsRun.status === "error" ? "error" : wsRun.status === "running" && msgActive ? "running" : "done",
         payload: { type: "web-search", run: wsRun },
@@ -636,6 +651,7 @@ function extractRawSteps(
     for (const edit of fileEdits) {
       steps.push({
         id: `${message.id}:edit:${edit.key}`,
+        startedAtMs: message.createdAt,
         kind: "file-edit",
         status: edit.status === "error" ? "error" : edit.status === "editing" && active ? "running" : "done",
         payload: { type: "file-edit", edit },
@@ -652,9 +668,9 @@ export function buildTrajectoryGraph(
   active: boolean,
   outcome: "stopped" | undefined,
   cliAppsByName: Map<string, CliAppInfo>,
-  knownSubagentTaskIds?: ReadonlySet<string>,
+  subagentTasks?: SubagentTasks,
 ): TrajectoryGraph {
-  const raw = extractRawSteps(messages, fileEditsByMessage, active, cliAppsByName, knownSubagentTaskIds);
+  const raw = extractRawSteps(messages, fileEditsByMessage, active, cliAppsByName, subagentTasks);
 
   const lastSessionFollowup = new Map<string, number>();
   raw.forEach((step, idx) => {
@@ -672,6 +688,7 @@ export function buildTrajectoryGraph(
     ) {
       squashed.push({
         id: current.id,
+        startedAtMs: current.startedAtMs,
         kind: "command",
         status: next.status,
         payload: {
@@ -687,19 +704,15 @@ export function buildTrajectoryGraph(
   }
 
   const followupIndicesBySession = new Map<string, number[]>();
-  const followupIndicesBySubagent = new Map<string, number[]>();
+  const lastSubagentFollowup = new Map<string, number>();
   squashed.forEach((step, idx) => {
     if (step.followsSessionId) {
       const list = followupIndicesBySession.get(step.followsSessionId) ?? [];
       list.push(idx);
       followupIndicesBySession.set(step.followsSessionId, list);
     }
-    const subKey = step.subagentTaskId ?? step.candidateSubagentTaskId ?? step.closesSubagentKey;
-    if (subKey && (step.closesSubagentKey || step.candidateSubagentTaskId)) {
-      const list = followupIndicesBySubagent.get(subKey) ?? [];
-      list.push(idx);
-      followupIndicesBySubagent.set(subKey, list);
-    }
+    const subKey = step.closesSubagentKey ?? step.candidateSubagentTaskId ?? step.cancelsSubagentKey;
+    if (subKey) lastSubagentFollowup.set(step.subagentTaskId ?? subKey, idx);
   });
 
   interface ActiveBranch {
@@ -838,8 +851,37 @@ export function buildTrajectoryGraph(
     for (const lane of allocatedBatchLanes) usedLanes.delete(lane);
   };
 
+  const mergeCompletedSubagents = (index: number) => {
+    if (!subagentTasks) return;
+    const next = squashed[index];
+    for (const branch of activeBranches.values()) {
+      if (!branch.taskId) continue;
+      const task = subagentTasks.get(branch.taskId);
+      if (!task || ACTIVE_SUBAGENT_TASK_STATES.has(task.state)) continue;
+      if (next && (task.completed_at === null || task.completed_at * 1000 > next.startedAtMs)) continue;
+      if ((lastSubagentFollowup.get(branch.taskId) ?? -1) >= index) continue;
+      if (branch.label && (lastSubagentFollowup.get(branch.label) ?? -1) >= index) continue;
+      activeBranches.delete(branch.key);
+      usedLanes.delete(branch.lane);
+      const stopped = task.state === "cancelled" || task.state === "interrupted";
+      const failed = task.state === "error" || task.state === "incomplete";
+      const lastRow = rows.length - 1;
+      branches.push({
+        id: `${branch.key}:from-${branch.fromRow}`,
+        lane: branch.lane,
+        color: stopped ? "stopped" : failed ? "error" : branch.color,
+        kind: "async",
+        fromRow: branch.fromRow,
+        toRow: lastRow,
+        joinAfterRow: lastRow,
+        outcome: failed ? "error" : "merged",
+      });
+    }
+  };
+
   for (let i = 0; i < squashed.length; i += 1) {
     const step = squashed[i];
+    mergeCompletedSubagents(i);
 
     if (step.followsSessionId && !step.closesSession) {
       const followups = followupIndicesBySession.get(step.followsSessionId) ?? [];
@@ -1083,10 +1125,7 @@ export function buildTrajectoryGraph(
     if (step.closesSubagentKey || step.candidateSubagentTaskId) {
       const targetTaskId = step.subagentTaskId ?? step.candidateSubagentTaskId;
       const followupKey = targetTaskId ?? step.closesSubagentKey;
-      const hasLaterFollowup = Boolean(
-        followupKey
-        && (followupIndicesBySubagent.get(followupKey) ?? []).some((pos) => pos > i),
-      );
+      const hasLaterFollowup = followupKey && (lastSubagentFollowup.get(followupKey) ?? -1) > i;
       const match = step.closesSubagentKey
         ? findSubagentBranch(step.closesSubagentKey, step.subagentTaskId)
         : [...activeBranches.values()].find(
@@ -1229,6 +1268,7 @@ export function buildTrajectoryGraph(
     });
   }
 
+  mergeCompletedSubagents(squashed.length);
   for (const branch of activeBranches.values()) {
     const isStoppedBranch = !active && outcome === "stopped";
     if (isStoppedBranch && branch.fromRow >= 0 && rows[branch.fromRow]) {

@@ -83,7 +83,7 @@ describe("trajectory-graph-model", () => {
         options.active ?? false,
         options.outcome,
         options.cliApps ?? EMPTY_CLI,
-        options.knownSubagentTaskIds,
+        options.knownSubagentTaskIds && new Map([...options.knownSubagentTaskIds].map(id => [id, { state: "running", completed_at: null }])),
       );
     }
 
@@ -662,6 +662,35 @@ describe("trajectory-graph-model", () => {
           { kind: "subagent-fork", lane: 1, label: "Check Beijing weather", taskId: "task-nl-1" },
           { kind: "subagent-merge", lane: 0, label: "Check Beijing weather", taskId: "task-nl-1" },
         ]);
+      });
+
+      it("returns completed background branches to the trunk before the next wave without a result read", () => {
+        const events = Array.from({ length: 30 }, (_, i): ToolProgressEvent => ({
+          name: "subagent", arguments: { action: "create", task: `Inspect ${i}` }, phase: "end",
+          call_id: `c${i}`, batch_id: `wave-${Math.floor(i / 10)}`, started_at_ms: 1000 + Math.floor(i / 10) * 2000,
+          result: `Subagent started (id: task-${i}).`,
+        }));
+        const tasks = new Map(events.map((_, i) => [`task-${i}`, i < 20
+          ? { state: "done" as const, completed_at: i < 10 ? 2 : 4 }
+          : { state: "running" as const, completed_at: null }]));
+        const graph = buildTrajectoryGraph([traceMessage("waves", events)], EMPTY_EDITS, true, undefined, EMPTY_CLI, tasks);
+        expect(graph.maxLane).toBe(10);
+        expect(graph.rows).toHaveLength(30);
+        expect(graph.branches.map(({ outcome, toRow }) => [outcome, toRow])).toEqual(events.map((_, i) =>
+          i < 20 ? ["merged", i < 10 ? 9 : 19] : ["open", null]));
+      });
+
+      it("settles at the last activity when a task finishes without another event, but keeps explicit merges", () => {
+        const events: ToolProgressEvent[] = [
+          { call_id: "create", name: "subagent", arguments: { action: "create", task: "Audit" }, phase: "end", result: "Subagent started (id: audit)." },
+          { call_id: "poll", name: "read_session", arguments: { session_key: "websocket:audit" }, phase: "end", result: { task_state: "running" } },
+        ];
+        const tasks = new Map([["audit", { state: "done" as const, completed_at: 2 }]]);
+        const graph = () => buildTrajectoryGraph([traceMessage("audit", events)], EMPTY_EDITS, true, undefined, EMPTY_CLI, tasks);
+        expect(graph().branches).toEqual([expect.objectContaining({ fromRow: 0, toRow: 1, outcome: "merged" })]);
+        events.push({ ...events[1], call_id: "result", started_at_ms: 3000, result: { task_state: "done" } });
+        expect(graph().rows.map(row => row.kind)).toEqual(["subagent-fork", "subagent-merge"]);
+        expect(graph().branches).toEqual([expect.objectContaining({ fromRow: 0, toRow: 1, outcome: "merged" })]);
       });
 
       it("derives accurate live headers without double-counting an inherited single-lane async session as parallel", () => {
