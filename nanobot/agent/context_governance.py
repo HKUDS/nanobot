@@ -999,8 +999,7 @@ class ContextGovernor:
     def drop_orphan_tool_results(
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        declared: set[str] = set()
-        fulfilled: set[str] = set()
+        pending: set[str] = set()
         updated: list[dict[str, Any]] | None = None
         for idx, msg in enumerate(messages):
             role = msg.get("role")
@@ -1009,15 +1008,15 @@ class ContextGovernor:
                     if isinstance(tc, dict):
                         tool_call = cast(dict[str, Any], tc)
                         if tool_call.get("id"):
-                            declared.add(str(tool_call["id"]))
+                            pending.add(str(tool_call["id"]))
             if role == "tool":
                 tid = msg.get("tool_call_id")
                 tid_str = str(tid) if tid else ""
-                if not tid_str or tid_str not in declared or tid_str in fulfilled:
+                if tid_str not in pending:
                     if updated is None:
                         updated = [dict(m) for m in messages[:idx]]
                     continue
-                fulfilled.add(tid_str)
+                pending.remove(tid_str)
             if updated is not None:
                 updated.append(dict(msg))
 
@@ -1029,8 +1028,9 @@ class ContextGovernor:
     def backfill_missing_tool_results(
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        declared: list[tuple[int, str, str]] = []
-        fulfilled: set[str] = set()
+        # A result belongs to the latest declaration, not earlier calls with the same ID.
+        pending: dict[str, int] = {}
+        missing: dict[tuple[int, str], str] = {}
         for idx, msg in enumerate(messages):
             role = msg.get("role")
             if role == "assistant":
@@ -1044,19 +1044,20 @@ class ContextGovernor:
                                 func_data = cast(dict[str, Any], func)
                                 raw_name = func_data.get("name", "")
                                 name = raw_name if isinstance(raw_name, str) else str(raw_name)
-                            declared.append((idx, str(tool_call["id"]), name))
+                            call_id = str(tool_call["id"])
+                            pending[call_id] = idx
+                            missing[idx, call_id] = name
             elif role == "tool":
-                tid = msg.get("tool_call_id")
-                if tid:
-                    fulfilled.add(str(tid))
+                call_id = str(msg.get("tool_call_id") or "")
+                if (declared_at := pending.pop(call_id, None)) is not None:
+                    del missing[declared_at, call_id]
 
-        missing = [(ai, cid, name) for ai, cid, name in declared if cid not in fulfilled]
         if not missing:
             return messages
 
         updated = list(messages)
         offset = 0
-        for assistant_idx, call_id, name in missing:
+        for (assistant_idx, call_id), name in missing.items():
             insert_at = assistant_idx + 1 + offset
             while insert_at < len(updated) and updated[insert_at].get("role") == "tool":
                 insert_at += 1

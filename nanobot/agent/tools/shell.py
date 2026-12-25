@@ -193,7 +193,7 @@ class ExecTool(Tool):
             r"\brm\s+-[rf]{1,2}\b",
             r"\bdel\s+/[fq]\b",
             r"\brmdir\s+/s\b",
-            r"(?:^|[;&|]\s*)format(?!=)\b",
+            r"(?:^|[;&|]\s*)format\b(?!=|-(?:table|list|wide|custom|hex)(?=$|[\s;&|)]))",
             r"\b(mkfs|diskpart)\b",
             r"\bdd\s+if=",
             r">\s*/dev/sd",

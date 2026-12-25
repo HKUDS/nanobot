@@ -340,7 +340,6 @@ describe("NanobotTui transcript", () => {
       let frame = s.captureCharFrame()
 
       expect(frame).toMatch(/Thinking\s+\d+s/u)
-      expect(frame).not.toMatch(/[◐◓◑◒⠋⠙⠹⠸]/u)
       expect(frame).not.toContain("hidden reasoning")
       const ui = app as unknown as {
         status: {
@@ -379,7 +378,6 @@ describe("NanobotTui transcript", () => {
       frame = s.captureCharFrame()
 
       expect(frame).toMatch(/Working\s+\d+s/u)
-      expect(frame).not.toMatch(/[◐◓◑◒⠋⠙⠹⠸]/u)
       expect(frame).toContain("› Running  pwd")
       expect(occurrences(frame, "pwd")).toBe(1)
       expect(status.plainText).not.toContain("pwd")

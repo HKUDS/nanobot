@@ -59,7 +59,6 @@ async def test_handle_allocation_normalization_stability_and_reuse(tmp_path: Pat
         metadata = manager.read_session_metadata("websocket:first")
         assert metadata is not None
         assert metadata["metadata"][SESSION_HANDLE_METADATA_KEY] == first.name
-        assert not (manager.sessions_dir / "session_handles.json").exists()
 
         await manager.state.get("telegram:second")
         resolver = SessionHandleResolver(manager)

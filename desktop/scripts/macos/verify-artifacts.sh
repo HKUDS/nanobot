@@ -84,8 +84,13 @@ done
 [[ "$(readlink "$DMG_MOUNT/Applications")" == /Applications ]] || {
   echo "DMG Applications link has the wrong target" >&2; exit 1;
 }
-[[ -f "$DMG_MOUNT/.background/install.png" ]] || {
-  echo "DMG is missing its plain white installer canvas" >&2; exit 1;
+sips -g format -g pixelWidth -g pixelHeight -g dpiWidth -g dpiHeight "$DMG_MOUNT/.background/install.png" |
+  awk '{ prop[$1] = $2 }
+    END {
+      exit !(prop["format:"] == "png" && prop["pixelWidth:"] == 1320 && prop["pixelHeight:"] == 840 &&
+             int(prop["dpiWidth:"] + 0.5) == 144 && int(prop["dpiHeight:"] + 0.5) == 144)
+    }' || {
+  echo "Expected a 1320 x 840 PNG at 144 dpi for the Finder background" >&2; exit 1;
 }
 [[ -f "$DMG_MOUNT/.DS_Store" ]] || { echo "DMG is missing Finder layout metadata" >&2; exit 1; }
 hdiutil detach -quiet "$DMG_MOUNT"

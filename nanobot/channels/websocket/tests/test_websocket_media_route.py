@@ -7,6 +7,7 @@ import struct
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.parse import quote
 
 import pytest
 
@@ -227,13 +228,64 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
     case_esc = tmp_path / "escape"
     workspace = case_esc / "workspace"
     workspace.mkdir(parents=True)
-    (case_esc / "outside.png").write_bytes(_PNG_BYTES)
+    outside = case_esc / "outside.png"
+    outside.write_bytes(_PNG_BYTES)
+    (workspace / "inside.png").write_bytes(_PNG_BYTES)
     media = case_esc / "media"
     channel = _ch(bus, workspace_path=workspace, port=0)
-    text = "![nope](../outside.png)"
     with patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)):
-        assert channel.gateway.media.rewrite_local_markdown_images(text) == text
+        for destination in (
+            "../outside.png",
+            f"sandbox:{outside.as_posix()}",
+            f"sandbox:{workspace.as_posix()}/../outside.png",
+            "sandbox:inside.png",
+            f"unrecognized:{workspace.as_posix()}/inside.png",
+            f"sandbox://host/{workspace.as_posix().lstrip('/')}/inside.png",
+        ):
+            text = f"![nope](<{destination}>)"
+            assert channel.gateway.media.rewrite_local_markdown_images(text) == text
     assert not (media / "websocket").exists()
+
+
+def test_sandbox_markdown_image_rejects_symlink_outside_workspace(
+    bus: MagicMock, tmp_path: Path, create_symlink,
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(_PNG_BYTES)
+    link = workspace / "linked.png"
+    create_symlink(link, outside)
+
+    media = tmp_path / "media"
+    channel = _ch(bus, workspace_path=workspace, port=0)
+    markdown = f"![image](<sandbox:{link.as_posix()}>)"
+    with patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)):
+        assert channel.gateway.media.rewrite_local_markdown_images(markdown) == markdown
+    assert not any((media / "websocket").glob("*"))
+
+
+@pytest.mark.asyncio
+async def test_plain_and_sandbox_markdown_images_share_a_served_url(bus: MagicMock, tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    image = workspace / "demo.png"
+    image.write_bytes(_PNG_BYTES)
+    media = tmp_path / "media"
+    channel = _ch(bus, workspace_path=workspace, port=29922)
+    header = "| Plain | Sandbox |\n| --- | --- |\n"
+    path = quote(image.as_posix(), safe="/:")
+    with patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)):
+        result = channel.gateway.media.rewrite_local_markdown_images(
+            header + f"| ![Demo]({path}) | ![Demo](sandbox:{path}) |"
+        )
+        staged, = (media / "websocket").iterdir()
+        url = _sign_media_path(channel, staged)
+        assert url is not None
+        assert result == header + f"| ![Demo]({url}) | ![Demo]({url}) |"
+        response = await _http_get(f"http://127.0.0.1:{channel.config.port}{url}")
+    assert response.status_code == 200
+    assert response.content == _PNG_BYTES
 
 
 @pytest.mark.asyncio

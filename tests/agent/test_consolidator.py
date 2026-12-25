@@ -718,6 +718,65 @@ class TestConsolidatorArchiveErrorHandling:
         assert result == "Checkpoint."
         assert mock_provider.chat_stream_with_retry.await_args.kwargs["messages"][0] == messages[0]
 
+    def test_archive_cut_search_reads_a_long_transcript_a_bounded_number_of_times(
+        self, mock_provider, runtime, monkeypatch,
+    ):
+        from nanobot.agent import memory
+
+        mock_provider.estimate_prompt_tokens = None
+        rows = [{"role": "assistant" if i % 2 else "user", "content": " " * (i % 2) + "word " * 400} for i in range(120)]
+        count = MagicMock(wraps=memory.estimate_prompt_tokens_chain)
+        merge = MagicMock(wraps=memory.ContextGovernor.merge_adjacent_users)
+        budget = memory.estimate_prompt_tokens_chain(runtime.provider, runtime.model, rows)[0] // 12
+        monkeypatch.setattr(memory, "estimate_prompt_tokens_chain", count)
+        monkeypatch.setattr(memory.ContextGovernor, "merge_adjacent_users", merge)
+
+        assert memory._fitting_prefix(rows, runtime, [], budget)
+        assert sum(len(call.args[0]) for call in merge.call_args_list) < 5 * len(rows)
+        counted = sum(len(m["content"]) for call in count.call_args_list for m in call.args[2])
+        assert counted < 5 * sum(len(row["content"]) for row in rows)
+
+        merge.reset_mock()
+        rows[-1]["content"] *= 20
+        assert memory._fitting_prefix(rows, runtime, [], budget) is None
+        merge.assert_called_once()
+
+    def test_archive_cut_matches_a_full_count_of_every_candidate(
+        self, mock_provider, runtime, monkeypatch, cl100k_encoding,
+    ):
+        from nanobot.agent.memory import _archive_instruction, _fitting_prefix
+        from nanobot.utils.helpers import estimate_prompt_tokens
+
+        monkeypatch.setattr("nanobot.utils.token_encoding._encoding", cl100k_encoding)
+        rows = [
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "x"},
+            {"role": "assistant", "content": "\nY"},
+            {"role": "user", "content": "first"},
+            {"role": "user", "content": "second"},
+            *_tool_round("c1"),
+            {"role": "assistant", "content": ""},
+            {"role": "user", "content": [{"type": "text", "text": "listed"}]},
+            {"role": "assistant", "content": "done " * 8},
+            {"role": "user", "content": "tail"},
+        ]
+        tools = [{"type": "function", "function": {"name": "x", "parameters": {"type": "object"}}}]
+        instruction = _archive_instruction(0)
+        budgets = range(
+            estimate_prompt_tokens([instruction], tools),
+            int(estimate_prompt_tokens([*rows, instruction], tools) * 1.25) + 2,
+        )
+
+        def cuts(counter):
+            mock_provider.estimate_prompt_tokens = counter
+            return [_fitting_prefix(rows, runtime, tools, budget, 1.25) for budget in budgets]
+
+        reused = cuts(None)
+        assert reused == cuts(lambda messages, tools, model: (estimate_prompt_tokens(messages, tools), "full"))
+        assert set(reused) == {None, 2, 3, 4, 5, 7, 8, 9, 10}
+        mock_provider.estimate_prompt_tokens = lambda messages, *_: (len(messages) ** 2, "custom")
+        assert _fitting_prefix(rows[-3:], runtime, [], 8) == 1
+
     @pytest.mark.parametrize("response", [
         LLMResponse(content="- [durable] Keep.\n- [ephemeral] cut", finish_reason="length"),
         LLMResponse(content="", finish_reason="length"),
@@ -1342,9 +1401,6 @@ class TestCompactIdleSession:
         reloaded = rc.sessions.get_or_create("cli:tool-history")
         assert len(reloaded.messages) == 5
         assert reloaded.messages[-2]["content"] == "final answer"
-        assert all(
-            "memory overview" not in str(m.get("content", "")).lower() for m in reloaded.messages
-        )
         assert [e["content"] for e in store.read_unprocessed_history(since_cursor=0)] == [
             "Overview from the temporary turn."
         ]

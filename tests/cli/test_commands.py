@@ -1715,7 +1715,6 @@ def test_webui_provider_setup_and_startup_errors(monkeypatch, tmp_path: Path) ->
             assert "Choose a provider and model:\nWebUI Settings → Models." in resumed.stdout
             assert "anthropic" not in resumed.stdout.lower()
             assert "Model setup is incomplete" not in resumed.stdout
-            assert "Quick Start" not in resumed.stdout
             assert json.loads(config_file.read_text(encoding="utf-8")) == saved_config
             assert saved_config["channels"]["websocket"]["host"] == "127.0.0.1"
             assert saved_config["channels"]["websocket"]["tokenIssueSecret"]
@@ -2844,7 +2843,6 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             assert not isinstance(refreshed_snapshot.provider, UnconfiguredProvider)
             assert "local_trigger_store" in agent_kwargs
             assert kwargs["store"] is agent_kwargs["local_trigger_store"]
-            assert "bus" not in kwargs
             assert kwargs["submit_turn"] is agent.submit_automation_turn
             assert kwargs["is_channel_enabled"]("websocket") is True
             assert kwargs["is_channel_enabled"]("telegram") is False

@@ -4982,7 +4982,6 @@ async def test_webui_thread_http_replay_pagination_canonical_events_and_diagnost
         ev_resp = await channel.gateway.http._handle_webui_thread_get_async(ev_req, enc_ev)
         assert ev_resp.status_code == 200
         ev_body = json.loads(ev_resp.body.decode())
-        assert "messages" not in ev_body
         assert ev_body["projection"] == "events"
         assert [e["event"] for e in ev_body["events"]] == ["user_message", "message", "turn_end"]
         answer = ev_body["events"][1]

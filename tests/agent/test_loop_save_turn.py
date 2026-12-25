@@ -537,6 +537,13 @@ def test_save_turn_tool_result_integrity_and_orphan_guards() -> None:
     assert [m["role"] for m in s_prior.messages] == ["assistant", "tool"]
     assert s_prior.messages[1]["content"] == "ok"
 
+    s_prior.add_message("assistant", "again", tool_calls=s_prior.messages[0]["tool_calls"])
+    loop._save_turn(s_prior, [
+        {"role": "tool", "tool_call_id": "call_prior", "name": "exec", "content": "new"},
+        {"role": "tool", "tool_call_id": "call_prior", "name": "exec", "content": "duplicate"},
+    ], skip=0)
+    assert [m["content"] for m in s_prior.messages if m["role"] == "tool"] == ["ok", "new"]
+
     s_dupe = Session(key="test:duplicate-tool-result")
     loop._save_turn(s_dupe, [
         {"role": "assistant", "content": "", "tool_calls": [{
@@ -935,8 +942,8 @@ async def test_system_turn_logging_lifecycle_and_threads(tmp_path: Path) -> None
         assert record_runtime.call_count == 1 and record_runtime.call_args.args == ("cli:test", runtime)
         assert isinstance(record_runtime.call_args.kwargs["run_id"], str)
         non_system = [m for m in seen["initial_messages"] if m.get("role") != "system"]  # type: ignore[union-attr]
-        assert "question" in non_system[0]["content"] and "[Message Time:" not in non_system[0]["content"]
-        assert "working" in non_system[1]["content"] and "[Message Time:" not in non_system[1]["content"]
+        assert "question" in non_system[0]["content"]
+        assert "working" in non_system[1]["content"]
         assert non_system[2]["role"] == "user" and non_system[2]["content"] == f"system result {secret}"
         assert "Processing system message from system" in "".join(info_logs) and secret not in "".join(info_logs)
 

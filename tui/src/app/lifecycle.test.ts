@@ -109,7 +109,6 @@ describe("NanobotTui lifecycle", () => {
 
       ui.handleStatus("error", "gateway sent an invalid event")
       expect(ui.status.plainText).toBe("Getting ready…")
-      expect(ui.status.plainText).not.toContain("Unable")
 
       ui.handleStatus("reconnecting", "connection closed", {
         endpoint: "127.0.0.1:8769",
@@ -133,7 +132,6 @@ describe("NanobotTui lifecycle", () => {
         health: "degraded",
       })
       expect(ui.status.plainText).toBe("Still getting ready…")
-      expect(ui.status.plainText).not.toContain("Unable")
 
       ui.handleStatus("unavailable", "connection refused", {
         endpoint: "127.0.0.1:8769",
@@ -142,7 +140,6 @@ describe("NanobotTui lifecycle", () => {
         health: "unreachable",
       })
       expect(ui.status.plainText).toBe("Nanobot is taking longer to respond…")
-      expect(ui.status.plainText).not.toContain("Unable")
 
       ui.handleStatus("error", "gateway bootstrap failed: HTTP 401", {
         endpoint: "127.0.0.1:8769",

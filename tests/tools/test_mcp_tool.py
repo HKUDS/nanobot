@@ -1792,15 +1792,15 @@ async def test_connect_mcp_servers_oauth_attachment_and_background_skip(
 async def test_connect_mcp_servers_one_failure_does_not_block_others(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for failure_mode in ("exception", "cancellation"):
+    for failure_mode in ("exception", "initialize", "list_prompts", "list_resources"):
         with monkeypatch.context() as mp:
-            bad_session = _make_fake_session([])
+            bad_session = _make_fake_session_with_capabilities(["demo"], ["doc"])
 
-            async def _cancel_initialize() -> None:
+            async def _cancel() -> None:
                 raise asyncio.CancelledError("cancelled by SDK")
 
-            if failure_mode == "cancellation":
-                bad_session.initialize = _cancel_initialize
+            if failure_mode != "exception":
+                setattr(bad_session, failure_mode, _cancel)
             sessions = {
                 "bad": bad_session,
                 "good": _make_fake_session(["demo"]),

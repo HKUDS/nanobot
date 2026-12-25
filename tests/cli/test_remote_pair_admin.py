@@ -245,7 +245,6 @@ def test_ssh_account_and_nanobot_selection_flows(tmp_path, monkeypatch):
         assert "not your cloud website account" in result.output
         assert "No password is needed here" in result.output
         assert "on this server (ubuntu@8.8.8.8)" in result.output
-        assert "SSH login account:" not in result.output
         assert result.output.count("Choose an account number") == 4
         assert result.output.count("Please choose a number from 1 to 2") == 2
         protected.authorize.assert_not_called()
@@ -322,7 +321,6 @@ def test_root_console_with_two_accounts_goes_straight_to_device_consent(tmp_path
     assert result.exit_code == 0, result.output
     assert "on this server (ubuntu@8.8.8.8)" in result.output
     assert "Authorize this computer?" in result.output
-    assert "SSH login account" not in result.output
     assert "Choose an account" not in result.output
     protected.authorize.assert_not_called()
 

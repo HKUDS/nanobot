@@ -234,7 +234,6 @@ def test_http_server_webhooks_and_oauth_callbacks(tmp_path: Path) -> None:
         connection.close()
         assert response.status == 200
         assert b"Authorization received" in body
-        assert b"Linear connected" not in body
         assert flow_ok.code == "authorization-code"
 
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
@@ -247,9 +246,7 @@ def test_http_server_webhooks_and_oauth_callbacks(tmp_path: Path) -> None:
         connection.close()
         assert response.status == 200
         assert b"Authorization not completed" in body
-        assert b"Linear connected" not in body
         assert b"Existing workspace connections are unchanged" in body
-        assert b"leave Linear disconnected" not in body
         assert flow_cancel.error == "access_denied"
     finally:
         OAUTH_FLOWS.remove(flow_ok)

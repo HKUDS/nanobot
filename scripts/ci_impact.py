@@ -253,6 +253,9 @@ def discover_python_files(root: Path) -> tuple[list[str], dict[str, str], dict[s
         if mod:
             mod_to_path[mod] = rel
             path_to_mod[rel] = mod
+            if mod.startswith("tests."):
+                # pytest adds tests/ to sys.path alongside the repository root.
+                mod_to_path.setdefault(mod.removeprefix("tests."), rel)
     return paths, mod_to_path, path_to_mod
 
 
@@ -571,37 +574,34 @@ def analyze_impact(
             return _full_result(f"unmapped non-Python file in Python domain: {path}", all_tests, normalized)
 
         if is_test_file(path):
-            if path in all_tests_set:
-                selected_tests.add(path)
-                traces[path] = [path]
-            continue
-
-        if not (root / path).is_file():
+            if path not in all_tests_set:
+                continue
+        elif not (root / path).is_file():
             return _full_result(
                 f"deleted Python module {path}; conservative full validation",
                 all_tests,
                 normalized,
             )
-
-        if path.startswith("nanobot/"):
+        elif path.startswith("nanobot/"):
             python_prod_changed = True
+
         file_tests: set[str] = set()
         queue: deque[str] = deque([path])
         visited: set[str] = {path}
         while queue:
             cur = queue.popleft()
-            affected_modules.add(cur)
             for cov_test in cov_map.get(cur, ()):
                 if cov_test in all_tests_set:
                     file_tests.add(cov_test)
+            # Tests can export helpers to other tests, so they are not leaves.
             for dependent in reverse.get(cur, ()):
-                if is_test_file(dependent):
-                    if dependent in all_tests_set:
-                        file_tests.add(dependent)
-                elif dependent not in visited:
+                if dependent not in visited:
                     visited.add(dependent)
                     queue.append(dependent)
-        traces[path] = sorted(visited - {path})[:10]
+        file_tests.update(visited & all_tests_set)
+        modules = visited - all_tests_set
+        affected_modules.update(modules)
+        traces[path] = sorted(file_tests if path in all_tests_set else modules - {path})[:10]
 
         if path.startswith(("nanobot/", "desktop/")) and not file_tests:
             return _full_result(

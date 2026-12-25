@@ -184,7 +184,10 @@ async def test_inline_image_and_attachment_share_a_sized_url_live_and_in_history
 
 
 @pytest.mark.asyncio
-async def test_stream_images_are_signed_before_following_text_without_rewriting_examples(history, tmp_path, monkeypatch):
+@pytest.mark.parametrize("prefix", ["", "sandbox:"])
+async def test_stream_images_are_signed_before_following_text_without_rewriting_examples(
+    history, tmp_path, monkeypatch, prefix,
+):
     gateway, channel = _gateway(history, tmp_path, monkeypatch)
     source = tmp_path / "media" / "generated" / "plot (1).png"
     source.parent.mkdir(parents=True, exist_ok=True)
@@ -197,10 +200,11 @@ async def test_stream_images_are_signed_before_following_text_without_rewriting_
     def live_text():
         return "".join(frame["text"] for frame in _frames(ws) if frame["event"] == "delta")
 
-    image = f"![plot](<{source.as_posix()}>)"
-    signed = gateway.media.rewrite_local_markdown_images(image)
+    destination = prefix + source.as_posix()
+    image = f"![plot](<{destination}>)"
+    signed = gateway.media.rewrite_local_markdown_images(f"![plot](<{source.as_posix()}>)")
     assert signed.startswith("![plot](/api/media/")
-    for part in ("Before !", "[plot]", "(<", source.as_posix()):
+    for part in ("Before !", "[plot]", "(<", destination):
         await channel.send_delta("images", part, metadata, stream_id="answer")
     assert live_text() == "Before ![plot]("
     tab = AsyncMock()
@@ -212,13 +216,15 @@ async def test_stream_images_are_signed_before_following_text_without_rewriting_
 
     examples = f"\n\n```md\n{image}\n```\n\n![remote](https://example.com/plot.png)\n\n"
     await channel.send_delta("images", examples + image + " ![plot", metadata, stream_id="answer")
-    await channel.send_delta("images", f'](<{source.as_posix()}> "plot (1)', metadata, stream_id="answer")
+    await channel.send_delta("images", f'](<{destination}> "plot (1)', metadata, stream_id="answer")
     await channel.send_delta("images", '")', metadata, stream_id="answer")
     await channel.send_delta("images", " After", metadata, stream_id="answer")
     assert live_text() == f'Before {signed}{examples}{signed} {signed[:-1]} "plot (1)") After'
     await channel.send_delta("images", "", metadata, stream_id="answer", stream_end=True)
     assert _frames(ws)[-1]["text"] == live_text()
     assert history.read("websocket:images")[-1]["text"] == f'Before {image}{examples}{image} {image[:-1]} "plot (1)") After'
+    replay = await _http_thread(gateway, "images")
+    assert next(event["text"] for event in replay["events"] if event["event"] == "stream_end") == live_text()
 
 
 @pytest.mark.asyncio

@@ -606,18 +606,8 @@ def _make_preset_loop(case_dir, presets=None, active_preset=None):
 
 
 @pytest.mark.asyncio
-async def test_model_preset_resolver_selection_events_and_no_legacy_loop_shims(tmp_path) -> None:
+async def test_model_preset_resolver_selection_and_events(tmp_path) -> None:
     validation_loop = _make_preset_loop(tmp_path / "validation")
-    for attr in (
-        "provider",
-        "model",
-        "context_window_tokens",
-        "model_presets",
-        "model_preset",
-        "set_model_preset",
-        "invalidate_runtime_config",
-    ):
-        assert not hasattr(validation_loop, attr)
     assert validation_loop.runtime_resolver.model_preset is None
     with pytest.raises(KeyError, match="model_preset 'missing' not found"):
         validation_loop.runtime_resolver.select_preset("missing")

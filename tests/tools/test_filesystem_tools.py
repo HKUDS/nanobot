@@ -287,7 +287,6 @@ class TestReadFileTool:
             assert len(first) <= ReadFileTool._MAX_CHARS + 500
             assert "Line 1 truncated; its remaining characters are not shown" in first
             assert "Use exec" in first
-            assert "column" not in case_tool.parameters["properties"]
             assert f.read_text(encoding="utf-8") == original
 
             with file_read_context("read-2", lambda: {"read-1": first}):

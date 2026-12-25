@@ -743,16 +743,61 @@ async def test_codex_error_handling_retries_and_429_semantics(monkeypatch) -> No
     with monkeypatch.context() as mp:
         _mock_codex_token(mp)
 
-        async def raise_server_err(*_a, **_k):
-            raise RuntimeError(
-                "Response failed: {'type': 'server_error', 'code': 'server_error', "
-                "'message': 'An error occurred while processing your request.'}"
-            )
+        provider = OpenAICodexProvider()
+        mp.setattr(provider, "_CHAT_RETRY_DELAYS", (0,))
+        original_client = httpx.AsyncClient
 
-        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", raise_server_err)
-        resp = await OpenAICodexProvider().chat([{"role": "user", "content": "hello"}])
-        assert resp.finish_reason == "error"
-        assert provider_base.LLMProvider.is_transient_response(resp) is True
+        async def stream_sse(*first_events: dict[str, Any]):
+            calls = 0
+            deltas: list[str] = []
+
+            def handle(request: httpx.Request) -> httpx.Response:
+                nonlocal calls
+                calls += 1
+                events = first_events if calls == 1 else (
+                    {"type": "response.output_text.delta", "delta": "answer"},
+                    {"type": "response.completed", "response": {"status": "completed"}},
+                )
+                text = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+                return httpx.Response(200, request=request, text=text)
+
+            mp.setattr(httpx, "AsyncClient", lambda **kw: original_client(transport=httpx.MockTransport(handle)))
+            result = await provider.chat_stream_with_retry(
+                [{"role": "user", "content": "hello"}],
+                on_content_delta=lambda text: _append(deltas, text),
+            )
+            return result, calls, deltas
+
+        for code, failure in (
+            ("server_error", {"type": "error", "code": "server_error", "message": "busy"}),
+            ("overloaded", {"type": "response.failed", "response": {
+                "instructions": "PRIVATE INPUT" * 60, "error": {"code": "overloaded", "message": "busy"},
+            }}),
+        ):
+            resp, calls, deltas = await stream_sse(failure)
+            assert calls == 2
+            assert resp.finish_reason == "stop"
+            assert resp.content == "answer"
+            assert deltas == ["answer"]
+
+            resp, calls, deltas = await stream_sse(
+                {"type": "response.output_text.delta", "delta": "partial"}, failure,
+            )
+            assert calls == 1
+            assert deltas == ["partial"]
+            assert resp.finish_reason == "error"
+            assert resp.error_code == code
+            assert resp.error_should_retry is True
+            assert "PRIVATE INPUT" not in resp.content
+            assert provider_base.LLMProvider.is_transient_response(resp) is True
+
+        for code in ("invalid_request_error", "insufficient_quota", "rate_limit_exceeded"):
+            resp, calls, deltas = await stream_sse({"type": "error", "code": code, "message": "Request failed"})
+            assert calls == 1
+            assert deltas == []
+            assert resp.finish_reason == "error"
+            assert resp.content == "Error calling Codex (RuntimeError): Response failed: Request failed"
+            assert provider_base.LLMProvider.is_transient_response(resp) is False
 
     for err in (httpx.ReadTimeout(""), ConnectionError("stream ended early")):
         with monkeypatch.context() as mp:

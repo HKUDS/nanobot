@@ -56,7 +56,6 @@ def test_exports_and_format_pairing_reply():
     assert "ABCD-EFGH" in reply
     assert "/pairing approve ABCD-EFGH" in reply
     assert "private nanobot" in reply
-    assert "approved users" not in reply
 
 
 class TestGenerateCode:

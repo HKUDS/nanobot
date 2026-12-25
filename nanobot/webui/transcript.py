@@ -143,6 +143,11 @@ def rewrite_local_markdown_images(
     media_dir: Path | None = None,
 ) -> str:
     def resolve_url(raw_url: str) -> str | None:
+        scheme, _, target = raw_url.partition(":")
+        if scheme.lower() == "sandbox":
+            if target.startswith("//") or not Path(target).is_absolute():
+                return None
+            raw_url = target
         resolved = local_media_path(raw_url, workspace_path, media_dir, video=True)
         if resolved is None:
             return None
