@@ -1,6 +1,7 @@
 <script lang="ts">
   import { afterNavigate, goto } from '$app/navigation'
   import { page } from '$app/state'
+  import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone'
   import Plus from '@lucide/svelte/icons/plus'
 
   import HostDialog from '#lib/components/hosts/host-dialog.svelte'
@@ -40,7 +41,11 @@
 {#if directory && !directory.available}
   <p class="quiet">{m.host_unavailable()}</p>
 {:else if directory}
-  <Section title={m.host_saved()} note={m.host_saved_note()}>
+  <Section
+    title={m.host_saved()}
+    icon={MonitorSmartphone}
+    note={m.host_saved_note()}
+  >
     {#snippet tools()}
       <Button
         onclick={() => {

@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { resolve } from '$app/paths'
-  import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import ExternalLink from '@lucide/svelte/icons/external-link'
 
   import Accounts from '#lib/components/channels/accounts.svelte'
@@ -45,11 +43,6 @@
     })
   })
 </script>
-
-<a class="back" href={resolve('/(app)/settings/channels')}>
-  <ArrowLeft size={14} aria-hidden="true" />
-  {m.settings_channels()}
-</a>
 
 {#if channel && text}
   <header>
@@ -149,20 +142,6 @@
 
 <style>
   @layer components {
-    .back {
-      display: inline-flex;
-      gap: 0.25rem;
-      align-items: center;
-      margin-block-end: 1rem;
-      font-size: var(--text-sm);
-      text-decoration: none;
-      color: var(--ink-3);
-
-      &:hover {
-        color: var(--ink);
-      }
-    }
-
     header {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr) auto;

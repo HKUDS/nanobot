@@ -1,5 +1,7 @@
 <script lang="ts">
-  import Ellipsis from '@lucide/svelte/icons/ellipsis'
+  import CalendarClock from '@lucide/svelte/icons/calendar-clock'
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import Columns2 from '@lucide/svelte/icons/columns-2'
   import Maximize2 from '@lucide/svelte/icons/maximize-2'
   import PanelRight from '@lucide/svelte/icons/panel-right'
   import X from '@lucide/svelte/icons/x'
@@ -8,11 +10,14 @@
   import Bar from '#lib/components/shell/bar.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import DropdownMenu from '#lib/components/ui/dropdown-menu.svelte'
+  import Swap from '#lib/components/ui/swap.svelte'
+  import Tooltip from '#lib/components/ui/tooltip.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getDesk } from '#lib/state/desk.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import { preferences } from '#lib/state/preferences.svelte.js'
   import { Room, setRoom } from '#lib/state/room.svelte.js'
+  import type { MenuEntry } from '#lib/types/ui.js'
   import { drag } from '#lib/utils/drag.js'
   import { topicLink } from '#lib/utils/links.js'
   import { soft, spread } from '#lib/utils/motion.js'
@@ -48,6 +53,31 @@
       : (topic?.title ?? m.topic_untitled()),
   )
 
+  const jobs = $derived(topic ? host().automations.of(topic.key) : [])
+
+  const MOST_BESIDE = 9
+  /**
+   * What could stand next to this one, the latest first.
+   */
+  const others = $derived.by((): MenuEntry[] => {
+    const list = host()
+      .topics.open.filter((other) => other.chatId !== chatId)
+      .slice(0, MOST_BESIDE)
+    if (list.length === 0) return []
+    return [
+      { type: 'label', id: 'beside', label: m.pane_drop() },
+      ...list.map((other) => ({
+        id: other.key,
+        label: other.title,
+        onSelect: () => desk.openBeside?.(other.chatId),
+      })),
+    ]
+  })
+
+  function rename() {
+    if (topic) desk.question = { type: 'rename', topic }
+  }
+
   $effect(() => {
     if (at) room.place = { type: 'message', id: at }
   })
@@ -82,32 +112,56 @@
 {#snippet tools()}
   {#if topic}
     <div class="ui-slot" transition:spread>
-      <DropdownMenu
-        items={topicMenu(topic, host().topics, desk)}
-        align="end"
-      >
+      <Tooltip text={m.aside_automations()}>
+        {#snippet children(props)}
+          <Button
+            {...props}
+            variant="ghost"
+            icon={jobs.length === 0}
+            aria-pressed={room.aside && room.sight?.type === 'automations'}
+            aria-label={m.aside_automations()}
+            onclick={() => room.toggle({ type: 'automations' })}
+          >
+            <CalendarClock size={16} aria-hidden="true" />
+            {#if jobs.length > 0}
+              <span class="ui-fact">{jobs.length}</span>
+            {/if}
+          </Button>
+        {/snippet}
+      </Tooltip>
+    </div>
+  {/if}
+  {#if !onClose && others.length > 0}
+    <div class="ui-slot beside-menu">
+      <DropdownMenu items={others} align="end">
         {#snippet trigger(props)}
           <Button
             {...props}
             variant="ghost"
             icon
-            aria-label={m.topic_more({ title })}
+            aria-label={m.pane_drop()}
+            title={m.pane_drop()}
           >
-            <Ellipsis size={16} aria-hidden="true" />
+            <Columns2 size={16} aria-hidden="true" />
           </Button>
         {/snippet}
       </DropdownMenu>
     </div>
   {/if}
-  <Button
-    variant="ghost"
-    icon
-    aria-pressed={room.aside}
-    aria-label={room.aside ? m.aside_hide() : m.aside_show()}
-    onclick={() => room.toggleAside()}
-  >
-    <PanelRight size={16} aria-hidden="true" />
-  </Button>
+  <Tooltip text={room.aside ? m.aside_hide() : m.aside_show()}>
+    {#snippet children(props)}
+      <Button
+        {...props}
+        variant="ghost"
+        icon
+        aria-pressed={room.aside}
+        aria-label={room.aside ? m.aside_hide() : m.aside_show()}
+        onclick={() => room.toggleAside()}
+      >
+        <PanelRight size={16} aria-hidden="true" />
+      </Button>
+    {/snippet}
+  </Tooltip>
   {#if onClose}
     <Button
       href={topicLink(chatId)}
@@ -128,6 +182,26 @@
   {/if}
 {/snippet}
 
+{#snippet heading()}
+  <Swap of={title}>
+    <div class="named">
+      {#if topic && host().topics.projects.length > 1}
+        <span class="project">{topic.project.name}</span>
+        <ChevronRight size={12} class="under" aria-hidden="true" />
+      {/if}
+      <h1>
+        {#if topic}
+          <button type="button" title={m.topic_rename()} onclick={rename}>
+            {title}
+          </button>
+        {:else}
+          {title}
+        {/if}
+      </h1>
+    </div>
+  </Swap>
+{/snippet}
+
 <section class="pane" aria-label={title}>
   <div
     class="split"
@@ -136,7 +210,13 @@
     style:--aside="{preferences.all.asideWidth}px"
   >
     <div class="main">
-      <Bar {title} {tools} first={!onClose} />
+      <Bar
+        {title}
+        {heading}
+        {tools}
+        first={!onClose}
+        menu={topic ? topicMenu(topic, host().topics, desk) : []}
+      />
       {#key room}<Conversation />{/key}
     </div>
     <div
@@ -167,6 +247,56 @@
       container: pane / inline-size;
       min-width: 0;
       height: 100%;
+    }
+
+    .named {
+      display: flex;
+      gap: 0.25rem;
+      align-items: center;
+      min-width: 0;
+
+      & > :global(.under) {
+        color: var(--ink-3);
+      }
+    }
+
+    .project {
+      flex: none;
+      max-width: 9rem;
+      overflow: hidden;
+      font-size: var(--text-md);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ink-3);
+    }
+
+    h1 {
+      min-width: 0;
+      font-size: var(--text-md);
+      font-weight: 600;
+      white-space: nowrap;
+
+      & > button {
+        max-width: calc(100% + 0.75rem);
+        padding: 0.125rem 0.375rem;
+        margin-inline: -0.375rem;
+        overflow: hidden;
+        border-radius: var(--radius-sm);
+        text-overflow: ellipsis;
+        cursor: default;
+
+        &:hover {
+          background: var(--hover);
+        }
+      }
+    }
+
+    @container pane (width < 40rem) {
+      .project,
+      .project + :global(.under),
+      .beside-menu {
+        display: none;
+      }
     }
 
     .split {

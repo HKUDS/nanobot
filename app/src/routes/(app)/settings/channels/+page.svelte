@@ -1,6 +1,8 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
+  import MessagesSquare from '@lucide/svelte/icons/messages-square'
+  import Unplug from '@lucide/svelte/icons/unplug'
 
   import ChannelMark from '#lib/components/channels/channel-mark.svelte'
   import PairingList from '#lib/components/channels/pairing-list.svelte'
@@ -38,14 +40,18 @@
 
 <PairingList />
 {#if channels.features.current}
-  <Section title={m.channels_on()}>
+  <Section title={m.channels_on()} icon={MessagesSquare}>
     {#each used as channel (channel.name)}
       {@render row(channel, channelState(channel))}
     {:else}
       <p class="none" transition:soft>{m.channels_none()}</p>
     {/each}
   </Section>
-  <Section title={m.channels_off()} note={m.channels_off_note()}>
+  <Section
+    title={m.channels_off()}
+    icon={Unplug}
+    note={m.channels_off_note()}
+  >
     <div class="grid" {@attach glide}>
       {#each others as channel (channel.name)}
         {@render row(channel)}

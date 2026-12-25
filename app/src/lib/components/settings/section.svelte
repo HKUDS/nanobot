@@ -1,16 +1,18 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
 
+  import type { IconComponent } from '#lib/types/ui.js'
   import { glide, soft } from '#lib/utils/motion.js'
 
   interface Props {
     title?: string
+    icon?: IconComponent
     note?: string
     tools?: Snippet
     children: Snippet
   }
 
-  let { title, note, tools, children }: Props = $props()
+  let { title, icon: Icon, note, tools, children }: Props = $props()
 </script>
 
 <!-- Some settings that belong together. Space keeps them apart, not boxes. -->
@@ -18,7 +20,10 @@
   {#if title}
     <header>
       <div>
-        <h2>{title}</h2>
+        <h2>
+          {#if Icon}<Icon size={16} aria-hidden="true" />{/if}
+          {title}
+        </h2>
         {#if note}<p>{note}</p>{/if}
       </div>
       {@render tools?.()}
@@ -43,8 +48,15 @@
     }
 
     h2 {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
       font-size: var(--text-md);
       font-weight: 650;
+    }
+
+    h2 > :global(.lucide) {
+      color: var(--ink-3);
     }
 
     p {

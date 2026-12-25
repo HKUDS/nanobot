@@ -7,12 +7,17 @@
   import type { Turn } from '#lib/state/turn.svelte.js'
   import { formatDuration } from '#lib/utils/duration.js'
   import { spread } from '#lib/utils/motion.js'
-  import type { RunMap } from '#lib/utils/run-map.js'
+  import type {
+    GraphStep,
+    GraphTask,
+    RunGraph,
+  } from '#lib/utils/run-graph.js'
   import { summarise } from '#lib/utils/turn-summary.js'
 
-  import RunMapView from './run-map.svelte'
+  import RunGraphView from './run-graph.svelte'
 
   interface Pointed {
+    id: string
     ms: number
     text: string
   }
@@ -20,15 +25,18 @@
   interface Props {
     turn: Turn
     open: boolean
-    map: RunMap
+    graph: RunGraph
     /**
-     * What is looked at on the map, said here for as long as it is.
+     * What is looked at in the graph, said here for as long as it is.
      */
     pointed?: Pointed
     onToggle: () => void
+    onPoint: (id: string | undefined) => void
+    onOpen: (mark: GraphStep | GraphTask) => void
   }
 
-  let { turn, open, map, pointed, onToggle }: Props = $props()
+  let { turn, open, graph, pointed, onToggle, onPoint, onOpen }: Props =
+    $props()
 
   /**
    * Fewer say nothing by their shape.
@@ -40,7 +48,7 @@
   const whole = $derived(live ? Math.max(0, now - turn.startedAt) : turn.ms)
   const ms = $derived(pointed?.ms ?? whole)
   const summary = $derived(pointed?.text ?? summarise(turn, now))
-  const count = $derived(map.steps.length + map.tasks.length)
+  const count = $derived(graph.steps.length + graph.tasks.length)
 </script>
 
 <!--
@@ -64,18 +72,21 @@
         {summary}
       </span>
     {/key}
-    {#if !open && count >= FEWEST}
-      <span
-        class="shape"
-        style:--wide="{Math.min(14, 3 + count * 0.6)}rem"
-        transition:spread
-      >
-        <RunMapView {map} small />
-      </span>
-    {/if}
     <span class="chevron" aria-hidden="true">
       <ChevronRight size={14} />
     </span>
+    {#if count >= FEWEST}
+      <span class="shape" transition:spread>
+        <RunGraphView
+          {graph}
+          {live}
+          stopped={turn.outcome === 'cancelled'}
+          pointed={pointed?.id}
+          {onPoint}
+          {onOpen}
+        />
+      </span>
+    {/if}
   </span>
   <span class="ui-spoken">{open ? m.turn_hide() : m.turn_show()}</span>
 </button>
@@ -129,14 +140,11 @@
     }
 
     .shape {
-      flex: 0 1 var(--wide);
-      width: var(--wide);
-      min-width: 0;
-      margin-inline-start: 0.375rem;
-      opacity: 0.8;
+      flex: none;
+      margin-inline-start: 0.5rem;
 
-      .bar:hover & {
-        opacity: 1;
+      @container pane (width < 40rem) {
+        margin-inline-start: 0;
       }
     }
 

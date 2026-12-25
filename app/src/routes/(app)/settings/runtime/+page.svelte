@@ -1,4 +1,8 @@
 <script lang="ts">
+  import Bot from '@lucide/svelte/icons/bot'
+  import Server from '@lucide/svelte/icons/server'
+  import SquareTerminal from '@lucide/svelte/icons/square-terminal'
+
   import ChoiceField from '#lib/components/settings/choice-field.svelte'
   import Field from '#lib/components/settings/field.svelte'
   import ImportDialog from '#lib/components/settings/import-dialog.svelte'
@@ -45,7 +49,7 @@
 {/snippet}
 
 {#if settings}
-  <Section title={m.runtime_agent()}>
+  <Section title={m.runtime_agent()} icon={Bot}>
     <RuntimeField
       path="agents.defaults.max_tool_iterations"
       label={m.runtime_iterations()}
@@ -112,7 +116,7 @@
     />
   </Section>
 
-  <Section title={m.runtime_gateway()}>
+  <Section title={m.runtime_gateway()} icon={Server}>
     <RuntimeField path="gateway.host" label={m.runtime_host()} />
     <RuntimeField path="gateway.port" label={m.runtime_port()} />
     <RuntimeField
@@ -182,7 +186,7 @@
     </Section>
   {/if}
 
-  <Section title={m.runtime_cli()}>
+  <Section title={m.runtime_cli()} icon={SquareTerminal}>
     <RuntimeField
       path="tools.cli_apps.install_timeout"
       label={m.runtime_cli_install()}

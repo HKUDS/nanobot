@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Boxes from '@lucide/svelte/icons/boxes'
+
   import { startConnect } from '#lib/api/channels.js'
   import Entry from '#lib/components/settings/entry.svelte'
   import Section from '#lib/components/settings/section.svelte'
@@ -46,7 +48,7 @@
   }
 </script>
 
-<Section title={m.channel_instances()}>
+<Section title={m.channel_instances()} icon={Boxes}>
   {#snippet tools()}
     <Button onclick={() => onConnect({ mode: 'add' })}>
       {m.channel_instance_add()}

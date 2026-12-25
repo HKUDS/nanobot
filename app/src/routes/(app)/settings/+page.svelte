@@ -1,4 +1,6 @@
 <script lang="ts">
+  import BookOpenText from '@lucide/svelte/icons/book-open-text'
+
   import BackdropSettings from '#lib/components/backdrop/backdrop-settings.svelte'
   import ChoiceField from '#lib/components/settings/choice-field.svelte'
   import Field from '#lib/components/settings/field.svelte'
@@ -18,19 +20,10 @@
     preferences,
     type StepsView,
   } from '#lib/state/preferences.svelte.js'
+  import { localeName } from '#lib/utils/locale-name.js'
   import type { ThemePreference } from '#lib/utils/theme.js'
 
   const own = $derived(preferences.all)
-
-  /**
-   * Each by its own name, so it can be found by whoever needs it.
-   */
-  function nameOf(locale: string): string {
-    return (
-      new Intl.DisplayNames(locale, { type: 'language' }).of(locale) ??
-      locale
-    )
-  }
 </script>
 
 <Section>
@@ -50,7 +43,7 @@
     value={getLocale()}
     options={locales.map((locale) => ({
       value: locale,
-      label: nameOf(locale),
+      label: localeName(locale),
     }))}
     onSave={(value) => {
       if (isLocale(value)) void setLocale(value)
@@ -60,7 +53,7 @@
 
 <BackdropSettings />
 
-<Section title={m.look_reading()}>
+<Section title={m.look_reading()} icon={BookOpenText}>
   <Field label={m.look_size()} hint={m.look_size_hint()}>
     <div class="size">
       <Slider

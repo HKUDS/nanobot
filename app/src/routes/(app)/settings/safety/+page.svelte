@@ -1,4 +1,8 @@
 <script lang="ts">
+  import FolderLock from '@lucide/svelte/icons/folder-lock'
+  import SquareTerminal from '@lucide/svelte/icons/square-terminal'
+  import Wrench from '@lucide/svelte/icons/wrench'
+
   import ChoiceField from '#lib/components/settings/choice-field.svelte'
   import Field from '#lib/components/settings/field.svelte'
   import RuntimeField from '#lib/components/settings/runtime-field.svelte'
@@ -51,7 +55,7 @@
 </script>
 
 {#if advanced}
-  <Section title={m.safety_access()}>
+  <Section title={m.safety_access()} icon={FolderLock}>
     <ChoiceField
       label={m.safety_default()}
       look="row"
@@ -83,7 +87,7 @@
     />
   </Section>
 
-  <Section title={m.safety_commands()}>
+  <Section title={m.safety_commands()} icon={SquareTerminal}>
     <RuntimeField path="tools.exec.enable" label={m.safety_exec()} />
     {#if runs}
       <RuntimeField
@@ -153,7 +157,7 @@
     {/if}
   </Section>
 
-  <Section title={m.safety_tools()}>
+  <Section title={m.safety_tools()} icon={Wrench}>
     <RuntimeField path="tools.file.enable" label={m.safety_files()} />
     <RuntimeField path="tools.cli_apps.enable" label={m.safety_apps()} />
     <RuntimeField

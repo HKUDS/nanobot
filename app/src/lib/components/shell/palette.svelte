@@ -8,7 +8,6 @@
   import Library from '@lucide/svelte/icons/library'
   import MessageSquare from '@lucide/svelte/icons/message-square'
   import MessageSquareText from '@lucide/svelte/icons/message-square-text'
-  import Settings from '@lucide/svelte/icons/settings'
   import SquarePen from '@lucide/svelte/icons/square-pen'
   import SunMoon from '@lucide/svelte/icons/sun-moon'
   import { Dialog } from 'bits-ui'
@@ -105,7 +104,7 @@
   ]
 
   const settings = settingsPlaces().map((place) =>
-    to(`settings-${place.id}`, place.label, Settings, place.href),
+    to(`settings-${place.id}`, place.label, place.icon, place.href),
   )
 
   const groups = $derived.by((): CommandGroupEntry[] => {

@@ -133,7 +133,12 @@
 
 {#if answer || facts.length > 0}
   <footer class="end" data-last={last || undefined}>
-    {#if answer}<CopyButton text={answer.text} label={m.turn_copy()} />{/if}
+    {#if answer}
+      <CopyButton
+        text={turn.body.map(({ text }) => text).join('\n\n')}
+        label={m.turn_copy()}
+      />
+    {/if}
     {#if !room().quiet && turn.inputs.length > 0}
       <Tooltip text={m.turn_fork()}>
         {#snippet children(props)}

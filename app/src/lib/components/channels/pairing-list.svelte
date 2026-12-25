@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UsersRound from '@lucide/svelte/icons/users-round'
+
   import Section from '#lib/components/settings/section.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
@@ -23,7 +25,11 @@
 
 {#if requests.length > 0}
   <div transition:fold>
-    <Section title={m.channels_people()} note={m.channels_people_note()}>
+    <Section
+      title={m.channels_people()}
+      icon={UsersRound}
+      note={m.channels_people_note()}
+    >
       {#each requests as { code, channel, sender_id } (code)}
         <div class="request" transition:soft>
           <span class="code">{code}</span>

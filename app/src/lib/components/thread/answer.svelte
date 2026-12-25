@@ -43,15 +43,17 @@
       limit={24}
     />
   {:else if answer.plain}
-    <p class="plain">{answer.text}</p>
+    <p class="plain" data-quotable>{answer.text}</p>
   {:else}
-    <Markdown
-      text={answer.text}
-      live={answer.live}
-      openFile={room().openFile}
-      {mediaUrl}
-      lookAt={room().host.lookAt}
-    />
+    <div data-quotable>
+      <Markdown
+        text={answer.text}
+        live={answer.live}
+        openFile={room().openFile}
+        {mediaUrl}
+        lookAt={room().host.lookAt}
+      />
+    </div>
   {/if}
   {#if answer.media.length > 0}
     <div class="media"><Media media={answer.media} /></div>

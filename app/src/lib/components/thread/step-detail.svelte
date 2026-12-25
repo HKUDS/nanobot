@@ -1,6 +1,5 @@
 <script lang="ts">
   import Listing from '#lib/components/agent/listing.svelte'
-  import Markdown from '#lib/components/markdown/markdown.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getRoom } from '#lib/state/room.svelte.js'
@@ -10,6 +9,7 @@
   import { languageOf, toolKind, withoutAside } from '#lib/utils/tools.js'
 
   import FileEdit from './file-edit.svelte'
+  import Thought from './thought.svelte'
 
   interface Props {
     step: Step
@@ -64,74 +64,71 @@
 </script>
 
 <div class="detail">
-  {#if step.type === 'thought'}
-    <Markdown
-      class="thought"
-      text={step.text}
-      live={step.state === 'running'}
-      openFile={room().openFile}
-    />
-  {:else if step.type === 'remark'}
-    <p class="remark">{step.text}</p>
-  {:else if step.type === 'tool'}
-    {const kind = $derived(toolKind(step.name))}
-    {#if step.edits.length > 0}
-      {#each step.edits as edit (edit.path)}
-        <FileEdit {edit} limit={brief ? LIMIT : undefined} />
-      {/each}
-    {:else if kind === 'run'}
-      <Listing lines={commandLines(step)} {limit} />
-    {:else}
-      {#if kind === 'use' || !step.result}
-        <Listing
-          title={step.name}
-          lines={givenLines(step)}
-          language="json"
-          {limit}
-        />
+  <div class="inner">
+    {#if step.type === 'thought'}
+      <Thought {step} {brief} />
+    {:else if step.type === 'remark'}
+      <p class="remark" data-quotable>{step.text}</p>
+    {:else if step.type === 'tool'}
+      {const kind = $derived(toolKind(step.name))}
+      {#if step.edits.length > 0}
+        {#each step.edits as edit (edit.path)}
+          <FileEdit {edit} limit={brief ? LIMIT : undefined} />
+        {/each}
+      {:else if kind === 'run'}
+        <Listing lines={commandLines(step)} {limit} />
+      {:else}
+        {#if kind === 'use' || !step.result}
+          <Listing
+            title={step.name}
+            lines={givenLines(step)}
+            language="json"
+            {limit}
+          />
+        {/if}
+        {#if step.result}
+          <Listing
+            title={kind === 'use' ? m.agent_result() : undefined}
+            lines={linesOf(step.result, kind)}
+            language={
+              kind === 'read' && isString(step.args.path)
+                ? languageOf(step.args.path)
+                : ''
+            }
+            {limit}
+          />
+        {/if}
+        {#if kind === 'read' && isString(step.args.path)}
+          <Button
+            size="sm"
+            variant="ghost"
+            class="open"
+            onclick={() => room().openFile(String(step.args.path))}
+          >
+            {m.agent_open_file()}
+          </Button>
+        {/if}
       {/if}
-      {#if step.result}
-        <Listing
-          title={kind === 'use' ? m.agent_result() : undefined}
-          lines={linesOf(step.result, kind)}
-          language={
-            kind === 'read' && isString(step.args.path)
-              ? languageOf(step.args.path)
-              : ''
-          }
-          {limit}
-        />
-      {/if}
-      {#if kind === 'read' && isString(step.args.path)}
-        <Button
-          size="sm"
-          variant="ghost"
-          class="open"
-          onclick={() => room().openFile(String(step.args.path))}
-        >
-          {m.agent_open_file()}
-        </Button>
+      {#if step.error}
+        <p class="error" data-quotable>{withoutAside(step.error)}</p>
       {/if}
     {/if}
-    {#if step.error}
-      <p class="error">{withoutAside(step.error)}</p>
-    {/if}
-  {/if}
+  </div>
 </div>
 
 <style>
   @layer components {
+    /* What it did hangs below its words, clear of the graph. */
     .detail {
+      padding: 0.25rem 0 0.75rem var(--margin);
+    }
+
+    .inner {
+      --margin: 2.25rem;
+      --fold: calc(var(--margin) - var(--hang));
       display: flex;
       flex-direction: column;
       gap: var(--space-1);
-      padding-block: 0.25rem 0.75rem;
-
-      & > :global(.thought) {
-        --reading-size: var(--text-sm);
-        --reading-leading: 1.55;
-        color: var(--ink-2);
-      }
 
       & > :global(.open) {
         align-self: start;
@@ -141,7 +138,6 @@
 
     .remark,
     .error {
-      margin-inline-start: var(--margin);
       font-size: var(--text-sm);
       overflow-wrap: anywhere;
       white-space: pre-wrap;

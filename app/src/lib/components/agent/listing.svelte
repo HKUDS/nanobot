@@ -105,7 +105,7 @@
       </span>
     </figcaption>
   {/if}
-  <div class="lines" role="presentation">
+  <div class="lines" role="presentation" data-quotable>
     {#each lines as line, index (index)}
       <div class="line" data-kind={line.kind}>
         <span class="note ui-fact" aria-hidden="true">

@@ -77,6 +77,15 @@
   /* The part of a bar that is not filled yet. */
   --faint: light-dark(oklch(0 0 0 / 0.17), oklch(1 0 0 / 0.2));
 
+  /* Charts. Told apart by everyone in this order, next to each other, so it
+     is never changed. What does not fit in is grey. */
+  --chart-1: light-dark(#257de0, #338ced);
+  --chart-2: light-dark(#00b894, #00a888);
+  --chart-3: light-dark(#f2a600, #d28e05);
+  --chart-4: light-dark(#ee7fac, #e24d8b);
+  --chart-5: light-dark(#6a4ce2, #9887ef);
+  --chart-rest: light-dark(oklch(0.72 0 0), oklch(0.5 0 0));
+
   --focus: light-dark(oklch(0.56 0 0), oklch(0.7 0 0));
 
   /* Status. Red leans crimson and amber leans yellow to stay clear of ember. */

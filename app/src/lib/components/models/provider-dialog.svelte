@@ -15,9 +15,14 @@
   import { attempt } from '#lib/utils/attempt.js'
   import { apiOptions } from '#lib/utils/request-api.js'
 
+  import ProviderMark from './provider-mark.svelte'
+
   interface Props {
     form: ProviderForm | undefined
-    onClose: () => void
+    /**
+     * With what was saved, if it was.
+     */
+    onClose: (saved?: ProviderForm) => void
   }
 
   let { form, onClose }: Props = $props()
@@ -92,7 +97,7 @@
       host().change(`provider.${verb}`, form?.payload),
     )
     busy = undefined
-    if (saved) onClose()
+    if (saved) onClose(form)
   }
 </script>
 
@@ -105,22 +110,32 @@
   }}
 >
   {#if form}
+    {#if row}
+      <div class="who">
+        <ProviderMark name={row.name} label={row.label} size={40} />
+        <p>{row.api_key_hint ?? form.address}</p>
+      </div>
+    {/if}
     {#if !row || row.is_custom}
       <PlainField label={m.provider_name()} bind:value={form.name} />
     {/if}
     {#if endpoints.length > 1}
-      <Field label={m.provider_endpoint()}>
-        <Select
-          value={form.endpoint?.api_base ?? ''}
-          options={endpoints.map((endpoint) => ({
-            value: endpoint.api_base,
-            label: endpointName(endpoint),
-          }))}
-          aria-label={m.provider_endpoint()}
-          onValueChange={(address) => {
-            form.address = address
-          }}
-        />
+      <Field label={m.provider_endpoint()} wide>
+        <!-- Each is another door, and a key fits only one of them. -->
+        <div class="doors" role="group" aria-label={m.provider_endpoint()}>
+          {#each endpoints as endpoint (endpoint.api_base)}
+            <button
+              type="button"
+              aria-pressed={form.endpoint === endpoint}
+              onclick={() => (form.address = endpoint.api_base)}
+            >
+              <span>{endpointName(endpoint)}</span>
+              <span class="ui-fact">
+                {endpoint.api_base.replace(/^https?:\/\//u, '')}
+              </span>
+            </button>
+          {/each}
+        </div>
       </Field>
     {/if}
     {#if !signsIn}
@@ -234,7 +249,9 @@
         {/if}
       </div>
     {/if}
-    <Button variant="ghost" onclick={onClose}>{m.ui_cancel()}</Button>
+    <Button variant="ghost" onclick={() => onClose()}>
+      {m.ui_cancel()}
+    </Button>
     <Button
       variant="primary"
       disabled={!form?.ready || busy !== undefined}
@@ -247,6 +264,55 @@
 
 <style>
   @layer components {
+    .who {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+      margin-block-end: 0.75rem;
+
+      & > p {
+        overflow: hidden;
+        font-family: var(--font-mono);
+        font-size: var(--text-xs);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--ink-3);
+      }
+    }
+
+    .doors {
+      display: grid;
+      flex: 1;
+      grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+      gap: 0.375rem;
+
+      & > button {
+        display: grid;
+        min-width: 0;
+        padding: 0.5rem 0.625rem;
+        border-radius: var(--radius-lg);
+        background: var(--well);
+        font-size: var(--text-sm);
+        font-weight: 550;
+        line-height: var(--line-sm);
+        text-align: start;
+        cursor: default;
+
+        &:hover {
+          background: var(--well-hover);
+        }
+
+        &[aria-pressed='true'] {
+          box-shadow: inset 0 0 0 1.5px var(--ink);
+        }
+
+        & > .ui-fact {
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+      }
+    }
+
     .test {
       display: flex;
       flex: 1;

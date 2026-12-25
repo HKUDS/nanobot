@@ -16,6 +16,10 @@ export class Desk {
   panel = $state(false)
   question = $state.raw<TopicQuestion>()
   /**
+   * The conversation last looked at, to go back to from any other page.
+   */
+  last = $state<string>()
+  /**
    * The topic being dragged, so the page knows what would be dropped on it.
    */
   dragged = $state<string>()

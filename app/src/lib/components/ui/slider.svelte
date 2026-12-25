@@ -9,6 +9,10 @@
     'disabled'?: boolean
     'aria-label'?: string
     'onValueChange'?: (value: number) => void
+    /**
+     * Once it is let go.
+     */
+    'onValueCommit'?: (value: number) => void
     'class'?: string
   }
 
@@ -20,6 +24,7 @@
     disabled = false,
     'aria-label': ariaLabel,
     onValueChange,
+    onValueCommit,
     'class': className = '',
   }: Props = $props()
 </script>
@@ -32,6 +37,7 @@
   {step}
   {disabled}
   {onValueChange}
+  {onValueCommit}
 >
   {#snippet child({ props, thumbItems })}
     <span {...props} class="slider {className}">

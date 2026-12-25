@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import type { Snippet } from 'svelte'
 
   import { m } from '#lib/paraglide/messages.js'
+  import { getDesk } from '#lib/state/desk.svelte.js'
 
   import Bar from './bar.svelte'
 
@@ -23,6 +25,10 @@
      * The heading is something to work with, and needs the line to itself.
      */
     wide?: boolean
+    /**
+     * The page above this one. Without it, back is the conversation.
+     */
+    above?: string
     children: Snippet
   }
 
@@ -32,8 +38,12 @@
     tools,
     bare = false,
     wide = false,
+    above,
     children,
   }: Props = $props()
+
+  const desk = getDesk()
+  const back = $derived(above ?? desk.last ?? resolve('/(app)'))
 </script>
 
 <svelte:head>
@@ -41,7 +51,7 @@
 </svelte:head>
 
 <main class="page">
-  <Bar {title} {heading} {tools} {wide} />
+  <Bar {title} {heading} {tools} {wide} {back} />
   {#if bare}
     {@render children()}
   {:else}

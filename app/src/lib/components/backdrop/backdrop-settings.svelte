@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Image from '@lucide/svelte/icons/image'
+
   import Field from '#lib/components/settings/field.svelte'
   import Section from '#lib/components/settings/section.svelte'
   import SwitchField from '#lib/components/settings/switch-field.svelte'
@@ -119,7 +121,7 @@
   </div>
 {/snippet}
 
-<Section title={m.look_ground()}>
+<Section title={m.look_ground()} icon={Image}>
   <Field label={m.look_ground_kind()} wide>
     <Swatches
       label={m.look_ground_kind()}

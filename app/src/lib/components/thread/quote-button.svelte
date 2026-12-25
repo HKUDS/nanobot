@@ -5,7 +5,7 @@
   import { m } from '#lib/paraglide/messages.js'
   import type { Quote as Quoted } from '#lib/types/draft.js'
   import { soft } from '#lib/utils/motion.js'
-  import { quoteFrom } from '#lib/utils/quotes.js'
+  import { quotable, quoteFrom } from '#lib/utils/quotes.js'
 
   interface Props {
     /**
@@ -17,25 +17,15 @@
 
   let { within, onQuote }: Props = $props()
 
-  let place = $state.raw<{
-    range: Range
-    text: string
-    x: number
-    y: number
-  }>()
-
-  function inside({ commonAncestorContainer: node }: Range): boolean {
-    return within?.contains(node) === true
-  }
+  let place = $state.raw<{ range: Range; x: number; y: number }>()
 
   function chosen() {
     const selection = getSelection()
-    if (!selection || selection.isCollapsed) return undefined
-    const range = selection.getRangeAt(0)
-    const text = selection.toString().trim()
-    if (!text || !inside(range)) return undefined
+    if (!within || !selection || selection.isCollapsed) return undefined
+    const range = quotable(selection.getRangeAt(0), within)
+    if (!range) return undefined
     const { left, width, top } = range.getBoundingClientRect()
-    return { range, text, x: left + width / 2, y: top }
+    return { range, x: left + width / 2, y: top }
   }
 
   /**
@@ -45,8 +35,18 @@
     setTimeout(() => (place = chosen()))
   }
 
+  /**
+   * Only what is selected has line breaks where they are seen.
+   */
+  function textOf(range: Range): string {
+    const selection = getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    return selection?.toString().trim() ?? ''
+  }
+
   function quote() {
-    if (place) onQuote(quoteFrom(place.range, place.text))
+    if (place) onQuote(quoteFrom(place.range, textOf(place.range)))
     getSelection()?.removeAllRanges()
     place = undefined
   }

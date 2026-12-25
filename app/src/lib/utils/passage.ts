@@ -1,4 +1,5 @@
 import type { OnNavigate } from '$app/navigation'
+import { tick } from 'svelte'
 import { prefersReducedMotion } from 'svelte/motion'
 
 /**
@@ -28,6 +29,29 @@ function extentOf(from: URL, to: URL): Extent | undefined {
 
 function isAble(): boolean {
   return 'startViewTransition' in document && !prefersReducedMotion.current
+}
+
+/**
+ * What floats and is on its way out, such as the menu that led here.
+ */
+const LEAVING = ':is(.ui-float, .ui-modal)[data-state="closed"]'
+const FRAME_MS = 16
+const AT_MOST_MS = 300
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/**
+ * Nothing on the page goes on while the browser takes its picture of it.
+ * Whatever is still leaving then would be in the picture, and stay on top
+ * of the next page for as long as that is shown.
+ */
+async function cleared(until: number): Promise<void> {
+  const leaving = document.querySelector(LEAVING) !== null
+  if (!leaving || performance.now() > until) return
+  await pause(FRAME_MS)
+  await cleared(until)
 }
 
 let current: ViewTransition | undefined
@@ -65,9 +89,12 @@ function pass(
  * each of them goes and comes, is in the styles. Given to `onNavigate`,
  * which waits for what is returned.
  */
-export function passage(navigation: OnNavigate): Promise<void> | undefined {
+export async function passage(navigation: OnNavigate): Promise<void> {
   const { from, to } = navigation
-  if (!from || !to || !isAble()) return undefined
+  if (!from || !to || !isAble()) return
   const extent = extentOf(from.url, to.url)
-  return extent && pass(extent, from.url, navigation)
+  if (!extent) return
+  await tick()
+  await cleared(performance.now() + AT_MOST_MS)
+  await pass(extent, from.url, navigation)
 }

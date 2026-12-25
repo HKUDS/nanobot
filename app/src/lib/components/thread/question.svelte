@@ -178,6 +178,7 @@
           <svelte:element
             this={heading && !joined ? 'h2' : 'p'}
             class="text"
+            data-quotable
             data-code={isShell(input.text) || undefined}
             data-clamped={(long && !opened) || undefined}
           >

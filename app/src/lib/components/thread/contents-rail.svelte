@@ -228,14 +228,15 @@
       display: grid;
       grid-auto-rows: var(--pitch);
       align-items: center;
-      width: 2rem;
-      padding: 0 0 0 0.5rem;
+      /* The ticks begin where the cat in the corner does. */
+      width: 2.5rem;
+      padding: 0 0 0 1.0625rem;
       cursor: default;
       touch-action: manipulation;
 
       @container pane (width < 40rem) {
-        width: 1.25rem;
-        padding-inline-start: 0.25rem;
+        width: 1.5rem;
+        padding-inline-start: 0.375rem;
       }
     }
 
@@ -265,7 +266,7 @@
 
     .sheet {
       position: absolute;
-      inset-inline-start: 2rem;
+      inset-inline-start: 2.5rem;
       display: flex;
       flex-direction: column;
       width: min(21rem, calc(100cqi - 3rem));
@@ -273,7 +274,7 @@
       padding: 0.25rem;
 
       @container pane (width < 40rem) {
-        inset-inline-start: 1.25rem;
+        inset-inline-start: 1.5rem;
       }
     }
 

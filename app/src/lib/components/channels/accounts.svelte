@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UserRound from '@lucide/svelte/icons/user-round'
+
   import { startConnect } from '#lib/api/channels.js'
   import Field from '#lib/components/settings/field.svelte'
   import Section from '#lib/components/settings/section.svelte'
@@ -55,7 +57,7 @@
 {/snippet}
 
 {#await accounts then { installations, webhook_url, redirect_uri }}
-  <Section title={m.channel_accounts()}>
+  <Section title={m.channel_accounts()} icon={UserRound}>
     {#snippet tools()}
       <Button onclick={onConnect}>{m.channel_connect()}</Button>
     {/snippet}

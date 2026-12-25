@@ -1,6 +1,7 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import Quote from '@lucide/svelte/icons/quote'
+  import type { Snippet } from 'svelte'
 
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
@@ -25,9 +26,13 @@
     chosen?: boolean
     onChoose: (open: boolean) => void
     onPoint: (over: boolean) => void
+    /**
+     * Its part of the graph, in the margin.
+     */
+    lanes?: Snippet
   }
 
-  let { step, turn, chosen, onChoose, onPoint }: Props = $props()
+  let { step, turn, chosen, onChoose, onPoint, lanes }: Props = $props()
 
   /**
    * What is over sooner than this only flickers by.
@@ -85,13 +90,13 @@
   onpointerenter={() => onPoint(true)}
   onpointerleave={() => onPoint(false)}
 >
+  {@render lanes?.()}
   <button
     type="button"
-    class="line ui-margin"
+    class="line"
     aria-expanded={step.type === 'withheld' ? undefined : open}
     onclick={press}
   >
-    <span class="ui-fact">{ms >= 50 ? formatDuration(ms) : ''}</span>
     <span class="what">
       <span class="verb">{saying.verb}</span>
       {#if saying.subject}<code>{saying.subject}</code>{/if}
@@ -105,6 +110,7 @@
         <ChevronRight size={12} />
       </span>
     </span>
+    <span class="ui-fact">{ms >= 50 ? formatDuration(ms) : ''}</span>
   </button>
   {#if step.type !== 'withheld' && !room().quiet && !running}
     <div class="quote">
@@ -153,11 +159,14 @@
       }
     }
 
+    /* The margin is for the graph, so how long it took is at the end. */
     .line {
+      display: flex;
+      gap: 0.75rem;
       align-items: baseline;
       width: 100%;
       min-height: 1.625rem;
-      padding: 0.1875rem 2rem 0.1875rem 0;
+      padding: 0.1875rem 1.875rem 0.1875rem var(--margin);
       border-radius: var(--radius-sm);
       font-size: var(--text-sm);
       text-align: start;
@@ -175,6 +184,7 @@
 
     .what {
       display: flex;
+      flex: 1;
       gap: 0.375rem;
       align-items: baseline;
       min-width: 0;

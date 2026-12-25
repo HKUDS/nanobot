@@ -106,6 +106,34 @@ export function findWords(
   return range
 }
 
+/**
+ * What of a selection can be quoted: words that were said, or that a step
+ * printed. Times, counts and buttons around them are left out, and so is a
+ * second message.
+ */
+export function quotable(
+  range: Range,
+  within: HTMLElement,
+): Range | undefined {
+  const all = within.querySelectorAll('[data-quotable]')
+  return [...all]
+    .filter((node) => range.intersectsNode(node))
+    .map((node) => clipTo(node, range))
+    .find((part) => part.toString().trim())
+}
+
+function clipTo(node: Element, range: Range): Range {
+  const part = document.createRange()
+  part.selectNodeContents(node)
+  if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) {
+    part.setStart(range.startContainer, range.startOffset)
+  }
+  if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) {
+    part.setEnd(range.endContainer, range.endOffset)
+  }
+  return part
+}
+
 function turnAround(node: Node): HTMLElement | null | undefined {
   const element = node instanceof Element ? node : node.parentElement
   return element?.closest<HTMLElement>('[data-turn]')

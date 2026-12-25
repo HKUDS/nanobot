@@ -14,7 +14,8 @@ export function whole(value: number): string {
 export function percent(share: number): string {
   return new Intl.NumberFormat(getLocale(), {
     style: 'percent',
-    maximumFractionDigits: share < 0.1 ? 1 : 0,
+    // Next to nothing is not nothing, and nearly all is not all.
+    maximumFractionDigits: share < 0.1 || share > 0.99 ? 1 : 0,
   }).format(share)
 }
 

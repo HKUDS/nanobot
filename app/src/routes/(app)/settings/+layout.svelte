@@ -25,13 +25,14 @@
         page.url.pathname.startsWith(`${href}/`),
     ) ?? places[0],
   )
+  const above = $derived(page.params.name ? place?.href : undefined)
 </script>
 
-<Page title={place?.label ?? m.nav_settings()} bare>
+<Page title={place?.label ?? m.nav_settings()} bare {above}>
   <div class="settings">
     <nav aria-label={m.nav_settings()}>
       <Glider target="[aria-current='page']" />
-      {#each places as { id, label, href } (id)}
+      {#each places as { id, label, href, icon: Icon } (id)}
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
         <a
           {href}
@@ -42,6 +43,7 @@
             }
           }}
         >
+          <Icon size={16} aria-hidden="true" />
           {label}
         </a>
       {/each}
@@ -59,7 +61,7 @@
     .settings {
       display: grid;
       flex: 1;
-      grid-template-columns: 11rem minmax(0, 46rem);
+      grid-template-columns: 12rem minmax(0, 46rem);
       justify-content: center;
       min-height: 0;
     }
@@ -77,8 +79,9 @@
         position: relative;
         display: flex;
         flex-shrink: 0;
+        gap: 0.625rem;
         align-items: center;
-        height: var(--row);
+        height: var(--control-md);
         padding-inline: 0.5rem;
         border-radius: var(--radius-md);
         font-size: var(--text-sm);
@@ -94,6 +97,14 @@
 
         &[aria-current] {
           font-weight: 500;
+        }
+
+        & > :global(.lucide) {
+          color: var(--ink-3);
+        }
+
+        &[aria-current] > :global(.lucide) {
+          color: var(--ink);
         }
       }
     }

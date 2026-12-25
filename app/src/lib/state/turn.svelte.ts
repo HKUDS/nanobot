@@ -18,6 +18,7 @@ import type {
   Waiting,
 } from '#lib/types/thread.js'
 import { isRecord, isString, update } from '#lib/utils/guard.js'
+import { isRemark } from '#lib/utils/remark.js'
 
 export type ThreadEvent = InboundEvent & {
   projection_id?: string
@@ -199,14 +200,28 @@ export class Turn {
 
   /**
    * The answer the turn came to. Until it ends, any text may turn out to be
-   * a remark on the way.
+   * a remark on the way. A step or two may still follow it, such as to note
+   * something down.
    */
-  readonly answer = $derived.by(() => {
-    if (!this.ended) return undefined
-    const last = this.blocks.findLast(
-      (block) => block.type !== 'compaction',
-    )
-    return last?.type === 'answer' ? last : undefined
+  readonly answer = $derived.by(() =>
+    this.ended
+      ? this.blocks.findLast((block) => block.type === 'answer')
+      : undefined,
+  )
+
+  /**
+   * All there is to read: the answer, and whatever was written before it
+   * that is more than a remark. None of it is ever put away with the
+   * steps.
+   */
+  readonly body = $derived.by(() => {
+    const last = this.ended ? this.answer : this.blocks.at(-1)
+    return this.blocks
+      .filter((block) => block.type === 'answer')
+      .filter(
+        (block) =>
+          block === last || block.aside === true || !isRemark(block.text),
+      )
   })
 
   readonly steps = $derived(

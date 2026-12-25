@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto, onNavigate } from '$app/navigation'
+  import { afterNavigate, goto, onNavigate } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import type { Snippet } from 'svelte'
@@ -38,6 +38,12 @@
   onNavigate((navigation) => {
     desk.panel = false
     return passage(navigation)
+  })
+
+  afterNavigate(() => {
+    if (page.route.id === '/(app)' || page.route.id === '/(app)/t/[id]') {
+      desk.last = `${page.url.pathname}${page.url.search}`
+    }
   })
 
   function visit(href: string) {

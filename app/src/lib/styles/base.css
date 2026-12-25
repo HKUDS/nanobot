@@ -160,12 +160,14 @@ input[type='number'] {
 
   &::view-transition-old(title),
   &::view-transition-old(tools),
+  &::view-transition-old(back):only-child,
   &::view-transition-old(new):only-child {
     animation: ui-leave 90ms var(--leave) both;
   }
 
   &::view-transition-new(title),
   &::view-transition-new(tools),
+  &::view-transition-new(back):only-child,
   &::view-transition-new(new):only-child {
     animation: ui-enter 260ms var(--glide) 90ms both;
   }
@@ -180,7 +182,10 @@ input[type='number'] {
   }
 
   /* Whatever is open on top of the page stays on top of it. */
-  & :is(.ui-overlay, .ui-modal, .ui-float, .toast) {
+  &
+    :is(.ui-overlay, .ui-modal, .ui-float, .toast):not(
+      [data-state='closed']
+    ) {
     view-transition-name: match-element;
   }
 }
