@@ -18,7 +18,6 @@
   import Picture from '#lib/components/agent/picture.svelte'
   import Subtasks from '#lib/components/agent/subtasks.svelte'
   import Trace from '#lib/components/agent/trace.svelte'
-  import NanobotLogo from '#lib/components/brand/nanobot-logo.svelte'
   import NanobotMark from '#lib/components/brand/nanobot-mark.svelte'
   import Accordion from '#lib/components/ui/accordion.svelte'
   import AlertDialog from '#lib/components/ui/alert-dialog.svelte'
@@ -485,7 +484,7 @@
 
 <div class="page">
   <header class="top">
-    <NanobotLogo size={24} />
+    <NanobotMark size={24} />
     <h1>nanobot</h1>
     <div class="top-controls">
       <ToggleGroup

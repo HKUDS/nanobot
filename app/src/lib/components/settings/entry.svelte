@@ -86,10 +86,6 @@
         background: var(--hover);
       }
 
-      &:global([data-over]) {
-        box-shadow: inset 0 2px var(--ink);
-      }
-
       &[data-quiet] .title {
         color: var(--ink-2);
       }

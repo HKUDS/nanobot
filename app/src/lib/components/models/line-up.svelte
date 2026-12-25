@@ -18,12 +18,12 @@
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import { ModelForm } from '#lib/state/model-form.svelte.js'
+  import { Ordering } from '#lib/state/ordering.svelte.js'
   import type { ModelTrial } from '#lib/types/models.js'
   import type { ModelPreset } from '#lib/types/settings.js'
   import type { MenuEntry } from '#lib/types/ui.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { glide, soft } from '#lib/utils/motion.js'
-  import { reorder } from '#lib/utils/reorder.js'
 
   import ModelCard from './model-card.svelte'
   import ModelDialog from './model-dialog.svelte'
@@ -74,6 +74,11 @@
   function moved(name: string, to: number): string[] {
     return order.filter((item) => item !== name).toSpliced(to, 0, name)
   }
+
+  const ordering = new Ordering(
+    () => order,
+    (name, to) => setOrder(moved(name, to)),
+  )
 
   function edit(preset: ModelPreset) {
     isNew = false
@@ -176,11 +181,7 @@
     {open}
     items={menuOf(preset)}
     trial={trials.get(preset.name)}
-    attach={
-      place >= 0
-        ? reorder(preset.name, (name) => setOrder(moved(name, place)))
-        : undefined
-    }
+    attach={place >= 0 ? ordering.handle(preset.name) : undefined}
     onToggle={() => (opened = open ? '' : preset.name)}
     onTest={() => void test(preset.name)}
     onEdit={() => edit(preset)}
@@ -205,12 +206,23 @@
     </div>
   {/if}
   <!-- Tried from the top down, so they hang on one line. -->
-  <ol class="line" {@attach glide}>
+  <ol class="line" {@attach glide} {@attach ordering.list}>
     {#each used as preset, index (preset.name)}
-      <li transition:soft data-open={shown === preset.name || undefined}>
+      <li
+        transition:soft
+        data-order
+        data-dragged={ordering.dragged === preset.name || undefined}
+      >
         {@render card(preset, index)}
       </li>
     {/each}
+    {#if ordering.gap}
+      <li
+        class="drop"
+        role="presentation"
+        style:top="{ordering.gap.top}px"
+      ></li>
+    {/if}
     <li class="slot">
       <button type="button" onclick={onAdd}>
         <Plus size={16} aria-hidden="true" />
@@ -264,31 +276,27 @@
       list-style: none;
     }
 
-    .line > li {
+    .line {
+      position: relative;
+    }
+
+    .line > li:not(.drop) {
       --mid: 1.75rem;
+      --next: 1.75rem;
       --quiet: color-mix(in oklab, var(--ink) 24%, transparent);
       position: relative;
       padding-inline-start: 1.75rem;
 
-      &[data-open] {
-        --mid: 2.25rem;
-      }
-
       /* The line, down to the next, and its place on it. */
       &::before {
         position: absolute;
-        inset: var(--mid) auto calc(-0.25rem - var(--next, 1.75rem))
-          0.4375rem;
+        inset: var(--mid) auto calc(-0.25rem - var(--next)) 0.4375rem;
         width: 1.5px;
         background: var(--quiet);
         content: '';
       }
 
-      &:has(+ [data-open]) {
-        --next: 2.25rem;
-      }
-
-      &:has(+ .slot) {
+      &:has(+ .slot, + .drop + .slot) {
         --next: 1.25rem;
       }
 
@@ -302,16 +310,51 @@
         border-radius: 50%;
         background: var(--plane);
         content: '';
-        transition: top var(--time-settle) var(--glide);
       }
 
       &:first-child:not(.slot)::after {
         border-color: var(--ink);
         background: var(--ink);
       }
+
+      &[data-dragged] > :global(*) {
+        opacity: 0.35;
+      }
     }
 
-    .line > .slot {
+    /* Where it would land: a new place on the line, in the space between. */
+    .line > .drop {
+      position: absolute;
+      inset-inline: 0;
+      z-index: 1;
+      height: 0;
+      pointer-events: none;
+      transition: top 160ms var(--glide);
+      animation: ui-enter 160ms linear;
+
+      &::before {
+        position: absolute;
+        inset: -1px 0.75rem auto 1.125rem;
+        height: 2px;
+        border-radius: 1px;
+        background: var(--ink);
+        content: '';
+      }
+
+      &::after {
+        position: absolute;
+        top: -5.5px;
+        left: calc(0.4375rem + 0.75px - 5.5px);
+        width: 11px;
+        height: 11px;
+        border: 2px solid var(--ink);
+        border-radius: 50%;
+        background: var(--plane);
+        content: '';
+      }
+    }
+
+    .line > .slot:not(.drop) {
       --mid: 1.25rem;
 
       &::before {

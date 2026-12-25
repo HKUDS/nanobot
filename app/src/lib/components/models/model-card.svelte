@@ -24,7 +24,7 @@
   import { attempt } from '#lib/utils/attempt.js'
   import { windowShare } from '#lib/utils/model-scale.js'
   import { effortName } from '#lib/utils/model.js'
-  import { linger, soft } from '#lib/utils/motion.js'
+  import { linger } from '#lib/utils/motion.js'
   import { tokens } from '#lib/utils/number.js'
 
   import EffortScale from './effort-scale.svelte'
@@ -117,11 +117,7 @@
       disabled={fixed}
       onclick={onToggle}
     >
-      <ProviderMark
-        name={source}
-        label={row?.label ?? source}
-        size={open ? 40 : 32}
-      />
+      <ProviderMark name={source} label={row?.label ?? source} size={32} />
       <span class="names">
         <span class="name">{name}</span>
         <span class="id">
@@ -129,28 +125,25 @@
           <span class="from">{row?.label ?? source}</span>
         </span>
       </span>
-      {#if !open}
-        <span class="glance" transition:soft={{ by: 0 }}>
-          {#if sees}<Image size={14} aria-hidden="true" />{/if}
-          {#if efforts.length > 0}
-            <EffortScale
-              small
-              values={efforts}
-              value={preset.reasoning_effort}
-            />
-          {/if}
-          <span class="size">
-            <span class="ui-fact">
-              {tokens(preset.context_window_tokens)}
-            </span>
-            <span
-              class="fill"
-              style:width="{windowShare(preset.context_window_tokens) *
-              100}%"
-            ></span>
+      <span class="glance">
+        {#if sees}<Image size={14} aria-hidden="true" />{/if}
+        {#if efforts.length > 0}
+          <EffortScale
+            small
+            values={efforts}
+            value={preset.reasoning_effort}
+          />
+        {/if}
+        <span class="size">
+          <span class="ui-fact">
+            {tokens(preset.context_window_tokens)}
           </span>
+          <span
+            class="fill"
+            style:width="{windowShare(preset.context_window_tokens) * 100}%"
+          ></span>
         </span>
-      {/if}
+      </span>
       {#if !fixed}
         <ChevronRight size={14} class="chevron" aria-hidden="true" />
       {/if}
@@ -298,10 +291,6 @@
       position: relative;
       border-radius: inherit;
 
-      &:global([data-over]) {
-        box-shadow: 0 -2px var(--ink);
-      }
-
       & > :global(.grip) {
         position: absolute;
         inset: 0 auto 0 -0.0625rem;
@@ -326,17 +315,6 @@
       padding: 0.5rem 0.75rem 0.5rem 1rem;
       text-align: start;
       cursor: default;
-
-      .card[data-open] & {
-        min-height: 4.5rem;
-      }
-
-      & > :global(.mark) {
-        transition:
-          width var(--time-settle) var(--glide),
-          height var(--time-settle) var(--glide),
-          font-size var(--time-settle) var(--glide);
-      }
 
       & > :global(.chevron) {
         color: var(--ink-3);
@@ -365,13 +343,6 @@
       font-size: var(--text-md);
       font-weight: 600;
       line-height: var(--line-sm);
-      transition: font-size var(--time-settle) var(--glide);
-
-      .card[data-open] & {
-        font-size: 1.25rem;
-        line-height: var(--line-lg);
-        letter-spacing: -0.018em;
-      }
     }
 
     .id {

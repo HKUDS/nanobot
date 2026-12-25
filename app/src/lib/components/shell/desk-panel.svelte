@@ -15,6 +15,7 @@
   import { glide, soft } from '#lib/utils/motion.js'
   import { isAt, places } from '#lib/utils/places.js'
 
+  import ActiveTopic from './active-topic.svelte'
   import HostMenu from './host-menu.svelte'
   import TopicRow from './topic-row.svelte'
 
@@ -31,6 +32,26 @@
   const topics = $derived(host().topics)
   const current = $derived(page.params.id)
   const recent = $derived(topics.recent.slice(0, RECENT))
+
+  /**
+   * Those that wait for the user, and those that go on without.
+   */
+  const now = $derived(
+    [
+      {
+        id: 'waiting',
+        list: topics.active.filter(
+          ({ state }) => state === 'stuck' || state === 'unread',
+        ),
+      },
+      {
+        id: 'working',
+        list: topics.active.filter(
+          ({ state }) => state === 'running' || state === 'queued',
+        ),
+      },
+    ].filter(({ list }) => list.length > 0),
+  )
 
   /**
    * One project at a time, so the others stay where they were.
@@ -87,9 +108,17 @@
   <ScrollArea class="list">
     <div class="groups" {@attach glide}>
       {#if topics.active.length > 0}
-        <section transition:soft>
+        <section class="now" transition:soft>
           <h2>{m.nav_now()}</h2>
-          {@render rows(topics.active, true, false)}
+          {#each now as { id, list } (id)}
+            <div class="part" role="list" {@attach glide}>
+              {#each list as topic (topic.key)}
+                <div transition:soft>
+                  <ActiveTopic {topic} current={current === topic.chatId} />
+                </div>
+              {/each}
+            </div>
+          {/each}
         </section>
       {/if}
       {#if topics.pinned.length > 0}
@@ -224,8 +253,32 @@
     .groups {
       display: flex;
       flex-direction: column;
-      gap: var(--space-3);
-      padding: 0.25rem 0.5rem 1rem 0;
+      padding: 0 0.5rem 0.75rem 0;
+
+      /* Each list is set apart from the one before. */
+      & > section:not(.now) + section {
+        padding: 0.5rem 0.5rem 0 0;
+        margin: 0.5rem -0.5rem 0 0;
+        border-block-start: 1px solid var(--line);
+      }
+    }
+
+    /* On a ground of its own, since it changes while the rest is still. */
+    .now {
+      padding: 0.25rem;
+      margin: 0 0 0.5rem 0.5rem;
+      border-radius: var(--radius-lg);
+      background: var(--well);
+
+      & > h2 {
+        padding-inline-start: 0.5rem;
+      }
+    }
+
+    .part + .part {
+      padding-block-start: 0.25rem;
+      margin-block-start: 0.25rem;
+      border-block-start: 1px solid var(--line);
     }
 
     h2 {
