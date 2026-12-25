@@ -536,6 +536,7 @@ describe("gallery-language", () => {
     vi.stubGlobal("fetch", fetch);
     render(<Gallery />);
     expect(await screen.findByRole("heading", { name: "Component gallery" })).toBeVisible();
+    expect(document.title).toBe("nanobot component gallery");
     const preview = within(await screen.findByRole("region", { name: "Component preview" }));
     const input = preview.getAllByRole("textbox")[0];
     await user.type(input, "Keep this draft 中文");
@@ -544,6 +545,7 @@ describe("gallery-language", () => {
     await chooseChinese();
 
     expect(await screen.findByRole("heading", { name: "组件图鉴" })).toBeVisible();
+    expect(document.title).toBe("nanobot 组件图鉴");
     expect(screen.getByRole("searchbox", { name: "搜索组件" })).toBeVisible();
     expect(screen.getByRole("button", { name: "刷新目录" })).toBeVisible();
     expect(input).toBeInTheDocument();
