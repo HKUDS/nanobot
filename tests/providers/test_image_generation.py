@@ -51,7 +51,8 @@ class FakeResponse:
         self.status_code = status_code
         self.text = str(payload)
         self.content = content
-        self.request = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+
+        self.request = httpx.Request("POST", "https://openrouter.ai/api/v1/images")
 
     def json(self) -> dict[str, Any]:
         return self._payload
@@ -63,15 +64,19 @@ class FakeResponse:
 
 
 class FakeClient:
-    def __init__(self, response: FakeResponse) -> None:
-        self.response = response
-        self.get_response = response
+    def __init__(
+        self,
+        response: FakeResponse | list[FakeResponse],
+        get_response: FakeResponse | None = None,
+    ) -> None:
+        self.responses = response if isinstance(response, list) else [response]
+        self.get_response = get_response if get_response is not None else self.responses[0]
         self.calls: list[dict[str, Any]] = []
         self.get_calls: list[dict[str, Any]] = []
 
     async def post(self, url: str, **kwargs: Any) -> FakeResponse:
         self.calls.append({"url": url, **kwargs})
-        return self.response
+        return self.responses[min(len(self.calls) - 1, len(self.responses) - 1)]
 
     async def get(self, url: str, **kwargs: Any) -> FakeResponse:
         self.get_calls.append({"url": url, **kwargs})
@@ -154,19 +159,26 @@ def codex_oauth(monkeypatch):
 async def test_openrouter_image_generation_contract(tmp_path: Path) -> None:
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
+    model = "openai/gpt-5.4-image-2"
     fake = FakeClient(
         FakeResponse(
             {
-                "choices": [
+                "data": [{"b64_json": RAW_B64, "media_type": "image/png"}]
+            }
+        ),
+        get_response=FakeResponse(
+            {
+                "data": [
                     {
-                        "message": {
-                            "content": "done",
-                            "images": [{"image_url": {"url": PNG_DATA_URL}}],
-                        }
+                        "id": model,
+                        "supported_parameters": {
+                            "aspect_ratio": {"values": ["1:1", "16:9"]},
+                            "resolution": {"values": ["1K", "2K", "4K"]},
+                        },
                     }
                 ]
             }
-        )
+        ),
     )
     client = OpenRouterImageGenerationClient(
         api_key="sk-or-test",
@@ -177,7 +189,7 @@ async def test_openrouter_image_generation_contract(tmp_path: Path) -> None:
 
     response = await client.generate(
         prompt="make this blue",
-        model="openai/gpt-5.4-image-2",
+        model=model,
         reference_images=[str(ref)],
         aspect_ratio="16:9",
         image_size="2K",
@@ -185,27 +197,269 @@ async def test_openrouter_image_generation_contract(tmp_path: Path) -> None:
 
     assert isinstance(response, GeneratedImageResponse)
     assert response.images == [PNG_DATA_URL]
-    assert response.content == "done"
+    assert response.content == ""
 
+    assert fake.get_calls[0]["url"] == "https://openrouter.ai/api/v1/images/models"
+    assert "Authorization" not in fake.get_calls[0]["headers"]
     call = fake.calls[0]
-    assert call["url"] == "https://openrouter.ai/api/v1/chat/completions"
+    assert call["url"] == "https://openrouter.ai/api/v1/images"
     assert call["headers"]["Authorization"] == "Bearer sk-or-test"
     assert call["headers"]["X-Test"] == "1"
     body = call["json"]
-    assert body["modalities"] == ["image", "text"]
-    assert body["image_config"] == {"aspect_ratio": "16:9", "image_size": "2K"}
-    assert body["messages"][0]["content"][0] == {"type": "text", "text": "make this blue"}
-    assert body["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+    assert body["model"] == model
+    assert body["prompt"] == "make this blue"
+    assert body["stream"] is False
+    assert body["aspect_ratio"] == "16:9"
+    assert body["resolution"] == "2K"
+    assert body["input_references"][0]["type"] == "image_url"
+    assert body["input_references"][0]["image_url"]["url"].startswith("data:image/png;base64,")
 
     no_img_client = OpenRouterImageGenerationClient(
         api_key="sk-or-test",
-        client=FakeClient(FakeResponse({"choices": [{"message": {"content": "text only"}}]})),  # type: ignore[arg-type]
+        client=FakeClient(  # type: ignore[arg-type]
+            FakeResponse({"data": []}),
+            get_response=FakeResponse({"data": [{"id": "model", "supported_parameters": {}}]}),
+        ),
     )
     with pytest.raises(ImageGenerationError, match="returned no images"):
         await no_img_client.generate(prompt="draw", model="model")
 
     with pytest.raises(ImageGenerationError, match="API key"):
         await OpenRouterImageGenerationClient(api_key=None).generate(prompt="draw", model="model")
+
+
+@pytest.mark.asyncio
+async def test_openrouter_extra_body_controls_native_image_configuration() -> None:
+    model = "openai/gpt-5.4-image-2"
+    fake = FakeClient(
+        FakeResponse({"data": [{"b64_json": RAW_B64}]}),
+        get_response=FakeResponse(
+            {
+                "data": [
+                    {
+                        "id": model,
+                        "supported_parameters": {
+                            "aspect_ratio": {"values": ["1:1", "16:9"]},
+                            "resolution": {"values": ["1K", "4K"]},
+                        },
+                    }
+                ]
+            }
+        ),
+    )
+    client = OpenRouterImageGenerationClient(
+        api_key="sk-or-test",
+        extra_body={
+            "resolution": "4K",
+            "aspect_ratio": "16:9",
+            "quality": "high",
+            "n": 2,
+        },
+        client=fake,  # type: ignore[arg-type]
+    )
+
+    await client.generate(
+        prompt="draw",
+        model=model,
+        aspect_ratio="1:1",
+        image_size="1K",
+    )
+
+    body = fake.calls[0]["json"]
+    assert body["resolution"] == "4K"
+    assert body["aspect_ratio"] == "16:9"
+    assert body["quality"] == "high"
+    assert body["n"] == 2
+    assert "size" not in body
+
+
+@pytest.mark.asyncio
+async def test_openrouter_uses_native_images_endpoint() -> None:
+    model = "openai/gpt-5.4-image-2"
+    fake = FakeClient(
+        FakeResponse({"data": [{"b64_json": RAW_B64}]}),
+        get_response=FakeResponse(
+            {
+                "data": [
+                    {
+                        "id": model,
+                        "supported_parameters": {},
+                    }
+                ]
+            }
+        ),
+    )
+    client = OpenRouterImageGenerationClient(
+        api_key="sk-or-test",
+        client=fake,  # type: ignore[arg-type]
+    )
+
+    response = await client.generate(
+        prompt="draw",
+        model=model,
+        aspect_ratio="1:1",
+        image_size="1K",
+    )
+
+    assert response.images == [PNG_DATA_URL]
+    assert response.content == ""
+    assert len(fake.calls) == 1
+    assert fake.calls[0]["url"] == "https://openrouter.ai/api/v1/images"
+    assert "/chat/completions" not in fake.calls[0]["url"]
+
+
+@pytest.mark.asyncio
+async def test_openrouter_capability_lookup_failure_allows_request() -> None:
+    model = "openai/gpt-5.4-image-2"
+    fake = FakeClient(
+        FakeResponse({"data": [{"b64_json": RAW_B64, "media_type": "image/png"}]}),
+        get_response=FakeResponse({"error": "lookup failed"}, status_code=500),
+    )
+    client = OpenRouterImageGenerationClient(api_key="sk-or-test", client=fake)  # type: ignore[arg-type]
+
+    response = await client.generate(
+        prompt="draw",
+        model=model,
+        aspect_ratio="16:9",
+        image_size="2K",
+    )
+
+    assert response.images == [PNG_DATA_URL]
+    assert fake.get_calls[0]["url"] == "https://openrouter.ai/api/v1/images/models"
+    body = fake.calls[0]["json"]
+    assert body["model"] == model
+    assert "aspect_ratio" not in body
+    assert "resolution" not in body
+
+
+@pytest.mark.asyncio
+async def test_openrouter_missing_or_malformed_supported_parameters_omits_optional_fields() -> None:
+    model = "openai/gpt-5.4-image-2"
+    fake = FakeClient(
+        FakeResponse({"data": [{"b64_json": RAW_B64, "media_type": "image/png"}]}),
+        get_response=FakeResponse({"data": [{"id": model}]}),
+    )
+    client = OpenRouterImageGenerationClient(api_key="sk-or-test", client=fake)  # type: ignore[arg-type]
+
+    await client.generate(
+        prompt="draw",
+        model=model,
+        aspect_ratio="16:9",
+        image_size="2K",
+    )
+
+    body = fake.calls[0]["json"]
+    assert "aspect_ratio" not in body
+    assert "resolution" not in body
+
+    fake = FakeClient(
+        FakeResponse({"data": [{"b64_json": RAW_B64, "media_type": "image/png"}]}),
+        get_response=FakeResponse(
+            {
+                "data": [
+                    {
+                        "id": model,
+                        "supported_parameters": {
+                            "aspect_ratio": {"values": "not-a-list"},
+                            "resolution": {"values": {"bad": "shape"}},
+                        },
+                    }
+                ]
+            }
+        ),
+    )
+    client = OpenRouterImageGenerationClient(api_key="sk-or-test", client=fake)  # type: ignore[arg-type]
+
+    await client.generate(
+        prompt="draw",
+        model=model,
+        aspect_ratio="16:9",
+        image_size="2K",
+    )
+
+    body = fake.calls[0]["json"]
+    assert "aspect_ratio" not in body
+    assert "resolution" not in body
+
+
+@pytest.mark.asyncio
+async def test_openrouter_unsupported_optional_fields_are_dropped() -> None:
+    model = "openai/gpt-5.4-image-2"
+    fake = FakeClient(
+        FakeResponse({"data": [{"b64_json": RAW_B64, "media_type": "image/png"}]}),
+        get_response=FakeResponse(
+            {
+                "data": [
+                    {
+                        "id": model,
+                        "supported_parameters": {
+                            "aspect_ratio": {"values": ["1:1"]},
+                            "resolution": {"values": ["1K"]},
+                        },
+                    }
+                ]
+            }
+        ),
+    )
+    client = OpenRouterImageGenerationClient(api_key="sk-or-test", client=fake)  # type: ignore[arg-type]
+
+    await client.generate(
+        prompt="draw",
+        model=model,
+        aspect_ratio="16:9",
+        image_size="2K",
+    )
+
+    body = fake.calls[0]["json"]
+    assert "aspect_ratio" not in body
+    assert "resolution" not in body
+
+
+@pytest.mark.asyncio
+async def test_openrouter_headers_and_jpeg_response_are_native() -> None:
+    raw_b64 = base64.b64encode(JPEG_BYTES).decode("ascii")
+    model = "openai/gpt-5.4-image-2"
+    fake = FakeClient(
+        FakeResponse({"data": [{"b64_json": raw_b64, "media_type": "image/jpeg"}]}),
+        get_response=FakeResponse(
+            {
+                "data": [
+                    {
+                        "id": model,
+                        "supported_parameters": {
+                            "aspect_ratio": {"values": ["16:9"]},
+                            "resolution": {"values": ["2K"]},
+                        },
+                    }
+                ]
+            }
+        ),
+    )
+    client = OpenRouterImageGenerationClient(
+        api_key="sk-or-test",
+        extra_headers={
+            "X-Test": "1",
+            "HTTP-Referer": "https://example.com",
+            "X-OpenRouter-Title": "custom-title",
+        },
+        client=fake,  # type: ignore[arg-type]
+    )
+
+    response = await client.generate(
+        prompt="draw",
+        model=model,
+        aspect_ratio="16:9",
+        image_size="2K",
+    )
+
+    assert response.images == [f"data:image/jpeg;base64,{raw_b64}"]
+    headers = fake.calls[0]["headers"]
+    assert headers["Authorization"] == "Bearer sk-or-test"
+    assert headers["Content-Type"] == "application/json"
+    assert headers["HTTP-Referer"] == "https://example.com"
+    assert headers["X-OpenRouter-Title"] == "custom-title"
+    assert headers["X-OpenRouter-Categories"] == "cli-agent,personal-agent"
+    assert headers["X-Test"] == "1"
 
 
 @pytest.mark.asyncio
