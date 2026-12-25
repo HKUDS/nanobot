@@ -1130,7 +1130,8 @@ async def connect_mcp_servers(
 
             enabled_tools = set(cfg.enabled_tools)
             allow_all_tools = "*" in enabled_tools
-            registered_count = 0
+            # The SDK can cancel discovery after tools/list, so publish only once it completes.
+            pending: list[tuple[str, Tool]] = []
             matched_enabled_tools: set[str] = set()
             available_raw_names = [tool_def.name for tool_def in tool_defs]
             available_wrapped_names = [_sanitize_mcp_tool_name(f"mcp_{name}_{tool_def.name}") for tool_def in tool_defs]
@@ -1151,9 +1152,7 @@ async def connect_mcp_servers(
                     logger.warning("MCP: skipping '{}' from '{}'; reserved gateway namespace", wrapped_name, name)
                     continue
                 wrapper = MCPToolWrapper(session, name, tool_def, tool_timeout=cfg.tool_timeout, server_info=server_info)
-                registry.register(wrapper)
-                logger.debug("MCP: registered tool '{}' from server '{}'", wrapper.name, name)
-                registered_count += 1
+                pending.append(("tool", wrapper))
                 if enabled_tools:
                     if tool_def.name in enabled_tools:
                         matched_enabled_tools.add(tool_def.name)
@@ -1191,13 +1190,7 @@ async def connect_mcp_servers(
                         wrapper = MCPResourceWrapper(
                             session, name, resource, resource_timeout=cfg.tool_timeout
                         )
-                        registry.register(wrapper)
-                        registered_count += 1
-                        logger.debug(
-                            "MCP: registered resource '{}' from server '{}'",
-                            wrapper.name,
-                            name,
-                        )
+                        pending.append(("resource", wrapper))
                 except Exception as e:
                     logger.debug(
                         "MCP server '{}': resources not supported or failed: {}", name, type(e).__name__
@@ -1220,13 +1213,7 @@ async def connect_mcp_servers(
                         wrapper = MCPPromptWrapper(
                             session, name, prompt, prompt_timeout=cfg.tool_timeout
                         )
-                        registry.register(wrapper)
-                        registered_count += 1
-                        logger.debug(
-                            "MCP: registered prompt '{}' from server '{}'",
-                            wrapper.name,
-                            name,
-                        )
+                        pending.append(("prompt", wrapper))
                 except Exception as e:
                     logger.debug(
                         "MCP server '{}': prompts not supported or failed: {}", name, type(e).__name__
@@ -1238,13 +1225,17 @@ async def connect_mcp_servers(
                     name,
                 )
 
-            logger.info(
-                "MCP server '{}': connected, {} capabilities registered", name, registered_count
-            )
-            return server_icons(
+            icons = server_icons(
                 getattr(handshake, "icons", None),
                 remote_url=None if transport_type == "stdio" else cfg.url,
             )
+            for kind, capability in pending:
+                registry.register(capability)
+                logger.debug("MCP: registered {} '{}' from server '{}'", kind, capability.name, name)
+            logger.info(
+                "MCP server '{}': connected, {} capabilities registered", name, len(pending)
+            )
+            return icons
 
         except Exception as e:
             hint = ""
