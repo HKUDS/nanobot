@@ -43,7 +43,7 @@ export interface ChannelSetupContractField {
   inheritable?: boolean
 }
 
-export interface ChannelSetupContract {
+interface ChannelSetupContract {
   fields: ChannelSetupContractField[]
   requirements?: ChannelSetupContractRequirement[]
   official_url?: string
@@ -68,7 +68,7 @@ export interface NanobotChannelInstanceInfo {
   configured_fields: string[]
 }
 
-export type ChannelRuntimeStatus =
+type ChannelRuntimeStatus =
   | 'running'
   | 'starting'
   | 'failed'
@@ -201,7 +201,7 @@ export interface ChannelAccounts {
   redirect_uri?: string
 }
 
-export interface ChannelMember {
+interface ChannelMember {
   id: string
   name: string
   teams: string[]

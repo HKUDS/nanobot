@@ -48,9 +48,9 @@ import {
   turnIdOf,
 } from './observation.js'
 
-export type CommandReply = EventOf<'message'> | undefined
+type CommandReply = EventOf<'message'> | undefined
 
-export interface SendOptions {
+interface SendOptions {
   media?: readonly OutboundMedia[]
   cliApps?: readonly OutboundCliAppMention[]
   mcpPresets?: readonly OutboundMcpPresetMention[]
@@ -71,7 +71,7 @@ export interface SendOptions {
 /**
  * Something the user sent and the gateway did not take.
  */
-export interface Rejection {
+interface Rejection {
   chatId?: string
   turnId?: string
   detail: string
@@ -310,7 +310,6 @@ export class Gateway {
   }
 
   discardTemporary(chatId: string) {
-    if (!this.#temporary.has(chatId)) return
     this.#write({ type: 'discard_temporary_chat', chat_id: chatId })
     this.forget(chatId)
   }

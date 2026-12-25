@@ -8,7 +8,7 @@ export type IconComponent = Component<{
 /**
  * Spread onto the element that opens an overlay.
  */
-export type TriggerProps = Record<string, unknown>
+type TriggerProps = Record<string, unknown>
 export type TriggerSnippet = Snippet<[TriggerProps]>
 
 export interface OptionItem {

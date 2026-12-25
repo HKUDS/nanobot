@@ -4,7 +4,10 @@
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import type { ProviderModel } from '#lib/types/models.js'
+  import { matchingModels } from '#lib/utils/model.js'
   import { tokens } from '#lib/utils/number.js'
+
+  import ListNote from './list-note.svelte'
 
   interface Props {
     provider: string
@@ -15,24 +18,23 @@
 
   let { provider, value, onWrite, onChoose }: Props = $props()
 
-  const MOST = 60
   const host = getHost()
 
-  const listing = $derived(
-    fetchProviderModels(host().gateway.http, provider),
-  )
+  let tries = $state(0)
+  const listing = $derived.by(() => {
+    void tries
+    return fetchProviderModels(host().gateway.http, provider)
+  })
 
+  /**
+   * Around one that is chosen, the others can still be seen.
+   */
   function matching(models: readonly ProviderModel[]) {
-    const words = value.toLowerCase().split(/\s+/)
     const exact = models.some(({ id }) => id === value)
-    if (exact) return models.slice(0, MOST)
-    return models
-      .filter(({ id, label }) => {
-        const text = `${id} ${label ?? ''}`.toLowerCase()
-        return words.every((word) => text.includes(word))
-      })
-      .slice(0, MOST)
+    return matchingModels(models, exact ? '' : value)
   }
+
+  const again = () => (tries += 1)
 </script>
 
 <!-- Type a model's name, or take one from its provider's own list. -->
@@ -45,7 +47,8 @@
   />
   {#await listing}
     <div class="models" aria-busy="true"></div>
-  {:then { models, message }}
+  {:then found}
+    {const { models } = $derived(found)}
     {#if models.length > 0}
       <div class="models">
         {#each matching(models) as model (model.id)}
@@ -61,11 +64,10 @@
           </button>
         {/each}
       </div>
-    {:else}
-      <p>{message ?? m.model_no_catalog()}</p>
     {/if}
+    <ListNote listing={found} onAgain={again} />
   {:catch}
-    <p>{m.model_no_catalog()}</p>
+    <ListNote onAgain={again} />
   {/await}
 </div>
 
@@ -120,11 +122,6 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-    }
-
-    p {
-      font-size: var(--text-sm);
-      color: var(--ink-3);
     }
   }
 </style>

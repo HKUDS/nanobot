@@ -14,9 +14,11 @@
   import type { ProviderModel } from '#lib/types/models.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { windowShare } from '#lib/utils/model-scale.js'
+  import { matchingModels } from '#lib/utils/model.js'
   import { soft } from '#lib/utils/motion.js'
   import { tokens } from '#lib/utils/number.js'
 
+  import ListNote from './list-note.svelte'
   import ProviderMark from './provider-mark.svelte'
 
   interface Props {
@@ -35,7 +37,6 @@
 
   let { open, from, onClose, onAdded, onConnect }: Props = $props()
 
-  const MOST = 80
   const host = getHost()
 
   const settings = $derived(host().settings)
@@ -62,22 +63,14 @@
   })
   let adding = $state(false)
 
-  const listing = $derived(
-    open && source
-      ? fetchProviderModels(host().gateway.http, source)
-      : undefined,
-  )
+  let tries = $state(0)
+  const again = () => (tries += 1)
+  const listing = $derived.by(() => {
+    void tries
+    if (!open || !source) return
+    return fetchProviderModels(host().gateway.http, source)
+  })
   const typed = $derived(query.trim())
-
-  function matching(models: readonly ProviderModel[]) {
-    const words = typed.toLowerCase().split(/\s+/)
-    return models
-      .filter(({ id, label }) => {
-        const text = `${id} ${label ?? ''}`.toLowerCase()
-        return words.every((word) => text.includes(word))
-      })
-      .slice(0, MOST)
-  }
 
   /**
    * Two models cannot go by the same name.
@@ -207,22 +200,25 @@
             <div class="wait" style:--nth={index}></div>
           {/each}
         {:then found}
-          {const models = $derived(matching(found?.models ?? []))}
+          {const models = $derived(
+            matchingModels(found?.models ?? [], typed),
+          )}
           <div in:soft>
             {#if typed && !models.some(({ id }) => id === typed)}
               {@render own(typed)}
             {/if}
             {#each models as model (model.id)}
               {@render row(model)}
-            {:else}
-              {#if !typed}
-                <p>{found?.message ?? m.model_no_catalog()}</p>
-              {/if}
             {/each}
+            {#if found}
+              <div class="note">
+                <ListNote listing={found} onAgain={again} />
+              </div>
+            {/if}
           </div>
         {:catch}
           {#if typed}{@render own(typed)}{/if}
-          <p>{m.model_no_catalog()}</p>
+          <div class="note"><ListNote onAgain={again} /></div>
         {/await}
       </div>
     </div>
@@ -304,10 +300,8 @@
       overscroll-behavior: contain;
       margin-inline: -0.25rem;
 
-      & p {
+      & .note {
         padding: 0.75rem 0.5rem;
-        font-size: var(--text-sm);
-        color: var(--ink-3);
       }
     }
 

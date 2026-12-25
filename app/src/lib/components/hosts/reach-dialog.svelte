@@ -38,7 +38,7 @@
   {#if stage.type === 'busy'}
     <p class="quiet" role="status">{m.host_looking()}</p>
   {:else if stage.type === 'verify'}
-    <p>{m.host_verify_text().split('\n\n').at(-1)}</p>
+    <p>{m.host_verify_text()}</p>
     <p class="fingerprint">{stage.key.fingerprint}</p>
   {:else if stage.type === 'choose'}
     {#each

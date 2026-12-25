@@ -11,7 +11,7 @@ export interface BoundTopic {
   jobs: readonly SessionAutomationJob[]
 }
 
-export type TopicQuestion =
+type TopicQuestion =
   | { type: 'rename'; topic: Topic }
   | { type: 'tags'; topics: readonly Topic[] }
   | { type: 'project'; project: Project }

@@ -42,7 +42,7 @@ const KINDS: Record<string, FileKind> = { image: 'image', video: 'video' }
  */
 const SHRUNK_SIDE = 2048
 
-export function kindOf(mime: string): FileKind {
+function kindOf(mime: string): FileKind {
   return KINDS[mime.split('/')[0] ?? ''] ?? 'file'
 }
 

@@ -14,7 +14,7 @@
     MarketplaceSkillSummary,
     SkillSummary,
   } from '#lib/types/skills.js'
-  import { matches } from '#lib/utils/tool-state.js'
+  import { hasWords } from '#lib/utils/words.js'
 
   const PAUSE = 300
   const MARKETS: Record<MarketplaceSkillSummary['provider'], string> = {
@@ -76,7 +76,7 @@
 
   const found = $derived(
     skills.filter((skill) =>
-      matches(search.text, skill.name, skill.description),
+      hasWords(search.text, [skill.name, skill.description]),
     ),
   )
   const groups = $derived([

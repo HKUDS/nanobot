@@ -5,7 +5,7 @@ const RETURNED = /^#\/remote\?pairing=(nbpc1\.[\w-]+)$/
 
 const LOCAL = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
-export interface PairReturn {
+interface PairReturn {
   id: string
   code: string
 }

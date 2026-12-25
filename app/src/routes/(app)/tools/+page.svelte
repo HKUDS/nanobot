@@ -9,7 +9,8 @@
   import type { DirectoryItem } from '#lib/types/directory.js'
   import type { McpPresetInfo } from '#lib/types/mcp.js'
   import { bySubject } from '#lib/utils/tool-groups.js'
-  import { isPlugin, matches, serverState } from '#lib/utils/tool-state.js'
+  import { isPlugin, serverState } from '#lib/utils/tool-state.js'
+  import { hasWords } from '#lib/utils/words.js'
 
   const host = getHost()
   const search = getToolSearch()
@@ -50,12 +51,11 @@
 
   const found = $derived(
     servers.filter((server) =>
-      matches(
-        search.text,
+      hasWords(search.text, [
         server.display_name,
         server.description,
         server.category,
-      ),
+      ]),
     ),
   )
   const groups = $derived([

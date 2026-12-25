@@ -42,17 +42,3 @@ export function appState(app: CliAppInfo): string | undefined {
   }
   return app.install_supported ? undefined : m.tools_state_cannot()
 }
-
-/**
- * Whether all the words are somewhere in these texts.
- */
-export function matches(
-  search: string,
-  ...texts: readonly (string | undefined)[]
-): boolean {
-  const text = texts.join(' ').toLowerCase()
-  return search
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => text.includes(word))
-}

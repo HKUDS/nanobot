@@ -1,14 +1,10 @@
 <script lang="ts">
-  import ExternalLink from '@lucide/svelte/icons/external-link'
-
   import {
     cancelServerSignIn,
     fetchServerSignIn,
     finishServerSignIn,
   } from '#lib/api/tools.js'
-  import Button from '#lib/components/ui/button.svelte'
-  import Dialog from '#lib/components/ui/dialog.svelte'
-  import Input from '#lib/components/ui/input.svelte'
+  import SignInSteps from '#lib/components/settings/sign-in-steps.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import type { McpOAuthFlowPayload } from '#lib/types/mcp.js'
@@ -27,7 +23,6 @@
   const host = getHost()
 
   let news = $derived(flow)
-  let answer = $state('')
   let problem = $state<string>()
   const over = $derived(OVER.includes(news?.status ?? ''))
 
@@ -50,8 +45,13 @@
     close()
   }
 
+  function answer(url: string) {
+    if (!flow) return
+    problem = undefined
+    void take(finishServerSignIn(host().gateway, flow.flow_id, url))
+  }
+
   function close() {
-    answer = ''
     problem = undefined
     onClose()
   }
@@ -76,69 +76,12 @@
   })
 </script>
 
-<Dialog
+<SignInSteps
   open={flow !== undefined}
-  title={m.provider_sign_title({ name })}
-  onOpenChange={(open) => {
-    if (!open) leave()
-  }}
->
-  <div class="steps">
-    {#if news?.authorization_url}
-      <Button
-        variant="primary"
-        onclick={() =>
-          window.open(news?.authorization_url, '_blank', 'noopener')
-        }
-      >
-        {m.provider_sign_open()}
-        <ExternalLink size={14} aria-hidden="true" />
-      </Button>
-    {/if}
-    {#if news?.completion_input === 'callback_url'}
-      <p>{m.provider_sign_paste_url()}</p>
-      <Input bind:value={answer} aria-label={m.provider_sign_paste_url()} />
-    {/if}
-    <p class="state" role="status" data-problem={problem ? '' : undefined}>
-      {problem ?? m.provider_sign_waiting()}
-    </p>
-  </div>
-
-  {#snippet footer()}
-    <Button variant="ghost" onclick={leave}>{m.ui_cancel()}</Button>
-    {#if news?.completion_input === 'callback_url'}
-      <Button
-        variant="primary"
-        disabled={!answer.trim()}
-        onclick={() => {
-          if (!flow) return
-          problem = undefined
-          void take(
-            finishServerSignIn(host().gateway, flow.flow_id, answer.trim()),
-          )
-        }}
-      >
-        {m.provider_sign_done()}
-      </Button>
-    {/if}
-  {/snippet}
-</Dialog>
-
-<style>
-  @layer components {
-    .steps {
-      display: grid;
-      gap: 0.75rem;
-      justify-items: start;
-    }
-
-    .state {
-      font-size: var(--text-sm);
-      color: var(--ink-3);
-
-      &[data-problem] {
-        color: var(--danger);
-      }
-    }
-  }
-</style>
+  {name}
+  page={news?.authorization_url}
+  asks={news?.completion_input && 'url'}
+  {problem}
+  onAnswer={answer}
+  onLeave={leave}
+/>

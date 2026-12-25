@@ -7,7 +7,8 @@
   import type { CliAppInfo } from '#lib/types/apps.js'
   import type { DirectoryItem } from '#lib/types/directory.js'
   import { bySubject } from '#lib/utils/tool-groups.js'
-  import { appState, matches } from '#lib/utils/tool-state.js'
+  import { appState } from '#lib/utils/tool-state.js'
+  import { hasWords } from '#lib/utils/words.js'
 
   const host = getHost()
   const search = getToolSearch()
@@ -26,7 +27,11 @@
 
   const found = $derived(
     apps.filter((app) =>
-      matches(search.text, app.display_name, app.description, app.category),
+      hasWords(search.text, [
+        app.display_name,
+        app.description,
+        app.category,
+      ]),
     ),
   )
   const groups = $derived([

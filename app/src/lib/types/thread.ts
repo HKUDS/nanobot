@@ -45,7 +45,7 @@ export interface ToolStep {
 /**
  * A line of progress in the agent's own words.
  */
-export interface Remark {
+interface Remark {
   type: 'remark'
   id: string
   text: string
@@ -57,7 +57,7 @@ export interface Remark {
 /**
  * Steps the gateway left out of the page because they are large.
  */
-export interface Withheld {
+interface Withheld {
   type: 'withheld'
   id: string
   ref: string

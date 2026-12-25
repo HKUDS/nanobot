@@ -1,5 +1,8 @@
 import { m } from '#lib/paraglide/messages.js'
+import type { ProviderModel } from '#lib/types/models.js'
 import type { SettingsPayload } from '#lib/types/settings.js'
+
+import { hasWords } from './words.js'
 
 const EFFORTS: Record<string, () => string> = {
   auto: m.effort_auto,
@@ -69,4 +72,19 @@ export function readsImages(
     model?.supports_images !== false ||
     settings.image_fallback_configured !== false
   )
+}
+
+const MOST = 80
+
+/**
+ * The models that have every word typed. A provider can have hundreds, so
+ * no more than can be looked through.
+ */
+export function matchingModels(
+  models: readonly ProviderModel[],
+  typed: string,
+): ProviderModel[] {
+  return models
+    .filter(({ id, label }) => hasWords(typed, [id, label]))
+    .slice(0, MOST)
 }

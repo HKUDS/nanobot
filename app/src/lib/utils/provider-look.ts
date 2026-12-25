@@ -74,7 +74,7 @@ const SAME: Record<string, string> = {
   xai_grok: 'xai',
 }
 
-export interface ProviderLook {
+interface ProviderLook {
   color: string
   letters: string
   /**

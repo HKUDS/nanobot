@@ -15,7 +15,7 @@ function sayWaiting(waiting: Waiting, now: number): string {
   return `${retryReason(reason)} · ${plan}`
 }
 
-export function sayStep(step: Step): string {
+function sayStep(step: Step): string {
   const { verb, subject } = describe(step)
   return subject ? `${verb} ${subject}` : verb
 }

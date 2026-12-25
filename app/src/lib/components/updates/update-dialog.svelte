@@ -6,9 +6,15 @@
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import type { UpdateState } from '#lib/state/updates.svelte.js'
+  import { soft } from '#lib/utils/motion.js'
 
   const GUIDE =
     'https://github.com/HKUDS/nanobot/blob/main/docs/updating.md#installation-owners'
+
+  /**
+   * Nothing takes this long unless something is in the way.
+   */
+  const LONG = 60_000
 
   const host = getHost()
   const updates = $derived(host().updates)
@@ -120,6 +126,11 @@
     {#if busy}<NanobotMark activity="working" size={24} />{/if}
     {#if text}<p>{text}</p>{/if}
   </div>
+  {#if stage === 'reconnecting'}
+    {#await new Promise((done) => setTimeout(done, LONG)) then}
+      <p class="quiet" in:soft>{m.update_delayed()}</p>
+    {/await}
+  {/if}
   {#if stage === 'confirm' && shared > 1}
     <p class="quiet">{m.update_shared({ count: shared })}</p>
   {/if}

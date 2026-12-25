@@ -47,13 +47,10 @@ export interface SessionAutomationJob {
   }
 }
 
-export interface SessionAutomationsPayload {
-  jobs: SessionAutomationJob[]
-}
 export interface AutomationsPayload {
   jobs: SessionAutomationJob[]
 }
-export interface AutomationChat {
+interface AutomationChat {
   id: string
   title: string
   channel: string

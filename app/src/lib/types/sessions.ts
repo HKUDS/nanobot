@@ -1,10 +1,4 @@
-import type { SubagentTaskSnapshot } from '../../../../packages/client-core/subagent-tasks'
 import type { SessionAutomationJob } from './automations.js'
-
-export interface SessionDeleteItem {
-  key: string
-  label: string
-}
 
 export interface SessionDeleteResult {
   deleted: boolean
@@ -29,15 +23,4 @@ export interface ActiveDialogueIntent {
   queued?: boolean
   unread?: boolean
   pinned?: boolean
-}
-
-export interface SubagentTasksPayload {
-  tasks: SubagentTaskSnapshot[]
-}
-
-export interface PromotedSubagentChat {
-  chat_id: string
-  session_key: string
-  parent_session_key: string
-  task: SubagentTaskSnapshot
 }

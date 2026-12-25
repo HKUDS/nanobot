@@ -5,7 +5,7 @@ import { isString } from './guard.js'
 import { fileName } from './path.js'
 import { sayClock } from './wait.js'
 
-export type ToolKind =
+type ToolKind =
   | 'ask'
   | 'change'
   | 'delegate'
@@ -124,7 +124,7 @@ function targetOf({ name, args }: ToolStep): string | undefined {
   return key ? String(args[key]) : undefined
 }
 
-export interface Saying {
+interface Saying {
   verb: string
   subject?: string
 }

@@ -123,7 +123,11 @@
   {#if check?.can_change_channel}
     <SwitchField
       label={m.update_channel_receive_preview()}
-      hint={m.update_channel_hint()}
+      hint={
+        release?.channel === 'preview'
+          ? m.update_channel_preview_warning()
+          : m.update_channel_hint()
+      }
       value={release?.channel === 'preview'}
       onSave={setPreview}
     />

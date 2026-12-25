@@ -11,7 +11,6 @@ const KEY = 'nanobot-webui.settings-preferences'
 export type StepsView = 'auto' | 'expanded'
 export type EditsView = 'summary' | 'diff'
 export type Pace = 'letter' | 'word' | 'phrase'
-export type Density = 'comfortable' | 'compact'
 
 const DEFAULTS = {
   theme: 'system' as ThemePreference,
@@ -38,7 +37,7 @@ const DEFAULTS = {
   groundMoves: true,
 }
 
-export type PreferenceName = keyof typeof DEFAULTS
+type PreferenceName = keyof typeof DEFAULTS
 
 /**
  * What belongs to this browser and not to the gateway: how things look and

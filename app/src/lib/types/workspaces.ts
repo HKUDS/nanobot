@@ -59,7 +59,7 @@ export interface WorkbenchTabState {
   splitRatios: number[]
 }
 
-export interface WorkbenchState {
+interface WorkbenchState {
   version: 1
   tabs: Record<string, WorkbenchTabState>
 }

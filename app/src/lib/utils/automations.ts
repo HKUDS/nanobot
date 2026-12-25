@@ -5,7 +5,7 @@ import { startOfDay } from './time.js'
 
 const DAY = 86_400_000
 
-export interface AutomationGroup {
+interface AutomationGroup {
   id: string
   title: string
   jobs: SessionAutomationJob[]

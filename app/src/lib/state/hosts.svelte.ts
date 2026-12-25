@@ -16,7 +16,7 @@ import { Shelf } from './shelf.svelte.js'
 /**
  * How far reaching another computer has come.
  */
-export type Stage =
+type Stage =
   | { type: 'busy' }
   | { type: 'verify'; key: HostFingerprint }
   | { type: 'choose'; found: HostInspection }

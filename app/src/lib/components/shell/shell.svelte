@@ -40,10 +40,19 @@
     return passage(navigation)
   })
 
+  let within: string | undefined
+
+  /**
+   * A private topic lasts until another one, or a new one, takes its place.
+   * One can still come back to it from the settings.
+   */
   afterNavigate(() => {
-    if (page.route.id === '/(app)' || page.route.id === '/(app)/t/[id]') {
-      desk.last = `${page.url.pathname}${page.url.search}`
+    if (page.route.id !== '/(app)' && page.route.id !== '/(app)/t/[id]') {
+      return
     }
+    desk.last = `${page.url.pathname}${page.url.search}`
+    if (within && within !== page.params.id) host().leave(within)
+    within = page.params.id
   })
 
   function visit(href: string) {

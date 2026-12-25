@@ -17,7 +17,7 @@ export interface VersionCheck {
   } | null
 }
 
-export interface UpdatePlan {
+interface UpdatePlan {
   id: string
   host: string
   running_version: string

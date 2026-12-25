@@ -20,7 +20,7 @@ function canGlide(way: number): boolean {
   return way <= FAR && !prefersReducedMotion.current
 }
 
-export interface EndFollower {
+interface EndFollower {
   attach: Attachment<HTMLElement>
   toEnd: (jump?: boolean) => void
   /**

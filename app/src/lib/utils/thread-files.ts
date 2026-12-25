@@ -5,7 +5,7 @@ import type { Step } from '#lib/types/thread.js'
 import { isString } from './guard.js'
 import { toolKind } from './tools.js'
 
-export interface ChangedFile {
+interface ChangedFile {
   path: string
   edits: readonly UIFileEdit[]
   added: number

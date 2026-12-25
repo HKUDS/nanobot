@@ -8,11 +8,11 @@ import {
 import { taskTitle } from './subtasks.js'
 import { toolKind } from './tools.js'
 
-export type Tone = 'quiet' | 'change' | 'crew' | 'failed'
+type Tone = 'quiet' | 'change' | 'crew' | 'failed'
 /**
  * A thought, something done, and something changed.
  */
-export type Shape = 'ring' | 'dot' | 'diamond'
+type Shape = 'ring' | 'dot' | 'diamond'
 
 /**
  * One step, on the line of the agent or right beside it.

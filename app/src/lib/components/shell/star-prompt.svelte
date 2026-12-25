@@ -6,6 +6,7 @@
   import { toastStore } from '#lib/state/toast.svelte.js'
 
   const REPOSITORY = 'https://github.com/HKUDS/nanobot'
+  const ID = 'star'
   const host = getHost()
 
   function act(action: 'claim' | 'dismiss') {
@@ -15,17 +16,29 @@
     )
   }
 
+  /**
+   * It is not to be asked again.
+   */
+  function settle() {
+    toastStore.dismiss(ID)
+    void act('dismiss').catch(() => undefined)
+  }
+
   function ask() {
     toastStore.push({
-      id: 'star',
+      id: ID,
       title: m.star_title(),
       description: m.star_invitation(),
       persistent: true,
+      refusal: {
+        label: m.star_never(),
+        onClick: settle,
+      },
       action: {
         label: m.star_action(),
         onClick: () => {
           window.open(REPOSITORY, '_blank', 'noopener')
-          void act('dismiss').catch(() => undefined)
+          settle()
         },
       },
     })

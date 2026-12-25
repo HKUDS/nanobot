@@ -12,7 +12,7 @@ const FORMATS = [
   'audio/ogg;codecs=opus',
 ]
 
-export type RecorderProblem =
+type RecorderProblem =
   | 'blocked'
   | 'missing'
   | 'insecure'

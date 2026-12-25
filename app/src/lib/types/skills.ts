@@ -28,7 +28,7 @@ export interface SkillDetail extends SkillSummary {
   raw_markdown: string
 }
 
-export interface SkillsPayload {
+interface SkillsPayload {
   skills: SkillSummary[]
 }
 
@@ -59,7 +59,7 @@ export interface MarketplaceSkillSummary {
   rank?: number
 }
 
-export type MarketplaceProvider = 'all' | 'skills_sh' | 'skillhub'
+type MarketplaceProvider = 'all' | 'skills_sh' | 'skillhub'
 
 export interface SkillsSearchPayload {
   query: string

@@ -15,7 +15,7 @@
   import { nextRun } from '#lib/utils/automations.js'
   import type { Occasion } from '#lib/utils/run-calendar.js'
   import { dateName } from '#lib/utils/time.js'
-  import { matches } from '#lib/utils/tool-state.js'
+  import { hasWords } from '#lib/utils/words.js'
 
   /**
    * Fewer are seen at a glance.
@@ -28,7 +28,7 @@
   const jobs = $derived(host().automations.jobs)
   const found = $derived(
     jobs.filter(({ name, payload, origin }) =>
-      matches(search, name, payload.message, origin?.title),
+      hasWords(search, [name, payload.message, origin?.title]),
     ),
   )
 

@@ -1,20 +1,6 @@
 import type { GoalState } from '../../../../packages/client-core/client-run-ledger'
 import type { SessionHandle } from '../../../../packages/client-core/sessions'
 import type { DraftAttachment } from '../../../../packages/client-events/attachments'
-import type {
-  ContextCompaction,
-  RetryStatus as WireRetryStatus,
-} from '../../../../packages/client-events/notifications'
-
-type Role = 'user' | 'assistant' | 'tool' | 'system'
-
-type MessageKind = 'message' | 'trace' | 'compaction' | 'turn_stopped'
-
-export interface UIContextCompaction extends ContextCompaction {
-  contextSnapshot?: ContextSnapshot
-  turnSeq?: number
-  announce?: boolean
-}
 
 export type UITurnPhase =
   | 'user'
@@ -22,18 +8,6 @@ export type UITurnPhase =
   | 'activity'
   | 'answer'
   | 'complete'
-export type MessageDeliveryStatus = 'sending' | 'accepted' | 'failed'
-export type InputProcessingStatus = 'pending' | 'consumed'
-export type MessageDeliveryErrorKind =
-  | 'message_too_big'
-  | 'workspace_scope_rejected'
-  | 'turn_rejected'
-
-export interface UIImage {
-  url?: string
-  name?: string
-}
-
 export type UIMediaKind = 'image' | 'video' | 'file'
 
 export interface UIMediaAttachment {
@@ -78,61 +52,10 @@ export interface UITraceDetail {
   traceCount: number
 }
 
-export interface RetryStatus extends WireRetryStatus {
-  next_retry_at?: number
-  turn_id?: string
-}
 export interface TriggerCommandResultInfo {
   id: string
   name: string
   command: string
-}
-
-export interface UIMessage {
-  id: string
-  role: Role
-  content: string
-  renderAs?: 'text'
-  sideChannel?: true
-  responseSources?: ResponseSource[]
-  inputId?: string
-  responseInputIds?: string[]
-  kind?: MessageKind
-  isStreaming?: boolean
-  answerClosed?: boolean
-  createdAt: number
-  traces?: string[]
-  toolEvents?: ToolProgressEvent[]
-  traceDetail?: UITraceDetail
-  fileEdits?: UIFileEdit[]
-  activitySegmentId?: string
-  activityKind?: 'model'
-  compaction?: UIContextCompaction
-  announceStop?: true
-  images?: UIImage[]
-  media?: UIMediaAttachment[]
-  cliApps?: UICliAppAttachment[]
-  mcpPresets?: UIMcpPresetAttachment[]
-  sessionMentions?: SessionMention[]
-  reasoning?: string
-  reasoningStreaming?: boolean
-  latencyMs?: number
-  completedAt?: number
-  usage?: TurnUsage
-  roundUsages?: RoundUsage[]
-  contextWindowTokens?: number
-  source?: UIMessageSource
-  sessionMessage?: UISessionMessage
-  turnId?: string
-  turnPhase?: UITurnPhase
-  turnSeq?: number
-  projectionStartSeq?: number
-  streamId?: string
-  reasoningStreamId?: string
-  deliveryStatus?: MessageDeliveryStatus
-  processingStatus?: InputProcessingStatus
-  deliveryErrorKind?: MessageDeliveryErrorKind
-  deliveryErrorDetail?: string
 }
 
 export interface ContextGraphNode {
@@ -151,30 +74,6 @@ export interface ContextInspection {
   graph: ContextGraph
   estimated_tokens: number
   context_window_tokens: number
-}
-
-export interface ContextSnapshot {
-  turnSeq?: number
-  estimatedTokens?: number
-  id: string
-  graph: ContextGraph
-  usage?: TurnUsage
-  contextWindowTokens?: number
-}
-
-export interface UIModelRequestSnapshot {
-  contextSnapshots?: ContextSnapshot[]
-  runId: string
-  sequence: number
-  turnSeq?: number
-  retiredRunIds: string[]
-  createdAt: number
-  completedAt?: number
-  usageTurnSeq?: number
-  ended?: boolean
-  usage?: TurnUsage
-  roundUsages?: RoundUsage[]
-  contextWindowTokens?: number
 }
 
 export interface UICliAppAttachment {
@@ -232,7 +131,7 @@ export interface ToolProgressEvent {
   embeds?: unknown[]
 }
 
-export interface UIFileDiff {
+interface UIFileDiff {
   format: 'unified' | (string & {})
   context?: number
   truncated?: boolean

@@ -7,12 +7,12 @@ export type ToastTone =
   | 'warning'
   | 'danger'
 
-export interface ToastAction {
+interface ToastAction {
   label: string
   onClick: () => void
 }
 
-export interface ToastInput {
+interface ToastInput {
   id?: string
   title: string
   description?: string
@@ -20,6 +20,10 @@ export interface ToastInput {
   durationMs?: number
   persistent?: boolean
   action?: ToastAction
+  /**
+   * Says no for good, where closing it only says not now.
+   */
+  refusal?: ToastAction
   /**
    * It was closed or its time was over, and the action was not used.
    */
@@ -34,6 +38,7 @@ export interface ToastRecord {
   persistent: boolean
   durationMs: number
   action?: ToastAction
+  refusal?: ToastAction
   onDismiss?: () => void
 }
 
@@ -64,6 +69,7 @@ class ToastStore {
       persistent: input.persistent ?? false,
       durationMs: input.durationMs ?? DEFAULT_DURATION_MS,
       action: input.action,
+      refusal: input.refusal,
       onDismiss: input.onDismiss,
     }
   }

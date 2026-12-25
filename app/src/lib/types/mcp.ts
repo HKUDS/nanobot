@@ -11,14 +11,14 @@ interface McpPresetField {
   env_var?: string | null
 }
 
-export interface McpServerIcon {
+interface McpServerIcon {
   src: string
   mimeType?: string
   sizes?: string[]
   theme?: 'light' | 'dark'
 }
 
-export interface AgentPluginSkillInfo {
+interface AgentPluginSkillInfo {
   name: string
   description: string
 }

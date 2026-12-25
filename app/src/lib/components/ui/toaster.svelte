@@ -101,6 +101,11 @@
           {/if}
         </div>
 
+        {#if item.refusal}
+          <Button variant="ghost" size="sm" onclick={item.refusal.onClick}>
+            {item.refusal.label}
+          </Button>
+        {/if}
         {#if item.action}
           <Button size="sm" onclick={() => handleAction(item)}>
             {item.action.label}

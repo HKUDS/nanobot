@@ -1,10 +1,5 @@
 import { getLocale } from '#lib/paraglide/runtime.js'
-import type {
-  Manner,
-  Message,
-  SessionModelOptions,
-  Setting,
-} from '#lib/types/draft.js'
+import type { Manner, Message, Setting } from '#lib/types/draft.js'
 import type { SlashCommandLifecycle } from '#lib/types/events.js'
 import type { Input } from '#lib/types/thread.js'
 import { messageOf } from '#lib/utils/guard.js'
@@ -217,10 +212,6 @@ export class Post {
     }
     this.draft(chatId).options = undefined
     this.host.topics.refresh()
-  }
-
-  adjust(chatId: string, options: SessionModelOptions) {
-    this.draft(chatId).options = options
   }
 
   enqueue(chatId: string, message: Message) {

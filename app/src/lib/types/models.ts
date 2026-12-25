@@ -25,11 +25,6 @@ export type ProviderRequestAPI =
   | 'bedrock_converse'
   | 'transcription'
 
-export interface AutomaticModelAPIPayload {
-  provider: string
-  api: ProviderRequestAPI
-}
-
 interface ProviderModelInfo {
   id: string
   label?: string | null
@@ -70,16 +65,6 @@ export interface ProviderModelsPayload {
   model_count: number
   message?: string | null
   fetched_at?: number
-}
-
-export interface ProviderConnectionTestRequest {
-  api?: ModelAPIConfig | null
-  extraHeaders?: string
-  extraQuery?: string
-  provider: string
-  apiKey?: string
-  apiBase?: string
-  use_proxy?: boolean
 }
 
 export interface ProviderConnectionTestPayload {
@@ -123,59 +108,6 @@ export interface ProviderOAuthPending {
   status: 'pending'
   provider: string
   flow_id: string
-}
-
-export interface ModelGenerationSettings {
-  maxTokens?: number | 'auto'
-  contextWindowTokens?: number
-  temperature?: number
-  reasoningEffort?: string | null
-  codexFastMode?: CodexFastMode | null
-  supportsImages?: boolean
-  api?: ModelAPIConfig | null
-  extraHeaders?: string
-  extraQuery?: string
-  extraBody?: string
-}
-
-export interface ModelConfigurationCreate extends ModelGenerationSettings {
-  name: string
-  provider: string
-  model: string
-}
-
-export interface ModelConfigurationUpdate extends ModelGenerationSettings {
-  name: string
-  newName?: string
-  provider?: string
-  model?: string
-}
-
-export interface ProviderSettingsUpdate {
-  provider: string
-  displayName?: string
-  apiKey?: string
-  apiBase?: string
-  api?: ModelAPIConfig | null
-  use_proxy?: boolean
-  extraHeaders?: string
-  extraBody?: string
-  extraQuery?: string
-  thinkingStyle?: string
-  region?: string
-  profile?: string
-}
-
-export interface ProviderCreationUpdate {
-  name: string
-  apiKey?: string
-  apiBase: string
-  api?: ModelAPIConfig | null
-  use_proxy?: boolean
-  extraHeaders?: string
-  extraBody?: string
-  extraQuery?: string
-  thinkingStyle?: string
 }
 
 export type ProviderModel = ProviderModelsPayload['models'][number]

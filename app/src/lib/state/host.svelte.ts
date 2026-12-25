@@ -238,6 +238,15 @@ export class Host {
     this.#threads.delete(chatId)
   }
 
+  /**
+   * Of a private topic nothing is kept.
+   */
+  leave(chatId: string) {
+    if (!this.gateway.isTemporary(chatId)) return
+    this.gateway.discardTemporary(chatId)
+    this.forget(chatId)
+  }
+
   #openThread(chatId: string): Thread {
     const key = this.topics.byChat.get(chatId)?.key ?? `websocket:${chatId}`
     const thread = lasting(
@@ -270,7 +279,7 @@ export class Host {
   }
 }
 
-export type Entrance = 'starting' | 'locked' | 'unreachable' | 'open'
+type Entrance = 'starting' | 'locked' | 'unreachable' | 'open'
 
 /**
  * The way in: finds the gateway, asks for the secret if it wants one, and

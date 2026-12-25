@@ -42,7 +42,7 @@ const NAMES = [
 
 type Place = (typeof NAMES)[number]
 
-export interface Frame {
+interface Frame {
   /**
    * CSS pixels.
    */

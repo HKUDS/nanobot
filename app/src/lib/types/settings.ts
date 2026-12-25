@@ -341,40 +341,6 @@ export interface SettingsPayload extends RestartState {
   }
 }
 
-export interface WebSearchSettingsUpdate {
-  provider: string
-  apiKey?: string
-  baseUrl?: string
-  maxResults?: number
-  timeout?: number
-  useJinaReader?: boolean
-}
-
-export interface NetworkSafetySettingsUpdate {
-  webuiAllowLocalServiceAccess: boolean
-  webuiDefaultAccessMode: WebuiDefaultAccessMode
-}
-
-export interface ImageGenerationSettingsUpdate {
-  enabled: boolean
-  provider: string
-  model: string
-  defaultAspectRatio: string
-  defaultImageSize: string
-  maxImagesPerTurn: number
-  extraHeaders?: string
-  extraBody?: string
-}
-
-export interface TranscriptionSettingsUpdate {
-  enabled: boolean
-  provider: string
-  model: string
-  language: string
-  maxDurationSec: number
-  maxUploadMb: number
-}
-
 export type ModelPreset = SettingsPayload['model_presets'][number]
 export type ProviderRow = SettingsPayload['providers'][number]
 export type ProviderEndpoint = NonNullable<

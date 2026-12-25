@@ -8,7 +8,7 @@
   import { getHost } from '#lib/state/host.svelte.js'
   import type { McpPresetInfo } from '#lib/types/mcp.js'
   import { attempt } from '#lib/utils/attempt.js'
-  import { matches } from '#lib/utils/tool-state.js'
+  import { hasWords } from '#lib/utils/words.js'
 
   interface Props {
     server: McpPresetInfo
@@ -35,7 +35,7 @@
     return new Set(enabled.includes(EVERY) ? names : enabled)
   })
   const found = $derived(
-    names.filter((name) => matches(search, name, said[name])),
+    names.filter((name) => hasWords(search, [name, said[name]])),
   )
 
   async function save(tools: readonly string[]) {

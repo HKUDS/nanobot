@@ -8,7 +8,10 @@ export function wordsOf(text: string): string[] {
 /**
  * Whether every word typed is somewhere in what is known of a thing.
  */
-export function hasWords(typed: string, known: readonly string[]): boolean {
+export function hasWords(
+  typed: string,
+  known: readonly (string | null | undefined)[],
+): boolean {
   const all = known.join(' ').toLowerCase()
   return wordsOf(typed).every((word) => all.includes(word))
 }
