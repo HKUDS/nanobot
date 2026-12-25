@@ -22,5 +22,5 @@ PLUGIN = ChannelPlugin(
     runtime=f"{__package__}.runtime:NapcatChannel",
     setup=SETUP_SPEC,
     dependencies=("aiohttp>=3.9.0,<4.0.0",),
-    webui="webui/index.ts",
+    webui="webui/form.json",
 )

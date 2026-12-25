@@ -40,7 +40,7 @@ _CLIENT_METADATA_URL = "https://nanobot.wiki/oauth/client-metadata.json"
 _CLIENT_URI = AnyHttpUrl("https://github.com/HKUDS/nanobot")
 _LOGO_URI = AnyHttpUrl(
     "https://raw.githubusercontent.com/HKUDS/nanobot/main/"
-    "webui/public/brand/nanobot_apple_touch.png"
+    "app/static/brand/nanobot_apple_touch.png"
 )
 
 

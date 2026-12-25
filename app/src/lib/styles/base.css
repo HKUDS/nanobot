@@ -1,0 +1,199 @@
+*,
+*::before,
+*::after {
+  corner-shape: var(--corner-shape);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: var(--line-sm);
+  letter-spacing: -0.006em;
+  color: var(--ink);
+  background: var(--plane);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Tight tracking hurts full-width scripts. */
+:is(:lang(zh), :lang(ja), :lang(ko)) body {
+  letter-spacing: 0;
+}
+
+a {
+  text-decoration-color: var(--faint);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  color: inherit;
+  transition: text-decoration-color var(--time-tint) linear;
+
+  &:hover {
+    text-decoration-color: currentcolor;
+  }
+}
+
+/* Everything the page stacks stays below everything that floats over it. */
+#app {
+  min-height: 100%;
+  isolation: isolate;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+.lucide {
+  flex-shrink: 0;
+  stroke-width: 1.75;
+}
+
+/* Whatever is brought into view glides there. */
+@media (prefers-reduced-motion: no-preference) {
+  * {
+    scroll-behavior: smooth;
+  }
+}
+
+/* One scrollbar for everything that scrolls: only a thumb, and only while
+   the pointer is there. No track, whatever the system would draw. */
+@supports selector(::-webkit-scrollbar) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    min-height: 2.5rem;
+    border: 3px solid transparent;
+    border-radius: var(--radius-full);
+    background: transparent content-box;
+  }
+
+  :hover::-webkit-scrollbar-thumb {
+    background-color: var(--faint);
+  }
+
+  ::-webkit-scrollbar-thumb:is(:hover, :active) {
+    background-color: var(--ink-3);
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--faint) transparent;
+  }
+}
+
+/* What browsers add to fields. Ours have their own way to do the same. */
+input[type='number'] {
+  appearance: textfield;
+}
+
+::-webkit-inner-spin-button,
+::-webkit-outer-spin-button,
+::-webkit-search-cancel-button,
+::-webkit-search-decoration {
+  display: none;
+}
+
+::-webkit-calendar-picker-indicator {
+  opacity: 0.55;
+
+  &:hover {
+    opacity: 1;
+  }
+}
+
+/* A theme change is one cross-fade, not hundreds of separate transitions. */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 260ms;
+}
+
+/* From one page to the next, only what differs moves. The ground is never
+   part of it, and what both have stays as it is: the cat, the way to a new
+   topic, the chips. A title rolls on to the next one. Nothing comes before what was
+   in its place is gone, so the two never overlap, and the parts of the next page come one after the other. */
+:root[data-passing] {
+  view-transition-name: none;
+
+  &::view-transition {
+    pointer-events: none;
+  }
+
+  &::view-transition-group(*) {
+    animation: none;
+  }
+
+  &::view-transition-old(*),
+  &::view-transition-new(*) {
+    /* As large as it is, and on the same line as what takes its place. */
+    inset-block: 0;
+    width: auto;
+    height: auto;
+    margin-block: auto;
+    animation-duration: 140ms;
+  }
+
+  &::view-transition-old(tools),
+  &::view-transition-new(tools) {
+    inset-inline: auto 0;
+  }
+
+  &::view-transition-old(title),
+  &::view-transition-old(tools),
+  &::view-transition-old(back):only-child,
+  &::view-transition-old(new):only-child {
+    animation: ui-leave 90ms var(--leave) both;
+  }
+
+  &::view-transition-new(title),
+  &::view-transition-new(tools),
+  &::view-transition-new(back):only-child,
+  &::view-transition-new(new):only-child {
+    animation: ui-enter 260ms var(--glide) 90ms both;
+  }
+
+  &::view-transition-old(place) {
+    animation: ui-fade 80ms linear reverse both;
+  }
+
+  /* It lasts until the last of its parts is there. */
+  &::view-transition-new(place) {
+    animation: ui-hold 520ms both;
+  }
+
+  /* Whatever is open on top of the page stays on top of it. */
+  &
+    :is(.ui-overlay, .ui-modal, .ui-float, .toast):not(
+      [data-state='closed']
+    ) {
+    view-transition-name: match-element;
+  }
+}
+
+:root[data-arriving] .ui-part {
+  animation: ui-enter 260ms var(--glide) 90ms both;
+
+  @supports (order: sibling-index()) {
+    animation-delay: calc(70ms + min(sibling-index(), 9) * 22ms);
+  }
+}

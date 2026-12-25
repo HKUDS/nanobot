@@ -114,14 +114,14 @@ def _static_handler(static_dist_path: Path) -> GatewayHTTPHandler:
 
 def test_static_asset_serves_precompressed_gzip_variant(tmp_path) -> None:
     source = b"const message = 'hello';\n" * 200
-    asset = tmp_path / "assets" / "app-abc123.js"
-    asset.parent.mkdir()
+    asset = tmp_path / "_app" / "immutable" / "app-abc123.js"
+    asset.parent.mkdir(parents=True)
     asset.write_bytes(source)
     compressed = gzip.compress(source, mtime=0)
     asset.with_name(f"{asset.name}.gz").write_bytes(compressed)
 
     response = _static_handler(tmp_path)._serve_static(
-        "/assets/app-abc123.js",
+        "/_app/immutable/app-abc123.js",
         accept_encoding="br, gzip; q=0.8",
     )
 
@@ -136,13 +136,13 @@ def test_static_asset_serves_precompressed_gzip_variant(tmp_path) -> None:
 
 def test_static_asset_preserves_identity_when_gzip_is_rejected(tmp_path) -> None:
     source = b"body { color: black; }\n" * 200
-    asset = tmp_path / "assets" / "app-abc123.css"
-    asset.parent.mkdir()
+    asset = tmp_path / "_app" / "immutable" / "app-abc123.css"
+    asset.parent.mkdir(parents=True)
     asset.write_bytes(source)
     asset.with_name(f"{asset.name}.gz").write_bytes(gzip.compress(source, mtime=0))
 
     response = _static_handler(tmp_path)._serve_static(
-        "/assets/app-abc123.css",
+        "/_app/immutable/app-abc123.css",
         accept_encoding="gzip;q=0, br",
     )
 
@@ -168,6 +168,19 @@ def test_spa_fallback_uses_precompressed_index_without_long_term_cache(tmp_path)
     assert response.headers["Content-Encoding"] == "gzip"
     assert response.headers["Cache-Control"] == "no-cache"
     assert gzip.decompress(response.body) == source
+
+
+def test_only_hashed_files_are_kept_and_lost_ones_are_missing(tmp_path) -> None:
+    (tmp_path / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    (tmp_path / "_app").mkdir()
+    (tmp_path / "_app" / "version.json").write_text("{}", encoding="utf-8")
+    handler = _static_handler(tmp_path)
+
+    version = handler._serve_static("/_app/version.json")
+
+    assert version is not None
+    assert version.headers["Cache-Control"] == "no-cache"
+    assert handler._serve_static("/_app/immutable/gone.js") is None
 
 
 def test_text_limit_counts_utf8_bytes() -> None:

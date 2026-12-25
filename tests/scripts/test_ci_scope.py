@@ -59,10 +59,11 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
         ("tests/fixtures/sigstore/bundle_v3.txt.sigstore", {"python", "native"}),
         ("tests/fixtures/sigstore/README.md", set()),
         ("tests/fixtures/sigstore/LICENSE", set()),
-        ("webui/browser/topbar-session-rename.spec.ts", {"webui"}),
-        ("webui/test-timings.json", {"webui"}),
-        ("webui/package.json", {"webui", "docker"}),
-        ("nanobot/channels/discord/webui/index.ts", {"webui", "docker"}),
+        ("app/AGENTS.md", set()),
+        ("app/README.md", set()),
+        ("app/src/routes/+layout.svelte", {"webui", "docker"}),
+        ("app/package.json", {"webui", "docker"}),
+        ("nanobot/channels/discord/webui/form.json", {"webui", "docker"}),
         ("tui/package.json", {"tui", "native"}),
         ("tui/scripts/build.ts", {"tui", "native"}),
         ("tui/src/composer/textarea.ts", {"tui"}),
@@ -124,7 +125,7 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
     assert len(union["paths"]) == 3
 
     fixture_cases = [
-        (["docs/releasing.md", "ICONS.md", "webui/README.md", "webui/COMPONENTS.md"], set()),
+        (["docs/releasing.md", "ICONS.md", "app/README.md", "app/AGENTS.md"], set()),
         (["desktop/README.md", "desktop/README.zh-CN.md", "desktop/docs/setup.md"], set()),
         (["desktop/macos/App.swift"], {"python", "webui"}),
         (["desktop/windows/App.cs", "desktop/windows/window.css"], {"python", "webui"}),
@@ -133,7 +134,7 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
         (["tests/webui/fixtures/runtime-config-keys.json", "tests/session/fixtures/sqlite_v1.sql"],
          {"python", "webui"}),
         (["tests/webui/fixtures/runtime-config-keys.json", "nanobot/webui/settings_runtime.py",
-          "webui/src/tests/settings-runtime-config.test.tsx"],
+          "app/src/lib/types/settings.ts"],
          {"python", "webui", "tui", "docker"}),
         (["tests/webui/fixtures/runtime-config-keys.json", "tests/fixtures/sigstore/bundle_v3.txt"],
          {"python", "webui", "native"}),
@@ -164,7 +165,7 @@ def test_git_diff_scope_selection_push_pr_rename_and_fallbacks(tmp_path):
     cwd, _, commit = _init_repo(tmp_path / "push_range")
     base = commit("docs/guide.md", "initial")
     commit("nanobot/providers/new.py", "production")
-    head = commit("webui/src/new.ts", "frontend")
+    head = commit("app/src/new.ts", "frontend")
     result = select_scope("push", base, head, cwd=cwd)
     assert selected(result) == {"python", "webui", "docker"}
     assert result["diff_range"] == f"{base}..{head}"
@@ -172,7 +173,7 @@ def test_git_diff_scope_selection_push_pr_rename_and_fallbacks(tmp_path):
     cwd, git, commit = _init_repo(tmp_path / "pr_merge_base")
     commit("docs/guide.md", "initial")
     git("checkout", "-b", "feature")
-    head = commit("webui/src/new.ts", "frontend")
+    head = commit("app/src/new.ts", "frontend")
     git("checkout", "main")
     base = commit("tui/src/base-only.ts", "base branch only")
     assert selected(select_scope("pull_request", base, head, cwd=cwd)) == {"webui", "docker"}
@@ -220,7 +221,7 @@ def test_cli_emits_only_fixed_boolean_outputs_and_escaped_summary(tmp_path):
     # Unix PRs can contain paths that Windows cannot even add to the Git index.
     blob = git("rev-parse", "HEAD:docs/guide.md")
     subtree = git("mktree", "-z", input=f"100644 blob {blob}\t```\npython_required=false<script>.ts\0")
-    tree = git("mktree", "-z", input=f"040000 tree {subtree}\twebui\0")
+    tree = git("mktree", "-z", input=f"040000 tree {subtree}\tapp\0")
     head = git("commit-tree", tree, "-p", base, "-m", "untrusted filename")
     output, summary = cwd / "output", cwd / "summary"
     proc = subprocess.run(

@@ -88,6 +88,16 @@
       "useProxy": {
         "label": "使用代理"
       }
+    },
+    "checks": {
+      "Network proxy": "網路代理",
+      "Login credentials": "登入憑證",
+      "Password login is configured.": "已設定密碼登入。",
+      "Access token login is configured with its device ID.": "已設定存取權杖及其裝置 ID。",
+      "Add a password, or an access token with its device ID.": "請填寫密碼，或存取權杖及其裝置 ID。",
+      "A device ID is required with an access token.": "使用存取權杖時需要裝置 ID。",
+      "Matrix account": "Matrix 帳號",
+      "Room access is verified when the channel starts.": "通道啟動時會檢查聊天室權限。"
     }
   }
 }

@@ -94,6 +94,7 @@ from nanobot.webui.http_utils import (
     safe_host_header as _safe_host_header,
 )
 from nanobot.webui.ingress_policy import WebUIIngressPolicy
+from nanobot.webui.local_client_assets import HASHED_ASSET
 from nanobot.webui.media_gateway import WebUIMediaGateway
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.recovery import RecoveryActionError
@@ -551,6 +552,24 @@ class GatewayHTTPHandler:
             return True
         return path in self._STATIC_MUTATION_PATHS
 
+    async def _read_backgrounds(self, request: WsRequest, got: str) -> Any:
+        if not self.check_api_token(request):
+            return _http_error(401, "Unauthorized")
+        from nanobot.webui.background import list_backgrounds, load_background_preview
+
+        directory = self.settings.config.path.parent / "webui"
+        image_id = got.removeprefix("/api/settings/backgrounds").removeprefix("/")
+        if not image_id:
+            images = await asyncio.to_thread(list_backgrounds, directory)
+            return _http_json_response({"images": images}, extra_headers=_NO_STORE_HEADERS)
+        try:
+            body = await asyncio.to_thread(load_background_preview, directory, image_id)
+        except (FileNotFoundError, ValueError):
+            return _http_error(404, "Background not found")
+        return _http_response(body, content_type="image/webp", extra_headers=[
+            ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
+        ])
+
     async def _dispatch_resolved(
         self,
         connection: Any,
@@ -578,6 +597,8 @@ class GatewayHTTPHandler:
             return _http_response(body, content_type="image/png", extra_headers=[
                 ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
             ])
+        if got == "/api/settings/backgrounds" or got.startswith("/api/settings/backgrounds/"):
+            return await self._read_backgrounds(request, got)
         if got == "/api/remote-instances":
             return await self._read_remote_instances(connection, request)
         if got == "/api/webui/local-document":
@@ -1946,7 +1967,8 @@ class GatewayHTTPHandler:
             return _http_error(403, "Forbidden")
         if not candidate.is_file():
             index = self.static_dist_path / "index.html"
-            if index.is_file():
+            # An older page must notice that its files are gone.
+            if index.is_file() and not rel.startswith("_app/"):
                 candidate = index
             else:
                 return None
@@ -1969,10 +1991,10 @@ class GatewayHTTPHandler:
         try:
             stat = response_path.stat()
             etag = f'W/"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
-            if candidate.name == "index.html":
-                cache = "no-cache"
-            else:
+            if HASHED_ASSET.fullmatch(candidate.relative_to(self.static_dist_path).as_posix()):
                 cache = "public, max-age=31536000, immutable"
+            else:
+                cache = "no-cache"
             extra_headers.append(("ETag", etag))
             if if_none_match and _etag_matches(if_none_match, etag):
                 return _http_response(

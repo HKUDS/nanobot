@@ -182,7 +182,7 @@ def test_static_impact_graph_selection_and_isolation(tmp_path: Path) -> None:
     assert mixed["mode"] == "affected"
     assert mixed["selected_tests"] == [core, continuation]
 
-    non_python = analyze_impact(["docs/ci.md", "ICONS.md", "webui/src/App.tsx"], root=repo)
+    non_python = analyze_impact(["docs/ci.md", "ICONS.md", "app/src/routes/+layout.svelte"], root=repo)
     assert non_python["mode"] == "affected"
     assert non_python["selected_test_count"] == 0
     assert non_python["selected_tests"] == []

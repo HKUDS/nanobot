@@ -1,15 +1,14 @@
-FROM node:24-bookworm-slim AS webui-builder
+FROM oven/bun:1-slim AS webui-builder
 
-WORKDIR /app
-COPY webui/package.json webui/package-lock.json ./webui/
-WORKDIR /app/webui
-RUN npm ci
-COPY webui/ ./
+WORKDIR /app/app
+COPY app/package.json app/bun.lock ./
+RUN bun install --frozen-lockfile --ignore-scripts
+COPY app/ ./
 COPY packages/client-events/ /app/packages/client-events/
 COPY packages/client-core/ /app/packages/client-core/
 COPY nanobot/command/locales/ /app/nanobot/command/locales/
 COPY nanobot/channels/ /app/nanobot/channels/
-RUN mkdir -p /app/nanobot/web && npm run build
+RUN mkdir -p /app/nanobot/web && bun --bun run build
 
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 

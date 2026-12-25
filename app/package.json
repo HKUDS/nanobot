@@ -1,0 +1,45 @@
+{
+  "name": "app",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "prepare": "paraglide-js compile && (svelte-kit sync || echo '')",
+    "i18n:compile": "paraglide-js compile",
+    "check": "paraglide-js compile && svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte.json",
+    "check:watch": "paraglide-js compile && svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte.json --watch",
+    "check:imports": "cd .. && bun scripts/check_client_import_boundaries.mjs --project app",
+    "lint": "oxlint",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check"
+  },
+  "devDependencies": {
+    "@inlang/paraglide-js": "^3.5.1",
+    "@internationalized/date": "^3.12.4",
+    "@lucide/svelte": "^1.96.0",
+    "@sveltejs/adapter-static": "^4.0.2",
+    "@sveltejs/kit": "^3.7.0",
+    "@sveltejs/ts-content-mapper": "^0.2.2",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/katex": "^0.16.8",
+    "@types/node": "^26.6.12",
+    "beautiful-mermaid": "^1.1.3",
+    "bits-ui": "^2.24.3",
+    "katex": "^0.19.1",
+    "limn-hl": "^0.10.2",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "stream-markdown-parser": "^1.2.39",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

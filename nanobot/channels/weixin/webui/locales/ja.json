@@ -54,6 +54,12 @@
       "pollTimeout": {
         "label": "ポーリングのタイムアウト（秒）"
       }
+    },
+    "checks": {
+      "Local login state": "ローカルログイン状態",
+      "Terminal login": "ターミナルログイン",
+      "Saved local login state was detected.": "保存済みのローカルログイン状態を検出しました。",
+      "This channel uses a terminal QR login flow.": "このチャネルは QR コードによるログインが必要です。"
     }
   },
   "custom": {

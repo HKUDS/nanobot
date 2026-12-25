@@ -108,6 +108,20 @@
       "webhookMaxConnections": {
         "label": "Webhook 接続の上限"
       }
+    },
+    "checks": {
+      "Network proxy": "ネットワークプロキシ",
+      "Token format": "トークン形式",
+      "Bot identity": "ボット ID",
+      "Token environment variable": "トークン環境変数",
+      "Looks like a BotFather token.": "BotFather トークンの形式と一致しています。",
+      "Telegram tokens look like 123456:ABC...": "Telegram トークンは 123456:ABC... の形式です。",
+      "Telegram accepted the bot token.": "Telegram がボットトークンを受け入れました。",
+      "Telegram rejected the token.": "Telegram がトークンを拒否しました。",
+      "Could not reach Telegram now. Try again later.": "現在 Telegram に接続できません。しばらくしてからもう一度お試しください。",
+      "Could not reach Telegram through the network proxy.": "ネットワークプロキシ経由で Telegram に接続できませんでした。",
+      "Could not verify Telegram now. Try again later.": "現在 Telegram を検証できません。しばらくしてからもう一度お試しください。",
+      "Set every environment variable referenced by the bot token.": "ボットトークンが参照する環境変数をすべて設定してください。"
     }
   }
 }

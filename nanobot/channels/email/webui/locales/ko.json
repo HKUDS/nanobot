@@ -162,6 +162,40 @@
         "placeholder": "mx.google.com, 쉼표로 구분",
         "description": "DKIM 또는 SPF 검증이 켜져 있는 동안 필수입니다(예: mx.google.com). 메일 제공자가 Authentication-Results를 추가하지 않으면 고급 설정에서 DKIM 및 SPF 검증을 꺼 주세요."
       }
+    },
+    "checks": {
+      "Mailbox consent": "메일함 동의",
+      "Consent is enabled for this mailbox.": "이 메일함에 대한 동의가 활성화되어 있습니다.",
+      "Grant consent before nanobot reads this mailbox.": "nanobot이 이 메일함을 읽기 전에 동의를 부여하세요.",
+      "Trusted mail authentication service": "신뢰할 수 있는 메일 인증 서비스",
+      "Authentication-Results is restricted to configured authserv-id values.": "Authentication-Results가 구성된 authserv-id 값으로 제한됩니다.",
+      "Set trustedAuthservIds when SPF or DKIM verification is enabled.": "SPF 또는 DKIM 검증을 사용할 때는 trustedAuthservIds를 설정하세요.",
+      "Use exact authserv-id values, not wildcards, URLs, or empty entries.": "와일드카드, URL 또는 빈 항목 대신 정확한 authserv-id 값을 입력하세요.",
+      "The server accepted a TCP connection.": "서버가 TCP 연결을 수락했습니다.",
+      "Port must be between 1 and 65535.": "포트는 1에서 65535 사이여야 합니다.",
+      "IMAP connected, but the selected mailbox could not be opened.": "IMAP에 연결되었지만 선택한 메일함을 열 수 없습니다.",
+      "IMAP settings": "IMAP 설정",
+      "IMAP reachability": "IMAP 연결 가능성",
+      "IMAP account": "IMAP 계정",
+      "IMAP port": "IMAP 포트",
+      "SMTP settings": "SMTP 설정",
+      "SMTP reachability": "SMTP 연결 가능성",
+      "SMTP account": "SMTP 계정",
+      "SMTP port": "SMTP 포트",
+      "IMAP accepted the account credentials.": "IMAP이 계정 자격 증명을 수락했습니다.",
+      "SMTP accepted the account credentials.": "SMTP가 계정 자격 증명을 수락했습니다.",
+      "IMAP rejected the username or password.": "IMAP이 사용자 이름 또는 비밀번호를 거부했습니다.",
+      "SMTP rejected the username or password.": "SMTP가 사용자 이름 또는 비밀번호를 거부했습니다.",
+      "IMAP security settings are not accepted by the server.": "서버가 IMAP 보안 설정을 허용하지 않습니다.",
+      "SMTP security settings are not accepted by the server.": "서버가 SMTP 보안 설정을 허용하지 않습니다.",
+      "IMAP rejected the connection settings.": "IMAP이 연결 설정을 거부했습니다.",
+      "SMTP rejected the connection settings.": "SMTP가 연결 설정을 거부했습니다.",
+      "Could not reach IMAP now. Try again later.": "지금 IMAP에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+      "Could not reach SMTP now. Try again later.": "지금 SMTP에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+      "Could not verify IMAP now. Try again later.": "지금 IMAP을 확인할 수 없습니다. 나중에 다시 시도하세요.",
+      "Could not verify SMTP now. Try again later.": "지금 SMTP를 확인할 수 없습니다. 나중에 다시 시도하세요.",
+      "Set every environment variable referenced by the IMAP settings.": "IMAP 설정에서 참조하는 모든 환경 변수를 설정하세요.",
+      "Set every environment variable referenced by the SMTP settings.": "SMTP 설정에서 참조하는 모든 환경 변수를 설정하세요."
     }
   }
 }

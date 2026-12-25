@@ -87,6 +87,17 @@
       "useProxy": {
         "label": "프록시 사용"
       }
+    },
+    "checks": {
+      "Network proxy": "네트워크 프록시",
+      "Bot token": "봇 토큰",
+      "Socket Mode app token": "Socket Mode 앱 토큰",
+      "Workspace identity": "워크스페이스 신원",
+      "Slack accepted the bot token.": "Slack이 봇 토큰을 수락했습니다.",
+      "Slack rejected the bot token.": "Slack이 봇 토큰을 거부했습니다.",
+      "Could not reach Slack now. Try again later.": "지금 Slack에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+      "App-level Socket Mode tokens start with xapp-.": "Socket Mode 앱 토큰은 xapp-로 시작합니다.",
+      "Bot tokens start with xoxb- after installing the Slack app.": "Slack 앱을 설치한 뒤의 봇 토큰은 xoxb-로 시작합니다."
     }
   }
 }

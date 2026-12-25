@@ -50,5 +50,5 @@ PLUGIN = ChannelPlugin(
         "socksio>=1.0.0,<2.0.0",
         "python-socks[asyncio]>=2.8.0,<3.0.0; sys_platform != 'win32'",
     ),
-    webui="webui/index.ts",
+    webui="webui/form.json",
 )

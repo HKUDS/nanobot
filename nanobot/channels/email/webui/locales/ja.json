@@ -162,6 +162,40 @@
         "placeholder": "mx.google.com（カンマ区切り）",
         "description": "DKIM または SPF の検証が有効な間は必須です（例: mx.google.com）。プロバイダーが Authentication-Results を付与しない場合は、詳細設定で DKIM 検証と SPF 検証をオフにしてください。"
       }
+    },
+    "checks": {
+      "Mailbox consent": "メールボックスの同意",
+      "Consent is enabled for this mailbox.": "このメールボックスの同意が有効です。",
+      "Grant consent before nanobot reads this mailbox.": "nanobot がこのメールボックスを読む前に同意を付与してください。",
+      "Trusted mail authentication service": "信頼するメール認証サービス",
+      "Authentication-Results is restricted to configured authserv-id values.": "Authentication-Results は設定済みの authserv-id に制限されています。",
+      "Set trustedAuthservIds when SPF or DKIM verification is enabled.": "SPF または DKIM 検証を有効にする場合は trustedAuthservIds を設定してください。",
+      "Use exact authserv-id values, not wildcards, URLs, or empty entries.": "ワイルドカードや URL、空の項目ではなく正確な authserv-id を指定してください。",
+      "The server accepted a TCP connection.": "サーバーは TCP 接続を受け入れました。",
+      "Port must be between 1 and 65535.": "ポート番号は 1 から 65535 の間で指定してください。",
+      "IMAP connected, but the selected mailbox could not be opened.": "IMAP に接続しましたが、指定されたメールボックスを開けませんでした。",
+      "IMAP settings": "IMAP 設定",
+      "IMAP reachability": "IMAP 到達性",
+      "IMAP account": "IMAP アカウント",
+      "IMAP port": "IMAP ポート",
+      "SMTP settings": "SMTP 設定",
+      "SMTP reachability": "SMTP 到達性",
+      "SMTP account": "SMTP アカウント",
+      "SMTP port": "SMTP ポート",
+      "IMAP accepted the account credentials.": "IMAP がアカウント認証情報を受け入れました。",
+      "SMTP accepted the account credentials.": "SMTP がアカウント認証情報を受け入れました。",
+      "IMAP rejected the username or password.": "IMAP がユーザー名またはパスワードを拒否しました。",
+      "SMTP rejected the username or password.": "SMTP がユーザー名またはパスワードを拒否しました。",
+      "IMAP security settings are not accepted by the server.": "サーバーが IMAP セキュリティ設定を受け入れませんでした。",
+      "SMTP security settings are not accepted by the server.": "サーバーが SMTP セキュリティ設定を受け入れませんでした。",
+      "IMAP rejected the connection settings.": "IMAP が接続設定を拒否しました。",
+      "SMTP rejected the connection settings.": "SMTP が接続設定を拒否しました。",
+      "Could not reach IMAP now. Try again later.": "現在 IMAP に接続できません。しばらくしてからもう一度お試しください。",
+      "Could not reach SMTP now. Try again later.": "現在 SMTP に接続できません。しばらくしてからもう一度お試しください。",
+      "Could not verify IMAP now. Try again later.": "現在 IMAP を検証できません。しばらくしてからもう一度お試しください。",
+      "Could not verify SMTP now. Try again later.": "現在 SMTP を検証できません。しばらくしてからもう一度お試しください。",
+      "Set every environment variable referenced by the IMAP settings.": "IMAP 設定で参照されている環境変数をすべて設定してください。",
+      "Set every environment variable referenced by the SMTP settings.": "SMTP 設定で参照されている環境変数をすべて設定してください。"
     }
   }
 }

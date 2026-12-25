@@ -1,0 +1,18 @@
+{
+  "guide": "discord",
+  "sections": {
+    "credentials": [
+      "token"
+    ],
+    "connection": [
+      "useProxy"
+    ],
+    "access": [
+      "allowFrom",
+      "allowChannels"
+    ],
+    "behavior": [
+      "groupPolicy"
+    ]
+  }
+}

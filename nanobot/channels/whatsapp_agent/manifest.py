@@ -30,5 +30,5 @@ PLUGIN = ChannelPlugin(
     runtime=f"{__package__}.runtime:WhatsAppAgentChannel",
     setup=SETUP_SPEC,
     dependencies=(),
-    webui="webui/index.ts",
+    webui="webui/form.json",
 )

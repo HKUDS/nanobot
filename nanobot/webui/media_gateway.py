@@ -16,6 +16,7 @@ from nanobot.security.workspace_access import WorkspaceScope
 from nanobot.webui.media_api import (
     media_attachment_kind,
     serve_signed_media,
+    shown_media_name,
     sign_local_attachment,
     sign_media_path,
     sign_or_stage_media_path,
@@ -146,5 +147,6 @@ class WebUIMediaGateway:
                     url = sign_media_path(path, secret=self.secret, media_dir=self._media_dir) or ""
             except OSError:
                 url = ""
-            media.append({"kind": media_attachment_kind(path.name), "name": path.name, "url": url})
+            name = path.name if raw in local else shown_media_name(path)
+            media.append({"kind": media_attachment_kind(path.name), "name": name, "url": url})
         return media

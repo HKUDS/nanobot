@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="text-scale" content="scale" />
+    <meta name="color-scheme" content="light dark" />
+    <link
+      rel="icon"
+      href="%sveltekit.assets%/favicon.svg"
+      type="image/svg+xml"
+    />
+    <link
+      rel="alternate icon"
+      href="%sveltekit.assets%/brand/nanobot_favicon_32.png"
+      sizes="32x32"
+    />
+    <link
+      rel="apple-touch-icon"
+      href="%sveltekit.assets%/brand/nanobot_apple_touch.png"
+    />
+    <link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
+    <!-- Layer order must be set before any component stylesheet loads. -->
+    <style>
+      @layer reset, tokens, base, recipes, components;
+    </style>
+    <!-- The window's buttons and the chosen theme, before anything is drawn. -->
+    <script>
+      // The desktop's own style sheet goes by these names.
+      const agent = navigator.userAgent.split(' ')
+      const root = document.documentElement
+      if (agent.includes('nanobot-window/overlay-left')) {
+        root.classList.add('window-controls-left')
+      } else if (agent.includes('nanobot-window/overlay')) {
+        root.classList.add('window-controls-overlay')
+      }
+      try {
+        const key = 'nanobot-webui.settings-preferences'
+        const { theme } = JSON.parse(localStorage.getItem(key)) ?? {}
+        if (theme === 'light' || theme === 'dark') {
+          root.dataset.theme = theme
+        }
+      } catch {
+        // Nothing is remembered, so the system decides.
+      }
+    </script>
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="hover">
+    <div id="app">%sveltekit.body%</div>
+  </body>
+</html>

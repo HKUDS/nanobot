@@ -70,7 +70,7 @@ jobs:
 
           if git diff --quiet "$DEPLOYED_SHA" "$CURRENT_SHA" -- \
             .github/workflows/pages.yml \
-            webui \
+            app \
             packages/client-events \
             packages/client-core \
             'nanobot/channels/*/webui' \
@@ -93,28 +93,35 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-webui-${{ hashFiles('webui/bun.lock') }}
+          key: ${{ runner.os }}-bun-app-${{ hashFiles('app/bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-bun-webui-
+            ${{ runner.os }}-bun-app-
 
       - name: Install WebUI dependencies
         if: steps.check_changes.outputs.should_deploy == 'true'
-        working-directory: webui
+        working-directory: app
         run: bun install --frozen-lockfile
 
       - name: Build static component gallery
         if: steps.check_changes.outputs.should_deploy == 'true'
-        working-directory: webui
+        working-directory: app
         env:
-          VITE_GALLERY_BASE: ${{ steps.pages.outputs.base_path }}/
+          GALLERY_BASE: ${{ steps.pages.outputs.base_path }}
           GALLERY_DEPLOY_SHA: ${{ github.sha }}
-        run: bun run build:gallery
+        run: |
+          bun run build
+          # The gallery is one page of the client, and opens in its place.
+          mkdir dist/preview
+          mv dist/index.html dist/preview/index.html
+          echo '<!doctype html><meta http-equiv="refresh" content="0; url=preview/">' > dist/index.html
+          touch dist/.nojekyll
+          echo "$GALLERY_DEPLOY_SHA" > dist/deployed-sha.txt
 
       - name: Upload Pages artifact
         if: steps.check_changes.outputs.should_deploy == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: webui/dist/gallery
+          path: app/dist
 
   deploy:
     name: Deploy to GitHub Pages

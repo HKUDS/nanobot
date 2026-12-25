@@ -1,0 +1,49 @@
+{
+  "guide": "matrix",
+  "sections": {
+    "connection": [
+      "homeserver",
+      "useProxy"
+    ],
+    "account": [
+      "userId"
+    ],
+    "credentials": [
+      "password",
+      "accessToken",
+      "deviceId"
+    ],
+    "access": [
+      "allowFrom",
+      "groupAllowFrom"
+    ],
+    "behavior": [
+      "groupPolicy",
+      "groupPolicyOverrides",
+      "allowRoomMentions",
+      "replyToMessage",
+      "streaming"
+    ],
+    "security": [
+      "e2eeEnabled",
+      "sasVerification"
+    ],
+    "advanced": [
+      "syncStopGraceSeconds",
+      "maxMediaBytes",
+      "maxConcurrentMediaDownloads"
+    ]
+  },
+  "when": {
+    "groupAllowFrom": [
+      {
+        "groupPolicy": "allowlist"
+      }
+    ],
+    "sasVerification": [
+      {
+        "e2eeEnabled": "true"
+      }
+    ]
+  }
+}

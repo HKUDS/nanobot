@@ -14,23 +14,14 @@ from nanobot.bun import BunUnavailableError, bun_environment, ensure_bun
 BuildMode = Literal["auto", "prompt", "warn", "skip"]
 
 _SOURCE_TOP_LEVEL_FILES = (
-    "index.html",
     "package.json",
     "bun.lock",
-    "package-lock.json",
-    "pnpm-lock.yaml",
-    "yarn.lock",
     "vite.config.ts",
-    "vite.config.js",
-    "tailwind.config.ts",
-    "tailwind.config.js",
-    "postcss.config.ts",
-    "postcss.config.js",
     "tsconfig.json",
-    "tsconfig.build.json",
-    "components.json",
 )
-_SOURCE_DIRS = ("src", "public")
+_SOURCE_DIRS = ("src", "static", "messages", "project.inlang")
+# Written by the build itself and by every check.
+_GENERATED_DIRS = ("src/lib/paraglide", "project.inlang/cache")
 
 
 class WebUIBuildError(RuntimeError):
@@ -58,7 +49,7 @@ def default_project_root() -> Path:
 
 def default_webui_source_dir(project_root: Path | None = None) -> Path:
     root = project_root or default_project_root()
-    return root / "webui"
+    return root / "app"
 
 
 def default_webui_dist_dir(project_root: Path | None = None) -> Path:
@@ -81,6 +72,8 @@ def iter_webui_source_files(source_dir: Path) -> list[Path]:
         if not root.is_dir():
             continue
         files.extend(path for path in root.rglob("*") if path.is_file())
+    generated = tuple(source_dir / name for name in _GENERATED_DIRS)
+    files = [path for path in files if not any(path.is_relative_to(root) for root in generated)]
     files.extend((source_dir.parent / "nanobot" / "command" / "locales").glob("*.json"))
     for package in ("client-events", "client-core"):
         shared_root = source_dir.parent / "packages" / package
@@ -229,7 +222,7 @@ def ensure_webui_bundle(
         if confirm is None:
             _emit(output, f"Warning: {detail} No interactive confirmation is available.")
             return status
-        message = "Build WebUI now? This runs `cd webui && bun run build`."
+        message = "Build WebUI now? This runs `cd app && bun run build`."
         if not confirm(message):
             _emit(output, "Continuing with the existing bundled WebUI build.")
             return status

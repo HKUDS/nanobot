@@ -1,0 +1,60 @@
+{
+  "guide": "mattermost",
+  "sections": {
+    "connection": [
+      "serverUrl"
+    ],
+    "account": [
+      "teamId"
+    ],
+    "credentials": [
+      "token"
+    ],
+    "access": [
+      "allowFrom",
+      "allowFromMatchMode",
+      "groupAllowFrom",
+      "dm.enabled",
+      "dm.policy",
+      "dm.allowFrom"
+    ],
+    "behavior": [
+      "groupPolicy",
+      "groupPolicyInThread",
+      "replyInThread",
+      "includeThreadContext",
+      "threadContextLimit",
+      "streaming",
+      "reactEmoji",
+      "doneEmoji",
+      "sendProgress",
+      "sendToolHints"
+    ]
+  },
+  "when": {
+    "groupAllowFrom": [
+      {
+        "groupPolicy": "allowlist"
+      },
+      {
+        "groupPolicyInThread": "allowlist"
+      }
+    ],
+    "dm.policy": [
+      {
+        "dm.enabled": "!false"
+      }
+    ],
+    "dm.allowFrom": [
+      {
+        "dm.enabled": "!false",
+        "dm.policy": "allowlist"
+      }
+    ],
+    "threadContextLimit": [
+      {
+        "includeThreadContext": "!false"
+      }
+    ]
+  }
+}

@@ -11,7 +11,7 @@ def results(*domains):
         }},
         **{job: {"result": "skipped"} for job in (
             "test", "windows_process", "windows_installers", "windows_update_jobs",
-            "webui_checks", "webui_unit", "webui_browser", "tui", "docker", "native",
+            "webui_checks", "tui", "docker", "native",
         )},
     }
 
@@ -21,14 +21,12 @@ def test_documentation_needs_no_product_jobs():
 
 
 @pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
-@pytest.mark.parametrize("job", ["webui_checks", "webui_unit", "webui_browser"])
-def test_selected_webui_job_must_succeed(job, result):
+def test_selected_webui_job_must_succeed(result):
     needs = results("webui")
-    for name in ("webui_checks", "webui_unit", "webui_browser"):
-        needs[name]["result"] = "success"
+    needs["webui_checks"]["result"] = "success"
     assert check_results(needs, "pull_request") == []
-    needs[job]["result"] = result
-    assert check_results(needs, "pull_request") == [f"{job}: required, got {result}"]
+    needs["webui_checks"]["result"] = result
+    assert check_results(needs, "pull_request") == [f"webui_checks: required, got {result}"]
 
 
 def test_native_runs_on_high_risk_pr_but_not_main_push():

@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const REPO_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const UI_PACKAGES = ["react", "react-dom", "react-i18next", "@radix-ui", "lucide-react", "@opentui"];
-const WEBUI_VIEWS = ["webui/src/components", "webui/src/hooks", "webui/src/providers"];
+const UI_PACKAGES = ["svelte", "@sveltejs", "bits-ui", "@lucide/svelte", "$app", "@opentui"];
+const APP_VIEWS = ["app/src/lib/components", "app/src/routes"];
 const TUI_VIEWS = ["tui/src/app", "tui/src/views", "tui/src/rendering", "tui/src/composer", "tui/src/menus"];
-const CHANNEL_CONTRACTS = ["webui/src/channel-plugins/types.ts", "webui/src/channel-plugins/catalog.ts"];
+const GENERATED = ["app/src/lib/paraglide"];
 
 function slash(value) {
   return value.replaceAll("\\", "/");
@@ -35,11 +35,46 @@ function uiPackage(specifier) {
   return UI_PACKAGES.some((prefix) => within(specifier, prefix));
 }
 
-export function loadCompiler(project) {
-  return createRequire(path.join(REPO_ROOT, project, "package.json"))("typescript");
+// TypeScript 7, which app/ uses, has no parser API. Both projects are read with the TUI's compiler.
+export function loadCompiler() {
+  return createRequire(path.join(REPO_ROOT, "tui/package.json"))("typescript");
+}
+
+// Blank out everything but the scripts of a component, so that line numbers stay true.
+function scriptSource(file, source) {
+  if (!file.endsWith(".svelte")) return source;
+  const blank = (text) => text.replace(/[^\n]/g, " ");
+  let result = "";
+  let end = 0;
+  for (const match of source.matchAll(/(<script\b(?:"[^"]*"|'[^']*'|[^>"'])*>)([\s\S]*?)<\/script>/g)) {
+    const start = match.index + match[1].length;
+    result += blank(source.slice(end, start)) + match[2];
+    end = start + match[2].length;
+  }
+  return result + blank(source.slice(end));
+}
+
+function readSource(file) {
+  return scriptSource(file, readFileSync(file, "utf8"));
+}
+
+function parse(compiler, file, source) {
+  const kind = file.endsWith(".svelte") ? compiler.ScriptKind.TS : undefined;
+  return compiler.createSourceFile(file, source, compiler.ScriptTarget.Latest, true, kind);
 }
 
 function projectOptions(compiler, root, project) {
+  if (project === "app") {
+    // Its tsconfig extends one that SvelteKit generates. The aliases are package imports.
+    const { imports = {} } = JSON.parse(readFileSync(path.join(root, project, "package.json"), "utf8"));
+    return {
+      baseUrl: path.join(root, project),
+      paths: Object.fromEntries(Object.entries(imports).map(([alias, target]) => [alias, [target]])),
+      target: compiler.ScriptTarget.ESNext,
+      module: compiler.ModuleKind.ESNext,
+      moduleResolution: compiler.ModuleResolutionKind.Bundler,
+    };
+  }
   const configPath = path.join(root, project, "tsconfig.json");
   const config = compiler.readConfigFile(configPath, compiler.sys.readFile);
   if (config.error) throw new Error(compiler.flattenDiagnosticMessageText(config.error.messageText, "\n"));
@@ -97,7 +132,7 @@ function globTargets(compiler, argument, root, file, options, project) {
 
 export function findViolations(compiler, root, file, source, options, project) {
   const relative = sourcePath(root, file);
-  const tree = compiler.createSourceFile(file, source, compiler.ScriptTarget.Latest, true);
+  const tree = parse(compiler, file, source);
   if (tree.parseDiagnostics.length) {
     const error = tree.parseDiagnostics[0];
     const line = tree.getLineAndCharacterOfPosition(error.start).line + 1;
@@ -125,33 +160,19 @@ export function findViolations(compiler, root, file, source, options, project) {
         rules.push("tui-client");
       }
     }
-    if (within(relative, "webui/src") && within(specifier, "pele")
-      && relative !== "webui/src/components/markdown-diagrams/pele.worker.ts") {
-      rules.push("diagram-worker-engine");
+    if (["api", "state", "types", "utils"].some((name) => within(relative, `app/src/lib/${name}`))
+      && APP_VIEWS.some((prefix) => targetPath !== null && within(targetPath, prefix))) {
+      rules.push("app-lib");
     }
-    if (within(relative, "webui/src") && ["saxes", "css-tree"].some((name) => within(specifier, name))
-      && relative !== "webui/src/components/markdown-diagrams/svg-image.ts") {
-      rules.push("diagram-worker-output");
-    }
-    if (within(relative, "webui/src/lib") && WEBUI_VIEWS.some((prefix) => targetPath !== null && within(targetPath, prefix))) {
-      rules.push("webui-lib");
-    }
-    const comparableTarget = process.platform === "win32" ? targetPath?.toLowerCase() : targetPath;
-    if (within(relative, "webui/src/lib")
-      && /^webui\/src\/i18n(?:\/index(?:\.[cm]?[jt]sx?)?)?$/.test(comparableTarget ?? "")) {
-      rules.push("webui-lib-bootstrap");
-    }
-    if (within(relative, "webui/src/lib/format.ts") && ["i18next", "react-i18next"].includes(specifier)) {
-      rules.push("pure-format-utils");
-    }
-    if (CHANNEL_CONTRACTS.includes(relative) && WEBUI_VIEWS.some((prefix) => targetPath !== null && within(targetPath, prefix))) {
-      rules.push("channel-ui-contracts");
+    if (["api", "types"].some((name) => within(relative, `app/src/lib/${name}`))
+      && targetPath !== null && within(targetPath, "app/src/lib/state")) {
+      rules.push("app-api");
     }
     if (targetPath !== null) {
-      const webuiSource = within(relative, "webui/src") || channelUi(relative);
+      const appSource = within(relative, "app/src") || channelUi(relative);
       const tuiSource = within(relative, "tui/src");
-      if ((webuiSource && within(targetPath, "tui"))
-        || (tuiSource && (within(targetPath, "webui") || channelUi(targetPath)))) {
+      if ((appSource && within(targetPath, "tui"))
+        || (tuiSource && (within(targetPath, "app") || channelUi(targetPath)))) {
         rules.push("client-app-isolation");
       }
     }
@@ -202,12 +223,13 @@ export function findViolations(compiler, root, file, source, options, project) {
   return violations;
 }
 
-function productionSources(directory) {
+function productionSources(directory, root) {
   const files = [];
+  if (GENERATED.includes(sourcePath(root, directory))) return files;
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (entry.isDirectory() && !["tests", "__tests__"].includes(entry.name)) {
-      files.push(...productionSources(path.join(directory, entry.name)));
-    } else if (entry.isFile() && /\.(?:[cm]?[jt]s|[jt]sx)$/.test(entry.name) && !/\.(?:test|spec)\./.test(entry.name)) {
+      files.push(...productionSources(path.join(directory, entry.name), root));
+    } else if (entry.isFile() && /\.(?:[cm]?[jt]s|[jt]sx|svelte)$/.test(entry.name) && !/\.(?:test|spec)\./.test(entry.name)) {
       files.push(path.join(directory, entry.name));
     }
   }
@@ -221,14 +243,26 @@ function findRuntimeCycles(compiler, root, project, files, options) {
   const graph = new Map(files.map((file) => [key(file), new Set()]));
 
   for (const file of files) {
-    const { outputText } = compiler.transpileModule(readFileSync(file, "utf8"), {
-      fileName: file,
-      compilerOptions: { ...options, noEmit: false, module: compiler.ModuleKind.ESNext },
+    // A component is used by its template, which is not read here. Keep every import that is not a type.
+    const component = file.endsWith(".svelte");
+    const { outputText } = compiler.transpileModule(readSource(file), {
+      fileName: component ? `${file}.ts` : file,
+      compilerOptions: {
+        ...options, noEmit: false, module: compiler.ModuleKind.ESNext, verbatimModuleSyntax: component,
+      },
     });
-    const tree = compiler.createSourceFile(file, outputText, compiler.ScriptTarget.Latest, true);
+    const tree = parse(compiler, file, outputText);
     const outgoing = graph.get(key(file));
     function add(specifier) {
       if (specifier === null) return;
+      if (specifier.endsWith(".svelte")) {
+        // Components may render each other: Svelte looks them up when it draws, not when it loads.
+        if (component) return;
+        for (const target of targets(root, file, specifier, options, project)) {
+          if (sources.has(key(target))) outgoing.add(key(target));
+        }
+        return;
+      }
       const resolved = compiler.resolveModuleName(specifier, file, options, compiler.sys).resolvedModule;
       if (resolved && sources.has(key(resolved.resolvedFileName))) outgoing.add(key(resolved.resolvedFileName));
     }
@@ -284,20 +318,20 @@ function findRuntimeCycles(compiler, root, project, files, options) {
 function checkRepository(compiler, root, project) {
   const options = projectOptions(compiler, root, project);
   const files = [
-    ...productionSources(path.join(root, project, "src")),
-    ...productionSources(path.join(root, "packages/client-events")),
+    ...productionSources(path.join(root, project, "src"), root),
+    ...productionSources(path.join(root, "packages/client-events"), root),
   ];
-  if (project === "webui") {
-    files.push(...productionSources(path.join(root, "packages/client-core")));
+  if (project === "app") {
+    files.push(...productionSources(path.join(root, "packages/client-core"), root));
     const channels = path.join(root, "nanobot/channels");
     for (const entry of readdirSync(channels, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       const channelRoot = path.join(channels, entry.name);
-      if (readdirSync(channelRoot).includes("webui")) files.push(...productionSources(path.join(channelRoot, "webui")));
+      if (readdirSync(channelRoot).includes("webui")) files.push(...productionSources(path.join(channelRoot, "webui"), root));
     }
   }
   const violations = files.sort().flatMap((file) => findViolations(
-    compiler, root, file, readFileSync(file, "utf8"), options, project,
+    compiler, root, file, readSource(file), options, project,
   ));
   violations.push(...findRuntimeCycles(compiler, root, project, files, options));
   return { checked: files.length, violations };
@@ -307,9 +341,9 @@ function main() {
   const { values } = parseArgs({
     options: { project: { type: "string" }, root: { type: "string", default: REPO_ROOT } },
   });
-  if (!["webui", "tui"].includes(values.project)) throw new Error("--project must be webui or tui");
+  if (!["app", "tui"].includes(values.project)) throw new Error("--project must be app or tui");
   const root = path.resolve(values.root);
-  const result = checkRepository(loadCompiler(values.project), root, values.project);
+  const result = checkRepository(loadCompiler(), root, values.project);
   if (result.violations.length) {
     for (const violation of result.violations) console.error(violation);
     return 1;

@@ -55,6 +55,12 @@
       "pollTimeout": {
         "label": "轮询超时（秒）"
       }
+    },
+    "checks": {
+      "Local login state": "本地登录状态",
+      "Terminal login": "扫码登录",
+      "Saved local login state was detected.": "已检测到本地保存的登录状态。",
+      "This channel uses a terminal QR login flow.": "此渠道需要先完成二维码扫码登录。"
     }
   },
   "custom": {

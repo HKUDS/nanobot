@@ -126,28 +126,17 @@ def test_ci_windows_jobs_and_sharding():
         assert job_name in jobs["required"]["needs"]
 
 
-def test_ci_webui_lanes_coverage_and_tia_contracts():
+def test_ci_webui_checks_and_python_impact_contracts():
     jobs = workflow("ci.yml")["jobs"]
 
-    lanes = {"webui_checks", "webui_unit", "webui_browser"}
-    assert any(step.get("run") == "bun run build" for step in jobs["webui_checks"]["steps"])
-    assert lanes <= set(jobs["required"]["needs"])
-    for name in lanes:
-        assert jobs[name]["needs"] == "changes"
-    strategy = jobs["webui_browser"]["strategy"]
-    assert strategy["fail-fast"] == "false"
-    assert strategy["matrix"]["shard"] == ["1", "2", "3", "4"]
-
-    unit_steps = jobs["webui_unit"]["steps"]
-    run = next(step for step in unit_steps if step.get("name") == "Run all unit tests with original coverage thresholds")
-    assert run["run"] == (
-        "bun run test:coverage --reporter=default --reporter=json "
-        "--outputFile.json=test-results/unit/results.json"
-    )
-    upload = next(step for step in unit_steps if step.get("uses") == "actions/upload-artifact@v4")
-    assert upload["if"] == "always()"
-    assert "webui/coverage/coverage-summary.json" in upload["with"]["path"].splitlines()
-    assert upload["with"]["if-no-files-found"] == "error"
+    checks = jobs["webui_checks"]
+    assert checks["needs"] == "changes"
+    assert "webui_checks" in jobs["required"]["needs"]
+    commands = [step.get("run") for step in checks["steps"] if step.get("working-directory") == "app"]
+    assert commands == [
+        "bun install --frozen-lockfile", "bun run check:imports", "bun run fmt:check",
+        "bun run lint", "bun run check", "bun --bun run build",
+    ]
 
     changes = jobs["changes"]
     assert changes["outputs"]["python_impact_mode"].endswith("|| 'full' }}")
@@ -173,15 +162,6 @@ def test_ci_webui_lanes_coverage_and_tia_contracts():
         and "github.event_name == 'push'" in step.get("if", "")
         and "scripts/ci_coverage_map.py" in step.get("run", "")
         for step in jobs["test"]["steps"]
-    )
-    assert any(
-        step.get("name") == "Run affected WebUI unit tests"
-        and "run-affected-unit.mjs" in step.get("run", "")
-        for step in jobs["webui_unit"]["steps"]
-    )
-    assert any(
-        "--impact-file=../.ci-impact/webui-impact.json" in step.get("run", "")
-        for step in jobs["webui_browser"]["steps"]
     )
 
 
@@ -310,3 +290,21 @@ def test_docker_upgrade_baseline_tracks_latest_stable_release():
         check=True,
     )
     assert rev_result.stdout.strip() == baseline_ref
+
+
+def test_workflows_only_use_directories_that_exist():
+    root = WORKFLOWS.parents[1]
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for name, job in workflow(path.name)["jobs"].items():
+            for step in job.get("steps", []):
+                directory = step.get("working-directory", "").replace("${{ env.CANDIDATE_DIR }}", ".")
+                if "${{" not in directory:
+                    assert (root / directory).is_dir(), f"{path.name} {name}: {directory}"
+
+
+def test_client_lockfiles_are_readable_by_the_pinned_bun():
+    # Bun 1.4 writes version 2, which the pinned 1.3 release refuses.
+    root = WORKFLOWS.parents[1]
+    for project in ("app", "tui"):
+        lockfile = (root / project / "bun.lock").read_text(encoding="utf-8")
+        assert '"lockfileVersion": 1,' in lockfile, project

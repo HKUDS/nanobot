@@ -43,7 +43,7 @@ class WebUIBuildHook(BuildHookInterface):
         build_data.setdefault("artifacts", []).append(
             "nanobot/skills/nanobot-document/references/**/*.md"
         )
-        webui_dir = root / "webui"
+        webui_dir = root / "app"
         package_json = webui_dir / "package.json"
         dist_dir = root / "nanobot" / "web" / "dist"
         index_html = dist_dir / "index.html"
@@ -51,7 +51,7 @@ class WebUIBuildHook(BuildHookInterface):
         if self.target_name == "wheel" and version == "editable":
             self.app.display_info(
                 "[webui-build] skipped for editable install "
-                "(use `cd webui && bun run build` to bundle webui manually)"
+                "(use `cd app && bun run build` to bundle webui manually)"
             )
             return
 
@@ -69,7 +69,7 @@ class WebUIBuildHook(BuildHookInterface):
 
         if not package_json.is_file():
             self.app.display_info(
-                "[webui-build] no webui/ source tree, assuming prebuilt nanobot/web/dist/"
+                "[webui-build] no app/ source tree, assuming prebuilt nanobot/web/dist/"
             )
             return
 
@@ -103,6 +103,6 @@ class WebUIBuildHook(BuildHookInterface):
         if not index_html.is_file():
             raise RuntimeError(
                 f"[webui-build] build finished but {index_html} is missing; "
-                "check webui/vite.config.ts outDir."
+                "check app/vite.config.ts outDir."
             )
         self.app.display_info(f"[webui-build] webui ready at {dist_dir}")

@@ -88,6 +88,16 @@
       "useProxy": {
         "label": "프록시 사용"
       }
+    },
+    "checks": {
+      "Network proxy": "네트워크 프록시",
+      "Login credentials": "로그인 자격 증명",
+      "Password login is configured.": "비밀번호 로그인이 설정되어 있습니다.",
+      "Access token login is configured with its device ID.": "액세스 토큰과 기기 ID가 설정되어 있습니다.",
+      "Add a password, or an access token with its device ID.": "비밀번호 또는 액세스 토큰과 기기 ID를 입력하세요.",
+      "A device ID is required with an access token.": "액세스 토큰에는 기기 ID가 필요합니다.",
+      "Matrix account": "Matrix 계정",
+      "Room access is verified when the channel starts.": "방 접근 권한은 채널이 시작될 때 확인됩니다."
     }
   }
 }

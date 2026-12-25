@@ -1,0 +1,80 @@
+{
+  "guide": "telegram",
+  "sections": {
+    "credentials": [
+      "token"
+    ],
+    "connection": [
+      "useProxy",
+      "mode",
+      "webhookUrl",
+      "webhookListenHost",
+      "webhookListenPort",
+      "webhookPath",
+      "webhookSecretToken",
+      "webhookMaxConnections"
+    ],
+    "access": [
+      "allowFrom"
+    ],
+    "behavior": [
+      "language",
+      "groupPolicy",
+      "replyToMessage",
+      "reactEmoji",
+      "streaming",
+      "streamEditInterval",
+      "inlineKeyboards",
+      "richMessages",
+      "coalesceToolHints",
+      "autoTopicTitle",
+      "autoTopicTitleMaxChars"
+    ],
+    "advanced": [
+      "connectionPoolSize",
+      "poolTimeout"
+    ]
+  },
+  "when": {
+    "webhookUrl": [
+      {
+        "mode": "webhook"
+      }
+    ],
+    "webhookListenHost": [
+      {
+        "mode": "webhook"
+      }
+    ],
+    "webhookListenPort": [
+      {
+        "mode": "webhook"
+      }
+    ],
+    "webhookPath": [
+      {
+        "mode": "webhook"
+      }
+    ],
+    "webhookSecretToken": [
+      {
+        "mode": "webhook"
+      }
+    ],
+    "webhookMaxConnections": [
+      {
+        "mode": "webhook"
+      }
+    ],
+    "streamEditInterval": [
+      {
+        "streaming": "!false"
+      }
+    ],
+    "autoTopicTitleMaxChars": [
+      {
+        "autoTopicTitle": "true"
+      }
+    ]
+  }
+}

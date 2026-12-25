@@ -87,6 +87,17 @@
       "useProxy": {
         "label": "プロキシを使う"
       }
+    },
+    "checks": {
+      "Network proxy": "ネットワークプロキシ",
+      "Bot token": "ボットトークン",
+      "Socket Mode app token": "Socket Mode アプリトークン",
+      "Workspace identity": "ワークスペース情報",
+      "Slack accepted the bot token.": "Slack がボットトークンを受け入れました。",
+      "Slack rejected the bot token.": "Slack がボットトークンを拒否しました。",
+      "Could not reach Slack now. Try again later.": "現在 Slack に接続できません。しばらくしてからもう一度お試しください。",
+      "App-level Socket Mode tokens start with xapp-.": "Socket Mode のアプリトークンは xapp- で始まります。",
+      "Bot tokens start with xoxb- after installing the Slack app.": "Slack アプリのインストール後、ボットトークンは xoxb- で始まります。"
     }
   }
 }

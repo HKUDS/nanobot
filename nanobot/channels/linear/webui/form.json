@@ -1,0 +1,21 @@
+{
+  "guide": "linear",
+  "connect": "page",
+  "sections": {
+    "credentials": [
+      "clientId",
+      "clientSecret",
+      "webhookSigningSecret",
+      "publicBaseUrl"
+    ],
+    "advanced": [
+      "host",
+      "port",
+      "webhookPath",
+      "oauthCallbackPath",
+      "allowFrom",
+      "showReasoning"
+    ]
+  },
+  "accounts": true
+}

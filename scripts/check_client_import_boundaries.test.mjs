@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { findViolations, loadCompiler } from "./check_client_import_boundaries.mjs";
 
-const project = path.basename(process.cwd());
-const compiler = loadCompiler(project);
+const compiler = loadCompiler();
 const script = fileURLToPath(new URL("./check_client_import_boundaries.mjs", import.meta.url));
 const temporaryPrefix = path.resolve(os.tmpdir(), "nanobot-client-imports-");
 let root;
@@ -21,15 +20,11 @@ function write(relative, source = "export {};\n") {
 
 beforeEach(() => {
   root = path.resolve(mkdtempSync(temporaryPrefix));
-  for (const name of ["webui", "tui"]) {
-    write(`${name}/tsconfig.json`, JSON.stringify({
-      compilerOptions: { baseUrl: ".", paths: { "@/*": ["src/*"] } },
-      include: ["src"],
-    }));
-  }
+  write("tui/tsconfig.json", JSON.stringify({ compilerOptions: { baseUrl: "." }, include: ["src"] }));
+  write("app/package.json", JSON.stringify({ imports: { "#lib/*": "./src/lib/*" } }));
   for (const file of [
-    "webui/src/lib/model.ts", "webui/src/components/View.tsx",
-    "webui/src/channel-plugins/types.ts", "webui/src/channel-plugins/registry.ts",
+    "app/src/lib/api/model.ts", "app/src/lib/state/thread.svelte.ts", "app/src/lib/components/view.ts",
+    "app/src/lib/utils/channel-pack.ts",
     "tui/src/client/api.ts", "tui/src/app/app.ts",
     "packages/client-events/notifications.ts", "packages/client-events/delivery.ts",
     "packages/client-core/ledger.ts",
@@ -44,49 +39,45 @@ afterEach(() => {
 
 function inspect(relative, source) {
   return findViolations(compiler, root, path.join(root, relative), source, {
-    baseUrl: path.join(root, "webui"), paths: { "@/*": ["src/*"] },
-  }, relative.startsWith("tui/") ? "tui" : "webui");
+    baseUrl: path.join(root, "app"), paths: { "#lib/*": ["src/lib/*"] },
+  }, relative.startsWith("tui/") ? "tui" : "app");
 }
 
 test.each([
-  'import { View } from "@/components/View";',
-  'import type { View } from "../components/View";',
-  'import "@/components/View";',
-  'export { View } from "@/components/View";',
-  'export type { View } from "@/components/View";',
-  'export * from "@/components/View";',
-  'type View = import("@/components/View").View;',
-  'function load() { return import("@/components/View"); }',
-  'const load = () => import(`@/components/View`);',
-  'const view = require("@/components/View");',
-])("WebUI library rejects a view dependency: %s", (source) => {
-  expect(inspect("webui/src/lib/model.ts", source)).toEqual([
-    "webui/src/lib/model.ts:1: [webui-lib] must not import webui/src/components/View",
+  'import { View } from "#lib/components/view";',
+  'import type { View } from "../components/view";',
+  'import "#lib/components/view";',
+  'export { View } from "#lib/components/view";',
+  'export type { View } from "#lib/components/view";',
+  'export * from "#lib/components/view";',
+  'type View = import("#lib/components/view").View;',
+  'function load() { return import("#lib/components/view"); }',
+  'const load = () => import(`#lib/components/view`);',
+  'const view = require("#lib/components/view");',
+])("app library rejects a view dependency: %s", (source) => {
+  expect(inspect("app/src/lib/api/model.ts", source)).toEqual([
+    "app/src/lib/api/model.ts:1: [app-lib] must not import app/src/lib/components/view",
   ]);
 });
 
 test.skipIf(process.platform !== "win32")("checks Windows imports that differ in directory casing", () => {
-  expect(existsSync(path.join(root, "webui/src/Components/View.tsx"))).toBe(true);
-  expect(inspect("webui/src/lib/model.ts", 'import type { View } from "../Components/View";')).toEqual([
-    "webui/src/lib/model.ts:1: [webui-lib] must not import webui/src/Components/View",
+  expect(existsSync(path.join(root, "app/src/lib/Components/View.ts"))).toBe(true);
+  expect(inspect("app/src/lib/api/model.ts", 'import type { View } from "../Components/View";')).toEqual([
+    "app/src/lib/api/model.ts:1: [app-lib] must not import app/src/lib/Components/View",
   ]);
 });
 
 test.each([
-  ["packages/client-core/ledger.ts", 'import "../../webui/src/lib/model";', "client-core"],
-  ["packages/client-core/ledger.ts", 'import type { ReactNode } from "react";', "client-core"],
-  ["packages/client-events/notifications.ts", 'import "../../webui/src/components/View";', "shared-client-contracts"],
-  ["packages/client-events/notifications.ts", 'import type { ReactNode } from "react";', "shared-client-contracts"],
+  ["packages/client-core/ledger.ts", 'import "../../app/src/lib/api/model";', "client-core"],
+  ["packages/client-core/ledger.ts", 'import type { Snippet } from "svelte";', "client-core"],
+  ["packages/client-events/notifications.ts", 'import "../../app/src/lib/components/view";', "shared-client-contracts"],
+  ["packages/client-events/notifications.ts", 'import type { Snippet } from "svelte";', "shared-client-contracts"],
   ["tui/src/client/api.ts", 'export * from "../app/app";', "tui-client"],
   ["tui/src/client/api.ts", 'import type { TextRenderable } from "@opentui/core";', "tui-client"],
-  ["webui/src/channel-plugins/types.ts", 'import type { View } from "@/components/View";', "channel-ui-contracts"],
-  ["webui/src/lib/model.ts", 'import "../../../tui/src/client/api";', "client-app-isolation"],
-  ["tui/src/client/api.ts", 'import "../../../webui/src/lib/model";', "client-app-isolation"],
-  ["webui/src/lib/model.ts", 'import "../i18n";', "webui-lib-bootstrap"],
-  ["webui/src/lib/model.ts", 'import "../i18n/index.ts";', "webui-lib-bootstrap"],
-  ["webui/src/lib/format.ts", 'import i18n from "i18next";', "pure-format-utils"],
-  ["webui/src/components/markdown-diagrams/runtime.ts", 'import { render } from "pele/lazy";', "diagram-worker-engine"],
-  ["webui/src/components/markdown-diagrams/MermaidBlock.tsx", 'import { SaxesParser } from "saxes";', "diagram-worker-output"],
+  ["app/src/lib/api/model.ts", 'import "../../../../tui/src/client/api";', "client-app-isolation"],
+  ["tui/src/client/api.ts", 'import "../../../app/src/lib/api/model";', "client-app-isolation"],
+  ["app/src/lib/utils/format.ts", 'import "../../routes/page";', "app-lib"],
+  ["app/src/lib/api/model.ts", 'import type { Thread } from "#lib/state/thread.svelte.js";', "app-api"],
 ])("rejects the owning boundary in %s", (relative, source, rule) => {
   expect(inspect(relative, source)).toHaveLength(1);
   expect(inspect(relative, source)[0]).toContain(`[${rule}] must not import`);
@@ -95,56 +86,56 @@ test.each([
 test.each([
   ["packages/client-events/notifications.ts", 'import "./delivery";'],
   ["tui/src/client/api.ts", 'import "../../../packages/client-events/notifications";'],
-  ["webui/src/lib/model.ts", 'import "../../../packages/client-events/notifications";'],
-  ["webui/src/channel-plugins/types.ts", 'import type { ComponentType } from "react";'],
-  ["webui/src/components/markdown-diagrams/pele.worker.ts", 'import { render } from "pele/lazy";'],
-  ["webui/src/components/markdown-diagrams/svg-image.ts", 'import { parse } from "css-tree/parser";'],
+  ["app/src/lib/api/model.ts", 'import "../../../../packages/client-events/notifications";'],
+  ["app/src/lib/state/thread.svelte.ts", 'import "../api/model";'],
+  ["app/src/lib/components/view.ts", 'import type { Snippet } from "svelte";'],
 ])("permits the shared contract or contribution interface in %s", (relative, source) => {
   expect(inspect(relative, source)).toEqual([]);
 });
 
 test("checks Vite glob dependencies using configured aliases and extension alternatives", () => {
-  expect(inspect("webui/src/lib/model.ts", 'import.meta.glob("@/components/*.{ts,tsx}", { eager: true });')).toEqual([
-    "webui/src/lib/model.ts:1: [webui-lib] must not import webui/src/components/View.tsx",
+  expect(inspect("app/src/lib/api/model.ts", 'import.meta.glob("#lib/components/*.{ts,svelte}", { eager: true });')).toEqual([
+    "app/src/lib/api/model.ts:1: [app-lib] must not import app/src/lib/components/view.ts",
   ]);
 });
 
 test("respects Vite glob exclusions", () => {
-  expect(inspect("webui/src/lib/model.ts", 'import.meta.glob(["../components/*.{ts,tsx}", "!../components/**"]);')).toEqual([]);
+  expect(inspect("app/src/lib/api/model.ts", 'import.meta.glob(["../components/*.{ts,svelte}", "!../components/**"]);')).toEqual([]);
 });
 
-test("permits channel registry composition through a Vite glob", () => {
-  expect(inspect("webui/src/channel-plugins/registry.ts", 'import.meta.glob("../../../nanobot/channels/*/webui/index.{ts,tsx}", { eager: true });')).toEqual([]);
+test("permits reading channel packages through a Vite glob", () => {
+  expect(inspect("app/src/lib/utils/channel-pack.ts", 'import.meta.glob("../../../../nanobot/channels/*/webui/index.ts", { eager: true });')).toEqual([]);
 });
 
+describe.each(["app", "tui"])("CLI for %s", (project) => {
 function run() {
   return Bun.spawnSync([process.execPath, script, "--project", project, "--root", root], {
-    cwd: process.cwd(), stdout: "pipe", stderr: "pipe",
+    cwd: root, stdout: "pipe", stderr: "pipe",
   });
 }
 
 test("CLI rejects a client violation with its source location", () => {
-  const relative = project === "webui" ? "webui/src/lib/model.ts" : "tui/src/client/api.ts";
-  const target = project === "webui" ? "@/components/View" : "../app/app";
+  const relative = project === "app" ? "app/src/lib/api/model.ts" : "tui/src/client/api.ts";
+  const target = project === "app" ? "#lib/components/view" : "../app/app";
   write(relative, `export async function load() {\n  return import("${target}");\n}\n`);
   const result = run();
   expect(result.exitCode).toBe(1);
-  const diagnostic = project === "webui"
-    ? "[webui-lib] must not import webui/src/components/View"
+  const diagnostic = project === "app"
+    ? "[app-lib] must not import app/src/lib/components/view"
     : "[tui-client] must not import tui/src/app/app";
   expect(new TextDecoder().decode(result.stderr).trim()).toBe(`${relative}:2: ${diagnostic}`);
 });
 
 test("CLI rejects a shared contract that acquires a UI dependency", () => {
-  write("packages/client-events/notifications.ts", 'import type { ReactNode } from "react";\n');
+  write("packages/client-events/notifications.ts", 'import type { Snippet } from "svelte";\n');
   const result = run();
   expect(result.exitCode).toBe(1);
-  expect(new TextDecoder().decode(result.stderr)).toContain("packages/client-events/notifications.ts:1: [shared-client-contracts] must not import react");
+  expect(new TextDecoder().decode(result.stderr)).toContain("packages/client-events/notifications.ts:1: [shared-client-contracts] must not import svelte");
 });
 
 test("ignores test modules in production source scans", () => {
-  const relative = project === "webui" ? "webui/src/lib/model.test.ts" : "tui/src/client/api.test.ts";
-  write(relative, 'import "../../../webui/src/components/View";\n');
+  const relative = project === "app" ? "app/src/lib/api/model.test.ts" : "tui/src/client/api.test.ts";
+  write(relative, 'import "../../../app/src/lib/components/view";\n');
   const result = run();
   expect(result.exitCode).toBe(0);
   expect(new TextDecoder().decode(result.stdout)).toContain(`Client import boundaries passed (${project},`);
@@ -158,7 +149,7 @@ test("checks the actual shared source directory rather than a fixture inventory"
 });
 
 test("CLI detects a runtime cycle through a barrel re-export", () => {
-  const directory = `${project}/src/${project === "webui" ? "components" : "app"}`;
+  const directory = `${project}/src/${project === "app" ? "lib/state" : "app"}`;
   write(`${directory}/a.ts`, 'import { value } from "./barrel"; export const first = () => value;\n');
   write(`${directory}/barrel.ts`, 'export { value } from "./b";\n');
   write(`${directory}/b.ts`, 'import { first } from "./a"; export const value = () => first;\n');
@@ -170,7 +161,7 @@ test("CLI detects a runtime cycle through a barrel re-export", () => {
 });
 
 test("CLI permits erased type imports and deferred dynamic imports", () => {
-  const directory = `${project}/src/${project === "webui" ? "components" : "app"}`;
+  const directory = `${project}/src/${project === "app" ? "lib/state" : "app"}`;
   write(`${directory}/a.ts`, 'import { Item } from "./b"; export const first = (item: Item) => item;\n');
   write(`${directory}/b.ts`, 'import { first } from "./a"; export type Item = string; export const second = first;\n');
   write(`${directory}/lazy.ts`, 'export const load = () => import("./owner");\n');
@@ -180,7 +171,7 @@ test("CLI permits erased type imports and deferred dynamic imports", () => {
 });
 
 test("CLI detects eager literal require cycles and permits function-local require", () => {
-  const directory = `${project}/src/${project === "webui" ? "components" : "app"}`;
+  const directory = `${project}/src/${project === "app" ? "lib/state" : "app"}`;
   write(`${directory}/a.ts`, 'export const first = require("./b");\n');
   write(`${directory}/b.ts`, 'export const second = require("./a");\n');
   const result = run();
@@ -190,12 +181,38 @@ test("CLI detects eager literal require cycles and permits function-local requir
   expect(run().exitCode).toBe(0);
 });
 
-test.skipIf(project !== "webui")("CLI detects an eager Vite registry cycle and permits its lazy form", () => {
-  write("webui/src/channel-plugins/registry.ts", 'export const plugins = import.meta.glob("../../../nanobot/channels/*/webui/index.ts", { "eager": true });\n');
-  write("nanobot/channels/example/webui/index.ts", 'import { plugins } from "../../../../webui/src/channel-plugins/registry"; export default plugins;\n');
+test.skipIf(project !== "app")("CLI detects an eager Vite glob cycle and permits its lazy form", () => {
+  write("app/src/lib/utils/channel-pack.ts", 'export const packs = import.meta.glob("../../../../nanobot/channels/*/webui/index.ts", { "eager": true });\n');
+  write("nanobot/channels/example/webui/index.ts", 'import { packs } from "../../../../app/src/lib/utils/channel-pack"; export default packs;\n');
   const result = run();
   expect(result.exitCode).toBe(1);
   expect(new TextDecoder().decode(result.stderr)).toContain("[client-runtime-cycle]");
-  write("webui/src/channel-plugins/registry.ts", 'export const plugins = import.meta.glob("../../../nanobot/channels/*/webui/index.ts");\n');
+  write("app/src/lib/utils/channel-pack.ts", 'export const packs = import.meta.glob("../../../../nanobot/channels/*/webui/index.ts");\n');
   expect(run().exitCode).toBe(0);
+});
+
+test.skipIf(project !== "app")("CLI reads the scripts of a component and reports their own lines", () => {
+  write("app/src/lib/components/card.svelte", '<script lang="ts" generics="T extends Record<string, string>">\n  import "../../../../tui/src/client/api"\n</script>\n\n<p>import "tui"</p>\n');
+  const result = run();
+  expect(result.exitCode).toBe(1);
+  expect(new TextDecoder().decode(result.stderr).trim()).toBe(
+    "app/src/lib/components/card.svelte:2: [client-app-isolation] must not import tui/src/client/api",
+  );
+});
+
+test.skipIf(project !== "app")("CLI permits components that render each other but not a cycle through a module", () => {
+  write("app/src/lib/components/list.svelte", '<script lang="ts">\n  import Item from "./item.svelte"\n</script>\n<Item />\n');
+  write("app/src/lib/components/item.svelte", '<script lang="ts">\n  import List from "./list.svelte"\n</script>\n<List />\n');
+  expect(run().exitCode).toBe(0);
+  write("app/src/lib/components/item.svelte", '<script lang="ts">\n  import { items } from "./items"\n</script>\n{items}\n');
+  write("app/src/lib/components/items.ts", 'import Item from "./item.svelte"; export const items = [Item];\n');
+  const result = run();
+  expect(result.exitCode).toBe(1);
+  expect(new TextDecoder().decode(result.stderr)).toContain("[client-runtime-cycle]");
+});
+
+test.skipIf(project !== "app")("CLI skips generated translations", () => {
+  write("app/src/lib/paraglide/messages.ts", 'import "../../../../tui/src/client/api";\n');
+  expect(run().exitCode).toBe(0);
+});
 });

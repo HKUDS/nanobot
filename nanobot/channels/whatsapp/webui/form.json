@@ -1,0 +1,15 @@
+{
+  "guide": "whatsapp",
+  "connect": "code",
+  "sections": {
+    "connection": [
+      "useProxy"
+    ],
+    "access": [
+      "allowFrom"
+    ],
+    "behavior": [
+      "groupPolicy"
+    ]
+  }
+}

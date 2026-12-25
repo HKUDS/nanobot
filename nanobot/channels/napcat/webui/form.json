@@ -1,0 +1,17 @@
+{
+  "guide": "napcat",
+  "sections": {
+    "connection": [
+      "wsUrl"
+    ],
+    "credentials": [
+      "accessToken"
+    ],
+    "behavior": [
+      "groupPolicy"
+    ],
+    "access": [
+      "allowFrom"
+    ]
+  }
+}

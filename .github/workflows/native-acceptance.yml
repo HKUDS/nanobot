@@ -52,9 +52,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-webui-${{ hashFiles('webui/bun.lock') }}
+          key: ${{ runner.os }}-bun-app-${{ hashFiles('app/bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-bun-webui-
+            ${{ runner.os }}-bun-app-
 
       - name: Build universal test wheel once
         run: uv build --wheel --out-dir "$RUNNER_TEMP/python-dist"

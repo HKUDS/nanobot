@@ -19,6 +19,16 @@
       "useProxy": {
         "label": "プロキシを使う"
       }
+    },
+    "checks": {
+      "Network proxy": "ネットワークプロキシ",
+      "Local login state": "ローカルログイン状態",
+      "Terminal login": "ターミナルログイン",
+      "Saved local login state was detected.": "保存済みのローカルログイン状態を検出しました。",
+      "This channel uses a terminal QR login flow.": "このチャネルは QR コードによるログインが必要です。",
+      "Finishing the WhatsApp connection.": "WhatsApp の接続を完了しています。",
+      "WhatsApp is connected.": "WhatsApp が接続されました。",
+      "This WhatsApp login has expired. Start again.": "この WhatsApp ログインは期限切れです。もう一度開始してください。"
     }
   },
   "custom": {

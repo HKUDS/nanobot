@@ -46,6 +46,12 @@
           "false": "꺼짐"
         }
       }
+    },
+    "checks": {
+      "Public callbacks": "공개 콜백",
+      "Linear OAuth app": "Linear OAuth 앱",
+      "Linear is connected.": "Linear가 연결되었습니다.",
+      "Linear authorization cancelled.": "Linear 인증이 취소되었습니다."
     }
   },
   "custom": {

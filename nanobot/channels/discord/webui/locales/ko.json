@@ -52,6 +52,14 @@
           "false": "끄기"
         }
       }
+    },
+    "checks": {
+      "Network proxy": "네트워크 프록시",
+      "Bot token": "봇 토큰",
+      "Server invite": "서버 초대",
+      "Discord accepted the bot token.": "Discord가 봇 토큰을 수락했습니다.",
+      "Could not reach Discord now. Try again later.": "지금 Discord에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+      "Use this generated OAuth URL to invite the bot.": "생성된 OAuth URL로 봇을 초대하세요."
     }
   }
 }

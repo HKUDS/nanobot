@@ -19,5 +19,5 @@ PLUGIN = ChannelPlugin(
     setup=SETUP_SPEC,
     default_enabled=True,
     capabilities=frozenset({"always_enabled"}),
-    webui="webui/index.ts",
+    webui="webui/form.json",
 )

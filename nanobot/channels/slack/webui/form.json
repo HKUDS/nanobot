@@ -1,0 +1,15 @@
+{
+  "guide": "slack",
+  "sections": {
+    "credentials": [
+      "appToken",
+      "botToken"
+    ],
+    "connection": [
+      "useProxy"
+    ],
+    "behavior": [
+      "groupPolicy"
+    ]
+  }
+}

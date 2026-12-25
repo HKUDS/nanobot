@@ -1,0 +1,23 @@
+{
+  "guide": "wechat",
+  "connect": "code",
+  "sections": {
+    "advanced": [
+      "sendProgress",
+      "sendToolHints",
+      "streaming",
+      "allowFrom",
+      "replyProgressMessages",
+      "replyProgressMaxMessages",
+      "contextMessageBudget",
+      "blockStreaming",
+      "blockStreamingMinChars",
+      "blockStreamingMaxMessages",
+      "baseUrl",
+      "cdnBaseUrl",
+      "routeTag",
+      "stateDir",
+      "pollTimeout"
+    ]
+  }
+}

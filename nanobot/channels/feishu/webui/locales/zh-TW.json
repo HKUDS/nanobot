@@ -71,6 +71,15 @@
           "false": "關閉"
         }
       }
+    },
+    "checks": {
+      "Feishu is connected.": "飛書已連線。",
+      "This Feishu connection has expired. Start again.": "此次飛書連線已過期，請重新開始。",
+      "Authorization was cancelled or expired.": "授權已取消或已過期。",
+      "Feishu connection cancelled.": "已取消飛書連線。",
+      "Feishu assistant": "飛書助手",
+      "A Feishu/Lark App ID is saved.": "已儲存飛書 App ID。",
+      "App ID is saved, but it does not look like a standard Feishu App ID.": "已儲存 App ID，但不像標準的飛書 App ID。"
     }
   },
   "custom": {

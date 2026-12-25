@@ -115,6 +115,19 @@ def test_inspect_webui_bundle_accepts_fresh_dist(tmp_path: Path) -> None:
     assert status.reason == "fresh"
 
 
+def test_generated_messages_do_not_make_bundle_stale(tmp_path: Path) -> None:
+    source = tmp_path / "app"
+    dist = tmp_path / "nanobot" / "web" / "dist"
+    _touch(source / "package.json", mtime_ns=10)
+    _touch(dist / "index.html", mtime_ns=20)
+    _touch(source / "src" / "lib" / "paraglide" / "messages.js", mtime_ns=30)
+
+    assert not inspect_webui_bundle(source_dir=source, dist_dir=dist).stale
+
+    _touch(source / "messages" / "en.json", mtime_ns=30)
+    assert inspect_webui_bundle(source_dir=source, dist_dir=dist).stale
+
+
 def test_ensure_webui_bundle_auto_builds_stale_dist(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("nanobot.webui.build.bun_environment", lambda _: nullcontext({"PATH": "bun"}))
     source = tmp_path / "webui"

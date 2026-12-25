@@ -70,6 +70,15 @@
           "false": "끄기"
         }
       }
+    },
+    "checks": {
+      "Feishu is connected.": "Feishu가 연결되었습니다.",
+      "This Feishu connection has expired. Start again.": "이 Feishu 연결이 만료되었습니다. 다시 시작하세요.",
+      "Authorization was cancelled or expired.": "인증이 취소되었거나 만료되었습니다.",
+      "Feishu connection cancelled.": "Feishu 연결이 취소되었습니다.",
+      "Feishu assistant": "Feishu 도우미",
+      "A Feishu/Lark App ID is saved.": "Feishu/Lark App ID가 저장되어 있습니다.",
+      "App ID is saved, but it does not look like a standard Feishu App ID.": "App ID가 저장되었지만 표준 Feishu App ID 형식이 아닌 것 같습니다."
     }
   },
   "custom": {

@@ -19,6 +19,16 @@
       "useProxy": {
         "label": "使用代理"
       }
+    },
+    "checks": {
+      "Network proxy": "網路代理",
+      "Local login state": "本機登入狀態",
+      "Terminal login": "掃碼登入",
+      "Saved local login state was detected.": "已偵測到本機儲存的登入狀態。",
+      "This channel uses a terminal QR login flow.": "此頻道需要先完成 QR 碼掃碼登入。",
+      "Finishing the WhatsApp connection.": "正在完成 WhatsApp 連線……",
+      "WhatsApp is connected.": "WhatsApp 已連線。",
+      "This WhatsApp login has expired. Start again.": "此次 WhatsApp 登入已過期，請重新開始。"
     }
   },
   "custom": {

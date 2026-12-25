@@ -1,0 +1,88 @@
+{
+  "guide": "email",
+  "sections": {
+    "account": [
+      "consentGranted"
+    ],
+    "receiving": [
+      "imapHost",
+      "imapUsername",
+      "imapPassword"
+    ],
+    "sending": [
+      "smtpHost",
+      "smtpUsername",
+      "smtpPassword"
+    ],
+    "connection": [
+      "imapPort",
+      "imapMailbox",
+      "imapUseSsl",
+      "smtpPort",
+      "smtpUseTls",
+      "smtpUseSsl",
+      "fromAddress"
+    ],
+    "behavior": [
+      "pollIntervalSeconds",
+      "autoReplyEnabled",
+      "markSeen",
+      "postAction",
+      "postActionMoveMailbox",
+      "postActionExpunge",
+      "postActionIgnoreSkipped",
+      "subjectPrefix"
+    ],
+    "access": [
+      "allowFrom"
+    ],
+    "security": [
+      "verifyDkim",
+      "verifySpf",
+      "trustedAuthservIds"
+    ],
+    "advanced": [
+      "maxBodyChars",
+      "allowedAttachmentTypes",
+      "maxAttachmentSize",
+      "maxAttachmentsPerEmail"
+    ]
+  },
+  "when": {
+    "postActionMoveMailbox": [
+      {
+        "postAction": "move"
+      }
+    ],
+    "postActionExpunge": [
+      {
+        "postAction": "delete"
+      }
+    ],
+    "postActionIgnoreSkipped": [
+      {
+        "postAction": "!"
+      }
+    ]
+  },
+  "presets": {
+    "gmail": {
+      "imapHost": "imap.gmail.com",
+      "imapPort": "993",
+      "smtpHost": "smtp.gmail.com",
+      "smtpPort": "587"
+    },
+    "outlook": {
+      "imapHost": "outlook.office365.com",
+      "imapPort": "993",
+      "smtpHost": "smtp.office365.com",
+      "smtpPort": "587"
+    },
+    "icloud": {
+      "imapHost": "imap.mail.me.com",
+      "imapPort": "993",
+      "smtpHost": "smtp.mail.me.com",
+      "smtpPort": "587"
+    }
+  }
+}

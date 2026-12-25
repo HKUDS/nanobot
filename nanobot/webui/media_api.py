@@ -72,6 +72,8 @@ _SVG_MEDIA_HEADERS: tuple[tuple[str, str], ...] = (
 )
 
 _BYTE_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+# ``media_destination`` keeps uploads apart with this prefix. Nobody chose it.
+_UPLOAD_PREFIX_RE = re.compile(r"^[0-9a-f]{12}_(?=.)")
 
 
 def _parse_single_byte_range(range_header: str, size: int) -> tuple[int, int]:
@@ -138,6 +140,11 @@ def _saved_snapshot(url: str, name: str, media_dir: MediaDirProvider) -> Path | 
     return media_dir("websocket") / relative.removeprefix("websocket/")
 
 
+def shown_media_name(path: Path) -> str:
+    """The name a stored upload had before it was kept."""
+    return _UPLOAD_PREFIX_RE.sub("", path.name)
+
+
 def sign_or_stage_media_path(
     path: Path,
     *,
@@ -159,7 +166,7 @@ def sign_or_stage_media_path(
     if not snapshot:
         signed = sign_media_path(path, secret=secret, media_dir=media_dir)
         if signed is not None:
-            return {"url": signed, "name": path.name}
+            return {"url": signed, "name": shown_media_name(path)}
 
     def sign_snapshot() -> dict[str, str] | None:
         if not snapshot or snapshot.is_symlink() or not snapshot.is_file():

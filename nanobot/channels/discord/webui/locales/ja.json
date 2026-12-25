@@ -52,6 +52,14 @@
           "false": "オフ"
         }
       }
+    },
+    "checks": {
+      "Network proxy": "ネットワークプロキシ",
+      "Bot token": "ボットトークン",
+      "Server invite": "サーバー招待",
+      "Discord accepted the bot token.": "Discord がボットトークンを受け入れました。",
+      "Could not reach Discord now. Try again later.": "現在 Discord に接続できません。しばらくしてからもう一度お試しください。",
+      "Use this generated OAuth URL to invite the bot.": "生成された OAuth URL からボットを招待してください。"
     }
   }
 }

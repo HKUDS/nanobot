@@ -1,0 +1,23 @@
+{
+  "guide": "whatsapp-agent-platform",
+  "sections": {
+    "credentials": [
+      "token"
+    ],
+    "access": [
+      "allowFrom"
+    ],
+    "behavior": [
+      "markRead",
+      "typingIndicator",
+      "downloadMedia",
+      "deleteMediaAfterDownload",
+      "retryAmbiguousSends"
+    ],
+    "advanced": [
+      "pollTimeout",
+      "maxMediaMb",
+      "stateDir"
+    ]
+  }
+}

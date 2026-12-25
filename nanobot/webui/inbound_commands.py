@@ -305,6 +305,7 @@ class WebUICommandRouter:
         cli_apps: list[dict[str, Any]],
         mcp_presets: list[dict[str, Any]],
         session_mentions: list[SessionMention],
+        quoted_context: str | None = None,
     ) -> None:
         body: dict[str, Any] = {
             "event": "user_message",
@@ -325,6 +326,8 @@ class WebUICommandRouter:
             body["mcp_presets"] = mcp_presets
         if session_mentions:
             body["session_mentions"] = session_mentions
+        if quoted_context:
+            body["quoted_context"] = quoted_context
         live_turn = latest_live_websocket_turn(chat_id)
         if live_turn is not None and live_turn[1] is not None:
             body["started_at"], body["active_turn_id"] = live_turn
@@ -923,6 +926,7 @@ class WebUICommandRouter:
             )
             if session_mentions:
                 metadata["session_mentions"] = session_mentions
+        quoted_context = normalize_webui_quote(envelope.get("quoted_context")) if trusted_webui else None
         metadata[WORKSPACE_SCOPE_METADATA_KEY] = scope.metadata()
         try:
             local = [
@@ -1006,6 +1010,7 @@ class WebUICommandRouter:
                     cli_apps=cli_apps or None,
                     mcp_presets=mcp_presets or None,
                     session_mentions=session_mentions or None,
+                    quoted_context=quoted_context,
                 )
             if trusted_webui:
                 if temporary_policy is None and not system_command and not is_user_shell:
@@ -1059,6 +1064,7 @@ class WebUICommandRouter:
                 cli_apps=cli_apps,
                 mcp_presets=mcp_presets,
                 session_mentions=session_mentions,
+                quoted_context=quoted_context,
             )
         if is_webui and turn_id:
             started_at, active_turn_id = latest_live_websocket_turn(chat_id) or (None, None)
@@ -1373,9 +1379,11 @@ class WebUICommandRouter:
                             status=503, message="Gateway update is being verified. Retry shortly.",
                         )
                     return WebUIRequestResult(result=result)
-                if action in {"background.update", "background.delete", "background.style"}:
+                if action in {"background.update", "background.choose", "background.delete", "background.style"}:
                     from nanobot.webui.background import (
                         MAX_BYTES,
+                        choose_background,
+                        delete_background,
                         save_background,
                         save_background_style,
                     )
@@ -1384,8 +1392,17 @@ class WebUICommandRouter:
                         try:
                             with self._http_router.bus.admission.activity():
                                 directory = self._http_router.settings.config.path.parent / "webui"
-                                if action == "background.delete":
-                                    await asyncio.to_thread((directory / "background.png").unlink, missing_ok=True)
+                                if action in {"background.choose", "background.delete"}:
+                                    image_id = payload.get("id")
+                                    if not isinstance(image_id, str) and (image_id is not None or action == "background.choose"):
+                                        return WebUIRequestResult(status=400, message="Invalid background id")
+                                    try:
+                                        if isinstance(image_id, str) and action == "background.choose":
+                                            await asyncio.to_thread(choose_background, directory, image_id)
+                                        else:
+                                            await asyncio.to_thread(delete_background, directory, image_id)
+                                    except ValueError as exc:
+                                        return WebUIRequestResult(status=400, message=str(exc))
                                 elif action == "background.style":
                                     try:
                                         await asyncio.to_thread(save_background_style, directory, payload.get("blur"), payload.get("veil"))

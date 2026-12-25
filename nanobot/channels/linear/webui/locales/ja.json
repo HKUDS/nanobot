@@ -46,6 +46,12 @@
           "false": "オフ"
         }
       }
+    },
+    "checks": {
+      "Public callbacks": "公開コールバック",
+      "Linear OAuth app": "Linear OAuth アプリ",
+      "Linear is connected.": "Linear が接続されました。",
+      "Linear authorization cancelled.": "Linear の認証をキャンセルしました。"
     }
   },
   "custom": {

@@ -1,0 +1,12 @@
+{
+  "guide": "dingtalk",
+  "sections": {
+    "credentials": [
+      "clientId",
+      "clientSecret"
+    ],
+    "access": [
+      "allowFrom"
+    ]
+  }
+}

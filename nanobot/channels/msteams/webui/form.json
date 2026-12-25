@@ -1,0 +1,18 @@
+{
+  "guide": "msteams",
+  "sections": {
+    "credentials": [
+      "appId",
+      "appPassword"
+    ],
+    "account": [
+      "tenantId"
+    ],
+    "connection": [
+      "path"
+    ],
+    "access": [
+      "allowFrom"
+    ]
+  }
+}
