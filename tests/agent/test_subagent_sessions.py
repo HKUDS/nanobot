@@ -277,9 +277,16 @@ async def test_non_webui_subagent_uses_subagent_namespace_and_suppresses_channel
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("stop_reason", "state", "expected_result"), [
+    ("completed", "done", "Result is 4"),
+    ("max_iterations", "incomplete", "[Subagent incomplete (max_iterations)]\nResult is 4"),
+])
 async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    stop_reason: str,
+    state: str,
+    expected_result: str,
 ) -> None:
     monkeypatch.setenv("NANOBOT_MAX_CONCURRENT_REQUESTS", "1")
     bus = MessageBus()
@@ -309,7 +316,11 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
                     )
                 ],
             )
-        if "Compute 2+2" in text:
+        if call["model"] == "fast-model":
+            if stop_reason == "max_iterations" and call["tools"] is not None:
+                return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                    id=f"list_{len(provider.calls)}", name="list_dir", arguments={"path": "."},
+                )])
             return LLMResponse(content="Result is 4")
         return LLMResponse(content="Parent finished with child result.")
 
@@ -318,6 +329,7 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
         workspace=tmp_path,
         bus=bus,
         provider=provider,
+        max_tool_iterations=2,
         model_presets={"fast": ModelPresetConfig(model="fast-model", temperature=0.15)},
     )
     worker = asyncio.create_task(loop.run())
@@ -353,6 +365,14 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
         assert "subagent" in child_tool_names
         child_tasks = await loop.subagents.alist_for_parent("websocket:parent-wait")
         assert child_tasks[0]["model_preset"] == "fast"
+        assert child_tasks[0]["state"] == state
+        assert child_tasks[0]["stop_reason"] == stop_reason
+        assert child_tasks[0]["result"] == "Result is 4"
+        tool_result = next(
+            m["content"] for m in provider.calls[-1]["messages"]
+            if m["role"] == "tool" and m["tool_call_id"] == "call_sub_1"
+        )
+        assert tool_result == expected_result
         child_header = await loop.sessions.state.read_header(child_tasks[0]["session_key"])
         assert child_header is not None
         assert SessionModelPreset.from_metadata(child_header.metadata).base_preset == "fast"
