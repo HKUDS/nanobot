@@ -337,7 +337,7 @@ export class Turn {
   }
 
   #input(event: EventOf<'user_message'>, at: number) {
-    const id = event.input_id ?? `input:${event.turn_seq ?? at}`
+    const id = event.input_id ?? `input:${this.id}:${event.turn_seq ?? at}`
     const input = inputOf(event, at, id)
     if (this.blocks.some((block) => block.id === id)) {
       this.replace<Input>(id, () => input)
@@ -372,7 +372,7 @@ export class Turn {
     if (event.tool_events || event.trace_detail || !event.text) return
     this.#step({
       type: 'remark',
-      id: `remark:${event.turn_seq}:${at}`,
+      id: `remark:${this.id}:${event.turn_seq}:${at}`,
       text: event.text,
       state: 'done',
       startedAt: at,
@@ -385,7 +385,7 @@ export class Turn {
     if (!event.text && media.length === 0) return
     this.#endAside(event)
     if (this.#repeats(event.text, media)) return
-    const id = event.projection_id ?? `message:${event.turn_seq}`
+    const id = event.projection_id ?? `message:${this.id}:${event.turn_seq}`
     this.add({
       type: 'answer',
       id,
@@ -494,7 +494,11 @@ export class Turn {
       const steps = [...last.steps, step]
       this.replace(last.id, () => ({ ...last, steps }))
     } else {
-      this.add({ type: 'work', id: `work:${step.id}`, steps: [step] })
+      this.add({
+        type: 'work',
+        id: `work:${this.id}:${step.id}`,
+        steps: [step],
+      })
     }
   }
 
@@ -504,10 +508,16 @@ export class Turn {
     return isOpenThought(step) ? step : undefined
   }
 
+  #thoughtId(event: Placement, at: number): string {
+    const open = this.#openThought()
+    if (open) return open.id
+    const from = event.text_from_seq ?? event.turn_seq ?? at
+    return `thought:${this.id}:${from}`
+  }
+
   #think(event: Placement, text: string, at: number, whole = false) {
     if (!text) return
-    const from = event.text_from_seq ?? event.turn_seq
-    const { id } = this.#openThought() ?? { id: `thought:${from}` }
+    const id = this.#thoughtId(event, at)
     this.#step(
       {
         type: 'thought',
