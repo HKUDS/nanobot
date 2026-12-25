@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from nanobot.agent.memory import MemoryStore
+from nanobot.agent.plugins import AgentPlugins
 from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools import mcp as mcp_tools
 from nanobot.agent.tools import sessions as session_tools
@@ -74,12 +75,15 @@ class ContextBuilder:
     def __init__(
         self, workspace: Path, timezone: str | None = None, disabled_skills: list[str] | None = None,
         *, reply_format_for: Callable[[str], str] | None = None,
+        plugins: AgentPlugins | None = None,
     ):
         self.workspace = workspace
         self.timezone = timezone
         self._reply_format_for = reply_format_for
-        self.memory = MemoryStore(workspace)
-        self.skills = SkillsLoader(workspace, disabled_skills=set(disabled_skills) if disabled_skills else None)
+        self.skills = SkillsLoader(
+            workspace, disabled_skills=set(disabled_skills) if disabled_skills else None, plugins=plugins,
+        )
+        self.memory = MemoryStore(workspace, plugins=self.skills.plugins)
 
     def prompt_scope(self, workspace: Path) -> AbstractContextManager[None]:
         return self.skills.snapshot(workspace)

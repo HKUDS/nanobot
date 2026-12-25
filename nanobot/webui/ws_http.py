@@ -19,6 +19,7 @@ from websockets.datastructures import Headers, MultipleValuesError
 from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
 
+from nanobot.agent.plugins import AgentPlugins
 from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
 from nanobot.command.application import builtin_command_palette
 from nanobot.context_graph import ContextGraph
@@ -410,6 +411,7 @@ class GatewayHTTPHandler:
             settings.config.path.parent / "webui", local_gateway_id=tokens.instance_id,
         )
         self.skills_workspace_path = skills_workspace_path
+        self.plugins = AgentPlugins(home=settings.config.path.parent, workspace=skills_workspace_path)
         self.disabled_skills: set[str] = (
             disabled_skills if disabled_skills is not None else set()
         )
@@ -1708,6 +1710,7 @@ class GatewayHTTPHandler:
             webui_skills_payload,
             self.skills_workspace_path,
             disabled_skills=set(self.disabled_skills),
+            plugins=self.plugins,
         )
 
     async def _handle_webui_skills(self, request: WsRequest) -> Response:
@@ -1729,6 +1732,7 @@ class GatewayHTTPHandler:
                 query,
                 self.skills_workspace_path,
                 provider=provider,
+                plugins=self.plugins,
             )
         except SkillsMarketplaceError as exc:
             return _http_error(exc.status, exc.message)
@@ -1745,6 +1749,7 @@ class GatewayHTTPHandler:
             payload = await trending_marketplace_skills(
                 self.skills_workspace_path,
                 provider=provider,
+                plugins=self.plugins,
             )
         except SkillsMarketplaceError as exc:
             return _http_error(exc.status, exc.message)
@@ -1786,6 +1791,7 @@ class GatewayHTTPHandler:
                     skill_id,
                     self.skills_workspace_path,
                     provider=provider,
+                    plugins=self.plugins,
                     version=version,
                 )
             except SkillsMarketplaceError as exc:
@@ -1824,6 +1830,7 @@ class GatewayHTTPHandler:
                 lambda config_path: set_webui_skill_enabled(
                     self.skills_workspace_path,
                     name,
+                    plugins=self.plugins,
                     enabled=enabled,
                     disabled_skills=self.disabled_skills,
                     config_path=config_path,
@@ -1852,6 +1859,7 @@ class GatewayHTTPHandler:
                 lambda config_path: delete_webui_skill(
                     self.skills_workspace_path,
                     name,
+                    plugins=self.plugins,
                     disabled_skills=self.disabled_skills,
                     config_path=config_path,
                 ),
@@ -1881,6 +1889,7 @@ class GatewayHTTPHandler:
             self.skills_workspace_path,
             name,
             disabled_skills=set(self.disabled_skills),
+            plugins=self.plugins,
         )
         if payload is None:
             return _http_error(404, "skill not found")

@@ -11,6 +11,7 @@ from typing import Any, Literal, NamedTuple, cast
 
 from loguru import logger
 
+from nanobot.agent.plugins import AgentPlugins
 from nanobot.agent.skill_metadata import parse_skill_metadata, valid_skill_metadata
 from nanobot.security.workspace_policy import is_path_within
 
@@ -73,11 +74,9 @@ class SkillSource:
     label: str
     root: Path
 
-    def candidates(self, *, skip: Collection[str]) -> Iterator[SkillCandidate]:
+    def candidates(self, *, skip: Collection[str], plugins: AgentPlugins) -> Iterator[SkillCandidate]:
         if self.key == "plugin":
-            from nanobot.agent.plugins import enabled_agent_plugin_skill_documents
-
-            for doc in enabled_agent_plugin_skill_documents(self.root.parent):
+            for doc in plugins.skill_documents():
                 if doc.name not in skip:
                     yield SkillCandidate(doc.name, doc.path, doc.content, doc.metadata)
             return

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
+from nanobot.agent.plugins import AgentPlugins
 from nanobot.agent.skill_metadata import (
     BUILTIN_SKILLS_DIR as BUILTIN_SKILLS_DIR,
 )
@@ -46,8 +47,13 @@ class SkillsLoader:
 
     def __init__(
         self, workspace: Path, builtin_skills_dir: Path | None = None, disabled_skills: set[str] | None = None,
-        *, installed_only: bool = False,
+        *, installed_only: bool = False, plugins: AgentPlugins | None = None,
     ):
+        if plugins is None:
+            from nanobot.config.loader import get_config_path
+
+            plugins = AgentPlugins(home=get_config_path().expanduser().resolve().parent, workspace=workspace)
+        self.plugins = plugins
         self.workspace = workspace
         self._installed_only = installed_only
         self.shared_skills = paths.get_shared_skills_dir()
@@ -88,7 +94,7 @@ class SkillsLoader:
         if snapshot is not None and snapshot.aliases is not None:
             return snapshot.aliases
         try:
-            aliases = CliAppManager(workspace=self.workspace).installed_skill_aliases()
+            aliases = CliAppManager(workspace=self.workspace, plugins=self.plugins).installed_skill_aliases()
         except OSError:
             aliases = {}
         if snapshot is not None:
@@ -121,7 +127,7 @@ class SkillsLoader:
         seen_paths: set[Path] = set()
         snapshot = self._snapshot.get()
         for source in self._sources():
-            for skill in source.candidates(skip=skip):
+            for skill in source.candidates(skip=skip, plugins=self.plugins):
                 target = skill.path.resolve()
                 if target in seen_paths:
                     continue

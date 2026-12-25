@@ -8,6 +8,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from nanobot.agent.plugins import AgentPlugins
 from nanobot.agent.skill_metadata import BUILTIN_SKILLS_DIR
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import ToolContext
@@ -22,13 +23,6 @@ from nanobot.agent.tools.schema import (
 from nanobot.config import paths
 from nanobot.execution.files import NotRegularFileError, ReadableFile, WorkspaceFiles, WritableFile
 from nanobot.utils.helpers import build_image_content_blocks, detect_image_mime
-
-
-def _plugin_skill_roots(workspace: Path, target: Path) -> tuple[Path, ...]:
-    from nanobot.agent.plugins import enabled_agent_plugin_skill_dirs
-
-    return enabled_agent_plugin_skill_dirs(workspace, requested_path=target)
-
 
 _TEXT_EXTENSIONS = frozenset({
     ".txt",
@@ -71,7 +65,16 @@ class _FsTool(Tool):
         restrict_to_workspace: bool | None = None,
         sandbox_restricts_workspace: bool = False,
         extra_read_allowed_files: list[Path] | None = None,
+        plugins: AgentPlugins | None = None,
     ):
+        if plugins is None and workspace is not None:
+            from nanobot.config.loader import get_config_path
+
+            plugins = AgentPlugins(home=get_config_path().expanduser().resolve().parent, workspace=workspace)
+
+        def plugin_skill_roots(_workspace: Path, target: Path) -> tuple[Path, ...]:
+            return plugins.readable_skill_dirs(requested_path=target) if plugins is not None else ()
+
         self._files = WorkspaceFiles(
             workspace=workspace,
             allowed_dir=allowed_dir,
@@ -82,7 +85,7 @@ class _FsTool(Tool):
             sandbox_restricts_workspace=sandbox_restricts_workspace,
             extra_read_allowed_files=extra_read_allowed_files,
             builtin_skills=BUILTIN_SKILLS_DIR,
-            skill_read_roots=_plugin_skill_roots,
+            skill_read_roots=plugin_skill_roots,
         )
         self._explicit_file_states = file_states
         self._fallback_file_states = FileStates()
@@ -95,6 +98,7 @@ class _FsTool(Tool):
         sandboxed = bool(ctx.config.exec.sandbox)
         return cls(
             workspace=workspace,
+            plugins=ctx.plugins,
             allowed_dir=workspace if restricted or sandboxed else None,
             extra_read_allowed_dirs=[
                 BUILTIN_SKILLS_DIR, root / "skills", paths.get_shared_skills_dir(), root / "memory" / "wiki",

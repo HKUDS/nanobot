@@ -16,6 +16,7 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
+from nanobot.agent.plugins import AgentPlugins
 from nanobot.agent.skills import SkillsLoader
 from nanobot.security.network import PinnedDNSAsyncTransport
 from nanobot.security.workspace_policy import WorkspaceBoundaryError, require_path_within
@@ -77,16 +78,17 @@ async def trending_marketplace_skills(
     *,
     limit: int = 8,
     provider: str = _PROVIDER_ALL,
+    plugins: AgentPlugins | None = None,
 ) -> dict[str, Any]:
     selected = _valid_provider(provider)
     if selected == _PROVIDER_SKILLHUB:
-        return await _trending_skillhub_skills(workspace_path, limit=limit)
+        return await _trending_skillhub_skills(workspace_path, limit=limit, plugins=plugins)
     if selected == _PROVIDER_SKILLS_SH:
-        return await _trending_skills_sh_skills(workspace_path, limit=limit)
+        return await _trending_skills_sh_skills(workspace_path, limit=limit, plugins=plugins)
 
     results = await asyncio.gather(
-        _trending_skills_sh_skills(workspace_path, limit=limit),
-        _trending_skillhub_skills(workspace_path, limit=limit),
+        _trending_skills_sh_skills(workspace_path, limit=limit, plugins=plugins),
+        _trending_skillhub_skills(workspace_path, limit=limit, plugins=plugins),
         return_exceptions=True,
     )
     payloads = [result for result in results if isinstance(result, dict)]
@@ -112,6 +114,7 @@ async def _trending_skills_sh_skills(
     workspace_path: Path,
     *,
     limit: int,
+    plugins: AgentPlugins | None,
 ) -> dict[str, Any]:
     try:
         async with _skills_client() as client:
@@ -124,7 +127,7 @@ async def _trending_skills_sh_skills(
             status=502,
         ) from exc
 
-    installed = _installed_skill_origins(workspace_path)
+    installed = _installed_skill_origins(workspace_path, plugins=plugins)
     rows = payload.get("skills", [])
     skills: list[dict[str, Any]] = []
     seen_sources: set[str] = set()
@@ -157,6 +160,7 @@ async def search_marketplace_skills(
     *,
     limit: int = 20,
     provider: str = _PROVIDER_ALL,
+    plugins: AgentPlugins | None = None,
 ) -> dict[str, Any]:
     normalized = " ".join(query.split())
     if not normalized or (len(normalized) < 2 and normalized.isascii()):
@@ -166,13 +170,13 @@ async def search_marketplace_skills(
 
     selected = _valid_provider(provider)
     if selected == _PROVIDER_SKILLHUB:
-        return await _search_skillhub_skills(normalized, workspace_path, limit=limit)
+        return await _search_skillhub_skills(normalized, workspace_path, limit=limit, plugins=plugins)
     if selected == _PROVIDER_SKILLS_SH:
-        return await _search_skills_sh_skills(normalized, workspace_path, limit=limit)
+        return await _search_skills_sh_skills(normalized, workspace_path, limit=limit, plugins=plugins)
 
     results = await asyncio.gather(
-        _search_skills_sh_skills(normalized, workspace_path, limit=limit),
-        _search_skillhub_skills(normalized, workspace_path, limit=limit),
+        _search_skills_sh_skills(normalized, workspace_path, limit=limit, plugins=plugins),
+        _search_skillhub_skills(normalized, workspace_path, limit=limit, plugins=plugins),
         return_exceptions=True,
     )
     payloads = [result for result in results if isinstance(result, dict)]
@@ -199,6 +203,7 @@ async def _search_skills_sh_skills(
     workspace_path: Path,
     *,
     limit: int,
+    plugins: AgentPlugins | None,
 ) -> dict[str, Any]:
     try:
         async with _skills_client() as client:
@@ -214,7 +219,7 @@ async def _search_skills_sh_skills(
             status=502,
         ) from exc
 
-    installed = _installed_skill_origins(workspace_path)
+    installed = _installed_skill_origins(workspace_path, plugins=plugins)
     rows = payload.get("skills", [])
     skills: list[dict[str, Any]] = []
     for row in rows:
@@ -237,6 +242,7 @@ async def _search_skillhub_skills(
     workspace_path: Path,
     *,
     limit: int,
+    plugins: AgentPlugins | None,
 ) -> dict[str, Any]:
     try:
         async with _skillhub_client() as client:
@@ -252,7 +258,7 @@ async def _search_skillhub_skills(
             status=502,
         ) from exc
 
-    installed = _installed_skill_origins(workspace_path)
+    installed = _installed_skill_origins(workspace_path, plugins=plugins)
     rows = payload.get("results", [])
     skills = [
         skill
@@ -272,6 +278,7 @@ async def _trending_skillhub_skills(
     workspace_path: Path,
     *,
     limit: int,
+    plugins: AgentPlugins | None,
 ) -> dict[str, Any]:
     try:
         async with _skillhub_client() as client:
@@ -284,7 +291,7 @@ async def _trending_skillhub_skills(
             status=502,
         ) from exc
 
-    installed = _installed_skill_origins(workspace_path)
+    installed = _installed_skill_origins(workspace_path, plugins=plugins)
     rows = payload.get("skills", [])
     skills: list[dict[str, Any]] = []
     for rank, row in enumerate(rows, start=1):
@@ -330,24 +337,27 @@ async def install_marketplace_skill(
     *,
     provider: str = _PROVIDER_SKILLS_SH,
     version: str = "",
+    plugins: AgentPlugins | None = None,
 ) -> dict[str, Any]:
     selected = _valid_provider(provider, allow_all=False)
     if selected == _PROVIDER_SKILLHUB:
-        return await _install_skillhub_skill(skill_id, version, workspace_path)
-    return await _install_skills_sh_skill(source, skill_id, workspace_path)
+        return await _install_skillhub_skill(skill_id, version, workspace_path, plugins=plugins)
+    return await _install_skills_sh_skill(source, skill_id, workspace_path, plugins=plugins)
 
 
 async def _install_skills_sh_skill(
     source: str,
     skill_id: str,
     workspace_path: Path,
+    *,
+    plugins: AgentPlugins | None,
 ) -> dict[str, Any]:
     if not _SOURCE_RE.fullmatch(source):
         raise SkillsMarketplaceError("invalid skill source")
     if not _valid_skill_id(skill_id):
         raise SkillsMarketplaceError("invalid skill name")
 
-    if _already_installed(workspace_path, skill_id, _PROVIDER_SKILLS_SH, source):
+    if _already_installed(workspace_path, skill_id, _PROVIDER_SKILLS_SH, source, plugins=plugins):
         return {"installed": True, "already_installed": True, "name": skill_id}
 
     target = _install_target(workspace_path, skill_id)
@@ -417,13 +427,15 @@ async def _install_skillhub_skill(
     skill_id: str,
     requested_version: str,
     workspace_path: Path,
+    *,
+    plugins: AgentPlugins | None,
 ) -> dict[str, Any]:
     if not _valid_skill_id(skill_id):
         raise SkillsMarketplaceError("invalid SkillHub skill name")
     if requested_version and _VERSION_RE.fullmatch(requested_version) is None:
         raise SkillsMarketplaceError("invalid SkillHub skill version")
 
-    if _already_installed(workspace_path, skill_id, _PROVIDER_SKILLHUB):
+    if _already_installed(workspace_path, skill_id, _PROVIDER_SKILLHUB, plugins=plugins):
         return {
             "installed": True,
             "already_installed": True,
@@ -687,9 +699,11 @@ def _skillhub_client() -> httpx.AsyncClient:
     )
 
 
-def _installed_skill_origins(workspace_path: Path) -> dict[str, tuple[str, str] | None]:
+def _installed_skill_origins(
+    workspace_path: Path, *, plugins: AgentPlugins | None,
+) -> dict[str, tuple[str, str] | None]:
     installed: dict[str, tuple[str, str] | None] = {}
-    for entry in SkillsLoader(workspace_path, installed_only=True).list_skills(filter_unavailable=False):
+    for entry in SkillsLoader(workspace_path, installed_only=True, plugins=plugins).list_skills(filter_unavailable=False):
         name = entry["name"]
         installed[name] = None
         if entry["source"] != "workspace":
@@ -729,8 +743,10 @@ def _installation_status(
     return "installed" if origin == (provider, source.lower()) else "conflict"
 
 
-def _already_installed(workspace: Path, skill_id: str, provider: str, source: str = "") -> bool:
-    status = _installation_status(_installed_skill_origins(workspace), skill_id, provider, source)
+def _already_installed(
+    workspace: Path, skill_id: str, provider: str, source: str = "", *, plugins: AgentPlugins | None,
+) -> bool:
+    status = _installation_status(_installed_skill_origins(workspace, plugins=plugins), skill_id, provider, source)
     if status in {"conflict", "unknown"}:
         raise SkillsMarketplaceError(
             "a skill with this name already exists; review it in Installed before removing it",

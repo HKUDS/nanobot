@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, cast
 import httpx
 from loguru import logger
 
+from nanobot.agent.plugins import AgentPlugins
 from nanobot.agent.tools.base import Schema, Tool, ToolResult
 from nanobot.agent.tools.context import RequestContext, tool_log_content_allowed
 from nanobot.agent.tools.mcp_metadata import (
@@ -1327,20 +1328,16 @@ def session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
     return {"mcp_presets": mcp_presets} if isinstance(mcp_presets, list) and mcp_presets else {}
 
 
-def _configured_servers(config: Config) -> dict[str, MCPServerConfig]:
-    from nanobot.agent.plugins import agent_plugin_mcp_servers
-
-    return agent_plugin_mcp_servers(
-        config.workspace_path,
-        config.tools.mcp_servers,
-    )
-
-
-def _load_current_servers() -> tuple[dict[str, MCPServerConfig], NetworkConfig]:
-    from nanobot.config.loader import load_config, resolve_config_env_vars
+def _load_current_servers(plugins: AgentPlugins | None = None) -> tuple[dict[str, MCPServerConfig], NetworkConfig]:
+    from nanobot.config.loader import get_config_path, load_config, resolve_config_env_vars
 
     config = resolve_config_env_vars(load_config())
-    return _configured_servers(config), config.network
+    if plugins is None:
+        plugins = AgentPlugins(
+            home=config.runtime_data_dir or get_config_path().expanduser().resolve().parent,
+            workspace=config.workspace_path,
+        )
+    return plugins.mcp_servers(config.tools.mcp_servers), config.network
 
 
 class MCPProvider:
@@ -1372,11 +1369,19 @@ class MCPProvider:
         registry: ToolRegistry,
         *,
         server_loader: MCPServerLoader | None = None,
+        plugins: AgentPlugins | None = None,
     ) -> MCPProvider:
+        from nanobot.config.loader import get_config_path
+
+        if plugins is None:
+            plugins = AgentPlugins(
+                home=config.runtime_data_dir or get_config_path().expanduser().resolve().parent,
+                workspace=config.workspace_path,
+            )
         return cls(
-            _configured_servers(config),
+            plugins.mcp_servers(config.tools.mcp_servers),
             registry,
-            server_loader=server_loader,
+            server_loader=server_loader or (lambda: _load_current_servers(plugins)),
             network=config.network,
         )
 

@@ -16,6 +16,7 @@ import pytest
 from agent.session_helpers import append_transcript_object, run_cron_job
 from pydantic_core import ValidationError
 
+from nanobot.agent.plugins import AGENT_PLUGIN_SCHEMA, AgentPlugins
 from nanobot.agent.skills import SkillsLoader
 from nanobot.bus.events import OutboundMessage
 from nanobot.channels.base import BaseChannel
@@ -1357,12 +1358,18 @@ async def test_webui_skills_read_management_and_marketplace_routes(
     c_skill.mkdir(parents=True)
     (c_skill / "SKILL.md").write_text("---\nname: custom-skill\ndescription: Custom skill.\n---\n", encoding="utf-8")
 
-    def set_enabled(workspace: Path, name: str, *, enabled: bool, disabled_skills: set[str], config_path: Path | None = None) -> dict[str, Any]:
+    def set_enabled(
+        workspace: Path, name: str, *, enabled: bool, disabled_skills: set[str],
+        config_path: Path | None = None, plugins: AgentPlugins | None = None,
+    ) -> dict[str, Any]:
         assert (workspace, name, enabled) == (d2, "custom-skill", False)
         disabled_skills.add(name)
         return {"name": name, "enabled": enabled, "deleted": False}
 
-    def delete_skill(workspace: Path, name: str, *, disabled_skills: set[str], config_path: Path | None = None) -> dict[str, Any]:
+    def delete_skill(
+        workspace: Path, name: str, *, disabled_skills: set[str],
+        config_path: Path | None = None, plugins: AgentPlugins | None = None,
+    ) -> dict[str, Any]:
         assert (workspace, name) == (d2, "custom-skill")
         disabled_skills.discard(name)
         for child in c_skill.iterdir():
@@ -1401,7 +1408,9 @@ async def test_webui_skills_read_management_and_marketplace_routes(
     })
     trends = AsyncMock(return_value={"trends": {"acme/agent-skills/react-testing": [2, 4, 3, 8]}})
 
-    async def install(source: str, skill_id: str, workspace: Path, *, provider: str, version: str) -> dict[str, Any]:
+    async def install(
+        source: str, skill_id: str, workspace: Path, *, provider: str, version: str, plugins: AgentPlugins,
+    ) -> dict[str, Any]:
         assert (source, skill_id, workspace, provider, version) == ("acme/agent-skills", "react-testing", d3, "skills_sh", "")
         sdir = workspace / "skills" / skill_id
         sdir.mkdir(parents=True)
@@ -1422,11 +1431,11 @@ async def test_webui_skills_read_management_and_marketplace_routes(
             h3 = {"Authorization": f"Bearer {ch3.gateway.tokens.issue_api_token(300)}"}
             sr = await _http_get(f"http://127.0.0.1:{port3}/api/webui/skills/search?q=react", headers=h3)
             assert sr.status_code == 200 and sr.json()["skills"][0]["skill_id"] == "react-testing"
-            search.assert_awaited_once_with("react", d3, provider="all")
+            search.assert_awaited_once_with("react", d3, provider="all", plugins=ch3.gateway.http.plugins)
 
             tr = await _http_get(f"http://127.0.0.1:{port3}/api/webui/skills/trending", headers=h3)
             assert tr.status_code == 200 and tr.json()["period"] == "24h"
-            trending.assert_awaited_once_with(d3, provider="all")
+            trending.assert_awaited_once_with(d3, provider="all", plugins=ch3.gateway.http.plugins)
 
             td = await _http_get(f"http://127.0.0.1:{port3}/api/webui/skills/trends?id=acme%2Fagent-skills%2Freact-testing", headers=h3)
             assert td.status_code == 200 and td.json()["trends"] == {"acme/agent-skills/react-testing": [2, 4, 3, 8]}
@@ -1525,7 +1534,9 @@ async def test_webui_skill_install_concurrency_and_remote_policies(
     d1.mkdir()
     started, finish = asyncio.Event(), asyncio.Event()
 
-    async def slow_install(source: str, skill_id: str, workspace: Path, *, provider: str, version: str) -> dict[str, Any]:
+    async def slow_install(
+        source: str, skill_id: str, workspace: Path, *, provider: str, version: str, plugins: AgentPlugins,
+    ) -> dict[str, Any]:
         started.set()
         await finish.wait()
         sdir = workspace / "skills" / skill_id
@@ -1560,7 +1571,9 @@ async def test_webui_skill_install_concurrency_and_remote_policies(
     d3 = tmp_path / "remote_inst"
     d3.mkdir()
 
-    async def fast_install(source: str, skill_id: str, workspace: Path, *, provider: str, version: str) -> dict[str, Any]:
+    async def fast_install(
+        source: str, skill_id: str, workspace: Path, *, provider: str, version: str, plugins: AgentPlugins,
+    ) -> dict[str, Any]:
         sdir = workspace / "skills" / skill_id
         sdir.mkdir(parents=True)
         (sdir / "SKILL.md").write_text("---\nname: react-testing\ndescription: Test React apps.\n---\n", encoding="utf-8")
@@ -2361,3 +2374,49 @@ async def test_workspace_controls_directories_project_selection_and_remote_new_c
             res_bad = await _webui_mutate(ch, "workspace.resolve_project", {"path": str(cdir / "missing")}, connection=conn)
             assert res_bad.status_code == 400
             assert ch.gateway.workspaces.payload(can_change_project=True)["recent_projects"] == pl_res["recent_projects"]
+
+
+@pytest.mark.asyncio
+async def test_webui_skill_reads_and_duplicate_install_keep_gateway_plugin_approval(
+    bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = tmp_path / "gateway" / "config.json"
+    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
+    workspace = tmp_path / "agent"
+    plugin = workspace / "plugins" / "demo"
+    skill = plugin / "skills" / "bound-skill"
+    skill.mkdir(parents=True)
+    (plugin / "plugin.json").write_text(
+        json.dumps({"$schema": AGENT_PLUGIN_SCHEMA, "name": "demo"}), encoding="utf-8",
+    )
+    (skill / "SKILL.md").write_text(
+        "---\nname: bound-skill\ndescription: Approved plugin skill.\n---\nBound instructions.\n",
+        encoding="utf-8",
+    )
+    AgentPlugins(home=config_path.parent, workspace=workspace).set_enabled("demo", True)
+    channel = _ch(bus, workspace_path=workspace, port=_free_port())
+    task = asyncio.create_task(channel.start())
+    monkeypatch.setattr(
+        "nanobot.config.loader._current_config_path", tmp_path / "other" / "config.json",
+    )
+    monkeypatch.setattr("nanobot.webui.skills_marketplace.shutil.which", lambda _command: None)
+    token = channel.gateway.tokens.issue_api_token(300)
+    headers = {"Authorization": f"Bearer {token}"}
+    try:
+        listed = await _http_get(
+            f"http://127.0.0.1:{channel.config.port}/api/webui/skills", headers=headers,
+        )
+        assert listed.status_code == 200
+        assert any(row["name"] == "bound-skill" for row in listed.json()["skills"])
+        detail = await _http_get(
+            f"http://127.0.0.1:{channel.config.port}/api/webui/skills/bound-skill", headers=headers,
+        )
+        assert detail.status_code == 200
+        assert "Bound instructions." in detail.json()["raw_markdown"]
+        installed = await _webui_mutate(
+            channel, "skill.install", {"source": "acme/skills", "skill": "bound-skill"}, headers=headers,
+        )
+        assert installed.status_code == 409
+    finally:
+        await channel.stop()
+        await task
