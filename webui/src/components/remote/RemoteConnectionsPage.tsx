@@ -371,7 +371,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false, showBackButton 
               <button type="button" className="settings-list-row settings-hover flex w-full items-start gap-3 py-3 text-left"
                 aria-current={connections.localActive || undefined} onClick={connections.selectLocal}>
                 <Laptop className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1"><span className="block text-control-label">{t("remote.local")}</span>
+                <span className="min-w-0 flex-1"><span className="block text-control-label leading-[21px]">{t("remote.local")}</span>
                   {directory.machine_name && <span className="mt-0.5 block truncate text-xs text-muted-foreground">{directory.machine_name}</span>}</span>
                 {connections.localActive && <span className="flex self-center items-center gap-1.5 text-xs text-muted-foreground"><Check className="h-3.5 w-3.5" />{t("remote.current")}</span>}
               </button>
@@ -388,7 +388,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false, showBackButton 
                         editorTrigger.current = event.currentTarget; void connect(profile.id);
                       }}>
                         {busy === profile.id ? <LoadingRing className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /> : <Server className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />}
-                        <span className="min-w-0 flex-1"><span className="block truncate text-control-label">{profile.name}</span><span className="mt-0.5 block truncate text-xs text-muted-foreground">{profile.host}</span>
+                        <span className="min-w-0 flex-1"><span className="block truncate text-control-label leading-[21px]">{profile.name}</span><span className="mt-0.5 block truncate text-xs text-muted-foreground">{profile.host}</span>
                           {groups.some((other) => other.id !== groupId && other.profile.name === profile.name && other.profile.host === profile.host) && <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={profile.config_path}>{profile.port ? <span className="mr-2">:{profile.port}</span> : null}{profile.config_path}</span>}
                           <span id={`${statusId}-${profile.id}`} className="mt-1 block"><HostConnectionStatus state={connections.hostStates[profile.id] || "closed"} /></span>
                           {profile.compatibility && profile.compatibility.status !== "compatible" && <span className="mt-1 block text-xs text-muted-foreground">

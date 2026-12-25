@@ -183,7 +183,7 @@
 [data-startup-surface="remote"] .startup-back { display: none; }
 .startup-directory i { display: block; height: 12px; border-radius: 4px; background: var(--startup-fill, hsl(var(--muted-foreground) / .2)); }
 .startup-directory-local { display: flex; align-items: center; gap: 12px; min-height: 63px; padding: 12px var(--settings-inset, 16px); border-radius: 22px; background: var(--startup-surface, hsl(var(--settings-surface))); }
-.startup-directory-local > i { width: 18px; height: 18px; }
+.startup-directory-local > i { width: 16px; height: 16px; }
 .startup-directory-local > div > i { width: 104px; }
 .startup-directory-local > div > i + i { width: 72px; height: 10px; margin-top: 8px; opacity: .65; }
 .startup-directory-add { display: flex; align-items: center; height: 40px; margin-top: 20px; padding-inline: var(--settings-inset, 16px); }

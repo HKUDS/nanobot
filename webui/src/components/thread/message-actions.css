@@ -78,12 +78,12 @@
 
 @media (max-width: 767px), (hover: none) {
   .thread-message-row {
-    padding-inline: max(var(--page-gutter, 1rem), var(--message-column-margin));
+    padding-inline: max(var(--page-gutter, 0.75rem), var(--message-column-margin));
   }
 }
 
 [data-compact-message-actions] .thread-message-row {
-  padding-inline: max(var(--page-gutter, 1rem), var(--message-column-margin));
+  padding-inline: max(var(--page-gutter, 0.75rem), var(--message-column-margin));
 }
 
 [data-message-mobile-actions],

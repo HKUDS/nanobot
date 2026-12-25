@@ -8,16 +8,16 @@
 .conversation-project-row i:last-child { margin-left: auto; width: 32px; height: 10px; }
 
 .conversation-transcript { container: conversation-transcript / inline-size; overflow: hidden; }
-.conversation-transcript .conversation-turn { --margin: calc((100% - var(--content-column-width)) / 2); padding-inline: max(96px, var(--margin)) max(68px, var(--margin)); }
+.conversation-transcript .conversation-turn { --margin: calc((100% - var(--content-column-width)) / 2); padding-inline: max(96px, var(--margin)); }
 .conversation-transcript .conversation-turn:first-child { padding-top: 48px; }
 @container conversation-transcript (width > 59rem) {
-  .conversation-transcript .conversation-turn { padding-left: max(132px, var(--margin)); }
+  .conversation-transcript .conversation-turn { padding-inline: max(132px, var(--margin)); }
 }
 @container conversation-transcript (width < 768px) {
-  .conversation-transcript .conversation-turn { padding-inline: 16px; }
+  .conversation-transcript .conversation-turn { padding-inline: var(--page-gutter, 12px); }
 }
 @media (hover: none) {
-  .conversation-transcript .conversation-turn { padding-inline: max(16px, var(--margin)); }
+  .conversation-transcript .conversation-turn { padding-inline: max(var(--page-gutter, 12px), var(--margin)); }
 }
 .conversation-transcript .conversation-prompt { width: 40%; height: 40px; margin-left: auto; border-radius: 18px; }
 .conversation-transcript .conversation-reply { display: grid; gap: 10px; margin-top: 20px; }

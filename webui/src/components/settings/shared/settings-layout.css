@@ -16,7 +16,7 @@
   .settings-grid {
     --settings-columns: 4;
     --settings-gutter: 16px;
-    --settings-margin: var(--page-gutter, 16px);
+    --settings-margin: 16px;
     --settings-inset: 16px;
     --settings-module-gap: 20px;
     container-type: inline-size;
@@ -24,7 +24,7 @@
     padding-inline: var(--settings-margin);
   }
   .settings-grid.settings-feature-page {
-    --settings-margin: var(--page-gutter, 16px);
+    --settings-margin: var(--page-gutter, 0.75rem);
     max-inline-size: calc(var(--content-column-width) + 2 * var(--settings-margin));
   }
   .catalog-section {
@@ -108,10 +108,8 @@
   .settings-list-row:focus-visible { outline: none; }
   .settings-editor { padding: 16px var(--settings-inset, 16px); }
   @media (min-width: 640px) {
-    .settings-grid:not(.settings-feature-page) { --settings-margin: 2rem; }
-  }
-  @media (min-width: 1024px) {
-    .settings-grid:not(.settings-feature-page) { --settings-margin: 1.5rem; }
+    .settings-grid { --settings-margin: 32px; }
+    .settings-grid.settings-feature-page { --settings-margin: var(--page-gutter, 1rem); }
   }
   @container (min-width: 640px) {
     .settings-grid .settings-footer {
