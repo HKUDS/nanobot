@@ -5,6 +5,19 @@ import { defineConfig } from 'vite'
 
 const apiTarget = process.env.NANOBOT_API_URL ?? 'http://127.0.0.1:8765'
 
+/**
+ * Set only where /preview is built to stand on a page of its own, without a
+ * gateway: the path it is served at, such as /nanobot, or nothing.
+ */
+const { GALLERY_BASE: galleryBase } = process.env
+const isGallery = galleryBase !== undefined
+const outDir = isGallery ? 'dist' : '../nanobot/web/dist'
+
+function basePath(path = ''): '' | `/${string}` {
+  const name = path.replaceAll(/^\/+|\/+$/g, '')
+  return name ? `/${name}` : ''
+}
+
 export default defineConfig({
   plugins: [
     paraglideVitePlugin({
@@ -19,11 +32,13 @@ export default defineConfig({
             : true,
       },
       adapter: adapter({
-        pages: '../nanobot/web/dist',
-        assets: '../nanobot/web/dist',
+        pages: outDir,
+        assets: outDir,
         fallback: 'index.html',
-        precompress: true,
+        precompress: !isGallery,
       }),
+      paths: { base: basePath(galleryBase) },
+      ...(isGallery && { serviceWorker: { register: false } }),
     }),
   ],
   server: {

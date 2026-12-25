@@ -69,6 +69,8 @@
 <style>
   @layer components {
     .markdown {
+      /* As many words to a line whatever size they are read at. */
+      --measure: calc(45 * var(--reading-size));
       font-size: var(--reading-size);
       line-height: var(--reading-leading);
       overflow-wrap: break-word;
@@ -91,11 +93,13 @@
         margin-inline-start: var(--margin);
       }
 
-      & > :is(p, ul, ol, blockquote, h2, h3, h4, h5, h6, dl) {
-        max-width: 42rem;
+      & > :is(p, ul, ol, blockquote, dl):not(:has(.katex-display)),
+      & > :is(h2, h3, h4, h5, h6) {
+        max-width: var(--measure);
       }
 
-      p {
+      /* Lines that are still being written would jump about. */
+      &:not([data-live]) :is(p, li) {
         text-wrap: pretty;
       }
 
@@ -110,14 +114,23 @@
 
       h2 {
         font-size: 1.375em;
+        line-height: 1.25;
+        letter-spacing: -0.02em;
       }
 
       h3 {
         font-size: 1.1875em;
+        line-height: 1.3;
       }
 
       h4 {
         font-size: 1.0625em;
+        letter-spacing: -0.008em;
+      }
+
+      /* A heading belongs to what comes after it. */
+      :is(h2, h3, h4, h5, h6) + :is(p, ul, ol, blockquote) {
+        margin-block-start: 0;
       }
 
       :is(ul, ol) {
