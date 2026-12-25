@@ -549,12 +549,13 @@ describe("temporary chat navigation", { timeout: 15_000 }, () => {
       const turnId = socket.sent.find((frame) => frame.type === "message")?.turn_id;
       const emit = (event: InboundEvent) => act(() => socket.receive(event));
       const finish = () => {
-        emit({ event: "delta", chat_id: chatId, turn_id: turnId, text: " two three" });
+        emit({ event: "delta", chat_id: chatId, turn_id: turnId, text: "wo three" });
         emit({ event: "stream_end", chat_id: chatId, turn_id: turnId });
         emit({ event: "turn_end", chat_id: chatId, turn_id: turnId });
       };
-      emit({ event: "delta", chat_id: chatId, turn_id: turnId, text: "one" });
-      await screen.findByText("one");
+      // Split a word so separate assistant rows cannot look equivalent to one resumed stream.
+      emit({ event: "delta", chat_id: chatId, turn_id: turnId, text: "one t" });
+      await screen.findByText("one t");
       if (completion === "before leaving") finish();
 
       await selectTopic("Regular topic");

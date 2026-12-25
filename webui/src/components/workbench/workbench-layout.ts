@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 
-import type { WorkbenchLayout } from "@/components/workbench/workbench-model";
+import type { WorkbenchLayout } from "@/application/shell/workbench-model";
 
 interface PaneCell {
   xStart: number;

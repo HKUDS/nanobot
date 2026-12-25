@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { createSettingsModel, initialSettingsState } from "@/application/settings/settings-model";
 import { imageGenerationFormFromPayload, imageGenerationNumbersValid } from "@/components/settings/capabilities/ImageGenerationSettings";
 import { networkSafetyFormFromPayload } from "@/components/settings/capabilities/SecuritySettings";
 import { transcriptionFormFromPayload, transcriptionNumbersValid } from "@/components/settings/capabilities/TranscriptionSettings";
@@ -9,7 +10,6 @@ import { useCapabilitySettingsState } from "@/components/settings/capabilities/u
 import { webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid } from "@/components/settings/capabilities/WebSettings";
 import {
   isCapabilitySection,
-  type ApplySettingsPayload,
   type SettingsSectionKey,
 } from "@/components/settings/contracts";
 import { agentDraftFromPayload } from "@/components/settings/models/ModelsSettings";
@@ -38,7 +38,7 @@ import {
   type LocalPreferences,
 } from "@/lib/local-preferences";
 import { isLoopbackHost } from "@/lib/network";
-import type { RestartState, SettingsPayload } from "@/lib/types";
+import type { SettingsPayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 
 interface SettingsControllerOptions {
@@ -50,10 +50,6 @@ interface SettingsControllerOptions {
   onSectionChange?: (section: SettingsSectionKey) => void;
   onRestart?: () => void;
   onNativeEngineRestart?: () => Promise<string>;
-}
-
-function sameList(left: string[], right: string[]) {
-  return left.length === right.length && left.every((value, i) => value === right[i]);
 }
 
 function useCapabilityDirty<T extends object>(settings: SettingsPayload | null, draft: T, fromPayload: (payload: SettingsPayload) => T) {
@@ -80,19 +76,9 @@ export function useSettingsController({
   const pageVisible = usePageVisibility();
   const remoteBrowserAccess =
     typeof window !== "undefined" && !isLoopbackHost(window.location.hostname);
-  const [settings, setSettings] = useState<SettingsPayload | null>(() => initialSettings);
-  const [loading, setLoading] = useState(() => initialSettings === null);
-  const [hostEngineApplying, setHostEngineApplying] = useState(false);
+  const [{ settings, loading, loadError, hostEngineApplying }, publish] = useState(() => initialSettingsState(initialSettings));
   const [error, setError] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loadAttempt, setLoadAttempt] = useState(0);
   const [activeSection, setActiveSection] = useState<SettingsSectionKey>(initialSection);
-  const latestSettings = useRef(initialSettings);
-  const earlyCatalogRestart = useRef<RestartState | null>(null);
-  const previousInitialSettingsRef = useRef(initialSettings);
-  const latestInitialSettingsRef = useRef(initialSettings);
-  latestInitialSettingsRef.current = initialSettings;
-  const restartRefreshRef = useRef<SettingsPayload | null>(null);
   const [localPrefs, setLocalPrefs] = useState<LocalPreferences>(() => readLocalPreferences());
   const modelState = useModelSettingsState(initialSettings);
   const {
@@ -108,8 +94,9 @@ export function useSettingsController({
     setWebSearchKeyEditing, setWebSearchKeyVisible,
     transcriptionForm, webSearchForm, webSearchKeyEditing,
   } = capabilityState;
-  const draftsRef = useRef({ form, imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm });
-  draftsRef.current = { form, imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm };
+  const drafts = { agent: form, capabilities: [imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm] };
+  const latest = useRef({ drafts, onSettingsChange });
+  latest.current = { drafts, onSettingsChange };
   const systemState = useSystemSettingsState(getToolsCatalog(client, token), client);
   const featureCatalog = systemState.nanobotFeatures?.features ?? [];
 
@@ -118,11 +105,6 @@ export function useSettingsController({
   }, [initialSection]);
 
   const clearError = useCallback(() => setError(null), []);
-  const retryLoadSettings = useCallback(() => {
-    setLoadError(null);
-    setLoading(true);
-    setLoadAttempt((attempt) => attempt + 1);
-  }, []);
 
   const selectSection = useCallback(
     (section: SettingsSectionKey) => {
@@ -133,52 +115,31 @@ export function useSettingsController({
     },
     [onSectionChange, setCapabilityErrors],
   );
-  const applyPayload: ApplySettingsPayload = useCallback(
-    (
-      payload: SettingsPayload,
-      options: { preserveAgentForm?: boolean; preserveCapabilityForms?: boolean } = {},
-    ) => {
-      if (!latestSettings.current && earlyCatalogRestart.current) {
-        payload = { ...payload, ...earlyCatalogRestart.current };
-        earlyCatalogRestart.current = null;
-      }
-      latestSettings.current = payload;
-      setSettings(payload);
-      if (!options.preserveAgentForm) {
+
+  const model = useMemo(() => createSettingsModel(initialSettings, {
+    read: (token = getToken()) => fetchSettings(token, "", client),
+    drafts: () => latest.current.drafts,
+    publish,
+    setError,
+    onSettings(payload, reset) {
+      if (reset?.agent) {
         const nextForm = agentDraftFromPayload(payload);
         setForm(nextForm);
         setModelPresetEditingName(nextForm.modelPreset);
         setModelPresetCreating(false);
       }
-      setModelCallOrder(payload.model_call_order ?? []);
-      if (!options.preserveCapabilityForms) {
+      if (reset) setModelCallOrder(payload.model_call_order ?? []);
+      if (reset?.capabilities) {
         setWebSearchForm((prev) => webSearchFormFromPayload(payload, prev));
         setImageGenerationForm(imageGenerationFormFromPayload(payload));
         setTranscriptionForm(transcriptionFormFromPayload(payload));
         setNetworkSafetyForm(networkSafetyFormFromPayload(payload));
       }
-      onSettingsChange?.(payload);
+      latest.current.onSettingsChange?.(payload);
     },
-    [onSettingsChange],
-  );
-
-  const applyRestartState = useCallback((payload: Partial<RestartState>) => {
-    const { requires_restart, restart_required_sections, restart_required_reasons } = payload;
-    if (requires_restart === undefined || !restart_required_sections || !restart_required_reasons) return;
-    const state = { requires_restart, restart_required_sections, restart_required_reasons };
-    const current = latestSettings.current;
-    if (!current) {
-      earlyCatalogRestart.current = state;
-      return;
-    }
-    if (current.requires_restart === requires_restart &&
-      sameList(current.restart_required_sections, restart_required_sections) &&
-      sameList(current.restart_required_reasons, restart_required_reasons)) return;
-    const next = { ...current, ...state };
-    latestSettings.current = next;
-    setSettings(next);
-    onSettingsChange?.(next);
-  }, [onSettingsChange]);
+  }), [client, getToken]);
+  const { applyMutation: applyPayload, applyRestartState } = model;
+  const retryLoadSettings = useCallback(() => { void model.load(); }, [model]);
 
   const runtimeConfigState = useRuntimeConfigSettings(settings, client, applyPayload);
 
@@ -201,73 +162,18 @@ export function useSettingsController({
     closeProviderOAuthFlow,
   });
 
+  useEffect(() => model.receiveShellSnapshot(initialSettings), [model, initialSettings]);
   useEffect(() => {
-    if (!initialSettings || settings !== null) return;
-    applyPayload(initialSettings);
-    setLoading(false);
-  }, [applyPayload, initialSettings, settings]);
-
-  useEffect(() => {
-    const previous = previousInitialSettingsRef.current;
-    previousInitialSettingsRef.current = initialSettings;
-    if (previous?.requires_restart && !initialSettings?.requires_restart) {
-      restartRefreshRef.current = initialSettings;
-    } else if (restartRefreshRef.current !== initialSettings) {
-      restartRefreshRef.current = null;
-    }
-    const shouldApplyRestartedSettings =
-      restartRefreshRef.current === initialSettings && settings?.requires_restart === true;
-    if (!shouldApplyRestartedSettings || !initialSettings) {
-      return;
-    }
-    applyPayload(initialSettings, { preserveAgentForm: true, preserveCapabilityForms: true });
-  }, [applyPayload, initialSettings, settings]);
-
-  const applyRefreshedSettings = useCallback((payload: SettingsPayload, requestDrafts: typeof draftsRef.current) => {
-    const current = draftsRef.current;
-    applyPayload(payload, {
-      preserveAgentForm: current.form !== requestDrafts.form,
-      preserveCapabilityForms: current.imageGenerationForm !== requestDrafts.imageGenerationForm ||
-        current.networkSafetyForm !== requestDrafts.networkSafetyForm ||
-        current.transcriptionForm !== requestDrafts.transcriptionForm || current.webSearchForm !== requestDrafts.webSearchForm,
-    });
-    setLoadError(null);
-    setError(null);
-  }, [applyPayload]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const showLoading = settings === null;
-    const requestSettings = latestSettings.current;
-    const requestInitialSettings = latestInitialSettingsRef.current;
-    const requestDrafts = draftsRef.current;
-    if (showLoading) setLoading(true);
-    fetchSettings(getToken(), "", client)
-      .then((payload) => {
-        if (!cancelled && latestSettings.current === requestSettings && latestInitialSettingsRef.current === requestInitialSettings) {
-          applyRefreshedSettings(payload, requestDrafts);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled && showLoading) setLoadError((err as Error).message);
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [applyRefreshedSettings, client, getToken, loadAttempt]);
+    void model.load();
+    return model.cancelLoad;
+  }, [model]);
 
   const { refreshAutomations } = useSystemSettingsEffects({
     state: systemState,
     activeSection,
     getToken,
     pageVisible,
-    latestSettings,
-    applyRestartState,
+    captureCatalogRestart: model.captureCatalogRestart,
   });
 
   useEffect(() => {
@@ -322,28 +228,9 @@ export function useSettingsController({
     [settings],
   );
 
-  const restartViaSettingsSurface = useCallback(async () => {
-    const isNativeHost = (settings?.surface ?? settings?.runtime_surface) === "native";
-    if (
-      isNativeHost &&
-      settings?.runtime_capabilities?.can_restart_engine &&
-      onNativeEngineRestart
-    ) {
-      setHostEngineApplying(true);
-      const requestDrafts = draftsRef.current;
-      try {
-        const nextToken = await onNativeEngineRestart();
-        const payload = await fetchSettings(nextToken, "", client);
-        applyRefreshedSettings(payload, requestDrafts);
-      } catch (err) {
-        setError((err as Error).message);
-      } finally {
-        setHostEngineApplying(false);
-      }
-      return;
-    }
-    onRestart?.();
-  }, [applyRefreshedSettings, onNativeEngineRestart, onRestart, settings]);
+  const restartViaSettingsSurface = useCallback(
+    () => model.restart(onRestart, onNativeEngineRestart), [model, onRestart, onNativeEngineRestart],
+  );
 
   const systemActions = createSystemSettingsActions({
     state: systemState,
@@ -357,7 +244,7 @@ export function useSettingsController({
   const { installCapabilities } = systemActions;
   const modelActions = useModelSettingsActions({
     state: modelState,
-    settings,
+    getSettings: model.getSettings,
     client,
     t,
     applyPayload,
@@ -394,7 +281,7 @@ export function useSettingsController({
 
   const { setModelPresetNameError } = modelState;
   const discardAutoDrafts = useCallback((section?: SettingsSectionKey) => {
-    const current = latestSettings.current;
+    const current = model.getSettings();
     const normalized = section && isCapabilitySection(section) ? "capabilities" : section;
     const discardRuntimeSection = (target: "runtime" | "advanced" | "capabilities") => {
       for (const group of RUNTIME_CONFIG_GROUPS) {
@@ -440,6 +327,7 @@ export function useSettingsController({
     }
   }, [
     imageEdits,
+    model,
     modelEdits,
     modelPresetEditingName,
     runtimeConfigState,

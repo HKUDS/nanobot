@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within, render as ren
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PaneWorkbench } from "@/components/workbench/PaneWorkbench";
-import { EMPTY_WORKBENCH_STATE, addWorkbenchPane, setWorkbenchLayout, setWorkbenchPaneLayoutOrder, workbenchTab, workbenchTabForPane } from "@/components/workbench/workbench-model";
+import { EMPTY_WORKBENCH_STATE, addWorkbenchPane, setWorkbenchLayout, setWorkbenchPaneLayoutOrder, workbenchTab, workbenchTabForPane } from "@/application/shell/workbench-model";
 import { SidebarPanel, useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
 import { SidebarSelectionHighlight } from "@/components/SidebarSelectionHighlight";
 import { usePromptNavigatorTrigger } from "@/components/thread/useThreadPaneLayout";

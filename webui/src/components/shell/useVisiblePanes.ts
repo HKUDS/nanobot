@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { MAX_WORKBENCH_PANES, type WorkbenchState } from "@/components/workbench/workbench-model";
+import { MAX_WORKBENCH_PANES, type WorkbenchState } from "@/application/shell/workbench-model";
 import type { ChatSummary } from "@/lib/types";
 import type { WorkbenchTabState } from "@/lib/types";
 

@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isInlineComposer } from "@/application/pane/view";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 interface ThreadPaneLayout {
@@ -22,7 +23,7 @@ export function useThreadPaneLayout({
     }
     setLocalComposerHost(host);
   }, [composerMount]);
-  const inlineComposer = composerPortalTarget === undefined || (!multiplePanes && sidebarOpen && composerActive);
+  const inlineComposer = isInlineComposer(composerPortalTarget !== undefined, multiplePanes, composerActive, sidebarOpen);
   const composerDestination = inlineComposer ? localComposerHost : composerPortalTarget;
   useLayoutEffect(() => {
     const previousFocus = detachedFocus.current;

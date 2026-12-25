@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { type ShellRoute } from "@/shell-route";
-import { type WorkbenchState } from "@/components/workbench/workbench-model";
+import { type WorkbenchState } from "@/application/shell/workbench-model";
 import type { useToast } from "@/components/ui/toast";
 import { useSessions } from "@/hooks/useSessions";
 import { useSidebarState } from "@/hooks/useSidebarState";

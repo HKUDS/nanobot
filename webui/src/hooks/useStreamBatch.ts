@@ -1,98 +1,69 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
+import type { StreamClock } from "@/application/thread/stream-batch";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 
 const BACKGROUND_FLUSH_INTERVAL_MS = 1_000;
 const VISIBLE_FLUSH_INTERVAL_MS = 50;
 
-export function useStreamBatch<Event>(onFlush: (events: Event[]) => void) {
-  const visible = useThreadVisibility();
-  const visibleRef = useRef(visible);
-  visibleRef.current = visible;
-  const pending = useRef<Event[]>([]);
-  const frame = useRef<number | null>(null);
-  const timer = useRef<number | null>(null);
-  const lastFlush = useRef(0);
+// Only the wake-up belongs to the browser. The pending text belongs to its transcript generation.
+function createClock() {
+  let visible = true;
+  let pending: (() => void) | undefined;
+  let frame: number | undefined;
+  let timer: number | undefined;
+  let lastFlush = 0;
 
-  const take = useCallback(() => {
-    const events = pending.current;
-    pending.current = [];
-    return events;
-  }, []);
+  function cancel() {
+    if (frame !== undefined) window.cancelAnimationFrame(frame);
+    if (timer !== undefined) window.clearTimeout(timer);
+    frame = timer = pending = undefined;
+    lastFlush = 0;
+  }
 
-  const cancelScheduled = useCallback(() => {
-    if (frame.current !== null) window.cancelAnimationFrame(frame.current);
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    frame.current = null;
-    timer.current = null;
-  }, []);
+  function flush() {
+    const callback = pending;
+    pending = undefined;
+    callback?.();
+  }
 
-  const drain = useCallback(() => {
-    cancelScheduled();
-    lastFlush.current = 0;
-    return take();
-  }, [cancelScheduled, take]);
-
-  const discard = useCallback((matches: (event: Event) => boolean) => {
-    pending.current = pending.current.filter((event) => !matches(event));
-  }, []);
-
-  const schedule = useCallback(function schedule() {
-    if (frame.current !== null || timer.current !== null) return;
-    if (document.visibilityState === "hidden" || !visibleRef.current) {
-      timer.current = window.setTimeout(() => {
-        timer.current = null;
-        const events = take();
-        if (events.length > 0) onFlush(events);
-      }, BACKGROUND_FLUSH_INTERVAL_MS);
+  function schedule(callback: () => void) {
+    pending = callback;
+    if (!visible || document.visibilityState === "hidden") {
+      timer = window.setTimeout(() => { timer = undefined; flush(); }, BACKGROUND_FLUSH_INTERVAL_MS);
       return;
     }
-    const delay = VISIBLE_FLUSH_INTERVAL_MS - (performance.now() - lastFlush.current);
+    const delay = VISIBLE_FLUSH_INTERVAL_MS - (performance.now() - lastFlush);
     if (delay > 0) {
-      timer.current = window.setTimeout(() => {
-        timer.current = null;
-        schedule();
-      }, delay);
+      timer = window.setTimeout(() => { timer = undefined; schedule(callback); }, delay);
       return;
     }
-    frame.current = window.requestAnimationFrame(() => {
-      frame.current = null;
-      const events = take();
-      if (events.length === 0) return;
-      lastFlush.current = performance.now();
-      onFlush(events);
+    frame = window.requestAnimationFrame(() => {
+      frame = undefined;
+      lastFlush = performance.now();
+      flush();
     });
-  }, [onFlush, take]);
+  }
 
-  const enqueue = useCallback((event: Event) => {
-    pending.current.push(event);
-    schedule();
-  }, [schedule]);
+  function visibilityChanged(next: boolean) {
+    visible = next;
+    if (!pending) return;
+    const callback = pending;
+    cancel();
+    if (visible && document.visibilityState === "visible") callback();
+    else schedule(callback);
+  }
 
-  const flush = useCallback(() => {
-    const events = drain();
-    if (events.length > 0) onFlush(events);
-  }, [drain, onFlush]);
+  return { cancel, schedule, visibilityChanged };
+}
 
+export function useStreamBatch(): StreamClock {
+  const visible = useThreadVisibility();
+  const [clock] = useState(createClock);
   useEffect(() => {
-    if (visible) flush();
-    else if (frame.current !== null || timer.current !== null) {
-      cancelScheduled();
-      schedule();
-    }
-  }, [cancelScheduled, flush, schedule, visible]);
-
-  useEffect(() => {
-    const onVisibilityChange = () => {
-      if (pending.current.length === 0) return;
-      if (document.visibilityState === "visible" && visibleRef.current) flush();
-      else {
-        cancelScheduled();
-        schedule();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
-  }, [cancelScheduled, flush, schedule]);
-
-  return { enqueue, discard, drain };
+    const update = () => clock.visibilityChanged(visible);
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, [clock, visible]);
+  return clock;
 }

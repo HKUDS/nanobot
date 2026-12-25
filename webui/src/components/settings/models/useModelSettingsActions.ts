@@ -56,7 +56,7 @@ function isProviderOAuthPending(
 
 interface ModelSettingsActionsOptions {
   state: ModelSettingsState;
-  settings: SettingsPayload | null;
+  getSettings: () => SettingsPayload | null;
   client: NanobotClient;
   t: TFunction;
   applyPayload: ApplySettingsPayload;
@@ -71,7 +71,7 @@ interface ModelSettingsActionsOptions {
 
 export function useModelSettingsActions({
   state,
-  settings,
+  getSettings,
   client,
   t,
   applyPayload,
@@ -127,8 +127,10 @@ export function useModelSettingsActions({
     visibleProviderKeys,
   } = state;
 
-  const latestSettings = useRef(settings);
-  latestSettings.current = settings;
+  const settings = getSettings();
+  const withCachedUsage = (result: SettingsPayload) => ({
+    ...result, usage: result.usage ?? getSettings()?.usage ?? settings?.usage,
+  });
   const editTargetSequence = useRef(0);
   const editTargetRef = useRef({ name: modelPresetEditingName, identity: 0 });
   if (editTargetRef.current.name !== modelPresetEditingName) {
@@ -139,7 +141,7 @@ export function useModelSettingsActions({
 
   const presetNameConflict = (name: string, currentName?: string) => {
     const normalized = name.toLowerCase();
-    return latestSettings.current?.model_presets.some(
+    return getSettings()?.model_presets.some(
       (preset) =>
         !preset.is_default &&
         preset.name !== currentName &&
@@ -225,9 +227,9 @@ export function useModelSettingsActions({
           extraQuery: form.extraQuery,
           extraBody: form.extraBody,
         });
-        const payload: SettingsPayload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
+        const payload = withCachedUsage(result);
         const createdPreset = payload.created_model_preset;
-        applyPayload(payload, { preserveCapabilityForms: true });
+        applyPayload(payload, { preserveAgentForm: false });
         if (createdPreset) {
           setForm(agentDraftFromPayload(payload, createdPreset));
           setModelPresetEditingName(createdPreset);
@@ -261,7 +263,7 @@ export function useModelSettingsActions({
     }
 
     const targetName = editTarget.name;
-    const selectedPreset = latestSettings.current?.model_presets.find(
+    const selectedPreset = getSettings()?.model_presets.find(
       (preset) => !preset.is_default && preset.name === targetName,
     );
     if (!selectedPreset) return false;
@@ -308,10 +310,9 @@ export function useModelSettingsActions({
         extraQuery: form.extraQuery !== providerJsonValue(selectedPreset.extra_query) ? form.extraQuery : undefined,
         extraBody: form.extraBody !== providerJsonValue(selectedPreset.extra_body) ? form.extraBody : undefined,
       });
-      const payload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
-      latestSettings.current = payload;
+      const payload = withCachedUsage(result);
       editTarget.name = nextName;
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       setForm((current) => current === form ? agentDraftFromPayload(payload, nextName) : current);
       if (editTargetRef.current === editTarget) {
         setModelPresetEditingName(nextName);
@@ -337,8 +338,8 @@ export function useModelSettingsActions({
         name: modelPresetEditingName,
         ...values,
       });
-      const payload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      const payload = withCachedUsage(result);
+      applyPayload(payload);
       setForm((current) => current === form ? agentDraftFromPayload(payload, modelPresetEditingName) : current);
       setError(null);
     } finally {
@@ -410,7 +411,7 @@ export function useModelSettingsActions({
     setModelCallOrderSaving(true);
     try {
       const payload = await updateModelCallOrder(client, nextOrder);
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       onModelNameChange(payload.agent.model || null);
       setError(null);
     } catch (err) {
@@ -434,7 +435,7 @@ export function useModelSettingsActions({
     setModelMigrationSaving(true);
     try {
       const payload = await migrateModelConfigurations(client);
-      applyPayload(payload, { preserveCapabilityForms: true });
+      applyPayload(payload, { preserveAgentForm: false });
       onModelNameChange(payload.agent.model || null);
       setError(null);
     } catch (err) {
@@ -458,7 +459,7 @@ export function useModelSettingsActions({
     state.setPresetPreview({ previousName: modelPresetPendingDelete.name, preset: null });
     try {
       const payload = await deleteModelConfiguration(client, modelPresetPendingDelete.name);
-      applyPayload(payload, { preserveCapabilityForms: true });
+      applyPayload(payload, { preserveAgentForm: false });
       setModelPresetPendingDelete(null);
       return true;
     } catch (err) {
@@ -522,7 +523,7 @@ export function useModelSettingsActions({
         if (field === "profile") update.profile = providerForm.profile.trim();
       }
       const payload = await updateProviderSettings(client, update);
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       setProviderForms((prev) => {
         const next = { ...prev };
         delete next[providerName];
@@ -555,7 +556,7 @@ export function useModelSettingsActions({
         extraQuery: draft.extraQuery.trim(),
         thinkingStyle: draft.thinkingStyle.trim(),
       });
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       setError(null);
       return payload;
     } catch (err) {
@@ -610,7 +611,7 @@ export function useModelSettingsActions({
       }
       popup?.close();
       closeProviderOAuthFlow(false);
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       setError(null);
     } catch (err) {
       popup?.close();
@@ -635,7 +636,7 @@ export function useModelSettingsActions({
       );
       if (providerOAuthFlowRef.current?.flow_id !== flow.flow_id) return;
       if (isProviderOAuthPending(payload)) return;
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       setError(null);
       closeProviderOAuthFlow(false);
     } catch (err) {

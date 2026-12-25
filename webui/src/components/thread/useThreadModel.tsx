@@ -44,21 +44,32 @@ export function useThreadModel({
     () => new Set(settings?.model_presets.map((preset) => preset.name) ?? []),
     [settings],
   );
-  const activeModelPreset = (
-    (localModelPreset && (!settings || configuredPresetNames.has(localModelPreset))
-      ? localModelPreset
-      : null)
-    || (sessionModelPreset && (!settings || configuredPresetNames.has(sessionModelPreset))
-      ? sessionModelPreset
-      : null)
-    || settings?.agent.model_preset
-    || "default"
-  );
-  const imageInputBlocked = settings?.image_fallback_configured === false
-    && settings.model_presets.find((preset) => preset.name === activeModelPreset)?.supports_images === false;
-  const inspectImagePreset = useMemo(() => onInspectImagePreset
-    ? () => onInspectImagePreset(activeModelPreset)
-    : onOpenModelSettings, [activeModelPreset, onInspectImagePreset, onOpenModelSettings]);
+  const resolvePreset = useCallback((...candidates: (string | null | undefined)[]) => (
+    candidates.find(name => name && (!settings || configuredPresetNames.has(name)))
+    || settings?.agent.model_preset || "default"
+  ), [configuredPresetNames, settings]);
+  const activeModelPreset = resolvePreset(localModelPreset, sessionModelPreset);
+  const inspectorFor = useCallback((preset: string) => onInspectImagePreset
+    ? () => onInspectImagePreset(preset) : onOpenModelSettings, [onInspectImagePreset, onOpenModelSettings]);
+  const composerModel = useCallback((preset: string, display = preset) => {
+    const badge = toModelBadgeInfo(modelName, settings, display);
+    return {
+      modelLabel: badge.needsSetup ? t("thread.composer.configureModel") : badge.label,
+      modelDetail: badge.model,
+      modelPreset: preset,
+      modelProvider: badge.provider,
+      modelProviderLabel: badge.providerLabel,
+      modelNeedsSetup: badge.needsSetup,
+      onModelBadgeClick: badge.needsSetup ? onOpenModelSettings : undefined,
+      imageInputBlocked: settings?.image_fallback_configured === false
+        && settings.model_presets.find(item => item.name === preset)?.supports_images === false,
+    };
+  }, [modelName, onOpenModelSettings, settings, t]);
+  const subagentModel = useCallback((name?: string | null) => {
+    const preset = resolvePreset(name?.trim());
+    return { ...composerModel(preset), onInspectImagePreset: inspectorFor(preset) };
+  }, [composerModel, inspectorFor, resolvePreset]);
+  const inspectImagePreset = useMemo(() => inspectorFor(activeModelPreset), [activeModelPreset, inspectorFor]);
   const beginPresetError = useToastAttempt(inspectImagePreset);
   const imageRequestError = streamError?.kind === "model_request_failed" && isImageRequestFailure(streamError.errorKind)
     ? streamError
@@ -121,13 +132,8 @@ export function useThreadModel({
     [settings],
   );
   const displayedModelPreset = requestedModel?.scope === modelScope.current ? requestedModel.name : activeModelPreset;
-  const modelBadge = useMemo(
-    () => toModelBadgeInfo(modelName, settings, displayedModelPreset),
-    [displayedModelPreset, modelName, settings],
-  );
-  const modelBadgeLabel = modelBadge.needsSetup
-    ? t("thread.composer.configureModel")
-    : modelBadge.label;
+  const controls = useMemo(() => composerModel(activeModelPreset, displayedModelPreset),
+    [activeModelPreset, composerModel, displayedModelPreset]);
 
   const refreshModelSettings = useCallback(async () => {
     try {
@@ -168,20 +174,15 @@ export function useThreadModel({
   ) : null;
 
   return {
-    settings, configuredPresetNames, fallbackNotice, imageRequestError, imageInputBlocked, inspectImagePreset,
+    settings, subagentModel, fallbackNotice, imageRequestError, imageInputBlocked: controls.imageInputBlocked, inspectImagePreset,
     delivery: { localModelPreset, selectedModelOptions, moveModelOptionsToSession },
     modelControls: {
-      modelLabel: modelBadgeLabel,
-      modelDetail: modelBadge.model,
-      modelPreset: activeModelPreset,
+      ...controls,
+      onInspectImagePreset: inspectImagePreset,
       modelPresets: modelPresetOptions,
       modelOptionsControl,
       onModelMenuOpenChange: setModelMenuOpen,
       onModelPresetChange: handleModelPresetChange,
-      modelProvider: modelBadge.provider,
-      modelProviderLabel: modelBadge.providerLabel,
-      modelNeedsSetup: modelBadge.needsSetup,
-      onModelBadgeClick: modelBadge.needsSetup ? onOpenModelSettings : undefined,
       onManageModels: onOpenModelSettings,
     },
   };

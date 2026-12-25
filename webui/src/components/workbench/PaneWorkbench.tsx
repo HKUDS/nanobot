@@ -45,7 +45,7 @@ import {
   splitRatioBounds,
   type WorkbenchResizeHandle,
 } from "@/components/workbench/workbench-layout";
-import type { WorkbenchLayout } from "@/components/workbench/workbench-model";
+import type { WorkbenchLayout } from "@/application/shell/workbench-model";
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import type { SessionHandle } from "@/lib/types";
 import { useMediaQuery } from "@/hooks/useMediaQuery";

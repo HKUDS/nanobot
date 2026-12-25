@@ -1,6 +1,7 @@
-import { useCallback, useEffect, type RefObject } from "react";
+import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { SettingsModel } from "@/application/settings/settings-model";
 import type { SettingsSectionKey } from "@/components/settings/contracts";
 import {
   CLI_APPS_REFRESH_MAX_RETRIES,
@@ -13,13 +14,12 @@ import {
   fetchAutomations,
   fetchNanobotFeatures,
 } from "@/lib/api";
-import type { McpPresetInfo, RestartState, SettingsPayload } from "@/lib/types";
+import type { McpPresetInfo } from "@/lib/types";
 import { AUTOMATIONS_POLL_MS, rememberAutomations, settingsRevisits } from "@/lib/settings-revisits";
 import { useClient } from "@/providers/ClientProvider";
 
 interface SystemSettingsEffectsOptions {
-  latestSettings: RefObject<SettingsPayload>;
-  applyRestartState: (payload: Partial<RestartState>) => void;
+  captureCatalogRestart: SettingsModel["captureCatalogRestart"];
   state: SystemSettingsState;
   activeSection: SettingsSectionKey;
   getToken: () => string;
@@ -34,8 +34,7 @@ export function useSystemSettingsEffects({
   activeSection,
   getToken,
   pageVisible,
-  latestSettings,
-  applyRestartState,
+  captureCatalogRestart,
 }: SystemSettingsEffectsOptions) {
   const { t } = useTranslation();
   const { client } = useClient();
@@ -139,13 +138,13 @@ export function useSystemSettingsEffects({
     const refresh = async (showLoading = false): Promise<void> => {
       if (refreshing) return;
       refreshing = true;
-      const previous = latestSettings.current;
+      const applyRestartState = captureCatalogRestart();
       if (showLoading) setNanobotFeaturesLoading(true);
       try {
         const payload = await fetchNanobotFeatures(getToken());
         if (!cancelled) {
           setNanobotFeatures(payload);
-          if (latestSettings.current === previous) applyRestartState(payload);
+          applyRestartState(payload);
           if (readError) {
             const recovered = readError;
             setNanobotFeaturesError((error) => error === recovered ? null : error);
@@ -180,7 +179,7 @@ export function useSystemSettingsEffects({
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
     };
-  }, [activeSection, getToken, pageVisible, latestSettings, applyRestartState]);
+  }, [activeSection, getToken, pageVisible, captureCatalogRestart]);
 
   useEffect(() => {
     if (activeSection !== "apps" || !pageVisible) return;

@@ -49,7 +49,7 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { BlurMorph, RollingNumber, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { useToast } from "@/components/ui/toast";
-import { MAX_WORKBENCH_PANES } from "@/components/workbench/workbench-model";
+import { MAX_WORKBENCH_PANES } from "@/application/shell/workbench-model";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import {

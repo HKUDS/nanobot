@@ -14,16 +14,15 @@ import { quoteText } from "@/lib/composer-draft";
 import { attachmentCaption } from "@/lib/inline-attachments";
 import type { WebUIIngressLimits } from "@/lib/types";
 import { formatQuotedUserMessage } from "@/lib/user-message-quote";
-import { queuedUploadBytes, type QueuedPromptContent } from "./useQueuedPrompt";
+import { queuedUploadBytes, type QueuedPromptContent } from "@/application/composer/queue";
+import { utf8Bytes } from "@/application/composer/submission";
+
+export { utf8Bytes };
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
-}
-
-export function utf8Bytes(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
 }
 
 export function useComposerValidation(

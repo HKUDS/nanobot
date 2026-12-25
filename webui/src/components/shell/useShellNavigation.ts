@@ -8,7 +8,7 @@ import {
   writeShellRoute, type ShellRoute, type ShellView,
 } from "@/shell-route";
 import { transitionSession, type ShellTransitionKind } from "@/components/thread/session-transition";
-import { workbenchTabForPane, type WorkbenchState } from "@/components/workbench/workbench-model";
+import { workbenchTabForPane, type WorkbenchState } from "@/application/shell/workbench-model";
 import type { useDialogueFeed } from "@/hooks/use-active-dialogues";
 import type { ChatSummary, WorkspaceScopePayload } from "@/lib/types";
 import type { SearchMessageTarget } from "@/lib/history-search";

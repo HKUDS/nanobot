@@ -4,7 +4,6 @@ import type { useSessions } from "@/hooks/useSessions";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import { displayTitle } from "@/lib/format";
 import type { ChatSummary, SidebarStatePayload, WorkspaceScopePayload } from "@/lib/types";
-import { normalizeWorkspaceScope } from "@/lib/workspace";
 import type { TFunction } from "i18next";
 import type { Navigate } from "./useShellNavigation";
 
@@ -17,7 +16,7 @@ interface ChatCreationOptions {
   sidebarState: SidebarStatePayload;
   creationNavigation: React.MutableRefObject<number>;
   setWorkspaceError: (message: string | null) => void;
-  setWorkspaceOverrides: React.Dispatch<React.SetStateAction<Record<string, WorkspaceScopePayload>>>;
+  rememberCreatedScope: (chatId: string, scope: WorkspaceScopePayload) => void;
   pendingCreatedSessionKeyRef: React.MutableRefObject<string | null>;
   navigate: Navigate;
   activeWorkspaceScope: WorkspaceScopePayload | null;
@@ -25,7 +24,7 @@ interface ChatCreationOptions {
 
 export function useChatCreation({
   t, showToast, sessions, createChat, forkChat, sidebarState, creationNavigation,
-  setWorkspaceError, setWorkspaceOverrides, pendingCreatedSessionKeyRef, navigate,
+  setWorkspaceError, rememberCreatedScope, pendingCreatedSessionKeyRef, navigate,
   activeWorkspaceScope,
 }: ChatCreationOptions) {
   const [forkingChatId, setForkingChatId] = useState<string | null>(null);
@@ -56,12 +55,7 @@ export function useChatCreation({
         activeKey: key,
         settingsSection: "overview",
       }, { animate: false, preserveTransition: Boolean(onAssigned) });
-      if (scope) {
-        setWorkspaceOverrides((current) => ({
-          ...current,
-          [chatId]: normalizeWorkspaceScope(scope),
-        }));
-      }
+      if (scope) rememberCreatedScope(chatId, scope);
       return chatId;
     } catch (e) {
       if (visit !== creationNavigation.current) return null;
@@ -71,7 +65,7 @@ export function useChatCreation({
       }
       throw e;
     }
-  }, [activeWorkspaceScope, createChat, navigate, t]);
+  }, [activeWorkspaceScope, createChat, navigate, rememberCreatedScope, t]);
 
   const onStartAutomationChat = useCallback(async (
     content: string,

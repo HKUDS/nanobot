@@ -46,7 +46,9 @@ import {
 } from "./useComposerMentions";
 import { useComposerPalette } from "./useComposerPalette";
 import { useComposerDraftMeasurement, useComposerSizing } from "./useComposerSizing";
-import { useComposerValidation, utf8Bytes } from "./useComposerValidation";
+import { useComposerValidation } from "./useComposerValidation";
+import { planSubmission, sendDraft } from "@/application/composer/submission";
+import { consumeDraft, saveDraft } from "@/application/composer/draft";
 import {
   Tooltip,
   TooltipContent,
@@ -62,10 +64,10 @@ import {
   type ModelPresetOption,
 } from "@/components/thread/ModelPresetBadge";
 import type { ComposerUsageControl } from "@/components/thread/ComposerUsagePopover";
-import { ACCEPT_ATTR, type RestoredReadyImage } from "@/hooks/useAttachedImages";
+import { ACCEPT_ATTR } from "@/hooks/useAttachedImages";
 import { useComposerMentionInput, type ComposerInputEdit } from "@/hooks/useComposerMentionInput";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
+import type { SendMessage } from "@/application/composer/message";
 import { useComposerVoiceInput } from "@/hooks/useComposerVoiceInput";
 import { type VoiceRecording, useVoiceRecordingMeter } from "@/hooks/useVoiceRecorder";
 import type {
@@ -82,33 +84,21 @@ import type {
   ProjectDirectory,
   WorkspaceDirectoriesPayload,
 } from "@/lib/types";
-import {
-  isRegisteredSlashCommand,
-  isNamedLocalTriggerCommand,
-  isSideChannelLifecycle,
-  matchingSlashCommand,
-  slashCommandLifecycle,
-} from "@/lib/slash-command";
+import { isRegisteredSlashCommand, matchingSlashCommand } from "@/lib/slash-command";
 import { hasDraggedSession } from "@/lib/session-drag";
-import { formatQuotedUserMessage } from "@/lib/user-message-quote";
 import { cn } from "@/lib/utils";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { quoteText, type ComposerDraft, type ComposerDraftStore, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
 import { ComposerQuotes } from "./ComposerQuotes";
-import { attachmentCaption, replaceRange, type AnchoredDraft } from "@/lib/inline-attachments";
+import { replaceRange, type AnchoredDraft } from "@/lib/inline-attachments";
 import {
-  queuedImagesToSendImages,
   readyImagesToQueuedImages,
   useQueuedPrompt,
   type QueuedPromptContent,
 } from "@/components/thread/useQueuedPrompt";
 
 interface ThreadComposerProps {
-  onSend: (
-    content: string,
-    images?: SendAttachment[],
-    options?: SendOptions,
-  ) => boolean | void | Promise<boolean | void>;
+  onSend: SendMessage;
   disabled?: boolean;
   autoFocus?: boolean;
   onNavigationFocus?: () => void;
@@ -553,11 +543,10 @@ export const ThreadComposer = memo(function ThreadComposer({
   const activeSessionMentions = useBoundSessionMentions(mentionSegments, boundSessionMentions, setBoundSessionMentions);
   useLayoutEffect(() => {
     if (!draftKey || !draftStore || !draftAttachmentsReady) return;
-    if (!draftText && images.length === 0 && !quotedContext) {
-      draftStore.discard(draftKey);
-      return;
-    }
-    draftStore.set(draftKey, {
+    // The hero keeps its editor while a chat ID is assigned. Never persist the old
+    // editor's contents to the new key before the scope reset below has run.
+    if (previousQueueScope.current !== queueScope) return;
+    saveDraft(draftStore, draftKey, {
       text: draftText,
       ...(anchors.length ? { anchors } : {}),
       attachments: images.flatMap((image): ComposerDraft["attachments"] => (
@@ -566,7 +555,7 @@ export const ThreadComposer = memo(function ThreadComposer({
       sessionMentions: activeSessionMentions,
       quotedContext,
     }, persistDraft);
-  }, [activeSessionMentions, anchors, draftAttachmentsReady, draftKey, draftStore, images, persistDraft, quotedContext, draftText]);
+  }, [activeSessionMentions, anchors, draftAttachmentsReady, draftKey, draftStore, images, persistDraft, quotedContext, draftText, queueScope]);
   useEffect(() => {
     if (!draftKey || !draftStore || !persistDraft) return;
     return () => {
@@ -711,211 +700,85 @@ export const ThreadComposer = memo(function ThreadComposer({
     if (restoreFocus) focusTextarea();
   }, [focusTextarea]);
 
-  const collectGuidancePrompt = useCallback(() => {
-    const attachedCliApps = activeCliMentionApps.map(cliAppMentionPayload);
-    const attachedMcpPresets = activeMcpPresetMentions.map(mcpPresetMentionPayload);
-    return collectQueuedPrompt({
-      text: value,
-      ...(anchors.length ? { anchors } : {}),
-      images: readyImagesToQueuedImages(readyImages),
-      quotedContext,
-      sessionMentions: activeSessionMentions,
-      ...(attachedCliApps.length > 0 ? { cliApps: attachedCliApps } : {}),
-      ...(attachedMcpPresets.length > 0 ? { mcpPresets: attachedMcpPresets } : {}),
-    });
-  }, [activeCliMentionApps, activeMcpPresetMentions, activeSessionMentions, anchors, collectQueuedPrompt, quotedContext, readyImages, value]);
+  const readPrompt = (): QueuedPromptContent => ({
+    text: value,
+    ...(anchors.length ? { anchors } : {}),
+    images: readyImagesToQueuedImages(readyImages),
+    ...(quotedContext ? { quotedContext } : {}),
+    sessionMentions: activeSessionMentions,
+    ...(activeCliMentionApps.length ? { cliApps: activeCliMentionApps.map(cliAppMentionPayload) } : {}),
+    ...(activeMcpPresetMentions.length ? { mcpPresets: activeMcpPresetMentions.map(mcpPresetMentionPayload) } : {}),
+  });
 
-  const queueGuidancePrompt = useCallback(() => {
-    if (pathInspection) {
-      pathCheckGeneration.current += 1;
-      setPathInspection(null);
-    }
-    if (!enqueueQueuedPrompt(collectGuidancePrompt())) return;
-    clear();
-    clearComposerText();
-    onQuotedContextChange?.(null);
-  }, [clear, clearComposerText, collectGuidancePrompt, onQuotedContextChange, enqueueQueuedPrompt, pathInspection]);
-
-  const removeQueuedPrompt = useCallback(() => {
-    clearQueuedPrompt();
-    requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [clearQueuedPrompt]);
-
-  const editQueuedPrompt = useCallback((pending: QueuedPromptContent) => {
-    if (pathInspection) {
-      pathCheckGeneration.current += 1;
-      setPathInspection(null);
-    }
-    const prompt = hasComposerContent || normalizedQuotedContext ? collectGuidancePrompt() : pending;
-    clearQueuedPrompt();
+  const cancelPathInspection = () => {
+    if (!pathInspection) return;
+    pathCheckGeneration.current += 1;
+    setPathInspection(null);
+  };
+  const resetEditor = (restoreFocus: boolean, preserveContext = false) => {
+    if (!preserveContext) clear();
+    clearComposerText(restoreFocus);
+    if (!preserveContext) onQuotedContextChange?.(null);
+  };
+  const queueGuidancePrompt = () => {
+    cancelPathInspection();
+    if (enqueueQueuedPrompt(collectQueuedPrompt(readPrompt()))) resetEditor(true);
+  };
+  const removeQueuedPrompt = () => {
+    if (clearQueuedPrompt()) focusTextarea();
+  };
+  const editQueuedPrompt = (pending: QueuedPromptContent) => {
+    cancelPathInspection();
+    const prompt = hasComposerContent || normalizedQuotedContext ? collectQueuedPrompt(readPrompt()) : pending;
+    if (!clearQueuedPrompt()) return;
     replaceMentionInput({ value: prompt.text, cursor: prompt.text.length, anchors: prompt.anchors ?? [] });
     setBoundSessionMentions(prompt.sessionMentions ?? []);
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
     onQuotedContextChange?.(prompt.quotedContext ?? null);
     if (prompt.images?.length) {
-      restoreReadyImages(prompt.images as RestoredReadyImage[]);
+      restoreReadyImages(prompt.images);
     } else {
       clear();
     }
     focusTextarea();
-  }, [clear, collectGuidancePrompt, hasComposerContent, normalizedQuotedContext, onQuotedContextChange, pathInspection, replaceMentionInput, focusTextarea, restoreReadyImages, clearQueuedPrompt]);
+  };
 
-  const submit = useCallback(() => {
-    if (requiresModelSetup) {
-      if (hasComposerContent) {
-        promptModelSetup();
-      }
-      return;
-    }
-    if (offlineBlocked) {
-      if (hasComposerContent) {
-        promptOfflineSend();
-      }
-      return;
-    }
+  const submit = () => {
+    if (!hasComposerContent) return;
+    if (requiresModelSetup) return promptModelSetup();
+    if (offlineBlocked) return promptOfflineSend();
     if (!canSend) return;
-    if (pathInspection) {
-      pathCheckGeneration.current += 1;
-      setPathInspection(null);
-    }
-    if (isUserShell && (images.length > 0 || normalizedQuotedContext)) {
-      reportError(t("thread.composer.shell.removeContext"));
-      return;
-    }
-    const outgoingImages = readyImagesToQueuedImages(readyImages);
-    const content = attachmentCaption(value, anchors, outgoingImages).trim();
-    if (utf8Bytes(formatQuotedUserMessage(content, normalizedQuotedContext)) > maxTextBytes) {
-      reportError(textTooLargeMessage());
-      return;
-    }
-    const payload = queuedImagesToSendImages(outgoingImages);
-    const attachedCliApps = activeCliMentionApps.map(cliAppMentionPayload);
-    const attachedMcpPresets = activeMcpPresetMentions.map(mcpPresetMentionPayload);
-    const hasNoMentions =
-      attachedCliApps.length === 0
-      && attachedMcpPresets.length === 0
-      && activeSessionMentions.length === 0;
-    const rawSlashLifecycle = hasNoMentions
-      ? slashCommandLifecycle(content, slashCommands)
-      : null;
-    if (
-      rawSlashLifecycle === "stop_active_turn"
-      && onStop
-    ) {
+    cancelPathInspection();
+    const prompt = readPrompt();
+    const plan = planSubmission(prompt, { isUserShell, isStreaming, canStop: !!onStop, slashCommands, maxTextBytes });
+    if (plan.kind === "shellContext") return reportError(t("thread.composer.shell.removeContext"));
+    if (plan.kind === "tooLarge") return reportError(textTooLargeMessage());
+    if (plan.kind === "stop") {
       handleStop();
       clearComposerText();
       return;
     }
-    const hasPlainTextCommandPayload = payload === undefined && hasNoMentions;
-    const slashLifecycle = hasPlainTextCommandPayload ? rawSlashLifecycle : null;
-    const isPlainNamedLocalTrigger = hasPlainTextCommandPayload
-      && isNamedLocalTriggerCommand(content, slashCommands);
-    const isSideChannel = isUserShell || isSideChannelLifecycle(slashLifecycle) || isPlainNamedLocalTrigger;
-    const preservesQuoteOnSlash = isSideChannelLifecycle(slashLifecycle) && !isPlainNamedLocalTrigger;
-    const finalizeActiveTurn =
-      slashLifecycle === "finalize_active_turn";
-    const options: SendOptions | undefined = !isUserShell && (
-      attachedCliApps.length > 0
-      || attachedMcpPresets.length > 0
-      || activeSessionMentions.length > 0
-      || (normalizedQuotedContext && !preservesQuoteOnSlash)
-    )
-        ? {
-            ...(attachedCliApps.length > 0 ? { cliApps: attachedCliApps } : {}),
-            ...(attachedMcpPresets.length > 0 ? { mcpPresets: attachedMcpPresets } : {}),
-            ...(activeSessionMentions.length > 0
-              ? { sessionMentions: activeSessionMentions }
-              : {}),
-            ...(normalizedQuotedContext && !preservesQuoteOnSlash ? { quotedContext: normalizedQuotedContext } : {}),
-          }
-        : undefined;
-    if (!isUserShell && !slashLifecycle && !isPlainNamedLocalTrigger) {
-      const prompt = collectGuidancePrompt();
-      if (!validatePrompt(prompt)) return;
-      if (queuedPrompt) {
-        sendQueuedPrompt(prompt, options);
-        if (draftKey) draftStore?.discard(draftKey);
-        clear();
-        clearComposerText(!hasTouchPrimaryPointer);
-        onQuotedContextChange?.(null);
-        return;
-      }
-    }
-    const submittedDraft = draftKey ? draftStore?.get(draftKey) : undefined;
-    const finishSend = () => {
-      if (draftKey && draftStore && draftStore.get(draftKey) !== submittedDraft) return;
-      if (!preservesQuoteOnSlash && draftKey) draftStore?.discard(draftKey);
-      if (hasTouchPrimaryPointer) textareaRef.current?.blur();
-      if ((!isStreaming && !isUserShell) || finalizeActiveTurn) clearQueuedPrompt();
-      if (!preservesQuoteOnSlash) clear();
-      clearComposerText(!hasTouchPrimaryPointer);
-      if (!preservesQuoteOnSlash) onQuotedContextChange?.(null);
-    };
-    const result = onSend(
-      content,
-      payload,
-      isSideChannel
-        ? {
-            ...options,
-            sideChannel: true,
-            ...(isUserShell ? { userShell: true } : {}),
-            ...(finalizeActiveTurn ? { finalizeActiveTurn } : {}),
-            ...(isPlainNamedLocalTrigger ? { createLocalTrigger: true } : {}),
-          }
-        : isStreaming ? { ...options, continueActiveTurn: true } : options,
-    );
-    if (result instanceof Promise) {
-      setSendPending(true);
-      void result
-        .then((accepted) => {
-          if (accepted !== false) finishSend();
-        })
-        .catch((error: unknown) => {
-          reportError(error instanceof Error ? error.message : "Failed to send message");
-        })
-        .finally(() => setSendPending(false));
+    if (plan.guidance && queuedPrompt) {
+      const submitted = draftKey ? draftStore?.get(draftKey) : undefined;
+      if (!sendQueuedPrompt(collectQueuedPrompt(prompt), plan.options)) return;
+      if (draftKey && draftStore && !consumeDraft(draftStore, draftKey, submitted)) return;
+      resetEditor(!hasTouchPrimaryPointer);
       return;
     }
-    if (result !== false) finishSend();
-  }, [
-    activeCliMentionApps,
-    anchors,
-    activeMcpPresetMentions,
-    activeSessionMentions,
-    canSend,
-    draftKey,
-    draftStore,
-    clear,
-    clearComposerText,
-    collectGuidancePrompt,
-    queuedPrompt,
-    validatePrompt,
-    sendQueuedPrompt,
-    clearQueuedPrompt,
-    hasTouchPrimaryPointer,
-    hasComposerContent,
-    handleStop,
-    images.length,
-    isStreaming,
-    isUserShell,
-    maxTextBytes,
-    offlineBlocked,
-    pathInspection,
-    promptModelSetup,
-    promptOfflineSend,
-    requiresModelSetup,
-    onSend,
-    onStop,
-    onQuotedContextChange,
-    normalizedQuotedContext,
-    readyImages,
-    slashCommands,
-    t,
-    textTooLargeMessage,
-    reportError,
-    value,
-  ]);
+    if (plan.guidance && !validatePrompt(prompt)) return;
+    const result = sendDraft(plan, onSend, draftStore, draftKey, () => {
+      if (hasTouchPrimaryPointer) textareaRef.current?.blur();
+      if (plan.clearQueue) clearQueuedPrompt();
+      resetEditor(!hasTouchPrimaryPointer, plan.preserveContext);
+    });
+    if (result) {
+      setSendPending(true);
+      void result.catch((error: unknown) => {
+        reportError(error instanceof Error ? error.message : "Failed to send message");
+      }).finally(() => setSendPending(false));
+    }
+  };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     // WebKit can fire compositionend before the IME's Enter, leaving only keyCode 229.

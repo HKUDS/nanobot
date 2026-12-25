@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { detachArchivePanes } from "@/components/workbench/workbench-model";
+import { detachArchivePanes } from "@/application/shell/workbench-model";
 import type { ChatSummary, SidebarStatePayload } from "@/lib/types";
 
 type SidebarUpdate = (current: SidebarStatePayload) => SidebarStatePayload;

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useRef, useState } from "react";
-import { renameWorkbenchTab, type WorkbenchState } from "@/components/workbench/workbench-model";
+import { renameWorkbenchTab, type WorkbenchState } from "@/application/shell/workbench-model";
 import type { useToast, ToastController } from "@/components/ui/toast";
 import type { useSidebarState } from "@/hooks/useSidebarState";
 import type { TFunction } from "i18next";

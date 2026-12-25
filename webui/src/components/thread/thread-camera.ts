@@ -24,6 +24,7 @@ interface ThreadCameraOptions {
   scheduler?: ThreadCameraScheduler;
   prefersReducedMotion?: () => boolean;
   onSettled?: () => void;
+  onJump?: () => void;
 }
 
 function defaultScheduler(): ThreadCameraScheduler {
@@ -41,10 +42,8 @@ function defaultPrefersReducedMotion(): boolean {
 }
 
 export class ThreadCameraController {
-  private readonly getViewport: () => ThreadCameraViewport | null;
   private readonly scheduler: ThreadCameraScheduler;
   private readonly prefersReducedMotion: () => boolean;
-  private readonly onSettled?: () => void;
   private frameId: number | null = null;
   private phase: "idle" | "following" = "idle";
   private motion: "navigate" | "follow" = "navigate";
@@ -58,12 +57,10 @@ export class ThreadCameraController {
   private pendingNavigationScroll = false;
 
   constructor(
-    getViewport: () => ThreadCameraViewport | null,
-    options: ThreadCameraOptions = {},
+    private readonly getViewport: () => ThreadCameraViewport | null,
+    private readonly options: ThreadCameraOptions = {},
   ) {
-    this.getViewport = getViewport;
     this.scheduler = options.scheduler ?? defaultScheduler();
-    this.onSettled = options.onSettled;
     this.prefersReducedMotion = options.prefersReducedMotion ?? defaultPrefersReducedMotion;
   }
 
@@ -108,6 +105,7 @@ export class ThreadCameraController {
     this.pendingNavigationScroll = false;
     this.target = Math.max(0, top);
     this.write(viewport, this.target);
+    this.options.onJump?.();
   }
 
   navigateTo(top: number): ThreadCameraFollowResult | null {
@@ -224,10 +222,7 @@ export class ThreadCameraController {
         Math.abs(this.target - this.position) <= SETTLE_DISTANCE_PX
         && Math.abs(this.velocity) <= FOLLOW_SETTLE_VELOCITY_PX_PER_SEC
       ) {
-        this.write(viewport, this.target, true);
-        this.cancel();
-        this.onSettled?.();
-        return;
+        return this.settle(viewport);
       }
       this.write(viewport, this.position, true);
       this.lastTimestamp = timestamp;
@@ -236,12 +231,7 @@ export class ThreadCameraController {
     }
 
     const remainingMs = Math.max(0, this.deadline - timestamp);
-    if (remainingMs === 0) {
-      this.write(viewport, this.target, true);
-      this.cancel();
-      this.onSettled?.();
-      return;
-    }
+    if (remainingMs === 0) return this.settle(viewport);
 
     const previousRemainingMs = Math.max(remainingMs, this.deadline - previousTimestamp);
     const remainingFraction = (remainingMs / previousRemainingMs) ** 3;
@@ -250,6 +240,12 @@ export class ThreadCameraController {
     this.lastTimestamp = timestamp;
     this.frameId = this.scheduler.request(this.advance);
   };
+
+  private settle(viewport: ThreadCameraViewport) {
+    this.write(viewport, this.target, true);
+    this.cancel();
+    this.options.onSettled?.();
+  }
 
   private write(viewport: ThreadCameraViewport, top: number, navigation = false): void {
     const previous = viewport.scrollTop;

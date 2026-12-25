@@ -167,7 +167,7 @@ export function useRuntimeConfigSettings(
         invalidateToolsCatalog(client);
       }
       live.current.settings = payload;
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       discard(group, submitted);
       setSaved((prev) => ({ ...prev, [group]: true }));
       return true;
@@ -259,7 +259,7 @@ export function useRuntimeConfigSettings(
       [field.path]: next.split("\n").map((line) => line.trim()).filter(Boolean),
     });
     live.current.settings = payload;
-    applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+    applyPayload(payload);
     setSaved((prev) => ({ ...prev, [field.group]: true }));
   };
   const commit = (field: RuntimeConfigField, next: Draft) => {
@@ -273,7 +273,7 @@ export function useRuntimeConfigSettings(
       const payload = await updateRuntimeConfigSettings(client, { "network.proxy": next.trim() || null });
       invalidateToolsCatalog(client);
       live.current.settings = payload;
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       discard("proxy");
       setSaved((prev) => ({ ...prev, proxy: true }));
     } finally {

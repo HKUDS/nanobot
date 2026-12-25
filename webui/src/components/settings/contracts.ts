@@ -1,4 +1,4 @@
-import type { SettingsPayload } from "@/lib/types";
+import type { SettingsModel } from "@/application/settings/settings-model";
 
 export type SettingsExitGuard = (leave: () => void, options?: { promptRestart?: boolean }) => void;
 
@@ -18,10 +18,7 @@ export function isCapabilitySection(section: SettingsSectionKey): boolean {
   return ["capabilities", "image", "voice", "browser", "memory"].includes(section);
 }
 
-export type ApplySettingsPayload = (
-  payload: SettingsPayload,
-  options?: { preserveAgentForm?: boolean; preserveCapabilityForms?: boolean },
-) => void;
+export type ApplySettingsPayload = SettingsModel["applyMutation"];
 
 export type SettingsFocusTarget = "sandbox" | "sandbox-launcher" | `image-input:${string}`;
 

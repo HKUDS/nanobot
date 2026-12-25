@@ -226,14 +226,19 @@ describe("ThreadShell", () => {
       quotedContext: null,
       attachments: [{ path: "/project/demo.mp4", name: "demo.mp4", size: 12, mime: "video/mp4", kind: "video", url: "" }],
     });
-    render(wrap(client, (
+    const shell = (id: string) => wrap(client, (
       <ThreadShell
-        session={session("active-attach")}
+        session={session(id)}
         title="Attachment handoff"
         draftStore={store}
         onToggleSidebar={() => {}}
       />
-    )));
+    ));
+    const view = render(shell("active-attach"));
+    const reopen = () => {
+      view.rerender(shell("other"));
+      view.rerender(shell("active-attach"));
+    };
     await screen.findByTestId("composer-chip");
     expect(screen.getByRole("textbox")).toHaveValue("inspect this clip");
 
@@ -243,6 +248,7 @@ describe("ThreadShell", () => {
     expect(screen.getByRole("textbox")).not.toBeDisabled();
     expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
     expect(screen.getByText("inspect this clip")).toBeVisible();
+    reopen();
 
     await act(async () => {
       failFirstUpload(new Error("upload interrupted"));
@@ -254,6 +260,7 @@ describe("ThreadShell", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(client.sendAttachments).toHaveBeenCalledTimes(2);
+    reopen();
     const nextInput = screen.getByRole("textbox");
     expect(nextInput).toHaveValue("");
     fireEvent.change(nextInput, { target: { value: "follow-up question in progress" } });

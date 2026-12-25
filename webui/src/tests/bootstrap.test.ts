@@ -1,6 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { useLayoutEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Host } from "@/application/host/host";
 import { useLocalGateway } from "@/hooks/useLocalGateway";
+import { NanobotClient } from "@/lib/nanobot-client";
+import { ReloadCache } from "@/lib/reload-cache";
 import { clearSavedSecret, consumeUrlBootstrapSecret, deriveWsUrl, fetchBootstrap } from "@/lib/bootstrap";
 import { getRuntimeHost, isNativeRuntime } from "@/lib/runtime";
 import { isLoopbackHost } from "@/lib/network";
@@ -146,6 +150,118 @@ describe("bootstrap", () => {
         unmount();
         clearSavedSecret();
       });
+    });
+  });
+
+  describe("host lifetime", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+
+    function ready(host: Host) {
+      const state = host.getSnapshot();
+      if (state.status !== "ready") throw new Error(`Unexpected host state: ${state.status}`);
+      return state;
+    }
+
+    it("commits a renamed model with its settings editor, without exposing the previous edit target", async () => {
+      vi.spyOn(NanobotClient.prototype, "connect").mockImplementation(() => {});
+      vi.spyOn(await import("@/lib/bootstrap"), "fetchBootstrap").mockResolvedValueOnce({ ws_path: "/", model_name: "old" });
+      const prefetch = vi.fn();
+      const targets: string[] = [];
+      const { result, unmount } = renderHook(() => {
+        const gateway = useLocalGateway(prefetch);
+        const [editing, edit] = useState("old");
+        useLayoutEffect(() => {
+          if (gateway.state.status === "ready" && gateway.state.modelName === "new") targets.push(editing);
+        });
+        return { ...gateway, edit };
+      });
+      try {
+        await waitFor(() => expect(result.current.state.status).toBe("ready"));
+        await act(async () => {
+          await Promise.resolve();
+          result.current.changeModelName("new");
+          result.current.edit("new");
+        });
+        expect(targets).toEqual(["new"]);
+      } finally { unmount(); }
+    });
+
+    it("ignores a bootstrap from the previous mount, even when both use the same host", async () => {
+      const connect = vi.spyOn(NanobotClient.prototype, "connect").mockImplementation(() => {});
+      let complete!: (boot: { ws_path: string }) => void;
+      vi.spyOn(await import("@/lib/bootstrap"), "fetchBootstrap")
+        .mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }))
+        .mockResolvedValueOnce({ ws_path: "/", api_token: "current" });
+      const host = new Host(() => vi.fn());
+      const unmount = host.start(vi.fn());
+      unmount();
+      const stop = host.start(vi.fn());
+      try {
+        complete({ ws_path: "/stale" });
+        await Promise.resolve();
+        expect(ready(host).token).toBe("current");
+        expect(connect).toHaveBeenCalledOnce();
+      } finally {
+        stop();
+      }
+    });
+
+    it("keeps a remote gateway across URL rotations but retires its caches when the gateway changes", async () => {
+      vi.useFakeTimers();
+      const connect = vi.spyOn(NanobotClient.prototype, "connect").mockImplementation(() => {});
+      const close = vi.spyOn(NanobotClient.prototype, "close");
+      const remote = { ws_path: "/remote-session/first/", terminal: { gatewayId: "one" }, expires_in: 10 };
+      const fetch = vi.spyOn(await import("@/lib/bootstrap"), "fetchBootstrap").mockResolvedValueOnce(remote);
+      const host = new Host(() => vi.fn());
+      const stop = host.start(vi.fn());
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        const first = ready(host);
+        const queueKey = first.queue.storageKey("chat")!;
+        localStorage.setItem(queueKey, "first");
+        host.changeModelName("chosen");
+        fetch.mockResolvedValueOnce({ ...remote, ws_path: "/remote-session/rotated/" });
+        await first.refresh();
+        expect(ready(host).client).toBe(first.client);
+        expect(ready(host).queue).toBe(first.queue);
+        expect(ready(host).draftStore).toBe(first.draftStore);
+        expect(ready(host).modelName).toBe("chosen");
+
+        let reject!: (error: Error) => void;
+        fetch.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+        await vi.advanceTimersByTimeAsync(5_000);
+        fetch.mockResolvedValueOnce({ ...remote, terminal: { gatewayId: "two" }, api_token: "second" });
+        await expect(first.refresh()).resolves.toEqual({ token: "second", url: null });
+        const second = ready(host);
+        expect(second.generation).toBeGreaterThan(first.generation);
+        expect(second.draftStore).not.toBe(first.draftStore);
+        expect(first.queue.retired).toBe(true);
+        expect(close).toHaveBeenCalledOnce();
+        expect(connect).toHaveBeenCalledTimes(2);
+        reject(new Error("HTTP 403"));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(host.getSnapshot()).toBe(second);
+        await expect(first.refresh()).rejects.toMatchObject({ name: "AbortError" });
+        expect(fetch).toHaveBeenCalledTimes(4);
+
+        const secondKey = second.queue.storageKey("chat")!;
+        localStorage.setItem(secondKey, "second");
+        const cache = new ReloadCache("remote:two");
+        cache.write("thread", "second");
+        host.logout();
+        expect(cache.read("thread")).toBeUndefined();
+        expect(localStorage.getItem(secondKey)).toBeNull();
+        expect(localStorage.getItem(queueKey)).toBe("first");
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(fetch).toHaveBeenCalledTimes(4);
+      } finally {
+        stop();
+      }
     });
   });
 

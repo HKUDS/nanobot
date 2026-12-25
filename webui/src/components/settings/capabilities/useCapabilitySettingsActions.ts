@@ -62,7 +62,7 @@ export function useCapabilitySettingsActions({
     setImageGenerationSaving(true);
     try {
       const payload = await updateImageGenerationSettings(client, values);
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       state.setImageGenerationForm((current) => current === imageGenerationForm ? imageGenerationFormFromPayload(payload) : current);
       setError("image");
     } finally {
@@ -95,7 +95,7 @@ export function useCapabilitySettingsActions({
     setTranscriptionSaving(true);
     try {
       const payload = await updateTranscriptionSettings(client, transcriptionForm);
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       state.setTranscriptionForm((current) => current === transcriptionForm ? transcriptionFormFromPayload(payload) : current);
       setError("voice");
       return true;
@@ -113,7 +113,7 @@ export function useCapabilitySettingsActions({
     setNetworkSafetySaving(true);
     try {
       const payload = await updateNetworkSafetySettings(client, networkSafetyForm);
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       state.setNetworkSafetyForm((current) => current === networkSafetyForm ? networkSafetyFormFromPayload(payload) : current);
       setError("safety");
       return true;
@@ -151,7 +151,7 @@ export function useCapabilitySettingsActions({
       }
       if (provider.credential === "base_url") update.baseUrl = baseUrl;
       const payload = await updateWebSearchSettings(client, update);
-      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      applyPayload(payload);
       setWebSearchForm((prev) => prev !== webSearchForm ? prev : ({
         ...webSearchFormFromPayload(payload),
         baseUrl: payload.web_search.base_url ?? prev.baseUrl ?? "",
