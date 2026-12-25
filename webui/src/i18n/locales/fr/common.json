@@ -2835,5 +2835,37 @@
       "cancel": "Annuler",
       "switchDirectory": "Changer de dossier"
     }
+  },
+  "mobileDevices": {
+    "section": "Appareils mobiles",
+    "pairTitle": "Associer un appareil mobile",
+    "pairDescription": "{{count}} appareil(s) mobile(s) actif(s) associé(s) sur votre réseau local.",
+    "pairButton": "Afficher le QR code",
+    "enableLan": "Activer l’accès LAN",
+    "lanEnabledRestart": "Écoute LAN enregistrée (0.0.0.0). Redémarrez la passerelle pour connecter vos téléphones.",
+    "lanAlreadyEnabled": "L’accès LAN est déjà activé.",
+    "lanEnableFailed": "Impossible de mettre à jour la configuration LAN.",
+    "loopbackWarning": "La passerelle écoute uniquement sur {{host}}. Activez l’accès LAN puis redémarrez.",
+    "refresh": "Actualiser les appareils mobiles",
+    "deviceMeta": "{{platform}}, {{status}}, Vu {{lastSeen}}",
+    "statusActive": "Actif",
+    "statusRevoked": "Révoqué",
+    "revoke": "Révoquer",
+    "revoked": "{{name}} révoqué.",
+    "revokeFailed": "Impossible de révoquer cet appareil.",
+    "delete": "Supprimer l’appareil",
+    "deleted": "{{name}} supprimé.",
+    "deleteFailed": "Impossible de supprimer cet appareil.",
+    "loadFailed": "Impossible de charger les appareils mobiles.",
+    "pairFailed": "Impossible de générer un code d’association.",
+    "dialogTitle": "Associer nanobot mobile",
+    "dialogDescription": "Scannez ce QR code à usage unique depuis le même Wi-Fi ou copiez le code dans l’application.",
+    "qrAlt": "QR code d’association mobile",
+    "lanUrls": "Adresse LAN",
+    "expiresAt": "Expire",
+    "copyCode": "Copier le code",
+    "copied": "Code copié.",
+    "regenerate": "Nouveau code",
+    "done": "Terminer"
   }
 }

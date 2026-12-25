@@ -2835,5 +2835,37 @@
       "cancel": "取消",
       "switchDirectory": "切换目录"
     }
+  },
+  "mobileDevices": {
+    "section": "移动设备",
+    "pairTitle": "手机配对",
+    "pairDescription": "已配对 {{count}} 台活跃设备",
+    "pairButton": "配对设备",
+    "enableLan": "允许局域网",
+    "lanEnabledRestart": "已监听 0.0.0.0，重启网关后生效。",
+    "lanAlreadyEnabled": "局域网监听已开启。",
+    "lanEnableFailed": "无法更新局域网配置。",
+    "loopbackWarning": "仅监听 {{host}}，开启局域网监听并重启后可连接。",
+    "refresh": "刷新设备",
+    "deviceMeta": "{{platform}}，{{status}}，最近连接 {{lastSeen}}",
+    "statusActive": "活跃",
+    "statusRevoked": "已吊销",
+    "revoke": "吊销",
+    "revoked": "已吊销 {{name}}。",
+    "revokeFailed": "无法吊销该设备。",
+    "delete": "移除设备",
+    "deleted": "已移除 {{name}}。",
+    "deleteFailed": "无法移除该设备。",
+    "loadFailed": "无法加载设备列表。",
+    "pairFailed": "无法生成配对码。",
+    "dialogTitle": "扫码配对",
+    "dialogDescription": "扫描一次性二维码，或复制配对码连接。",
+    "qrAlt": "配对二维码",
+    "lanUrls": "局域网地址",
+    "expiresAt": "过期时间",
+    "copyCode": "复制配对码",
+    "copied": "配对码已复制。",
+    "regenerate": "重新生成",
+    "done": "完成"
   }
 }

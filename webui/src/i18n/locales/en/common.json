@@ -2835,5 +2835,37 @@
       "cancel": "Cancel",
       "switchDirectory": "Switch directory"
     }
+  },
+  "mobileDevices": {
+    "section": "Mobile devices",
+    "pairTitle": "Pair a mobile device",
+    "pairDescription": "{{count}} active mobile device(s) paired over your local network.",
+    "pairButton": "Show QR code",
+    "enableLan": "Enable LAN access",
+    "lanEnabledRestart": "LAN listener saved (0.0.0.0). Restart the gateway so phones on your network can connect.",
+    "lanAlreadyEnabled": "LAN access is already enabled.",
+    "lanEnableFailed": "Could not update LAN listener settings.",
+    "loopbackWarning": "Gateway is currently bound to {{host}} (localhost only). Enable LAN access and restart to pair phones.",
+    "refresh": "Refresh mobile devices",
+    "deviceMeta": "{{platform}}, {{status}}, Last seen {{lastSeen}}",
+    "statusActive": "Active",
+    "statusRevoked": "Revoked",
+    "revoke": "Revoke",
+    "revoked": "Revoked {{name}}.",
+    "revokeFailed": "Could not revoke mobile device.",
+    "delete": "Remove device",
+    "deleted": "Removed {{name}}.",
+    "deleteFailed": "Could not remove mobile device.",
+    "loadFailed": "Could not load mobile devices.",
+    "pairFailed": "Could not create a pairing code.",
+    "dialogTitle": "Pair nanobot mobile",
+    "dialogDescription": "Scan this one-time QR code with your phone on the same Wi-Fi, or copy the pairing code into the app.",
+    "qrAlt": "Mobile pairing QR code",
+    "lanUrls": "LAN address",
+    "expiresAt": "Expires",
+    "copyCode": "Copy code",
+    "copied": "Pairing code copied.",
+    "regenerate": "New code",
+    "done": "Done"
   }
 }
