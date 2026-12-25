@@ -789,6 +789,25 @@ def test_provider_login_set_main_and_error_handling(tmp_path: Path, monkeypatch)
         assert make_provider(saved).__class__.__name__ == "GitHubCopilotProvider"
 
 
+def test_google_ai_plan_sign_in_routes_only_the_subscription_model(tmp_path: Path, monkeypatch) -> None:
+    from nanobot.providers import google_ai_plan_oauth
+    from nanobot.providers.google_ai_plan_provider import GoogleAIPlanProvider
+
+    config_path = tmp_path / "config.json"
+    monkeypatch.setattr(google_ai_plan_oauth, "login_google_ai_plan", lambda **kwargs: None)
+    result = runner.invoke(app, ["provider", "login", "google-ai-plan", "--set-main", "-c", str(config_path)])
+    assert result.exit_code == 0, result.output
+    saved = Config.model_validate_json(config_path.read_text(encoding="utf-8"))
+    assert saved.agents.defaults.provider == "google_ai_plan"
+    assert saved.agents.defaults.model == "google-ai-plan/gemini-4-hydrogen"
+    assert isinstance(make_provider(saved), GoogleAIPlanProvider)
+
+    saved.agents.defaults.provider = "auto"
+    saved.providers.gemini.api_key = "fixture"
+    assert saved.get_provider_name("gemini-4-hydrogen") == "gemini"
+    assert saved.get_provider_name("google-ai-plan/gemini-4-hydrogen") == "google_ai_plan"
+
+
 def test_provider_login_proxy_resolution_and_flows(tmp_path: Path, monkeypatch) -> None:
     import oauth_cli_kit
 
