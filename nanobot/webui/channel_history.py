@@ -218,8 +218,13 @@ def _channel_text_record(key: str, role: str, message: dict[str, Any]) -> dict[s
         value for value in cast(list[object], paths) if isinstance(value, str) and value
     ] if isinstance(paths, list) else []}
     if role == "assistant":
+        if public.get("_in_flight_placeholder") is True:
+            return None
         fields["content"] = _assistant_text(text)
         fields["latency_ms"] = public.get("latency_ms")
+        handoff_task_id = public.get("background_handoff_task_id")
+        if isinstance(handoff_task_id, str) and handoff_task_id:
+            fields["background_handoff_task_id"] = handoff_task_id
         return _session_assistant_event(key, fields)
 
     input_id = _history_id(public.get("input_id"))
@@ -241,6 +246,8 @@ def channel_message_record(
 ) -> dict[str, Any] | None:
     role = message.get("role")
     if role not in ("user", "assistant") or message.get("_command") or is_hidden_history_message(message):
+        return None
+    if role == "assistant" and message.get("_in_flight_placeholder") is True:
         return None
     if role == "assistant" and (calls := message.get("tool_calls")):
         if not (tools := _recorded_tool_events(calls, finished_tools)):

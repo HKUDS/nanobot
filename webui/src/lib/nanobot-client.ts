@@ -28,6 +28,12 @@ import { openGatewaySocket } from "./runtime";
 import { GatewayOutbox } from "../../../packages/client-core/gateway-outbox";
 import { createSessionCatalog } from "./session-catalog";
 import { isChannelChatAlias } from "./session-identity";
+import {
+  answerSubagentTask as answerSubagentTaskMutation,
+  backgroundActiveTurn as backgroundActiveTurnMutation,
+  spawnSubagentTask as spawnSubagentTaskMutation,
+  type SubagentSpawnMediaItem,
+} from "./endpoints/subagents";
 import { createSubagentTaskStore } from "./subagent-task-store";
 import {
   ClientRunLedger, type CanonicalRunSnapshot, type RunEffect, type RunObservation, type RunState,
@@ -83,7 +89,8 @@ function validDialogueRow(row: ActiveDialogueRow): boolean {
     && Number.isSafeInteger(row.active_until_ms) && row.active_until_ms >= 0
     && typeof row.queued === "boolean" && typeof row.unread === "boolean"
     && typeof row.running === "boolean" && typeof row.recovery === "boolean"
-    && typeof row.pinned === "boolean";
+    && typeof row.pinned === "boolean"
+    && (row.waiting_input === undefined || typeof row.waiting_input === "boolean");
 }
 
 type SystemCommandReply = Extract<InboundEvent, { event: "message" }> | undefined;
@@ -794,6 +801,69 @@ export class NanobotClient {
 
   setSidebarState(state: SidebarStatePayload): Promise<SidebarStatePayload> {
     return this.requestMutation<SidebarStatePayload>("sidebar.update", { state });
+  }
+
+  async spawnSubagentTask(
+    sessionKey: string,
+    input: {
+      content: string;
+      media?: readonly (OutboundMedia | AttachmentReference | string)[];
+      model_preset?: string | null;
+      origin_message_id?: string | null;
+    },
+  ) {
+    let resolvedMedia: SubagentSpawnMediaItem[] | undefined;
+    if (input.media?.length) {
+      const hasDraftUploads = input.media.some(
+        (item): item is OutboundMedia => typeof item === "object" && item !== null && "data_url" in item,
+      );
+      if (hasDraftUploads) {
+        const session = this.connection.writableSession;
+        const capability = this.upload;
+        const stillConnected = () => !!session && this.connection.writableSession === session && this.upload === capability;
+        const baseUrl = typeof window !== "undefined" ? window.location.href : this.currentUrl;
+        resolvedMedia = [];
+        for (const item of input.media) {
+          if (typeof item === "string" || "reference" in item) {
+            resolvedMedia.push(item);
+          } else {
+            const [uploaded] = await uploadAttachments([item], capability, baseUrl, stillConnected);
+            if (!stillConnected()) throw new Error("Connection changed during attachment upload");
+            if (uploaded) resolvedMedia.push(uploaded);
+          }
+        }
+      } else {
+        resolvedMedia = input.media.map((item) => item as SubagentSpawnMediaItem);
+      }
+    }
+    const task = await spawnSubagentTaskMutation(this, sessionKey, {
+      content: input.content,
+      ...(resolvedMedia?.length ? { media: resolvedMedia } : {}),
+      model_preset: input.model_preset,
+      origin_message_id: input.origin_message_id,
+    });
+    this.subagentTasks.observe(sessionKey, task);
+    return task;
+  }
+
+  async backgroundActiveTurn(
+    sessionKey: string,
+    turnId?: string | null,
+  ) {
+    const task = await backgroundActiveTurnMutation(this, sessionKey, turnId);
+    this.subagentTasks.observe(sessionKey, task);
+    return task;
+  }
+
+  async answerSubagentTask(
+    sessionKey: string,
+    taskId: string,
+    questionId: string,
+    reply: string,
+  ) {
+    const task = await answerSubagentTaskMutation(this, sessionKey, taskId, questionId, reply);
+    this.subagentTasks.observe(sessionKey, task);
+    return task;
   }
 
 

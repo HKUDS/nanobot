@@ -10,7 +10,8 @@ export interface ActiveDialogue {
   handle?: EnrichedSession["session"]["handle"];
   projectKey?: string;
   projectName?: string;
-  reason: "running" | "queued" | "recovery" | "updated" | "pinned" | "recent" | "viewed";
+  reason: "waiting_input" | "running" | "queued" | "recovery" | "updated" | "pinned" | "recent" | "viewed";
+  waitingInput?: boolean;
   running?: boolean;
   unread?: boolean;
   pinned?: boolean;
@@ -87,7 +88,7 @@ interface Inputs {
 }
 
 function reasonFor(row: ActiveDialogueRow, now: number): ActiveDialogue["reason"] | null {
-  return row.recovery ? "recovery" : row.running ? "running" : row.queued ? "queued" : row.unread ? "updated"
+  return row.waiting_input ? "waiting_input" : row.recovery ? "recovery" : row.running ? "running" : row.queued ? "queued" : row.unread ? "updated"
     : row.pinned ? "pinned" : row.active_until_ms > now ? "recent" : row.viewed_until_ms > now ? "viewed" : null;
 }
 
@@ -188,6 +189,7 @@ export function useActiveDialogues(client: DialogueClient, {
         projectKey: info?.project.key ?? undefined,
         projectName: info && !info.project.isGeneral ? info.project.name : undefined,
         reason,
+        waitingInput: row.waiting_input === true,
         running: row.running,
         unread: row.unread,
         pinned: row.pinned,

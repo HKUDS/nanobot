@@ -9,8 +9,19 @@ export interface SubagentTasksContextValue {
   detailOpen: boolean;
   tasks: readonly ObservedSubagentTask[];
   stoppingId: string | null;
-  open: (task: SubagentTaskSnapshot, trigger: HTMLButtonElement) => void;
+  answeringId: string | null;
+  promotingId: string | null;
+  decisionCardOpen: boolean;
+  focusedDecisionTaskId: string | null;
+  decisionFocusSignal: number;
+  open: (task: SubagentTaskSnapshot, trigger: HTMLButtonElement | null) => void;
+  openAsChat: ((task: SubagentTaskSnapshot) => Promise<boolean>) | null;
   stop: (task: SubagentTaskSnapshot) => Promise<void>;
+  answer: (task: SubagentTaskSnapshot, questionId: string, reply: string) => Promise<boolean>;
+  observe: (task: SubagentTaskSnapshot) => void;
+  focusDecision: (taskId: string) => void;
+  selectDecision: (taskId: string) => void;
+  collapseDecision: () => void;
   register: (key: string, button: HTMLButtonElement | null, previous: HTMLButtonElement | null) => void;
 }
 

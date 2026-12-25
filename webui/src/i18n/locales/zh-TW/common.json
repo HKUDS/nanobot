@@ -1919,6 +1919,7 @@
       "unpinTopic": "取消置頂",
       "move": "移動面板",
       "empty": "目前沒有活躍話題",
+      "waiting_input": "待決定",
       "running": "執行中",
       "queued": "排隊中",
       "recovery": "需要處理",
@@ -2012,9 +2013,11 @@
       "openAsChat": "在對話中開啟",
       "openAsChatFailed": "無法在對話中開啟此任務。",
       "fromParent": "來自 {{parent}}",
+      "movedToBackground": "已轉入背景繼續處理，完成後在此回報。",
       "states": {
         "queued": "排隊中",
         "running": "執行中",
+        "waiting_input": "待決定",
         "stopping": "正在停止",
         "done": "已完成",
         "incomplete": "未完成",
@@ -2027,7 +2030,35 @@
       "running": "{{count}} 項進行中",
       "finished": "{{count}} 項已結束",
       "completed": "{{count}} 項已完成",
-      "needsReview": "{{count}} 項需檢查"
+      "needsReview": "{{count}} 項需檢查",
+      "needsDecision": "{{count}} 項待決定",
+      "decision": {
+        "title": "待決定",
+        "questionIndex": "第 {{current}} / {{total}} 個問題",
+        "prev": "上一個問題",
+        "next": "下一個問題",
+        "inspect": "檢視進度",
+        "collapse": "收起到任務列",
+        "replyPlaceholder": "或輸入簡短回覆…",
+        "replyAria": "回覆子任務問題",
+        "submit": "送出回覆",
+        "clarificationOnly": "僅釐清目前任務，不授權額外操作。",
+        "answerFailed": "無法送出回覆。",
+        "alreadyAnswered": "此問題已處理。",
+        "situationLabel": "目前卡點",
+        "backgroundLabel": "原定目標",
+        "assessmentLabel": "需要拍板",
+        "recommendedBadge": "推薦"
+      },
+      "inline": {
+        "running": "正在處理…",
+        "waitingDecision": "等待你拍板",
+        "viewSteps": "查看步驟",
+        "answerNow": "去拍板",
+        "cancelled": "已取消",
+        "failed": "未能完成該請求",
+        "jumpToQuestion": "定位到提問"
+      }
     },
     "responseStopped": "回覆已停止",
     "compaction": {
@@ -2099,8 +2130,13 @@
       "expandDraft": "展開編輯",
       "collapseDraft": "收合編輯",
       "send": "送出訊息",
+      "runInBackground": "背景執行",
+      "spawnBackgroundFailed": "無法啟動背景任務。",
       "stop": "停止回覆",
       "stopSharedTurn": "停止目前回覆（也會中斷原聊天軟體中正在進行的回覆）",
+      "backgroundTurn": "轉入背景",
+      "backgroundTurnFailed": "無法轉入背景。",
+      "backgroundTurnAlreadyFinished": "目前回覆已結束。",
       "quotedContext": "引用內容",
       "removeQuotedContext": "移除引用",
       "configureModel": "設定模型",
@@ -2176,6 +2212,7 @@
       "queued": {
         "label": "等待傳送",
         "guide": "立即傳送",
+        "runInBackground": "背景執行",
         "delete": "刪除訊息",
         "edit": "編輯訊息"
       },

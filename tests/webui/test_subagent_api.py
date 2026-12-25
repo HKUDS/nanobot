@@ -48,24 +48,18 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
     child_done = asyncio.Event()
     parent_wakeup = asyncio.Event()
     child_step = 0
+    rename_tool_results: list[str] = []
 
     def handle(messages: list[dict[str, Any]]) -> LLMResponse:
         nonlocal child_step
         last_user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
+        if "[Subagent" in str(last_user):
+            parent_wakeup.set()
+            return LLMResponse(content="Parent ok.")
         if "Draft summary" in str(last_user):
             child_step += 1
             if child_step == 1:
-                return LLMResponse(
-                    content=None,
-                    tool_calls=[
-                        ToolCallRequest(
-                            id="call_search_rename",
-                            name="tool_search",
-                            arguments={"query": "rename"},
-                        )
-                    ],
-                )
-            if child_step == 2:
+                # Attempt to call WebUI rename tool — must NOT be exposed to unpromoted subagents
                 return LLMResponse(
                     content=None,
                     tool_calls=[
@@ -79,10 +73,11 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
                         )
                     ],
                 )
+            rename_tool_results.extend(
+                str(m.get("content", "")) for m in messages if m.get("role") == "tool"
+            )
             child_done.set()
             return LLMResponse(content="Summary complete.")
-        if "[Subagent" in str(last_user):
-            parent_wakeup.set()
         return LLMResponse(content="Parent ok.")
 
     workspace = tmp_path / "workspace"
@@ -165,7 +160,8 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
                 await asyncio.sleep(0.005)
 
             assert any("Parent ok." in str(ev.get("text", "")) for ev in parent_thread_events)
-            assert not any("[Subagent 'Drafted Summary'" in str(ev.get("text", "")) for ev in parent_thread_events)
+            assert not any("[Subagent 'Draft summary'" in str(ev.get("text", "")) for ev in parent_thread_events)
+            assert rename_tool_results and any("not found" in res.lower() or "not available" in res.lower() for res in rename_tool_results)
 
             assert len(tasks) == 1
             task = tasks[0]
@@ -173,7 +169,7 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             child_key = task["session_key"]
             child_chat_id = child_key.split(":", 1)[1]
             assert task["promoted"] is False
-            assert task["title"] == "Drafted Summary"
+            assert task["title"] == "Draft summary"
             assert task["task_description"] == "Draft summary"
             assert task["revision"] >= 2
             assert task["elapsed_seconds"] >= 0
@@ -238,7 +234,7 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             assert list_resp2 is not None and list_resp2.status_code == 200
             sessions_by_key = {s["key"]: s for s in json.loads(list_resp2.body)["sessions"]}
             assert child_key in sessions_by_key
-            assert sessions_by_key[child_key]["title"] == "Drafted Summary"
+            assert sessions_by_key[child_key]["title"] == ""
             assert sessions_by_key[child_key]["parent_session_key"] == parent_key
             assert sessions_by_key[child_key]["parent_handle"] == parent_handle.name
 

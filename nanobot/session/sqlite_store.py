@@ -59,6 +59,11 @@ _TERMINAL_SCHEDULED = f"""CASE WHEN json_extract(metadata, '$.{SESSION_TYPE_KEY}
     AND json_extract(metadata, '$.subagent_task.state') IN ('done','incomplete','error','cancelled','interrupted')
     THEN 1 ELSE 0 END"""
 _ACTIVE_SUBAGENT_FILTER = "json_extract(metadata, '$.subagent_task.state') IN ('queued', 'running')"
+_WAITING_SUBAGENT_FILTER = (
+    f"json_extract(metadata, '$.{SESSION_TYPE_KEY}')='subagent' "
+    f"AND json_type(metadata, '$.{PARENT_SESSION_KEY}')='text' "
+    "AND json_extract(metadata, '$.subagent_task.state')='waiting_input'"
+)
 _RECOVERY_JOURNALED_FILTER = (
     "json_type(metadata, '$.pending_user_turn')='true' "
     "OR (json_extract(metadata, '$.webui_recovery.status') IN ('resuming', 'awaiting_user', 'failed') "
@@ -333,6 +338,9 @@ class SqliteSessionStore:
             db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_active_subagents ON sessions (
                 updated_at DESC
             ) WHERE {_ACTIVE_SUBAGENT_FILTER}""")
+            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_waiting_subagents ON sessions (
+                {_SUBAGENT_PARENT}
+            ) WHERE {_WAITING_SUBAGENT_FILTER}""")
             db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_recovery_journaled ON sessions (
                 key
             ) WHERE {_RECOVERY_JOURNALED_FILTER}""")
@@ -966,6 +974,23 @@ class SqliteSessionStore:
                    WHERE {_ACTIVE_SUBAGENT_FILTER}
                    ORDER BY updated_at DESC, rowid""",
             )]
+
+    def waiting_subagent_parents(self, parent_keys: Sequence[str] | None = None) -> set[str]:
+        if parent_keys is not None and not parent_keys:
+            return set()
+        with self.transaction(write=False) as db:
+            if parent_keys is None:
+                rows = db.execute(
+                    f"SELECT DISTINCT {_SUBAGENT_PARENT} FROM sessions WHERE {_WAITING_SUBAGENT_FILTER}",
+                )
+            else:
+                rows = db.execute(
+                    f"""SELECT DISTINCT {_SUBAGENT_PARENT} FROM sessions
+                        WHERE {_WAITING_SUBAGENT_FILTER}
+                          AND {_SUBAGENT_PARENT} IN (SELECT value FROM json_each(?))""",
+                    (_encode(list(parent_keys)),),
+                )
+            return {row[0] for row in rows if isinstance(row[0], str) and row[0]}
 
     def _read_headers(self, query: str, params: tuple[str, ...]) -> list[SessionMetadataPayload]:
         with self.transaction(write=False) as db:

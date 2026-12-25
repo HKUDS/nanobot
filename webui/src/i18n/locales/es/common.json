@@ -1919,6 +1919,7 @@
       "unpinTopic": "Desfijar tema",
       "move": "Mover panel",
       "empty": "No hay temas activos",
+      "waiting_input": "Requiere decisión",
       "running": "En curso",
       "queued": "En cola",
       "recovery": "Requiere atención",
@@ -2012,9 +2013,11 @@
       "openAsChat": "Abrir en el chat",
       "openAsChatFailed": "No se pudo abrir esta tarea en el chat.",
       "fromParent": "De {{parent}}",
+      "movedToBackground": "Pasado a segundo plano; te avisaré aquí cuando termine.",
       "states": {
         "queued": "En cola",
         "running": "En curso",
+        "waiting_input": "Requiere decisión",
         "stopping": "Deteniendo",
         "done": "Completada",
         "incomplete": "Incompleta",
@@ -2027,7 +2030,35 @@
       "running": "En curso: {{count}}",
       "finished": "Finalizadas: {{count}}",
       "completed": "Completadas: {{count}}",
-      "needsReview": "Revisar: {{count}}"
+      "needsReview": "Revisar: {{count}}",
+      "needsDecision": "Requiere decisión: {{count}}",
+      "decision": {
+        "title": "Decisión pendiente",
+        "questionIndex": "Pregunta {{current}} de {{total}}",
+        "prev": "Pregunta anterior",
+        "next": "Siguiente pregunta",
+        "inspect": "Ver progreso",
+        "collapse": "Minimizar a la barra",
+        "replyPlaceholder": "O escribe una respuesta breve…",
+        "replyAria": "Responder a la pregunta de la subtarea",
+        "submit": "Enviar respuesta",
+        "clarificationOnly": "Solo aclara esta tarea; no autoriza acciones.",
+        "answerFailed": "No se pudo enviar tu respuesta.",
+        "alreadyAnswered": "Esta pregunta ya se resolvió.",
+        "situationLabel": "Bloqueo actual",
+        "backgroundLabel": "Objetivo original",
+        "assessmentLabel": "Decisión necesaria",
+        "recommendedBadge": "Recomendado"
+      },
+      "inline": {
+        "running": "Trabajando en esto…",
+        "waitingDecision": "Necesita tu decisión",
+        "viewSteps": "Ver pasos",
+        "answerNow": "Decidir ahora",
+        "cancelled": "Cancelado",
+        "failed": "No se pudo completar esta solicitud",
+        "jumpToQuestion": "Ir a la pregunta"
+      }
     },
     "responseStopped": "Respuesta detenida",
     "compaction": {
@@ -2099,8 +2130,13 @@
       "expandDraft": "Ampliar el área de escritura",
       "collapseDraft": "Reducir el área de escritura",
       "send": "Enviar mensaje",
+      "runInBackground": "Ejecutar en segundo plano",
+      "spawnBackgroundFailed": "No se pudo iniciar la tarea en segundo plano.",
       "stop": "Detener respuesta",
       "stopSharedTurn": "Detiene la respuesta actual, incluso si empezó en la app de chat.",
+      "backgroundTurn": "Pasar a segundo plano",
+      "backgroundTurnFailed": "No se pudo pasar esta respuesta a segundo plano.",
+      "backgroundTurnAlreadyFinished": "Esta respuesta ya terminó.",
       "quotedContext": "Contexto citado",
       "removeQuotedContext": "Quitar cita",
       "configureModel": "Configurar modelo",
@@ -2176,6 +2212,7 @@
       "queued": {
         "label": "Pendiente de envío",
         "guide": "Enviar ahora",
+        "runInBackground": "Ejecutar en segundo plano",
         "delete": "Eliminar mensaje",
         "edit": "Editar mensaje"
       },

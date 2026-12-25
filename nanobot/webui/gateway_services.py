@@ -30,7 +30,7 @@ from nanobot.webui.ws_http import GatewayHTTPHandler
 if TYPE_CHECKING:
     from aiohttp import web
 
-    from nanobot.agent.subagent import SubagentService
+    from nanobot.agent.subagent import SubagentRecord, SubagentService
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.cron.service import CronService
@@ -64,6 +64,11 @@ class GatewayServices:
     pending_automations_for_session: PendingAutomationLookup | None
     subagent_service: SubagentService | None = None
     enqueue_if_idle: EnqueueIfIdle | None = None
+
+    async def auto_detach_active_turn(self, session_key: str) -> SubagentRecord | None:
+        if self.subagent_service is None:
+            return None
+        return await self.subagent_service.detach_active_turn(session_key)
 
     async def handle_body_request(self, request: web.BaseRequest) -> web.StreamResponse:
         if request.raw_path == SESSION_SEARCH_PATH:
@@ -161,6 +166,7 @@ def build_gateway_services(
         bus=bus,
         tokens=tokens,
         media=media,
+        uploads=uploads,
         ingress=ingress,
         workspaces=workspaces,
         settings=settings,

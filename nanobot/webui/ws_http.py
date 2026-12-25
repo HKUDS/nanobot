@@ -20,6 +20,8 @@ from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
 
 from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
+from nanobot.channels.websocket.attachment_policy import validate_attachment_batch
+from nanobot.channels.websocket.attachment_store import AttachmentUploadError
 from nanobot.command.application import builtin_command_palette
 from nanobot.context_graph import ContextGraph
 from nanobot.runtime_admission import RuntimeMaintenanceError
@@ -32,6 +34,7 @@ from nanobot.session.session_handles import (
 )
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.network_address import local_url_authority
+from nanobot.webui.attachments import inspect_local_attachment
 from nanobot.webui.automation_routes import WebUIAutomationRoutes
 from nanobot.webui.channel_history import (
     ChannelHistoryMedia,
@@ -195,6 +198,7 @@ for _ext, _ctype in _MIME_FIXES.items():
 if TYPE_CHECKING:
     from nanobot.agent.subagent import SubagentService
     from nanobot.bus.queue import MessageBus
+    from nanobot.channels.websocket.attachment_http import AttachmentHTTP
     from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.webui.settings_services import WebUISettingsServices
 
@@ -371,6 +375,7 @@ class GatewayHTTPHandler:
         bus: MessageBus,
         tokens: GatewayTokenStore,
         media: WebUIMediaGateway,
+        uploads: AttachmentHTTP | None = None,
         ingress: WebUIIngressPolicy,
         workspaces: WebUIWorkspaceController,
         settings: WebUISettingsServices,
@@ -400,6 +405,7 @@ class GatewayHTTPHandler:
         self.bus = bus
         self.tokens = tokens
         self.media = media
+        self.uploads = uploads
         self.ingress = ingress
         self.workspaces = workspaces
         self.settings = settings
@@ -1507,18 +1513,189 @@ class GatewayHTTPHandler:
             extra_headers=_NO_STORE_HEADERS,
         )
 
-    def _validate_subagent_mutation_target(
+    def _validate_subagent_parent_key(
         self, payload: dict[str, Any],
-    ) -> tuple[str, str] | MutationResult:
+    ) -> str | MutationResult:
         parent_key = payload.get("session_key") or payload.get("parent_session_key")
-        task_id = payload.get("task_id")
         if not isinstance(parent_key, str) or _API_KEY_RE.fullmatch(parent_key) is None:
             return MutationResult.failure(400, "invalid session_key")
         if not _is_websocket_channel_session_key(parent_key) or self._is_private_session(parent_key):
             return MutationResult.failure(404, "session not found")
+        return parent_key
+
+    def _validate_subagent_mutation_target(
+        self, payload: dict[str, Any],
+    ) -> tuple[str, str] | MutationResult:
+        parent_key = self._validate_subagent_parent_key(payload)
+        if isinstance(parent_key, MutationResult):
+            return parent_key
+        task_id = payload.get("task_id")
         if not isinstance(task_id, str) or not task_id.strip() or len(task_id) > 128:
             return MutationResult.failure(400, "invalid task_id")
         return parent_key, task_id.strip()
+
+    async def _resolve_subagent_spawn_media(
+        self,
+        connection: Any,
+        raw_media: object,
+        *,
+        scope: WorkspaceScope,
+    ) -> list[str]:
+        if raw_media is None:
+            return []
+        if not isinstance(raw_media, list):
+            raise AttachmentUploadError("invalid media")
+        items = cast(list[object], raw_media)
+        if not items:
+            return []
+        limits = self.uploads.store.limits if self.uploads is not None else self.ingress.attachments
+        if len(items) > limits.max_count + 1:
+            raise AttachmentUploadError("Too many attachments")
+
+        references: list[str] = []
+        local_paths: list[str] = []
+        attachment_order: list[tuple[bool, int]] = []
+        for item in items:
+            if isinstance(item, str):
+                if not item or len(item) > 4096:
+                    raise AttachmentUploadError("Invalid local attachment path")
+                attachment_order.append((True, len(local_paths)))
+                local_paths.append(item)
+            elif isinstance(item, dict):
+                attachment = cast(dict[str, object], item)
+                reference = attachment.get("reference")
+                path = attachment.get("path")
+                if "data_url" in attachment or (reference is None) == (path is None):
+                    raise AttachmentUploadError("Expected an upload reference or local path")
+                if path is not None:
+                    if not isinstance(path, str) or not path or len(path) > 4096:
+                        raise AttachmentUploadError("Invalid local attachment path")
+                    attachment_order.append((True, len(local_paths)))
+                    local_paths.append(path)
+                else:
+                    if not isinstance(reference, str) or not reference or len(reference) > 64:
+                        raise AttachmentUploadError("Invalid upload reference")
+                    attachment_order.append((False, len(references)))
+                    references.append(reference)
+            else:
+                raise AttachmentUploadError("invalid media")
+
+        local = [
+            await asyncio.to_thread(
+                inspect_local_attachment, path, scope=scope, limits=limits,
+            )
+            for path in local_paths
+        ]
+        upload_owner = ""
+        uploaded = []
+        if references:
+            if self.uploads is None:
+                raise AttachmentUploadError("Attachment uploads are unavailable")
+            upload_owner = self.uploads.owner(connection)
+            uploaded = self.uploads.store.inspect(references, owner=upload_owner)
+
+        validate_attachment_batch(
+            [entry["mime"] for entry in local] + [entry.mime for entry in uploaded],
+            limits=limits,
+        )
+        media_paths = [
+            local[index]["path"] if is_local else str(uploaded[index].path)
+            for is_local, index in attachment_order
+        ]
+        if len(set(media_paths)) != len(media_paths):
+            raise AttachmentUploadError("Duplicate attachment reference")
+        if references and self.uploads is not None:
+            self.uploads.store.commit(references, owner=upload_owner)
+        return media_paths
+
+    async def _handle_subagent_spawn(self, connection: Any, payload: dict[str, Any]) -> MutationResult:
+        from nanobot.agent.subagent import SubagentControlError
+
+        parent_key = self._validate_subagent_parent_key(payload)
+        if isinstance(parent_key, MutationResult):
+            return parent_key
+        if self.subagent_service is None:
+            return MutationResult.failure(503, "subagent service unavailable")
+        content = payload.get("content")
+        if not isinstance(content, str):
+            return MutationResult.failure(400, "content must be a non-empty string")
+        if (rejection := self.ingress.validate_text(content)) is not None:
+            return MutationResult.failure(400, rejection)
+        model_preset = payload.get("model_preset")
+        if model_preset is not None and (not isinstance(model_preset, str) or not model_preset.strip()):
+            return MutationResult.failure(400, "invalid model_preset")
+        origin_message_id = payload.get("origin_message_id")
+        if origin_message_id is not None and not isinstance(origin_message_id, str):
+            return MutationResult.failure(400, "invalid origin_message_id")
+        scope = await self.workspaces.async_scope_for_session_key(parent_key)
+        try:
+            media_paths = await self._resolve_subagent_spawn_media(
+                connection,
+                payload.get("media"),
+                scope=scope,
+            )
+        except (AttachmentUploadError, WebUIFilePreviewError, ValueError) as exc:
+            return MutationResult.failure(400, str(exc))
+        if not content.strip() and not media_paths:
+            return MutationResult.failure(400, "content must be a non-empty string")
+        try:
+            task = await self.subagent_service.spawn_from_parent(
+                parent_key,
+                content,
+                media=media_paths or None,
+                model_preset=model_preset.strip() if isinstance(model_preset, str) else None,
+                workspace_scope=scope,
+                origin_message_id=origin_message_id,
+            )
+        except SubagentControlError as exc:
+            return MutationResult.failure(exc.status_code, str(exc))
+        return MutationResult.success({"task": task})
+
+    async def _handle_subagent_background_turn(self, payload: dict[str, Any]) -> MutationResult:
+        from nanobot.agent.subagent import SubagentControlError
+
+        parent_key = self._validate_subagent_parent_key(payload)
+        if isinstance(parent_key, MutationResult):
+            return parent_key
+        if self.subagent_service is None:
+            return MutationResult.failure(503, "subagent service unavailable")
+        turn_id = payload.get("turn_id")
+        if turn_id is not None and (not isinstance(turn_id, str) or not turn_id.strip() or len(turn_id) > 128):
+            return MutationResult.failure(400, "invalid turn_id")
+        try:
+            task = await self.subagent_service.background_active_turn(
+                parent_key,
+                turn_id=turn_id.strip() if isinstance(turn_id, str) else None,
+            )
+        except SubagentControlError as exc:
+            return MutationResult.failure(exc.status_code, str(exc))
+        return MutationResult.success({"task": task})
+
+    async def _handle_subagent_answer(self, payload: dict[str, Any]) -> MutationResult:
+        from nanobot.agent.subagent import SubagentControlError
+
+        validated = self._validate_subagent_mutation_target(payload)
+        if isinstance(validated, MutationResult):
+            return validated
+        if self.subagent_service is None:
+            return MutationResult.failure(503, "subagent service unavailable")
+        question_id = payload.get("question_id")
+        if not isinstance(question_id, str) or not question_id.strip() or len(question_id) > 128:
+            return MutationResult.failure(400, "invalid question_id")
+        reply = payload.get("reply")
+        if not isinstance(reply, str) or not reply.strip() or len(reply.strip()) > 4000:
+            return MutationResult.failure(400, "reply must be 1..4000 non-empty characters")
+        parent_key, task_id = validated
+        try:
+            task = await self.subagent_service.answer(
+                task_id,
+                parent_key,
+                question_id=question_id.strip(),
+                reply=reply.strip(),
+            )
+        except SubagentControlError as exc:
+            return MutationResult.failure(exc.status_code, str(exc))
+        return MutationResult.success({"task": task})
 
     async def _handle_subagent_promote(self, payload: dict[str, Any]) -> MutationResult:
         from nanobot.agent.subagent import SubagentControlError
@@ -1537,8 +1714,7 @@ class GatewayHTTPHandler:
                 workspace_scope_metadata=scope.metadata(),
             )
         except SubagentControlError as exc:
-            status = 404 if str(exc) == "task unavailable" else 409
-            return MutationResult.failure(status, str(exc))
+            return MutationResult.failure(exc.status_code, str(exc))
         await SessionHandleResolver(self.session_manager).ahandle_for_session(promoted_key)
         return MutationResult.success({
             "chat_id": promoted_key.split(":", 1)[1],
@@ -1559,8 +1735,7 @@ class GatewayHTTPHandler:
         try:
             task = await self.subagent_service.cancel(task_id, parent_key)
         except SubagentControlError as exc:
-            status = 404 if str(exc) == "task unavailable" else 409
-            return MutationResult.failure(status, str(exc))
+            return MutationResult.failure(exc.status_code, str(exc))
         return MutationResult.success({"task": task})
 
     async def _mutate_session_delete(
@@ -2002,6 +2177,18 @@ class GatewayHTTPHandler:
         "session.delete": _WebUIDirectMutation(
             None,
             _mutate_session_delete,
+        ),
+        "subagent.spawn": _WebUIDirectMutation(
+            "/api/webui/subagents/spawn",
+            lambda self, conn, _hdrs, payload, _params: self._handle_subagent_spawn(conn, payload),
+        ),
+        "subagent.background_turn": _WebUIDirectMutation(
+            "/api/webui/subagents/background-turn",
+            lambda self, _conn, _hdrs, payload, _params: self._handle_subagent_background_turn(payload),
+        ),
+        "subagent.answer": _WebUIDirectMutation(
+            "/api/webui/subagents/answer",
+            lambda self, _conn, _hdrs, payload, _params: self._handle_subagent_answer(payload),
         ),
         "subagent.promote": _WebUIDirectMutation(
             "/api/webui/subagents/promote",

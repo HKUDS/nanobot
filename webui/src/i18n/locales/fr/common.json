@@ -1919,6 +1919,7 @@
       "unpinTopic": "Désépingler le sujet",
       "move": "Déplacer le panneau",
       "empty": "Aucun sujet actif",
+      "waiting_input": "Décision requise",
       "running": "En cours",
       "queued": "En file d’attente",
       "recovery": "À vérifier",
@@ -2012,9 +2013,11 @@
       "openAsChat": "Ouvrir dans le chat",
       "openAsChatFailed": "Impossible d’ouvrir cette tâche dans le chat.",
       "fromParent": "Depuis {{parent}}",
+      "movedToBackground": "Passé en arrière-plan ; je vous ferai un retour ici une fois terminé.",
       "states": {
         "queued": "En attente",
         "running": "En cours",
+        "waiting_input": "Décision requise",
         "stopping": "Arrêt en cours",
         "done": "Terminée",
         "incomplete": "Incomplète",
@@ -2027,7 +2030,35 @@
       "running": "En cours : {{count}}",
       "finished": "Terminées : {{count}}",
       "completed": "Réussies : {{count}}",
-      "needsReview": "À vérifier : {{count}}"
+      "needsReview": "À vérifier : {{count}}",
+      "needsDecision": "Décision requise : {{count}}",
+      "decision": {
+        "title": "Décision requise",
+        "questionIndex": "Question {{current}} sur {{total}}",
+        "prev": "Question précédente",
+        "next": "Question suivante",
+        "inspect": "Voir l’avancement",
+        "collapse": "Réduire dans la barre",
+        "replyPlaceholder": "Ou saisissez une brève réponse…",
+        "replyAria": "Répondre à la question de la sous-tâche",
+        "submit": "Envoyer la réponse",
+        "clarificationOnly": "Précise uniquement cette tâche ; n’autorise aucune action.",
+        "answerFailed": "Impossible d’envoyer votre réponse.",
+        "alreadyAnswered": "Cette question a déjà été traitée.",
+        "situationLabel": "Point bloquant",
+        "backgroundLabel": "Objectif initial",
+        "assessmentLabel": "Décision requise",
+        "recommendedBadge": "Recommandé"
+      },
+      "inline": {
+        "running": "En cours de traitement…",
+        "waitingDecision": "Votre décision est attendue",
+        "viewSteps": "Voir les étapes",
+        "answerNow": "Décider maintenant",
+        "cancelled": "Annulé",
+        "failed": "Impossible de terminer cette demande",
+        "jumpToQuestion": "Aller à la question"
+      }
     },
     "responseStopped": "Réponse arrêtée",
     "compaction": {
@@ -2099,8 +2130,13 @@
       "expandDraft": "Agrandir la zone de saisie",
       "collapseDraft": "Réduire la zone de saisie",
       "send": "Envoyer le message",
+      "runInBackground": "Exécuter en arrière-plan",
+      "spawnBackgroundFailed": "Impossible de lancer la tâche en arrière-plan.",
       "stop": "Arrêter la réponse",
       "stopSharedTurn": "Arrête la réponse en cours, même si elle a commencé dans l’application de messagerie.",
+      "backgroundTurn": "Passer en arrière-plan",
+      "backgroundTurnFailed": "Impossible de passer cette réponse en arrière-plan.",
+      "backgroundTurnAlreadyFinished": "Cette réponse est déjà terminée.",
       "quotedContext": "Contexte cité",
       "removeQuotedContext": "Retirer la citation",
       "configureModel": "Configurer le modèle",
@@ -2176,6 +2212,7 @@
       "queued": {
         "label": "En attente d’envoi",
         "guide": "Envoyer",
+        "runInBackground": "Exécuter en arrière-plan",
         "delete": "Supprimer le message",
         "edit": "Modifier le message"
       },

@@ -1919,6 +1919,7 @@
       "unpinTopic": "Odepnij temat",
       "move": "Przenieś panel",
       "empty": "Brak aktywnych tematów",
+      "waiting_input": "Wymaga decyzji",
       "running": "W toku",
       "queued": "W kolejce",
       "recovery": "Wymaga uwagi",
@@ -2014,9 +2015,11 @@
       "openAsChat": "Otwórz na czacie",
       "openAsChatFailed": "Nie udało się otworzyć tego zadania na czacie.",
       "fromParent": "Z wątku {{parent}}",
+      "movedToBackground": "Przeniesiono w tło; dam znać tutaj po zakończeniu.",
       "states": {
         "queued": "W kolejce",
         "running": "W toku",
+        "waiting_input": "Wymaga decyzji",
         "stopping": "Zatrzymywanie",
         "done": "Ukończone",
         "incomplete": "Nieukończone",
@@ -2029,7 +2032,35 @@
       "running": "W toku: {{count}}",
       "finished": "Zakończone: {{count}}",
       "completed": "Ukończone: {{count}}",
-      "needsReview": "Do sprawdzenia: {{count}}"
+      "needsReview": "Do sprawdzenia: {{count}}",
+      "needsDecision": "Wymaga decyzji: {{count}}",
+      "decision": {
+        "title": "Wymagana decyzja",
+        "questionIndex": "Pytanie {{current}} z {{total}}",
+        "prev": "Poprzednie pytanie",
+        "next": "Następne pytanie",
+        "inspect": "Sprawdź postęp",
+        "collapse": "Zwiń do paska zadań",
+        "replyPlaceholder": "Lub wpisz krótką odpowiedź…",
+        "replyAria": "Odpowiedz na pytanie podzadania",
+        "submit": "Wyślij odpowiedź",
+        "clarificationOnly": "Wyjaśnia wyłącznie to zadanie; nie autoryzuje żadnych działań.",
+        "answerFailed": "Nie udało się wysłać odpowiedzi.",
+        "alreadyAnswered": "To pytanie zostało już rozstrzygnięte.",
+        "situationLabel": "Obecna przeszkoda",
+        "backgroundLabel": "Pierwotny cel",
+        "assessmentLabel": "Wymagana decyzja",
+        "recommendedBadge": "Zalecane"
+      },
+      "inline": {
+        "running": "Pracuję nad tym…",
+        "waitingDecision": "Wymaga Twojej decyzji",
+        "viewSteps": "Zobacz kroki",
+        "answerNow": "Zdecyduj teraz",
+        "cancelled": "Anulowano",
+        "failed": "Nie udało się ukończyć tego żądania",
+        "jumpToQuestion": "Przejdź do pytania"
+      }
     },
     "responseStopped": "Zatrzymano generowanie odpowiedzi",
     "compaction": {
@@ -2101,8 +2132,13 @@
       "expandDraft": "Rozwiń edytor",
       "collapseDraft": "Zwiń edytor",
       "send": "Wyślij wiadomość",
+      "runInBackground": "Uruchom w tle",
+      "spawnBackgroundFailed": "Nie udało się uruchomić zadania w tle.",
       "stop": "Zatrzymaj odpowiedź",
       "stopSharedTurn": "Zatrzymaj bieżącą odpowiedź, nawet jeśli rozpoczęła się w komunikatorze.",
+      "backgroundTurn": "Przenieś w tło",
+      "backgroundTurnFailed": "Nie udało się przenieść tej odpowiedzi w tło.",
+      "backgroundTurnAlreadyFinished": "Ta odpowiedź już się zakończyła.",
       "quotedContext": "Cytowany kontekst",
       "removeQuotedContext": "Usuń cytat",
       "configureModel": "Skonfiguruj model",
@@ -2178,6 +2214,7 @@
       "queued": {
         "label": "Oczekuje na wysłanie",
         "guide": "Wyślij teraz",
+        "runInBackground": "Uruchom w tle",
         "delete": "Usuń wiadomość",
         "edit": "Edytuj wiadomość"
       },

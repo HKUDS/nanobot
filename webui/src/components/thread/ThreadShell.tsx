@@ -16,7 +16,7 @@ import type {
   SubagentComposerSlotProps,
   SubagentHandoffMessage,
 } from "@/components/thread/SubagentTasks";
-import { latestSubagentInputKey, resolveParentSession } from "@/lib/subagent-tasks";
+import { isWaitingSubagentTask, latestSubagentInputKey, resolveParentSession } from "@/lib/subagent-tasks";
 import type { ComposerDraftStore, DraftQuote } from "@/lib/composer-draft";
 import { SelectionToolbarContext } from "./selection-toolbar-context";
 import { QuoteHighlights, revealQuote } from "./quote-ranges";
@@ -70,6 +70,9 @@ const SubagentTasksHost = lazyWithPreload(() =>
 const SubagentTaskDock = lazyWithPreload(() =>
   import("@/components/thread/SubagentTaskDock").then(({ SubagentTaskDock: component }) => ({ default: component })),
 );
+const SubagentDecisionCard = lazyWithPreload(() =>
+  import("@/components/thread/SubagentDecisionCard").then(({ SubagentDecisionCard: component }) => ({ default: component })),
+);
 const SessionInfoPopover = lazyWithPreload(() =>
   import("@/components/thread/SessionInfoPopover").then(({ SessionInfoPopover: component }) => ({ default: component })),
 );
@@ -91,6 +94,7 @@ export function preloadThreadShellSubtrees(): Promise<unknown> {
     LazyThreadConversationViewport.preload(),
     SubagentTasksHost.preload(),
     SubagentTaskDock.preload(),
+    SubagentDecisionCard.preload(),
     SessionInfoPopover.preload(),
     PromptNavigator.preload(),
     RecoveryNotice.preload(),
@@ -280,6 +284,7 @@ function ThreadShellContent({
   const [selectionToolbar, setSelectionToolbar] = useState<HTMLDivElement | null>(null);
   const [conversationElement, setConversationElement] = useState<HTMLDivElement | null>(null);
   const [subagentContext, setSubagentContext] = useState<SubagentTasksContextValue | null>(null);
+  const [composerTyping, setComposerTyping] = useState(false);
   const viewportRef = useRef<ThreadViewportHandle | null>(null);
   const anchorMessageEdit = useCallback((messageId: string) => {
     viewportRef.current?.cancelAutoScroll();
@@ -480,7 +485,23 @@ function ThreadShellContent({
   ]);
 
   const subagentsEnabled = !temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1");
+  const asyncJobsEnabled = subagentsEnabled && !channelSession && webuiCapabilities.includes("webui.subagents.async-jobs.v1");
   const hasSubagentDockTasks = subagentsEnabled && Boolean(subagentContext?.available && subagentContext.tasks.length > 0);
+  const hasWaitingSubagentTasks = subagentsEnabled && Boolean(subagentContext?.available && subagentContext.tasks.some(isWaitingSubagentTask));
+
+  useEffect(() => {
+    setComposerTyping(false);
+  }, [session?.key]);
+
+  const handleJumpToTurn = useCallback((turnId: string) => {
+    const match = displayMessages.find(
+      (message) => message.role === "user" && message.turnId === turnId,
+    );
+    if (!match) return;
+    viewportRef.current?.cancelAutoScroll();
+    viewportRef.current?.jumpToUserPrompt(match.id);
+  }, [displayMessages]);
+
   // Assigning the first chat ID transfers the same draft. Every other switch needs a clean form.
   const [form, setForm] = useState({ draftKey, id: 0 });
   if (form.draftKey !== draftKey) {
@@ -492,9 +513,14 @@ function ThreadShellContent({
       trigger={restoreRevision}
       className={composerVariant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}
     >
+      {hasWaitingSubagentTasks ? (
+        <Suspense fallback={null}>
+          <SubagentDecisionCard onJumpToTurn={handleJumpToTurn} />
+        </Suspense>
+      ) : null}
       {hasSubagentDockTasks ? (
         <Suspense fallback={null}>
-          <SubagentTaskDock inputKey={subagentInputKey} />
+          <SubagentTaskDock inputKey={subagentInputKey} onJumpToTurn={handleJumpToTurn} />
         </Suspense>
       ) : null}
       <ThreadComposer
@@ -503,6 +529,8 @@ function ThreadShellContent({
         draftStore={activeDraftStore}
         persistDraft={persistDraft}
         onSend={session ? handleThreadSend : handleWelcomeSend}
+        nonBlockingSend={asyncJobsEnabled && !currentGoalState?.active}
+        onActiveTypingChange={setComposerTyping}
         autoFocus={!searchTarget && composerActive && (!session || !openingHistoryKey)}
         onNavigationFocus={onNavigationFocus}
         imageInputBlocked={imageInputBlocked}
@@ -871,6 +899,7 @@ function ThreadShellContent({
           historyEnabled={webuiCapabilities.includes("webui.subagents.history.v1")}
           windowReady={messagesReady && (!initialHistoryLoading || displayMessages.length > 0)}
           active={composerActive}
+          composerTyping={composerTyping}
           sidebarHost={contextSidebarHost}
           forceDrawer={multiplePanes}
           dismissToken={subagentDismissToken}

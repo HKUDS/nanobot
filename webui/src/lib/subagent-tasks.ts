@@ -1,8 +1,15 @@
 import type { ChatSummary, UIMessage } from "./types";
 export {
   isActiveSubagentTask,
+  isLiveSubagentTask,
+  isSubagentDecisionOption,
+  isSubagentPendingQuestion,
   isSubagentTask,
+  isWaitingSubagentTask,
   type ObservedSubagentTask,
+  type SubagentDecisionOption,
+  type SubagentDeliveryMode,
+  type SubagentPendingQuestion,
 } from "../../../packages/client-core/subagent-tasks";
 
 export function resolveParentSession(

@@ -1,5 +1,5 @@
 import {
-  isActiveSubagentTask, mergeSubagentTasks,
+  isLiveSubagentTask, isWaitingSubagentTask, mergeSubagentTasks,
   type ObservedSubagentTask, type SubagentTaskSnapshot,
 } from "./subagent-tasks";
 
@@ -7,11 +7,16 @@ interface TaskHost {
   now: () => number;
   read(token: string, key: string): Promise<{ tasks: SubagentTaskSnapshot[] }>;
   cancel(key: string, taskId: string): Promise<SubagentTaskSnapshot>;
+  answer?(key: string, taskId: string, questionId: string, reply: string): Promise<SubagentTaskSnapshot>;
   watch(key: string, live: boolean, refresh: () => void): () => void;
 }
 
-type Snapshot = Readonly<{ tasks: readonly ObservedSubagentTask[]; stoppingId: string | null }>;
-const EMPTY: Snapshot = Object.freeze({ tasks: Object.freeze([]), stoppingId: null });
+type Snapshot = Readonly<{
+  tasks: readonly ObservedSubagentTask[];
+  stoppingId: string | null;
+  answeringId: string | null;
+}>;
+const EMPTY: Snapshot = Object.freeze({ tasks: Object.freeze([]), stoppingId: null, answeringId: null });
 const MAX_IDLE_SESSIONS = 16;
 
 interface View {
@@ -56,9 +61,17 @@ class Session {
     this.unwatch = this.host.watch(this.key, live, this.refresh);
   }
 
-  private publish(tasks: Snapshot["tasks"], stoppingId = this.snapshot.stoppingId) {
-    if (tasks === this.snapshot.tasks && stoppingId === this.snapshot.stoppingId) return;
-    this.snapshot = Object.freeze({ tasks, stoppingId });
+  private publish(
+    tasks: Snapshot["tasks"],
+    stoppingId = this.snapshot.stoppingId,
+    answeringId = this.snapshot.answeringId,
+  ) {
+    if (
+      tasks === this.snapshot.tasks
+      && stoppingId === this.snapshot.stoppingId
+      && answeringId === this.snapshot.answeringId
+    ) return;
+    this.snapshot = Object.freeze({ tasks, stoppingId, answeringId });
     for (const view of this.views) for (const notify of view.listeners) notify();
   }
 
@@ -69,27 +82,51 @@ class Session {
   reset() {
     this.generation++;
     this.request = undefined;
-    this.publish(EMPTY.tasks, null);
+    this.publish(EMPTY.tasks, null, null);
     this.refresh();
   }
 
   async stop(taskId: string) {
     const task = this.snapshot.tasks.find(item => item.task_id === taskId);
-    if (this.snapshot.stoppingId || !task || task.promoted || !isActiveSubagentTask(task)) return;
+    if (this.snapshot.stoppingId || !task || task.promoted || !isLiveSubagentTask(task)) return;
     const generation = this.generation;
-    this.publish(this.snapshot.tasks, taskId);
+    this.publish(this.snapshot.tasks, taskId, this.snapshot.answeringId);
     try {
       const result = await this.host.cancel(this.key, taskId);
       if (generation !== this.generation) return;
-      this.publish(mergeSubagentTasks(this.snapshot.tasks, [result], this.host.now), null);
+      this.publish(mergeSubagentTasks(this.snapshot.tasks, [result], this.host.now), null, this.snapshot.answeringId);
     } catch (error) {
       if (generation !== this.generation) return;
-      this.publish(this.snapshot.tasks, null);
+      this.publish(this.snapshot.tasks, null, this.snapshot.answeringId);
       throw error;
     }
   }
 
-  private refresh = () => {
+  async answer(taskId: string, questionId: string, reply: string): Promise<SubagentTaskSnapshot | null> {
+    if (!this.host.answer) throw new Error("Subagent answering is not supported");
+    const task = this.snapshot.tasks.find(item => item.task_id === taskId);
+    if (
+      this.snapshot.answeringId === taskId
+      || !task
+      || task.promoted
+      || !isWaitingSubagentTask(task)
+      || task.pending_question.id !== questionId
+    ) return null;
+    const generation = this.generation;
+    this.publish(this.snapshot.tasks, this.snapshot.stoppingId, taskId);
+    try {
+      const result = await this.host.answer(this.key, taskId, questionId, reply);
+      if (generation !== this.generation) return null;
+      this.publish(mergeSubagentTasks(this.snapshot.tasks, [result], this.host.now), this.snapshot.stoppingId, null);
+      return result;
+    } catch (error) {
+      if (generation !== this.generation) return null;
+      this.publish(this.snapshot.tasks, this.snapshot.stoppingId, null);
+      throw error;
+    }
+  }
+
+  refresh = () => {
     this.dirty = true;
     this.schedule();
   };
@@ -149,6 +186,10 @@ export class ClientSubagentTasks {
     this.sessions.get(key)?.reset();
   }
 
+  observe(key: string, task: SubagentTaskSnapshot) {
+    this.sessions.get(key)?.merge([task]);
+  }
+
   view(key: string | null, token: string, live: boolean) {
     let session: Session | undefined;
     const view: View = { token, live, ready: false, listeners: new Set() };
@@ -182,12 +223,21 @@ export class ClientSubagentTasks {
         try { await session?.stop(taskId); }
         finally { this.trim(); }
       },
+      answer: async (taskId: string, questionId: string, reply: string) => {
+        try { return (await session?.answer(taskId, questionId, reply)) ?? null; }
+        finally { this.trim(); }
+      },
+      refresh: () => {
+        session?.refresh();
+      },
     };
   }
 
   private trim() {
     if (this.sessions.size <= MAX_IDLE_SESSIONS) return;
-    const idle = [...this.sessions].filter(([, session]) => !session.views.size && !session.snapshot.stoppingId);
+    const idle = [...this.sessions].filter(
+      ([, session]) => !session.views.size && !session.snapshot.stoppingId && !session.snapshot.answeringId,
+    );
     for (const [key] of idle.slice(0, Math.max(0, idle.length - MAX_IDLE_SESSIONS))) this.sessions.delete(key);
   }
 }

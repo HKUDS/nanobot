@@ -76,6 +76,7 @@ export type InboundEvent =
       chat_id: string;
       text: string;
       side_channel?: true;
+      background_handoff_task_id?: string;
       command_result?: { command: "/model"; switched_preset: string } | { command: "/trigger"; trigger: TriggerCommandResultInfo };
       render_as?: "text";
       reply_to?: string;

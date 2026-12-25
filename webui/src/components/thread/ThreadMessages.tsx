@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { MessageBlockMenuActions, MessageBubble, MessageCopyButton } from "@/components/MessageBubble";
 import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
+import { InlineSubagentStatusRow, projectInlineSubagentMessages } from "@/components/thread/InlineSubagentStatus";
+import { useSubagentTasks } from "@/components/thread/subagent-tasks-context";
 import { sameHistoryRowIdentity, type HistoryRowIdentity, type HistoryRowSource } from "@/components/thread/history-row-identity";
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
 import { AssistantSelectionAction, type QuoteSelection } from "@/components/thread/AssistantSelectionAction";
@@ -61,7 +63,7 @@ export function assistantForkFlags(units: DisplayUnit[]): boolean[] {
     }
     if (
       unit.type === "message"
-      && (unit.message.kind === "compaction" || unit.message.kind === "turn_stopped")
+      && (unit.message.kind === "compaction" || unit.message.kind === "turn_stopped" || unit.message.kind === "inline_subagent")
     ) {
       flags[i] = false;
       continue;
@@ -126,6 +128,7 @@ const OFFSCREEN_RESIZE_SETTLE_MS = 120;
 const EMPTY_CLI_APPS: CliAppInfo[] = [];
 const EMPTY_MCP_PRESETS: McpPresetInfo[] = [];
 const EMPTY_SLASH_COMMANDS: SlashCommand[] = [];
+const EMPTY_SUBAGENT_TASKS: readonly [] = [];
 
 interface OffscreenLayoutMetrics {
   width: number;
@@ -298,7 +301,15 @@ export function ThreadMessages({
     };
   }, [noHover]);
   const mobileActions = noHover || narrowList;
-  const units = useMemo(() => buildDisplayUnits(messages), [messages]);
+  const subagentContext = useSubagentTasks();
+  const projectedMessages = useMemo(
+    () => projectInlineSubagentMessages(
+      messages,
+      subagentContext?.available ? subagentContext.tasks : EMPTY_SUBAGENT_TASKS,
+    ),
+    [messages, subagentContext?.available, subagentContext?.tasks],
+  );
+  const units = useMemo(() => buildDisplayUnits(projectedMessages), [projectedMessages]);
   const forkBoundaryAfterUnitIndex = useMemo(() => {
     if (forkBoundaryMessageCount != null && forkBoundaryMessageCount > 0
       && forkBoundaryMessageCount <= leadingDisplayNoopCount(messages)) return -1;
@@ -494,7 +505,9 @@ export function ThreadMessages({
           && next.message.kind === "turn_stopped"
             ? "stopped"
             : undefined;
-        const contextBlockKey = unit.type === "message" && unit.message.kind !== "compaction"
+        const contextBlockKey = unit.type === "message"
+          && unit.message.kind !== "compaction"
+          && unit.message.kind !== "inline_subagent"
           ? `message-block-${unitKeys[index]}`
           : undefined;
         const suppressUnit = messageBlocks.suppressedUnitIndices.has(index);
@@ -510,7 +523,7 @@ export function ThreadMessages({
           && (
             unit.type === "activity"
               ? !liveActivityClusterIndices.has(index)
-              : unit.message.role === "assistant" && !unit.message.isStreaming
+              : unit.message.role === "assistant" && !unit.message.isStreaming && unit.message.kind !== "inline_subagent"
           );
         const userPromptId =
           unit.type === "message" && unit.message.role === "user"
@@ -640,6 +653,7 @@ function pendingTurnProjection(
     if (activeTurnId && (message.turnId ? message.turnId !== activeTurnId : promptIndex < 0)) return false;
     return (
       message.content.trim().length > 0
+      || !!message.backgroundHandoffTaskId
       || !!message.reasoning?.trim()
       || !!message.reasoningStreaming
       || message.kind === "trace"
@@ -726,7 +740,7 @@ function MessageBlockMenu({
   const portal = useFloatingPortal();
   const label = t("message.actions");
   const editingRef = useRef(false);
-  if (isTurnStreaming && (!message.content.trim() || !isAnswerClosed(message))) return null;
+  if (isTurnStreaming && ((!message.content.trim() && !message.backgroundHandoffTaskId) || !isAnswerClosed(message))) return null;
   const actions = <MessageBlockMenuActions
     message={message}
     isTurnStreaming={isTurnStreaming}
@@ -939,6 +953,8 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
             onLoadTraceDetails={onLoadTraceDetails}
             onOpenFilePreview={onOpenFilePreview}
           />
+        ) : unit.message.kind === "inline_subagent" && unit.message.inlineSubagentTaskId ? (
+          <InlineSubagentStatusRow taskId={unit.message.inlineSubagentTaskId} />
         ) : (
           <div ref={searchHitContentRef} className={searchHitId ? "search-hit-content" : undefined}>
             <MessageBubble
@@ -1206,6 +1222,9 @@ function marginAfterPrevUnit(
     return "mt-3.5";
   }
   const p = prev.message;
+  if (p.role === "user" && current?.type === "message" && current.message.kind === "inline_subagent") {
+    return "mt-3";
+  }
   if (p.role === "assistant" && current?.type === "activity") {
     return "mt-3.5";
   }

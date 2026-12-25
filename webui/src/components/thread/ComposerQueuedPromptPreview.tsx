@@ -3,8 +3,9 @@ import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { quoteItems } from "@/lib/composer-draft";
 import { Button } from "@/components/ui/button";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { Scrollbar } from "@/components/ui/scrollbar";
-import { CornerDownRight, EditIcon, Quote, Trash2 } from "@/icons";
+import { CornerDownRight, DelegationIcon, EditIcon, Quote, Trash2 } from "@/icons";
 import { cn } from "@/lib/utils";
 import type { QueuedPromptContent } from "./useQueuedPrompt";
 
@@ -22,9 +23,12 @@ export function QueuedPromptPreview({
   editDisabled,
   label,
   guideLabel,
+  backgroundLabel,
+  backgroundPending = false,
   deleteLabel,
   editLabel,
   onGuide,
+  onBackground,
   onDelete,
   onEdit,
 }: {
@@ -35,9 +39,12 @@ export function QueuedPromptPreview({
   editDisabled: boolean;
   label: string;
   guideLabel: string;
+  backgroundLabel?: string;
+  backgroundPending?: boolean;
   deleteLabel: string;
   editLabel: string;
   onGuide: () => void;
+  onBackground?: () => void;
   onDelete: () => void;
   onEdit: () => void;
 }) {
@@ -78,18 +85,37 @@ export function QueuedPromptPreview({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={disabled}
+          disabled={disabled || backgroundPending}
           className="h-7 shrink-0 rounded-full ps-2.5 pe-3 text-[11.5px] font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground dark:hover:bg-white/[0.07]"
           onClick={onGuide}
         >
           <CornerDownRight className="me-1 h-3 w-3" aria-hidden />
           {guideLabel}
         </Button>
+        {onBackground && backgroundLabel ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={disabled || backgroundPending}
+            aria-busy={backgroundPending || undefined}
+            data-testid="queued-prompt-background"
+            className="h-7 shrink-0 rounded-full ps-2.5 pe-3 text-[11.5px] font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground dark:hover:bg-white/[0.07]"
+            onClick={onBackground}
+          >
+            {backgroundPending ? (
+              <LoadingRing className="me-1 h-3 w-3" />
+            ) : (
+              <DelegationIcon className="me-1 h-3 w-3" aria-hidden />
+            )}
+            {backgroundLabel}
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          disabled={disabled || editDisabled}
+          disabled={disabled || editDisabled || backgroundPending}
           aria-label={editLabel}
           title={editLabel}
           className="h-7 w-7 shrink-0 rounded-full text-muted-foreground hover:text-foreground"

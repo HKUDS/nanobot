@@ -7,7 +7,7 @@ type PointerPoint = { x: number; y: number };
 export type SubmenuGraceIntent = { groupId: string; side: SubmenuSide; area: readonly PointerPoint[] };
 
 const ACTIVE_DIALOGUE_STATUSES: readonly ActiveDialogueStatus[] = [
-  "recovery", "running", "queued", "updated", "pinned", "recent", "viewed",
+  "waiting_input", "recovery", "running", "queued", "updated", "pinned", "recent", "viewed",
 ];
 const NO_PROJECT_KEY = "";
 
@@ -23,7 +23,7 @@ export type ActiveDialogueGroup =
   | { id: string; kind: "project"; projectKey: string; isGeneral: boolean; label: string; items: ActiveDialogue[]; needsAttention: boolean; activity: ProjectActivity };
 
 function dialogueNeedsAttention(reason: ActiveDialogueStatus): boolean {
-  return reason === "recovery" || reason === "updated";
+  return reason === "waiting_input" || reason === "recovery" || reason === "updated";
 }
 
 function dialogueProjectKey(item: Pick<ActiveDialogue, "projectKey" | "projectName">): string {

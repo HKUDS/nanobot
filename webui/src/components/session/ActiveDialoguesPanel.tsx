@@ -5,7 +5,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   Check, ChevronLeft, ChevronRight, Columns2, ConversationIcon, ErrorTaskIcon, Eye,
-  GripVertical, GroupByIcon, ListFilter, Pin, PinOff, QueuedTaskIcon, WorkspaceIcon,
+  GripVertical, GroupByIcon, HelpIcon, ListFilter, Pin, PinOff, QueuedTaskIcon, WorkspaceIcon,
 } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -89,6 +89,7 @@ const metaEmphasis =
   "transition-opacity duration-150 media-hover:opacity-75 media-hover:group-hover/panel:opacity-90 media-hover:group-hover/row:opacity-100 media-hover:group-focus-visible/row:opacity-100";
 
 function StatusSymbol({ reason }: { reason: ActiveDialogueStatus }) {
+  if (reason === "waiting_input") return <HelpIcon className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden />;
   if (reason === "running") return <LoadingRing className="h-3 w-3 text-foreground/65" />;
   if (reason === "recovery") return <ErrorTaskIcon className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden />;
   if (reason === "queued") return <QueuedTaskIcon className="h-3.5 w-3.5 text-muted-foreground/70" aria-hidden />;
@@ -167,7 +168,11 @@ function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
     );
   }
   const attentionLabel = group.isGeneral
-    ? (group.needsAttention ? t("chat.activePanel.recovery") : undefined)
+    ? (group.needsAttention
+      ? t(group.items.some((item) => item.reason === "waiting_input")
+        ? "chat.activePanel.waiting_input"
+        : "chat.activePanel.recovery")
+      : undefined)
     : (group.activity ? t(`chat.activePanel.${group.activity}`) : undefined);
   return (
     <span
@@ -313,6 +318,7 @@ function ToolbarControls({ controls, tabIndex, mobile = false, showGroupBy = tru
 }
 
 const REASON_PRIORITY: Record<ActiveDialogue["reason"], number> = {
+  waiting_input: 7,
   recovery: 6,
   running: 5,
   queued: 4,
@@ -1201,7 +1207,7 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
   if (!items.length && !open) return null;
   const count = t("chat.activePanel.count", { count: items.length });
   const reasons = new Set(items.map(item => item.reason));
-  const dot = reasons.has("recovery") ? "bg-amber-500 dark:bg-amber-400"
+  const dot = reasons.has("waiting_input") || reasons.has("recovery") ? "bg-amber-500 dark:bg-amber-400"
     : reasons.has("updated") && !reasons.has("running") && !reasons.has("queued") ? "bg-[#d97742]/85 dark:bg-[#ea8c55]/85"
     : "bg-foreground/45 dark:bg-foreground/50";
   const trigger = <button type="button" ref={triggerRef} data-testid="live-pulse-trigger" aria-label={count}

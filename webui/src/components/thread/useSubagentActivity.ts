@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
+import { isLiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 
 const SUBAGENT_COMPLETION_FEEDBACK_MS = 4000;
 
@@ -17,12 +17,12 @@ interface ActivityView {
 
 export function useSubagentActivity(tasks: readonly ObservedSubagentTask[], inputKey: string | null, interacting: boolean) {
   const [view, setView] = useState<ActivityView>(() => ({
-    observed: tasks, inputKey, cycleIds: tasks.filter(isActiveSubagentTask).map(task => task.task_id), retainedIds: [], open: false,
+    observed: tasks, inputKey, cycleIds: tasks.filter(isLiveSubagentTask).map(task => task.task_id), retainedIds: [], open: false,
   }));
-  const activeTasks = tasks.filter(isActiveSubagentTask);
+  const activeTasks = tasks.filter(isLiveSubagentTask);
   const activeIds = activeTasks.map(task => task.task_id);
   if (view.observed !== tasks || view.inputKey !== inputKey) {
-    const startsWork = activeIds.length > 0 && !view.observed.some(isActiveSubagentTask);
+    const startsWork = activeIds.length > 0 && !view.observed.some(isLiveSubagentTask);
     setView({
       ...view, observed: tasks, inputKey,
       cycleIds: startsWork || view.inputKey !== inputKey ? activeIds : [...new Set([...view.cycleIds, ...activeIds])],
@@ -38,7 +38,7 @@ export function useSubagentActivity(tasks: readonly ObservedSubagentTask[], inpu
     const timer = window.setTimeout(() => setView(current => {
       const currentById = new Map(current.observed.map(task => [task.task_id, task]));
       const currentAttention = current.cycleIds.some(id => needsAttention(currentById.get(id)));
-      return current.open || current.observed.some(isActiveSubagentTask) || currentAttention
+      return current.open || current.observed.some(isLiveSubagentTask) || currentAttention
         ? current : { ...current, cycleIds: [] };
     }), SUBAGENT_COMPLETION_FEEDBACK_MS);
     return () => window.clearTimeout(timer);
@@ -49,7 +49,7 @@ export function useSubagentActivity(tasks: readonly ObservedSubagentTask[], inpu
     open: view.open,
     tasks: visibleIds.map(id => byId.get(id)).filter((task): task is ObservedSubagentTask => task !== undefined),
     setOpen: (open: boolean, { preserveFeedback = false }: { preserveFeedback?: boolean } = {}) => setView(current => {
-      const currentActive = current.observed.filter(isActiveSubagentTask).map(task => task.task_id);
+      const currentActive = current.observed.filter(isLiveSubagentTask).map(task => task.task_id);
       return {
         ...current, open,
         cycleIds: open || preserveFeedback ? current.cycleIds : currentActive,

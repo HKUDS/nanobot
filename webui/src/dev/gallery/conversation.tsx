@@ -439,10 +439,21 @@ function ClusterPreview() {
     detailOpen: false,
     tasks,
     stoppingId: null,
+    answeringId: null,
+    promotingId: null,
+    decisionCardOpen: false,
+    focusedDecisionTaskId: null,
+    decisionFocusSignal: 0,
     open: () => {},
+    openAsChat: null,
     stop: async () => {
       setStatus("stopped");
     },
+    answer: async () => false,
+    observe: () => {},
+    focusDecision: () => {},
+    selectDecision: () => {},
+    collapseDecision: () => {},
     register: () => {},
   }), [tasks]);
 

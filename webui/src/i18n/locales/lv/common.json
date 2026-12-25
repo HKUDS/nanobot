@@ -1919,6 +1919,7 @@
       "unpinTopic": "Atspraust tēmu",
       "move": "Pārvietot paneli",
       "empty": "Nav aktīvu tēmu",
+      "waiting_input": "Nepieciešams lēmums",
       "running": "Darbojas",
       "queued": "Rindā",
       "recovery": "Nepieciešama uzmanība",
@@ -2013,9 +2014,11 @@
       "openAsChat": "Atvērt tērzēšanā",
       "openAsChatFailed": "Neizdevās atvērt šo uzdevumu tērzēšanā.",
       "fromParent": "No {{parent}}",
+      "movedToBackground": "Pārvietots uz fonu; paziņošu šeit, kad darbs būs pabeigts.",
       "states": {
         "queued": "Rindā",
         "running": "Darbojas",
+        "waiting_input": "Nepieciešams lēmums",
         "stopping": "Apstājas",
         "done": "Pabeigts",
         "incomplete": "Nepabeigts",
@@ -2028,7 +2031,35 @@
       "running": "Darbojas: {{count}}",
       "finished": "Pabeigti: {{count}}",
       "completed": "Izpildīti: {{count}}",
-      "needsReview": "Nepieciešama pārbaude: {{count}}"
+      "needsReview": "Nepieciešama pārbaude: {{count}}",
+      "needsDecision": "Nepieciešams lēmums: {{count}}",
+      "decision": {
+        "title": "Nepieciešams lēmums",
+        "questionIndex": "{{current}}. jautājums no {{total}}",
+        "prev": "Iepriekšējais jautājums",
+        "next": "Nākamais jautājums",
+        "inspect": "Skatīt progresu",
+        "collapse": "Minimizēt uzdevumu joslā",
+        "replyPlaceholder": "Vai ierakstiet īsu atbildi…",
+        "replyAria": "Atbildēt uz apakšuzdevuma jautājumu",
+        "submit": "Nosūtīt atbildi",
+        "clarificationOnly": "Tikai precizē šo uzdevumu; nepiešķir atļauju darbībām.",
+        "answerFailed": "Neizdevās nosūtīt atbildi.",
+        "alreadyAnswered": "Šis jautājums jau ir atrisināts.",
+        "situationLabel": "Pašreizējais šķērslis",
+        "backgroundLabel": "Sākotnējais mērķis",
+        "assessmentLabel": "Nepieciešams lēmums",
+        "recommendedBadge": "Ieteicams"
+      },
+      "inline": {
+        "running": "Strādā pie tā…",
+        "waitingDecision": "Gaida jūsu lēmumu",
+        "viewSteps": "Skatīt soļus",
+        "answerNow": "Izlemt tūlīt",
+        "cancelled": "Atcelts",
+        "failed": "Neizdevās pabeigt šo pieprasījumu",
+        "jumpToQuestion": "Pāriet uz jautājumu"
+      }
     },
     "responseStopped": "Atbilde apturēta",
     "compaction": {
@@ -2100,8 +2131,13 @@
       "expandDraft": "Izvērst redaktoru",
       "collapseDraft": "Sakļaut redaktoru",
       "send": "Sūtīt ziņojumu",
+      "runInBackground": "Palaist fonā",
+      "spawnBackgroundFailed": "Neizdevās palaist fona uzdevumu.",
       "stop": "Apturēt atbildi",
       "stopSharedTurn": "Apturēt pašreizējo atbildi, pat ja tā sākta tērzēšanas lietotnē.",
+      "backgroundTurn": "Pārvietot uz fonu",
+      "backgroundTurnFailed": "Neizdevās pārvietot šo atbildi uz fonu.",
+      "backgroundTurnAlreadyFinished": "Šī atbilde jau ir pabeigta.",
       "quotedContext": "Citētais konteksts",
       "removeQuotedContext": "Noņemt citātu",
       "configureModel": "Iestatīt modeli",
@@ -2177,6 +2213,7 @@
       "queued": {
         "label": "Gaida nosūtīšanu",
         "guide": "Sūtīt tūlīt",
+        "runInBackground": "Palaist fonā",
         "delete": "Dzēst ziņojumu",
         "edit": "Rediģēt ziņojumu"
       },

@@ -554,7 +554,11 @@ def _session_assistant_event(
     session_key: str,
     message: dict[str, Any],
 ) -> dict[str, Any] | None:
-    if message.get("role") != "assistant" or is_hidden_history_message(message):
+    if (
+        message.get("role") != "assistant"
+        or is_hidden_history_message(message)
+        or message.get("_in_flight_placeholder") is True
+    ):
         return None
     message = public_history_message(message)
     content = message.get("content")
@@ -577,6 +581,9 @@ def _session_assistant_event(
     latency_ms = message.get("latency_ms")
     if isinstance(latency_ms, int | float) and latency_ms >= 0:
         event["latency_ms"] = int(latency_ms)
+    handoff_task_id = message.get("background_handoff_task_id")
+    if isinstance(handoff_task_id, str) and handoff_task_id:
+        event["background_handoff_task_id"] = handoff_task_id
     return event
 
 
@@ -1097,6 +1104,9 @@ def _client_projection_event(
             projected["side_channel"] = True
         if render_as_text:
             projected["render_as"] = "text"
+        handoff_task_id = record.get("background_handoff_task_id")
+        if isinstance(handoff_task_id, str) and handoff_task_id:
+            projected["background_handoff_task_id"] = handoff_task_id
         kind = record.get("kind")
         if kind in {"tool_hint", "progress", "reasoning"}:
             projected["kind"] = kind

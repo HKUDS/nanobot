@@ -23,6 +23,7 @@ SANDBOX_SETTINGS_CAPABILITY = "webui.sandbox-settings.v1"
 MODEL_OPTIONS_CAPABILITY = "webui.model-options.v1"
 SUBAGENT_CAPABILITY = "webui.subagents.v1"
 SUBAGENT_HISTORY_CAPABILITY = "webui.subagents.history.v1"
+SUBAGENT_ASYNC_JOBS_CAPABILITY = "webui.subagents.async-jobs.v1"
 
 
 class Compatibility(TypedDict):
@@ -43,7 +44,7 @@ def webui_contract(*, can_stop_gateway: bool = False, can_import_profile: bool =
             UPDATE_RETRY_CAPABILITY, UPDATE_SETTLE_HANDOFF_CAPABILITY, UPDATE_FLOW_CAPABILITY, UPDATE_CHANNEL_CAPABILITY,
             PROMPT_NAVIGATION_CAPABILITY,
             SANDBOX_SETTINGS_CAPABILITY, MODEL_OPTIONS_CAPABILITY,
-            SUBAGENT_CAPABILITY, SUBAGENT_HISTORY_CAPABILITY,
+            SUBAGENT_CAPABILITY, SUBAGENT_HISTORY_CAPABILITY, SUBAGENT_ASYNC_JOBS_CAPABILITY,
             *([GATEWAY_STOP_CAPABILITY] if can_stop_gateway else []),
             *([PROFILE_IMPORT_CAPABILITY] if can_import_profile else []),
         ],

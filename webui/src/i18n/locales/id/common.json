@@ -1919,6 +1919,7 @@
       "unpinTopic": "Lepas sematan topik",
       "move": "Pindahkan panel",
       "empty": "Belum ada topik aktif",
+      "waiting_input": "Perlu keputusan",
       "running": "Sedang berjalan",
       "queued": "Dalam antrean",
       "recovery": "Perlu perhatian",
@@ -2012,9 +2013,11 @@
       "openAsChat": "Buka di obrolan",
       "openAsChatFailed": "Tidak dapat membuka tugas ini di obrolan.",
       "fromParent": "Dari {{parent}}",
+      "movedToBackground": "Dipindahkan ke latar belakang; saya akan melapor di sini setelah selesai.",
       "states": {
         "queued": "Dalam antrean",
         "running": "Berjalan",
+        "waiting_input": "Perlu keputusan",
         "stopping": "Menghentikan",
         "done": "Selesai",
         "incomplete": "Belum selesai",
@@ -2027,7 +2030,35 @@
       "running": "Berjalan: {{count}}",
       "finished": "Berakhir: {{count}}",
       "completed": "Selesai: {{count}}",
-      "needsReview": "Perlu diperiksa: {{count}}"
+      "needsReview": "Perlu diperiksa: {{count}}",
+      "needsDecision": "Perlu keputusan: {{count}}",
+      "decision": {
+        "title": "Perlu keputusan",
+        "questionIndex": "Pertanyaan {{current}} dari {{total}}",
+        "prev": "Pertanyaan sebelumnya",
+        "next": "Pertanyaan berikutnya",
+        "inspect": "Lihat progres",
+        "collapse": "Ciutkan ke bilah tugas",
+        "replyPlaceholder": "Atau ketik balasan singkat…",
+        "replyAria": "Balas pertanyaan subtugas",
+        "submit": "Kirim balasan",
+        "clarificationOnly": "Hanya memperjelas tugas ini; tidak memberi izin tindakan.",
+        "answerFailed": "Tidak dapat mengirim balasan Anda.",
+        "alreadyAnswered": "Pertanyaan ini sudah diselesaikan.",
+        "situationLabel": "Kendala saat ini",
+        "backgroundLabel": "Tujuan awal",
+        "assessmentLabel": "Perlu keputusan",
+        "recommendedBadge": "Disarankan"
+      },
+      "inline": {
+        "running": "Sedang memproses…",
+        "waitingDecision": "Menunggu keputusan Anda",
+        "viewSteps": "Lihat langkah",
+        "answerNow": "Putuskan sekarang",
+        "cancelled": "Dibatalkan",
+        "failed": "Tidak dapat menyelesaikan permintaan ini",
+        "jumpToQuestion": "Lompat ke pertanyaan"
+      }
     },
     "responseStopped": "Respons dihentikan",
     "compaction": {
@@ -2099,8 +2130,13 @@
       "expandDraft": "Perluas kotak pesan",
       "collapseDraft": "Perkecil kotak pesan",
       "send": "Kirim pesan",
+      "runInBackground": "Jalankan di latar belakang",
+      "spawnBackgroundFailed": "Tidak dapat memulai tugas latar belakang.",
       "stop": "Hentikan respons",
       "stopSharedTurn": "Hentikan balasan saat ini, meskipun dimulai di aplikasi obrolan.",
+      "backgroundTurn": "Pindahkan ke latar belakang",
+      "backgroundTurnFailed": "Tidak dapat memindahkan respons ini ke latar belakang.",
+      "backgroundTurnAlreadyFinished": "Respons ini sudah selesai.",
       "quotedContext": "Konteks kutipan",
       "removeQuotedContext": "Hapus kutipan",
       "configureModel": "Konfigurasi model",
@@ -2176,6 +2212,7 @@
       "queued": {
         "label": "Menunggu dikirim",
         "guide": "Kirim sekarang",
+        "runInBackground": "Jalankan di latar belakang",
         "delete": "Hapus pesan",
         "edit": "Ubah pesan"
       },

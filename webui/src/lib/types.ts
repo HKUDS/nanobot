@@ -2,7 +2,13 @@ export type { RecoveryState } from "../../../packages/client-events/notification
 export type {
   ChatSummary, CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceAccessMode, WorkspaceScopePayload,
 } from "../../../packages/client-core/sessions";
-export type { SubagentTaskSnapshot } from "../../../packages/client-core/subagent-tasks";
+export type {
+  SubagentDecisionOption,
+  SubagentDeliveryMode,
+  SubagentPendingQuestion,
+  SubagentTaskSnapshot,
+  SubagentTaskState,
+} from "../../../packages/client-core/subagent-tasks";
 export type { ConnectionStatus } from "../../../packages/client-core/gateway-connection";
 export type {
   UIContextCompaction, UITurnPhase, MessageDeliveryStatus, InputProcessingStatus,
