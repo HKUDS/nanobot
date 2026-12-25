@@ -4,6 +4,7 @@
   import Listing from '#lib/components/agent/listing.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { diagrams } from '#lib/state/renderers.svelte.js'
+  import { viewer } from '#lib/state/viewer.svelte.js'
   import type { ListingLine } from '#lib/types/agent.js'
 
   import { getMarkdownContext } from './markdown.svelte'
@@ -25,11 +26,11 @@
   const title = $derived(
     /(?:title=|:)"?(?<name>[^\s"]+)/u.exec(node.language)?.groups?.name,
   )
-  const drawing = $derived(
-    language === 'mermaid' && !node.loading
-      ? diagrams.current?.(node.code)
-      : undefined,
+  const isDiagram = $derived(language === 'mermaid' && !node.loading)
+  const drawn = $derived(
+    isDiagram ? diagrams.current?.(node.code) : undefined,
   )
+  const drawing = $derived(drawn?.svg)
 
   function diffLine(text: string): ListingLine {
     if (text.startsWith('+')) return { kind: 'add', text: text.slice(1) }
@@ -48,11 +49,33 @@
 {#if drawing && !showSource}
   <figure class="drawing">
     <div class="canvas">{@html drawing}</div>
-    <button type="button" onclick={() => (showSource = true)}>
-      {m.markdown_source()}
-    </button>
+    <span class="acts">
+      <button
+        type="button"
+        onclick={() =>
+          viewer.show([{ name: title ?? 'Mermaid', svg: drawing }])
+        }
+      >
+        {m.view_enlarge()}
+      </button>
+      <button type="button" onclick={() => (showSource = true)}>
+        {m.markdown_source()}
+      </button>
+    </span>
   </figure>
 {:else}
+  {#if isDiagram && diagrams.failed}
+    <p class="problem">
+      {m.markdown_unloaded()}
+      <button type="button" onclick={() => diagrams.retry()}>
+        {m.ui_try_again()}
+      </button>
+    </p>
+  {:else if drawn && !drawing}
+    <p class="problem" title={drawn.problem}>
+      {m.markdown_undrawn()}
+    </p>
+  {/if}
   <Listing
     title={title ?? (language || m.markdown_code())}
     {lines}
@@ -84,6 +107,20 @@
       gap: var(--space-2);
       align-items: start;
       padding-inline-start: var(--margin);
+    }
+
+    .acts {
+      display: flex;
+      gap: var(--space-3);
+    }
+
+    .problem {
+      display: flex;
+      gap: var(--space-2);
+      margin-block-end: var(--space-1);
+      padding-inline-start: var(--margin);
+      font-size: var(--text-xs);
+      color: var(--ink-3);
     }
 
     .canvas {

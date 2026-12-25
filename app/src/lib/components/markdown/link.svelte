@@ -3,6 +3,7 @@
 
   import { filePlace, isWebLink } from '#lib/utils/markdown.js'
 
+  import FileButton from './file-button.svelte'
   import LinkCard from './link-card.svelte'
   import { getMarkdownContext } from './markdown.svelte'
   import Nodes from './nodes.svelte'
@@ -38,29 +39,7 @@
 {:else if href.startsWith('#')}
   <a {href}><Nodes nodes={node.children} /></a>
 {:else}
-  <button
-    type="button"
-    class="link"
-    title={place.path}
-    onclick={() => context.openFile?.(place.path, place.line)}
-  >
+  <FileButton {place} look="link">
     <Nodes nodes={node.children} />
-  </button>
+  </FileButton>
 {/if}
-
-<style>
-  @layer components {
-    .link {
-      display: inline;
-      text-align: start;
-      text-decoration: underline;
-      text-decoration-color: var(--edge);
-      text-decoration-thickness: 1px;
-      text-underline-offset: 0.2em;
-
-      &:hover {
-        text-decoration-color: currentcolor;
-      }
-    }
-  }
-</style>

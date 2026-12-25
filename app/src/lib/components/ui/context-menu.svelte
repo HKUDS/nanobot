@@ -8,19 +8,28 @@
 
   interface Props {
     items: readonly MenuEntry[]
+    /**
+     * Within a line of text.
+     */
+    inline?: boolean
     children: Snippet
     class?: string
   }
 
-  let { items, children, class: className = '' }: Props = $props()
+  let {
+    items,
+    inline = false,
+    children,
+    class: className = '',
+  }: Props = $props()
 </script>
 
 <ContextMenu.Root>
   <ContextMenu.Trigger>
     {#snippet child({ props })}
-      <div {...props}>
+      <svelte:element this={inline ? 'span' : 'div'} {...props}>
         {@render children()}
-      </div>
+      </svelte:element>
     {/snippet}
   </ContextMenu.Trigger>
 

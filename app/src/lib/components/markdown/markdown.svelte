@@ -30,7 +30,7 @@
   let {
     text,
     live = false,
-    openFile,
+    files,
     mediaUrl,
     lookAt,
     class: className = '',
@@ -51,7 +51,9 @@
     get lookAt() {
       return lookAt
     },
-    openFile: (path, line) => openFile?.(path, line),
+    get files() {
+      return files
+    },
     mediaUrl: (src) => mediaUrl?.(src) ?? src,
   })
 </script>
@@ -169,7 +171,7 @@
         }
       }
 
-      :is(code, .file) {
+      :is(code, [data-look='code']) {
         font-family: var(--font-mono);
         font-size: 0.875em;
         font-weight: 500;

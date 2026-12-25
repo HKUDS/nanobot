@@ -45,7 +45,7 @@
       <Markdown
         text={answer.text}
         live={answer.live}
-        openFile={room().openFile}
+        files={room().files}
         {mediaUrl}
         lookAt={room().host.lookAt}
       />

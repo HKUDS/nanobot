@@ -2,6 +2,8 @@ import { createContext } from 'svelte'
 import { SvelteMap } from 'svelte/reactivity'
 
 import type { Quote } from '#lib/types/draft.js'
+import type { MarkdownFiles } from '#lib/types/markdown.js'
+import { fileMenu } from '#lib/utils/file-menu.js'
 
 import { Crew } from './crew.svelte.js'
 import type { Draft } from './draft.svelte.js'
@@ -67,6 +69,10 @@ export class Room {
   quotings = $state(0)
   readonly crew: Crew
 
+  get key(): string {
+    return this.topic?.key ?? `websocket:${this.chatId}`
+  }
+
   constructor(
     readonly host: Host,
     readonly chatId: string,
@@ -77,10 +83,9 @@ export class Room {
      */
     readonly outer?: Room,
   ) {
-    const key = this.topic?.key ?? `websocket:${chatId}`
     this.crew =
       outer?.crew ??
-      new Crew(host.crews, key, !host.gateway.isTemporary(chatId))
+      new Crew(host.crews, this.key, !host.gateway.isTemporary(chatId))
   }
 
   get quiet(): boolean {
@@ -187,6 +192,19 @@ export class Room {
 
   readonly openFile = (path: string, line?: number) => {
     this.show({ type: 'file', path, line })
+  }
+
+  /**
+   * What answers can do with the files they speak of.
+   */
+  readonly files: MarkdownFiles = {
+    open: this.openFile,
+    menu: (path) => fileMenu(this, path),
+  }
+
+  mention(path: string) {
+    const { draft } = this
+    draft.text = `${draft.text}${draft.text ? ' ' : ''}\`${path}\` `
   }
 
   /**

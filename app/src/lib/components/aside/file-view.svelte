@@ -1,5 +1,6 @@
 <script lang="ts">
   import AtSign from '@lucide/svelte/icons/at-sign'
+  import Download from '@lucide/svelte/icons/download'
 
   import { fetchFile } from '#lib/api/files.js'
   import { ApiError } from '#lib/api/http.js'
@@ -10,8 +11,11 @@
   import ToggleGroup from '#lib/components/ui/toggle-group.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getRoom } from '#lib/state/room.svelte.js'
+  import { viewer } from '#lib/state/viewer.svelte.js'
   import type { FilePreviewPayload } from '#lib/types/files.js'
   import { fileSize } from '#lib/utils/number.js'
+  import { fileName } from '#lib/utils/path.js'
+  import { saveAs } from '#lib/utils/save.js'
   import { languageOf } from '#lib/utils/tools.js'
 
   interface Props {
@@ -38,12 +42,12 @@
   )
   const isText = $derived(/\.(?:md|markdown|mdx)$/iu.test(path))
   const rendered = $derived(isText && look === 'rendered' && !line)
-  const key = $derived(room().topic?.key ?? `websocket:${room().chatId}`)
 
   $effect(() => {
     void version
     const reading = new AbortController()
-    fetchFile(room().host.gateway.http, key, path, reading.signal).then(
+    const { host, key } = room()
+    fetchFile(host.gateway.http, key, path, reading.signal).then(
       (found) => {
         file = found
         problem = undefined
@@ -54,6 +58,13 @@
     )
     return () => reading.abort()
   })
+
+  /**
+   * Only a file that is here in full can be kept.
+   */
+  const whole = $derived(
+    file?.kind !== 'image' && file?.truncated ? undefined : file,
+  )
 
   function sayProblem(error: unknown): string {
     const gone =
@@ -69,10 +80,12 @@
     }))
   }
 
-  function mention() {
-    const draft = room().host.post.draft(room().chatId)
-    const name = file?.display_path ?? path
-    draft.text = `${draft.text}${draft.text ? ' ' : ''}\`${name}\` `
+  async function save(whole: FilePreviewPayload) {
+    const content =
+      whole.kind === 'image'
+        ? await (await fetch(whole.data_url)).blob()
+        : whole.content
+    saveAs(fileName(whole.path), content)
   }
 
   /**
@@ -96,10 +109,21 @@
     variant="ghost"
     icon
     aria-label={m.file_mention()}
-    onclick={mention}
+    onclick={() => room().mention(file?.display_path ?? path)}
   >
     <AtSign size={14} aria-hidden="true" />
   </Button>
+  {#if whole}
+    <Button
+      size="sm"
+      variant="ghost"
+      icon
+      aria-label={m.ui_download()}
+      onclick={() => save(whole)}
+    >
+      <Download size={14} aria-hidden="true" />
+    </Button>
+  {/if}
 </div>
 {#if isText && !line}
   <div class="look">
@@ -116,12 +140,21 @@
   {#if problem}
     <p class="ui-empty">{problem}</p>
   {:else if file?.kind === 'image'}
-    <img src={file.data_url} alt={file.display_path} class="ui-enter" />
+    {const src = $derived(file.data_url)}
+    {const name = $derived(file.display_path)}
+    <button
+      type="button"
+      class="image ui-enter"
+      aria-label={m.view_open()}
+      onclick={() => viewer.show([{ name, src }])}
+    >
+      <img {src} alt={name} />
+    </button>
   {:else if file}
     {#if file.truncated}<p class="note">{m.file_truncated()}</p>{/if}
     {#if rendered}
       <div class="prose">
-        <Markdown text={file.content} openFile={room().openFile} />
+        <Markdown text={file.content} files={room().files} />
       </div>
     {:else}
       {#key line}
@@ -178,6 +211,10 @@
       padding: 0.25rem;
       font-size: var(--text-sm);
       color: var(--ink-3);
+    }
+
+    .image {
+      cursor: zoom-in;
     }
 
     img {

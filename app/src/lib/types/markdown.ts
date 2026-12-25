@@ -35,6 +35,8 @@ import type {
   VmrContainerNode,
 } from 'stream-markdown-parser'
 
+import type { MenuEntry } from './ui.js'
+
 export type MarkdownNode = ParsedNode
 
 /**
@@ -76,11 +78,16 @@ export type KnownNode =
   | ThematicBreakNode
   | VmrContainerNode
 
+export interface MarkdownFiles {
+  open: (path: string, line?: number) => void
+  menu: (path: string) => MenuEntry[]
+}
+
 /**
  * What an answer can do besides being read.
  */
 export interface MarkdownHost {
-  openFile?: (path: string, line?: number) => void
+  files?: MarkdownFiles
   /**
    * Turns an address in the text into one an image can be loaded from.
    */

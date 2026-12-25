@@ -47,7 +47,7 @@
   {@attach begin}
   {@attach live && end.attach}
 >
-  <Markdown text={step.text} {live} openFile={room().openFile} />
+  <Markdown text={step.text} {live} files={room().files} />
 </div>
 
 <style>

@@ -2,8 +2,8 @@
   import X from '@lucide/svelte/icons/x'
 
   import Button from '#lib/components/ui/button.svelte'
-  import Dialog from '#lib/components/ui/dialog.svelte'
   import { m } from '#lib/paraglide/messages.js'
+  import { viewer } from '#lib/state/viewer.svelte.js'
   import type { Picture } from '#lib/types/agent.js'
 
   interface Props {
@@ -48,22 +48,18 @@
       <span class="words">{m.agent_image_unavailable()}</span>
     </div>
   {:else}
-    <Dialog
-      title={picture.name}
-      description="{picture.width} × {picture.height}"
-      size="lg"
+    <button
+      type="button"
+      class="frame open"
+      aria-label={m.view_open()}
+      onclick={() => viewer.show([picture])}
     >
-      {#snippet trigger(props)}
-        <button {...props} type="button" class="frame open">
-          <img
-            src={picture.src}
-            alt={picture.alt}
-            onerror={() => (brokenSrc = picture.src)}
-          />
-        </button>
-      {/snippet}
-      <img class="large" src={picture.src} alt={picture.alt} />
-    </Dialog>
+      <img
+        src={picture.src}
+        alt={picture.alt}
+        onerror={() => (brokenSrc = picture.src)}
+      />
+    </button>
   {/if}
   {#if onRemove}
     <Button
@@ -127,13 +123,6 @@
         object-fit: cover;
         animation: arrive 320ms linear;
       }
-    }
-
-    .large {
-      display: block;
-      width: 100%;
-      height: auto;
-      border-radius: var(--radius-sm);
     }
 
     .words {

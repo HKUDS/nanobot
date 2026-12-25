@@ -1,10 +1,13 @@
 <script lang="ts">
   import FileText from '@lucide/svelte/icons/file-text'
 
-  import Dialog from '#lib/components/ui/dialog.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getRoom } from '#lib/state/room.svelte.js'
+  import { viewer } from '#lib/state/viewer.svelte.js'
   import type { UIMediaAttachment } from '#lib/types/messages.js'
+  import { attempt } from '#lib/utils/attempt.js'
+  import { documentOpener } from '#lib/utils/desktop.js'
+  import { mediaIn } from '#lib/utils/thread-files.js'
 
   interface Props {
     media: readonly UIMediaAttachment[]
@@ -14,42 +17,79 @@
   let { media, compact = false }: Props = $props()
 
   const room = getRoom()
+  const openDocument = documentOpener()
 
   const AUDIO = /\.(?:mp3|m4a|aac|ogg|opus|wav|flac)$/iu
 
   function urlOf({ url }: UIMediaAttachment): string | undefined {
     return url && room().host.gateway.http.media(url)
   }
+
+  function nameOf({ name }: UIMediaAttachment): string {
+    return name ?? m.media_file()
+  }
+
+  /**
+   * Opens it among all the images of the topic, in the order they came.
+   */
+  function look(item: UIMediaAttachment) {
+    const all = mediaIn(room().thread.turns)
+      .toReversed()
+      .filter(({ kind, url }) => kind === 'image' && url)
+    const images = all.includes(item) ? all : [item]
+    viewer.show(
+      images.map((image) => ({ name: nameOf(image), src: urlOf(image) })),
+      images.indexOf(item),
+    )
+  }
+
+  /**
+   * In a desktop window the file opens in its own program.
+   */
+  function openHere(event: MouseEvent, { document }: UIMediaAttachment) {
+    if (!openDocument || !document) return
+    event.preventDefault()
+    void attempt(async () => {
+      if (!(await openDocument(document))) {
+        throw new Error(m.agent_image_unavailable())
+      }
+    }, m.media_open_failed())
+  }
 </script>
 
 <div class="media" data-compact={compact || undefined}>
   {#each media as item, index (index)}
     {const url = $derived(urlOf(item))}
-    {const name = $derived(item.name ?? m.media_file())}
+    {const name = $derived(nameOf(item))}
     {#if item.kind === 'image' && url}
-      <Dialog title={name} size="lg">
-        {#snippet trigger(props)}
-          <button {...props} type="button" class="picture ui-enter">
-            <img src={url} alt={name} loading="lazy" decoding="async" />
-          </button>
-        {/snippet}
-        <img class="large" src={url} alt={name} />
-      </Dialog>
+      <button
+        type="button"
+        class="picture ui-enter"
+        aria-label={m.view_open()}
+        onclick={() => look(item)}
+      >
+        <img src={url} alt={name} loading="lazy" decoding="async" />
+      </button>
     {:else if item.kind === 'video' && url}
       <!-- svelte-ignore a11y_media_has_caption -->
       <video src={url} controls preload="metadata"></video>
     {:else if url && AUDIO.test(name)}
       <audio src={url} controls preload="metadata"></audio>
-    {:else}
-      <svelte:element
-        this={url ? 'a' : 'span'}
+    {:else if url}
+      <a
         class="file"
         href={url}
-        download={url ? name : undefined}
+        download={name}
+        onclick={(event) => openHere(event, item)}
       >
         <FileText size={14} aria-hidden="true" />
         {name}
-      </svelte:element>
+      </a>
+    {:else}
+      <span class="file">
+        <FileText size={14} aria-hidden="true" />
+        {name}
+      </span>
     {/if}
   {/each}
 </div>
@@ -82,14 +122,6 @@
         height: 4.5rem;
         object-fit: cover;
       }
-    }
-
-    .large {
-      display: block;
-      max-width: 100%;
-      max-height: 74dvh;
-      margin-inline: auto;
-      border-radius: var(--radius-sm);
     }
 
     video {

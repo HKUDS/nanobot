@@ -1,11 +1,20 @@
 import { renderMermaidSVG } from 'beautiful-mermaid'
 import { sanitizeMermaidSvg } from 'stream-markdown-parser'
 
+import { messageOf } from './guard.js'
+
+export interface Drawing {
+  svg?: string
+  /**
+   * Why it could not be drawn. It is then shown as written.
+   */
+  problem?: string
+}
+
 /**
- * Draws a Mermaid diagram in the app's own colours. Gives nothing for one
- * that cannot be drawn, which is then shown as written.
+ * Draws a Mermaid diagram in the app's own colours.
  */
-export function drawDiagram(source: string): string | undefined {
+export function drawDiagram(source: string): Drawing {
   try {
     const svg = renderMermaidSVG(source, {
       bg: 'var(--plane)',
@@ -21,8 +30,8 @@ export function drawDiagram(source: string): string | undefined {
     })
     // It would fetch a font from the web.
     const local = svg.replaceAll(/@import url\([^)]*\);?/gu, '')
-    return sanitizeMermaidSvg(local) ?? undefined
-  } catch {
-    return undefined
+    return { svg: sanitizeMermaidSvg(local) ?? undefined }
+  } catch (error) {
+    return { problem: messageOf(error) }
   }
 }

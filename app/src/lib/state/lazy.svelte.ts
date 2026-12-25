@@ -5,6 +5,7 @@
 export class Lazy<T> {
   #value = $state.raw<T>()
   #asked = false
+  #failed = $state(false)
 
   constructor(private readonly load: () => Promise<T>) {}
 
@@ -16,12 +17,23 @@ export class Lazy<T> {
     return this.#value
   }
 
+  /**
+   * It could not be fetched, and is asked for again with `retry`.
+   */
+  get failed(): boolean {
+    return this.#failed
+  }
+
+  retry() {
+    this.#failed = false
+    void this.#fetch()
+  }
+
   async #fetch() {
     try {
       this.#value = await this.load()
     } catch {
-      // Offline for a moment. What needs it stays plain until next time.
-      this.#asked = false
+      this.#failed = true
     }
   }
 }

@@ -106,7 +106,7 @@
     <div class="summary">
       <p class="asked">{task.task_description}</p>
       {#if task.result}
-        <Markdown text={task.result} openFile={outer().openFile} />
+        <Markdown text={task.result} files={outer().files} />
       {/if}
       {#if task.error}<p class="error">{task.error}</p>{/if}
     </div>
