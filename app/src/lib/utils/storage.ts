@@ -5,9 +5,13 @@ import { isRecord } from './guard.js'
  * or something else entirely, so only values of the expected kind are
  * used.
  */
-export function recall<T extends object>(key: string, fallback: T): T {
+export function recall<T extends object>(
+  key: string,
+  fallback: T,
+  store = localStorage,
+): T {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? 'null')
+    const saved: unknown = JSON.parse(store.getItem(key) ?? 'null')
     if (!isRecord(saved)) return fallback
     const valid = Object.entries(fallback).map(([name, value]) => [
       name,
@@ -19,10 +23,19 @@ export function recall<T extends object>(key: string, fallback: T): T {
   }
 }
 
-export function remember(key: string, value: unknown) {
+/**
+ * A full or private storage only means it is forgotten later. Says whether
+ * there was room for it.
+ */
+export function remember(
+  key: string,
+  value: unknown,
+  store = localStorage,
+): boolean {
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    store.setItem(key, JSON.stringify(value))
+    return true
   } catch {
-    // A full or private storage only means it is forgotten later.
+    return false
   }
 }

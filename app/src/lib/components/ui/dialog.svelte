@@ -35,6 +35,21 @@
     children,
     class: className = '',
   }: Props = $props()
+
+  let body = $state<HTMLElement>()
+
+  /**
+   * Where there is something to write, one begins there, unless that would
+   * raise a keyboard.
+   */
+  function begin(event: Event) {
+    const field = body?.querySelector<HTMLElement>(
+      'input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea',
+    )
+    if (!field || !matchMedia('(pointer: fine)').matches) return
+    event.preventDefault()
+    field.focus()
+  }
 </script>
 
 <Dialog.Root bind:open {onOpenChange}>
@@ -53,7 +68,7 @@
       {/snippet}
     </Dialog.Overlay>
 
-    <Dialog.Content>
+    <Dialog.Content onOpenAutoFocus={begin}>
       {#snippet child({ props })}
         <div
           {...props}
@@ -94,7 +109,7 @@
             </Dialog.Close>
           </div>
 
-          <div class="body">
+          <div class="body" bind:this={body}>
             <div {@attach grow}>{@render children?.()}</div>
           </div>
 

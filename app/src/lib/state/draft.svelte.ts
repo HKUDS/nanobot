@@ -9,11 +9,13 @@ import { joinQuotes, MOST_QUOTED } from '#lib/utils/quotes.js'
 import { recall, remember } from '#lib/utils/storage.js'
 
 const PREFIX = 'nanobot.draft.'
+const QUEUE = 'nanobot.queue.'
 const SAVE_AFTER_MS = 300
 
 /**
  * What is being written for one topic. The words survive a reload; files
- * are too large for that.
+ * are too large for that. What waits to be sent stays with this tab, so
+ * that no other sends it as well.
  */
 export class Draft {
   files = $state.raw<readonly AttachedFile[]>([])
@@ -24,11 +26,12 @@ export class Draft {
   /**
    * Messages that go one by one, each when the turn before it is over.
    */
-  queue = $state.raw<readonly Message[]>([])
+  #queue = $state.raw<readonly Message[]>([])
   /**
    * The queue waits for the user, because the last turn did not end well.
    */
   held = $state(false)
+  #recalled = false
   #text = $state('')
   #timer: ReturnType<typeof setTimeout> | undefined
 
@@ -37,6 +40,38 @@ export class Draft {
     private readonly kept: () => boolean,
   ) {
     this.#text = recall(PREFIX + name, { text: '' }).text
+    this.#queue = recall(
+      QUEUE + name,
+      { queue: [] as readonly Message[] },
+      sessionStorage,
+    ).queue
+    this.#recalled = this.#queue.length > 0
+    this.held = this.#recalled
+  }
+
+  get queue(): readonly Message[] {
+    return this.#queue
+  }
+
+  set queue(next: readonly Message[]) {
+    this.#queue = next
+    this.#recalled = false
+    const key = QUEUE + this.name
+    if (next.length === 0 || !this.kept()) {
+      sessionStorage.removeItem(key)
+    } else if (!remember(key, { queue: next }, sessionStorage)) {
+      const light = next.filter(({ files }) => files.length === 0)
+      remember(key, { queue: light }, sessionStorage)
+    }
+  }
+
+  /**
+   * The turn that was going on before a reload still is, so what waits for
+   * its end can go on waiting for it.
+   */
+  wake() {
+    if (this.#recalled) this.held = false
+    this.#recalled = false
   }
 
   get text(): string {

@@ -99,10 +99,12 @@
 
   const transcription = $derived(host().settings?.transcription)
   const recorder = $derived(
-    new Recorder(
-      (url, ms) => host().gateway.transcribe(url, ms),
-      () => transcription?.provider === 'xiaomi_mimo',
-    ),
+    new Recorder({
+      write: (url, ms) => host().gateway.transcribe(url, ms),
+      wav: () => transcription?.provider === 'xiaomi_mimo',
+      longestMs: () => (transcription?.max_duration_sec ?? 120) * 1000,
+      onLimit: () => void writeDown(),
+    }),
   )
   const listens = $derived(
     transcription?.enabled === true && transcription.provider_configured,
@@ -279,6 +281,9 @@
   const problems = {
     blocked: m.voice_blocked,
     missing: m.voice_missing,
+    insecure: m.voice_insecure,
+    unsupported: m.voice_unsupported,
+    short: m.voice_short,
     failed: m.voice_failed,
   }
 
@@ -297,6 +302,24 @@
       recorder.cancel()
       complain(error)
     }
+  }
+
+  /**
+   * Held for longer, it records until it is let go.
+   */
+  const HELD_MS = 350
+
+  function press({ button, timeStamp }: PointerEvent) {
+    if (button !== 0) return
+    void listen()
+    addEventListener(
+      'pointerup',
+      (up) => {
+        const held = up.timeStamp - timeStamp > HELD_MS
+        if (held && recorder.state === 'recording') void writeDown()
+      },
+      { once: true },
+    )
   }
 
   async function writeDown() {
@@ -406,7 +429,11 @@
                 variant="ghost"
                 icon
                 aria-label={m.voice_start()}
-                onclick={listen}
+                onpointerdown={press}
+                onclick={({ detail }: MouseEvent) => {
+                  // A pointer has begun it already.
+                  if (detail === 0) void listen()
+                }}
               >
                 <Mic size={16} aria-hidden="true" />
               </Button>

@@ -1,6 +1,6 @@
+import { readAsDataUrl } from '#lib/utils/files.js'
 import { wavOf } from '#lib/utils/wav.js'
 
-const LONGEST_MS = 120_000
 const SHORTEST_MS = 500
 const BARS = 48
 const TICK_MS = 60
@@ -12,7 +12,22 @@ const FORMATS = [
   'audio/ogg;codecs=opus',
 ]
 
-export type RecorderProblem = 'blocked' | 'missing' | 'failed'
+export type RecorderProblem =
+  | 'blocked'
+  | 'missing'
+  | 'insecure'
+  | 'unsupported'
+  | 'short'
+  | 'failed'
+
+/**
+ * Something the user can do about it, without a word from the browser.
+ */
+class RecorderError extends Error {
+  constructor(readonly problem: RecorderProblem) {
+    super('')
+  }
+}
 
 const PROBLEMS: Record<string, RecorderProblem> = {
   NotAllowedError: 'blocked',
@@ -22,21 +37,9 @@ const PROBLEMS: Record<string, RecorderProblem> = {
 }
 
 export function problemOf(error: unknown): RecorderProblem {
+  if (error instanceof RecorderError) return error.problem
   const name = error instanceof Error ? error.name : ''
   return PROBLEMS[name] ?? 'failed'
-}
-
-function readAsDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      resolve(reader.result as string)
-    }
-    reader.onerror = () => {
-      reject(reader.error ?? new Error('unreadable'))
-    }
-    reader.readAsDataURL(blob)
-  })
 }
 
 function loudness(
@@ -52,6 +55,27 @@ function loudness(
 }
 
 /**
+ * Browsers keep the microphone from pages that came over plain HTTP, except
+ * from this computer.
+ */
+function checkMicrophone() {
+  if (!isSecureContext) throw new RecorderError('insecure')
+  if (!('mediaDevices' in navigator) || !('MediaRecorder' in globalThis)) {
+    throw new RecorderError('unsupported')
+  }
+}
+
+interface Options {
+  write: (url: string, ms: number) => Promise<string>
+  wav: () => boolean
+  longestMs: () => number
+  /**
+   * It has gone on for as long as it may.
+   */
+  onLimit: () => void
+}
+
+/**
  * Listens, shows how loud it is, and hands the recording to whoever writes
  * it down.
  */
@@ -64,12 +88,10 @@ export class Recorder {
   #context: AudioContext | undefined
   #timer: ReturnType<typeof setInterval> | undefined
 
-  constructor(
-    private readonly write: (url: string, ms: number) => Promise<string>,
-    private readonly wav: () => boolean,
-  ) {}
+  constructor(private readonly options: Options) {}
 
   async start() {
+    checkMicrophone()
     this.#stream = await navigator.mediaDevices.getUserMedia({
       audio: true,
     })
@@ -93,25 +115,27 @@ export class Recorder {
     this.#timer = setInterval(() => {
       const level = loudness(analyser, samples)
       this.levels = [...this.levels.slice(1), level]
-      if (Date.now() - this.startedAt > LONGEST_MS) this.#media?.stop()
+      if (Date.now() - this.startedAt >= this.options.longestMs()) {
+        clearInterval(this.#timer)
+        this.options.onLimit()
+      }
     }, TICK_MS)
   }
 
   /**
-   * Ends the recording and gives back what was said, or nothing if it was
-   * too short to hold anything.
+   * Ends the recording and gives back what was said.
    */
   async finish(): Promise<string> {
-    const ms = Date.now() - this.startedAt
-    const blob = await this.#stop()
-    if (!blob || ms < SHORTEST_MS) {
-      this.state = 'idle'
-      return ''
-    }
+    const ms = Math.min(
+      Date.now() - this.startedAt,
+      this.options.longestMs(),
+    )
     this.state = 'writing'
     try {
-      const audio = this.wav() ? await wavOf(blob) : blob
-      return await this.write(await readAsDataUrl(audio), ms)
+      const blob = await this.#stop()
+      if (!blob || ms < SHORTEST_MS) throw new RecorderError('short')
+      const audio = this.options.wav() ? await wavOf(blob) : blob
+      return await this.options.write(await readAsDataUrl(audio), ms)
     } finally {
       this.state = 'idle'
     }

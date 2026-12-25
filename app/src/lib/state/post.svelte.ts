@@ -68,7 +68,8 @@ export class Post {
 
   constructor(private readonly host: Host) {
     host.gateway.running.on((chatId) => {
-      if (!host.run(chatId).active) this.#next(chatId)
+      if (host.run(chatId).active) this.#drafts.get(chatId)?.wake()
+      else this.#next(chatId)
     })
   }
 
@@ -79,6 +80,7 @@ export class Post {
       () => new Draft(name, () => !this.host.gateway.isTemporary(name)),
     )
     this.#drafts.set(name, draft)
+    if (this.host.run(name).active) draft.wake()
     return draft
   }
 
