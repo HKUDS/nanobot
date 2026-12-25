@@ -226,6 +226,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const pendingMenuRename = useRef<string | null>(null);
+  const pendingPromptNavigator = useRef(false);
   const globalMenuButton = useRef<HTMLButtonElement>(null);
   if (editingKey && (!inChat || editingKey !== renameKey)) setEditingKey(null);
   const editing = editingKey !== null && editingKey === renameKey;
@@ -768,6 +769,11 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                 </DropdownMenuTrigger>
               </HoverHint>
               <GlobalMenuContent mobile={mobile} onCloseAutoFocus={event => {
+                // Open from the menu's close lifecycle so the navigator captures More, not a departing item.
+                if (pendingPromptNavigator.current) {
+                  pendingPromptNavigator.current = false;
+                  window.dispatchEvent(new CustomEvent("nanobot:open-prompt-navigator"));
+                }
                 if (pendingMenuRename.current) {
                   event.preventDefault();
                   setEditingKey(pendingMenuRename.current);
@@ -776,7 +782,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
               }}>
                 {mobile && inChat && <>
                   {newChat.item}
-                  {threadActions.promptNavigator && menuAction(PromptNavigationIcon, t("thread.promptNavigator.open"), openThreadAction("nanobot:open-prompt-navigator"))}
+                  {threadActions.promptNavigator && menuAction(PromptNavigationIcon, t("thread.promptNavigator.open"), () => { pendingPromptNavigator.current = true; })}
                   {threadActions.sessionInfo && menuAction(CalendarClock, t("thread.header.sessionInfo"), openThreadAction("nanobot:open-session-info"))}
                   {renameKey && menuAction(Pencil, t("chat.rename"), () => { pendingMenuRename.current = renameKey; })}
                   {closeTemporary && menuAction(X, closeLabel, closeTemporary)}

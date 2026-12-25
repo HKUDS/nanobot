@@ -350,6 +350,7 @@ test.describe("mobile overflow menu", () => {
             events: [
               { event: "user_message", chat_id: "mobile-menu", projection_id: "p1", turn_id: "t1", starts_turn: true, text: "First prompt", created_at: 1_700_000_000 },
               { event: "message", chat_id: "mobile-menu", projection_id: "a1", turn_id: "t1", text: "First reply", created_at: 1_700_000_005 },
+              { event: "user_message", chat_id: "mobile-menu", projection_id: "p2", turn_id: "t2", starts_turn: true, text: "Second prompt", created_at: 1_700_000_010 },
             ],
           } });
           return route.fulfill({ status: 404, json: {} });
@@ -384,8 +385,32 @@ test.describe("mobile overflow menu", () => {
           await page.keyboard.press("Escape");
           await expect(dialog).toBeHidden();
         };
-        await page.getByRole("menuitem", { name: "Message navigation" }).click();
+        const navigate = page.getByRole("menuitem", { name: "Message navigation" });
+        await navigate.tap();
         await dismissDialog("My messages");
+        await expect.soft(more).toBeFocused();
+
+        await more.tap();
+        await page.keyboard.press("End");
+        await navigate.tap();
+        await expect(page.getByRole("combobox", { name: "Search messages" })).toBeFocused();
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("dialog", { name: "My messages" })).toBeHidden();
+        const destination = page.locator('[data-user-prompt-id="p2"]');
+        const bubble = destination.locator("[data-user-text-bubble]");
+        await expect(bubble).toBeFocused();
+        await expect(bubble).toHaveCSS("outline-style", "solid");
+        await page.keyboard.press("Tab");
+        await expect(destination.locator("[data-message-block-copy-action]")).toBeFocused();
+        await expect(bubble).not.toHaveAttribute("tabindex");
+
+        await more.tap();
+        await navigate.tap();
+        await page.getByRole("option", { name: "Jump to message: First prompt" }).tap();
+        const first = page.locator('[data-user-prompt-id="p1"] [data-user-text-bubble]');
+        await expect(first).toBeFocused();
+        await expect(first).toHaveCSS("outline-style", "none");
 
         await more.click();
         await page.getByRole("menuitem", { name: "Automations for this chat" }).click();

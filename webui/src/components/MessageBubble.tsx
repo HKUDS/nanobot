@@ -477,7 +477,7 @@ function UserTextBubble({
   const state = collapsed ? "closed" : "open";
   return (
     <div data-user-text-bubble data-user-message-collapsible={collapsible || undefined}
-      data-user-message-collapsed={collapsed || undefined} className="relative max-w-full min-w-0">
+      data-user-message-collapsed={collapsed || undefined} className="relative max-w-full min-w-0 rounded-floating">
       {controls}
       <div ref={bubbleRef} id={collapsible ? contentId : undefined} data-user-message-body data-theme-surface
         data-editing={editing || undefined} data-temporary-message={temporary || undefined}

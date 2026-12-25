@@ -307,7 +307,7 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
     promptNavigatorAction: session && historyKey ? (
       <PromptNavigator hideTrigger={!showPromptNavigatorTrigger} shortcutEnabled={composerActive}
         messages={displayMessages} chatId={session.chatId} getToken={getToken} prompts={promptNavigation.prompts}
-        messageCache={thread.messageCache} historyKey={historyKey}
+        messageCache={thread.messageCache} historyKey={historyKey} conversationElement={conversationElement}
         onJumpToPrompt={jumpToPrompt} onJumpToMessage={promptNavigation.openSearch} />
     ) : undefined,
     actions: props.headerActions, temporaryChatEnabled,

@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { type PromptAnchor, userPromptAnchors } from "@/components/thread/promptNavigation";
+import { findPromptElement, type PromptAnchor, userPromptAnchors } from "@/components/thread/promptNavigation";
 import { fmtDateTime } from "@/lib/format-time";
 import { loadedMessageMatches } from "@/lib/loaded-message-search";
 import type { SearchMessageTarget } from "@/lib/api";
@@ -22,6 +22,7 @@ interface PromptNavigatorProps {
   messageCache?: ThreadMessageCache;
   historyKey?: string;
   prompts?: PromptAnchor[];
+  conversationElement?: HTMLElement | null;
   onJumpToPrompt: (promptId: string) => void;
   chatId?: string;
   getToken?: () => string;
@@ -37,7 +38,7 @@ const ROW_HEIGHT = 64;
 const EMPTY_PROMPTS: PromptAnchor[] = [];
 
 export const PromptNavigator = memo(function PromptNavigator({
-  messages, prompts: suppliedPrompts, onJumpToPrompt, chatId, getToken, onJumpToMessage,
+  messages, prompts: suppliedPrompts, conversationElement, onJumpToPrompt, chatId, getToken, onJumpToMessage,
   shortcutEnabled = true, hideTrigger = false, messageCache, historyKey,
 }: PromptNavigatorProps) {
   const { i18n, t } = useTranslation();
@@ -55,6 +56,7 @@ export const PromptNavigator = memo(function PromptNavigator({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const destinationRef = useRef<string | null>(null);
   const available = !!suppliedPrompts?.length || messages.length > 0;
 
   useEffect(() => {
@@ -135,7 +137,10 @@ export const PromptNavigator = memo(function PromptNavigator({
   const jump = (row: NavigationRow) => {
     setOpen(false);
     if (row.target && onJumpToMessage) onJumpToMessage(row.target);
-    else onJumpToPrompt(row.id);
+    else {
+      destinationRef.current = row.id;
+      onJumpToPrompt(row.id);
+    }
   };
 
   const renderRow = (prompt: NavigationRow, offset: number) => {
@@ -196,8 +201,17 @@ export const PromptNavigator = memo(function PromptNavigator({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            const target = openerRef.current?.isConnected ? openerRef.current : triggerRef.current;
-            target?.focus({ preventScroll: true });
+            const id = destinationRef.current;
+            destinationRef.current = null;
+            const row = id && conversationElement ? findPromptElement(conversationElement, id) : null;
+            const destination = row?.querySelector<HTMLElement>("[data-user-text-bubble]") ?? row;
+            // Make only the chosen message focusable, and only until the user moves on.
+            if (destination) {
+              destination.tabIndex = -1;
+              destination.addEventListener("blur", () => destination.removeAttribute("tabindex"), { once: true });
+            }
+            const opener = openerRef.current?.isConnected ? openerRef.current : triggerRef.current;
+            (destination ?? opener)?.focus({ preventScroll: true });
           }}
           className="session-search-dialog flex max-h-[min(36rem,calc(100dvh-min(11vh,5.5rem)-2rem))] w-[calc(100vw-2rem)] max-w-[40rem] flex-col gap-0 overflow-hidden border border-border/55 p-0 shadow-[0_24px_70px_-12px_rgba(15,23,42,0.22)] dark:border-white/[0.09] dark:shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)]"
         >
