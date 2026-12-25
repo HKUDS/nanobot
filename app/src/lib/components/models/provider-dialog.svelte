@@ -13,9 +13,10 @@
   import type { ProviderConnectionTestPayload } from '#lib/types/models.js'
   import type { ProviderEndpoint } from '#lib/types/settings.js'
   import { attempt } from '#lib/utils/attempt.js'
-  import { apiOptions } from '#lib/utils/request-api.js'
 
+  import ApiChoice from './api-choice.svelte'
   import ProviderMark from './provider-mark.svelte'
+  import ProviderOptions from './provider-options.svelte'
 
   interface Props {
     form: ProviderForm | undefined
@@ -158,18 +159,10 @@
         placeholder={row?.default_api_base ?? 'https://'}
       />
     {/if}
-    {#if (!row || row.provider_api_configurable) && (apis?.length ?? 0) > 1}
-      <Field label={m.model_api()}>
-        <Select
-          value={form.api || 'auto'}
-          options={apiOptions(apis, Boolean(row))}
-          aria-label={m.model_api()}
-          onValueChange={(value) => {
-            form.api = value === 'auto' ? '' : value
-          }}
-        />
-      </Field>
+    {#if !row || row.provider_api_configurable}
+      <ApiChoice bind:value={form.api} {apis} own={!row || row.is_custom} />
     {/if}
+    <ProviderOptions {form} />
     {#if extras.length > 0}
       <Collapsible label={m.model_details()}>
         {#if extras.includes('region')}

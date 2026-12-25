@@ -11,22 +11,6 @@ const FRESH: Partial<ModelPreset> = {
 }
 
 /**
- * How requests are made, in the shape the gateway keeps.
- */
-export function apiOf(
-  choice: string,
-  before: ModelAPIConfig | null | undefined,
-): ModelAPIConfig | null {
-  if (choice === choiceOf(before)) return before ?? null
-  const api = choice as ModelAPIConfig['supported_apis'][number]
-  return choice ? { supported_apis: [api], preferred_api: api } : null
-}
-
-export function choiceOf(api: ModelAPIConfig | null | undefined): string {
-  return api?.preferred_api ?? api?.supported_apis.at(0) ?? ''
-}
-
-/**
  * A model being set up or changed.
  */
 export class ModelForm {
@@ -39,7 +23,7 @@ export class ModelForm {
   images = $state(true)
   effort = $state('')
   fast = $state('')
-  api = $state('')
+  api = $state.raw<ModelAPIConfig | null>(null)
   headers = $state('')
   query = $state('')
   body = $state('')
@@ -48,7 +32,6 @@ export class ModelForm {
    */
   efforts = $state.raw<readonly string[]>([])
 
-  readonly #before: Partial<ModelPreset>
   #named: boolean
 
   constructor(
@@ -56,7 +39,6 @@ export class ModelForm {
     private readonly known?: string,
   ) {
     const from = { ...FRESH, ...before }
-    this.#before = from
     this.#named = known !== undefined
     this.provider = from.provider ?? ''
     this.model = from.model ?? ''
@@ -99,7 +81,7 @@ export class ModelForm {
   switchTo(provider: string) {
     if (provider === this.provider) return
     this.provider = provider
-    this.api = ''
+    this.api = null
     this.efforts = []
     this.write('')
   }
@@ -134,7 +116,7 @@ export class ModelForm {
         codex_fast_mode:
           this.fast === 'ultrafast' ? 'ultrafast' : this.fast === 'true',
       }),
-      api: apiOf(this.api, this.#before.api),
+      api: this.api,
       extra_headers: fromJsonText(this.headers),
       extra_query: fromJsonText(this.query),
       extra_body: fromJsonText(this.body),
@@ -153,7 +135,7 @@ export class ModelForm {
   #fillRequest(from: Partial<ModelPreset>) {
     this.effort = from.reasoning_effort ?? ''
     this.fast = String(from.codex_fast_mode ?? '')
-    this.api = choiceOf(from.api)
+    this.api = from.api ?? null
     this.headers = toJsonText(from.extra_headers)
     this.query = toJsonText(from.extra_query)
     this.body = toJsonText(from.extra_body)

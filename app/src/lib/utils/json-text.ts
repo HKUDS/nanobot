@@ -14,10 +14,19 @@ export function toJsonText(value: object | null | undefined): string {
  * Makes sure what was typed is an object, and returns it in one line.
  */
 export function fromJsonText(text: string): string {
-  if (!text.trim()) return '{}'
-  const value = parse(text)
-  if (!isRecord(value)) throw new Error(m.field_invalid())
+  const value = readJson(text)
+  if (!value) throw new Error(m.field_invalid())
   return JSON.stringify(value)
+}
+
+/**
+ * What was typed, unless it is no object.
+ */
+export function readJson(
+  text: string,
+): Record<string, unknown> | undefined {
+  const value = text.trim() ? parse(text) : {}
+  return isRecord(value) ? value : undefined
 }
 
 function parse(text: string): unknown {

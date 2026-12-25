@@ -11,8 +11,8 @@
   import type { ModelForm } from '#lib/state/model-form.svelte.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { effortName } from '#lib/utils/model.js'
-  import { apiOptions } from '#lib/utils/request-api.js'
 
+  import ApiChoice from './api-choice.svelte'
   import ModelFinder from './model-finder.svelte'
 
   interface Props {
@@ -134,18 +134,7 @@
           />
         </Field>
       {/if}
-      {#if (provider?.request_apis?.length ?? 0) > 1}
-        <Field label={m.model_api()}>
-          <Select
-            value={form.api || 'auto'}
-            options={apiOptions(provider?.request_apis, true)}
-            aria-label={m.model_api()}
-            onValueChange={(value) => {
-              form.api = value === 'auto' ? '' : value
-            }}
-          />
-        </Field>
-      {/if}
+      <ApiChoice bind:value={form.api} apis={provider?.request_apis} />
       <PlainField
         label={m.model_headers()}
         bind:value={form.headers}

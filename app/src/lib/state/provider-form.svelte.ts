@@ -1,7 +1,6 @@
+import type { ModelAPIConfig } from '#lib/types/models.js'
 import type { ProviderEndpoint, ProviderRow } from '#lib/types/settings.js'
 import { fromJsonText, toJsonText } from '#lib/utils/json-text.js'
-
-import { apiOf, choiceOf } from './model-form.svelte.js'
 
 function usualAddress(row: ProviderRow): string {
   const asked = row.endpoint_presets?.require_selection && !row.configured
@@ -16,7 +15,7 @@ export class ProviderForm {
   name = $state('')
   key = $state('')
   address = $state('')
-  api = $state('')
+  api = $state.raw<ModelAPIConfig | null>(null)
   proxy = $state(false)
   headers = $state('')
   query = $state('')
@@ -31,10 +30,13 @@ export class ProviderForm {
     if (row) {
       this.name = row.label
       this.address = row.api_base ?? usualAddress(row)
-      this.api = choiceOf(row.api)
+      this.api = row.api ?? null
       this.#fill(row)
     } else {
-      this.api = 'chat_completions'
+      this.api = {
+        supported_apis: ['chat_completions'],
+        preferred_api: 'chat_completions',
+      }
     }
     this.#before = row ? this.#values : {}
   }
@@ -88,7 +90,7 @@ export class ProviderForm {
     return {
       ...(this.row?.is_custom && { displayName: this.name.trim() }),
       apiBase: this.address.trim(),
-      api: apiOf(this.api, this.row?.api),
+      api: this.api,
       use_proxy: this.proxy,
       extraHeaders: fromJsonText(this.headers),
       extraQuery: fromJsonText(this.query),

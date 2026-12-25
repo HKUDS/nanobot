@@ -1,6 +1,7 @@
 <script lang="ts">
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
+  import { fromJsonText, toJsonText } from '#lib/utils/json-text.js'
 
   import ChoiceField from './choice-field.svelte'
   import NumberField from './number-field.svelte'
@@ -97,5 +98,21 @@
       path="tools.image_generation.save_dir"
       label={m.abilities_folder()}
     />
+    {#if images.request_overrides_supported}
+      <TextField
+        label={m.model_headers()}
+        value={toJsonText(images.extra_headers)}
+        placeholder={'{"X-Header": "value"}'}
+        lines
+        onSave={(text) => save({ extraHeaders: fromJsonText(text) })}
+      />
+      <TextField
+        label={m.model_body()}
+        value={toJsonText(images.extra_body)}
+        placeholder={'{"quality": "high"}'}
+        lines
+        onSave={(text) => save({ extraBody: fromJsonText(text) })}
+      />
+    {/if}
   {/if}
 {/if}
