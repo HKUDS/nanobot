@@ -139,8 +139,8 @@ function FoldedAgentActivity({
     [fileEditsByMessage],
   );
   const subagents = useSubagentTasks();
-  const knownSubagentTaskIds = useMemo(
-    () => (subagents?.tasks.length ? new Set(subagents.tasks.map((task) => task.task_id)) : undefined),
+  const subagentTasks = useMemo(
+    () => (subagents?.tasks.length ? new Map(subagents.tasks.map((task) => [task.task_id, task])) : undefined),
     [subagents?.tasks],
   );
   const cliAppsByName = useMemo(
@@ -154,9 +154,9 @@ function FoldedAgentActivity({
       isTurnStreaming,
       outcome,
       cliAppsByName,
-      knownSubagentTaskIds,
+      subagentTasks,
     ),
-    [activityMessages, fileEditsByMessage, isTurnStreaming, outcome, cliAppsByName, knownSubagentTaskIds],
+    [activityMessages, fileEditsByMessage, isTurnStreaming, outcome, cliAppsByName, subagentTasks],
   );
   const mcpRunCount = useMemo(
     () => trajectoryGraph.rows.filter((row) => row.payload.type === "catalog-mcp").length,
