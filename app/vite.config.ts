@@ -1,5 +1,10 @@
 import { paraglideVitePlugin } from '@inlang/paraglide-js'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { gzipSync } from 'node:zlib'
+
 import adapter from '@sveltejs/adapter-static'
+import type { Adapter } from '@sveltejs/kit'
 import { sveltekit } from '@sveltejs/kit/vite'
 import { defineConfig } from 'vite'
 
@@ -18,6 +23,43 @@ function basePath(path = ''): '' | `/${string}` {
   return name ? `/${name}` : ''
 }
 
+const COMPRESSED = /\.(?:css|html|js|json|svg)$/u
+/**
+ * Smaller ones do not get to the browser any sooner.
+ */
+const WORTH_BYTES = 4096
+
+/**
+ * Puts a smaller copy next to each file, for the gateway to send. The
+ * adapter can do so itself, but many at once, which crashes the Bun that
+ * packages are built with.
+ */
+function withCopies(base: Adapter): Adapter {
+  return {
+    ...base,
+    adapt: async (builder) => {
+      await base.adapt(builder)
+      const names = readdirSync(outDir, {
+        encoding: 'utf8',
+        recursive: true,
+      })
+      for (const name of names.filter((each) => COMPRESSED.test(each))) {
+        const file = path.join(outDir, name)
+        const bytes = readFileSync(file)
+        if (bytes.length >= WORTH_BYTES) {
+          writeFileSync(`${file}.gz`, gzipSync(bytes, { level: 9 }))
+        }
+      }
+    },
+  }
+}
+
+const site = adapter({
+  pages: outDir,
+  assets: outDir,
+  fallback: 'index.html',
+})
+
 export default defineConfig({
   plugins: [
     paraglideVitePlugin({
@@ -31,12 +73,7 @@ export default defineConfig({
             ? undefined
             : true,
       },
-      adapter: adapter({
-        pages: outDir,
-        assets: outDir,
-        fallback: 'index.html',
-        precompress: !isGallery,
-      }),
+      adapter: isGallery ? site : withCopies(site),
       paths: { base: basePath(galleryBase) },
       ...(isGallery && { serviceWorker: { register: false } }),
     }),
