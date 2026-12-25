@@ -305,6 +305,7 @@ class WebUICommandRouter:
         cli_apps: list[dict[str, Any]],
         mcp_presets: list[dict[str, Any]],
         session_mentions: list[SessionMention],
+        quoted_context: str | None = None,
     ) -> None:
         body: dict[str, Any] = {
             "event": "user_message",
@@ -325,6 +326,8 @@ class WebUICommandRouter:
             body["mcp_presets"] = mcp_presets
         if session_mentions:
             body["session_mentions"] = session_mentions
+        if quoted_context:
+            body["quoted_context"] = quoted_context
         live_turn = latest_live_websocket_turn(chat_id)
         if live_turn is not None and live_turn[1] is not None:
             body["started_at"], body["active_turn_id"] = live_turn
@@ -923,6 +926,7 @@ class WebUICommandRouter:
             )
             if session_mentions:
                 metadata["session_mentions"] = session_mentions
+        quoted_context = normalize_webui_quote(envelope.get("quoted_context")) if trusted_webui else None
         metadata[WORKSPACE_SCOPE_METADATA_KEY] = scope.metadata()
         try:
             local = [
@@ -1006,6 +1010,7 @@ class WebUICommandRouter:
                     cli_apps=cli_apps or None,
                     mcp_presets=mcp_presets or None,
                     session_mentions=session_mentions or None,
+                    quoted_context=quoted_context,
                 )
             if trusted_webui:
                 if temporary_policy is None and not system_command and not is_user_shell:
@@ -1059,6 +1064,7 @@ class WebUICommandRouter:
                 cli_apps=cli_apps,
                 mcp_presets=mcp_presets,
                 session_mentions=session_mentions,
+                quoted_context=quoted_context,
             )
         if is_webui and turn_id:
             started_at, active_turn_id = latest_live_websocket_turn(chat_id) or (None, None)

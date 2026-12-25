@@ -23,7 +23,7 @@ from nanobot.channels.markdown_images import (
     project_markdown_images,
 )
 from nanobot.command.builtin import USER_SHELL_COMMAND
-from nanobot.runtime_context import public_history_message
+from nanobot.runtime_context import normalize_webui_quote, public_history_message
 from nanobot.session.automation_turns import is_automation_kind
 from nanobot.session.display_history import (
     HISTORY_GENERATION_METADATA_KEY,
@@ -291,6 +291,7 @@ class WebUITranscriptRecorder:
         media_paths: list[str] | None = None, cli_apps: list[dict[str, Any]] | None = None,
         mcp_presets: list[dict[str, Any]] | None = None,
         session_mentions: Sequence[Mapping[str, Any]] | None = None,
+        quoted_context: str | None = None,
     ) -> bool:
         envelope = session_message_envelope(metadata)
         if envelope is not None and envelope["target_session_key"] != webui_session_key(chat_id):
@@ -303,6 +304,7 @@ class WebUITranscriptRecorder:
             cli_apps=cli_apps,
             mcp_presets=mcp_presets,
             session_mentions=session_mentions,
+            quoted_context=quoted_context,
         )
         if event is None:
             return False
@@ -463,6 +465,7 @@ def build_user_transcript_event(
     cli_apps: list[Any] | None = None,
     mcp_presets: list[Any] | None = None,
     session_mentions: Sequence[Any] | None = None,
+    quoted_context: str | None = None,
 ) -> dict[str, Any] | None:
     paths = [str(path) for path in (media_paths or []) if path]
     if not text and not paths:
@@ -484,6 +487,8 @@ def build_user_transcript_event(
     mentions = normalize_session_mentions_metadata(session_mentions)
     if mentions:
         event["session_mentions"] = mentions
+    if quoted_context:
+        event["quoted_context"] = quoted_context
     return event
 
 
@@ -1056,6 +1061,8 @@ def _client_projection_event(
         mentions = normalize_session_mentions_metadata(record.get("session_mentions"))
         if mentions:
             projected["session_mentions"] = mentions
+        if quote := normalize_webui_quote(record.get("quoted_context")):
+            projected["quoted_context"] = quote
         session_message = normalize_session_message_ui_metadata(record.get("session_message"))
         if session_message:
             projected["provenance"] = {"session_message": session_message}
