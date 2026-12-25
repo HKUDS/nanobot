@@ -663,6 +663,7 @@
   "pairing_expires": "{left} 後過期",
   "pairing_sending": "正在傳送配對碼",
   "pairing_unsent": "配對碼傳送失敗。請檢查機器人的傳訊權限，再請對方重傳一則訊息。",
+  "pane_below": "在下方開啟",
   "pane_close": "關閉此窗格",
   "pane_columns": "並排",
   "pane_drop": "並排開啟",

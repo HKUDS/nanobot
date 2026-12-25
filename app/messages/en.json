@@ -672,6 +672,7 @@
   "pairing_expires": "Ends in {left}",
   "pairing_sending": "Sending the code to them",
   "pairing_unsent": "The code did not reach them. Check that the bot may send messages, then have them write again.",
+  "pane_below": "Open below",
   "pane_close": "Close this pane",
   "pane_columns": "Columns",
   "pane_drop": "Open beside",

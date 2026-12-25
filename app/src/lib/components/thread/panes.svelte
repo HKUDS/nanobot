@@ -44,7 +44,11 @@
   const full = $derived(panes.length >= MAX_PANES)
 
   let area = $state<HTMLElement>()
-  let hovering = $state(false)
+  /**
+   * Whether what is carried over the page goes beside or below it. Unset
+   * while it is not over it.
+   */
+  let side = $state<'beside' | 'below'>()
   /**
    * While a border is being moved, before it is stored.
    */
@@ -52,6 +56,16 @@
 
   const plan = $derived(
     arrange(set.layout, panes.length, moved ?? set.ratios),
+  )
+  /**
+   * With two there is a side to choose. More keep to how they stand.
+   */
+  const nextLayout = $derived.by(() => {
+    if (panes.length > 1) return set.layout
+    return side === 'below' ? 'rows' : 'columns'
+  })
+  const nextBox = $derived(
+    arrange(nextLayout, panes.length + 1, []).boxes.at(-1),
   )
   const welcome = $derived(
     desk.dragged !== undefined && !panes.includes(desk.dragged) && !full,
@@ -63,9 +77,9 @@
     )
   }
 
-  function add(id: string) {
+  function add(id: string, layout = set.layout) {
     if (panes.includes(id) || full) return
-    void save({ others: [...set.others, id] })
+    void save({ layout, others: [...set.others, id] })
   }
 
   const menu = $derived.by((): MenuEntry[] => {
@@ -73,26 +87,38 @@
       .filter((topic) => !panes.includes(topic.chatId))
       .slice(0, MOST_BESIDE)
     return [
-      ...(full || !topics.byChat.has(chatId)
-        ? []
-        : besideMenu(chatId, near, add)),
       ...(panes.length > 1
         ? layoutMenu(set.layout, (layout) => {
             void save({ layout })
           })
         : []),
+      ...(full || !topics.byChat.has(chatId)
+        ? []
+        : besideMenu(chatId, near, add)),
     ]
   })
 
   onMount(() => {
-    desk.openBeside = add
+    desk.openBeside = (id) => {
+      add(id)
+    }
     return () => (desk.openBeside = undefined)
   })
 
+  /**
+   * The lower third of the page is below, all the rest beside.
+   */
+  function handleDragOver(event: DragEvent) {
+    event.preventDefault()
+    if (!area) return
+    const { bottom, height } = area.getBoundingClientRect()
+    side = bottom - event.clientY < height / 3 ? 'below' : 'beside'
+  }
+
   function handleDrop(event: DragEvent) {
     event.preventDefault()
-    hovering = false
-    if (desk.dragged) add(desk.dragged)
+    if (desk.dragged) add(desk.dragged, nextLayout)
+    side = undefined
     desk.dragged = undefined
   }
 
@@ -213,19 +239,23 @@
     ></div>
   {/each}
   {#if welcome}
+    <!-- All of the page takes it, and shows the place it would get. -->
     <div
       class="welcome"
       transition:soft={{ by: 0 }}
       role="presentation"
-      data-over={hovering || undefined}
-      ondragover={(event) => {
-        event.preventDefault()
-        hovering = true
-      }}
-      ondragleave={() => (hovering = false)}
+      data-over={side && ''}
+      ondragover={handleDragOver}
+      ondragleave={() => (side = undefined)}
       ondrop={handleDrop}
     >
-      {m.pane_drop()}
+      {#if nextBox}
+        <div class="place" style={boxStyle(nextBox)}>
+          <p>
+            {nextLayout === 'rows' ? m.pane_below() : m.pane_drop()}
+          </p>
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -292,23 +322,36 @@
 
     .welcome {
       position: absolute;
-      inset: 0.75rem 0.75rem 0.75rem auto;
+      inset: 0;
       z-index: 8;
-      display: grid;
-      place-items: center;
-      width: min(38%, 22rem);
-      border-radius: var(--radius-xl);
-      background: color-mix(in oklab, var(--plane) 92%, transparent);
-      font-weight: 600;
-      color: var(--ink-2);
-      box-shadow: inset 0 0 0 1px var(--edge);
-      transition:
-        box-shadow var(--time-tint) linear,
-        color var(--time-tint) linear;
+    }
 
-      &[data-over] {
+    .place {
+      position: absolute;
+      padding: 0.75rem;
+      pointer-events: none;
+      transition-timing-function: var(--glide);
+      transition-duration: var(--time-settle);
+      transition-property: left, top, width, height;
+
+      & > p {
+        display: grid;
+        place-items: center;
+        height: 100%;
+        border-radius: var(--radius-xl);
+        background: var(--glass-plane);
+        backdrop-filter: var(--frost);
+        font-weight: 600;
+        color: var(--ink-2);
+        box-shadow: inset 0 0 0 1px var(--line);
+        transition:
+          box-shadow var(--time-tint) linear,
+          color var(--time-tint) linear;
+      }
+
+      .welcome[data-over] & > p {
         color: var(--ink);
-        box-shadow: inset 0 0 0 2px var(--ink);
+        box-shadow: inset 0 0 0 1.5px var(--ink);
       }
     }
 
@@ -321,7 +364,8 @@
       }
 
       .cell[data-extra],
-      .grip {
+      .grip,
+      .welcome {
         display: none;
       }
     }

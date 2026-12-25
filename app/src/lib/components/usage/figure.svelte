@@ -35,6 +35,7 @@
       border-radius: var(--radius-xl);
       corner-shape: var(--corner-shape);
       background: var(--well);
+      backdrop-filter: var(--frost);
     }
 
     h3 {

@@ -204,13 +204,15 @@
       width: 100%;
       overflow: hidden;
       border-radius: var(--radius-xl);
-      background: var(--float);
+      background: var(--glass-float);
+      backdrop-filter: var(--frost);
       box-shadow: var(--lift-2);
 
       /* A panel that already floats is the surface. */
       :global(.ui-float) & {
         border-radius: inherit;
         background: none;
+        backdrop-filter: none;
         box-shadow: none;
       }
     }

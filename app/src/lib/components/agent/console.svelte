@@ -364,8 +364,21 @@
   @layer components {
     .console {
       position: relative;
+      isolation: isolate;
       border-radius: var(--radius-xl);
-      background: var(--console);
+    }
+
+    /* Glass of its own behind it all, as what floats over the console could
+       not look past it otherwise. */
+    .console::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      border-radius: inherit;
+      corner-shape: inherit;
+      background: var(--glass-console);
+      backdrop-filter: var(--frost);
       box-shadow: var(--lift-console);
     }
 

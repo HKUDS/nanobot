@@ -85,7 +85,8 @@
 
 <!--
   Code, diffs and command output are one thing: exact lines, set on the page
-  with their numbers in the margin. Nothing is boxed.
+  with their numbers in the margin. All of it lies on one sheet, nearly
+  opaque, so that it is read as well over an image.
 -->
 <figure
   class="listing {className}"
@@ -144,14 +145,33 @@
 <style>
   @layer components {
     .listing {
+      --pad: 0.75rem;
+      position: relative;
       display: flex;
       flex-direction: column;
       min-width: 0;
+      padding-block: 0.5rem;
       margin: 0;
+      overflow: clip;
+      border-radius: var(--radius-lg);
+      background: color-mix(in oklab, var(--sheet) 90%, transparent);
 
+      /* The strip for the numbers runs down all of it, and takes the round
+         of its corners. */
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: var(--fold);
+        background: var(--gutter);
+      }
+
+      /* Its words stand where those around it do, and the sheet reaches
+         out. Whoever has a margin before those words says so. */
       &[data-plain] {
-        --margin: 0px;
-        --hang: 0px;
+        margin-inline: calc(var(--indent, 0px) - var(--pad)) 0;
+        --margin: var(--pad);
+        --hang: var(--pad);
         --fold: 0px;
       }
     }
@@ -162,7 +182,8 @@
       gap: var(--space-2);
       min-width: 0;
       min-height: 1.625rem;
-      padding-inline-start: var(--margin);
+      padding-inline: var(--margin) 0.5rem;
+      margin-block: -0.125rem 0.125rem;
     }
 
     .tools {
@@ -201,8 +222,7 @@
       color: var(--danger);
     }
 
-    /* The margin is its own plane, one tone off, and meets the code in a
-       fold. It stays put when long lines are scrolled. */
+    /* The numbers stay put when long lines are scrolled. */
     .lines {
       overflow-x: auto;
       font-family: var(--font-mono);
@@ -240,7 +260,7 @@
       inset-inline-start: 0;
       z-index: 1;
       padding-inline-end: 0.5rem;
-      background: linear-gradient(var(--well) 0 0) var(--plane);
+      background: var(--gutter);
       line-height: var(--line-sm);
       text-align: end;
       white-space: pre;
@@ -305,12 +325,12 @@
     }
 
     .line[data-kind='add'] > .note {
-      background: color-mix(in oklab, var(--plane), var(--success) 20%);
+      background: color-mix(in oklab, var(--gutter), var(--success) 20%);
       color: color-mix(in oklab, var(--success) 70%, var(--ink));
     }
 
     .line[data-kind='remove'] > .note {
-      background: color-mix(in oklab, var(--plane), var(--danger) 18%);
+      background: color-mix(in oklab, var(--gutter), var(--danger) 18%);
       color: color-mix(in oklab, var(--danger) 70%, var(--ink));
     }
 

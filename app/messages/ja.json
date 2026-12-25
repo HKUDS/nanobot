@@ -663,6 +663,7 @@
   "pairing_expires": "残り {left}",
   "pairing_sending": "コードを送信しています",
   "pairing_unsent": "コードを送れませんでした。ボットの送信権限を確認し、もう一度メッセージを送ってもらってください。",
+  "pane_below": "下に開く",
   "pane_close": "このペインを閉じる",
   "pane_columns": "横に並べる",
   "pane_drop": "横に開く",

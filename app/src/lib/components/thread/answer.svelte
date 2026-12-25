@@ -59,6 +59,7 @@
 <style>
   @layer components {
     .answer {
+      --indent: var(--margin);
       padding-block: 0.375rem 0.625rem;
 
       &[data-aside] {

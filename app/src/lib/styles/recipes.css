@@ -48,7 +48,8 @@
      as an inline style, which beats any class there. */
   z-index: var(--z-popover);
   border-radius: var(--radius-lg);
-  background: var(--float);
+  background: var(--glass-float);
+  backdrop-filter: var(--frost);
   color: var(--ink);
   box-shadow: var(--lift-2);
   outline: none;
@@ -170,7 +171,8 @@
   max-height: calc(100dvh - var(--space-8));
   margin: auto;
   border-radius: var(--radius-xl);
-  background: var(--float);
+  background: var(--glass-float);
+  backdrop-filter: var(--frost);
   color: var(--ink);
   box-shadow: var(--lift-3);
   outline: none;

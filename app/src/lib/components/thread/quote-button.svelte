@@ -86,7 +86,8 @@
       z-index: var(--z-popover);
       width: max-content;
       border-radius: var(--radius-md);
-      background: var(--float);
+      background: var(--glass-float);
+      backdrop-filter: var(--frost);
       box-shadow: var(--lift-2);
       transform: translate(-50%, calc(-100% - 0.375rem));
     }

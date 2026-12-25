@@ -152,7 +152,8 @@
       gap: var(--space-2);
       padding: 0.625rem 0.625rem 0.625rem 0.75rem;
       border-radius: var(--radius-lg);
-      background: var(--float);
+      background: var(--glass-float);
+      backdrop-filter: var(--frost);
       box-shadow: var(--lift-2);
       font-size: var(--text-sm);
       line-height: var(--line-sm);

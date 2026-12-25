@@ -8,6 +8,7 @@
   import Tooltip from '#lib/components/ui/tooltip.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { seconds as clock } from '#lib/state/clock.svelte.js'
+  import { getDesk } from '#lib/state/desk.svelte.js'
   import { getRoom } from '#lib/state/room.svelte.js'
   import type { Turn } from '#lib/state/turn.svelte.js'
   import type { Activity } from '#lib/types/agent.js'
@@ -22,6 +23,7 @@
   import Thread from './thread.svelte'
 
   const room = getRoom()
+  const desk = getDesk()
 
   let dock = $state(0)
   let area = $state<HTMLElement>()
@@ -49,7 +51,12 @@
     return turn?.currentStep ? 'working' : 'thinking'
   }
 
+  /**
+   * To some browsers a link is a file as well, so a topic on its way to a
+   * place of its own is told apart first.
+   */
   function carriesFiles({ dataTransfer }: DragEvent): boolean {
+    if (desk.dragged) return false
     return dataTransfer?.types.includes('Files') === true
   }
 
@@ -203,7 +210,8 @@
       display: grid;
       place-items: center;
       border-radius: var(--radius-xl);
-      background: color-mix(in oklab, var(--plane) 88%, transparent);
+      background: var(--glass-plane);
+      backdrop-filter: var(--frost);
       font-size: var(--text-lg);
       font-weight: 600;
       pointer-events: none;

@@ -280,6 +280,7 @@
 
       &[data-open] {
         background: var(--well);
+        backdrop-filter: var(--frost);
       }
 
       &:not([data-open]):hover {

@@ -266,6 +266,7 @@
       padding: 0.5rem 0.875rem;
       border-radius: var(--radius-xl);
       background: var(--well);
+      backdrop-filter: var(--frost);
     }
 
     .text {

@@ -663,6 +663,7 @@
   "pairing_expires": "{left} 后过期",
   "pairing_sending": "正在发送配对码",
   "pairing_unsent": "配对码发送失败。请检查机器人的发消息权限，再让对方重发一条消息。",
+  "pane_below": "在下方打开",
   "pane_close": "关闭此窗格",
   "pane_columns": "并排",
   "pane_drop": "并排打开",

@@ -253,7 +253,7 @@
 <style>
   @layer components {
     .pane {
-      container: pane / inline-size;
+      container: pane / size;
       min-width: 0;
       height: 100%;
     }

@@ -76,7 +76,7 @@
     .suggestions {
       position: absolute;
       inset: auto 0 calc(100% + 0.5rem);
-      max-height: min(19rem, 45dvh);
+      max-height: min(19rem, 45cqb);
       overflow-y: auto;
     }
 

@@ -37,6 +37,23 @@
   --inverse-hover: light-dark(oklch(0.32 0 0), oklch(1 0 0));
   --scrim: light-dark(oklch(0 0 0 / 0.2), oklch(0 0 0 / 0.55));
 
+  /* Glass: large things that lie over others let a little of them through,
+     out of focus. Where that is not wanted they are solid. */
+  --frost: blur(24px) saturate(1.6);
+  --glass-plane: color-mix(in oklab, var(--plane) 66%, transparent);
+  --glass-float: light-dark(
+    color-mix(in oklab, var(--float) 84%, transparent),
+    color-mix(in oklab, var(--float) 76%, transparent)
+  );
+  --glass-console: light-dark(
+    color-mix(in oklab, var(--console) 90%, transparent),
+    color-mix(in oklab, var(--console) 78%, transparent)
+  );
+
+  /* Paper that code is set on, and the strip its numbers run down. */
+  --sheet: light-dark(oklch(0.975 0 0), oklch(0.222 0 0));
+  --gutter: light-dark(oklch(0.948 0 0), oklch(0.255 0 0));
+
   /* Keys: solid and raised, for things to press. */
   --key: light-dark(oklch(1 0 0), oklch(0.285 0 0));
   --key-hover: light-dark(oklch(0.975 0 0), oklch(0.32 0 0));
@@ -273,6 +290,15 @@
     --control-lg: 2.75rem;
     --row: 2.5rem;
     --mark: 20px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) or (prefers-contrast: more) {
+  :root {
+    --frost: none;
+    --glass-plane: var(--plane);
+    --glass-float: var(--float);
+    --glass-console: var(--console);
   }
 }
 
