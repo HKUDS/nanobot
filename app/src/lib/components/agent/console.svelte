@@ -35,7 +35,7 @@
     choices?: readonly string[]
     attachments?: readonly PictureData[]
     /**
-     * The cat sits in the middle and larger, where nothing is above it.
+     * The cat is larger, where nothing is above it.
      */
     alone?: boolean
     /**
@@ -180,7 +180,7 @@
   is doing or needs from you opens inside the same object.
 -->
 <div class="console {className}" data-busy={busy || undefined}>
-  <div class="cat" data-alone={alone || undefined}>
+  <div class="cat">
     <Cat size={alone ? 60 : 36} {activity} {shut} written={draft.length} />
   </div>
   <div class="body">
@@ -373,13 +373,7 @@
 
     .cat {
       position: absolute;
-      inset: auto auto 100% 0.875rem;
-
-      &[data-alone] {
-        inset-inline: 0;
-        display: grid;
-        justify-items: center;
-      }
+      inset: auto auto 100% 2rem;
     }
 
     /* Everything inside resolves its colours as dark, in both themes. */

@@ -142,7 +142,7 @@
     </nav>
   {/snippet}
 
-  <div class="home">
+  <div class="home" data-private={draft.setting.private || undefined}>
     <div
       class="writer ui-part"
       role="presentation"
@@ -179,15 +179,29 @@
       display: flex;
     }
 
-    /* The console begins at the same height whatever is under it. */
     .home {
       display: flex;
       flex: 1;
       flex-direction: column;
       min-height: 0;
-      padding-block-start: calc(
-        var(--brow) - 3rem - var(--window-controls-top)
-      );
+    }
+
+    /*
+     * The console begins at the same height whatever is under it. In a
+     * private topic nothing is, so what is left above and below evens out,
+     * and takes the list along.
+     */
+    .home::before {
+      content: '';
+      flex: 0 0 calc(var(--brow) - 3rem - var(--window-controls-top));
+      /* The cat needs this much, however low the window. */
+      min-height: 2.75rem;
+      /* It goes further than most things, and takes longer for it. */
+      transition: flex calc(var(--time-settle) * 2) var(--glide);
+    }
+
+    .home[data-private]::before {
+      flex: 1 0 0px;
     }
 
     /* Its suggestions lie over what follows. */
@@ -201,7 +215,7 @@
     }
 
     .scroll {
-      flex: 1;
+      flex: 1 1 0px;
       min-height: 0;
       overflow-y: auto;
       scrollbar-gutter: stable both-edges;
