@@ -99,6 +99,7 @@ from nanobot.security.workspace_access import (
     reset_workspace_scope,
 )
 from nanobot.session import turn_continuation, turn_persistence
+from nanobot.session.automation_spec import is_no_notify
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META, internal_continuation_meta
 from nanobot.session.image_attachments import persist_user_image_blocks
 from nanobot.session.keys import is_internal_session
@@ -1713,6 +1714,12 @@ class AgentLoop:
         ctx.failure_error_kind = result.failure_error_kind
         ctx.failure_message = result.error
         ctx.suppress_response = result.reply_delivered
+        if local_trigger(ctx.msg.metadata):
+            if result.stop_reason == "completed" and is_no_notify(result.final_content):
+                ctx.suppress_response = True
+            for row in ctx.all_messages[ctx.transcript_input.message_count:]:
+                if row.get("role") == "assistant" and is_no_notify(row.get("content")) and not row.get("tool_calls"):
+                    row[HIDDEN_HISTORY_META] = {"kind": "no_notify"}
         ctx.usage = result.usage
         ctx.delivery.record_usage(result.round_usages)
 

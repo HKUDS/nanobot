@@ -6,16 +6,25 @@ import json
 import os
 from contextlib import suppress
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from agent.session_helpers import make_agent_loop, stop_loop
 
 from nanobot.agent.automation_turns import AutomationTurnError
 from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.bus.queue import MessageBus
+from nanobot.providers.base import GenerationSettings, LLMResponse
+from nanobot.runtime_context import public_history_message
+from nanobot.session.history_visibility import is_hidden_history_message
+from nanobot.session.recovery import recovery_state_from_metadata
+from nanobot.session.webui_turns import WebuiTurnCoordinator
 from nanobot.triggers.local_runner import run_local_trigger_queue
 from nanobot.triggers.local_store import LocalTriggerStore, TriggerDisabledError
 from nanobot.triggers.local_types import LocalTrigger, TriggerDelivery
 from nanobot.webui.metadata import WEBUI_MESSAGE_SOURCE_METADATA_KEY, WEBUI_TURN_METADATA_KEY
+from nanobot.webui.recovery import RecoveryCoordinator
+from nanobot.webui.transcript import _session_assistant_event, _session_user_event
 
 
 def _channel_is_enabled(_name: str) -> bool:
@@ -681,3 +690,142 @@ def test_local_trigger_types_from_dict_coercion_and_null_defaults() -> None:
         }
     )
     assert null_history.run_history == []
+
+
+@pytest.mark.parametrize(
+    ("case", "reply", "shown"),
+    [
+        ("quiet", " NO_NOTIFY\n", None),
+        ("report", "Docs changed", "Docs changed"),
+        ("mention", "Issue 42 mentions NO_NOTIFY", "Issue 42 mentions NO_NOTIFY"),
+        ("blank", None, None),
+        ("error", "NO_NOTIFY", None),
+    ],
+    ids=["quiet", "report", "mention", "blank", "error"],
+)
+async def test_local_trigger_stays_silent_only_when_asked(
+    tmp_path: Path, case: str, reply: str | None, shown: str | None,
+) -> None:
+    requests: list[dict] = []
+
+    async def respond(**kwargs):
+        requests.append(kwargs)
+        return LLMResponse(content=reply, finish_reason="error" if case == "error" else "stop")
+
+    provider = MagicMock(aclose=AsyncMock())
+    provider.get_default_model.return_value = "test-model"
+    provider.generation = GenerationSettings()
+    provider.estimate_prompt_tokens.return_value = (100, "test")
+    provider.can_resume_conversation_state.return_value = False
+    provider.chat_stream_with_retry = respond
+    provider.chat_with_retry = respond
+    bus = MessageBus()
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=provider, model="test-model")
+    key = "websocket:docs"
+    await loop.sessions.state.get_header(key)
+    await loop.sessions.state.update_metadata(key, {"webui": True})
+    WebuiTurnCoordinator(
+        bus=bus, sessions=loop.sessions, recovery=RecoveryCoordinator(loop.sessions, bus),
+    ).subscribe()
+    store = LocalTriggerStore(tmp_path)
+    trigger = store.create(
+        name="Docs check", channel="websocket", chat_id="docs", session_key=key,
+        origin_metadata={"webui": True},
+    )
+    delivery = store.enqueue(trigger.id, "Run check_docs; stay silent if nothing changed")
+    worker = asyncio.create_task(loop.run())
+    queue = asyncio.create_task(run_local_trigger_queue(
+        store=store, submit_turn=loop.submit_automation_turn,
+        is_channel_enabled=_channel_is_enabled, poll_interval_s=0.01,
+    ))
+    try:
+        async with asyncio.timeout(10):
+            while store.get(trigger.id).last_status is None or key in loop._pending_queues:
+                await asyncio.sleep(0.01)
+        session = await loop.sessions.state.read_replay(key)
+    finally:
+        queue.cancel()
+        with suppress(asyncio.CancelledError):
+            await queue
+        await stop_loop(loop, worker, timeout=5)
+
+    failed = case in {"blank", "error"}
+    record = _read_run_record(store, delivery.id)
+    assert record["status"] == ("error" if failed else "ok")
+    assert (record.get("response") or None) == shown
+    assert "NO_NOTIFY" in str(requests[0]["messages"][-1]["content"])
+    assert len(requests) > 1 if case == "blank" else len(requests) == 1
+
+    recovery = recovery_state_from_metadata(session.metadata) or {}
+    assert recovery.get("status") == ("awaiting_user" if failed else None)
+
+    outbound = []
+    while bus.outbound_size:
+        outbound.append(await bus.consume_outbound())
+    assert [message.content for message in outbound if message.content and message.event is None] == (
+        [shown] if shown else []
+    )
+
+    events = [_session_user_event(key, row) or _session_assistant_event(key, row) for row in session.messages]
+    replies = [row["content"] for row, event in zip(session.messages, events, strict=True)
+               if event is not None and row["role"] == "assistant"]
+    if not failed:
+        assert replies == ([shown] if shown else [])
+        assert session.messages[0]["content"].startswith("Local trigger received: Docs check")
+        assert "NO_NOTIFY" not in public_history_message(session.messages[0])["content"]
+
+
+@pytest.mark.parametrize("from_trigger", [True, False], ids=["trigger", "user"])
+async def test_no_notify_is_hidden_only_in_trigger_turns(tmp_path: Path, from_trigger: bool) -> None:
+    key = "telegram:1"
+    bus = MessageBus()
+    calls = 0
+
+    async def respond(**_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1 and from_trigger:
+            await bus.publish_inbound(InboundMessage(
+                channel="telegram", sender_id="user", chat_id="1", content="hello?",
+            ))
+            async with asyncio.timeout(3):
+                while not loop._pending_queues[key].qsize():
+                    await asyncio.sleep(0)
+        return LLMResponse(content="NO_NOTIFY" if calls == 1 else "Hi there")
+
+    provider = MagicMock(aclose=AsyncMock())
+    provider.get_default_model.return_value = "test-model"
+    provider.generation = GenerationSettings()
+    provider.estimate_prompt_tokens.return_value = (100, "test")
+    provider.can_resume_conversation_state.return_value = False
+    provider.chat_stream_with_retry = respond
+    provider.chat_with_retry = respond
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=provider, model="test-model")
+    message = InboundMessage(
+        channel="telegram", sender_id="user", chat_id="1", content="Check the docs",
+        metadata={"_local_trigger": {"trigger_id": "trg_1", "delivery_id": "tdl_1"}} if from_trigger else {},
+    )
+    worker = asyncio.create_task(loop.run())
+    try:
+        async with asyncio.timeout(5):
+            if from_trigger:
+                await loop.submit_automation_turn(message)
+            else:
+                await bus.publish_inbound(message)
+                while not bus.outbound_size:
+                    await asyncio.sleep(0.01)
+            while key in loop._pending_queues:
+                await asyncio.sleep(0.01)
+        session = await loop.sessions.state.read_replay(key)
+    finally:
+        await stop_loop(loop, worker, timeout=5)
+
+    sent = []
+    while bus.outbound_size:
+        outbound = await bus.consume_outbound()
+        if outbound.content and outbound.event is None:
+            sent.append(outbound.content)
+    visible = [row["content"] for row in session.messages
+               if row["role"] == "assistant" and not is_hidden_history_message(row)]
+    assert calls == (2 if from_trigger else 1)
+    assert sent == visible == (["Hi there"] if from_trigger else ["NO_NOTIFY"])

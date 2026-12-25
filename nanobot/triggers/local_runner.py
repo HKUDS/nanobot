@@ -15,9 +15,11 @@ from nanobot.bus.events import (
     OutboundMessage,
 )
 from nanobot.runtime_admission import RuntimeAdmission
+from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META, RuntimeContextBlock
 from nanobot.triggers.local_session_turns import LOCAL_TRIGGER_META
 from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.triggers.local_types import LocalTrigger, TriggerDelivery
+from nanobot.utils.prompt_templates import render_template
 
 
 async def run_local_trigger_queue(
@@ -182,6 +184,9 @@ def _delivery_metadata(trigger: LocalTrigger, delivery: TriggerDelivery) -> dict
         "created_at_ms": delivery.created_at_ms,
         "persist_content": _history_content(trigger, delivery),
     }
+    metadata[RUNTIME_CONTEXT_INPUT_META] = [RuntimeContextBlock(
+        source="local_trigger", content=render_template("agent/local_trigger.md", strip=True),
+    )]
     if trigger.channel == "websocket":
         metadata.pop(INBOUND_META_TURN_ID, None)
         metadata[INBOUND_META_TURN_ID] = f"trigger:{trigger.id}:{uuid.uuid4().hex}"

@@ -18,6 +18,7 @@ from nanobot.channels.notification_routes import TurnRoute, notification_metadat
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.schema import AgentDefaults
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY, WorkspaceScope
+from nanobot.session.automation_spec import is_no_notify
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.manager import SessionManager, SessionPolicy
 from nanobot.session.model_selection import SESSION_MODEL_KEYS, SessionModelPreset
@@ -676,7 +677,7 @@ class SubagentService:
         if entry.check_route is not None:
             if state != "done":
                 raise SubagentControlError(err or stop_reason or "scheduled task failed")
-            if not still_background or result_text.strip() == "NO_NOTIFY":
+            if not still_background or is_no_notify(result_text):
                 return ""
         display_title = (
             settled["title"]
