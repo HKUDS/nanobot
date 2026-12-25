@@ -220,6 +220,9 @@ def _channel_text_record(key: str, role: str, message: dict[str, Any]) -> dict[s
     if role == "assistant":
         fields["content"] = _assistant_text(text)
         fields["latency_ms"] = public.get("latency_ms")
+        handoff_task_id = public.get("background_handoff_task_id") or public.get("subagent_task_id")
+        if isinstance(handoff_task_id, str) and handoff_task_id:
+            fields["background_handoff_task_id"] = handoff_task_id
         return _session_assistant_event(key, fields)
 
     input_id = _history_id(public.get("input_id"))

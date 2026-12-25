@@ -1919,6 +1919,7 @@
       "unpinTopic": "ביטול נעיצת נושא",
       "move": "הזזת הלוח",
       "empty": "אין נושאים פעילים",
+      "waiting_input": "נדרשת החלטה",
       "running": "בפעולה",
       "queued": "בתור",
       "recovery": "נדרש טיפול",
@@ -2013,9 +2014,11 @@
       "openAsChat": "פתח בצ׳אט",
       "openAsChatFailed": "לא ניתן לפתוח את המשימה הזו בצ׳אט.",
       "fromParent": "מתוך {{parent}}",
+      "movedToBackground": "הועבר לרקע; אעדכן כאן בסיום.",
       "states": {
         "queued": "בתור",
         "running": "פעילה",
+        "waiting_input": "נדרשת החלטה",
         "stopping": "נעצרת",
         "done": "הושלמה",
         "incomplete": "לא הושלמה",
@@ -2028,7 +2031,22 @@
       "running": "פעילות: {{count}}",
       "finished": "הסתיימו: {{count}}",
       "completed": "הושלמו: {{count}}",
-      "needsReview": "לבדיקה: {{count}}"
+      "needsReview": "לבדיקה: {{count}}",
+      "needsDecision": "נדרשת החלטה: {{count}}",
+      "decision": {
+        "title": "נדרשת החלטה",
+        "questionIndex": "שאלה {{current}} מתוך {{total}}",
+        "prev": "השאלה הקודמת",
+        "next": "השאלה הבאה",
+        "inspect": "צפייה בהתקדמות",
+        "collapse": "מזעור לסרגל המשימות",
+        "replyPlaceholder": "או כתבו תשובה קצרה…",
+        "replyAria": "תשובה לשאלת משימת המשנה",
+        "submit": "שליחת תשובה",
+        "clarificationOnly": "מבהיר את המשימה הזו בלבד; אינו מאשר ביצוע פעולות.",
+        "answerFailed": "לא ניתן היה לשלוח את התשובה שלך.",
+        "alreadyAnswered": "השאלה הזו כבר טופלה."
+      }
     },
     "responseStopped": "התגובה נעצרה",
     "compaction": {
@@ -2100,8 +2118,13 @@
       "expandDraft": "הרחבת העורך",
       "collapseDraft": "כיווץ העורך",
       "send": "שליחת הודעה",
+      "runInBackground": "הרצה ברקע",
+      "spawnBackgroundFailed": "לא ניתן היה להפעיל משימת רקע.",
       "stop": "עצירת התשובה",
       "stopSharedTurn": "עצירת התגובה הנוכחית, גם אם היא התחילה באפליקציית הצ׳אט.",
+      "backgroundTurn": "העברה לרקע",
+      "backgroundTurnFailed": "לא ניתן היה להעביר את התשובה הזו לרקע.",
+      "backgroundTurnAlreadyFinished": "התשובה הזו כבר הסתיימה.",
       "quotedContext": "הקשר מצוטט",
       "removeQuotedContext": "הסרת הציטוט",
       "configureModel": "הגדרת מודל",
@@ -2177,6 +2200,7 @@
       "queued": {
         "label": "ממתינה לשליחה",
         "guide": "שליחה עכשיו",
+        "runInBackground": "הרצה ברקע",
         "delete": "מחיקת הודעה",
         "edit": "עריכת הודעה"
       },

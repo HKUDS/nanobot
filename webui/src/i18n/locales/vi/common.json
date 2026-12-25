@@ -1919,6 +1919,7 @@
       "unpinTopic": "Bỏ ghim chủ đề",
       "move": "Di chuyển bảng",
       "empty": "Chưa có chủ đề nào đang hoạt động",
+      "waiting_input": "Cần quyết định",
       "running": "Đang chạy",
       "queued": "Trong hàng đợi",
       "recovery": "Cần chú ý",
@@ -2012,9 +2013,11 @@
       "openAsChat": "Mở trong cuộc trò chuyện",
       "openAsChatFailed": "Không thể mở tác vụ này trong cuộc trò chuyện.",
       "fromParent": "Từ {{parent}}",
+      "movedToBackground": "Đã chuyển sang chạy nền; tôi sẽ báo lại tại đây khi hoàn tất.",
       "states": {
         "queued": "Đang chờ",
         "running": "Đang chạy",
+        "waiting_input": "Cần quyết định",
         "stopping": "Đang dừng",
         "done": "Hoàn tất",
         "incomplete": "Chưa hoàn tất",
@@ -2027,7 +2030,22 @@
       "running": "Đang chạy: {{count}}",
       "finished": "Đã kết thúc: {{count}}",
       "completed": "Đã hoàn thành: {{count}}",
-      "needsReview": "Cần kiểm tra: {{count}}"
+      "needsReview": "Cần kiểm tra: {{count}}",
+      "needsDecision": "Cần quyết định: {{count}}",
+      "decision": {
+        "title": "Cần quyết định",
+        "questionIndex": "Câu hỏi {{current}} / {{total}}",
+        "prev": "Câu hỏi trước",
+        "next": "Câu hỏi tiếp theo",
+        "inspect": "Xem tiến độ",
+        "collapse": "Thu gọn vào thanh tác vụ",
+        "replyPlaceholder": "Hoặc nhập phản hồi ngắn…",
+        "replyAria": "Trả lời câu hỏi của tác vụ con",
+        "submit": "Gửi phản hồi",
+        "clarificationOnly": "Chỉ làm rõ tác vụ này, không cấp quyền cho thao tác khác.",
+        "answerFailed": "Không thể gửi phản hồi của bạn.",
+        "alreadyAnswered": "Câu hỏi này đã được xử lý."
+      }
     },
     "responseStopped": "Đã dừng phản hồi",
     "compaction": {
@@ -2099,8 +2117,13 @@
       "expandDraft": "Mở rộng ô soạn thảo",
       "collapseDraft": "Thu gọn ô soạn thảo",
       "send": "Gửi tin nhắn",
+      "runInBackground": "Chạy nền",
+      "spawnBackgroundFailed": "Không thể khởi chạy tác vụ nền.",
       "stop": "Dừng phản hồi",
       "stopSharedTurn": "Dừng phản hồi hiện tại, kể cả khi bắt đầu từ ứng dụng trò chuyện.",
+      "backgroundTurn": "Chuyển sang chạy nền",
+      "backgroundTurnFailed": "Không thể chuyển lượt này sang chạy nền.",
+      "backgroundTurnAlreadyFinished": "Lượt trả lời này đã kết thúc.",
       "quotedContext": "Ngữ cảnh được trích dẫn",
       "removeQuotedContext": "Xóa trích dẫn",
       "configureModel": "Cấu hình mô hình",
@@ -2176,6 +2199,7 @@
       "queued": {
         "label": "Đang chờ gửi",
         "guide": "Gửi ngay",
+        "runInBackground": "Chạy nền",
         "delete": "Xóa tin nhắn",
         "edit": "Sửa tin nhắn"
       },

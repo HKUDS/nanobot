@@ -1,7 +1,7 @@
 import type { ModelOptionsControlProps } from "@/components/thread/ModelOptionsControl";
 import { AnimatedPresencePanel, BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
-import { AttachIcon, Maximize2, Minimize2, ToolRunIcon, X } from "@/icons";
+import { AttachIcon, DelegationIcon, Maximize2, Minimize2, ToolRunIcon, X } from "@/icons";
 import {
   memo,
   useCallback,
@@ -89,6 +89,7 @@ import {
   matchingSlashCommand,
   slashCommandLifecycle,
 } from "@/lib/slash-command";
+import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import { hasDraggedSession } from "@/lib/session-drag";
 import { formatQuotedUserMessage } from "@/lib/user-message-quote";
 import { cn } from "@/lib/utils";
@@ -147,6 +148,14 @@ interface ThreadComposerProps {
   skills?: SkillSummary[];
   onStop?: () => void;
   onCancelSend?: () => void;
+  onBackgroundTurn?: () => boolean | void | Promise<boolean | void>;
+  backgroundTurnPending?: boolean;
+  onSpawnBackground?: (
+    content: string,
+    images?: SendAttachment[],
+    options?: SendOptions,
+  ) => boolean | void | Promise<boolean | void>;
+  onActiveTypingChange?: (typing: boolean) => void;
   stopPending?: boolean;
   stopHint?: string;
   userShellEnabled?: boolean;
@@ -257,6 +266,10 @@ export const ThreadComposer = memo(function ThreadComposer({
   skills = [],
   onStop,
   onCancelSend,
+  onBackgroundTurn,
+  backgroundTurnPending = false,
+  onSpawnBackground,
+  onActiveTypingChange,
   stopPending = false,
   stopHint,
   userShellEnabled = true,
@@ -311,6 +324,12 @@ export const ThreadComposer = memo(function ThreadComposer({
   );
   const [sessionDragPreview, setSessionDragPreview] = useState<SessionDragPreview | null>(null);
   const [sendPending, setSendPending] = useState(false);
+  const [backgroundSendPending, setBackgroundSendPending] = useState(false);
+  const [backgroundQueuePending, setBackgroundQueuePending] = useState(false);
+  const textareaFocusedRef = useRef(false);
+  const lastActiveTypingRef = useRef(false);
+  const onActiveTypingChangeRef = useRef(onActiveTypingChange);
+  onActiveTypingChangeRef.current = onActiveTypingChange;
   const [modelSwitchPending, setModelSwitchPending] = useState(false);
   const [pathInspection, setPathInspection] = useState<{
     generation: number; scope: string; range: PastedPathRange; attachment?: LocalAttachment;
@@ -356,7 +375,7 @@ export const ThreadComposer = memo(function ThreadComposer({
     onSendAttempt: focusTextarea,
   }, temporaryQueueChatId);
   const queuedPrompt = queueSnapshot.prompt;
-  const interactionDisabled = !!disabled || sendPending || queueSnapshot.sending;
+  const interactionDisabled = !!disabled || sendPending || backgroundSendPending || queueSnapshot.sending;
   const sendDisabled = interactionDisabled || modelSwitchPending || stopPending;
   useEffect(() => {
     if (queueSnapshot.error) reportError(queueSnapshot.error);
@@ -469,6 +488,20 @@ export const ThreadComposer = memo(function ThreadComposer({
     resetKey: queueScope,
   });
   const hasComposerContent = mentionInput.value.trim().length > 0 || readyImages.length > 0;
+  const syncActiveTyping = useCallback((focused: boolean, text: string, composing: boolean) => {
+    const next = focused && (text.trim().length > 0 || composing);
+    if (next === lastActiveTypingRef.current) return;
+    lastActiveTypingRef.current = next;
+    onActiveTypingChangeRef.current?.(next);
+  }, []);
+  useEffect(() => {
+    syncActiveTyping(textareaFocusedRef.current, value, mentionInput.isComposing);
+  }, [mentionInput.isComposing, syncActiveTyping, value]);
+  useEffect(() => () => {
+    if (!lastActiveTypingRef.current) return;
+    lastActiveTypingRef.current = false;
+    onActiveTypingChangeRef.current?.(false);
+  }, []);
   const canSend =
     !sendDisabled
     && !requiresModelSetup
@@ -476,6 +509,23 @@ export const ThreadComposer = memo(function ThreadComposer({
     && !encodingFiles
     && !hasErrors
     && hasComposerContent;
+  const trimmedDraftValue = value.trim();
+  const isSlashForBackground = slashCommands.length > 0
+    ? isRegisteredSlashCommand(value, slashCommands)
+    : trimmedDraftValue.startsWith("/");
+  const canSpawnBackground =
+    Boolean(onSpawnBackground)
+    && !sendDisabled
+    && !requiresModelSetup
+    && !offlineBlocked
+    && !connectionOffline
+    && !encodingFiles
+    && !hasErrors
+    && !isUserShell
+    && !isSlashForBackground
+    && trimmedDraftValue.length > 0;
+  const showBackgroundTurnButton = !onCancelSend && isStreaming && Boolean(onBackgroundTurn);
+  const backgroundTurnDisabled = interactionDisabled || stopPending || backgroundTurnPending || connectionOffline;
   const canQueueGuidance =
     isStreaming
     && !isUserShell
@@ -741,6 +791,134 @@ export const ThreadComposer = memo(function ThreadComposer({
     requestAnimationFrame(() => textareaRef.current?.focus());
   }, [clearQueuedPrompt]);
 
+  const backgroundQueuedPrompt = useCallback((pending: QueuedPromptContent) => {
+    if (!onSpawnBackground || sendDisabled || connectionOffline || backgroundQueuePending) return;
+    const rawContent = attachmentCaption(pending.text, pending.anchors, pending.images).trim();
+    const content = formatQuotedUserMessage(rawContent, quoteText(pending.quotedContext ?? null)).trim();
+    if (!content) return;
+    const payload = queuedImagesToSendImages(pending.images);
+    const result = onSpawnBackground(content, payload);
+    if (result instanceof Promise) {
+      setBackgroundQueuePending(true);
+      void result
+        .then((accepted) => {
+          if (accepted !== false) {
+            clearQueuedPrompt();
+            focusTextarea();
+          }
+        })
+        .catch((error: unknown) => {
+          reportError(error instanceof Error ? error.message : t("thread.composer.spawnBackgroundFailed"));
+        })
+        .finally(() => setBackgroundQueuePending(false));
+      return;
+    }
+    if (result !== false) {
+      clearQueuedPrompt();
+      focusTextarea();
+    }
+  }, [
+    backgroundQueuePending,
+    clearQueuedPrompt,
+    connectionOffline,
+    focusTextarea,
+    onSpawnBackground,
+    reportError,
+    sendDisabled,
+    t,
+  ]);
+
+  const submitBackground = useCallback(() => {
+    if (!onSpawnBackground || !canSpawnBackground || backgroundSendPending) return;
+    if (pathInspection) {
+      pathCheckGeneration.current += 1;
+      setPathInspection(null);
+    }
+    const outgoingImages = readyImagesToQueuedImages(readyImages);
+    const rawContent = attachmentCaption(value, anchors, outgoingImages).trim();
+    const content = formatQuotedUserMessage(rawContent, normalizedQuotedContext).trim();
+    if (!content) return;
+    if (utf8Bytes(content) > maxTextBytes) {
+      reportError(textTooLargeMessage());
+      return;
+    }
+    const payload = queuedImagesToSendImages(outgoingImages);
+    const submittedDraft = draftKey ? draftStore?.get(draftKey) : undefined;
+    const finishBackgroundSend = () => {
+      if (draftKey && draftStore && draftStore.get(draftKey) !== submittedDraft) return;
+      if (draftKey) draftStore?.discard(draftKey);
+      if (hasTouchPrimaryPointer) textareaRef.current?.blur();
+      clear();
+      clearComposerText(!hasTouchPrimaryPointer);
+      onQuotedContextChange?.(null);
+    };
+    const result = onSpawnBackground(content, payload);
+    if (result instanceof Promise) {
+      setBackgroundSendPending(true);
+      void result
+        .then((accepted) => {
+          if (accepted !== false) finishBackgroundSend();
+        })
+        .catch((error: unknown) => {
+          reportError(error instanceof Error ? error.message : t("thread.composer.spawnBackgroundFailed"));
+        })
+        .finally(() => setBackgroundSendPending(false));
+      return;
+    }
+    if (result !== false) finishBackgroundSend();
+  }, [
+    anchors,
+    backgroundSendPending,
+    canSpawnBackground,
+    clear,
+    clearComposerText,
+    draftKey,
+    draftStore,
+    hasTouchPrimaryPointer,
+    maxTextBytes,
+    normalizedQuotedContext,
+    onQuotedContextChange,
+    onSpawnBackground,
+    pathInspection,
+    readyImages,
+    reportError,
+    t,
+    textTooLargeMessage,
+    value,
+  ]);
+
+  const handleBackgroundTurn = useCallback(() => {
+    if (!onBackgroundTurn || backgroundTurnDisabled) return;
+    const result = onBackgroundTurn();
+    if (result instanceof Promise) {
+      void result.catch((error: unknown) => {
+        reportError(error instanceof Error ? error.message : t("thread.composer.backgroundTurnFailed"));
+      });
+    }
+  }, [backgroundTurnDisabled, onBackgroundTurn, reportError, t]);
+
+  useEffect(() => {
+    if (!showBackgroundTurnButton) return;
+    const onWindowKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented
+        || event.isComposing
+        || event.repeat
+        || !event.ctrlKey
+        || !event.shiftKey
+        || event.altKey
+        || event.metaKey
+        || (event.code !== "KeyB" && event.key.toLowerCase() !== "b")
+      ) return;
+      if (hasAnyOverlayMounted()) return;
+      if (formRef.current?.closest("[hidden], [inert]")) return;
+      event.preventDefault();
+      handleBackgroundTurn();
+    };
+    window.addEventListener("keydown", onWindowKeyDown);
+    return () => window.removeEventListener("keydown", onWindowKeyDown);
+  }, [formRef, handleBackgroundTurn, showBackgroundTurnButton]);
+
   const editQueuedPrompt = useCallback((pending: QueuedPromptContent) => {
     if (pathInspection) {
       pathCheckGeneration.current += 1;
@@ -923,6 +1101,32 @@ export const ThreadComposer = memo(function ThreadComposer({
     mentionInput.onKeyDown(e);
     if (e.defaultPrevented || onPaletteKeyDown(e)) return;
     if (
+      e.ctrlKey
+      && e.shiftKey
+      && !e.altKey
+      && !e.metaKey
+      && (e.code === "KeyB" || e.key.toLowerCase() === "b")
+      && showBackgroundTurnButton
+      && !backgroundTurnDisabled
+    ) {
+      e.preventDefault();
+      if (!e.repeat) handleBackgroundTurn();
+      return;
+    }
+    if (
+      e.key === "Enter"
+      && e.altKey
+      && !e.shiftKey
+      && !e.ctrlKey
+      && !e.metaKey
+    ) {
+      if (canSpawnBackground) {
+        e.preventDefault();
+        if (!e.repeat) submitBackground();
+      }
+      return;
+    }
+    if (
       e.key === "Enter"
       && !e.shiftKey
       && !e.altKey
@@ -932,7 +1136,7 @@ export const ThreadComposer = memo(function ThreadComposer({
     ) {
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
       e.preventDefault();
       if (canQueueGuidance) {
         if (!e.repeat) queueGuidancePrompt();
@@ -1053,10 +1257,15 @@ export const ThreadComposer = memo(function ThreadComposer({
   const usageInMeta = mobileWorkspaceControls || narrowUsageControls;
   const usageControl = !isRecording
     ? renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls }) : null;
+  const showBackgroundSendButton = !showBackgroundTurnButton && !isStreaming && canSpawnBackground && !showVoiceButton;
+  const hasSecondaryActionInRow = showBackgroundTurnButton || showBackgroundSendButton;
   const inputTextClasses = cn(
     "w-full resize-none bg-transparent text-composer [text-autospace:no-autospace]",
     mobileInlineThread
-      ? "min-h-[36px] py-[7px] pl-[2.5rem] pr-[2.5rem] leading-[1.375]"
+      ? cn(
+          "min-h-[36px] py-[7px] ps-[2.5rem] leading-[1.375]",
+          hasSecondaryActionInRow ? "pe-[5.25rem]" : "pe-[2.5rem]",
+        )
       : compactControls
         ? "min-h-[52px] px-4 pb-2 pt-3"
         : isHero
@@ -1129,9 +1338,16 @@ export const ThreadComposer = memo(function ThreadComposer({
             editDisabled={encodingFiles || hasErrors}
             label={t("thread.composer.queued.label")}
             guideLabel={t("thread.composer.queued.guide")}
+            backgroundLabel={onSpawnBackground ? t("thread.composer.queued.runInBackground") : undefined}
+            backgroundPending={backgroundQueuePending}
             deleteLabel={t("thread.composer.queued.delete")}
             editLabel={t("thread.composer.queued.edit")}
             onGuide={() => sendQueuedPrompt(queuedPrompt)}
+            onBackground={
+              onSpawnBackground && !connectionOffline
+                ? () => backgroundQueuedPrompt(queuedPrompt)
+                : undefined
+            }
             onDelete={removeQueuedPrompt}
             onEdit={() => editQueuedPrompt(queuedPrompt)}
           />
@@ -1187,6 +1403,14 @@ export const ThreadComposer = memo(function ThreadComposer({
               mentionInput.onCompositionEnd();
             }}
             onKeyDown={onKeyDown}
+            onFocus={() => {
+              textareaFocusedRef.current = true;
+              syncActiveTyping(true, value, mentionInput.isComposing);
+            }}
+            onBlur={() => {
+              textareaFocusedRef.current = false;
+              syncActiveTyping(false, value, mentionInput.isComposing);
+            }}
             onKeyUp={() => setCursorPosition(rawSelection().start)}
             onSelect={() => setCursorPosition(rawSelection().start)}
             onClick={() => {
@@ -1327,6 +1551,95 @@ export const ThreadComposer = memo(function ThreadComposer({
             ) : null}
             {!mobileInlineThread ? modelControl : null}
             {!usageInMeta ? usageControl : null}
+            <div
+              data-testid="composer-primary-action-row"
+              className={cn(
+                "flex shrink-0 items-center",
+                isHero ? "gap-1.5" : mobileInlineThread ? "gap-1" : "gap-2",
+              )}
+            >
+            {showBackgroundTurnButton ? (
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size={compactControls || mobileInlineThread ? "icon" : "sm"}
+                      disabled={backgroundTurnDisabled}
+                      aria-busy={backgroundTurnPending || undefined}
+                      aria-label={t("thread.composer.backgroundTurn")}
+                      aria-keyshortcuts="Control+Shift+B"
+                      data-testid="composer-background-turn"
+                      onClick={handleBackgroundTurn}
+                      className={cn(
+                        "thread-composer-action touch-target shrink-0 rounded-full border border-foreground/[0.08] bg-foreground/[0.04] text-foreground/80 transition-colors hover:bg-foreground/[0.08] hover:text-foreground disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:hover:bg-white/[0.09]",
+                        compactControls || mobileInlineThread
+                          ? cn("thread-composer-round-action", isHero ? "h-8 w-8" : "h-9 w-9")
+                          : cn("gap-1.5 whitespace-nowrap px-3 text-[12px] font-medium", isHero ? "h-8" : "h-9"),
+                      )}
+                    >
+                      {backgroundTurnPending ? (
+                        <LoadingRing className="h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <DelegationIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                      )}
+                      {!compactControls && !mobileInlineThread ? (
+                        <span>{t("thread.composer.backgroundTurn")}</span>
+                      ) : null}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="top"
+                    align="center"
+                    className="flex items-center gap-2 rounded-full border border-border/70 bg-popover py-1.5 ps-3.5 pe-2 text-[13px] font-medium text-popover-foreground shadow-[0_8px_24px_rgba(15,23,42,0.13)] dark:border-white/10"
+                  >
+                    <span>{t("thread.composer.backgroundTurn")}</span>
+                    <kbd className="rounded-full bg-muted px-2 py-0.5 font-sans text-[12px] font-semibold leading-none text-muted-foreground dark:bg-white/10">
+                      Ctrl+Shift+B
+                    </kbd>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            ) : showBackgroundSendButton ? (
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      disabled={backgroundSendPending}
+                      aria-busy={backgroundSendPending || undefined}
+                      aria-label={t("thread.composer.runInBackground")}
+                      aria-keyshortcuts="Alt+Enter"
+                      data-testid="composer-background-send"
+                      onClick={submitBackground}
+                      className={cn(
+                        "thread-composer-action thread-composer-round-action touch-target shrink-0 rounded-full border border-foreground/[0.08] bg-foreground/[0.04] text-foreground/75 transition-colors hover:bg-foreground/[0.08] hover:text-foreground disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:hover:bg-white/[0.09]",
+                        isHero ? "h-8 w-8" : "h-9 w-9",
+                      )}
+                    >
+                      {backgroundSendPending ? (
+                        <LoadingRing className="h-3.5 w-3.5" />
+                      ) : (
+                        <DelegationIcon className="h-3.5 w-3.5" aria-hidden />
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="top"
+                    align="center"
+                    className="flex items-center gap-2 rounded-full border border-border/70 bg-popover py-1.5 ps-3.5 pe-2 text-[13px] font-medium text-popover-foreground shadow-[0_8px_24px_rgba(15,23,42,0.13)] dark:border-white/10"
+                  >
+                    <span>{t("thread.composer.runInBackground")}</span>
+                    <kbd className="rounded-full bg-muted px-2 py-0.5 font-sans text-[12px] font-semibold leading-none text-muted-foreground dark:bg-white/10">
+                      Alt+Enter
+                    </kbd>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            ) : null}
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1430,6 +1743,7 @@ export const ThreadComposer = memo(function ThreadComposer({
                 ) : null}
               </Tooltip>
             </TooltipProvider>
+            </div>
           </div>
         </div>
       </div>

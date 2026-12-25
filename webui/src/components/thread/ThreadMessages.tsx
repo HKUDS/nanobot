@@ -640,6 +640,7 @@ function pendingTurnProjection(
     if (activeTurnId && (message.turnId ? message.turnId !== activeTurnId : promptIndex < 0)) return false;
     return (
       message.content.trim().length > 0
+      || !!message.backgroundHandoffTaskId
       || !!message.reasoning?.trim()
       || !!message.reasoningStreaming
       || message.kind === "trace"
@@ -726,7 +727,7 @@ function MessageBlockMenu({
   const portal = useFloatingPortal();
   const label = t("message.actions");
   const editingRef = useRef(false);
-  if (isTurnStreaming && (!message.content.trim() || !isAnswerClosed(message))) return null;
+  if (isTurnStreaming && ((!message.content.trim() && !message.backgroundHandoffTaskId) || !isAnswerClosed(message))) return null;
   const actions = <MessageBlockMenuActions
     message={message}
     isTurnStreaming={isTurnStreaming}

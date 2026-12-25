@@ -1919,6 +1919,7 @@
       "unpinTopic": "주제 고정 해제",
       "move": "패널 이동",
       "empty": "활성 주제가 없습니다",
+      "waiting_input": "결정 필요",
       "running": "실행 중",
       "queued": "대기 중",
       "recovery": "확인 필요",
@@ -2012,9 +2013,11 @@
       "openAsChat": "채팅에서 열기",
       "openAsChatFailed": "이 작업을 채팅에서 열 수 없습니다.",
       "fromParent": "{{parent}}에서",
+      "movedToBackground": "백그라운드로 전환했습니다. 완료되면 여기로 알려드리겠습니다.",
       "states": {
         "queued": "대기 중",
         "running": "실행 중",
+        "waiting_input": "결정 필요",
         "stopping": "중지 중",
         "done": "완료",
         "incomplete": "미완료",
@@ -2027,7 +2030,22 @@
       "running": "진행 중: {{count}}",
       "finished": "종료: {{count}}",
       "completed": "완료: {{count}}",
-      "needsReview": "확인 필요: {{count}}"
+      "needsReview": "확인 필요: {{count}}",
+      "needsDecision": "결정 필요: {{count}}",
+      "decision": {
+        "title": "결정 필요",
+        "questionIndex": "질문 {{current}} / {{total}}",
+        "prev": "이전 질문",
+        "next": "다음 질문",
+        "inspect": "진행 상황 보기",
+        "collapse": "작업 모음으로 접기",
+        "replyPlaceholder": "또는 간단한 답변 입력…",
+        "replyAria": "하위 작업 질문에 답변",
+        "submit": "답변 보내기",
+        "clarificationOnly": "이 작업의 내용만 명확히 하며, 별도 작업을 승인하지 않습니다.",
+        "answerFailed": "답변을 보낼 수 없습니다.",
+        "alreadyAnswered": "이미 처리된 질문입니다."
+      }
     },
     "responseStopped": "응답이 중지되었습니다",
     "compaction": {
@@ -2099,8 +2117,13 @@
       "expandDraft": "입력창 펼치기",
       "collapseDraft": "입력창 접기",
       "send": "메시지 보내기",
+      "runInBackground": "백그라운드 실행",
+      "spawnBackgroundFailed": "백그라운드 작업을 시작할 수 없습니다.",
       "stop": "응답 중지",
       "stopSharedTurn": "채팅 앱에서 시작된 경우에도 현재 답변을 중지합니다.",
+      "backgroundTurn": "백그라운드로 전환",
+      "backgroundTurnFailed": "이 응답을 백그라운드로 전환할 수 없습니다.",
+      "backgroundTurnAlreadyFinished": "이 응답은 이미 끝났습니다.",
       "quotedContext": "인용한 문맥",
       "removeQuotedContext": "인용 삭제",
       "configureModel": "모델 설정",
@@ -2176,6 +2199,7 @@
       "queued": {
         "label": "전송 대기 중",
         "guide": "지금 보내기",
+        "runInBackground": "백그라운드 실행",
         "delete": "메시지 삭제",
         "edit": "메시지 편집"
       },

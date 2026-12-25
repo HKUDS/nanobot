@@ -161,6 +161,7 @@ def build_gateway_services(
         bus=bus,
         tokens=tokens,
         media=media,
+        uploads=uploads,
         ingress=ingress,
         workspaces=workspaces,
         settings=settings,

@@ -84,6 +84,7 @@ export interface UIMessage {
   content: string;
   renderAs?: "text";
   sideChannel?: true;
+  backgroundHandoffTaskId?: string;
   responseSources?: ResponseSource[];
   inputId?: string;
   responseInputIds?: string[];

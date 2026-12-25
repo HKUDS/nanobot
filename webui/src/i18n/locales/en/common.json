@@ -1919,6 +1919,7 @@
       "unpinTopic": "Unpin topic",
       "move": "Move panel",
       "empty": "No active topics",
+      "waiting_input": "Needs decision",
       "running": "Running",
       "queued": "Queued",
       "recovery": "Needs attention",
@@ -2011,10 +2012,12 @@
       "stopTask": "Stop {{label}}",
       "openAsChat": "Open in chat",
       "openAsChatFailed": "Could not open this task in chat.",
+      "movedToBackground": "Moved to background; I'll report back here when done.",
       "fromParent": "From {{parent}}",
       "states": {
         "queued": "Queued",
         "running": "Running",
+        "waiting_input": "Needs decision",
         "stopping": "Stopping",
         "done": "Completed",
         "incomplete": "Incomplete",
@@ -2027,7 +2030,22 @@
       "running": "Running: {{count}}",
       "finished": "Finished: {{count}}",
       "completed": "Completed: {{count}}",
-      "needsReview": "Review needed: {{count}}"
+      "needsReview": "Review needed: {{count}}",
+      "needsDecision": "Needs decision: {{count}}",
+      "decision": {
+        "title": "Decision needed",
+        "questionIndex": "Question {{current}} of {{total}}",
+        "prev": "Previous question",
+        "next": "Next question",
+        "inspect": "Inspect progress",
+        "collapse": "Minimize to dock",
+        "replyPlaceholder": "Or type a brief reply...",
+        "replyAria": "Reply to subtask question",
+        "submit": "Send reply",
+        "clarificationOnly": "Clarifies this task only; does not authorize actions.",
+        "answerFailed": "Could not send your reply.",
+        "alreadyAnswered": "This question was already resolved."
+      }
     },
     "responseStopped": "Response stopped",
     "compaction": {
@@ -2099,8 +2117,13 @@
       "expandDraft": "Expand editor",
       "collapseDraft": "Collapse editor",
       "send": "Send message",
+      "runInBackground": "Run in background",
+      "spawnBackgroundFailed": "Could not start background task.",
       "stop": "Stop response",
       "stopSharedTurn": "Stop the current reply, even if it started in the chat app.",
+      "backgroundTurn": "Move to background",
+      "backgroundTurnFailed": "Could not move this turn to background.",
+      "backgroundTurnAlreadyFinished": "This turn already finished.",
       "quotedContext": "Quoted context",
       "removeQuotedContext": "Remove quote",
       "configureModel": "Set up model",
@@ -2176,6 +2199,7 @@
       "queued": {
         "label": "Waiting to send",
         "guide": "Send now",
+        "runInBackground": "Run in background",
         "delete": "Delete message",
         "edit": "Edit message"
       },

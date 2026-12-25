@@ -1,3 +1,4 @@
+import type { AttachmentReference } from "../../../../packages/client-events/attachments";
 import type {
   PromotedSubagentChat, SubagentTaskSnapshot, SubagentTasksPayload, WebuiThreadPersistedPayload,
 } from "../types";
@@ -62,6 +63,71 @@ export async function promoteSubagentTask(
     throw new Error("Invalid subagent promotion response");
   }
   return res as unknown as PromotedSubagentChat;
+}
+
+export type SubagentSpawnMediaItem = string | AttachmentReference;
+
+export interface SpawnSubagentTaskInput {
+  content: string;
+  media?: readonly SubagentSpawnMediaItem[];
+  model_preset?: string | null;
+  origin_message_id?: string | null;
+}
+
+export async function spawnSubagentTask(
+  transport: WebUIMutationTransport,
+  sessionKey: string,
+  input: SpawnSubagentTaskInput,
+): Promise<SubagentTaskSnapshot> {
+  const modelPreset = input.model_preset?.trim();
+  const body = await mutation<Record<string, unknown>>(transport, "subagent.spawn", {
+    session_key: sessionKey,
+    content: input.content,
+    ...(input.media?.length ? { media: input.media } : {}),
+    ...(modelPreset ? { model_preset: modelPreset } : {}),
+    ...(input.origin_message_id ? { origin_message_id: input.origin_message_id } : {}),
+  });
+  const task = isRecord(body) ? body.task : body;
+  if (!isSubagentTask(task)) {
+    throw new Error("Invalid subagent spawn response");
+  }
+  return task;
+}
+
+export async function backgroundActiveTurn(
+  transport: WebUIMutationTransport,
+  sessionKey: string,
+  turnId?: string | null,
+): Promise<SubagentTaskSnapshot> {
+  const body = await mutation<Record<string, unknown>>(transport, "subagent.background_turn", {
+    session_key: sessionKey,
+    ...(turnId ? { turn_id: turnId } : {}),
+  });
+  const task = isRecord(body) ? body.task : body;
+  if (!isSubagentTask(task)) {
+    throw new Error("Invalid subagent background turn response");
+  }
+  return task;
+}
+
+export async function answerSubagentTask(
+  transport: WebUIMutationTransport,
+  sessionKey: string,
+  taskId: string,
+  questionId: string,
+  reply: string,
+): Promise<SubagentTaskSnapshot> {
+  const body = await mutation<Record<string, unknown>>(transport, "subagent.answer", {
+    session_key: sessionKey,
+    task_id: taskId,
+    question_id: questionId,
+    reply,
+  });
+  const task = isRecord(body) ? body.task : body;
+  if (!isSubagentTask(task) || task.task_id !== taskId) {
+    throw new Error("Invalid subagent answer response");
+  }
+  return task;
 }
 
 export async function cancelSubagentTask(

@@ -140,6 +140,7 @@ class MessageWirePayload(_ChatWirePayload):
     latency_ms: NotRequired[int]
     tool_events: NotRequired[list[dict[str, _JSONValue]]]
     agent_ui: NotRequired[object]
+    background_handoff_task_id: NotRequired[str]
     kind: NotRequired[Literal["tool_hint", "progress"]]
 
 

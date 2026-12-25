@@ -1626,6 +1626,7 @@ function TrajectorySubagentRow({
 
   const taskState = matchedTask?.state;
   const taskRunning = matchedTask ? isActiveSubagentTask(matchedTask) : (active && presentation.status === "running");
+  const isWaitingState = taskState === "waiting_input";
   const isAttentionState = taskState === "error" || taskState === "incomplete" || taskState === "interrupted";
   const isCancelledState = taskState === "cancelled";
   const isError = presentation.status === "error" || isAttentionState;
@@ -1709,11 +1710,13 @@ function TrajectorySubagentRow({
           data-subagent-state={taskState ?? "error"}
           className={cn(
             "shrink-0 rounded-full px-1.5 py-px text-[11px] font-medium leading-4",
-            isError
-              ? "bg-destructive/10 text-destructive"
-              : isStopped
-                ? "bg-foreground/[0.06] text-[var(--traj-stopped)]"
-                : "bg-foreground/[0.06] text-muted-foreground",
+            isWaitingState
+              ? "bg-amber-500/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300"
+              : isError
+                ? "bg-destructive/10 text-destructive"
+                : isStopped
+                  ? "bg-foreground/[0.06] text-[var(--traj-stopped)]"
+                  : "bg-foreground/[0.06] text-muted-foreground",
           )}
         >
           {stateChipLabel}
@@ -1764,7 +1767,7 @@ function TrajectorySubagentRow({
         </HoverHint>
       )}
 
-      {matchedTask && taskRunning && !matchedTask.promoted && subagents?.stop ? (
+      {matchedTask && (taskRunning || isWaitingState) && !matchedTask.promoted && subagents?.stop ? (
         <button
           type="button"
           disabled={subagents.stoppingId === matchedTask.task_id}

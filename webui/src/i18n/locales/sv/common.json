@@ -1919,6 +1919,7 @@
       "unpinTopic": "Lossa ämne",
       "move": "Flytta panel",
       "empty": "Inga aktiva ämnen",
+      "waiting_input": "Behöver beslut",
       "running": "Körs",
       "queued": "I kö",
       "recovery": "Behöver uppmärksamhet",
@@ -2012,9 +2013,11 @@
       "openAsChat": "Öppna i chatt",
       "openAsChatFailed": "Kunde inte öppna den här uppgiften i chatt.",
       "fromParent": "Från {{parent}}",
+      "movedToBackground": "Flyttat till bakgrunden; jag återkommer här när det är klart.",
       "states": {
         "queued": "I kö",
         "running": "Körs",
+        "waiting_input": "Behöver beslut",
         "stopping": "Stoppar",
         "done": "Slutförd",
         "incomplete": "Ofullständig",
@@ -2027,7 +2030,22 @@
       "running": "Körs: {{count}}",
       "finished": "Avslutade: {{count}}",
       "completed": "Slutförda: {{count}}",
-      "needsReview": "Behöver granskas: {{count}}"
+      "needsReview": "Behöver granskas: {{count}}",
+      "needsDecision": "Behöver beslut: {{count}}",
+      "decision": {
+        "title": "Beslut behövs",
+        "questionIndex": "Fråga {{current}} av {{total}}",
+        "prev": "Föregående fråga",
+        "next": "Nästa fråga",
+        "inspect": "Visa förlopp",
+        "collapse": "Minimera till aktivitetsfältet",
+        "replyPlaceholder": "Eller skriv ett kort svar…",
+        "replyAria": "Svara på deluppgiftens fråga",
+        "submit": "Skicka svar",
+        "clarificationOnly": "Förtydligar endast den här uppgiften och ger inte tillstånd till åtgärder.",
+        "answerFailed": "Kunde inte skicka ditt svar.",
+        "alreadyAnswered": "Den här frågan är redan löst."
+      }
     },
     "responseStopped": "Svaret stoppades",
     "compaction": {
@@ -2099,8 +2117,13 @@
       "expandDraft": "Expandera textfältet",
       "collapseDraft": "Fäll ihop textfältet",
       "send": "Skicka meddelande",
+      "runInBackground": "Kör i bakgrunden",
+      "spawnBackgroundFailed": "Kunde inte starta bakgrundsuppgiften.",
       "stop": "Stoppa svar",
       "stopSharedTurn": "Stoppa det pågående svaret, även om det startades i chattappen.",
+      "backgroundTurn": "Flytta till bakgrunden",
+      "backgroundTurnFailed": "Kunde inte flytta det här svaret till bakgrunden.",
+      "backgroundTurnAlreadyFinished": "Det här svaret är redan klart.",
       "quotedContext": "Citerad kontext",
       "removeQuotedContext": "Ta bort citat",
       "configureModel": "Konfigurera modell",
@@ -2176,6 +2199,7 @@
       "queued": {
         "label": "Väntar på att skickas",
         "guide": "Skicka nu",
+        "runInBackground": "Kör i bakgrunden",
         "delete": "Ta bort meddelande",
         "edit": "Redigera meddelande"
       },

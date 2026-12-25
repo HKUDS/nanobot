@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.agent.subagent import SUBAGENT_RUN_META
+from nanobot.agent.subagent import SUBAGENT_DISPLAY_PROMPT_META, SUBAGENT_RUN_META
 from nanobot.agent.tools.context import BACKGROUND_CHECK_META, current_request_context
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import (
@@ -254,7 +254,12 @@ class WebuiTurnRoutePolicy:
             if metadata_snapshot is not None and metadata_snapshot.get(WEBUI_SESSION_METADATA_KEY) is True:
                 subagent_run_id = msg.metadata.get(SUBAGENT_RUN_META)
                 if isinstance(subagent_run_id, str) and subagent_run_id:
-                    turn_id = f"subagent:{subagent_run_id}"
+                    existing_turn_id = msg.metadata.get(WEBUI_TURN_METADATA_KEY)
+                    turn_id = (
+                        existing_turn_id
+                        if isinstance(existing_turn_id, str) and existing_turn_id
+                        else f"subagent:{subagent_run_id}"
+                    )
                 elif subagent_wakeup:
                     turn_id = f"subagent-result:{uuid4().hex}"
                 else:
@@ -485,13 +490,24 @@ class WebuiTurnCoordinator:
             ))
             return
         assert isinstance(subagent_run_id, str)
-        turn_id = f"subagent:{subagent_run_id}"
+        existing_turn_id = event.context.metadata.get(WEBUI_TURN_METADATA_KEY)
+        turn_id = (
+            existing_turn_id
+            if isinstance(existing_turn_id, str) and existing_turn_id
+            else f"subagent:{subagent_run_id}"
+        )
+        display_prompt = event.context.metadata.get(SUBAGENT_DISPLAY_PROMPT_META)
+        visible_text = (
+            display_prompt
+            if isinstance(display_prompt, str) and display_prompt.strip()
+            else event.content
+        )
         record_meta = {
             HISTORY_GENERATION_METADATA_KEY: generation,
             WEBUI_TURN_METADATA_KEY: turn_id,
         }
         if not await WebUITranscriptRecorder(self.sessions).append_user_message(
-            chat_id, event.content, metadata=record_meta,
+            chat_id, visible_text, metadata=record_meta,
         ):
             logger.warning("Failed to persist subagent prompt {}", subagent_run_id)
             return
@@ -500,7 +516,7 @@ class WebuiTurnCoordinator:
                 channel="websocket",
                 chat_id=chat_id,
                 event=UserInputEvent(
-                    content=event.content,
+                    content=visible_text,
                     created_at_ms=int(time.time() * 1000),
                     input_id=f"user:{turn_id}",
                     provenance={},

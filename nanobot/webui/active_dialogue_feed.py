@@ -44,10 +44,12 @@ class PanelRow(PanelSlot):
     active_until_ms: int = 0
     running: bool = False
     recovery: bool = False
+    waiting_input: bool = False
 
     def live(self, now: int) -> bool:
         return (
             self.pinned or self.queued or self.unread or self.running or self.recovery
+            or self.waiting_input
             or max(self.viewed_until_ms, self.active_until_ms) > now
         )
 
@@ -61,7 +63,8 @@ def _panel_chat_id(key: str) -> str | None:
 
 
 def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str, PanelRow], *,
-             sequence: int, cold: bool, target: str | None, hints: dict[str, bool]) -> tuple[list[PanelRow], bool]:
+             sequence: int, cold: bool, target: str | None, hints: dict[str, bool],
+             waiting_parents: set[str] | frozenset[str] = frozenset()) -> tuple[list[PanelRow], bool]:
     now = time.time_ns() // 1_000_000
     rows: list[PanelRow] = []
     accepted = False
@@ -79,6 +82,7 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
         row.running = latest_live_websocket_turn(chat_id) is not None
         recovery = recovery_state_from_metadata(metadata) if webui_chat_id(key) is not None else None
         row.recovery = recovery is not None and recovery["status"] in ("awaiting_user", "failed")
+        row.waiting_input = key in waiting_parents
         keep_slot = row.live(now) if cold else old is not None and old.live(now)
         if key == target:
             accepted = True
@@ -155,11 +159,18 @@ class ActiveDialogueFeed:
             if cold:
                 self._sequence = max((r.sequence for r in previous), default=0)
             target = keys[0] if hints and keys else None
-            lookup = None if keys is None and not self._subscribers else list(slots.keys() | set(keys or ()))
+            waiting_parents = await sessions.state.waiting_subagent_parents()
+            lookup = (
+                None
+                if keys is None and not self._subscribers
+                else list(slots.keys() | set(keys or ()) | waiting_parents)
+            )
             await ensure_webui_archives_imported(sessions.state)
             rows, accepted = await sessions.state.query_metadata(
-                lambda stored: _project(stored, sessions.types, slots, sequence=self._sequence, cold=cold,
-                                        target=target, hints=hints or {}),
+                lambda stored: _project(
+                    stored, sessions.types, slots, sequence=self._sequence, cold=cold,
+                    target=target, hints=hints or {}, waiting_parents=waiting_parents,
+                ),
                 archived=False, keys=lookup, key_patterns=await asyncio.to_thread(session_catalog_key_patterns),
             )
             if rows:

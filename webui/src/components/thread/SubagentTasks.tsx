@@ -2,6 +2,7 @@ import {
   ArrowUpRight,
   CancelledTaskIcon,
   ErrorTaskIcon,
+  HelpIcon,
   IncompleteTaskIcon,
   InterruptedTaskIcon,
   QueuedTaskIcon,
@@ -38,6 +39,7 @@ import {
   useSubagentTasks,
   type SubagentTasksContextValue,
 } from "@/components/thread/subagent-tasks-context";
+import { SubagentDecisionContent } from "@/components/thread/SubagentDecisionCard";
 import { SubagentThread } from "@/components/thread/SubagentThread";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ComposerActionIcon } from "@/components/thread/ComposerActionIcon";
@@ -45,12 +47,12 @@ import { useToast } from "@/components/ui/toast";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
-import { promoteSubagentTask } from "@/lib/api";
+import { ApiError, promoteSubagentTask } from "@/lib/api";
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import { hasKeyboardFocusIntent } from "@/lib/focus-modality";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import type { NanobotClient } from "@/lib/nanobot-client";
-import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
+import { isActiveSubagentTask, isWaitingSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 import type { CliAppInfo, McpPresetInfo, SubagentTaskSnapshot, WebuiThreadPersistedPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -83,6 +85,7 @@ interface SubagentTasksProviderProps {
   historyEnabled?: boolean;
   windowReady?: boolean;
   active?: boolean;
+  composerTyping?: boolean;
   sidebarHost?: HTMLElement | null;
   forceDrawer?: boolean;
   dismissToken?: number;
@@ -109,6 +112,7 @@ function useSubagentTasksController({
   historyEnabled = false,
   windowReady = true,
   active = true,
+  composerTyping = false,
   sidebarHost,
   forceDrawer = false,
   dismissToken = 0,
@@ -129,10 +133,13 @@ function useSubagentTasksController({
     () => client.subagentTasks.view(available && pageVisible && token ? sessionKey : null, token, available && pageVisible),
     [client, available, pageVisible, sessionKey, token],
   );
-  const { tasks, stoppingId } = useSyncExternalStore(view.subscribe, view.getSnapshot, view.getSnapshot);
+  const { tasks, stoppingId, answeringId } = useSyncExternalStore(view.subscribe, view.getSnapshot, view.getSnapshot);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [suppressCloseAnimation, setSuppressCloseAnimation] = useState(false);
   const [promotingId, setPromotingId] = useState<string | null>(null);
+  const [decisionCardOpen, setDecisionCardOpen] = useState(false);
+  const [focusedDecisionTaskId, setFocusedDecisionTaskId] = useState<string | null>(null);
+  const [decisionFocusSignal, setDecisionFocusSignal] = useState(0);
   const [narrow, setNarrow] = useState(false);
   const scopeGeneration = useRef(0);
   const mounted = useRef(true);
@@ -141,6 +148,10 @@ function useSubagentTasksController({
   const latestThreadRef = useRef<{ taskId: string; payload: WebuiThreadPersistedPayload } | null>(null);
   const lastSelectedRef = useRef<ObservedSubagentTask | undefined>(undefined);
   const interactedOutsideDrawer = useRef(false);
+  const knownQuestionKeysRef = useRef<Set<string>>(new Set());
+  const deferredQuestionKeysRef = useRef<Set<string>>(new Set());
+  const minimizedQuestionKeysRef = useRef<Set<string>>(new Set());
+  const decisionCardOpenRef = useRef(false);
   const [panelScrollNode, setPanelScrollNode] = useState<HTMLDivElement | null>(null);
   const panelScrollRef = useRef<HTMLDivElement | null>(null);
   const panelContentRef = useRef<HTMLDivElement | null>(null);
@@ -173,9 +184,16 @@ function useSubagentTasksController({
     scopeGeneration.current += 1;
     latestThreadRef.current = null;
     lastSelectedRef.current = undefined;
+    knownQuestionKeysRef.current = new Set();
+    deferredQuestionKeysRef.current = new Set();
+    minimizedQuestionKeysRef.current = new Set();
+    decisionCardOpenRef.current = false;
     setSelectedId(null);
     setSuppressCloseAnimation(false);
     setPromotingId(null);
+    setDecisionCardOpen(false);
+    setFocusedDecisionTaskId(null);
+    setDecisionFocusSignal(0);
     notifyDetailOpen(false);
     return () => { scopeGeneration.current += 1; };
   }, [client, notifyDetailOpen, sessionKey]);
@@ -220,6 +238,43 @@ function useSubagentTasksController({
       }
     }
   }, [sessionKey, showToast, t, view]);
+
+  const answer = useCallback(async (
+    task: SubagentTaskSnapshot,
+    questionId: string,
+    reply: string,
+  ): Promise<boolean> => {
+    if (!sessionKey || task.promoted) return false;
+    const trimmed = reply.trim();
+    if (!trimmed) return false;
+    const generation = scopeGeneration.current;
+    try {
+      const updated = await view.answer(task.task_id, questionId, trimmed);
+      return updated !== null;
+    } catch (reason) {
+      if (mounted.current && generation === scopeGeneration.current) {
+        if (reason instanceof ApiError && reason.status === 409) {
+          showToast?.({
+            message: t("thread.subagents.decision.alreadyAnswered"),
+            tone: "info",
+            dedupeKey: `subagent-answer-409:${task.task_id}:${questionId}`,
+          });
+          view.refresh();
+        } else {
+          showToast?.({
+            message: t("thread.subagents.decision.answerFailed"),
+            detail: reason instanceof Error ? reason.message : undefined,
+            tone: "error",
+          });
+        }
+      }
+      return false;
+    }
+  }, [sessionKey, showToast, t, view]);
+
+  const observe = useCallback((task: SubagentTaskSnapshot) => {
+    view.observe(task);
+  }, [view]);
 
   const restoreTriggerFocus = useCallback(() => {
     if (!active || !paneVisible) return;
@@ -295,7 +350,9 @@ function useSubagentTasksController({
   }, [closeDetail, detailOpen, useDrawer]);
 
   const canStopDisplay = Boolean(
-    displayTask && !displayTask.promoted && (displayTask.state === "queued" || displayTask.state === "running"),
+    displayTask
+    && !displayTask.promoted
+    && (displayTask.state === "queued" || displayTask.state === "running" || displayTask.state === "waiting_input"),
   );
   const selectedTaskId = selected?.task_id ?? null;
   const handleThreadPayload = useCallback((payload: WebuiThreadPersistedPayload | null) => {
@@ -371,16 +428,143 @@ function useSubagentTasksController({
   }, [closeDetail]);
 
   const visibleTasks = useMemo(() => (enabled ? tasks : []), [enabled, tasks]);
+  const waitingTasks = useMemo(() => visibleTasks.filter(isWaitingSubagentTask), [visibleTasks]);
+
+  useEffect(() => {
+    if (!available) {
+      decisionCardOpenRef.current = false;
+      setDecisionCardOpen(false);
+      return;
+    }
+    const currentKeys = new Set(waitingTasks.map((task) => `${task.task_id}:${task.pending_question.id}`));
+    const newTasks = waitingTasks.filter(
+      (task) => !knownQuestionKeysRef.current.has(`${task.task_id}:${task.pending_question.id}`),
+    );
+    knownQuestionKeysRef.current = currentKeys;
+
+    for (const key of [...deferredQuestionKeysRef.current]) {
+      if (!currentKeys.has(key)) deferredQuestionKeysRef.current.delete(key);
+    }
+    for (const key of [...minimizedQuestionKeysRef.current]) {
+      if (!currentKeys.has(key)) minimizedQuestionKeysRef.current.delete(key);
+    }
+
+    if (waitingTasks.length === 0) {
+      decisionCardOpenRef.current = false;
+      setDecisionCardOpen(false);
+      setFocusedDecisionTaskId(null);
+      return;
+    }
+
+    setFocusedDecisionTaskId((current) => (
+      current && waitingTasks.some((task) => task.task_id === current)
+        ? current
+        : waitingTasks[0].task_id
+    ));
+
+    if (newTasks.length > 0) {
+      if (decisionCardOpenRef.current) {
+        // Card is already open; stay calm and avoid shifting selection unexpectedly.
+      } else if (composerTyping) {
+        for (const task of newTasks) {
+          deferredQuestionKeysRef.current.add(`${task.task_id}:${task.pending_question.id}`);
+        }
+      } else {
+        const firstNew = newTasks[0];
+        decisionCardOpenRef.current = true;
+        setFocusedDecisionTaskId(firstNew.task_id);
+        setDecisionCardOpen(true);
+      }
+    }
+
+    if (!composerTyping && !decisionCardOpenRef.current && deferredQuestionKeysRef.current.size > 0) {
+      const readyTask = waitingTasks.find((task) => {
+        const qKey = `${task.task_id}:${task.pending_question.id}`;
+        return deferredQuestionKeysRef.current.has(qKey) && !minimizedQuestionKeysRef.current.has(qKey);
+      });
+      deferredQuestionKeysRef.current.clear();
+      if (readyTask) {
+        decisionCardOpenRef.current = true;
+        setFocusedDecisionTaskId(readyTask.task_id);
+        setDecisionCardOpen(true);
+      }
+    }
+  }, [available, composerTyping, waitingTasks]);
+
+  const focusDecision = useCallback((taskId: string) => {
+    const target = waitingTasks.find((task) => task.task_id === taskId);
+    if (!target) return;
+    const qKey = `${target.task_id}:${target.pending_question.id}`;
+    minimizedQuestionKeysRef.current.delete(qKey);
+    deferredQuestionKeysRef.current.delete(qKey);
+    decisionCardOpenRef.current = true;
+    setFocusedDecisionTaskId(taskId);
+    setDecisionCardOpen(true);
+    setDecisionFocusSignal((signal) => signal + 1);
+  }, [waitingTasks]);
+
+  const selectDecision = useCallback((taskId: string) => {
+    if (waitingTasks.some((task) => task.task_id === taskId)) {
+      setFocusedDecisionTaskId(taskId);
+    }
+  }, [waitingTasks]);
+
+  const collapseDecision = useCallback(() => {
+    for (const task of waitingTasks) {
+      const qKey = `${task.task_id}:${task.pending_question.id}`;
+      minimizedQuestionKeysRef.current.add(qKey);
+      deferredQuestionKeysRef.current.delete(qKey);
+    }
+    decisionCardOpenRef.current = false;
+    setDecisionCardOpen(false);
+  }, [waitingTasks]);
+
+  const openAsChatAction = useMemo(
+    () => (onOpenPromotedChat ? (task: SubagentTaskSnapshot) => openTaskAsChat(task) : null),
+    [onOpenPromotedChat, openTaskAsChat],
+  );
+
   const value = useMemo<SubagentTasksContextValue>(() => ({
     sessionKey,
     available,
     detailOpen,
     tasks: visibleTasks,
     stoppingId,
+    answeringId,
+    promotingId,
+    decisionCardOpen,
+    focusedDecisionTaskId,
+    decisionFocusSignal,
     open: openTask,
+    openAsChat: openAsChatAction,
     stop,
+    answer,
+    observe,
+    focusDecision,
+    selectDecision,
+    collapseDecision,
     register: registerButton,
-  }), [sessionKey, available, detailOpen, visibleTasks, stoppingId, openTask, stop, registerButton]);
+  }), [
+    sessionKey,
+    available,
+    detailOpen,
+    visibleTasks,
+    stoppingId,
+    answeringId,
+    promotingId,
+    decisionCardOpen,
+    focusedDecisionTaskId,
+    decisionFocusSignal,
+    openTask,
+    openAsChatAction,
+    stop,
+    answer,
+    observe,
+    focusDecision,
+    selectDecision,
+    collapseDecision,
+    registerButton,
+  ]);
 
   const panelBody = displayTask && sessionKey ? (
     <>
@@ -421,6 +605,26 @@ function useSubagentTasksController({
           </DiffViewportContext.Provider>
         </div>
       </div>
+      {isWaitingSubagentTask(displayTask) ? (
+        <div
+          data-testid="subagent-drawer-decision"
+          className="mx-3 mb-2 shrink-0 rounded-2xl border border-foreground/[0.08] bg-foreground/[0.03] px-3 py-2.5 dark:border-white/[0.09] dark:bg-white/[0.04]"
+        >
+          <div className="mb-1.5 flex items-center gap-1.5">
+            <HelpIcon className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+            <span className="text-[11.5px] font-semibold text-amber-700 dark:text-amber-300">
+              {t("thread.subagents.decision.title")}
+            </span>
+          </div>
+          <SubagentDecisionContent
+            task={displayTask}
+            question={displayTask.pending_question}
+            answering={answeringId === displayTask.task_id}
+            onAnswer={answer}
+            compact
+          />
+        </div>
+      ) : null}
       {onOpenPromotedChat ? (
         <div className="shrink-0 px-3 pb-2.5 pt-1">
           {renderComposer ? renderComposer({
@@ -577,7 +781,14 @@ function SubagentPanelHeader({
         )}
         <span className="min-w-0 truncate">{task.title}</span>
         {showStateText ? (
-          <span className="shrink-0 text-[11.5px] font-normal text-muted-foreground">
+          <span
+            className={cn(
+              "shrink-0 text-[11.5px]",
+              task.state === "waiting_input"
+                ? "font-medium text-amber-700 dark:text-amber-300"
+                : "font-normal text-muted-foreground",
+            )}
+          >
             {t(`thread.subagents.states.${task.state}`)}
           </span>
         ) : null}
@@ -640,11 +851,19 @@ function TaskStateIcon({ task }: { task: SubagentTaskSnapshot }) {
     icon = <span className={`${className} block`} aria-hidden />;
   } else {
     const Icon = {
-      queued: QueuedTaskIcon, stopping: StoppingTaskIcon,
-      cancelled: CancelledTaskIcon, incomplete: IncompleteTaskIcon,
-      interrupted: InterruptedTaskIcon, error: ErrorTaskIcon,
+      queued: QueuedTaskIcon,
+      waiting_input: HelpIcon,
+      stopping: StoppingTaskIcon,
+      cancelled: CancelledTaskIcon,
+      incomplete: IncompleteTaskIcon,
+      interrupted: InterruptedTaskIcon,
+      error: ErrorTaskIcon,
     }[task.state];
-    const tone = task.state === "error" || task.state === "incomplete" ? "text-destructive" : "text-muted-foreground";
+    const tone = task.state === "waiting_input"
+      ? "text-amber-600 dark:text-amber-400"
+      : task.state === "error" || task.state === "incomplete"
+        ? "text-destructive"
+        : "text-muted-foreground";
     icon = <Icon className={`${className} ${tone}`} aria-hidden />;
   }
   return (
@@ -656,23 +875,37 @@ function TaskStateIcon({ task }: { task: SubagentTaskSnapshot }) {
   );
 }
 
-export function SubagentTaskButton({ task }: { task: ObservedSubagentTask }) {
+export function SubagentTaskButton({
+  task,
+  onSelect,
+}: {
+  task: ObservedSubagentTask;
+  onSelect?: (task: ObservedSubagentTask, trigger: HTMLButtonElement) => void;
+}) {
   const context = useSubagentTasks();
   const { t } = useTranslation("common");
   const button = useRef<HTMLButtonElement | null>(null);
   const completed = task.state === "done";
+  const stateTone = task.state === "waiting_input"
+    ? "font-medium text-amber-700 dark:text-amber-300"
+    : task.state === "error" || task.state === "incomplete" || task.state === "interrupted"
+      ? "text-destructive"
+      : "text-muted-foreground";
   return <button type="button" data-subagent-id={task.task_id} data-subagent-surface="activity" ref={node => {
     context?.register(`activity:${task.task_id}`, node, button.current);
     button.current = node;
   }}
-    onClick={(event) => context?.open(task, event.currentTarget)}
+    onClick={(event) => {
+      if (onSelect) onSelect(task, event.currentTarget);
+      else context?.open(task, event.currentTarget);
+    }}
     className="grid min-h-11 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2 py-2 text-left text-[13px] leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-9 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:py-1.5">
     <span className="col-start-1 row-start-1 self-center"><TaskStateIcon task={task} /></span>
     <span className="col-start-2 row-start-1 flex min-w-0 items-center sm:-me-2">
       <span className="min-w-0 line-clamp-2 break-words font-medium sm:line-clamp-none sm:truncate">{task.title}</span>
       <HoverChevron />
     </span>
-    <span className={completed ? "sr-only" : `col-start-2 row-start-2 text-xs leading-4 ${task.state === "error" || task.state === "incomplete" || task.state === "interrupted" ? "text-destructive" : "text-muted-foreground"} sm:col-start-3 sm:row-start-1`}>{t(`thread.subagents.states.${task.state}`)}</span>
+    <span className={completed ? "sr-only" : `col-start-2 row-start-2 text-xs leading-4 ${stateTone} sm:col-start-3 sm:row-start-1`}>{t(`thread.subagents.states.${task.state}`)}</span>
     <span className={`col-start-3 sm:col-start-4 text-right text-xs tabular-nums text-muted-foreground sm:row-start-1 sm:min-w-[5ch] ${completed ? "row-start-1" : "row-start-2"}`}><TaskElapsed task={task} /></span>
   </button>;
 }

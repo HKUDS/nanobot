@@ -630,6 +630,10 @@ class WebUIOutboundDelivery:
         agent_ui = msg.metadata.get(OUTBOUND_META_AGENT_UI)
         if agent_ui is not None:
             payload["agent_ui"] = agent_ui
+        if progress is None:
+            handoff_task_id = msg.metadata.get("background_handoff_task_id")
+            if isinstance(handoff_task_id, str) and handoff_task_id:
+                payload["background_handoff_task_id"] = handoff_task_id
         if progress:
             payload["kind"] = "tool_hint" if progress.tool_hint else "progress"
         return dict(payload)

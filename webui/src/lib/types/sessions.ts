@@ -22,6 +22,7 @@ export interface ActiveDialogueRow {
   running: boolean;
   recovery: boolean;
   pinned: boolean;
+  waiting_input?: boolean;
 }
 
 export interface ActiveDialogueIntent {

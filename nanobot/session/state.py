@@ -521,10 +521,13 @@ class SessionState:
 
     async def create_child(
         self, parent_key: str, key: str, *, metadata: Mapping[str, Any],
-        content: str | None = None, policy: SessionPolicy,
+        content: str | None = None,
+        initial_messages: Sequence[Mapping[str, Any]] | None = None,
+        policy: SessionPolicy,
         expected_parent_generation: str | None = None,
     ) -> Session:
         values = deepcopy(dict(metadata))
+        seeded_messages = [deepcopy(dict(m)) for m in initial_messages] if initial_messages else []
 
         def create() -> Session:
             def write() -> Session:
@@ -548,6 +551,8 @@ class SessionState:
                 child.metadata[PARENT_SESSION_KEY] = parent_key
                 if content is not None:
                     child.add_message("user", content)
+                if seeded_messages:
+                    child.messages.extend(seeded_messages)
                 self._commit(child)
                 return child
 
@@ -1036,6 +1041,13 @@ class SessionState:
         return await self._execute(
             None, self._store.active_subagent_headers,
             operation_name="active_subagent_headers", write=False,
+        )
+
+    async def waiting_subagent_parents(self, parent_keys: Sequence[str] | None = None) -> set[str]:
+        target_keys = tuple(parent_keys) if parent_keys is not None else None
+        return await self._execute(
+            None, lambda: self._store.waiting_subagent_parents(target_keys),
+            operation_name="waiting_subagent_parents", write=False, barrier=False,
         )
 
     async def recovery_candidates(self, key_prefix: str) -> list[tuple[str, bool]]:

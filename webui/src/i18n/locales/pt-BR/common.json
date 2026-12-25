@@ -1919,6 +1919,7 @@
       "unpinTopic": "Desafixar tópico",
       "move": "Mover painel",
       "empty": "Nenhum tópico ativo",
+      "waiting_input": "Precisa de decisão",
       "running": "Em andamento",
       "queued": "Na fila",
       "recovery": "Precisa de atenção",
@@ -2012,9 +2013,11 @@
       "openAsChat": "Abrir na conversa",
       "openAsChatFailed": "Não foi possível abrir esta tarefa na conversa.",
       "fromParent": "De {{parent}}",
+      "movedToBackground": "Movido para segundo plano; aviso por aqui quando terminar.",
       "states": {
         "queued": "Na fila",
         "running": "Em execução",
+        "waiting_input": "Precisa de decisão",
         "stopping": "Interrompendo",
         "done": "Concluída",
         "incomplete": "Incompleta",
@@ -2027,7 +2030,22 @@
       "running": "Em andamento: {{count}}",
       "finished": "Encerradas: {{count}}",
       "completed": "Concluídas: {{count}}",
-      "needsReview": "Revisar: {{count}}"
+      "needsReview": "Revisar: {{count}}",
+      "needsDecision": "Precisa de decisão: {{count}}",
+      "decision": {
+        "title": "Decisão necessária",
+        "questionIndex": "Pergunta {{current}} de {{total}}",
+        "prev": "Pergunta anterior",
+        "next": "Próxima pergunta",
+        "inspect": "Ver progresso",
+        "collapse": "Recolher para a barra",
+        "replyPlaceholder": "Ou digite uma resposta breve…",
+        "replyAria": "Responder à pergunta da subtarefa",
+        "submit": "Enviar resposta",
+        "clarificationOnly": "Esclarece apenas esta tarefa; não autoriza ações.",
+        "answerFailed": "Não foi possível enviar sua resposta.",
+        "alreadyAnswered": "Esta pergunta já foi resolvida."
+      }
     },
     "responseStopped": "Resposta interrompida",
     "compaction": {
@@ -2099,8 +2117,13 @@
       "expandDraft": "Expandir a área de edição",
       "collapseDraft": "Recolher a área de edição",
       "send": "Enviar mensagem",
+      "runInBackground": "Executar em segundo plano",
+      "spawnBackgroundFailed": "Não foi possível iniciar a tarefa em segundo plano.",
       "stop": "Parar resposta",
       "stopSharedTurn": "Interrompe a resposta atual, mesmo que tenha começado no app de chat.",
+      "backgroundTurn": "Mover para segundo plano",
+      "backgroundTurnFailed": "Não foi possível mover esta resposta para segundo plano.",
+      "backgroundTurnAlreadyFinished": "Esta resposta já foi concluída.",
       "quotedContext": "Contexto citado",
       "removeQuotedContext": "Remover citação",
       "configureModel": "Configurar modelo",
@@ -2176,6 +2199,7 @@
       "queued": {
         "label": "Aguardando envio",
         "guide": "Enviar agora",
+        "runInBackground": "Executar em segundo plano",
         "delete": "Excluir mensagem",
         "edit": "Editar mensagem"
       },

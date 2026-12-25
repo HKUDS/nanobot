@@ -1092,10 +1092,14 @@ function reduceThreadEvent(
       ? Math.round(event.latency_ms)
       : undefined;
     const sideChannel = event.side_channel === true || options.sideChannel;
+    const backgroundHandoffTaskId = typeof event.background_handoff_task_id === "string" && event.background_handoff_task_id.trim()
+      ? event.background_handoff_task_id
+      : undefined;
     const projected = {
       content: event.text,
       ...(event.render_as === "text" ? { renderAs: event.render_as } : {}),
       ...(event.side_channel === true ? { sideChannel: true as const } : {}),
+      ...(backgroundHandoffTaskId ? { backgroundHandoffTaskId } : {}),
       ...(media?.length ? { media } : {}),
       ...(latencyMs !== undefined ? { latencyMs } : {}),
       ...(event.source ? { source: event.source } : {}),

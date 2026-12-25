@@ -186,6 +186,14 @@ class WebUICommandRouter:
         self._background_lock = asyncio.Lock()
         self._accepted_messages: dict[tuple[str, str], float] = {}
         self._message_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+        self._unsub_waiting_input: Callable[[], None] | None = (
+            gateway.subagent_service.add_waiting_input_observer(self._on_subagent_waiting_input_changed)
+            if gateway.subagent_service is not None
+            else None
+        )
+
+    async def _on_subagent_waiting_input_changed(self, parent_key: str) -> None:
+        await self._dialogues.changed([parent_key])
 
     async def _channel_generation(self, key: str) -> str | None:
         sessions = self.gateway.session_manager
@@ -1439,13 +1447,23 @@ class WebUICommandRouter:
                     elif action == "session.delete" and response.result and response.result.get("deleted"):
                         await self._dialogues.changed([payload["key"]], confirmed_removal=True)
                         await self.broadcast_webui_event("sessions_changed")
-                    elif (
-                        action == "subagent.promote"
-                        and response.result
-                        and isinstance(response.result.get("session_key"), str)
-                    ):
-                        await self._dialogues.mark_viewed(response.result["session_key"])
-                        await self.broadcast_webui_event("sessions_changed")
+                    elif action in {
+                        "subagent.spawn",
+                        "subagent.background_turn",
+                        "subagent.answer",
+                        "subagent.cancel",
+                        "subagent.promote",
+                    }:
+                        parent_key = payload.get("session_key") or payload.get("parent_session_key")
+                        if isinstance(parent_key, str) and parent_key:
+                            await self._dialogues.changed([parent_key])
+                        if (
+                            action == "subagent.promote"
+                            and response.result
+                            and isinstance(response.result.get("session_key"), str)
+                        ):
+                            await self._dialogues.mark_viewed(response.result["session_key"])
+                            await self.broadcast_webui_event("sessions_changed")
                     return WebUIRequestResult(result=response.result)
                 return WebUIRequestResult(status=response.status_code, message=response.message)
         except asyncio.CancelledError:
@@ -1478,6 +1496,9 @@ class WebUICommandRouter:
         )
 
     async def close(self) -> None:
+        if self._unsub_waiting_input is not None:
+            self._unsub_waiting_input()
+            self._unsub_waiting_input = None
         delivery_tasks = tuple(self.request_tasks.values())
         operation_tasks = tuple(operation.task for operation in self.request_operations.values())
         for task in (*delivery_tasks, *operation_tasks):

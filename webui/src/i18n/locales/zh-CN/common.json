@@ -1919,6 +1919,7 @@
       "unpinTopic": "取消置顶",
       "move": "移动面板",
       "empty": "暂无活跃话题",
+      "waiting_input": "待拍板",
       "running": "运行中",
       "queued": "排队中",
       "recovery": "需要处理",
@@ -2011,10 +2012,12 @@
       "stopTask": "停止 {{label}}",
       "openAsChat": "在对话中打开",
       "openAsChatFailed": "无法在对话中打开此任务。",
+      "movedToBackground": "已转入后台继续处理，完成后在此汇报。",
       "fromParent": "来自 {{parent}}",
       "states": {
         "queued": "排队中",
         "running": "执行中",
+        "waiting_input": "待拍板",
         "stopping": "正在停止",
         "done": "已完成",
         "incomplete": "未完成",
@@ -2027,7 +2030,22 @@
       "running": "{{count}} 项进行中",
       "finished": "{{count}} 项已结束",
       "completed": "{{count}} 项已完成",
-      "needsReview": "{{count}} 项需检查"
+      "needsReview": "{{count}} 项需检查",
+      "needsDecision": "{{count}} 项待拍板",
+      "decision": {
+        "title": "待拍板",
+        "questionIndex": "第 {{current}} / {{total}} 个问题",
+        "prev": "上一个问题",
+        "next": "下一个问题",
+        "inspect": "查看进展",
+        "collapse": "收起到任务栏",
+        "replyPlaceholder": "或输入简短回复…",
+        "replyAria": "回复子任务问题",
+        "submit": "发送回复",
+        "clarificationOnly": "仅澄清当前任务，不授权额外操作。",
+        "answerFailed": "无法发送回复。",
+        "alreadyAnswered": "该问题已处理。"
+      }
     },
     "responseStopped": "回复已停止",
     "compaction": {
@@ -2099,8 +2117,13 @@
       "expandDraft": "展开编辑",
       "collapseDraft": "收起编辑",
       "send": "发送消息",
+      "runInBackground": "后台跑",
+      "spawnBackgroundFailed": "无法启动后台任务。",
       "stop": "停止响应",
       "stopSharedTurn": "停止当前回复（也会中断原聊天软件里正在进行的回复）",
+      "backgroundTurn": "转入后台",
+      "backgroundTurnFailed": "无法转入后台。",
+      "backgroundTurnAlreadyFinished": "当前回复已结束。",
       "quotedContext": "引用内容",
       "removeQuotedContext": "移除引用",
       "configureModel": "设置模型",
@@ -2176,6 +2199,7 @@
       "queued": {
         "label": "等待发送",
         "guide": "立即发送",
+        "runInBackground": "后台跑",
         "delete": "删除消息",
         "edit": "编辑消息"
       },

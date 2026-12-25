@@ -34,7 +34,13 @@ from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.agent.pending_inputs import PendingInputs
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
-from nanobot.agent.subagent import SUBAGENT_RUN_META, SubagentService
+from nanobot.agent.subagent import (
+    SUBAGENT_RUN_META,
+    SubagentControlError,
+    SubagentRecord,
+    SubagentService,
+)
+from nanobot.agent.tools.ask_user import PendingQuestion, with_ask_user_tool
 from nanobot.agent.tools.context import (
     BACKGROUND_CHECK_META,
     RequestContext,
@@ -132,6 +138,7 @@ from nanobot.utils.cancellation import shield_and_drain, task_is_cancelling
 from nanobot.utils.document import reference_non_image_attachments
 from nanobot.utils.llm_runtime import LLMRuntime
 from nanobot.utils.progress_events import output_events
+from nanobot.webui.metadata import WEBUI_TURN_METADATA_KEY
 
 if TYPE_CHECKING:
     from nanobot.config.schema import Config
@@ -144,6 +151,67 @@ _T = TypeVar("_T")
 def _prompt_scope_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     key = WORKSPACE_SCOPE_METADATA_KEY
     return {key: deepcopy(metadata[key])} if key in metadata else {}
+
+
+def _extract_completed_turn_messages(checkpoint: object) -> list[dict[str, Any]]:
+    if not isinstance(checkpoint, Mapping):
+        return []
+    data = cast(Mapping[str, object], checkpoint)
+    messages: list[dict[str, Any]] = []
+    raw_preceding = data.get("preceding_messages")
+    if isinstance(raw_preceding, list):
+        for item in cast(list[object], raw_preceding):
+            if isinstance(item, dict):
+                messages.append(deepcopy(cast(dict[str, Any], item)))
+    phase = data.get("phase")
+    assistant = data.get("assistant_message")
+    completed = data.get("completed_tool_results")
+    pending = data.get("pending_tool_calls")
+    if (
+        phase == "tools_completed"
+        and isinstance(assistant, dict)
+        and isinstance(completed, list)
+        and not pending
+        and not any(
+            isinstance(row, dict) and cast(dict[str, object], row).get("_recovery_interrupted") is True
+            for row in cast(list[object], completed)
+        )
+    ):
+        messages.append(deepcopy(cast(dict[str, Any], assistant)))
+        for row in cast(list[object], completed):
+            if isinstance(row, dict):
+                messages.append(deepcopy(cast(dict[str, Any], row)))
+    return messages
+
+
+@dataclass(slots=True)
+class _ActiveForegroundTurn:
+    session_key: str
+    turn_id: str
+    internal_turn_id: str
+    msg: InboundMessage
+    ctx: TurnContext
+    turn_task: asyncio.Task[OutboundMessage | None] | None = None
+    scope: WorkspaceScope | None = None
+    latest_checkpoint: dict[str, Any] | None = None
+    backgrounding: bool = False
+    handoff_record: SubagentRecord | None = None
+    handoff_future: asyncio.Future[SubagentRecord] | None = None
+
+    def resolve_handoff(self) -> None:
+        if self.handoff_future is None or self.handoff_future.done():
+            return
+        if self.handoff_record is not None:
+            self.handoff_future.set_result(self.handoff_record)
+        else:
+            self.handoff_future.set_exception(
+                SubagentControlError("no active foreground turn", status_code=409),
+            )
+
+    def fail_handoff(self, exc: BaseException) -> None:
+        if self.handoff_future is None or self.handoff_future.done():
+            return
+        self.handoff_future.set_exception(exc)
 
 
 class TurnKind(Enum):
@@ -187,6 +255,7 @@ class TurnContext:
     execution_failure: str | None = None
     failure_error_kind: str | None = None
     failure_message: str | None = None
+    question: PendingQuestion | None = None
     streamed_content: bool = False
 
     input_persisted_early: bool = False
@@ -287,6 +356,7 @@ class AgentLoop:
         self._running = False
         self._runtime_context_providers: list[RuntimeContextProvider] = []
         self._active_tasks: dict[str, set[asyncio.Task[Any]]] = {}
+        self._foreground_turns: dict[str, _ActiveForegroundTurn] = {}
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._close_lock = asyncio.Lock()
         self._session_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
@@ -305,6 +375,7 @@ class AgentLoop:
             cancel_session=self._cancel_subagent_session,
             cleanup_session_processes=self._exec_session_manager.terminate_by_owner,
             resolve_preset=self._normalize_model_preset,
+            background_active_turn=self.background_active_turn,
             max_concurrent_subagents=settings.max_concurrent_subagents,
         )
         max_concurrent_requests = int(os.environ.get("NANOBOT_MAX_CONCURRENT_REQUESTS", "0"))
@@ -978,6 +1049,7 @@ class AgentLoop:
         silent_route = delivery.is_silent_route
         processing = False
         skip_idle = silent_route
+        active_handoffs: list[_ActiveForegroundTurn] = []
         try:
             async with AsyncExitStack() as execution:
                 try:
@@ -1005,6 +1077,7 @@ class AgentLoop:
                         skip_idle = True
                     response = await self._process_message(
                         msg, pending_queue=pending, delivery=delivery, session=session,
+                        _handoff_out=active_handoffs,
                     )
                     failure = await delivery.complete(response, publish_completion=not silent_route)
                     if response is not None and delivery.after_command_reply:
@@ -1030,6 +1103,8 @@ class AgentLoop:
         finally:
             if registered_task is not None and recovery_admission is not None:
                 recovery_admission.unregister_recovery_task(session_key, registered_task)
+            for handoff in active_handoffs:
+                handoff.resolve_handoff()
 
     def _track_active_task(self, key: str, task: asyncio.Task[Any]) -> None:
         tasks = self._active_tasks.setdefault(key, set())
@@ -1229,6 +1304,7 @@ class AgentLoop:
         with self.bus.admission.activity():
             temporary_parent = False
             delivery: TurnDelivery | None = None
+            active_handoffs: list[_ActiveForegroundTurn] = []
             try:
                 async with lock:
                     session: Session | None = None
@@ -1257,6 +1333,7 @@ class AgentLoop:
                             attributes=dict(attributes) if attributes is not None else None,
                             session=session,
                             commit_session=commit_session,
+                            _handoff_out=active_handoffs,
                         )
                         if response is not None and delivery.after_command_reply:
                             delivery.after_command_reply()
@@ -1272,6 +1349,8 @@ class AgentLoop:
                 await self.runtime_event_publisher.run_status_changed(msg, session_key, "idle")
                 if delivery is not None:
                     delivery.clear()
+                for handoff in active_handoffs:
+                    handoff.resolve_handoff()
 
     async def _resolve_turn_targets(
         self,
@@ -1325,6 +1404,76 @@ class AgentLoop:
 
         ctx.events = EventSink(track_output, ctx.events.accepts)
 
+    async def background_active_turn(
+        self,
+        session_key: str,
+        turn_id: str | None = None,
+    ) -> SubagentRecord:
+        active = self._foreground_turns.get(session_key)
+        if active is None or active.backgrounding or active.turn_task is None or active.turn_task.done():
+            raise SubagentControlError("no active foreground turn", status_code=409)
+        if turn_id is not None and turn_id not in {active.turn_id, active.internal_turn_id}:
+            raise SubagentControlError("no active foreground turn", status_code=409)
+        if not active.ctx.commit_session or active.ctx.ephemeral or not active.ctx.session.policy.persist:
+            raise SubagentControlError("temporary session cannot be moved to background", status_code=409)
+        if not self._is_public_session(active.ctx.session):
+            raise SubagentControlError("private session cannot be moved to background", status_code=409)
+
+        loop = asyncio.get_running_loop()
+        active.backgrounding = True
+        active.handoff_future = loop.create_future()
+        active.turn_task.cancel()
+        return await active.handoff_future
+
+    async def _finalize_backgrounded_turn(
+        self,
+        active: _ActiveForegroundTurn,
+    ) -> OutboundMessage:
+        ctx = active.ctx
+        await ctx.delivery.abort_stream()
+        parent_session = await self.sessions.state.read_replay(ctx.session_key) or ctx.session
+        checkpoint = parent_session.metadata.get(RUNTIME_CHECKPOINT_KEY) or active.latest_checkpoint
+        completed_messages = _extract_completed_turn_messages(checkpoint)
+        task_record = await self.subagents.adopt_foreground_turn(
+            ctx.session_key,
+            prompt=ctx.msg.content,
+            completed_messages=completed_messages,
+            media=list(ctx.msg.media) or None,
+            workspace_scope=active.scope,
+            origin_message_id=ctx.msg.metadata.get("message_id"),
+            parent_generation=parent_session.generation,
+        )
+        turn_persistence.clear_pending_user_turn(parent_session)
+        turn_persistence.clear_runtime_checkpoint(parent_session)
+        parent_session.provider_state = None
+        if not ctx.input_persisted_early and ctx.msg.content.strip():
+            parent_session.add_message("user", ctx.msg.content)
+        handoff_text = "Moved to background task; I'll report back here when done."
+        parent_session.add_message(
+            "assistant",
+            handoff_text,
+            subagent_task_id=task_record["task_id"],
+            background_handoff_task_id=task_record["task_id"],
+        )
+        await self.sessions.state.finish_turn(parent_session)
+        if not ctx.ephemeral:
+            await self.runtime_event_publisher.session_turn_persisted(
+                ctx.msg,
+                ctx.session_key,
+                turn_id=ctx.turn_id,
+                attributes=ctx.attributes,
+            )
+        active.handoff_record = task_record
+        response = ctx.delivery.user_response(handoff_text, streamed=False)
+        return dataclasses.replace(
+            response,
+            metadata={
+                **response.metadata,
+                "subagent_task_id": task_record["task_id"],
+                "background_handoff_task_id": task_record["task_id"],
+            },
+        )
+
     async def _process_message(
         self,
         msg: InboundMessage,
@@ -1344,6 +1493,7 @@ class AgentLoop:
         attributes: Mapping[str, Any] | None = None,
         session: Session | None = None,
         commit_session: bool = True,
+        _handoff_out: list[_ActiveForegroundTurn] | None = None,
     ) -> OutboundMessage | None:
         kind, key, resolved_session, resolved_delivery = await self._resolve_turn_targets(
             msg, session_key=session_key, session=session, delivery=delivery,
@@ -1383,14 +1533,77 @@ class AgentLoop:
         if ctx.streaming:
             self._wrap_streaming_tracker(ctx)
 
+        eligible_foreground = (
+            kind is TurnKind.USER
+            and self._is_user_turn(msg)
+            and commit_session
+            and not ephemeral
+            and resolved_session.policy.persist
+            and self._is_public_session(resolved_session)
+            and not self.commands.is_dispatchable_command(command_text(msg))
+        )
+        if not eligible_foreground:
+            try:
+                response = await self._execute_turn(ctx)
+            except Exception:
+                # A stream cleanup error during a user stop is still cancellation.
+                if task_is_cancelling():
+                    raise asyncio.CancelledError() from None
+                await self._report_execution_failure(ctx, "exception")
+                raise
+            if ctx.execution_failure:
+                await self._report_execution_failure(ctx, ctx.execution_failure)
+            return response
+
+        raw_client_turn_id = msg.metadata.get(WEBUI_TURN_METADATA_KEY) or resolved_delivery.route.turn_id
+        active_turn_id = (
+            raw_client_turn_id
+            if isinstance(raw_client_turn_id, str) and raw_client_turn_id
+            else ctx.turn_id
+        )
+        active_turn = _ActiveForegroundTurn(
+            session_key=key,
+            turn_id=active_turn_id,
+            internal_turn_id=ctx.turn_id,
+            msg=msg,
+            ctx=ctx,
+        )
+        turn_task = asyncio.create_task(self._execute_turn(ctx, active_foreground=active_turn))
+        active_turn.turn_task = turn_task
+        self._foreground_turns[key] = active_turn
         try:
-            response = await self._execute_turn(ctx)
-        except Exception:
-            # A stream cleanup error during a user stop is still cancellation.
-            if task_is_cancelling():
-                raise asyncio.CancelledError() from None
-            await self._report_execution_failure(ctx, "exception")
-            raise
+            try:
+                response = await turn_task
+            except asyncio.CancelledError:
+                if not turn_task.done():
+                    turn_task.cancel()
+                    await asyncio.gather(turn_task, return_exceptions=True)
+                if active_turn.backgrounding and not task_is_cancelling():
+                    try:
+                        response = await self._finalize_backgrounded_turn(active_turn)
+                    except BaseException as exc:
+                        active_turn.fail_handoff(exc)
+                        raise
+                    if _handoff_out is not None:
+                        _handoff_out.append(active_turn)
+                    else:
+                        active_turn.resolve_handoff()
+                    return response
+                if active_turn.backgrounding:
+                    active_turn.fail_handoff(
+                        SubagentControlError("foreground turn was cancelled", status_code=409),
+                    )
+                raise
+            except Exception:
+                if task_is_cancelling():
+                    raise asyncio.CancelledError() from None
+                await self._report_execution_failure(ctx, "exception")
+                raise
+        finally:
+            if self._foreground_turns.get(key) is active_turn:
+                self._foreground_turns.pop(key, None)
+            if active_turn.backgrounding and active_turn.handoff_record is None:
+                active_turn.resolve_handoff()
         if ctx.execution_failure:
             await self._report_execution_failure(ctx, ctx.execution_failure)
         return response
@@ -1408,7 +1621,12 @@ class AgentLoop:
         except Exception:
             logger.opt(exception=ctx.session.policy.log_content).error("Failed to record execution failure")
 
-    async def _execute_turn(self, ctx: TurnContext) -> OutboundMessage | None:
+    async def _execute_turn(
+        self,
+        ctx: TurnContext,
+        *,
+        active_foreground: _ActiveForegroundTurn | None = None,
+    ) -> OutboundMessage | None:
         with logger.contextualize(turn_id=ctx.turn_id, session_key=ctx.session_key):
             await self._run_turn_stage(ctx, "restore", self._restore_turn)
             await self._run_turn_stage(ctx, "compact", self._compact_session)
@@ -1420,6 +1638,8 @@ class AgentLoop:
                 message_metadata=ctx.msg.metadata,
                 session=ctx.session,
             )
+            if active_foreground is not None:
+                active_foreground.scope = scope
             with self.context.prompt_scope(scope.project_path):
                 await self._run_turn_stage(ctx, "build", partial(self._build_turn, scope=scope))
                 try:
@@ -1439,6 +1659,7 @@ class AgentLoop:
                 stop_reason=ctx.stop_reason,
                 error=(ctx.failure_error_kind if ctx.msg.metadata.get(BACKGROUND_CHECK_META) else None)
                 or ctx.failure_message,
+                question=ctx.question,
             )
             self._log_turn_completion(ctx)
             return ctx.outbound
@@ -1712,6 +1933,7 @@ class AgentLoop:
         ctx.execution_failure = result.terminal_failure
         ctx.failure_error_kind = result.failure_error_kind
         ctx.failure_message = result.error
+        ctx.question = result.question
         ctx.suppress_response = result.reply_delivered
         ctx.usage = result.usage
         ctx.delivery.record_usage(result.round_usages)
@@ -1967,17 +2189,29 @@ class AgentLoop:
         active_session_key = session.key if session else request_ctx.session_key
         consolidation_session_key = active_session_key or "agent:transient"
         request_metadata = request_ctx.metadata
+        subagent_run_id = request_metadata.get(SUBAGENT_RUN_META)
         foreground = (
             request_ctx.channel != "subagent"
-            and not (request_metadata.get(SUBAGENT_RUN_META) or request_metadata.get(BACKGROUND_CHECK_META))
+            and not (subagent_run_id or request_metadata.get(BACKGROUND_CHECK_META))
             and not (active_session_key is not None and is_internal_session(active_session_key))
         )
+        is_unpromoted_subagent = (
+            isinstance(subagent_run_id, str)
+            and bool(subagent_run_id)
+            and not request_metadata.get(BACKGROUND_CHECK_META)
+            and not self.subagents.is_blocking_wait(subagent_run_id)
+            and session is not None
+            and not self._is_public_session(session)
+        )
+        base_tools = self._session_tools(tools, session)
+        if is_unpromoted_subagent:
+            base_tools = with_ask_user_tool(base_tools)
         run_ctx = _RunnerExecutionContext(
             settings=self.settings_store.current,
             request_ctx=request_ctx,
             effective_scope=effective_scope,
             effective_tools=tool_view(
-                self._session_tools(tools, session),
+                base_tools,
                 disabled=frozenset() if foreground else frozenset({"clock"}),
             ),
             include_memory=session is None or session.policy.persist,
@@ -2393,6 +2627,8 @@ class AgentLoop:
         except BaseException:
             session.provider_state = previous_state
             raise
+        if (active_fg := self._foreground_turns.get(session.key)) is not None:
+            active_fg.latest_checkpoint = public_payload
         if summary and self._is_public_session(session):
             await self.consolidator.append_summary(session, summary.summary)
 

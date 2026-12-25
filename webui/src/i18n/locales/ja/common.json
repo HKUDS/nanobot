@@ -1919,6 +1919,7 @@
       "unpinTopic": "ピン留めを解除",
       "move": "パネルを移動",
       "empty": "アクティブなトピックはありません",
+      "waiting_input": "判断待ち",
       "running": "実行中",
       "queued": "順番待ち",
       "recovery": "要確認",
@@ -2012,9 +2013,11 @@
       "openAsChat": "チャットで開く",
       "openAsChatFailed": "このタスクをチャットで開けませんでした。",
       "fromParent": "{{parent}} から",
+      "movedToBackground": "バックグラウンドへ移しました。完了したらこちらで報告します。",
       "states": {
         "queued": "待機中",
         "running": "実行中",
+        "waiting_input": "判断待ち",
         "stopping": "停止中",
         "done": "完了",
         "incomplete": "未完了",
@@ -2027,7 +2030,22 @@
       "running": "実行中: {{count}}",
       "finished": "終了: {{count}}",
       "completed": "完了: {{count}}",
-      "needsReview": "要確認: {{count}}"
+      "needsReview": "要確認: {{count}}",
+      "needsDecision": "判断待ち: {{count}}",
+      "decision": {
+        "title": "判断が必要",
+        "questionIndex": "質問 {{current}} / {{total}}",
+        "prev": "前の質問",
+        "next": "次の質問",
+        "inspect": "進捗を確認",
+        "collapse": "ドックに折りたたむ",
+        "replyPlaceholder": "または短い返信を入力…",
+        "replyAria": "サブタスクの質問に返信",
+        "submit": "返信を送信",
+        "clarificationOnly": "このタスクの確認のみを行い、追加操作は許可しません。",
+        "answerFailed": "返信を送信できませんでした。",
+        "alreadyAnswered": "この質問はすでに解決済みです。"
+      }
     },
     "responseStopped": "応答が停止しました",
     "compaction": {
@@ -2099,8 +2117,13 @@
       "expandDraft": "入力欄を広げる",
       "collapseDraft": "入力欄を折りたたむ",
       "send": "メッセージを送信",
+      "runInBackground": "バックグラウンドで実行",
+      "spawnBackgroundFailed": "バックグラウンドタスクを開始できませんでした。",
       "stop": "応答を停止",
       "stopSharedTurn": "チャットアプリ側から始まった場合も、現在の返信を停止します。",
+      "backgroundTurn": "バックグラウンドへ移す",
+      "backgroundTurnFailed": "この応答をバックグラウンドへ移せませんでした。",
+      "backgroundTurnAlreadyFinished": "この応答はすでに完了しています。",
       "quotedContext": "引用したコンテキスト",
       "removeQuotedContext": "引用を削除",
       "configureModel": "モデルを設定",
@@ -2176,6 +2199,7 @@
       "queued": {
         "label": "送信待ち",
         "guide": "今すぐ送信",
+        "runInBackground": "バックグラウンドで実行",
         "delete": "メッセージを削除",
         "edit": "メッセージを編集"
       },

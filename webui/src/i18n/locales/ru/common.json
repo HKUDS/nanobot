@@ -1919,6 +1919,7 @@
       "unpinTopic": "Открепить тему",
       "move": "Переместить панель",
       "empty": "Нет активных тем",
+      "waiting_input": "Требует решения",
       "running": "Выполняется",
       "queued": "В очереди",
       "recovery": "Требует внимания",
@@ -2014,9 +2015,11 @@
       "openAsChat": "Открыть в чате",
       "openAsChatFailed": "Не удалось открыть эту задачу в чате.",
       "fromParent": "Из {{parent}}",
+      "movedToBackground": "Переведено в фон; я сообщу здесь, когда задача завершится.",
       "states": {
         "queued": "В очереди",
         "running": "Выполняется",
+        "waiting_input": "Требуется решение",
         "stopping": "Останавливается",
         "done": "Завершено",
         "incomplete": "Не завершено",
@@ -2029,7 +2032,22 @@
       "running": "Выполняется: {{count}}",
       "finished": "Завершено: {{count}}",
       "completed": "Выполнено: {{count}}",
-      "needsReview": "Требуется проверка: {{count}}"
+      "needsReview": "Требуется проверка: {{count}}",
+      "needsDecision": "Требуется решение: {{count}}",
+      "decision": {
+        "title": "Требуется решение",
+        "questionIndex": "Вопрос {{current}} из {{total}}",
+        "prev": "Предыдущий вопрос",
+        "next": "Следующий вопрос",
+        "inspect": "Посмотреть ход работы",
+        "collapse": "Свернуть в панель задач",
+        "replyPlaceholder": "Или введите короткий ответ…",
+        "replyAria": "Ответить на вопрос подзадачи",
+        "submit": "Отправить ответ",
+        "clarificationOnly": "Только уточняет эту задачу и не разрешает дополнительные действия.",
+        "answerFailed": "Не удалось отправить ответ.",
+        "alreadyAnswered": "Этот вопрос уже решён."
+      }
     },
     "responseStopped": "Ответ остановлен",
     "compaction": {
@@ -2101,8 +2119,13 @@
       "expandDraft": "Развернуть редактор",
       "collapseDraft": "Свернуть редактор",
       "send": "Отправить сообщение",
+      "runInBackground": "Запустить в фоне",
+      "spawnBackgroundFailed": "Не удалось запустить фоновую задачу.",
       "stop": "Остановить ответ",
       "stopSharedTurn": "Остановить текущий ответ, даже если он начался в чате.",
+      "backgroundTurn": "Перевести в фон",
+      "backgroundTurnFailed": "Не удалось перевести этот ответ в фон.",
+      "backgroundTurnAlreadyFinished": "Этот ответ уже завершён.",
       "quotedContext": "Цитируемый контекст",
       "removeQuotedContext": "Удалить цитату",
       "configureModel": "Настроить модель",
@@ -2178,6 +2201,7 @@
       "queued": {
         "label": "Ожидает отправки",
         "guide": "Отправить сейчас",
+        "runInBackground": "Запустить в фоне",
         "delete": "Удалить сообщение",
         "edit": "Изменить сообщение"
       },

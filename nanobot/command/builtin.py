@@ -13,6 +13,7 @@ from loguru import logger
 
 from nanobot import __version__
 from nanobot.agent.model_presets import UnknownModelPresetError
+from nanobot.agent.subagent import SubagentControlError, SubagentRecord
 from nanobot.bus.events import (
     INBOUND_META_MODEL_CONTROL,
     INBOUND_META_TRIGGER_CONTROL,
@@ -448,6 +449,166 @@ async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
                          created_trigger={"id": trigger.id, "name": trigger.name, "command": command})
 
 
+async def cmd_bg(ctx: CommandContext) -> OutboundMessage:
+    task = ctx.args.strip()
+    if not task:
+        return command_reply(ctx.msg, "/bg", line("bg.usage"))
+
+    loop = ctx.loop
+    session = ctx.session or await loop.sessions.state.read_header(ctx.key)
+    scope = await asyncio.to_thread(
+        loop.workspace_scopes.for_turn,
+        channel=ctx.msg.channel,
+        message_metadata=ctx.msg.metadata,
+        session_metadata=session.metadata if session is not None else None,
+    )
+    try:
+        record = await loop.subagents.spawn_from_parent(
+            ctx.key,
+            task,
+            media=list(ctx.msg.media) or None,
+            workspace_scope=scope,
+            origin_message_id=ctx.msg.metadata.get("message_id"),
+        )
+    except SubagentControlError as exc:
+        return command_reply(ctx.msg, "/bg", line("bg.failed", error=str(exc)))
+    return command_reply(
+        ctx.msg,
+        "/bg",
+        line("bg.started", title=record["title"], task_id=record["task_id"][:8]),
+    )
+
+
+def _format_waiting_tasks(waiting: list[SubagentRecord]) -> list[str]:
+    lines: list[str] = []
+    for task in waiting:
+        question = task["pending_question"]
+        if question is None:
+            continue
+        short_id = task["task_id"][:8]
+        lines.append(f"- `{short_id}` {task['title']}")
+        lines.append(f"  {question['context']}")
+        lines.append(f"  {question['question']}")
+        for idx, option in enumerate(question["options"], 1):
+            lines.append(f"  #{idx} {option}")
+    return lines
+
+
+def _resolve_answer_option(raw_reply: str, options: list[str]) -> tuple[str | None, int | None]:
+    text = raw_reply.strip()
+    if not text:
+        return None, None
+    if text.startswith("#") and text[1:].isdigit():
+        index = int(text[1:])
+        if 1 <= index <= len(options):
+            return options[index - 1], None
+        return None, index
+    return text, None
+
+
+async def cmd_answer(ctx: CommandContext) -> OutboundMessage:
+    loop = ctx.loop
+    tasks = await loop.subagents.alist_for_parent(ctx.key)
+    waiting = [
+        task
+        for task in tasks
+        if task["state"] == "waiting_input"
+        and not task["promoted"]
+        and task["pending_question"] is not None
+    ]
+    waiting.sort(
+        key=lambda item: (
+            item["pending_question"]["asked_at"] if item["pending_question"] is not None else item["created_at"]
+        )
+    )
+    if not waiting:
+        return command_reply(ctx.msg, "/answer", line("answer.none"))
+
+    raw_args = ctx.args.strip()
+    if not raw_args:
+        hint = line("answer.hint_single") if len(waiting) == 1 else line("answer.hint_multi")
+        return command_reply(
+            ctx.msg,
+            "/answer",
+            line("answer.list_header", count=len(waiting)),
+            "",
+            *_format_waiting_tasks(waiting),
+            "",
+            hint,
+        )
+
+    target: SubagentRecord
+    raw_reply: str
+    if len(waiting) == 1:
+        target = waiting[0]
+        first, sep, rest = raw_args.partition(" ")
+        candidate_prefix = first.removeprefix("@task-").strip()
+        if (
+            sep
+            and rest.strip()
+            and len(candidate_prefix) >= 4
+            and target["task_id"].startswith(candidate_prefix)
+        ):
+            raw_reply = rest.strip()
+        else:
+            raw_reply = raw_args
+    else:
+        first, sep, rest = raw_args.partition(" ")
+        prefix = first.removeprefix("@task-").strip()
+        if not sep or not rest.strip() or not prefix:
+            return command_reply(
+                ctx.msg,
+                "/answer",
+                line("answer.target_required"),
+                "",
+                *_format_waiting_tasks(waiting),
+            )
+        matches = [task for task in waiting if task["task_id"].startswith(prefix)]
+        if not matches:
+            return command_reply(
+                ctx.msg,
+                "/answer",
+                line("answer.not_found", target=prefix),
+                "",
+                *_format_waiting_tasks(waiting),
+            )
+        if len(matches) > 1:
+            return command_reply(
+                ctx.msg,
+                "/answer",
+                line("answer.ambiguous", target=prefix),
+            )
+        target = matches[0]
+        raw_reply = rest.strip()
+
+    pending = target["pending_question"]
+    assert pending is not None
+    resolved_reply, bad_index = _resolve_answer_option(raw_reply, pending["options"])
+    if bad_index is not None:
+        return command_reply(
+            ctx.msg,
+            "/answer",
+            line("answer.invalid_option", index=bad_index, count=len(pending["options"])),
+        )
+    if not resolved_reply:
+        return command_reply(ctx.msg, "/answer", line("answer.target_required"))
+
+    try:
+        record = await loop.subagents.answer(
+            target["task_id"],
+            ctx.key,
+            question_id=pending["id"],
+            reply=resolved_reply,
+        )
+    except SubagentControlError as exc:
+        return command_reply(ctx.msg, "/answer", line("answer.failed", error=str(exc)))
+    return command_reply(
+        ctx.msg,
+        "/answer",
+        line("answer.submitted", title=record["title"], task_id=record["task_id"][:8]),
+    )
+
+
 def _help_parts(specs: tuple[BuiltinCommandSpec, ...]) -> list[CommandLine | str]:
     parts: list[CommandLine | str] = [line("help.title")]
     for spec in specs:
@@ -483,6 +644,8 @@ _CORE_BINDINGS = (
     _binding("/stop", cmd_stop, "square", lifecycle="stop_active_turn"),
     _binding("/restart", cmd_restart, "rotate-cw"),
     _binding("/status", cmd_status, "activity"),
+    _binding("/bg", cmd_bg, "activity", "<task>"),
+    _binding("/answer", cmd_answer, "square-pen", "[target] [reply]"),
     _binding("/model", cmd_model, "brain", "[preset]"),
     _binding("/trigger", cmd_trigger, "zap", "<name>"),
     _binding("/dream", cmd_dream, "sparkles"),

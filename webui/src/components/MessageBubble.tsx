@@ -81,6 +81,13 @@ function ForkArrowIcon({ className }: { className?: string }) {
   return <ForkArrow className={className} />;
 }
 
+function resolveMessageDisplayContent(message: UIMessage, t: (key: string) => string): string {
+  if (message.role === "assistant" && message.backgroundHandoffTaskId) {
+    return t("thread.subagents.movedToBackground");
+  }
+  return message.content;
+}
+
 function useMessageCopy(content: string) {
   const { t } = useTranslation();
   const { copied, copy: onCopy } = useCopyFeedback(content);
@@ -89,7 +96,8 @@ function useMessageCopy(content: string) {
 }
 
 export function MessageCopyButton({ message, className }: { message: UIMessage; className?: string }) {
-  const content = message.content;
+  const { t } = useTranslation();
+  const content = resolveMessageDisplayContent(message, t);
   const { copied, label, onCopy } = useMessageCopy(content);
   if (!content.trim()) return null;
   return <HoverHint content={label} side="top" align="center"><button type="button" data-message-block-copy-action
@@ -122,7 +130,7 @@ export function MessageBlockMenuActions({
   sheet = false,
 }: MessageBlockMenuActionsProps) {
   const { t } = useTranslation();
-  const content = message.content;
+  const content = resolveMessageDisplayContent(message, t);
   const hasText = content.trim().length > 0;
   const showFork = message.role === "assistant"
     && !message.isStreaming
@@ -537,7 +545,7 @@ function AssistantMessageBody({
   onOpenFilePreview?: (path: string) => void;
 }) {
   const { t } = useTranslation();
-  const assistantContent = message.content;
+  const assistantContent = resolveMessageDisplayContent(message, t);
   const empty = assistantContent.trim().length === 0;
   const media = message.media ?? [];
   const reasoning = message.role === "assistant" ? message.reasoning ?? "" : "";
