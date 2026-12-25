@@ -19,6 +19,14 @@ FINISH_REASON_MAP = {
 }
 
 
+class ResponsesServerError(RuntimeError):
+    should_retry = True
+
+    def __init__(self, code: str) -> None:
+        self.error_code = code
+        super().__init__(f"Response failed: {code}")
+
+
 @dataclass(slots=True)
 class ResponsesStreamCapture:
     completed: bool = False
@@ -529,6 +537,11 @@ async def consume_responses_events(
                         await on_reasoning_delta(summary)
             break
         elif event_type in {"error", "response.failed"}:
+            response = _as_json_object(event.get("response")) or {}
+            error = _as_json_object(event.get("error")) or _as_json_object(response.get("error")) or {}
+            code = error.get("code") or event.get("code")
+            if code in ("server_error", "overloaded"):
+                raise ResponsesServerError(code)
             detail = event.get("error") or event.get("message") or event
             raise RuntimeError(f"Response failed: {str(detail)[:500]}")
 
