@@ -172,7 +172,7 @@ def test_static_impact_graph_selection_and_isolation(tmp_path: Path) -> None:
     } <= conftest_selected
     assert "tests/unrelated/test_u0.py" not in conftest_selected
 
-    non_python = analyze_impact(["docs/ci.md", "ICONS.md", "webui/src/App.tsx"], root=repo)
+    non_python = analyze_impact(["docs/ci.md", "ICONS.md", "app/src/routes/+layout.svelte"], root=repo)
     assert non_python["mode"] == "affected"
     assert non_python["selected_test_count"] == 0
     assert non_python["selected_tests"] == []

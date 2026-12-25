@@ -42,7 +42,7 @@ The client has no test suite of its own yet. Check it with `bun run lint`, `bun 
 | Markdown, code, math and diagrams | [Renderer](../app/src/lib/components/markdown/), [pacing](../app/src/lib/state/pacer.svelte.ts) |
 | Composer, drafts, queue and retries | [Composer](../app/src/lib/components/composer/), [sending](../app/src/lib/state/post.svelte.ts), [draft](../app/src/lib/state/draft.svelte.ts) |
 | Files, subagents and context beside a thread | [Panels](../app/src/lib/components/aside/), [subagents](../app/src/lib/state/crew.svelte.ts) |
-| Settings and models | [Pages](../app/src/routes/%28app%29/settings/), [fields](../app/src/lib/components/settings/), [models](../app/src/lib/components/models/) |
+| Settings and models | [Pages](../app/src/routes/), [fields](../app/src/lib/components/settings/), [models](../app/src/lib/components/models/) |
 | Channel setup | [Forms](../app/src/lib/components/channels/), [package data](../app/src/lib/utils/channel-pack.ts), [channels](../nanobot/channels/) |
 | Connections, apps and skills | [Components](../app/src/lib/components/tools/) |
 | Automations and usage | [Automations](../app/src/lib/components/automations/), [usage](../app/src/lib/components/usage/) |

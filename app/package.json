@@ -14,6 +14,7 @@
     "i18n:compile": "paraglide-js compile",
     "check": "paraglide-js compile && svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte.json",
     "check:watch": "paraglide-js compile && svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte.json --watch",
+    "check:imports": "cd .. && bun scripts/check_client_import_boundaries.mjs --project app",
     "lint": "oxlint",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check"

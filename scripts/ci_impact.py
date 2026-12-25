@@ -175,7 +175,7 @@ IGNORED_NON_PYTHON_PATTERNS = (
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "images/*",
-    "webui/*",
+    "app/*",
     "tui/*",
     "packages/client-events/*",
     "packages/client-core/*",
