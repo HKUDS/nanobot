@@ -1,6 +1,9 @@
 const NAVIGATION_DURATION_MS = 220;
 const REDUCED_NAVIGATION_DURATION_MS = 80;
 const SETTLE_DISTANCE_PX = 0.5;
+const FOLLOW_SPRING_OMEGA = 18;
+const FOLLOW_MAX_DT_SECONDS = 0.05;
+const FOLLOW_SETTLE_VELOCITY_PX_PER_SEC = 5;
 
 export interface ThreadCameraViewport {
   scrollTop: number;
@@ -44,7 +47,10 @@ export class ThreadCameraController {
   private readonly onSettled?: () => void;
   private frameId: number | null = null;
   private phase: "idle" | "following" = "idle";
+  private motion: "navigate" | "follow" = "navigate";
   private target = 0;
+  private position = 0;
+  private velocity = 0;
   private lastTimestamp: number | null = null;
   private deadline = 0;
   private lastScrollTop: number | null = null;
@@ -108,6 +114,41 @@ export class ThreadCameraController {
     return this.moveTo(top);
   }
 
+  followTo(top: number): ThreadCameraFollowResult | null {
+    const viewport = this.getViewport();
+    if (!viewport) return null;
+    this.target = Math.max(0, top);
+    if (this.prefersReducedMotion()) {
+      this.cancel();
+      this.write(viewport, this.target, true);
+      return "settled";
+    }
+    if (this.phase === "following" && this.motion === "follow") {
+      return "retargeted";
+    }
+    const current = viewport.scrollTop;
+    if (Math.abs(this.target - current) <= SETTLE_DISTANCE_PX) {
+      this.cancel();
+      this.write(viewport, this.target, true);
+      return "settled";
+    }
+    if (this.phase === "following") {
+      this.motion = "follow";
+      this.position = current;
+      this.velocity = 0;
+      return "retargeted";
+    }
+    this.motion = "follow";
+    this.position = current;
+    this.velocity = 0;
+    this.lastScrollTop = current;
+    this.lastViewport = viewport;
+    this.phase = "following";
+    this.lastTimestamp = this.scheduler.now();
+    this.frameId = this.scheduler.request(this.advance);
+    return "started";
+  }
+
   private moveTo(top: number): ThreadCameraFollowResult | null {
     const viewport = this.getViewport();
     if (!viewport) return null;
@@ -115,6 +156,14 @@ export class ThreadCameraController {
     this.target = Math.max(0, top);
 
     if (this.phase === "following") {
+      if (this.motion !== "navigate") {
+        this.motion = "navigate";
+        this.velocity = 0;
+        this.lastTimestamp = this.scheduler.now();
+        this.deadline = this.lastTimestamp + (this.prefersReducedMotion()
+          ? REDUCED_NAVIGATION_DURATION_MS
+          : NAVIGATION_DURATION_MS);
+      }
       return "retargeted";
     }
     if (Math.abs(this.target - current) <= SETTLE_DISTANCE_PX) {
@@ -122,6 +171,8 @@ export class ThreadCameraController {
       return "settled";
     }
 
+    this.motion = "navigate";
+    this.velocity = 0;
     this.lastScrollTop = current;
     this.lastViewport = viewport;
     this.phase = "following";
@@ -139,6 +190,7 @@ export class ThreadCameraController {
       this.frameId = null;
     }
     this.phase = "idle";
+    this.velocity = 0;
     this.lastTimestamp = null;
   }
 
@@ -161,6 +213,28 @@ export class ThreadCameraController {
     }
 
     const previousTimestamp = this.lastTimestamp ?? timestamp;
+    if (this.motion === "follow") {
+      const dt = Math.min(FOLLOW_MAX_DT_SECONDS, Math.max(0, (timestamp - previousTimestamp) / 1000));
+      const displacement = this.position - this.target;
+      const decay = Math.exp(-FOLLOW_SPRING_OMEGA * dt);
+      const nextDisplacement = (displacement + (this.velocity + FOLLOW_SPRING_OMEGA * displacement) * dt) * decay;
+      this.velocity = (this.velocity - FOLLOW_SPRING_OMEGA * (this.velocity + FOLLOW_SPRING_OMEGA * displacement) * dt) * decay;
+      this.position = this.target + nextDisplacement;
+      if (
+        Math.abs(this.target - this.position) <= SETTLE_DISTANCE_PX
+        && Math.abs(this.velocity) <= FOLLOW_SETTLE_VELOCITY_PX_PER_SEC
+      ) {
+        this.write(viewport, this.target, true);
+        this.cancel();
+        this.onSettled?.();
+        return;
+      }
+      this.write(viewport, this.position, true);
+      this.lastTimestamp = timestamp;
+      this.frameId = this.scheduler.request(this.advance);
+      return;
+    }
+
     const remainingMs = Math.max(0, this.deadline - timestamp);
     if (remainingMs === 0) {
       this.write(viewport, this.target, true);
