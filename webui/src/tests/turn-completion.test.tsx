@@ -771,6 +771,8 @@ describe("prompt-navigator", () => {
     await user.keyboard("{Enter}");
     expect(onJumpToPrompt).toHaveBeenCalledWith("two");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // No destination was mounted by the callback.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Message navigation" })).toHaveFocus());
   });
 
 
