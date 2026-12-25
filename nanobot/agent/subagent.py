@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict, cast
 
@@ -77,6 +77,37 @@ class ScheduledTaskResult:
     content: str
 
 
+@dataclass(frozen=True, slots=True)
+class SubagentTaskSpec:
+    task: str
+    title: str | None = None
+    model_preset: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SubagentRunOutput:
+    task_id: str
+    session_key: str
+    title: str
+    state: SubagentState
+    result: str
+    promoted: bool = False
+    stop_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _BufferedCohortNotice:
+    seq: int
+    task_id: str
+    session_key: str
+    parent_key: str
+    parent_generation: str | None
+    origin_message_id: str | None
+    state: SubagentState
+    stop_reason: str | None
+    content: str
+
+
 @dataclass(slots=True)
 class _ActiveChild:
     task_id: str
@@ -91,6 +122,8 @@ class _ActiveChild:
     origin_message_id: str | None = None
     log_content: bool = True
     check_route: TurnRoute | None = None
+    cohort_key: tuple[str, str] | None = None
+    seq: int = 0
     runner_task: asyncio.Task[str] | None = None
     slot_held: bool = False
     promoted: bool = False
@@ -98,6 +131,7 @@ class _ActiveChild:
     dispatched: bool = False
     suppress_notice: bool = False
     cancelled: bool = False
+    settled: bool = False
     promoted_event: asyncio.Event = field(default_factory=asyncio.Event)
     dispatched_event: asyncio.Event = field(default_factory=asyncio.Event)
     followups: list[dict[str, Any]] = field(default_factory=list)
@@ -170,6 +204,9 @@ class SubagentService:
         self._active: dict[str, _ActiveChild] = {}
         self._cancelling_parents: dict[str, int] = {}
         self._admitting = 0
+        self._next_seq = 0
+        self._cohort_admitting: dict[tuple[str, str], int] = {}
+        self._cohort_notices: dict[tuple[str, str], list[_BufferedCohortNotice]] = {}
         self._closed = False
 
     @staticmethod
@@ -284,18 +321,150 @@ class SubagentService:
         origin_message_id: str | None = None,
         workspace_scope: WorkspaceScope | None = None,
         model_preset: str | None = None,
+        title: str | None = None,
         wait: bool = False,
         session_policy: SessionPolicy | None = None,
         parent_generation: str | None = None,
     ) -> str:
         entry = await self._start(
             task, parent_key=parent_key, origin_turn_id=origin_turn_id, origin_message_id=origin_message_id,
-            workspace_scope=workspace_scope, model_preset=model_preset, suppress_notice=wait,
+            workspace_scope=workspace_scope, model_preset=model_preset, title=title, suppress_notice=wait,
             session_policy=session_policy, parent_generation=parent_generation,
         )
         if wait:
             return await self._wait(entry)
         return f"Subagent started (id: {entry.task_id})."
+
+    async def create_many(
+        self,
+        specs: Sequence[SubagentTaskSpec],
+        *,
+        parent_key: str,
+        origin_turn_id: str | None = None,
+        origin_message_id: str | None = None,
+        workspace_scope: WorkspaceScope | None = None,
+        wait: bool = False,
+        session_policy: SessionPolicy | None = None,
+        parent_generation: str | None = None,
+    ) -> list[SubagentRunOutput]:
+        if not specs:
+            raise SubagentControlError("create_many requires at least one task")
+        self.bus.admission.check()
+        if self._closed or len(self._active) + self._admitting + len(specs) > self.MAX_ACTIVE:
+            raise SubagentControlError("subagent service is closed or at task capacity")
+
+        normalized_specs: list[SubagentTaskSpec] = []
+        for spec in specs:
+            clean_task = spec.task.strip()
+            if not clean_task:
+                raise SubagentControlError("each task must be a non-empty string")
+            clean_title = spec.title.strip() if spec.title and spec.title.strip() else None
+            normalized_preset: str | None = None
+            if spec.model_preset is not None:
+                clean_preset = spec.model_preset.strip()
+                if not clean_preset:
+                    raise SubagentControlError("model_preset must be a non-empty string")
+                if self._resolve_preset is None:
+                    raise SubagentControlError("model presets are not available")
+                try:
+                    normalized_preset = self._resolve_preset(clean_preset)
+                except (KeyError, ValueError) as exc:
+                    detail = str(exc.args[0]) if exc.args else str(exc)
+                    raise SubagentControlError(detail) from exc
+            normalized_specs.append(SubagentTaskSpec(
+                task=clean_task,
+                title=clean_title,
+                model_preset=normalized_preset,
+            ))
+
+        cohort_id = (origin_turn_id or f"batch:{uuid.uuid4().hex}") if not wait else origin_turn_id
+        start_results = await asyncio.gather(
+            *(
+                self._start(
+                    spec.task,
+                    parent_key=parent_key,
+                    origin_turn_id=origin_turn_id,
+                    origin_message_id=origin_message_id,
+                    workspace_scope=workspace_scope,
+                    model_preset=spec.model_preset,
+                    title=spec.title,
+                    suppress_notice=wait,
+                    session_policy=session_policy,
+                    parent_generation=parent_generation,
+                    cohort_id=cohort_id,
+                )
+                for spec in normalized_specs
+            ),
+            return_exceptions=True,
+        )
+
+        entries: list[_ActiveChild] = []
+        errors: list[BaseException] = []
+        for item in start_results:
+            if isinstance(item, BaseException):
+                errors.append(item)
+            else:
+                entries.append(item)
+        if errors:
+            if entries:
+                await self._cancel_entries(entries, force=True)
+            first_error = errors[0]
+            if isinstance(first_error, (SubagentControlError, asyncio.CancelledError)):
+                raise first_error
+            raise SubagentControlError(str(first_error)) from first_error
+
+        if not wait:
+            return [
+                SubagentRunOutput(
+                    task_id=entry.task_id,
+                    session_key=entry.session_key,
+                    title=_preview_title(spec.title or spec.task),
+                    state="queued",
+                    result="",
+                )
+                for entry, spec in zip(entries, normalized_specs, strict=True)
+            ]
+
+        wait_tasks = [asyncio.create_task(self._wait(entry)) for entry in entries]
+        try:
+            raw_results = await asyncio.gather(*wait_tasks)
+        except asyncio.CancelledError:
+            for task_obj in wait_tasks:
+                task_obj.cancel()
+            await asyncio.gather(*wait_tasks, return_exceptions=True)
+            await self._cancel_entries(entries)
+            raise
+
+        outputs: list[SubagentRunOutput] = []
+        for entry, spec, result_text in zip(entries, normalized_specs, raw_results, strict=True):
+            header = await self.sessions.state.read_header(entry.session_key)
+            projected = (
+                self._project_record(entry.session_key, header.metadata, expected_parent=parent_key)
+                if header is not None
+                else None
+            )
+            if projected is not None:
+                outputs.append(SubagentRunOutput(
+                    task_id=entry.task_id,
+                    session_key=entry.session_key,
+                    title=projected["title"],
+                    state=projected["state"],
+                    result=result_text,
+                    promoted=projected["promoted"],
+                    stop_reason=projected["stop_reason"],
+                ))
+            else:
+                fallback_state: SubagentState = "error" if result_text.startswith("Error:") else "done"
+                outputs.append(SubagentRunOutput(
+                    task_id=entry.task_id,
+                    session_key=entry.session_key,
+                    title=_preview_title(spec.title or spec.task),
+                    state=fallback_state,
+                    result=result_text,
+                    promoted=entry.promoted,
+                    stop_reason=None,
+                ))
+        return outputs
 
     def task_inbox(self, request: RequestContext) -> list[dict[str, Any]] | None:
         task_id = request.metadata.get(SUBAGENT_RUN_META)
@@ -364,18 +533,36 @@ class SubagentService:
             await self._cancel_entry(entry)
             raise
 
+    def _cohort_has_active_background(self, cohort_key: tuple[str, str]) -> bool:
+        if self._cohort_admitting.get(cohort_key, 0) > 0:
+            return True
+        return any(
+            entry.cohort_key == cohort_key
+            and not entry.settled
+            and not entry.promoted
+            and not entry.cancelled
+            and not entry.suppress_notice
+            and entry.check_route is None
+            for entry in self._active.values()
+        )
+
     async def _start(
         self, task: str, *, parent_key: str, suppress_notice: bool = False,
         origin_turn_id: str | None = None, origin_message_id: str | None = None,
         workspace_scope: WorkspaceScope | None = None, model_preset: str | None = None,
         session_policy: SessionPolicy | None = None, parent_generation: str | None = None,
         check_route: TurnRoute | None = None, prompt: str | None = None, title: str | None = None,
+        cohort_id: str | None = None,
     ) -> _ActiveChild:
         self.bus.admission.check()
         if self._closed or len(self._active) + self._admitting >= self.MAX_ACTIVE:
             raise SubagentControlError("subagent service is closed or at task capacity")
 
+        effective_cohort = (cohort_id or origin_turn_id) if (not suppress_notice and check_route is None) else None
+        cohort_key = (parent_key, effective_cohort) if effective_cohort else None
         self._admitting += 1
+        if cohort_key is not None:
+            self._cohort_admitting[cohort_key] = self._cohort_admitting.get(cohort_key, 0) + 1
         try:
             async with self._admit_slots:
                 if self._closed:
@@ -406,6 +593,8 @@ class SubagentService:
                 }
                 if self._is_webui_key(parent_key):
                     metadata["webui"] = True
+                if isinstance(title, str) and title.strip():
+                    metadata["title"] = _preview_title(title.strip())
                 if check_route is not None:
                     if parent_header is None:
                         raise SubagentControlError("scheduled task requires an existing session")
@@ -460,6 +649,8 @@ class SubagentService:
                     raise SubagentControlError("subagent service is closed")
 
                 loop = asyncio.get_running_loop()
+                seq = self._next_seq
+                self._next_seq += 1
                 entry = _ActiveChild(
                     task_id=task_id,
                     session_key=child.key,
@@ -474,10 +665,20 @@ class SubagentService:
                     origin_message_id=origin_message_id,
                     log_content=child.policy.log_content,
                     check_route=check_route,
+                    cohort_key=cohort_key,
+                    seq=seq,
                 )
                 self._active[task_id] = entry
         finally:
             self._admitting -= 1
+            if cohort_key is not None:
+                remaining = self._cohort_admitting.get(cohort_key, 1) - 1
+                if remaining <= 0:
+                    self._cohort_admitting.pop(cohort_key, None)
+                else:
+                    self._cohort_admitting[cohort_key] = remaining
+                if cohort_key in self._cohort_notices and not self._cohort_has_active_background(cohort_key):
+                    await self._flush_cohort_notices(cohort_key)
 
         runner = asyncio.create_task(self._run_child(entry), name=f"subagent:{task_id}")
         entry.runner_task = runner
@@ -608,9 +809,11 @@ class SubagentService:
             outcome = SubagentTurnOutcome(stop_reason="error", error=str(exc) or type(exc).__name__)
 
         assert outcome is not None
+        entry.settled = True
         return await self._settle_child(entry, outcome)
 
     async def _settle_child(self, entry: _ActiveChild, outcome: SubagentTurnOutcome) -> str:
+        entry.settled = True
         max_chars = self.settings_store.current.max_tool_result_chars
         if outcome.cancelled:
             state: SubagentState = "cancelled"
@@ -698,15 +901,113 @@ class SubagentService:
             return f"[Subagent {state} ({stop_reason})]\n{result_text}"[:max_chars]
 
         if not entry.suppress_notice and not self._closed:
-            await self._announce_result(
-                entry,
-                title=display_title,
-                result=result_text,
-                state=state,
-                stop_reason=stop_reason,
-            )
+            if entry.cohort_key is None:
+                await self._announce_result(
+                    entry,
+                    title=display_title,
+                    result=result_text,
+                    state=state,
+                    stop_reason=stop_reason,
+                )
+            else:
+                rendered = render_template(
+                    "agent/subagent_announce.md",
+                    instructions=entry.task_text,
+                    session_key=entry.session_key,
+                    title=display_title,
+                    result=result_text,
+                    state=state,
+                    stop_reason=stop_reason,
+                )
+                self._cohort_notices.setdefault(entry.cohort_key, []).append(_BufferedCohortNotice(
+                    seq=entry.seq,
+                    task_id=entry.task_id,
+                    session_key=entry.session_key,
+                    parent_key=entry.parent_key,
+                    parent_generation=entry.parent_generation,
+                    origin_message_id=entry.origin_message_id,
+                    state=state,
+                    stop_reason=stop_reason,
+                    content=rendered,
+                ))
+                if not self._cohort_has_active_background(entry.cohort_key):
+                    await self._flush_cohort_notices(entry.cohort_key)
 
         return result_text
+
+    async def _flush_cohort_notices(self, cohort_key: tuple[str, str]) -> None:
+        items = self._cohort_notices.pop(cohort_key, None)
+        if not items or self._closed:
+            return
+        items.sort(key=lambda item: item.seq)
+        parent_key = cohort_key[0]
+        expected_generation = items[0].parent_generation
+        async with self._settle_slots:
+            parent = await self.sessions.state.read_header(parent_key)
+        if parent is None:
+            return
+        if expected_generation is not None and parent.generation != expected_generation:
+            return
+        eligible: list[_BufferedCohortNotice] = []
+        for item in items:
+            latest_child = self.sessions.state.peek_header(item.session_key)
+            if latest_child is not None and self.sessions.types.public_history(latest_child.metadata):
+                continue
+            eligible.append(item)
+        if not eligible:
+            return
+
+        primary = eligible[0]
+        if len(eligible) == 1:
+            content = primary.content
+            hidden_meta: dict[str, Any] = {
+                "kind": "subagent_result",
+                "subagent_task_id": primary.task_id,
+            }
+            metadata: dict[str, Any] = {
+                "injected_event": "subagent_result",
+                "subagent_task_id": primary.task_id,
+                "subagent_session_key": primary.session_key,
+                "subagent_state": primary.state,
+                "subagent_stop_reason": primary.stop_reason,
+                HIDDEN_HISTORY_META: hidden_meta,
+            }
+        else:
+            content = render_template(
+                "agent/subagent_announce_batch.md",
+                results=[item.content for item in eligible],
+                strip=True,
+            )
+            task_ids = [item.task_id for item in eligible]
+            session_keys = [item.session_key for item in eligible]
+            hidden_meta = {
+                "kind": "subagent_result",
+                "subagent_task_id": primary.task_id,
+                "subagent_task_ids": task_ids,
+            }
+            metadata = {
+                "injected_event": "subagent_result",
+                "subagent_task_id": primary.task_id,
+                "subagent_session_key": primary.session_key,
+                "subagent_state": primary.state,
+                "subagent_stop_reason": primary.stop_reason,
+                "subagent_task_ids": task_ids,
+                "subagent_session_keys": session_keys,
+                HIDDEN_HISTORY_META: hidden_meta,
+            }
+        origin_msg_id = next((item.origin_message_id for item in eligible if item.origin_message_id), None)
+        if origin_msg_id:
+            metadata["origin_message_id"] = origin_msg_id
+        await self.bus.publish_inbound(InboundMessage(
+            channel="system",
+            sender_id="subagent",
+            chat_id=parent_key,
+            content=content,
+            session_key_override=parent_key,
+            session_generation=primary.parent_generation,
+            require_existing_session=True,
+            metadata=metadata,
+        ))
 
     async def _announce_result(
         self,
@@ -785,6 +1086,14 @@ class SubagentService:
             if not entry.dispatched:
                 entry.runner_task.cancel()
             await asyncio.wait({entry.runner_task}, timeout=self.CANCEL_WAIT_SECONDS)
+        if (
+            not force
+            and entry.cohort_key is not None
+            and self._cancelling_parents.get(entry.parent_key, 0) == 0
+            and entry.cohort_key in self._cohort_notices
+            and not self._cohort_has_active_background(entry.cohort_key)
+        ):
+            await self._flush_cohort_notices(entry.cohort_key)
         return True
 
     async def cancel(self, task_id: str, owner: str) -> SubagentRecord:
@@ -832,7 +1141,12 @@ class SubagentService:
             cancelled += sum(1 for item in results if item)
         return cancelled
 
+    def _drop_parent_cohort_notices(self, parent_key: str) -> None:
+        for cohort_key in [key for key in self._cohort_notices if key[0] == parent_key]:
+            self._cohort_notices.pop(cohort_key, None)
+
     async def cancel_by_parent(self, parent_key: str) -> int:
+        self._drop_parent_cohort_notices(parent_key)
         entries = [entry for entry in list(self._active.values()) if entry.parent_key == parent_key]
         if not entries:
             return 0
@@ -840,6 +1154,7 @@ class SubagentService:
         try:
             return await self._cancel_entries(entries)
         finally:
+            self._drop_parent_cohort_notices(parent_key)
             remaining = self._cancelling_parents.get(parent_key, 1) - 1
             if remaining <= 0:
                 self._cancelling_parents.pop(parent_key, None)
@@ -882,6 +1197,15 @@ class SubagentService:
         except SessionConflictError as exc:
             raise SubagentControlError(str(exc)) from exc
 
+        for cohort_key, notices in list(self._cohort_notices.items()):
+            if cohort_key[0] != owner:
+                continue
+            filtered = [notice for notice in notices if notice.task_id != task_id]
+            if filtered:
+                self._cohort_notices[cohort_key] = filtered
+            else:
+                self._cohort_notices.pop(cohort_key, None)
+
         entry = self._active.get(task_id)
         if entry is not None:
             entry.promoted = True
@@ -899,6 +1223,12 @@ class SubagentService:
                     if not wait_dispatched.done():
                         wait_dispatched.cancel()
                         await asyncio.gather(wait_dispatched, return_exceptions=True)
+            if (
+                entry.cohort_key is not None
+                and entry.cohort_key in self._cohort_notices
+                and not self._cohort_has_active_background(entry.cohort_key)
+            ):
+                await self._flush_cohort_notices(entry.cohort_key)
             refreshed = await self.sessions.state.read_header(key)
             if refreshed is not None:
                 latest = self._project_record(key, refreshed.metadata, expected_parent=owner)
@@ -949,6 +1279,7 @@ class SubagentService:
 
     async def close(self) -> None:
         self._closed = True
+        self._cohort_notices.clear()
         entries = list(self._active.values())
         if not entries:
             return
@@ -965,4 +1296,4 @@ class SubagentService:
 
     @property
     def has_pending_work(self) -> bool:
-        return bool(self._active) or self._admitting > 0
+        return bool(self._active) or self._admitting > 0 or bool(self._cohort_notices)
