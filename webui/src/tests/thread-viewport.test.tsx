@@ -933,7 +933,6 @@ describe("ThreadViewport", () => {
         const observer = resizeObserver.observers.find((item) => item.elements.includes(content))!;
         act(() => { observer.callback([], observer); });
         expect(screen.getByRole("button", { name: "Scroll to bottom" })).toBeInTheDocument();
-        vi.spyOn(ThreadMotionCoordinator.prototype, "navigateLatestTo").mockReturnValue("started");
         fireEvent.click(screen.getByRole("button", { name: "Scroll to bottom" }));
         expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeInTheDocument();
         fireEvent.wheel(scroller, { deltaY: -20 });

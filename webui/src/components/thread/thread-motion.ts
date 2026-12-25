@@ -110,11 +110,12 @@ type ThreadMotionCamera = Pick<
   | "cancel"
   | "dispose"
   | "isFollowing"
+  | "followTo"
   | "jumpTo"
   | "navigateTo"
   | "observeScroll"
   | "reset"
-> & Partial<Pick<ThreadCameraController, "consumeNavigationScroll" | "followTo">>;
+> & Partial<Pick<ThreadCameraController, "consumeNavigationScroll">>;
 
 interface ThreadMotionCoordinatorOptions {
   camera: ThreadMotionCamera;
@@ -174,8 +175,8 @@ export class ThreadMotionCoordinator {
     if ((turnId || streaming) && this.mode === "follow-latest") {
       this.camera.cancel();
       this.mode = "idle";
-    } else if (this.mode === "follow-stream" && (!streaming || turnChanged)) {
-      if (turnId !== null && turnChanged) this.camera.cancel();
+    } else if (this.mode === "follow-stream" && turnChanged && turnId !== null) {
+      this.camera.cancel();
       this.mode = "idle";
     }
     this.invalidateGeometry();
@@ -272,9 +273,7 @@ export class ThreadMotionCoordinator {
         this.mode = "follow-stream";
         this.historyNavigationPromptId = null;
       }
-      const result = this.camera.followTo
-        ? this.camera.followTo(top)
-        : this.camera.navigateTo(top);
+      const result = this.camera.followTo(top);
       this.invalidateGeometry();
       return result;
     }
@@ -308,13 +307,13 @@ export class ThreadMotionCoordinator {
     } else if (this.mode === "navigating-latest") {
       this.settleLatestNavigation();
       this.onLatestNavigationSettled?.();
-    } else if (this.mode === "idle") {
-      this.onLatestNavigationSettled?.();
+    } else if (this.mode === "follow-stream" && !this.streaming) {
+      this.invalidateGeometry();
     }
   }
 
-  isCameraFollowing(): boolean {
-    return this.camera.isFollowing();
+  isNavigatingToBottom(): boolean {
+    return this.mode === "navigating-latest" || this.mode === "follow-stream";
   }
 
   isAutoFollowPaused(): boolean {
@@ -458,11 +457,12 @@ export class ThreadMotionCoordinator {
     }
     if (this.mode === "follow-stream") {
       if (geometry.contentEndTop - geometry.scrollTop > GEOMETRY_EPSILON_PX || this.camera.isFollowing()) {
-        if (this.camera.followTo) {
-          this.camera.followTo(geometry.contentEndTop);
-        } else {
-          this.camera.navigateTo(geometry.contentEndTop);
-        }
+        this.camera.followTo(geometry.contentEndTop);
+      }
+      // Markdown can finish laying out after turn_end. Keep the normal bottom anchor until user input or a new turn.
+      if (!this.streaming && !this.camera.isFollowing()) {
+        this.mode = this.automaticMode();
+        this.onLatestNavigationSettled?.();
       }
       return;
     }

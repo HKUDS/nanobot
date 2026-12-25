@@ -377,8 +377,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   const historyScrollAnchorRef = useRef<HistoryScrollAnchor | null>(null);
   const previousLoadingOlderRef = useRef(loadingOlder);
   const composerDockHeightRef = useRef(0);
-  const [contentBelowViewport, setContentBelowViewport] = useState(false);
-  const [navigatingToBottom, setNavigatingToBottom] = useState(false);
+  const [canJumpToBottom, setCanJumpToBottom] = useState(false);
   const reconcilingObservedGeometryRef = useRef(false);
   const pendingVisibilityAfterJumpRef = useRef(false);
   const lastMessageRowRef = useRef<HTMLElement | null>(null);
@@ -411,7 +410,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const viewport = messageRegionRef.current;
     ensureLastMessageRow();
     const lastRow = lastMessageRowRef.current;
-    setContentBelowViewport(Boolean(viewport && lastRow
+    setCanJumpToBottom(Boolean(!threadMotionRef.current?.isNavigatingToBottom() && viewport && lastRow
       && lastRow.getBoundingClientRect().bottom > viewport.getBoundingClientRect().bottom
         - (endGapRef.current?.getBoundingClientRect().height ?? 0)));
   }, [ensureLastMessageRow]);
@@ -521,10 +520,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
             : null,
         };
       },
-      onLatestNavigationSettled: () => {
-        setNavigatingToBottom(false);
-        updateContentVisibility();
-      },
+      onLatestNavigationSettled: updateContentVisibility,
       onGeometry: (geometry: ThreadMotionGeometry) => {
         pendingVisibilityAfterJumpRef.current = false;
         const frameHeight = viewportFrameRef.current?.clientHeight ?? 0;
@@ -601,7 +597,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   const yieldCameraToUser = useCallback(() => {
     threadMotionRef.current?.takeUserControl();
-    setNavigatingToBottom(false);
     updateContentVisibility();
   }, [updateContentVisibility]);
 
@@ -687,19 +682,15 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     if (el) {
       const top = contentEndTop(el, marker);
       if (smooth) {
-        const result = threadMotionRef.current?.navigateLatestTo(top);
-        setNavigatingToBottom(
-          result === "started"
-          || result === "retargeted"
-          || threadMotionRef.current?.snapshot().mode === "follow-stream",
-        );
+        threadMotionRef.current?.navigateLatestTo(top);
+        updateContentVisibility();
       } else {
         threadMotionRef.current?.jumpTo(top);
       }
     } else if (marker) {
       marker.scrollIntoView({ block: "end", behavior });
     }
-  }, [resetHistoryHeader]);
+  }, [resetHistoryHeader, updateContentVisibility]);
 
   const scrollToBottom = useCallback(
     (smooth = false, options?: { force?: boolean }) => {
@@ -847,7 +838,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   const cancelAutoScroll = useCallback(() => {
     threadMotionRef.current?.takeUserControl();
-    setNavigatingToBottom(false);
     updateContentVisibility();
   }, [updateContentVisibility]);
 
@@ -904,7 +894,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     finishOpeningAfterLayoutRef.current = false;
     promptSpaceRef.current?.style.removeProperty("height");
     threadMotionRef.current?.reset();
-    setNavigatingToBottom(false);
+    setCanJumpToBottom(false);
     setShowHistoryExhausted(false);
     setVisibleMessageCount(INITIAL_HISTORY_WINDOW);
 
@@ -976,10 +966,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       threadMotionRef.current?.anchorSubmittedPrompt(prompt.id);
     } else if (prompt && anchoredTurnIdRef.current === turnId) {
       threadMotionRef.current?.updateSubmittedPromptId(prompt.id);
-    }
-    const mode = threadMotionRef.current?.snapshot().mode;
-    if (mode !== "follow-stream" && mode !== "navigating-latest" && !threadMotionRef.current?.isCameraFollowing()) {
-      setNavigatingToBottom(false);
     }
   }, [activeTurnId, conversationReady, isStreaming, messages, resetHistoryHeader, submittedPromptTurnId]);
 
@@ -1230,15 +1216,13 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       const deps = scrollEffectDepsRef.current;
       const previousScrollTop = lastScrollTop;
       lastScrollTop = el.scrollTop;
-      deps.updateContentVisibility();
       setAtHistoryTop(el.scrollTop <= 1);
       if (el.scrollTop > 1) historySpringRef.current?.leaveBoundary();
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
       const contentDistance = contentEndTop(el, bottomRef.current) - el.scrollTop;
       const near = contentDistance < NEAR_BOTTOM_PX;
       const owner = threadMotionRef.current?.observeScroll(near && !deps.historyWindow) ?? "automatic";
-      const mode = threadMotionRef.current?.snapshot().mode;
-      if (mode !== "navigating-latest" && mode !== "follow-stream") setNavigatingToBottom(false);
+      deps.updateContentVisibility();
       if (owner === "user") {
         const anchor = historyScrollAnchorRef.current;
         if (!anchor || el.scrollTop !== anchor.scrollTop) deps.captureHistoryScrollAnchor();
@@ -1300,11 +1284,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         canScrollInDirection(el, direction),
         direction === "forward" && !deps.historyWindow,
       );
-      const mode = threadMotionRef.current?.snapshot().mode;
-      if (mode !== "navigating-latest" && mode !== "follow-stream") {
-        setNavigatingToBottom(false);
-        deps.updateContentVisibility();
-      }
+      deps.updateContentVisibility();
     };
     const prepareHistoryPull = () => {
       const deps = scrollEffectDepsRef.current;
@@ -1491,7 +1471,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   const showHistoryStatus = !historyUnknown && !historySlotCompleted && !navigationStatus && messages.length > 0 && conversationReady
     && (atHistoryTop && (!historyExhausted || showHistoryExhausted) || historyPhase !== "hidden" || loadingOlder);
   const detachedAtTail = Boolean(historyWindow && !historyWindow.hasMoreAfter);
-  const showScrollButton = showScrollToBottomButton && (historyWindow || (contentBelowViewport && !navigatingToBottom));
+  const showScrollButton = showScrollToBottomButton && (historyWindow || canJumpToBottom);
   const navigationAtBottom = navigation?.operation === "newer";
   const navigationBottomOffset = navigationAtBottom
     ? (showScrollButton ? scrollButtonBottom + 44 : (hasComposer ? scrollButtonBottom : 8))

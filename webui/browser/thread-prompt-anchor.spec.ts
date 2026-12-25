@@ -315,10 +315,14 @@ test("anchors submitted prompts smoothly, preserves anchor during streaming, com
         await expect.poll(() => viewport.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop))
           .toBeLessThanOrEqual(0.5);
         const finalBottomTop = await viewport.evaluate((node) => node.scrollTop);
-        emit({ event: "stream_end", ...base, turn_seq: 7 });
-        emit({ event: "turn_end", chat_id: chatId, turn_id: turnId, turn_seq: 8 });
+        emit({ event: "delta", ...base, turn_seq: 7, text: `\n\n${"Final lines.\n\n".repeat(20)}END-OF-REPLY` },
+          { event: "stream_end", ...base, turn_seq: 8 },
+          { event: "turn_end", chat_id: chatId, turn_id: turnId, turn_seq: 9 });
         await expect(page.getByRole("button", { name: "Stop response" })).toHaveCount(0);
-        expect(await viewport.evaluate((node) => node.scrollTop)).toBeCloseTo(finalBottomTop, 0);
+        await expect(viewport).toContainText("END-OF-REPLY");
+        await expect.poll(() => viewport.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop))
+          .toBeLessThanOrEqual(0.5);
+        expect(await viewport.evaluate((node) => node.scrollTop)).toBeGreaterThan(finalBottomTop + 100);
         expect(errors).toEqual([]);
       } finally {
         await page.close();

@@ -487,8 +487,18 @@ describe("thread-motion", () => {
       // Finishing the reply ends follow mode without abruptly cancelling an in-flight tail glide.
       camera.cancel.mockClear();
       coordinator.updateTurn(null, false);
-      expect(coordinator.snapshot().mode).toBe("idle");
       expect(camera.cancel).not.toHaveBeenCalled();
+      setGeometry({ scrollTop: 1_500, scrollHeight: 2_200, contentEndTop: 1_700 });
+      coordinator.reconcileObservedGeometry();
+      expect(camera.followTo).toHaveBeenLastCalledWith(1_700);
+      setGeometry({ scrollTop: 1_700 });
+      camera.isFollowing.mockReturnValue(false);
+      coordinator.cameraSettled();
+      coordinator.reconcileObservedGeometry();
+      expect(coordinator.snapshot().mode).toBe("follow-latest");
+      setGeometry({ scrollHeight: 2_300, contentEndTop: 1_800 });
+      coordinator.reconcileObservedGeometry();
+      expect(camera.jumpTo).toHaveBeenLastCalledWith(1_800);
 
       // Next turn does not auto-follow.
       camera.followTo.mockClear();
