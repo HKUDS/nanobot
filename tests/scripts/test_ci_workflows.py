@@ -15,6 +15,30 @@ def workflow(name):
     return yaml.load((WORKFLOWS / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 
 
+def test_desktop_candidates_are_manual_and_share_one_locked_core():
+    flow = workflow("desktop-candidate.yml")
+    assert set(flow["on"]) == {"workflow_dispatch"}
+    assert flow["permissions"] == {"contents": "read"}
+    core, package = flow["jobs"]["core"], flow["jobs"]["package"]
+    assert all("permissions" not in job for job in flow["jobs"].values())
+    targets = json.loads((WORKFLOWS.parents[1] / "desktop/release.json").read_text())["targets"]
+    matrix = package["strategy"]["matrix"]["target"]
+    assert sorted(entry["id"] for entry in matrix) == sorted(targets)
+    assert package["needs"] == "core"
+    assert core["outputs"]["artifact"] == "${{ steps.bundle.outputs.artifact-id }}"
+    download = next(s for s in package["steps"] if s.get("uses", "").startswith("actions/download-artifact@"))
+    assert download["with"]["artifact-ids"] == "${{ needs.core.outputs.artifact }}"
+    assert "name" not in download["with"]
+    runs = [s for s in package["steps"] if "run" in s]
+    replay = next(s for s in runs if "prepare_core.py" in s["run"])
+    assert replay["env"]["LOCK_SHA"] == "${{ needs.core.outputs.fingerprint }}"
+    assert 'prepare_core.py --locked "$LOCK_SHA"' in replay["run"]
+    mac = next(s for s in runs if "macos/build.sh" in s["run"])
+    assert mac["env"]["SKIP_WHEEL"] == "1"
+    assert any("build.ps1" in s["run"] and "-SkipWheel" in s["run"] for s in runs)
+    assert any("build_linux.py" in s["run"] and "--skip-wheel" in s["run"] for s in runs)
+
+
 def test_release_candidate_and_native_acceptance_contracts():
     from scripts.verify_packaged_update import SCENARIOS
 
