@@ -18,6 +18,7 @@
   import DetailHead from './detail-head.svelte'
   import RemoveButton from './remove-button.svelte'
   import ServerSignIn from './server-sign-in.svelte'
+  import ServerTools from './server-tools.svelte'
 
   interface Props {
     server: McpPresetInfo
@@ -43,8 +44,6 @@
       Object.entries(typed).filter(([, value]) => value.trim()),
     ),
   })
-  const allowed = $derived(server.enabled_tools ?? ['*'])
-  const everything = $derived(allowed.includes('*'))
 
   async function work(action: () => Promise<unknown>) {
     busy = true
@@ -66,18 +65,6 @@
         ...(server.installed && { reset: true }),
       })
     })
-  }
-
-  function allow(tool: string, on: boolean) {
-    const names = server.tool_names ?? []
-    const before = everything ? names : allowed
-    const after = on
-      ? [...before, tool]
-      : before.filter((name) => name !== tool)
-    return changeServer(host().gateway, 'tools', {
-      name: server.name,
-      enabled_tools: after.length === names.length ? ['*'] : after,
-    }).then((payload) => host().takeServers(payload))
   }
 </script>
 
@@ -165,16 +152,7 @@
 
   {#if server.installed}
     {#if server.tool_names?.length}
-      <Section title={m.tools_can()} note={m.tools_can_note()}>
-        {#each server.tool_names as tool (tool)}
-          <SwitchField
-            label={tool}
-            hint={server.tool_descriptions?.[tool]}
-            value={everything || allowed.includes(tool)}
-            onSave={(on) => allow(tool, on)}
-          />
-        {/each}
-      </Section>
+      <ServerTools {server} />
     {/if}
     <Section>
       {#if server.connection_summary}

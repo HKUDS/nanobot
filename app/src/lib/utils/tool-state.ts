@@ -13,18 +13,25 @@ const STANDING: Record<string, () => string> = {
   authorization_required: m.tools_state_sign,
   missing_dependency: m.tools_state_missing,
   coming_soon: m.tools_state_soon,
+  disabled: m.tools_state_off,
+}
+
+/**
+ * A bundle that was put into the workspace, not a service.
+ */
+export function isPlugin({ source }: McpPresetInfo): boolean {
+  return source === 'agent-plugin'
 }
 
 export function serverState(server: McpPresetInfo): string | undefined {
   if (!server.installed) {
     return server.install_supported ? undefined : m.tools_state_soon()
   }
-  const standing = STANDING[server.status] ?? RUNNING[runningOf(server)]
-  return (standing ?? m.tools_state_ready)()
-}
-
-function runningOf(server: McpPresetInfo): string {
-  return server.runtime_status ?? ''
+  const say =
+    STANDING[server.status] ??
+    RUNNING[String(server.runtime_status)] ??
+    m.tools_state_ready
+  return say()
 }
 
 export function appState(app: CliAppInfo): string | undefined {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { changeServer } from '#lib/api/tools.js'
   import Directory from '#lib/components/tools/directory.svelte'
+  import PluginDetail from '#lib/components/tools/plugin-detail.svelte'
   import ServerDetail from '#lib/components/tools/server-detail.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
@@ -8,7 +9,7 @@
   import type { DirectoryItem } from '#lib/types/directory.js'
   import type { McpPresetInfo } from '#lib/types/mcp.js'
   import { bySubject } from '#lib/utils/tool-groups.js'
-  import { matches, serverState } from '#lib/utils/tool-state.js'
+  import { isPlugin, matches, serverState } from '#lib/utils/tool-state.js'
 
   const host = getHost()
   const search = getToolSearch()
@@ -61,7 +62,14 @@
     {
       id: 'added',
       title: m.tools_added(),
-      items: found.filter(({ installed }) => installed).map(itemOf),
+      items: found
+        .filter((server) => server.installed && !isPlugin(server))
+        .map(itemOf),
+    },
+    {
+      id: 'plugins',
+      title: m.tools_plugins(),
+      items: found.filter(isPlugin).map(itemOf),
     },
     ...bySubject(
       found
@@ -82,6 +90,10 @@
 >
   {#snippet detail(id)}
     {const server = $derived(servers.find(({ name }) => name === id))}
-    {#if server}<ServerDetail {server} />{/if}
+    {#if server && isPlugin(server)}
+      <PluginDetail plugin={server} />
+    {:else if server}
+      <ServerDetail {server} />
+    {/if}
   {/snippet}
 </Directory>

@@ -5,6 +5,7 @@
   import Button from '#lib/components/ui/button.svelte'
   import Collapsible from '#lib/components/ui/collapsible.svelte'
   import Dialog from '#lib/components/ui/dialog.svelte'
+  import Select from '#lib/components/ui/select.svelte'
   import Switch from '#lib/components/ui/switch.svelte'
   import ToggleGroup from '#lib/components/ui/toggle-group.svelte'
   import { m } from '#lib/paraglide/messages.js'
@@ -27,6 +28,7 @@
     cwd: '',
     url: '',
     headers: '',
+    transport: '',
     timeout: '',
     config: '',
   }
@@ -71,6 +73,7 @@
   function remote() {
     return {
       url: form.url,
+      ...(form.transport && { transport: form.transport }),
       headers: fromJsonText(form.headers),
       ...(signsIn && { auth: 'oauth' }),
     }
@@ -167,6 +170,17 @@
           bind:value={form.headers}
           code
         />
+        <Field label={m.tools_own_transport()}>
+          <Select
+            bind:value={form.transport}
+            options={[
+              { value: '', label: m.effort_auto() },
+              { value: 'streamableHttp', label: 'Streamable HTTP' },
+              { value: 'sse', label: 'SSE' },
+            ]}
+            aria-label={m.tools_own_transport()}
+          />
+        </Field>
       {/if}
       <PlainField
         label={m.tools_own_timeout()}

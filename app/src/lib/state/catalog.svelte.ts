@@ -37,7 +37,8 @@ export class Catalog {
 
   readonly usableServers = $derived.by(() =>
     (this.servers.current?.presets ?? []).filter(
-      ({ installed, configured }) => installed && configured,
+      ({ installed, configured, enabled }) =>
+        installed && configured && enabled !== false,
     ),
   )
 
