@@ -1075,6 +1075,28 @@ describe("ThreadComposer", () => {
     }
   });
 
+  it.each(["pointerUp", "pointerCancel"] as const)("stops a held recording on %s after going offline", async (release) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { stopTrack } = mockVoiceRecorder();
+    const props = { onSend: vi.fn(), onTranscribeAudio: vi.fn(async () => "unused") };
+    const { rerender } = render(<ThreadComposer {...props} />, { wrapper: ToastProvider });
+    const voiceButton = screen.getByRole("button", { name: "Voice input" });
+    const touch = { button: 0, pointerId: 1, pointerType: "touch" };
+    fireEvent.pointerDown(voiceButton, touch);
+    await act(async () => { await vi.advanceTimersByTimeAsync(180); });
+    expect(screen.getByLabelText("Recording 0:00")).toBeInTheDocument();
+
+    rerender(<ThreadComposer {...props} connectionOffline />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(stopTrack).not.toHaveBeenCalled();
+    fireEvent[release](voiceButton, touch);
+    expect(stopTrack).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText(/Recording /)).not.toBeInTheDocument();
+    vi.useRealTimers();
+    expect(await screen.findByRole("button", { name: "Voice input" })).toBeDisabled();
+    expect(props.onTranscribeAudio).not.toHaveBeenCalled();
+  });
+
   it("supports keyboard-hold voice recording and preserves draft text on transcription failure", async () => {
     mockVoiceRecorder();
     const onShortcutSend = vi.fn();
