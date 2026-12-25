@@ -6,6 +6,7 @@ import type {
 type ThreadMotionMode =
   | "idle"
   | "follow-latest"
+  | "follow-stream"
   | "anchor-prompt"
   | "reading-prompt"
   | "navigating-latest"
@@ -41,6 +42,12 @@ const THREAD_MOTION_TRANSITIONS: Readonly<
     "navigate-latest": "navigating-latest",
     "navigate-history": "navigating-history",
     "user-scroll": "browsing-history",
+  },
+  "follow-stream": {
+    "navigate-latest": "navigating-latest",
+    "navigate-history": "navigating-history",
+    "user-scroll": "browsing-history",
+    "boundary-scroll": "browsing-history",
   },
   "anchor-prompt": {
     "navigate-latest": "navigating-latest",
@@ -107,7 +114,7 @@ type ThreadMotionCamera = Pick<
   | "navigateTo"
   | "observeScroll"
   | "reset"
-> & Partial<Pick<ThreadCameraController, "consumeNavigationScroll">>;
+> & Partial<Pick<ThreadCameraController, "consumeNavigationScroll" | "followTo">>;
 
 interface ThreadMotionCoordinatorOptions {
   camera: ThreadMotionCamera;
@@ -137,6 +144,7 @@ export class ThreadMotionCoordinator {
   private readonly onLatestNavigationSettled?: () => void;
   private readonly scheduler: ThreadMotionScheduler;
   private turnId: string | null = null;
+  private streaming = false;
   private mode: ThreadMotionMode = "idle";
   private historyNavigationPromptId: string | null = null;
   private submittedPromptId: string | null = null;
@@ -157,11 +165,17 @@ export class ThreadMotionCoordinator {
     return { mode: this.mode };
   }
 
-  updateTurn(turnId: string | null): void {
-    if (this.turnId === turnId) return;
+  updateTurn(turnId: string | null, streaming = false): void {
+    const turnChanged = this.turnId !== turnId;
+    const streamingChanged = this.streaming !== streaming;
+    if (!turnChanged && !streamingChanged) return;
     this.turnId = turnId;
-    if (turnId && this.mode === "follow-latest") {
+    this.streaming = streaming;
+    if ((turnId || streaming) && this.mode === "follow-latest") {
       this.camera.cancel();
+      this.mode = "idle";
+    } else if (this.mode === "follow-stream" && (!streaming || turnChanged)) {
+      if (turnId !== null && turnChanged) this.camera.cancel();
       this.mode = "idle";
     }
     this.invalidateGeometry();
@@ -219,6 +233,7 @@ export class ThreadMotionCoordinator {
 
   handleUserScrollIntent(canScroll: boolean, towardLatest = false): void {
     this.camera.consumeNavigationScroll?.();
+    if (this.mode === "follow-stream" && towardLatest) return;
     if (this.mode === "browsing-history" && towardLatest && !canScroll) {
       this.transitionToAutoFollow(false);
       return;
@@ -251,6 +266,18 @@ export class ThreadMotionCoordinator {
   }
 
   navigateLatestTo(top: number): ThreadCameraFollowResult | null {
+    if (this.streaming) {
+      if (this.mode !== "follow-stream") {
+        this.camera.cancel();
+        this.mode = "follow-stream";
+        this.historyNavigationPromptId = null;
+      }
+      const result = this.camera.followTo
+        ? this.camera.followTo(top)
+        : this.camera.navigateTo(top);
+      this.invalidateGeometry();
+      return result;
+    }
     this.camera.cancel();
     this.transition("navigate-latest");
     const result = this.camera.navigateTo(top);
@@ -281,7 +308,13 @@ export class ThreadMotionCoordinator {
     } else if (this.mode === "navigating-latest") {
       this.settleLatestNavigation();
       this.onLatestNavigationSettled?.();
+    } else if (this.mode === "idle") {
+      this.onLatestNavigationSettled?.();
     }
+  }
+
+  isCameraFollowing(): boolean {
+    return this.camera.isFollowing();
   }
 
   isAutoFollowPaused(): boolean {
@@ -301,6 +334,8 @@ export class ThreadMotionCoordinator {
     this.observeUserScroll();
     const navigationScroll = this.camera.consumeNavigationScroll?.() ?? false;
     switch (this.mode) {
+      case "follow-stream":
+        return "navigation";
       case "navigating-latest":
         if (!this.camera.isFollowing()) {
           if (nearLiveTail) {
@@ -343,6 +378,7 @@ export class ThreadMotionCoordinator {
     this.geometryDirty = false;
     this.camera.reset();
     this.turnId = null;
+    this.streaming = false;
     this.resumeFollowArmed = false;
     this.mode = "idle";
     this.historyNavigationPromptId = null;
@@ -363,7 +399,7 @@ export class ThreadMotionCoordinator {
   }
 
   private automaticMode(): AutomaticThreadMotionMode {
-    return this.turnId ? "idle" : "follow-latest";
+    return this.turnId || this.streaming ? "idle" : "follow-latest";
   }
 
   private transition(event: ThreadMotionEvent): boolean {
@@ -417,6 +453,16 @@ export class ThreadMotionCoordinator {
       const result = this.camera.navigateTo(geometry.contentEndTop);
       if (!result || result === "settled") {
         this.settleLatestNavigation();
+      }
+      return;
+    }
+    if (this.mode === "follow-stream") {
+      if (geometry.contentEndTop - geometry.scrollTop > GEOMETRY_EPSILON_PX || this.camera.isFollowing()) {
+        if (this.camera.followTo) {
+          this.camera.followTo(geometry.contentEndTop);
+        } else {
+          this.camera.navigateTo(geometry.contentEndTop);
+        }
       }
       return;
     }

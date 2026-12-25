@@ -688,7 +688,11 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       const top = contentEndTop(el, marker);
       if (smooth) {
         const result = threadMotionRef.current?.navigateLatestTo(top);
-        setNavigatingToBottom(result === "started" || result === "retargeted");
+        setNavigatingToBottom(
+          result === "started"
+          || result === "retargeted"
+          || threadMotionRef.current?.snapshot().mode === "follow-stream",
+        );
       } else {
         threadMotionRef.current?.jumpTo(top);
       }
@@ -959,7 +963,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         threadMotionRef.current?.finishOpeningLayout();
       }
     }
-    threadMotionRef.current?.updateTurn(activeTurnId);
+    threadMotionRef.current?.updateTurn(activeTurnId, isStreaming);
     const turnId = submittedPromptTurnId ?? anchoredTurnIdRef.current;
     const prompt = turnId ? messages.find((message) => message.role === "user" && message.turnId === turnId) : null;
     if (submittedPromptTurnId && prompt && anchoredTurnIdRef.current !== submittedPromptTurnId) {
@@ -973,7 +977,11 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     } else if (prompt && anchoredTurnIdRef.current === turnId) {
       threadMotionRef.current?.updateSubmittedPromptId(prompt.id);
     }
-  }, [activeTurnId, conversationReady, messages, resetHistoryHeader, submittedPromptTurnId]);
+    const mode = threadMotionRef.current?.snapshot().mode;
+    if (mode !== "follow-stream" && mode !== "navigating-latest" && !threadMotionRef.current?.isCameraFollowing()) {
+      setNavigatingToBottom(false);
+    }
+  }, [activeTurnId, conversationReady, isStreaming, messages, resetHistoryHeader, submittedPromptTurnId]);
 
   useLayoutEffect(() => {
     const wasLoading = previousLoadingOlderRef.current;
@@ -1229,7 +1237,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       const contentDistance = contentEndTop(el, bottomRef.current) - el.scrollTop;
       const near = contentDistance < NEAR_BOTTOM_PX;
       const owner = threadMotionRef.current?.observeScroll(near && !deps.historyWindow) ?? "automatic";
-      if (threadMotionRef.current?.snapshot().mode !== "navigating-latest") setNavigatingToBottom(false);
+      const mode = threadMotionRef.current?.snapshot().mode;
+      if (mode !== "navigating-latest" && mode !== "follow-stream") setNavigatingToBottom(false);
       if (owner === "user") {
         const anchor = historyScrollAnchorRef.current;
         if (!anchor || el.scrollTop !== anchor.scrollTop) deps.captureHistoryScrollAnchor();
@@ -1291,7 +1300,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         canScrollInDirection(el, direction),
         direction === "forward" && !deps.historyWindow,
       );
-      if (threadMotionRef.current?.snapshot().mode !== "navigating-latest") {
+      const mode = threadMotionRef.current?.snapshot().mode;
+      if (mode !== "navigating-latest" && mode !== "follow-stream") {
         setNavigatingToBottom(false);
         deps.updateContentVisibility();
       }

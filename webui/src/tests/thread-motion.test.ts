@@ -60,6 +60,14 @@ describe("thread-motion", () => {
         }
         return nextNavigationResult;
       }),
+      followTo: vi.fn((top: number) => {
+        cameraFollowing = nextNavigationResult !== "settled";
+        if (!cameraFollowing && geometry.scrollTop !== top) {
+          pendingNavigationScroll = true;
+          geometry = { ...geometry, scrollTop: top };
+        }
+        return nextNavigationResult;
+      }),
     };
     const onGeometry = vi.fn();
     const onAutoFollow = vi.fn();
@@ -433,6 +441,69 @@ describe("thread-motion", () => {
         expect(coordinator.observeScroll(false)).toBe("user");
       }
     });
+
+    it("follows streaming growth only after explicit latest navigation, stops on scroll-up, and resets when the reply ends", () => {
+      const { camera, coordinator, advanceFrame, setGeometry } = motionHarness();
+      coordinator.updateTurn("turn-1", true);
+      coordinator.anchorSubmittedPrompt("prompt-1");
+      advanceFrame();
+      camera.followTo.mockClear();
+      camera.navigateTo.mockClear();
+
+      expect(coordinator.navigateLatestTo(1_400)).toBe("started");
+      expect(coordinator.snapshot().mode).toBe("follow-stream");
+      expect(camera.followTo).toHaveBeenCalledWith(1_400);
+      expect(camera.navigateTo).not.toHaveBeenCalled();
+
+      setGeometry({ scrollTop: 1_400, scrollHeight: 1_948 });
+      coordinator.reconcileObservedGeometry();
+      expect(camera.followTo).toHaveBeenLastCalledWith(1_448);
+
+      // Downward scroll input does not cancel active stream follow.
+      camera.cancel.mockClear();
+      coordinator.handleUserScrollIntent(false, true);
+      expect(coordinator.snapshot().mode).toBe("follow-stream");
+      expect(camera.cancel).not.toHaveBeenCalled();
+
+      // Scrolling up stops immediately.
+      coordinator.handleUserScrollIntent(true, false);
+      expect(coordinator.snapshot().mode).toBe("browsing-history");
+      expect(camera.cancel).toHaveBeenCalledTimes(1);
+
+      // Scrolling down to the bottom manually must not opt back into stream follow.
+      coordinator.handleUserScrollIntent(true, true);
+      expect(coordinator.observeScroll(true)).toBe("automatic");
+      expect(coordinator.snapshot().mode).toBe("idle");
+      camera.followTo.mockClear();
+      setGeometry({ scrollTop: 1_448, scrollHeight: 2_000 });
+      coordinator.reconcileObservedGeometry();
+      expect(camera.followTo).not.toHaveBeenCalled();
+
+      // Clicking the arrow again resumes following.
+      expect(coordinator.navigateLatestTo(1_500)).toBe("started");
+      expect(coordinator.snapshot().mode).toBe("follow-stream");
+      expect(camera.followTo).toHaveBeenLastCalledWith(1_500);
+
+      // Finishing the reply ends follow mode without abruptly cancelling an in-flight tail glide.
+      camera.cancel.mockClear();
+      coordinator.updateTurn(null, false);
+      expect(coordinator.snapshot().mode).toBe("idle");
+      expect(camera.cancel).not.toHaveBeenCalled();
+
+      // Next turn does not auto-follow.
+      camera.followTo.mockClear();
+      coordinator.updateTurn("turn-2", true);
+      setGeometry({ scrollTop: 1_500, scrollHeight: 2_200 });
+      coordinator.reconcileObservedGeometry();
+      expect(camera.followTo).not.toHaveBeenCalled();
+
+      // Outside streaming, navigateLatestTo remains a one-time navigation.
+      coordinator.updateTurn(null, false);
+      camera.navigateTo.mockClear();
+      coordinator.navigateLatestTo(1_700);
+      expect(coordinator.snapshot().mode).toBe("navigating-latest");
+      expect(camera.navigateTo).toHaveBeenCalledWith(1_700);
+    });
   });
 });
 
@@ -608,6 +679,76 @@ describe("thread-camera", () => {
       for (let frame = 0; frame < 60; frame += 1) reduced.advance(16);
       expect(reduced.camera.isFollowing()).toBe(false);
       expect(reduced.viewport.scrollTop).toBe(240);
+    });
+
+    it("glides across single-line wraps, preserves velocity on retarget without bounce, and respects reduced motion", () => {
+      // Single-line wrap (24px) glides smoothly over multiple frames without snapping or overshooting.
+      const wrap = cameraHarness();
+      wrap.viewport.scrollTop = 500;
+      expect(wrap.camera.followTo(524)).toBe("started");
+      const positions: number[] = [];
+      for (let frame = 0; frame < 40 && wrap.camera.isFollowing(); frame += 1) {
+        wrap.advance(16);
+        positions.push(wrap.viewport.scrollTop);
+      }
+      expect(positions.length).toBeGreaterThan(5);
+      expect(positions[0]).toBeGreaterThan(500);
+      expect(positions[0]).toBeLessThan(505);
+      for (let i = 1; i < positions.length; i += 1) {
+        expect(positions[i]).toBeGreaterThanOrEqual(positions[i - 1]);
+        expect(positions[i]).toBeLessThanOrEqual(524);
+      }
+      expect(wrap.viewport.scrollTop).toBe(524);
+      expect(wrap.camera.isFollowing()).toBe(false);
+
+      // Mid-glide retarget keeps velocity continuous and single rAF loop, with zero overshoot.
+      const burst = cameraHarness();
+      burst.viewport.scrollTop = 100;
+      expect(burst.camera.followTo(148)).toBe("started");
+      burst.advance(16);
+      burst.advance(16);
+      const beforeRetarget = burst.viewport.scrollTop;
+      burst.advance(16);
+      const stepBefore = burst.viewport.scrollTop - beforeRetarget;
+      expect(burst.camera.followTo(400)).toBe("retargeted");
+      expect(burst.frames).toHaveLength(1);
+      const atRetarget = burst.viewport.scrollTop;
+      burst.advance(16);
+      const stepAfter = burst.viewport.scrollTop - atRetarget;
+      expect(stepAfter).toBeGreaterThan(stepBefore);
+      let maxSeen = burst.viewport.scrollTop;
+      for (let frame = 0; frame < 80 && burst.camera.isFollowing(); frame += 1) {
+        burst.advance(16);
+        maxSeen = Math.max(maxSeen, burst.viewport.scrollTop);
+      }
+      expect(maxSeen).toBeLessThanOrEqual(400);
+      expect(burst.viewport.scrollTop).toBe(400);
+      expect(burst.camera.isFollowing()).toBe(false);
+
+      // Quantized integer scrollTop settles cleanly without false preemption.
+      const quantized = cameraHarness();
+      let quantizedTop = 100;
+      Object.defineProperty(quantized.viewport, "scrollTop", {
+        configurable: true,
+        get: () => quantizedTop,
+        set: (value: number) => {
+          quantizedTop = Math.floor(value);
+        },
+      });
+      expect(quantized.camera.followTo(124)).toBe("started");
+      for (let frame = 0; frame < 60 && quantized.camera.isFollowing(); frame += 1) {
+        quantized.advance(16);
+      }
+      expect(quantized.viewport.scrollTop).toBe(124);
+      expect(quantized.camera.isFollowing()).toBe(false);
+
+      // Reduced motion snaps immediately without scheduling animation frames.
+      const reduced = cameraHarness(true);
+      reduced.viewport.scrollTop = 100;
+      expect(reduced.camera.followTo(124)).toBe("settled");
+      expect(reduced.viewport.scrollTop).toBe(124);
+      expect(reduced.frames).toHaveLength(0);
+      expect(reduced.camera.isFollowing()).toBe(false);
     });
   });
 });

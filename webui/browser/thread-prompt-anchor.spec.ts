@@ -293,11 +293,32 @@ test("anchors submitted prompts smoothly, preserves anchor during streaming, com
         const bottomTop = await viewport.evaluate((node) => node.scrollTop);
         emit({ event: "delta", ...base, turn_seq: 4, text: `\n\n${"New text after navigation.\n\n".repeat(20)}END-THIRD-BATCH` });
         await expect(viewport).toContainText("END-THIRD-BATCH");
-        expect(await viewport.evaluate((node) => node.scrollTop)).toBeCloseTo(bottomTop, 0);
-        emit({ event: "stream_end", ...base, turn_seq: 5 });
-        emit({ event: "turn_end", chat_id: chatId, turn_id: turnId, turn_seq: 6 });
+        await expect.poll(() => viewport.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop))
+          .toBeLessThanOrEqual(0.5);
+        expect(await viewport.evaluate((node) => node.scrollTop)).toBeGreaterThan(bottomTop + 100);
+
+        // Scrolling up stops following immediately; further streaming stays put until clicking the arrow again.
+        await viewport.hover();
+        await page.mouse.wheel(0, -240);
+        await expect.poll(() => viewport.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop))
+          .toBeGreaterThan(100);
+        const pausedTop = await viewport.evaluate((node) => node.scrollTop);
+        emit({ event: "delta", ...base, turn_seq: 5, text: `\n\n${"Paused after scroll up.\n\n".repeat(15)}END-FOURTH-BATCH` });
+        await expect(viewport).toContainText("END-FOURTH-BATCH");
+        expect(await viewport.evaluate((node) => node.scrollTop)).toBeCloseTo(pausedTop, 0);
+
+        await page.getByRole("button", { name: "Scroll to bottom" }).click();
+        await expect.poll(() => viewport.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop))
+          .toBeLessThanOrEqual(0.5);
+        emit({ event: "delta", ...base, turn_seq: 6, text: `\n\n${"Resumed after second click.\n\n".repeat(10)}END-FIFTH-BATCH` });
+        await expect(viewport).toContainText("END-FIFTH-BATCH");
+        await expect.poll(() => viewport.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop))
+          .toBeLessThanOrEqual(0.5);
+        const finalBottomTop = await viewport.evaluate((node) => node.scrollTop);
+        emit({ event: "stream_end", ...base, turn_seq: 7 });
+        emit({ event: "turn_end", chat_id: chatId, turn_id: turnId, turn_seq: 8 });
         await expect(page.getByRole("button", { name: "Stop response" })).toHaveCount(0);
-        expect(await viewport.evaluate((node) => node.scrollTop)).toBeCloseTo(bottomTop, 0);
+        expect(await viewport.evaluate((node) => node.scrollTop)).toBeCloseTo(finalBottomTop, 0);
         expect(errors).toEqual([]);
       } finally {
         await page.close();
