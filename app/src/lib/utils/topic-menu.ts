@@ -10,12 +10,14 @@ import Trash2 from '@lucide/svelte/icons/trash-2'
 
 import { m } from '#lib/paraglide/messages.js'
 import type { Desk } from '#lib/state/desk.svelte.js'
+import type { Host } from '#lib/state/host.svelte.js'
 import type { Topics } from '#lib/state/topics.svelte.js'
-import type { Topic } from '#lib/types/topic.js'
+import type { Project, Topic } from '#lib/types/topic.js'
 import type { MenuEntry } from '#lib/types/ui.js'
 
 import { attempt } from './attempt.js'
 import { copyText } from './clipboard.js'
+import { archiveTopics, deleteTopics, isBusy, isOwn } from './topic-acts.js'
 
 function besideEntry(chatId: string, { openBeside }: Desk): MenuEntry[] {
   if (!openBeside) return []
@@ -32,15 +34,58 @@ function besideEntry(chatId: string, { openBeside }: Desk): MenuEntry[] {
 }
 
 /**
+ * Only a folder can have another name here. The home of the agent and
+ * channels have one of their own.
+ */
+export function renameProject(project: Project, desk: Desk): MenuEntry[] {
+  if (!project.path || project.id === 'home') return []
+  return [
+    {
+      id: 'rename',
+      label: m.project_rename(),
+      icon: Pencil,
+      onSelect: () => {
+        desk.question = { type: 'project', project }
+      },
+    },
+  ]
+}
+
+function archiveEntry(topic: Topic, topics: Topics): MenuEntry {
+  const { archived } = topic
+  return {
+    id: 'archive',
+    label: archived ? m.topic_unarchive() : m.topic_archive(),
+    icon: archived ? ArchiveRestore : Archive,
+    disabled: !archived && isBusy(topic),
+    onSelect: () => void archiveTopics(topics, [topic], !archived),
+  }
+}
+
+function deleteEntry(topic: Topic, host: Host, desk: Desk): MenuEntry[] {
+  if (!isOwn(topic)) return []
+  return [
+    {
+      id: 'delete',
+      label: m.topic_delete(),
+      icon: Trash2,
+      tone: 'danger',
+      onSelect: () => void deleteTopics(host, desk, [topic]),
+    },
+  ]
+}
+
+/**
  * Everything that can be done to a topic from the outside. The same in the
  * list, in the overview and in the topic itself.
  */
 export function topicMenu(
   topic: Topic,
-  topics: Topics,
+  host: Host,
   desk: Desk,
 ): MenuEntry[] {
-  const { key, chatId, pinned, archived } = topic
+  const { topics } = host
+  const { key, chatId, pinned } = topic
   return [
     {
       id: 'pin',
@@ -75,20 +120,7 @@ export function topicMenu(
       },
     },
     { type: 'separator', id: 'rule' },
-    {
-      id: 'archive',
-      label: archived ? m.topic_unarchive() : m.topic_archive(),
-      icon: archived ? ArchiveRestore : Archive,
-      onSelect: () => void attempt(() => topics.archive([key], !archived)),
-    },
-    {
-      id: 'delete',
-      label: m.topic_delete(),
-      icon: Trash2,
-      tone: 'danger',
-      onSelect: () => {
-        desk.question = { type: 'delete', topics: [topic] }
-      },
-    },
+    archiveEntry(topic, topics),
+    ...deleteEntry(topic, host, desk),
   ]
 }

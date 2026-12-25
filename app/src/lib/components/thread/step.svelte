@@ -14,6 +14,7 @@
   import { formatDuration } from '#lib/utils/duration.js'
   import { linger, soft } from '#lib/utils/motion.js'
   import { describe, isWatched, quoteOf } from '#lib/utils/tools.js'
+  import { waitLeft } from '#lib/utils/wait.js'
 
   import StepDetail from './step-detail.svelte'
 
@@ -64,6 +65,15 @@
   const ms = $derived(
     running ? Math.max(0, tenths.now - step.startedAt) : step.ms,
   )
+  const left = $derived(
+    step.type === 'tool' ? waitLeft(step, tenths.now) : undefined,
+  )
+  const time = $derived.by(() => {
+    if (left !== undefined) {
+      return m.tool_wait_left({ time: formatDuration(left) })
+    }
+    return ms >= 50 ? formatDuration(ms) : ''
+  })
   const counts = $derived(
     step.type === 'tool' ? step.edits.at(-1) : undefined,
   )
@@ -95,6 +105,7 @@
     type="button"
     class="line"
     aria-expanded={step.type === 'withheld' ? undefined : open}
+    title={left === undefined ? undefined : m.tool_wait_hint()}
     onclick={press}
   >
     <span class="what">
@@ -110,7 +121,7 @@
         <ChevronRight size={12} />
       </span>
     </span>
-    <span class="ui-fact">{ms >= 50 ? formatDuration(ms) : ''}</span>
+    <span class="ui-fact">{time}</span>
   </button>
   {#if step.type !== 'withheld' && !room().quiet && !running}
     <div class="quote">

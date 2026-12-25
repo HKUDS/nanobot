@@ -741,13 +741,6 @@
         </Button>
         <Button size="sm" onclick={notifyWithAction}>Undo</Button>
         <Button size="sm" onclick={notifyPersistent}>Persistent</Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          onclick={() => toastStore.clear()}
-        >
-          Clear
-        </Button>
       </div>
     </section>
 

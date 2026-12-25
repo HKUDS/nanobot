@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
+  import ListChecks from '@lucide/svelte/icons/list-checks'
   import X from '@lucide/svelte/icons/x'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 
@@ -9,6 +10,7 @@
   import TopicActs from '#lib/components/topics/topic-acts.svelte'
   import TopicLine from '#lib/components/topics/topic-line.svelte'
   import Button from '#lib/components/ui/button.svelte'
+  import DropdownMenu from '#lib/components/ui/dropdown-menu.svelte'
   import SearchField from '#lib/components/ui/search-field.svelte'
   import Shelf from '#lib/components/ui/shelf.svelte'
   import Shelves from '#lib/components/ui/shelves.svelte'
@@ -18,9 +20,13 @@
   import { getDesk } from '#lib/state/desk.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import { preferences } from '#lib/state/preferences.svelte.js'
-  import type { Lens, TopicPlace, TopicShelf } from '#lib/types/topic.js'
+  import type { Lens, Topic, TopicShelf } from '#lib/types/topic.js'
+  import type { MenuEntry } from '#lib/types/ui.js'
   import { attempt } from '#lib/utils/attempt.js'
+  import { shelfLink } from '#lib/utils/links.js'
   import { soft, spread } from '#lib/utils/motion.js'
+  import { isOwn } from '#lib/utils/topic-acts.js'
+  import { renameProject } from '#lib/utils/topic-menu.js'
   import { topicFinder } from '#lib/utils/topic-search.js'
   import { shelvesOf } from '#lib/utils/topic-shelves.js'
 
@@ -48,11 +54,10 @@
    */
   const project = $derived(page.url.searchParams.get('project'))
   const tag = $derived(page.url.searchParams.get('tag'))
-  const inside = $derived(
-    tag ??
-      topics.all.find((topic) => topic.project.id === project)?.project
-        .name,
+  const folder = $derived(
+    topics.all.find((topic) => topic.project.id === project)?.project,
   )
+  const inside = $derived(tag ?? folder?.name)
 
   const reads = $derived(topicFinder(search))
   const found = $derived(
@@ -101,10 +106,6 @@
   }
 
   const selected = $derived(found.filter(({ key }) => chosen.has(key)))
-
-  function addressOf(place: TopicPlace): string {
-    return `${base}?${new URLSearchParams({ ...place })}`
-  }
 
   /**
    * From the last one chosen up to this one, in either direction.
@@ -155,8 +156,48 @@
     return name === undefined ? undefined : () => putUnder(name)
   }
 
+  const WEEK = 7 * 24 * 60 * 60_000
+
+  /**
+   * Nothing holds on to it, and nobody has looked at it for long.
+   */
+  function isStale(topic: Topic): boolean {
+    const held = topic.pinned || topic.automations > 0 || !isOwn(topic)
+    const old = topic.updatedAt < Date.now() - WEEK
+    return topic.state === 'idle' && !held && old
+  }
+
+  function choose(list: readonly Topic[]) {
+    chosen.clear()
+    for (const { key } of list) chosen.add(key)
+  }
+
+  /**
+   * What can be done to all of them at once.
+   */
+  const choices = $derived.by((): MenuEntry[] => {
+    const stale = archived ? [] : found.filter(isStale)
+    const sets = [
+      { id: 'all', label: m.topics_choose_all(), list: found },
+      { id: 'stale', label: m.topics_choose_stale(), list: stale },
+    ]
+    return [
+      ...sets.map(({ id, label, list }) => ({
+        id,
+        label,
+        fact: String(list.length),
+        disabled: list.length === 0,
+        onSelect: () => choose(list),
+      })),
+      ...(folder ? renameProject(folder, desk) : []),
+    ]
+  })
+
   function handleKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && !event.defaultPrevented) chosen.clear()
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    if (chosen.size === 0) return
+    event.preventDefault()
+    chosen.clear()
   }
 
   const lenses = [
@@ -204,6 +245,19 @@
             </div>
           {/if}
           <Toggle bind:pressed={archived}>{m.topics_archived()}</Toggle>
+          <DropdownMenu items={choices} align="end">
+            {#snippet trigger(props)}
+              <Button
+                {...props}
+                variant="ghost"
+                icon
+                aria-label={m.topics_choose()}
+                title={m.topics_choose()}
+              >
+                <ListChecks size={16} aria-hidden="true" />
+              </Button>
+            {/snippet}
+          </DropdownMenu>
         </div>
       {/if}
     </div>
@@ -216,7 +270,7 @@
       <Shelf
         title={shelf.title}
         count={shelf.topics.length}
-        href={shelf.place && addressOf(shelf.place)}
+        href={shelf.place && shelfLink(shelf.place)}
         wide={extra.has(shelf.id)}
         onDrop={dropOn(shelf)}
       >

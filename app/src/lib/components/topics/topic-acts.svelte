@@ -14,6 +14,11 @@
   import type { Topic } from '#lib/types/topic.js'
   import type { IconComponent } from '#lib/types/ui.js'
   import { attempt } from '#lib/utils/attempt.js'
+  import {
+    archiveTopics,
+    deleteTopics,
+    isOwn,
+  } from '#lib/utils/topic-acts.js'
 
   interface Props {
     selected: readonly Topic[]
@@ -30,12 +35,21 @@
   const keys = $derived(selected.map(({ key }) => key))
   const pinned = $derived(selected.every((topic) => topic.pinned))
 
-  async function run(action: () => Promise<unknown>) {
-    if (await attempt(action)) onDone()
+  async function pin() {
+    if (await attempt(() => topics.pin(keys, !pinned))) onDone()
+  }
+
+  async function archive() {
+    if (await archiveTopics(topics, selected, !archived)) onDone()
+  }
+
+  function remove() {
+    void deleteTopics(host(), desk, selected)
+    onDone()
   }
 </script>
 
-{#snippet act(Icon: IconComponent, label: string, onclick: () => void)}
+{#snippet act(Icon: IconComponent, label: string, onclick: () => unknown)}
   <Button variant="ghost" {onclick} aria-label={label}>
     <Icon size={16} aria-hidden="true" />
     <span class="word">{label}</span>
@@ -53,7 +67,7 @@
   {@render act(
     pinned ? PinOff : Pin,
     pinned ? m.topic_unpin() : m.topic_pin(),
-    () => void run(() => topics.pin(keys, !pinned)),
+    pin,
   )}
   {@render act(
     Tag,
@@ -63,13 +77,11 @@
   {@render act(
     archived ? ArchiveRestore : Archive,
     archived ? m.topic_unarchive() : m.topic_archive(),
-    () => void run(() => topics.archive(keys, !archived)),
+    archive,
   )}
-  {@render act(
-    Trash2,
-    m.topic_delete(),
-    () => (desk.question = { type: 'delete', topics: selected }),
-  )}
+  {#if selected.some(isOwn)}
+    {@render act(Trash2, m.topic_delete(), remove)}
+  {/if}
 </div>
 
 <style>

@@ -21,7 +21,7 @@ export interface ToastInput {
   persistent?: boolean
   action?: ToastAction
   /**
-   * The user closed it, rather than it going away.
+   * It was closed or its time was over, and the action was not used.
    */
   onDismiss?: () => void
 }
@@ -32,6 +32,7 @@ export interface ToastRecord {
   description?: string
   tone: ToastTone
   persistent: boolean
+  durationMs: number
   action?: ToastAction
   onDismiss?: () => void
 }
@@ -50,12 +51,7 @@ class ToastStore {
   push(input: ToastInput): string {
     const record = this.buildRecord(input)
     this.upsert(record)
-    if (!record.persistent) {
-      this.scheduleDismiss(
-        record.id,
-        input.durationMs ?? DEFAULT_DURATION_MS,
-      )
-    }
+    this.scheduleDismiss(record)
     return record.id
   }
 
@@ -66,6 +62,7 @@ class ToastStore {
       description: input.description,
       tone: input.tone ?? 'neutral',
       persistent: input.persistent ?? false,
+      durationMs: input.durationMs ?? DEFAULT_DURATION_MS,
       action: input.action,
       onDismiss: input.onDismiss,
     }
@@ -76,10 +73,16 @@ class ToastStore {
     this.items = untrack(() => this.items).filter((item) => item.id !== id)
   }
 
-  clear(): void {
+  /**
+   * None goes away while someone may be reading or reaching for it.
+   */
+  hold(): void {
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()
-    this.items = []
+  }
+
+  release(): void {
+    for (const item of this.items) this.scheduleDismiss(item)
   }
 
   private upsert(record: ToastRecord): void {
@@ -89,10 +92,14 @@ class ToastStore {
     this.items = index < 0 ? [...items, record] : items.with(index, record)
   }
 
-  private scheduleDismiss(id: string, delay: number): void {
+  private scheduleDismiss(record: ToastRecord): void {
+    const { id, persistent, durationMs, onDismiss } = record
+    if (persistent) return
+    this.clearTimer(id)
     const timer = setTimeout(() => {
       this.dismiss(id)
-    }, delay)
+      onDismiss?.()
+    }, durationMs)
     this.timers.set(id, timer)
   }
 

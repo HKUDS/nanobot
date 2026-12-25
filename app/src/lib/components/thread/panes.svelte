@@ -6,6 +6,7 @@
   import { getHost } from '#lib/state/host.svelte.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { drag } from '#lib/utils/drag.js'
+  import { pressed } from '#lib/utils/keys.js'
   import { soft } from '#lib/utils/motion.js'
 
   import Pane from './pane.svelte'
@@ -20,7 +21,7 @@
 
   let { chatId, at }: Props = $props()
 
-  const MAX_PANES = 3
+  const MAX_PANES = 4
   const LEAST = 0.18
 
   const host = getHost()
@@ -93,13 +94,27 @@
       .slice(0, -1)
   }
 
+  function paneOf(node: Element | null): string | undefined {
+    return node?.closest<HTMLElement>('.cell')?.dataset.chat
+  }
+
+  /**
+   * Looks through the pane one is in, or else the first.
+   */
+  function handleKeydown(event: KeyboardEvent) {
+    if (event.defaultPrevented || !pressed(event, 'mod+F')) return
+    if (document.querySelector('.ui-modal')) return
+    event.preventDefault()
+    desk.finding = paneOf(document.activeElement) ?? chatId
+  }
+
   function keep() {
     if (moved) save(set.others, [...moved])
     moved = undefined
   }
 </script>
 
-<svelte:window onpointerup={keep} />
+<svelte:window onpointerup={keep} onkeydown={handleKeydown} />
 
 <div
   class="panes"
@@ -107,7 +122,12 @@
   style:--columns={shares.map((share) => `minmax(0, ${share}fr)`).join(' ')}
 >
   {#each panes as id, index (id)}
-    <div class="cell" data-extra={index > 0 || undefined} in:soft>
+    <div
+      class="cell"
+      data-chat={id}
+      data-extra={index > 0 || undefined}
+      in:soft
+    >
       {#if index > 0}
         <div
           class="grip"

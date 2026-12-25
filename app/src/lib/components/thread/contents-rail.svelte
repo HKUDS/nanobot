@@ -1,15 +1,20 @@
 <script lang="ts">
+  import Search from '@lucide/svelte/icons/search'
   import { untrack } from 'svelte'
 
   import Stripes from '#lib/components/brand/stripes.svelte'
+  import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { minutes } from '#lib/state/clock.svelte.js'
   import { Contents, type Entry } from '#lib/state/contents.svelte.js'
+  import { getDesk } from '#lib/state/desk.svelte.js'
   import { getRoom } from '#lib/state/room.svelte.js'
+  import { keyLabel } from '#lib/utils/keys.js'
   import { soft } from '#lib/utils/motion.js'
   import { agoShort } from '#lib/utils/time.js'
 
   const room = getRoom()
+  const desk = getDesk()
   const contents = $derived(new Contents(room()))
   const entries = $derived(contents.entries)
 
@@ -172,7 +177,23 @@
         onpointerenter={() => turn(true)}
         onpointerleave={leave}
       >
-        <h2 class="ui-heading">{m.thread_questions()}</h2>
+        <div class="head">
+          <h2 class="ui-heading">{m.thread_questions()}</h2>
+          {#if !room().quiet}
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={m.find_here()}
+              onclick={() => {
+                open = false
+                desk.finding = room().chatId
+              }}
+            >
+              <Search size={14} aria-hidden="true" />
+              <kbd class="ui-kbd">{keyLabel('mod+F')}</kbd>
+            </Button>
+          {/if}
+        </div>
         <ol bind:this={list}>
           {#each entries as entry, index (entry.id)}
             <li>
@@ -286,6 +307,12 @@
         width: 0.75rem;
         content: '';
       }
+    }
+
+    .head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
     }
 
     ol {

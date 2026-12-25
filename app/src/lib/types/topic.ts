@@ -53,9 +53,3 @@ export interface TopicShelf {
    */
   place?: TopicPlace
 }
-
-export interface TopicGroup {
-  project: Project
-  topics: Topic[]
-  collapsed: boolean
-}

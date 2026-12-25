@@ -9,7 +9,8 @@
   import { isShell } from '#lib/state/post.svelte.js'
   import { getRoom } from '#lib/state/room.svelte.js'
   import type { Delivery, Input } from '#lib/types/thread.js'
-  import { attempt } from '#lib/utils/attempt.js'
+  import { canRewrite, editProblem } from '#lib/utils/edit-problem.js'
+  import { isComposing } from '#lib/utils/keys.js'
   import { fold, soft } from '#lib/utils/motion.js'
   import { splitQuotes } from '#lib/utils/quotes.js'
   import { clockTime, fullTime } from '#lib/utils/time.js'
@@ -38,6 +39,7 @@
   let editor = $state<HTMLElement>()
   let draft = $derived(input.text)
   let sending = $state(false)
+  let problem = $state('')
 
   const editing = $derived(room().editing === input.id)
   const heading = $derived(
@@ -59,7 +61,8 @@
       !input.from &&
       !input.quote &&
       mentions.length === 0 &&
-      input.text.length > 0,
+      (input.text !== '' || input.media.length > 0) &&
+      canRewrite(input.text),
   )
 
   const hasWords = $derived(
@@ -67,6 +70,8 @@
   )
 
   const quotes = $derived(input.quote ? splitQuotes(input.quote) : [])
+
+  const empty = $derived(!draft.trim() && input.media.length === 0)
 
   const lost = $derived(
     input.delivery === 'failed' && room().host.post.canRetry(input.id),
@@ -80,21 +85,34 @@
 
   async function edit() {
     room().editing = input.id
+    problem = ''
     await tick()
     editor?.querySelector('textarea')?.focus()
   }
 
+  async function rewrite(): Promise<string> {
+    try {
+      await room().rewrite(input.id, draft)
+      return ''
+    } catch (error) {
+      void room().thread.read()
+      return editProblem(error)
+    }
+  }
+
   async function send() {
+    if (empty || sending) return
+    if (!canRewrite(draft)) {
+      problem = m.edit_plain()
+      return
+    }
     sending = true
-    await attempt(
-      () => room().rewrite(input.id, draft),
-      m.input_edit_failed(),
-    )
+    problem = await rewrite()
     sending = false
   }
 
   function handleKeydown(event: KeyboardEvent) {
-    if (event.isComposing) return
+    if (isComposing(event)) return
     if (event.key === 'Escape') room().editing = undefined
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
@@ -140,13 +158,15 @@
           onkeydown={handleKeydown}
         />
         <div class="decide">
-          <p>{m.input_edit_hint()}</p>
+          <p role="status" data-problem={problem || undefined}>
+            {problem || m.input_edit_hint()}
+          </p>
           <Button onclick={() => (room().editing = undefined)}>
             {m.ui_cancel()}
           </Button>
           <Button
             variant="primary"
-            disabled={sending || !draft.trim()}
+            disabled={sending || empty}
             onclick={send}
           >
             {m.input_send()}
@@ -384,6 +404,10 @@
         flex: 1;
         font-size: var(--text-xs);
         color: var(--ink-3);
+
+        &[data-problem] {
+          color: var(--danger);
+        }
       }
     }
 

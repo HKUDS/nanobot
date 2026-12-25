@@ -4,6 +4,7 @@
   import Columns2 from '@lucide/svelte/icons/columns-2'
   import Maximize2 from '@lucide/svelte/icons/maximize-2'
   import PanelRight from '@lucide/svelte/icons/panel-right'
+  import Search from '@lucide/svelte/icons/search'
   import X from '@lucide/svelte/icons/x'
 
   import Aside from '#lib/components/aside/aside.svelte'
@@ -19,6 +20,7 @@
   import { Room, setRoom } from '#lib/state/room.svelte.js'
   import type { MenuEntry } from '#lib/types/ui.js'
   import { drag } from '#lib/utils/drag.js'
+  import { keyLabel } from '#lib/utils/keys.js'
   import { topicLink } from '#lib/utils/links.js'
   import { soft, spread } from '#lib/utils/motion.js'
   import { topicMenu } from '#lib/utils/topic-menu.js'
@@ -72,6 +74,16 @@
         onSelect: () => desk.openBeside?.(other.chatId),
       })),
     ]
+  })
+
+  const findEntry = $derived<MenuEntry>({
+    id: 'find',
+    label: m.find_here(),
+    icon: Search,
+    shortcut: keyLabel('mod+F'),
+    onSelect: () => {
+      desk.finding = chatId
+    },
   })
 
   function rename() {
@@ -215,7 +227,7 @@
         {heading}
         {tools}
         first={!onClose}
-        menu={topic ? topicMenu(topic, host().topics, desk) : []}
+        menu={topic ? [findEntry, ...topicMenu(topic, host(), desk)] : []}
       />
       {#key room}<Conversation />{/key}
     </div>

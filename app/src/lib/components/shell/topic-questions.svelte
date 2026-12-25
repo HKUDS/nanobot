@@ -1,27 +1,49 @@
 <script lang="ts">
-  import { goto } from '$app/navigation'
-  import { resolve } from '$app/paths'
-  import { page } from '$app/state'
   import X from '@lucide/svelte/icons/x'
 
   import AlertDialog from '#lib/components/ui/alert-dialog.svelte'
   import Button from '#lib/components/ui/button.svelte'
+  import Checkbox from '#lib/components/ui/checkbox.svelte'
   import Dialog from '#lib/components/ui/dialog.svelte'
   import Input from '#lib/components/ui/input.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getDesk } from '#lib/state/desk.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
-  import type { SessionAutomationJob } from '#lib/types/automations.js'
-  import type { Topic } from '#lib/types/topic.js'
   import { attempt } from '#lib/utils/attempt.js'
+  import { letGo } from '#lib/utils/topic-acts.js'
 
   const host = getHost()
   const desk = getDesk()
   const topics = $derived(host().topics)
 
-  let title = $derived(
-    desk.question?.type === 'rename' ? desk.question.topic.title : '',
-  )
+  /**
+   * What gets another name, and what happens with that name.
+   */
+  const naming = $derived.by(() => {
+    const { question } = desk
+    if (question?.type === 'rename') {
+      const { key, title } = question.topic
+      return {
+        title: m.topic_rename(),
+        label: m.topic_name(),
+        hint: m.topic_rename_hint(),
+        name: title,
+        save: (name: string) => topics.rename(key, name),
+      }
+    }
+    if (question?.type === 'project') {
+      const { id, name: old } = question.project
+      return {
+        title: m.project_rename(),
+        label: m.project_name(),
+        hint: m.project_rename_hint(),
+        name: old,
+        save: (name: string) => topics.renameProject(id, name),
+      }
+    }
+    return undefined
+  })
+  let name = $derived(naming?.name ?? '')
   /**
    * The tags all of the topics have. Others are left as they are.
    */
@@ -35,25 +57,24 @@
   let tags = $derived(shared)
   let newTag = $state('')
   /**
-   * Automations that would go with the topic, and must be agreed to.
+   * Topics whose automations would go too, but for those that are to stay.
    */
-  let bound = $state.raw<readonly SessionAutomationJob[]>([])
-
-  const doomed = $derived(
-    desk.question?.type === 'delete' ? desk.question.topics : [],
+  const bound = $derived(
+    desk.question?.type === 'bound' ? desk.question.topics : [],
+  )
+  let doomed = $derived<readonly string[]>(
+    bound.map(({ topic }) => topic.key),
   )
   const unused = $derived(topics.tags.filter((tag) => !tags.includes(tag)))
 
   function close() {
     desk.question = undefined
-    bound = []
     newTag = ''
   }
 
   function rename() {
-    const { question } = desk
-    if (question?.type !== 'rename') return
-    void attempt(() => topics.rename(question.topic.key, title))
+    const save = naming?.save
+    if (save) void attempt(() => save(name))
     close()
   }
 
@@ -77,33 +98,19 @@
     close()
   }
 
-  async function remove(topic: Topic) {
-    const left = await topics.delete(
-      topic.key,
-      bound.map(({ id }) => id),
-    )
-    if (left.length > 0) {
-      bound = left
-      return false
-    }
-    host().forget(topic.chatId)
-    if (page.params.id === topic.chatId) await goto(resolve('/(app)'))
-    return true
+  function choose(key: string, on: boolean) {
+    doomed = on ? [...doomed, key] : doomed.filter((each) => each !== key)
   }
 
-  async function removeAll() {
-    for (const topic of doomed) {
-      // Each may stop to ask about its automations.
-      // oxlint-disable-next-line no-await-in-loop
-      if (!(await remove(topic))) return
-    }
-    close()
+  function removeBound() {
+    const list = bound.filter(({ topic }) => doomed.includes(topic.key))
+    if (list.length > 0) letGo(host(), desk, list)
   }
 </script>
 
 <Dialog
-  open={desk.question?.type === 'rename'}
-  title={m.topic_rename()}
+  open={naming !== undefined}
+  title={naming?.title}
   size="sm"
   onOpenChange={(open) => !open && close()}
 >
@@ -113,8 +120,8 @@
       rename()
     }}
   >
-    <Input bind:value={title} aria-label={m.topic_name()} />
-    <p class="hint">{m.topic_rename_hint()}</p>
+    <Input bind:value={name} aria-label={naming?.label} />
+    <p class="hint">{naming?.hint}</p>
   </form>
   {#snippet footer()}
     <Button onclick={close}>{m.ui_cancel()}</Button>
@@ -173,28 +180,30 @@
 </Dialog>
 
 <AlertDialog
-  open={desk.question?.type === 'delete' && bound.length === 0}
-  title={
-    doomed.length === 1
-      ? m.topic_delete_title({ title: doomed[0]?.title ?? '' })
-      : m.topics_delete_title({ count: doomed.length })
-  }
+  open={bound.length > 0}
+  title={m.topic_delete_bound()}
   description={m.topic_delete_text()}
   confirmLabel={m.topic_delete()}
   tone="danger"
   onOpenChange={(open) => !open && close()}
-  onConfirm={() => void attempt(removeAll)}
-/>
-
-<AlertDialog
-  open={bound.length > 0}
-  title={m.topic_delete_bound({ count: bound.length })}
-  description={bound.map(({ name }) => name).join(', ')}
-  confirmLabel={m.topic_delete_all()}
-  tone="danger"
-  onOpenChange={(open) => !open && close()}
-  onConfirm={() => void attempt(removeAll)}
-/>
+  onConfirm={removeBound}
+>
+  <ul class="bound">
+    {#each bound as { topic, jobs } (topic.key)}
+      <li>
+        <Checkbox
+          checked={doomed.includes(topic.key)}
+          aria-label={m.topics_select({ title: topic.title })}
+          onCheckedChange={(on) => choose(topic.key, on)}
+        />
+        <span class="what">
+          {topic.title}
+          <span class="jobs">{jobs.map((job) => job.name).join(', ')}</span>
+        </span>
+      </li>
+    {/each}
+  </ul>
+</AlertDialog>
 
 <style>
   @layer components {
@@ -204,13 +213,41 @@
       color: var(--ink-3);
     }
 
+    .bound {
+      display: grid;
+      gap: var(--space-3);
+      max-height: 16rem;
+      margin: 0;
+      padding: 0;
+      overflow-y: auto;
+      list-style: none;
+
+      & li {
+        display: flex;
+        gap: var(--space-3);
+        align-items: start;
+      }
+    }
+
+    .what {
+      display: grid;
+      min-width: 0;
+      font-size: var(--text-sm);
+      line-height: var(--line-sm);
+      overflow-wrap: anywhere;
+    }
+
+    .jobs {
+      color: var(--ink-3);
+    }
+
     .tags {
       display: flex;
       flex-direction: column;
       gap: var(--space-3);
     }
 
-    ul,
+    .tags ul,
     .known {
       display: flex;
       flex-wrap: wrap;
@@ -220,7 +257,7 @@
       list-style: none;
     }
 
-    li {
+    .tags li {
       display: flex;
       align-items: center;
       gap: 0.25rem;
@@ -231,7 +268,7 @@
       font-size: var(--text-sm);
     }
 
-    li button {
+    .tags li button {
       display: grid;
       place-items: center;
       width: 1.25rem;

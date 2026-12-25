@@ -16,6 +16,7 @@
   import { sayNow } from '#lib/utils/turn-summary.js'
 
   import ContentsRail from './contents-rail.svelte'
+  import Find from './find.svelte'
   import QuoteButton from './quote-button.svelte'
   import RecoveryNotice from './recovery-notice.svelte'
   import Thread from './thread.svelte'
@@ -82,6 +83,7 @@
 >
   <Thread bind:this={thread} bind:atEnd inset={dock} />
   <ContentsRail />
+  {#if !room().quiet}<Find />{/if}
 
   {#if gone}
     <!-- Writing here would quietly keep what follows a private topic. -->

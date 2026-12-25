@@ -6,6 +6,7 @@
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import type { Project, Topic } from '#lib/types/topic.js'
+  import { shelfLink } from '#lib/utils/links.js'
   import { glide, soft } from '#lib/utils/motion.js'
   import { topicFinder } from '#lib/utils/topic-search.js'
 
@@ -73,7 +74,9 @@
     topics.recent.filter(inPlace).slice(0, MOST.recent),
   )
   const all = $derived(
-    here ? `?${new URLSearchParams({ project: here.project.id })}` : '',
+    here
+      ? shelfLink({ project: here.project.id })
+      : resolve('/(app)/topics'),
   )
 
   function links() {
@@ -158,15 +161,10 @@
       {/if}
       {@render rows(recent, !here)}
       {#if count > recent.length}
-        <!-- eslint-disable svelte/no-navigation-without-resolve -->
-        <a
-          class="all"
-          transition:soft
-          href="{resolve('/(app)/topics')}{all}"
-        >
+        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+        <a class="all" transition:soft href={all}>
           {m.home_all({ count })}
         </a>
-        <!-- eslint-enable -->
       {/if}
     </section>
   {/if}

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
 
-  import AlertDialog from '#lib/components/ui/alert-dialog.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import CopyButton from '#lib/components/ui/copy-button.svelte'
   import { m } from '#lib/paraglide/messages.js'
@@ -13,6 +12,7 @@
   import { soft, spread } from '#lib/utils/motion.js'
   import { describeSchedule } from '#lib/utils/schedule.js'
   import { clockTime, shortDate, startOfDay } from '#lib/utils/time.js'
+  import { offerUndo } from '#lib/utils/undo.js'
 
   import AutomationRuns from './automation-runs.svelte'
 
@@ -31,7 +31,6 @@
 
   const DAY = 86_400_000
   const host = getHost()
-  let asking = $state(false)
 
   const called = $derived(job.schedule.kind === 'local')
   const running = $derived(job.state.pending === true)
@@ -57,8 +56,21 @@
       .join(' · '),
   )
 
-  function act(action: 'enable' | 'disable' | 'delete' | 'run') {
+  function act(action: 'enable' | 'disable' | 'run') {
     void attempt(() => host().automations.act(action, job.id))
+  }
+
+  function remove() {
+    const { automations } = host()
+    const { id, name } = job
+    automations.hide(id, true)
+    const show = () => automations.hide(id, false)
+    offerUndo({
+      title: m.auto_deleted({ name }),
+      undo: show,
+      lose: () =>
+        void attempt(() => automations.act('delete', id)).then(show),
+    })
   }
 </script>
 
@@ -128,13 +140,7 @@
                   {m.auto_open()}
                 </Button>
               {/if}
-              <Button
-                size="sm"
-                variant="ghost"
-                onclick={() => {
-                  asking = true
-                }}
-              >
+              <Button size="sm" variant="ghost" onclick={remove}>
                 {m.auto_delete()}
               </Button>
             </div>
@@ -145,15 +151,6 @@
     </div>
   </div>
 </article>
-
-<AlertDialog
-  bind:open={asking}
-  title={m.auto_delete_title({ name: job.name })}
-  description={m.auto_delete_text()}
-  confirmLabel={m.auto_delete()}
-  tone="danger"
-  onConfirm={() => act('delete')}
-/>
 
 <style>
   @layer components {

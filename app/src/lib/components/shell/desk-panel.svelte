@@ -1,19 +1,25 @@
 <script lang="ts">
+  import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import Library from '@lucide/svelte/icons/library'
 
   import NavIcon from '#lib/components/icons/nav-icon.svelte'
+  import ContextMenu from '#lib/components/ui/context-menu.svelte'
   import Glider from '#lib/components/ui/glider.svelte'
   import ScrollArea from '#lib/components/ui/scroll-area.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getDesk } from '#lib/state/desk.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
-  import type { Topic } from '#lib/types/topic.js'
+  import type { Project, Topic } from '#lib/types/topic.js'
+  import type { MenuEntry } from '#lib/types/ui.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { keyLabel } from '#lib/utils/keys.js'
+  import { shelfLink } from '#lib/utils/links.js'
   import { glide, soft } from '#lib/utils/motion.js'
   import { isAt, places } from '#lib/utils/places.js'
+  import { renameProject } from '#lib/utils/topic-menu.js'
 
   import ActiveTopic from './active-topic.svelte'
   import HostMenu from './host-menu.svelte'
@@ -57,6 +63,18 @@
    * One project at a time, so the others stay where they were.
    */
   let opened = $state<string>()
+
+  function projectMenu(project: Project): MenuEntry[] {
+    return [
+      {
+        id: 'show',
+        label: m.project_show(),
+        icon: Library,
+        onSelect: () => void goto(shelfLink({ project: project.id })),
+      },
+      ...renameProject(project, desk),
+    ]
+  }
 
   function moveBefore(topic: Topic) {
     return (key: string) => void attempt(() => topics.move(key, topic.key))
@@ -138,17 +156,19 @@
           <h2>{m.nav_projects()}</h2>
           {#each topics.projects as { project, topics: list } (project.id)}
             {const open = $derived(opened === project.id)}
-            <button
-              type="button"
-              class="project"
-              aria-expanded={open}
-              title={project.path}
-              onclick={() => (opened = open ? undefined : project.id)}
-            >
-              <ChevronRight size={12} aria-hidden="true" />
-              <span class="name">{project.name}</span>
-              <span class="ui-fact">{list.length}</span>
-            </button>
+            <ContextMenu items={projectMenu(project)}>
+              <button
+                type="button"
+                class="project"
+                aria-expanded={open}
+                title={project.path}
+                onclick={() => (opened = open ? undefined : project.id)}
+              >
+                <ChevronRight size={12} aria-hidden="true" />
+                <span class="name">{project.name}</span>
+                <span class="ui-fact">{list.length}</span>
+              </button>
+            </ContextMenu>
             <div
               class="ui-reveal"
               data-open={open || undefined}
@@ -158,19 +178,14 @@
                 {#if open}
                   {@render rows(list.slice(0, IN_PROJECT), false, true)}
                   {#if list.length > IN_PROJECT}
-                    <!-- eslint-disable svelte/no-navigation-without-resolve -->
+                    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
                     <a
                       class="rest"
-                      href="{resolve('/(app)/topics')}?{new URLSearchParams(
-                        {
-                          project: project.id,
-                        },
-                      )}"
+                      href={shelfLink({ project: project.id })}
                       onclick={() => (desk.panel = false)}
                     >
                       {m.home_all({ count: list.length })}
                     </a>
-                    <!-- eslint-enable -->
                   {/if}
                 {/if}
               </div>

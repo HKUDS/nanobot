@@ -14,6 +14,15 @@ export function keyLabel(shortcut: string): string {
     .join(APPLE ? '' : '+')
 }
 
+/**
+ * The key belongs to an input method that is putting a word together.
+ */
+export function isComposing(event: KeyboardEvent): boolean {
+  // Safari ends the composition before its Enter, and leaves this code.
+  // oxlint-disable-next-line typescript/no-deprecated
+  return event.isComposing || event.keyCode === 229
+}
+
 function sameKey(event: KeyboardEvent, key: string): boolean {
   // The digit row types other characters with Shift.
   return (

@@ -3,6 +3,7 @@ import type { Step, ToolStep } from '#lib/types/thread.js'
 
 import { isString } from './guard.js'
 import { fileName } from './path.js'
+import { sayClock } from './wait.js'
 
 export type ToolKind =
   | 'ask'
@@ -51,9 +52,14 @@ const KINDS: Record<string, ToolKind> = {
 type Say = () => string
 
 /**
+ * Reading the clock has words of its own.
+ */
+type Worded = Exclude<ToolKind, 'time'>
+
+/**
  * What each did, what each is doing, and what each could not do.
  */
-const VERBS: Record<ToolKind, [done: Say, doing: Say, failed: Say]> = {
+const VERBS: Record<Worded, [done: Say, doing: Say, failed: Say]> = {
   ask: [m.tool_ask_done, m.tool_ask_doing, m.tool_ask_failed],
   change: [m.tool_change_done, m.tool_change_doing, m.tool_change_failed],
   delegate: [
@@ -78,7 +84,6 @@ const VERBS: Record<ToolKind, [done: Say, doing: Say, failed: Say]> = {
     m.tool_schedule_failed,
   ],
   search: [m.tool_search_done, m.tool_search_doing, m.tool_search_failed],
-  time: [m.tool_time_done, m.tool_time_doing, m.tool_time_failed],
   use: [m.tool_use_done, m.tool_use_doing, m.tool_use_failed],
 }
 
@@ -126,6 +131,7 @@ export interface Saying {
 
 function sayTool(step: ToolStep): Saying {
   const kind = toolKind(step.name)
+  if (kind === 'time') return sayClock(step)
   const [done, doing, failed] = VERBS[kind]
   const target = targetOf(step)
   return {

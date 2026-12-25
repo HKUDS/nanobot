@@ -5,6 +5,7 @@
 
   import { m } from '#lib/paraglide/messages.js'
   import type { OptionItem } from '#lib/types/ui.js'
+  import { hasWords } from '#lib/utils/words.js'
 
   import Glider from './glider.svelte'
 
@@ -42,13 +43,9 @@
   // Shows the selection, and what is being typed while searching.
   let inputText = $derived(selectedLabel)
 
-  const filtered = $derived.by(() => {
-    const needle = query.trim().toLowerCase()
-    if (needle === '') return options
-    return options.filter((item) =>
-      item.label.toLowerCase().includes(needle),
-    )
-  })
+  const filtered = $derived(
+    options.filter(({ label }) => hasWords(query, [label])),
+  )
 
   // The label is selected while closed, so typing starts a new search.
   function selectWhenClosed(

@@ -1,10 +1,11 @@
 <script lang="ts">
   import Search from '@lucide/svelte/icons/search'
   import { Command } from 'bits-ui'
-  import type { Snippet } from 'svelte'
 
+  import NanobotMark from '#lib/components/brand/nanobot-mark.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import type { IconComponent } from '#lib/types/ui.js'
+  import { rank } from '#lib/utils/words.js'
 
   import Glider from './glider.svelte'
 
@@ -39,9 +40,13 @@
     value?: string
     search?: string
     /**
-     * Beside the search field, such as what is being looked through.
+     * The words looked for, set apart in what was found by them.
      */
-    aside?: Snippet
+    mark?: string
+    /**
+     * More may still be found.
+     */
+    looking?: boolean
     class?: string
   }
 
@@ -51,16 +56,51 @@
     emptyText,
     value = $bindable(''),
     search = $bindable(''),
-    aside,
+    mark = '',
+    looking = false,
     class: className = '',
   }: Props = $props()
 
-  const answered = $derived(
-    groups.some(({ found, items }) => found && items.length > 0),
+  /**
+   * Every other piece is one of the words looked for.
+   */
+  function pieces(text: string): string[] {
+    if (!mark) return [text]
+    const words = mark.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)
+    return text.split(new RegExp(`(${words})`, 'giu'))
+  }
+
+  const FOUND_RANK = 9
+
+  /**
+   * What fits the search, the best first. What was found by it already
+   * keeps the order it came in, and comes last.
+   */
+  function fit(group: CommandGroupEntry) {
+    if (group.found) return { group, best: FOUND_RANK }
+    const ranked = group.items
+      .map((item) => ({
+        item,
+        rank: rank(search, item.label, item.keywords),
+      }))
+      .filter((entry) => entry.rank < Infinity)
+      .toSorted((a, b) => a.rank - b.rank)
+    return {
+      group: { ...group, items: ranked.map(({ item }) => item) },
+      best: ranked[0]?.rank ?? Infinity,
+    }
+  }
+
+  const shown = $derived(
+    groups
+      .map(fit)
+      .filter(({ group }) => group.items.length > 0)
+      .toSorted((a, b) => a.best - b.best)
+      .map(({ group }) => group),
   )
 </script>
 
-<Command.Root bind:value>
+<Command.Root bind:value shouldFilter={false}>
   {#snippet child({ props })}
     <div {...props} class="command {className}">
       <div class="search">
@@ -73,7 +113,13 @@
             <input {...inputProps} bind:value={search} class="input" />
           {/snippet}
         </Command.Input>
-        {@render aside?.()}
+        {#if looking}
+          <NanobotMark
+            activity="thinking"
+            size={16}
+            label={m.nav_searching()}
+          />
+        {/if}
       </div>
 
       <Command.List>
@@ -83,21 +129,14 @@
               {#snippet child({ props: viewportProps })}
                 <div {...viewportProps} class="ui-list">
                   <Glider target="[data-command-item][data-selected]" />
-                  {#if !answered}
-                    <Command.Empty>
-                      {#snippet child({ props: emptyProps })}
-                        <div {...emptyProps} class="ui-empty">
-                          {emptyText ?? m.ui_no_results()}
-                        </div>
-                      {/snippet}
-                    </Command.Empty>
+                  {#if shown.length === 0 && !looking}
+                    <div class="ui-empty" role="status">
+                      {emptyText ?? m.ui_no_results()}
+                    </div>
                   {/if}
 
-                  {#each groups as group (group.id)}
-                    <Command.Group
-                      value={group.id}
-                      forceMount={group.found}
-                    >
+                  {#each shown as group (group.id)}
+                    <Command.Group value={group.id}>
                       {#if group.heading}
                         <Command.GroupHeading>
                           {#snippet child({ props: headingProps })}
@@ -111,11 +150,6 @@
                         {#each group.items as item (item.id)}
                           <Command.Item
                             value={item.id}
-                            keywords={[
-                              item.label,
-                              ...(item.keywords ?? []),
-                            ]}
-                            forceMount={group.found}
                             disabled={item.disabled}
                             onSelect={item.onSelect}
                           >
@@ -125,13 +159,25 @@
                                   <item.icon size={16} aria-hidden="true" />
                                 {/if}
                                 <span class="ui-item-label">
-                                  {item.label}
-                                  {#if item.detail}
-                                    <span class="detail">
-                                      {item.detail}
-                                    </span>
+                                  {#if group.found}
+                                    {#each
+                                      pieces(
+                                        item.label,
+                                      ) as piece, index (index)
+                                    }
+                                      {#if index % 2 === 1}
+                                        <mark>{piece}</mark>
+                                      {:else}
+                                        {piece}
+                                      {/if}
+                                    {/each}
+                                  {:else}
+                                    {item.label}
                                   {/if}
                                 </span>
+                                {#if item.detail}
+                                  <span class="detail">{item.detail}</span>
+                                {/if}
                                 {#if item.shortcut}
                                   <kbd class="ui-kbd">{item.shortcut}</kbd>
                                 {/if}
@@ -177,9 +223,24 @@
       color: var(--ink-3);
     }
 
+    .item > .ui-item-label {
+      flex: 0 1 auto;
+    }
+
     .detail {
-      margin-inline-start: 0.375rem;
+      margin-inline: -0.25rem auto;
       color: var(--ink-3);
+      white-space: nowrap;
+    }
+
+    .item > kbd {
+      margin-inline-start: auto;
+    }
+
+    mark {
+      border-radius: 2px;
+      background: var(--highlight, var(--well-hover));
+      color: var(--ink);
     }
 
     .input {

@@ -12,7 +12,7 @@
     Activity,
     Picture as PictureData,
   } from '#lib/types/agent.js'
-  import { keyLabel } from '#lib/utils/keys.js'
+  import { isComposing, keyLabel } from '#lib/utils/keys.js'
   import type { Span } from '#lib/utils/mentions.js'
   import { grow, soft, spread } from '#lib/utils/motion.js'
 
@@ -155,14 +155,9 @@
     },
   }
 
-  function composing(event: KeyboardEvent) {
-    // Safari ends the composition before its Enter, and leaves this code.
-    return event.isComposing || event.keyCode === 229
-  }
-
   function handleKeydown(event: KeyboardEvent) {
     // Enter and Escape belong to the input method while it is composing.
-    if (composing(event) || onKey?.(event)) return
+    if (isComposing(event) || onKey?.(event)) return
     keys[event.key]?.(event)
   }
 

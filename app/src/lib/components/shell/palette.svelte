@@ -10,34 +10,42 @@
   import MessageSquareText from '@lucide/svelte/icons/message-square-text'
   import SquarePen from '@lucide/svelte/icons/square-pen'
   import SunMoon from '@lucide/svelte/icons/sun-moon'
-  import { Dialog } from 'bits-ui'
 
   import { type Hit, searchMessages } from '#lib/api/search.js'
-  import NanobotMark from '#lib/components/brand/nanobot-mark.svelte'
-  import Command, {
-    type CommandGroupEntry,
-  } from '#lib/components/ui/command.svelte'
+  import type { CommandGroupEntry } from '#lib/components/ui/command.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getDesk } from '#lib/state/desk.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
+  import { Lookup } from '#lib/state/lookup.svelte.js'
   import { preferences } from '#lib/state/preferences.svelte.js'
   import type { IconComponent } from '#lib/types/ui.js'
   import { keyLabel } from '#lib/utils/keys.js'
   import { topicLink } from '#lib/utils/links.js'
   import { settingsPlaces } from '#lib/utils/settings-places.js'
 
+  import CommandSheet from './command-sheet.svelte'
+
   const host = getHost()
   const desk = getDesk()
 
   const RECENT = 8
-  const FEWEST_LETTERS = 2
+  const MOST_HITS = 30
 
   let search = $state('')
-  let hits = $state.raw<readonly Hit[]>([])
-  let looking = $state(false)
-
   const query = $derived(search.trim())
   const topics = $derived(host().topics)
+  const lookup = new Lookup(
+    () => query,
+    (text, signal, onFound) =>
+      searchMessages(
+        host().gateway.http,
+        text,
+        topics.all.map(({ chatId }) => chatId),
+        signal,
+        onFound,
+      ),
+  )
+  const hits = $derived(lookup.hits.slice(0, MOST_HITS))
 
   function leave(href: string) {
     desk.palette = false
@@ -149,80 +157,14 @@
     const place = new URLSearchParams({ at: messageId })
     leave(`${topicLink(chatId)}?${place}`)
   }
-
-  async function look(text: string, signal: AbortSignal) {
-    looking = true
-    try {
-      await searchMessages(
-        host().gateway.http,
-        text,
-        topics.all.map(({ chatId }) => chatId),
-        signal,
-        (found) => (hits = found.slice(0, 30)),
-      )
-    } catch {
-      // The rest of the palette still works, and typing on tries again.
-    } finally {
-      if (!signal.aborted) looking = false
-    }
-  }
-
-  $effect(() => {
-    const text = query
-    hits = []
-    looking = false
-    if (text.length < FEWEST_LETTERS) return
-    const controller = new AbortController()
-    const timer = setTimeout(() => void look(text, controller.signal), 220)
-    return () => {
-      clearTimeout(timer)
-      controller.abort()
-    }
-  })
 </script>
 
-<Dialog.Root
+<CommandSheet
   bind:open={desk.palette}
-  onOpenChange={(open) => {
-    if (!open) search = ''
-  }}
->
-  <Dialog.Portal>
-    <Dialog.Overlay>
-      {#snippet child({ props })}
-        <div {...props} class="ui-overlay"></div>
-      {/snippet}
-    </Dialog.Overlay>
-    <Dialog.Content>
-      {#snippet child({ props })}
-        <div {...props} class="palette ui-modal">
-          <Dialog.Title class="ui-spoken">{m.nav_search()}</Dialog.Title>
-          <Command {groups} bind:search placeholder={m.nav_search_hint()}>
-            {#snippet aside()}
-              {#if looking}
-                <NanobotMark
-                  activity="thinking"
-                  size={16}
-                  label={m.nav_searching()}
-                />
-              {/if}
-            {/snippet}
-          </Command>
-        </div>
-      {/snippet}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
-
-<style>
-  @layer components {
-    .palette {
-      --modal-width: 38rem;
-      margin-block-start: 14vh;
-    }
-
-    .palette > :global(.command) {
-      box-shadow: none;
-    }
-  }
-</style>
+  bind:search
+  title={m.nav_search()}
+  placeholder={m.nav_search_hint()}
+  mark={query}
+  {groups}
+  looking={lookup.looking}
+/>

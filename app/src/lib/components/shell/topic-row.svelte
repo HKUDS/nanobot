@@ -11,10 +11,11 @@
   import { minutes } from '#lib/state/clock.svelte.js'
   import { getDesk } from '#lib/state/desk.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
-  import type { Topic, TopicState } from '#lib/types/topic.js'
+  import type { Topic } from '#lib/types/topic.js'
   import { topicLink } from '#lib/utils/links.js'
   import { agoShort } from '#lib/utils/time.js'
   import { topicMenu } from '#lib/utils/topic-menu.js'
+  import { carried, stateName } from '#lib/utils/topic-state.js'
 
   interface Props {
     topic: Topic
@@ -31,21 +32,8 @@
   const host = getHost()
   const desk = getDesk()
 
-  const stateNames: Record<TopicState, () => string> = {
-    stuck: m.topic_state_stuck,
-    running: m.topic_state_running,
-    queued: m.topic_state_queued,
-    unread: m.topic_state_unread,
-    idle: () => '',
-  }
-
   let over = $state(false)
-  const menu = $derived(topicMenu(topic, host().topics, desk))
-
-  function startDrag(event: DragEvent) {
-    desk.dragged = topic.chatId
-    event.dataTransfer?.setData('text/plain', topic.title)
-  }
+  const menu = $derived(topicMenu(topic, host(), desk))
 
   function dragOver(event: DragEvent) {
     if (!onDropBefore || !desk.dragged) return
@@ -80,9 +68,7 @@
       href={topicLink(topic.chatId)}
       class="link"
       aria-current={current ? 'page' : undefined}
-      draggable="true"
-      ondragstart={startDrag}
-      ondragend={() => (desk.dragged = undefined)}
+      {...carried(topic, desk)}
       onclick={() => (desk.panel = false)}
     >
       <span class="side">
@@ -103,7 +89,7 @@
       {#if topic.automations > 0}
         <Repeat size={12} class="mark" aria-hidden="true" />
       {/if}
-      <span class="ui-spoken">{stateNames[topic.state]()}</span>
+      <span class="ui-spoken">{stateName(topic.state)}</span>
     </a>
     <DropdownMenu items={menu} align="start">
       {#snippet trigger(props)}

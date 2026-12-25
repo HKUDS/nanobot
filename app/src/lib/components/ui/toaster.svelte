@@ -71,11 +71,14 @@
 {/snippet}
 
 <Portal>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <section
     class="toaster"
     data-raised={raised || undefined}
     aria-live="polite"
     aria-relevant="additions text"
+    onpointerenter={() => toastStore.hold()}
+    onpointerleave={() => toastStore.release()}
   >
     {#each toastStore.items as item (item.id)}
       <div

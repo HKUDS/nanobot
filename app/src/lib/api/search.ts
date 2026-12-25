@@ -23,6 +23,7 @@ interface Page {
   matches: Hit[]
   nextChannel?: string
   channelCursor?: string
+  messageCursor?: string
 }
 
 const MAX_CHATS = 4000
@@ -69,4 +70,29 @@ export async function searchMessages(
     if (hits.length >= MAX_HITS) return
     queue.push(...rest(batch, page))
   }
+}
+
+/**
+ * Looks through one topic, the last message first.
+ */
+export async function searchTopic(
+  http: Http,
+  query: string,
+  chatId: string,
+  signal: AbortSignal,
+  onFound: (hits: readonly Hit[]) => void,
+): Promise<void> {
+  const hits: Hit[] = []
+  let messageCursor: string | undefined
+  do {
+    // Each page says where the next one begins.
+    // oxlint-disable-next-line no-await-in-loop
+    const page = await http.json<Page>('/api/session-search', {
+      body: { query, chatIds: [chatId], mode: 'messages', messageCursor },
+      signal,
+    })
+    hits.push(...page.matches)
+    onFound([...hits])
+    ;({ messageCursor } = page)
+  } while (messageCursor && hits.length < MAX_HITS)
 }

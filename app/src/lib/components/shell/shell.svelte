@@ -55,8 +55,7 @@
    */
   function step(by: number) {
     return () => {
-      const { active, pinned, recent } = topics
-      const list = [...new Set([...active, ...pinned, ...recent])]
+      const list = topics.listed
       const index = list.findIndex(
         ({ chatId }) => chatId === page.params.id,
       )
@@ -76,8 +75,28 @@
     'alt+ArrowUp': step(-1),
   }
 
+  /**
+   * Whether the key belongs to something nearer than the page.
+   */
+  function isTaken({ target }: KeyboardEvent): boolean {
+    const field =
+      target instanceof HTMLElement &&
+      (target.isContentEditable || target.matches('input, textarea'))
+    return field || document.querySelector('.ui-modal') !== null
+  }
+
+  /**
+   * From any other page back to the topic one came from.
+   */
+  function goBack(event: KeyboardEvent) {
+    const there = page.route.id
+    if (there === '/(app)' || there === '/(app)/t/[id]') return
+    if (!isTaken(event)) void goto(desk.last ?? resolve('/(app)'))
+  }
+
   function handleKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat) return
+    if (event.key === 'Escape') goBack(event)
     const found = Object.entries(shortcuts).find(([keys]) =>
       pressed(event, keys),
     )

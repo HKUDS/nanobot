@@ -1,4 +1,4 @@
-import { SvelteMap } from 'svelte/reactivity'
+import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 
 import type { Gateway } from '#lib/api/gateway.js'
 import {
@@ -11,12 +11,7 @@ import {
 } from '#lib/api/sessions.js'
 import { m } from '#lib/paraglide/messages.js'
 import type { ActiveDialogueRow } from '#lib/types/sessions.js'
-import type {
-  Project,
-  Topic,
-  TopicGroup,
-  TopicState,
-} from '#lib/types/topic.js'
+import type { Project, Topic, TopicState } from '#lib/types/topic.js'
 import type {
   SidebarStatePayload,
   WorkbenchTabState,
@@ -115,6 +110,10 @@ export class Topics {
    * Made here a moment ago and maybe not yet in the gateway's list.
    */
   readonly #fresh = new Map<string, ChatSummary>()
+  /**
+   * Deleted by the user, who can still change their mind.
+   */
+  readonly #hidden = new SvelteSet<string>()
   #timer: ReturnType<typeof setTimeout> | undefined
   #saving = Promise.resolve()
 
@@ -142,7 +141,10 @@ export class Topics {
   readonly all = $derived.by(() => {
     const pinned = new Set(this.sidebar.pinned_keys)
     return this.#sessions
-      .filter(({ parentSessionKey }) => !parentSessionKey)
+      .filter(
+        ({ parentSessionKey, key }) =>
+          !parentSessionKey && !this.#hidden.has(key),
+      )
       .map((session) => this.#topic(session, pinned.has(session.key)))
   })
 
@@ -173,22 +175,6 @@ export class Topics {
       .toSorted((a, b) => RANK[a.state] - RANK[b.state]),
   )
 
-  readonly groups = $derived.by(() => {
-    const groups = new Map<string, TopicGroup>()
-    for (const topic of this.#ordered(this.open)) {
-      if (topic.pinned) continue
-      const { project } = topic
-      const group = groups.get(project.id) ?? {
-        project,
-        topics: [],
-        collapsed: this.sidebar.collapsed_groups[project.id] === true,
-      }
-      group.topics.push(topic)
-      groups.set(project.id, group)
-    }
-    return [...groups.values()]
-  })
-
   /**
    * What was touched last, but for what the lists above already show.
    */
@@ -197,6 +183,13 @@ export class Topics {
       .filter(({ state, pinned }) => state === 'idle' && !pinned)
       .toSorted(COMPARE.updated_desc),
   )
+
+  /**
+   * All that are open, in the order one steps through them.
+   */
+  readonly listed = $derived([
+    ...new Set([...this.active, ...this.pinned, ...this.recent]),
+  ])
 
   /**
    * Every project with all its topics, always in the same order, so each is
@@ -328,19 +321,6 @@ export class Topics {
     })
   }
 
-  collapse(id: string, collapsed: boolean): Promise<void> {
-    return this.save({
-      collapsed_groups: {
-        ...this.sidebar.collapsed_groups,
-        [id]: collapsed,
-      },
-    })
-  }
-
-  sortBy(sort: SortMode): Promise<void> {
-    return this.save({ view: { ...this.sidebar.view, sort } })
-  }
-
   /**
    * Puts a topic before another. Moving one by hand ends any other order.
    */
@@ -405,6 +385,17 @@ export class Topics {
   async archive(keys: readonly string[], archived: boolean) {
     await archiveSessions(this.gateway, keys, archived)
     await this.#read()
+  }
+
+  /**
+   * Takes topics out of every list, or puts them back, without a change on
+   * the gateway.
+   */
+  hide(keys: readonly string[], hidden: boolean) {
+    for (const key of keys) {
+      if (hidden) this.#hidden.add(key)
+      else this.#hidden.delete(key)
+    }
   }
 
   /**

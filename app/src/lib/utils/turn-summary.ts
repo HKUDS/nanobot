@@ -3,13 +3,16 @@ import { filesOf, type Turn } from '#lib/state/turn.svelte.js'
 import type { Outcome, Step, Waiting } from '#lib/types/thread.js'
 
 import { formatDuration } from './duration.js'
+import { retryReason } from './failure.js'
 import { describe } from './tools.js'
 
-function sayWaiting({ until, attempt, attempts }: Waiting, now: number) {
+function sayWaiting(waiting: Waiting, now: number): string {
+  const { until, attempt, attempts, reason } = waiting
   const time = formatDuration(Math.max(0, (until ?? now) - now))
-  return attempts
+  const plan = attempts
     ? m.turn_retry_of({ time, attempt, attempts })
     : m.turn_retry({ time, attempt })
+  return `${retryReason(reason)} · ${plan}`
 }
 
 export function sayStep(step: Step): string {

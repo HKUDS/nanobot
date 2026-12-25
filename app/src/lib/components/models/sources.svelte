@@ -18,6 +18,7 @@
   import type { ProviderRow } from '#lib/types/settings.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { glide, soft } from '#lib/utils/motion.js'
+  import { hasWords } from '#lib/utils/words.js'
 
   import ProviderDialog from './provider-dialog.svelte'
   import ProviderMark from './provider-mark.svelte'
@@ -52,11 +53,7 @@
   let search = $state('')
   let all = $state(false)
   const found = $derived(
-    rest.filter(({ name, label }) =>
-      `${name} ${label}`
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()),
-    ),
+    rest.filter(({ name, label }) => hasWords(search, [name, label])),
   )
   const cut = $derived(!all && !search && found.length > MOST)
   const wall = $derived(cut ? found.slice(0, MOST) : found)

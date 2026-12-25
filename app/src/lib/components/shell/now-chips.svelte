@@ -5,21 +5,13 @@
   import Stripes from '#lib/components/brand/stripes.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
-  import type { TopicState } from '#lib/types/topic.js'
   import { topicLink } from '#lib/utils/links.js'
   import { spread } from '#lib/utils/motion.js'
+  import { stateName } from '#lib/utils/topic-state.js'
 
   const host = getHost()
 
   const MOST = 3
-
-  const names: Record<TopicState, () => string> = {
-    stuck: m.topic_state_stuck,
-    running: m.topic_state_running,
-    queued: m.topic_state_queued,
-    unread: m.topic_state_unread,
-    idle: () => '',
-  }
 
   /**
    * In the order they were made, so none moves when another changes.
@@ -40,7 +32,7 @@
       transition:spread
       href={topicLink(chatId)}
       data-state={state}
-      title="{title} · {names[state]()}"
+      title="{title} · {stateName(state)}"
     >
       {#if state === 'stuck'}
         <CircleAlert size={14} aria-hidden="true" />
@@ -50,7 +42,7 @@
         <Stripes moving={state === 'running'} />
       {/if}
       <span class="title">{title}</span>
-      <span class="ui-spoken">{names[state]()}</span>
+      <span class="ui-spoken">{stateName(state)}</span>
     </a>
   {/each}
 </nav>

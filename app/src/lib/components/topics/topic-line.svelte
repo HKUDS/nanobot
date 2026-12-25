@@ -10,10 +10,11 @@
   import { minutes } from '#lib/state/clock.svelte.js'
   import { getDesk } from '#lib/state/desk.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
-  import type { Topic, TopicState } from '#lib/types/topic.js'
+  import type { Topic } from '#lib/types/topic.js'
   import { topicLink } from '#lib/utils/links.js'
   import { agoShort } from '#lib/utils/time.js'
   import { topicMenu } from '#lib/utils/topic-menu.js'
+  import { carried, stateName } from '#lib/utils/topic-state.js'
 
   interface Props {
     topic: Topic
@@ -37,14 +38,6 @@
   const host = getHost()
   const desk = getDesk()
 
-  const STATES: Record<TopicState, () => string> = {
-    stuck: m.topic_state_stuck,
-    running: m.topic_state_running,
-    queued: m.topic_state_queued,
-    unread: m.topic_state_unread,
-    idle: () => '',
-  }
-
   function handleClick(event: MouseEvent) {
     if (event.metaKey || event.ctrlKey) return
     if (!selecting && !event.shiftKey) return
@@ -57,14 +50,9 @@
     event.preventDefault()
     onSelect(!selected, false)
   }
-
-  function startDrag(event: DragEvent) {
-    desk.dragged = topic.chatId
-    event.dataTransfer?.setData('text/plain', topic.title)
-  }
 </script>
 
-<ContextMenu items={topicMenu(topic, host().topics, desk)}>
+<ContextMenu items={topicMenu(topic, host(), desk)}>
   <div
     class="line"
     role="listitem"
@@ -76,11 +64,9 @@
       class="topic"
       href={topicLink(topic.chatId)}
       title={topic.preview}
-      draggable="true"
+      {...carried(topic, desk)}
       onclick={handleClick}
       onkeydown={handleKeydown}
-      ondragstart={startDrag}
-      ondragend={() => (desk.dragged = undefined)}
     >
       <span class="sign">
         {#if topic.state === 'stuck'}
@@ -96,7 +82,7 @@
         {/if}
       </span>
       <span class="name">{topic.title}</span>
-      <span class="ui-spoken">{STATES[topic.state]()}</span>
+      <span class="ui-spoken">{stateName(topic.state)}</span>
       {#if placed}<span class="place">{topic.project.name}</span>{/if}
       <span class="when ui-fact">
         {agoShort(topic.updatedAt, minutes.now)}
