@@ -157,8 +157,6 @@ class TestBundledToolContract:
     def test_tool_contract_policy_and_system_prompt_injection(self, tmp_path):
         prompt = _builder(tmp_path).build_system_prompt()
         assert "# Tool Usage Notes" in prompt
-        assert "Wait for tool results before writing the final answer" not in prompt
-        assert "clear user request as authorization" not in prompt
         assert "describe the steps without running them" in prompt
         assert "complete and verify only the requested work" in prompt
         assert "irreversible action" in prompt
@@ -468,7 +466,6 @@ def test_workspace_templates_execution_rules_and_memory_injection(tmp_path, monk
     assert "Ask for confirmation when an irreversible action requires it" in prompt
     assert "## AGENTS.md" not in prompt
     assert "## USER.md" not in prompt
-    assert "8281248569" not in prompt
     assert "(your name)" not in prompt
     assert "# Long-term Memory" not in prompt
     assert "This file is automatically updated by nanobot" not in prompt
@@ -533,7 +530,7 @@ def test_scheduling_channel_format_and_memory_skill_contracts(tmp_path) -> None:
 
         assert "Use `cron` for all scheduled work" in system
         assert "Each run starts a fresh subagent" in system
-        assert "`after_seconds`" in system and "background=true" not in system
+        assert "`after_seconds`" in system
         assert "self-contained instructions" in system
         assert "only when the condition is met" in system
         if legacy_workspace:

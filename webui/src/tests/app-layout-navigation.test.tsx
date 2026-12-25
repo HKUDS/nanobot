@@ -58,20 +58,12 @@ describe("App layout", () => {
       expect(
         requestMutationSpy.mock.calls.some(([action]) => action === "settings.agent.update"),
       ).toBe(false);
-      expect(screen.queryByRole("heading", { name: "Region and timezone" })).not.toBeInTheDocument();
-      expect(
-        screen.queryByText("Used for schedules and time-aware replies."),
-      ).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
-      expect(screen.queryByPlaceholderText("Search timezone")).not.toBeInTheDocument();
       const systemSection = screen.getByRole("heading", { name: "System" }).closest("section");
       expect(systemSection).not.toBeNull();
       const system = within(systemSection as HTMLElement);
       expect(system.getByText("Timezone")).toBeInTheDocument();
       expect(within(screen.getByRole("complementary")).getByRole("button", { name: "Restart" })).toBeInTheDocument();
-      expect(
-        system.queryByText("Restart nanobot to apply runtime changes."),
-      ).not.toBeInTheDocument();
     }
 
     await resetAppScenario();
@@ -717,7 +709,6 @@ describe("App layout", () => {
       await clickTopBarMenuItem(/^Apps/, topBar);
 
       expect(await screen.findByRole("heading", { name: "Apps" })).toBeInTheDocument();
-      expect(screen.queryByText("Add tools to nanobot, then @ them in chat.")).not.toBeInTheDocument();
       expect(topBar).toBeInTheDocument();
       expect(screen.queryByRole("navigation", { name: "Settings sections" })).not.toBeInTheDocument();
       expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Apps");

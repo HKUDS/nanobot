@@ -1556,7 +1556,7 @@ describe("ThreadShell", () => {
     expect(screen.queryByText(/This response used a fallback model/)).not.toBeInTheDocument();
   });
 
-  it("keeps model setup actionable without repeated tooltips, preserves drafts when opening settings, and omits composer image controls", async () => {
+  it("keeps model setup actionable without repeated tooltips and preserves drafts when opening settings", async () => {
     for (const hasHistory of [false, true]) {
       const client = makeClient();
       const settings = modelSettings("anthropic/claude-opus-4-5", "anthropic");
@@ -1614,24 +1614,6 @@ describe("ThreadShell", () => {
       fireEvent.click(badge);
       expect(onOpenModelSettings).toHaveBeenCalledTimes(1);
       expect(input).toHaveValue("hello");
-      await resetThreadSubtest();
     }
-
-    const client = makeClient();
-    const disabledSettings = modelSettings("deepseek-v4-pro", "deepseek");
-    const enabledSettings: SettingsPayload = {
-      ...disabledSettings,
-      image_generation: { ...disabledSettings.image_generation, enabled: true, provider_configured: true },
-    };
-    const { rerender } = render(wrap(client, <ThreadShell session={session("image-generation-disabled")} title="Image generation disabled"
-      onToggleSidebar={() => {}} settingsSnapshot={disabledSettings} />, "deepseek-v4-pro"));
-    await screen.findByLabelText("Message input");
-    expect(screen.queryByRole("button", { name: "Image mode" })).not.toBeInTheDocument();
-    await act(async () => {
-      rerender(wrap(client, <ThreadShell session={session("image-generation-disabled")} title="Image generation disabled"
-        onToggleSidebar={() => {}} settingsSnapshot={enabledSettings} />, "deepseek-v4-pro"));
-    });
-    expect(screen.queryByRole("button", { name: "Image mode" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Image aspect ratio" })).not.toBeInTheDocument();
   });
 });

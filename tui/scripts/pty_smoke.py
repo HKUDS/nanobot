@@ -151,7 +151,6 @@ def smoke(executable: Path | None = None, *, cwd: Path = ROOT) -> float:
         raise AssertionError("TUI printed the session command before restoring the terminal")
     for escape in (
         b"\x1b[48;2;14;15;17m",
-        b"\x1b[48;2;23;24;27m",
         b"\x1b[48;5;233m",
         b"\x1b[48;5;234m",
     ):

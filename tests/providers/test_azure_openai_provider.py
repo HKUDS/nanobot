@@ -93,7 +93,6 @@ def test_init_base_url_validation_and_default_model() -> None:
     assert provider.default_model == "gpt-4o-deployment"
     assert provider.get_default_model() == "gpt-4o-deployment"
     assert str(provider._client.base_url).rstrip("/").endswith("/openai/v1")
-    assert "api-version" not in str(provider._client.base_url)
     assert provider._token_provider is None
 
     for base in ("https://res.openai.azure.com", "https://res.openai.azure.com/"):

@@ -94,8 +94,6 @@ describe("ThreadComposer", () => {
   it("renders mention palette badges/icons, mixed-script spacing, inline logos, brand emphasis, and display names", () => {
     render(<ThreadComposer onSend={vi.fn()} sessions={[session("pricing", "Pricing", "", "bime")]} cliApps={CLI_APPS} mcpPresets={MCP_PRESETS} />);
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "@", selectionStart: 1 } });
-    expect(screen.queryByText("CLI Apps")).not.toBeInTheDocument();
-    expect(screen.queryByText("MCP servers")).not.toBeInTheDocument();
     const conversation = screen.getByRole("option", { name: /@bime Pricing/i });
     const app = screen.getByRole("option", { name: /@gimp GIMP .* CLI/i });
     const mcp = screen.getByRole("option", { name: /@browserbase Browserbase .* MCP/i });

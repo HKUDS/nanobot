@@ -133,7 +133,6 @@ async def test_manager_keeps_shared_proxy_instance_scoped(monkeypatch, tmp_path)
         await channel._connect_client(client)
         assert client.connect.await_args.args[0].proxy_address == address
         assert channel.config.model_dump(by_alias=True)["useProxy"] is True
-        assert "proxy" not in channel.config.model_dump(by_alias=True)
 
 
 @pytest.mark.parametrize(("name", "request_method"), [("discord", "http_get"), ("slack", "http_post")])

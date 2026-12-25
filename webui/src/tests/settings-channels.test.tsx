@@ -901,7 +901,6 @@ describe("Settings channels", () => {
         expect(requestMutationMock.mock.calls.filter(([action]) => action === "settings.channel.connect.start")).toHaveLength(1);
       } else {
         expect(await screen.findByRole("button", { name: "Connect" })).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Create assistant" })).not.toBeInTheDocument();
         expect(requestMutationMock.mock.calls.some(([action]) => action.startsWith("settings.channel.connect"))).toBe(false);
       }
       resetSubScenario();

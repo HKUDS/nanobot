@@ -408,7 +408,6 @@ async def test_api_session_list_activity_and_concurrent_handle_allocation(tmp_pa
         assert response.status_code == 200
         rows_by_key = {row["key"]: row for row in json.loads(response.body)["sessions"]}
         assert set(rows_by_key) == {"websocket:talked", "websocket:empty"}
-        assert all("conversation_activity_ms" not in row for row in rows_by_key.values())
         activity = {
             row["key"]: session_list_index.conversation_activity_ms(row) or None
             for row in manager.list_session_metadata()

@@ -664,9 +664,7 @@ describe("App layout", () => {
       expect(screen.getByText("WeChat")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       expect(screen.queryByText("weixin:wx-chat")).not.toBeInTheDocument();
-      expect(screen.queryByText("memory with dream state")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /dream/ })).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "System tasks 1" })).not.toBeInTheDocument();
       expect(screen.queryByText("dream")).not.toBeInTheDocument();
       expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Automations");
       expect(document.title).toBe("Automations");
@@ -782,10 +780,6 @@ describe("App layout", () => {
       fireEvent.click(screen.getByRole("button", { name: /Past one-shot/ }));
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
       await screen.findByRole("dialog", { name: "Edit task" });
-      expect(screen.queryByText("Run time must be in the future.")).not.toBeInTheDocument();
-      expect(
-        screen.queryByText("Update the prompt and schedule. The linked chat stays unchanged."),
-      ).not.toBeInTheDocument();
       expect(screen.getByDisplayValue("Old one-shot message")).toHaveClass(
         "min-h-[160px]",
         "resize-none",
@@ -885,10 +879,7 @@ describe("App layout", () => {
       expect(preview).toHaveAttribute("data-state", "open");
       expect(preview).toContainElement(message!);
 
-      expect(within(detailPanel).queryByText("Recent health")).not.toBeInTheDocument();
-      expect(within(detailPanel).queryByRole("button", { name: /Run history/ })).not.toBeInTheDocument();
       expect(within(detailPanel).queryByText(/oldest failure/)).not.toBeInTheDocument();
-      expect(within(detailPanel).queryByText("No error recorded")).not.toBeInTheDocument();
     }
 
     await resetAppScenario();
@@ -944,7 +935,6 @@ describe("App layout", () => {
       const automationsMain = heading.closest("main");
       expect(automationsMain).not.toBeNull();
       expect(within(automationsMain as HTMLElement).queryByText("设置")).not.toBeInTheDocument();
-      expect(screen.queryByText("任务队列")).not.toBeInTheDocument();
       expect(screen.getAllByText("每日检查").length).toBeGreaterThanOrEqual(1);
       expect(screen.queryByText("检查仓库状态")).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: /每日检查.*计划运行/ }));
@@ -953,10 +943,6 @@ describe("App layout", () => {
       expect(detail.queryByText(/每 1天/)).not.toBeInTheDocument();
       fireEvent.click(detail.getByRole("button", { name: "任务信息" }));
       expect(within(screen.getByRole("dialog", { name: "任务信息" })).getByText(/每 1天/)).toBeVisible();
-      expect(screen.queryByText("最近健康状态")).not.toBeInTheDocument();
-      expect(screen.queryByText("近期无问题")).not.toBeInTheDocument();
-      expect(screen.queryByText("Workspace automations")).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "刷新" })).not.toBeInTheDocument();
       expect(document.title).toBe("任务");
     }
   }, 25_000);

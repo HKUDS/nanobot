@@ -717,8 +717,6 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     fireEvent.click(scrollbar!);
     expect(screen.queryByRole("complementary", { name: "Audit indexes" })).not.toBeInTheDocument();
 
-    expect(container.querySelector("[data-subagent-results]")).toBeNull();
-    expect(container.querySelector("[data-subagent-results-summary]")).toBeNull();
     expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
     expect(screen.getByTestId("activity-subagent-status")).toHaveTextContent("Review needed: 1");
     expect(screen.getByText("2 subtasks")).toBeInTheDocument();

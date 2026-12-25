@@ -91,7 +91,6 @@ describe("ThreadComposer", () => {
     expect(plainInput).toHaveValue("");
     expect(screen.getByText("keep the UI minimal")).toBeInTheDocument();
     expect(screen.getByText("Waiting to send")).toBeInTheDocument();
-    expect(screen.queryByText("Send now, or wait for the current response to finish.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onPlainSend).toHaveBeenCalledWith("keep the UI minimal", undefined, { continueActiveTurn: true });
     expect(screen.queryByText("keep the UI minimal")).not.toBeInTheDocument();

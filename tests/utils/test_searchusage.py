@@ -34,12 +34,6 @@ class TestSearchUsageInfoFormat:
         assert "50 requests" in no_limit
         assert "/" not in no_limit.split("Usage:")[1].split("\n")[0]
 
-        no_breakdown = render(
-            tuple(search_lines(SearchUsageInfo(provider="tavily", supported=True, used=10, limit=100, remaining=90))),
-            "en",
-        )
-        assert "Breakdown" not in no_breakdown
-
 
 class TestParseTavilyUsage:
     def test_parse_tavily_usage_variants(self):

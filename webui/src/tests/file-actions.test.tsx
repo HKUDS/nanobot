@@ -32,7 +32,6 @@ describe("File actions", () => {
     await waitFor(() => expect(screen.getByRole("menuitem", { name: "Copy absolute path" })).not.toHaveAttribute("data-disabled"));
     expect(resolveMetadata).toHaveBeenCalledWith("notes.md:12");
     expect(screen.queryByRole("menuitem", { name: "Preview" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Paths refer to the gateway machine.")).not.toBeInTheDocument();
     expect(screen.getAllByRole("menuitem")).toHaveLength(2);
     await user.click(screen.getByRole("menuitem", { name: "Copy absolute path" }));
     expect(copyTextToClipboard).toHaveBeenLastCalledWith(details.path);

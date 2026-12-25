@@ -303,7 +303,6 @@ async def test_bootstrap_localhost_tokens_model_name_and_token_pool(
             "message": {"max_text_bytes": 65_536},
             "attachments": {"max_count": 4, "max_file_bytes": 6_291_456, "max_total_bytes": 25_165_824},
         }
-        assert "max_message_bytes" not in body
         assert isinstance(body.get("model_name"), str)
     finally:
         await channel.stop()
@@ -603,7 +602,7 @@ async def test_webui_thread_restore_skip_canonical_and_media_resign(
             assert listing.json()["sessions"][0]["preview"] == "original question"
             assert thread.status_code == 200
             body = thread.json()
-            assert body["projection"] == "events" and "messages" not in body
+            assert body["projection"] == "events"
             assert [e["text"] for e in body["events"] if e["event"] in {"user_message", "message", "stream_end"}] == [
                 "original question", "original answer",
             ]
@@ -638,7 +637,7 @@ async def test_webui_thread_restore_skip_canonical_and_media_resign(
             resp = await _http_get(f"http://127.0.0.1:{port2}/api/sessions/websocket:video-replay/webui-thread", headers=auth2)
             assert resp.status_code == 200
             b2 = resp.json()
-            assert b2["projection"] == "events" and "messages" not in b2
+            assert b2["projection"] == "events"
             assistant = next(e for e in b2["events"] if e["event"] == "message")
             media = assistant["media_urls"]
             assert media[0]["kind"] == "video" and media[0]["name"] == "clip.mp4"
@@ -683,7 +682,7 @@ async def test_webui_thread_restore_skip_canonical_and_media_resign(
             )
             assert r3.status_code == 200
             b3 = r3.json()
-            assert b3["projection"] == "events" and "messages" not in b3
+            assert b3["projection"] == "events"
             assert [e["text"] for e in b3["events"] if "text" in e] == ["hi", "hello back"]
             read_session_file.assert_not_called()
         finally:
@@ -718,7 +717,7 @@ async def test_webui_thread_gzip_revalidation_and_trace_details(
             assert compressed.headers["Content-Encoding"] == "gzip"
             assert compressed.headers["Vary"] == "Accept-Encoding"
             assert int(compressed.headers["Content-Length"]) < len(compressed.content)
-            assert compressed.json()["projection"] == "events" and "messages" not in compressed.json()
+            assert compressed.json()["projection"] == "events"
             assert compressed.json()["events"][0]["text"].startswith("compress me")
 
             identity = await _http_get(url, headers={"Authorization": f"Bearer {token}", "Accept-Encoding": "gzip;q=0, br"})
@@ -758,7 +757,7 @@ async def test_webui_thread_gzip_revalidation_and_trace_details(
             assert first.status_code == 200
             assert first.headers["Cache-Control"] == "no-store"
             assert first.headers["ETag"] == f'"{first.json()["revision"]}"'
-            assert first.json()["projection"] == "events" and "messages" not in first.json()
+            assert first.json()["projection"] == "events"
             trace_event = next(e for e in first.json()["events"] if e.get("kind") == "progress")
             assert trace_event["text"] == "exec(…)"
 

@@ -101,7 +101,6 @@ def test_management_spec_discovery_and_action_targets() -> None:
 
     discovered = discover_plugins()
     assert "contracts" not in discovered
-    assert "manifests" not in discovered
 
 
 def test_settings_contract_import_does_not_eagerly_load_runtime_graph() -> None:

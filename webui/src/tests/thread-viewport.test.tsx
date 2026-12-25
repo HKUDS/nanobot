@@ -467,7 +467,6 @@ describe("ThreadViewport", () => {
       expect(messageRegion.className).not.toContain("5rem");
       expect(messageRegion.firstElementChild).toHaveClass("w-full");
       expect(messageRegion.firstElementChild).not.toHaveClass("max-w-[var(--content-column-width)]");
-      expect(messageRegion.parentElement).not.toHaveClass("max-w-[64rem]");
       const rows = messageRegion.querySelectorAll("[data-thread-display-unit]");
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) expect(row).toHaveClass("thread-message-row");

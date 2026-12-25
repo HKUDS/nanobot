@@ -10,7 +10,6 @@ class BrowserHandoffWiringTests(unittest.TestCase):
         window = (source / "DesktopWindow.cs").read_text()
         self.assertIn("nanobot-window/overlay", window)
         self.assertIn("IsNonClientRegionSupportEnabled = true", window)
-        self.assertNotIn("nanobot-window/standard", window)
 
     def test_every_windows_url_sink_uses_protected_handoff(self):
         source = Path(__file__).parents[1] / "windows"

@@ -1340,7 +1340,7 @@ async def test_single_source_route_registries_and_native_json_mutations(tmp_path
             assert gateway.http._is_webui_mutation_path(path) is True
         for op in _REMOTE_MUTATION_ACTIONS:
             assert gateway.http._is_webui_mutation_path(f"/api/remote-instances/{op}") is True
-        for unknown_action in ("remote.nonexistent", "automation.nonexistent", "recovery.nonexistent", "star_prompt.nonexistent"):
+        for unknown_action in ("settings.nonexistent", "remote.nonexistent", "automation.nonexistent", "recovery.nonexistent", "star_prompt.nonexistent"):
             res = await gateway.http.dispatch_webui_mutation(None, unknown_action, {})
             assert res.status_code == 404, unknown_action
 

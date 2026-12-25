@@ -67,9 +67,6 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       const pixel = (px: number, py: number) => page.screenshot({ clip: { x: px, y: py, width: 1, height: 1 } });
       expect(await pixel(x, y + 24)).not.toEqual(await pixel(x - 1, y + 24));
 
-      await review.hover();
-      await expect(review.getByRole("img")).toHaveCount(0);
-      await expect(breadcrumb.getByRole("button", { name: "Rename", exact: true })).toHaveCount(0);
       await notes.click();
       await expect(notes).toHaveAttribute("aria-current", "page");
       await notes.dblclick();

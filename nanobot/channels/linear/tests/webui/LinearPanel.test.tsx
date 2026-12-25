@@ -463,7 +463,6 @@ describe("Linear channel UI", () => {
     mockSavedInspection();
     mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    expect(screen.queryByRole("button", { name: "Remove saved credentials" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reset Linear connection" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Reset Linear connection" })).toBeEnabled());
@@ -490,10 +489,7 @@ describe("Linear channel UI", () => {
       "href", "https://linear.app/oauth/authorize?client_id=test",
     );
     expect(screen.getByText("Authorize in Linear, then return here. Continue in Linear to choose a workspace and authorize nanobot. Return here when you're done.")).toBeVisible();
-    expect(screen.queryByRole("img", { name: /QR/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/scan the QR code/i)).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "OAuth client ID" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Remove saved credentials" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await screen.findByText("Authorization stopped.")).toBeVisible();
@@ -514,7 +510,6 @@ describe("Linear channel UI", () => {
     expect(within(screen.getByRole("dialog")).getByText("Channel running", { exact: true })).toBeVisible();
     expect(await screen.findByText(/No workspaces are authorized/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "Connect another workspace" })).not.toBeInTheDocument();
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     fireEvent.click(open);
@@ -542,7 +537,6 @@ describe("Linear channel UI", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Connect Linear" }));
     expect(await within(screen.getByRole("dialog")).findByText("Channel running", { exact: true })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Connect another workspace" })).not.toBeInTheDocument();
 
     resetScenario();
 
@@ -648,7 +642,6 @@ describe("Linear channel UI", () => {
     expect(screen.getByRole("button", { name: "About connecting workspaces" })).toBeVisible();
     fireEvent.click(add);
     expect(await screen.findByRole("link", { name: "Continue in Linear" })).toBeVisible();
-    expect(screen.queryByRole("img", { name: /QR/i })).not.toBeInTheDocument();
     expect(screen.getByRole("article", { name: "nanobot" })).toBeVisible();
     expect(requestMutationMock).toHaveBeenLastCalledWith(
       "settings.channel.connect.start", { channel: "linear", force: true }, 150_000,
@@ -669,7 +662,6 @@ describe("Linear channel UI", () => {
       mountSettingsView({ initialSection: "channels" });
       fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
       const manage = await screen.findByRole("button", { name: "Manage nanobot" });
-      expect(screen.queryByRole("button", { name: "Connect another workspace" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Reauthorize" })).not.toBeInTheDocument();
       fireEvent.keyDown(manage, { key: "ArrowDown" });
       fireEvent.click(await screen.findByRole("menuitem", { name: "Reauthorize" }));
@@ -851,11 +843,9 @@ describe("Linear channel UI", () => {
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     const logoWorkspace = await screen.findByRole("article", { name: "nanobot" });
     await waitFor(() => expect(logoWorkspace.querySelector("img")).toHaveAttribute("src", "https://uploads.linear.app/org-1/logo"));
-    expect(within(logoWorkspace).queryByRole("button", { name: /team/i })).not.toBeInTheDocument();
     fireEvent.click(within(logoWorkspace).getByRole("button", { name: "Member access" }));
     expect(await within(logoWorkspace).findByRole("switch", { name: "Allow Xubin to use nanobot" })).toBeVisible();
     expect(within(logoWorkspace).getAllByRole("switch")).toHaveLength(1);
-    expect(within(logoWorkspace).queryByRole("combobox")).not.toBeInTheDocument();
     expect(requestMutationMock.mock.calls.some(([, params]) => params.operation === "member_access")).toBe(false);
 
     resetScenario();

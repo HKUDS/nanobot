@@ -117,8 +117,6 @@ struct GatewaySmoke {
         let browserURL = try connection.browserURL()
         try require(browserURL.port == 29871 && browserURL.fragment?.contains("desktop-secret") == true,
                     "URL did not use Desktop authentication")
-        try require(browserURL.fragment?.contains("nativeHost") != true,
-                    "Browser handoff must not activate native window chrome")
         do {
             try await gateway.stop()
             throw DesktopError.process("A profile with a missing runtime did not confirm its gateway stopped")

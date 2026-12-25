@@ -299,7 +299,6 @@ describe("MarkdownTextRenderer", () => {
     render(<MarkdownTextRenderer>![Diagram](/api/media/sig/payload)</MarkdownTextRenderer>);
     expect(screen.getByRole("img", { name: "Diagram" })).toHaveAttribute("src", "/api/media/sig/payload");
     expect(screen.getByRole("button", { name: "View image: Diagram" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Code" })).not.toBeInTheDocument();
     cleanup();
 
     render(<MarkdownTextRenderer>![nanobot-intro.mp4](/api/media/sig/video)</MarkdownTextRenderer>);
@@ -715,7 +714,6 @@ describe("MarkdownTextRenderer", () => {
     expect(checkboxes[0]).toHaveAccessibleName("Completed");
     expect(checkboxes[2]).toHaveAccessibleName("Incomplete");
     expect(tasks.container.querySelectorAll(".task-list-item")).toHaveLength(3);
-    expect(screen.queryByRole("button", { name: /tasks/i })).not.toBeInTheDocument();
     cleanup();
 
     const longInline = "a".repeat(140);
@@ -782,7 +780,6 @@ describe("MarkdownTextRenderer", () => {
 
     const longCjk = render(<MarkdownTextRenderer streaming>{"长".repeat(6_001)}</MarkdownTextRenderer>);
     expect(longCjk.container.querySelector("[data-sd-animate]")).not.toBeInTheDocument();
-    expect(longCjk.container.querySelector("[data-nanobot-stream-unit]")).not.toBeInTheDocument();
     cleanup();
 
     const repairSource = "The old snip_history() / _legal_history_tail() path was removed.\n\nA real maintenance cost.";

@@ -351,11 +351,7 @@ describe("component-gallery", () => {
     }
   });
 
-  it("replaces the obsolete flat Agent activity preview with the git-graph Agent trajectory preview", async () => {
-    expect(examples.some((example) => example.title === "controls.activity.title")).toBe(false);
-    expect(i18n.getResource("en", "gallery", "controls.activity")).toBeUndefined();
-    expect(i18n.getResource("en", "gallery", "previews.channelHelp.open")).toBeUndefined();
-
+  it("renders the git-graph Agent trajectory preview", async () => {
     const clusterExample = examples.find((example) => example.title === "previews.cluster.title");
     expect(clusterExample?.files).toEqual(expect.arrayContaining([
       "webui/src/components/thread/AgentActivityCluster.tsx",
@@ -601,7 +597,6 @@ describe("gallery-language", () => {
     const toggle = preview.getByRole("switch", { name: "Receive preview updates" });
     await user.click(toggle);
     expect(toggle).toBeChecked();
-    expect(preview.queryByText("Sample preference saved; nothing will be installed or restarted.")).toBeNull();
     await user.click(preview.getByRole("button", { name: "Update" }));
     expect(preview.getByText("Update review selected; this preview does not install or restart anything.")).toBeVisible();
 

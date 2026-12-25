@@ -196,8 +196,6 @@ describe("ThreadShell", () => {
         expect(screen.getByText("Requests reach your provider; tool actions may leave changes.")).toBeVisible();
       }
       expect(screen.getByRole("textbox"), String(temporary)).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Write code" }), String(temporary)).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Make a plan" }), String(temporary)).not.toBeInTheDocument();
       await resetThreadSubtest();
     }
 

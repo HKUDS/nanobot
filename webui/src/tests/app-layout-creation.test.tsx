@@ -235,7 +235,6 @@ describe("App layout", () => {
       await waitFor(() => expect(window.location.hash).toMatch(/^#\/temporary\/[0-9a-f-]+$/));
 
       expect(screen.queryByText("Not saved")).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Clear chat" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
     }
 

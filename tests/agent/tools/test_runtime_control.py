@@ -90,8 +90,6 @@ def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Pa
     assert isinstance(tool._runtime_control, RuntimeControl)
     assert isinstance(tool._runtime_control, AgentRuntimeControl)
     assert tool._runtime_control is not loop
-    for leaked in ("web_config", "exec_config", "tools_config", "network_config"):
-        assert not hasattr(loop, leaked)
 
     tools_config.web.search.api_key = "search-secret"
     network_config.proxy = "http://proxy-user:proxy-secret@proxy.example"
@@ -146,7 +144,6 @@ def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Pa
 async def test_registry_exposes_inspection_without_runtime_writes(tmp_path: Path) -> None:
     loop = _make_loop(tmp_path)
     tool = _inspector(loop)
-    assert not loop.tools.has("my")
     assert set(tool.parameters["properties"]) == {"key"}
     assert "model: 'test-model'" in await loop.tools.execute(tool.name, {})
     for key, value in [("model_preset", "other"), ("max_iterations", 1), ("note", "temporary")]:

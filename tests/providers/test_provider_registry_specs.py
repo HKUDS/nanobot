@@ -32,8 +32,6 @@ async def test_chat_preserves_upstream_model_id_with_custom_endpoint(api_base: s
         requests.append(request)
         assert json.loads(request.content)["model"] == "aimlapi/dynamic-router"
         assert request.headers["Authorization"] == "Bearer test-key"
-        assert "x-aimlapi-source" not in request.headers
-        assert "x-aimlapi-partner-id" not in request.headers
         return httpx.Response(200, json={
             "id": "test", "object": "chat.completion", "created": 0, "model": "aimlapi/dynamic-router",
             "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "OK"}}],

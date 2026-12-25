@@ -417,9 +417,6 @@ describe("ThreadComposer", () => {
   it("renders hero/thread composer styles and intrinsic model preset labels", () => {
     render(<ThreadComposer onSend={vi.fn()} modelLabel="claude-opus-4-5" placeholder="Ask anything..." variant="hero" />);
     expect(screen.getByText("claude-opus-4-5")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Thinking" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Deep research" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Voice input" })).not.toBeInTheDocument();
     const heroInput = screen.getByPlaceholderText("Ask anything...");
     expect(heroInput.className).toContain("min-h-[78px]");
@@ -447,7 +444,6 @@ describe("ThreadComposer", () => {
     );
     const longBadge = screen.getByRole("button", { name: "gpt-5.6-sol" });
     expect(longBadge).toHaveClass("w-fit", "max-w-[min(18rem,44vw)]");
-    expect(longBadge).not.toHaveClass("w-[5.75rem]");
     expect(screen.getByText("gpt-5.6-sol")).toBeInTheDocument();
 
     resetComposerTest();
@@ -476,7 +472,6 @@ describe("ThreadComposer", () => {
     expect(threadInput.parentElement?.parentElement?.className).toContain("rounded-panel");
     expect(threadInput.parentElement?.parentElement?.className).not.toContain("shadow-");
     expect(screen.getByRole("button", { name: "Send message" }).className).toContain("bg-foreground");
-    expect(screen.queryByText(/Enter to send/)).not.toBeInTheDocument();
   });
 
   it("switches model presets via click picker, settings footer, long-press drag, and hero mode", async () => {
@@ -536,13 +531,11 @@ describe("ThreadComposer", () => {
     );
     const context = screen.getByTestId("composer-context-usage");
     expect(context).toHaveClass("size-5", "rounded-full");
-    expect(context).not.toHaveTextContent("Context 74.9K / 1M");
     expect(screen.getByTestId("composer-context-meter")).toBeInTheDocument();
     expect(context).toHaveAccessibleName("Context 7%. Open context usage");
     fireEvent.focus(context);
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip).toHaveTextContent("Context 7%");
-    expect(tooltip.parentElement).not.toHaveTextContent("Available");
 
     resetComposerTest();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({

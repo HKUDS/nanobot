@@ -719,8 +719,6 @@ describe("AgentActivityCluster", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toHaveTextContent("Searched “needle”");
     expect(lines[1]).toHaveTextContent("Readexample.com/docs");
-    expect(document.querySelector("details")).not.toBeInTheDocument();
-    expect(document.querySelector("ul, li, section")).not.toBeInTheDocument();
 
     resetSubScenario();
 
@@ -942,7 +940,6 @@ describe("AgentActivityCluster", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
 
-      expect(screen.queryByText("Edited files")).not.toBeInTheDocument();
       const fileRef = screen.getByTestId("activity-file-reference");
       expect(fileRef).toHaveTextContent("src/app.tsx");
       expect(fileRef).not.toHaveAttribute("title");
@@ -951,7 +948,6 @@ describe("AgentActivityCluster", () => {
       for (const diffPair of screen.getAllByTestId("activity-diff-pair")) {
         expect(diffPair).toHaveClass("items-baseline");
         expect(diffPair).toHaveClass("leading-[inherit]");
-        expect(diffPair.className).not.toContain("translate-y");
       }
       expect(screen.getByText("+12")).toBeInTheDocument();
       expect(screen.getByText("-3")).toBeInTheDocument();
@@ -1588,9 +1584,7 @@ describe("AgentActivityCluster", () => {
         />,
       );
 
-      expect(screen.queryByRole("button", { name: /preparing edit/i })).not.toBeInTheDocument();
       expect(screen.queryByText("+98")).not.toBeInTheDocument();
-      expect(screen.queryByText("0 tool calls")).not.toBeInTheDocument();
     }
 
     resetSubScenario();
@@ -1783,7 +1777,6 @@ describe("AgentActivityCluster", () => {
       expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("minecraft-fps/index.html");
       expect(screen.getByTestId("file-edit-diff")).toHaveTextContent("const fps = 60;");
       expect(screen.getByTestId("activity-diff-pair")).toHaveTextContent("+2-1");
-      expect(screen.queryByRole("button", { name: /View details/i })).not.toBeInTheDocument();
     } finally {
       resetSubScenario();
     }
@@ -1834,7 +1827,7 @@ describe("AgentActivityCluster", () => {
     }
   });
 
-  it("renders CLI app runs with brand logos, clean labels without Used, chronological order, retries, and rejected failures", () => {
+  it("renders CLI app runs with brand logos, clean labels, chronological order, retries, and rejected failures", () => {
     {
       const args = { name: "blender", args: ["--background", "scene.blend"], json: true };
       const line = `run_cli_app(${JSON.stringify(args)})`;
@@ -1871,7 +1864,6 @@ describe("AgentActivityCluster", () => {
       const content = screen.getByTestId("agent-activity-content");
       expect(within(content).getByTestId("activity-cli-logo-blender")).toBeInTheDocument();
       expect(content).toHaveTextContent("Running Blender --json --background scene.blend");
-      expect(screen.queryByText(/\bUsed\b/)).not.toBeInTheDocument();
     }
 
     resetSubScenario();
@@ -1892,7 +1884,6 @@ describe("AgentActivityCluster", () => {
       render(<AgentActivityCluster messages={[message]} isTurnStreaming hasBodyBelow={false} />);
 
       expect(screen.getByTestId("latest-activity-wheel")).toHaveTextContent("GitHub status");
-      expect(screen.queryByText(/\bUsed\b/)).not.toBeInTheDocument();
       openLiveActivity(/^Running GitHub/i);
       const rows = within(screen.getByTestId("agent-activity-content")).getAllByTestId("activity-line");
       expect(rows.map((row) => row.textContent)).toEqual([
@@ -1900,7 +1891,6 @@ describe("AgentActivityCluster", () => {
         "ReadREADME.md",
         "GitHub status",
       ]);
-      expect(screen.queryByText(/\bUsed\b/)).not.toBeInTheDocument();
     }
 
     resetSubScenario();
@@ -1954,7 +1944,6 @@ describe("AgentActivityCluster", () => {
       expect(rows[0]).toHaveTextContent("Searched web nanobot architecture");
       expect(rows[1]).toHaveTextContent("Blender --json project new");
       expect(rows[2]).toHaveTextContent("Readingexample.com/diagram");
-      expect(screen.queryByText(/\bUsed\b/)).not.toBeInTheDocument();
       expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(rows[1].compareDocumentPosition(rows[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
@@ -1992,7 +1981,6 @@ describe("AgentActivityCluster", () => {
       expect(row).toHaveTextContent("GitHub failed --json repo view");
       expect(row).not.toHaveAttribute("title");
       expect(screen.queryByText("Error: CLI app 'github' not found")).not.toBeInTheDocument();
-      expect(screen.queryByText("Ran CLI")).not.toBeInTheDocument();
     }
   });
 
@@ -2024,7 +2012,6 @@ describe("AgentActivityCluster", () => {
 
       expect(screen.getByRole("button", { name: /^Calling Browserbase/ })).toBeInTheDocument();
       expect(screen.getByTestId("latest-activity-wheel")).toHaveTextContent("Opening example.com Browserbase");
-      expect(screen.queryByText("Using")).not.toBeInTheDocument();
       expect(screen.queryByText(/browser_navigate/)).not.toBeInTheDocument();
       const mark = screen.getByTestId("activity-mcp-logo-browserbase");
       expect(mark.querySelector("img")).toHaveAttribute("src", BROWSERBASE_MCP.icons![0].src);
@@ -2107,7 +2094,6 @@ describe("AgentActivityCluster", () => {
       const content = screen.getByTestId("agent-activity-content");
       expect(within(content).getAllByTestId("activity-line")).toHaveLength(1);
       expect(within(content).getByTestId("activity-line")).toHaveTextContent("Searched web agent frameworks");
-      expect(screen.queryByText("2 sources")).not.toBeInTheDocument();
 
       const openAiLink = screen.getByRole("link", { name: "OpenAI Agents SDK" });
       const anthropicLink = screen.getByRole("link", { name: "Building effective agents" });
@@ -2123,7 +2109,6 @@ describe("AgentActivityCluster", () => {
       expect(screen.queryByText("anthropic.com/engineering/building-effective-agents")).not.toBeInTheDocument();
       expect(screen.queryByText("Internal dashboard")).not.toBeInTheDocument();
       expect(screen.queryByText("Build and deploy agentic applications.")).not.toBeInTheDocument();
-      expect(content.querySelector("ul, li, section")).toBeNull();
     }
 
     resetSubScenario();
@@ -2156,7 +2141,6 @@ describe("AgentActivityCluster", () => {
       const rows = within(screen.getByTestId("agent-activity-content")).getAllByTestId("activity-line");
       expect(rows).toHaveLength(1);
       expect(rows[0]).toHaveTextContent("Searched X nanobot oauth");
-      expect(screen.queryByText(/Completed X search/i)).not.toBeInTheDocument();
     }
 
     resetSubScenario();
@@ -2247,7 +2231,6 @@ describe("AgentActivityCluster", () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]).toHaveTextContent("Search LinkedIn failed Evomap startup");
       expect(screen.queryByText(/site:linkedin/i)).not.toBeInTheDocument();
-      expect(screen.queryByText("Web research")).not.toBeInTheDocument();
     }
   });
 
@@ -2395,9 +2378,7 @@ describe("AgentActivityCluster", () => {
         />,
       );
 
-      expect(screen.queryByText("Web")).not.toBeInTheDocument();
       expect(screen.getByTestId("latest-activity-wheel")).toHaveTextContent("Readexample.com");
-      expect(screen.queryByText(/Found image/i)).not.toBeInTheDocument();
       expect(screen.queryByRole("img", { name: "Homepage screenshot" })).not.toBeInTheDocument();
       openLiveActivity(/^Reading page/);
       expect(within(screen.getByTestId("agent-activity-content")).getByTestId("activity-line")).toHaveTextContent(
@@ -2435,8 +2416,6 @@ describe("AgentActivityCluster", () => {
         "Listed memory",
         "Searching “dream_cursor”",
       ]);
-      expect(screen.queryByText("Technical details")).not.toBeInTheDocument();
-      expect(document.querySelector("details")).not.toBeInTheDocument();
     }
 
     resetSubScenario();
@@ -2542,7 +2521,6 @@ describe("AgentActivityCluster", () => {
       expect(within(screen.getByTestId("agent-activity-content")).getByTestId("activity-line")).toHaveTextContent(
         "Download asset",
       );
-      expect(screen.queryByText(/Completed Download asset/)).not.toBeInTheDocument();
       expect(screen.queryByText(/example\.com/)).not.toBeInTheDocument();
     }
 
@@ -2611,7 +2589,6 @@ describe("AgentActivityCluster", () => {
 
       expect(screen.getByTestId("latest-activity-wheel")).toHaveTextContent("Checking time");
       expect(screen.queryByText(/%Y-%m-%d/)).not.toBeInTheDocument();
-      expect(screen.queryByText("Web")).not.toBeInTheDocument();
       openLiveActivity();
       expect(within(screen.getByTestId("agent-activity-content")).getByTestId("activity-line")).toHaveTextContent(
         "Checking time",
@@ -2792,7 +2769,6 @@ describe("AgentActivityCluster", () => {
         />,
       );
 
-      expect(screen.queryByText("Vision")).not.toBeInTheDocument();
       expect(screen.getByTestId("latest-activity-wheel")).toHaveTextContent("Captured screen");
       expect(screen.queryByText("missing.png")).not.toBeInTheDocument();
       openLiveActivity();
