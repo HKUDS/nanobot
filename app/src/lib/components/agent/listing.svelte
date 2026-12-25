@@ -137,8 +137,6 @@
 <style>
   @layer components {
     .listing {
-      --code-text: light-dark(oklch(0.47 0.1 152), oklch(0.8 0.1 152));
-      --code-value: light-dark(oklch(0.48 0.12 252), oklch(0.79 0.1 246));
       display: flex;
       flex-direction: column;
       min-width: 0;
@@ -249,22 +247,12 @@
 
       & > :global(i) {
         font-style: normal;
+        color: var(--token);
       }
 
-      & > :global([data-code='word']) {
-        font-weight: 650;
-      }
-
-      & > :global([data-code='note']) {
-        color: var(--ink-3);
-      }
-
-      & > :global([data-code='text']) {
-        color: var(--code-text);
-      }
-
-      & > :global([data-code='value']) {
-        color: var(--code-value);
+      /* Beside the line that is meant, the others stay back. */
+      .listing[data-pointing] .line:not([data-kind='mark']) & > :global(i) {
+        color: inherit;
       }
     }
 

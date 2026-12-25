@@ -67,8 +67,6 @@
 <style>
   @layer components {
     .markdown {
-      --code-text: light-dark(oklch(0.47 0.1 152), oklch(0.8 0.1 152));
-      --code-value: light-dark(oklch(0.48 0.12 252), oklch(0.79 0.1 246));
       font-size: var(--reading-size);
       line-height: var(--reading-leading);
       overflow-wrap: break-word;
