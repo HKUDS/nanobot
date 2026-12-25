@@ -11,12 +11,14 @@ import pytest
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.manager import ChannelManager
 from nanobot.channels.mattermost.manifest import SETUP_SPEC
 from nanobot.channels.mattermost.runtime import (
     MATTERMOST_MAX_MESSAGE_LEN,
     MattermostChannel,
     MattermostConfig,
 )
+from nanobot.config.schema import Config
 from nanobot.pairing import PAIRING_CODE_META_KEY
 from nanobot.utils.helpers import split_message
 
@@ -209,7 +211,7 @@ def test_server_url_normalization_and_message_splitting():
 
 
 @pytest.mark.asyncio
-async def test_start_lifecycle_identifies_bot_and_handles_missing_or_failed_auth():
+async def test_start_lifecycle_identifies_bot_and_handles_missing_or_failed_auth(tmp_path):
     channel, fake = _make_channel({"serverUrl": "https://chat.example.com", "token": "tok"})
     calls_before = len(fake.get_calls)
 
@@ -240,10 +242,26 @@ async def test_start_lifecycle_identifies_bot_and_handles_missing_or_failed_auth
     assert missing_channel._self_id is None
 
     auth_fail_channel, auth_fail_fake = _make_channel()
-    auth_fail_fake.set_get_response("/api/v4/users/me", {"id": "", "username": ""})
-    with patch.object(auth_fail_fake, "get", side_effect=Exception("401 Unauthorized")):
-        await auth_fail_channel.start()
-        assert auth_fail_channel._self_id is None
+    with patch.object(ChannelManager, "_init_channels"):
+        manager = ChannelManager(Config(), auth_fail_channel.bus, config_path=tmp_path / "config.json")
+    manager.channels[auth_fail_channel.name] = auth_fail_channel
+    unauthorized = auth_fail_fake._resp(401, {"message": "Unauthorized"}, path="/api/v4/users/me")
+    with (
+        patch.object(auth_fail_fake, "get", return_value=unauthorized) as get,
+        patch.object(auth_fail_fake, "aclose") as close,
+        patch.object(auth_fail_channel, "_ws_listen_loop") as listen,
+    ):
+        await manager._start_channel_task(auth_fail_channel.name, auth_fail_channel)
+
+    get.assert_awaited_once_with("/api/v4/users/me")
+    close.assert_awaited_once()
+    listen.assert_not_awaited()
+    assert auth_fail_channel._self_id is None
+    assert auth_fail_channel._http_client is None
+    status = manager.get_status()[auth_fail_channel.name]
+    assert status["running"] is False
+    assert status["state"] == "failed"
+    assert status["error"] == "Channel failed to start. Check gateway logs."
 
 
 @pytest.mark.asyncio

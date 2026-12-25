@@ -137,7 +137,7 @@ class MattermostChannel(BaseChannel):
         except Exception as e:
             self.logger.error("Failed to identify bot user: {}", e)
             await self._cleanup_http()
-            return
+            raise
 
         self._running = True
         self._ws_task = asyncio.create_task(self._ws_listen_loop())
