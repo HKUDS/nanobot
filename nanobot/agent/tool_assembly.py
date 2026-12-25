@@ -15,7 +15,7 @@ from nanobot.session import turn_continuation
 if TYPE_CHECKING:
     from nanobot.agent.loop import AgentLoop
     from nanobot.config.network import NetworkConfig
-    from nanobot.config.schema import ToolsConfig
+    from nanobot.config.schema import ProviderConfig, ToolsConfig
     from nanobot.providers.factory import ProviderSnapshot
 
 
@@ -24,6 +24,7 @@ def register_default_tools(
     *,
     tools_config: ToolsConfig,
     network_config: NetworkConfig,
+    openrouter_provider_config: ProviderConfig | None = None,
     provider_snapshot_loader: Callable[..., ProviderSnapshot] | None = None,
 ) -> list[str]:
     loop.register_runtime_context_provider(session_message_runtime_context)
@@ -46,6 +47,7 @@ def register_default_tools(
         exec_session_manager=loop.exec_session_manager,
         sessions=loop.sessions,
         provider_snapshot_loader=provider_snapshot_loader,
+        openrouter_provider_config=openrouter_provider_config if tools_config.exec.jev_guard.enabled else None,
         timezone=loop.context.timezone or "UTC",
         workspace_sandbox=loop.workspace_scopes.sandbox_status,
         runtime_control=runtime_control,
