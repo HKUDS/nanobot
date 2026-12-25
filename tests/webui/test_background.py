@@ -187,6 +187,90 @@ async def test_background_http_upload_and_style_persistence(tmp_path, monkeypatc
     assert sorted(p.name for p in replace_dir.iterdir()) == ["background-style"]
 
 
+async def test_used_backgrounds_can_be_chosen_again_and_deleted(tmp_path):
+    from nanobot.webui.background import MAX_USED
+
+    def picture(color):
+        out = io.BytesIO()
+        Image.new("RGB", (40, 30), color).save(out, "PNG")
+        return out.getvalue()
+
+    handler = GatewayHTTPHandler.__new__(GatewayHTTPHandler)
+    handler.bus = MessageBus()
+    handler.settings = SimpleNamespace(config=SimpleNamespace(path=tmp_path / "config.json"))
+    handler.tokens = SimpleNamespace(
+        check_api_token=lambda request: request.headers.get("Authorization") == "Bearer valid"
+    )
+    router = WebUICommandRouter.__new__(WebUICommandRouter)
+    router._background_lock = asyncio.Lock()
+    router._http_router = handler
+    router.request_locks = {}
+    directory = tmp_path / "webui"
+    path = "/api/settings/backgrounds"
+
+    async def get(path):
+        return await handler._dispatch_resolved(None, Request(path, Headers({"Authorization": "Bearer valid"})), path)
+
+    async def images():
+        return json.loads((await get(path)).body)["images"]
+
+    async def act(action, **payload):
+        return await router.execute_webui_request("alice", f"background.{action}", payload)
+
+    def color():
+        with Image.open(directory / "background.png") as image:
+            return image.getpixel((0, 0))
+
+    assert (await handler._dispatch_resolved(None, Request(path, Headers()), path)).status_code == 401
+    assert await images() == []
+
+    # An image from before others were kept has no preview yet.
+    directory.mkdir()
+    (directory / "background.png").write_bytes(picture("red"))
+    [red] = await images()
+    assert red["current"] is True
+    preview = await get(f"{path}/{red['id']}")
+    assert preview.status_code == 200
+    assert preview.headers["Content-Type"] == "image/webp"
+
+    save_background(directory, picture("blue"), "image/png")
+    blue, kept = await images()
+    assert blue["current"] is True and kept == {"id": red["id"], "current": False}
+    assert (await get(f"{path}/{blue['id']}")).status_code == 200
+
+    # Choosing keeps the order, and nothing is lost on the way.
+    assert (await act("choose", id=red["id"])).result == {"ok": True}
+    assert color() == (255, 0, 0)
+    assert await images() == [
+        {"id": blue["id"], "current": False}, {"id": red["id"], "current": True},
+    ]
+    assert (await act("choose", id=red["id"])).result == {"ok": True}
+
+    # The same image again is not a second one.
+    save_background(directory, picture("blue"), "image/png")
+    assert [image["id"] for image in await images()] == [blue["id"], red["id"]]
+
+    for bad in (None, 7, "", "../background", "0" * 32):
+        assert (await act("choose", id=bad)).status == 400
+    for bad in (7, "../background-style"):
+        assert (await act("delete", id=bad)).status == 400
+    assert (await get(f"{path}/../background")).status_code == 404
+    assert (await get(f"{path}/{'0' * 32}")).status_code == 404
+    assert color() == (0, 0, 255)
+
+    assert (await act("delete", id=red["id"])).result == {"ok": True}
+    assert [image["id"] for image in await images()] == [blue["id"]]
+    assert (await act("delete", id=blue["id"])).result == {"ok": True}
+    assert await images() == []
+    assert not (directory / "background.png").exists()
+    assert list((directory / "backgrounds").iterdir()) == []
+
+    for shade in range(MAX_USED + 2):
+        save_background(directory, picture((shade, 0, 0)), "image/png")
+    assert len(await images()) == MAX_USED
+    assert color() == (MAX_USED + 1, 0, 0)
+
+
 async def test_background_worker_concurrency_cancellation_and_retry(tmp_path, monkeypatch):
     from nanobot.runtime_admission import RuntimeBusyError
     from nanobot.webui import background

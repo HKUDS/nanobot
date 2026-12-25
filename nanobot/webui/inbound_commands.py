@@ -1373,9 +1373,11 @@ class WebUICommandRouter:
                             status=503, message="Gateway update is being verified. Retry shortly.",
                         )
                     return WebUIRequestResult(result=result)
-                if action in {"background.update", "background.delete", "background.style"}:
+                if action in {"background.update", "background.choose", "background.delete", "background.style"}:
                     from nanobot.webui.background import (
                         MAX_BYTES,
+                        choose_background,
+                        delete_background,
                         save_background,
                         save_background_style,
                     )
@@ -1384,8 +1386,17 @@ class WebUICommandRouter:
                         try:
                             with self._http_router.bus.admission.activity():
                                 directory = self._http_router.settings.config.path.parent / "webui"
-                                if action == "background.delete":
-                                    await asyncio.to_thread((directory / "background.png").unlink, missing_ok=True)
+                                if action in {"background.choose", "background.delete"}:
+                                    image_id = payload.get("id")
+                                    if not isinstance(image_id, str) and (image_id is not None or action == "background.choose"):
+                                        return WebUIRequestResult(status=400, message="Invalid background id")
+                                    try:
+                                        if isinstance(image_id, str) and action == "background.choose":
+                                            await asyncio.to_thread(choose_background, directory, image_id)
+                                        else:
+                                            await asyncio.to_thread(delete_background, directory, image_id)
+                                    except ValueError as exc:
+                                        return WebUIRequestResult(status=400, message=str(exc))
                                 elif action == "background.style":
                                     try:
                                         await asyncio.to_thread(save_background_style, directory, payload.get("blur"), payload.get("veil"))

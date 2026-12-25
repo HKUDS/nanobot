@@ -552,6 +552,24 @@ class GatewayHTTPHandler:
             return True
         return path in self._STATIC_MUTATION_PATHS
 
+    async def _read_backgrounds(self, request: WsRequest, got: str) -> Any:
+        if not self.check_api_token(request):
+            return _http_error(401, "Unauthorized")
+        from nanobot.webui.background import list_backgrounds, load_background_preview
+
+        directory = self.settings.config.path.parent / "webui"
+        image_id = got.removeprefix("/api/settings/backgrounds").removeprefix("/")
+        if not image_id:
+            images = await asyncio.to_thread(list_backgrounds, directory)
+            return _http_json_response({"images": images}, extra_headers=_NO_STORE_HEADERS)
+        try:
+            body = await asyncio.to_thread(load_background_preview, directory, image_id)
+        except (FileNotFoundError, ValueError):
+            return _http_error(404, "Background not found")
+        return _http_response(body, content_type="image/webp", extra_headers=[
+            ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
+        ])
+
     async def _dispatch_resolved(
         self,
         connection: Any,
@@ -579,6 +597,8 @@ class GatewayHTTPHandler:
             return _http_response(body, content_type="image/png", extra_headers=[
                 ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
             ])
+        if got == "/api/settings/backgrounds" or got.startswith("/api/settings/backgrounds/"):
+            return await self._read_backgrounds(request, got)
         if got == "/api/remote-instances":
             return await self._read_remote_instances(connection, request)
         if got == "/api/webui/local-document":
