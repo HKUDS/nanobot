@@ -7,12 +7,15 @@
   import NanobotMark from '#lib/components/brand/nanobot-mark.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
-  import { getRoom } from '#lib/state/room.svelte.js'
+  import { getRoom, type Place } from '#lib/state/room.svelte.js'
   import { toastStore } from '#lib/state/toast.svelte.js'
   import { followEnd } from '#lib/utils/follow-end.js'
+  import { lightUp } from '#lib/utils/ink.js'
   import { soft } from '#lib/utils/motion.js'
+  import { findWords, firstWords } from '#lib/utils/quotes.js'
   import { dayName, startOfDay } from '#lib/utils/time.js'
 
+  import QuoteInk from './quote-ink.svelte'
   import TurnView from './turn.svelte'
 
   interface Props {
@@ -41,7 +44,28 @@
    */
   const LONGEST = 60
 
+  /**
+   * Going further back than this for some words takes too long.
+   */
+  const MOST_PAGES = 5
+  const PAGE = 200
+  /**
+   * How much of the page stays above what is not the beginning of
+   * something.
+   */
+  const ABOVE = 0.28
+
   let view = $state<HTMLElement>()
+  let sheet = $state<HTMLElement>()
+
+  /**
+   * Somewhere to go, and what to do to show that this is it.
+   */
+  interface Found {
+    at: Element | Range
+    above: number
+    light: () => void
+  }
 
   const end = followEnd((next) => (atEnd = next))
 
@@ -75,19 +99,134 @@
     return () => watch.disconnect()
   }
 
-  async function goTo(messageId: string) {
-    const turn = await thread.find(messageId)
-    if (room().place === messageId) room().place = undefined
-    if (!turn) {
-      toastStore.push({ title: m.thread_not_found() })
+  function nodeOf(name: 'turn' | 'step', id: string) {
+    return sheet?.querySelector<HTMLElement>(
+      `[data-${name}='${CSS.escape(id)}']`,
+    )
+  }
+
+  function whole(
+    node: HTMLElement | null | undefined,
+    above = 0,
+  ): Found | undefined {
+    const light = () =>
+      node?.animate(FOUND, { duration: 1600, easing: 'ease-out' })
+    return node ? { at: node, above, light } : undefined
+  }
+
+  async function findMessage(id: string) {
+    const turn = await thread.find(id)
+    await tick()
+    return turn && whole(nodeOf('turn', turn.id))
+  }
+
+  async function findStep(id: string) {
+    await tick()
+    return whole(nodeOf('step', id), ABOVE)
+  }
+
+  /**
+   * All turns up to the one with this message, the last first.
+   */
+  function turnsBefore(input: string): HTMLElement[] {
+    const all = sheet?.querySelectorAll<HTMLElement>('[data-turn]') ?? []
+    const turns = [...all].toReversed()
+    const own = turns.findIndex((node) =>
+      node.querySelector(`#${CSS.escape(input)}`),
+    )
+    return turns.slice(Math.max(0, own))
+  }
+
+  function turnsFor({ quote, before = '' }: PlaceOf<'quote'>) {
+    const known = quote.turnId ? nodeOf('turn', quote.turnId) : undefined
+    return known ? [known] : turnsBefore(before)
+  }
+
+  /**
+   * All of the words, or at least how they begin.
+   */
+  function findIn(place: PlaceOf<'quote'>): Range | undefined {
+    const { text, at } = place.quote
+    const turns = turnsFor(place)
+    for (const part of [text, firstWords(text)]) {
+      for (const turn of turns) {
+        const range = findWords(turn, part, at)
+        if (range) return range
+      }
+    }
+    return undefined
+  }
+
+  /**
+   * Goes back page by page until the words are there.
+   */
+  async function seek(
+    place: PlaceOf<'quote'>,
+    pages = MOST_PAGES,
+  ): Promise<Range | undefined> {
+    const range = findIn(place)
+    if (range || pages === 0 || !thread.hasEarlier) return range
+    await thread.earlier(PAGE)
+    await tick()
+    return seek(place, pages - 1)
+  }
+
+  async function findQuote(place: PlaceOf<'quote'>) {
+    const range = await seek(place)
+    if (!range) return whole(nodeOf('turn', place.quote.turnId ?? ''))
+    return (await unfold(range)) ?? words(range)
+  }
+
+  /**
+   * Opens what the words are folded away in. Those of a step are gone as
+   * soon as it closes, so then the step itself is the place.
+   */
+  async function unfold({ startContainer: node }: Range) {
+    const around = (name: string) =>
+      node.parentElement?.closest<HTMLElement>(`[data-${name}]`)?.dataset[
+        name
+      ]
+    const [turn, step] = [around('turn'), around('step')]
+    if (turn && node.parentElement?.closest('[inert]')) {
+      room().turnsOpen.set(turn, true)
+      await tick()
+    }
+    if (!step) return undefined
+    room().stepsOpen.set(step, true)
+    return findStep(step)
+  }
+
+  function words(range: Range): Found {
+    return {
+      at: range,
+      above: ABOVE,
+      light: () => {
+        if (sheet) lightUp(range, sheet)
+      },
+    }
+  }
+
+  type PlaceOf<T extends Place['type']> = Extract<Place, { type: T }>
+
+  function find(place: Place): Promise<Found | undefined> {
+    if (place.type === 'message') return findMessage(place.id)
+    return place.type === 'step' ? findStep(place.id) : findQuote(place)
+  }
+
+  async function goTo(place: Place) {
+    const found = await find(place)
+    if (room().place === place) room().place = undefined
+    if (!found) {
+      toastStore.push({
+        title:
+          place.type === 'quote'
+            ? m.quote_not_found()
+            : m.thread_not_found(),
+      })
       return
     }
     end.letGo()
-    await tick()
-    const node = view?.querySelector<HTMLElement>(
-      `[data-turn='${CSS.escape(turn.id)}']`,
-    )
-    if (node) settle(node, LONGEST)
+    settle(found, LONGEST)
   }
 
   /**
@@ -106,16 +245,18 @@
    * What lies between is measured only once it comes near, so the way is
    * looked at anew in every frame.
    */
-  function settle(node: HTMLElement, frames: number) {
+  function settle(found: Found, frames: number) {
     if (!view) return
     const way =
-      node.getBoundingClientRect().top - view.getBoundingClientRect().top
+      found.at.getBoundingClientRect().top -
+      view.getBoundingClientRect().top -
+      found.above * view.clientHeight
     if (frames > 0 && Math.abs(way) >= 1) {
       view.scrollTop += stepOf(way, view.clientHeight)
-      requestAnimationFrame(() => settle(node, frames - 1))
+      requestAnimationFrame(() => settle(found, frames - 1))
       return
     }
-    node.animate(FOUND, { duration: 1600, easing: 'ease-out' })
+    found.light()
     end.settle()
   }
 
@@ -123,6 +264,43 @@
     const { place } = room()
     if (place) untrack(() => void goTo(place))
   })
+
+  /**
+   * Part of the way down where the reader's eyes are.
+   */
+  const EYES = 0.2
+  const LOOK_EVERY_MS = 120
+
+  function turnRead(): string | undefined {
+    if (!view || !sheet) return undefined
+    const { top, height } = view.getBoundingClientRect()
+    const line = atEnd ? Infinity : top + height * EYES
+    const turns = [...sheet.querySelectorAll<HTMLElement>('[data-turn]')]
+    return turns.findLast(
+      (node) => node.getBoundingClientRect().top <= line,
+    )?.dataset.turn
+  }
+
+  /**
+   * Keeps track of which turn is being read.
+   */
+  const read: Attachment<HTMLElement> = (node) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function look() {
+      timer ??= setTimeout(() => {
+        timer = undefined
+        room().reading = turnRead()
+      }, LOOK_EVERY_MS)
+    }
+    const sizes = new ResizeObserver(look)
+    for (const child of node.children) sizes.observe(child)
+    node.addEventListener('scroll', look, { passive: true })
+    return () => {
+      clearTimeout(timer)
+      sizes.disconnect()
+      node.removeEventListener('scroll', look)
+    }
+  }
 
   async function readEarlier() {
     if (!view) return
@@ -143,8 +321,9 @@
     bind:this={view}
     style:--inset="{inset}px"
     {@attach end.attach}
+    {@attach read}
   >
-    <div class="turns">
+    <div class="turns" bind:this={sheet}>
       {#if thread.hasEarlier}
         {#key thread.turns.length}
           <div class="earlier" {@attach earlier}>
@@ -171,6 +350,7 @@
           </Button>
         </div>
       {/if}
+      {#if sheet}<QuoteInk {sheet} />{/if}
     </div>
   </div>
   <div class="jump" data-shown={!atEnd || undefined} inert={atEnd}>
@@ -199,6 +379,7 @@
     }
 
     .turns {
+      position: relative;
       width: min(100%, 50rem);
       padding: 0 0.75rem calc(var(--inset) + 1.5rem);
       margin-inline: auto;

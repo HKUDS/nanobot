@@ -7,24 +7,25 @@
   import type { ListingLine } from '#lib/types/agent.js'
   import type { Step, ToolStep } from '#lib/types/thread.js'
   import { isString } from '#lib/utils/guard.js'
-  import { languageOf, toolKind } from '#lib/utils/tools.js'
+  import { languageOf, toolKind, withoutAside } from '#lib/utils/tools.js'
 
   import FileEdit from './file-edit.svelte'
 
   interface Props {
     step: Step
+    /**
+     * Only a look at it, while it goes on.
+     */
+    brief?: boolean
   }
 
-  let { step }: Props = $props()
+  let { step, brief = false }: Props = $props()
 
   const room = getRoom()
 
   const LIMIT = 14
-
-  /**
-   * Told to the model, and only to it.
-   */
-  const ASIDE = /\n+\[Consider this result in the context[^\]]*\]\s*$/u
+  const BRIEF = 6
+  const limit = $derived(brief ? BRIEF : LIMIT)
 
   /**
    * Files come numbered already: `12| text`.
@@ -36,7 +37,7 @@
   }
 
   function linesOf(text: string, kind: string): ListingLine[] {
-    const lines = text.replace(ASIDE, '').trimEnd().split('\n')
+    const lines = withoutAside(text).trimEnd().split('\n')
     return kind === 'read'
       ? lines.map(numbered)
       : lines.map((line) => ({ text: line }))
@@ -75,16 +76,18 @@
   {:else if step.type === 'tool'}
     {const kind = $derived(toolKind(step.name))}
     {#if step.edits.length > 0}
-      {#each step.edits as edit (edit.path)}<FileEdit {edit} />{/each}
+      {#each step.edits as edit (edit.path)}
+        <FileEdit {edit} limit={brief ? LIMIT : undefined} />
+      {/each}
     {:else if kind === 'run'}
-      <Listing lines={commandLines(step)} limit={LIMIT} />
+      <Listing lines={commandLines(step)} {limit} />
     {:else}
       {#if kind === 'use' || !step.result}
         <Listing
           title={step.name}
           lines={givenLines(step)}
           language="json"
-          limit={LIMIT}
+          {limit}
         />
       {/if}
       {#if step.result}
@@ -96,7 +99,7 @@
               ? languageOf(step.args.path)
               : ''
           }
-          limit={LIMIT}
+          {limit}
         />
       {/if}
       {#if kind === 'read' && isString(step.args.path)}
@@ -111,7 +114,7 @@
       {/if}
     {/if}
     {#if step.error}
-      <p class="error">{step.error.replace(ASIDE, '')}</p>
+      <p class="error">{withoutAside(step.error)}</p>
     {/if}
   {/if}
 </div>

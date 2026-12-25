@@ -93,6 +93,7 @@ function inputOf(
     apps: event.cli_apps,
     servers: event.mcp_presets,
     topics: event.session_mentions,
+    quote: event.quoted_context,
     from: event.provenance?.session_message,
   })
 }
@@ -214,6 +215,14 @@ export class Turn {
     ),
   )
 
+  /**
+   * The last thing it did, for as long as nothing follows.
+   */
+  readonly latestStep = $derived.by(() => {
+    const last = this.ended ? undefined : this.blocks.at(-1)
+    return last?.type === 'work' ? last.steps.at(-1) : undefined
+  })
+
   readonly currentStep = $derived.by(() => {
     const last = this.blocks.at(-1)
     if (last?.type !== 'work') return undefined
@@ -296,7 +305,7 @@ export class Turn {
     const id = event.input_id ?? `input:${event.turn_seq ?? at}`
     const input = inputOf(event, at, id)
     if (this.blocks.some((block) => block.id === id)) {
-      this.replace<Input>(id, (old) => ({ ...input, quote: old.quote }))
+      this.replace<Input>(id, () => input)
     } else {
       this.add(input)
     }

@@ -191,6 +191,13 @@ export function spread(node: HTMLElement): TransitionConfig {
 }
 
 /**
+ * Keeps what folds away in place until it has folded.
+ */
+export function linger(_node: Element): TransitionConfig {
+  return { duration: isStill() ? 0 : GLIDE_MS }
+}
+
+/**
  * Further than this it does not travel, but comes up in its new place.
  */
 const FAR = 360

@@ -48,24 +48,38 @@ const KINDS: Record<string, ToolKind> = {
   write_file: 'change',
 }
 
+type Say = () => string
+
 /**
- * What each did, and what each is doing.
+ * What each did, what each is doing, and what each could not do.
  */
-const VERBS: Record<ToolKind, [done: () => string, doing: () => string]> = {
-  ask: [m.tool_ask_done, m.tool_ask_doing],
-  change: [m.tool_change_done, m.tool_change_doing],
-  delegate: [m.tool_delegate_done, m.tool_delegate_doing],
-  fetch: [m.tool_fetch_done, m.tool_fetch_doing],
-  find: [m.tool_find_done, m.tool_find_doing],
-  image: [m.tool_image_done, m.tool_image_doing],
-  look: [m.tool_look_done, m.tool_look_doing],
-  message: [m.tool_message_done, m.tool_message_doing],
-  read: [m.tool_read_done, m.tool_read_doing],
-  run: [m.tool_run_done, m.tool_run_doing],
-  schedule: [m.tool_schedule_done, m.tool_schedule_doing],
-  search: [m.tool_search_done, m.tool_search_doing],
-  time: [m.tool_time_done, m.tool_time_doing],
-  use: [m.tool_use_done, m.tool_use_doing],
+const VERBS: Record<ToolKind, [done: Say, doing: Say, failed: Say]> = {
+  ask: [m.tool_ask_done, m.tool_ask_doing, m.tool_ask_failed],
+  change: [m.tool_change_done, m.tool_change_doing, m.tool_change_failed],
+  delegate: [
+    m.tool_delegate_done,
+    m.tool_delegate_doing,
+    m.tool_delegate_failed,
+  ],
+  fetch: [m.tool_fetch_done, m.tool_fetch_doing, m.tool_fetch_failed],
+  find: [m.tool_find_done, m.tool_find_doing, m.tool_find_failed],
+  image: [m.tool_image_done, m.tool_image_doing, m.tool_image_failed],
+  look: [m.tool_look_done, m.tool_look_doing, m.tool_look_failed],
+  message: [
+    m.tool_message_done,
+    m.tool_message_doing,
+    m.tool_message_failed,
+  ],
+  read: [m.tool_read_done, m.tool_read_doing, m.tool_read_failed],
+  run: [m.tool_run_done, m.tool_run_doing, m.tool_run_failed],
+  schedule: [
+    m.tool_schedule_done,
+    m.tool_schedule_doing,
+    m.tool_schedule_failed,
+  ],
+  search: [m.tool_search_done, m.tool_search_doing, m.tool_search_failed],
+  time: [m.tool_time_done, m.tool_time_doing, m.tool_time_failed],
+  use: [m.tool_use_done, m.tool_use_doing, m.tool_use_failed],
 }
 
 const SUBJECTS = [
@@ -112,10 +126,10 @@ export interface Saying {
 
 function sayTool(step: ToolStep): Saying {
   const kind = toolKind(step.name)
-  const [done, doing] = VERBS[kind]
+  const [done, doing, failed] = VERBS[kind]
   const target = targetOf(step)
   return {
-    verb: step.state === 'running' ? doing() : done(),
+    verb: { done, running: doing, failed }[step.state](),
     subject:
       kind === 'change' && target ? fileName(target) : firstLine(target),
   }
@@ -141,6 +155,54 @@ const SAY: {
  */
 export function describe<T extends Step>(step: T): Saying {
   return (SAY[step.type] as (step: T) => Saying)(step)
+}
+
+/**
+ * What it is about can be told while it goes on, and is worth watching.
+ */
+const WATCHED = new Set<ToolKind>([
+  'change',
+  'fetch',
+  'find',
+  'look',
+  'read',
+  'run',
+  'search',
+])
+
+export function isWatched(step: ToolStep): boolean {
+  const kind = toolKind(step.name)
+  return WATCHED.has(kind) && (kind === 'run' || hasOutcome(step))
+}
+
+function hasOutcome({ edits, result, error }: ToolStep): boolean {
+  return edits.length > 0 || Boolean(result ?? error)
+}
+
+/**
+ * Told to the model, and only to it.
+ */
+const ASIDE = /\n+\[Consider this result in the context[^\]]*\]\s*$/u
+
+export function withoutAside(text: string): string {
+  return text.replace(ASIDE, '')
+}
+
+const QUOTED_LENGTH = 800
+
+/**
+ * A step as it is quoted: what it was, and what came of it.
+ */
+export function quoteOf(step: Step): string {
+  if ('text' in step) return step.text.slice(0, QUOTED_LENGTH)
+  const { verb, subject = '' } = describe(step)
+  const outcome = outcomeOf(step).slice(0, QUOTED_LENGTH)
+  return `${verb} ${subject}\n${outcome}`.trim()
+}
+
+function outcomeOf(step: Step): string {
+  if (step.type !== 'tool') return ''
+  return withoutAside(step.error ?? step.result ?? '')
 }
 
 /**

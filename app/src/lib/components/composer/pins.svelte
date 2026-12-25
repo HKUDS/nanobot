@@ -1,22 +1,27 @@
 <script lang="ts">
   import CalendarClock from '@lucide/svelte/icons/calendar-clock'
-  import Quote from '@lucide/svelte/icons/quote'
   import X from '@lucide/svelte/icons/x'
 
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import type { Attacher } from '#lib/state/attacher.svelte.js'
   import type { Draft } from '#lib/state/draft.svelte.js'
+  import type { Quote } from '#lib/types/draft.js'
   import { fold, glide } from '#lib/utils/motion.js'
+  import { MOST_QUOTED } from '#lib/utils/quotes.js'
 
   import FileChip from './file-chip.svelte'
 
   interface Props {
     draft: Draft
     attacher: Attacher
+    /**
+     * Goes to where a quote is from.
+     */
+    onSeek?: (quote: Quote) => void
   }
 
-  let { draft, attacher }: Props = $props()
+  let { draft, attacher, onSeek }: Props = $props()
 
   const offered = $derived(attacher.offered)
   const any = $derived(
@@ -31,10 +36,17 @@
 <div class="ui-reveal" data-open={any || undefined} inert={!any}>
   <div>
     <div class="pins">
-      {#each draft.quotes as quote (quote)}
+      {#each draft.quotes as quote, index (quote)}
         <div class="line" transition:fold>
-          <Quote size={14} aria-hidden="true" />
-          <span class="ui-item-label">{quote}</span>
+          <button
+            type="button"
+            class="quote"
+            aria-label={m.quote_open({ number: index + 1 })}
+            onclick={() => onSeek?.(quote)}
+          >
+            <span class="number">{index + 1}</span>
+            <span class="ui-item-label">{quote.text}</span>
+          </button>
           <Button
             size="sm"
             variant="ghost"
@@ -46,6 +58,11 @@
           </Button>
         </div>
       {/each}
+      {#if draft.overquoted}
+        <p class="over" role="status" transition:fold>
+          {m.quote_too_long({ most: MOST_QUOTED.toLocaleString() })}
+        </p>
+      {/if}
       {#if draft.automation}
         <div class="line" transition:fold>
           <CalendarClock size={14} aria-hidden="true" />
@@ -90,6 +107,7 @@
   @layer components {
     .pins {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: var(--space-1);
       padding: 0.25rem 0.25rem 0.25rem 0.5rem;
       font-size: var(--text-sm);
@@ -100,6 +118,40 @@
       gap: var(--space-2);
       align-items: center;
       color: var(--ink-2);
+    }
+
+    .quote {
+      display: flex;
+      flex: 1;
+      gap: var(--space-2);
+      align-items: center;
+      min-width: 0;
+      text-align: start;
+      cursor: default;
+
+      &:hover {
+        color: var(--ink);
+      }
+    }
+
+    /* The same as beside the words themselves. */
+    .number {
+      flex: none;
+      min-width: 0.875rem;
+      padding-inline: 0.1875rem;
+      border-radius: var(--radius-xs);
+      background: var(--ember);
+      font-size: 0.625rem;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+      line-height: 0.875rem;
+      text-align: center;
+      color: var(--ink-inverse);
+    }
+
+    .over {
+      font-size: var(--text-xs);
+      color: var(--warning);
     }
 
     .files {

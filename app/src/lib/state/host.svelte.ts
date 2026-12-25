@@ -21,6 +21,7 @@ import type {
 } from '#lib/types/settings.js'
 import type { WorkspacesPayload } from '#lib/types/workspaces.js'
 import { messageOf } from '#lib/utils/guard.js'
+import { lasting } from '#lib/utils/lasting.svelte.js'
 
 import type { RunState } from '../../../../packages/client-core/client-run-ledger'
 import type { ClientSubagentTasks } from '../../../../packages/client-core/client-subagent-tasks'
@@ -239,7 +240,9 @@ export class Host {
 
   #openThread(chatId: string): Thread {
     const key = this.topics.byChat.get(chatId)?.key ?? `websocket:${chatId}`
-    const thread = new Thread(this.gateway, chatId, threadPath(key))
+    const thread = lasting(
+      () => new Thread(this.gateway, chatId, threadPath(key)),
+    )
     thread.open()
     return thread
   }

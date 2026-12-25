@@ -18,6 +18,7 @@
   } from '#lib/state/suggestions.svelte.js'
   import { toastStore } from '#lib/state/toast.svelte.js'
   import type { Activity } from '#lib/types/agent.js'
+  import type { Quote } from '#lib/types/draft.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { messageOf } from '#lib/utils/guard.js'
   import { topicLink } from '#lib/utils/links.js'
@@ -57,6 +58,10 @@
      * On top of everything the console holds.
      */
     top?: Snippet
+    /**
+     * Goes to where a quote is from.
+     */
+    onSeek?: (quote: Quote) => void
     onSent?: () => void
   }
 
@@ -68,6 +73,7 @@
     high = false,
     actions: extra,
     top: above,
+    onSeek,
     onSent,
   }: Props = $props()
 
@@ -354,7 +360,7 @@
           onResume={() => post.resume(chatId)}
         />
       {/if}
-      <Pins {draft} {attacher} />
+      <Pins {draft} {attacher} {onSeek} />
     {/snippet}
 
     {#snippet tools()}

@@ -6,20 +6,41 @@
   import { tenths } from '#lib/state/clock.svelte.js'
   import type { Turn } from '#lib/state/turn.svelte.js'
   import { formatDuration } from '#lib/utils/duration.js'
+  import { spread } from '#lib/utils/motion.js'
+  import type { RunMap } from '#lib/utils/run-map.js'
   import { summarise } from '#lib/utils/turn-summary.js'
+
+  import RunMapView from './run-map.svelte'
+
+  interface Pointed {
+    ms: number
+    text: string
+  }
 
   interface Props {
     turn: Turn
     open: boolean
+    map: RunMap
+    /**
+     * What is looked at on the map, said here for as long as it is.
+     */
+    pointed?: Pointed
     onToggle: () => void
   }
 
-  let { turn, open, onToggle }: Props = $props()
+  let { turn, open, map, pointed, onToggle }: Props = $props()
+
+  /**
+   * Fewer say nothing by their shape.
+   */
+  const FEWEST = 2
 
   const live = $derived(!turn.ended)
   const now = $derived(live ? tenths.now : 0)
-  const ms = $derived(live ? Math.max(0, now - turn.startedAt) : turn.ms)
-  const summary = $derived(summarise(turn, now))
+  const whole = $derived(live ? Math.max(0, now - turn.startedAt) : turn.ms)
+  const ms = $derived(pointed?.ms ?? whole)
+  const summary = $derived(pointed?.text ?? summarise(turn, now))
+  const count = $derived(map.steps.length + map.tasks.length)
 </script>
 
 <!--
@@ -34,13 +55,24 @@
   onclick={onToggle}
 >
   <span class="ui-fact" data-live={live || undefined}>
-    {ms > 0 ? formatDuration(ms) : ''}
+    {ms >= 50 ? formatDuration(ms) : ''}
   </span>
   <span class="line">
     {#if live}<Stripes size={12} class="working" />{/if}
-    {#key live ? summary : ''}
-      <span class="summary" data-live={live || undefined}>{summary}</span>
+    {#key live || pointed ? summary : ''}
+      <span class="summary" data-moving={live || pointed ? '' : undefined}>
+        {summary}
+      </span>
     {/key}
+    {#if !open && count >= FEWEST}
+      <span
+        class="shape"
+        style:--wide="{Math.min(14, 3 + count * 0.6)}rem"
+        transition:spread
+      >
+        <RunMapView {map} small />
+      </span>
+    {/if}
     <span class="chevron" aria-hidden="true">
       <ChevronRight size={14} />
     </span>
@@ -83,7 +115,7 @@
       text-overflow: ellipsis;
       white-space: nowrap;
 
-      &[data-live] {
+      &[data-moving] {
         animation: ui-enter 240ms linear;
       }
 
@@ -93,6 +125,18 @@
 
       .bar[data-failed] & {
         color: var(--danger);
+      }
+    }
+
+    .shape {
+      flex: 0 1 var(--wide);
+      width: var(--wide);
+      min-width: 0;
+      margin-inline-start: 0.375rem;
+      opacity: 0.8;
+
+      .bar:hover & {
+        opacity: 1;
       }
     }
 

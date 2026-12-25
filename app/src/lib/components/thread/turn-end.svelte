@@ -34,6 +34,12 @@
       ...total(edits),
     })),
   )
+  /**
+   * The largest change of all. The others are drawn next to it.
+   */
+  const most = $derived(
+    Math.max(1, ...files.map(({ added, deleted }) => added + deleted)),
+  )
   const model = $derived(answer?.sources?.at(-1)?.model ?? turn.model)
   const facts = $derived(
     [
@@ -42,6 +48,14 @@
         m.turn_tokens({ count: tokens(turn.usage.completion_tokens) }),
     ].filter(Boolean),
   )
+
+  /**
+   * A share of the bar. Small changes are drawn larger than they are, or
+   * they could not be seen beside a large one.
+   */
+  function share(count: number, all: number): string {
+    return `${Math.sqrt(all / most) * (count / all) * 100}%`
+  }
 
   /**
    * The gateway adds it up where it can, or the steps are added here.
@@ -84,19 +98,31 @@
       <li>
         <button
           type="button"
-          class="ui-margin"
           onclick={() => room().show({ type: 'files', turnId: turn.id })}
         >
           <span class="ui-fact">
             <FileDiff size={12} aria-hidden="true" />
           </span>
-          <span class="file">
-            <span class="name">{file.name}</span>
+          <span class="name">{file.name}</span>
+          <span class="ui-fact added">
+            {file.added ? `+${file.added}` : ''}
+          </span>
+          <span class="ui-fact deleted">
+            {file.deleted ? `−${file.deleted}` : ''}
+          </span>
+          {const all = $derived(file.added + file.deleted)}
+          <span class="size" aria-hidden="true">
             {#if file.added}
-              <span class="ui-fact added">+{file.added}</span>
+              <span
+                class="added"
+                style:width={share(file.added, all)}
+              ></span>
             {/if}
             {#if file.deleted}
-              <span class="ui-fact deleted">−{file.deleted}</span>
+              <span
+                class="deleted"
+                style:width={share(file.deleted, all)}
+              ></span>
             {/if}
           </span>
         </button>
@@ -161,13 +187,23 @@
     }
 
     .files {
+      display: grid;
+      grid-template-columns:
+        var(--margin) fit-content(24rem) max-content max-content
+        minmax(2rem, 9rem);
       margin: 0;
       padding: 0.25rem 0 0.5rem;
       list-style: none;
 
+      & li,
+      & button {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: subgrid;
+      }
+
       & button {
         align-items: center;
-        width: 100%;
         min-height: 1.625rem;
         border-radius: var(--radius-sm);
         text-align: start;
@@ -177,14 +213,29 @@
       & .ui-fact:first-child {
         display: grid;
         justify-content: end;
+        padding-inline-end: 0.75rem;
+      }
+
+      & .ui-fact:not(:first-child) {
+        padding-inline-start: 0.625rem;
+        text-align: end;
       }
     }
 
-    .file {
+    /* How much came and how much went. Cut like a stripe. */
+    .size {
       display: flex;
-      gap: 0.5rem;
-      align-items: baseline;
-      min-width: 0;
+      height: 0.375rem;
+      margin-inline-start: 0.75rem;
+
+      & > span {
+        min-width: 2px;
+        background: currentcolor;
+
+        &:last-child {
+          clip-path: polygon(0 0, 100% 28%, 100% 72%, 0 100%);
+        }
+      }
     }
 
     .name {

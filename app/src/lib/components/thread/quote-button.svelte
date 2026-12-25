@@ -3,19 +3,26 @@
 
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
+  import type { Quote as Quoted } from '#lib/types/draft.js'
   import { soft } from '#lib/utils/motion.js'
+  import { quoteFrom } from '#lib/utils/quotes.js'
 
   interface Props {
     /**
      * Only words in here can be quoted.
      */
     within?: HTMLElement
-    onQuote: (text: string) => void
+    onQuote: (quote: Quoted) => void
   }
 
   let { within, onQuote }: Props = $props()
 
-  let place = $state.raw<{ text: string; x: number; y: number }>()
+  let place = $state.raw<{
+    range: Range
+    text: string
+    x: number
+    y: number
+  }>()
 
   function inside({ commonAncestorContainer: node }: Range): boolean {
     return within?.contains(node) === true
@@ -28,7 +35,7 @@
     const text = selection.toString().trim()
     if (!text || !inside(range)) return undefined
     const { left, width, top } = range.getBoundingClientRect()
-    return { text, x: left + width / 2, y: top }
+    return { range, text, x: left + width / 2, y: top }
   }
 
   /**
@@ -39,7 +46,7 @@
   }
 
   function quote() {
-    if (place) onQuote(place.text)
+    if (place) onQuote(quoteFrom(place.range, place.text))
     getSelection()?.removeAllRanges()
     place = undefined
   }

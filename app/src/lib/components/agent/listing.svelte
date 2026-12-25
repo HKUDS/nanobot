@@ -228,6 +228,11 @@
       text-align: end;
       white-space: pre;
       user-select: none;
+
+      /* The number of a line is not a part of what is quoted. */
+      &::highlight(quoted) {
+        background-color: transparent;
+      }
     }
 
     .text {

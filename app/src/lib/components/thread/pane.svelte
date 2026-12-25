@@ -19,7 +19,6 @@
   import { topicMenu } from '#lib/utils/topic-menu.js'
 
   import Conversation from './conversation.svelte'
-  import Questions from './questions.svelte'
 
   interface Props {
     chatId: string
@@ -50,7 +49,7 @@
   )
 
   $effect(() => {
-    if (at) room.place = at
+    if (at) room.place = { type: 'message', id: at }
   })
 
   /**
@@ -83,7 +82,6 @@
 {#snippet tools()}
   {#if topic}
     <div class="ui-slot" transition:spread>
-      <Questions {room} />
       <DropdownMenu
         items={topicMenu(topic, host().topics, desk)}
         align="end"

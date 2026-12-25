@@ -27,13 +27,29 @@ export interface AttachedFile {
 }
 
 /**
+ * Words taken from the conversation, and where they were.
+ */
+export interface Quote {
+  text: string
+  turnId?: string
+  /**
+   * A whole step, rather than some of the words.
+   */
+  stepId?: string
+  /**
+   * How many characters of the turn come before it, not counting spaces.
+   */
+  at?: number
+}
+
+/**
  * Something ready to be sent.
  */
 export interface Message {
   id: string
   text: string
   files: readonly AttachedFile[]
-  quotes: readonly string[]
+  quotes: readonly Quote[]
   apps: readonly OutboundCliAppMention[]
   servers: readonly OutboundMcpPresetMention[]
   topics: readonly SessionMention[]

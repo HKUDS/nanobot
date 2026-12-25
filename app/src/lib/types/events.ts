@@ -96,6 +96,7 @@ export type InboundEvent =
       cli_apps?: UICliAppAttachment[]
       mcp_presets?: UIMcpPresetAttachment[]
       session_mentions?: SessionMention[]
+      quoted_context?: string
       provenance?: { session_message?: UISessionMessage }
       input_id?: string
     } & InboundTurnMetadata)

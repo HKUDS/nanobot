@@ -1,6 +1,10 @@
 import { createContext } from 'svelte'
+import { SvelteMap } from 'svelte/reactivity'
+
+import type { Quote } from '#lib/types/draft.js'
 
 import { Crew } from './crew.svelte.js'
+import type { Draft } from './draft.svelte.js'
 import type { Host } from './host.svelte.js'
 import type { Thread } from './thread.svelte.js'
 import type { Turn } from './turn.svelte.js'
@@ -15,6 +19,14 @@ export type Sight =
   | { type: 'task'; taskId: string }
   | { type: 'tasks' }
   | { type: 'automations' }
+
+/**
+ * Somewhere in the conversation.
+ */
+export type Place =
+  | { type: 'message'; id: string }
+  | { type: 'step'; id: string }
+  | { type: 'quote'; quote: Quote; before?: string }
 
 /**
  * One topic on screen, with everything that belongs to looking at it rather
@@ -35,9 +47,24 @@ export class Room {
    */
   aside = $state(false)
   /**
-   * The message to go to, until it is on screen.
+   * Where to go, until it is on screen.
    */
-  place = $state<string>()
+  place = $state.raw<Place>()
+  /**
+   * The turn being read.
+   */
+  reading = $state<string>()
+  /**
+   * Which turns and which steps the user opened or closed. The others see
+   * to themselves.
+   */
+  readonly turnsOpen = new SvelteMap<string, boolean>()
+  readonly stepsOpen = new SvelteMap<string, boolean>()
+  /**
+   * How often something was quoted here. Whoever sees it change can let the
+   * user write about it.
+   */
+  quotings = $state(0)
   readonly crew: Crew
 
   constructor(
@@ -125,6 +152,34 @@ export class Room {
 
   closeAside() {
     this.aside = false
+  }
+
+  /**
+   * Opens a step, and whatever it is folded away in, and goes there.
+   */
+  goToStep(turnId: string, id: string) {
+    this.turnsOpen.set(turnId, true)
+    this.stepsOpen.set(id, true)
+    this.place = { type: 'step', id }
+  }
+
+  /**
+   * Goes to where a quote is from. Of one that was sent only the words are
+   * left, and they are somewhere before the message.
+   */
+  goToQuote(quote: Quote, before?: string) {
+    const { turnId, stepId } = quote
+    if (turnId && stepId) this.goToStep(turnId, stepId)
+    else this.place = { type: 'quote', quote, before }
+  }
+
+  get draft(): Draft {
+    return this.host.post.draft(this.chatId)
+  }
+
+  quote(quote: Quote) {
+    this.draft.quote(quote)
+    this.quotings += 1
   }
 
   readonly openFile = (path: string, line?: number) => {

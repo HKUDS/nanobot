@@ -8,12 +8,14 @@ import type {
 import type { SlashCommandLifecycle } from '#lib/types/events.js'
 import type { Input } from '#lib/types/thread.js'
 import { messageOf } from '#lib/utils/guard.js'
+import { lasting } from '#lib/utils/lasting.svelte.js'
 import {
   appMention,
   namesIn,
   serverMention,
   topicMention,
 } from '#lib/utils/mentions.js'
+import { joinQuotes } from '#lib/utils/quotes.js'
 
 import { Draft } from './draft.svelte.js'
 import type { Host } from './host.svelte.js'
@@ -35,19 +37,12 @@ export function isShell(text: string): boolean {
   return text.startsWith('!')
 }
 
-function quoted(quotes: readonly string[]): string | undefined {
-  if (quotes.length < 2) return quotes[0]
-  return quotes
-    .map((quote, index) => `[${index + 1}] ${quote}`)
-    .join('\n\n')
-}
-
 function written(message: Message, turnId: string): Input {
   return {
     ...blankInput(`user:${turnId}`, Date.now()),
     text: message.text,
     delivery: 'sending',
-    quote: quoted(message.quotes),
+    quote: joinQuotes(message.quotes),
     media: message.files.map(({ kind, name, preview = '' }) => ({
       kind,
       name,
@@ -80,9 +75,8 @@ export class Post {
   draft(name: string): Draft {
     const known = this.#drafts.get(name)
     if (known) return known
-    const draft = new Draft(
-      name,
-      () => !this.host.gateway.isTemporary(name),
+    const draft = lasting(
+      () => new Draft(name, () => !this.host.gateway.isTemporary(name)),
     )
     this.#drafts.set(name, draft)
     return draft
@@ -181,7 +175,7 @@ export class Post {
       cliApps: apps,
       mcpPresets: servers,
       sessionMentions: topics,
-      quote: quoted(message.quotes),
+      quote: joinQuotes(message.quotes),
       createAutomation: message.automation,
     }
   }

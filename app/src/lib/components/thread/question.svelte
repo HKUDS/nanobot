@@ -11,6 +11,7 @@
   import type { Delivery, Input } from '#lib/types/thread.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { fold, soft } from '#lib/utils/motion.js'
+  import { splitQuotes } from '#lib/utils/quotes.js'
   import { clockTime, fullTime } from '#lib/utils/time.js'
 
   import Media from './media.svelte'
@@ -56,6 +57,7 @@
     !room().quiet &&
       !room().running &&
       !input.from &&
+      !input.quote &&
       mentions.length === 0 &&
       input.text.length > 0,
   )
@@ -63,6 +65,8 @@
   const hasWords = $derived(
     [input.text, input.quote, input.from, ...mentions].some(Boolean),
   )
+
+  const quotes = $derived(input.quote ? splitQuotes(input.quote) : [])
 
   const lost = $derived(
     input.delivery === 'failed' && room().host.post.canRetry(input.id),
@@ -156,7 +160,20 @@
             {m.input_from({ name: input.from.session.name })}
           </p>
         {/if}
-        {#if input.quote}<blockquote>{input.quote}</blockquote>{/if}
+        {#each quotes as quote, index (index)}
+          <button
+            type="button"
+            class="quote"
+            data-quoted
+            aria-label={m.quote_open({ number: index + 1 })}
+            onclick={() => room().goToQuote({ text: quote }, input.id)}
+          >
+            {#if quotes.length > 1}
+              <span class="number">{index + 1}</span>
+            {/if}
+            <span class="words">{quote}</span>
+          </button>
+        {/each}
         {#if input.text}
           <svelte:element
             this={heading && !joined ? 'h2' : 'p'}
@@ -299,15 +316,38 @@
       color: var(--danger);
     }
 
-    blockquote {
-      max-height: 4.5em;
+    .quote {
+      display: flex;
+      gap: 0.375rem;
+      align-items: baseline;
       margin-block-end: var(--space-2);
-      padding-inline-start: 0.75rem;
-      overflow: hidden;
-      box-shadow: inset 2px 0 0 var(--faint);
+      padding-inline-start: 0.625rem;
+      box-shadow: inset 2px 0 0 var(--ember);
       font-size: var(--text-sm);
-      white-space: pre-wrap;
+      text-align: start;
       color: var(--ink-2);
+      cursor: default;
+
+      &:hover {
+        color: var(--ink);
+      }
+    }
+
+    .number {
+      flex: none;
+      font-size: var(--text-xs);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--ember-text);
+    }
+
+    .words {
+      display: -webkit-box;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      line-clamp: 3;
     }
 
     .mentions {

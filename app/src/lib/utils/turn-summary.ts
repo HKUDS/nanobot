@@ -12,7 +12,7 @@ function sayWaiting({ until, attempt, attempts }: Waiting, now: number) {
     : m.turn_retry({ time, attempt })
 }
 
-function sayStep(step: Step): string {
+export function sayStep(step: Step): string {
   const { verb, subject } = describe(step)
   return subject ? `${verb} ${subject}` : verb
 }

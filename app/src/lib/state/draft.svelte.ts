@@ -1,9 +1,11 @@
 import type {
   AttachedFile,
   Message,
+  Quote,
   SessionModelOptions,
   Setting,
 } from '#lib/types/draft.js'
+import { joinQuotes, MOST_QUOTED } from '#lib/utils/quotes.js'
 import { recall, remember } from '#lib/utils/storage.js'
 
 const PREFIX = 'nanobot.draft.'
@@ -15,7 +17,7 @@ const SAVE_AFTER_MS = 300
  */
 export class Draft {
   files = $state.raw<readonly AttachedFile[]>([])
-  quotes = $state.raw<readonly string[]>([])
+  quotes = $state.raw<readonly Quote[]>([])
   automation = $state(false)
   options = $state.raw<SessionModelOptions>()
   setting = $state.raw<Setting>({ private: false })
@@ -55,6 +57,13 @@ export class Draft {
       this.quotes.length === 0,
   )
 
+  /**
+   * The gateway would drop the end of them without a word.
+   */
+  readonly overquoted = $derived(
+    (joinQuotes(this.quotes)?.length ?? 0) > MOST_QUOTED,
+  )
+
   clear() {
     this.files = []
     this.quotes = []
@@ -72,12 +81,13 @@ export class Draft {
     this.automation ||= automation
   }
 
-  quote(text: string) {
-    if (!this.quotes.includes(text)) this.quotes = [...this.quotes, text]
+  quote(quote: Quote) {
+    if (this.quotes.some(({ text }) => text === quote.text)) return
+    this.quotes = [...this.quotes, quote]
   }
 
-  unquote(text: string) {
-    this.quotes = this.quotes.filter((quote) => quote !== text)
+  unquote(quote: Quote) {
+    this.quotes = this.quotes.filter((item) => item !== quote)
   }
 
   detach(id: string) {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
+  import { untrack } from 'svelte'
 
   import Composer from '#lib/components/composer/composer.svelte'
   import CrewStrip from '#lib/components/composer/crew-strip.svelte'
@@ -14,6 +15,7 @@
   import { percent } from '#lib/utils/number.js'
   import { sayNow } from '#lib/utils/turn-summary.js'
 
+  import ContentsRail from './contents-rail.svelte'
   import QuoteButton from './quote-button.svelte'
   import RecoveryNotice from './recovery-notice.svelte'
   import Thread from './thread.svelte'
@@ -33,7 +35,13 @@
   const last = $derived(room().thread.last)
   const working = $derived(room().running && !last?.unsent)
   const activity = $derived(working ? activityOf(last) : 'idle')
-  const draft = $derived(room().host.post.draft(room().chatId))
+
+  /**
+   * What is quoted is about to be written about.
+   */
+  $effect(() => {
+    if (room().quotings > 0) untrack(() => composer?.focus())
+  })
 
   function activityOf(turn: Turn | undefined): Activity {
     if (turn?.waiting) return 'waiting'
@@ -73,6 +81,7 @@
   ondrop={handleDrop}
 >
   <Thread bind:this={thread} bind:atEnd inset={dock} />
+  <ContentsRail />
 
   {#if gone}
     <!-- Writing here would quietly keep what follows a private topic. -->
@@ -93,6 +102,7 @@
             ? m.compose_placeholder()
             : m.compose_followup()
         }
+        onSeek={(quote) => room().goToQuote(quote)}
         onSent={() => thread?.toEnd()}
       >
         {#snippet top()}
@@ -126,13 +136,7 @@
         {/snippet}
       </Composer>
     </div>
-    <QuoteButton
-      within={area}
-      onQuote={(text) => {
-        draft.quote(text)
-        composer?.focus()
-      }}
-    />
+    <QuoteButton within={area} onQuote={(quote) => room().quote(quote)} />
     <RecoveryNotice />
   {/if}
 

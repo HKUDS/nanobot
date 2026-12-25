@@ -23,7 +23,8 @@
  *    fields are cut in, and only floating things cast a soft shadow.
  *
  * Greys have zero chroma: tinted greys read as dirt. Ember means the agent
- * is running, and nothing else: not sending, not focus, not brand.
+ * is running or changing something, and marks the words you point it to.
+ * Nothing else: not sending, not focus, not brand.
  */
 :root {
   color-scheme: light dark;
@@ -69,6 +70,9 @@
     oklch(0.65 0.165 44 / 0.17),
     oklch(0.75 0.145 53 / 0.22)
   );
+
+  /* Subagents, where they stand next to the agent itself. */
+  --crew: light-dark(oklch(0.52 0.085 200), oklch(0.78 0.09 195));
 
   /* The part of a bar that is not filled yet. */
   --faint: light-dark(oklch(0 0 0 / 0.17), oklch(1 0 0 / 0.2));

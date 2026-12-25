@@ -1,6 +1,8 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import Quote from '@lucide/svelte/icons/quote'
 
+  import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { tenths } from '#lib/state/clock.svelte.js'
   import { preferences } from '#lib/state/preferences.svelte.js'
@@ -9,26 +11,43 @@
   import type { Step } from '#lib/types/thread.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { formatDuration } from '#lib/utils/duration.js'
-  import { soft } from '#lib/utils/motion.js'
-  import { describe } from '#lib/utils/tools.js'
+  import { linger, soft } from '#lib/utils/motion.js'
+  import { describe, isWatched, quoteOf } from '#lib/utils/tools.js'
 
   import StepDetail from './step-detail.svelte'
 
   interface Props {
     step: Step
     turn: Turn
+    /**
+     * Whether the user opened or closed it.
+     */
+    chosen?: boolean
+    onChoose: (open: boolean) => void
+    onPoint: (over: boolean) => void
   }
 
-  let { step, turn }: Props = $props()
+  let { step, turn, chosen, onChoose, onPoint }: Props = $props()
+
+  /**
+   * What is over sooner than this only flickers by.
+   */
+  const WORTH_MS = 700
 
   const room = getRoom()
 
   /**
-   * A thought is worth reading while it is being had.
+   * The last thing done can be watched until the next one begins.
    */
-  let chosen = $state<boolean>()
+  const watched = $derived(
+    step.type === 'tool' &&
+      turn.latestStep === step &&
+      isWatched(step) &&
+      tenths.now - step.startedAt > WORTH_MS,
+  )
   const byItself = $derived(
-    (step.type === 'thought' && step.state === 'running') ||
+    watched ||
+      (step.type === 'thought' && step.state === 'running') ||
       (step.type === 'tool' &&
         step.edits.length > 0 &&
         preferences.all.edits === 'diff'),
@@ -52,12 +71,20 @@
         m.agent_withheld_failed(),
       )
     } else {
-      chosen = !open
+      onChoose(!open)
     }
   }
 </script>
 
-<li class="step" in:soft data-state={step.state} data-type={step.type}>
+<li
+  class="step"
+  in:soft
+  data-step={step.id}
+  data-state={step.state}
+  data-type={step.type}
+  onpointerenter={() => onPoint(true)}
+  onpointerleave={() => onPoint(false)}
+>
   <button
     type="button"
     class="line ui-margin"
@@ -79,10 +106,31 @@
       </span>
     </span>
   </button>
+  {#if step.type !== 'withheld' && !room().quiet && !running}
+    <div class="quote">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon
+        aria-label={m.quote_step()}
+        onclick={() =>
+          room().quote({
+            text: quoteOf(step),
+            turnId: turn.id,
+            stepId: step.id,
+          })
+        }
+      >
+        <Quote size={12} aria-hidden="true" />
+      </Button>
+    </div>
+  {/if}
   {#if step.type !== 'withheld'}
     <div class="ui-reveal" data-open={open || undefined} inert={!open}>
       <div>
-        {#if open}<StepDetail {step} />{/if}
+        {#if open}
+          <div out:linger><StepDetail {step} brief={!chosen} /></div>
+        {/if}
       </div>
     </div>
   {/if}
@@ -90,11 +138,26 @@
 
 <style>
   @layer components {
+    .step {
+      position: relative;
+    }
+
+    .quote {
+      position: absolute;
+      inset: 0.0625rem 0 auto auto;
+      opacity: 0;
+      transition: opacity var(--time-tint) linear;
+
+      .step:is(:hover, :focus-within) > & {
+        opacity: 1;
+      }
+    }
+
     .line {
       align-items: baseline;
       width: 100%;
       min-height: 1.625rem;
-      padding-block: 0.1875rem;
+      padding: 0.1875rem 2rem 0.1875rem 0;
       border-radius: var(--radius-sm);
       font-size: var(--text-sm);
       text-align: start;
