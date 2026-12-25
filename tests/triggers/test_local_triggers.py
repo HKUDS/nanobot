@@ -14,7 +14,7 @@ from agent.session_helpers import make_agent_loop, stop_loop
 from nanobot.agent.automation_turns import AutomationTurnError
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.queue import MessageBus
-from nanobot.providers.base import GenerationSettings, LLMResponse
+from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
 from nanobot.runtime_context import public_history_message
 from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.recovery import recovery_state_from_metadata
@@ -775,8 +775,19 @@ async def test_local_trigger_stays_silent_only_when_asked(
         assert "NO_NOTIFY" not in public_history_message(session.messages[0])["content"]
 
 
-@pytest.mark.parametrize("from_trigger", [True, False], ids=["trigger", "user"])
-async def test_no_notify_is_hidden_only_in_trigger_turns(tmp_path: Path, from_trigger: bool) -> None:
+@pytest.mark.parametrize(
+    ("from_trigger", "replies", "shown"),
+    [
+        (True, ["NO_NOTIFY", "Hi there"], "Hi there"),
+        (True, ["NO_NOTIFY", "NO_NOTIFY"], "NO_NOTIFY"),
+        (True, [None, "NO_NOTIFY"], "NO_NOTIFY"),
+        (False, ["NO_NOTIFY"], "NO_NOTIFY"),
+    ],
+    ids=["user-reply-after-check", "user-marker-after-check", "user-marker-during-check", "user-turn"],
+)
+async def test_no_notify_is_consumed_only_as_the_direct_trigger_reply(
+    tmp_path: Path, from_trigger: bool, replies: list[str | None], shown: str,
+) -> None:
     key = "telegram:1"
     bus = MessageBus()
     calls = 0
@@ -786,12 +797,15 @@ async def test_no_notify_is_hidden_only_in_trigger_turns(tmp_path: Path, from_tr
         calls += 1
         if calls == 1 and from_trigger:
             await bus.publish_inbound(InboundMessage(
-                channel="telegram", sender_id="user", chat_id="1", content="hello?",
+                channel="telegram", sender_id="user", chat_id="1", content="What is the silence marker?",
             ))
             async with asyncio.timeout(3):
                 while not loop._pending_queues[key].qsize():
                     await asyncio.sleep(0)
-        return LLMResponse(content="NO_NOTIFY" if calls == 1 else "Hi there")
+        reply = replies[calls - 1]
+        return LLMResponse(content=reply, tool_calls=[] if reply else [
+            ToolCallRequest(id="check", name="list_dir", arguments={"path": "."}),
+        ])
 
     provider = MagicMock(aclose=AsyncMock())
     provider.get_default_model.return_value = "test-model"
@@ -826,6 +840,6 @@ async def test_no_notify_is_hidden_only_in_trigger_turns(tmp_path: Path, from_tr
         if outbound.content and outbound.event is None:
             sent.append(outbound.content)
     visible = [row["content"] for row in session.messages
-               if row["role"] == "assistant" and not is_hidden_history_message(row)]
-    assert calls == (2 if from_trigger else 1)
-    assert sent == visible == (["Hi there"] if from_trigger else ["NO_NOTIFY"])
+               if row["role"] == "assistant" and row["content"] and not is_hidden_history_message(row)]
+    assert calls == len(replies)
+    assert sent == visible == [shown]

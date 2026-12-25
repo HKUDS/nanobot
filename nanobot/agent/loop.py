@@ -99,7 +99,6 @@ from nanobot.security.workspace_access import (
     reset_workspace_scope,
 )
 from nanobot.session import turn_continuation, turn_persistence
-from nanobot.session.automation_spec import is_no_notify
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META, internal_continuation_meta
 from nanobot.session.image_attachments import persist_user_image_blocks
 from nanobot.session.keys import is_internal_session
@@ -128,7 +127,11 @@ from nanobot.session.summary import (
     SessionSummary,
     SessionSummaryCheckpoint,
 )
-from nanobot.triggers.local_session_turns import local_trigger, local_trigger_history
+from nanobot.triggers.local_session_turns import (
+    consume_no_notify,
+    local_trigger,
+    local_trigger_history,
+)
 from nanobot.utils.cancellation import shield_and_drain, task_is_cancelling
 from nanobot.utils.document import reference_non_image_attachments
 from nanobot.utils.llm_runtime import LLMRuntime
@@ -1713,13 +1716,9 @@ class AgentLoop:
         ctx.execution_failure = result.terminal_failure
         ctx.failure_error_kind = result.failure_error_kind
         ctx.failure_message = result.error
-        ctx.suppress_response = result.reply_delivered
-        if local_trigger(ctx.msg.metadata):
-            if result.stop_reason == "completed" and is_no_notify(result.final_content):
-                ctx.suppress_response = True
-            for row in ctx.all_messages[ctx.transcript_input.message_count:]:
-                if row.get("role") == "assistant" and is_no_notify(row.get("content")) and not row.get("tool_calls"):
-                    row[HIDDEN_HISTORY_META] = {"kind": "no_notify"}
+        ctx.suppress_response = consume_no_notify(
+            ctx.msg.metadata, result.messages[ctx.transcript_input.message_count:], result.stop_reason,
+        ) or result.reply_delivered
         ctx.usage = result.usage
         ctx.delivery.record_usage(result.round_usages)
 
