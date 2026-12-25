@@ -108,6 +108,20 @@
       "webhookMaxConnections": {
         "label": "Webhook 连接上限"
       }
+    },
+    "checks": {
+      "Network proxy": "网络代理",
+      "Token format": "令牌格式",
+      "Bot identity": "机器人身份",
+      "Token environment variable": "令牌环境变量",
+      "Looks like a BotFather token.": "符合 BotFather 令牌格式。",
+      "Telegram tokens look like 123456:ABC...": "Telegram 令牌格式应类似 123456:ABC...",
+      "Telegram accepted the bot token.": "Telegram 已验证机器人令牌。",
+      "Telegram rejected the token.": "Telegram 拒绝了该令牌。",
+      "Could not reach Telegram now. Try again later.": "暂时无法连接 Telegram，请稍后重试。",
+      "Could not reach Telegram through the network proxy.": "无法通过网络代理连接到 Telegram。",
+      "Could not verify Telegram now. Try again later.": "暂时无法验证 Telegram，请稍后重试。",
+      "Set every environment variable referenced by the bot token.": "请设置机器人令牌引用的全部环境变量。"
     }
   }
 }

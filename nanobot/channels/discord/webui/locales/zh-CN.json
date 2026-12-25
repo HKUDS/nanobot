@@ -52,6 +52,14 @@
           "false": "关闭"
         }
       }
+    },
+    "checks": {
+      "Network proxy": "网络代理",
+      "Bot token": "机器人令牌",
+      "Server invite": "服务器邀请",
+      "Discord accepted the bot token.": "Discord 已验证机器人令牌。",
+      "Could not reach Discord now. Try again later.": "暂时无法连接 Discord，请稍后重试。",
+      "Use this generated OAuth URL to invite the bot.": "用这个生成的 OAuth 链接邀请机器人。"
     }
   }
 }

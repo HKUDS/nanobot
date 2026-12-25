@@ -162,6 +162,40 @@
         "placeholder": "mx.google.com，以逗號分隔",
         "description": "開啟 DKIM 或 SPF 驗證時為必填（例如 mx.google.com）。若郵件服務商未提供 Authentication-Results 標頭，請在「進階」中關閉驗證 DKIM 與驗證 SPF。"
       }
+    },
+    "checks": {
+      "Mailbox consent": "信箱讀寫授權",
+      "Consent is enabled for this mailbox.": "已授予此信箱讀寫權限。",
+      "Grant consent before nanobot reads this mailbox.": "請在 nanobot 讀取此信箱前先授予權限。",
+      "Trusted mail authentication service": "可信郵件認證服務",
+      "Authentication-Results is restricted to configured authserv-id values.": "已依設定的 authserv-id 限制 Authentication-Results。",
+      "Set trustedAuthservIds when SPF or DKIM verification is enabled.": "開啟 SPF 或 DKIM 驗證時，請填寫可信郵件認證服務（trustedAuthservIds）。",
+      "Use exact authserv-id values, not wildcards, URLs, or empty entries.": "請填寫精確的 authserv-id（請勿使用萬用字元、URL 或空項目）。",
+      "The server accepted a TCP connection.": "伺服器已接受 TCP 連線。",
+      "Port must be between 1 and 65535.": "連接埠必須介於 1 到 65535 之間。",
+      "IMAP connected, but the selected mailbox could not be opened.": "IMAP 已連線，但無法開啟指定的信箱資料夾。",
+      "IMAP settings": "IMAP 設定",
+      "IMAP reachability": "IMAP 連線能力",
+      "IMAP account": "IMAP 帳號",
+      "IMAP port": "IMAP 連接埠",
+      "SMTP settings": "SMTP 設定",
+      "SMTP reachability": "SMTP 連線能力",
+      "SMTP account": "SMTP 帳號",
+      "SMTP port": "SMTP 連接埠",
+      "IMAP accepted the account credentials.": "IMAP 已通過帳號憑證驗證。",
+      "SMTP accepted the account credentials.": "SMTP 已通過帳號憑證驗證。",
+      "IMAP rejected the username or password.": "IMAP 拒絕了使用者名稱或密碼。",
+      "SMTP rejected the username or password.": "SMTP 拒絕了使用者名稱或密碼。",
+      "IMAP security settings are not accepted by the server.": "伺服器不接受目前的 IMAP 安全性設定。",
+      "SMTP security settings are not accepted by the server.": "伺服器不接受目前的 SMTP 安全性設定。",
+      "IMAP rejected the connection settings.": "IMAP 拒絕了連線設定。",
+      "SMTP rejected the connection settings.": "SMTP 拒絕了連線設定。",
+      "Could not reach IMAP now. Try again later.": "暫時無法連線到 IMAP，請稍後重試。",
+      "Could not reach SMTP now. Try again later.": "暫時無法連線到 SMTP，請稍後重試。",
+      "Could not verify IMAP now. Try again later.": "暫時無法驗證 IMAP，請稍後重試。",
+      "Could not verify SMTP now. Try again later.": "暫時無法驗證 SMTP，請稍後重試。",
+      "Set every environment variable referenced by the IMAP settings.": "請設定 IMAP 設定中參照的全部環境變數。",
+      "Set every environment variable referenced by the SMTP settings.": "請設定 SMTP 設定中參照的全部環境變數。"
     }
   }
 }

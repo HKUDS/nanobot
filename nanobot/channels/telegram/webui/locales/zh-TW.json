@@ -108,6 +108,20 @@
       "webhookMaxConnections": {
         "label": "Webhook 連線上限"
       }
+    },
+    "checks": {
+      "Network proxy": "網路代理",
+      "Token format": "權杖格式",
+      "Bot identity": "機器人身分",
+      "Token environment variable": "權杖環境變數",
+      "Looks like a BotFather token.": "符合 BotFather 權杖格式。",
+      "Telegram tokens look like 123456:ABC...": "Telegram 權杖格式應類似 123456:ABC...",
+      "Telegram accepted the bot token.": "Telegram 已驗證機器人權杖。",
+      "Telegram rejected the token.": "Telegram 拒絕了此權杖。",
+      "Could not reach Telegram now. Try again later.": "暫時無法連線至 Telegram，請稍後重試。",
+      "Could not reach Telegram through the network proxy.": "無法透過網路代理連線至 Telegram。",
+      "Could not verify Telegram now. Try again later.": "暫時無法驗證 Telegram，請稍後重試。",
+      "Set every environment variable referenced by the bot token.": "請設定機器人權杖參照的全部環境變數。"
     }
   }
 }

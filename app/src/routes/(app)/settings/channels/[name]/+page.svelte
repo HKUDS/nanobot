@@ -11,6 +11,7 @@
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import type { ChannelText } from '#lib/types/channel-pack.js'
+  import { sayCheck } from '#lib/utils/channel-check.js'
   import { formOf, guideOf, textOf } from '#lib/utils/channel-pack.js'
   import { channelState } from '#lib/utils/channel-state.js'
 
@@ -50,7 +51,7 @@
     <div>
       <h2>{label}</h2>
       <p data-failed={channel.runtime_status === 'failed' || undefined}>
-        {channel.runtime_error || channelState(channel)}
+        {sayCheck(text, channel.runtime_error) || channelState(channel)}
       </p>
     </div>
     {#if form.connect && !several && !form.accounts}

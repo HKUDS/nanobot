@@ -70,6 +70,15 @@
           "false": "オフ"
         }
       }
+    },
+    "checks": {
+      "Feishu is connected.": "Feishu が接続されました。",
+      "This Feishu connection has expired. Start again.": "この Feishu 接続は期限切れです。もう一度開始してください。",
+      "Authorization was cancelled or expired.": "認証がキャンセルされたか期限切れになりました。",
+      "Feishu connection cancelled.": "Feishu の接続をキャンセルしました。",
+      "Feishu assistant": "Feishu アシスタント",
+      "A Feishu/Lark App ID is saved.": "Feishu/Lark の App ID を保存済みです。",
+      "App ID is saved, but it does not look like a standard Feishu App ID.": "App ID は保存済みですが、標準的な Feishu の App ID ではないようです。"
     }
   },
   "custom": {

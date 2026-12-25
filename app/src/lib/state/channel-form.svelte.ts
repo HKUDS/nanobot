@@ -20,7 +20,10 @@ function holds(wanted: string, value: string): boolean {
  * What is typed into a channel's settings before it is saved.
  */
 export class ChannelDraft {
-  #typed = $state<Record<string, string>>({})
+  /**
+   * Nothing instead of a text takes away what was saved.
+   */
+  #typed = $state<Record<string, string | null>>({})
   readonly fields: readonly ChannelSetupContractField[]
 
   constructor(
@@ -33,16 +36,28 @@ export class ChannelDraft {
   }
 
   get(field: ChannelSetupContractField): string {
-    return (
-      this.#typed[field.key] ??
-      this.source.config_values?.[field.key] ??
-      field.default_value ??
-      ''
-    )
+    const typed = this.#typed[field.key]
+    return typed === undefined ? this.#start(field) : (typed ?? '')
+  }
+
+  #start({ key, default_value: usual = '' }: ChannelSetupContractField) {
+    return this.source.config_values?.[key] ?? usual
   }
 
   set(field: ChannelSetupContractField, value: string) {
     this.#typed[field.key] = value
+  }
+
+  remove(field: ChannelSetupContractField) {
+    this.#typed[field.key] = null
+  }
+
+  keep(field: ChannelSetupContractField) {
+    delete this.#typed[field.key]
+  }
+
+  isRemoved(field: ChannelSetupContractField): boolean {
+    return this.#typed[field.key] === null
   }
 
   fill(values: Record<string, string>) {
@@ -67,10 +82,20 @@ export class ChannelDraft {
   /**
    * Needed, and neither saved nor typed.
    */
+  isMissing(field: ChannelSetupContractField): boolean {
+    return field.required && !this.isSaved(field) && !this.get(field).trim()
+  }
+
   get missing(): readonly ChannelSetupContractField[] {
-    return this.fields.filter(
-      (field) =>
-        field.required && !this.isSaved(field) && !this.get(field).trim(),
+    return this.fields.filter((field) => this.isMissing(field))
+  }
+
+  /**
+   * Without something it needs, a channel can be saved but not turned on.
+   */
+  get broken(): boolean {
+    return this.fields.some(
+      (field) => field.required && this.isRemoved(field),
     )
   }
 
@@ -78,7 +103,7 @@ export class ChannelDraft {
    * What is to be saved: what was typed, and what is needed and was only
    * suggested so far.
    */
-  get values(): Record<string, string> {
+  get values(): Record<string, string | null> {
     const suggested = this.fields
       .filter((field) => field.required && !this.isSaved(field))
       .map((field) => [field.key, this.get(field)] as const)
@@ -86,7 +111,7 @@ export class ChannelDraft {
     return { ...Object.fromEntries(suggested), ...this.#changes }
   }
 
-  get #changes(): Record<string, string> {
+  get #changes(): Record<string, string | null> {
     return Object.fromEntries(
       Object.entries(this.#typed).filter(
         ([key, value]) =>

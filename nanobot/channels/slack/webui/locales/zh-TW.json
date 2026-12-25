@@ -87,6 +87,17 @@
       "useProxy": {
         "label": "使用代理"
       }
+    },
+    "checks": {
+      "Network proxy": "網路代理",
+      "Bot token": "機器人權杖",
+      "Socket Mode app token": "Socket Mode 應用程式權杖",
+      "Workspace identity": "工作區身分",
+      "Slack accepted the bot token.": "Slack 已驗證機器人權杖。",
+      "Slack rejected the bot token.": "Slack 拒絕了此機器人權杖。",
+      "Could not reach Slack now. Try again later.": "暫時無法連線至 Slack，請稍後重試。",
+      "App-level Socket Mode tokens start with xapp-.": "Socket Mode 應用程式權杖以 xapp- 開頭。",
+      "Bot tokens start with xoxb- after installing the Slack app.": "安裝 Slack 應用程式後，機器人權杖以 xoxb- 開頭。"
     }
   }
 }

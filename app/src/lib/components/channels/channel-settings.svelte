@@ -14,9 +14,9 @@
   } from '#lib/types/channels.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { formOf } from '#lib/utils/channel-pack.js'
-  import { fold } from '#lib/utils/motion.js'
 
   import ChannelField from './channel-field.svelte'
+  import ChannelReport from './channel-report.svelte'
 
   interface Props {
     channel: NanobotFeatureInfo
@@ -79,11 +79,6 @@
 
   let busy = $state<'saving' | 'checking'>()
   let report = $state.raw<ChannelValidationPayload>()
-  const troubles = $derived(
-    report?.checks.filter(({ status }) =>
-      ['fail', 'warn'].includes(status),
-    ) ?? [],
-  )
 
   async function check() {
     busy = 'checking'
@@ -102,7 +97,7 @@
       host().channels.configure({
         ...target,
         values: draft.values,
-        ...(!on && { enable: true }),
+        ...(!on && !draft.broken && { enable: true }),
       }),
     )
     if (saved) draft.clear()
@@ -151,7 +146,7 @@
       {#if busy === 'saving'}
         {m.channel_installing()}
       {:else}
-        {on ? m.channel_save() : m.channel_save_use()}
+        {on || draft.broken ? m.channel_save() : m.channel_save_use()}
       {/if}
     </Button>
     <Button
@@ -161,16 +156,10 @@
     >
       {busy === 'checking' ? m.channel_checking() : m.channel_check()}
     </Button>
-    {#if report}
-      <ul role="status" transition:fold>
-        {#each troubles as { id, label, status, message } (id)}
-          <li data-status={status}>{label}: {message}</li>
-        {:else}
-          <li>{m.channel_check_ok()}</li>
-        {/each}
-      </ul>
-    {/if}
   </footer>
+  {#if report}
+    <ChannelReport {report} {text} {fields} />
+  {/if}
 {/if}
 
 <style>
@@ -195,25 +184,6 @@
       gap: 0.5rem;
       align-items: center;
       padding-block: 1.5rem;
-    }
-
-    ul {
-      flex: 1;
-      list-style: none;
-    }
-
-    li {
-      font-size: var(--text-sm);
-      line-height: var(--line-sm);
-      color: var(--success);
-
-      &[data-status='warn'] {
-        color: var(--warning);
-      }
-
-      &[data-status='fail'] {
-        color: var(--danger);
-      }
     }
   }
 </style>

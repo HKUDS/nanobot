@@ -74,6 +74,12 @@
           "false": "끄기"
         }
       }
+    },
+    "checks": {
+      "API token": "API 토큰",
+      "The Authorization header was rejected. Re-copy the API key from the agent's chat.": "인증이 거부되었습니다. 에이전트 채팅에서 API 키를 다시 복사하세요.",
+      "WhatsApp rejected this token. Regenerate it from the agent's chat info.": "WhatsApp이 이 토큰을 거부했습니다. 에이전트의 채팅 정보에서 다시 생성하세요.",
+      "The token is accepted by the WhatsApp Agent API.": "WhatsApp Agent API가 토큰을 수락했습니다."
     }
   }
 }

@@ -74,6 +74,12 @@
           "false": "關閉"
         }
       }
+    },
+    "checks": {
+      "API token": "API 權杖",
+      "The Authorization header was rejected. Re-copy the API key from the agent's chat.": "授權遭拒，請從代理聊天中重新複製 API 金鑰。",
+      "WhatsApp rejected this token. Regenerate it from the agent's chat info.": "WhatsApp 拒絕了此權杖，請在代理的聊天資訊中重新產生。",
+      "The token is accepted by the WhatsApp Agent API.": "WhatsApp Agent API 已接受此權杖。"
     }
   }
 }

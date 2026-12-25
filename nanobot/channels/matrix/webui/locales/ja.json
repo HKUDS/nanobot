@@ -88,6 +88,16 @@
       "useProxy": {
         "label": "プロキシを使う"
       }
+    },
+    "checks": {
+      "Network proxy": "ネットワークプロキシ",
+      "Login credentials": "ログイン認証情報",
+      "Password login is configured.": "パスワードでのログインが設定済みです。",
+      "Access token login is configured with its device ID.": "アクセストークンとデバイス ID が設定済みです。",
+      "Add a password, or an access token with its device ID.": "パスワード、またはアクセストークンとデバイス ID を入力してください。",
+      "A device ID is required with an access token.": "アクセストークンにはデバイス ID が必要です。",
+      "Matrix account": "Matrix アカウント",
+      "Room access is verified when the channel starts.": "ルームへのアクセスはチャンネルの起動時に確認されます。"
     }
   }
 }

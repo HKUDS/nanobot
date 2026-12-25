@@ -46,6 +46,12 @@
           "false": "关闭"
         }
       }
+    },
+    "checks": {
+      "Public callbacks": "公网回调地址",
+      "Linear OAuth app": "Linear OAuth 应用",
+      "Linear is connected.": "Linear 已连接。",
+      "Linear authorization cancelled.": "已取消 Linear 授权。"
     }
   },
   "custom": {

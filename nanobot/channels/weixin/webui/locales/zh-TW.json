@@ -55,6 +55,12 @@
       "pollTimeout": {
         "label": "輪詢逾時（秒）"
       }
+    },
+    "checks": {
+      "Local login state": "本機登入狀態",
+      "Terminal login": "掃碼登入",
+      "Saved local login state was detected.": "已偵測到本機儲存的登入狀態。",
+      "This channel uses a terminal QR login flow.": "此頻道需要先完成 QR 碼掃碼登入。"
     }
   },
   "custom": {

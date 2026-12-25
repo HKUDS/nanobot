@@ -40,6 +40,10 @@ export interface ChannelText {
     sections?: Record<string, string>
     presets?: Record<string, string>
     fields?: Record<string, FieldText>
+    /**
+     * What a check of this channel says, by its English words.
+     */
+    checks?: Record<string, string>
   }
   custom?: Record<string, string>
   members?: Record<string, string>

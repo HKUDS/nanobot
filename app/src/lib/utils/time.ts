@@ -97,6 +97,16 @@ export function agoShort(at: number, now: number): string {
   return shortDate(at)
 }
 
+/**
+ * How long until then, counted down in seconds near the end.
+ */
+export function leftShort(until: number, now: number): string {
+  const ms = Math.max(0, until - now)
+  return ms < MINUTE
+    ? unit(Math.ceil(ms / 1000), 'second')
+    : unit(Math.ceil(ms / MINUTE), 'minute')
+}
+
 export function timeOf(value: string | null | undefined): number {
   const at = value ? Date.parse(value) : NaN
   return Number.isNaN(at) ? 0 : at

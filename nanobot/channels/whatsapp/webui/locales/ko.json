@@ -19,6 +19,16 @@
       "useProxy": {
         "label": "프록시 사용"
       }
+    },
+    "checks": {
+      "Network proxy": "네트워크 프록시",
+      "Local login state": "로컬 로그인 상태",
+      "Terminal login": "터미널 로그인",
+      "Saved local login state was detected.": "저장된 로컬 로그인 상태가 감지되었습니다.",
+      "This channel uses a terminal QR login flow.": "이 채널은 QR 코드 로그인 절차를 사용합니다.",
+      "Finishing the WhatsApp connection.": "WhatsApp 연결을 마무리하는 중입니다.",
+      "WhatsApp is connected.": "WhatsApp이 연결되었습니다.",
+      "This WhatsApp login has expired. Start again.": "이 WhatsApp 로그인이 만료되었습니다. 다시 시작하세요."
     }
   },
   "custom": {

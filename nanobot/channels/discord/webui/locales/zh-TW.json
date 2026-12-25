@@ -52,6 +52,14 @@
           "false": "關閉"
         }
       }
+    },
+    "checks": {
+      "Network proxy": "網路代理",
+      "Bot token": "機器人權杖",
+      "Server invite": "伺服器邀請",
+      "Discord accepted the bot token.": "Discord 已驗證機器人權杖。",
+      "Could not reach Discord now. Try again later.": "暫時無法連線至 Discord，請稍後重試。",
+      "Use this generated OAuth URL to invite the bot.": "用這個產生的 OAuth 連結邀請機器人。"
     }
   }
 }

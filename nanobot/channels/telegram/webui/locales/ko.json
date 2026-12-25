@@ -108,6 +108,20 @@
       "webhookMaxConnections": {
         "label": "Webhook 연결 상한"
       }
+    },
+    "checks": {
+      "Network proxy": "네트워크 프록시",
+      "Token format": "토큰 형식",
+      "Bot identity": "봇 신원",
+      "Token environment variable": "토큰 환경 변수",
+      "Looks like a BotFather token.": "BotFather 토큰 형식과 일치합니다.",
+      "Telegram tokens look like 123456:ABC...": "Telegram 토큰은 123456:ABC... 형식입니다.",
+      "Telegram accepted the bot token.": "Telegram이 봇 토큰을 수락했습니다.",
+      "Telegram rejected the token.": "Telegram이 토큰을 거부했습니다.",
+      "Could not reach Telegram now. Try again later.": "지금 Telegram에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+      "Could not reach Telegram through the network proxy.": "네트워크 프록시를 통해 Telegram에 연결할 수 없습니다.",
+      "Could not verify Telegram now. Try again later.": "지금 Telegram을 확인할 수 없습니다. 나중에 다시 시도하세요.",
+      "Set every environment variable referenced by the bot token.": "봇 토큰이 참조하는 환경 변수를 모두 설정하세요."
     }
   }
 }

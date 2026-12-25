@@ -15,6 +15,7 @@
   import { getHost } from '#lib/state/host.svelte.js'
   import type { ChannelText } from '#lib/types/channel-pack.js'
   import type { ChannelConnectPayload } from '#lib/types/channels.js'
+  import { sayCheck } from '#lib/utils/channel-check.js'
   import { messageOf } from '#lib/utils/guard.js'
 
   interface Props {
@@ -67,8 +68,11 @@
   }
 
   function settle({ status, message }: ChannelConnectPayload) {
-    if (status === 'succeeded') void finish()
-    else if (status !== 'pending') problem = message ?? m.channel_failed()
+    if (status === 'succeeded') {
+      void finish()
+    } else if (status !== 'pending') {
+      problem = sayCheck(text, message) || m.channel_failed()
+    }
   }
 
   async function finish() {

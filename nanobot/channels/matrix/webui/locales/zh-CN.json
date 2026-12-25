@@ -88,6 +88,16 @@
       "useProxy": {
         "label": "使用代理"
       }
+    },
+    "checks": {
+      "Network proxy": "网络代理",
+      "Login credentials": "登录凭据",
+      "Password login is configured.": "已设置密码登录。",
+      "Access token login is configured with its device ID.": "已设置访问令牌及其设备 ID。",
+      "Add a password, or an access token with its device ID.": "请填写密码，或访问令牌及其设备 ID。",
+      "A device ID is required with an access token.": "使用访问令牌时需要设备 ID。",
+      "Matrix account": "Matrix 账号",
+      "Room access is verified when the channel starts.": "渠道启动时会检查房间权限。"
     }
   }
 }

@@ -74,6 +74,12 @@
           "false": "オフ"
         }
       }
+    },
+    "checks": {
+      "API token": "API トークン",
+      "The Authorization header was rejected. Re-copy the API key from the agent's chat.": "認証が拒否されました。エージェントのチャットから API キーをコピーし直してください。",
+      "WhatsApp rejected this token. Regenerate it from the agent's chat info.": "WhatsApp がこのトークンを拒否しました。エージェントのチャット情報で再生成してください。",
+      "The token is accepted by the WhatsApp Agent API.": "WhatsApp Agent API がトークンを受け入れました。"
     }
   }
 }

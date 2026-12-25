@@ -19,6 +19,16 @@
       "useProxy": {
         "label": "使用代理"
       }
+    },
+    "checks": {
+      "Network proxy": "网络代理",
+      "Local login state": "本地登录状态",
+      "Terminal login": "扫码登录",
+      "Saved local login state was detected.": "已检测到本地保存的登录状态。",
+      "This channel uses a terminal QR login flow.": "此渠道需要先完成二维码扫码登录。",
+      "Finishing the WhatsApp connection.": "正在完成 WhatsApp 连接……",
+      "WhatsApp is connected.": "WhatsApp 已连接。",
+      "This WhatsApp login has expired. Start again.": "此次 WhatsApp 登录已过期，请重新开始。"
     }
   },
   "custom": {
