@@ -67,6 +67,8 @@ for (const width of [390, 1440]) {
       test.setTimeout(120_000);
 
       await page.goto(fixture("settings", "loaded", "&section=appearance"));
+      // The first navigation can finish before Vite loads the fixture and its locale.
+      await page.getByTestId("skeleton-additions").waitFor({ state: "attached" });
       await expect(page.locator("[data-settings-section] .appearance-theme-grid")).toBeVisible();
       const appearanceBounds = await measureByLocale(page, () => boxes(page.locator("[data-settings-section] .appearance-theme-grid")));
       await page.goto(fixture("settings", "startup", "&section=appearance"));
