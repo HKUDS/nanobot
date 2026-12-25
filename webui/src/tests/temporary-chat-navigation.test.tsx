@@ -539,6 +539,33 @@ describe("temporary chat navigation", { timeout: 15_000 }, () => {
     expect(within(screen.getByTestId("thread-message-region")).getByText("Count from one to three")).toBeInTheDocument();
   });
 
+  it("keeps the image failure preset action available after toggling search", async () => {
+    render(<App />);
+    await openNewTopic();
+    act(() => TestSocket.current.open());
+    const chatId = await startTemporaryChat("Describe the image");
+    const socket = TestSocket.current;
+    const turnId = socket.sent.find(frame => frame.type === "message")?.turn_id;
+    act(() => socket.receive({
+      event: "turn_end", chat_id: chatId, turn_id: turnId, outcome: "failed",
+      failure_kind: "model", failure_error_kind: "unsupported_image",
+    }));
+    act(() => socket.receive({
+      event: "recovery_state", chat_id: chatId, recovery_id: "image-attempt",
+      status: "recovered", reason: "input_rejected", failure_error_kind: "unsupported_image",
+    }));
+    const action = await screen.findByRole("button", { name: "View preset" });
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const search = await screen.findByRole("dialog", { name: "Search" });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await waitFor(() => expect(search).not.toBeInTheDocument());
+
+    await waitFor(() => expect(action).toBeVisible());
+    fireEvent.click(action);
+    await waitFor(() => expect(window.location.hash).toContain("focus=image-input%3Adefault"));
+  });
+
   it("preserves streamed output across navigation regardless of turn completion timing", async () => {
     for (const completion of ["before leaving", "while away", "after returning"] as const) {
       render(<App />);
@@ -549,12 +576,13 @@ describe("temporary chat navigation", { timeout: 15_000 }, () => {
       const turnId = socket.sent.find((frame) => frame.type === "message")?.turn_id;
       const emit = (event: InboundEvent) => act(() => socket.receive(event));
       const finish = () => {
-        emit({ event: "delta", chat_id: chatId, turn_id: turnId, text: " two three" });
+        emit({ event: "delta", chat_id: chatId, turn_id: turnId, text: "wo three" });
         emit({ event: "stream_end", chat_id: chatId, turn_id: turnId });
         emit({ event: "turn_end", chat_id: chatId, turn_id: turnId });
       };
-      emit({ event: "delta", chat_id: chatId, turn_id: turnId, text: "one" });
-      await screen.findByText("one");
+      // Split a word so separate assistant rows cannot look equivalent to one resumed stream.
+      emit({ event: "delta", chat_id: chatId, turn_id: turnId, text: "one t" });
+      await screen.findByText("one t");
       if (completion === "before leaving") finish();
 
       await selectTopic("Regular topic");

@@ -1,5 +1,22 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as PanelKeyEvent } from "react";
+import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
+import { isInlineComposer } from "@/application/pane/view";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+
+export function usePanelEscape(active: boolean, close: () => void) {
+  const onKeyDown = useCallback((event: KeyboardEvent | PanelKeyEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented || ("isComposing" in event && event.isComposing)) return;
+    if (hasAnyOverlayMounted()) return;
+    event.preventDefault();
+    close();
+  }, [close]);
+  useEffect(() => {
+    if (!active) return;
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active, onKeyDown]);
+  return onKeyDown;
+}
 
 interface ThreadPaneLayout {
   composerPortalTarget?: HTMLElement | null;
@@ -22,7 +39,7 @@ export function useThreadPaneLayout({
     }
     setLocalComposerHost(host);
   }, [composerMount]);
-  const inlineComposer = composerPortalTarget === undefined || (!multiplePanes && sidebarOpen && composerActive);
+  const inlineComposer = isInlineComposer(composerPortalTarget !== undefined, multiplePanes, composerActive, sidebarOpen);
   const composerDestination = inlineComposer ? localComposerHost : composerPortalTarget;
   useLayoutEffect(() => {
     const previousFocus = detachedFocus.current;
@@ -66,38 +83,25 @@ export function useThreadPaneLayout({
 }
 
 let cachedRootRemPx: number | null = null;
-let rootRemUsers = 0;
-let stopObservingRootRem: (() => void) | null = null;
+let rootObserver: MutationObserver | undefined;
 const rootRemListeners = new Set<() => void>();
 
-function readRootRemPx(): number {
-  if (cachedRootRemPx === null) {
-    cachedRootRemPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  }
-  return cachedRootRemPx;
-}
-
 function subscribeRootRemPx(onChange: () => void): () => void {
-  if (rootRemUsers++ === 0 && typeof MutationObserver !== "undefined") {
-    const observer = new MutationObserver(() => {
+  if (!rootObserver && typeof MutationObserver !== "undefined") {
+    rootObserver = new MutationObserver(() => {
       cachedRootRemPx = null;
       for (const listener of rootRemListeners) listener();
     });
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["style", "class", "data-reading-text-size"],
+    rootObserver.observe(document.documentElement, {
+      attributes: true, attributeFilter: ["style", "class", "data-reading-text-size"],
     });
-    stopObservingRootRem = () => {
-      observer.disconnect();
-      cachedRootRemPx = null;
-    };
   }
   rootRemListeners.add(onChange);
   return () => {
     rootRemListeners.delete(onChange);
-    if (--rootRemUsers === 0) {
-      stopObservingRootRem?.();
-      stopObservingRootRem = null;
+    if (!rootRemListeners.size) {
+      rootObserver?.disconnect();
+      rootObserver = undefined;
       cachedRootRemPx = null;
     }
   };
@@ -115,12 +119,10 @@ export function usePromptNavigatorTrigger(conversationElement: HTMLElement | nul
     const measure = (width: number) => {
       if (width <= 0) return;
       lastWidth = width;
-      const next = width <= 59 * readRootRemPx();
-      setNarrowPromptRail((previous) => (previous === next ? previous : next));
+      cachedRootRemPx ??= Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setNarrowPromptRail(width <= 59 * cachedRootRemPx);
     };
-    const unsubscribeRem = subscribeRootRemPx(() => {
-      if (lastWidth > 0) measure(lastWidth);
-    });
+    const unsubscribeRem = subscribeRootRemPx(() => measure(lastWidth));
     if (typeof ResizeObserver === "undefined") {
       measure(conversationElement.getBoundingClientRect().width);
       return unsubscribeRem;

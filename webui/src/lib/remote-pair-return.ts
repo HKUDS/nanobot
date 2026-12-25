@@ -24,11 +24,7 @@ export function initializePairReturn(): void {
   const returned = parsePairReturn(window.location.hash);
   if (!returned) return;
   window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/remote`);
-  if (window.top === window && window.location.protocol === "http:"
-    && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname)) {
-    pending = returned;
-    listeners.forEach((listener) => listener());
-  }
+  if (isPairController()) setPairReturn(returned);
 }
 
 export function readPairReturn(): PairReturn | null { return pending; }
@@ -36,13 +32,17 @@ export function subscribePairReturn(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
-export function clearPairReturn(): void {
-  pending = null;
+function setPairReturn(value: PairReturn | null) {
+  pending = value;
   listeners.forEach((listener) => listener());
+}
+export function clearPairReturn(): void { setPairReturn(null); }
+
+function isPairController() {
+  return window.top === window && window.location.protocol === "http:"
+    && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
 }
 
 export function pairingReturnOrigin(): string {
-  return window.top === window && window.location.protocol === "http:"
-    && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname)
-    ? window.location.origin : "";
+  return isPairController() ? window.location.origin : "";
 }

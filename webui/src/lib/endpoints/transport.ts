@@ -1,3 +1,4 @@
+import type { GatewayRequests } from "../../../../packages/client-core/gateway-requests";
 import { fetchWithTimeout, RequestTimeoutError } from "../http";
 
 export const API_MUTATION_TIMEOUT_MS = 20_000;
@@ -16,12 +17,20 @@ export function isRequestTimeout(cause: unknown): boolean {
     || (cause instanceof ApiError && (cause.status === 408 || cause.status === 504));
 }
 
-export interface WebUIMutationTransport {
-  requestMutation<T>(
-    action: string,
-    payload?: Record<string, unknown>,
-    timeoutMs?: number,
-  ): Promise<T>;
+export type WebUIMutationTransport = Pick<GatewayRequests, "requestMutation">;
+
+export function sessionPath(key: string, taskId?: string) {
+  const path = `/api/sessions/${encodeURIComponent(key)}`;
+  return taskId === undefined ? path : `${path}/subagents/${encodeURIComponent(taskId)}`;
+}
+
+export function fetchUncached(url: string, token: string, signal?: AbortSignal, etag?: string) {
+  return fetchWithTimeout(url, {
+    headers: { Authorization: `Bearer ${token}`, ...(etag ? { "If-None-Match": etag } : {}) },
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
 }
 
 export async function request<T>(
@@ -74,6 +83,30 @@ export async function request<T>(
 
 export function readEndpoint<T>(path: string) {
   return (token: string, base = "") => request<T>(`${base}${path}`, token);
+}
+
+export function resourceEndpoint<Result, Args extends unknown[]>(url: (...args: Args) => string) {
+  return async (token: string, ...args: Args) => request<Result>(url(...args), token);
+}
+
+// Only send explicitly selected settings. False, zero and null are meaningful updates.
+export function optionalFields<T extends object>(source: T, ...keys: (keyof T & string)[]) {
+  const payload: Record<string, unknown> = {};
+  for (const key of keys) {
+    const value = source[key];
+    if (value !== undefined) payload[key.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`)] = value;
+  }
+  return payload;
+}
+
+// Keep the async boundary of the public endpoints, including payload construction errors.
+export function mutationEndpoint<Result, Args extends unknown[] = []>(
+  action: string,
+  payload: (...args: Args) => Record<string, unknown> = () => ({}),
+  timeoutMs?: number,
+) {
+  return async (transport: WebUIMutationTransport, ...args: Args) =>
+    mutation<Result>(transport, action, payload(...args), timeoutMs);
 }
 
 export async function mutation<T>(

@@ -1,21 +1,20 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { CodeLine } from "@/lib/code-tokens";
 import { CodeTokens } from "./CodeTokens";
+import { CodeGutter, hasCodeSelection } from "./CodeRow";
+
 const CHUNK_LINES = 40;
 
-const CodeChunk = memo(function CodeChunk({ lines, text, start, highlighted, lineNumberWidth }: {
+const CodeChunk = memo(function CodeChunk({ lines, text, start, highlighted, total }: {
   lines: CodeLine[];
   text: string;
   start: number;
   highlighted: boolean;
-  lineNumberWidth: string;
+  total: number;
 }) {
   return (
     <span data-code-chunk={start / CHUNK_LINES} className="flex min-w-max">
-      <span aria-hidden className="shrink-0 select-none pr-[1.15rem] text-right text-muted-foreground"
-        style={{ minWidth: lineNumberWidth }}>
-        {lines.map((_, index) => start + index + 1).join("\n")}
-      </span>
+      <CodeGutter total={total} start={start} count={lines.length} />
       <span data-highlighted={highlighted}>
         {highlighted ? <CodeTokens lines={lines} /> : text}
       </span>
@@ -41,9 +40,7 @@ export function ViewportCodeRows({ lines }: { lines: CodeLine[] }) {
     const intersecting = new Set<number>();
     const update = () => {
       // Replacing token spans can collapse a live selection even when the text is identical.
-      const selection = document.getSelection();
-      if (selection && !selection.isCollapsed && selection.rangeCount
-        && selection.getRangeAt(0).intersectsNode(root)) return;
+      if (hasCodeSelection(root)) return;
       setVisible((previous) => previous.size === intersecting.size
         && [...previous].every(index => intersecting.has(index)) ? previous : new Set(intersecting));
     };
@@ -66,7 +63,7 @@ export function ViewportCodeRows({ lines }: { lines: CodeLine[] }) {
   return (
     <span ref={rootRef} className="block min-w-max" data-testid="viewport-code-rows">
       {chunks.map((chunk, index) => <CodeChunk key={chunk.start} {...chunk} highlighted={visible.has(index)}
-        lineNumberWidth={`calc(${String(lines.length).length}ch + 1.15rem)`} />)}
+        total={lines.length} />)}
     </span>
   );
 }

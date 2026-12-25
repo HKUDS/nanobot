@@ -1,137 +1,102 @@
 import { useCallback, useState } from "react";
-import type { useToast } from "@/components/ui/toast";
-import type { useSessions } from "@/hooks/useSessions";
-import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
+import { useTranslation } from "react-i18next";
+import type { FirstMessageOptions } from "@/application/composer/delivery";
+import type { SendAttachment, SendOptions } from "@/application/composer/message";
+import type { SubagentHandoffMessage } from "@/components/thread/SubagentTasks";
+import { transitionSession } from "@/components/thread/session-transition";
+import { useToast } from "@/components/ui/toast";
 import { displayTitle } from "@/lib/format";
-import type { ChatSummary, SidebarStatePayload, WorkspaceScopePayload } from "@/lib/types";
-import { normalizeWorkspaceScope } from "@/lib/workspace";
-import type { TFunction } from "i18next";
-import type { Navigate } from "./useShellNavigation";
+import { useClient } from "@/providers/ClientProvider";
+import type { SessionOverlay } from "./useSessionOverlay";
+import type { ShellCatalog } from "./useShellCatalog";
+import { chatRoute, type ShellNavigation } from "./useShellNavigation";
+import type { TemporaryChats } from "./useTemporaryChats";
 
-interface ChatCreationOptions {
-  t: TFunction;
-  showToast: NonNullable<ReturnType<typeof useToast>>;
-  sessions: readonly ChatSummary[];
-  createChat: ReturnType<typeof useSessions>["createChat"];
-  forkChat: ReturnType<typeof useSessions>["forkChat"];
-  sidebarState: SidebarStatePayload;
-  creationNavigation: React.MutableRefObject<number>;
-  setWorkspaceError: (message: string | null) => void;
-  setWorkspaceOverrides: React.Dispatch<React.SetStateAction<Record<string, WorkspaceScopePayload>>>;
-  pendingCreatedSessionKeyRef: React.MutableRefObject<string | null>;
-  navigate: Navigate;
-  activeWorkspaceScope: WorkspaceScopePayload | null;
-}
+type CreateChat = NonNullable<FirstMessageOptions["onCreateChat"]>;
 
-export function useChatCreation({
-  t, showToast, sessions, createChat, forkChat, sidebarState, creationNavigation,
-  setWorkspaceError, setWorkspaceOverrides, pendingCreatedSessionKeyRef, navigate,
-  activeWorkspaceScope,
-}: ChatCreationOptions) {
+export function useChatCreation(catalog: ShellCatalog, nav: ShellNavigation, temporary: TemporaryChats, overlay: SessionOverlay) {
+  const { client } = useClient();
+  const { t } = useTranslation();
+  const showToast = useToast()!;
+  const { sessions, createChat, forkChat, refresh } = catalog.source;
+  const { title_overrides } = catalog.sidebar.state;
+  const { navigate, commit, beginCreation, expectSession, setWorkspaceError, setTemporaryEnabled, setSearchOpen } = nav;
+  const { activeWorkspaceScope, rememberCreatedScope } = overlay;
+  const { create, save } = temporary;
   const [forkingChatId, setForkingChatId] = useState<string | null>(null);
-  const [pendingAutomationMessage, setPendingAutomationMessage] = useState<{
-    id: string;
-    chatId: string;
-    content: string;
-    images?: SendAttachment[];
-    options?: SendOptions;
-  } | null>(null);
-
-  const onCreateChat = useCallback(async (
-    workspaceScope?: WorkspaceScopePayload | null,
-    initialMessage?: string,
-    modelPreset?: string | null,
-    onAssigned?: (chatId: string) => void,
-  ) => {
-    const visit = ++creationNavigation.current;
-    try {
-      const scope = workspaceScope ?? activeWorkspaceScope;
-      const chatId = await createChat(scope, modelPreset, initialMessage);
-      if (visit !== creationNavigation.current) return null;
-      onAssigned?.(chatId);
-      const key = `websocket:${chatId}`;
-      pendingCreatedSessionKeyRef.current = key;
-      navigate({
-        view: "chat",
-        activeKey: key,
-        settingsSection: "overview",
-      }, { animate: false, preserveTransition: Boolean(onAssigned) });
-      if (scope) {
-        setWorkspaceOverrides((current) => ({
-          ...current,
-          [chatId]: normalizeWorkspaceScope(scope),
-        }));
-      }
-      return chatId;
-    } catch (e) {
-      if (visit !== creationNavigation.current) return null;
-      if (e instanceof Error && e.message.startsWith("workspace_scope_rejected:")) {
-        setWorkspaceError(t("errors.workspaceScopeRejected.body"));
-        return null;
-      }
-      throw e;
-    }
-  }, [activeWorkspaceScope, createChat, navigate, t]);
-
-  const onStartAutomationChat = useCallback(async (
-    content: string,
-    images?: SendAttachment[],
-    options?: SendOptions,
-    modelPreset?: string | null,
-  ) => {
-    const chatId = await onCreateChat(
-      options?.workspaceScope ?? activeWorkspaceScope,
-      content,
-      modelPreset,
-    );
-    if (!chatId) return false;
-    setPendingAutomationMessage({
-      id: crypto.randomUUID(),
-      chatId,
-      content,
-      images,
-      options,
-    });
-    return true;
-  }, [activeWorkspaceScope, onCreateChat]);
-
-  const onPendingAutomationMessageConsumed = useCallback((id: string) => {
-    setPendingAutomationMessage((current) => current?.id === id ? null : current);
+  const [pendingFirstMessage, setPending] = useState<FirstMessageOptions["pendingFirstMessage"]>(null);
+  const onPendingFirstMessageConsumed = useCallback((id: string) => {
+    setPending(current => current?.id === id ? null : current);
   }, []);
 
-  const onForkChat = useCallback(async (
-    sourceChatId: string,
-    beforeUserIndex: number,
-  ) => {
-    if (forkingChatId) return null;
-    const sourceSession = sessions.find((session) => session.chatId === sourceChatId);
-    if (!sourceSession || sourceSession.kind === "channel") return null;
-    const visit = ++creationNavigation.current;
+  const start = useCallback(async (ephemeral: boolean, ...args: Parameters<CreateChat>) => {
+    const [workspace, message, preset, assigned] = args;
+    const stillVisiting = beginCreation();
+    const scope = workspace ?? activeWorkspaceScope;
+    try {
+      const temp = ephemeral ? await create(workspace, message, preset) : null;
+      const id = temp?.chatId ?? await createChat(scope, preset, message);
+      if (!stillVisiting()) {
+        if (temp) client.discardTemporaryChat(id);
+        return null;
+      }
+      assigned?.(id);
+      const key = `websocket:${id}`;
+      if (temp) {
+        save(temp);
+        setTemporaryEnabled(false);
+        setWorkspaceError(null);
+        setSearchOpen(false);
+      } else expectSession(key);
+      navigate(chatRoute(key), { animate: false, preserveTransition: Boolean(assigned) });
+      if (!temp && scope) rememberCreatedScope(id, scope);
+      return id;
+    } catch (error) {
+      if (!ephemeral && !stillVisiting()) return null;
+      if (ephemeral || !(error instanceof Error && error.message.startsWith("workspace_scope_rejected:"))) throw error;
+      setWorkspaceError(t("errors.workspaceScopeRejected.body"));
+      return null;
+    }
+  }, [activeWorkspaceScope, beginCreation, client, create, createChat, expectSession, navigate,
+    rememberCreatedScope, save, setSearchOpen, setTemporaryEnabled, setWorkspaceError, t]);
+  const onCreateChat = useCallback<CreateChat>((...args) => start(nav.temporaryEnabled, ...args), [nav.temporaryEnabled, start]);
+  const onStartAutomationChat = useCallback(async (content: string, images?: SendAttachment[], options?: SendOptions, preset?: string | null) => {
+    const chatId = await start(false, options?.workspaceScope, content, preset);
+    if (!chatId) return false;
+    setPending({ id: crypto.randomUUID(), chatId, content, images, options });
+    return true;
+  }, [start]);
+  const onOpenSubagentChat = useCallback(async (key: string, message?: SubagentHandoffMessage, beforeNavigate?: () => void) => {
+    expectSession(key);
+    const chatId = key.startsWith("websocket:") ? key.slice("websocket:".length) : null;
+    await refresh().catch(() => { /* Deep-link hydration can proceed without a fresh catalog. */ });
+    transitionSession(() => {
+      beforeNavigate?.();
+      if (chatId && message) {
+        const id = `subagent-handoff:${chatId}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+        setPending({ ...message, id, chatId });
+      }
+      commit(chatRoute(key), { viewed: true, focusComposer: true });
+    }, true, "promote-subagent");
+  }, [commit, expectSession, refresh]);
+  const onForkChat = useCallback(async (sourceChatId: string, beforeUserIndex: number) => {
+    const source = sessions.find(row => row.chatId === sourceChatId);
+    if (forkingChatId || !source || source.kind === "channel") return null;
+    const stillVisiting = beginCreation();
     setForkingChatId(sourceChatId);
     try {
-      const sourceTitle = displayTitle(sourceSession, sidebarState.title_overrides, t("chat.newChat"));
-      const chatId = await forkChat(
-        sourceChatId,
-        beforeUserIndex,
-        t("chat.forkTitle", { title: sourceTitle }),
-      );
-      if (visit !== creationNavigation.current) return chatId;
-      navigate({
-        view: "chat",
-        activeKey: `websocket:${chatId}`,
-        settingsSection: "overview",
-      });
-      return chatId;
-    } catch (e) {
-      showToast({ message: t("message.forkFromHere"), detail: e instanceof Error ? e.message : String(e), tone: "error" });
+      const title = displayTitle(source, title_overrides, t("chat.newChat"));
+      const id = await forkChat(sourceChatId, beforeUserIndex, t("chat.forkTitle", { title }));
+      if (stillVisiting()) navigate(chatRoute(`websocket:${id}`));
+      return id;
+    } catch (error) {
+      showToast({ message: t("message.forkFromHere"), detail: error instanceof Error ? error.message : String(error), tone: "error" });
       return null;
     } finally {
       setForkingChatId(null);
     }
-  }, [forkChat, forkingChatId, navigate, sessions, showToast, sidebarState.title_overrides, t]);
+  }, [beginCreation, forkChat, forkingChatId, navigate, sessions, showToast, t, title_overrides]);
 
-  return {
-    forkingChatId, pendingAutomationMessage, setPendingAutomationMessage, onCreateChat,
-    onStartAutomationChat, onPendingAutomationMessageConsumed, onForkChat,
-  };
+  return { forkingChatId, onStartAutomationChat, onForkChat, onOpenSubagentChat,
+    firstMessage: { onCreateChat, pendingFirstMessage, onPendingFirstMessageConsumed } };
 }

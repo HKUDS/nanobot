@@ -1,111 +1,62 @@
-import { useEffect, type Dispatch, type SetStateAction } from "react";
-
+import { useEffect } from "react";
 import type { ApplySettingsPayload } from "@/components/settings/contracts";
-import { providerFormFromRow } from "@/components/settings/models/providerForm";
-import { emitProviderToast } from "@/components/settings/models/providerToast";
-import type { ModelSettingsState } from "@/components/settings/models/useModelSettingsState";
 import { useToast } from "@/components/ui/toast";
 import { cancelProviderOAuth, completeProviderOAuth } from "@/lib/api";
 import type { NanobotClient } from "@/lib/nanobot-client";
-import type {
-  ProviderOAuthCompletionResult,
-  ProviderOAuthPending,
-  SettingsPayload,
-} from "@/lib/types";
+import type { SettingsPayload } from "@/lib/types";
+import { emitProviderToast } from "./providerToast";
+import type { ModelSettingsState } from "./useModelSettingsState";
 
-function isProviderOAuthPending(
-  payload: ProviderOAuthCompletionResult,
-): payload is ProviderOAuthPending {
-  return (payload as ProviderOAuthPending).status === "pending";
-}
-
-interface ProviderOAuthPollingOptions {
+export function useProviderOAuthPolling(options: {
   state: ModelSettingsState;
   client: NanobotClient;
   applyPayload: ApplySettingsPayload;
-  setError: Dispatch<SetStateAction<string | null>>;
+  setError: (error: string | null) => void;
   closeProviderOAuthFlow: (cancelPending?: boolean) => void;
-}
-
-export function useProviderOAuthPolling({
-  state,
-  client,
-  applyPayload,
-  setError,
-  closeProviderOAuthFlow,
-}: ProviderOAuthPollingOptions) {
-  const {
-    providerOAuthFlow,
-    providerOAuthFlowRef,
-  } = state;
+}) {
+  const { client, applyPayload, setError, closeProviderOAuthFlow } = options;
+  const { providerOAuthFlow: flow, providerOAuthFlowRef: active } = options.state;
   const showToast = useToast();
 
   useEffect(() => {
-    if (!providerOAuthFlow) return;
+    if (!flow) return;
+    const { provider, flow_id } = flow;
     let cancelled = false;
-    let timer: number | null = null;
+    const current = () => !cancelled && active.current?.flow_id === flow_id;
     const poll = async () => {
       try {
-        const payload = await completeProviderOAuth(
-          client,
-          providerOAuthFlow.provider,
-          providerOAuthFlow.flow_id,
-        );
-        if (
-          cancelled
-          || providerOAuthFlowRef.current?.flow_id !== providerOAuthFlow.flow_id
-        ) return;
-        if (isProviderOAuthPending(payload)) {
-          timer = window.setTimeout(() => void poll(), 1000);
+        const result = await completeProviderOAuth(client, provider, flow_id);
+        if (!current()) return;
+        if ("status" in result) {
+          timer = window.setTimeout(poll, 1000);
           return;
         }
-        applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+        applyPayload(result);
         setError(null);
         closeProviderOAuthFlow(false);
       } catch (err) {
-        if (
-          cancelled
-          || providerOAuthFlowRef.current?.flow_id !== providerOAuthFlow.flow_id
-        ) return;
+        if (!current()) return;
         const message = (err as Error).message;
-        if (!emitProviderToast({
-          tone: "error",
-          message,
-          dedupeKey: `settings:provider:oauth:${providerOAuthFlow.provider}`,
-        }, showToast)) {
-          setError(message);
-        }
+        const dedupeKey = `settings:provider:oauth:${provider}`;
+        if (!emitProviderToast({ tone: "error", message, dedupeKey }, showToast)) setError(message);
         closeProviderOAuthFlow();
       }
     };
-    timer = window.setTimeout(() => void poll(), 1000);
+    let timer = window.setTimeout(poll, 1000);
     return () => {
       cancelled = true;
-      if (timer !== null) window.clearTimeout(timer);
-      if (providerOAuthFlow.completion_input === "device_code"
-        && providerOAuthFlowRef.current?.flow_id === providerOAuthFlow.flow_id) {
-        providerOAuthFlowRef.current = null;
-        void cancelProviderOAuth(client, providerOAuthFlow.provider, providerOAuthFlow.flow_id)
-          .catch(() => {});
+      window.clearTimeout(timer);
+      if (flow.completion_input === "device_code" && active.current?.flow_id === flow_id) {
+        active.current = null;
+        void cancelProviderOAuth(client, provider, flow_id).catch(() => {});
       }
     };
-  }, [applyPayload, client, closeProviderOAuthFlow, providerOAuthFlow, setError, showToast]);
+  }, [active, applyPayload, client, closeProviderOAuthFlow, flow, setError, showToast]);
 }
 
-export function useProviderFormsSync(
-  state: ModelSettingsState,
-  settings: SettingsPayload | null,
-) {
-  const { setProviderForms } = state;
-
+export function useProviderFormsSync({ patchModel, providerDraft }: ModelSettingsState, settings: SettingsPayload | null) {
+  const name = providerDraft?.name;
   useEffect(() => {
-    if (!settings) return;
-    setProviderForms((prev) => {
-      const next: typeof prev = {};
-      for (const provider of settings.providers) {
-        next[provider.name] = prev[provider.name] ?? providerFormFromRow(provider);
-      }
-      return next;
-    });
-  }, [settings]);
+    if (name && settings && !settings.providers.some((row) => row.name === name)) patchModel({ providerDraft: null });
+  }, [patchModel, name, settings]);
 }

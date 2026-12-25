@@ -1,11 +1,13 @@
 import i18n from "i18next";
 
-import { normalizeLocale } from "@/i18n/config";
+import { defaultLocale } from "@/i18n/config";
 
-function parseDate(value: string | number | null | undefined): Date | null {
-  if (value === null || value === undefined || value === "" || value === 0) return null;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d;
+type Timestamp = number | null | undefined;
+
+function parseDate(value: string | Timestamp): Date | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 const RELATIVE_THRESHOLDS: [number, Intl.RelativeTimeFormatUnit][] = [
@@ -15,47 +17,26 @@ const RELATIVE_THRESHOLDS: [number, Intl.RelativeTimeFormatUnit][] = [
   [7, "day"],
   [4.345, "week"],
   [12, "month"],
-  [Number.POSITIVE_INFINITY, "year"],
 ];
 
-const relativeTimeFormatters = new Map<string, Intl.RelativeTimeFormat>();
-const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
-const clockTimeFormatters = new Map<string, Intl.DateTimeFormat>();
-const hoverTimeFormatters = new Map<string, Intl.DateTimeFormat>();
-
-function activeLocale(locale?: string): string {
-  return locale || i18n.resolvedLanguage || i18n.language || normalizeLocale(i18n.resolvedLanguage ?? i18n.language);
+function byLocale<T>(create: (locale: string) => T) {
+  const cache = new Map<string, T>();
+  return (locale?: string) => {
+    const key = locale || i18n.resolvedLanguage || i18n.language || defaultLocale;
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const formatter = create(key);
+    cache.set(key, formatter);
+    return formatter;
+  };
 }
 
-function relativeTimeFormatter(locale: string): Intl.RelativeTimeFormat {
-  const existing = relativeTimeFormatters.get(locale);
-  if (existing) return existing;
-  const formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-  relativeTimeFormatters.set(locale, formatter);
-  return formatter;
-}
-
-function dateTimeFormatter(locale: string): Intl.DateTimeFormat {
-  const existing = dateTimeFormatters.get(locale);
-  if (existing) return existing;
-  const formatter = new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-  dateTimeFormatters.set(locale, formatter);
-  return formatter;
-}
-
-function clockTimeFormatter(locale: string): Intl.DateTimeFormat {
-  const existing = clockTimeFormatters.get(locale);
-  if (existing) return existing;
-  const formatter = new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  clockTimeFormatters.set(locale, formatter);
-  return formatter;
-}
+const relative = byLocale(locale => new Intl.RelativeTimeFormat(locale, { numeric: "auto" }));
+const dateFormat = (options: Intl.DateTimeFormatOptions) => byLocale(locale => new Intl.DateTimeFormat(locale, options));
+const dateTime = dateFormat({ dateStyle: "medium", timeStyle: "short" });
+const clock = dateFormat({ hour: "2-digit", minute: "2-digit" });
+const hoverClock = dateFormat({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const hoverDate = dateFormat({ month: "numeric", day: "numeric" });
 
 function isSameLocalCalendarDay(left: Date, right: Date): boolean {
   return (
@@ -65,88 +46,58 @@ function isSameLocalCalendarDay(left: Date, right: Date): boolean {
   );
 }
 
-export function relativeTime(
-  value: string | number | null | undefined,
-  locale?: string,
-): string {
+export function relativeTime(value: string | Timestamp, locale?: string): string {
   const date = parseDate(value);
-  if (!date) return "";
-  let delta = (date.getTime() - Date.now()) / 1000;
-  const formatter = relativeTimeFormatter(activeLocale(locale));
+  return date ? relativeDuration(date.getTime() - Date.now(), locale) : "";
+}
+
+export function relativeDuration(milliseconds: number, locale?: string): string {
+  let delta = milliseconds / 1000;
+  const formatter = relative(locale);
   for (const [step, unit] of RELATIVE_THRESHOLDS) {
-    if (Math.abs(delta) < step) {
-      return formatter.format(Math.round(delta), unit);
-    }
+    if (Math.abs(delta) < step) return formatter.format(Math.round(delta), unit);
     delta /= step;
   }
   return formatter.format(Math.round(delta), "year");
 }
 
-export function fmtDateTime(
-  value: string | number | null | undefined,
-  locale?: string,
-): string {
+export function fmtDateTime(value: string | Timestamp, locale?: string): string {
   const date = parseDate(value);
-  return date ? dateTimeFormatter(activeLocale(locale)).format(date) : "";
+  return date ? dateTime(locale).format(date) : "";
 }
 
-export function formatMessageEndTime(
-  value: number | null | undefined,
-  locale?: string,
-): string {
+export function formatMessageEndTime(value: Timestamp, locale?: string): string {
   const date = parseDate(value);
   if (!date) return "";
-  const loc = activeLocale(locale);
-  return isSameLocalCalendarDay(date, new Date())
-    ? clockTimeFormatter(loc).format(date)
-    : dateTimeFormatter(loc).format(date);
+  const format = isSameLocalCalendarDay(date, new Date()) ? clock : dateTime;
+  return format(locale).format(date);
 }
 
-export function formatMessageHoverTime(
-  value: number | null | undefined,
-  locale?: string,
-  now = new Date(),
-): string {
+export function formatMessageHoverTime(value: Timestamp, locale?: string, now = new Date()): string {
   const date = parseDate(value);
   if (!date) return "";
-  const loc = activeLocale(locale);
-  const today = isSameLocalCalendarDay(date, now);
-  const key = `${loc}:${today ? "clock" : "date"}`;
-  let formatter = hoverTimeFormatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(loc, today
-      ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
-      : { month: "numeric", day: "numeric" });
-    hoverTimeFormatters.set(key, formatter);
-  }
-  return formatter.format(date);
+  const format = isSameLocalCalendarDay(date, now) ? hoverClock : hoverDate;
+  return format(locale).format(date);
 }
+
+function latencyFormat(unit: "second" | "minute", maximumFractionDigits = 0) {
+  return byLocale(locale => new Intl.NumberFormat(locale, {
+    style: "unit",
+    unit,
+    unitDisplay: "narrow",
+    maximumFractionDigits,
+  }));
+}
+
+const tenths = latencyFormat("second", 1);
+const seconds = latencyFormat("second");
+const minutes = latencyFormat("minute");
 
 export function formatTurnLatency(ms: number, locale?: string): string {
-  const loc = activeLocale(locale);
-  const msClamped = Math.max(0, ms);
-  const secTotal = msClamped / 1000;
-  if (secTotal < 60) {
-    return new Intl.NumberFormat(loc, {
-      style: "unit",
-      unit: "second",
-      unitDisplay: "narrow",
-      maximumFractionDigits: secTotal < 10 ? 1 : 0,
-      minimumFractionDigits: 0,
-    }).format(secTotal);
-  }
-  const wholeMin = Math.floor(secTotal / 60);
-  const remSec = Math.max(0, Math.round(secTotal - wholeMin * 60));
-  const minStr = new Intl.NumberFormat(loc, {
-    style: "unit",
-    unit: "minute",
-    unitDisplay: "narrow",
-  }).format(wholeMin);
-  const secStr = new Intl.NumberFormat(loc, {
-    style: "unit",
-    unit: "second",
-    unitDisplay: "narrow",
-    maximumFractionDigits: 0,
-  }).format(remSec);
-  return `${minStr}\u00a0${secStr}`;
+  const total = Math.max(0, ms) / 1000;
+  if (total < 10) return tenths(locale).format(total);
+  if (total < 60) return seconds(locale).format(total);
+  const whole = Math.floor(total / 60);
+  const remaining = Math.max(0, Math.round(total - whole * 60));
+  return `${minutes(locale).format(whole)}\u00a0${seconds(locale).format(remaining)}`;
 }

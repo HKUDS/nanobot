@@ -17,12 +17,16 @@ export function notificationProblem(): NotificationProblem | null {
   return null;
 }
 
+function reportProblem(problem: NotificationProblem | null) {
+  lastProblem = problem;
+  window.dispatchEvent(new Event(NOTIFICATION_STATUS_EVENT));
+}
+
 export function reconcileNotificationPermission(): void {
   const preferences = readLocalPreferences();
   if (!preferences.browserNotifications || (typeof Notification !== "undefined" && Notification.permission === "granted")) return;
   writeLocalPreferences({ ...preferences, browserNotifications: false });
-  lastProblem = typeof Notification === "undefined" ? "unsupported" : "revoked";
-  window.dispatchEvent(new Event(NOTIFICATION_STATUS_EVENT));
+  reportProblem(typeof Notification === "undefined" ? "unsupported" : "revoked");
 }
 
 function bounded<T>(operation: Promise<T>, timeoutMs = TIMEOUT_MS): Promise<T> {
@@ -34,8 +38,10 @@ function bounded<T>(operation: Promise<T>, timeoutMs = TIMEOUT_MS): Promise<T> {
 
 async function activeWorker(): Promise<ServiceWorker | null> {
   // navigator.serviceWorker.ready can stay pending forever when registration is blocked.
-  const registration = await bounded(navigator.serviceWorker.getRegistration());
-  return registration?.active ?? null;
+  try {
+    const registration = await bounded(navigator.serviceWorker.getRegistration());
+    return registration?.active ?? null;
+  } catch { return null; }
 }
 
 async function workerRequest(worker: ServiceWorker, message: object): Promise<unknown> {
@@ -97,29 +103,25 @@ interface ShowNotificationOptions {
 
 export async function showBrowserNotification(body: string, options: ShowNotificationOptions): Promise<NotificationResult> {
   const result = await submitNotification(body, options).catch(() => "displayFailed" as const);
-  if (result !== "skipped") {
-    lastProblem = result === "submitted" ? null : result;
-    window.dispatchEvent(new Event(NOTIFICATION_STATUS_EVENT));
-  }
+  if (result !== "skipped") reportProblem(result === "submitted" ? null : result);
   return result;
 }
 
 async function submitNotification(body: string, options: ShowNotificationOptions): Promise<NotificationResult> {
   reconcileNotificationPermission();
-  const eligible = () => options.test || (readLocalPreferences().browserNotifications && document.visibilityState !== "visible");
-  if (!eligible()) return "skipped";
+  const eligible = (enabled: boolean) => options.test || (enabled && document.visibilityState !== "visible");
+  const initial = readLocalPreferences();
+  if (!eligible(initial.browserNotifications)) return "skipped";
   const problem = notificationProblem();
   if (problem) return problem;
   if (Notification.permission !== "granted") return "dismissed";
-  const preview = readLocalPreferences().notificationReplyPreview ? options.readPreview?.() : undefined;
-  let worker: ServiceWorker | null;
-  try { worker = await activeWorker(); }
-  catch { return "workerUnavailable"; }
+  const preview = initial.notificationReplyPreview ? options.readPreview?.() : undefined;
+  const worker = await activeWorker();
   if (!worker) return "workerUnavailable";
-  if (!eligible()) return "skipped";
+  const { browserNotifications, notificationReplyPreview: allowPreview } = readLocalPreferences();
+  if (!eligible(browserNotifications)) return "skipped";
   try {
     const { key, url, test } = options;
-    const allowPreview = readLocalPreferences().notificationReplyPreview;
     const data = await workerRequest(worker, {
       type: "nanobot:notify",
       key,

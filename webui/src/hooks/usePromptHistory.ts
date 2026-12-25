@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useClient } from "@/providers/ClientProvider";
 import { fetchPromptIndex, fetchWebuiThread, type SearchMessageTarget } from "@/lib/api";
@@ -7,53 +7,7 @@ import { historyContentSnapshot, projectWebuiThreadMessages, sameHistoryContent 
 import { joinThreadFragments } from "@/lib/thread-page-fragments";
 import { isSystemCommandTurnId } from "@/lib/nanobot-client";
 import type { PromptIndex, ThreadProjectionEvent, UIMessage, WebuiThreadPersistedPayload } from "@/lib/types";
-import {
-  cachedUserPromptAnchors,
-  samePromptUserMessage,
-  type PromptAnchor,
-  type PromptAnchorCache,
-  userPromptAnchors,
-} from "@/components/thread/promptNavigation";
-
-interface HistoryPage {
-  messages: UIMessage[];
-  body: WebuiThreadPersistedPayload;
-  details: Map<string, UIMessage[]>;
-  completion?: Extract<ThreadProjectionEvent, { event: "turn_end" }>;
-  forkBoundaryBefore?: boolean;
-}
-
-function projectionBody(page: HistoryPage): WebuiThreadPersistedPayload {
-  return page.forkBoundaryBefore ? { ...page.body, fork_boundary_event_index: 0 } : page.body;
-}
-
-function retainFragmentCompletion(pages: HistoryPage[], page: HistoryPage): HistoryPage[] {
-  const turn = page.body.page?.record_range?.turn;
-  if (turn === undefined || !page.completion
-    || !pages.some((saved) => saved.body.page?.record_range?.turn === turn && saved.completion !== page.completion)) return pages;
-  return pages.map((saved) => saved.body.page?.record_range?.turn === turn && saved.completion !== page.completion
-    ? { ...saved, completion: page.completion } : saved);
-}
-
-function expandDetails(messages: UIMessage[], details: ReadonlyMap<string, UIMessage[]>): UIMessage[] {
-  return messages.flatMap((message) => {
-    const rows = message.traceDetail && details.get(message.traceDetail.ref);
-    return rows ? rows.map((row) => ({ ...row, activitySegmentId: message.activitySegmentId })) : [message];
-  });
-}
-
-const HISTORY_PAGE_LIMIT = 3;
-
-type HistoryErrorKey = "changed" | "unavailable" | "cursorStalled";
-type HistoryErrorState = { key: HistoryErrorKey } | { message: string } | null;
-
-class HistoryError extends Error {
-  readonly key: HistoryErrorKey;
-  constructor(key: HistoryErrorKey) {
-    super(key);
-    this.key = key;
-  }
-}
+import { cachedUserPromptAnchors, promptDirectory, type PromptAnchor, type PromptAnchorCache } from "@/components/thread/promptNavigation";
 
 export interface PromptHistoryNavigation {
   prompts: PromptAnchor[];
@@ -78,401 +32,319 @@ export interface PromptHistoryNavigation {
   expandTraceDetail: (ref: string, rows: UIMessage[]) => void;
 }
 
+interface HistoryPage {
+  messages: UIMessage[];
+  body: WebuiThreadPersistedPayload;
+  details: Map<string, UIMessage[]>;
+  completion?: Extract<ThreadProjectionEvent, { event: "turn_end" }>;
+  forkBoundaryBefore?: boolean;
+}
+
+const HISTORY_PAGE_LIMIT = 3;
+const project = (events: ThreadProjectionEvent[]) => projectWebuiThreadMessages(projectThreadEvents(events));
+const fragmentTurn = (page: HistoryPage) => page.body.page?.record_range?.turn;
+
+function retainFragmentCompletion(pages: HistoryPage[], page: HistoryPage) {
+  const turn = fragmentTurn(page);
+  const missing = (saved: HistoryPage) => fragmentTurn(saved) === turn && saved.completion !== page.completion;
+  if (turn === undefined || !page.completion || !pages.some(missing)) return pages;
+  return pages.map(saved => missing(saved) ? { ...saved, completion: page.completion } : saved);
+}
+
+function expandDetails(messages: UIMessage[], details: ReadonlyMap<string, UIMessage[]>): UIMessage[] {
+  return messages.flatMap(message => {
+    const rows = message.traceDetail && details.get(message.traceDetail.ref);
+    return rows ? rows.map(row => ({ ...row, activitySegmentId: message.activitySegmentId })) : [message];
+  });
+}
+
 const projectedWindows = new WeakMap<HistoryPage[], NonNullable<PromptHistoryNavigation["window"]>>();
 
-function projectHistoryWindow(pages: HistoryPage[]): NonNullable<PromptHistoryNavigation["window"]> {
+function projectHistoryWindow(pages: HistoryPage[]) {
   const cached = projectedWindows.get(pages);
   if (cached) return cached;
   const messages: UIMessage[] = [];
   let boundary: number | null = null;
+  const projectionBody = (page: HistoryPage) => page.forkBoundaryBefore ? { ...page.body, fork_boundary_event_index: 0 } : page.body;
   for (let index = 0; index < pages.length; index++) {
     const page = pages[index];
     let body = projectionBody(page);
     let rows = page.messages;
-    const range = body.page?.record_range;
-    if (range) {
+    const turn = fragmentTurn(page);
+    if (turn !== undefined) {
       let joined = joinThreadFragments([], body);
       const details = new Map(page.details);
       let completion = page.completion;
-      while (pages[index + 1]?.body.page?.record_range?.turn === range.turn) {
+      while (index + 1 < pages.length && fragmentTurn(pages[index + 1]) === turn) {
         const next = pages[++index];
         joined = joinThreadFragments(joined.pages, projectionBody(next));
         completion = next.completion ?? completion;
         for (const [ref, detail] of next.details) details.set(ref, detail);
       }
       body = joined.body;
-      const events = completion && !body.events.some((event) => event.event === "turn_end")
+      const events = completion && !body.events.some(event => event.event === "turn_end")
         ? [...body.events, completion] : body.events;
-      rows = expandDetails(projectWebuiThreadMessages(projectThreadEvents(events)), details);
+      rows = expandDetails(project(events), details);
     }
     const eventIndex = body.fork_boundary_event_index;
-    if (eventIndex !== undefined) boundary = messages.length + projectWebuiThreadMessages(projectThreadEvents(body.events.slice(0, eventIndex))).length;
+    if (eventIndex !== undefined) boundary = messages.length + project(body.events.slice(0, eventIndex)).length;
     messages.push(...rows);
   }
-  const window = { messages, userMessageOffset: pages[0]?.body.page?.user_message_offset ?? 0,
-    hasMoreBefore: pages[0]?.body.page?.has_more_before === true,
-    hasMoreAfter: pages.at(-1)?.body.page?.has_more_after === true,
-    forkBoundaryMessageCount: boundary };
+  const first = pages[0]?.body.page;
+  const window = {
+    messages, userMessageOffset: first?.user_message_offset ?? 0, forkBoundaryMessageCount: boundary,
+    hasMoreBefore: first?.has_more_before === true, hasMoreAfter: pages.at(-1)?.body.page?.has_more_after === true,
+  };
   projectedWindows.set(pages, window);
   return window;
 }
+
+function content(pages: HistoryPage[]) {
+  const { messages, forkBoundaryMessageCount } = projectHistoryWindow(pages);
+  return historyContentSnapshot(messages, forkBoundaryMessageCount);
+}
+
+class HistoryError extends Error {
+  constructor(readonly key: "changed" | "unavailable" | "cursorStalled") { super(key); }
+}
+
+type Load = {
+  operation: NonNullable<PromptHistoryNavigation["operation"]>;
+  error?: Error;
+  retry?: () => void;
+};
+type Destination = { id: string; search?: SearchMessageTarget };
 
 export function usePromptHistory(key: string | null, version: number, messages: UIMessage[], generation?: string | null,
   selection?: SearchMessageTarget): PromptHistoryNavigation & { openSearch: (hit: SearchMessageTarget) => void } {
   const { t, i18n } = useTranslation();
   const { client, getToken, webuiCapabilities } = useClient();
   const enabled = !!key && webuiCapabilities.includes("webui.prompt-navigation.v1");
-  const [index, setIndex] = useState<{ key: string; prompts: Omit<PromptAnchor, "index" | "label">[] } | null>(null);
-  const indexSnapshot = useRef<PromptIndex>();
-  const [pages, setPages] = useState<HistoryPage[]>([]);
-  const pagesRef = useRef(pages);
-  const publishPages = useCallback((next: HistoryPage[]) => {
-    pagesRef.current = next;
-    setPages(next);
-  }, []);
-  const [target, setTarget] = useState<PromptHistoryNavigation["target"]>(null);
-  const [operation, setOperation] = useState<PromptHistoryNavigation["operation"]>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<HistoryErrorState>(null);
+  const scope = useRef({ key, client, generation, index: undefined as PromptIndex | undefined });
+  const currentScope = scope.current.key === key && scope.current.client === client && scope.current.generation === generation;
+  const [index, setIndex] = useState<PromptIndex>();
   const [indexError, setIndexError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const request = useRef<AbortController | null>(null);
-  const sequence = useRef(0);
-  const retry = useRef<(() => void) | null>(null);
-  const activeSearch = useRef<{ target: SearchMessageTarget; open: () => void } | null>(null);
-  const scope = useRef({ key, client, generation });
-  const currentScope = scope.current.key === key && scope.current.client === client && scope.current.generation === generation;
+  const [pages, setPages] = useState<HistoryPage[]>([]);
+  const [target, setTarget] = useState<PromptHistoryNavigation["target"]>(null);
+  const [load, setLoad] = useState<Load | null>(null);
 
-  const cancel = useCallback(() => {
-    activeSearch.current = null;
-    request.current?.abort();
-    request.current = null;
-    retry.current = null;
-    setTarget(null);
-    setLoading(false);
-    setError(null);
-  }, []);
+  const directory = useMemo(() => index && promptDirectory(index.prompts
+    .filter(item => !isSystemCommandTurnId(item.turnId))
+    .map((item, position) => ({
+      ...item, index: position,
+      label: item.preview.replace(/\s+/g, " ").trim().slice(0, 80) || t("thread.promptNavigator.promptFallback", { index: position + 1 }),
+    }))), [index, t]);
+  const cache = useRef<PromptAnchorCache | null>(null);
+  const locale = i18n.resolvedLanguage || i18n.language;
+  const prompts = useMemo(() => enabled && (!currentScope || !directory) ? []
+    : cachedUserPromptAnchors(cache, messages, locale, enabled ? directory : undefined),
+  [currentScope, enabled, directory, locale, messages]);
 
-  const latest = useCallback(() => {
-    cancel();
-    publishPages([]);
-  }, [cancel, publishPages]);
+  // Commands stay stable across stream frames. Reads own their cursor and staged pages;
+  // only the published pages are shared with trace expansions and subsequent commands.
+  const context = { key, generation, getToken, enabled, messages, prompts, load, pages };
+  const live = useRef(context);
+  live.current = context;
+  const [session] = useState(() => {
+    let request: AbortController | null = null;
+    let searchTarget: SearchMessageTarget | null = null;
+    let published: HistoryPage[] = [];
+    let sequence = 0;
+    function publish(next: HistoryPage[]) {
+      published = next;
+      setPages(next);
+    }
+    const refreshIndex = () => setRefresh(value => value + 1);
+    const select = ({ id, search }: Destination) => setTarget({ id, sequence: ++sequence, ...(search && { search: true }) });
+    function cancel() {
+      searchTarget = null;
+      request?.abort();
+      request = null;
+      setTarget(null);
+      setLoad(null);
+    }
+    function latest() {
+      cancel();
+      publish([]);
+    }
+
+    async function read(cursor: string, direction: "before" | "after", destination?: Destination, staged = published) {
+      const { key, generation, getToken } = live.current;
+      const { id, search } = destination ?? {};
+      if (!key || (!id && request)) return;
+      if (!search) searchTarget = null;
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      const before = direction === "before";
+      const operation = search ? "search" : id ? "jump" : before ? "older" : "newer";
+      setLoad({ operation });
+      let attempt = staged;
+      try {
+        while (true) {
+          attempt = staged;
+          const body = await fetchWebuiThread(getToken(), key, { [direction]: cursor, limit: 24, signal: controller.signal });
+          if (controller.signal.aborted) return;
+          if (!body) throw new HistoryError(search ? "changed" : "unavailable");
+          const pageGeneration = body.page?.history_generation;
+          const expected = search ? generation : !id ? staged[0]?.body.page?.history_generation : null;
+          if ((search?.generation && search.generation !== pageGeneration)
+            || (pageGeneration && expected && pageGeneration !== expected)) throw new HistoryError("changed");
+          const turn = body.page?.record_range?.turn;
+          const page: HistoryPage = {
+            body, messages: project(body.events), details: new Map(),
+            completion: body.events.find(event => event.event === "turn_end")
+              ?? (!id && turn !== undefined ? staged.find(saved => fragmentTurn(saved) === turn)?.completion : undefined),
+          };
+          if (destination && id) {
+            if (!page.messages.some(message => message.id === id)) {
+              if (!search) refreshIndex();
+              throw new HistoryError("changed");
+            }
+            const result = [page];
+            projectHistoryWindow(result); // Validate joined fragments before replacing the current window.
+            publish(result);
+            select(destination);
+            break;
+          }
+          // Preserve details expanded while fetching, even across invisible fragment scans.
+          const updated = staged.map(saved => published.find(current => current.body === saved.body) ?? saved);
+          if (updated.some((saved, index) => saved !== staged[index])) staged = updated;
+          const retained = retainFragmentCompletion(published, page);
+          if (retained !== published) publish(retained);
+          const source = turn === undefined ? published : retainFragmentCompletion(staged, page);
+          const expanded = before ? [page, ...source] : [...source, page];
+          const ready = !sameHistoryContent(content(source), content(expanded));
+          const next = before ? body.page?.before_cursor : body.page?.after_cursor;
+          const more = before ? body.page?.has_more_before : body.page?.has_more_after;
+          if (more && (!next || next === cursor)) throw new HistoryError("cursorStalled");
+          staged = expanded.length <= HISTORY_PAGE_LIMIT ? expanded
+            : before ? expanded.slice(0, HISTORY_PAGE_LIMIT) : expanded.slice(-HISTORY_PAGE_LIMIT);
+          if (ready) {
+            publish(staged);
+            break;
+          }
+          if (before && body.fork_boundary_event_index !== undefined) {
+            publish(published.map((saved, index) => index === 0 ? { ...saved, forkBoundaryBefore: true } : saved));
+          }
+          if (!more) {
+            const boundary = before ? { before_cursor: next ?? null, has_more_before: false }
+              : { after_cursor: next ?? null, has_more_after: false };
+            publish(published.map((saved, index) => index !== (before ? 0 : published.length - 1) ? saved
+              : { ...saved, body: { ...saved.body, page: { ...saved.body.page, ...boundary } } }));
+            break;
+          }
+          cursor = next!;
+        }
+        setLoad(null);
+      } catch (cause) {
+        if (!controller.signal.aborted) setLoad({
+          operation, error: cause instanceof Error ? cause : new Error(String(cause)),
+          retry: () => { void read(cursor, direction, destination, attempt); },
+        });
+      } finally {
+        if (request === controller) request = null;
+      }
+    }
+
+    function page(before: boolean) {
+      const { load, pages } = live.current;
+      if (load?.error && load.operation === (before ? "older" : "newer")) return load.retry?.();
+      const cursor = before ? pages[0]?.body.page?.before_cursor : pages.at(-1)?.body.page?.after_cursor;
+      if (cursor) void read(cursor, before ? "before" : "after");
+    }
+
+    function openSearch(hit: SearchMessageTarget, recheck = false) {
+      cancel();
+      searchTarget = hit;
+      const { key, generation, messages } = live.current;
+      const { messageId: id, cursor, generation: hitGeneration } = hit;
+      const stale = recheck ? !generation || hitGeneration !== generation : !!hitGeneration && !!generation && hitGeneration !== generation;
+      const valid = (version?: string | null) => !stale && (!cursor || (!!hitGeneration && hitGeneration === version));
+      const matches = (row: UIMessage) => row.id === id;
+      const inWindow = published.length && valid(published[0].body.page?.history_generation)
+        && projectHistoryWindow(published).messages.some(matches);
+      const destination = { id, search: hit };
+      if (inWindow || (valid(generation) && messages.some(matches))) {
+        if (!inWindow) publish([]);
+        select(destination);
+      } else if (!stale && key && cursor) void read(cursor, "after", destination);
+      else setLoad({ operation: "search", error: new HistoryError("changed") });
+    }
+
+    const actions = {
+      cancel, latest, openSearch,
+      older: () => page(true), newer: () => page(false),
+      retry() {
+        const { load } = live.current;
+        if (load?.error) load.retry?.();
+        else refreshIndex();
+      },
+      jump(id: string) {
+        const { prompts, enabled } = live.current;
+        const cursor = enabled && prompts.find(item => item.id === id)?.cursor;
+        if (cursor) void read(cursor, "after", { id });
+      },
+      expandTraceDetail(ref: string, rows: UIMessage[]) {
+        publish(published.map(page => {
+          if (!page.messages.some(message => message.traceDetail?.ref === ref)) return page;
+          const details = new Map(page.details).set(ref, rows);
+          return { ...page, messages: expandDetails(page.messages, details), details };
+        }));
+      },
+    };
+    return {
+      actions, abort: () => request?.abort(),
+      reset(recheck: boolean) {
+        const hit = recheck && searchTarget;
+        latest();
+        if (hit) openSearch(hit, true);
+      },
+      deselect(hit: SearchMessageTarget) {
+        if (searchTarget === hit) cancel();
+        else if (!searchTarget) setTarget(current => current?.search ? null : current);
+      },
+    };
+  });
 
   useEffect(() => {
     const previous = scope.current;
-    const recheck = previous.key === key && previous.client === client && previous.generation !== generation
-      ? activeSearch.current : null;
-    scope.current = { key, client, generation };
-    latest();
-    if (recheck) {
-      if (generation && generation === recheck.target.generation) recheck.open();
-      else {
-        activeSearch.current = recheck;
-        setOperation("search");
-        setError({ key: "changed" });
-      }
-    }
-    setIndex(null);
-    indexSnapshot.current = undefined;
+    scope.current = { key, client, generation, index: undefined };
+    session.reset(previous.key === key && previous.client === client && previous.generation !== generation);
+    setIndex(undefined);
     setIndexError(null);
-    return () => request.current?.abort();
-  }, [key, client, enabled, latest, generation]);
+    return session.abort;
+  }, [key, client, enabled, session, generation]);
 
   useEffect(() => {
     if (!enabled || !key) return;
     const controller = new AbortController();
-    void fetchPromptIndex(getToken(), key, controller.signal, indexSnapshot.current).then((snapshot) => {
+    void fetchPromptIndex(getToken(), key, controller.signal, scope.current.index).then(snapshot => {
       if (controller.signal.aborted) return;
-      if (snapshot === indexSnapshot.current) { setIndexError(null); return; }
-      indexSnapshot.current = snapshot;
-      setIndex({ key, prompts: snapshot.prompts.filter((item) => !isSystemCommandTurnId(item.turnId)) });
+      scope.current.index = snapshot;
+      setIndex(snapshot);
       setIndexError(null);
     }).catch((cause: unknown) => {
-      if (controller.signal.aborted) return;
-      setIndexError(cause instanceof Error ? cause.message : String(cause));
+      if (!controller.signal.aborted) setIndexError(cause instanceof Error ? cause.message : String(cause));
     });
     return () => controller.abort();
   }, [client, enabled, getToken, key, version, refresh, generation]);
 
-  const indexedPrompts = useMemo<PromptAnchor[]>(() => {
-    if (!index) return [];
-    return index.prompts.map((item, position) => ({
-      ...item,
-      index: position,
-      label: item.preview.replace(/\s+/g, " ").trim().slice(0, 80)
-        || t("thread.promptNavigator.promptFallback", { index: position + 1 }),
-    }));
-  }, [index, t]);
-
-  const indexed = useMemo(() => {
-    const ids = new Set<string>();
-    const inputIds = new Set<string>();
-    const turns = new Map<string, PromptAnchor | null>();
-    for (const prompt of indexedPrompts) {
-      ids.add(prompt.id);
-      if (prompt.inputId) inputIds.add(prompt.inputId);
-      if (prompt.turnId) turns.set(prompt.turnId, turns.has(prompt.turnId) ? null : prompt);
-    }
-    return { ids, inputIds, turns };
-  }, [indexedPrompts]);
-  const disabledCache = useRef<PromptAnchorCache | null>(null);
-  const localCache = useRef<{ index: PromptAnchor[]; locale: string; users: UIMessage[]; responses: string; prompts: PromptAnchor[] }>();
-  const locale = i18n.resolvedLanguage || i18n.language;
-  const prompts = useMemo(() => {
-    if (!enabled) return cachedUserPromptAnchors(disabledCache, messages, locale);
-    if (!currentScope || index?.key !== key) return [];
-    const users = messages.filter((message) => {
-      if (message.role !== "user" || indexed.ids.has(message.id)
-        || (message.inputId && indexed.inputIds.has(message.inputId))) return false;
-      const admitted = message.turnId ? indexed.turns.get(message.turnId) : null;
-      return !admitted || admitted.preview !== message.content.trim().slice(0, 320);
-    });
-    if (!users.length) return indexedPrompts;
-    let responses = "";
-    for (let i = 0; i < messages.length; i += 1) {
-      const message = messages[i];
-      if (message.responseInputIds === undefined) continue;
-      responses += `${message.id}\0${message.responseInputIds.join(",")}\0${message.isStreaming ? "" : message.content.slice(0, 240)}\x01`;
-    }
-    const cached = localCache.current;
-    if (cached?.index === indexedPrompts && cached.locale === locale && cached.responses === responses && users.length === cached.users.length
-      && users.every((user, position) => samePromptUserMessage(user, cached.users[position]))) return cached.prompts;
-    const localIds = new Set(users.map((message) => message.id));
-    const local = userPromptAnchors(messages).filter((prompt) => localIds.has(prompt.id));
-    const merged = [...indexedPrompts, ...local].map((prompt, position) => ({ ...prompt, index: position }));
-    localCache.current = { index: indexedPrompts, locale, users, responses, prompts: merged };
-    return merged;
-  }, [currentScope, enabled, index?.key, indexed, indexedPrompts, key, locale, messages]);
-
-  const expandTraceDetail = useCallback((ref: string, rows: UIMessage[]) => {
-    publishPages(pagesRef.current.map((page) => {
-      if (!page.messages.some((message) => message.traceDetail?.ref === ref)) return page;
-      const details = new Map(page.details).set(ref, rows);
-      return { ...page, messages: expandDetails(page.messages, details), details };
-    }));
-  }, [publishPages]);
-
-  const read = useCallback(async (cursor: string, direction: "before" | "after",
-    destination?: { id: string; search?: SearchMessageTarget }, resume?: HistoryPage[]) => {
-    const { id, search } = destination ?? {};
-    if (!key || (!id && request.current)) return;
-    if (!search) activeSearch.current = null;
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    setOperation(search ? "search" : id ? "jump" : direction === "before" ? "older" : "newer");
-    setLoading(true);
-    setError(null);
-    retry.current = null;
-    let staged = resume ?? pagesRef.current;
-    let retryRead: (() => void) | null = null;
-    try {
-      while (true) {
-        const requestedCursor = cursor;
-        const retryPages = staged;
-        retryRead = () => { void read(requestedCursor, direction, destination, retryPages); };
-        const body = await fetchWebuiThread(getToken(), key, {
-          [direction]: cursor, limit: 24, signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        if (!body) throw new HistoryError(search ? "changed" : "unavailable");
-        const pageGeneration = body.page?.history_generation;
-        const expectedGeneration = search ? generation : !id ? staged[0]?.body.page?.history_generation : null;
-        if ((search?.generation && search.generation !== pageGeneration)
-          || (pageGeneration && expectedGeneration && pageGeneration !== expectedGeneration)) {
-          throw new HistoryError("changed");
-        }
-        const turn = body.page?.record_range?.turn;
-        const page: HistoryPage = { body, messages: projectWebuiThreadMessages(projectThreadEvents(body.events)), details: new Map(),
-          completion: body.events.find((event) => event.event === "turn_end")
-            ?? (!id && turn !== undefined ? staged.find((saved) => saved.body.page?.record_range?.turn === turn)?.completion : undefined) };
-        if (id && !page.messages.some((message) => message.id === id)) {
-          if (!search) setRefresh((value) => value + 1);
-          throw new HistoryError("changed");
-        }
-        const updated = staged.map((saved) => pagesRef.current.find((current) => current.body === saved.body) ?? saved);
-        if (updated.some((saved, index) => saved !== staged[index])) staged = updated;
-        if (!id && page.completion) {
-          staged = retainFragmentCompletion(staged, page);
-          const retained = retainFragmentCompletion(pagesRef.current, page);
-          if (retained.some((saved, index) => saved !== pagesRef.current[index])) {
-            publishPages(retained);
-          }
-        }
-        const source = body.page?.record_range ? staged : pagesRef.current;
-        const expanded = id ? [page] : direction === "before" ? [page, ...source] : [...source, page];
-        const previous = projectHistoryWindow(source);
-        const prepared = projectHistoryWindow(expanded);
-        const ready = id || !sameHistoryContent(
-          historyContentSnapshot(previous.messages, previous.forkBoundaryMessageCount),
-          historyContentSnapshot(prepared.messages, prepared.forkBoundaryMessageCount),
-        );
-        const nextCursor = direction === "before" ? body.page?.before_cursor : body.page?.after_cursor;
-        const more = direction === "before" ? body.page?.has_more_before : body.page?.has_more_after;
-        if (!id && more && (!nextCursor || nextCursor === cursor)) throw new HistoryError("cursorStalled");
-        if (!ready && direction === "before" && body.fork_boundary_event_index !== undefined) {
-          publishPages(pagesRef.current.map((saved, index) => index === 0 ? { ...saved, forkBoundaryBefore: true } : saved));
-        }
-        staged = expanded.length <= HISTORY_PAGE_LIMIT ? expanded
-          : direction === "before" ? expanded.slice(0, HISTORY_PAGE_LIMIT) : expanded.slice(-HISTORY_PAGE_LIMIT);
-        if (ready || !more) {
-          if (!ready) staged = pagesRef.current.map((saved, index, current) => {
-            if (index !== (direction === "before" ? 0 : current.length - 1)) return saved;
-            const boundary = direction === "before"
-              ? { before_cursor: nextCursor ?? null, has_more_before: false }
-              : { after_cursor: nextCursor ?? null, has_more_after: false };
-            return { ...saved, body: { ...saved.body, page: { ...saved.body.page, ...boundary } } };
-          });
-          publishPages(staged);
-          if (id) setTarget({ id, sequence: ++sequence.current, ...(search && { search: true }) });
-          break;
-        }
-        cursor = nextCursor!;
-      }
-    } catch (cause) {
-      if (!controller.signal.aborted) {
-        retry.current = retryRead;
-        setError(cause instanceof HistoryError ? { key: cause.key } : { message: cause instanceof Error ? cause.message : String(cause) });
-      }
-    } finally {
-      if (request.current === controller) {
-        request.current = null;
-        setLoading(false);
-      }
-    }
-  }, [generation, getToken, key, publishPages]);
-
-  const searchContext = useRef({ messages, read, generation });
-  searchContext.current = { messages, read, generation };
-  const openSearch = useCallback((searchTarget: SearchMessageTarget) => {
-    cancel();
-    const open = () => {
-      activeSearch.current = { target: searchTarget, open };
-      const { messageId: id, cursor, generation: hitGeneration } = searchTarget;
-      const context = searchContext.current;
-      const currentPages = pagesRef.current;
-      const validCache = (version?: string | null) => !cursor || (!!hitGeneration && hitGeneration === version);
-      const stale = !!hitGeneration && !!context.generation && hitGeneration !== context.generation;
-      const inWindow = !stale && currentPages.length > 0 && validCache(currentPages[0].body.page?.history_generation)
-        && projectHistoryWindow(currentPages).messages.some((row) => row.id === id);
-      if (inWindow || (!stale && validCache(context.generation) && context.messages.some((row) => row.id === id))) {
-        if (!inWindow) publishPages([]);
-        setError(null);
-        setTarget({ id, sequence: ++sequence.current, search: true });
-      } else if (!stale && key && cursor) {
-        void context.read(cursor, "after", { id, search: searchTarget });
-      } else {
-        setOperation("search");
-        setError({ key: "changed" });
-      }
-    };
-    open();
-  }, [key, cancel, publishPages]);
-
   useEffect(() => {
     if (!selection) return;
-    openSearch(selection);
-    return () => {
-      if (activeSearch.current?.target === selection) cancel();
-      else if (!activeSearch.current) setTarget(current => current?.search ? null : current);
-    };
-  }, [client, selection, cancel, openSearch]);
+    session.actions.openSearch(selection);
+    return () => session.deselect(selection);
+  }, [client, key, selection, session]);
 
-  const first = pages[0]?.body.page;
-  const last = pages[pages.length - 1]?.body.page;
-  const window = useMemo(() => currentScope && pages.length ? projectHistoryWindow(pages) : null,
-    [currentScope, pages]);
-
-  const boundaryRef = useRef({
-    error,
-    operation,
-    first,
-    last,
-    prompts,
-    enabled,
-    read,
-  });
-  boundaryRef.current = {
-    error,
-    operation,
-    first,
-    last,
-    prompts,
-    enabled,
-    read,
-  };
-
-  const retryAction = useCallback(() => {
-    if (boundaryRef.current.error) retry.current?.();
-    else setRefresh((value) => value + 1);
-  }, []);
-
-  const jumpAction = useCallback((id: string) => {
-    const { prompts: currentPrompts, enabled: isEnabled, read: readPage } = boundaryRef.current;
-    const prompt = currentPrompts.find((item) => item.id === id);
-    if (isEnabled && prompt?.cursor) void readPage(prompt.cursor, "after", { id });
-  }, []);
-
-  const olderAction = useCallback(() => {
-    const { error: curError, operation: curOp, first: curFirst, read: readPage } = boundaryRef.current;
-    if (curError && curOp === "older") {
-      retry.current?.();
-      return;
-    }
-    const cursor = curFirst?.before_cursor;
-    if (cursor) void readPage(cursor, "before");
-  }, []);
-
-  const newerAction = useCallback(() => {
-    const { error: curError, operation: curOp, last: curLast, read: readPage } = boundaryRef.current;
-    if (curError && curOp === "newer") {
-      retry.current?.();
-      return;
-    }
-    const cursor = curLast?.after_cursor;
-    if (cursor) void readPage(cursor, "after");
-  }, []);
-
-  const resolvedTarget = currentScope ? target : null;
-  const resolvedLoading = currentScope && loading;
-  const resolvedOperation = currentScope && (loading || error) ? operation : null;
-  const resolvedPageError = error
-    ? ("key" in error ? t(`thread.history.errors.${error.key}`) : error.message)
-    : null;
-  const resolvedError = currentScope ? resolvedPageError ?? (loading ? null : indexError) : null;
-  const searchRetryable = resolvedOperation === "search" && !(error && "key" in error && error.key === "changed");
-
+  const operation = currentScope ? load?.operation ?? null : null;
+  const loading = !!operation && !load?.error;
+  const failure = load?.error;
+  const pageError = failure instanceof HistoryError ? t(`thread.history.errors.${failure.key}`) : failure?.message;
+  const error = currentScope && !loading ? pageError ?? indexError : null;
+  const searchRetryable = operation === "search" && !(failure instanceof HistoryError && failure.key === "changed");
+  const window = currentScope && pages.length ? projectHistoryWindow(pages) : null;
   return useMemo(() => ({
-    prompts,
-    window,
-    target: resolvedTarget,
-    loading: resolvedLoading,
-    operation: resolvedOperation,
-    error: resolvedError,
-    searchRetryable,
-    openSearch,
-    cancel,
-    latest,
-    expandTraceDetail,
-    retry: retryAction,
-    jump: jumpAction,
-    older: olderAction,
-    newer: newerAction,
-  }), [
-    prompts,
-    window,
-    resolvedTarget,
-    resolvedLoading,
-    resolvedOperation,
-    resolvedError,
-    searchRetryable,
-    openSearch,
-    cancel,
-    latest,
-    expandTraceDetail,
-    retryAction,
-    jumpAction,
-    olderAction,
-    newerAction,
-  ]);
+    ...session.actions, prompts, window, target: currentScope ? target : null, loading, operation, error, searchRetryable,
+  }), [session, prompts, window, currentScope, target, loading, operation, error, searchRetryable]);
 }

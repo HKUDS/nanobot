@@ -24,20 +24,15 @@ export interface ActiveDialogueRow {
   pinned: boolean;
 }
 
-export interface ActiveDialogueIntent {
+export interface ActiveDialogueIntent extends Partial<Pick<ActiveDialogueRow, "queued" | "unread" | "pinned">> {
   viewed?: true;
-  queued?: boolean;
-  unread?: boolean;
-  pinned?: boolean;
 }
 
 export interface SubagentTasksPayload {
   tasks: SubagentTaskSnapshot[];
 }
 
-export interface PromotedSubagentChat {
+export interface PromotedSubagentChat extends Pick<SubagentTaskSnapshot, "session_key" | "parent_session_key"> {
   chat_id: string;
-  session_key: string;
-  parent_session_key: string;
   task: SubagentTaskSnapshot;
 }

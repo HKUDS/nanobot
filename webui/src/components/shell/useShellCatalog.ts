@@ -1,113 +1,80 @@
-import { useCallback, useEffect, useState } from "react";
-import { type ShellRoute } from "@/shell-route";
-import { type WorkbenchState } from "@/components/workbench/workbench-model";
-import type { useToast } from "@/components/ui/toast";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
+import type { WorkbenchState } from "@/application/shell/workbench-model";
+import { useToast } from "@/components/ui/toast";
+import { useOptimisticArchive } from "@/hooks/useOptimisticArchive";
 import { useSessions } from "@/hooks/useSessions";
 import { useSidebarState } from "@/hooks/useSidebarState";
-import type { TFunction } from "i18next";
+import { deriveTitle } from "@/lib/format";
+import type { ChatSummary } from "@/lib/types";
+import { useClient } from "@/providers/ClientProvider";
+import type { ShellRoute } from "@/shell-route";
 
-interface ShellCatalogOptions {
-  t: TFunction;
-  showToast: NonNullable<ReturnType<typeof useToast>>;
-  localActive: boolean;
-  initialRoute: ShellRoute;
+function useRetryNotice(detail: string | null | false, message: string, dedupeKey: string, retry: () => void) {
+  const showToast = useToast()!;
+  const { t } = useTranslation();
+  useEffect(() => {
+    if (!detail) return;
+    const notice = showToast({
+      message, detail, tone: "error", persistent: true, dedupeKey,
+      action: { label: t("common.retry"), run: () => { void retry(); } },
+    });
+    return () => notice.dismiss();
+  }, [dedupeKey, detail, message, retry, showToast, t]);
 }
 
-export function useShellCatalog({ t, showToast, localActive, initialRoute }: ShellCatalogOptions) {
-  const [includeArchived, setIncludeArchived] = useState(
-    () => initialRoute.view === "overview",
-  );
-  const {
-    sessions,
-    loading,
-    archivedKeys: serverArchivedKeys,
-    archivesLoaded,
-    error: sessionsError,
-    refresh,
-    createChat,
-    forkChat,
-    deleteChat,
-    forgetOptimisticChats,
-  } = useSessions(includeArchived);
-  const sessionsLoaded = !loading && sessionsError === null;
+export type ShellCatalog = ReturnType<typeof useShellCatalog>;
+
+export function useShellCatalog(initialRoute: ShellRoute, localActive: boolean) {
+  const { client } = useClient();
+  const { t } = useTranslation();
+  const [includeArchived, setIncludeArchived] = useState(initialRoute.view === "overview");
+  const source = useSessions(includeArchived);
+  const { sessions, loading, error, refresh, archivesLoaded } = source;
+  const sessionsLoaded = !loading && error === null;
   const catalogLoaded = sessionsLoaded && archivesLoaded;
-  const {
-    state: sidebarState,
-    loading: sidebarStateLoading,
-    loadError: sidebarStateLoadError,
-    retryLoad: retrySidebarStateLoad,
-    saveError: sidebarStateSaveError,
-    retrySave: retrySidebarStateSave,
-    update: updateSidebarState,
-    updateConfirmed: saveSidebarState,
-    rename: saveSessionTitle,
-  } =
-    useSidebarState(sessions, catalogLoaded);
+  const sidebar = useSidebarState(sessions, catalogLoaded);
+  const { state, update } = sidebar;
+  useRetryNotice(localActive && !loading && error, t("app.error.sessionsLoadFailed"), "sessions-load-failed", refresh);
+  useRetryNotice(localActive && sidebar.loadError, t("app.error.sidebarStateLoadFailed"), "sidebar-state-load-failed", sidebar.retryLoad);
+  useRetryNotice(localActive && sidebar.saveError, t("app.error.sidebarStateSaveFailed"), "sidebar-state-save-failed", sidebar.retrySave);
+
+  const updateWorkbenchState = useCallback((change: (current: WorkbenchState) => WorkbenchState) => {
+    update(current => {
+      const workbench = change(current.workbench);
+      return workbench === current.workbench ? current : { ...current, workbench };
+    });
+  }, [update]);
+  const onTogglePin = useCallback((key: string) => {
+    update(current => ({ ...current, pinned_keys: current.pinned_keys.includes(key)
+      ? current.pinned_keys.filter(pin => pin !== key) : [...current.pinned_keys, key] }));
+  }, [update]);
+  const titleForSession = useCallback((session: ChatSummary) => (
+    state.title_overrides[session.key] || session.title || deriveTitle(session.preview, t("chat.newChat"))
+  ), [state.title_overrides, t]);
+
+  // The server list determines membership. Only the projected list belongs in the UI.
+  const [deletingKeys, setDeletingKeys] = useState(() => new Set<string>());
+  const archive = useOptimisticArchive(sessions, source.archivedKeys, archivesLoaded, sessionsLoaded,
+    state.pinned_keys, update, sidebar.updateConfirmed, refresh);
+  const topicSessions = useMemo(() => deletingKeys.size
+    ? archive.sessions.filter(row => !deletingKeys.has(row.key)) : archive.sessions, [archive.sessions, deletingKeys]);
+  const sessionsByKey = useMemo(() => new Map(topicSessions.map(row => [row.key, row])), [topicSessions]);
+  const nativeSessionKeys = useMemo(() => new Set(sessions.filter(row => row.kind !== "channel").map(row => row.key)), [sessions]);
+  const archivedPaneKeys = useMemo(() => new Set(archive.archivedKeys), [archive.archivedKeys]);
+  const visiblePins = useMemo(() => archive.pins.filter(key => !archivedPaneKeys.has(key)), [archive.pins, archivedPaneKeys]);
+  const runningChatIds = useSyncExternalStore(client.runStore.subscribeActive, client.runStore.getActiveSnapshot);
+  const running = useMemo(() => new Set(runningChatIds), [runningChatIds]);
+  const recoveryChatIds = useMemo(() => sessions.filter(row => row.recoveryState?.status === "awaiting_user"
+    || row.recoveryState?.status === "failed").map(row => row.chatId), [sessions]);
   useEffect(() => {
-    if (!localActive || !sessionsError || loading) return;
-    const controller = showToast({
-      message: t("app.error.sessionsLoadFailed"),
-      detail: sessionsError,
-      tone: "error",
-      persistent: true,
-      dedupeKey: "sessions-load-failed",
-      action: {
-        label: t("common.retry"),
-        run: () => {
-          void refresh();
-        },
-      },
-    });
-    return () => controller.dismiss();
-  }, [loading, localActive, refresh, sessionsError, showToast, t]);
-  useEffect(() => {
-    if (!localActive || !sidebarStateLoadError) return;
-    const controller = showToast({
-      message: t("app.error.sidebarStateLoadFailed"),
-      detail: sidebarStateLoadError,
-      tone: "error",
-      persistent: true,
-      dedupeKey: "sidebar-state-load-failed",
-      action: {
-        label: t("common.retry"),
-        run: () => {
-          retrySidebarStateLoad();
-        },
-      },
-    });
-    return () => controller.dismiss();
-  }, [localActive, retrySidebarStateLoad, showToast, sidebarStateLoadError, t]);
-  useEffect(() => {
-    if (!localActive || !sidebarStateSaveError) return;
-    const controller = showToast({
-      message: t("app.error.sidebarStateSaveFailed"),
-      detail: sidebarStateSaveError,
-      tone: "error",
-      persistent: true,
-      dedupeKey: "sidebar-state-save-failed",
-      action: {
-        label: t("common.retry"),
-        run: () => {
-          retrySidebarStateSave();
-        },
-      },
-    });
-    return () => controller.dismiss();
-  }, [localActive, retrySidebarStateSave, showToast, sidebarStateSaveError, t]);
-  const workbenchState = sidebarState.workbench;
-  const updateWorkbenchState = useCallback((
-    updater: (current: WorkbenchState) => WorkbenchState,
-  ) => {
-    void updateSidebarState((current) => {
-      const next = updater(current.workbench);
-      return next === current.workbench ? current : { ...current, workbench: next };
-    });
-  }, [updateSidebarState]);
+    if (loading) return;
+    for (const row of sessions) if (typeof row.runStartedAt === "number") client.attach(row.chatId);
+  }, [client, loading, sessions]);
 
   return {
-    setIncludeArchived, sessions, loading, serverArchivedKeys, archivesLoaded, sessionsError,
-    refresh, createChat, forkChat, deleteChat, forgetOptimisticChats, sessionsLoaded,
-    catalogLoaded, sidebarState, sidebarStateLoading, sidebarStateLoadError, updateSidebarState,
-    saveSidebarState, saveSessionTitle, workbenchState, updateWorkbenchState,
+    source, sidebar, catalogLoaded, sessionsLoaded, setIncludeArchived, workbenchState: state.workbench,
+    updateWorkbenchState, onTogglePin, titleForSession, deletingKeys, setDeletingKeys, archive,
+    topicSessions, sessionsByKey, nativeSessionKeys, archivedPaneKeys, visiblePins, runningChatIds, running, recoveryChatIds,
   };
 }

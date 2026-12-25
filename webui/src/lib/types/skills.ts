@@ -59,18 +59,18 @@ export interface MarketplaceSkillSummary {
 
 export type MarketplaceProvider = "all" | "skills_sh" | "skillhub";
 
-export interface SkillsSearchPayload {
-  query: string;
+interface MarketplaceResults {
   skills: MarketplaceSkillSummary[];
   provider: MarketplaceProvider;
   install_supported: boolean;
 }
 
-export interface SkillsTrendingPayload {
-  skills: MarketplaceSkillSummary[];
+export interface SkillsSearchPayload extends MarketplaceResults {
+  query: string;
+}
+
+export interface SkillsTrendingPayload extends MarketplaceResults {
   period: "24h" | "trending" | "mixed";
-  provider: MarketplaceProvider;
-  install_supported: boolean;
 }
 
 export interface SkillsTrendsPayload {

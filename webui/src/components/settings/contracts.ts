@@ -1,28 +1,10 @@
-import type { SettingsPayload } from "@/lib/types";
+import type { SettingsModel } from "@/application/settings/settings-model";
+
+export { SETTINGS_SECTION_KEYS, isAppsSection, isCapabilitySection, sectionGroup,
+  type AppsSectionKey, type SettingsSectionKey } from "../../application/settings/visit/navigation";
 
 export type SettingsExitGuard = (leave: () => void, options?: { promptRestart?: boolean }) => void;
-
-export const SETTINGS_SECTION_KEYS = [
-  "overview", "usage", "about", "appearance", "notifications", "models", "capabilities", "image", "voice",
-  "browser", "channels", "apps", "automations", "memory", "skills", "runtime", "advanced",
-] as const;
-export type SettingsSectionKey = typeof SETTINGS_SECTION_KEYS[number];
-
-export type AppsSectionKey = "apps" | "skills" | "channels";
-
-export function isAppsSection(section: SettingsSectionKey): section is AppsSectionKey {
-  return section === "apps" || section === "skills" || section === "channels";
-}
-
-export function isCapabilitySection(section: SettingsSectionKey): boolean {
-  return ["capabilities", "image", "voice", "browser", "memory"].includes(section);
-}
-
-export type ApplySettingsPayload = (
-  payload: SettingsPayload,
-  options?: { preserveAgentForm?: boolean; preserveCapabilityForms?: boolean },
-) => void;
-
+export type ApplySettingsPayload = SettingsModel["applyMutation"];
 export type SettingsFocusTarget = "sandbox" | "sandbox-launcher" | `image-input:${string}`;
 
 export function imageInputPresetFromFocus(target?: SettingsFocusTarget): string | undefined {

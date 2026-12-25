@@ -7,7 +7,7 @@ import walk from "css-tree/walker";
 // @ts-expect-error No declaration for the public generator entry point.
 import generate from "css-tree/generator";
 import {
-  MAX_DIMENSION, MAX_PIXELS, OUTPUT_LIMIT,
+  MAX_PIXELS, OUTPUT_LIMIT, PALETTE_KEYS, validFontSize, validSize,
   type DiagramFailure, type DiagramInput, type DiagramTemplate,
 } from "./types";
 
@@ -34,16 +34,14 @@ const ELEMENTS = new Set([
   "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
   "text", "tspan", "title", "desc", "defs", "marker", "clipPath",
 ]);
-const ATTRIBUTES = new Set([
-  "id", "class", "data-id", "data-icon", "role", "aria-hidden", "aria-roledescription",
-  "aria-labelledby", "aria-describedby", "style", "viewBox", "preserveAspectRatio",
-  "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "r", "rx", "ry", "width", "height",
-  "dx", "dy", "d", "points", "transform", "pathLength", "markerWidth", "markerHeight",
-  "refX", "refY", "orient", "markerUnits", "clipPathUnits",
-]);
+const NONNEGATIVE = new Set(["r", "rx", "ry", "width", "height", "markerWidth", "markerHeight", "pathLength"]);
 const NUMERIC_ATTRIBUTES = new Set([
-  "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "r", "rx", "ry", "width", "height",
-  "dx", "dy", "pathLength", "markerWidth", "markerHeight", "refX", "refY",
+  ...NONNEGATIVE, "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "dx", "dy", "refX", "refY",
+]);
+const ATTRIBUTES = new Set([
+  ...NUMERIC_ATTRIBUTES, "id", "class", "data-id", "data-icon", "role", "aria-hidden", "aria-roledescription",
+  "aria-labelledby", "aria-describedby", "style", "viewBox", "preserveAspectRatio",
+  "d", "points", "transform", "orient", "markerUnits", "clipPathUnits",
 ]);
 const DRAWING_PROPERTIES = new Set([
   "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity",
@@ -52,10 +50,15 @@ const DRAWING_PROPERTIES = new Set([
   "dominant-baseline", "alignment-baseline", "visibility", "display", "vector-effect",
   "marker-start", "marker-mid", "marker-end", "clip-path", "clip-rule",
 ]);
-const TYPOGRAPHY_PROPERTIES = new Set([
-  "font", "font-family", "font-size", "font-weight", "font-style", "letter-spacing",
-  "word-spacing", "text-transform", "direction",
+const TEXT_VALUES = new Map([
+  ["font-weight", ["normal", "400", "bold", "700", "var(--_w)", "var(--_hw)", "var(--_tw)"]],
+  ["font-style", ["normal", "italic"]],
+  ["letter-spacing", ["normal"]],
+  ["word-spacing", ["normal"]],
+  ["text-transform", ["none"]],
+  ["direction", ["ltr"]],
 ]);
+const TYPOGRAPHY_PROPERTIES = new Set(["font", "font-family", "font-size", ...TEXT_VALUES.keys()]);
 const ROOT_ALIASES: Readonly<Record<string, string>> = {
   "--_bg": "var(--pele-bg,#fff)", "--_fg": "var(--pele-fg,#1f1f1f)",
   "--_m": "var(--pele-muted,#6e6e6e)", "--_l": "var(--pele-line,#1f1f1f)",
@@ -64,11 +67,7 @@ const ROOT_ALIASES: Readonly<Record<string, string>> = {
   "--_r": "var(--pele-radius,4px)", "--_tw": "var(--pele-title-weight,bold)",
   "--_hw": "var(--pele-heading-weight,bold)", "--_w": "var(--pele-bold-weight,bold)",
 };
-const VARIABLES = new Set([
-  ...Object.keys(ROOT_ALIASES), "--_fm", "--pele-bg", "--pele-fg", "--pele-muted",
-  "--pele-line", "--pele-surface", "--pele-surface-alt", "--pele-border", "--pele-accent",
-  "--pele-critical", ...Array.from({ length: 8 }, (_, i) => `--pele-series-${i + 1}`),
-]);
+const VARIABLES = new Set([...Object.keys(ROOT_ALIASES), "--_fm", ...PALETTE_KEYS]);
 const FUNCTIONS = new Set([
   "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color",
   "color-mix", "calc", "min", "max", "clamp",
@@ -99,53 +98,28 @@ function family(source: string): string {
   return generateCss(ast);
 }
 
-function fontSize(node: CssTree.CssNode, allowUnitless: boolean): number {
-  if (node.type !== "Value" || node.children.size !== 1) return fail("unsupported");
-  const size = node.children.first;
-  if (size?.type !== "Dimension" && !(allowUnitless && size?.type === "Number")) return fail("unsupported");
-  if (size.type === "Dimension" && size.unit !== "px") return fail("unsupported");
-  const value = Number(size.value);
-  if (!Number.isFinite(value) || value <= 0 || value > 200) return fail("unsupported");
-  return value;
-}
-
 function typography(
   property: string, value: CssTree.CssNode, root: boolean,
   fonts: DiagramInput["fonts"], attribute: boolean,
 ): string {
   const text = generateCss(value);
-  switch (property) {
-    case "font":
-      if (!root || text !== `${fonts.size}px sans-serif`) fail("unsupported");
-      break;
-    case "font-family":
-      if (root) {
-        const expected = generateCss(css(`var(--pele-font,${fonts.sans})`, "value"));
-        if (text !== expected) fail("unsupported");
-        return family(fonts.sans);
-      }
-      // Pele measures its built-in mono runs but ignores author font-family declarations during layout.
-      if (!attribute || text !== "var(--_fm)") fail("unsupported");
-      break;
-    case "font-size":
-      fontSize(value, attribute);
-      break;
-    case "font-weight":
-      if (!["normal", "400", "bold", "700", "var(--_w)", "var(--_hw)", "var(--_tw)"].includes(text)) fail("unsupported");
-      break;
-    case "font-style":
-      if (text !== "normal" && text !== "italic") fail("unsupported");
-      break;
-    case "letter-spacing":
-    case "word-spacing":
-      if (text !== "normal") fail("unsupported");
-      break;
-    case "text-transform":
-      if (text !== "none") fail("unsupported");
-      break;
-    case "direction":
-      if (text !== "ltr") fail("unsupported");
-  }
+  if (property === "font") {
+    if (!root || text !== `${fonts.size}px sans-serif`) fail("unsupported");
+  } else if (property === "font-family") {
+    if (root) {
+      const expected = generateCss(css(`var(--pele-font,${fonts.sans})`, "value"));
+      if (text !== expected) fail("unsupported");
+      return family(fonts.sans);
+    }
+    // Pele measures its built-in mono runs but ignores author font-family declarations during layout.
+    if (!attribute || text !== "var(--_fm)") fail("unsupported");
+  } else if (property === "font-size") {
+    if (value.type !== "Value" || value.children.size !== 1) fail("unsupported");
+    const size = value.children.first;
+    if (size?.type !== "Dimension" && !(attribute && size?.type === "Number")) fail("unsupported");
+    if (size.type === "Dimension" && size.unit !== "px") fail("unsupported");
+    if (!validFontSize(Number(size.value))) fail("unsupported");
+  } else if (!TEXT_VALUES.get(property)?.includes(text)) fail("unsupported");
   return text;
 }
 
@@ -187,16 +161,17 @@ function style(
       if (!root || generateCss(value) !== generateCss(css(`var(--pele-font-mono,${fonts.mono})`, "value"))) fail("unsupported");
       accepted = family(fonts.mono);
     } else if (Object.hasOwn(ROOT_ALIASES, property)) {
-      if (!root || generateCss(value) !== ROOT_ALIASES[property]) fail();
+      const alias = ROOT_ALIASES[property];
+      if (!root || generateCss(value) !== alias) fail();
       accepted = property === "--_r" ? "4px"
-        : ["--_tw", "--_hw", "--_w"].includes(property) ? "bold" : generateCss(value);
+        : ["--_tw", "--_hw", "--_w"].includes(property) ? "bold" : alias;
     } else if (TYPOGRAPHY_PROPERTIES.has(property)) {
       accepted = typography(property, value, root, fonts, false);
     } else if (DRAWING_PROPERTIES.has(property)) {
       accepted = drawingValue(property, value, refs);
-    } else if (root && ((property === "max-width" && generateCss(value) === "100%")
-      || (property === "height" && generateCss(value) === "auto"))) {
-      accepted = generateCss(value);
+    } else if (root && (property === "max-width" || property === "height")) {
+      accepted = property === "max-width" ? "100%" : "auto";
+      if (generateCss(value) !== accepted) fail();
     } else fail();
     declarations.push(`${property}:${accepted}`);
   }
@@ -219,15 +194,14 @@ function numbers(value: string, letters = ""): number[] {
 function dimension(value: string | undefined): number {
   if (!value || !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return fail("limit");
   const number = Number(value);
-  if (!Number.isFinite(number) || number <= 0 || number > MAX_DIMENSION) return fail("limit");
+  if (!validSize(number)) return fail("limit");
   return number;
 }
 function geometry(name: string, value: string): void {
   if (NUMERIC_ATTRIBUTES.has(name)) {
     const values = numbers(value);
     if (values.length !== 1) fail();
-    if (["r", "rx", "ry", "width", "height", "markerWidth", "markerHeight", "pathLength"].includes(name)
-      && values[0] < 0) fail("limit");
+    if (NONNEGATIVE.has(name) && values[0] < 0) fail("limit");
   } else if (name === "d") numbers(value, "MmLlHhVvCcSsQqTtAaZz");
   else if (name === "points" || name === "viewBox") numbers(value);
   else if (name === "transform") {
@@ -250,7 +224,7 @@ export function diagramImageTemplate(svg: string, fonts: DiagramInput["fonts"]):
   if (svg.length > OUTPUT_LIMIT || encoder.encode(svg).byteLength > OUTPUT_LIMIT) fail("limit");
   family(fonts.sans);
   family(fonts.mono);
-  if (!Number.isFinite(fonts.size) || fonts.size <= 0 || fonts.size > 200) fail("capability");
+  if (!validFontSize(fonts.size)) fail("capability");
   const parser = new SaxesParser({ xmlns: true });
   const content: string[] = [];
   const stack: string[] = [];
@@ -311,7 +285,6 @@ export function diagramImageTemplate(svg: string, fonts: DiagramInput["fonts"]):
       const viewBox = numbers(tag.attributes.viewBox?.value ?? "");
       if (viewBox.length !== 4 || viewBox[0] !== 0 || viewBox[1] !== 0
         || viewBox[2] !== width || viewBox[3] !== height) fail("limit");
-      if (!rootStyle) fail();
     } else content.push(`<${tag.local}${attributes.join("")}>`);
     stack.push(tag.local);
   });

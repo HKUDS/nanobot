@@ -13,25 +13,15 @@ export interface DiffSyntaxHighlightProps {
   lineLimit: number;
 }
 
-function loadDiffSyntaxHighlight() {
-  return import("./PierreFileDiff").then(async (renderer) => {
-    await renderer.prepareDiffRenderer();
-    return { default: renderer.PierreFileDiff };
-  });
+async function loadDiff() {
+  const renderer = await import("./PierreFileDiff");
+  await renderer.prepareDiffRenderer();
+  return { default: renderer.PierreFileDiff };
 }
 
-let LazyDiffSyntaxHighlight = lazy(loadDiffSyntaxHighlight);
+let LazyRenderer = lazy(loadDiff);
 
-function resetLazyDiffSyntaxHighlight() {
-  LazyDiffSyntaxHighlight = lazy(loadDiffSyntaxHighlight);
-}
-
-class DiffSyntaxHighlightBoundary extends Component<{
-  text: string;
-  language: string;
-  fallback: ReactNode;
-  children: ReactNode;
-}, { failed: boolean }> {
+class DiffBoundary extends Component<DiffSyntaxHighlightProps, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -39,31 +29,25 @@ class DiffSyntaxHighlightBoundary extends Component<{
   }
 
   componentDidCatch(error: Error) {
-    resetLazyDiffSyntaxHighlight();
+    LazyRenderer = lazy(loadDiff);
     console.warn("Diff syntax highlighting failed.", error);
   }
 
-  componentDidUpdate(previous: Readonly<{ text: string; language: string }>) {
+  componentDidUpdate(previous: DiffSyntaxHighlightProps) {
     if (this.state.failed && (previous.text !== this.props.text || previous.language !== this.props.language)) {
       this.setState({ failed: false });
     }
   }
 
   render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
+    const fallback = <PlainDiffLines diff={this.props.diff} lineLimit={this.props.lineLimit} />;
+    if (this.state.failed) return fallback;
+    return <Suspense fallback={fallback}><LazyRenderer {...this.props} /></Suspense>;
   }
 }
 
 export function DiffSyntaxHighlight(props: DiffSyntaxHighlightProps) {
-  const fallback = <PlainDiffLines diff={props.diff} lineLimit={props.lineLimit} />;
-  const LazyRenderer = LazyDiffSyntaxHighlight;
-  return (
-    <DiffSyntaxHighlightBoundary text={props.text} language={props.language} fallback={fallback}>
-      <Suspense fallback={fallback}>
-        <LazyRenderer {...props} />
-      </Suspense>
-    </DiffSyntaxHighlightBoundary>
-  );
+  return <DiffBoundary {...props} />;
 }
 
 function DiffHunkGap({ lineCount }: { lineCount: number }) {

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { hasAnyOverlayMounted, hasOpenDialogSurface } from "@/lib/dom-overlays";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { cn } from "@/lib/utils";
+import type { RemotePageProps } from "./RemoteConnectionsPage";
 
 const RemoteConnectionsPage = lazyWithPreload(async () => {
   const module = await import("./RemoteConnectionsPage");
@@ -19,11 +20,8 @@ export function preloadRemoteConnectionsPage(): Promise<void> {
 
 const hiddenSurface = "[hidden], [inert], [aria-hidden='true']";
 
-export function LazyRemoteConnectionsPage({ hostChromeInset, showBackButton, onBackToChat }: {
-  hostChromeInset?: boolean;
-  showBackButton?: boolean;
-  onBackToChat: () => void;
-}) {
+export function LazyRemoteConnectionsPage(props: RemotePageProps & { onBackToChat: () => void }) {
+  const { hostChromeInset, onBackToChat } = props;
   const { t } = useTranslation();
   const surface = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -73,11 +71,7 @@ export function LazyRemoteConnectionsPage({ hostChromeInset, showBackButton, onB
       </div>
     }>
       <Suspense fallback={<StartupShell embedded surface="remote" />}>
-        <RemoteConnectionsPage
-          hostChromeInset={hostChromeInset}
-          showBackButton={showBackButton}
-          onBackToChat={onBackToChat}
-        />
+        <RemoteConnectionsPage {...props} />
       </Suspense>
     </SurfaceErrorBoundary>
   </div>;

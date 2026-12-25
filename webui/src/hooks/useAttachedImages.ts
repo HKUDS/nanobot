@@ -1,168 +1,84 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LocalAttachment } from "../../../packages/client-events/attachments";
-
 import { encodeImage, type EncodeFailure } from "@/lib/imageEncode";
 import type { WebUIIngressLimits } from "@/lib/types";
 
-type AttachmentStatus = "encoding" | "ready" | "error";
-type AttachmentKind = "image" | "video" | "file";
+type AttachmentKind = LocalAttachment["kind"];
+type AttachmentCountError = "too_many_attachments" | "too_many_videos";
+export type AttachmentError = AttachmentCountError | "unsupported_type" | "empty_file" | "total_too_large"
+  | "magic_mismatch" | "decode_failed" | "too_large" | "io";
 
-interface AttachedAttachment {
+export type RestoredReadyImage = {
+  dataUrl?: string;
+  local?: LocalAttachment;
+  name?: string;
+  kind?: AttachmentKind;
+};
+
+export type AttachedImage = {
   id: string;
   kind: AttachmentKind;
   file: Pick<File, "name" | "size" | "type">;
   local?: LocalAttachment;
   previewUrl?: string;
-  status: AttachmentStatus;
+  status: "encoding" | "ready" | "error";
   dataUrl?: string;
   encodedBytes?: number;
   normalized?: boolean;
   error?: AttachmentError;
-}
-
-export type AttachedImage = AttachedAttachment;
-
-interface RestoredReadyAttachment {
-  dataUrl?: string;
-  local?: LocalAttachment;
-  name?: string;
-  kind?: AttachmentKind;
-}
-
-export type RestoredReadyImage = RestoredReadyAttachment;
-
-export type AttachmentError =
-  | "unsupported_type"
-  | "empty_file"
-  | "too_many_attachments"
-  | "too_many_videos"
-  | "total_too_large"
-  | "magic_mismatch"
-  | "decode_failed"
-  | "too_large"
-  | "io";
-
-type AttachmentCountError = Extract<AttachmentError, "too_many_attachments" | "too_many_videos">;
+};
 
 export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
 export const MAX_ATTACHMENT_BYTES = 6 * 1024 * 1024;
 export const MAX_TOTAL_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 export const MAX_VIDEOS_PER_MESSAGE = 1;
-const VIDEO_MIME_BY_EXTENSION = new Map([
-  [".mp4", "video/mp4"], [".webm", "video/webm"], [".mov", "video/quicktime"],
-]);
 
-const IMAGE_MIME_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
-  [".png", "image/png"],
-  [".jpg", "image/jpeg"],
-  [".jpeg", "image/jpeg"],
-  [".webp", "image/webp"],
-  [".gif", "image/gif"],
-]);
+function formats(types: Record<string, string>) {
+  const extensions = new Map(Object.entries(types));
+  const mimes = new Set(extensions.values());
+  return { extensions, mimes, accept: [...mimes, ...extensions.keys()] };
+}
 
-const ACCEPTED_IMAGE_MIMES: ReadonlySet<string> = new Set(IMAGE_MIME_BY_EXTENSION.values());
+const imageFormats = formats({
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",
+});
+const documents = formats({
+  ".pdf": "application/pdf",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".txt": "text/plain", ".md": "text/markdown", ".csv": "text/csv",
+  ".json": "application/json", ".xml": "application/xml", ".html": "text/html", ".htm": "text/html",
+  ".log": "text/plain", ".yaml": "application/yaml", ".yml": "application/yaml",
+  ".toml": "application/toml", ".ini": "text/plain", ".cfg": "text/plain",
+});
+const videos = formats({ ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime" });
+export const ACCEPT_ATTR = [...imageFormats.accept, ...documents.accept, ...videos.accept].join(",");
 
-const DOCUMENT_MIME_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
-  [".pdf", "application/pdf"],
-  [".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
-  [".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
-  [".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
-  [".txt", "text/plain"],
-  [".md", "text/markdown"],
-  [".csv", "text/csv"],
-  [".json", "application/json"],
-  [".xml", "application/xml"],
-  [".html", "text/html"],
-  [".htm", "text/html"],
-  [".log", "text/plain"],
-  [".yaml", "application/yaml"],
-  [".yml", "application/yaml"],
-  [".toml", "application/toml"],
-  [".ini", "text/plain"],
-  [".cfg", "text/plain"],
-]);
-
-const ACCEPTED_DOCUMENT_MIMES: ReadonlySet<string> = new Set(DOCUMENT_MIME_BY_EXTENSION.values());
-
-export const ACCEPT_ATTR = [
-  ...ACCEPTED_IMAGE_MIMES,
-  ...IMAGE_MIME_BY_EXTENSION.keys(),
-  ...ACCEPTED_DOCUMENT_MIMES,
-  ...DOCUMENT_MIME_BY_EXTENSION.keys(),
-  ...VIDEO_MIME_BY_EXTENSION.values(),
-  ...VIDEO_MIME_BY_EXTENSION.keys(),
-].join(",");
-
-function extensionOf(name: string): string {
+function extensionOf(name: string) {
   const dot = name.lastIndexOf(".");
   return dot < 0 ? "" : name.slice(dot).toLowerCase();
 }
 
-function mimeForFile(file: File): string {
-  const byName = DOCUMENT_MIME_BY_EXTENSION.get(extensionOf(file.name))
-    ?? VIDEO_MIME_BY_EXTENSION.get(extensionOf(file.name));
-  if (byName) return byName;
-  if (!file.type || file.type === "application/octet-stream") {
-    return "application/octet-stream";
-  }
-  return file.type;
+export function acceptedAttachmentKind({ name, type }: File): AttachmentKind | null {
+  const ext = extensionOf(name);
+  if (videos.extensions.has(ext) || videos.mimes.has(type)) return "video";
+  if (documents.extensions.has(ext)) return "file";
+  const unknown = !type || type === "application/octet-stream";
+  if (imageFormats.mimes.has(type) || (unknown && imageFormats.extensions.has(ext))) return "image";
+  return documents.mimes.has(type) ? "file" : null;
 }
 
-function positiveLimit(value: number | null | undefined, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : fallback;
+function positiveLimit(value: number | undefined, fallback: number) {
+  return value && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 }
 
-export function acceptedAttachmentKind(file: File): AttachmentKind | null {
-  const ext = extensionOf(file.name);
-  if (VIDEO_MIME_BY_EXTENSION.has(ext)
-    || [...VIDEO_MIME_BY_EXTENSION.values()].includes(file.type)) return "video";
-  if (DOCUMENT_MIME_BY_EXTENSION.has(ext)) return "file";
-  if (ACCEPTED_IMAGE_MIMES.has(file.type)) return "image";
-  if ((!file.type || file.type === "application/octet-stream") && IMAGE_MIME_BY_EXTENSION.has(ext)) {
-    return "image";
-  }
-  const mime = mimeForFile(file);
-  if (ACCEPTED_DOCUMENT_MIMES.has(mime)) return "file";
-  return null;
+function uuid() {
+  return globalThis.crypto?.randomUUID?.() ?? `img-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function dataUrlMime(dataUrl: string): string {
-  const match = /^data:([^;,]+)[;,]/.exec(dataUrl);
-  return match?.[1] || "image/png";
-}
-
-function kindFromDataUrl(dataUrl: string): AttachmentKind {
-  const mime = dataUrlMime(dataUrl);
-  return mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : "file";
-}
-
-function dataUrlToFile(dataUrl: string, name?: string): File {
-  const mime = dataUrlMime(dataUrl);
-  const fallbackName = `image.${mime.split("/")[1] || "png"}`;
-  try {
-    const [, base64 = ""] = dataUrl.split(",", 2);
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new File([bytes], name || fallbackName, { type: mime });
-  } catch {
-    return new File([], name || fallbackName, { type: mime });
-  }
-}
-
-function uuid(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return (crypto as Crypto).randomUUID();
-  }
-  return `img-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function readyLocalAttachment(local: LocalAttachment): AttachedAttachment {
+function readyLocal(local: LocalAttachment): AttachedImage {
   return {
     id: uuid(), kind: local.kind, local, status: "ready", encodedBytes: local.size,
     file: { name: local.name, size: local.size, type: local.mime },
@@ -170,247 +86,169 @@ function readyLocalAttachment(local: LocalAttachment): AttachedAttachment {
   };
 }
 
-function releasePreview({ previewUrl }: AttachedAttachment): void {
+function releasePreview({ previewUrl }: AttachedImage) {
   if (!previewUrl?.startsWith("blob:")) return;
   try { URL.revokeObjectURL(previewUrl); } catch { /* best effort on teardown */ }
 }
 
-function bufferToBase64(buf: ArrayBuffer): string {
-  const bytes = new Uint8Array(buf);
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode.apply(
-      null,
-      bytes.subarray(i, i + chunk) as unknown as number[],
-    );
-  }
-  return btoa(binary);
-}
-
-async function encodeFile(file: File, maxFileBytes: number): Promise<{
-  ok: true;
-  dataUrl: string;
-  bytes: number;
-} | {
-  ok: false;
-  reason: AttachmentError;
-}> {
-  if (file.size > maxFileBytes) return { ok: false, reason: "too_large" };
+function restore({ local, dataUrl, name, kind }: RestoredReadyImage): AttachedImage[] {
+  if (local) return [readyLocal(local)];
+  if (!dataUrl) return [];
+  const type = /^data:([^;,]+)[;,]/.exec(dataUrl)?.[1] || "image/png";
+  const fileName = name || `image.${type.split("/")[1] || "png"}`;
+  let file: File;
   try {
-    const buffer = await file.arrayBuffer();
-    return {
-      ok: true,
-      dataUrl: `data:${mimeForFile(file)};base64,${bufferToBase64(buffer)}`,
-      bytes: file.size,
-    };
+    const binary = atob(dataUrl.split(",", 2)[1] ?? "");
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    file = new File([bytes], fileName, { type });
   } catch {
-    return { ok: false, reason: "io" };
+    file = new File([], fileName, { type });
+  }
+  if (!acceptedAttachmentKind(file)) return [];
+  kind ??= type.startsWith("image/") ? "image" : type.startsWith("video/") ? "video" : "file";
+  return [{
+    id: uuid(), kind, file, status: "ready", dataUrl, encodedBytes: file.size,
+    ...(kind === "image" ? { previewUrl: dataUrl } : {}),
+  }];
+}
+
+async function encodeFile(file: File, limit: number) {
+  if (file.size > limit) return { ok: false, reason: "too_large" } as const;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    const ext = extensionOf(file.name);
+    const type = documents.extensions.get(ext) ?? videos.extensions.get(ext) ?? (file.type || "application/octet-stream");
+    return { ok: true, dataUrl: `data:${type};base64,${btoa(binary)}`, bytes: file.size, normalized: false } as const;
+  } catch {
+    return { ok: false, reason: "io" } as const;
   }
 }
 
-function mapEncodeFailure(reason: EncodeFailure["reason"]): AttachmentError {
-  switch (reason) {
-    case "invalid_mime":
-    case "magic_mismatch":
-      return "magic_mismatch";
-    case "too_large_after_normalize":
-      return "too_large";
-    case "io":
-      return "io";
-    case "decode_failed":
-    default:
-      return "decode_failed";
-  }
+function encodeError(reason: EncodeFailure["reason"] | "too_large"): AttachmentError {
+  if (reason === "invalid_mime") return "magic_mismatch";
+  if (reason === "too_large_after_normalize") return "too_large";
+  return reason;
 }
 
-interface UseAttachedImagesApi {
-  images: AttachedAttachment[];
-  enqueue: (files: Iterable<File>, options?: { restoringDraft: boolean }) => {
-    rejected: Array<{ file: File; reason: AttachmentError }>;
-  };
-  addLocal: (attachment: LocalAttachment, options?: { restoringDraft: boolean }) => AttachmentCountError | null;
-  remove: (id: string) => { nextFocusId: string | null };
-  clear: () => void;
-  restoreReadyImages: (images: RestoredReadyAttachment[]) => void;
-  encoding: boolean;
-  full: boolean;
+// Videos have a separate slot and byte limit. Local files occupy slots but need no upload budget.
+function remainingSlots(items: AttachedImage[], max: number) {
+  const videoCount = items.filter(item => item.kind === "video").length;
+  return { video: MAX_VIDEOS_PER_MESSAGE - videoCount, other: max - (items.length - videoCount) };
 }
 
-interface UseAttachedImagesOptions {
-  ingressLimits?: WebUIIngressLimits | null;
+function countError(slots: ReturnType<typeof remainingSlots>, kind: AttachmentKind): AttachmentCountError | null {
+  if (kind === "video") return slots.video <= 0 ? "too_many_videos" : null;
+  return slots.other <= 0 ? "too_many_attachments" : null;
 }
 
-export function useAttachedImages({
-  ingressLimits = null,
-}: UseAttachedImagesOptions = {}): UseAttachedImagesApi {
-  const [images, setImages] = useState<AttachedAttachment[]>([]);
-  const maxAttachments = positiveLimit(
-    ingressLimits?.attachments.max_count,
-    MAX_ATTACHMENTS_PER_MESSAGE,
-  );
-  const maxFileBytes = positiveLimit(
-    ingressLimits?.attachments.max_file_bytes,
-    MAX_ATTACHMENT_BYTES,
-  );
-  const maxTotalBytes = positiveLimit(
-    ingressLimits?.attachments.max_total_bytes,
-    MAX_TOTAL_ATTACHMENT_BYTES,
-  );
-  const imagesRef = useRef<AttachedAttachment[]>([]);
+type AddOptions = { restoringDraft: boolean };
+type Rejection = { file: File; reason: AttachmentError };
+
+export function useAttachedImages({ ingressLimits }: { ingressLimits?: WebUIIngressLimits | null } = {}) {
+  const limits = ingressLimits?.attachments;
+  const maxCount = positiveLimit(limits?.max_count, MAX_ATTACHMENTS_PER_MESSAGE);
+  const maxFile = positiveLimit(limits?.max_file_bytes, MAX_ATTACHMENT_BYTES);
+  const maxTotal = positiveLimit(limits?.max_total_bytes, MAX_TOTAL_ATTACHMENT_BYTES);
+  const [images, setImages] = useState<AttachedImage[]>([]);
+  const imagesRef = useRef(images);
   imagesRef.current = images;
 
-  const setEntry = useCallback((id: string, patch: Partial<AttachedAttachment>) => {
-    setImages((prev) => {
-      const next = prev.map((img) => (img.id === id ? { ...img, ...patch } : img));
-      imagesRef.current = next;
+  // Reserve slots synchronously across multiple picker/drop events before React renders.
+  const append = useCallback((items: AttachedImage[]) => {
+    imagesRef.current = [...imagesRef.current, ...items];
+    setImages(imagesRef.current);
+  }, []);
+  const update = useCallback((change: (prev: AttachedImage[]) => AttachedImage[]) => {
+    setImages(prev => {
+      const next = change(prev);
+      if (prev !== next) imagesRef.current = next;
       return next;
     });
   }, []);
 
-  const enqueue = useCallback(
-    (files: Iterable<File>, { restoringDraft = false } = {}) => {
-      const rejected: Array<{ file: File; reason: AttachmentError }> = [];
-      const toAdd: Array<AttachedAttachment & { file: File }> = [];
-      let slot = maxAttachments - imagesRef.current.filter((item) => item.kind !== "video").length;
-      let videoSlot = MAX_VIDEOS_PER_MESSAGE - imagesRef.current.filter((item) => item.kind === "video").length;
-      let projectedDecodedBytes = imagesRef.current.reduce(
-        (total, image) => total + (image.local || image.kind === "video" ? 0 : (
-          image.encodedBytes
-          ?? (image.kind === "image" ? Math.min(image.file.size, maxFileBytes) : image.file.size)
-        )),
-        0,
-      );
-
-      for (const file of files) {
-        const kind = acceptedAttachmentKind(file);
-        if (!kind) {
-          rejected.push({ file, reason: "unsupported_type" });
-          continue;
-        }
-        if (file.size === 0) {
-          rejected.push({ file, reason: "empty_file" });
-          continue;
-        }
-        if (!restoringDraft && kind !== "image" && file.size > (kind === "video" ? MAX_VIDEO_BYTES : maxFileBytes)) {
-          rejected.push({ file, reason: "too_large" });
-          continue;
-        }
-        if (!restoringDraft && (kind === "video" ? videoSlot : slot) <= 0) {
-          rejected.push({ file, reason: kind === "video" ? "too_many_videos" : "too_many_attachments" });
-          continue;
-        }
-        const nextDecodedBytes = kind === "video" ? 0 : kind === "image" ? Math.min(file.size, maxFileBytes) : file.size;
-        if (!restoringDraft && projectedDecodedBytes + nextDecodedBytes > maxTotalBytes) {
-          rejected.push({ file, reason: "total_too_large" });
-          continue;
-        }
-        if (kind === "video") videoSlot -= 1;
-        else slot -= 1;
-        projectedDecodedBytes += nextDecodedBytes;
-        toAdd.push({
-          id: uuid(),
-          kind,
-          file,
-          ...(kind === "image" ? { previewUrl: URL.createObjectURL(file) } : {}),
-          status: "encoding",
-        });
-      }
-
-      if (toAdd.length > 0) {
-        const next = [...imagesRef.current, ...toAdd];
-        imagesRef.current = next;
-        setImages(next);
-        for (const entry of toAdd) {
-          queueMicrotask(() => {
-            const work = entry.kind === "image"
-              ? encodeImage(entry.file, { maxBytes: maxFileBytes })
-              : encodeFile(entry.file, entry.kind === "video" ? MAX_VIDEO_BYTES : maxFileBytes);
-            work.then(
-              (result) => {
-                if (result.ok) {
-                  setEntry(entry.id, {
-                    status: "ready",
-                    dataUrl: result.dataUrl,
-                    encodedBytes: result.bytes,
-                    normalized: "normalized" in result ? result.normalized : false,
-                  });
-                } else {
-                  setEntry(entry.id, {
-                    status: "error",
-                    error: entry.kind === "image"
-                      ? mapEncodeFailure(result.reason as EncodeFailure["reason"])
-                      : result.reason as AttachmentError,
-                  });
-                }
-              },
-              () => {
-                setEntry(entry.id, {
-                  status: "error",
-                  error: "decode_failed",
-                });
-              },
-            );
-          });
-        }
-      }
-      return { rejected };
-    },
-    [maxAttachments, maxFileBytes, maxTotalBytes, setEntry],
-  );
-
-  const addLocal = useCallback((local: LocalAttachment, { restoringDraft = false } = {}): AttachmentCountError | null => {
+  const enqueue = useCallback((files: Iterable<File>, options?: AddOptions) => {
+    const rejected: Rejection[] = [];
+    const pending: (AttachedImage & { file: File })[] = [];
     const current = imagesRef.current;
-    const videos = current.filter((item) => item.kind === "video").length;
-    if (!restoringDraft && (local.kind === "video" ? videos >= MAX_VIDEOS_PER_MESSAGE : current.length - videos >= maxAttachments)) {
-      return local.kind === "video" ? "too_many_videos" : "too_many_attachments";
-    }
-    const next = [...current, readyLocalAttachment(local)];
-    imagesRef.current = next;
-    setImages(next);
-    return null;
-  }, [maxAttachments]);
+    const slots = remainingSlots(current, maxCount);
+    const cost = (kind: AttachmentKind, size: number, encodedBytes?: number) => {
+      if (kind === "video") return 0;
+      return encodedBytes ?? (kind === "image" ? Math.min(size, maxFile) : size);
+    };
+    let total = current.reduce((sum, item) => item.local ? sum : sum + cost(item.kind, item.file.size, item.encodedBytes), 0);
 
-  const remove = useCallback((id: string) => {
+    const validate = (file: File, kind: AttachmentKind): AttachmentError | null => {
+      if (file.size === 0) return "empty_file";
+      if (options?.restoringDraft) return null;
+      if (kind !== "image" && file.size > (kind === "video" ? MAX_VIDEO_BYTES : maxFile)) return "too_large";
+      return countError(slots, kind) ?? (total + cost(kind, file.size) > maxTotal ? "total_too_large" : null);
+    };
+    for (const file of files) {
+      const kind = acceptedAttachmentKind(file);
+      const reason = kind && validate(file, kind);
+      if (!kind || reason) {
+        rejected.push({ file, reason: reason ?? "unsupported_type" });
+        continue;
+      }
+      slots[kind === "video" ? "video" : "other"]--;
+      total += cost(kind, file.size);
+      pending.push({ id: uuid(), kind, file, status: "encoding",
+        ...(kind === "image" ? { previewUrl: URL.createObjectURL(file) } : {}) });
+    }
+
+    if (pending.length) append(pending);
+    for (const { id, file, kind } of pending) {
+      queueMicrotask(() => {
+        const finish = (patch: Partial<AttachedImage>) => update(prev => prev.map(item => item.id === id ? { ...item, ...patch } : item));
+        const work = kind === "image" ? encodeImage(file, { maxBytes: maxFile })
+          : encodeFile(file, kind === "video" ? MAX_VIDEO_BYTES : maxFile);
+        work.then(
+          result => finish(result.ok
+            ? { status: "ready", dataUrl: result.dataUrl, encodedBytes: result.bytes, normalized: result.normalized }
+            : { status: "error", error: encodeError(result.reason) }),
+          () => finish({ status: "error", error: "decode_failed" }),
+        );
+      });
+    }
+    return { rejected };
+  }, [append, maxCount, maxFile, maxTotal, update]);
+
+  const addLocal = useCallback((local: LocalAttachment, options?: AddOptions): AttachmentCountError | null => {
+    const error = countError(remainingSlots(imagesRef.current, maxCount), local.kind);
+    if (!options?.restoringDraft && error) return error;
+    append([readyLocal(local)]);
+    return null;
+  }, [append, maxCount]);
+
+  const remove = useCallback((id: string): { nextFocusId: string | null } => {
     let nextFocusId: string | null = null;
-    setImages((prev) => {
-      const idx = prev.findIndex((img) => img.id === id);
-      if (idx === -1) return prev;
-      releasePreview(prev[idx]);
-      const next = [...prev.slice(0, idx), ...prev.slice(idx + 1)];
-      imagesRef.current = next;
-      const candidate = next[idx] ?? next[idx - 1];
-      nextFocusId = candidate?.id ?? null;
-      return next;
+    update(prev => {
+      const index = prev.findIndex(item => item.id === id);
+      if (index < 0) return prev;
+      releasePreview(prev[index]);
+      nextFocusId = (prev[index + 1] ?? prev[index - 1])?.id ?? null;
+      return [...prev.slice(0, index), ...prev.slice(index + 1)];
     });
     return { nextFocusId };
-  }, []);
+  }, [update]);
 
-  const restoreReadyImages = useCallback((restored: RestoredReadyAttachment[]) => {
-    const toRestore = restored.flatMap((img): AttachedAttachment[] => {
-      if (img.local) return [readyLocalAttachment(img.local)];
-      if (!img.dataUrl) return [];
-      const file = dataUrlToFile(img.dataUrl, img.name);
-      if (!acceptedAttachmentKind(file)) return [];
-      const kind = img.kind ?? kindFromDataUrl(img.dataUrl);
-      return [{
-        id: uuid(), kind, file, status: "ready", dataUrl: img.dataUrl, encodedBytes: file.size,
-        ...(kind === "image" ? { previewUrl: img.dataUrl } : {}),
-      }];
-    });
-    setImages((prev) => {
+  const restoreReadyImages = useCallback((restored: RestoredReadyImage[]) => {
+    const next = restored.flatMap(restore);
+    update(prev => {
       prev.forEach(releasePreview);
-      imagesRef.current = toRestore;
-      return toRestore;
+      return next;
     });
-  }, []);
-
+  }, [update]);
   const clear = useCallback(() => restoreReadyImages([]), [restoreReadyImages]);
   useEffect(() => () => imagesRef.current.forEach(releasePreview), []);
 
-  const encoding = images.some((img) => img.status === "encoding");
-  const videos = images.filter((image) => image.kind === "video").length;
-  const full = images.length - videos >= maxAttachments && videos >= MAX_VIDEOS_PER_MESSAGE;
-
+  const encoding = images.some(img => img.status === "encoding");
+  const slots = remainingSlots(images, maxCount);
+  const full = slots.other <= 0 && slots.video <= 0;
   return { images, enqueue, addLocal, remove, clear, restoreReadyImages, encoding, full };
 }

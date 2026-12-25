@@ -3,165 +3,171 @@ import { useTranslation } from "react-i18next";
 
 import { isCapabilitySection, type SettingsSectionKey } from "@/components/settings/contracts";
 import { AboutSettingsLayout } from "@/components/settings/overview/AboutSettingsView";
-import { SettingsGroup, SettingsRow, StatusPill } from "@/components/settings/shared/SettingsControls";
-import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
+import { SettingsGroup, SettingsRow, StatusPill } from "./SettingsControls";
+import { bar, block, SkeletonStatus } from "./SkeletonStatus";
 import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS, type RuntimeConfigPage } from "@/components/settings/system/runtime-config-fields";
 import { TokenUsageStudioSkeletonContent } from "@/components/settings/TokenUsageSkeleton";
 import { Button } from "@/components/ui/button";
 import { ToggleButtonSkeleton } from "@/components/ui/toggle-button";
 import { cn } from "@/lib/utils";
 
-type Control = "switch" | "input" | "duration" | "idle-timeout" | "segments" | "edit" | "text" | "feature" | "status";
-const block = "rounded bg-muted-foreground/20";
+const toggle = <ToggleButtonSkeleton />;
+const input = bar("h-9 w-full rounded-full");
+const fields = {
+  switch: toggle,
+  input,
+  duration: <div className="w-full">{input}{bar("h-2.5 w-4/5 opacity-60", "mt-1.5 flex h-4 items-center")}</div>,
+  "idle-timeout": <div className="flex items-center gap-2">{bar("h-9 w-28 rounded-full")}{bar("h-3 w-10")}</div>,
+  feature: <>{bar("mr-3 h-3 w-14")}{toggle}</>,
+  edit: bar("ml-auto h-9 w-9 rounded-full"),
+  text: bar("h-[1lh] w-24 text-ui"),
+};
+type Control = keyof typeof fields | "segments" | "status" | "langfuse";
 
-function Title({ heading = false, hint = false }: { heading?: boolean; hint?: boolean }) {
-  return <div className={cn("settings-section-title flex h-5 items-center", heading && "!m-0 !p-0", hint && "touch-target-48")}>
-    <div className={cn(block, "h-3 w-24")} />
+function Title({ heading, hint }: { heading?: boolean; hint?: boolean }) {
+  return bar("h-3 w-24", cn("settings-section-title flex h-5 items-center", heading && "!m-0 !p-0", hint && "touch-target-48"));
+}
+
+function Field({ control }: { control: Control }) {
+  const { t } = useTranslation();
+  if (control === "status") return <StatusPill><span className="text-transparent">{t("settings.sandbox.states.off")}</span></StatusPill>;
+  if (control === "segments") return <div className={cn(block, "flex h-[34px] items-center gap-1 rounded-full p-1 text-ui-label text-transparent")}>
+    <span className="px-2">{t("settings.values.defaultPermission")}</span>
+    <span className="px-2">{t("settings.values.fullAccess")}</span>
   </div>;
-}
-
-function LangfuseRow() {
-  const { t } = useTranslation();
-  return <div data-settings-skeleton-row className="settings-row">
-    <div><span className="touch-target-48 inline-flex items-center text-control-label">
-      <span className={cn(block, "h-3.5 text-transparent")}>Langfuse</span>
-    </span></div>
-    <div className="settings-control">
-      <Button asChild size="sm" variant="outline" className="pointer-events-none rounded-full border-transparent bg-muted-foreground/20 text-transparent">
-        <span>{t("settings.observability.install")}</span>
-      </Button>
-      <span className="ms-3 inline-flex"><ToggleButtonSkeleton /></span>
-    </div>
-  </div>;
-}
-
-function Row({ control, hint = false }: { control: Control; hint?: boolean }) {
-  const { t } = useTranslation();
-  const toggle = control === "switch" || control === "feature";
-  return <div data-settings-skeleton-row className="settings-row">
-    <div className={cn("flex h-5 items-center", hint && "touch-target-48")}><div className={cn(block, "h-3.5 w-32 max-w-full")} /></div>
-    <div className="settings-control">
-      {control === "feature" ? <div className={cn(block, "mr-3 h-3 w-14")} /> : null}
-      {control === "status" ? <StatusPill><span className="text-transparent">{t("settings.sandbox.states.off")}</span></StatusPill> : control === "idle-timeout" ? <div className="flex items-center gap-2">
-        <div className={cn(block, "h-9 w-28 rounded-full")} /><div className={cn(block, "h-3 w-10")} />
-      </div> : control === "segments" ? <div className={cn(block, "flex h-[34px] items-center gap-1 rounded-full p-1 text-ui-label text-transparent")}>
-        <span className="px-2">{t("settings.values.defaultPermission")}</span><span className="px-2">{t("settings.values.fullAccess")}</span>
-      </div> : control === "duration" ? <div className="w-full"><div className={cn(block, "h-9 w-full rounded-full")} /><div className="mt-1.5 flex h-4 items-center"><div className={cn(block, "h-2.5 w-4/5 opacity-60")} /></div></div> : toggle ? <ToggleButtonSkeleton /> : <div className={cn(block,
-        control === "input" ? "h-9 w-full rounded-full"
-          : control === "edit" ? "ml-auto h-9 w-9 rounded-full" : "h-[1lh] w-24 text-ui",
-      )} />}
-    </div>
-  </div>;
-}
-
-function Group({ controls, hints = false }: { controls: Control[]; hints?: boolean }) {
-  return <section><Title /><SettingsGroup>{controls.map((control, index) => <Row key={index} control={control} hint={hints && control !== "idle-timeout"} />)}</SettingsGroup></section>;
-}
-
-function ProxyGroup() {
-  return <section><Title hint /><SettingsGroup>
-    <div className="px-4 py-4 sm:px-5">
-      <div data-shared-proxy-skeleton className="w-full space-y-3">
-        <div data-proxy-address-skeleton className={cn(block, "h-10 w-full rounded-control")} />
-        <div className="flex h-7 items-center justify-between gap-3 py-1">
-          <div className={cn(block, "h-3 w-40")} /><div className={cn(block, "h-3.5 w-3.5 shrink-0")} />
-        </div>
-      </div>
-    </div>
-  </SettingsGroup></section>;
-}
-
-function SandboxGroup() {
-  const { t } = useTranslation();
-  return <section><Title /><SettingsGroup>
-    <Row control="switch" /><Row control="input" /><Row control="status" />
-    <div className="settings-list-inset pb-4 pt-1">
-      <div className="flex items-start gap-2 text-ui leading-6">
-        <div className={cn(block, "mt-1 h-4 w-4 shrink-0")} />
-        <p className="text-transparent">{t("settings.sandbox.help.off")}</p>
-      </div>
-      <p className="mt-2 text-caption leading-5 text-transparent">{t("settings.sandbox.scope")}</p>
-    </div>
-    <div className="settings-list-inset flex min-h-12 items-center"><div className={cn(block, "h-3 w-24")} /></div>
-  </SettingsGroup></section>;
-}
-
-function RuntimeGroups({ page, sandboxSupported = false }: { page: RuntimeConfigPage; sandboxSupported?: boolean }) {
-  return <>{RUNTIME_CONFIG_GROUPS.filter((group) => group.page === page).map((group) => group.id === "chat"
-    ? <Group key={group.id} hints controls={["switch", "segments"]} />
-    : group.id === "proxy" ? <ProxyGroup key={group.id} />
-    : group.id === "shell" && sandboxSupported ? <SandboxGroup key={group.id} />
-    : <Group key={group.id} hints controls={RUNTIME_CONFIG_FIELDS.filter((field) => field.group === group.id && field.path !== "tools.exec.sandbox_launcher" && (!field.when || field.when.value === true)).flatMap<Control>((field) =>
-      field.kind === "idle-compaction" ? ["switch", "idle-timeout"] : [
-        field.kind === "boolean" || field.kind === "toggle" ? "switch" : field.kind === "list" ? "edit" : field.kind === "duration" ? "duration" : "input",
-      ],
-    )} />)}</>;
-}
-
-export function SettingsSectionSkeleton({ section, showRestart = false, sandboxSupported = false }: { section: SettingsSectionKey; showRestart?: boolean; sandboxSupported?: boolean }) {
-  const { t } = useTranslation();
-  let content: ReactNode = null;
-  if (isCapabilitySection(section)) content = <>
-    <div className="settings-section-heading"><Title heading /></div>
-    {[0, 1, 2, 3].map((index) => <SettingsGroup key={index}><Row control={index === 3 ? "switch" : "feature"} /></SettingsGroup>)}
+  if (control !== "langfuse") return fields[control];
+  return <>
+    <Button asChild size="sm" variant="outline" className="pointer-events-none rounded-full border-transparent bg-muted-foreground/20 text-transparent">
+      <span>{t("settings.observability.install")}</span>
+    </Button>
+    <span className="ms-3 inline-flex">{toggle}</span>
   </>;
-  else switch (section) {
-    case "notifications":
-      content = <section><Title /><SettingsGroup>
-        <Row control="switch" />
-        <div className="settings-list-inset" aria-hidden="true"><div className="border-t border-border/40" /></div>
-        <Row control="switch" />
-      </SettingsGroup></section>;
-      break;
-    case "usage":
-      content = <TokenUsageStudioSkeletonContent includeActivityCard state="loading" />;
-      break;
-    case "overview":
-      content = <>
-        <section className="rounded-panel bg-settings-surface p-6">
-          <div className="flex h-5 items-center"><div className={cn(block, "h-3.5 w-24")} /></div>
-          <div className="mt-2 flex h-9 items-center"><div className={cn(block, "h-7 w-20")} /></div>
-          <div className="mt-5 flex h-7 items-center"><div className={cn(block, "h-3.5 w-3/5")} /></div>
-        </section>
-        {[1, 3].map((count) => <section key={count}><Title /><SettingsGroup>{Array.from({ length: count }, (_, index) =>
-          <div key={index} data-overview-skeleton-row className="flex min-h-[68px] items-center gap-3 px-4 py-3.5 sm:px-5">
-            <div className={cn(block, "h-9 w-9 shrink-0 rounded-control")} /><div className={cn(block, "h-3.5 w-28")} />
-            <div className={cn(block, "ml-auto h-3 w-20")} /><div className="h-4 w-4" />
-          </div>,
-        )}</SettingsGroup></section>)}
-      </>;
-      break;
-    case "models":
-      content = <section><Title /><SettingsGroup>
-        <div data-model-preset-skeleton className="settings-list-inset grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 py-5 sm:py-6">
-          <div className={cn(block, "h-[54.25px] w-[54.25px] shrink-0 rounded-control sm:h-[59.75px] sm:w-[59.75px]")} />
-          <div className="min-w-0"><div className="flex h-[30.25px] items-center sm:h-[35.75px]"><div className={cn(block, "h-4 w-2/3 sm:h-5")} /></div><div className="mt-1 flex h-5 items-center"><div className={cn(block, "h-3 w-4/5 opacity-60")} /></div></div>
-          <div className="text-[13px]"><span className="invisible hidden sm:inline">{t("settings.configure")}</span><div className="h-4 w-4 sm:hidden" /></div>
-          <div className="h-4 w-4" /><div className={cn(block, "h-5 w-[38px] shrink-0 rounded-full")} />
-        </div>
-      </SettingsGroup><div className="settings-footer flex items-center justify-between gap-2"><div className="flex h-11 items-center sm:h-9"><div className={cn(block, "h-3 w-20")} /></div><div className="flex h-11 items-center sm:h-9"><div className={cn(block, "h-3 w-28")} /></div></div></section>;
-      break;
-    case "runtime":
-      content = <><RuntimeGroups page="runtime" /><section><Title /><SettingsGroup><LangfuseRow /></SettingsGroup></section><Group controls={showRestart ? ["text", "text", "input"] : ["text", "text"]} /></>;
-      break;
-    case "advanced":
-      content = <RuntimeGroups page="advanced" sandboxSupported={sandboxSupported} />;
-      break;
-    case "about":
-      content = <AboutSettingsLayout starLink={null} versionCheck={
-        <SettingsGroup><SettingsRow title={
-          <div className="flex h-5 items-center gap-2.5">
-            <span className={cn(block, "h-3.5 text-transparent")}>{t("settings.about.version")}</span>
-            <span className={cn(block, "h-3 text-[13px] font-normal text-transparent opacity-70")}>nanobot</span>
+}
+
+function Row({ control, hint }: { control: Control; hint?: boolean }) {
+  return <div data-settings-skeleton-row className="settings-row">
+    {control === "langfuse" ? <div><span className="touch-target-48 inline-flex items-center text-control-label">
+      <span className={cn(block, "h-3.5 text-transparent")}>Langfuse</span>
+    </span></div> : bar("h-3.5 w-32 max-w-full", cn("flex h-5 items-center", hint && "touch-target-48"))}
+    <div className="settings-control"><Field control={control} /></div>
+  </div>;
+}
+
+function Group({ controls, hints, children, titleHint }: {
+  controls?: Control[];
+  hints?: boolean;
+  children?: ReactNode;
+  titleHint?: boolean;
+}) {
+  return <section><Title hint={titleHint} /><SettingsGroup>
+    {controls?.map((control, index) => <Row key={index} control={control} hint={hints && control !== "idle-timeout"} />)}
+    {children}
+  </SettingsGroup></section>;
+}
+
+function RuntimeGroups({ page, sandboxSupported }: { page: RuntimeConfigPage; sandboxSupported?: boolean }) {
+  const { t } = useTranslation();
+  return <>{RUNTIME_CONFIG_GROUPS.filter(group => group.page === page).map(({ id }) => {
+    if (id === "chat") return <Group key={id} hints controls={["switch", "segments"]} />;
+    if (id === "proxy") return <Group key={id} titleHint>
+      <div className="px-4 py-4 sm:px-5">
+        <div data-shared-proxy-skeleton className="w-full space-y-3">
+          <div data-proxy-address-skeleton className={cn(block, "h-10 w-full rounded-control")} />
+          <div className="flex h-7 items-center justify-between gap-3 py-1">
+            {bar("h-3 w-40")}{bar("h-3.5 w-3.5 shrink-0")}
           </div>
-        }><div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 text-[13px] leading-5"><span className={cn(block, "h-3.5 w-3.5")} /><span className={cn(block, "text-transparent")}>{t("settings.about.upToDate")}</span></div>
-          <div className={cn(block, "touch-target-48 h-8 w-8 rounded-full")} />
-        </div></SettingsRow></SettingsGroup>
-      } links={
-        <SettingsGroup>{[0, 1, 2].map((index) => <div key={index} className="settings-list-row flex items-center gap-3"><div className={cn(block, "h-4 w-4")} /><div className={cn(block, "h-3.5 w-28")} /></div>)}</SettingsGroup>
-      } />;
-      break;
+        </div>
+      </div>
+    </Group>;
+    if (id === "shell" && sandboxSupported) return <Group key={id} controls={["switch", "input", "status"]}>
+      <div className="settings-list-inset pb-4 pt-1">
+        <div className="flex items-start gap-2 text-ui leading-6">
+          {bar("mt-1 h-4 w-4 shrink-0")}
+          <p className="text-transparent">{t("settings.sandbox.help.off")}</p>
+        </div>
+        <p className="mt-2 text-caption leading-5 text-transparent">{t("settings.sandbox.scope")}</p>
+      </div>
+      {bar("h-3 w-24", "settings-list-inset flex min-h-12 items-center")}
+    </Group>;
+    const controls = RUNTIME_CONFIG_FIELDS.flatMap<Control>(({ group, path, when, kind }) => {
+      if (group !== id || path === "tools.exec.sandbox_launcher" || (when && when.value !== true)) return [];
+      if (kind === "idle-compaction") return ["switch", "idle-timeout"];
+      if (kind === "toggle" || kind === "boolean") return "switch";
+      return kind === "list" ? "edit" : kind === "duration" ? "duration" : "input";
+    });
+    return <Group key={id} hints controls={controls} />;
+  })}</>;
+}
+
+export function SettingsSectionSkeleton({ section, showRestart, sandboxSupported }: {
+  section: SettingsSectionKey;
+  showRestart?: boolean;
+  sandboxSupported?: boolean;
+}) {
+  const { t } = useTranslation();
+  const loading = (content: ReactNode) => <SkeletonStatus label={t("settings.status.loading")} className="settings-stack">{content}</SkeletonStatus>;
+  if (isCapabilitySection(section)) return loading(<>
+    <div className="settings-section-heading"><Title heading /></div>
+    {[0, 1, 2, 3].map(index => <SettingsGroup key={index}><Row control={index === 3 ? "switch" : "feature"} /></SettingsGroup>)}
+  </>);
+  switch (section) {
+    case "notifications": return loading(<Group>
+      <Row control="switch" />
+      <div className="settings-list-inset" aria-hidden="true"><div className="border-t border-border/40" /></div>
+      <Row control="switch" />
+    </Group>);
+    case "usage": return loading(<TokenUsageStudioSkeletonContent />);
+    case "overview": return loading(<>
+      <section className="rounded-panel bg-settings-surface p-6">
+        {bar("h-3.5 w-24", "flex h-5 items-center")}
+        {bar("h-7 w-20", "mt-2 flex h-9 items-center")}
+        {bar("h-3.5 w-3/5", "mt-5 flex h-7 items-center")}
+      </section>
+      {[1, 3].map(count => <Group key={count}>{Array.from({ length: count }, (_, index) =>
+        <div key={index} data-overview-skeleton-row className="flex min-h-[68px] items-center gap-3 px-4 py-3.5 sm:px-5">
+          {bar("h-9 w-9 shrink-0 rounded-control")}{bar("h-3.5 w-28")}
+          {bar("ml-auto h-3 w-20")}<div className="h-4 w-4" />
+        </div>,
+      )}</Group>)}
+    </>);
+    case "models": return loading(<section><Title /><SettingsGroup>
+      <div data-model-preset-skeleton className="settings-list-inset grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 py-5 sm:py-6">
+        {bar("h-[54.25px] w-[54.25px] shrink-0 rounded-control sm:h-[59.75px] sm:w-[59.75px]")}
+        <div className="min-w-0">
+          {bar("h-4 w-2/3 sm:h-5", "flex h-[30.25px] items-center sm:h-[35.75px]")}
+          {bar("h-3 w-4/5 opacity-60", "mt-1 flex h-5 items-center")}
+        </div>
+        <div className="text-[13px]"><span className="invisible hidden sm:inline">{t("settings.configure")}</span><div className="h-4 w-4 sm:hidden" /></div>
+        <div className="h-4 w-4" />{bar("h-5 w-[38px] shrink-0 rounded-full")}
+      </div>
+    </SettingsGroup><div className="settings-footer flex items-center justify-between gap-2">
+      {bar("h-3 w-20", "flex h-11 items-center sm:h-9")}
+      {bar("h-3 w-28", "flex h-11 items-center sm:h-9")}
+    </div></section>);
+    case "runtime": return loading(<>
+      <RuntimeGroups page="runtime" />
+      <Group controls={["langfuse"]} />
+      <Group controls={showRestart ? ["text", "text", "input"] : ["text", "text"]} />
+    </>);
+    case "advanced": return loading(<RuntimeGroups page="advanced" sandboxSupported={sandboxSupported} />);
+    case "about": return loading(<AboutSettingsLayout starLink={null} versionCheck={
+      <SettingsGroup><SettingsRow title={
+        <div className="flex h-5 items-center gap-2.5">
+          <span className={cn(block, "h-3.5 text-transparent")}>{t("settings.about.version")}</span>
+          <span className={cn(block, "h-3 text-[13px] font-normal text-transparent opacity-70")}>nanobot</span>
+        </div>
+      }><div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 text-[13px] leading-5">
+          <span className={cn(block, "h-3.5 w-3.5")} />
+          <span className={cn(block, "text-transparent")}>{t("settings.about.upToDate")}</span>
+        </div>
+        {bar("touch-target-48 h-8 w-8 rounded-full")}
+      </div></SettingsRow></SettingsGroup>
+    } links={
+      <SettingsGroup>{[0, 1, 2].map(index => <div key={index} className="settings-list-row flex items-center gap-3">
+        {bar("h-4 w-4")}{bar("h-3.5 w-28")}
+      </div>)}</SettingsGroup>
+    } />);
+    default: return loading(null);
   }
-  return <SkeletonStatus label={t("settings.status.loading")} className="settings-stack">{content}</SkeletonStatus>;
 }

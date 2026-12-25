@@ -1,48 +1,24 @@
 import { useId, useState, type ComponentProps } from "react";
-import { AnimatePresence, m } from "motion/react";
 import { Button } from "@/components/ui/button";
-import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
-import { ShakeBox, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { ShakeBox, useBlurPresence } from "@/components/ui/motion-primitives";
 
 export function SettingsSaveButton({ reason, onSave, ...props }: Omit<ComponentProps<typeof Button>, "onClick" | "asChild"> & {
   reason?: string | false | null;
   onSave: () => void;
 }) {
   const id = useId();
-  const motionAllowed = useMotionAllowed();
-  const [attemptedReason, setAttemptedReason] = useState<string>();
-  const [shakeCount, setShakeCount] = useState(0);
-  if (attemptedReason && attemptedReason !== reason) setAttemptedReason(undefined);
+  const [{ message, count }, setAttempt] = useState({ message: "", count: 0 });
+  if (message && message !== reason) setAttempt({ message: "", count });
+  const alert = useBlurPresence({
+    id, role: "alert", contentKey: message, children: message, className: "min-w-0 text-[13px] text-destructive",
+  }, !!message);
   return <>
-    {motionAllowed ? (
-      <AnimatePresence mode="popLayout" initial={false}>
-        {attemptedReason ? (
-          <m.span
-            key={attemptedReason}
-            id={id}
-            role="alert"
-            initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
-            animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-            exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
-            transition={BLUR_MORPH_TRANSITION}
-            className="min-w-0 text-[13px] text-destructive"
-          >
-            {attemptedReason}
-          </m.span>
-        ) : null}
-      </AnimatePresence>
-    ) : (
-      attemptedReason ? <span id={id} role="alert" className="min-w-0 text-[13px] text-destructive">{attemptedReason}</span> : null
-    )}
-    <ShakeBox trigger={shakeCount} className="inline-flex">
-      <Button {...props} type="button" aria-describedby={attemptedReason ? id : undefined} onClick={() => {
+    {alert}
+    <ShakeBox trigger={count} className="inline-flex">
+      <Button {...props} type="button" aria-describedby={message ? id : undefined} onClick={() => {
         if (props.disabled) return;
-        if (reason) {
-          setAttemptedReason(reason);
-          setShakeCount((count) => count + 1);
-          return;
-        }
-        onSave();
+        if (!reason) return onSave();
+        setAttempt(previous => ({ message: reason, count: previous.count + 1 }));
       }} />
     </ShakeBox>
   </>;

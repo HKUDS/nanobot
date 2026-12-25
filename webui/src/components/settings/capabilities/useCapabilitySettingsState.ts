@@ -1,75 +1,43 @@
-import { useState } from "react";
+import { useCallback, useState, type SetStateAction } from "react";
+import {
+  imageGenerationFormFromPayload, networkSafetyFormFromPayload,
+  transcriptionFormFromPayload, webSearchFormFromPayload,
+} from "@/application/settings/editors/capabilities";
+import type { SettingsPayload } from "@/lib/types";
 
-import {
-  DEFAULT_IMAGE_GENERATION_FORM,
-  imageGenerationFormFromPayload,
-} from "@/components/settings/capabilities/ImageGenerationSettings";
-import {
-  DEFAULT_NETWORK_SAFETY_FORM,
-  networkSafetyFormFromPayload,
-} from "@/components/settings/capabilities/SecuritySettings";
-import {
-  DEFAULT_TRANSCRIPTION_FORM,
-  transcriptionFormFromPayload,
-} from "@/components/settings/capabilities/TranscriptionSettings";
-import {
-  DEFAULT_WEB_SEARCH_FORM,
-  webSearchFormFromPayload,
-} from "@/components/settings/capabilities/WebSettings";
-import type {
-  ImageGenerationSettingsUpdate,
-  NetworkSafetySettingsUpdate,
-  SettingsPayload,
-  TranscriptionSettingsUpdate,
-  WebSearchSettingsUpdate,
-} from "@/lib/types";
+type Section = "image" | "voice" | "safety" | "web";
+type Errors = Partial<Record<Section, string>>;
 
-export function useCapabilitySettingsState(initialSettings: SettingsPayload | null) {
-  const [capabilityErrors, setCapabilityErrors] = useState<Partial<Record<"image" | "voice" | "web" | "safety", string>>>({});
-  const [webSearchSaving, setWebSearchSaving] = useState(false);
-  const [imageGenerationSaving, setImageGenerationSaving] = useState(false);
-  const [transcriptionSaving, setTranscriptionSaving] = useState(false);
-  const [networkSafetySaving, setNetworkSafetySaving] = useState(false);
-  const [webSearchForm, setWebSearchForm] = useState<WebSearchSettingsUpdate>(() =>
-    initialSettings ? webSearchFormFromPayload(initialSettings) : DEFAULT_WEB_SEARCH_FORM,
-  );
-  const [imageGenerationForm, setImageGenerationForm] = useState<ImageGenerationSettingsUpdate>(
-    () => initialSettings
-      ? imageGenerationFormFromPayload(initialSettings)
-      : DEFAULT_IMAGE_GENERATION_FORM,
-  );
-  const [transcriptionForm, setTranscriptionForm] = useState<TranscriptionSettingsUpdate>(
-    () => initialSettings ? transcriptionFormFromPayload(initialSettings) : DEFAULT_TRANSCRIPTION_FORM,
-  );
-  const [networkSafetyForm, setNetworkSafetyForm] = useState<NetworkSafetySettingsUpdate>(() =>
-    initialSettings ? networkSafetyFormFromPayload(initialSettings) : DEFAULT_NETWORK_SAFETY_FORM,
-  );
-  const [webSearchKeyVisible, setWebSearchKeyVisible] = useState(false);
-  const [webSearchKeyEditing, setWebSearchKeyEditing] = useState(false);
+export function useCapabilitySettingsState(initial: SettingsPayload | null) {
+  const [imageGenerationForm, setImageGenerationForm] = useState(() => imageGenerationFormFromPayload(initial));
+  const [networkSafetyForm, setNetworkSafetyForm] = useState(() => networkSafetyFormFromPayload(initial));
+  const [transcriptionForm, setTranscriptionForm] = useState(() => transcriptionFormFromPayload(initial));
+  const [web, setWeb] = useState(() => ({ form: webSearchFormFromPayload(initial), editing: false, visible: false }));
+  const [saving, setSaving] = useState<Partial<Record<Section, boolean>>>({});
+  const [capabilityErrors, setCapabilityErrors] = useState<Errors>({});
+
+  function webField<K extends keyof typeof web>(key: K) {
+    return (next: SetStateAction<typeof web[K]>) => setWeb((prev) => ({
+      ...prev,
+      [key]: typeof next === "function" ? next(prev[key]) : next,
+    }));
+  }
+  const setWebSearchForm = useCallback(webField("form"), []);
+  const setWebSearchKeyEditing = useCallback(webField("editing"), []);
+  const setWebSearchKeyVisible = useCallback(webField("visible"), []);
+  function progress(section: Section, pending: boolean, message?: string) {
+    setSaving((prev) => ({ ...prev, [section]: pending }));
+    setCapabilityErrors((prev) => ({ ...prev, [section]: message }));
+  }
 
   return {
-    capabilityErrors,
-    setCapabilityErrors,
-    imageGenerationForm,
-    imageGenerationSaving,
-    networkSafetyForm,
-    networkSafetySaving,
-    setImageGenerationForm,
-    setImageGenerationSaving,
-    setNetworkSafetyForm,
-    setNetworkSafetySaving,
-    setTranscriptionForm,
-    setTranscriptionSaving,
-    setWebSearchForm,
-    setWebSearchKeyEditing,
-    setWebSearchKeyVisible,
-    setWebSearchSaving,
-    transcriptionForm,
-    transcriptionSaving,
-    webSearchForm,
-    webSearchKeyEditing,
-    webSearchKeyVisible,
-    webSearchSaving,
+    imageGenerationForm, setImageGenerationForm, imageGenerationSaving: !!saving.image,
+    networkSafetyForm, setNetworkSafetyForm, networkSafetySaving: !!saving.safety,
+    transcriptionForm, setTranscriptionForm, transcriptionSaving: !!saving.voice,
+    webSearchForm: web.form, setWebSearchForm, webSearchSaving: !!saving.web,
+    webSearchKeyVisible: web.visible, setWebSearchKeyVisible,
+    webSearchKeyEditing: web.editing, setWebSearchKeyEditing,
+    capabilityErrors, setCapabilityErrors, progress, setWeb,
   };
 }
 

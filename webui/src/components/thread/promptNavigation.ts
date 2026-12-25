@@ -18,128 +18,104 @@ export interface PromptAnchorCache {
   settledAnswers: string;
   locale: string;
   prompts: PromptAnchor[];
+  index?: PromptAnchor[];
 }
 
 export function samePromptUserMessage(left: UIMessage, right: UIMessage): boolean {
-  return left === right || (
-    left.id === right.id
-    && left.inputId === right.inputId
-    && left.turnId === right.turnId
-    && left.createdAt === right.createdAt
-    && left.content === right.content
-  );
+  return left === right || (left.id === right.id && left.inputId === right.inputId && left.turnId === right.turnId
+    && left.createdAt === right.createdAt && left.content === right.content);
+}
+
+// A turn alone only identifies a prompt when exactly one indexed input belongs to it.
+export function promptDirectory(prompts: PromptAnchor[]) {
+  const ids = new Set<string>();
+  const inputs = new Set<string>();
+  const turns = new Map<string, string | null>();
+  for (const { id, inputId, turnId, preview } of prompts) {
+    ids.add(id);
+    if (inputId) inputs.add(inputId);
+    if (turnId) turns.set(turnId, turns.has(turnId) ? null : preview);
+  }
+  return {
+    prompts,
+    includes({ id, inputId, turnId, content }: UIMessage) {
+      if (ids.has(id) || (inputId && inputs.has(inputId))) return true;
+      const preview = turnId ? turns.get(turnId) : null;
+      return preview != null && preview === content.trim().slice(0, 320);
+    },
+  };
 }
 
 export function cachedUserPromptAnchors(
   cache: { current: PromptAnchorCache | null },
   messages: UIMessage[],
   locale = i18n.resolvedLanguage || i18n.language || "",
+  directory?: ReturnType<typeof promptDirectory>,
 ): PromptAnchor[] {
-  const users: UIMessage[] = [];
+  const index = directory?.prompts;
+  const users = directory ? messages.filter(message => message.role === "user" && !directory.includes(message)) : [];
+  if (index && !users.length) return index;
   let settledAnswers = "";
-  for (let index = 0; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (message.role === "user") {
-      users.push(message);
-    } else if (message.role === "assistant" && !message.isStreaming) {
-      settledAnswers += `${message.id}\0${(message.responseInputIds ?? []).join(",")}\0${message.content.slice(0, 300)}\x01`;
+  for (const message of messages) {
+    if (!index && message.role === "user") users.push(message);
+    // Indexed prompts already have previews. Local-only history also supports unlinked legacy answers.
+    if (index ? message.responseInputIds !== undefined : message.role === "assistant" && !message.isStreaming) {
+      const preview = message.isStreaming ? "" : message.content.slice(0, index ? 240 : 300);
+      settledAnswers += `${message.id}\0${(message.responseInputIds ?? []).join(",")}\0${preview}\x01`;
     }
   }
   const previous = cache.current;
-  if (
-    previous
-    && previous.locale === locale
-    && previous.settledAnswers === settledAnswers
-    && previous.users.length === users.length
-    && previous.users.every((user, index) => samePromptUserMessage(user, users[index]))
-  ) {
+  if (previous && previous.index === index && previous.locale === locale && previous.settledAnswers === settledAnswers
+    && previous.users.length === users.length && previous.users.every((user, i) => samePromptUserMessage(user, users[i]))) {
     return previous.prompts;
   }
-  const prompts = userPromptAnchors(messages);
-  cache.current = { users, settledAnswers, locale, prompts };
+  const local = userPromptAnchors(messages);
+  const prompts = index ? [...index] : local;
+  if (index) {
+    const ids = new Set(users.map(user => user.id));
+    for (const prompt of local) if (ids.has(prompt.id)) prompts.push({ ...prompt, index: prompts.length });
+  }
+  cache.current = { users, settledAnswers, locale, prompts, index };
   return prompts;
 }
 
+function truncate(text: string, limit: number) {
+  return text.length > limit ? `${text.slice(0, limit - 3)}...` : text;
+}
+
 export function userPromptAnchors(messages: UIMessage[]): PromptAnchor[] {
+  const prompts: PromptAnchor[] = [];
   const answers = new Map<string, string>();
-  for (const message of messages) {
-    if (message.role !== "assistant") continue;
-    const preview = truncatePreview(compactPreview(message.content), 240);
-    if (preview) for (const id of message.responseInputIds ?? []) {
-      if (!answers.has(id)) answers.set(id, preview);
+  for (const { role, id, inputId, turnId, createdAt, content, responseInputIds } of messages) {
+    if (role === "user") {
+      const index = prompts.length;
+      const text = content.replace(/\n{3,}/g, "\n\n").trim();
+      const fallback = text ? "" : i18n.t("thread.promptNavigator.promptFallback", { index: index + 1, defaultValue: `Prompt ${index + 1}` });
+      prompts.push({
+        id, inputId, ...(turnId ? { turnId } : {}), createdAt, index, answerPreview: "",
+        label: truncate(text.replace(/\s+/g, " "), 80) || fallback, preview: truncate(text, 320) || fallback,
+      });
+    } else if (role === "assistant") {
+      const preview = truncate(content.replace(/\n{3,}/g, "\n\n").trim(), 240);
+      if (!preview) continue;
+      const last = prompts.at(-1);
+      if (last && !last.inputId && !last.answerPreview) last.answerPreview = preview;
+      for (const key of responseInputIds ?? []) if (!answers.has(key)) answers.set(key, preview);
     }
   }
-  let index = 0;
-  return messages.flatMap((message, messageIndex) => {
-    if (message.role !== "user") return [];
-    const anchor: PromptAnchor = {
-      answerPreview: message.inputId ? answers.get(message.inputId) ?? "" : nextAssistantPreview(messages, messageIndex),
-      inputId: message.inputId,
-      id: message.id,
-      ...(message.turnId ? { turnId: message.turnId } : {}),
-      label: promptLabel(message.content, index),
-      preview: promptPreview(message.content, index),
-      createdAt: message.createdAt,
-      index,
-    };
-    index += 1;
-    return [anchor];
-  });
-}
-
-function promptFallback(index: number): string {
-  return i18n.t("thread.promptNavigator.promptFallback", {
-    index: index + 1,
-    defaultValue: `Prompt ${index + 1}`,
-  });
-}
-
-function promptLabel(content: string, index: number): string {
-  const text = content.replace(/\s+/g, " ").trim();
-  if (!text) return promptFallback(index);
-  return truncatePreview(text, 80);
-}
-
-function promptPreview(content: string, index: number): string {
-  const text = compactPreview(content);
-  if (!text) return promptFallback(index);
-  return truncatePreview(text, 320);
-}
-
-function nextAssistantPreview(messages: UIMessage[], promptIndex: number): string {
-  for (let index = promptIndex + 1; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (message.role === "user") return "";
-    if (message.role !== "assistant") continue;
-
-    const preview = truncatePreview(compactPreview(message.content), 240);
-    if (preview) return preview;
-  }
-
-  return "";
-}
-
-function compactPreview(content: string): string {
-  return content.replace(/\n{3,}/g, "\n\n").trim();
-}
-
-function truncatePreview(text: string, maxLength: number): string {
-  return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
+  for (const prompt of prompts) if (prompt.inputId) prompt.answerPreview = answers.get(prompt.inputId) ?? "";
+  return prompts;
 }
 
 export function findPromptElement(scrollEl: HTMLElement, promptId: string): HTMLElement | null {
-  const candidates = scrollEl.querySelectorAll<HTMLElement>("[data-user-prompt-id]");
-  return Array.from(candidates).find(
-    (candidate) => candidate.dataset.userPromptId === promptId,
-  ) ?? null;
+  for (const el of scrollEl.querySelectorAll<HTMLElement>("[data-user-prompt-id]")) {
+    if (el.dataset.userPromptId === promptId) return el;
+  }
+  return null;
 }
 
 export function promptTop(scrollEl: HTMLElement, target: HTMLElement): number {
-  const scrollRect = scrollEl.getBoundingClientRect();
-  const targetRect = target.getBoundingClientRect();
-  const hasLayoutRect = scrollRect.top !== 0 || targetRect.top !== 0;
-  if (hasLayoutRect) {
-    return targetRect.top - scrollRect.top + scrollEl.scrollTop;
-  }
-  return target.offsetTop;
+  const scrollTop = scrollEl.getBoundingClientRect().top;
+  const targetTop = target.getBoundingClientRect().top;
+  return scrollTop !== 0 || targetTop !== 0 ? targetTop - scrollTop + scrollEl.scrollTop : target.offsetTop;
 }

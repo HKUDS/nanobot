@@ -45,48 +45,29 @@ export interface ComposerDraft {
 export function composerStoragePrefix(kind: "draft" | "queue", scope?: string) {
   const local = !scope || (typeof location !== "undefined" &&
     scope === `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/`);
-  if (local) return kind === "draft" ? "nanobot.composer-draft.v1." : "nanobot.webui.composerQueuedGuidance.v1:";
   const name = kind === "draft" ? "nanobot.composer-draft" : "nanobot.webui.composerQueuedGuidance";
+  if (local) return name + (kind === "draft" ? ".v1." : ".v1:");
   return `${name}.v2.${encodeURIComponent(scope)}:`;
 }
+
 const MAX_STORED_CHARS = 512 * 1024;
 export const COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS = 250;
-
-interface PendingDraftWrite {
-  draft: ComposerDraft;
-  timer: ReturnType<typeof setTimeout>;
-}
-
 const pendingStores = new Set<ComposerDraftStore>();
-let lifecycleListenersBound = false;
 
-function flushPendingStores(): void {
+function flushPendingStores(event: Event) {
+  if (event.type === "visibilitychange" && document.visibilityState !== "hidden") return;
   for (const store of [...pendingStores]) store.flush();
 }
 
-function flushPendingStoresOnHidden(): void {
-  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-    flushPendingStores();
-  }
+function lifecycleListeners(listen: "addEventListener" | "removeEventListener") {
+  if (typeof window === "undefined") return;
+  window[listen]("pagehide", flushPendingStores);
+  window[listen]("beforeunload", flushPendingStores);
+  if (typeof document !== "undefined") document[listen]("visibilitychange", flushPendingStores);
 }
 
-function syncLifecycleListeners(): void {
-  const shouldBind = pendingStores.size > 0;
-  if (shouldBind === lifecycleListenersBound || typeof window === "undefined") return;
-  lifecycleListenersBound = shouldBind;
-  if (shouldBind) {
-    window.addEventListener("pagehide", flushPendingStores);
-    window.addEventListener("beforeunload", flushPendingStores);
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", flushPendingStoresOnHidden);
-    }
-  } else {
-    window.removeEventListener("pagehide", flushPendingStores);
-    window.removeEventListener("beforeunload", flushPendingStores);
-    if (typeof document !== "undefined") {
-      document.removeEventListener("visibilitychange", flushPendingStoresOnHidden);
-    }
-  }
+function sameItems<T>(a: T[], b: T[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -109,18 +90,13 @@ function readDraft(raw: string): ComposerDraft | undefined {
   if (!isRecord(value) || typeof value.text !== "string"
     || !isDraftQuotes(value.quotedContext)
     || !Array.isArray(value.sessionMentions)) return undefined;
-  const sessionMentions = value.sessionMentions.flatMap((item: unknown): SessionMention[] => {
-    if (!isRecord(item) || typeof item.name !== "string"
-      || !/^[\p{L}\p{N}_-]{1,80}$/u.test(item.name)
-      || typeof item.session_key !== "string" || !isSessionKey(item.session_key)
-      || item.session_key.length > 512 || typeof item.title !== "string") return [];
-    return [{
-      name: item.name,
-      session_key: item.session_key,
-      title: item.title.slice(0, 160),
-      ...(typeof item.id === "string" && /^handle_[a-f0-9]{32}$/i.test(item.id)
-        ? { id: item.id } : {}),
-    }];
+  const sessionMentions = value.sessionMentions.filter(isRecord).flatMap(({ name, session_key, title, id }) => {
+    if (typeof name !== "string" || !/^[\p{L}\p{N}_-]{1,80}$/u.test(name)
+      || typeof session_key !== "string" || !isSessionKey(session_key)
+      || session_key.length > 512 || typeof title !== "string") return [];
+    const mention: SessionMention = { name, session_key, title: title.slice(0, 160) };
+    if (typeof id === "string" && /^handle_[a-f0-9]{32}$/i.test(id)) mention.id = id;
+    return [mention];
   });
   const rawAttachments = Array.isArray(value.attachments) ? value.attachments : value.localAttachments;
   const attachments = Array.isArray(rawAttachments) ? rawAttachments.filter(isLocalAttachment) : [];
@@ -142,8 +118,7 @@ export function clearStoredComposerDrafts(scope?: string): void {
 
 export class ComposerDraftStore extends Map<string, ComposerDraft> {
   private readonly saved = new Map<string, string>();
-  private readonly pending = new Map<string, PendingDraftWrite>();
-
+  private readonly pending = new Map<string, { draft: ComposerDraft; timer: ReturnType<typeof setTimeout> }>();
   private readonly prefix: string;
   private retired = false;
 
@@ -154,116 +129,63 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
 
   static cancelPendingWrites(prefix: string): void {
     for (const store of pendingStores) {
-      if (store.prefix === prefix) store.cancelAllPending(true);
+      if (store.prefix !== prefix) continue;
+      store.cancelPending();
+      store.saved.clear();
     }
   }
 
   retire(logout = false): void {
-    if (logout) this.cancelAllPending();
+    if (logout) this.cancelPending();
     else this.flush();
     this.retired = true;
     super.clear();
     this.saved.clear();
   }
 
-  private removeStoredDraft(key: string): void {
+  private removeStoredDraft(key: string, force = false): void {
     if (this.retired) return;
-    try { localStorage.removeItem(this.prefix + key); } catch { /* Storage is optional. */ }
-  }
-
-  private removeOwnSavedDraft(key: string): void {
     const expected = this.saved.get(key);
     this.saved.delete(key);
+    const storageKey = this.prefix + key;
     try {
-      if (expected !== undefined && localStorage.getItem(this.prefix + key) === expected) this.removeStoredDraft(key);
+      if (force || (expected !== undefined && localStorage.getItem(storageKey) === expected)) {
+        localStorage.removeItem(storageKey);
+      }
     } catch { /* Storage is optional. */ }
   }
 
-  private cancelPending(key: string): void {
-    const entry = this.pending?.get(key);
-    if (!entry) return;
-    clearTimeout(entry.timer);
-    this.pending.delete(key);
-    if (this.pending.size === 0) {
-      pendingStores.delete(this);
-      syncLifecycleListeners();
+  private cancelPending(key?: string) {
+    // Map's constructor can call set before field initializers run.
+    if (!this.pending?.size || (key !== undefined && !this.pending.has(key))) return [];
+    const writes = key === undefined ? [...this.pending] : [[key, this.pending.get(key)!] as const];
+    for (const [pendingKey, { timer }] of writes) {
+      clearTimeout(timer);
+      this.pending.delete(pendingKey);
     }
-  }
-
-  private cancelAllPending(clearSaved = false): void {
-    if (this.pending?.size) {
-      for (const entry of this.pending.values()) clearTimeout(entry.timer);
-      this.pending.clear();
+    if (!this.pending.size) {
       pendingStores.delete(this);
-      syncLifecycleListeners();
+      if (!pendingStores.size) lifecycleListeners("removeEventListener");
     }
-    if (clearSaved) this.saved?.clear();
+    return writes;
   }
 
   private persistDraft(key: string, draft: ComposerDraft): void {
     try {
-      const raw = JSON.stringify({
-        text: draft.text,
-        quotedContext: draft.quotedContext,
-        sessionMentions: draft.sessionMentions,
-        attachments: draft.attachments.filter(isLocalAttachment),
-        anchors: draft.anchors,
-      });
+      const { text, quotedContext, sessionMentions, anchors } = draft;
+      const attachments = draft.attachments.filter(isLocalAttachment);
+      const raw = JSON.stringify({ text, quotedContext, sessionMentions, attachments, anchors });
       if (raw.length <= MAX_STORED_CHARS) {
         localStorage.setItem(this.prefix + key, raw);
         this.saved.set(key, raw);
-      } else this.removeOwnSavedDraft(key);
-    } catch {
-      this.removeOwnSavedDraft(key);
-    }
-  }
-
-  private schedulePersist(key: string, draft: ComposerDraft): void {
-    const existing = this.pending.get(key);
-    if (existing) clearTimeout(existing.timer);
-    const timer = setTimeout(() => {
-      const current = this.pending.get(key);
-      if (!current || current.timer !== timer) return;
-      this.pending.delete(key);
-      if (this.pending.size === 0) {
-        pendingStores.delete(this);
-        syncLifecycleListeners();
+        return;
       }
-      this.persistDraft(key, current.draft);
-    }, COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS);
-    this.pending.set(key, { draft, timer });
-    pendingStores.add(this);
-    syncLifecycleListeners();
+    } catch { /* Don't leave a stale copy after a failed write. */ }
+    this.removeStoredDraft(key);
   }
 
   flush(key?: string): void {
-    if (key !== undefined) {
-      const entry = this.pending?.get(key);
-      if (!entry) return;
-      clearTimeout(entry.timer);
-      this.pending.delete(key);
-      if (this.pending.size === 0) {
-        pendingStores.delete(this);
-        syncLifecycleListeners();
-      }
-      this.persistDraft(key, entry.draft);
-      return;
-    }
-    if (!this.pending?.size) return;
-    const entries = [...this.pending.entries()];
-    for (const [, entry] of entries) clearTimeout(entry.timer);
-    this.pending.clear();
-    pendingStores.delete(this);
-    syncLifecycleListeners();
-    for (const [pendingKey, entry] of entries) {
-      this.persistDraft(pendingKey, entry.draft);
-    }
-  }
-
-  discard(key: string): void {
-    this.cancelPending(key);
-    this.removeOwnSavedDraft(key);
-    super.delete(key);
+    for (const [pendingKey, { draft }] of this.cancelPending(key)) this.persistDraft(pendingKey, draft);
   }
 
   override get(key: string, persist = false): ComposerDraft | undefined {
@@ -290,43 +212,43 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
       && previous.text === draft.text
       && previous.anchors === draft.anchors
       && previous.quotedContext === draft.quotedContext
-      && previous.attachments.length === draft.attachments.length
-      && previous.attachments.every((attachment, index) => attachment === draft.attachments[index])
-      && previous.sessionMentions.length === draft.sessionMentions.length
-      && previous.sessionMentions.every((mention, index) => mention === draft.sessionMentions[index]);
-    const next = unchanged ? previous : draft;
-    super.set(key, next);
-    if (!persist) {
+      && sameItems(previous.attachments, draft.attachments)
+      && sameItems(previous.sessionMentions, draft.sessionMentions);
+    if (!unchanged) super.set(key, draft);
+    if (!persist) this.cancelPending(key);
+    if (!persist || unchanged) return this;
+
+    const empty = !draft.text && !draft.quotedContext && !draft.attachments.some(isLocalAttachment);
+    if (empty || draft.text.length > MAX_STORED_CHARS) {
       this.cancelPending(key);
+      this.removeStoredDraft(key);
       return this;
     }
-    if (unchanged) return this;
-    if (!next.text && !next.quotedContext && !next.attachments.some(isLocalAttachment)) {
-      this.cancelPending(key);
-      this.removeOwnSavedDraft(key);
-      return this;
-    }
-    if (next.text.length > MAX_STORED_CHARS) {
-      this.cancelPending(key);
-      this.removeOwnSavedDraft(key);
-      return this;
-    }
-    this.schedulePersist(key, next);
+    clearTimeout(this.pending.get(key)?.timer);
+    const timer = setTimeout(() => {
+      if (this.pending.get(key)?.timer === timer) this.flush(key);
+    }, COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS);
+    this.pending.set(key, { timer, draft });
+    if (!pendingStores.size) lifecycleListeners("addEventListener");
+    pendingStores.add(this);
     return this;
+  }
+
+  discard(key: string): void {
+    this.cancelPending(key);
+    this.removeStoredDraft(key);
+    super.delete(key);
   }
 
   override delete(key: string): boolean {
     this.cancelPending(key);
-    this.saved?.delete(key);
-    this.removeStoredDraft(key);
+    this.removeStoredDraft(key, true);
     return super.delete(key);
   }
 
   override clear(): void {
-    this.cancelAllPending();
-    if (this.saved) {
-      for (const key of [...this.saved.keys()]) this.removeOwnSavedDraft(key);
-    }
+    this.cancelPending();
+    for (const key of [...this.saved.keys()]) this.removeStoredDraft(key);
     super.clear();
   }
 }

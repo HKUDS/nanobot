@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { detachArchivePanes } from "@/components/workbench/workbench-model";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { detachArchivePanes } from "@/application/shell/workbench-model";
 import type { ChatSummary, SidebarStatePayload } from "@/lib/types";
 
 type SidebarUpdate = (current: SidebarStatePayload) => SidebarStatePayload;
@@ -7,26 +7,22 @@ type RestorePanes = ReturnType<typeof detachArchivePanes>["restore"];
 
 type Entry = {
   session: ChatSummary;
-  operation: symbol;
-  archived: boolean;
-  phase: "saving" | "refreshing" | "refreshed" | "observed";
+  operation: { archived: boolean; undoable: boolean };
+  target: boolean;
   dismissed: boolean;
-  undoable: boolean;
-  restorePin: boolean;
+  phase: "saving" | "refreshing" | "refreshed" | "observed";
   pinOrder?: string[];
 };
 
-function restorePinOrder(pins: readonly string[], previous: readonly string[], restoring: ReadonlySet<string>) {
-  const next = [...pins];
-  previous.forEach((key, index) => {
-    if (!restoring.has(key) || next.includes(key)) return;
-    const successor = previous.slice(index + 1).find((candidate) => next.includes(candidate));
-    const predecessor = previous.slice(0, index).reverse().find((candidate) => next.includes(candidate));
-    const offset = successor !== undefined ? next.indexOf(successor)
-      : predecessor !== undefined ? next.indexOf(predecessor) + 1 : next.length;
-    next.splice(offset, 0, key);
-  });
-  return next;
+function restorePin(pins: string[], key: string, previous?: string[]) {
+  if (!previous || pins.includes(key)) return pins;
+  const index = previous.indexOf(key);
+  if (index < 0) return pins;
+  const successor = previous.slice(index + 1).find(candidate => pins.includes(candidate));
+  const predecessor = previous.slice(0, index).reverse().find(candidate => pins.includes(candidate));
+  const offset = successor !== undefined ? pins.indexOf(successor)
+    : predecessor !== undefined ? pins.indexOf(predecessor) + 1 : pins.length;
+  return [...pins.slice(0, offset), key, ...pins.slice(offset)];
 }
 
 export function useOptimisticArchive(
@@ -34,40 +30,39 @@ export function useOptimisticArchive(
   pins: string[], updateSidebar: (update: SidebarUpdate) => void,
   updateConfirmed: (update: SidebarUpdate) => Promise<void>, refresh: () => Promise<void>,
 ) {
-  const live = useRef(new Map<string, Entry>());
-  const [entries, setEntries] = useState(() => new Map(live.current));
-  const publish = () => setEntries(new Map(live.current));
+  const [live] = useState(() => new Map<string, Entry>());
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const publish = useCallback(() => setEntries([...live.values()]), [live]);
 
   useEffect(() => {
-    if (!loaded || !entries.size) return;
+    if (!loaded || !entries.length) return;
     const archived = new Set(archivedKeys);
     const listed = new Set(sessions.map(row => row.key));
     let changed = false;
-    for (const [key, entry] of live.current) {
+    for (const [key, entry] of live) {
       if (entry.phase !== "refreshed" && entry.phase !== "observed") continue;
-      const matches = entry.archived ? (archivesLoaded ? archived.has(key) : !listed.has(key))
+      const matches = entry.target ? (archivesLoaded ? archived.has(key) : !listed.has(key))
         : listed.has(key) && !archived.has(key);
-      if (!matches || !entry.undoable) live.current.delete(key);
+      if (!matches || !entry.operation.undoable) live.delete(key);
       else if (entry.phase === "refreshed") entry.phase = "observed";
       else continue;
       changed = true;
     }
     if (changed) publish();
-  }, [entries, sessions, archivedKeys, loaded, archivesLoaded]);
+  }, [entries, sessions, archivedKeys, loaded, archivesLoaded, live, publish]);
 
   const projection = useMemo(() => {
-    const overlays = [...entries.values()].filter(entry => entry.phase !== "observed");
+    const overlays = entries.filter(entry => entry.phase !== "observed");
     if (!overlays.length) return { sessions, archivedKeys, pins };
     const rows = new Map(sessions.map(row => [row.key, row]));
     const archived = new Set(archivedKeys);
     let projectedPins = pins;
-    for (const entry of overlays) {
-      const key = entry.session.key;
-      if (entry.dismissed) rows.delete(key);
-      else rows.set(key, { ...(rows.get(key) ?? entry.session), archived: entry.archived });
-      if (entry.archived && !entry.dismissed) archived.add(key); else archived.delete(key);
-      if (entry.restorePin && entry.pinOrder) projectedPins = restorePinOrder(projectedPins, entry.pinOrder, new Set([key]));
-      else if (!entry.restorePin) projectedPins = projectedPins.filter(pin => pin !== key);
+    for (const { session, operation, target, dismissed, pinOrder } of overlays) {
+      const { key } = session;
+      if (dismissed) rows.delete(key);
+      else rows.set(key, { ...(rows.get(key) ?? session), archived: target });
+      if (target && !dismissed) archived.add(key); else archived.delete(key);
+      projectedPins = operation.archived && !target ? restorePin(projectedPins, key, pinOrder) : projectedPins.filter(pin => pin !== key);
     }
     return { sessions: [...rows.values()], archivedKeys: [...archived], pins: projectedPins };
   }, [entries, sessions, archivedKeys, pins]);
@@ -76,111 +71,93 @@ export function useOptimisticArchive(
     onError: () => void, navigateAway: (keys: string[]) => (() => void) | undefined,
     discardDrafts: (keys: string[]) => void) {
     const selected = candidates.filter(row => {
-      const existing = live.current.get(row.key);
+      const existing = live.get(row.key);
       return existing?.phase !== "saving"
-        && (existing?.archived ?? projection.archivedKeys.includes(row.key)) !== archived;
+        && (existing?.target ?? projection.archivedKeys.includes(row.key)) !== archived;
     });
     if (!selected.length) return;
-    const operation = Symbol();
+    // The toast owns the undo window; a later operation can supersede individual rows.
+    const operation = { archived, undoable: true };
     const keys = selected.map(row => row.key);
-    const unsent = selected.filter(row => row.projectLocked === false).map(row => row.key);
-    const deferCommit = archived && unsent.length > 0;
-    const owned = () => keys.filter(key => live.current.get(key)?.operation === operation);
-    for (const session of selected) live.current.set(session.key, {
-      session,
-      operation,
-      archived,
-      dismissed: archived && session.projectLocked === false,
-      phase: "saving",
-      undoable: true,
-      restorePin: false,
-    });
+    const owned = () => keys.filter(key => live.get(key)?.operation === operation);
+    const unsent: string[] = [];
+    for (const session of selected) {
+      const dismissed = archived && session.projectLocked === false;
+      if (dismissed) unsent.push(session.key);
+      live.set(session.key, { session, operation, target: archived, dismissed, phase: "saving" });
+    }
     publish();
     const rollbackNavigation = archived ? navigateAway(keys) : undefined;
 
     async function persist(affected: string[], target: boolean): Promise<RestorePanes | undefined> {
-      if (!target) {
-        await save(affected, false);
-        return;
-      }
       let restore: RestorePanes = current => current;
       try {
-        await updateConfirmed(current => {
+        if (target) await updateConfirmed(current => {
           const detached = detachArchivePanes(current.workbench, affected);
           restore = detached.restore;
           return detached.state === current.workbench ? current : { ...current, workbench: detached.state };
         });
-        await save(affected, true);
-        return restore;
+        await save(affected, target);
+        return target ? restore : undefined;
       } catch (error) {
-        updateSidebar(current => ({ ...current, workbench: restore(current.workbench, affected) }));
+        if (target) updateSidebar(current => ({ ...current, workbench: restore(current.workbench, affected) }));
         throw error;
       }
     }
     function writeSidebar(affected: string[], inverse: boolean, restore?: RestorePanes) {
       updateSidebar(current => {
-        let order = current.pinned_keys;
-        if (inverse && archived) {
-          for (const key of affected) {
-            const previous = live.current.get(key)?.pinOrder;
-            if (previous) order = restorePinOrder(order, previous, new Set([key]));
-          }
-        } else {
-          let anchors = order;
-          for (const [key, entry] of live.current) {
-            if (entry.pinOrder) anchors = restorePinOrder(anchors, entry.pinOrder, new Set([key]));
-          }
-          for (const key of affected) {
-            const entry = live.current.get(key)!;
-            if (!inverse && order.includes(key)) entry.pinOrder = anchors;
-          }
-          order = order.filter(key => !affected.includes(key));
+        const pins = current.pinned_keys;
+        const restoreOrder = (order: string[], key: string) => restorePin(order, key, live.get(key)?.pinOrder);
+        if (!inverse) {
+          const anchors = [...live.keys()].reduce(restoreOrder, pins);
+          for (const key of affected) if (pins.includes(key)) live.get(key)!.pinOrder = anchors;
         }
-        return { ...current, pinned_keys: order, workbench: restore ? restore(current.workbench, affected) : current.workbench };
+        return {
+          ...current,
+          pinned_keys: inverse && archived ? affected.reduce(restoreOrder, pins) : pins.filter(key => !affected.includes(key)),
+          workbench: restore ? restore(current.workbench, affected) : current.workbench,
+        };
       });
     }
     function reconcile(affected: string[], target: boolean) {
-      const matching = () => affected.flatMap(key => {
-        const entry = live.current.get(key);
-        return entry?.operation === operation && entry.archived === target ? [entry] : [];
-      });
-      for (const entry of matching()) entry.phase = "refreshing";
-      publish();
-      void refresh().then(() => {
-        for (const entry of matching()) if (entry.phase === "refreshing") entry.phase = "refreshed";
+      function mark(phase: "refreshing" | "refreshed") {
+        for (const key of affected) {
+          const entry = live.get(key);
+          if (entry?.operation !== operation || entry.target !== target) continue;
+          if (phase === "refreshing" || entry.phase === "refreshing") entry.phase = phase;
+        }
         publish();
-      });
+      }
+      mark("refreshing");
+      void refresh().then(() => mark("refreshed"));
     }
     let restorePanes: RestorePanes | undefined;
     const commit = () => persist(keys, archived).then(restore => {
       restorePanes = restore;
-      if (deferCommit) discardDrafts(unsent);
+      if (unsent.length) discardDrafts(unsent);
       writeSidebar(owned(), false);
       reconcile(owned(), archived);
       return true;
     }, () => {
-      for (const key of owned()) live.current.delete(key);
+      for (const key of owned()) live.delete(key);
       publish();
       rollbackNavigation?.();
       onError();
       void refresh();
       return false;
     });
-    const forward = deferCommit ? undefined : commit();
+    const forward = unsent.length ? undefined : commit();
     function undo() {
-      const restoring = owned().filter(key => live.current.get(key)!.undoable);
-      if (!restoring.length) return;
-      if (!forward) {
-        for (const key of restoring) live.current.delete(key);
-        publish();
-        if (archived) rollbackNavigation?.();
-        return;
+      const restoring = owned();
+      if (!operation.undoable || !restoring.length) return;
+      operation.undoable = false;
+      for (const key of restoring) {
+        if (forward) Object.assign(live.get(key)!, { target: !archived, phase: "saving" });
+        else live.delete(key);
       }
-      for (const key of restoring) Object.assign(live.current.get(key)!, {
-        archived: !archived, phase: "saving", undoable: false, restorePin: archived,
-      });
       publish();
-      if (archived) rollbackNavigation?.();
+      rollbackNavigation?.();
+      if (!forward) return;
       const rollbackUndoNavigation = !archived ? navigateAway(restoring) : undefined;
       void forward.then(async saved => {
         if (!saved) return;
@@ -189,7 +166,7 @@ export function useOptimisticArchive(
           writeSidebar(restoring, true, restorePanes);
           reconcile(restoring, !archived);
         } catch {
-          for (const key of restoring) Object.assign(live.current.get(key)!, { archived, restorePin: false });
+          for (const key of restoring) live.get(key)!.target = archived;
           reconcile(restoring, archived);
           rollbackUndoNavigation?.();
           onError();
@@ -197,13 +174,10 @@ export function useOptimisticArchive(
       });
     }
     function expire() {
-      for (const key of owned()) {
-        const entry = live.current.get(key)!;
-        entry.undoable = false;
-        if (entry.phase === "observed") live.current.delete(key);
-      }
+      operation.undoable = false;
+      for (const key of owned()) if (live.get(key)!.phase === "observed") live.delete(key);
       publish();
-      if (deferCommit) void commit();
+      if (!forward) void commit();
     }
     return { selected, undo, expire, forward };
   }

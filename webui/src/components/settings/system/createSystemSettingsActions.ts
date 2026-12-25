@@ -1,67 +1,21 @@
-import { channelApplyIssue } from "@/components/settings/channels/channelApplyIssue";
 import type { TFunction } from "i18next";
-
-import type { AutomationAction } from "@/components/settings/system/AutomationsSettings";
-import { DEFAULT_CUSTOM_MCP_FORM } from "@/components/settings/system/AppsSettings";
-import { catalogRequestErrorMessage } from "@/components/settings/system/catalog-request-error";
-import { setNanobotFeatureErrorOwner } from "@/components/settings/system/systemSettingsHelpers";
-import type { SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
+import { channelApplyIssue } from "../channels/channelApplyIssue";
+import type { AutomationAction } from "./AutomationsSettings";
+import { DEFAULT_CUSTOM_MCP_FORM } from "./AppsSettings";
+import { catalogRequestErrorMessage } from "./catalog-request-error";
+import { setNanobotFeatureErrorOwner } from "./systemSettingsHelpers";
+import { emptyCallback, type SystemSettingsState } from "./useSystemSettingsState";
 import {
-  cancelMcpOAuth,
-  changeAutomationChat,
-  completeMcpOAuth,
-  disableNanobotFeature,
-  enableNanobotFeature,
-  fetchMcpOAuthStatus,
-  fetchMcpPresets,
-  importMcpConfig,
-  isRequestTimeout,
-  runAutomationAction,
-  runCliAppAction,
-  runMcpPresetAction,
-  saveCustomMcpServer,
-  startMcpOAuth,
-  updateAutomation,
-  updateMcpServerTools,
+  cancelMcpOAuth, changeAutomationChat, completeMcpOAuth, disableNanobotFeature, enableNanobotFeature,
+  fetchMcpOAuthStatus, fetchMcpPresets, importMcpConfig, isRequestTimeout, runAutomationAction,
+  runCliAppAction, runMcpPresetAction, saveCustomMcpServer, startMcpOAuth, updateAutomation, updateMcpServerTools,
 } from "@/lib/api";
 import { notifyCliAppsChanged } from "@/lib/cli-app-events";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type {
-  AutomationUpdatePayload,
-  AutomationChatUpdate,
-  McpOAuthFlowPayload,
-  McpPresetAction,
-  McpPresetsPayload,
-  NanobotFeatureInfo,
-  NanobotFeaturesPayload,
-  RestartState,
-  SessionAutomationJob,
+  AutomationUpdatePayload, AutomationChatUpdate, AutomationsPayload, McpOAuthFlowPayload, McpPresetAction,
+  McpPresetsPayload, NanobotFeatureInfo, NanobotFeaturesPayload, RestartState, SessionAutomationJob,
 } from "@/lib/types";
-
-function isExpectedMcpOAuthPendingReloadFailure(
-  payload: McpPresetsPayload,
-  expectedName?: string,
-): boolean {
-  if (
-    !expectedName
-    || payload.last_action?.ok === false
-    || payload.hot_reload?.ok !== false
-  ) return false;
-
-  const normalizedName = expectedName.trim().toLowerCase();
-  const failed = payload.hot_reload.failed ?? [];
-  if (
-    !normalizedName
-    || failed.length !== 1
-    || failed[0].trim().toLowerCase() !== normalizedName
-  ) return false;
-
-  return payload.presets.some((preset) => (
-    preset.name.trim().toLowerCase() === normalizedName
-    && preset.auth === "oauth"
-    && preset.status === "authorization_required"
-  ));
-}
 
 interface SystemSettingsActionsOptions {
   state: SystemSettingsState;
@@ -73,661 +27,405 @@ interface SystemSettingsActionsOptions {
   refreshAutomations: (showLoading?: boolean) => Promise<void>;
 }
 
+const normalized = (name: string) => name.trim().toLowerCase();
+
+function mcpActionError({ last_action, hot_reload, presets }: McpPresetsPayload, oauthName?: string) {
+  if (last_action?.ok === false) return last_action.error || last_action.message;
+  if (hot_reload?.ok !== false) return null;
+  // A newly saved OAuth server cannot reload until the user finishes signing in.
+  const name = oauthName && normalized(oauthName);
+  const failed = hot_reload.failed ?? [];
+  if (name && failed.length === 1 && normalized(failed[0]) === name && presets.some(preset =>
+    normalized(preset.name) === name && preset.auth === "oauth" && preset.status === "authorization_required",
+  )) return null;
+  return hot_reload.message;
+}
+
 export function createSystemSettingsActions({
-  state,
-  featureCatalog,
-  client,
-  getToken,
-  t,
-  applyRestartState,
-  refreshAutomations,
+  state, featureCatalog, client, getToken, t, applyRestartState, refreshAutomations,
 }: SystemSettingsActionsOptions) {
-  const {
-    addCliAppsAction,
-    addMcpPresetAction,
-    customMcpForm,
-    mcpConfigImport,
-    mcpOAuthAbortRef,
-    mcpOAuthCallbackUrl,
-    mcpOAuthFlowRef,
-    mcpOAuthNavigatedUrlRef,
-    mcpOAuthPollTimerRef,
-    mcpOAuthPopupRef,
-    mountedRef,
-    nanobotFeatureActionRef,
-    removeCliAppsAction,
-    removeMcpPresetAction,
-    setAutomationAction,
-    setAutomationDialogError,
-    setAutomationPendingEdit,
-    setAutomations,
-    setAutomationsError,
-    setCliApps,
-    setCliAppsError,
-    setCliAppsFocusName,
-    setCliAppsMessage,
-    setCustomMcpForm,
-    setMcpConfigImport,
-    setMcpError,
-    setMcpFieldValues,
-    setMcpMessage,
-    setMcpOAuthCallbackError,
-    setMcpOAuthCallbackUrl,
-    setMcpOAuthCompleting,
-    setMcpOAuthFlow,
-    setMcpOAuthPopupBlocked,
-    setMcpPresets,
-    setNanobotFeatureAction,
-    setNanobotFeatureConfirm,
-    setNanobotFeatures,
-    setNanobotFeaturesError,
-  } = state;
+  const { visit, update, updateApps, toolsCatalog, features, cli, mcp, customMcpForm, mcpConfigImport } = state;
 
-  const beginNanobotFeatureAction = (key: string) => {
-    if (nanobotFeatureActionRef.current) return false;
-    nanobotFeatureActionRef.current = key;
-    setNanobotFeatureAction(key);
-    return true;
-  };
+  function featureError(owner: string | null, message: string | null) {
+    setNanobotFeatureErrorOwner(owner);
+    update({ nanobotFeaturesError: message });
+  }
 
-  const endNanobotFeatureAction = (key: string) => {
-    if (nanobotFeatureActionRef.current !== key) return;
-    nanobotFeatureActionRef.current = null;
-    setNanobotFeatureAction(null);
-  };
-
-  const applyFeatureAction = (payload: NanobotFeaturesPayload, owner: string | null = null) => {
-    setNanobotFeatures(payload);
+  function applyFeatureAction(payload: NanobotFeaturesPayload, owner: string | null = null) {
+    update({ nanobotFeatures: payload });
     applyRestartState(payload);
     const issue = channelApplyIssue(payload);
-    setNanobotFeatureErrorOwner(issue ? owner : null);
-    setNanobotFeaturesError(issue);
-  };
+    featureError(issue ? owner : null, issue);
+    return !issue;
+  }
 
-  const installCapabilities = async (names: string[]): Promise<boolean> => {
-    const missing = names.filter(
-      (name) => !featureCatalog.find((feature) => feature.name === name)?.installed,
-    );
+  async function installCapabilities(names: string[]) {
+    const missing = names.filter(name => !featureCatalog.find(feature => feature.name === name)?.installed);
     if (!missing.length) return true;
-    const owner = names.length === 1 ? names[0] : names.join("+");
-    const key = `enable:${names.join("+")}`;
-    if (!beginNanobotFeatureAction(key)) return false;
-    setNanobotFeatureErrorOwner(null);
-    setNanobotFeaturesError(null);
+    const owner = names.join("+");
+    const key = `enable:${owner}`;
+    if (!features.begin(key)) return false;
+    featureError(null, null);
     try {
       for (const name of missing) {
-        const payload = await enableNanobotFeature(client, name);
-        applyFeatureAction(payload, name);
-        if (channelApplyIssue(payload)) return false;
+        if (!applyFeatureAction(await enableNanobotFeature(client, name), name)) return false;
       }
       return true;
     } catch (err) {
-      setNanobotFeatureErrorOwner(owner);
-      setNanobotFeaturesError((err as Error).message);
+      featureError(owner, (err as Error).message);
       return false;
     } finally {
-      endNanobotFeatureAction(key);
+      features.end(key);
     }
-  };
+  }
 
-  const handleCliAppAction = async (
-    action: "install" | "update" | "uninstall" | "test",
-    name: string,
-  ) => {
-    const key = `${action}:${name}`;
-    if (!addCliAppsAction(key)) return;
-    setCliAppsMessage(null);
-    setCliAppsError(null);
-    try {
-      const payload = await runCliAppAction(client, action, name);
-      setCliApps(payload);
-      if (action !== "test") {
-        notifyCliAppsChanged(payload);
-        state.toolsCatalog.invalidateMcpPresets();
-      }
-      setCliAppsMessage(payload.last_action?.message ?? null);
-      setCliAppsFocusName(action === "uninstall" ? null : name);
-    } catch (err) {
-      setCliAppsError(catalogRequestErrorMessage(err, t));
-    } finally {
-      removeCliAppsAction(key);
-    }
-  };
-
-  const handleNanobotFeatureAction = async (
-    action: "enable" | "disable",
-    name: string,
-    options: { confirmed?: boolean; installOnly?: boolean } = {},
-  ) => {
-    const feature = featureCatalog.find((item) => item.name === name);
-    if (
-      action === "enable"
-      && !options.confirmed
-      && feature
-      && !feature.installed
-      && feature.install_supported
-    ) {
-      setNanobotFeatureErrorOwner(null);
-      setNanobotFeaturesError(null);
-      setNanobotFeatureConfirm({ feature, installOnly: Boolean(options.installOnly) });
+  async function handleNanobotFeatureAction(
+    action: "enable" | "disable", name: string, options: { confirmed?: boolean; installOnly?: boolean } = {},
+  ) {
+    const feature = featureCatalog.find(item => item.name === name);
+    const installOnly = Boolean(options.installOnly);
+    if (action === "enable" && !options.confirmed && feature && !feature.installed && feature.install_supported) {
+      featureError(null, null);
+      update({ nanobotFeatureConfirm: { feature, installOnly } });
       return;
     }
-    const key = `${action === "enable" && options.installOnly ? "install" : action}:${name}`;
-    if (!beginNanobotFeatureAction(key)) return;
-    setNanobotFeatureConfirm(null);
-    setNanobotFeatureErrorOwner(null);
-    setNanobotFeaturesError(null);
+    const key = `${action === "enable" && installOnly ? "install" : action}:${name}`;
+    if (!features.begin(key)) return;
+    update({ nanobotFeatureConfirm: null });
+    featureError(null, null);
     try {
       const payload = action === "enable"
         ? await enableNanobotFeature(client, name, { installOnly: options.installOnly })
         : await disableNanobotFeature(client, name);
       applyFeatureAction(payload, name);
     } catch (err) {
-      console.error("nanobot feature action failed", {
-        action,
-        name,
-        installOnly: Boolean(options.installOnly),
-        error: err,
-      });
-      setNanobotFeatureErrorOwner(name);
-      setNanobotFeaturesError(err instanceof Error ? err.message : String(err));
+      console.error("nanobot feature action failed", { action, name, installOnly, error: err });
+      featureError(name, err instanceof Error ? err.message : String(err));
     } finally {
-      endNanobotFeatureAction(key);
+      features.end(key);
     }
-  };
+  }
 
-  const handleAutomationAction = async (
-    action: AutomationAction,
+  function confirmAutomations(automations: AutomationsPayload) {
+    visit.automationRevision++;
+    update({ automations });
+  }
+
+  async function mutateAutomation(
     job: SessionAutomationJob,
-  ) => {
-    const key = `${action}:${job.id}`;
-    setAutomationAction(key);
-    setAutomationsError(null);
-    if (action !== "run") state.setAutomationPreview({ id: job.id, apply: current => action === "delete" ? null : { ...current, enabled: action === "enable" } });
+    action: AutomationAction | "update",
+    submit: () => Promise<AutomationsPayload>,
+    apply?: (job: SessionAutomationJob) => SessionAutomationJob | null,
+  ) {
+    const errorKey = action === "update" ? "automationDialogError" : "automationsError";
+    update({ automationAction: `${action}:${job.id}`, [errorKey]: null, ...(apply && { preview: { id: job.id, apply } }) });
     try {
-      const payload = await runAutomationAction(client, action, job.id);
-      state.automationRevision.current++;
-      setAutomations(payload);
+      confirmAutomations(await submit());
+      if (action === "update") update({ automationPendingEdit: null });
       if (action === "run") {
-        window.setTimeout(() => void refreshAutomations(false), 1200);
-        window.setTimeout(() => void refreshAutomations(false), 4000);
+        for (const delay of [1200, 4000]) window.setTimeout(() => void refreshAutomations(false), delay);
       }
     } catch (err) {
       if (action === "delete") throw err;
-      setAutomationsError(err instanceof Error ? err.message : String(err));
+      update({ [errorKey]: err instanceof Error ? err.message : String(err) });
     } finally {
-      state.setAutomationPreview(null);
-      setAutomationAction(null);
+      update({ preview: null, automationAction: null });
     }
-  };
+  }
 
-  const handleAutomationEdit = async (
-    job: SessionAutomationJob,
-    values: AutomationUpdatePayload,
-  ) => {
-    const key = `update:${job.id}`;
-    setAutomationAction(key);
-    setAutomationDialogError(null);
-    state.setAutomationPreview({ id: job.id, apply: current => ({
+  function handleAutomationAction(action: AutomationAction, job: SessionAutomationJob) {
+    return mutateAutomation(job, action, () => runAutomationAction(client, action, job.id),
+      action === "run" ? undefined : current => action === "delete" ? null : { ...current, enabled: action === "enable" });
+  }
+
+  function handleAutomationEdit(job: SessionAutomationJob, values: AutomationUpdatePayload) {
+    return mutateAutomation(job, "update", () => updateAutomation(client, job.id, values), current => ({
       ...current, name: values.name ?? current.name, schedule: values.schedule ?? current.schedule,
       payload: { ...current.payload, message: values.message ?? current.payload.message },
-    }) });
+    }));
+  }
+
+  async function handleAutomationChat(job: SessionAutomationJob, values: AutomationChatUpdate) {
+    confirmAutomations(await changeAutomationChat(client, job.id, values));
+  }
+
+  async function handleCliAppAction(action: "install" | "update" | "uninstall" | "test", name: string) {
+    const key = `${action}:${name}`;
+    if (!cli.begin(key)) return;
+    updateApps({ cliMessage: null, cliError: null });
     try {
-      const payload = await updateAutomation(client, job.id, values);
-      state.automationRevision.current++;
-      setAutomations(payload);
-      setAutomationPendingEdit(null);
+      const payload = await runCliAppAction(client, action, name);
+      toolsCatalog.setCliApps(payload);
+      if (action !== "test") {
+        notifyCliAppsChanged(payload);
+        toolsCatalog.invalidateMcpPresets();
+      }
+      updateApps({ cliMessage: payload.last_action?.message ?? null, cliFocusName: action === "uninstall" ? null : name });
     } catch (err) {
-      setAutomationDialogError(err instanceof Error ? err.message : String(err));
+      updateApps({ cliError: catalogRequestErrorMessage(err, t) });
     } finally {
-      state.setAutomationPreview(null);
-      setAutomationAction(null);
+      cli.end(key);
     }
-  };
+  }
 
-  const handleAutomationChat = async (job: SessionAutomationJob, values: AutomationChatUpdate) => {
-    const payload = await changeAutomationChat(client, job.id, values);
-    state.automationRevision.current++;
-    setAutomations(payload);
-  };
-
-  const retireMcpProxyDrafts = (names: string[]) => {
-    setMcpFieldValues((prev) => {
+  function retireMcpProxyDrafts(names: string[]) {
+    state.setMcpFieldValues(prev => {
       const next = { ...prev };
-      for (const name of names) {
-        const key = name.trim().toLowerCase();
+      for (const key of names.map(normalized)) {
         if (prev[key]?.use_proxy === undefined) continue;
-        const fields = { ...prev[key] };
-        delete fields.use_proxy;
-        next[key] = fields;
+        next[key] = { ...prev[key] };
+        delete next[key].use_proxy;
       }
       return next;
     });
-  };
+  }
 
-  const closeMcpOAuthPopup = () => {
-    const popup = mcpOAuthPopupRef.current;
-    mcpOAuthPopupRef.current = null;
-    mcpOAuthNavigatedUrlRef.current = null;
-    if (!popup) return;
-    try {
-      if (!popup.closed) popup.close();
-    } catch {
-      // The authorization page may have navigated cross-origin before it closed itself.
-    }
-  };
+  function reportMcpError(err: unknown) {
+    updateApps({ mcpError: catalogRequestErrorMessage(err, t) });
+  }
 
-  const openMcpOAuthPopup = (authorizationUrl?: string): Window | null => {
-    let popup: Window | null = null;
-    try {
-      popup = window.open(
-        authorizationUrl ?? "about:blank",
-        "nanobot-mcp-oauth",
-        "popup,width=560,height=720,resizable=yes,scrollbars=yes",
-      );
-      if (popup) {
-        mcpOAuthPopupRef.current = popup;
-        mcpOAuthNavigatedUrlRef.current = authorizationUrl ?? null;
-        if (!authorizationUrl) {
-          try {
-            popup.document.title = t("settings.oauth.signingIn", { defaultValue: "Preparing sign-in…" });
-            popup.document.body.textContent = t("settings.mcp.preparingSignIn", {
-              defaultValue: "Preparing secure sign-in…",
-            });
-          } catch {
-            // about:blank can become unavailable if the window is reused mid-navigation.
-          }
-        }
-        try {
-          popup.opener = null;
-          popup.focus();
-        } catch {
-          // A cross-origin authorization page can restrict window access.
-        }
-      }
-    } catch {
-      // Browsers can reject popup creation before returning a window handle.
-    }
-    setMcpOAuthPopupBlocked(!popup);
-    return popup;
-  };
-
-  const navigateMcpOAuthPopup = (flow: McpOAuthFlowPayload) => {
-    const authorizationUrl = flow.authorization_url;
-    if (!authorizationUrl) return;
-    const popup = mcpOAuthPopupRef.current;
-    // An OAuth page's Cross-Origin-Opener-Policy can make popup.closed true while the page is still open.
-    if (popup && mcpOAuthNavigatedUrlRef.current === authorizationUrl) return;
-    try {
-      if (popup && !popup.closed) {
-        popup.location.replace(authorizationUrl);
-        mcpOAuthNavigatedUrlRef.current = authorizationUrl;
-        popup.focus();
-        setMcpOAuthPopupBlocked(false);
-        return;
-      }
-      if (popup) return;
-    } catch {
-      // Fall through to the explicit Continue in browser action.
-    }
-    setMcpOAuthPopupBlocked(true);
-  };
-
-  const clearMcpOAuthFlow = (actionKey?: string) => {
-    const activeName = mcpOAuthFlowRef.current?.name;
-    mcpOAuthFlowRef.current = null;
-    if (mcpOAuthPollTimerRef.current !== null) {
-      window.clearTimeout(mcpOAuthPollTimerRef.current);
-      mcpOAuthPollTimerRef.current = null;
-    }
-    mcpOAuthAbortRef.current?.abort();
-    mcpOAuthAbortRef.current = null;
-    setMcpOAuthFlow(null);
-    if (actionKey) removeMcpPresetAction(actionKey);
-    else if (activeName) removeMcpPresetAction(`oauth:${activeName}`);
-    setMcpOAuthCallbackUrl("");
-    setMcpOAuthCompleting(false);
-    setMcpOAuthCallbackError(null);
-  };
-
-  const finishMcpOAuthFlow = async (flow: McpOAuthFlowPayload) => {
-    if (!mountedRef.current || mcpOAuthFlowRef.current?.flow_id !== flow.flow_id) return;
-    closeMcpOAuthPopup();
-    clearMcpOAuthFlow(`oauth:${flow.name}`);
-
-    applyRestartState(flow);
-    if (flow.status === "connected") {
-      try {
-        const payload = await fetchMcpPresets(getToken());
-        if (!mountedRef.current) return;
-        setMcpPresets(payload);
-        setMcpFieldValues((prev) => {
-          const normalized = flow.name.trim().toLowerCase();
-          if (prev[flow.name] === undefined && prev[normalized] === undefined) return prev;
-          return {
-            ...prev,
-            ...(prev[flow.name] !== undefined ? { [flow.name]: {} } : {}),
-            ...(prev[normalized] !== undefined ? { [normalized]: {} } : {}),
-          };
-        });
-        setMcpMessage(null);
-        setMcpError(null);
-      } catch (err) {
-        if (mountedRef.current) setMcpError(catalogRequestErrorMessage(err, t));
-      }
-      return;
-    }
-
-    state.toolsCatalog.invalidate();
-    if (flow.status === "authorized" && flow.hot_reload) {
-      setMcpError(
-        flow.hot_reload.message
-        || t("settings.mcp.reloadFailed", {
-          defaultValue: "Signed in, but nanobot could not connect the tools. Try restarting nanobot.",
-        }),
-      );
-      return;
-    }
-
-    if (flow.status === "failed") {
-      setMcpError(
-        flow.error
-        || t("settings.mcp.oauthFailed", {
-          defaultValue: "Unable to connect. Try signing in again.",
-        }),
-      );
-    }
-  };
-
-  const monitorMcpOAuthFlow = async (initial: McpOAuthFlowPayload) => {
-    mcpOAuthAbortRef.current?.abort();
-    const controller = new AbortController();
-    mcpOAuthAbortRef.current = controller;
-    let current = initial;
-    while (
-      mountedRef.current
-      && !controller.signal.aborted
-      && mcpOAuthFlowRef.current?.flow_id === current.flow_id
-    ) {
-      navigateMcpOAuthPopup(current);
-      const terminal =
-        current.status === "connected"
-        || current.status === "failed"
-        || current.status === "cancelled"
-        || (current.status === "authorized" && Boolean(current.hot_reload));
-      if (terminal) {
-        await finishMcpOAuthFlow(current);
-        return;
-      }
-
-      await new Promise<void>((resolve) => {
-        const onAbort = () => {
-          if (mcpOAuthPollTimerRef.current !== null) {
-            window.clearTimeout(mcpOAuthPollTimerRef.current);
-            mcpOAuthPollTimerRef.current = null;
-          }
-          resolve();
-        };
-        if (controller.signal.aborted) {
-          resolve();
-          return;
-        }
-        controller.signal.addEventListener("abort", onAbort, { once: true });
-        mcpOAuthPollTimerRef.current = window.setTimeout(() => {
-          mcpOAuthPollTimerRef.current = null;
-          controller.signal.removeEventListener("abort", onAbort);
-          resolve();
-        }, 800);
-      });
-      if (
-        !mountedRef.current
-        || controller.signal.aborted
-        || mcpOAuthFlowRef.current?.flow_id !== current.flow_id
-      ) {
-        return;
-      }
-      try {
-        current = await fetchMcpOAuthStatus(getToken(), current.flow_id);
-        if (
-          !mountedRef.current
-          || controller.signal.aborted
-          || mcpOAuthFlowRef.current?.flow_id !== current.flow_id
-        ) {
-          return;
-        }
-        mcpOAuthFlowRef.current = current;
-        setMcpOAuthFlow(current);
-      } catch (err) {
-        if (
-          !mountedRef.current
-          || controller.signal.aborted
-          || mcpOAuthFlowRef.current?.flow_id !== current.flow_id
-        ) {
-          return;
-        }
-        closeMcpOAuthPopup();
-        clearMcpOAuthFlow(`oauth:${current.name}`);
-        setMcpError(catalogRequestErrorMessage(err, t));
-        return;
-      }
-    }
-  };
-
-  const handleMcpOAuthConnect = async (
+  async function withMcpAction(
+    action: McpPresetAction | "import" | "custom" | "tools",
     name: string,
-    reset = false,
-    values: Record<string, string> = {},
-  ) => {
-    if (mcpOAuthFlowRef.current) return;
-    const key = `oauth:${name}`;
-    if (!addMcpPresetAction(key)) return;
-    openMcpOAuthPopup();
-    setMcpMessage(null);
-    setMcpError(null);
-    setMcpOAuthCallbackUrl("");
-    setMcpOAuthCompleting(false);
-    setMcpOAuthCallbackError(null);
+    submit: () => Promise<McpPresetsPayload>,
+    onApplied?: () => void,
+    oauthName?: string,
+  ) {
+    const key = action === "import" ? action : `${action}:${name}`;
+    if (!mcp.begin(key)) return false;
+    updateApps({ mcpMessage: null, mcpError: null });
     try {
-      const flow = await startMcpOAuth(client, name, reset, values)
-        .finally(() => state.toolsCatalog.invalidate());
-      if (!mountedRef.current) {
-        closeMcpOAuthPopup();
-        removeMcpPresetAction(key);
-        return;
-      }
-      mcpOAuthFlowRef.current = flow;
-      setMcpOAuthFlow(flow);
-      navigateMcpOAuthPopup(flow);
-      void monitorMcpOAuthFlow(flow);
+      const payload = await submit();
+      toolsCatalog.setMcpPresets(payload);
+      applyRestartState(payload);
+      const error = mcpActionError(payload, oauthName);
+      updateApps({
+        mcpError: error || null,
+        mcpMessage: !error && action === "test" ? payload.last_action?.message ?? null : null,
+      });
+      if (payload.last_action?.ok !== false) onApplied?.();
+      return !error;
     } catch (err) {
-      closeMcpOAuthPopup();
-      clearMcpOAuthFlow(key);
-      if (mountedRef.current) setMcpError(catalogRequestErrorMessage(err, t));
-    }
-  };
-
-  const handleMcpOAuthCancel = async () => {
-    const flow = mcpOAuthFlowRef.current;
-    if (!flow) return;
-    clearMcpOAuthFlow(`oauth:${flow.name}`);
-    closeMcpOAuthPopup();
-    try {
-      await cancelMcpOAuth(client, flow.flow_id);
-    } catch (err) {
-      setMcpError(catalogRequestErrorMessage(err, t));
-    }
-  };
-
-  const handleMcpOAuthOpen = () => {
-    const authorizationUrl = mcpOAuthFlowRef.current?.authorization_url;
-    if (!authorizationUrl) return;
-    openMcpOAuthPopup(authorizationUrl);
-  };
-
-  const handleMcpOAuthComplete = async () => {
-    const flow = mcpOAuthFlowRef.current;
-    const callbackUrl = mcpOAuthCallbackUrl.trim();
-    if (!flow || flow.completion_input !== "callback_url") return;
-    if (!callbackUrl) {
-      setMcpOAuthCallbackError(t("settings.oauth.pasteCallbackToContinue"));
-      return;
-    }
-    setMcpOAuthCompleting(true);
-    setMcpOAuthCallbackError(null);
-    try {
-      const next = await completeMcpOAuth(client, flow.flow_id, callbackUrl);
-      if (mcpOAuthFlowRef.current?.flow_id !== flow.flow_id) return;
-      mcpOAuthFlowRef.current = next;
-      setMcpOAuthFlow(next);
-    } catch (err) {
-      if (mcpOAuthFlowRef.current?.flow_id !== flow.flow_id) return;
-      setMcpOAuthCallbackError((err as Error).message);
-    } finally {
-      if (mcpOAuthFlowRef.current?.flow_id === flow.flow_id) {
-        setMcpOAuthCompleting(false);
-      }
-    }
-  };
-
-  const beginMcpAction = (key: string) => {
-    if (!addMcpPresetAction(key)) return false;
-    setMcpMessage(null);
-    setMcpError(null);
-    return true;
-  };
-
-  const withMcpAction = async (key: string, action: () => Promise<boolean | void>): Promise<boolean> => {
-    if (!beginMcpAction(key)) return false;
-    try {
-      return (await action()) !== false;
-    } catch (err) {
-      setMcpError(catalogRequestErrorMessage(err, t));
+      reportMcpError(err);
+      if (action === "proxy" && isRequestTimeout(err)) toolsCatalog.invalidateMcpPresets();
       return false;
     } finally {
-      removeMcpPresetAction(key);
+      if (action === "proxy") retireMcpProxyDrafts([name]);
+      mcp.end(key);
     }
-  };
+  }
 
-  const applyMcpActionResult = (
-    payload: McpPresetsPayload,
-    announceSuccess = false,
-    expectedOAuthPendingName?: string,
-  ): boolean => {
-    setMcpPresets(payload);
-    applyRestartState(payload);
-    const expectedOAuthPending = isExpectedMcpOAuthPendingReloadFailure(
-      payload,
-      expectedOAuthPendingName,
-    );
-    const actionError = payload.last_action?.ok === false
-      ? payload.last_action.error || payload.last_action.message
-      : payload.hot_reload?.ok === false && !expectedOAuthPending
-        ? payload.hot_reload.message
-        : null;
-    setMcpError(actionError || null);
-    setMcpMessage(
-      actionError || !announceSuccess
-        ? null
-        : payload.last_action?.message ?? null,
-    );
-    return !actionError;
-  };
-
-  const handleMcpPresetAction = async (
-    action: McpPresetAction,
-    name: string,
-    values: Record<string, string> = {},
-  ) => {
-    const key = `${action}:${name}`;
-    if (!beginMcpAction(key)) return;
-    try {
-      const payload = await runMcpPresetAction(client, action, name, values);
-      applyMcpActionResult(payload, action === "test");
-      if (action === "remove" && payload.last_action?.ok !== false) {
-        retireMcpProxyDrafts([name]);
-      }
-      if ((action === "enable" || action === "reconnect") && payload.last_action?.ok !== false) {
-        setMcpFieldValues((prev) => {
+  async function handleMcpPresetAction(action: McpPresetAction, name: string, values: Record<string, string> = {}) {
+    await withMcpAction(action, name, () => runMcpPresetAction(client, action, name, values), () => {
+      if (action === "remove") retireMcpProxyDrafts([name]);
+      if (action === "enable" || action === "reconnect") {
+        state.setMcpFieldValues(prev => {
           if (!(name in prev)) return prev;
           const next = { ...prev };
           delete next[name];
           return next;
         });
       }
-    } catch (err) {
-      setMcpError(catalogRequestErrorMessage(err, t));
-      if (action === "proxy" && isRequestTimeout(err)) {
-        state.toolsCatalog.invalidateMcpPresets();
-      }
-    } finally {
-      if (action === "proxy") retireMcpProxyDrafts([name]);
-      removeMcpPresetAction(key);
-    }
-  };
+    });
+  }
 
-  const handleSaveCustomMcp = () => {
+  function handleSaveCustomMcp() {
+    const { transport, auth, headers, toolTimeout, useProxy, command, args, url, env } = customMcpForm;
     const name = customMcpForm.name.trim();
-    const expectsOAuthAuthorization = (
-      customMcpForm.transport !== "stdio" && customMcpForm.auth === "oauth"
-    );
-    return withMcpAction(`custom:${name || "new"}`, async () => {
-      const payload = await saveCustomMcpServer(client, {
-        name,
-        transport: customMcpForm.transport,
-        auth: expectsOAuthAuthorization ? "oauth" : "",
-        command: customMcpForm.command,
-        args: customMcpForm.args,
-        url: customMcpForm.url,
-        env: customMcpForm.env,
-        headers:
-          customMcpForm.transport !== "stdio" && customMcpForm.auth === "headers"
-            ? customMcpForm.headers
-            : "",
-        tool_timeout: customMcpForm.toolTimeout,
-        ...(customMcpForm.transport !== "stdio" ? { use_proxy: String(customMcpForm.useProxy) } : {}),
-      });
-      applyMcpActionResult(payload, false, expectsOAuthAuthorization ? name : undefined);
-      if (payload.last_action?.ok !== false) {
-        retireMcpProxyDrafts([name]);
-        setCustomMcpForm(prev => prev === customMcpForm ? { ...DEFAULT_CUSTOM_MCP_FORM, transport: prev.transport } : prev);
-      }
-    });
-  };
+    const remote = transport !== "stdio";
+    const oauth = remote && auth === "oauth";
+    return withMcpAction("custom", name || "new", () => saveCustomMcpServer(client, {
+      command, args, url, env, name, transport,
+      auth: oauth ? "oauth" : "", tool_timeout: toolTimeout,
+      headers: remote && auth === "headers" ? headers : "",
+      ...(remote ? { use_proxy: String(useProxy) } : {}),
+    }), () => {
+      retireMcpProxyDrafts([name]);
+      state.setCustomMcpForm(prev => prev === customMcpForm ? { ...DEFAULT_CUSTOM_MCP_FORM, transport } : prev);
+    }, oauth ? name : undefined);
+  }
 
-  const handleImportMcpConfig = () => {
-    return withMcpAction("import", async () => {
-      const payload = await importMcpConfig(client, mcpConfigImport);
-      applyMcpActionResult(payload);
-      if (payload.last_action?.ok !== false) {
-        const config: { mcpServers?: object } = JSON.parse(mcpConfigImport);
-        retireMcpProxyDrafts(Object.keys(config.mcpServers ?? config));
-        setMcpConfigImport(prev => prev === mcpConfigImport ? "" : prev);
-      }
+  function handleImportMcpConfig() {
+    return withMcpAction("import", "", () => importMcpConfig(client, mcpConfigImport), () => {
+      const config: { mcpServers?: object } = JSON.parse(mcpConfigImport);
+      retireMcpProxyDrafts(Object.keys(config.mcpServers ?? config));
+      state.setMcpConfigImport(prev => prev === mcpConfigImport ? "" : prev);
     });
-  };
+  }
 
-  const handleMcpToolsChange = (name: string, enabledTools: string[]) => {
-    return withMcpAction(`tools:${name}`, async () => {
-      const payload = await updateMcpServerTools(client, name, enabledTools);
-      return applyMcpActionResult(payload);
-    });
-  };
+  function handleMcpToolsChange(name: string, enabledTools: string[]) {
+    return withMcpAction("tools", name, () => updateMcpServerTools(client, name, enabledTools));
+  }
+
+  function openPopup(url?: string) {
+    let popup: Window | null = null;
+    try {
+      popup = window.open(url ?? "about:blank", "nanobot-mcp-oauth", "popup,width=560,height=720,resizable=yes,scrollbars=yes");
+      if (popup) {
+        visit.popup = popup;
+        visit.navigatedUrl = url;
+        if (!url) {
+          try {
+            popup.document.title = t("settings.oauth.signingIn", { defaultValue: "Preparing sign-in…" });
+            popup.document.body.textContent = t("settings.mcp.preparingSignIn", { defaultValue: "Preparing secure sign-in…" });
+          } catch {
+            // A reused popup may have already navigated away from about:blank.
+          }
+        }
+        popup.opener = null;
+        popup.focus();
+      }
+    } catch {
+      // Popup creation or access to a cross-origin window can be restricted.
+    }
+    updateApps({ mcpOAuthPopupBlocked: !popup });
+  }
+
+  function navigatePopup(url?: string | null) {
+    const { popup, navigatedUrl } = visit;
+    // COOP can make a navigated popup appear closed. Never open a second tab automatically.
+    if (!url || (popup && navigatedUrl === url)) return;
+    try {
+      if (popup) {
+        if (popup.closed) return;
+        popup.location.replace(url);
+        visit.navigatedUrl = url;
+        popup.focus();
+        updateApps({ mcpOAuthPopupBlocked: false });
+        return;
+      }
+    } catch {
+      // Fall through to the explicit Continue in browser action.
+    }
+    updateApps({ mcpOAuthPopupBlocked: true });
+  }
+
+  function closeOAuth(name: string) {
+    const { popup } = visit;
+    visit.popup = null;
+    visit.navigatedUrl = undefined;
+    visit.flow = null;
+    window.clearTimeout(visit.poll);
+    mcp.end(`oauth:${name}`);
+    updateApps({ ...emptyCallback, mcpOAuthFlow: null });
+    try {
+      if (popup && !popup.closed) popup.close();
+    } catch {
+      // The authorization page may have navigated cross-origin.
+    }
+  }
+
+  async function finishOAuth(flow: McpOAuthFlowPayload) {
+    closeOAuth(flow.name);
+    applyRestartState(flow);
+    if (flow.status === "connected") {
+      try {
+        const payload = await fetchMcpPresets(getToken());
+        if (!visit.mounted) return;
+        toolsCatalog.setMcpPresets(payload);
+        state.setMcpFieldValues(prev => {
+          const next = { ...prev };
+          for (const key of [flow.name, normalized(flow.name)]) if (prev[key] !== undefined) next[key] = {};
+          return next;
+        });
+        updateApps({ mcpMessage: null, mcpError: null });
+      } catch (err) {
+        if (visit.mounted) reportMcpError(err);
+      }
+      return;
+    }
+    toolsCatalog.invalidate();
+    if (flow.status === "authorized" && flow.hot_reload) {
+      updateApps({ mcpError: flow.hot_reload.message || t("settings.mcp.reloadFailed", {
+        defaultValue: "Signed in, but nanobot could not connect the tools. Try restarting nanobot.",
+      }) });
+    } else if (flow.status === "failed") {
+      updateApps({ mcpError: flow.error || t("settings.mcp.oauthFailed", {
+        defaultValue: "Unable to connect. Try signing in again.",
+      }) });
+    }
+  }
+
+  const active = (flow: McpOAuthFlowPayload) => visit.mounted && visit.flow?.flow_id === flow.flow_id;
+
+  function publishFlow(flow: McpOAuthFlowPayload) {
+    visit.flow = flow;
+    updateApps({ mcpOAuthFlow: flow });
+  }
+
+  function monitorOAuth(flow: McpOAuthFlowPayload) {
+    publishFlow(flow);
+    navigatePopup(flow.authorization_url);
+    if (["connected", "failed", "cancelled"].includes(flow.status) || (flow.status === "authorized" && flow.hot_reload)) {
+      void finishOAuth(flow);
+      return;
+    }
+    visit.poll = window.setTimeout(async () => {
+      if (!active(flow)) return;
+      try {
+        const next = await fetchMcpOAuthStatus(getToken(), flow.flow_id);
+        if (next.flow_id === flow.flow_id && active(flow)) monitorOAuth(next);
+      } catch (err) {
+        if (!active(flow)) return;
+        closeOAuth(flow.name);
+        reportMcpError(err);
+      }
+    }, 800);
+  }
+
+  async function handleMcpOAuthConnect(name: string, reset = false, values: Record<string, string> = {}) {
+    if (visit.flow || !mcp.begin(`oauth:${name}`)) return;
+    openPopup();
+    updateApps({ mcpMessage: null, mcpError: null, ...emptyCallback });
+    try {
+      const flow = await startMcpOAuth(client, name, reset, values).finally(toolsCatalog.invalidate);
+      if (visit.mounted) monitorOAuth(flow);
+      else closeOAuth(name);
+    } catch (err) {
+      closeOAuth(name);
+      if (visit.mounted) reportMcpError(err);
+    }
+  }
+
+  async function handleMcpOAuthCancel() {
+    const { flow } = visit;
+    if (!flow) return;
+    closeOAuth(flow.name);
+    try {
+      await cancelMcpOAuth(client, flow.flow_id);
+    } catch (err) {
+      reportMcpError(err);
+    }
+  }
+
+  function handleMcpOAuthOpen() {
+    const url = visit.flow?.authorization_url;
+    if (url) openPopup(url);
+  }
+
+  async function handleMcpOAuthComplete() {
+    const { flow } = visit;
+    if (flow?.completion_input !== "callback_url") return;
+    const callbackUrl = state.mcpOAuthCallbackUrl.trim();
+    if (!callbackUrl) {
+      updateApps({ mcpOAuthCallbackError: t("settings.oauth.pasteCallbackToContinue") });
+      return;
+    }
+    updateApps({ mcpOAuthCompleting: true, mcpOAuthCallbackError: null });
+    try {
+      const next = await completeMcpOAuth(client, flow.flow_id, callbackUrl);
+      if (active(flow)) publishFlow(next);
+    } catch (err) {
+      if (active(flow)) updateApps({ mcpOAuthCallbackError: (err as Error).message });
+    } finally {
+      if (active(flow)) updateApps({ mcpOAuthCompleting: false });
+    }
+  }
 
   return {
-    applyFeatureAction,
-    handleAutomationAction,
-    handleAutomationEdit,
-    handleAutomationChat,
-    handleCliAppAction,
-    handleImportMcpConfig,
-    handleMcpOAuthCancel,
-    handleMcpOAuthComplete,
-    handleMcpOAuthConnect,
-    handleMcpOAuthOpen,
-    handleMcpPresetAction,
-    handleMcpToolsChange,
-    handleNanobotFeatureAction,
-    handleSaveCustomMcp,
-    installCapabilities,
+    applyFeatureAction, handleNanobotFeatureAction, installCapabilities,
+    handleAutomationAction, handleAutomationChat, handleAutomationEdit,
+    handleCliAppAction, handleImportMcpConfig, handleSaveCustomMcp, handleMcpPresetAction, handleMcpToolsChange,
+    handleMcpOAuthCancel, handleMcpOAuthComplete, handleMcpOAuthConnect, handleMcpOAuthOpen,
   };
 }

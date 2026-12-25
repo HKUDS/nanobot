@@ -1,289 +1,144 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useToast, type ToastController } from "@/components/ui/toast";
+import { FilePreviewStore } from "@/hooks/useFilePreviewState";
 import type { ComposerDraftStore } from "@/lib/composer-draft";
-import { readShellRoute } from "@/shell-route";
-import type { useToast, ToastController } from "@/components/ui/toast";
 import { switchModelPreset } from "@/lib/switch-model-preset";
+import { createTemporaryChatSession, deriveTemporaryChatTitle } from "@/lib/temporary-chat";
+import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import type { ChatSummary, WorkspaceScopePayload } from "@/lib/types";
 import { normalizeWorkspaceScope, scopeWithAccessMode } from "@/lib/workspace";
-import { createTemporaryChatSession, deriveTemporaryChatTitle } from "@/lib/temporary-chat";
-import type { useThreadCaches } from "./useThreadCaches";
-import type { TFunction } from "i18next";
-import type { NanobotClient } from "@/lib/nanobot-client";
-import type { FilePreviewStore } from "@/hooks/useFilePreviewState";
-import type { Navigate, useShellLocation } from "./useShellNavigation";
+import { useClient } from "@/providers/ClientProvider";
+import { readShellRoute } from "@/shell-route";
 
-export function useTemporaryChatState() {
-  const [temporarySessions, setTemporarySessions] = useState<Record<string, ChatSummary>>({});
-  const pendingTemporaryDiscardsRef = useRef(new Map<string, { session: ChatSummary; wasDisconnected: boolean }>());
-  const [disconnectedTemporaryKeys, setDisconnectedTemporaryKeys] = useState<Set<string>>(() => new Set());
-  const disconnectedTemporaryKeysRef = useRef(disconnectedTemporaryKeys);
-  disconnectedTemporaryKeysRef.current = disconnectedTemporaryKeys;
-  const disconnectedTemporaryToastRef = useRef<ToastController | null>(null);
-  const [temporaryChatEnabled, setTemporaryChatEnabled] = useState(false);
-  const temporarySessionList = useMemo(
-    () => Object.values(temporarySessions).sort((a, b) => (
-      Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? "")
-    )),
-    [temporarySessions],
-  );
-
-  return {
-    temporarySessions, setTemporarySessions, temporarySessionList, pendingTemporaryDiscardsRef,
-    disconnectedTemporaryKeys, setDisconnectedTemporaryKeys, disconnectedTemporaryKeysRef,
-    disconnectedTemporaryToastRef, temporaryChatEnabled, setTemporaryChatEnabled,
-  };
+interface TemporaryChat {
+  session: ChatSummary;
+  disconnected?: boolean;
+  closing?: boolean;
 }
 
-type TemporaryState = ReturnType<typeof useTemporaryChatState>;
+export type TemporaryChats = ReturnType<typeof useTemporaryChats>;
 
-interface TemporaryChatOptions {
-  client: NanobotClient;
-  draftStore: ComposerDraftStore;
-  caches: ReturnType<typeof useThreadCaches>;
-  location: Pick<ReturnType<typeof useShellLocation>,
-    "activeKey" | "view" | "creationNavigation" | "setSessionSearchOpen" | "setWorkspaceError" | "temporarySessionsRef">;
-  navigate: Navigate;
-  runningChatIds: ReadonlySet<string>;
-  t: TFunction;
-  showToast: NonNullable<ReturnType<typeof useToast>>;
-}
-
-export function useTemporaryChatActions(state: TemporaryState, {
-  client, draftStore, caches, location, navigate, runningChatIds, t, showToast,
-}: TemporaryChatOptions) {
-  const {
-    temporarySessions, setTemporarySessions, temporarySessionList, pendingTemporaryDiscardsRef,
-    setDisconnectedTemporaryKeys, disconnectedTemporaryKeysRef, disconnectedTemporaryToastRef,
-    setTemporaryChatEnabled,
-  } = state;
-  const { activeKey, view, creationNavigation, setSessionSearchOpen, setWorkspaceError, temporarySessionsRef } = location;
-  const { retainedTemporaryChatIdsRef, filePreviewStore, threadMessageCache } = caches;
+export function useTemporaryChats(draftStore: ComposerDraftStore) {
+  const { client } = useClient();
+  const { t } = useTranslation();
+  const showToast = useToast()!;
+  const disconnectNotice = useRef<ToastController | null>(null);
+  // A closing chat is hidden but still owns its gateway session and pinned caches until expiry.
+  const [retained] = useState(() => new Map<string, TemporaryChat>());
+  const [filePreviewStore] = useState(() => new FilePreviewStore());
+  const [messageCache] = useState(() => new ThreadMessageCache(id => retained.has(`websocket:${id}`)));
+  const [active, setActive] = useState<TemporaryChat[]>([]);
+  const publish = useCallback(() => {
+    const next = [...retained.values()].filter(chat => !chat.closing).sort((a, b) =>
+      Date.parse(b.session.createdAt ?? "") - Date.parse(a.session.createdAt ?? ""));
+    setActive(next);
+    return next;
+  }, [retained]);
+  const sessions = useMemo(() => active.map(chat => chat.session), [active]);
+  const temporaryChatIds = useMemo(() => sessions.map(row => row.chatId), [sessions]);
+  const get = useCallback((key: string) => {
+    const chat = retained.get(key);
+    return chat?.closing ? undefined : chat?.session;
+  }, [retained]);
+  const hasDraft = useCallback((key: string) => {
+    const draft = draftStore.get(key);
+    return Boolean(draft && (draft.text.trim() || draft.attachments.length || draft.quotedContext));
+  }, [draftStore]);
+  const release = useCallback(({ key, chatId }: ChatSummary, discard: boolean) => {
+    retained.delete(key);
+    if (discard) client.discardTemporaryChat(chatId);
+    messageCache.delete(chatId);
+    messageCache.delete(key);
+    filePreviewStore.delete(key);
+    draftStore.delete(key);
+  }, [client, draftStore, filePreviewStore, messageCache, retained]);
 
   useEffect(() => {
-    temporarySessionsRef.current = temporarySessions;
-  }, [temporarySessions]);
-
-  useEffect(() => {
-    if (view === "chat" && !activeKey) return;
-    setTemporaryChatEnabled(false);
-  }, [activeKey, view]);
-
-  useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      const hasActiveTemporary = Object.keys(temporarySessionsRef.current).length > 0
-        || pendingTemporaryDiscardsRef.current.size > 0;
-      const tempDraft = draftStore.get("new:temporary");
-      const hasTemporaryDraft = Boolean(
-        tempDraft
-        && (tempDraft.text.trim().length > 0 || tempDraft.attachments.length > 0 || tempDraft.quotedContext),
-      );
-      if (!hasActiveTemporary && !hasTemporaryDraft) return;
+    function warn(event: BeforeUnloadEvent) {
+      if (!retained.size && !hasDraft("new:temporary")) return;
       event.preventDefault();
       event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [draftStore]);
-
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasDraft, retained]);
   useEffect(() => () => {
-    for (const session of Object.values(temporarySessionsRef.current)) {
-      client.discardTemporaryChat(session.chatId);
-    }
-    for (const { session } of pendingTemporaryDiscardsRef.current.values()) {
-      client.discardTemporaryChat(session.chatId);
-    }
-    pendingTemporaryDiscardsRef.current.clear();
-  }, [client]);
-
-  const onCreateTemporaryChat = useCallback(
-    async (
-      workspaceScope?: WorkspaceScopePayload | null,
-      initialMessage?: string,
-      modelPreset?: string | null,
-      onAssigned?: (chatId: string) => void,
-    ) => {
-      const visit = ++creationNavigation.current;
-      const chatId = await client.newTemporaryChat();
-      const confirmedPreset = modelPreset ? await switchModelPreset(client, chatId, modelPreset).catch((error: unknown) => {
-        client.discardTemporaryChat(chatId);
-        throw error;
-      }) : null;
-      if (visit !== creationNavigation.current) {
-        client.discardTemporaryChat(chatId);
-        return null;
-      }
-      onAssigned?.(chatId);
-      const session = createTemporaryChatSession(chatId);
-      const restrictedScope = workspaceScope
-        ? normalizeWorkspaceScope(scopeWithAccessMode(workspaceScope, "restricted"))
-        : null;
-      const nextSession: ChatSummary = {
-        ...session,
-        preview: initialMessage ?? "",
-        modelPreset: confirmedPreset,
-        ...(restrictedScope ? { workspaceScope: restrictedScope } : {}),
-      };
-      setTemporarySessions((current) => ({
-        ...current,
-        [nextSession.key]: nextSession,
-      }));
-      setTemporaryChatEnabled(false);
-      setWorkspaceError(null);
-      setSessionSearchOpen(false);
-      navigate({
-        view: "chat",
-        activeKey: nextSession.key,
-        settingsSection: "overview",
-        temporary: true,
-      }, { animate: false, preserveTransition: Boolean(onAssigned) });
-      return nextSession.chatId;
-    },
-    [client, navigate],
-  );
-
-  const onTemporaryChatEnabledChange = useCallback((enabled: boolean) => {
-    if ((view !== "chat" && view !== "overview") || (view === "chat" && activeKey)) return;
-    setTemporaryChatEnabled(enabled);
-    setWorkspaceError(null);
-  }, [activeKey, view]);
-
-  const onCloseTemporaryChat = useCallback((key: string) => {
-    const session = temporarySessionsRef.current[key];
-    if (!session) return;
-    const hasMessages = threadMessageCache.readLoadedMessages(key).some((group) => group.length > 0)
-      || threadMessageCache.readLoadedMessages(session.chatId).some((group) => group.length > 0)
-      || session.preview.trim().length > 0
-      || runningChatIds.has(session.chatId);
-    const draft = draftStore.get(key);
-    const hasDraft = Boolean(
-      draft && (draft.text.trim().length > 0 || draft.attachments.length > 0 || draft.quotedContext),
-    );
-    const needsUndo = hasMessages || hasDraft;
-    const wasDisconnected = disconnectedTemporaryKeysRef.current.has(key);
-    const wasActive = activeKey === key;
-    const previousRoute = wasActive ? readShellRoute() : null;
-
-    if (needsUndo) {
-      pendingTemporaryDiscardsRef.current.set(key, { session, wasDisconnected });
-      retainedTemporaryChatIdsRef.current.add(session.chatId);
-    }
-
-    const remaining = temporarySessionList.filter((item) => item.key !== key);
-    const nextSessions = Object.fromEntries(remaining.map((item) => [item.key, item]));
-    temporarySessionsRef.current = nextSessions;
-    setTemporarySessions(nextSessions);
-    setDisconnectedTemporaryKeys((current) => {
-      if (!current.has(key)) return current;
-      const next = new Set(current);
-      next.delete(key);
-      if (next.size === 0) {
-        disconnectedTemporaryToastRef.current?.dismiss();
-        disconnectedTemporaryToastRef.current = null;
-      }
-      return next;
-    });
-
-    if (!needsUndo) {
-      client.discardTemporaryChat(session.chatId);
-    }
-    let fallbackHash: string | null = null;
-    if (wasActive) {
-      setWorkspaceError(null);
-      navigate({
-        view: "chat",
-        activeKey: remaining[0]?.key ?? null,
-        settingsSection: "overview",
-        ...(remaining[0] ? { temporary: true } : {}),
-      }, { replace: true, animate: false });
-      fallbackHash = window.location.hash;
-    }
-
-    if (needsUndo) {
-      const title = deriveTemporaryChatTitle(session.preview, t("temporaryChat.title"));
-      showToast({
-        message: t("temporaryChat.closingToast"),
-        detail: title,
-        tone: "pending",
-        action: {
-          label: t("toast.undo"),
-          run: () => {
-            const entry = pendingTemporaryDiscardsRef.current.get(key);
-            if (!entry) return;
-            pendingTemporaryDiscardsRef.current.delete(key);
-            const restored = { ...temporarySessionsRef.current, [key]: entry.session };
-            temporarySessionsRef.current = restored;
-            setTemporarySessions(restored);
-            if (entry.wasDisconnected) {
-              setDisconnectedTemporaryKeys((current) => new Set([...current, key]));
-            }
-            if (previousRoute && fallbackHash !== null && window.location.hash === fallbackHash) {
-              navigate(previousRoute, { replace: true, animate: false });
-            }
-          },
-        },
-        onExpire: () => {
-          const entry = pendingTemporaryDiscardsRef.current.get(key);
-          if (!entry) return;
-          pendingTemporaryDiscardsRef.current.delete(key);
-          retainedTemporaryChatIdsRef.current.delete(entry.session.chatId);
-          client.discardTemporaryChat(entry.session.chatId);
-          threadMessageCache.delete(entry.session.chatId);
-          threadMessageCache.delete(entry.session.key);
-          filePreviewStore.delete(entry.session.key);
-          draftStore.delete(entry.session.key);
-        },
-      });
-    }
-  }, [activeKey, client, draftStore, filePreviewStore, navigate, runningChatIds, showToast, t, temporarySessionList, threadMessageCache]);
-
-  return { onCreateTemporaryChat, onCloseTemporaryChat, onTemporaryChatEnabledChange };
-}
-
-export function useTemporaryChatDisconnect(state: TemporaryState, {
-  client, filePreviewStore, temporarySessionsRef, showToast, t,
-}: Pick<TemporaryChatOptions, "client" | "showToast" | "t"> & {
-  filePreviewStore: FilePreviewStore;
-  temporarySessionsRef: React.MutableRefObject<Record<string, ChatSummary>>;
-}) {
-  const { setTemporarySessions, setDisconnectedTemporaryKeys, disconnectedTemporaryToastRef } = state;
+    for (const { session } of retained.values()) client.discardTemporaryChat(session.chatId);
+    retained.clear();
+  }, [client, retained]);
   useEffect(() => {
-    let wasOpen = client.status === "open";
-    return client.onStatus((status) => {
-      if (status === "open") {
-        wasOpen = true;
-        return;
-      }
-      if (!wasOpen) return;
-      wasOpen = false;
+    let open = client.status === "open";
+    return client.onStatus(status => {
+      const lost = open && status !== "open";
+      open = status === "open";
+      if (!lost) return;
       filePreviewStore.clear();
-      const currentTemps = temporarySessionsRef.current;
-      if (Object.keys(currentTemps).length === 0) return;
+      if (!retained.size) return;
       const route = readShellRoute();
-      const viewedKey = route.temporary && route.activeKey && currentTemps[route.activeKey]
-        ? route.activeKey
-        : null;
-      if (viewedKey) {
-        const preserved = { [viewedKey]: currentTemps[viewedKey] };
-        temporarySessionsRef.current = preserved;
-        setTemporarySessions(preserved);
-        setDisconnectedTemporaryKeys((current) => {
-          const next = new Set(current);
-          next.add(viewedKey);
-          return next;
+      for (const [key, chat] of retained) {
+        if (chat.closing) continue;
+        if (!route.temporary || route.activeKey !== key) {
+          release(chat.session, false);
+          continue;
+        }
+        retained.set(key, { ...chat, disconnected: true });
+        disconnectNotice.current?.dismiss();
+        disconnectNotice.current = showToast({
+          message: t("temporaryChat.disconnectedToast"), tone: "info", persistent: true,
+          dedupeKey: "temporary-chat-disconnected", secondaryAction: { label: t("common.dismiss") },
         });
-        disconnectedTemporaryToastRef.current?.dismiss();
-        disconnectedTemporaryToastRef.current = showToast({
-          message: t("temporaryChat.disconnectedToast"),
-          tone: "info",
-          persistent: true,
-          dedupeKey: "temporary-chat-disconnected",
-          secondaryAction: { label: t("common.dismiss") },
-        });
-        return;
       }
-      temporarySessionsRef.current = {};
-      setTemporarySessions({});
-      setDisconnectedTemporaryKeys((current) => current.size > 0 ? new Set() : current);
+      publish();
     });
-  }, [client, filePreviewStore, showToast, t]);
+  }, [client, filePreviewStore, publish, release, retained, showToast, t]);
+
+  const create = useCallback(async (scope?: WorkspaceScopePayload | null, preview = "", preset?: string | null) => {
+    const chatId = await client.newTemporaryChat();
+    try {
+      const modelPreset = preset ? await switchModelPreset(client, chatId, preset) : null;
+      return {
+        ...createTemporaryChatSession(chatId), preview, modelPreset,
+        ...(scope ? { workspaceScope: normalizeWorkspaceScope(scopeWithAccessMode(scope, "restricted")) } : {}),
+      };
+    } catch (error) {
+      client.discardTemporaryChat(chatId);
+      throw error;
+    }
+  }, [client]);
+  const save = useCallback((session: ChatSummary) => {
+    retained.set(session.key, { ...retained.get(session.key), session });
+    publish();
+  }, [publish, retained]);
+
+  function close(key: string, fallback?: (next: string | null) => () => void) {
+    const chat = retained.get(key);
+    if (!chat || chat.closing) return;
+    const { session } = chat;
+    const undoable = hasDraft(key) || session.preview.trim() || client.runStore.getActiveSnapshot().includes(session.chatId)
+      || [key, session.chatId].some(id => messageCache.readLoadedMessages(id).some(group => group.length));
+    const closing = { ...chat, closing: true };
+    if (undoable) retained.set(key, closing);
+    else release(session, true);
+    const remaining = publish();
+    if (chat.disconnected && !remaining.some(row => row.disconnected)) disconnectNotice.current?.dismiss();
+    const restore = fallback?.(remaining[0]?.session.key ?? null);
+    if (!undoable) return;
+    showToast({
+      message: t("temporaryChat.closingToast"), tone: "pending",
+      detail: deriveTemporaryChatTitle(session.preview, t("temporaryChat.title")),
+      action: {
+        label: t("toast.undo"),
+        run: () => {
+          if (retained.get(key) !== closing) return;
+          retained.set(key, chat);
+          publish();
+          restore?.();
+        },
+      },
+      onExpire: () => { if (retained.get(key) === closing) release(session, true); },
+    });
+  }
+
+  return { active, sessions, get, save, create, close, caches: { draftStore, messageCache, filePreviewStore, temporaryChatIds } };
 }

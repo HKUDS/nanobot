@@ -3,8 +3,10 @@
   top: max(var(--toast-top), var(--toast-host-top, 0px));
 }
 
-:where(body:has([data-workspace-topbar="mobile"])) > [data-toast-viewport] {
-  --toast-top: calc(var(--app-viewport-top, 0px) + 3.75rem + env(safe-area-inset-top));
+@media (max-width: 767px) {
+  :where(body:has([data-workspace-topbar="mobile"])) > [data-toast-viewport] {
+    --toast-top: calc(var(--app-viewport-top, 0px) + 3.75rem + env(safe-area-inset-top));
+  }
 }
 
 .native-host [data-toast-viewport] { --toast-top: 3rem; }

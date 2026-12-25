@@ -1,80 +1,60 @@
 import { useEffect } from "react";
 import { matchSidebarShortcut } from "@/lib/sidebar-shortcuts";
-import { type ShellView } from "@/shell-route";
 import { hasAnyOverlayMounted, hasOpenDialogSurface } from "@/lib/dom-overlays";
+import type { SettingsSectionKey } from "@/components/settings/contracts";
+import { shellViewForSettingsSection } from "@/shell-route";
+import { SettingsView, type ShellNavigation } from "./useShellNavigation";
 
-interface ShellShortcutsOptions {
-  localActive: boolean;
-  managingConnections: boolean;
-  activeKey: string | null;
-  view: ShellView;
-  sessionSearchOpen: boolean;
-  setSessionSearchOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  onNewChat: () => void;
-  onOpenOverview: () => void;
-  onOpenSettings: () => void;
-  onOpenApps: () => void;
-  onOpenAutomations: () => void;
-  onBackToChat: () => void;
-}
-
-export function useShellShortcuts({
-  localActive, managingConnections, activeKey, view, sessionSearchOpen, setSessionSearchOpen,
-  onNewChat, onOpenOverview, onOpenSettings, onOpenApps, onOpenAutomations, onBackToChat,
-}: ShellShortcutsOptions) {
+export function useShellShortcuts(nav: ShellNavigation, newChat: () => void, openOverview: () => void) {
+  const { localVisible, route, searchOpen, setSearchOpen, openSettings, onBackToChat, workspace, managing } = nav;
+  const { view, activeKey } = route;
   useEffect(() => {
+    if (!localVisible || view === "remote") return;
     const actions = {
-      newChat: onNewChat,
-      search: () => setSessionSearchOpen((open) => !open),
-      overview: () => {
-        if (view === "overview" && activeKey) onBackToChat();
-        else onOpenOverview();
-      },
-      apps: onOpenApps,
-      automations: onOpenAutomations,
-      settings: () => onOpenSettings(),
+      newChat,
+      search: () => setSearchOpen(open => !open),
+      overview: view === "overview" && activeKey ? onBackToChat : openOverview,
+      apps: () => openSettings("apps"),
+      automations: () => openSettings("automations"),
+      settings: () => openSettings(),
     };
-    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (!localActive) return;
+    function handleKeyDown(event: KeyboardEvent) {
       const action = matchSidebarShortcut(event);
-      if (!action) return;
-      if (managingConnections || view === "remote") return;
-      if (hasOpenDialogSurface()) {
-        if (action === "search" && sessionSearchOpen) {
-          event.preventDefault();
-          setSessionSearchOpen(false);
-        }
+      if (action) {
+        if (hasOpenDialogSurface()) {
+          if (action !== "search" || !searchOpen) return;
+          setSearchOpen(false);
+        } else actions[action]();
+        event.preventDefault();
         return;
       }
-      event.preventDefault();
-      actions[action]();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeKey, localActive, managingConnections, onBackToChat, onNewChat, onOpenApps, onOpenAutomations, onOpenOverview, onOpenSettings, sessionSearchOpen, view]);
-
-  useEffect(() => {
-    if (!localActive || managingConnections || view === "chat" || view === "overview" || view === "remote") return;
-    const handleEscape = (event: globalThis.KeyboardEvent) => {
-      if (
-        event.key !== "Escape"
-        || event.defaultPrevented
-        || event.isComposing
-        || event.repeat
-        || event.altKey
-        || event.ctrlKey
-        || event.metaKey
-        || event.shiftKey
-        || hasAnyOverlayMounted()
-      ) return;
-      const target = event.target instanceof HTMLElement ? event.target : null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
-        return;
-      }
+      if (workspace || event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || hasAnyOverlayMounted()) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.matches("input,textarea,select") || target.isContentEditable)) return;
       event.preventDefault();
       onBackToChat();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeKey, localVisible, newChat, onBackToChat, openOverview, openSettings, searchOpen, setSearchOpen, view, workspace]);
+
+  // Keyboard shortcuts always open a destination. Clicking its active top-bar item toggles back.
+  function toggle(section: SettingsSectionKey) {
+    return () => {
+      if (!managing && view === shellViewForSettingsSection(section) && (view !== "apps" || route.settingsSection === section)) {
+        onBackToChat();
+      } else openSettings(section);
     };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [localActive, managingConnections, onBackToChat, view]);
+  }
+  return {
+    onOpenSearch: () => setSearchOpen(true),
+    onOpenApps: toggle("apps"),
+    onOpenSkills: toggle("skills"),
+    onOpenChannels: toggle("channels"),
+    onOpenAutomations: toggle("automations"),
+    onOpenSettings: toggle("overview"),
+    onOpenUpdates: () => openSettings("about"),
+    onSettingsIntent: () => void SettingsView.preload(),
+  };
 }

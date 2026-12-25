@@ -7,6 +7,7 @@ import {
   useState,
   type CSSProperties,
   type Dispatch,
+  type ReactNode,
   type SetStateAction,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,10 +32,10 @@ import {
 } from "@/lib/local-preferences";
 import type { UIMessage } from "@/lib/types";
 
-const STREAM_HELP_KEYS: Record<StreamingTextMode, string> = {
-  letter: "settings.appearance.streamLetterHelp",
-  word: "settings.appearance.streamWordHelp",
-  phrase: "settings.appearance.streamPhraseHelp",
+const STREAM_MODES: Record<StreamingTextMode, string> = {
+  letter: "streamLetter",
+  word: "streamWord",
+  phrase: "streamPhrase",
 };
 
 const PREVIEW_CODE = 'const reply = formatStreamPreview({ greeting: "Hello, nanobot.", mode: "blur-in", paceCps: 110, wrapLongLines: true });';
@@ -51,10 +52,13 @@ const PREVIEW_BURST_SCHEDULE: ReadonlyArray<{ fraction: number; delayMs: number 
 
 interface PreviewReplayState {
   runId: number;
-  stepIndex: number;
-  text: string;
-  status: "playing" | "paused";
+  step: number;
+  playing: boolean;
   sourceText: string;
+}
+
+function validSize(value: number) {
+  return Number.isInteger(value) && value >= MIN_READING_SIZE && value <= MAX_READING_SIZE;
 }
 
 export function ReadingSettings({ preferences, onChange }: {
@@ -66,13 +70,13 @@ export function ReadingSettings({ preferences, onChange }: {
   const inputRef = useRef<HTMLInputElement>(null);
   const previewBodyRef = useRef<HTMLDivElement>(null);
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
-  const replayTimersRef = useRef<number[]>([]);
+  const replayTimers = useRef<number[]>([]).current;
   useLiquidGlass(composerSurfaceRef, { rim: "along", refract: true });
   const custom = preferences.readingTextSize === "custom";
   const [draft, setDraft] = useState(String(preferences.customReadingTextSize));
   const [hintOpen, setHintOpen] = useState(false);
-  const [showError, setShowError] = useState(false);
   const [errorCount, setErrorCount] = useState(0);
+  const showError = errorCount > 0;
 
   const previewPrompt = t("settings.appearance.streamPreviewPrompt");
   const fullPreviewText = t("settings.appearance.previewText");
@@ -85,111 +89,68 @@ export function ReadingSettings({ preferences, onChange }: {
     }),
     [previewPrompt],
   );
-  const [replayState, setReplayState] = useState<PreviewReplayState | null>(null);
+  const [replay, setReplay] = useState<PreviewReplayState | null>(null);
   const [lockedHeight, setLockedHeight] = useState<number | null>(null);
-
   const clearReplayTimers = useCallback(() => {
-    for (const timer of replayTimersRef.current) {
-      window.clearTimeout(timer);
-    }
-    replayTimersRef.current = [];
-  }, []);
+    for (const timer of replayTimers) window.clearTimeout(timer);
+    replayTimers.length = 0;
+  }, [replayTimers]);
 
   useEffect(() => clearReplayTimers, [clearReplayTimers]);
-
   useEffect(() => {
-    if (replayState && replayState.sourceText !== fullPreviewText) {
+    if (replay && replay.sourceText !== fullPreviewText) {
       clearReplayTimers();
-      setReplayState(null);
+      setReplay(null);
       setLockedHeight(null);
     }
-  }, [clearReplayTimers, fullPreviewText, replayState]);
+  }, [clearReplayTimers, fullPreviewText, replay]);
 
-  const scheduleFromStep = useCallback((runId: number, startStepIndex: number) => {
-    const baseDelay = startStepIndex > 0
-      ? PREVIEW_BURST_SCHEDULE[startStepIndex - 1].delayMs
-      : 0;
+  function play(previous?: PreviewReplayState | null) {
+    clearReplayTimers();
+    if (previous?.playing) {
+      setReplay(current => current?.playing ? { ...current, playing: false } : current);
+      return;
+    }
+    const resume = previous && previous.step < PREVIEW_BURST_SCHEDULE.length ? previous : null;
+    if (!resume) {
+      const height = previewBodyRef.current?.getBoundingClientRect().height ?? 0;
+      if (height > 0) setLockedHeight(Math.ceil(height));
+    }
+    const runId = resume?.runId ?? Date.now() + Math.random();
+    const start = resume?.step ?? 0;
+    setReplay({ runId, step: start, sourceText: fullPreviewText, playing: true });
 
-    for (let idx = startStepIndex; idx < PREVIEW_BURST_SCHEDULE.length; idx += 1) {
-      const step = PREVIEW_BURST_SCHEDULE[idx];
-      const cut = Math.max(1, Math.round(fullPreviewText.length * step.fraction));
-      const delay = Math.max(16, step.delayMs - baseDelay);
-      replayTimersRef.current.push(window.setTimeout(() => {
-        setReplayState((current) => (
-          current && current.runId === runId && current.status === "playing"
-            ? { ...current, stepIndex: idx + 1, text: fullPreviewText.slice(0, cut) }
-            : current
-        ));
+    // Schedule all bursts from the last completed step, not from the previous timer firing.
+    const base = PREVIEW_BURST_SCHEDULE[start - 1]?.delayMs ?? 0;
+    function schedule(delay: number, step: number | null) {
+      replayTimers.push(window.setTimeout(() => {
+        setReplay(current => {
+          if (!current?.playing || current.runId !== runId) return current;
+          return step === null ? null : { ...current, step };
+        });
       }, delay));
     }
-
-    const lastDelay = PREVIEW_BURST_SCHEDULE[PREVIEW_BURST_SCHEDULE.length - 1].delayMs - baseDelay;
-    const endDelay = Math.max(120, lastDelay + 120);
-    replayTimersRef.current.push(window.setTimeout(() => {
-      setReplayState((current) => (
-        current && current.runId === runId && current.status === "playing"
-          ? null
-          : current
-      ));
-    }, endDelay));
-
-    replayTimersRef.current.push(window.setTimeout(() => {
-      setLockedHeight(null);
-    }, endDelay + 800));
-  }, [fullPreviewText]);
-
-  const startPreviewReplay = useCallback(() => {
-    clearReplayTimers();
-    const measured = previewBodyRef.current?.getBoundingClientRect().height ?? 0;
-    if (measured > 0) {
-      setLockedHeight(Math.ceil(measured));
+    for (let index = start; index < PREVIEW_BURST_SCHEDULE.length; index++) {
+      schedule(Math.max(16, PREVIEW_BURST_SCHEDULE[index].delayMs - base), index + 1);
     }
-    const nextRunId = Date.now() + Math.random();
-    setReplayState({
-      runId: nextRunId,
-      stepIndex: 0,
-      text: "",
-      status: "playing",
-      sourceText: fullPreviewText,
-    });
-    scheduleFromStep(nextRunId, 0);
-  }, [clearReplayTimers, fullPreviewText, scheduleFromStep]);
+    const end = PREVIEW_BURST_SCHEDULE[PREVIEW_BURST_SCHEDULE.length - 1].delayMs - base + 120;
+    schedule(end, null);
+    replayTimers.push(window.setTimeout(() => setLockedHeight(null), end + 800));
+  }
 
-  const pausePreviewReplay = useCallback(() => {
-    clearReplayTimers();
-    setReplayState((current) => (
-      current && current.status === "playing"
-        ? { ...current, status: "paused" }
-        : current
-    ));
-  }, [clearReplayTimers]);
-
-  const togglePreviewPlayback = useCallback(() => {
-    if (replayState?.status === "playing") {
-      pausePreviewReplay();
-      return;
-    }
-    if (replayState?.status === "paused" && replayState.stepIndex < PREVIEW_BURST_SCHEDULE.length) {
-      clearReplayTimers();
-      const { runId, stepIndex } = replayState;
-      setReplayState((current) => (current ? { ...current, status: "playing" } : null));
-      scheduleFromStep(runId, stepIndex);
-      return;
-    }
-    startPreviewReplay();
-  }, [clearReplayTimers, pausePreviewReplay, replayState, scheduleFromStep, startPreviewReplay]);
-
-  const handleStreamingModeChange = useCallback((streamingTextMode: StreamingTextMode) => {
-    onChange((previous) => ({ ...previous, streamingTextMode }));
-    startPreviewReplay();
-  }, [onChange, startPreviewReplay]);
+  function update<K extends keyof LocalPreferences>(changes: Pick<LocalPreferences, K>) {
+    onChange(previous => ({ ...previous, ...changes }));
+  }
 
   const hint = t(showError ? "settings.appearance.customInvalid" : "settings.appearance.customRange", {
     min: MIN_READING_SIZE, max: MAX_READING_SIZE, size: preferences.customReadingTextSize,
   });
+  function updateDraft(text: string) {
+    setDraft(text);
+    setErrorCount(0);
+  }
   useEffect(() => {
-    setDraft(String(preferences.customReadingTextSize));
-    setShowError(false);
+    updateDraft(String(preferences.customReadingTextSize));
     if (!custom) {
       setHintOpen(false);
       if (document.activeElement === inputRef.current) inputRef.current?.blur();
@@ -200,38 +161,50 @@ export function ReadingSettings({ preferences, onChange }: {
     if (!custom) return true;
     const value = draft.trim() ? Number(draft) : preferences.customReadingTextSize;
     // Native number inputs expose unfinished values such as "-" as an empty string.
-    if (inputRef.current?.validity.badInput || !Number.isInteger(value) || value < MIN_READING_SIZE || value > MAX_READING_SIZE) {
-      setShowError(true);
+    if (inputRef.current?.validity.badInput || !validSize(value)) {
       setErrorCount((count) => count + 1);
       setHintOpen(keepHintOpen);
       return false;
     }
-    setDraft(String(value));
-    setShowError(false);
+    updateDraft(String(value));
     setHintOpen(false);
-    onChange((previous) => ({ ...previous, customReadingTextSize: value }));
+    update({ customReadingTextSize: value });
     return true;
   };
 
   const errorId = `${id}-error`;
   const rangeId = `${id}-range`;
-  const isPlaying = replayState?.status === "playing";
-  const activePreviewText = replayState ? replayState.text : fullPreviewText;
-  const activePreviewStreaming = isPlaying;
+  const isPlaying = replay?.playing ?? false;
+  const previewText = replay?.sourceText ?? fullPreviewText;
+  const burst = replay && PREVIEW_BURST_SCHEDULE[replay.step - 1];
+  const cut = burst ? Math.max(1, Math.round(previewText.length * burst.fraction)) : 0;
   const playbackLabel = t(isPlaying ? "settings.appearance.streamPause" : "settings.appearance.streamPlay");
+  const playback = { type: "button", "aria-label": playbackLabel, onClick: () => play(replay) } as const;
+  const sizeLabel = t("settings.rows.readingTextSize");
+  const streamLabel = t("settings.rows.streamingText");
+  const wrapLabel = t("settings.rows.codeWrap");
+
+  function control(target: string | undefined, label: string, help: string, children: ReactNode) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3"
+        data-settings-target={target} data-settings-highlight-host={target && ""}>
+        <span className="text-control-label" id={target ? undefined : `${id}-label`}>
+          <SettingsHint description={help}>{label}</SettingsHint>
+        </span>
+        {children}
+      </div>
+    );
+  }
 
   return <div className="appearance-reading-card" data-settings-target="appearance:reading-size">
     <div className="appearance-reading-controls space-y-5">
       <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-control-label" id={`${id}-label`}>
-          <SettingsHint description={t("settings.appearance.readingHelp")}>{t("settings.rows.readingTextSize")}</SettingsHint>
-        </span>
+      {control(undefined, sizeLabel, t("settings.appearance.readingHelp"),
         <div className="appearance-size-options">
           <SegmentedControl<ReadingTextSize>
             mode="radio"
             value={preferences.readingTextSize}
-            ariaLabel={t("settings.rows.readingTextSize")}
+            ariaLabel={sizeLabel}
             className="appearance-size-presets gap-0 p-0.5"
             itemClassName="flex items-center justify-center p-0"
             options={([
@@ -242,9 +215,9 @@ export function ReadingSettings({ preferences, onChange }: {
               ariaLabel: t(`settings.readingTextSize.${value}`),
               tooltip: t(`settings.readingTextSize.${value}`),
             }))}
-            onChange={(readingTextSize) => onChange((previous) => ({ ...previous, readingTextSize }))}
+            onChange={readingTextSize => update({ readingTextSize })}
           />
-          <ShakeBox trigger={showError ? errorCount : 0} className="inline-flex min-w-0">
+          <ShakeBox trigger={errorCount} className="inline-flex min-w-0">
             <TooltipProvider>
               <Tooltip open={hintOpen} onOpenChange={(open) => {
                 if (open || document.activeElement !== inputRef.current) setHintOpen(open);
@@ -262,20 +235,17 @@ export function ReadingSettings({ preferences, onChange }: {
                         onFocus={(event) => {
                           event.currentTarget.select();
                           setHintOpen(true);
-                          if (!custom) onChange((previous) => ({ ...previous, readingTextSize: "custom" }));
+                          if (!custom) update({ readingTextSize: "custom" });
                         }}
                         onChange={(event) => {
                           const next = event.currentTarget.value;
-                          setDraft(next);
-                          setShowError(false);
+                          updateDraft(next);
                           const value = Number(next);
-                          if (next.trim() && Number.isInteger(value) && value >= MIN_READING_SIZE && value <= MAX_READING_SIZE) {
-                            onChange((previous) => ({ ...previous, readingTextSize: "custom", customReadingTextSize: value }));
+                          if (next.trim() && validSize(value)) {
+                            update({ readingTextSize: "custom", customReadingTextSize: value });
                           }
                         }}
-                        onBlur={() => {
-                          commitDraft(false);
-                        }}
+                        onBlur={() => commitDraft(false)}
                         onKeyDown={(event) => {
                           if (event.key === "Enter") {
                             event.preventDefault();
@@ -284,8 +254,7 @@ export function ReadingSettings({ preferences, onChange }: {
                           if (event.key === "Escape") {
                             event.preventDefault();
                             event.stopPropagation();
-                            setDraft(String(preferences.customReadingTextSize));
-                            setShowError(false);
+                            updateDraft(String(preferences.customReadingTextSize));
                             setHintOpen(false);
                           }
                         }}
@@ -302,7 +271,7 @@ export function ReadingSettings({ preferences, onChange }: {
             </TooltipProvider>
           </ShakeBox>
         </div>
-      </div>
+      )}
       {showError ? (
         <p id={errorId} role="alert" className="whitespace-pre-line text-[12px] leading-5 text-destructive">
           {hint}
@@ -310,61 +279,42 @@ export function ReadingSettings({ preferences, onChange }: {
       ) : null}
       </div>
 
-      <div
-        className="flex flex-wrap items-center justify-between gap-3"
-        data-settings-target="appearance:streaming-text"
-        data-settings-highlight-host=""
-      >
-        <span className="text-control-label">
-          <SettingsHint description={t(STREAM_HELP_KEYS[preferences.streamingTextMode])}>
-            {t("settings.rows.streamingText")}
-          </SettingsHint>
-        </span>
+      {control("appearance:streaming-text", streamLabel, t(`settings.appearance.${STREAM_MODES[preferences.streamingTextMode]}Help`),
         <div className="settings-control flex items-center gap-2">
           <SegmentedControl<StreamingTextMode>
             value={preferences.streamingTextMode}
-            ariaLabel={t("settings.rows.streamingText")}
-            options={[
-              { value: "letter", label: t("settings.values.streamLetter") },
-              { value: "word", label: t("settings.values.streamWord") },
-              { value: "phrase", label: t("settings.values.streamPhrase") },
-            ]}
-            onChange={handleStreamingModeChange}
+            ariaLabel={streamLabel}
+            options={(Object.keys(STREAM_MODES) as StreamingTextMode[]).map(value => ({
+              value, label: t(`settings.values.${STREAM_MODES[value]}`),
+            }))}
+            onChange={streamingTextMode => {
+              update({ streamingTextMode });
+              play();
+            }}
           />
           <HoverHint content={playbackLabel} side="top">
             <button
-              type="button"
+              {...playback}
               data-testid="streaming-preview-replay"
-              aria-label={playbackLabel}
               aria-pressed={isPlaying}
-              onClick={togglePreviewPlayback}
               className="glass-control inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border text-foreground/80 transition-[color,transform,background-color] duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-90"
             >
               <PlayPauseIcon playing={isPlaying} />
             </button>
           </HoverHint>
         </div>
-      </div>
+      )}
 
-      <div
-        className="flex flex-wrap items-center justify-between gap-3"
-        data-settings-target="appearance:code-wrap"
-        data-settings-highlight-host=""
-      >
-        <span className="text-control-label">
-          <SettingsHint description={t("settings.help.codeWrap")}>
-            {t("settings.rows.codeWrap")}
-          </SettingsHint>
-        </span>
+      {control("appearance:code-wrap", wrapLabel, t("settings.help.codeWrap"),
         <div className="settings-control">
           <ToggleButton
             checked={preferences.codeWrap}
-            onChange={(codeWrap) => onChange((previous) => ({ ...previous, codeWrap }))}
-            ariaLabel={t("settings.rows.codeWrap")}
+            onChange={codeWrap => update({ codeWrap })}
+            ariaLabel={wrapLabel}
             label={t(preferences.codeWrap ? "settings.values.on" : "settings.values.off")}
           />
         </div>
-      </div>
+      )}
 
       <span className="sr-only" id={rangeId} aria-live="polite">{hint}</span>
     </div>
@@ -382,9 +332,9 @@ export function ReadingSettings({ preferences, onChange }: {
             <div className="markdown-content prose max-w-none dark:prose-invert">
               <p>
                 <StreamingPlainText
-                  key={replayState?.runId ?? "settled"}
-                  text={activePreviewText}
-                  streaming={activePreviewStreaming}
+                  key={replay?.runId ?? "settled"}
+                  text={replay ? previewText.slice(0, cut) : previewText}
+                  streaming={isPlaying}
                   paced
                   unit={preferences.streamingTextMode}
                 />
@@ -407,9 +357,7 @@ export function ReadingSettings({ preferences, onChange }: {
             {t("settings.appearance.previewPlaceholder")}
           </span>
           <button
-            type="button"
-            aria-label={playbackLabel}
-            onClick={togglePreviewPlayback}
+            {...playback}
             className="composer-primary-action inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ComposerActionIcon state={isPlaying ? "stop" : "send"} />

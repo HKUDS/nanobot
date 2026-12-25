@@ -22,12 +22,17 @@ export type ActiveDialogueGroup =
   | { id: string; kind: "status"; status: ActiveDialogueStatus; label: string; items: ActiveDialogue[] }
   | { id: string; kind: "project"; projectKey: string; isGeneral: boolean; label: string; items: ActiveDialogue[]; needsAttention: boolean; activity: ProjectActivity };
 
-function dialogueNeedsAttention(reason: ActiveDialogueStatus): boolean {
-  return reason === "recovery" || reason === "updated";
+function dialogueProjectKey(item: ActiveDialogue): string {
+  return item.projectKey || (item.projectName ? `name:${item.projectName}` : NO_PROJECT_KEY);
 }
 
-function dialogueProjectKey(item: Pick<ActiveDialogue, "projectKey" | "projectName">): string {
-  return item.projectKey || (item.projectName ? `name:${item.projectName}` : NO_PROJECT_KEY);
+function generalLast<T>(projects: Map<string, T>) {
+  const general = projects.get(NO_PROJECT_KEY);
+  if (general) {
+    projects.delete(NO_PROJECT_KEY);
+    projects.set(NO_PROJECT_KEY, general);
+  }
+  return projects;
 }
 
 export function countActiveFilters(filter: ActiveDialogueFilter): number {
@@ -38,14 +43,13 @@ export function toggleFilterValue<T>(values: readonly T[], value: T): T[] {
   return values.includes(value) ? values.filter((v) => v !== value) : [...values, value];
 }
 
-const matchesStatus = (item: ActiveDialogue, statuses: readonly ActiveDialogueStatus[]) =>
-  statuses.length === 0 || statuses.includes(item.reason);
-const matchesProject = (item: ActiveDialogue, projects: readonly string[]) =>
-  projects.length === 0 || projects.includes(dialogueProjectKey(item));
+function matches(values: readonly string[], value: string) {
+  return !values.length || values.includes(value);
+}
 
 export function filterActiveDialogues(items: readonly ActiveDialogue[], filter: ActiveDialogueFilter): ActiveDialogue[] {
   if (!countActiveFilters(filter)) return [...items];
-  return items.filter((item) => matchesStatus(item, filter.statuses) && matchesProject(item, filter.projects));
+  return items.filter(item => matches(filter.statuses, item.reason) && matches(filter.projects, dialogueProjectKey(item)));
 }
 
 export function getActiveDialogueFilterFacets(
@@ -53,37 +57,50 @@ export function getActiveDialogueFilterFacets(
   filter: ActiveDialogueFilter,
   generalLabel: string,
 ) {
-  const presentStatuses = new Set<ActiveDialogueStatus>();
-  const statusCounts = new Map<ActiveDialogueStatus, number>();
-  const projectNames = new Map<string, string>();
-  const projectCounts = new Map<string, number>();
-  let hasGeneral = false;
+  const counts = new Map<ActiveDialogueStatus, number>();
+  const projects = new Map<string, { key: string; label: string; isGeneral: boolean; count: number }>();
+  function project(key: string, label: string) {
+    const existing = projects.get(key);
+    if (existing) return existing;
+    const isGeneral = key === NO_PROJECT_KEY;
+    const option = { key, label: isGeneral ? generalLabel : label, isGeneral, count: 0 };
+    projects.set(key, option);
+    return option;
+  }
 
   for (const item of items) {
-    presentStatuses.add(item.reason);
     const key = dialogueProjectKey(item);
-    if (key === NO_PROJECT_KEY) hasGeneral = true;
-    else if (!projectNames.has(key)) projectNames.set(key, item.projectName || key);
-    if (matchesProject(item, filter.projects)) statusCounts.set(item.reason, (statusCounts.get(item.reason) ?? 0) + 1);
-    if (matchesStatus(item, filter.statuses)) projectCounts.set(key, (projectCounts.get(key) ?? 0) + 1);
+    const option = project(key, item.projectName || key);
+    if (matches(filter.statuses, item.reason)) option.count++;
+    const count = counts.get(item.reason) ?? 0;
+    counts.set(item.reason, matches(filter.projects, key) ? count + 1 : count);
   }
-
+  for (const key of filter.projects) project(key, key.replace(/^name:/, ""));
   const statusOptions = ACTIVE_DIALOGUE_STATUSES
-    .filter((status) => presentStatuses.has(status) || filter.statuses.includes(status))
-    .map((status) => ({ status, count: statusCounts.get(status) ?? 0 }));
+    .filter(status => counts.has(status) || filter.statuses.includes(status))
+    .map(status => ({ status, count: counts.get(status) ?? 0 }));
+  return { statusOptions, projectOptions: [...generalLast(projects).values()] };
+}
 
-  for (const key of filter.projects) {
-    if (key !== NO_PROJECT_KEY && !projectNames.has(key)) {
-      projectNames.set(key, key.startsWith("name:") ? key.slice(5) : key);
-    }
+function buckets<K>(items: readonly ActiveDialogue[], keyOf: (item: ActiveDialogue) => K) {
+  const map = new Map<K, ActiveDialogue[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const rows = map.get(key);
+    if (rows) rows.push(item);
+    else map.set(key, [item]);
   }
-  const projectOptions = Array.from(projectNames, ([key, label]) => ({
-    key, label, isGeneral: false, count: projectCounts.get(key) ?? 0,
-  }));
-  if (hasGeneral || filter.projects.includes(NO_PROJECT_KEY)) {
-    projectOptions.push({ key: NO_PROJECT_KEY, label: generalLabel, isGeneral: true, count: projectCounts.get(NO_PROJECT_KEY) ?? 0 });
-  }
-  return { statusOptions, projectOptions };
+  return map;
+}
+
+export function splitGroups(items: readonly ActiveDialogue[]) {
+  const groups = buckets(items, item => item.workbenchTabKey || "");
+  for (const [key, group] of groups) if (!key || group.length < 2) groups.delete(key);
+  return groups;
+}
+
+export function splitStatus(items: readonly ActiveDialogue[]) {
+  return ACTIVE_DIALOGUE_STATUSES.find(status => items.some(item => item.reason === status))!;
 }
 
 export function buildActiveDialogueGroups(
@@ -93,8 +110,7 @@ export function buildActiveDialogueGroups(
   allItems: readonly ActiveDialogue[],
 ): ActiveDialogueGroup[] {
   if (groupBy === "status") {
-    const map = new Map<ActiveDialogueStatus, ActiveDialogue[]>();
-    for (const item of items) (map.get(item.reason) ?? map.set(item.reason, []).get(item.reason)!).push(item);
+    const map = buckets(items, item => item.reason);
     return ACTIVE_DIALOGUE_STATUSES.flatMap((status) => {
       const rows = map.get(status);
       return rows?.length ? [{ id: `status:${status}`, kind: "status", status, label: labels.statusLabel(status), items: rows }] : [];
@@ -107,42 +123,17 @@ export function buildActiveDialogueGroups(
     if (item.running || item.reason === "running") activity.set(key, "running");
     else if ((item.unread || item.reason === "updated") && activity.get(key) !== "running") activity.set(key, "updated");
   }
-  const map = new Map<string, { label: string; isGeneral: boolean; items: ActiveDialogue[] }>();
-  for (const item of items) {
-    const key = dialogueProjectKey(item);
-    const existing = map.get(key);
-    if (existing) existing.items.push(item);
-    else map.set(key, { label: key === NO_PROJECT_KEY ? labels.generalLabel : (item.projectName || key), isGeneral: key === NO_PROJECT_KEY, items: [item] });
-  }
-  const groups: ActiveDialogueGroup[] = [];
-  for (const [key, bucket] of map) {
-    if (!bucket.isGeneral) {
-      groups.push({
-        id: `project:${key}`,
-        kind: "project",
-        projectKey: key,
-        isGeneral: false,
-        label: bucket.label,
-        items: bucket.items,
-        needsAttention: bucket.items.some((item) => dialogueNeedsAttention(item.reason)),
-        activity: activity.get(key) ?? null,
-      });
-    }
-  }
-  const general = map.get(NO_PROJECT_KEY);
-  if (general) {
-    groups.push({
-      id: `project:${NO_PROJECT_KEY}`,
-      kind: "project",
-      projectKey: NO_PROJECT_KEY,
-      isGeneral: true,
-      label: general.label,
-      items: general.items,
-      needsAttention: general.items.some((item) => dialogueNeedsAttention(item.reason)),
-      activity: activity.get(NO_PROJECT_KEY) ?? null,
-    });
-  }
-  return groups;
+  const groups = generalLast(buckets(items, dialogueProjectKey));
+  return Array.from(groups, ([key, rows]) => ({
+    id: `project:${key}`,
+    kind: "project",
+    projectKey: key,
+    isGeneral: key === NO_PROJECT_KEY,
+    label: key === NO_PROJECT_KEY ? labels.generalLabel : rows[0].projectName || key,
+    items: rows,
+    needsAttention: rows.some(({ reason }) => reason === "recovery" || reason === "updated"),
+    activity: activity.get(key) ?? null,
+  }));
 }
 
 export function createSubmenuGraceArea(

@@ -5,11 +5,7 @@ import { useTranslation } from "react-i18next";
 import { FileReferenceIcon, fileKindForPath, splitFilePath } from "@/components/FileReferenceChip";
 import { FileActions } from "@/components/FileActions";
 import { SidebarSelectionHighlight, SIDEBAR_SELECTION_ITEM_CLASS } from "@/components/SidebarSelectionHighlight";
-import {
-  FILE_PREVIEW_MAX_WIDTH,
-  FILE_PREVIEW_MIN_WIDTH,
-  getFilePreviewResizeController,
-} from "@/hooks/useFilePreviewResize";
+import { FILE_PREVIEW_MAX_WIDTH, FILE_PREVIEW_MIN_WIDTH, getFilePreviewResizeController } from "@/hooks/useFilePreviewResize";
 import type { PreviewTab } from "@/hooks/useFilePreviewState";
 import { cn } from "@/lib/utils";
 import { sidePanelSurfaceClassName } from "@/components/ui/floating-surface";
@@ -18,20 +14,27 @@ const NARROW_OVERLAY_BREAKPOINT_PX = 780;
 const KEYBOARD_RESIZE_STEP_PX = 24;
 const KEYBOARD_RESIZE_LARGE_STEP_PX = 80;
 
+function openerOutside(pane: HTMLElement | null) {
+  const active = typeof document !== "undefined" ? document.activeElement : null;
+  return active instanceof HTMLElement && active !== document.body && !pane?.contains(active) ? active : null;
+}
+
+function hidden(element?: HTMLElement | null) {
+  return element && typeof getComputedStyle === "function" && getComputedStyle(element).visibility === "hidden";
+}
+
+function horizontalKey(key: string, left: number, right: number, home: number, end: number) {
+  switch (key) {
+    case "ArrowLeft": return left;
+    case "ArrowRight": return right;
+    case "Home": return home;
+    case "End": return end;
+  }
+}
+
 export function PreviewPane({
-  tabs,
-  activeId,
-  width,
-  minWidth,
-  maxWidth,
-  isClosing,
-  onSelect,
-  onCloseTab,
-  onClose,
-  panelRef,
-  onResizeStart,
-  onResizeWidth,
-  children,
+  tabs, activeId, width, minWidth, maxWidth, isClosing, onSelect, onCloseTab, onClose,
+  panelRef, onResizeStart, onResizeWidth, children,
 }: {
   tabs: PreviewTab[];
   activeId: string;
@@ -54,11 +57,8 @@ export function PreviewPane({
   const panelBodyRef = useRef<HTMLDivElement>(null);
   const localPanelRef = useRef<HTMLElement | null>(null);
   const pendingFocus = useRef<string | null>(null);
-  const openerRef = useRef<HTMLElement | null | undefined>(undefined);
-  if (openerRef.current === undefined) {
-    const active = typeof document !== "undefined" ? document.activeElement : null;
-    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
-  }
+  const openerRef = useRef<HTMLElement | null>();
+  if (openerRef.current === undefined) openerRef.current = openerOutside(null);
   const restoredFocusRef = useRef(false);
   const prevIsClosingRef = useRef(isClosing);
 
@@ -69,52 +69,31 @@ export function PreviewPane({
   }, [panelRef]);
 
   const restoreOpenerFocus = useCallback(() => {
-    if (restoredFocusRef.current) return;
     const opener = openerRef.current;
-    if (!opener || !opener.isConnected) return;
-    if (typeof getComputedStyle === "function" && getComputedStyle(opener).visibility === "hidden") return;
+    if (restoredFocusRef.current || !opener?.isConnected || hidden(opener)) return;
     const active = document.activeElement;
-    const focusInsideOrLost = !active || active === document.body || Boolean(localPanelRef.current?.contains(active));
-    if (!focusInsideOrLost) return;
+    if (active && active !== document.body && !localPanelRef.current?.contains(active)) return;
     opener.focus({ preventScroll: true });
-    if (document.activeElement === opener) {
-      restoredFocusRef.current = true;
-    }
+    restoredFocusRef.current = document.activeElement === opener;
   }, []);
 
   useLayoutEffect(() => {
     const wasClosing = prevIsClosingRef.current;
     prevIsClosingRef.current = isClosing;
-    if (isClosing) {
-      restoreOpenerFocus();
-    } else {
-      if (wasClosing) {
-        const active = document.activeElement;
-        if (active instanceof HTMLElement && active !== document.body && !localPanelRef.current?.contains(active)) {
-          openerRef.current = active;
-        }
-      }
-      restoredFocusRef.current = false;
-    }
+    if (isClosing) return restoreOpenerFocus();
+    if (wasClosing) openerRef.current = openerOutside(localPanelRef.current) ?? openerRef.current;
+    restoredFocusRef.current = false;
   }, [isClosing, restoreOpenerFocus]);
-
-  useEffect(() => () => {
-    restoreOpenerFocus();
-  }, [restoreOpenerFocus]);
+  // A narrow overlay can keep the opener hidden until the exit animation finishes.
+  useEffect(() => restoreOpenerFocus, [restoreOpenerFocus]);
 
   useEffect(() => {
     if (isClosing) return;
     const pane = localPanelRef.current;
     const parentWidth = pane?.parentElement?.getBoundingClientRect().width ?? 0;
     const layoutWidth = parentWidth > 0 ? parentWidth : window.innerWidth;
-    const opener = openerRef.current;
-    const openerHidden = Boolean(
-      opener
-      && typeof getComputedStyle === "function"
-      && getComputedStyle(opener).visibility === "hidden",
-    );
-    const isNarrowOverlay = (layoutWidth > 0 && layoutWidth < NARROW_OVERLAY_BREAKPOINT_PX) || openerHidden;
-    if (!isNarrowOverlay) return;
+    const narrow = layoutWidth > 0 && layoutWidth < NARROW_OVERLAY_BREAKPOINT_PX;
+    if (!hidden(openerRef.current) && !narrow) return;
     if (pane?.contains(document.activeElement)) return;
     const focusTarget = buttons.current.get(activeId) ?? panelBodyRef.current;
     focusTarget?.focus({ preventScroll: true });
@@ -137,9 +116,7 @@ export function PreviewPane({
     return () => observer.disconnect();
   }, [activeId, tabs]);
   const closeTab = (tab: PreviewTab, index: number) => {
-    const remaining = tabs.filter((item) => item.id !== tab.id);
-    pendingFocus.current = tab.id === activeId
-      ? remaining[Math.min(index, remaining.length - 1)]?.id ?? null : activeId;
+    pendingFocus.current = tab.id === activeId ? (tabs[index + 1] ?? tabs[index - 1])?.id ?? null : activeId;
     onCloseTab(tab.id);
   };
   const iconButton = "touch-target inline-flex size-8 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -160,13 +137,14 @@ export function PreviewPane({
                 ref={(node) => { if (node) buttons.current.set(tab.id, node); else buttons.current.delete(tab.id); }}
                 onClick={() => onSelect(tab.id)}
                 onKeyDown={(event) => {
-                  let next: number;
-                  if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
-                  else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
-                  else if (event.key === "Home") next = 0;
-                  else if (event.key === "End") next = tabs.length - 1;
-                  else if (event.key === "Delete") { event.preventDefault(); closeTab(tab, index); return; }
-                  else return;
+                  if (event.key === "Delete") {
+                    event.preventDefault();
+                    closeTab(tab, index);
+                    return;
+                  }
+                  const count = tabs.length;
+                  const next = horizontalKey(event.key, (index - 1 + count) % count, (index + 1) % count, 0, count - 1);
+                  if (next === undefined) return;
                   event.preventDefault();
                   onSelect(tabs[next].id);
                   buttons.current.get(tabs[next].id)?.focus();
@@ -204,12 +182,8 @@ export function PreviewPane({
         onKeyDown={(event) => {
           if (!applyResizeWidth || event.ctrlKey || event.metaKey || event.altKey) return;
           const step = event.shiftKey ? KEYBOARD_RESIZE_LARGE_STEP_PX : KEYBOARD_RESIZE_STEP_PX;
-          let nextWidth: number;
-          if (event.key === "ArrowLeft") nextWidth = width + step;
-          else if (event.key === "ArrowRight") nextWidth = width - step;
-          else if (event.key === "Home") nextWidth = resolvedMinWidth;
-          else if (event.key === "End") nextWidth = resolvedMaxWidth;
-          else return;
+          const nextWidth = horizontalKey(event.key, width + step, width - step, resolvedMinWidth, resolvedMaxWidth);
+          if (nextWidth === undefined) return;
           event.preventDefault();
           applyResizeWidth(Math.min(Math.max(nextWidth, resolvedMinWidth), resolvedMaxWidth));
         }}

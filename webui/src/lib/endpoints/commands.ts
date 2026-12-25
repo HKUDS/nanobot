@@ -1,7 +1,7 @@
 import type { SlashCommand, SlashCommandLifecycle } from "../types";
 import { request } from "./transport";
 
-const SLASH_COMMAND_LIFECYCLES = new Set<SlashCommandLifecycle>([
+const lifecycles = new Set<SlashCommandLifecycle>([
   "side_channel",
   "finalize_active_turn",
   "stop_active_turn",
@@ -9,38 +9,25 @@ const SLASH_COMMAND_LIFECYCLES = new Set<SlashCommandLifecycle>([
   "agent_turn_with_args",
 ]);
 
-function isSlashCommandLifecycle(value: unknown): value is SlashCommandLifecycle {
-  return (
-    typeof value === "string"
-    && SLASH_COMMAND_LIFECYCLES.has(value as SlashCommandLifecycle)
-  );
+function isLifecycle(value: unknown): value is SlashCommandLifecycle {
+  return typeof value === "string" && lifecycles.has(value as SlashCommandLifecycle);
 }
 
-export async function listSlashCommands(
-  token: string,
-  base: string = "",
-): Promise<SlashCommand[]> {
-  type Row = {
-    command: string;
-    title: string;
-    description: string;
-    icon: string;
-    arg_hint?: string;
-    lifecycle?: unknown;
-    accepts_args?: unknown;
-  };
-  const body = await request<{ commands: Row[] }>(`${base}/api/commands`, token);
-  return body.commands
-    .flatMap((command) => {
-      if (!isSlashCommandLifecycle(command.lifecycle)) return [];
-      return [{
-        command: command.command,
-        title: command.title,
-        description: command.description,
-        icon: command.icon,
-        argHint: command.arg_hint ?? "",
-        lifecycle: command.lifecycle,
-        acceptsArgs: command.accepts_args === true,
-      }];
-    });
+type CommandRow = Pick<SlashCommand, "command" | "title" | "description" | "icon"> & {
+  arg_hint?: string;
+  lifecycle?: unknown;
+  accepts_args?: unknown;
+};
+
+export async function listSlashCommands(token: string, base = ""): Promise<SlashCommand[]> {
+  const { commands } = await request<{ commands: CommandRow[] }>(`${base}/api/commands`, token);
+  return commands.flatMap(({ command, title, description, icon, arg_hint, lifecycle, accepts_args }) => {
+    if (!isLifecycle(lifecycle)) return [];
+    return [{
+      command, title, description, icon,
+      argHint: arg_hint ?? "",
+      lifecycle,
+      acceptsArgs: accepts_args === true,
+    }];
+  });
 }

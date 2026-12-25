@@ -1,52 +1,53 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
-import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
+import { draftScope, watchUpload } from "@/application/composer/draft";
+import { recordNewTurn, type WatchAttachmentDelivery } from "@/application/composer/delivery";
 import type { useThreadSession } from "./useThreadSession";
-import { ComposerDraftStore, mergeDraftQuotes, type ComposerDraft, type DraftQuotes } from "@/lib/composer-draft";
+import { ComposerDraftStore, mergeDraftQuotes, type DraftQuotes } from "@/lib/composer-draft";
 import type { QuoteSelection } from "./AssistantSelectionAction";
 import { useToast, type ToastController } from "@/components/ui/toast";
 import type { ChatSummary } from "@/lib/types";
 
-interface ThreadDraftOptions {
+export interface ThreadDraftOptions {
   session: ChatSummary | null;
-  temporaryChatEnabled: boolean;
+  temporaryChatEnabled?: boolean;
   draftStore?: ComposerDraftStore;
 }
 
 export function useThreadDraft(
-  { session, temporaryChatEnabled, draftStore }: ThreadDraftOptions,
+  { session, temporaryChatEnabled = false, draftStore }: ThreadDraftOptions,
   target: ReturnType<typeof useThreadSession>["delivery"],
   t: TFunction,
 ) {
-  const {
-    chatId, temporary, sendToThread, recallTurn, recordSubmittedTurn,
-    draftKeyFor, isTemporary, discardCachedMessages,
-  } = target;
+  const { chatId, temporary } = target;
   const showThreadToast = useToast();
   const showThreadToastRef = useRef(showThreadToast);
-  showThreadToastRef.current = showThreadToast;
   const sendErrorToastRef = useRef<ToastController | null>(null);
   const [localDraftStore] = useState(() => new ComposerDraftStore());
   const activeDraftStore = draftStore ?? localDraftStore;
-  const draftKey = session?.key ?? (temporaryChatEnabled ? "new:temporary" : "new:chat");
-  const persistDraft = Boolean(draftStore) && (session ? !temporary : !temporaryChatEnabled);
-  const [quote, setQuote] = useState<{ key: string; value: DraftQuotes } | null>(null);
-  const quotedContext = quote?.key === draftKey
-    ? quote.value
-    : activeDraftStore.get(draftKey, persistDraft)?.quotedContext ?? null;
-  const setQuotedContext = useCallback((value: DraftQuotes) => {
-    setQuote({ key: draftKey, value });
-  }, [draftKey]);
-  const [composerFocusSignal, setComposerFocusSignal] = useState(0);
-  const [restoredDraft, setRestoredDraft] = useState<{ chatId: string; revision: number } | null>(null);
-  useEffect(() => {
-    setRestoredDraft((previous) => (previous && previous.chatId !== chatId ? null : previous));
-    return () => {
-      sendErrorToastRef.current?.dismiss();
-      sendErrorToastRef.current = null;
-    };
-  }, [chatId]);
+  const { draftKey, persistDraft } = draftScope(session?.key, session ? temporary : temporaryChatEnabled, !!draftStore);
+  const scope = useMemo(() => ({
+    chatId, draftKey, store: activeDraftStore, persistDraft,
+    initialQuotes: activeDraftStore.get(draftKey, persistDraft)?.quotedContext ?? null,
+  }), [activeDraftStore, chatId, draftKey, persistDraft]);
+  const current = useRef<{ scope: typeof scope; target: typeof target } | null>(null);
+  useLayoutEffect(() => {
+    showThreadToastRef.current = showThreadToast;
+    current.current = { scope, target };
+  }, [scope, target, showThreadToast]);
+  useLayoutEffect(() => () => {
+    current.current = null;
+    sendErrorToastRef.current?.dismiss();
+    sendErrorToastRef.current = null;
+  }, [scope]);
 
+  const [quote, setQuote] = useState<{ scope: typeof scope; value: DraftQuotes; revision: number } | null>(null);
+  const quotedContext = quote?.scope === scope ? quote.value : scope.initialQuotes;
+  const restoreRevision = quote?.scope === scope ? quote.revision : 0;
+  const setQuotedContext = useCallback((value: DraftQuotes) => {
+    if (current.current?.scope === scope) setQuote({ scope, value, revision: restoreRevision });
+  }, [scope, restoreRevision]);
+  const [composerFocusSignal, setComposerFocusSignal] = useState(0);
   const quotedUnits = useMemo(() => Array.isArray(quotedContext)
     ? new Set(quotedContext.map(item => item.source?.unit).filter((unit): unit is string => !!unit))
     : undefined, [quotedContext]);
@@ -55,75 +56,45 @@ export function useThreadDraft(
     if (focus) setComposerFocusSignal((value) => value + 1);
   }, [quotedContext, setQuotedContext]);
 
-  const chatIdRef = useRef(chatId);
-  chatIdRef.current = chatId;
-  const watchAttachmentDelivery = useCallback((
-    targetChatId: string,
-    turnId: string,
-    delivery: Promise<void>,
-    payload: {
-      content: string;
-      images: SendAttachment[];
-      options?: SendOptions;
-      outgoingDraft?: ComposerDraft;
-    },
-  ) => {
-    void delivery.catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error);
-      const targetKey = draftKeyFor(targetChatId);
-      const targetTemporary = isTemporary(targetChatId)
-        || (chatIdRef.current === targetChatId && temporary);
-      const persistTarget = Boolean(draftStore) && !targetTemporary;
-      const current = activeDraftStore.get(targetKey, persistTarget);
-      const composerEmpty = !current?.text
-        && !current?.attachments.length
-        && !current?.sessionMentions.length
-        && !current?.quotedContext;
-      if (composerEmpty && payload.outgoingDraft) {
-        if (chatIdRef.current === targetChatId) recallTurn(turnId);
-        else discardCachedMessages(targetKey);
-        activeDraftStore.set(targetKey, payload.outgoingDraft, persistTarget);
-        if (chatIdRef.current === targetChatId) {
-          setQuote({ key: targetKey, value: payload.outgoingDraft.quotedContext });
-          setRestoredDraft((previous) => ({
-            chatId: targetChatId,
-            revision: (previous?.chatId === targetChatId ? previous.revision : 0) + 1,
-          }));
-          sendErrorToastRef.current = showThreadToastRef.current?.({
-            tone: "error",
-            message,
-          }) ?? null;
-        }
-        return;
-      }
-      if (chatIdRef.current === targetChatId) {
+  const watchAttachmentDelivery = useCallback<WatchAttachmentDelivery>((targetChatId, turnId, delivery, payload) => {
+    // A → B → A reuses the draft but attaches a different transcript. Bind storage
+    // once, and resolve transcript actions against the currently mounted visit.
+    const origin = current.current?.target;
+    const { store, draftKey: key, persistDraft: persist } = scope;
+    const live = () => {
+      const owner = current.current;
+      return owner?.scope.chatId === targetChatId && owner.scope.draftKey === key && owner.scope.store === store
+        ? owner : null;
+    };
+    watchUpload({
+      store, key, persist: persist && !origin?.isTemporary(targetChatId),
+      active: () => !!live(),
+      recall: id => live()?.target.recallTurn(id),
+      invalidate: id => origin?.discardCachedMessages(id),
+      restored: (value) => {
+        const owner = live()?.scope;
+        if (owner) setQuote(previous => ({
+          scope: owner, value, revision: (previous?.scope === owner ? previous.revision : 0) + 1,
+        }));
+      },
+      failed: (message, retry) => {
         sendErrorToastRef.current = showThreadToastRef.current?.({
-          tone: "error",
-          message,
-          action: {
-            label: t("common.retry"),
-            run: () => {
-              if (chatIdRef.current !== targetChatId) return;
-              recallTurn(turnId);
-              const resent = sendToThread(payload.content, payload.images, payload.options);
-              if (!resent) return;
-              if (!resent.sideChannel && payload.options?.continueActiveTurn !== true) {
-                recordSubmittedTurn(targetChatId, resent.turnId);
-              }
-              if (resent.delivery) {
-                watchAttachmentDelivery(targetChatId, resent.turnId, resent.delivery, payload);
-              }
-            },
-          },
+          tone: "error", message,
+          ...(retry ? { action: { label: t("common.retry"), run: retry } } : {}),
         }) ?? null;
-      }
+      },
+    }, { turnId, delivery }, payload.outgoingDraft, () => {
+      const session = live()?.target;
+      if (!session) return null;
+      const sent = session.sendToThread(payload.content, payload.images, payload.options);
+      recordNewTurn(targetChatId, sent, payload.options, session.recordSubmittedTurn);
+      return sent;
     });
-  }, [activeDraftStore, draftStore, recallTurn, sendToThread, t, temporary]);
+  }, [scope, t]);
 
   return {
     activeDraftStore, draftKey, persistDraft, quotedContext, setQuotedContext, quotedUnits,
-    handleQuoteSelection, composerFocusSignal, showThreadToastRef,
-    restoreRevision: restoredDraft?.chatId === chatId ? restoredDraft.revision : 0,
+    handleQuoteSelection, composerFocusSignal, showThreadToastRef, restoreRevision,
     delivery: { activeDraftStore, draftKey, persistDraft, watchAttachmentDelivery, sendErrorToastRef },
   };
 }

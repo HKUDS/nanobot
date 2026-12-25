@@ -37,7 +37,7 @@
   .thread-preview-layout {
     container: thread-preview-layout / inline-size;
   }
-  :has(> [data-workspace-topbar][data-topbar-overlay]) {
+  :where([data-workspace-shell]):has(> [data-workspace-topbar][data-topbar-overlay]) {
     --topbar-overlay-inset: 3.125rem;
     --sidebar-top-inset: 3.125rem;
   }
@@ -103,7 +103,7 @@
   @media (prefers-reduced-motion: reduce) {
     .context-drawer-backdrop { animation: none; transition: none; }
   }
-  .thread-preview-layout:has(.context-drawer-panel) > .thread-conversation {
+  .thread-preview-layout > .thread-conversation:has(~ .context-drawer-backdrop) {
     visibility: visible;
   }
   .thread-preview-layout[data-preview-open] > .thread-conversation {

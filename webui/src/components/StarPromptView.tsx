@@ -35,12 +35,15 @@ export function StarLinkView({ onActivate, error = false, fullWidth = false }: {
       ) : <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />}
     </a>
   );
-  return (
-    <>
-      {fullWidth ? <Button asChild className={`star-prompt-action relative isolate w-full overflow-visible ${actionClassName}`}>{link}</Button> : link}
-      {error && <p role="alert" className="text-sm text-destructive">{t("starPrompt.saveError")}</p>}
-    </>
-  );
+  return <>
+    {fullWidth ? <Button asChild className={`star-prompt-action relative isolate w-full overflow-visible ${actionClassName}`}>{link}</Button> : link}
+    {error && <SaveError />}
+  </>;
+}
+
+function SaveError() {
+  const { t } = useTranslation();
+  return <p role="alert" className="text-sm text-destructive">{t("starPrompt.saveError")}</p>;
 }
 
 export function StarPromptView({ open, saving, error, onOpenChange, onDismissForever, onStar, onCloseAutoFocus }: {
@@ -93,8 +96,8 @@ export function StarPromptView({ open, saving, error, onOpenChange, onDismissFor
           </div>
         </div>
         <Button variant="ghost" className="mt-[7px] min-h-11 shrink-0 self-center !whitespace-normal px-4 text-xs font-normal text-muted-foreground" disabled={saving}
-          onClick={() => void onDismissForever()}>{t("starPrompt.never")}</Button>
-        {error && <p role="alert" className="text-sm text-destructive">{t("starPrompt.saveError")}</p>}
+          onClick={() => onDismissForever()}>{t("starPrompt.never")}</Button>
+        {error && <SaveError />}
       </DialogContent>
     </Dialog>
   );

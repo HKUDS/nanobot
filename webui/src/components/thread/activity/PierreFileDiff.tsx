@@ -77,28 +77,19 @@ export function getDiffMetadata(text: string, language: string): FileDiffMetadat
   return metadata;
 }
 
-function tryGetDiffMetadata(text: string, language: string): FileDiffMetadata | null {
-  try {
-    return getDiffMetadata(text, language);
-  } catch {
-    return null;
-  }
+export function PierreFileDiff({ text, ...view }: DiffSyntaxHighlightProps) {
+  const { language } = view;
+  const metadata = useMemo(() => {
+    try {
+      return getDiffMetadata(text, language);
+    } catch {
+      return null;
+    }
+  }, [text, language]);
+  return metadata ? <PierreFileDiffView {...view} metadata={metadata} /> : <PlainDiffLines {...view} />;
 }
 
-export function PierreFileDiff({ text, language, diff, lineLimit }: DiffSyntaxHighlightProps) {
-  const metadata = useMemo(() => tryGetDiffMetadata(text, language), [text, language]);
-  if (!metadata) {
-    return <PlainDiffLines diff={diff} lineLimit={lineLimit} />;
-  }
-  return <PierreFileDiffView metadata={metadata} language={language} diff={diff} lineLimit={lineLimit} />;
-}
-
-function PierreFileDiffView({
-  metadata,
-  language,
-  diff,
-  lineLimit,
-}: Omit<DiffSyntaxHighlightProps, "text"> & { metadata: FileDiffMetadata }) {
+function PierreFileDiffView({ metadata, language, diff, lineLimit }: Omit<DiffSyntaxHighlightProps, "text"> & { metadata: FileDiffMetadata }) {
   const theme = useThemeValue();
   const { t } = useTranslation();
   const viewport = useContext(DiffViewportContext);

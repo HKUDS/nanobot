@@ -1,126 +1,97 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RESTART_ROUTE_KEY, RESTART_STARTED_KEY, rememberRestartRoute } from "@/shell-route";
-import type { useToast } from "@/components/ui/toast";
-import type { ChatSummary, SettingsPayload } from "@/lib/types";
+import { useTranslation } from "react-i18next";
+import { useToast } from "@/components/ui/toast";
 import { fetchSettings } from "@/lib/endpoints/settings";
-import type { TFunction } from "i18next";
-import type { NanobotClient } from "@/lib/nanobot-client";
+import type { ChatSummary } from "@/lib/types";
+import { useClient } from "@/providers/ClientProvider";
+import { RESTART_ROUTE_KEY, RESTART_STARTED_KEY, rememberRestartRoute } from "@/shell-route";
+import type { useShellSettings } from "./useShellSettings";
 
-interface GatewayRestartOptions {
-  t: TFunction;
-  showToast: NonNullable<ReturnType<typeof useToast>>;
-  client: NanobotClient;
-  getToken: () => string;
-  setSettingsSnapshot: (snapshot: SettingsPayload) => void;
-  settingsRefreshGenerationRef: React.MutableRefObject<number>;
-  activeSession: ChatSummary | null;
+interface Attempt {
+  started: number;
+  disconnected: boolean;
 }
 
-export function useGatewayRestart({
-  t, showToast, client, getToken, setSettingsSnapshot, settingsRefreshGenerationRef,
-  activeSession,
-}: GatewayRestartOptions) {
-  const restartAttemptRef = useRef(0);
-  const restartSawDisconnectRef = useRef(false);
-  const restartStartedAtRef = useRef(0);
+function restoredAttempt(): Attempt | null {
+  try {
+    const started = Number(localStorage.getItem(RESTART_STARTED_KEY));
+    if (started) return { started, disconnected: false };
+  } catch { /* Storage is optional. */ }
+  return null;
+}
+
+export function useGatewayRestart(session: ChatSummary | null, settings: ReturnType<typeof useShellSettings>) {
+  const { client, getToken } = useClient();
+  const { t } = useTranslation();
+  const showToast = useToast()!;
+  const { setSettingsSnapshot, settingsRefreshGenerationRef: generation } = settings;
+  const attempt = useRef<Attempt | null>(null);
   const [isRestarting, setIsRestarting] = useState(false);
+  const chatId = useRef<string | null>(null);
+  chatId.current = session?.kind === "channel" ? null : session?.chatId ?? null;
 
-  const clearRestartStorage = useCallback(() => {
+  const finish = useCallback(() => {
+    attempt.current = null;
+    setIsRestarting(false);
     try {
-      window.localStorage.removeItem(RESTART_STARTED_KEY);
-      window.localStorage.removeItem(RESTART_ROUTE_KEY);
-    } catch {
-      // ignore storage errors
-    }
+      localStorage.removeItem(RESTART_STARTED_KEY);
+      localStorage.removeItem(RESTART_ROUTE_KEY);
+    } catch { /* Storage is optional. */ }
   }, []);
-
-  const onRestartRef = useRef<() => void>(() => {});
-  const onRestart = useCallback(() => {
-    const failRestart = (detail?: string) => {
-      restartAttemptRef.current += 1;
-      restartSawDisconnectRef.current = false;
-      restartStartedAtRef.current = 0;
-      setIsRestarting(false);
-      clearRestartStorage();
+  const onRestart = useCallback(function restart() {
+    function fail(detail?: string) {
+      finish();
       showToast({
-        message: t("app.restart.failed"),
-        detail: detail || undefined,
-        tone: "error",
-        dedupeKey: "restart-failed",
-        action: { label: t("common.retry"), run: () => onRestartRef.current() },
+        message: t("app.restart.failed"), detail: detail || undefined, tone: "error", dedupeKey: "restart-failed",
+        action: { label: t("common.retry"), run: restart },
       });
-    };
-    if (client.status === "reconnecting" || client.status === "closed" || client.status === "error") {
-      failRestart(t("connection.closed"));
-      return;
     }
-    const chatId = activeSession?.kind === "channel" ? client.defaultChatId : activeSession?.chatId ?? client.defaultChatId;
-    if (!chatId) {
-      failRestart();
-      return;
-    }
-    const attempt = ++restartAttemptRef.current;
-    restartSawDisconnectRef.current = false;
-    restartStartedAtRef.current = Date.now();
+    if (["reconnecting", "closed", "error"].includes(client.status)) return fail(t("connection.closed"));
+    const id = chatId.current ?? client.defaultChatId;
+    if (!id) return fail();
+    const next = { started: Date.now(), disconnected: false };
+    attempt.current = next;
     setIsRestarting(true);
     rememberRestartRoute();
-    try {
-      window.localStorage.setItem(RESTART_STARTED_KEY, String(restartStartedAtRef.current));
-    } catch {
-      // ignore storage errors
-    }
-    void client.sendSystemCommand(chatId, "/restart").catch((error: unknown) => {
-      if (restartAttemptRef.current !== attempt || restartSawDisconnectRef.current) return;
-      failRestart(error instanceof Error ? error.message : String(error));
+    try { localStorage.setItem(RESTART_STARTED_KEY, String(next.started)); }
+    catch { /* Storage is optional. */ }
+    void client.sendSystemCommand(id, "/restart").catch(error => {
+      if (attempt.current === next && !next.disconnected) fail(error instanceof Error ? error.message : String(error));
     });
-  }, [activeSession, clearRestartStorage, client, showToast, t]);
-  onRestartRef.current = onRestart;
+  }, [client, finish, showToast, t]);
 
   useEffect(() => {
     let cancelled = false;
-    let retryTimer: number | undefined;
-    const refreshSettings = (generation: number, attempt = 0): void => {
-      void fetchSettings(getToken(), "", client)
-        .then((payload) => {
-          if (!cancelled && generation === settingsRefreshGenerationRef.current) {
-            setSettingsSnapshot(payload);
-          }
-        })
-        .catch(() => {
-          if (cancelled || generation !== settingsRefreshGenerationRef.current || attempt >= 3) return;
-          retryTimer = window.setTimeout(() => refreshSettings(generation, attempt + 1), 250);
-        });
-    };
-    const unsubscribe = client.onStatus((status) => {
-      const startedAt = restartStartedAtRef.current || (() => {
-        try {
-          return Number(window.localStorage.getItem(RESTART_STARTED_KEY) ?? "0");
-        } catch {
-          return 0;
-        }
-      })();
-      if (!startedAt) return;
+    let timer: number | undefined;
+    async function refresh(version: number, retries = 3) {
+      try {
+        const payload = await fetchSettings(getToken(), "", client);
+        if (!cancelled && version === generation.current) setSettingsSnapshot(payload);
+      } catch {
+        if (cancelled || version !== generation.current || !retries) return;
+        timer = window.setTimeout(() => void refresh(version, retries - 1), 250);
+      }
+    }
+    const unsubscribe = client.onStatus(status => {
+      const current = attempt.current ?? restoredAttempt();
+      if (!current) return;
       if (status !== "open") {
-        restartStartedAtRef.current = startedAt;
-        restartSawDisconnectRef.current = true;
+        current.disconnected = true;
+        attempt.current = current;
         return;
       }
-      const elapsedMs = Date.now() - startedAt;
-      if (!restartSawDisconnectRef.current && elapsedMs < 1500) return;
-      clearRestartStorage();
-      const refreshGeneration = ++settingsRefreshGenerationRef.current;
-      restartAttemptRef.current += 1;
-      restartStartedAtRef.current = 0;
-      setIsRestarting(false);
-      showToast({ message: t("app.restart.completed", { seconds: (elapsedMs / 1000).toFixed(1) }), tone: "success", dedupeKey: "restart-completed" });
-      refreshSettings(refreshGeneration);
+      const elapsed = Date.now() - current.started;
+      if (!current.disconnected && elapsed < 1500) return;
+      finish();
+      showToast({ message: t("app.restart.completed", { seconds: (elapsed / 1000).toFixed(1) }), tone: "success", dedupeKey: "restart-completed" });
+      void refresh(++generation.current);
     });
     return () => {
       cancelled = true;
       unsubscribe();
-      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      window.clearTimeout(timer);
     };
-  }, [clearRestartStorage, client, getToken, showToast, t]);
+  }, [client, finish, generation, getToken, setSettingsSnapshot, showToast, t]);
 
   return { isRestarting, onRestart };
 }

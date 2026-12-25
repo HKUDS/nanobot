@@ -2,136 +2,76 @@ import { useEffect, useRef, useState } from "react";
 import { MotionGlobalConfig } from "motion/react";
 
 import { subscribeStreamingFrame } from "@/lib/streaming-frame-loop";
-import {
-  createPaceState,
-  STREAM_REVEAL_DEFAULTS,
-  stepPaceState,
-  type PaceState,
-  type StreamRevealUnit,
-} from "@/lib/streaming-reveal";
+import { createPaceState, stepPaceState, type PaceState, type StreamRevealUnit } from "@/lib/streaming-reveal";
 
-interface UseStreamingBufferOptions {
+interface StreamingBuffer {
+  source: string;
+  streaming: boolean;
   unit: StreamRevealUnit;
-  enabled: boolean;
+  pace: PaceState;
+  unsubscribe?: () => void;
 }
 
-interface StreamingBufferResult {
-  text: string;
-  active: boolean;
+function hidden() {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
+function stop(buffer: StreamingBuffer) {
+  buffer.unsubscribe?.();
+  buffer.unsubscribe = undefined;
 }
 
 export function useStreamingBuffer(
   source: string,
   streaming: boolean,
-  options: UseStreamingBufferOptions,
-): StreamingBufferResult {
-  const activeEnabled = options.enabled && !MotionGlobalConfig.skipAnimations;
-  const speedCps = STREAM_REVEAL_DEFAULTS.speedCps;
+  { enabled, unit }: { enabled: boolean; unit: StreamRevealUnit },
+) {
+  const paced = enabled && !MotionGlobalConfig.skipAnimations;
+  const [revealed, setRevealed] = useState(source.length);
+  const ref = useRef<StreamingBuffer>();
+  if (!ref.current) ref.current = { source, streaming, unit, pace: createPaceState(source.length) };
+  const buffer = ref.current;
 
-  const [revealedLength, setRevealedLength] = useState<number>(source.length);
-  const paceRef = useRef<PaceState>(createPaceState(source.length, speedCps));
-  const sourceRef = useRef(source);
-  const streamingRef = useRef(streaming);
-  const unitRef = useRef(options.unit);
-  const prevSourceRef = useRef(source);
-  const unsubscribeRef = useRef<(() => void) | null>(null);
-
-  sourceRef.current = source;
-  streamingRef.current = streaming;
-  unitRef.current = options.unit;
-
-  const snapToSource = () => {
-    paceRef.current = createPaceState(source.length, speedCps);
-    if (revealedLength !== source.length) {
-      setRevealedLength(source.length);
-    }
-  };
-
-  if (
-    activeEnabled
-    && prevSourceRef.current !== source
-    && !source.startsWith(prevSourceRef.current.slice(0, Math.min(prevSourceRef.current.length, paceRef.current.revealed)))
-  ) {
-    snapToSource();
+  // Keep one frame subscription across appends, but never pace a rewritten prefix.
+  const reset = paced
+    ? source !== buffer.source && !source.startsWith(buffer.source.slice(0, buffer.pace.revealed))
+    : revealed !== source.length;
+  if (reset) {
+    buffer.pace = createPaceState(source.length);
+    if (revealed !== source.length) setRevealed(source.length);
   }
-  prevSourceRef.current = source;
-
-  if (!activeEnabled && revealedLength !== source.length) {
-    snapToSource();
-  }
+  buffer.source = source;
+  buffer.streaming = streaming;
+  buffer.unit = unit;
 
   useEffect(() => {
-    if (!activeEnabled) {
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = null;
+    if (!paced) return stop(buffer);
+    if (!streaming && (buffer.pace.revealed >= source.length || hidden())) {
+      stop(buffer);
+      if (buffer.pace.revealed < source.length) buffer.pace = createPaceState(source.length);
+      setRevealed(source.length);
       return;
     }
-
-    if (!streaming && paceRef.current.revealed >= source.length) {
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = null;
-      setRevealedLength((current) => (current === source.length ? current : source.length));
-      return;
-    }
-
-    if (!streaming && typeof document !== "undefined" && document.visibilityState === "hidden") {
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = null;
-      paceRef.current = createPaceState(source.length, speedCps);
-      setRevealedLength(source.length);
-      return;
-    }
-
-    if (unsubscribeRef.current) return;
-
-    unsubscribeRef.current = subscribeStreamingFrame((_now, dtSec) => {
-      const currentSource = sourceRef.current;
-      const currentStreaming = streamingRef.current;
-
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        if (!currentStreaming) {
-          paceRef.current = createPaceState(currentSource.length, speedCps);
-          setRevealedLength(currentSource.length);
-          unsubscribeRef.current = null;
-          return false;
-        }
-        return true;
+    if (buffer.unsubscribe) return;
+    buffer.unsubscribe = subscribeStreamingFrame((_now, dtSec) => {
+      const { source, streaming, unit, pace } = buffer;
+      if (hidden()) {
+        if (streaming) return true;
+        buffer.pace = createPaceState(source.length);
+        setRevealed(source.length);
+      } else {
+        const previous = pace.revealed;
+        const result = stepPaceState(pace, source, streaming, unit, dtSec);
+        if (result.revealed !== previous) setRevealed(result.revealed);
+        if (result.hasPendingBacklog) return true;
       }
-
-      const prevRevealed = paceRef.current.revealed;
-      const result = stepPaceState(
-        paceRef.current,
-        currentSource,
-        currentStreaming,
-        unitRef.current,
-        dtSec,
-        speedCps,
-      );
-
-      if (result.revealed !== prevRevealed) {
-        setRevealedLength(result.revealed);
-      }
-
-      if (result.settled || !result.hasPendingBacklog) {
-        unsubscribeRef.current = null;
-        return false;
-      }
-      return true;
+      buffer.unsubscribe = undefined;
+      return false;
     });
-  }, [activeEnabled, source, streaming, options.unit, speedCps]);
+  }, [buffer, paced, source, streaming, unit]);
 
-  useEffect(() => () => {
-    unsubscribeRef.current?.();
-    unsubscribeRef.current = null;
-  }, []);
+  useEffect(() => () => stop(buffer), [buffer]);
 
-  if (!activeEnabled) {
-    return { text: source, active: streaming };
-  }
-
-  const clampedLength = Math.min(revealedLength, source.length);
-  return {
-    text: clampedLength >= source.length ? source : source.slice(0, clampedLength),
-    active: streaming || clampedLength < source.length,
-  };
+  if (!paced || revealed >= source.length) return { text: source, active: streaming };
+  return { text: source.slice(0, revealed), active: true };
 }

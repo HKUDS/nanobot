@@ -24,8 +24,13 @@ type Profile = {
   models: boolean;
 };
 const parts = ["chats", "models"] as const;
-type Part = typeof parts[number];
-type Preview = { profiles: Profile[]; path?: string; source?: Profile; selected: Part[] };
+type Preview = {
+  profiles: Profile[];
+  path?: string;
+  source?: Profile;
+  selected: (typeof parts[number])[];
+  busy?: "preview" | "apply";
+};
 
 function location(profile: Profile) {
   return [profile.path, profile.workspace].filter(Boolean).join(", ");
@@ -40,25 +45,24 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
   const trigger = useRef<HTMLButtonElement>(null);
   const [browsing, setBrowsing] = useState(false);
   const [preview, setPreview] = useState<Preview>();
-  const [busy, setBusy] = useState<"preview" | "apply" | null>(null);
-  const { profiles = [], path, source, selected = [] } = preview ?? {};
+  const { profiles = [], path, source, selected = [], busy } = preview ?? {};
 
   function showPreview(profiles: Profile[], path?: string, source?: Profile) {
     setPreview({ profiles, path, source, selected: source?.chats ? ["chats"] : [] });
   }
 
   async function run(action: "preview" | "refresh" | "apply", folder?: string) {
-    setBusy(action === "apply" ? "apply" : "preview");
     try {
       if (action !== "apply") {
-        showPreview([], folder);
+        setPreview({ profiles: [], path: folder, selected: [], busy: "preview" });
         const { profiles } = await client.requestMutation<{ profiles: Profile[] }>("profile_import.preview", { path: folder }, 30_000);
         const suggestion = action === "refresh"
           ? profiles.find(p => p.id === source?.id)
           : profiles.find(p => !p.other || (folder && profiles.length === 1));
         showPreview(profiles, folder, suggestion);
-      } else if (source && selected.length) {
-        const result = await client.requestMutation<{ chats: number; models: boolean }>(
+      } else if (preview && source && selected.length) {
+        setPreview({ ...preview, busy: "apply" });
+        const result = await client.requestMutation<Pick<Profile, "chats" | "models">>(
           "profile_import.apply", { id: source.id, parts: selected }, 300_000,
         );
         if (result.models) onModelsImported();
@@ -69,8 +73,6 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
     } catch {
       showPreview([], folder);
       toast?.({ tone: "error", message: t("profileImport.failed"), dedupeKey: "profile-import" });
-    } finally {
-      setBusy(null);
     }
   }
 

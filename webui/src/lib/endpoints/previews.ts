@@ -1,5 +1,5 @@
 import type { FilePreviewPayload, FileReferenceMetadata } from "../types";
-import { request } from "./transport";
+import { request, sessionPath } from "./transport";
 
 export interface LinkPreviewData {
   title: string;
@@ -17,36 +17,21 @@ export function fetchLinkPreview(token: string, url: string): Promise<LinkPrevie
   });
 }
 
-export async function fetchFilePreview(
-  token: string,
-  key: string,
-  path: string,
-  base: string = "",
-): Promise<FilePreviewPayload> {
+function filePreview<T>(token: string, key: string, path: string, base: string, mode?: "metadata" | "probe") {
   const query = new URLSearchParams({ path });
-  return request(`${base}/api/sessions/${encodeURIComponent(key)}/file-preview?${query}`, token, { cache: "no-store" });
+  if (mode) query.set(mode, "1");
+  return request<T>(`${base}${sessionPath(key)}/file-preview?${query}`, token, { cache: "no-store" });
 }
 
-export async function fetchFileReferenceMetadata(
-  token: string,
-  key: string,
-  path: string,
-): Promise<FileReferenceMetadata> {
-  const query = new URLSearchParams({ path, metadata: "1" });
-  return request(`/api/sessions/${encodeURIComponent(key)}/file-preview?${query}`, token, { cache: "no-store" });
+export async function fetchFilePreview(token: string, key: string, path: string, base = "") {
+  return filePreview<FilePreviewPayload>(token, key, path, base);
 }
 
-export async function fetchFilePreviewAvailability(
-  token: string,
-  key: string,
-  path: string,
-  base: string = "",
-): Promise<boolean> {
-  const query = new URLSearchParams({ path, probe: "1" });
-  const payload = await request<{ available?: boolean }>(
-    `${base}/api/sessions/${encodeURIComponent(key)}/file-preview?${query}`,
-    token,
-    { cache: "no-store" },
-  );
+export async function fetchFileReferenceMetadata(token: string, key: string, path: string) {
+  return filePreview<FileReferenceMetadata>(token, key, path, "", "metadata");
+}
+
+export async function fetchFilePreviewAvailability(token: string, key: string, path: string, base = "") {
+  const payload = await filePreview<{ available?: boolean }>(token, key, path, base, "probe");
   return payload.available !== false;
 }

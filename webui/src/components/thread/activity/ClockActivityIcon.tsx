@@ -5,36 +5,31 @@ import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 import type { ToolProgressEvent } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import {
-  clockSleepSeconds,
-  describeClockActivity,
-  type ClockIconProps,
-  type ClockPresentation,
-} from "./clock-activity-model";
+import { clockSleepSeconds, describeClockActivity, type ClockIconProps } from "./clock-activity-model";
 import type { GenericToolStatus } from "./generic-tool-model";
 
+export function useActivityClock(enabled?: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!enabled) return;
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = window.setInterval(tick, 1_000);
+    return () => window.clearInterval(timer);
+  }, [enabled]);
+  return now;
+}
+
 export function useClockPresentation(
-  event: ToolProgressEvent | undefined,
-  status: GenericToolStatus,
-  error: string | undefined,
-  turnActive: boolean,
-): ClockPresentation {
+  event: ToolProgressEvent | undefined, status: GenericToolStatus, error: string | undefined, turnActive: boolean,
+) {
   const { t, i18n } = useTranslation();
   const pageVisible = usePageVisibility();
   const threadVisible = useThreadVisibility();
-  const [mountMs] = useState(() => Date.now());
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const liveWait = turnActive && status === "running" && clockSleepSeconds(event) > 0;
-
-  useEffect(() => {
-    if (!liveWait || !pageVisible || !threadVisible) return undefined;
-    setNowMs(Date.now());
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [liveWait, pageVisible, threadVisible]);
-
+  const [fallbackStartedAtMs] = useState(() => Date.now());
+  const nowMs = useActivityClock(pageVisible && threadVisible && turnActive && status === "running" && clockSleepSeconds(event) > 0);
   return describeClockActivity({
-    event, status, error, turnActive, nowMs, fallbackStartedAtMs: mountMs,
+    event, status, error, turnActive, nowMs, fallbackStartedAtMs,
     locale: i18n.resolvedLanguage || i18n.language || "en", t,
   });
 }

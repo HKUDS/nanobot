@@ -4,169 +4,124 @@ export const FILE_PREVIEW_MIN_WIDTH = 360;
 export const FILE_PREVIEW_MAX_WIDTH = 860;
 const FILE_PREVIEW_MIN_MAIN_WIDTH = 420;
 
+type ResizeStart = (event: ReactPointerEvent<HTMLButtonElement>) => void;
 interface FilePreviewResizeController {
   minWidth: number;
   getMaxWidth: () => number;
   setWidth: (width: number) => void;
 }
 
-const resizeControllers = new WeakMap<
-  (event: ReactPointerEvent<HTMLButtonElement>) => void,
-  FilePreviewResizeController
->();
-
-export function getFilePreviewResizeController(
-  onResizeStart: (event: ReactPointerEvent<HTMLButtonElement>) => void,
-): FilePreviewResizeController | undefined {
+const resizeControllers = new WeakMap<ResizeStart, FilePreviewResizeController>();
+export function getFilePreviewResizeController(onResizeStart: ResizeStart) {
   return resizeControllers.get(onResizeStart);
 }
 
-function clampFilePreviewWidth(width: number, maxWidth: number): number {
-  return Math.min(Math.max(width, FILE_PREVIEW_MIN_WIDTH), maxWidth);
+function clamp(width: number, max: number) {
+  return Math.min(Math.max(width, FILE_PREVIEW_MIN_WIDTH), max);
 }
 
-function maxFilePreviewWidth(containerWidth: number): number {
-  return Math.min(
-    containerWidth > 0 ? containerWidth : FILE_PREVIEW_MIN_WIDTH,
-    Math.max(
-      FILE_PREVIEW_MIN_WIDTH,
-      Math.min(FILE_PREVIEW_MAX_WIDTH, containerWidth - FILE_PREVIEW_MIN_MAIN_WIDTH),
-    ),
-  );
+function bounds(shell: HTMLElement | null) {
+  const rect = shell?.getBoundingClientRect();
+  const { right, width } = rect && rect.width > 0 ? rect : { right: window.innerWidth, width: window.innerWidth };
+  const available = width > 0 ? width : FILE_PREVIEW_MIN_WIDTH;
+  return { right, max: Math.min(available, clamp(width - FILE_PREVIEW_MIN_MAIN_WIDTH, FILE_PREVIEW_MAX_WIDTH)) };
+}
+
+function paint(panel: HTMLElement | null, width: number) {
+  panel?.style.setProperty("--file-preview-width", `${width}px`);
+  panel?.style.setProperty("--file-preview-slot-width", `${width}px`);
 }
 
 export function useFilePreviewResize(
   shellRef: RefObject<HTMLElement>, previewOpen: boolean, storedWidth: number, setFilePreviewWidth: (width: number) => void,
 ) {
   const panelRef = useRef<HTMLElement>(null);
-  const [filePreviewMaxWidth, setFilePreviewMaxWidth] = useState(FILE_PREVIEW_MAX_WIDTH);
-  const filePreviewMaxWidthRef = useRef(filePreviewMaxWidth);
-  filePreviewMaxWidthRef.current = filePreviewMaxWidth;
-  const filePreviewWidth = clampFilePreviewWidth(storedWidth, filePreviewMaxWidth);
-  const filePreviewWidthRef = useRef(filePreviewWidth);
-  const filePreviewResizeCleanupRef = useRef<(() => void) | null>(null);
-  const cancelResize = useCallback(() => filePreviewResizeCleanupRef.current?.(), []);
+  const [maxWidth, setMaxWidth] = useState(FILE_PREVIEW_MAX_WIDTH);
+  const maxRef = useRef(maxWidth);
+  maxRef.current = maxWidth;
+  const cancel = useRef<() => void>();
+  const cancelResize = useCallback(() => cancel.current?.(), []);
   useEffect(() => cancelResize, [cancelResize]);
 
-  useEffect(() => {
-    filePreviewWidthRef.current = filePreviewWidth;
-  }, [filePreviewWidth]);
-
-  const setClampedFilePreviewWidth = useCallback((width: number) => {
-    const shellRect = shellRef.current?.getBoundingClientRect();
-    const containerWidth = shellRect && shellRect.width > 0 ? shellRect.width : window.innerWidth;
-    const maxWidth = maxFilePreviewWidth(containerWidth);
-    const nextWidth = clampFilePreviewWidth(width, maxWidth);
-    filePreviewMaxWidthRef.current = maxWidth;
-    setFilePreviewMaxWidth(maxWidth);
-    filePreviewWidthRef.current = nextWidth;
-    panelRef.current?.style.setProperty("--file-preview-width", `${nextWidth}px`);
-    panelRef.current?.style.setProperty("--file-preview-slot-width", `${nextWidth}px`);
-    setFilePreviewWidth(nextWidth);
+  const setWidth = useCallback((width: number) => {
+    const { max } = bounds(shellRef.current);
+    const next = clamp(width, max);
+    maxRef.current = max;
+    setMaxWidth(max);
+    paint(panelRef.current, next);
+    setFilePreviewWidth(next);
   }, [setFilePreviewWidth, shellRef]);
 
-  const handleFilePreviewResizeStart = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+  const startResize = useCallback<ResizeStart>(event => {
     if (event.button !== 0) return;
-    filePreviewResizeCleanupRef.current?.();
+    cancelResize();
     event.preventDefault();
     event.stopPropagation();
-    const activePointerId = event.pointerId;
+    const { pointerId } = event;
     const panel = panelRef.current;
-    const shellRect = shellRef.current?.getBoundingClientRect();
-    const hasShellGeometry = Boolean(shellRect && shellRect.width > 0);
-    const rightEdge = hasShellGeometry ? shellRect!.right : window.innerWidth;
-    const maxWidth = maxFilePreviewWidth(hasShellGeometry ? shellRect!.width : window.innerWidth);
-    const originalBodyCursor = document.body.style.cursor;
-    const originalBodyUserSelect = document.body.style.userSelect;
-    const originalPanelTransition = panel?.style.transition ?? "";
-    const frameElement = panel?.querySelector("iframe");
-    const originalFramePointerEvents = frameElement?.style.pointerEvents ?? "";
-    let nextWidth = filePreviewWidthRef.current;
-    let frame: number | null = null;
-
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
+    const { right, max } = bounds(shellRef.current);
+    const body = document.body.style;
+    const { cursor, userSelect } = body;
+    const transition = panel?.style.transition ?? "";
+    const iframe = panel?.querySelector("iframe");
+    const pointerEvents = iframe?.style.pointerEvents ?? "";
+    body.cursor = "col-resize";
+    body.userSelect = "none";
     if (panel) panel.style.transition = "none";
-    if (frameElement) frameElement.style.pointerEvents = "none";
+    if (iframe) iframe.style.pointerEvents = "none";
 
-    const applyWidth = (clientX: number) => {
-      nextWidth = clampFilePreviewWidth(rightEdge - clientX, maxWidth);
-      filePreviewWidthRef.current = nextWidth;
-      if (frame !== null) return;
-      frame = window.requestAnimationFrame(() => {
+    // Paint at most once per frame. Persist only on the matching pointer's up/cancel.
+    let next: number;
+    let frame: number | null = null;
+    const schedule = (clientX: number) => {
+      next = clamp(right - clientX, max);
+      frame ??= window.requestAnimationFrame(() => {
         frame = null;
-        panel?.style.setProperty("--file-preview-width", `${nextWidth}px`);
-        panel?.style.setProperty("--file-preview-slot-width", `${nextWidth}px`);
+        paint(panel, next);
       });
     };
-    const handlePointerMove = (moveEvent: PointerEvent) => {
-      if (moveEvent.pointerId !== activePointerId) return;
-      moveEvent.preventDefault();
-      applyWidth(moveEvent.clientX);
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      e.preventDefault();
+      schedule(e.clientX);
     };
-    const stopResize = (commit: boolean) => {
-      if (frame !== null) {
-        window.cancelAnimationFrame(frame);
-        frame = null;
-      }
-      panel?.style.setProperty("--file-preview-width", `${nextWidth}px`);
-      panel?.style.setProperty("--file-preview-slot-width", `${nextWidth}px`);
-      if (panel) panel.style.transition = originalPanelTransition;
-      if (frameElement) frameElement.style.pointerEvents = originalFramePointerEvents;
-      if (commit) setFilePreviewWidth(nextWidth);
-      document.body.style.cursor = originalBodyCursor;
-      document.body.style.userSelect = originalBodyUserSelect;
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerUp);
-      window.removeEventListener("pointercancel", handlePointerUp);
-      window.removeEventListener("blur", handleWindowBlur);
-      filePreviewResizeCleanupRef.current = null;
+    const stop = (e?: PointerEvent) => {
+      if (e && e.pointerId !== pointerId) return;
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      paint(panel, next);
+      if (panel) panel.style.transition = transition;
+      if (iframe) iframe.style.pointerEvents = pointerEvents;
+      if (e) setFilePreviewWidth(next);
+      body.cursor = cursor;
+      body.userSelect = userSelect;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      window.removeEventListener("blur", cancelResize);
+      cancel.current = undefined;
     };
-    const handlePointerUp = (upEvent: PointerEvent) => {
-      if (upEvent.pointerId !== activePointerId) return;
-      stopResize(true);
-    };
-    const handleWindowBlur = () => stopResize(false);
-    filePreviewResizeCleanupRef.current = () => stopResize(false);
+    cancel.current = () => stop();
+    schedule(event.clientX);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+    window.addEventListener("blur", cancelResize);
+  }, [cancelResize, setFilePreviewWidth, shellRef]);
 
-    applyWidth(event.clientX);
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerUp);
-    window.addEventListener("pointercancel", handlePointerUp);
-    window.addEventListener("blur", handleWindowBlur);
-  }, [setFilePreviewWidth, shellRef]);
-
-  resizeControllers.set(handleFilePreviewResizeStart, {
-    minWidth: FILE_PREVIEW_MIN_WIDTH,
-    getMaxWidth: () => filePreviewMaxWidthRef.current,
-    setWidth: setClampedFilePreviewWidth,
-  });
-
+  const minWidth = FILE_PREVIEW_MIN_WIDTH;
+  resizeControllers.set(startResize, { minWidth, getMaxWidth: () => maxRef.current, setWidth });
   useEffect(() => {
     if (!previewOpen) return;
-    const clampToShell = () => {
-      const shellRect = shellRef.current?.getBoundingClientRect();
-      const shellWidth = shellRect && shellRect.width > 0 ? shellRect.width : window.innerWidth;
-      const maxWidth = maxFilePreviewWidth(shellWidth);
-      setFilePreviewMaxWidth(maxWidth);
-    };
-    clampToShell();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(clampToShell);
+    const measure = () => setMaxWidth(bounds(shellRef.current).max);
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     if (shellRef.current) observer?.observe(shellRef.current);
-    window.addEventListener("resize", clampToShell);
+    window.addEventListener("resize", measure);
     return () => {
       observer?.disconnect();
-      window.removeEventListener("resize", clampToShell);
+      window.removeEventListener("resize", measure);
     };
   }, [previewOpen, shellRef]);
 
-  return {
-    width: filePreviewWidth,
-    minWidth: FILE_PREVIEW_MIN_WIDTH,
-    maxWidth: filePreviewMaxWidth,
-    panelRef,
-    startResize: handleFilePreviewResizeStart,
-    cancelResize,
-    setWidth: setClampedFilePreviewWidth,
-  };
+  return { width: clamp(storedWidth, maxWidth), minWidth, maxWidth, panelRef, startResize, cancelResize, setWidth };
 }

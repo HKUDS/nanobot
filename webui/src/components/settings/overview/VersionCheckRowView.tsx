@@ -38,9 +38,10 @@ export function VersionCheckRowView({
   const { t } = useTranslation();
   const previewHelp = useId();
   const previewToggle = useId();
-  const available = result?.type === "update" ? result : null;
-  const externalOnly = !hasInteractiveUpdateDialog(installationMethod);
-  const canOpenDialog = Boolean(onRequestUpdate) && !externalOnly;
+  const available = !checking && result?.type === "update" ? result : null;
+  const releaseUrl = available?.releaseUrl || available?.pypiUrl;
+  const pending = hasPendingUpdate && onRequestUpdate;
+  const action = !hasInteractiveUpdateDialog(installationMethod) ? "ext" : onRequestUpdate ? "dialog" : "guide";
   const softPillButton = "h-8 whitespace-nowrap rounded-full bg-foreground/[0.06] px-3.5 text-[13px] font-medium text-foreground shadow-none transition-colors hover:bg-foreground/[0.11] dark:bg-foreground/[0.09] dark:hover:bg-foreground/[0.15]";
   const checkLabel = result?.type === "error" ? t("common.retry") : result ? t("updates.checkAgain") : t("settings.about.checkForUpdates");
   const previewHint = canChangeChannel ? t("updates.channel.hint") : `${t("updates.channel.hint")} ${t("updates.blocked.permission")}`;
@@ -50,15 +51,12 @@ export function VersionCheckRowView({
       <RefreshCw className={cn("h-3.5 w-3.5", checking && "animate-spin motion-reduce:animate-none")} aria-hidden />
     </Button>
   </HoverHint>;
-  const statusKey = checking
-    ? "checking"
-    : hasPendingUpdate && onRequestUpdate
-      ? "pending-update"
-      : available
-        ? `update:${available.latestVersion}:${externalOnly ? "ext" : canOpenDialog ? "dialog" : "guide"}`
-        : result
-          ? `${result.type}:${result.type === "release-status" ? result.state : result.type === "error" ? result.message : ""}`
-          : "idle";
+  const statusKey = checking ? "checking"
+    : pending ? "pending-update"
+    : available ? `update:${available.latestVersion}:${action}`
+    : result?.type === "release-status" ? `release-status:${result.state}`
+    : result?.type === "error" ? `error:${result.message}`
+    : result ? "up-to-date:" : "idle";
 
   return (
     <SettingsGroup>
@@ -77,17 +75,17 @@ export function VersionCheckRowView({
                 <span aria-hidden>)</span>
               </>}
             </span>
-            {available && !checking && <span className="min-w-0 break-all text-foreground" role="status">
+            {available && <span className="min-w-0 break-all text-foreground" role="status">
               <span className="text-muted-foreground" aria-hidden>→ </span><span className="sr-only">{t("settings.about.updateNotice")} </span>
               <span>v{available.latestVersion}</span>
             </span>}
           </span>
         </div>
-        {!checking && available && releaseStatus?.state === "withdrawn" &&
+        {available && releaseStatus?.state === "withdrawn" &&
           <p role="alert" className="mt-1 text-[12px] font-normal leading-5 text-destructive">{t("updates.channel.withdrawn")}</p>}
         {installationMethod === "application" &&
           <p className="mt-1 text-[12px] font-normal leading-5 text-muted-foreground">{t("updates.guide.reasons.application")}</p>}
-        {available && !checking && !onRequestUpdate && !externalOnly &&
+        {available && action === "guide" &&
           <p className="mt-1 text-[12px] font-normal leading-5 text-muted-foreground">{t("settings.about.updateInstructions")}</p>}
       </>}>
         <BlurMorph contentKey={statusKey} inline className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
@@ -101,23 +99,23 @@ export function VersionCheckRowView({
             </span> : result?.type === "release-status" ? t(`updates.channel.${result.state}`)
               : result?.type === "error" ? result.message : null}
           </span>}
-          {hasPendingUpdate && onRequestUpdate ? (
-            <Button size="sm" variant="ghost" className={softPillButton} onClick={onRequestUpdate}>{t("settings.about.viewUpdateDetails")}</Button>
+          {pending ? (
+            <Button size="sm" variant="ghost" className={softPillButton} onClick={pending}>{t("settings.about.viewUpdateDetails")}</Button>
           ) : checking ? null : available ? <>
-            {(available.releaseUrl || available.pypiUrl) && (
-              <a href={available.releaseUrl || available.pypiUrl} target="_blank" rel="noopener noreferrer"
+            {releaseUrl && (
+              <a href={releaseUrl} target="_blank" rel="noopener noreferrer"
                 className="group inline-flex h-8 items-center gap-1 rounded-full ps-3 pe-2.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {available.releaseUrl ? t("updates.channel.releaseNotes") : "PyPI"}
                 <ExternalLink className="h-3 w-3 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none" aria-hidden />
               </a>
             )}
-            {canOpenDialog ? (
+            {action === "dialog" ? (
               <Button size="sm" variant="ghost" className={softPillButton} onClick={onRequestUpdate} disabled={changingChannel}>
                 {installationMethod && installationMethod !== "managed"
                   ? t("updates.guide.entry", { method: t(`updates.guide.methods.${installationMethod}`) })
                   : t("settings.about.updateNow")}
               </Button>
-            ) : externalOnly ? refreshIconButton : (
+            ) : action === "ext" ? refreshIconButton : (
               <Button size="sm" variant="ghost" className={softPillButton} asChild>
                 <a href="https://github.com/HKUDS/nanobot#-install" target="_blank" rel="noopener noreferrer" className="group">
                   {t("settings.about.installationGuide")}<ExternalLink className="ms-1.5 h-3 w-3 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none" aria-hidden />

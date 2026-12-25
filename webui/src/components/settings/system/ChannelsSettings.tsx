@@ -76,25 +76,24 @@ export function ChannelsSettings({
   const hiddenDisabledMatches = filter === "enabled" && trimmedQuery
     ? matchingChannels.length - visibleChannels.length
     : 0;
-  const needsDependencyInstall = (feature: NanobotFeatureInfo) =>
-    !feature.installed || restartReasons.includes(`feature:${feature.name}`);
-  const hasPendingInstallRestart = channels.some((feature) => restartReasons.includes(`feature:${feature.name}`));
-  const hasPendingChannelRestart = hasPendingInstallRestart
-    || channels.some((feature) => restartReasons.includes(`channel:${feature.name}`));
+  const pendingInstall = (feature: NanobotFeatureInfo) => restartReasons.includes(`feature:${feature.name}`);
+  const pendingRestart = (feature: NanobotFeatureInfo) => restartReasons.includes(`channel:${feature.name}`);
+  const hasPendingInstallRestart = channels.some(pendingInstall);
+  const hasPendingChannelRestart = hasPendingInstallRestart || channels.some(pendingRestart);
+  const builtin: NanobotFeatureInfo[] = [];
+  const dependencies: NanobotFeatureInfo[] = [];
+  if (filter === "all") {
+    for (const feature of visibleChannels) {
+      const group = feature.installed && !pendingInstall(feature) ? builtin : dependencies;
+      group.push(feature);
+    }
+  }
   const channelGroups = filter === "enabled"
     ? [{ key: "enabled", label: null, channels: visibleChannels }]
     : [
-        {
-          key: "builtin",
-          label: t("settings.channels.noInstallNeeded"),
-          channels: visibleChannels.filter((feature) => !needsDependencyInstall(feature)),
-        },
-        {
-          key: "dependencies",
-          label: t("settings.channels.installNeeded"),
-          channels: visibleChannels.filter((feature) => needsDependencyInstall(feature)),
-        },
-      ].filter((group) => group.channels.length);
+        { key: "builtin", label: t("settings.channels.noInstallNeeded"), channels: builtin },
+        { key: "dependencies", label: t("settings.channels.installNeeded"), channels: dependencies },
+      ].filter(group => group.channels.length);
   const selectedChannel = channels.find((feature) => feature.name === selectedChannelName);
   useEffect(() => {
     if (selectedChannelName && restartReasons.includes(`feature:${selectedChannelName}`)) {
@@ -123,16 +122,27 @@ export function ChannelsSettings({
     [onBeforeCloseChange],
   );
 
+  const changeFilter = (enabled: boolean) => {
+    filterInitializedRef.current = true;
+    setFilter(enabled ? "enabled" : "all");
+  };
+  const failure = error ? <PersistentToast tone="error" message={error}
+    secondaryAction={{ label: t("common.dismiss"), run: onDismissStatus }} /> : null;
+  const hiddenNotice = hiddenDisabledMatches > 0 && <>
+    <p>{t("settings.channels.disabledMatchesHidden", {
+      count: hiddenDisabledMatches, defaultValue: "{{count}} disabled matching channels are hidden.",
+    })}</p>
+    <ClearSearch label={t("settings.channels.showAllMatching", {
+      count: matchingChannels.length, defaultValue: "Show all matching ({{count}})",
+    })} onClick={() => changeFilter(false)} />
+  </>;
   return (
     <div className="catalog-section">
       <SearchSummary query={query} pending={searchPending || loading || !!error} count={visibleChannels.length} />
       <CatalogToolbar>
         <CatalogControls>
           <CatalogToggle label={t("settings.channels.enabledOnly")} checked={filter === "enabled"}
-            onChange={(enabled) => {
-              filterInitializedRef.current = true;
-              setFilter(enabled ? "enabled" : "all");
-            }} />
+            onChange={changeFilter} />
           {snoozedPairingCount > 0 ? (
             <Button
               type="button"
@@ -150,13 +160,7 @@ export function ChannelsSettings({
         </CatalogControls>
       </CatalogToolbar>
       <LocalToastViewport surface="catalog">
-        {error && !selectedChannel ? (
-          <PersistentToast
-            tone="error"
-            message={error}
-            secondaryAction={{ label: t("common.dismiss"), run: onDismissStatus }}
-          />
-        ) : null}
+        {!selectedChannel && failure}
         {hasPendingChannelRestart && !selectedChannel ? (
           <PersistentToast
             statusId="channels-restart-status"
@@ -198,8 +202,8 @@ export function ChannelsSettings({
             {group.channels.map((feature) => (
               <ChannelCatalogRow searchQuery={query} key={feature.name} feature={feature} showBrandLogos={showBrandLogos}
                 actionKey={actionKey} onAction={onAction}
-                installationPending={restartReasons.includes(`feature:${feature.name}`)}
-                channelPending={restartReasons.includes(`channel:${feature.name}`)}
+                installationPending={pendingInstall(feature)}
+                channelPending={pendingRestart(feature)}
                 onRestart={onRestart} isRestarting={isRestarting}
                 onSelect={(trigger, connect = false) => {
                   triggerRef.current = trigger;
@@ -212,57 +216,16 @@ export function ChannelsSettings({
             </SettingsGroup>
           </section>
           ))}
-          {hiddenDisabledMatches > 0 ? (
-            <div className="px-3 pt-1 text-center text-[12px] text-muted-foreground">
-              <p>
-                {t("settings.channels.disabledMatchesHidden", {
-                  count: hiddenDisabledMatches,
-                  defaultValue: "{{count}} disabled matching channels are hidden.",
-                })}
-              </p>
-              <ClearSearch
-                label={t("settings.channels.showAllMatching", {
-                  count: matchingChannels.length,
-                  defaultValue: "Show all matching ({{count}})",
-                })}
-                onClick={() => {
-                  filterInitializedRef.current = true;
-                  setFilter("all");
-                }}
-              />
-            </div>
-          ) : null}
+          {hiddenNotice && <div className="px-3 pt-1 text-center text-[12px] text-muted-foreground">{hiddenNotice}</div>}
           </>
         ) : !error ? (
           <div className="px-3 py-12 text-center text-sm text-muted-foreground">
-            <p>
-              {hiddenDisabledMatches > 0
-                ? t("settings.channels.disabledMatchesHidden", {
-                  count: hiddenDisabledMatches,
-                  defaultValue: "{{count}} disabled matching channels are hidden.",
-                })
-                : t(channels.length ? "settings.channels.noResults" : "settings.channels.empty")}
-            </p>
-            {hiddenDisabledMatches > 0 ? (
-              <ClearSearch
-                label={t("settings.channels.showAllMatching", {
-                  count: matchingChannels.length,
-                  defaultValue: "Show all matching ({{count}})",
-                })}
-                onClick={() => {
-                  filterInitializedRef.current = true;
-                  setFilter("all");
-                }}
-              />
-            ) : !query && filter === "enabled" && channels.length > 0 ? (
-              <ClearSearch
-                label={t("common.clearFilter")}
-                onClick={() => {
-                  filterInitializedRef.current = true;
-                  setFilter("all");
-                }}
-              />
-            ) : null}
+            {hiddenNotice || <>
+              <p>{t(channels.length ? "settings.channels.noResults" : "settings.channels.empty")}</p>
+              {!query && filter === "enabled" && channels.length > 0 && (
+                <ClearSearch label={t("common.clearFilter")} onClick={() => changeFilter(false)} />
+              )}
+            </>}
           </div>
         ) : null}
       </CatalogAnimatedBody>
@@ -284,15 +247,7 @@ export function ChannelsSettings({
                 {selectedChannel ? <ChannelHelpMenu feature={selectedChannel} chatAppsDocsUrl={chatAppsDocsUrl} /> : null}
                 <DialogCloseButton />
               </div>
-              <LocalToastViewport surface="catalog">
-                {error ? (
-                  <PersistentToast
-                    tone="error"
-                    message={error}
-                    secondaryAction={{ label: t("common.dismiss"), run: onDismissStatus }}
-                  />
-                ) : null}
-              </LocalToastViewport>
+              <LocalToastViewport surface="catalog">{failure}</LocalToastViewport>
               {selectedChannel ? <ChannelSetupPanel token={token} feature={selectedChannel} actionKey={actionKey}
                 showBrandLogos={showBrandLogos}
                 onAction={onAction} onFeaturesUpdate={onFeaturesUpdate} connectRequestId={connectRequestId}

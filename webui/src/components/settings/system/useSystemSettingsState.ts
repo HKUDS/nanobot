@@ -1,199 +1,122 @@
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 
-import type { ToolsCatalog } from "@/lib/tools-catalog-cache";
+import { DEFAULT_CUSTOM_MCP_FORM, type CustomMcpForm } from "./AppsSettings";
+import type { AutomationFilter } from "./AutomationsSettings";
+import { actionKeyItemName } from "./systemSettingsHelpers";
 import { settingsRevisits } from "@/lib/settings-revisits";
-
-import type { AutomationFilter } from "@/components/settings/system/AutomationsSettings";
-import {
-  DEFAULT_CUSTOM_MCP_FORM,
-  type CustomMcpForm,
-} from "@/components/settings/system/AppsSettings";
-import {
-  actionKeyItemName,
-} from "@/components/settings/system/systemSettingsHelpers";
+import type { ToolsCatalog } from "@/lib/tools-catalog-cache";
 import type {
-  AutomationsPayload,
-  McpOAuthFlowPayload,
-  NanobotFeatureInfo,
-  NanobotFeaturesPayload,
-  SessionAutomationJob,
+  AutomationsPayload, McpOAuthFlowPayload, NanobotFeatureInfo, NanobotFeaturesPayload, SessionAutomationJob,
 } from "@/lib/types";
 
-type NanobotFeatureInstallRequest = {
-  feature: NanobotFeatureInfo;
-  installOnly: boolean;
-};
+type Preview = { id: string; apply: (job: SessionAutomationJob) => SessionAutomationJob | null };
+interface SystemStatus {
+  nanobotFeatures: NanobotFeaturesPayload | null;
+  nanobotFeaturesLoading: boolean;
+  nanobotFeaturesError: string | null;
+  nanobotFeatureConfirm: { feature: NanobotFeatureInfo; installOnly: boolean } | null;
+  automations: AutomationsPayload | null;
+  automationsLoading: boolean;
+  automationsError: string | null;
+  automationPendingEdit: SessionAutomationJob | null;
+  automationDialogError: string | null;
+  automationAction: string | null;
+  preview: Preview | null;
+}
+
+export const emptyCallback = { mcpOAuthCallbackUrl: "", mcpOAuthCompleting: false, mcpOAuthCallbackError: null };
+interface AppsStatus {
+  cliAppsLoading: boolean;
+  cliMessage: string | null;
+  cliError: string | null;
+  cliFocusName: string | null;
+  mcpPresetsLoading: boolean;
+  mcpMessage: string | null;
+  mcpError: string | null;
+  mcpOAuthFlow: McpOAuthFlowPayload | null;
+  mcpOAuthPopupBlocked: boolean;
+  mcpOAuthCompleting: boolean;
+  mcpOAuthCallbackUrl: string;
+  mcpOAuthCallbackError: string | null;
+}
+
+// Check ownership synchronously, including two actions in the same React batch.
+function useActions(item = actionKeyItemName) {
+  const active = useRef(new Map<string, string>());
+  const [key, publish] = useState<string | null>(null);
+  const sync = () => publish([...active.current.values()].join("\n") || null);
+  return {
+    key,
+    begin(action: string) {
+      if (active.current.has(item(action))) return false;
+      active.current.set(item(action), action);
+      sync();
+      return true;
+    },
+    end(action: string) {
+      if (active.current.get(item(action)) !== action) return;
+      active.current.delete(item(action));
+      sync();
+    },
+  };
+}
+
+interface Visit {
+  mounted: boolean;
+  automationRevision: number;
+  flow: McpOAuthFlowPayload | null;
+  poll?: number;
+  popup?: Window | null;
+  navigatedUrl?: string;
+}
 
 export function useSystemSettingsState(toolsCatalog: ToolsCatalog, client: object) {
-  const { cliApps, mcpPresets, invalidation: toolsCatalogInvalidation } = useSyncExternalStore(toolsCatalog.subscribe, toolsCatalog.getSnapshot);
-  const { setCliApps, setMcpPresets } = toolsCatalog;
-  const [nanobotFeatures, setNanobotFeatures] = useState<NanobotFeaturesPayload | null>(null);
-  const [confirmedAutomations, setAutomations] = useState<AutomationsPayload | null>(() => settingsRevisits(client).automations?.data ?? null);
-  const automationRevision = useRef(0);
-  const [automationPreview, setAutomationPreview] = useState<{ id: string; apply: (job: SessionAutomationJob) => SessionAutomationJob | null } | null>(null);
-  const automations = useMemo(() => !confirmedAutomations || !automationPreview ? confirmedAutomations : {
-    jobs: confirmedAutomations.jobs.flatMap(job => job.id !== automationPreview.id ? job : automationPreview.apply(job) ?? []),
-  }, [confirmedAutomations, automationPreview]);
-  const [cliAppsLoading, setCliAppsLoading] = useState(true);
-  const [nanobotFeaturesLoading, setNanobotFeaturesLoading] = useState(true);
-  const [mcpPresetsLoading, setMcpPresetsLoading] = useState(true);
-  const [automationsLoading, setAutomationsLoading] = useState(!confirmedAutomations);
-  const [cliAppsActions, setCliAppsActions] = useState<string[]>([]);
-  const cliAppsActionsRef = useRef<string[]>([]);
-  const cliAppsAction = cliAppsActions.length ? cliAppsActions.join("\n") : null;
-  const setCliAppsAction = useCallback((value: string | null) => {
-    const next = value ? value.split("\n").filter(Boolean) : [];
-    cliAppsActionsRef.current = next;
-    setCliAppsActions(next);
-  }, []);
-  const addCliAppsAction = useCallback((key: string): boolean => {
-    const item = actionKeyItemName(key);
-    if (cliAppsActionsRef.current.some((entry) => actionKeyItemName(entry) === item)) return false;
-    const next = [...cliAppsActionsRef.current, key];
-    cliAppsActionsRef.current = next;
-    setCliAppsActions(next);
-    return true;
-  }, []);
-  const removeCliAppsAction = useCallback((key: string) => {
-    const next = cliAppsActionsRef.current.filter((entry) => entry !== key);
-    if (next.length === cliAppsActionsRef.current.length) return;
-    cliAppsActionsRef.current = next;
-    setCliAppsActions(next);
-  }, []);
-  const [nanobotFeatureAction, setNanobotFeatureAction] = useState<string | null>(null);
-  const nanobotFeatureActionRef = useRef<string | null>(null);
-  const [nanobotFeatureConfirm, setNanobotFeatureConfirm] =
-    useState<NanobotFeatureInstallRequest | null>(null);
-  const [mcpPresetActions, setMcpPresetActions] = useState<string[]>([]);
-  const mcpPresetActionsRef = useRef<string[]>([]);
-  const mcpPresetAction = mcpPresetActions.length ? mcpPresetActions.join("\n") : null;
-  const setMcpPresetAction = useCallback((value: string | null) => {
-    const next = value ? value.split("\n").filter(Boolean) : [];
-    mcpPresetActionsRef.current = next;
-    setMcpPresetActions(next);
-  }, []);
-  const addMcpPresetAction = useCallback((key: string): boolean => {
-    const item = actionKeyItemName(key);
-    if (mcpPresetActionsRef.current.some((entry) => actionKeyItemName(entry) === item)) return false;
-    const next = [...mcpPresetActionsRef.current, key];
-    mcpPresetActionsRef.current = next;
-    setMcpPresetActions(next);
-    return true;
-  }, []);
-  const removeMcpPresetAction = useCallback((key: string) => {
-    const next = mcpPresetActionsRef.current.filter((entry) => entry !== key);
-    if (next.length === mcpPresetActionsRef.current.length) return;
-    mcpPresetActionsRef.current = next;
-    setMcpPresetActions(next);
-  }, []);
-  const [mcpOAuthFlow, setMcpOAuthFlow] = useState<McpOAuthFlowPayload | null>(null);
-  const mcpOAuthFlowRef = useRef<McpOAuthFlowPayload | null>(null);
-  const mcpOAuthPopupRef = useRef<Window | null>(null);
-  const mcpOAuthNavigatedUrlRef = useRef<string | null>(null);
-  const mcpOAuthAbortRef = useRef<AbortController | null>(null);
-  const mcpOAuthPollTimerRef = useRef<number | null>(null);
-  const mountedRef = useRef(true);
-  const [mcpOAuthPopupBlocked, setMcpOAuthPopupBlocked] = useState(false);
-  const [mcpOAuthCallbackUrl, setMcpOAuthCallbackUrl] = useState("");
-  const [mcpOAuthCompleting, setMcpOAuthCompleting] = useState(false);
-  const [mcpOAuthCallbackError, setMcpOAuthCallbackError] = useState<string | null>(null);
-  const [appsQuery, setAppsQuery] = useState("");
+  const catalog = useSyncExternalStore(toolsCatalog.subscribe, toolsCatalog.getSnapshot);
+  const visit = useRef<Visit>({ mounted: true, automationRevision: 0, flow: null }).current;
+  useEffect(() => {
+    visit.mounted = true;
+    return () => {
+      visit.mounted = false;
+      visit.flow = null;
+      window.clearTimeout(visit.poll);
+    };
+  }, [visit]);
+
+  type Patch = Partial<SystemStatus> | ((s: SystemStatus) => Partial<SystemStatus>);
+  const [status, update] = useReducer((prev: SystemStatus, patch: Patch) => ({
+    ...prev, ...(typeof patch === "function" ? patch(prev) : patch),
+  }), client, (host): SystemStatus => {
+    const automations = settingsRevisits(host).automations?.data ?? null;
+    return {
+      automations, automationsLoading: !automations, automationsError: null,
+      automationPendingEdit: null, automationDialogError: null, automationAction: null, preview: null,
+      nanobotFeatures: null, nanobotFeaturesLoading: true, nanobotFeaturesError: null, nanobotFeatureConfirm: null,
+    };
+  });
+  const { automations, preview } = status;
+  const projected = useMemo(() => !automations || !preview ? automations : {
+    jobs: automations.jobs.flatMap(job => job.id !== preview.id ? job : preview.apply(job) ?? []),
+  }, [automations, preview]);
+  const [apps, updateApps] = useReducer((prev: AppsStatus, patch: Partial<AppsStatus>) => ({ ...prev, ...patch }), {
+    cliAppsLoading: true, cliMessage: null, cliError: null, cliFocusName: null,
+    mcpPresetsLoading: true, mcpMessage: null, mcpError: null,
+    mcpOAuthFlow: null, mcpOAuthPopupBlocked: false, ...emptyCallback,
+  });
   const [automationsFilter, setAutomationsFilter] = useState<AutomationFilter>("all");
-  const [cliAppsMessage, setCliAppsMessage] = useState<string | null>(null);
-  const [cliAppsError, setCliAppsError] = useState<string | null>(null);
-  const [nanobotFeaturesError, setNanobotFeaturesError] = useState<string | null>(null);
-  const [cliAppsFocusName, setCliAppsFocusName] = useState<string | null>(null);
-  const [mcpMessage, setMcpMessage] = useState<string | null>(null);
-  const [mcpError, setMcpError] = useState<string | null>(null);
-  const [automationsError, setAutomationsError] = useState<string | null>(null);
-  const [automationDialogError, setAutomationDialogError] = useState<string | null>(null);
-  const [automationAction, setAutomationAction] = useState<string | null>(null);
-  const [automationPendingEdit, setAutomationPendingEdit] =
-    useState<SessionAutomationJob | null>(null);
+  const [appsQuery, setAppsQuery] = useState("");
   const [mcpFieldValues, setMcpFieldValues] = useState<Record<string, Record<string, string>>>({});
   const [customMcpForm, setCustomMcpForm] = useState<CustomMcpForm>(DEFAULT_CUSTOM_MCP_FORM);
   const [mcpConfigImport, setMcpConfigImport] = useState("");
+  const features = useActions(() => "features");
+  const cli = useActions();
+  const mcp = useActions();
 
   return {
-    toolsCatalog,
-    toolsCatalogInvalidation,
-    appsQuery,
-    automationAction,
-    automationPendingEdit,
-    automations,
-    automationsError,
-    automationsFilter,
-    automationsLoading,
-    cliApps,
-    cliAppsAction,
-    cliAppsError,
-    cliAppsFocusName,
-    cliAppsLoading,
-    cliAppsMessage,
-    customMcpForm,
-    mcpConfigImport,
-    mcpError,
-    mcpFieldValues,
-    mcpMessage,
-    mcpOAuthAbortRef,
-    mcpOAuthCallbackError,
-    mcpOAuthCallbackUrl,
-    mcpOAuthCompleting,
-    mcpOAuthFlow,
-    mcpOAuthFlowRef,
-    mcpOAuthNavigatedUrlRef,
-    mcpOAuthPollTimerRef,
-    mcpOAuthPopupBlocked,
-    mcpOAuthPopupRef,
-    mcpPresetAction,
-    mountedRef,
-    mcpPresets,
-    mcpPresetsLoading,
-    nanobotFeatureAction,
-    nanobotFeatureActionRef,
-    nanobotFeatureConfirm,
-    nanobotFeatures,
-    nanobotFeaturesError,
-    nanobotFeaturesLoading,
-    addCliAppsAction,
-    removeCliAppsAction,
-    addMcpPresetAction,
-    removeMcpPresetAction,
-    setAppsQuery,
-    setAutomationAction,
-    setAutomationPendingEdit,
-    setAutomations,
-    automationRevision,
-    setAutomationPreview,
-    setAutomationsError,
-    automationDialogError,
-    setAutomationDialogError,
-    setAutomationsFilter,
-    setAutomationsLoading,
-    setCliApps,
-    setCliAppsAction,
-    setCliAppsError,
-    setCliAppsFocusName,
-    setCliAppsLoading,
-    setCliAppsMessage,
-    setCustomMcpForm,
-    setMcpConfigImport,
-    setMcpError,
-    setMcpFieldValues,
-    setMcpMessage,
-    setMcpOAuthCallbackError,
-    setMcpOAuthCallbackUrl,
-    setMcpOAuthCompleting,
-    setMcpOAuthFlow,
-    setMcpOAuthPopupBlocked,
-    setMcpPresetAction,
-    setMcpPresets,
-    setMcpPresetsLoading,
-    setNanobotFeatureAction,
-    setNanobotFeatureConfirm,
-    setNanobotFeatures,
-    setNanobotFeaturesError,
-    setNanobotFeaturesLoading,
+    ...status, ...apps, ...catalog, visit, toolsCatalog, update, updateApps,
+    automations: projected, automationsFilter, setAutomationsFilter,
+    features, nanobotFeatureAction: features.key, cli, mcp,
+    appsQuery, setAppsQuery, apps,
+    mcpFieldValues, setMcpFieldValues, customMcpForm, setCustomMcpForm, mcpConfigImport, setMcpConfigImport,
   };
 }
 

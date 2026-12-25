@@ -1,4 +1,4 @@
-import type { AppManifest } from "./apps";
+import type { AppListing, AppInstallResult } from "./apps";
 import type { RestartState } from "./settings";
 
 interface McpPresetField {
@@ -25,43 +25,35 @@ export interface AgentPluginSkillInfo {
 
 export type McpPresetAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "sign_out" | "proxy";
 
-export interface McpPresetInfo {
-  icons?: McpServerIcon[];
-  name: string;
-  display_name: string;
-  category: string;
-  description: string;
-  docs_url: string;
-  transport: "stdio" | "streamableHttp" | "sse" | "oauth" | string;
-  auth?: "oauth" | null;
-  use_proxy?: boolean;
-  proxy_apply_status?: "applying" | "applied" | "failed";
-  requires: string;
-  permissions?: string[];
-  plugin_skills?: AgentPluginSkillInfo[];
-  plugin_servers?: string[];
-  version?: string;
-  note: string;
-  install_supported: boolean;
-  installed: boolean;
-  configured: boolean;
-  enabled?: boolean;
-  available: boolean;
-  status: "not_installed" | "configured" | "missing_credentials" | "missing_dependency" | "coming_soon" | string;
-  runtime_status?: "connecting" | "connected" | "failed" | string;
-  logo_url?: string | null;
-  brand_color?: string | null;
-  required_fields: McpPresetField[];
-  connection_summary: string;
+interface ToolDiscovery {
   tool_count?: number;
   tool_names?: string[];
   tool_descriptions?: Record<string, string>;
   checked_at?: string | null;
   error?: string | null;
+}
+
+export interface McpPresetInfo extends AppListing, ToolDiscovery {
+  icons?: McpServerIcon[];
+  docs_url: string;
+  transport: "stdio" | "streamableHttp" | "sse" | "oauth" | string;
+  auth?: "oauth" | null;
+  use_proxy?: boolean;
+  proxy_apply_status?: "applying" | "applied" | "failed";
+  permissions?: string[];
+  plugin_skills?: AgentPluginSkillInfo[];
+  plugin_servers?: string[];
+  version?: string;
+  note: string;
+  configured: boolean;
+  enabled?: boolean;
+  status: "not_installed" | "configured" | "missing_credentials" | "missing_dependency" | "coming_soon" | string;
+  runtime_status?: "connecting" | "connected" | "failed" | string;
+  required_fields: McpPresetField[];
+  connection_summary: string;
   enabled_tools?: string[];
   source?: "preset" | "custom" | string;
   managed_by_cli?: string | null;
-  manifest?: AppManifest;
 }
 
 type McpOAuthFlowStatus =
@@ -106,18 +98,5 @@ export interface McpPresetsPayload extends Partial<RestartState> {
     tools_removed?: number;
     requires_restart?: boolean;
   };
-  last_action?: {
-    ok: boolean;
-    message: string;
-    installed?: boolean;
-    removed?: boolean;
-    managed_paths_removed?: string[];
-    verification?: string[];
-    verification_failed?: string[];
-    tool_count?: number;
-    tool_names?: string[];
-    tool_descriptions?: Record<string, string>;
-    checked_at?: string | null;
-    error?: string | null;
-  };
+  last_action?: AppInstallResult & ToolDiscovery & { managed_paths_removed?: string[] };
 }

@@ -2,8 +2,9 @@ import type { SettingsPayload } from "@/lib/types";
 import { normalizeUsageModel } from "@/lib/usage-model";
 import { usageSpeed } from "@/lib/usage-number";
 
-type UsagePayload = NonNullable<SettingsPayload["usage"]>;
-type UsageDay = UsagePayload["days"][number];
+export type Usage = NonNullable<SettingsPayload["usage"]>;
+type UsageDay = Usage["days"][number];
+type Counters = Partial<Omit<UsageDay, "date" | "sources">>;
 
 const SOURCE_KEYS = ["user", "api", "cron", "dream", "system"] as const;
 export type KnownSourceKey = (typeof SOURCE_KEYS)[number] | "other";
@@ -31,51 +32,11 @@ export interface DailySlot {
   usage?: UsageDay;
 }
 
-export interface HeatmapCell {
-  date: string;
-  usage?: UsageDay;
+export interface HeatmapCell extends DailySlot {
   tokens: number;
   level: 0 | 1 | 2 | 3 | 4 | 5;
   future: boolean;
   isToday: boolean;
-}
-
-interface HeatmapGrid {
-  weeks: number;
-  columns: HeatmapCell[][];
-  months: Array<{ col: number; date: string }>;
-  windowTotal: number;
-  peakTokens: number;
-}
-
-export interface WeeklyBucket {
-  startDate: string;
-  endDate: string;
-  totalTokens: number;
-  cacheReadTokens: number;
-  cacheObservedInputTokens: number;
-  requests: number;
-  activeDays: number;
-  deltaRatio: number | null;
-}
-
-interface SourceShare {
-  source: KnownSourceKey;
-  tokens: number;
-  share: number;
-}
-
-interface ModelLeaderboardRow {
-  key: string;
-  provider: string;
-  label: string;
-  totalTokens: number;
-  share: number;
-  cacheHitRate: number | null;
-  tokPerSec: number | null;
-  ttftMs: number | null;
-  requests: number;
-  failedRequests: number;
 }
 
 export function todayInTimeZone(timeZone?: string): string {
@@ -105,10 +66,6 @@ function addUtcDays(isoDate: string, delta: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-function isoWeekday(isoDate: string): number {
-  return (new Date(`${isoDate}T00:00:00Z`).getUTCDay() + 6) % 7;
-}
-
 export function tokenSegments(day?: UsageDay): number[] {
   if (!day) return [0, 0, 0, 0, 0, 0];
   const observed = day.cache_read_observed_input_tokens;
@@ -118,43 +75,38 @@ export function tokenSegments(day?: UsageDay): number[] {
   return [...input, day.output_tokens, Math.max(0, day.total_tokens - day.input_tokens - day.output_tokens)];
 }
 
-export function buildDailyWindow(usage: UsagePayload | undefined, today: string, count: number): DailySlot[] {
+export function buildDailyWindow(usage: Usage | undefined, today: string, count: number): DailySlot[] {
   const byDate = new Map(usage?.days.map((day) => [day.date, day]));
   return Array.from({ length: count }, (_, index) => {
-    const key = addUtcDays(today, -(count - 1) + index);
-    return { date: key, usage: byDate.get(key) };
+    const date = addUtcDays(today, index - (count - 1));
+    return { date, usage: byDate.get(date) };
   });
 }
 
-export function summarizeWindowMetrics(usage: UsagePayload | undefined, days: DailySlot[]) {
-  const total30d = days.reduce((sum, day) => sum + (day.usage?.total_tokens ?? 0), 0);
-  const dailyAverage30d = total30d / Math.max(1, days.length);
-  const total365d = usage?.total_tokens_365d ?? usage?.days.reduce((sum, day) => sum + day.total_tokens, 0) ?? 0;
-  const cacheRead30d = usage?.cache_read_tokens_30d
-    ?? days.reduce((sum, day) => sum + (day.usage?.cache_read_tokens ?? 0), 0);
-  const cacheObserved30d = usage?.cache_read_observed_input_tokens_30d
-    ?? days.reduce((sum, day) => sum + (day.usage?.cache_read_observed_input_tokens ?? 0), 0);
-  const cacheHitRate = usage?.cache_read_rate_30d
-    ?? (cacheObserved30d > 0 ? cacheRead30d / cacheObserved30d : null);
-  const requests30d = usage?.requests_30d
-    ?? days.reduce((sum, day) => sum + (day.usage?.requests ?? 0), 0);
-  const failed30d = usage?.failed_requests_30d
-    ?? days.reduce((sum, day) => sum + (day.usage?.failed_requests ?? 0), 0);
-  const successRate = requests30d > 0 ? Math.max(0, (requests30d - failed30d) / requests30d) : null;
-  const peakDay = Math.max(usage?.peak_day_tokens ?? 0, ...days.map((day) => day.usage?.total_tokens ?? 0));
+function sum(rows: (Counters | undefined)[], field: keyof Counters) {
+  return rows.reduce((total, row) => total + (row?.[field] ?? 0), 0);
+}
+
+export function summarizeWindowMetrics(usage: Usage | undefined, days: DailySlot[]) {
+  const rows = days.map((day) => day.usage);
+  const total30d = sum(rows, "total_tokens");
+  const cacheRead30d = usage?.cache_read_tokens_30d ?? sum(rows, "cache_read_tokens");
+  const observed = usage?.cache_read_observed_input_tokens_30d ?? sum(rows, "cache_read_observed_input_tokens");
+  const requests30d = usage?.requests_30d ?? sum(rows, "requests");
+  const failed = usage?.failed_requests_30d ?? sum(rows, "failed_requests");
   return {
     total30d,
-    dailyAverage30d,
-    total365d,
+    dailyAverage30d: total30d / Math.max(1, days.length),
+    total365d: usage?.total_tokens_365d ?? sum(usage?.days ?? [], "total_tokens"),
     cacheRead30d,
-    cacheHitRate,
+    cacheHitRate: usage?.cache_read_rate_30d ?? (observed > 0 ? cacheRead30d / observed : null),
     requests30d,
-    successRate,
-    peakDay,
+    successRate: requests30d > 0 ? Math.max(0, (requests30d - failed) / requests30d) : null,
+    peakDay: Math.max(usage?.peak_day_tokens ?? 0, ...rows.map((row) => row?.total_tokens ?? 0)),
   };
 }
 
-function intensityLevel(tokens: number, scaleMax: number): 0 | 1 | 2 | 3 | 4 | 5 {
+function intensityLevel(tokens: number, scaleMax: number): HeatmapCell["level"] {
   if (tokens <= 0 || scaleMax <= 0) return 0;
   const perceptual = Math.pow(Math.min(1, tokens / scaleMax), 0.56);
   if (perceptual >= 0.88) return 5;
@@ -164,94 +116,63 @@ function intensityLevel(tokens: number, scaleMax: number): 0 | 1 | 2 | 3 | 4 | 5
   return 1;
 }
 
-export function buildHeatmapGrid(usage: UsagePayload | undefined, today: string, weeks: number): HeatmapGrid {
-  const byDate = new Map(usage?.days.map((day) => [day.date, day]));
-  const startMonday = addUtcDays(addUtcDays(today, -isoWeekday(today)), -(weeks - 1) * 7);
+function calendarWeeks(usage: Usage | undefined, today: string, weeks: number) {
+  const weekday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const days = buildDailyWindow(usage, today, weeks * 7 - (6 - weekday));
+  for (let offset = 1; offset <= 6 - weekday; offset++) {
+    days.push({ date: addUtcDays(today, offset) });
+  }
+  return Array.from({ length: weeks }, (_, index) => days.slice(index * 7, (index + 1) * 7));
+}
 
-  let peakTokens = 0;
-  let windowTotal = 0;
-  const activeValues: number[] = [];
-
-  const rawColumns = Array.from({ length: weeks }, (_, col) =>
-    Array.from({ length: 7 }, (_, row) => {
-      const date = addUtcDays(startMonday, col * 7 + row);
-      const future = date > today;
-      const dayUsage = future ? undefined : byDate.get(date);
-      const tokens = dayUsage?.total_tokens ?? 0;
-      if (!future && tokens > 0) {
-        windowTotal += tokens;
-        activeValues.push(tokens);
-        if (tokens > peakTokens) peakTokens = tokens;
-      }
-      return { date, usage: dayUsage, tokens, future };
-    }),
-  );
-
+export function buildHeatmapGrid(usage: Usage | undefined, today: string, weeks: number) {
+  const calendar = calendarWeeks(usage, today, weeks);
+  const active = calendar.flat().map((day) => day.usage?.total_tokens ?? 0).filter((value) => value > 0);
+  const windowTotal = active.reduce((total, value) => total + value, 0);
+  const peakTokens = Math.max(0, ...active);
   let scaleMax = peakTokens;
-  if (activeValues.length >= 12) {
-    activeValues.sort((a, b) => a - b);
-    const p94 = activeValues[Math.min(activeValues.length - 1, Math.floor(activeValues.length * 0.94))] ?? peakTokens;
+  if (active.length >= 12) {
+    active.sort((a, b) => a - b);
+    const p94 = active[Math.floor(active.length * 0.94)];
     scaleMax = Math.max(1, Math.min(peakTokens, p94 * 1.15));
   }
 
-  const columns: HeatmapCell[][] = rawColumns.map((column) =>
-    column.map((item) => ({
-      ...item,
-      level: item.future ? 0 : intensityLevel(item.tokens, scaleMax),
-      isToday: item.date === today,
-    })),
-  );
-
   const months: Array<{ col: number; date: string }> = [];
-  let lastMonth = "";
-  for (let col = 0; col < weeks; col++) {
-    const column = columns[col];
-    const anchor = column.find((cell) => !cell.future && cell.date.endsWith("-01")) ?? (col === 0 ? column[0] : undefined);
-    if (!anchor) continue;
-    const monthKey = anchor.date.slice(0, 7);
-    if (monthKey !== lastMonth) {
-      months.push({ col, date: anchor.date });
-      lastMonth = monthKey;
-    }
-  }
-  if (months.length >= 2 && months[1].col - months[0].col < 3) months.shift();
-
+  const columns = calendar.map((week, col) => {
+    const first = week.find((day) => day.date <= today && day.date.endsWith("-01"));
+    if (first || col === 0) months.push({ col, date: (first ?? week[0]).date });
+    return week.map(({ date, usage }) => {
+      const tokens = usage?.total_tokens ?? 0;
+      return { date, usage, tokens, future: date > today, isToday: date === today, level: intensityLevel(tokens, scaleMax) };
+    });
+  });
+  if (months.length >= 2 && months[1].col < 3) months.shift();
   return { weeks, columns, months, windowTotal, peakTokens };
 }
 
-export function buildWeeklySeries(usage: UsagePayload | undefined, today: string, weeks: number): WeeklyBucket[] {
-  const byDate = new Map(usage?.days.map((day) => [day.date, day]));
-  const startMonday = addUtcDays(addUtcDays(today, -isoWeekday(today)), -(weeks - 1) * 7);
-  const raw = Array.from({ length: weeks }, (_, weekIndex) => {
-    const startDate = addUtcDays(startMonday, weekIndex * 7);
-    const rawEnd = addUtcDays(startDate, 6);
-    const endDate = rawEnd > today ? today : rawEnd;
-    let totalTokens = 0;
-    let cacheReadTokens = 0;
-    let cacheObservedInputTokens = 0;
-    let requests = 0;
-    let activeDays = 0;
-    for (let dayOffset = 0; dayOffset < 7; dayOffset++) {
-      const date = addUtcDays(startDate, dayOffset);
-      if (date > today) break;
-      const entry = byDate.get(date);
-      if (!entry) continue;
-      totalTokens += entry.total_tokens;
-      cacheReadTokens += entry.cache_read_tokens;
-      cacheObservedInputTokens += entry.cache_read_observed_input_tokens;
-      requests += entry.requests;
-      if (entry.total_tokens > 0) activeDays += 1;
-    }
-    return { startDate, endDate, totalTokens, cacheReadTokens, cacheObservedInputTokens, requests, activeDays };
-  });
-
-  return raw.map((bucket, index) => {
-    const prev = index > 0 ? raw[index - 1].totalTokens : 0;
-    return { ...bucket, deltaRatio: prev > 0 ? (bucket.totalTokens - prev) / prev : null };
+export function buildWeeklySeries(usage: Usage | undefined, today: string, weeks: number) {
+  let previous = 0;
+  return calendarWeeks(usage, today, weeks).map((week) => {
+    const rows = week.map((day) => day.usage);
+    const totalTokens = sum(rows, "total_tokens");
+    const deltaRatio = previous > 0 ? (totalTokens - previous) / previous : null;
+    previous = totalTokens;
+    return {
+      startDate: week[0].date,
+      endDate: week[6].date > today ? today : week[6].date,
+      totalTokens,
+      cacheReadTokens: sum(rows, "cache_read_tokens"),
+      cacheObservedInputTokens: sum(rows, "cache_read_observed_input_tokens"),
+      requests: sum(rows, "requests"),
+      activeDays: rows.filter((row) => (row?.total_tokens ?? 0) > 0).length,
+      deltaRatio,
+    };
   });
 }
 
-export function summarizeSources(days: DailySlot[]): SourceShare[] {
+export type WeeklyBucket = ReturnType<typeof buildWeeklySeries>[number];
+
+export function summarizeSources(days: DailySlot[]) {
   const bySource = new Map<KnownSourceKey, number>();
   let total = 0;
   for (const day of days) {
@@ -259,9 +180,7 @@ export function summarizeSources(days: DailySlot[]): SourceShare[] {
     total += dayTotal;
     let classified = 0;
     for (const [source, value] of Object.entries(day.usage?.sources ?? {})) {
-      const key: KnownSourceKey = SOURCE_KEYS.some((known) => known === source)
-        ? (source as KnownSourceKey)
-        : "other";
+      const key = SOURCE_KEYS.find((known) => known === source) ?? "other";
       bySource.set(key, (bySource.get(key) ?? 0) + value.total_tokens);
       classified += value.total_tokens;
     }
@@ -275,86 +194,55 @@ export function summarizeSources(days: DailySlot[]): SourceShare[] {
     .map(([source, tokens]) => ({ source, tokens, share: tokens / total }));
 }
 
-type ModelTelemetryRow = {
-  provider: string;
-  model: string;
-  total_tokens?: number;
-  cache_read_tokens?: number;
-  cache_read_observed_input_tokens?: number;
-  measured_output_tokens?: number;
-  generation_ms?: number;
-  ttft_ms?: number;
-  timed_requests?: number;
-  requests?: number;
-  failed_requests?: number;
-};
+type ModelRecord = Counters & { provider: string; model: string };
 
-export function summarizeModelLeaderboard(
-  models?: UsagePayload["providers_30d"],
-  modelDays?: UsagePayload["model_days_30d"],
-): ModelLeaderboardRow[] {
-  const sourceRows: ModelTelemetryRow[] = models?.length ? models : (modelDays ?? []);
-  const merged = new Map<string, {
-    provider: string;
-    label: string;
-    totalTokens: number;
-    cacheReadTokens: number;
-    cacheObservedInputTokens: number;
-    measuredOutputTokens: number;
-    generationMs: number;
-    ttftMs: number;
-    timedRequests: number;
-    requests: number;
-    failedRequests: number;
-  }>();
-
-  for (const row of sourceRows) {
+function groupModels(rows: ModelRecord[]) {
+  const groups = new Map<string, { provider: string; label: string; rows: ModelRecord[] }>();
+  for (const row of rows) {
     const label = normalizeUsageModel(row.provider, row.model);
     const key = JSON.stringify([row.provider, label]);
-    const entry = merged.get(key) ?? {
-      provider: row.provider,
-      label,
-      totalTokens: 0,
-      cacheReadTokens: 0,
-      cacheObservedInputTokens: 0,
-      measuredOutputTokens: 0,
-      generationMs: 0,
-      ttftMs: 0,
-      timedRequests: 0,
-      requests: 0,
-      failedRequests: 0,
-    };
-    entry.totalTokens += row.total_tokens ?? 0;
-    entry.cacheReadTokens += row.cache_read_tokens ?? 0;
-    entry.cacheObservedInputTokens += row.cache_read_observed_input_tokens ?? 0;
-    entry.measuredOutputTokens += row.measured_output_tokens ?? 0;
-    entry.generationMs += row.generation_ms ?? 0;
-    entry.ttftMs += row.ttft_ms ?? 0;
-    entry.timedRequests += row.timed_requests ?? 0;
-    entry.requests += row.requests ?? 0;
-    entry.failedRequests += row.failed_requests ?? 0;
-    merged.set(key, entry);
+    const group = groups.get(key);
+    if (group) group.rows.push(row);
+    else groups.set(key, { provider: row.provider, label, rows: [row] });
   }
+  return [...groups].map(([key, { provider, label, rows }]) => {
+    const observed = sum(rows, "cache_read_observed_input_tokens");
+    const timed = sum(rows, "timed_requests");
+    return {
+      key, provider, label,
+      totalTokens: sum(rows, "total_tokens"),
+      cacheHitRate: observed > 0 ? sum(rows, "cache_read_tokens") / observed : null,
+      tokPerSec: usageSpeed(sum(rows, "measured_output_tokens"), sum(rows, "generation_ms")),
+      ttftMs: timed > 0 ? sum(rows, "ttft_ms") / timed : null,
+      requests: sum(rows, "requests"),
+      failedRequests: sum(rows, "failed_requests"),
+    };
+  });
+}
 
-  const rows = [...merged.entries()]
-    .filter(([, entry]) => entry.totalTokens > 0 || entry.requests > 0)
-    .sort((a, b) => b[1].totalTokens - a[1].totalTokens);
-  const grandTotal = rows.reduce((sum, [, entry]) => sum + entry.totalTokens, 0);
+export function summarizeModelLeaderboard(models?: Usage["providers_30d"], modelDays?: Usage["model_days_30d"]) {
+  const rows = groupModels(models?.length ? models : modelDays ?? [])
+    .filter((row) => row.totalTokens > 0 || row.requests > 0)
+    .sort((a, b) => b.totalTokens - a.totalTokens);
+  const total = rows.reduce((sum, row) => sum + row.totalTokens, 0);
+  return rows.map((row) => ({ ...row, share: total > 0 ? row.totalTokens / total : 0 }));
+}
 
-  return rows.map(([key, entry]) => ({
-    key,
-    provider: entry.provider,
-    label: entry.label,
-    totalTokens: entry.totalTokens,
-    share: grandTotal > 0 ? entry.totalTokens / grandTotal : 0,
-    cacheHitRate: entry.cacheObservedInputTokens > 0
-      ? entry.cacheReadTokens / entry.cacheObservedInputTokens
-      : null,
-    tokPerSec: usageSpeed(entry.measuredOutputTokens, entry.generationMs),
-    ttftMs: entry.timedRequests > 0 ? entry.ttftMs / entry.timedRequests : null,
-    requests: entry.requests,
-    failedRequests: entry.failedRequests,
-  }));
+export function modelTrend(days: DailySlot[], modelDays: NonNullable<Usage["model_days_30d"]>, models?: Usage["providers_30d"]) {
+  const daily = new Map(days.map(({ date }) => [date, new Array<ModelRecord>()]));
+  const active = modelDays.filter((row) => row.total_tokens > 0 && daily.has(row.date));
+  for (const row of active) daily.get(row.date)?.push(row);
+  const providers = new Map(groupModels(models ?? []).map((row) => [row.key, row.cacheHitRate]));
+  const series = summarizeModelLeaderboard(undefined, active).slice(0, 5);
+  const columns = !series.length ? [] : days.map((day) => {
+    const byModel = new Map(groupModels(daily.get(day.date) ?? []).map((row) => [row.key, row]));
+    const stats = series.map(({ key }) => byModel.get(key));
+    const values = stats.map((row) => row?.totalTokens ?? 0);
+    const total = day.usage?.total_tokens ?? 0;
+    values.push(Math.max(0, total - values.reduce((sum, value) => sum + value, 0)));
+    return { ...day, values, stats };
+  });
+  return { series, columns, providers };
 }
 
 export function formatMonthShort(isoDate: string, locale: string): string {

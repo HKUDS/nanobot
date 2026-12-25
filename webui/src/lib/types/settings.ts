@@ -1,9 +1,10 @@
-import type { CodexFastMode } from "../../../../packages/client-core/sessions";
+import type { SessionModelOptions, WorkspaceScopePayload } from "../../../../packages/client-core/sessions";
 import type {
-  ProviderOAuthAuthorizationRequired, ProviderOAuthPending, ModelAPIConfig,
+  ProviderOAuthAuthorizationRequired, ProviderOAuthPending, ModelAPIConfig, ModelConfigurationCreate,
   ModelOptionsCapability, ProviderModelsPayload, ProviderRequestAPI,
 } from "./models";
-import type { RuntimeSurface, RuntimeCapabilities } from "./bootstrap";
+import type { BootstrapResponse, RuntimeSurface } from "./bootstrap";
+import type { WireFields } from "./messages";
 import type { WebuiDefaultAccessMode } from "./workspaces";
 
 type SettingsApplyStatus =
@@ -62,49 +63,52 @@ interface UsageDetails {
 
 type DailyUsage = UsageCounters & Partial<UsageDetails>;
 
-export interface SettingsPayload extends RestartState {
+type ModelDefaults = Pick<ModelConfigurationCreate, "maxTokens" | "contextWindowTokens" | "temperature" | "reasoningEffort">;
+
+interface ModelSettings extends WireFields<Required<ModelDefaults>>,
+  WireFields<Pick<ModelConfigurationCreate, "model" | "provider" | "supportsImages" | "api">> {
+  resolved_provider?: string | null;
+}
+
+interface ProviderInfo {
+  name: string;
+  label: string;
+  configured: boolean;
+  api_key_hint?: string | null;
+  api_base?: string | null;
+  default_api_base?: string | null;
+}
+
+interface RequestOverrides {
+  extra_headers?: Record<string, string> | null;
+  extra_body?: Record<string, unknown> | null;
+}
+
+interface ModelOverrides extends RequestOverrides {
+  extra_query?: Record<string, string> | null;
+}
+
+export interface SettingsPayload extends RestartState, Pick<BootstrapResponse, "runtime_surface" | "runtime_capabilities"> {
   runtime_config?: Record<string, RuntimeConfigValue>;
   surface?: RuntimeSurface;
-  runtime_surface?: RuntimeSurface;
-  runtime_capabilities?: RuntimeCapabilities;
   apply_state?: {
     status: SettingsApplyStatus;
     sections: string[];
   };
-  agent: {
-    model: string;
-    provider: string;
+  agent: ModelSettings & {
     resolved_provider: string | null;
     has_api_key: boolean;
     model_preset: string | null;
-    max_tokens: number | "auto";
-    context_window_tokens: number;
-    temperature: number;
-    reasoning_effort: string | null;
-    supports_images?: boolean;
-    api?: ModelAPIConfig | null;
     timezone: string;
     tool_hint_max_length: number;
   };
-  model_presets: Array<{
+  model_presets: Array<ModelSettings & ModelOverrides & {
     name: string;
     active: boolean;
     is_default: boolean;
-    model: string;
-    provider: string;
-    resolved_provider?: string | null;
-    max_tokens: number | "auto";
-    context_window_tokens: number;
-    temperature: number;
-    reasoning_effort: string | null;
     reasoning_effort_values?: string[];
-    codex_fast_mode?: CodexFastMode | null;
+    codex_fast_mode?: SessionModelOptions["codex_fast_mode"];
     model_options?: ModelOptionsCapability;
-    supports_images?: boolean;
-    api?: ModelAPIConfig | null;
-    extra_headers?: Record<string, string> | null;
-    extra_query?: Record<string, string> | null;
-    extra_body?: Record<string, unknown> | null;
   }>;
   model_call_order: string[];
   model_call_order_editable: boolean;
@@ -112,11 +116,8 @@ export interface SettingsPayload extends RestartState {
   model_configuration_migratable?: boolean;
   created_model_preset?: string;
   created_provider?: string;
-  providers: Array<{
-    name: string;
-    label: string;
+  providers: Array<ProviderInfo & ModelOverrides & {
     is_custom?: boolean;
-    configured: boolean;
     auth_type?: "api_key" | "oauth";
     is_inference_platform?: boolean;
     endpoint_presets?: {
@@ -133,9 +134,6 @@ export interface SettingsPayload extends RestartState {
     };
     api_key_required?: boolean;
     connection_test_supported?: boolean;
-    api_key_hint?: string | null;
-    api_base?: string | null;
-    default_api_base?: string | null;
     model_selectable?: boolean;
     model_catalog?: ProviderModelsPayload["catalog_kind"];
     request_apis?: ProviderRequestAPI[];
@@ -149,18 +147,7 @@ export interface SettingsPayload extends RestartState {
     oauth_expires_at?: number | null;
     oauth_login_supported?: boolean;
     use_proxy?: boolean;
-    advanced_fields?: Array<
-      | "extra_headers"
-      | "extra_body"
-      | "extra_query"
-      | "use_proxy"
-      | "thinking_style"
-      | "region"
-      | "profile"
-    >;
-    extra_headers?: Record<string, string> | null;
-    extra_body?: Record<string, unknown> | null;
-    extra_query?: Record<string, string> | null;
+    advanced_fields?: Array<keyof ModelOverrides | "use_proxy" | "thinking_style" | "region" | "profile">;
     thinking_style?: string | null;
     region?: string | null;
     profile?: string | null;
@@ -181,10 +168,7 @@ export interface SettingsPayload extends RestartState {
     enable: boolean;
     use_proxy?: boolean;
     user_agent?: string | null;
-    search: {
-      max_results: number;
-      timeout: number;
-    };
+    search: Pick<SettingsPayload["web_search"], "max_results" | "timeout">;
     fetch: {
       use_jina_reader: boolean;
     };
@@ -194,47 +178,21 @@ export interface SettingsPayload extends RestartState {
     configured: boolean;
     base_url: string;
   };
-  image_generation: {
-    enabled: boolean;
-    provider: string;
+  image_generation: WireFields<Omit<ImageGenerationSettingsUpdate, "extraHeaders" | "extraBody">> & RequestOverrides & {
     provider_configured: boolean;
-    model: string;
-    default_aspect_ratio: string;
-    default_image_size: string;
-    max_images_per_turn: number;
     save_dir: string;
     request_overrides_supported?: boolean;
-    extra_headers?: Record<string, string> | null;
-    extra_body?: Record<string, unknown> | null;
-    providers: Array<{
-      name: string;
-      label: string;
-      configured: boolean;
+    providers: Array<ProviderInfo & {
       auth_type?: "api_key" | "oauth";
-      api_key_hint?: string | null;
-      api_base?: string | null;
-      default_api_base?: string | null;
       models?: string[];
       default_model?: string | null;
       uses_images_api?: boolean;
     }>;
   };
-  transcription?: {
-    enabled: boolean;
-    provider: string;
+  transcription?: WireFields<Omit<TranscriptionSettingsUpdate, "language">> & {
     provider_configured: boolean;
-    model: string;
     language: string | null;
-    max_duration_sec: number;
-    max_upload_mb: number;
-    providers: Array<{
-      name: string;
-      label: string;
-      configured: boolean;
-      api_key_hint?: string | null;
-      api_base?: string | null;
-      default_api_base?: string | null;
-    }>;
+    providers: ProviderInfo[];
   };
   runtime: {
     config_path: string;
@@ -267,36 +225,18 @@ export interface SettingsPayload extends RestartState {
     cache_read_tokens_30d?: number;
     cache_read_observed_input_tokens_30d?: number;
     cache_read_rate_30d?: number | null;
-    providers_30d?: Array<UsageCounters & UsageDetails & { provider: string; model: string }>;
-    model_days_30d?: Array<{
-      date: string;
-      provider: string;
-      model: string;
-      total_tokens: number;
-      measured_output_tokens?: number;
-      generation_ms?: number;
-      ttft_ms?: number;
-      timed_requests?: number;
-      cache_read_tokens?: number;
-      cache_read_observed_input_tokens?: number;
-    }>;
+    providers_30d?: Array<ModelIdentity & UsageCounters & UsageDetails>;
+    model_days_30d?: Array<ModelIdentity & { date: string; total_tokens: number } & Partial<Pick<DailyUsage,
+      "measured_output_tokens" | "generation_ms" | "ttft_ms" | "timed_requests"
+      | "cache_read_tokens" | "cache_read_observed_input_tokens"
+    >>>;
     updated_at?: string | null;
   };
-  advanced: {
+  advanced: WireFields<NetworkSafetySettingsUpdate> & {
     restrict_to_workspace: boolean;
-    workspace_sandbox?: {
-      restrict_to_workspace: boolean;
-      workspace_root: string;
-      level: "off" | "application" | "system" | string;
-      enforced: boolean;
-      provider: string;
-      provider_label: string;
-      summary: string;
-    };
+    workspace_sandbox?: WorkspaceScopePayload["sandbox_status"];
     ssrf_whitelist_count: number;
-    webui_allow_local_service_access: boolean;
     allow_local_preview_access?: boolean;
-    webui_default_access_mode: WebuiDefaultAccessMode;
     private_service_protection_enabled: boolean;
     mcp_server_count: number;
     exec_enabled: boolean;
@@ -338,21 +278,17 @@ export interface NetworkSafetySettingsUpdate {
   webuiDefaultAccessMode: WebuiDefaultAccessMode;
 }
 
-export interface ImageGenerationSettingsUpdate {
+type ModelIdentity = Pick<ModelConfigurationCreate, "provider" | "model">;
+
+export interface ImageGenerationSettingsUpdate extends ModelIdentity, Pick<ModelConfigurationCreate, "extraHeaders" | "extraBody"> {
   enabled: boolean;
-  provider: string;
-  model: string;
   defaultAspectRatio: string;
   defaultImageSize: string;
   maxImagesPerTurn: number;
-  extraHeaders?: string;
-  extraBody?: string;
 }
 
-export interface TranscriptionSettingsUpdate {
+export interface TranscriptionSettingsUpdate extends ModelIdentity {
   enabled: boolean;
-  provider: string;
-  model: string;
   language: string;
   maxDurationSec: number;
   maxUploadMb: number;

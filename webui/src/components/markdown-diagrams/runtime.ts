@@ -1,22 +1,13 @@
-import { MAX_DIMENSION, MAX_PIXELS, OUTPUT_LIMIT, SOURCE_LIMIT } from "./types";
+import { MAX_PIXELS, OUTPUT_LIMIT, PALETTE_KEYS, SOURCE_LIMIT, isDiagramFailure, validSize } from "./types";
 import type { DiagramFailure, DiagramInput, DiagramTemplate } from "./types";
 
-interface DiagramImage {
-  url: string;
-  width: number;
-  height: number;
-  label: string;
-}
+type DiagramImage = Pick<DiagramTemplate, "width" | "height" | "label"> & { url: string };
 export type DiagramState = { kind: "waiting" | "rendering" }
   | { kind: "ready"; image: DiagramImage }
   | { kind: "failed"; reason: DiagramFailure };
 export type DiagramPalette = Readonly<Record<string, string>>;
-export interface DiagramRequest {
-  setDemand(demand: "none" | "visible" | "dialog"): void;
-  setPalette(palette: DiagramPalette): void;
-  retry(): void;
-  dispose(): void;
-}
+export type DiagramRequest = Pick<Task, "setDemand" | "setPalette" | "retry" | "dispose">;
+type Demand = "none" | "visible" | "dialog";
 
 const RUNNING_LIMIT = 2;
 const QUEUE_LIMIT = 4;
@@ -58,22 +49,17 @@ function capacityChanged() {
 
 function imageTemplate(value: unknown): value is DiagramTemplate {
   if (!value || typeof value !== "object") return false;
-  const template = value as Partial<DiagramTemplate>;
-  return typeof template.content === "string" && template.content.length <= OUTPUT_LIMIT
-    && typeof template.style === "string" && template.style.length <= 4096
-    && typeof template.label === "string" && template.label.length <= 4096
-    && typeof template.width === "number" && Number.isFinite(template.width)
-    && typeof template.height === "number" && Number.isFinite(template.height)
-    && template.width > 0 && template.width <= MAX_DIMENSION
-    && template.height > 0 && template.height <= MAX_DIMENSION
-    && template.width * template.height <= MAX_PIXELS;
+  const { content, style, label, width, height } = value as Partial<DiagramTemplate>;
+  return typeof content === "string" && content.length <= OUTPUT_LIMIT
+    && typeof style === "string" && style.length <= 4096
+    && typeof label === "string" && label.length <= 4096
+    && validSize(width) && validSize(height) && width * height <= MAX_PIXELS;
 }
-const failures = new Set<DiagramFailure>(["syntax", "unsupported", "policy", "limit", "load", "deadline", "worker", "image", "capability"]);
 const escapeAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
 function paletteStyle(palette: DiagramPalette): string {
   return Object.entries(palette).map(([key, value]) => {
-    if (!/^--pele-(?:bg|fg|muted|line|surface|surface-alt|border|accent|critical|series-[1-8])$/.test(key)
+    if (!PALETTE_KEYS.includes(key)
       || !/^(?:#[\da-f]{3,8}|(?:rgb|hsl)a?\([\d\s%,./+-]+\))$/i.test(value)) {
       throw new Error("Invalid diagram palette");
     }
@@ -81,8 +67,8 @@ function paletteStyle(palette: DiagramPalette): string {
   }).join(";");
 }
 
-class Task implements DiagramRequest {
-  demand: "none" | "visible" | "dialog" = "none";
+class Task {
+  demand: Demand = "none";
   private worker: Worker | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
@@ -90,7 +76,7 @@ class Task implements DiagramRequest {
   private capacityBlocked = false;
   private template: DiagramTemplate | null = null;
   private templateBytes = 0;
-  private asset: { image: DiagramImage; release: () => void } | null = null;
+  private releaseAsset: (() => void) | null = null;
   private decoding: (() => void) | null = null;
   private attempt = 0;
   private palette: DiagramPalette = {};
@@ -105,15 +91,12 @@ class Task implements DiagramRequest {
       && !this.worker && !this.template && !this.decoding;
   }
 
-  setDemand(demand: "none" | "visible" | "dialog") {
+  setDemand(demand: Demand) {
     if (this.disposed || demand === this.demand) return;
     this.demand = demand;
     if (demand === "none") {
       this.capacityBlocked = false;
       this.cancel();
-      this.clearTemplate();
-      this.asset?.release();
-      this.asset = null;
       if (!this.failed) this.publish({ kind: "waiting" });
     }
     pump();
@@ -122,13 +105,12 @@ class Task implements DiagramRequest {
   setPalette(palette: DiagramPalette) {
     if (this.disposed || JSON.stringify(palette) === JSON.stringify(this.palette)) return;
     this.palette = palette;
-    if (this.template && !this.failed) this.decode();
+    if (!this.failed) this.decode();
   }
 
   retry() {
     if (this.disposed || !this.failed) return;
     this.failed = false;
-    this.clearTemplate();
     this.publish({ kind: "waiting" });
     pump();
   }
@@ -152,41 +134,37 @@ class Task implements DiagramRequest {
     this.stopWorker();
     this.decoding?.();
     this.decoding = null;
-  }
-
-  private clearTemplate() {
     if (this.templateBytes) {
       retainedBytes -= this.templateBytes;
       capacityChanged();
     }
     this.templateBytes = 0;
     this.template = null;
+    this.releaseAsset?.();
+    this.releaseAsset = null;
   }
 
   private waitForCapacity() {
     this.capacityBlocked = true;
-    if (!this.asset) this.publish({ kind: "waiting" });
+    if (!this.releaseAsset) this.publish({ kind: "waiting" });
   }
 
   resumeCapacity() {
     if (!this.capacityBlocked || this.disposed) return;
     this.capacityBlocked = false;
-    if (this.template && this.demand !== "none" && !this.failed) this.decode();
+    if (!this.failed) this.decode();
   }
 
   private fail(reason: DiagramFailure) {
     this.cancel();
     this.failed = true;
-    this.clearTemplate();
-    this.asset?.release();
-    this.asset = null;
     this.publish({ kind: "failed", reason });
     queueMicrotask(pump);
   }
 
   run() {
-    if (this.input.source.length > SOURCE_LIMIT) { this.fail("limit"); return; }
-    if (typeof Worker === "undefined") { this.fail("capability"); return; }
+    if (this.input.source.length > SOURCE_LIMIT) return this.fail("limit");
+    if (typeof Worker === "undefined") return this.fail("capability");
     this.publish({ kind: "rendering" });
     try {
       const worker = new Worker(new URL("./pele.worker.ts", import.meta.url), { type: "module" });
@@ -196,22 +174,24 @@ class Task implements DiagramRequest {
       this.timer = setTimeout(() => this.fail("load"), 10_000);
       worker.onmessage = ({ data }: MessageEvent<unknown>) => {
         if (this.disposed || this.worker !== worker || attempt !== this.attempt) return;
-        if (!data || typeof data !== "object" || !("kind" in data)) { this.fail("worker"); return; }
+        if (!data || typeof data !== "object" || !("kind" in data)) return this.fail("worker");
         if (data.kind === "started") {
           clearTimeout(this.timer);
           this.timer = setTimeout(() => this.fail("deadline"), 2000);
         } else if (data.kind === "image" && "template" in data && imageTemplate(data.template)) {
           this.stopWorker();
           const bytes = new Blob([data.template.content, data.template.style]).size;
-          if (bytes > OUTPUT_LIMIT) { this.fail("limit"); return; }
-          if (retainedBytes + bytes > ADMISSION_BYTE_LIMIT) { this.waitForCapacity(); pump(); return; }
-          this.template = data.template;
-          this.templateBytes = bytes;
-          retainedBytes += bytes;
-          this.decode();
+          if (bytes > OUTPUT_LIMIT) return this.fail("limit");
+          if (retainedBytes + bytes > ADMISSION_BYTE_LIMIT) this.waitForCapacity();
+          else {
+            this.template = data.template;
+            this.templateBytes = bytes;
+            retainedBytes += bytes;
+            this.decode();
+          }
           pump();
-        } else if (data.kind === "failed" && "reason" in data && failures.has(data.reason as DiagramFailure)) {
-          this.fail(data.reason as DiagramFailure);
+        } else if (data.kind === "failed" && "reason" in data && isDiagramFailure(data.reason)) {
+          this.fail(data.reason);
         } else this.fail("worker");
       };
       worker.onerror = worker.onmessageerror = () => this.fail("worker");
@@ -229,28 +209,24 @@ class Task implements DiagramRequest {
     try {
       const palette = paletteStyle(this.palette);
       paletteBytes = new Blob([palette]).size;
-      if (paletteBytes > PALETTE_LIMIT) { this.fail("limit"); return; }
+      if (paletteBytes > PALETTE_LIMIT) return this.fail("limit");
       const style = escapeAttribute(`${template.style};${palette};background-color:var(--_bg)`);
       blob = new Blob([`<svg xmlns="http://www.w3.org/2000/svg" width="${template.width}" height="${template.height}" viewBox="0 0 ${template.width} ${template.height}" fill="var(--_fg)" style="${style}">${template.content}</svg>`], { type: "image/svg+xml" });
-    } catch { this.fail("image"); return; }
+    } catch { return this.fail("image"); }
+    if (blob.size > OUTPUT_LIMIT) return this.fail("limit");
     const pixels = template.width * template.height;
     const reservedBytes = Math.min(blob.size - paletteBytes + PALETTE_LIMIT, OUTPUT_LIMIT);
-    const byteLimit = this.asset ? BYTE_LIMIT : ADMISSION_BYTE_LIMIT;
-    const pixelLimit = this.asset ? PIXEL_LIMIT : ADMISSION_PIXEL_LIMIT;
-    if (blob.size > OUTPUT_LIMIT) { this.fail("limit"); return; }
+    const byteLimit = this.releaseAsset ? BYTE_LIMIT : ADMISSION_BYTE_LIMIT;
+    const pixelLimit = this.releaseAsset ? PIXEL_LIMIT : ADMISSION_PIXEL_LIMIT;
     if (retainedBytes + reservedBytes > byteLimit || retainedPixels + pixels > pixelLimit) {
-      this.waitForCapacity(); return;
+      return this.waitForCapacity();
     }
     this.capacityBlocked = false;
-    retainedBytes += reservedBytes;
-    retainedPixels += pixels;
     let url: string;
     try { url = URL.createObjectURL(blob); }
-    catch {
-      retainedBytes -= reservedBytes;
-      retainedPixels -= pixels;
-      this.fail("image"); return;
-    }
+    catch { return this.fail("image"); }
+    retainedBytes += reservedBytes;
+    retainedPixels += pixels;
     let released = false;
     const release = () => {
       if (released) return;
@@ -267,13 +243,14 @@ class Task implements DiagramRequest {
       image.onload = image.onerror = null;
     };
     const finish = () => {
-      if (this.disposed || attempt !== this.attempt || this.demand === "none") { cleanup(); release(); return; }
       cleanup();
+      if (this.disposed || attempt !== this.attempt || this.demand === "none") return release();
       this.decoding = null;
-      const previous = this.asset;
-      this.asset = { image: { url, width: template.width, height: template.height, label: template.label }, release };
-      this.publish({ kind: "ready", image: this.asset.image });
-      previous?.release();
+      const previous = this.releaseAsset;
+      this.releaseAsset = release;
+      const { width, height, label } = template;
+      this.publish({ kind: "ready", image: { url, width, height, label } });
+      previous?.();
     };
     const timer = setTimeout(() => this.fail("image"), 5000);
     this.decoding = () => { cleanup(); image.removeAttribute("src"); release(); };
@@ -293,9 +270,6 @@ class Task implements DiagramRequest {
     this.signal.removeEventListener("abort", this.dispose);
     tasks.delete(this);
     this.cancel();
-    this.asset?.release();
-    this.asset = null;
-    this.clearTemplate();
     pump();
   };
 }

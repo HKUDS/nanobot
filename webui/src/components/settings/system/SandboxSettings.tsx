@@ -32,9 +32,10 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
   const saved = settings.advanced.exec_sandbox_status!;
   const launcherName = sandboxLauncherDisplay(saved.supported_backend)?.name ?? t("settings.sandbox.launcher");
   const tx = (key: string) => t(`settings.sandbox.${key}`, { launcher: launcherName });
-  const [result, setResult] = useState<SandboxCheck | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [checkError, setCheckError] = useState(false);
+  const [probe, setProbe] = useState<{ result?: SandboxCheck; phase?: "checking" | "error" }>();
+  const { result, phase } = probe ?? {};
+  const checking = phase === "checking";
+  const current = result?.revision === saved.revision ? result : saved;
   const [confirmDisable, setConfirmDisable] = useState(false);
   const generation = useRef(0);
   const section = useRef<HTMLElement>(null);
@@ -47,10 +48,7 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
     target?.focus({ preventScroll: true });
   }, [focusTarget]);
   useEffect(() => {
-    generation.current += 1;
-    setResult(null);
-    setChecking(false);
-    setCheckError(false);
+    setProbe(undefined);
     return () => { generation.current += 1; };
   }, [client, saved.revision, saved.state, saved.reason, saved.launcher]);
   const field = (path: string) => RUNTIME_CONFIG_FIELDS.find((item) => item.path === path)!;
@@ -65,36 +63,32 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
   const launcherDirty = state.dirty(launcherField);
   const busy = state.saving !== null || isRestarting || checking;
   const launcherDisabled = !enabled || busy;
-  const status = dirty ? "unchecked" : checking ? "checking" : result?.revision === saved.revision ? result.state : saved.state;
+  const status = dirty ? "unchecked" : checking ? "checking" : current.state;
+  const help = !saved.supported_backend && enabled ? "unsupported" : dirty ? "unsaved" : null;
   const sandboxBackendError = state.invalidField === sandboxField.path ? state.errors.shell : "";
-  const launcherError = state.errors[SANDBOX_LAUNCHER_GROUP] ?? "";
-  const launcherInvalid = Boolean(launcherError);
-  const reason = dirty ? "" : result?.revision === saved.revision ? result.reason : saved.reason;
-  const launcher = result?.revision === saved.revision ? result.launcher : saved.launcher;
+  const launcherError = state.errors[SANDBOX_LAUNCHER_GROUP];
+  const enabledLabel = t("settings.runtimeConfig.fields.tools_exec_enable.label");
   const options = [{ name: "none", label: tx("off") }];
   if (saved.supported_backend) options.unshift({ name: saved.supported_backend, label: saved.supported_backend === "seatbelt" ? "Seatbelt" : "bwrap" });
   if (backend && !options.some((item) => item.name === backend)) options.unshift({ name: backend, label: backend });
 
   const check = async () => {
     const id = ++generation.current;
-    setChecking(true);
-    setCheckError(false);
+    setProbe({ result, phase: "checking" });
+    let next: SandboxCheck | undefined;
     try {
-      const response = await checkSandboxSettings(client);
-      if (id !== generation.current) return;
-      if (response.sandbox.revision !== saved.revision) { setCheckError(true); return; }
-      setResult(response.sandbox);
+      next = (await checkSandboxSettings(client)).sandbox;
     } catch {
-      if (id === generation.current) setCheckError(true);
-    } finally {
-      if (id === generation.current) setChecking(false);
+      // A failed or mismatched probe leaves the last matching result visible.
     }
+    if (id !== generation.current) return;
+    setProbe(next?.revision === saved.revision ? { result: next } : { result, phase: "error" });
   };
   return <section ref={section} tabIndex={-1} className="scroll-mt-6" aria-label={tx("title")}>
     <SettingsSectionTitle>{tx("title")}</SettingsSectionTitle>
     <SettingsGroup>
-      <SettingsRow title={t("settings.runtimeConfig.fields.tools_exec_enable.label")}>
-        <ToggleButton checked={enabled} disabled={busy} label={t("settings.runtimeConfig.fields.tools_exec_enable.label")}
+      <SettingsRow title={enabledLabel}>
+        <ToggleButton checked={enabled} disabled={busy} label={enabledLabel}
           onChange={(value) => state.commit(enabledField, value)} />
       </SettingsRow>
       <SettingsRow title={tx("method")}>
@@ -104,7 +98,7 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
             "aria-label": t("settings.runtimeConfig.fields.tools_exec_sandbox.label"),
             "aria-invalid": Boolean(sandboxBackendError) || undefined,
             "aria-describedby": sandboxBackendError ? "sandbox-settings-error" : undefined,
-            disabled: busy || !enabled,
+            disabled: launcherDisabled,
           }}
           onChange={(value) => {
             if (value === "none" && backend) setConfirmDisable(true);
@@ -120,14 +114,15 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
             {checking ? <LoadingRing className="h-4 w-4" />
               : status === "passed" ? <ShieldCheck className="h-4 w-4" aria-hidden /> : <CircleAlert className="h-4 w-4" aria-hidden />}
           </BlurMorph>
-          <BlurMorph contentKey={`${!saved.supported_backend && enabled ? "unsupported" : dirty ? "unsaved" : `${status}:${reason}`}`} variant="block" className="min-w-0">
-            <p>{!saved.supported_backend && enabled ? tx("help.unsupported") : reason ? t(`settings.sandbox.reasons.${reason}`, { launcher: launcherName, defaultValue: tx("reasons.unknown") }) : tx(`help.${dirty ? "unsaved" : status}`)}</p>
+          <BlurMorph contentKey={help ?? `${status}:${current.reason}`} variant="block" className="min-w-0">
+            <p>{help || !current.reason ? tx(`help.${help ?? status}`)
+              : t(`settings.sandbox.reasons.${current.reason}`, { launcher: launcherName, defaultValue: tx("reasons.unknown") })}</p>
           </BlurMorph>
         </div>
-        {launcher ? <p className="mt-2 break-all font-mono text-caption text-muted-foreground">{launcher}</p> : null}
+        {current.launcher ? <p className="mt-2 break-all font-mono text-caption text-muted-foreground">{current.launcher}</p> : null}
         <p className="mt-2 text-caption leading-5 text-muted-foreground">{tx("scope")}</p>
         {saved.supported_backend && enabled && backend ? <Button variant="outline" size="sm" className="mt-3 rounded-full" disabled={busy || dirty} onClick={() => void check()}>{tx(checking ? "checking" : "check")}</Button> : null}
-        <AnimatedPresencePanel open={checkError}>
+        <AnimatedPresencePanel open={phase === "error"}>
           <p role="alert" className="mt-2 text-caption text-destructive">{tx("checkError")}</p>
         </AnimatedPresencePanel>
         <AnimatedPresencePanel open={Boolean(sandboxBackendError)}>
@@ -149,7 +144,7 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
             <Input ref={launcherInput} id="runtime-tools.exec.sandbox_launcher"
               className="min-w-0 flex-1 basis-56 text-ui aria-[invalid=true]:border-destructive"
               value={String(state.value(launcherField.path))}
-              aria-invalid={launcherInvalid || undefined}
+              aria-invalid={!!launcherError || undefined}
               aria-describedby={launcherError ? "sandbox-launcher-help sandbox-launcher-error" : "sandbox-launcher-help"}
               placeholder={tx("automatic")} disabled={launcherDisabled}
               onChange={(event) => state.change(launcherField, event.target.value)} />

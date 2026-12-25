@@ -46,6 +46,11 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
   const [meterFocus, setMeterFocus] = useState(false);
   const [meterOpen, setMeterOpen] = useState(false);
   const meterButtonRef = useRef<HTMLButtonElement>(null);
+  function resetMeter() {
+    setMeterOpen(false);
+    setMeterHover(false);
+    setMeterFocus(false);
+  }
   const epoch = snapshots[0]?.id;
   useEffect(() => { setReplay(null); }, [epoch]);
   useEffect(() => {
@@ -64,6 +69,8 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
   const tokenNumbers = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 });
   const hasTokenUsage = tokens !== undefined || !!windowTokens;
   const used = tokens !== undefined && windowTokens ? Math.min(100, tokens / windowTokens * 100) : null;
+  const percent = used === null ? undefined : Math.round(used);
+  const panelTitle = t("thread.composer.context.panelTitle");
   const cached = usageSnapshot ? usageSnapshot.usage?.cached_tokens : latestRound?.cachedTokens;
   const input = usageSnapshot ? usageSnapshot.usage?.prompt_tokens : latestRound?.inputTokens;
   const cachedWidth = cached !== undefined && windowTokens ? Math.min(used ?? 0, cached / windowTokens * 100) : 0;
@@ -74,14 +81,18 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
   const openFile = useCallback((path: string) => { setExpanded(false); openFileCallback.current?.(path); }, []);
   const hasBreakdown = hasTokenUsage || cached !== undefined || duration !== undefined || replay !== null;
   const breakdownVisible = hasBreakdown && (meterOpen || meterHover || meterFocus);
+  const metric = (label: string, value: string, nowrap = false) => <>
+    <dt className={nowrap ? "whitespace-nowrap text-muted-foreground" : "text-muted-foreground"}>{label}</dt>
+    <dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{value}</dd>
+  </>;
   const breakdownDl = (
     <dl className="grid grid-cols-[auto_auto] items-baseline gap-x-6 gap-y-1">
-      {hasTokenUsage && <><dt className="whitespace-nowrap text-muted-foreground">{t("thread.composer.context.panelTitle")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{t("thread.composer.context.tokenUsage", {
+      {hasTokenUsage && metric(panelTitle, t("thread.composer.context.tokenUsage", {
         used: tokens === undefined ? "-" : `${estimated ? "≈" : ""}${tokenNumbers.format(tokens / 1000)}k`,
         limit: windowTokens ? `${tokenNumbers.format(windowTokens / 1000)}k` : "-",
-      })}</dd></>}
-      {cached !== undefined && !!input && <><dt className="text-muted-foreground">{t("thread.composer.context.cacheHitRate")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{Math.round(cached / input * 100)}%</dd></>}
-      {duration !== undefined && <><dt className="text-muted-foreground">{t("thread.composer.context.duration")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{formatTurnLatency(duration)}</dd></>}
+      }), true)}
+      {cached !== undefined && !!input && metric(t("thread.composer.context.cacheHitRate"), `${Math.round(cached / input * 100)}%`)}
+      {duration !== undefined && metric(t("thread.composer.context.duration"), formatTurnLatency(duration))}
       {replay && <><dt className="text-muted-foreground">{t("thread.composer.context.history")}</dt>
         <dd className="text-right tabular-nums text-muted-foreground">{replay.index + 1}/{replay.frames.length}</dd></>}
     </dl>
@@ -91,37 +102,24 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
       <ContextGraphScene graph={snapshot?.graph ?? EMPTY_GRAPH} epoch={epoch} onReady={setReadyGraph} expanded={large} sidebar={sidebar && !large} onExpand={expandable ? toggleExpanded : undefined} onClose={large ? undefined : onClose} onOpenFile={onOpenFile ? openFile : undefined} />
     </Suspense>
     <div className="flex shrink-0 items-center gap-3">
-    <Popover open={hasBreakdown && meterOpen} onOpenChange={(next) => {
-      setMeterOpen(next);
-      if (!next) {
-        setMeterHover(false);
-        setMeterFocus(false);
-      }
-    }}>
+    <Popover open={hasBreakdown && meterOpen} onOpenChange={next => next ? setMeterOpen(true) : resetMeter()}>
       <PopoverAnchor asChild>
         <div
           onPointerEnter={(event) => { if (event.pointerType !== "touch") setMeterHover(true); }}
           onPointerLeave={() => setMeterHover(false)}
           className={cn(surface, "relative flex h-14 min-w-0 flex-1 items-center gap-4 px-4")}
         >
-          <button
-            ref={meterButtonRef}
-            type="button"
-            disabled={!hasBreakdown}
-            aria-label={t("thread.composer.context.detailsLabel")}
+          <button ref={meterButtonRef} type="button" disabled={!hasBreakdown} aria-label={t("thread.composer.context.detailsLabel")}
             aria-expanded={hasBreakdown ? breakdownVisible : undefined}
             aria-haspopup={hasBreakdown ? "dialog" : undefined}
             onClick={() => { if (hasBreakdown) setMeterOpen((open) => !open); }}
             onFocus={(event) => { if (!hasTouchFocusIntent(event.currentTarget.ownerDocument)) setMeterFocus(true); }}
             onBlur={() => setMeterFocus(false)}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && breakdownVisible) {
-                event.preventDefault();
-                event.stopPropagation();
-                setMeterOpen(false);
-                setMeterHover(false);
-                setMeterFocus(false);
-              }
+              if (event.key !== "Escape" || !breakdownVisible) return;
+              event.preventDefault();
+              event.stopPropagation();
+              resetMeter();
             }}
             className={cn(
               "absolute inset-0 rounded-[inherit]",
@@ -130,18 +128,14 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
             )}
           />
           <div className="pointer-events-none flex h-11 flex-1 items-center">
-            <div role="progressbar" aria-label={t("thread.composer.context.contextTitle")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used === null ? undefined : Math.round(used)} className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div role="progressbar" aria-label={t("thread.composer.context.contextTitle")} aria-valuemin={0} aria-valuemax={100}
+              aria-valuenow={percent} className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
               <span className="absolute inset-0 origin-left rounded-full bg-muted-foreground/45 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${(used ?? 0) / 100})` }} />
               <span className="absolute inset-0 origin-left rounded-full bg-orange-500 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${cachedWidth / 100})` }} />
             </div>
           </div>
           <span className="pointer-events-none text-sm tabular-nums">
-            {used === null ? "-" : (
-              <RollingNumber
-                value={`${estimated ? "≈" : ""}${Math.round(used)}%`}
-                numericValue={Math.round(used)}
-              />
-            )}
+            {percent === undefined ? "-" : <RollingNumber value={`${estimated ? "≈" : ""}${percent}%`} numericValue={percent} />}
           </span>
           <AnimatePresence>
             {!meterOpen && breakdownVisible ? (
@@ -159,11 +153,7 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
           </AnimatePresence>
         </div>
       </PopoverAnchor>
-      <PopoverContent
-        side="top"
-        align="end"
-        sideOffset={8}
-        aria-label={t("thread.composer.context.panelTitle")}
+      <PopoverContent side="top" align="end" sideOffset={8} aria-label={panelTitle}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
         onInteractOutside={(event) => {
@@ -176,9 +166,7 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
     </Popover>
     <ContextReplayButton disabled={replay !== null || snapshots.length < 2}
       onPlay={() => {
-        setMeterHover(false);
-        setMeterFocus(false);
-        setMeterOpen(false);
+        resetMeter();
         const stepsPerSecond = Math.min(20, Math.max(5, 0.5 * Math.sqrt(snapshots.length)));
         setReplay({ frames: [...snapshots], index: 0, startedAt: performance.now(), interval: 1000 / stepsPerSecond });
       }} />
@@ -188,7 +176,7 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
     {!expanded && content(false)}
     <Dialog open={expanded} onOpenChange={setExpanded}>
       <DialogContent showCloseButton={false} aria-describedby={undefined} overlayClassName="context-expanded-overlay bg-background/30 backdrop-blur-md" className="w-[min(1440px,calc(100vw-2rem))] max-w-none border-0 bg-transparent p-0 shadow-none !animate-none">
-        <DialogTitle className="sr-only">{t("thread.composer.context.panelTitle")}</DialogTitle>
+        <DialogTitle className="sr-only">{panelTitle}</DialogTitle>
         {content(true)}
       </DialogContent>
     </Dialog>

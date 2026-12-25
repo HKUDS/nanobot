@@ -4,7 +4,7 @@ import type {
   ProviderCreationUpdate, ProviderModelsPayload, ProviderOAuthCompletionResult,
   ProviderOAuthLoginResult, ProviderSettingsUpdate, SettingsPayload,
 } from "../types";
-import { request, type WebUIMutationTransport, mutation } from "./transport";
+import { request, type WebUIMutationTransport, mutation, mutationEndpoint, optionalFields, resourceEndpoint } from "./transport";
 
 export async function fetchAutomaticModelAPI(
   token: string,
@@ -25,141 +25,78 @@ export async function fetchAutomaticModelAPI(
   return { provider: result.provider, api };
 }
 
-export async function fetchProviderModels(
-  token: string,
-  provider: string,
-  base: string = "",
-  options?: { refresh?: boolean },
-): Promise<ProviderModelsPayload> {
-  const query = new URLSearchParams();
-  query.set("provider", provider);
+export const fetchProviderModels = /*#__PURE__*/ resourceEndpoint<ProviderModelsPayload, [
+  provider: string, base?: string, options?: { refresh?: boolean },
+]>((provider, base = "", options) => {
+  const query = new URLSearchParams({ provider });
   if (options?.refresh) query.set("refresh", "1");
-  return request(`${base}/api/settings/provider-models?${query}`, token);
-}
+  return `${base}/api/settings/provider-models?${query}`;
+});
 
-function modelGenerationSettingsPayload(configuration: ModelGenerationSettings): Record<string, unknown> {
-  const payload: Record<string, unknown> = {};
-  for (const [key, field] of [
-    ["maxTokens", "max_tokens"], ["contextWindowTokens", "context_window_tokens"],
-    ["temperature", "temperature"], ["supportsImages", "supports_images"], ["api", "api"],
-    ["extraHeaders", "extra_headers"], ["extraQuery", "extra_query"], ["extraBody", "extra_body"],
-  ] as const) {
-    if (configuration[key] !== undefined) payload[field] = configuration[key];
-  }
-  if (configuration.reasoningEffort !== undefined) payload.reasoning_effort = configuration.reasoningEffort ?? "";
-  if (configuration.codexFastMode !== undefined) payload.codex_fast_mode = configuration.codexFastMode ?? "";
+function generationSettings(config: ModelGenerationSettings) {
+  const payload = optionalFields(config, "maxTokens", "contextWindowTokens", "temperature", "supportsImages",
+    "api", "extraHeaders", "extraQuery", "extraBody");
+  if (config.reasoningEffort !== undefined) payload.reasoning_effort = config.reasoningEffort ?? "";
+  if (config.codexFastMode !== undefined) payload.codex_fast_mode = config.codexFastMode ?? "";
   return payload;
 }
 
-export async function createModelConfiguration(
-  transport: WebUIMutationTransport,
-  configuration: ModelConfigurationCreate,
-): Promise<Omit<SettingsPayload, "usage"> & Partial<Pick<SettingsPayload, "usage">>> {
-  return mutation<Omit<SettingsPayload, "usage">>(
-    transport,
-    "settings.model_configuration.create",
-    {
-      name: configuration.name,
-      provider: configuration.provider,
-      model: configuration.model,
-      append_to_order: true,
-      include_usage: false,
-      ...modelGenerationSettingsPayload(configuration),
-    },
-  );
-}
+export const createModelConfiguration = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [configuration: ModelConfigurationCreate]>(
+  "settings.model_configuration.create",
+  config => ({
+    name: config.name,
+    provider: config.provider,
+    model: config.model,
+    append_to_order: true,
+    include_usage: false,
+    ...generationSettings(config),
+  }),
+);
 
-export async function updateModelConfiguration(
-  transport: WebUIMutationTransport,
-  configuration: ModelConfigurationUpdate,
-): Promise<Omit<SettingsPayload, "usage"> & Partial<Pick<SettingsPayload, "usage">>> {
-  return mutation<Omit<SettingsPayload, "usage">>(
-    transport,
-    "settings.model_configuration.update",
-    {
-      name: configuration.name,
-      include_usage: false,
-      ...(configuration.newName !== undefined ? { new_name: configuration.newName } : {}),
-      ...(configuration.provider !== undefined ? { provider: configuration.provider } : {}),
-      ...(configuration.model !== undefined ? { model: configuration.model } : {}),
-      ...modelGenerationSettingsPayload(configuration),
-    },
-  );
-}
+export const updateModelConfiguration = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [configuration: ModelConfigurationUpdate]>(
+  "settings.model_configuration.update",
+  config => ({
+    name: config.name,
+    include_usage: false,
+    ...optionalFields(config, "newName", "provider", "model"),
+    ...generationSettings(config),
+  }),
+);
 
-export async function deleteModelConfiguration(
-  transport: WebUIMutationTransport,
-  name: string,
-): Promise<SettingsPayload> {
-  return mutation<SettingsPayload>(
-    transport,
-    "settings.model_configuration.delete",
-    { name },
-  );
-}
+export const deleteModelConfiguration = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [name: string]>(
+  "settings.model_configuration.delete", name => ({ name }),
+);
 
-export async function migrateModelConfigurations(
-  transport: WebUIMutationTransport,
-): Promise<SettingsPayload> {
-  return mutation<SettingsPayload>(transport, "settings.model_configuration.migrate");
-}
+export const migrateModelConfigurations = /*#__PURE__*/ mutationEndpoint<SettingsPayload>("settings.model_configuration.migrate");
 
-export async function updateModelCallOrder(
-  transport: WebUIMutationTransport,
-  order: string[],
-): Promise<SettingsPayload> {
-  return mutation<SettingsPayload>(transport, "settings.model_call_order.update", { order });
-}
+export const updateModelCallOrder = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [order: string[]]>(
+  "settings.model_call_order.update", order => ({ order }),
+);
 
-export async function updateProviderSettings(
-  transport: WebUIMutationTransport,
-  update: ProviderSettingsUpdate,
-): Promise<SettingsPayload> {
-  return mutation<SettingsPayload>(transport, "settings.provider.update", { ...update });
-}
+export const updateProviderSettings = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [update: ProviderSettingsUpdate]>(
+  "settings.provider.update", update => ({ ...update }),
+);
 
-export async function createProviderSettings(
-  transport: WebUIMutationTransport,
-  update: ProviderCreationUpdate,
-): Promise<SettingsPayload> {
-  return mutation<SettingsPayload>(transport, "settings.provider.create", { ...update });
-}
+export const createProviderSettings = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [update: ProviderCreationUpdate]>(
+  "settings.provider.create", update => ({ ...update }),
+);
 
-export async function testProviderConnection(
-  transport: WebUIMutationTransport,
-  update: ProviderConnectionTestRequest,
-): Promise<ProviderConnectionTestPayload> {
-  return mutation<ProviderConnectionTestPayload>(transport, "settings.provider.test", { ...update });
-}
+export const testProviderConnection = /*#__PURE__*/ mutationEndpoint<ProviderConnectionTestPayload, [update: ProviderConnectionTestRequest]>(
+  "settings.provider.test", update => ({ ...update }),
+);
 
-export async function loginProviderOAuth(
-  transport: WebUIMutationTransport,
-  provider: string,
-  remoteBrowserAccess: boolean = false,
-): Promise<ProviderOAuthLoginResult> {
-  return mutation<ProviderOAuthLoginResult>(
-    transport,
-    "settings.provider.oauth_login",
-    { provider, ...(remoteBrowserAccess ? { remote_browser: true } : {}) },
-  );
-}
+export const loginProviderOAuth = /*#__PURE__*/ mutationEndpoint<ProviderOAuthLoginResult, [provider: string, remoteBrowserAccess?: boolean]>(
+  "settings.provider.oauth_login",
+  (provider, remoteBrowserAccess) => ({ provider, ...(remoteBrowserAccess ? { remote_browser: true } : {}) }),
+);
 
-export async function completeProviderOAuth(
-  transport: WebUIMutationTransport,
-  provider: string,
-  flowId: string,
-  authorizationResponse?: string,
-): Promise<ProviderOAuthCompletionResult> {
-  return mutation<ProviderOAuthCompletionResult>(
-    transport,
-    "settings.provider.oauth_complete",
-    {
-      provider,
-      flow_id: flowId,
-      ...(authorizationResponse ? { authorization_response: authorizationResponse } : {}),
-    },
-  );
-}
+export const completeProviderOAuth = /*#__PURE__*/ mutationEndpoint<ProviderOAuthCompletionResult, [
+  provider: string, flowId: string, authorizationResponse?: string,
+]>("settings.provider.oauth_complete", (provider, flowId, response) => ({
+  provider,
+  flow_id: flowId,
+  ...(response ? { authorization_response: response } : {}),
+}));
 
 export async function cancelProviderOAuth(
   transport: WebUIMutationTransport,
@@ -171,9 +108,6 @@ export async function cancelProviderOAuth(
   });
 }
 
-export async function logoutProviderOAuth(
-  transport: WebUIMutationTransport,
-  provider: string,
-): Promise<SettingsPayload> {
-  return mutation<SettingsPayload>(transport, "settings.provider.oauth_logout", { provider });
-}
+export const logoutProviderOAuth = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [provider: string]>(
+  "settings.provider.oauth_logout", provider => ({ provider }),
+);

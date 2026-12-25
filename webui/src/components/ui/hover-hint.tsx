@@ -1,343 +1,203 @@
 import * as React from "react";
 
-import { HoverHintProvider, Tooltip, TooltipContent, TooltipTrigger, useTooltipGroup } from "@/components/ui/tooltip-primitives";
 import { hasTouchFocusIntent } from "@/lib/focus-modality";
 import { cn } from "@/lib/utils";
+import { useComposedRef } from "./dom-effects";
+import { HoverHintProvider, Tooltip, TooltipContent, TooltipTrigger, useTooltipGroup } from "./tooltip-primitives";
 
-type Point = { x: number; y: number };
-type HoverHintProps = {
+type HoverHintProps = Pick<React.ComponentPropsWithoutRef<typeof TooltipContent>, "side" | "align" | "sideOffset"> & {
   triggerRef?: React.Ref<HTMLButtonElement>;
   content: React.ReactNode;
   children: React.ReactElement;
   enabled?: boolean;
   shouldOpen?: () => boolean;
   showOnFocus?: boolean;
-  side?: React.ComponentPropsWithoutRef<typeof TooltipContent>["side"];
-  align?: React.ComponentPropsWithoutRef<typeof TooltipContent>["align"];
-  sideOffset?: number;
   contentClassName?: string;
 };
 
-function getExitSide(point: Point, rect: DOMRect): "top" | "bottom" | "left" | "right" {
-  const top = Math.abs(rect.top - point.y);
-  const bottom = Math.abs(rect.bottom - point.y);
-  const right = Math.abs(rect.right - point.x);
-  const left = Math.abs(rect.left - point.x);
-  const min = Math.min(top, bottom, right, left);
-  if (min === left) return "left";
-  if (min === right) return "right";
-  if (min === top) return "top";
-  return "bottom";
-}
+type Point = { x: number; y: number };
 
-function getPaddedExitPoints(point: Point, side: "top" | "bottom" | "left" | "right", padding = 5): Point[] {
-  if (side === "top") return [{ x: point.x - padding, y: point.y + padding }, { x: point.x + padding, y: point.y + padding }];
-  if (side === "bottom") return [{ x: point.x - padding, y: point.y - padding }, { x: point.x + padding, y: point.y - padding }];
-  if (side === "left") return [{ x: point.x + padding, y: point.y - padding }, { x: point.x + padding, y: point.y + padding }];
-  return [{ x: point.x - padding, y: point.y - padding }, { x: point.x - padding, y: point.y + padding }];
-}
-
-function convexHull(points: Point[]): Point[] {
-  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+// Hull of a 10px exit strip just inside the source edge and the destination rect.
+function graceArea({ clientX: x, clientY: y }: React.PointerEvent, source: HTMLElement, target: HTMLElement) {
+  const rect = source.getBoundingClientRect();
+  const sides = [Math.abs(rect.left - x), Math.abs(rect.right - x), Math.abs(rect.top - y), Math.abs(rect.bottom - y)];
+  const side = sides.indexOf(Math.min(...sides));
+  const inset = side % 2 ? -5 : 5;
+  const { top, right, bottom, left } = target.getBoundingClientRect();
+  const points = [
+    ...[-5, 5].map(delta => side < 2 ? { x: x + inset, y: y + delta } : { x: x + delta, y: y + inset }),
+    { x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom },
+  ].sort((a, b) => a.x - b.x || a.y - b.y);
   const cross = (o: Point, a: Point, b: Point) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const lower: Point[] = [];
-  for (const point of sorted) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) lower.pop();
-    lower.push(point);
+  function halfHull() {
+    const hull: Point[] = [];
+    for (const point of points) {
+      while (hull.length >= 2 && cross(hull[hull.length - 2], hull[hull.length - 1], point) <= 0) hull.pop();
+      hull.push(point);
+    }
+    hull.pop();
+    return hull;
   }
-  const upper: Point[] = [];
-  for (let i = sorted.length - 1; i >= 0; i--) {
-    const point = sorted[i];
-    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) upper.pop();
-    upper.push(point);
-  }
-  lower.pop();
-  upper.pop();
-  return [...lower, ...upper];
+  const lower = halfHull();
+  points.reverse();
+  return lower.concat(halfHull());
 }
 
-function isPointInPolygon(point: Point, polygon: Point[]): boolean {
+function withinGrace({ clientX: x, clientY: y }: PointerEvent, polygon: Point[]) {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const { x: xi, y: yi } = polygon[i];
-    const { x: xj, y: yj } = polygon[j];
-    if ((yi > point.y) !== (yj > point.y) && point.x < ((xj - xi) * (point.y - yi)) / (yj - yi) + xi) {
-      inside = !inside;
-    }
+    const a = polygon[i], b = polygon[j];
+    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
   }
   return inside;
 }
 
-function createGraceArea(exitPoint: Point, source: HTMLElement, target: HTMLElement): Point[] {
-  const exitSide = getExitSide(exitPoint, source.getBoundingClientRect());
-  const { top, right, bottom, left } = target.getBoundingClientRect();
-  return convexHull([
-    ...getPaddedExitPoints(exitPoint, exitSide),
-    { x: left, y: top },
-    { x: right, y: top },
-    { x: right, y: bottom },
-    { x: left, y: bottom },
-  ]);
-}
-
-function isOtherHintTrigger(target: EventTarget | null, ownTrigger: HTMLElement | null): boolean {
-  if (!(target instanceof Element)) return false;
-  const trigger = target.closest("[data-hover-hint-trigger]");
-  return Boolean(trigger && trigger !== ownTrigger);
-}
-
 function HoverHintInner({ content, children, enabled = true, shouldOpen, showOnFocus, side = "top", align = "center", sideOffset, contentClassName, triggerRef }: HoverHintProps) {
   const { hints, delayDuration, disableHoverableContent } = useTooltipGroup()!;
-  const idRef = React.useRef<symbol | null>(null);
-  if (!idRef.current) idRef.current = Symbol("hover-hint");
-  const id = idRef.current;
-
-  const childProps = children.props as { disabled?: boolean; className?: string } | null;
-  const isDisabledChild = Boolean(childProps?.disabled);
-  const childClassName = typeof childProps?.className === "string" ? childProps.className : "";
-  const hasDisabledProp = Boolean(childProps && Object.prototype.hasOwnProperty.call(childProps, "disabled"));
-  const wrapDisabledHost = hasDisabledProp && !shouldOpen && !/\babsolute\b/.test(childClassName);
-  const allowTouchToggle = isDisabledChild;
-
+  const child = children.props;
+  const disabled = Boolean(child?.disabled);
+  const classes = typeof child?.className === "string" ? child.className : "";
+  // Use the same host while disabled changes so we don't replace a focused control.
+  const wrap = !!child && Object.hasOwn(child, "disabled") && !shouldOpen && !/\babsolute\b/.test(classes);
   const [state, setState] = React.useState<"instant-open" | "delayed-open" | null>(null);
-  const openRef = React.useRef(false);
-  const eligibleRef = React.useRef<boolean | null>(null);
-  const triggerElRef = React.useRef<HTMLElement | null>(null);
-  const contentElRef = React.useRef<HTMLDivElement | null>(null);
-  const dismissedRef = React.useRef(false);
-  const graceCleanupRef = React.useRef<(() => void) | null>(null);
-  const lastPointerTypeRef = React.useRef<string>("");
-  const wasOpenOnTouchDownRef = React.useRef(false);
-  const hoverable = !disableHoverableContent;
+  const dataState = enabled && state ? state : "closed";
+  const visible = dataState !== "closed";
+  const trigger = React.useRef<HTMLElement | null>(null);
+  const bubble = React.useRef<HTMLDivElement>(null);
+  const setTrigger = useComposedRef<HTMLElement>(trigger, triggerRef);
+  const [id] = React.useState(() => Symbol("hover-hint"));
+  const tracking = React.useRef({
+    open: false, dismissed: false, touch: false, wasOpen: false,
+    eligible: null as boolean | null, grace: undefined as AbortController | undefined,
+  }).current;
 
-  const syncTriggerAttr = React.useCallback((eligible: boolean) => {
-    if (!shouldOpen) return;
-    triggerElRef.current?.toggleAttribute("data-hover-hint-trigger", eligible || openRef.current);
-  }, [shouldOpen]);
-
-  const clearGrace = React.useCallback(() => {
-    graceCleanupRef.current?.();
-    graceCleanupRef.current = null;
-  }, []);
-
-  const closeNow = React.useCallback((quickSwitch = false) => {
+  const close = React.useCallback((quickSwitch = false) => {
     hints.release(id, quickSwitch);
-    eligibleRef.current = null;
-    clearGrace();
-    if (openRef.current) {
-      openRef.current = false;
-      setState(null);
-    }
-    syncTriggerAttr(false);
-  }, [clearGrace, hints, id, syncTriggerAttr]);
-
-  const startGrace = React.useCallback((event: React.PointerEvent<HTMLElement>, source: HTMLElement, target: HTMLElement) => {
-    clearGrace();
-    const polygon = createGraceArea({ x: event.clientX, y: event.clientY }, source, target);
-    const onPointerMove = (moveEvent: PointerEvent) => {
-      const moveTarget = moveEvent.target as Node | null;
-      if (triggerElRef.current?.contains(moveTarget) || contentElRef.current?.contains(moveTarget)) {
-        clearGrace();
-        return;
-      }
-      if (isOtherHintTrigger(moveTarget, triggerElRef.current) || !isPointInPolygon({ x: moveEvent.clientX, y: moveEvent.clientY }, polygon)) {
-        closeNow(true);
-      }
-    };
-    const onExitWindow = () => closeNow();
-    document.addEventListener("pointermove", onPointerMove);
-    document.documentElement.addEventListener("pointerleave", onExitWindow);
-    window.addEventListener("blur", onExitWindow);
-    graceCleanupRef.current = () => {
-      document.removeEventListener("pointermove", onPointerMove);
-      document.documentElement.removeEventListener("pointerleave", onExitWindow);
-      window.removeEventListener("blur", onExitWindow);
-    };
-  }, [clearGrace, closeNow]);
+    tracking.grace?.abort();
+    tracking.eligible = null;
+    if (tracking.open) setState(null);
+    tracking.open = false;
+    if (shouldOpen) trigger.current?.removeAttribute("data-hover-hint-trigger");
+  }, [hints, id, shouldOpen, tracking]);
 
   React.useLayoutEffect(() => {
-    if (!enabled) closeNow();
-  }, [enabled, closeNow]);
-
+    if (!enabled) close();
+  }, [enabled, close]);
   React.useLayoutEffect(() => () => {
-    clearGrace();
+    tracking.grace?.abort();
     hints.release(id);
-  }, [clearGrace, hints, id]);
+  }, [hints, id, tracking]);
 
-  const checkCanOpen = React.useCallback((refresh = false) => {
-    if (!enabled) {
-      syncTriggerAttr(false);
-      return false;
-    }
-    if (!shouldOpen) return true;
-    if (refresh || eligibleRef.current === null) {
-      eligibleRef.current = shouldOpen();
-    }
-    syncTriggerAttr(eligibleRef.current);
-    return eligibleRef.current;
-  }, [enabled, shouldOpen, syncTriggerAttr]);
-
-  const requestOpen = React.useCallback((delay = 0) => {
-    hints.request({ id, close: closeNow }, delay, (instant) => {
-      if (!checkCanOpen(true)) return closeNow();
-      openRef.current = true;
+  function eligible(refresh = false) {
+    if (!shouldOpen) return enabled;
+    if (enabled && (refresh || tracking.eligible === null)) tracking.eligible = shouldOpen();
+    const allow = enabled && !!tracking.eligible;
+    trigger.current?.toggleAttribute("data-hover-hint-trigger", allow || tracking.open);
+    return allow;
+  }
+  function request(delay = 0) {
+    hints.request({ id, close }, delay, instant => {
+      if (!eligible(true)) return close();
+      tracking.open = true;
       setState(instant ? "instant-open" : "delayed-open");
     });
-  }, [hints, id, closeNow, checkCanOpen]);
-
-  function handleOpenChange(next: boolean) {
-    if (next) requestOpen();
-    else closeNow();
+  }
+  function contains(target: EventTarget | null) {
+    return target instanceof Node && (trigger.current?.contains(target) || bubble.current?.contains(target));
+  }
+  function otherHint(target: EventTarget | null) {
+    const hint = target instanceof Element && target.closest("[data-hover-hint-trigger]");
+    return !!hint && hint !== trigger.current;
   }
 
-  const handleTriggerPointerEnter = React.useCallback((event: React.PointerEvent<HTMLElement>) => {
-    if (event.pointerType === "touch") return;
-    dismissedRef.current = false;
-    checkCanOpen(true);
-  }, [checkCanOpen]);
-
-  const handleTriggerPointerMove = React.useCallback((event: React.PointerEvent<HTMLElement>) => {
-    // Only the group can cancel a pending hover when navigation keeps the trigger mounted.
-    event.preventDefault();
-    if (event.pointerType === "touch" || event.buttons || dismissedRef.current) return;
-    if (openRef.current) clearGrace();
-    else if (checkCanOpen()) requestOpen(delayDuration);
-  }, [checkCanOpen, clearGrace, delayDuration, requestOpen]);
-
-  const handleTriggerPointerLeave = React.useCallback((event: React.PointerEvent<HTMLElement>) => {
-    if (event.pointerType === "touch") return;
-    const triggerEl = triggerElRef.current;
-    const contentEl = contentElRef.current;
-    if (!hoverable || !triggerEl || !contentEl || isOtherHintTrigger(event.relatedTarget, triggerEl)) {
-      closeNow(true);
-      return;
-    }
-    event.preventDefault();
-    startGrace(event, triggerEl, contentEl);
-  }, [hoverable, closeNow, startGrace]);
-
-  const handleContentPointerLeave = React.useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (!openRef.current || event.pointerType === "touch") return;
-    if (isOtherHintTrigger(event.relatedTarget, triggerElRef.current)) {
-      closeNow(true);
-      return;
-    }
-    const triggerEl = triggerElRef.current;
-    const contentEl = contentElRef.current;
-    if (!hoverable || !triggerEl || !contentEl) {
-      closeNow();
-      return;
-    }
-    if (event.relatedTarget instanceof Node && triggerEl.contains(event.relatedTarget)) {
-      clearGrace();
-      return;
-    }
-    startGrace(event, contentEl, triggerEl);
-  }, [hoverable, clearGrace, closeNow, startGrace]);
-
-  const setTriggerNode = React.useCallback((node: HTMLElement | null) => {
-    triggerElRef.current = node;
-    if (typeof triggerRef === "function") {
-      triggerRef(node as HTMLButtonElement | null);
-    } else if (triggerRef && "current" in triggerRef) {
-      (triggerRef as React.MutableRefObject<HTMLButtonElement | null>).current = node as HTMLButtonElement | null;
-    }
-  }, [triggerRef]);
-
-  const visible = enabled && state !== null;
-  const stateOverride = visible ? { "data-state": state } : null;
+  // Radix's own grace area blocks adjacent triggers. Watch only while between the two endpoints.
+  function leave(event: React.PointerEvent<HTMLElement>, fromTrigger: boolean) {
+    if (event.pointerType === "touch" || (!fromTrigger && !tracking.open)) return;
+    const button = trigger.current, content = bubble.current;
+    if (otherHint(event.relatedTarget)) return close(true);
+    if (disableHoverableContent || !button || !content) return close(fromTrigger);
+    tracking.grace?.abort();
+    if (fromTrigger) event.preventDefault();
+    else if (event.relatedTarget instanceof Node && button.contains(event.relatedTarget)) return;
+    const polygon = graceArea(event, fromTrigger ? button : content, fromTrigger ? content : button);
+    const grace = new AbortController();
+    tracking.grace = grace;
+    const options = { signal: grace.signal };
+    const exit = () => close();
+    document.addEventListener("pointermove", move => {
+      if (contains(move.target)) grace.abort();
+      else if (otherHint(move.target) || !withinGrace(move, polygon)) close(true);
+    }, options);
+    document.documentElement.addEventListener("pointerleave", exit, options);
+    window.addEventListener("blur", exit, options);
+  }
 
   React.useLayoutEffect(() => {
-    if (!wrapDisabledHost) return;
-    const wrapper = triggerElRef.current;
-    const child = wrapper?.firstElementChild;
-    if (!wrapper || !child || child.hasAttribute("aria-haspopup") || child.hasAttribute("aria-expanded")) return;
-    const syncState = () => {
-      const state = wrapper.getAttribute("data-state");
-      if (state === null) child.removeAttribute("data-state");
-      else if (child.getAttribute("data-state") !== state) child.setAttribute("data-state", state);
-    };
-    syncState();
-    const observer = new MutationObserver(syncState);
-    observer.observe(wrapper, { attributeFilter: ["data-state"] });
-    return () => observer.disconnect();
-  }, [wrapDisabledHost, state, isDisabledChild]);
+    if (!wrap) return;
+    const control = trigger.current?.firstElementChild;
+    if (!control || control.hasAttribute("aria-haspopup") || control.hasAttribute("aria-expanded")) return;
+    if (control.getAttribute("data-state") !== dataState) control.setAttribute("data-state", dataState);
+  }, [wrap, dataState, disabled]);
 
   React.useEffect(() => {
-    if (!visible || !allowTouchToggle) return;
-    const onDocumentPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (triggerElRef.current?.contains(target) || contentElRef.current?.contains(target)) return;
-      closeNow();
-    };
-    document.addEventListener("pointerdown", onDocumentPointerDown);
-    return () => {
-      document.removeEventListener("pointerdown", onDocumentPointerDown);
-    };
-  }, [visible, allowTouchToggle, closeNow]);
+    if (!visible || !disabled) return;
+    const outside = (event: PointerEvent) => { if (!contains(event.target)) close(); };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [visible, disabled, close]);
 
-  const handleTriggerPointerDown = React.useCallback((event: React.PointerEvent<HTMLElement>) => {
-    lastPointerTypeRef.current = event.pointerType;
-    if (allowTouchToggle && event.pointerType === "touch") {
-      wasOpenOnTouchDownRef.current = openRef.current;
-    }
-  }, [allowTouchToggle]);
-
-  const handleTriggerClick = React.useCallback((event: React.MouseEvent<HTMLElement>) => {
-    if (!allowTouchToggle || lastPointerTypeRef.current !== "touch") return;
-    event.preventDefault();
-    if (wasOpenOnTouchDownRef.current) {
-      wasOpenOnTouchDownRef.current = false;
-      closeNow();
-      return;
-    }
-    requestOpen();
-  }, [allowTouchToggle, closeNow, requestOpen]);
-
-  const triggerChild = wrapDisabledHost ? (
-    <span
-      tabIndex={enabled && isDisabledChild ? 0 : undefined}
-      className={cn(
-        "inline-flex max-w-full shrink-0 items-center rounded-control outline-none [&>:disabled]:pointer-events-none",
-        enabled && isDisabledChild && "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-        /\bpointer-events-auto\b/.test(childClassName) && "pointer-events-auto",
-      )}
-    >
-      {children}
-    </span>
-  ) : children;
-
-  // Radix's pointer grace area can block adjacent triggers while the pointer crosses between hints.
   return (
-    <Tooltip open={visible} onOpenChange={handleOpenChange} disableHoverableContent>
-      <TooltipTrigger asChild ref={setTriggerNode}
+    <Tooltip open={visible} onOpenChange={open => open ? request() : close()} disableHoverableContent>
+      <TooltipTrigger asChild ref={setTrigger} data-state={dataState}
         data-hover-hint-trigger={enabled && (!shouldOpen || visible) ? "" : undefined}
-        {...stateOverride}
-        onFocus={(event) => {
-          const doc = event.currentTarget.ownerDocument;
-          if (hasTouchFocusIntent(doc) || (!showOnFocus && !hints.isNavigating()) || !checkCanOpen(true)) event.preventDefault();
+        onFocus={event => {
+          if (hasTouchFocusIntent(event.currentTarget.ownerDocument) || (!showOnFocus && !hints.isNavigating()) || !eligible(true)) event.preventDefault();
         }}
-        onBlur={() => closeNow()}
-        onPointerDown={handleTriggerPointerDown}
-        onClick={handleTriggerClick}
-        onPointerEnter={handleTriggerPointerEnter}
-        onPointerMove={handleTriggerPointerMove}
-        onPointerLeave={handleTriggerPointerLeave}>{triggerChild}</TooltipTrigger>
-      {visible ? <TooltipContent ref={contentElRef} side={side} align={align} sideOffset={sideOffset}
-        {...stateOverride}
-        onEscapeKeyDown={() => { dismissedRef.current = true; }}
-        onPointerLeave={handleContentPointerLeave}
-        className={cn("max-w-[min(28rem,calc(100vw-2rem))] whitespace-pre-wrap break-words", contentClassName)}>
-        {content}
-      </TooltipContent> : null}
+        onBlur={() => close()}
+        onPointerDown={event => {
+          tracking.touch = event.pointerType === "touch";
+          if (disabled && tracking.touch) tracking.wasOpen = tracking.open;
+        }}
+        onClick={event => {
+          if (!disabled || !tracking.touch) return;
+          event.preventDefault();
+          if (tracking.wasOpen) close();
+          else request();
+          tracking.wasOpen = false;
+        }}
+        onPointerEnter={event => {
+          if (event.pointerType === "touch") return;
+          tracking.dismissed = false;
+          eligible(true);
+        }}
+        onPointerMove={event => {
+          // Only the group can cancel pending hover when navigation keeps the trigger mounted.
+          event.preventDefault();
+          if (event.pointerType === "touch" || event.buttons || tracking.dismissed) return;
+          if (tracking.open) tracking.grace?.abort();
+          else if (eligible()) request(delayDuration);
+        }}
+        onPointerLeave={event => leave(event, true)}>
+        {wrap ? (
+          <span tabIndex={enabled && disabled ? 0 : undefined} className={cn(
+            "inline-flex max-w-full shrink-0 items-center rounded-control outline-none [&>:disabled]:pointer-events-none",
+            enabled && disabled && "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+            /\bpointer-events-auto\b/.test(classes) && "pointer-events-auto",
+          )}>{children}</span>
+        ) : children}
+      </TooltipTrigger>
+      {visible && (
+        <TooltipContent ref={bubble} side={side} align={align} sideOffset={sideOffset} data-state={dataState}
+          onEscapeKeyDown={() => { tracking.dismissed = true; }}
+          onPointerLeave={event => leave(event, false)}
+          className={cn("max-w-[min(28rem,calc(100vw-2rem))] whitespace-pre-wrap break-words", contentClassName)}>
+          {content}
+        </TooltipContent>
+      )}
     </Tooltip>
   );
 }
 
 export function HoverHint(props: HoverHintProps) {
-  return (
-    <HoverHintProvider>
-      <HoverHintInner {...props} />
-    </HoverHintProvider>
-  );
+  return <HoverHintProvider><HoverHintInner {...props} /></HoverHintProvider>;
 }

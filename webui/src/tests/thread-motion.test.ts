@@ -3,7 +3,7 @@ import { type ThreadCameraFollowResult, ThreadCameraController, type ThreadCamer
 import { ThreadMotionCoordinator, type ThreadMotionGeometry, type ThreadMotionScheduler } from "@/components/thread/thread-motion";
 import { finishSessionTransition, transitionSession } from "@/components/thread/session-transition";
 import { fitGraphLabel } from "@/components/thread/graph-canvas";
-import { EMPTY_WORKBENCH_STATE, MAX_WORKBENCH_PANES, addWorkbenchPane, attachWorkbenchPane, createWorkbenchTab, detachWorkbenchPane, dissolveWorkbenchTab, normalizeWorkbenchState, reconcileWorkbench, renameWorkbenchTab, setWorkbenchLayout, setWorkbenchPaneLayoutOrder, setWorkbenchSplitRatios, workbenchTab, workbenchTabForPane } from "@/components/workbench/workbench-model";
+import { EMPTY_WORKBENCH_STATE, MAX_WORKBENCH_PANES, addWorkbenchPane, attachWorkbenchPane, createWorkbenchTab, detachWorkbenchPane, dissolveWorkbenchTab, normalizeWorkbenchState, reconcileWorkbench, renameWorkbenchTab, setWorkbenchLayout, setWorkbenchPaneLayoutOrder, setWorkbenchSplitRatios, workbenchTab, workbenchTabForPane } from "@/application/shell/workbench-model";
 
 describe("thread-motion", () => {
   function motionHarness(initial?: Partial<ThreadMotionGeometry>) {

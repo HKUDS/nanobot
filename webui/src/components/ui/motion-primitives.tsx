@@ -1,113 +1,66 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import {
-  AnimatePresence,
-  MotionGlobalConfig,
-  m,
-  useReducedMotion,
-  type Transition,
-} from "motion/react";
+import { AnimatePresence, MotionGlobalConfig, m, useReducedMotion, type Transition } from "motion/react";
 import { Check, Copy, type IconComponent } from "@/icons";
-
 import { cn } from "@/lib/utils";
-import {
-  BLUR_MORPH_TRANSITION,
-  MOTION_EASE,
-  MOTION_SPRINGS,
-  SHAKE_KEYFRAMES,
-} from "@/components/ui/motion-presets";
+import { BLUR_MORPH_TRANSITION, MOTION_EASE, MOTION_SPRINGS, SHAKE_KEYFRAMES } from "./motion-presets";
 
 export const loadMotionFeatures = () =>
   import("@/components/ui/motion-features").then((module) => module.default);
 
 export function useMotionAllowed(): boolean {
-  const reduced = useReducedMotion();
-  return !reduced && !MotionGlobalConfig.skipAnimations;
+  return !useReducedMotion() && !MotionGlobalConfig.skipAnimations;
 }
 
-interface BlurMorphProps {
-  contentKey: string | number;
-  children: ReactNode;
-  className?: string;
+type Content = { children: ReactNode; className?: string };
+type Swap = Content & { contentKey: string | number };
+type BlurMorphProps = Swap & {
   variant?: "text" | "icon" | "block";
   inline?: boolean;
   transition?: Transition;
-}
+};
 
-export function BlurMorph({
-  contentKey,
-  children,
-  className,
-  variant = "text",
-  inline = variant !== "block",
-  transition = BLUR_MORPH_TRANSITION,
-}: BlurMorphProps) {
-  const allowed = useMotionAllowed();
-  const isIcon = variant === "icon";
-  const initialScale = isIcon ? 0.62 : 0.96;
-  const blurPx = isIcon ? "2px" : "3px";
+const clear = { opacity: 1, filter: "blur(0px)" };
+const blurred = (pixels: number) => ({ opacity: 0, filter: `blur(${pixels}px)` });
 
-  if (!allowed) {
-    return inline ? (
-      <span className={cn("inline-flex items-center justify-center", className)}>
-        {children}
-      </span>
-    ) : (
-      <div className={className}>{children}</div>
-    );
+export function useBlurPresence({
+  contentKey, variant, inline = variant !== "block", transition = BLUR_MORPH_TRANSITION, ...props
+}: BlurMorphProps & { id?: string; role?: "alert" }, present = true) {
+  const icon = variant === "icon";
+  if (!useMotionAllowed()) {
+    const Static = inline ? "span" : "div";
+    return present ? <Static {...props} /> : null;
   }
-
   const Tag = inline ? m.span : m.div;
+  const hidden = { ...blurred(icon ? 2 : 3), scale: icon ? 0.62 : 0.96 };
   return (
     <AnimatePresence mode="popLayout" initial={false}>
-      <Tag
-        key={contentKey}
-        initial={{ opacity: 0, scale: initialScale, filter: `blur(${blurPx})` }}
-        animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-        exit={{ opacity: 0, scale: initialScale, filter: `blur(${blurPx})` }}
-        transition={transition}
-        className={cn(inline && "inline-flex items-center justify-center", className)}
-      >
-        {children}
-      </Tag>
+      {present && <Tag key={contentKey} {...props} className={inline ? props.className : cn(props.className)}
+        initial={hidden} animate={{ ...clear, scale: 1 }} exit={hidden} transition={transition} />}
     </AnimatePresence>
   );
 }
 
-interface MorphCopyIconProps {
+export function BlurMorph({ variant, inline = variant !== "block", className, ...props }: BlurMorphProps) {
+  const classes = inline ? cn("inline-flex items-center justify-center", className) : className;
+  return useBlurPresence({ ...props, variant, inline, className: classes });
+}
+
+export function MorphCopyIcon({ copied, icon = Copy, className = "h-4 w-4" }: {
   copied: boolean;
   icon?: IconComponent;
   className?: string;
-}
-
-export function MorphCopyIcon({
-  copied,
-  icon: IdleIcon = Copy,
-  className = "h-4 w-4",
-}: MorphCopyIconProps) {
+}) {
+  const Icon = copied ? Check : icon;
   return (
-    <BlurMorph
-      contentKey={copied ? "copied" : "idle"}
-      variant="icon"
-      className="shrink-0"
-    >
-      {copied ? (
-        <Check
-          className={cn(className, "text-emerald-600 dark:text-emerald-400")}
-          aria-hidden
-        />
-      ) : (
-        <IdleIcon className={className} aria-hidden />
-      )}
+    <BlurMorph contentKey={copied ? "copied" : "idle"} variant="icon" className="shrink-0">
+      <Icon className={copied ? cn(className, "text-emerald-600 dark:text-emerald-400") : className} aria-hidden />
     </BlurMorph>
   );
 }
 
-function parseNumericValue(value: number | string): number | null {
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  const normalized = value.replace(/[^0-9.-]/g, "");
-  if (!normalized || normalized === "-" || normalized === ".") return null;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : null;
+function parseNumericValue(value: number | string) {
+  const raw = typeof value === "number" ? value : value.replace(/[^0-9.-]/g, "");
+  return raw !== "" && Number.isFinite(Number(raw)) ? Number(raw) : null;
 }
 
 interface RollingNumberProps {
@@ -119,70 +72,29 @@ interface RollingNumberProps {
 export function RollingNumber({ value, numericValue, className }: RollingNumberProps) {
   const allowed = useMotionAllowed();
   const display = String(value);
-  const currentNumeric = numericValue ?? parseNumericValue(value);
-  const previousRef = useRef<{ display: string; numeric: number | null }>({
-    display,
-    numeric: currentNumeric,
-  });
+  const numeric = numericValue ?? parseNumericValue(value);
+  const previous = useRef({ display, numeric });
+  const last = previous.current;
+  const rising = last.display === display || numeric === null || last.numeric === null || numeric >= last.numeric;
+  useEffect(() => { previous.current = { display, numeric }; }, [numeric, display]);
 
-  let direction = 1;
-  const previous = previousRef.current;
-  if (
-    previous.display !== display
-    && previous.numeric !== null
-    && currentNumeric !== null
-    && currentNumeric !== previous.numeric
-  ) {
-    direction = currentNumeric > previous.numeric ? 1 : -1;
-  }
-
-  useEffect(() => {
-    previousRef.current = { display, numeric: currentNumeric };
-  }, [currentNumeric, display]);
-
-  if (!allowed) {
-    return <span className={cn("tabular-nums", className)}>{display}</span>;
-  }
-
-  const chars = Array.from(display);
+  if (!allowed) return <span className={cn("tabular-nums", className)}>{display}</span>;
+  const hidden = blurred(1.5);
+  const roll = {
+    initial: { ...hidden, y: rising ? "80%" : "-80%" },
+    animate: { ...clear, y: "0%" },
+    exit: { ...hidden, position: "absolute", inset: 0, y: rising ? "-80%" : "80%", pointerEvents: "none" },
+    transition: MOTION_SPRINGS.snappy,
+  } as const;
   return (
     <span className={cn("inline-flex items-baseline tabular-nums", className)}>
-      {chars.map((char, index) => {
-        const slotKey = `slot-${chars.length - 1 - index}`;
-        if (!/[0-9]/.test(char)) {
-          return (
-            <span key={`${slotKey}-sep`} className="inline-block whitespace-pre">
-              {char}
-            </span>
-          );
-        }
+      {Array.from(display).map((char, index, chars) => {
+        const slot = `slot-${chars.length - 1 - index}`;
+        if (!/[0-9]/.test(char)) return <span key={`${slot}-sep`} className="inline-block whitespace-pre">{char}</span>;
         return (
-          <span
-            key={slotKey}
-            className="relative inline-flex overflow-hidden align-baseline"
-          >
+          <span key={slot} className="relative inline-flex overflow-hidden align-baseline">
             <AnimatePresence initial={false}>
-              <m.span
-                key={char}
-                initial={{
-                  y: direction > 0 ? "80%" : "-80%",
-                  opacity: 0,
-                  filter: "blur(1.5px)",
-                }}
-                animate={{ y: "0%", opacity: 1, filter: "blur(0px)" }}
-                exit={{
-                  position: "absolute",
-                  inset: 0,
-                  y: direction > 0 ? "-80%" : "80%",
-                  opacity: 0,
-                  filter: "blur(1.5px)",
-                  pointerEvents: "none",
-                }}
-                transition={MOTION_SPRINGS.snappy}
-                className="inline-block"
-              >
-                {char}
-              </m.span>
+              <m.span key={char} {...roll} className="inline-block">{char}</m.span>
             </AnimatePresence>
           </span>
         );
@@ -191,127 +103,60 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
   );
 }
 
-interface AnimatedPresencePanelProps {
+export function AnimatedPresencePanel({ open, children, className, innerClassName }: Content & {
   open: boolean;
-  children: ReactNode;
-  className?: string;
   innerClassName?: string;
-}
-
-export function AnimatedPresencePanel({
-  open,
-  children,
-  className,
-  innerClassName,
-}: AnimatedPresencePanelProps) {
-  const allowed = useMotionAllowed();
-  if (!allowed) {
-    return open ? <div className={cn(className, innerClassName)}>{children}</div> : null;
-  }
+}) {
+  if (!useMotionAllowed()) return open ? <div className={cn(className, innerClassName)}>{children}</div> : null;
+  const closed = { height: 0, opacity: 0, y: -4 };
   return (
     <AnimatePresence initial={false}>
-      {open ? (
-        <m.div
-          initial={{ height: 0, opacity: 0, y: -4 }}
-          animate={{ height: "auto", opacity: 1, y: 0 }}
-          exit={{ height: 0, opacity: 0, y: -4 }}
-          transition={{ duration: 0.22, ease: MOTION_EASE }}
-          className={cn("overflow-hidden", className)}
-        >
+      {open && (
+        <m.div initial={closed} animate={{ height: "auto", opacity: 1, y: 0 }} exit={closed}
+          transition={{ duration: 0.22, ease: MOTION_EASE }} className={cn("overflow-hidden", className)}>
           <div className={innerClassName}>{children}</div>
         </m.div>
-      ) : null}
+      )}
     </AnimatePresence>
   );
 }
 
-interface ShakeBoxProps {
-  trigger: number | string | boolean | null | undefined;
-  children: ReactNode;
-  className?: string;
-}
+const shake = SHAKE_KEYFRAMES.map(x => ({ transform: `translateX(${x}px)` }));
 
-export function ShakeBox({ trigger, children, className }: ShakeBoxProps) {
+export function ShakeBox({ trigger, children, className }: Content & { trigger: number | string | boolean | null | undefined }) {
   const allowed = useMotionAllowed();
-  const boxRef = useRef<HTMLDivElement>(null);
-  const prevTrigger = useRef(trigger);
-
+  const box = useRef<HTMLDivElement>(null);
+  const previous = useRef(trigger);
   useEffect(() => {
-    const changed = prevTrigger.current !== trigger;
-    prevTrigger.current = trigger;
-    if (!changed || !trigger || !allowed) return;
-    const node = boxRef.current;
-    if (!node || typeof node.animate !== "function") return;
-    const animation = node.animate(
-      SHAKE_KEYFRAMES.map((x) => ({ transform: `translateX(${x}px)` })),
-      { duration: 340, easing: "ease-in-out" },
-    );
-    return () => {
-      animation.cancel();
-    };
+    const changed = previous.current !== trigger;
+    previous.current = trigger;
+    if (!changed || !trigger || !allowed || typeof box.current?.animate !== "function") return;
+    const animation = box.current.animate(shake, { duration: 340, easing: "ease-in-out" });
+    return () => animation.cancel();
   }, [allowed, trigger]);
-
-  return (
-    <div ref={boxRef} className={className}>
-      {children}
-    </div>
-  );
+  return <div ref={box} className={className}>{children}</div>;
 }
 
-interface SegmentedHighlightProps {
+export function SegmentedHighlight({ layoutId, className, transition = MOTION_SPRINGS.smooth }: {
   layoutId: string;
   className?: string;
   transition?: Transition;
+}) {
+  return useMotionAllowed()
+    ? <m.span aria-hidden layoutId={layoutId} transition={transition} className={className} />
+    : <span aria-hidden className={className} />;
 }
 
-export function SegmentedHighlight({
-  layoutId,
-  className,
-  transition = MOTION_SPRINGS.smooth,
-}: SegmentedHighlightProps) {
-  const allowed = useMotionAllowed();
-  if (!allowed) {
-    return <span aria-hidden className={className} />;
-  }
-  return (
-    <m.span
-      aria-hidden
-      layoutId={layoutId}
-      transition={transition}
-      className={className}
-    />
-  );
-}
-
-interface SlideSwapProps {
-  contentKey: string | number;
-  direction?: number;
-  children: ReactNode;
-  className?: string;
-}
-
-export function SlideSwap({
-  contentKey,
-  direction = 1,
-  children,
-  className,
-}: SlideSwapProps) {
-  const allowed = useMotionAllowed();
-  if (!allowed) {
-    return <div className={className}>{children}</div>;
-  }
+export function SlideSwap({ contentKey, direction = 1, children, className }: Swap & { direction?: number }) {
+  if (!useMotionAllowed()) return <div className={className}>{children}</div>;
   const shift = direction >= 0 ? 14 : -14;
+  const hidden = blurred(2);
   return (
     <div className="relative overflow-x-clip">
       <AnimatePresence mode="popLayout" initial={false}>
-        <m.div
-          key={contentKey}
-          initial={{ opacity: 0, x: shift, filter: "blur(2px)" }}
-          animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
-          exit={{ opacity: 0, x: -shift * 0.65, filter: "blur(2px)" }}
-          transition={{ duration: 0.18, ease: MOTION_EASE }}
-          className={className}
-        >
+        <m.div key={contentKey} className={className}
+          initial={{ ...hidden, x: shift }} animate={{ ...clear, x: 0 }} exit={{ ...hidden, x: -shift * 0.65 }}
+          transition={{ duration: 0.18, ease: MOTION_EASE }}>
           {children}
         </m.div>
       </AnimatePresence>

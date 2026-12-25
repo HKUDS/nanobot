@@ -2,16 +2,12 @@ import type {
   AutomationChatsPayload, AutomationChatUpdate, AutomationsPayload, AutomationUpdatePayload,
   SessionAutomationsPayload,
 } from "../types";
-import { request, readEndpoint, type WebUIMutationTransport, mutation } from "./transport";
+import { request, readEndpoint, resourceEndpoint, sessionPath, type WebUIMutationTransport, mutation } from "./transport";
 import { rememberAutomations } from "../settings-revisits";
 
-export async function fetchSessionAutomations(
-  token: string,
-  key: string,
-  base: string = "",
-): Promise<SessionAutomationsPayload> {
-  return request(`${base}/api/sessions/${encodeURIComponent(key)}/automations`, token);
-}
+export const fetchSessionAutomations = /*#__PURE__*/ resourceEndpoint<SessionAutomationsPayload, [key: string, base?: string]>(
+  (key, base = "") => `${base}${sessionPath(key)}/automations`,
+);
 
 export const fetchAutomations = /*#__PURE__*/ readEndpoint<AutomationsPayload>("/api/webui/automations");
 

@@ -47,8 +47,8 @@ export interface SessionAutomationJob {
   };
 }
 
-export interface SessionAutomationsPayload { jobs: SessionAutomationJob[]; }
 export interface AutomationsPayload { jobs: SessionAutomationJob[]; }
+export type SessionAutomationsPayload = AutomationsPayload;
 export interface AutomationChat { id: string; title: string; channel: string; unavailable?: boolean; }
 export interface AutomationChatsPayload {
   revision: string;

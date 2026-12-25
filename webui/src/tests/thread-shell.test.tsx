@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ThreadShell } from "@/components/thread/ThreadShell";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
+import { FilePreviewStore } from "@/hooks/useFilePreviewState";
 import { makeClient, wrap, expectSendMessageWithTurn, session, resetThreadSubtest, setupThreadShell, findSideActions } from "./thread-shell-fixtures";
 import { transcriptFromSimpleMessages, streamedThreadPayload, httpJson, type StreamedFixtureRow } from "./thread-shell-payloads";
 import { ToastProvider } from "@/components/ui/toast";
@@ -53,8 +54,33 @@ describe("ThreadShell", () => {
     }
   });
 
-  it("sends merged queued follow-ups before refresh resolves and handles temporary queued follow-ups once", async () => {
-    for (const pendingTools of [false, true]) {
+  it("hands off painted rows and the pending frame on a keyed same-chat pane remount", async () => {
+    const client = makeClient();
+    const cache = new ThreadMessageCache(() => false);
+    const chatId = "pane-handoff";
+    const wire = { chat_id: chatId, turn_id: "active", stream_id: "stream" };
+    vi.mocked(fetch).mockImplementation(async (input) => (
+      String(input).includes("/webui-thread")
+        ? httpJson(transcriptFromSimpleMessages([{ role: "user", content: "Initial question", turnId: "active" }]))
+        : { ok: false, status: 404, json: async () => ({}) }
+    ) as Response);
+    const pane = (key: string) => wrap(client, <ThreadShell key={key} session={session(chatId)}
+      title="Pane handoff" messageCache={cache} onToggleSidebar={() => {}} />);
+    const view = render(pane("secondary"));
+    await screen.findByText("Initial question");
+    act(() => {
+      client._emitChat(chatId, { event: "goal_status", chat_id: chatId, turn_id: "active", status: "running", started_at: 100 });
+      client._emitChat(chatId, { ...wire, event: "delta", turn_seq: 2, text: "painted" });
+    });
+    await screen.findByText("painted");
+    act(() => client._emitChat(chatId, { ...wire, event: "delta", turn_seq: 3, text: " pending" }));
+    view.rerender(pane("tab-root"));
+    act(() => client._emitChat(chatId, { ...wire, event: "delta", turn_seq: 4, text: " suffix" }));
+    await screen.findByText("painted pending suffix");
+  });
+
+  it("sends merged queued follow-ups after the previous reply and before refresh resolves", async () => {
+    for (const [pendingTools, remount] of [[false, false], [true, false], [false, true]] as const) {
       const client = makeClient();
       const chatId = "queued-live-completion";
       const owner = "queued-owner";
@@ -67,7 +93,8 @@ describe("ThreadShell", () => {
       vi.mocked(fetch).mockImplementation(async (input) => (
         String(input).includes("/webui-thread") ? initialHistory.clone() : { ok: false, status: 404, json: async () => ({}) }
       ) as Response);
-      render(wrap(client, <ThreadShell session={session(chatId)} title="Queued chat" onToggleSidebar={() => {}} />));
+      const shell = () => wrap(client, <ThreadShell session={session(chatId)} title="Queued chat" onToggleSidebar={() => {}} />);
+      const view = render(shell());
       await screen.findByText("Initial question");
       act(() => client._emitChat(chatId, {
         event: "goal_status", chat_id: chatId, turn_id: owner, status: "running", started_at: 1_000,
@@ -90,9 +117,17 @@ describe("ThreadShell", () => {
       act(() => client._emitSessionUpdate(chatId, "thread"));
       await waitFor(() => expect(refreshStarted, String(pendingTools)).toBe(true));
       try {
-        act(() => client._emitChat(chatId, { event: "turn_end", chat_id: chatId, turn_id: owner }));
+        if (remount) view.unmount();
+        act(() => {
+          client._emitChat(chatId, { event: "message", chat_id: chatId, turn_id: owner, turn_seq: 2, text: "First reply" });
+          client._emitChat(chatId, { event: "turn_end", chat_id: chatId, turn_id: owner });
+        });
+        if (remount) render(shell());
         await waitFor(() => expectSendMessageWithTurn(client, chatId, "first persisted follow-up\nsecond persisted follow-up"));
         expect(screen.queryByRole("group", { name: "Waiting to send" }), String(pendingTools)).not.toBeInTheDocument();
+        const reply = await screen.findByText("First reply");
+        const followUp = await screen.findByText("first persisted follow-up second persisted follow-up");
+        expect(reply.compareDocumentPosition(followUp) & Node.DOCUMENT_POSITION_FOLLOWING, `remount=${remount}`).toBeTruthy();
         expect(client.sendMessage, String(pendingTools)).toHaveBeenCalledTimes(1);
         const nextTurnId = client.sendMessage.mock.calls[0][3]!.turnId!;
         act(() => client._emitChat(chatId, {
@@ -106,11 +141,14 @@ describe("ThreadShell", () => {
       }
       await resetThreadSubtest();
     }
+  });
 
+  it.each([false, true])("sends merged queued follow-ups once after a temporary reply (remount=%s)", async (remount) => {
     const client = makeClient();
     const chatId = "temporary-queued-follow-ups";
-    render(wrap(client, <ThreadShell session={session(chatId)} title="Temporary chat" temporary
-      temporaryChatIds={[chatId]} onToggleSidebar={() => {}} />));
+    const temporary = () => wrap(client, <ThreadShell session={session(chatId)} title="Temporary chat" temporary
+      temporaryChatIds={[chatId]} onToggleSidebar={() => {}} />);
+    const view = render(temporary());
     act(() => client._emitChat(chatId, {
       event: "goal_status", chat_id: chatId, turn_id: "temporary-owner", status: "running", started_at: 1_000,
     }));
@@ -120,8 +158,16 @@ describe("ThreadShell", () => {
       fireEvent.keyDown(input, { key: "Enter" });
     }
     expect(client.sendMessage).not.toHaveBeenCalled();
-    act(() => client._emitChat(chatId, { event: "turn_end", chat_id: chatId, turn_id: "temporary-owner" }));
+    if (remount) view.unmount();
+    act(() => {
+      client._emitChat(chatId, { event: "message", chat_id: chatId, turn_id: "temporary-owner", turn_seq: 2, text: "Temporary reply" });
+      client._emitChat(chatId, { event: "turn_end", chat_id: chatId, turn_id: "temporary-owner" });
+    });
+    if (remount) render(temporary());
     await waitFor(() => expectSendMessageWithTurn(client, chatId, "first temporary follow-up\nsecond temporary follow-up"));
+    const reply = await screen.findByText("Temporary reply");
+    const followUp = await screen.findByText("first temporary follow-up second temporary follow-up");
+    expect(reply.compareDocumentPosition(followUp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(client.sendMessage).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
     const nextTurnId = client.sendMessage.mock.calls[0][3]!.turnId!;
@@ -1011,6 +1057,41 @@ describe("ThreadShell", () => {
         expect(screen.queryByTestId("composer-context-meter")).not.toBeInTheDocument();
       }
       await resetThreadSubtest();
+    }
+  });
+
+  it("keeps the composer mounted through the active pane's 320ms file exit and restores its original portal", async () => {
+    const client = makeClient();
+    const files = new FilePreviewStore();
+    const chat = session("preview-exit");
+    const footer = document.createElement("div");
+    document.body.append(footer);
+    const shell = (active: boolean) => wrap(client, <ThreadShell
+      composerPortalTarget={footer} session={chat} title="Preview" onToggleSidebar={() => {}}
+      filePreviewStore={files} headerActive={active} settingsSnapshot={modelSettings("test-model", "deepseek")}
+    />);
+    const view = render(shell(false));
+    try {
+      const input = await screen.findByRole("textbox");
+      expect(footer).toContainElement(input);
+      act(() => files.open(chat.key, "report.txt"));
+      const panel = await screen.findByTestId("preview-pane");
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(files.get(chat.key).activeId).toBe("file:report.txt");
+      view.rerender(shell(true));
+      vi.useFakeTimers();
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(files.get(chat.key).activeId).toBeNull();
+      act(() => vi.advanceTimersByTime(319));
+      expect(screen.getByTestId("preview-pane")).toBe(panel);
+      expect(footer).not.toContainElement(input);
+      act(() => vi.advanceTimersByTime(1));
+      expect(panel).not.toBeInTheDocument();
+      expect(footer).toContainElement(input);
+    } finally {
+      vi.useRealTimers();
+      view.unmount();
+      footer.remove();
     }
   });
 

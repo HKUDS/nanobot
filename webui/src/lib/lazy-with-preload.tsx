@@ -1,19 +1,9 @@
-import {
-  createElement,
-  forwardRef,
-  lazy,
-  useLayoutEffect,
-  useState,
-  type ComponentPropsWithoutRef,
-  type ComponentType,
-} from "react";
+import { createElement, forwardRef, lazy, useLayoutEffect, useState, type ComponentType } from "react";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyComponent = ComponentType<any>;
-
-export type Preloadable<T> = T & {
-  preload: () => Promise<void>;
-};
+type Loader<T> = () => Promise<{ default: T }>;
+export type Preloadable<T> = T & { preload: () => Promise<void> };
 
 // React can replay a suspended mount across timer ticks. Pin the failed attempt to
 // this mount before releasing it for retries, then throw before the browser paints.
@@ -29,30 +19,22 @@ function failedChunk(error: unknown, release: () => void) {
   });
 }
 
-function createPreloadableLazy<T extends AnyComponent>(
-  loader: () => Promise<{ default: T }>,
-) {
+function preloadable<T extends AnyComponent>(loader: Loader<T>, withRef: boolean): Preloadable<T> {
   let resolved: T | null = null;
-  let pending: Promise<{ default: T }> | null = null;
+  let pending: ReturnType<Loader<T>> | null = null;
   let Lazy: AnyComponent | null = null;
 
-  const load = (): Promise<{ default: T }> => {
-    if (!pending) {
-      pending = loader().then(
-        (mod) => {
-          resolved = mod.default;
-          return mod;
-        },
-        (error: unknown) => {
-          pending = null;
-          throw error;
-        },
-      );
-    }
-    return pending;
-  };
+  function load() {
+    return pending ??= loader().then(mod => {
+      resolved = mod.default;
+      return mod;
+    }, (error: unknown) => {
+      pending = null;
+      throw error;
+    });
+  }
 
-  const selectComponent = (): AnyComponent => {
+  function selectComponent(): AnyComponent {
     if (resolved) return resolved;
     if (Lazy) return Lazy;
     const attempt = lazy<AnyComponent>(() => load().catch((error: unknown) => ({
@@ -62,36 +44,27 @@ function createPreloadableLazy<T extends AnyComponent>(
     })));
     Lazy = attempt;
     return attempt;
-  };
+  }
 
-  const preload = async (): Promise<void> => {
+  function Render(props: Record<string, unknown>, ref: unknown) {
+    const [Component] = useState(selectComponent);
+    return createElement(Component, withRef ? { ...props, ref } : props);
+  }
+  async function preload() {
     if (!pending) Lazy = null;
     await load();
-  };
-
-  return { selectComponent, preload };
+  }
+  return Object.assign(withRef ? forwardRef(Render) : Render, { preload }) as unknown as Preloadable<T>;
 }
 
-export function lazyWithPreload<T extends AnyComponent>(
-  loader: () => Promise<{ default: T }>,
-): Preloadable<T> {
-  const state = createPreloadableLazy(loader);
-  const Wrapper = ((props: ComponentPropsWithoutRef<T>) => {
-    const [Component] = useState<AnyComponent>(state.selectComponent);
-    return createElement(Component, props as Record<string, unknown>);
-  }) as unknown as Preloadable<T>;
-  Wrapper.preload = state.preload;
-  return Wrapper;
+export function lazyWithPreload<T extends AnyComponent>(loader: Loader<T>) {
+  return preloadable(loader, false);
 }
 
-export function lazyForwardRefWithPreload<T extends AnyComponent>(
-  loader: () => Promise<{ default: T }>,
-): Preloadable<T> {
-  const state = createPreloadableLazy(loader);
-  const Wrapper = forwardRef<unknown, Record<string, unknown>>((props, ref) => {
-    const [Component] = useState<AnyComponent>(state.selectComponent);
-    return createElement(Component, { ...props, ref });
-  }) as unknown as Preloadable<T>;
-  Wrapper.preload = state.preload;
-  return Wrapper;
+export function lazyForwardRefWithPreload<T extends AnyComponent>(loader: Loader<T>) {
+  return preloadable(loader, true);
+}
+
+export function lazyNamed<M, T extends AnyComponent>(load: () => Promise<M>, select: (module: M) => T) {
+  return lazyWithPreload(() => load().then(mod => ({ default: select(mod) })));
 }

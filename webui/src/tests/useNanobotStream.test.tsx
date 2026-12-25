@@ -189,6 +189,39 @@ async function runScenario(fn: () => void | Promise<void>) {
 }
 
 describe("useNanobotStream", () => {
+  it("keeps pending frames and live input hints when view callbacks change without detaching", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const subscribe = vi.spyOn(fake.client, "onTranscript");
+      const firstEnd = vi.fn();
+      const nextEnd = vi.fn();
+      const detached = vi.fn();
+      const { result, rerender, unmount } = renderHook(({ end }) =>
+        useNanobotStream("stable", [], false, end, (rows) => detached(rows)),
+      { initialProps: { end: firstEnd }, wrapper: wrap(fake.client) });
+      const send = result.current.send;
+      act(() => {
+        fake.emit("stable", { event: "user_message", chat_id: "stable", text: "queued", starts_turn: false,
+          turn_id: "queued", input_id: "user:queued", waiting_for_model: true });
+        fake.emit("stable", { event: "delta", chat_id: "stable", turn_id: "main", text: "pending frame" });
+      });
+      const waiting = result.current.messages;
+      rerender({ end: nextEnd });
+      expect(result.current.send).toBe(send);
+      expect(result.current.messages).toBe(waiting);
+      expect(waiting).toHaveLength(1);
+      expect(waiting[0].processingStatus).toBe("pending");
+      expect(subscribe).toHaveBeenCalledTimes(1);
+      expect(detached).not.toHaveBeenCalled();
+      act(() => fake.emit("stable", { event: "turn_end", chat_id: "stable", turn_id: "main" }));
+      expect(firstEnd).not.toHaveBeenCalled();
+      expect(nextEnd).toHaveBeenCalledOnce();
+      unmount();
+      expect(detached).toHaveBeenCalledOnce();
+      expect(detached.mock.calls[0][0].at(-1).content).toBe("pending frame");
+    });
+  });
+
   it("refreshes an edited transcript without losing live replies received before the read completes", async () => {
     const { client, receive } = createStreamClient();
     const cache = new ThreadMessageCache(() => false);
@@ -222,6 +255,39 @@ describe("useNanobotStream", () => {
       first.unmount();
       expect(cache.get(`websocket:${chat_id}`)?.projection.messages.map(row => row.content)).toEqual(expected);
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  it.each(["original", "replacement"])("keeps live replies and notification previews when history returns the %s generation", async (generation) => {
+    await runScenario(async () => {
+      const { client, receive } = createStreamClient();
+      const chat_id = "preview";
+      const key = `websocket:${chat_id}`;
+      const stream = { chat_id, turn_id: "fresh", stream_id: "answer" };
+      const thread = { schemaVersion: 3, projection: "events" as const, sessionKey: key, events: [],
+        page: { history_generation: "original", before_cursor: null, has_more_before: false } };
+      client.threadCache.set(key, thread);
+      let resolveRead!: (response: Response) => void;
+      vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { resolveRead = resolve; })));
+      const previews: Array<string | undefined> = [];
+      client.onTaskNotice(({ event }) => {
+        if (event.event === "turn_end" && event.turn_id) previews.push(client.readTurnReply(event.chat_id, event.turn_id));
+      });
+      const wrapper = ({ children }: { children: ReactNode }) => <ClientProvider client={client} token="tok">{children}</ClientProvider>;
+      const { result } = renderHook(() => useNanobotStream(chat_id, EMPTY_MESSAGES, false, undefined, undefined, [], { key }), { wrapper });
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(result.current.history.historyGeneration).toBe("original");
+      act(() => {
+        receive({ event: "user_message", chat_id, turn_id: "fresh", starts_turn: true, turn_seq: 1, text: "Question" });
+        receive({ ...stream, event: "delta", turn_seq: 2, text: "Fresh reply" });
+        receive({ ...stream, event: "stream_end", text_from_seq: 2, turn_seq: 3 });
+      });
+      expect(client.readTurnReply(chat_id, "fresh")).toBe("Fresh reply");
+      await act(async () => resolveRead(Response.json({ ...thread, page: { ...thread.page, history_generation: generation } })));
+      expect(result.current.history.historyGeneration).toBe(generation);
+      expect(result.current.messages.map(row => row.content)).toEqual(["Question", "Fresh reply"]);
+      act(() => receive({ event: "turn_end", chat_id, turn_id: "fresh", turn_seq: 4, outcome: "completed" }));
+      expect(previews).toEqual(["Fresh reply"]);
+    });
   });
 
   it("updates the command source on exec results, not on streamed text, and scopes it to the chat", async () => {

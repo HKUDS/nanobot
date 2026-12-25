@@ -2,6 +2,14 @@ import type {
   ContextCompaction, RetryStatus as WireRetryStatus,
 } from "../../../../packages/client-events/notifications";
 import type { SessionHandle } from "../../../../packages/client-core/sessions";
+import type { AppListing } from "./apps";
+
+type WireKey<K extends string> = K extends `${infer Head}${infer Tail}`
+  ? `${Head extends Lowercase<Head> ? Head : `_${Lowercase<Head>}`}${WireKey<Tail>}`
+  : K;
+
+// Only the field names change on the wire. Nested values retain their own contracts.
+export type WireFields<T> = { [K in keyof T as WireKey<K & string>]: T[K] };
 
 type Role = "user" | "assistant" | "tool" | "system";
 
@@ -26,12 +34,10 @@ export interface UIImage {
   name?: string;
 }
 
-export type UIMediaKind = "image" | "video" | "file";
+export type UIMediaKind = import("../../../../packages/client-events/attachments").LocalAttachment["kind"];
 
-export interface UIMediaAttachment {
+export interface UIMediaAttachment extends UIImage {
   kind: UIMediaKind;
-  url?: string;
-  name?: string;
   document?: string;
 }
 
@@ -143,48 +149,35 @@ export interface ContextInspection {
   context_window_tokens: number;
 }
 
-export interface ContextSnapshot {
-  turnSeq?: number;
+type SnapshotUsage = Pick<UIMessage, "turnSeq" | "usage" | "contextWindowTokens">;
+
+export interface ContextSnapshot extends SnapshotUsage {
   estimatedTokens?: number;
   id: string;
   graph: ContextGraph;
-  usage?: TurnUsage;
-  contextWindowTokens?: number;
 }
 
-export interface UIModelRequestSnapshot {
+export interface UIModelRequestSnapshot extends SnapshotUsage, Pick<UIMessage, "createdAt" | "completedAt" | "roundUsages"> {
   contextSnapshots?: ContextSnapshot[];
   runId: string;
   sequence: number;
-  turnSeq?: number;
   retiredRunIds: string[];
-  createdAt: number;
-  completedAt?: number;
   usageTurnSeq?: number;
   ended?: boolean;
-  usage?: TurnUsage;
-  roundUsages?: RoundUsage[];
-  contextWindowTokens?: number;
 }
 
-export interface UICliAppAttachment {
+interface AppAttachment extends Partial<Pick<AppListing, "display_name" | "category" | "logo_url" | "brand_color">> {
   name: string;
-  display_name?: string;
-  category?: string;
+}
+
+export interface UICliAppAttachment extends AppAttachment {
   entry_point?: string;
-  logo_url?: string | null;
-  brand_color?: string | null;
 }
 
-export interface UIMcpPresetAttachment {
-  name: string;
-  display_name?: string;
-  category?: string;
+export interface UIMcpPresetAttachment extends AppAttachment {
   transport?: string;
   status?: string;
   configured?: boolean;
-  logo_url?: string | null;
-  brand_color?: string | null;
 }
 
 export interface SessionMention {
@@ -229,23 +222,24 @@ export interface UIFileDiff {
   text?: string;
 }
 
-export interface UIFileEdit {
-  version?: number;
+interface FileChange {
+  added: number;
+  deleted: number;
+  diff?: UIFileDiff;
+}
+
+export interface UIFileEdit extends FileChange, Pick<ToolProgressEvent, "version" | "phase"> {
   call_id: string;
   tool: string;
   path: string;
   absolute_path?: string;
-  phase?: "start" | "end" | "error" | string;
-  added: number;
-  deleted: number;
   approximate?: boolean;
   status: "editing" | "done" | "error";
   operation?: "create" | "edit" | "delete" | string;
   binary?: boolean;
   error?: string;
   pending?: boolean;
-  diff?: UIFileDiff;
-  turn_diff?: { added: number; deleted: number; diff?: UIFileDiff } | null;
+  turn_diff?: FileChange | null;
 }
 
 export type OutboundMedia = import("../../../../packages/client-events/attachments").DraftAttachment;

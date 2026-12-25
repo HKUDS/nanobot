@@ -1,84 +1,93 @@
+import { cloneElement, type ReactElement } from "react";
 import { RemoteDirectoryPlaceholder } from "./settings/shared/RemoteDirectoryPlaceholder";
 
-function Block({ className = "" }: { className?: string }) {
-  return <div className={`startup-block ${className}`} />;
+function repeat(count: number, item: ReactElement) {
+  return Array.from({ length: count }, (_, key) => cloneElement(item, { key }));
 }
-
-function Catalog() {
-  return (
-    <div className="startup-panel apps-catalog-layout">
-      <div className="catalog-tabs startup-tabs"><Block /><Block /><Block /></div>
-      <div className="catalog-controls startup-controls">
-        <div className="catalog-choices startup-primary-choices"><Block /><Block /><Block /><Block /></div>
-        <div className="catalog-choices startup-secondary-choices"><Block /><Block /><Block /></div>
-      </div>
-      <Block className="catalog-search startup-search" />
-      <div className="catalog-body startup-catalog-frame">
-        <div className="startup-catalog-heading"><Block /></div>
-        <div className="startup-catalog">
-          <div className="startup-catalog-group"><Block /></div>
-          {Array.from({ length: 6 }, (_, index) => <div key={index} className="startup-catalog-row">
-            <Block className="startup-catalog-icon" />
-            <div className="startup-catalog-copy"><Block /><Block /></div>
-            <Block className="startup-catalog-action" />
-          </div>)}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function AutomationCalendar() {
-  return (
-    <div className="startup-automation">
-      <div className="startup-automation-composer"><Block /><div><Block /><Block /></div></div>
-      <div className="startup-calendar"><div className="startup-calendar-toolbar"><Block /><Block /><Block className="startup-calendar-filter" /><Block className="startup-calendar-navigation" /></div>
-        <div className="startup-calendar-weekdays">{Array.from({ length: 7 }, (_, index) => <Block key={index} />)}</div>
-        <div className="startup-calendar-days">{Array.from({ length: 42 }, (_, index) => <div key={index}><Block /></div>)}</div>
-        <div className="startup-agenda">{[0, 1, 2].map(index => <div key={index}><Block /><div><Block /><Block /></div></div>)}</div>
-      </div>
-    </div>
-  );
-}
+const block = <div className="startup-block" />;
+const pair = repeat(2, block);
+const triple = repeat(3, block);
+const heading = <div className="startup-settings-heading">{block}</div>;
+const agenda = <>{block}<div>{pair}</div></>;
 
 type Control = "switch" | "field" | "timeout" | "segments" | "status" | "link" | "overview" | "preset";
-function Rows({ controls, heading = true }: { controls: Control[]; heading?: boolean }) {
+function rows(controls: Control[], showHeading = true) {
   return <section>
-    {heading && <div className="startup-settings-heading"><Block /></div>}
-    <div className="startup-card">{controls.map((control, index) => <div className="startup-setting" data-control={control} key={index}>
-      <Block className="startup-setting-icon" /><Block className="startup-setting-label" /><Block className="startup-setting-control" />
-    </div>)}</div>
+    {showHeading && heading}
+    <div className="startup-card">{controls.map((control, index) => (
+      <div className="startup-setting" data-control={control} key={index}>
+        <div className="startup-block startup-setting-icon" />
+        <div className="startup-block startup-setting-label" />
+        <div className="startup-block startup-setting-control" />
+      </div>
+    ))}</div>
   </section>;
 }
 
-function Settings() {
-  return <div className="startup-settings">
-    <div className="startup-settings-overview">
-      <div className="startup-card startup-usage"><Block /><Block /><Block /></div>
-      <Rows controls={["overview"]} /><Rows controls={["overview", "overview", "overview"]} />
+const settings = <div className="startup-settings">
+  <div className="startup-settings-overview">
+    <div className="startup-card startup-usage">{triple}</div>
+    {rows(["overview"])}{rows(["overview", "overview", "overview"])}
+  </div>
+  <div className="startup-notifications">{rows(["switch", "switch"])}<div className="startup-block startup-footnote" /></div>
+  <div className="startup-models">{rows(["preset"])}<div className="startup-model-actions">{pair}</div></div>
+  <div className="startup-capabilities">{heading}{repeat(4, rows(["switch"], false))}</div>
+  <div className="startup-runtime">
+    {rows(["switch"])}{rows(["switch", "timeout"])}{rows(["switch", "switch", "switch", "switch"])}
+    {rows(["field"])}{rows(["status", "status"])}
+  </div>
+  <div className="startup-advanced">
+    {rows(["switch", "segments"])}{rows(["switch", "field", "field", "field", "field", "field"])}{rows(["field", "field", "field"])}
+  </div>
+  <div className="startup-appearance">
+    {heading}<div className="startup-themes">{repeat(3, <div className="startup-card">{pair}</div>)}</div>
+    {heading}<div className="startup-card startup-reading">{pair}</div>
+    {rows(["switch"], false)}{rows(["segments", "field", "switch"])}
+  </div>
+  <div className="startup-about">
+    <div className="startup-about-brand">{pair}</div>
+    {rows(["status"], false)}{rows(["link", "link", "link"], false)}
+  </div>
+</div>;
+
+const catalog = <div className="startup-panel apps-catalog-layout">
+  <div className="catalog-tabs startup-tabs">{triple}</div>
+  <div className="catalog-controls startup-controls">
+    <div className="catalog-choices startup-primary-choices">{repeat(4, block)}</div>
+    <div className="catalog-choices startup-secondary-choices">{triple}</div>
+  </div>
+  <div className="startup-block catalog-search startup-search" />
+  <div className="catalog-body startup-catalog-frame">
+    <div className="startup-catalog-heading">{block}</div>
+    <div className="startup-catalog">
+      <div className="startup-catalog-group">{block}</div>
+      {repeat(6, <div className="startup-catalog-row">
+        <div className="startup-block startup-catalog-icon" />
+        <div className="startup-catalog-copy">{pair}</div>
+        <div className="startup-block startup-catalog-action" />
+      </div>)}
     </div>
-    <div className="startup-notifications"><Rows controls={["switch", "switch"]} /><Block className="startup-footnote" /></div>
-    <div className="startup-models"><Rows controls={["preset"]} /><div className="startup-model-actions"><Block /><Block /></div></div>
-    <div className="startup-capabilities"><div className="startup-settings-heading"><Block /></div>{[0, 1, 2, 3].map(i => <Rows key={i} controls={["switch"]} heading={false} />)}</div>
-    <div className="startup-runtime"><Rows controls={["switch"]} /><Rows controls={["switch", "timeout"]} /><Rows controls={["switch", "switch", "switch", "switch"]} /><Rows controls={["field"]} /><Rows controls={["status", "status"]} /></div>
-    <div className="startup-advanced"><Rows controls={["switch", "segments"]} /><Rows controls={["switch", "field", "field", "field", "field", "field"]} /><Rows controls={["field", "field", "field"]} /></div>
-    <div className="startup-appearance"><div className="startup-settings-heading"><Block /></div>
-      <div className="startup-themes">{[0, 1, 2].map(i => <div className="startup-card" key={i}><Block /><Block /></div>)}</div>
-      <div className="startup-settings-heading"><Block /></div><div className="startup-card startup-reading"><Block /><Block /></div>
-      <Rows controls={["switch"]} heading={false} /><Rows controls={["segments", "field", "switch"]} />
+  </div>
+</div>;
+
+const calendar = <div className="startup-automation">
+  <div className="startup-automation-composer">{agenda}</div>
+  <div className="startup-calendar">
+    <div className="startup-calendar-toolbar">
+      {pair}<div className="startup-block startup-calendar-filter" /><div className="startup-block startup-calendar-navigation" />
     </div>
-    <div className="startup-about"><div className="startup-about-brand"><Block /><Block /></div><Rows controls={["status"]} heading={false} /><Rows controls={["link", "link", "link"]} heading={false} /></div>
-  </div>;
-}
+    <div className="startup-calendar-weekdays">{repeat(7, block)}</div>
+    <div className="startup-calendar-days">{repeat(42, <div>{block}</div>)}</div>
+    <div className="startup-agenda">{repeat(3, <div>{agenda}</div>)}</div>
+  </div>
+</div>;
 
 export function StartupManagement() {
   return <div className="startup-scroll"><div className="startup-management-layout">
-    <div className="startup-settings-nav">
-      {Array.from({ length: 8 }, (_, index) => <div key={index}><Block /><Block /></div>)}
-    </div>
+    <div className="startup-settings-nav">{repeat(8, <div>{pair}</div>)}</div>
     <div className="startup-page">
-      <div className="startup-back"><Block /></div>
-      <Catalog /><AutomationCalendar /><Settings />
+      <div className="startup-back">{block}</div>
+      {catalog}{calendar}{settings}
       <div className="startup-remote"><RemoteDirectoryPlaceholder /></div>
     </div>
   </div></div>;

@@ -1,40 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import type { TFunction } from "i18next";
+import { FirstMessageDelivery, idle, scopedOptions, trackSubmission, type FirstMessageOptions, type OpeningState } from "@/application/composer/delivery";
+import type { Message, SendAttachment, SendOptions } from "@/application/composer/message";
 import type { ComposerDraft } from "@/lib/composer-draft";
-import { ChatCreationCancelledError } from "@/lib/nanobot-client";
 import type { useToast } from "@/components/ui/toast";
-import { createLocalTrigger } from "./trigger-created-toast";
-import { createSendingMessage, type SendAttachment, type SendOptions } from "@/hooks/useNanobotStream";
+import { createSendingMessage } from "@/hooks/useNanobotStream";
 import type { WorkspaceScopePayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
-import type { TFunction } from "i18next";
+import { createLocalTrigger } from "./trigger-created-toast";
 import type { useThreadDraft } from "./useThreadDraft";
 import type { useThreadSession } from "./useThreadSession";
 import type { useThreadModel } from "./useThreadModel";
 import { finishSessionTransition, transitionSession } from "./session-transition";
 
-interface PendingFirstMessage {
-  finish?: (accepted: boolean) => void;
-  content: string;
-  images?: SendAttachment[];
-  options?: SendOptions;
-}
+export type { FirstMessageOptions };
 
-interface OpeningMessage extends PendingFirstMessage {
-  draftKey: string;
-  draft?: ComposerDraft;
-  prompt?: ReturnType<typeof createSendingMessage>;
-}
-
-export interface FirstMessageOptions {
-  onCreateChat?: (
-    workspaceScope?: WorkspaceScopePayload | null,
-    initialMessage?: string,
-    modelPreset?: string | null,
-    onAssigned?: (chatId: string) => void,
-  ) => Promise<string | null>;
-  pendingFirstMessage?: PendingFirstMessage & { id: string; chatId: string } | null;
-  onPendingFirstMessageConsumed?: (id: string) => void;
-}
+type Prompt = ReturnType<typeof createSendingMessage>;
 
 interface ThreadDeliveryOptions extends FirstMessageOptions {
   channelSession: boolean;
@@ -56,204 +37,62 @@ export function useThreadDelivery(
   const { chatId, sendToThread, recordSubmittedTurn } = target;
   const { selectedModelOptions, localModelPreset, moveModelOptionsToSession } = model;
   const { activeDraftStore, draftKey, persistDraft, watchAttachmentDelivery, sendErrorToastRef } = draft;
-  const [openingMessage, setOpeningMessage] = useState<OpeningMessage | null>(null);
-  const openingAttemptRef = useRef(0);
-  const booting = openingMessage !== null;
-  const pendingFirstRef = useRef<OpeningMessage | null>(null);
-  const [pendingFirstTargetChatId, setPendingFirstTargetChatId] = useState<string | null>(null);
-  const [landingChatId, setLandingChatId] = useState<string | null>(null);
-  const consumedPendingFirstMessageIdRef = useRef<string | null>(null);
+  // Batch the preview handoff with the stream's optimistic turn to keep the same prompt mounted.
+  const [state, setState] = useState<OpeningState<Prompt>>(idle);
+  const first = useMemo(() => new FirstMessageDelivery<Prompt>(activeDraftStore, setState), [activeDraftStore, client]);
+  useLayoutEffect(() => first.cancel, [first]);
 
-  const send = useCallback((content: string, images?: SendAttachment[], options?: SendOptions, prompt?: OpeningMessage["prompt"]) => {
-    if (!options?.createLocalTrigger || !chatId) return sendToThread(content, images, options, prompt);
-    const { workspaceScope, intent } = options;
-    return { sideChannel: true as const, delivery: createLocalTrigger(client, chatId, content, { workspaceScope, intent }, notify) };
-  }, [chatId, client, notify, sendToThread]);
-  const withWorkspaceScope = useCallback(
-    (options?: SendOptions): SendOptions | undefined => {
-      const modelOptions = selectedModelOptions();
-      const scope = channelSession ? null : workspaceScope;
-      if (!scope && !modelOptions) return options;
-      return {
-        ...(options ?? {}),
-        ...(scope ? { workspaceScope: scope } : {}),
-        ...(modelOptions ? { modelOptions } : {}),
-      };
-    },
-    [channelSession, selectedModelOptions, workspaceScope],
-  );
+  const withWorkspaceScope = useCallback((options?: SendOptions) => (
+    scopedOptions(options, channelSession ? null : workspaceScope, selectedModelOptions())
+  ), [channelSession, selectedModelOptions, workspaceScope]);
+
+  // A first prompt owns its original model and workspace. For an external
+  // handoff, scope the send here but keep the source payload for upload retries.
+  const submit = useCallback((message: Message & { draft?: ComposerDraft; prompt?: Prompt }, options = message.options) => {
+    const { content, images, prompt, draft } = message;
+    const submitted = options?.createLocalTrigger && chatId ? {
+      sideChannel: true as const,
+      delivery: createLocalTrigger(client, chatId, content, { workspaceScope: options.workspaceScope, intent: options.intent }, notify),
+    } : sendToThread(content, images, options, prompt);
+    const result = trackSubmission(chatId, submitted, message, draft, recordSubmittedTurn, watchAttachmentDelivery);
+    return { submitted, result };
+  }, [chatId, client, notify, recordSubmittedTurn, sendToThread, watchAttachmentDelivery]);
 
   useEffect(() => {
-    if (!chatId || pendingFirstTargetChatId !== chatId) return;
-    const pending = pendingFirstRef.current;
-    if (!pending) {
-      setPendingFirstTargetChatId(null);
-      return;
-    }
-    pendingFirstRef.current = null;
-    setPendingFirstTargetChatId(null);
-    const submitted = send(pending.content, pending.images, pending.options, pending.prompt);
-    if (submitted && !submitted.sideChannel) {
-      recordSubmittedTurn(chatId, submitted.turnId);
-    }
-    if (pending.draft && activeDraftStore.get(pending.draftKey) === pending.draft) {
-      activeDraftStore.discard(pending.draftKey);
-    }
-    if (submitted?.delivery) {
-      if (pending.images?.length && "turnId" in submitted) {
-        watchAttachmentDelivery(chatId, submitted.turnId, submitted.delivery, {
-          content: pending.content,
-          images: pending.images,
-          options: pending.options,
-          outgoingDraft: pending.draft,
-        });
-      }
-      void submitted.delivery.then(() => pending.finish?.(true), () => pending.finish?.(false));
-    } else pending.finish?.(submitted !== null);
-    setOpeningMessage(null);
-  }, [activeDraftStore, chatId, pendingFirstTargetChatId, send, watchAttachmentDelivery]);
-
-  useEffect(() => {
-    if (
-      !chatId
-      || pendingFirstMessage?.chatId !== chatId
-      || consumedPendingFirstMessageIdRef.current === pendingFirstMessage.id
-    ) return;
-    const submitted = send(
-      pendingFirstMessage.content,
-      pendingFirstMessage.images,
-      withWorkspaceScope(pendingFirstMessage.options),
-    );
-    if (!submitted) return;
-    consumedPendingFirstMessageIdRef.current = pendingFirstMessage.id;
-    if (submitted.delivery && pendingFirstMessage.images?.length && "turnId" in submitted) {
-      watchAttachmentDelivery(chatId, submitted.turnId, submitted.delivery, {
-        content: pendingFirstMessage.content,
-        images: pendingFirstMessage.images,
-        options: pendingFirstMessage.options,
-      });
-    }
-    if (!submitted.sideChannel) {
-      recordSubmittedTurn(chatId, submitted.turnId);
-    }
-    onPendingFirstMessageConsumed?.(pendingFirstMessage.id);
-  }, [
-    chatId,
-    onPendingFirstMessageConsumed,
-    pendingFirstMessage,
-    send,
-    watchAttachmentDelivery,
-    withWorkspaceScope,
-  ]);
+    if (!chatId) return;
+    first.land(chatId, pending => submit(pending).submitted);
+    const consumed = first.consume(chatId, pendingFirstMessage, pending => submit(pending, withWorkspaceScope(pending.options)).submitted);
+    if (consumed !== undefined) onPendingFirstMessageConsumed?.(consumed);
+  }, [chatId, first, state.pendingFirstTargetChatId, onPendingFirstMessageConsumed, pendingFirstMessage, submit, withWorkspaceScope]);
 
   const cancelOpeningMessage = useCallback(() => {
-    openingAttemptRef.current += 1;
+    first.cancel();
     client.cancelPendingChat?.();
-    pendingFirstRef.current = null;
-    setPendingFirstTargetChatId(null);
-    setOpeningMessage((current) => {
-      current?.finish?.(false);
-      return null;
+  }, [client, first]);
+
+  const handleWelcomeSend = useCallback((content: string, images?: SendAttachment[], options?: SendOptions) => {
+    const prompt = options?.createLocalTrigger ? undefined : createSendingMessage(content, images, options);
+    return first.open({
+      content, images, options: withWorkspaceScope(options), prompt, draftKey, persistDraft,
+      workspaceScope, modelPreset: localModelPreset, create: onCreateChat, moveOptions: moveModelOptionsToSession,
+      transition: enter => transitionSession(enter, !!prompt, "session-hero"),
+      finishTransition: finishSessionTransition,
     });
-  }, [client]);
+  }, [first, draftKey, localModelPreset, moveModelOptionsToSession, onCreateChat, persistDraft, withWorkspaceScope, workspaceScope]);
 
-  const handleWelcomeSend = useCallback(
-    async (content: string, images?: SendAttachment[], options?: SendOptions) => {
-      if (booting) return false;
-      const attempt = ++openingAttemptRef.current;
-      let finish!: (accepted: boolean) => void;
-      const delivery = new Promise<boolean>((resolve) => { finish = resolve; });
-      const pending = {
-        content, images, options: withWorkspaceScope(options), finish,
-        prompt: options?.createLocalTrigger ? undefined : createSendingMessage(content, images, options),
-        draftKey, draft: activeDraftStore.get(draftKey, persistDraft),
-      };
-      let entered = false;
-      let resolveEntered: (() => void) | null = null;
-      const transitionEntered = new Promise<void>((resolve) => { resolveEntered = resolve; });
-      transitionSession(() => {
-        if (attempt !== openingAttemptRef.current) return;
-        setLandingChatId(null);
-        setOpeningMessage(pending);
-        entered = true;
-        resolveEntered?.();
-      }, Boolean(pending.prompt), "session-hero");
-      if (!entered) {
-        let timer: number | undefined;
-        await Promise.race([
-          transitionEntered,
-          new Promise<void>((resolve) => { timer = window.setTimeout(resolve, 100); }),
-        ]);
-        if (timer !== undefined) window.clearTimeout(timer);
-        if (!entered) {
-          finishSessionTransition();
-          if (!entered) {
-            if (attempt === openingAttemptRef.current) openingAttemptRef.current += 1;
-            return false;
-          }
-        }
-        if (attempt !== openingAttemptRef.current) return false;
-      }
-      let newId;
-      try {
-        newId = await onCreateChat?.(
-          workspaceScope,
-          pending.prompt ? content : undefined,
-          localModelPreset,
-          pending.prompt ? setLandingChatId : undefined,
-        );
-      } catch (error: unknown) {
-        if (attempt !== openingAttemptRef.current || error instanceof ChatCreationCancelledError) {
-          return false;
-        }
-        throw error;
-      } finally {
-        if (!newId && attempt === openingAttemptRef.current) setOpeningMessage(null);
-      }
-      if (!newId || attempt !== openingAttemptRef.current) return false;
-      moveModelOptionsToSession(`websocket:${newId}`, pending.options?.modelOptions);
-      pendingFirstRef.current = pending;
-      setPendingFirstTargetChatId(newId);
-      return delivery;
-    },
-    [activeDraftStore, booting, draftKey, localModelPreset, moveModelOptionsToSession, onCreateChat, persistDraft, withWorkspaceScope, workspaceScope],
-  );
-
-  const handleThreadSend = useCallback(
-    (content: string, images?: SendAttachment[], options?: SendOptions) => {
-      if (content.trim() === "/cancel_goal" && options?.sideChannel && client.status !== "open") {
-        return Promise.reject(new Error(t("thread.composer.cancelGoalOffline")));
-      }
-      sendErrorToastRef.current?.dismiss();
-      sendErrorToastRef.current = null;
-      const outgoingDraft = images?.length ? activeDraftStore.get(draftKey, persistDraft) : undefined;
-      const scopedOptions = withWorkspaceScope(options);
-      const submitted = send(content, images, scopedOptions);
-      if (
-        chatId
-        && submitted
-        && !submitted.sideChannel
-        && options?.continueActiveTurn !== true
-      ) {
-        recordSubmittedTurn(chatId, submitted.turnId);
-      }
-      if (!submitted) return false;
-      if (submitted.delivery && images?.length && chatId && "turnId" in submitted) {
-        watchAttachmentDelivery(chatId, submitted.turnId, submitted.delivery, {
-          content,
-          images,
-          options: scopedOptions,
-          outgoingDraft,
-        });
-        return true;
-      }
-      return submitted.delivery ? submitted.delivery.then(() => true) : true;
-    },
-    [activeDraftStore, chatId, client, draftKey, persistDraft, send, t, watchAttachmentDelivery, withWorkspaceScope],
-  );
+  const handleThreadSend = useCallback((content: string, images?: SendAttachment[], options?: SendOptions) => {
+    if (content.trim() === "/cancel_goal" && options?.sideChannel && client.status !== "open") {
+      return Promise.reject(new Error(t("thread.composer.cancelGoalOffline")));
+    }
+    sendErrorToastRef.current?.dismiss();
+    sendErrorToastRef.current = null;
+    const draft = images?.length ? activeDraftStore.get(draftKey, persistDraft) : undefined;
+    const { result } = submit({ content, images, options: withWorkspaceScope(options), draft });
+    return result instanceof Promise ? result.then(() => true) : result;
+  }, [activeDraftStore, client, draftKey, persistDraft, submit, t, sendErrorToastRef, withWorkspaceScope]);
 
   return {
-    booting, openingMessage, landingChatId, pendingFirstTargetChatId,
+    ...state, booting: state.openingMessage !== null,
     handleWelcomeSend, cancelOpeningMessage, handleThreadSend,
   };
 }

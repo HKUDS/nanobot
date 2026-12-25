@@ -1,49 +1,33 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
-import { imageGenerationFormFromPayload, imageGenerationNumbersValid } from "@/components/settings/capabilities/ImageGenerationSettings";
-import { networkSafetyFormFromPayload } from "@/components/settings/capabilities/SecuritySettings";
-import { transcriptionFormFromPayload, transcriptionNumbersValid } from "@/components/settings/capabilities/TranscriptionSettings";
-import { useCapabilitySettingsActions } from "@/components/settings/capabilities/useCapabilitySettingsActions";
-import { useCapabilitySettingsState } from "@/components/settings/capabilities/useCapabilitySettingsState";
-import { webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid } from "@/components/settings/capabilities/WebSettings";
+import { createSettingsModel, initialSettingsState } from "@/application/settings/settings-model";
+import { visitEdits, type SettingsSectionKey } from "@/application/settings/visit/navigation";
 import {
-  isCapabilitySection,
-  type ApplySettingsPayload,
-  type SettingsSectionKey,
-} from "@/components/settings/contracts";
-import { agentDraftFromPayload } from "@/components/settings/models/ModelsSettings";
-import { modelAPISelection } from "@/components/settings/models/modelAPI";
-import { providerJsonValue } from "@/components/settings/models/providerForm";
-import { useModelSettingsActions } from "@/components/settings/models/useModelSettingsActions";
-import {
-  useProviderFormsSync,
-  useProviderOAuthPolling,
-} from "@/components/settings/models/useModelSettingsEffects";
-import { useModelSettingsState } from "@/components/settings/models/useModelSettingsState";
-import { normalizeContextWindowTokens } from "@/components/settings/shared/ModelControls";
-import { RUNTIME_CONFIG_GROUPS } from "@/components/settings/system/runtime-config-fields";
-import { useRuntimeConfigSettings } from "@/components/settings/system/RuntimeConfigSettings";
-import { createSystemSettingsActions } from "@/components/settings/system/createSystemSettingsActions";
-import { useSystemSettingsEffects } from "@/components/settings/system/useSystemSettingsEffects";
-import { useSystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
+  imageGenerationFormFromPayload, imageGenerationNumbersValid, networkSafetyFormFromPayload,
+  transcriptionFormFromPayload, transcriptionNumbersValid, webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid,
+} from "@/application/settings/editors/capabilities";
+import { useCapabilitySettingsActions } from "./capabilities/useCapabilitySettingsActions";
+import { useCapabilitySettingsState } from "./capabilities/useCapabilitySettingsState";
+import { agentDraftFromPayload, modelDraftDirty } from "./models/ModelsSettings";
+import { useModelSettingsActions } from "./models/useModelSettingsActions";
+import { useProviderFormsSync, useProviderOAuthPolling } from "./models/useModelSettingsEffects";
+import { useModelSettingsState } from "./models/useModelSettingsState";
+import { useEditCompletion } from "./shared/useEditCompletion";
+import { useRuntimeConfigSettings } from "./system/RuntimeConfigSettings";
+import { createSystemSettingsActions } from "./system/createSystemSettingsActions";
+import { useSystemSettingsEffects } from "./system/useSystemSettingsEffects";
+import { useSystemSettingsState } from "./system/useSystemSettingsState";
 import { getToolsCatalog } from "@/lib/tools-catalog-cache";
-import { usePageVisibility } from "@/hooks/usePageVisibility";
-import { useEditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { cancelProviderOAuth, fetchSettings } from "@/lib/api";
-import {
-  LOCAL_PREFS_CHANGED_EVENT,
-  readLocalPreferences,
-  writeLocalPreferences,
-  type LocalPreferences,
-} from "@/lib/local-preferences";
+import { LOCAL_PREFS_CHANGED_EVENT, readLocalPreferences, writeLocalPreferences, type LocalPreferences } from "@/lib/local-preferences";
 import { isLoopbackHost } from "@/lib/network";
-import type { RestartState, SettingsPayload } from "@/lib/types";
+import type { SettingsPayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 
 interface SettingsControllerOptions {
-  initialSection: SettingsSectionKey;
-  initialSettings: SettingsPayload | null;
+  initialSection?: SettingsSectionKey;
+  initialSettings?: SettingsPayload | null;
   onModelNameChange: (modelName: string | null) => void;
   onBackToChat?: () => void;
   onSettingsChange?: (payload: SettingsPayload) => void;
@@ -52,224 +36,22 @@ interface SettingsControllerOptions {
   onNativeEngineRestart?: () => Promise<string>;
 }
 
-function sameList(left: string[], right: string[]) {
-  return left.length === right.length && left.every((value, i) => value === right[i]);
-}
-
-function useCapabilityDirty<T extends object>(settings: SettingsPayload | null, draft: T, fromPayload: (payload: SettingsPayload) => T) {
+function useCapabilityDraft<T extends object>(
+  settings: SettingsPayload | null, fromPayload: (payload: SettingsPayload) => T,
+  form: T, onChangeForm: Dispatch<SetStateAction<T>>, onSave: () => Promise<boolean>,
+  saving: boolean, error?: string, valid = true,
+) {
   const saved = useMemo(() => settings && fromPayload(settings), [settings, fromPayload]);
-  return useMemo(() => {
-    if (!saved) return false;
-    for (const key in saved) if (saved[key] !== draft[key]) return true;
+  const dirty = useMemo(() => {
+    if (saved) for (const key in saved) if (saved[key] !== form[key]) return true;
     return false;
-  }, [saved, draft]);
+  }, [saved, form]);
+  const editCompletion = useEditCompletion(form, dirty, onSave, valid);
+  return { form, dirty, onChangeForm, onSave, saving, error, editCompletion };
 }
 
-export function useSettingsController({
-  initialSection,
-  initialSettings,
-  onModelNameChange,
-  onBackToChat,
-  onSettingsChange,
-  onSectionChange,
-  onRestart,
-  onNativeEngineRestart,
-}: SettingsControllerOptions) {
-  const { t } = useTranslation();
-  const { client, getToken, token } = useClient();
-  const pageVisible = usePageVisibility();
-  const remoteBrowserAccess =
-    typeof window !== "undefined" && !isLoopbackHost(window.location.hostname);
-  const [settings, setSettings] = useState<SettingsPayload | null>(() => initialSettings);
-  const [loading, setLoading] = useState(() => initialSettings === null);
-  const [hostEngineApplying, setHostEngineApplying] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const [activeSection, setActiveSection] = useState<SettingsSectionKey>(initialSection);
-  const latestSettings = useRef(initialSettings);
-  const earlyCatalogRestart = useRef<RestartState | null>(null);
-  const previousInitialSettingsRef = useRef(initialSettings);
-  const latestInitialSettingsRef = useRef(initialSettings);
-  latestInitialSettingsRef.current = initialSettings;
-  const restartRefreshRef = useRef<SettingsPayload | null>(null);
-  const [localPrefs, setLocalPrefs] = useState<LocalPreferences>(() => readLocalPreferences());
-  const modelState = useModelSettingsState(initialSettings);
-  const {
-    form, modelPresetEditingName, providerOAuthFlowRef, setForm,
-    setModelCallOrder, setModelPresetCreating, setModelPresetEditingName,
-    setProviderOAuthCompleting, setProviderOAuthDialogError,
-    setProviderOAuthFlow, setProviderOAuthResponse,
-  } = modelState;
-  const capabilityState = useCapabilitySettingsState(initialSettings);
-  const {
-    imageGenerationForm, networkSafetyForm, setCapabilityErrors,
-    setImageGenerationForm, setNetworkSafetyForm, setTranscriptionForm, setWebSearchForm,
-    setWebSearchKeyEditing, setWebSearchKeyVisible,
-    transcriptionForm, webSearchForm, webSearchKeyEditing,
-  } = capabilityState;
-  const draftsRef = useRef({ form, imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm });
-  draftsRef.current = { form, imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm };
-  const systemState = useSystemSettingsState(getToolsCatalog(client, token), client);
-  const featureCatalog = systemState.nanobotFeatures?.features ?? [];
-
-  useEffect(() => {
-    setActiveSection(initialSection);
-  }, [initialSection]);
-
-  const clearError = useCallback(() => setError(null), []);
-  const retryLoadSettings = useCallback(() => {
-    setLoadError(null);
-    setLoading(true);
-    setLoadAttempt((attempt) => attempt + 1);
-  }, []);
-
-  const selectSection = useCallback(
-    (section: SettingsSectionKey) => {
-      setActiveSection(section);
-      setError(null);
-      setCapabilityErrors({});
-      onSectionChange?.(section);
-    },
-    [onSectionChange, setCapabilityErrors],
-  );
-  const applyPayload: ApplySettingsPayload = useCallback(
-    (
-      payload: SettingsPayload,
-      options: { preserveAgentForm?: boolean; preserveCapabilityForms?: boolean } = {},
-    ) => {
-      if (!latestSettings.current && earlyCatalogRestart.current) {
-        payload = { ...payload, ...earlyCatalogRestart.current };
-        earlyCatalogRestart.current = null;
-      }
-      latestSettings.current = payload;
-      setSettings(payload);
-      if (!options.preserveAgentForm) {
-        const nextForm = agentDraftFromPayload(payload);
-        setForm(nextForm);
-        setModelPresetEditingName(nextForm.modelPreset);
-        setModelPresetCreating(false);
-      }
-      setModelCallOrder(payload.model_call_order ?? []);
-      if (!options.preserveCapabilityForms) {
-        setWebSearchForm((prev) => webSearchFormFromPayload(payload, prev));
-        setImageGenerationForm(imageGenerationFormFromPayload(payload));
-        setTranscriptionForm(transcriptionFormFromPayload(payload));
-        setNetworkSafetyForm(networkSafetyFormFromPayload(payload));
-      }
-      onSettingsChange?.(payload);
-    },
-    [onSettingsChange],
-  );
-
-  const applyRestartState = useCallback((payload: Partial<RestartState>) => {
-    const { requires_restart, restart_required_sections, restart_required_reasons } = payload;
-    if (requires_restart === undefined || !restart_required_sections || !restart_required_reasons) return;
-    const state = { requires_restart, restart_required_sections, restart_required_reasons };
-    const current = latestSettings.current;
-    if (!current) {
-      earlyCatalogRestart.current = state;
-      return;
-    }
-    if (current.requires_restart === requires_restart &&
-      sameList(current.restart_required_sections, restart_required_sections) &&
-      sameList(current.restart_required_reasons, restart_required_reasons)) return;
-    const next = { ...current, ...state };
-    latestSettings.current = next;
-    setSettings(next);
-    onSettingsChange?.(next);
-  }, [onSettingsChange]);
-
-  const runtimeConfigState = useRuntimeConfigSettings(settings, client, applyPayload);
-
-  const closeProviderOAuthFlow = useCallback((cancelPending = true) => {
-    const flow = providerOAuthFlowRef.current;
-    providerOAuthFlowRef.current = null;
-    if (cancelPending && flow?.completion_input === "device_code") {
-      void cancelProviderOAuth(client, flow.provider, flow.flow_id).catch(() => {});
-    }
-    setProviderOAuthFlow(null);
-    setProviderOAuthResponse("");
-    setProviderOAuthCompleting(false);
-    setProviderOAuthDialogError(null);
-  }, [client]);
-  useProviderOAuthPolling({
-    state: modelState,
-    client,
-    applyPayload,
-    setError,
-    closeProviderOAuthFlow,
-  });
-
-  useEffect(() => {
-    if (!initialSettings || settings !== null) return;
-    applyPayload(initialSettings);
-    setLoading(false);
-  }, [applyPayload, initialSettings, settings]);
-
-  useEffect(() => {
-    const previous = previousInitialSettingsRef.current;
-    previousInitialSettingsRef.current = initialSettings;
-    if (previous?.requires_restart && !initialSettings?.requires_restart) {
-      restartRefreshRef.current = initialSettings;
-    } else if (restartRefreshRef.current !== initialSettings) {
-      restartRefreshRef.current = null;
-    }
-    const shouldApplyRestartedSettings =
-      restartRefreshRef.current === initialSettings && settings?.requires_restart === true;
-    if (!shouldApplyRestartedSettings || !initialSettings) {
-      return;
-    }
-    applyPayload(initialSettings, { preserveAgentForm: true, preserveCapabilityForms: true });
-  }, [applyPayload, initialSettings, settings]);
-
-  const applyRefreshedSettings = useCallback((payload: SettingsPayload, requestDrafts: typeof draftsRef.current) => {
-    const current = draftsRef.current;
-    applyPayload(payload, {
-      preserveAgentForm: current.form !== requestDrafts.form,
-      preserveCapabilityForms: current.imageGenerationForm !== requestDrafts.imageGenerationForm ||
-        current.networkSafetyForm !== requestDrafts.networkSafetyForm ||
-        current.transcriptionForm !== requestDrafts.transcriptionForm || current.webSearchForm !== requestDrafts.webSearchForm,
-    });
-    setLoadError(null);
-    setError(null);
-  }, [applyPayload]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const showLoading = settings === null;
-    const requestSettings = latestSettings.current;
-    const requestInitialSettings = latestInitialSettingsRef.current;
-    const requestDrafts = draftsRef.current;
-    if (showLoading) setLoading(true);
-    fetchSettings(getToken(), "", client)
-      .then((payload) => {
-        if (!cancelled && latestSettings.current === requestSettings && latestInitialSettingsRef.current === requestInitialSettings) {
-          applyRefreshedSettings(payload, requestDrafts);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled && showLoading) setLoadError((err as Error).message);
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [applyRefreshedSettings, client, getToken, loadAttempt]);
-
-  const { refreshAutomations } = useSystemSettingsEffects({
-    state: systemState,
-    activeSection,
-    getToken,
-    pageVisible,
-    latestSettings,
-    applyRestartState,
-  });
-
+function useLocalPreferences() {
+  const [localPrefs, setLocalPrefs] = useState(() => readLocalPreferences());
   useEffect(() => {
     const synchronize = (event: Event) => setLocalPrefs((event as CustomEvent<LocalPreferences>).detail);
     const reload = () => setLocalPrefs(readLocalPreferences());
@@ -282,217 +64,184 @@ export function useSettingsController({
       window.removeEventListener("focus", reload);
     };
   }, []);
-  useEffect(() => {
-    writeLocalPreferences(localPrefs);
-  }, [localPrefs]);
-  useProviderFormsSync(modelState, settings);
+  useEffect(() => { writeLocalPreferences(localPrefs); }, [localPrefs]);
+  return { localPrefs, onChangeLocalPrefs: setLocalPrefs };
+}
 
-  const modelDirty = useMemo(() => {
-    if (!settings) return false;
-    const selectedPreset = settings.model_presets.find(
-      (preset) => !preset.is_default && preset.name === modelPresetEditingName,
-    );
-    if (!selectedPreset) return false;
-    return (
-      form.modelPreset !== selectedPreset.name ||
-      form.model !== selectedPreset.model ||
-      form.provider !== selectedPreset.provider ||
-      form.maxTokens !== selectedPreset.max_tokens ||
-      form.contextWindowTokens !== normalizeContextWindowTokens(selectedPreset.context_window_tokens) ||
-      form.temperature !== selectedPreset.temperature ||
-      form.reasoningEffort !== (selectedPreset.reasoning_effort ?? "") ||
-      form.codexFastMode !== (selectedPreset.codex_fast_mode ?? null) ||
-      form.supportsImages !== (selectedPreset.supports_images ?? true) ||
-      modelAPISelection(form.api) !== modelAPISelection(selectedPreset.api) ||
-      form.extraHeaders !== providerJsonValue(selectedPreset.extra_headers) ||
-      form.extraQuery !== providerJsonValue(selectedPreset.extra_query) ||
-      form.extraBody !== providerJsonValue(selectedPreset.extra_body)
-    );
-  }, [form, modelPresetEditingName, settings]);
+export function useSettingsController({
+  initialSection = "overview", initialSettings = null, onModelNameChange, onBackToChat,
+  onSettingsChange, onSectionChange, onRestart, onNativeEngineRestart,
+}: SettingsControllerOptions) {
+  const { t } = useTranslation();
+  const { client, getToken, token } = useClient();
+  const remoteBrowserAccess = typeof window !== "undefined" && !isLoopbackHost(window.location.hostname);
+  const [snapshot, publish] = useState(() => initialSettingsState(initialSettings));
+  const { settings } = snapshot;
+  const [error, setError] = useState<string | null>(null);
+  const clearError = useCallback(() => setError(null), []);
+  const [activeSection, setActiveSection] = useState(initialSection);
+  const modelState = useModelSettingsState(initialSettings);
+  const { form, modelPresetEditingName, providerOAuthFlowRef, patchModel } = modelState;
+  const capabilities = useCapabilitySettingsState(initialSettings);
+  const {
+    imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm, webSearchKeyEditing,
+    setImageGenerationForm, setNetworkSafetyForm, setTranscriptionForm, setWebSearchForm,
+    setWebSearchKeyEditing, setWebSearchKeyVisible, capabilityErrors, setCapabilityErrors,
+  } = capabilities;
+  const drafts = { agent: form, capabilities: [imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm] };
+  const latest = useRef({ drafts, onSettingsChange });
+  latest.current = { drafts, onSettingsChange };
 
-  const imageGenerationDirty = useCapabilityDirty(settings, imageGenerationForm, imageGenerationFormFromPayload);
-  const transcriptionDirty = useCapabilityDirty(settings, transcriptionForm, transcriptionFormFromPayload);
-  const networkSafetyDirty = useCapabilityDirty(settings, networkSafetyForm, networkSafetyFormFromPayload);
+  useEffect(() => { setActiveSection(initialSection); }, [initialSection]);
+  const selectSection = useCallback((section: SettingsSectionKey) => {
+    setActiveSection(section);
+    setError(null);
+    setCapabilityErrors({});
+    onSectionChange?.(section);
+  }, [onSectionChange, setCapabilityErrors]);
 
-  const configuredModelProviderOptions = useMemo(
-    () =>
-      settings?.providers
-        .filter((provider) => provider.configured && provider.model_selectable !== false)
-        .map((provider) => ({ name: provider.name, label: provider.label })) ?? [],
-    [settings],
-  );
+  function restoreProviders(payload: SettingsPayload, keepCredentials: boolean) {
+    setWebSearchForm(prev => webSearchFormFromPayload(payload, keepCredentials ? prev : undefined));
+    setImageGenerationForm(imageGenerationFormFromPayload(payload));
+    setTranscriptionForm(transcriptionFormFromPayload(payload));
+  }
 
-  const restartViaSettingsSurface = useCallback(async () => {
-    const isNativeHost = (settings?.surface ?? settings?.runtime_surface) === "native";
-    if (
-      isNativeHost &&
-      settings?.runtime_capabilities?.can_restart_engine &&
-      onNativeEngineRestart
-    ) {
-      setHostEngineApplying(true);
-      const requestDrafts = draftsRef.current;
-      try {
-        const nextToken = await onNativeEngineRestart();
-        const payload = await fetchSettings(nextToken, "", client);
-        applyRefreshedSettings(payload, requestDrafts);
-      } catch (err) {
-        setError((err as Error).message);
-      } finally {
-        setHostEngineApplying(false);
+  const model = useMemo(() => createSettingsModel(initialSettings, {
+    read: (token = getToken()) => fetchSettings(token, "", client),
+    drafts: () => latest.current.drafts,
+    publish, setError,
+    onSettings(payload, reset) {
+      if (reset) {
+        const next = reset.agent && agentDraftFromPayload(payload);
+        patchModel({
+          modelCallOrder: payload.model_call_order ?? [],
+          ...(next && { form: next, modelPresetEditingName: next.modelPreset, modelPresetCreating: false }),
+        });
       }
-      return;
+      if (reset?.capabilities) {
+        restoreProviders(payload, true);
+        setNetworkSafetyForm(networkSafetyFormFromPayload(payload));
+      }
+      latest.current.onSettingsChange?.(payload);
+    },
+  }), [client, getToken]);
+  const { applyMutation: applyPayload, applyRestartState, getSettings } = model;
+  const retryLoadSettings = useCallback(() => { void model.load(); }, [model]);
+  const restartViaSettingsSurface = useCallback(() => model.restart(onRestart, onNativeEngineRestart),
+    [model, onRestart, onNativeEngineRestart]);
+  const runtimeConfigState = useRuntimeConfigSettings(settings, client, applyPayload);
+  const closeProviderOAuthFlow = useCallback((cancelPending = true) => {
+    const flow = providerOAuthFlowRef.current;
+    providerOAuthFlowRef.current = null;
+    if (cancelPending && flow?.completion_input === "device_code") {
+      void cancelProviderOAuth(client, flow.provider, flow.flow_id).catch(() => {});
     }
-    onRestart?.();
-  }, [applyRefreshedSettings, onNativeEngineRestart, onRestart, settings]);
+    patchModel({ providerOAuthFlow: null, providerOAuthResponse: "", providerOAuthCompleting: false, providerOAuthDialogError: null });
+  }, [client, patchModel, providerOAuthFlowRef]);
+  useProviderOAuthPolling({ state: modelState, client, applyPayload, setError, closeProviderOAuthFlow });
+  useEffect(() => model.receiveShellSnapshot(initialSettings), [model, initialSettings]);
+  useEffect(() => {
+    retryLoadSettings();
+    return model.cancelLoad;
+  }, [model, retryLoadSettings]);
 
+  const systemState = useSystemSettingsState(getToolsCatalog(client, token), client);
+  const featureCatalog = systemState.nanobotFeatures?.features ?? [];
+  const refreshAutomations = useSystemSettingsEffects(systemState, activeSection, model.captureCatalogRestart);
   const systemActions = createSystemSettingsActions({
-    state: systemState,
-    featureCatalog,
-    client,
-    getToken,
-    t,
-    applyRestartState,
-    refreshAutomations,
+    state: systemState, featureCatalog, client, getToken, t, applyRestartState, refreshAutomations,
   });
-  const { installCapabilities } = systemActions;
+  const preferences = useLocalPreferences();
+  useProviderFormsSync(modelState, settings);
+  const configuredModelProviderOptions = useMemo(() => settings?.providers
+    .filter(provider => provider.configured && provider.model_selectable !== false)
+    .map(({ name, label }) => ({ name, label })) ?? [], [settings]);
+  const shared = { client, t, applyPayload, installCapabilities: systemActions.installCapabilities };
   const modelActions = useModelSettingsActions({
-    state: modelState,
-    settings,
-    client,
-    t,
-    applyPayload,
-    setError,
-    onModelNameChange,
-    onBackToChat,
-    remoteBrowserAccess,
-    closeProviderOAuthFlow,
-    installCapabilities,
-    configuredModelProviderOptions,
+    ...shared, state: modelState, getSettings, setError, onModelNameChange, onBackToChat,
+    remoteBrowserAccess, closeProviderOAuthFlow, configuredModelProviderOptions,
   });
-  const capabilityActions = useCapabilitySettingsActions({
-    state: capabilityState,
-    settings,
-    client,
-    t,
-    applyPayload,
-    installCapabilities,
-  });
+  const modelDirty = useMemo(() => modelDraftDirty(settings, form, modelPresetEditingName), [settings, form, modelPresetEditingName]);
   const modelEdits = useEditCompletion(form, modelDirty, modelActions.saveModelSettings,
     !modelState.modelPresetCreating && !!form.model.trim(), modelActions.modelEditIdentity);
-  const safetyEdits = useEditCompletion(networkSafetyForm, networkSafetyDirty, capabilityActions.saveNetworkSafetySettings);
-  const imageEdits = useEditCompletion(imageGenerationForm, imageGenerationDirty, capabilityActions.saveImageGenerationSettings,
-    (!imageGenerationForm.enabled || Boolean(settings?.image_generation.providers.find(
-      (provider) => provider.name === imageGenerationForm.provider,
-    )?.configured)) && imageGenerationNumbersValid(imageGenerationForm));
-  const transcriptionEdits = useEditCompletion(transcriptionForm, transcriptionDirty, capabilityActions.saveTranscriptionSettings,
-    transcriptionNumbersValid(transcriptionForm));
-  const webDraft = settings ? webSearchDraftState(settings, webSearchForm, webSearchKeyEditing) : null;
-  const webEdits = useEditCompletion([webSearchForm, webSearchKeyEditing], webDraft?.dirty ?? false, capabilityActions.saveWebSearch,
-    !webDraft?.missingCredential && (!settings || webSearchNumbersValid(settings, webSearchForm)) &&
-    (webSearchForm.provider !== "olostep" ||
-      featureCatalog.some((feature) => feature.name === "olostep" && feature.installed)));
 
-  const { setModelPresetNameError } = modelState;
-  const discardAutoDrafts = useCallback((section?: SettingsSectionKey) => {
-    const current = latestSettings.current;
-    const normalized = section && isCapabilitySection(section) ? "capabilities" : section;
-    const discardRuntimeSection = (target: "runtime" | "advanced" | "capabilities") => {
-      for (const group of RUNTIME_CONFIG_GROUPS) {
-        const groupSection = group.page === "runtime" ? "runtime"
-          : group.page === "advanced" ? "advanced" : "capabilities";
-        if (groupSection === target) runtimeConfigState.discard(group.id);
-      }
-      if (target === "runtime") runtimeConfigState.discard("observability");
-    };
-    if (!normalized || normalized === "models") {
-      modelEdits.reset();
-      if (current) {
-        setForm(agentDraftFromPayload(current, modelPresetEditingName));
-        setModelPresetCreating(false);
-      }
-      setModelPresetNameError(null);
-      setError(null);
-    }
-    if (!normalized || normalized === "capabilities") {
-      imageEdits.reset();
-      transcriptionEdits.reset();
-      webEdits.reset();
-      if (current) {
-        setImageGenerationForm(imageGenerationFormFromPayload(current));
-        setTranscriptionForm(transcriptionFormFromPayload(current));
-        setWebSearchForm(webSearchFormFromPayload(current));
-      }
-      setWebSearchKeyEditing(false);
+  const actions = useCapabilitySettingsActions({ ...shared, state: capabilities, settings });
+  const missingImageKey = imageGenerationForm.enabled && !settings?.image_generation.providers.find(
+    provider => provider.name === imageGenerationForm.provider,
+  )?.configured;
+  const imageValid = imageGenerationNumbersValid(imageGenerationForm);
+  const voiceValid = transcriptionNumbersValid(transcriptionForm);
+  const safety = useCapabilityDraft(settings, networkSafetyFormFromPayload, networkSafetyForm, setNetworkSafetyForm,
+    actions.saveNetworkSafetySettings, capabilities.networkSafetySaving, capabilityErrors.safety);
+  const image = useCapabilityDraft(settings, imageGenerationFormFromPayload, imageGenerationForm, setImageGenerationForm,
+    actions.saveImageGenerationSettings, capabilities.imageGenerationSaving, capabilityErrors.image, !missingImageKey && imageValid);
+  const voice = useCapabilityDraft(settings, transcriptionFormFromPayload, transcriptionForm, setTranscriptionForm,
+    actions.saveTranscriptionSettings, capabilities.transcriptionSaving, capabilityErrors.voice, voiceValid);
+  const webDraft = settings && webSearchDraftState(settings, webSearchForm, webSearchKeyEditing);
+  const webValid = !settings || webSearchNumbersValid(settings, webSearchForm);
+  const webEdits = useEditCompletion([webSearchForm, webSearchKeyEditing], webDraft?.dirty ?? false, actions.saveWebSearch,
+    !webDraft?.missingCredential && webValid && (webSearchForm.provider !== "olostep" ||
+      featureCatalog.some(feature => feature.name === "olostep" && feature.installed)));
+  const web = {
+    form: webSearchForm, onChangeForm: setWebSearchForm, editCompletion: webEdits,
+    saving: capabilities.webSearchSaving, error: capabilityErrors.web || runtimeConfigState.errors.web,
+    onChangeProvider: actions.handleWebSearchProviderChange, onReset: actions.resetWebSearchDraft, onSave: actions.saveWebSearch,
+    keyVisible: capabilities.webSearchKeyVisible, keyEditing: webSearchKeyEditing,
+    onToggleKey: () => setWebSearchKeyVisible(visible => !visible),
+    onToggleKeyEditing() {
+      setWebSearchKeyEditing(editing => !editing);
       setWebSearchKeyVisible(false);
-      setCapabilityErrors((prev) => ({ safety: prev.safety }));
-      discardRuntimeSection("capabilities");
-    }
-    if (!normalized || normalized === "advanced") {
-      safetyEdits.reset();
-      if (current) {
-        setNetworkSafetyForm(networkSafetyFormFromPayload(current));
-      }
-      setCapabilityErrors((prev) => ({ ...prev, safety: undefined }));
-      discardRuntimeSection("advanced");
-    }
-    if (!normalized || normalized === "runtime") {
-      discardRuntimeSection("runtime");
-    }
-  }, [
-    imageEdits,
-    modelEdits,
-    modelPresetEditingName,
-    runtimeConfigState,
-    safetyEdits,
-    setCapabilityErrors,
-    setForm,
-    setImageGenerationForm,
-    setModelPresetCreating,
-    setModelPresetNameError,
-    setNetworkSafetyForm,
-    setTranscriptionForm,
-    setWebSearchForm,
-    setWebSearchKeyEditing,
-    setWebSearchKeyVisible,
-    transcriptionEdits,
-    webEdits,
-  ]);
+      setWebSearchForm(prev => ({ ...prev, apiKey: "" }));
+    },
+  };
+  const numberError = t("settings.runtimeConfig.numberError");
+  const featureErrors = {
+    image: missingImageKey ? t("settings.image.missingCredential") : imageValid ? image.error : numberError,
+    voice: voiceValid ? voice.error : numberError,
+    browser: webValid ? runtimeConfigState.errors.web || capabilityErrors.web : numberError,
+  };
+
+  const channel = useRef<(() => Promise<boolean>) | null>(null);
+  const registerChannelCompletion = useCallback((handler: typeof channel.current) => { channel.current = handler; }, []);
+  const { editOwner } = runtimeConfigState;
+  const edits = visitEdits([
+    {
+      section: "models", editors: [modelEdits],
+      restore() {
+        const current = getSettings();
+        patchModel({ modelPresetNameError: null, ...(current && {
+          form: agentDraftFromPayload(current, modelPresetEditingName), modelPresetCreating: false,
+        }) });
+        clearError();
+      },
+    },
+    { section: "runtime", editors: [editOwner("runtime")] },
+    {
+      section: "advanced", editors: [safety.editCompletion, editOwner("advanced")],
+      restore() {
+        const current = getSettings();
+        if (current) setNetworkSafetyForm(networkSafetyFormFromPayload(current));
+        setCapabilityErrors(prev => ({ ...prev, safety: undefined }));
+      },
+    },
+    {
+      section: "capabilities", editors: [image.editCompletion, voice.editCompletion, webEdits, editOwner("capabilities")],
+      restore() {
+        const current = getSettings();
+        if (current) restoreProviders(current, false);
+        setWebSearchKeyEditing(false);
+        setWebSearchKeyVisible(false);
+        setCapabilityErrors(prev => ({ safety: prev.safety }));
+      },
+    },
+  ], () => channel.current);
 
   return {
-    modelState,
-    modelActions,
-    capabilityState,
-    capabilityActions,
-    modelEdits,
-    safetyEdits,
-    imageEdits,
-    transcriptionEdits,
-    webEdits,
-    systemState,
-    systemActions,
-    activeSection,
-    runtimeConfigState,
-    clearError,
-    closeProviderOAuthFlow,
-    discardAutoDrafts,
-    error,
-    featureCatalog,
-    hostEngineApplying,
-    imageGenerationDirty,
-    loadError,
-    loading,
-    localPrefs,
-    modelDirty,
-    networkSafetyDirty,
-    remoteBrowserAccess,
-    restartViaSettingsSurface,
-    retryLoadSettings,
-    selectSection,
-    setLocalPrefs,
-    settings,
-    t,
-    token,
-    transcriptionDirty,
+    ...snapshot, preferences, activeSection, selectSection, t, token, error, clearError,
+    modelState, modelActions, modelDirty, modelEdits, closeProviderOAuthFlow,
+    safety, image, voice, web, featureErrors, onSaveImageRequest: actions.saveImageRequestSettings,
+    systemState, systemActions, featureCatalog, runtimeConfigState, edits, registerChannelCompletion,
+    remoteBrowserAccess, restartViaSettingsSurface, retryLoadSettings,
   };
 }
 

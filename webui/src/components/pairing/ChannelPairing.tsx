@@ -1,14 +1,11 @@
-import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-
+import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { fetchPairingRequests, runPairingAction } from "@/lib/endpoints/channels";
-import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { lazyNamed } from "@/lib/lazy-with-preload";
 import type { PairingRequestInfo } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 
-const PairingCodePopup = lazyWithPreload(() =>
-  import("./PairingCodePopup").then(({ PairingCodePopup: component }) => ({ default: component })),
-);
+const PairingCodePopup = lazyNamed(() => import("./PairingCodePopup"), m => m.PairingCodePopup);
 
 export function preloadPairingCodePopup(): Promise<void> {
   return PairingCodePopup.preload();
@@ -18,12 +15,11 @@ const PAIRING_POLL_INTERVAL_MS = 5_000;
 const PAIRING_IDLE_POLL_INTERVAL_MS = 15_000;
 const PAIRING_DISMISS_SNOOZE_MS = 30_000;
 
-type ChannelPairingContextValue = {
-  snoozedPendingCount: number;
-  reopenPairing: () => void;
-};
+type Snooze = { until: number; delivery: PairingRequestInfo["delivery_status"] };
+type Action = "approve" | "deny";
+type Failure = { message: string; action: Action; code: string };
 
-const ChannelPairingContext = createContext<ChannelPairingContextValue>({
+const ChannelPairingContext = createContext<{ snoozedPendingCount: number; reopenPairing: () => void }>({
   snoozedPendingCount: 0,
   reopenPairing: () => {},
 });
@@ -35,163 +31,123 @@ export function useChannelPairing() {
 export function ChannelPairingProvider({ children }: { children?: ReactNode }) {
   const { client, getToken } = useClient();
   const pageVisible = usePageVisibility();
-  const [pairingRequests, setPairingRequests] = useState<PairingRequestInfo[]>([]);
-  const [pairingBusyCode, setPairingBusyCode] = useState<string | null>(null);
-  const [pairingError, setPairingError] = useState<{ message: string; action: "approve" | "deny"; code: string } | null>(null);
-  const pairingRefreshRef = useRef<Promise<number> | null>(null);
-  const pairingRefreshPendingRef = useRef(false);
-  const [snoozedPairingCodes, setSnoozedPairingCodes] = useState<Map<string, {
-    until: number;
-    deliveryStatus: PairingRequestInfo["delivery_status"];
-  }>>(
-    () => new Map(),
-  );
+  const [requests, setRequests] = useState<PairingRequestInfo[]>([]);
+  const [busyCode, setBusyCode] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [snoozes, setSnoozes] = useState(() => new Map<string, Snooze>());
 
-  const refreshPairingRequests = useCallback((): Promise<number> => {
-    if (pairingRefreshRef.current) {
-      pairingRefreshPendingRef.current = true;
-      return pairingRefreshRef.current;
-    }
-
-    const request = (async () => {
-      let requestCount: number;
+  // Polling, ready events and action completions share one read and at most one follow-up.
+  const reads = useMemo(() => {
+    let pending: Promise<number> | null = null;
+    let again = false;
+    async function read() {
+      let count: number;
       do {
-        pairingRefreshPendingRef.current = false;
+        again = false;
         try {
           const payload = await fetchPairingRequests(getToken());
-          const requests = Array.isArray(payload.requests) ? payload.requests : [];
-          setPairingRequests(requests);
-          setSnoozedPairingCodes((current) => {
-            if (current.size === 0) return current;
-            const activeRequests = new Map(requests.map((request) => [request.code, request]));
+          const list = Array.isArray(payload.requests) ? payload.requests : [];
+          setRequests(list);
+          setSnoozes((current) => {
+            if (!current.size) return current;
+            const next = new Map<string, Snooze>();
             const now = Date.now();
-            const next = new Map(
-              Array.from(current).filter(
-                ([code, snooze]) => activeRequests.has(code)
-                  && snooze.until > now
-                  && activeRequests.get(code)?.delivery_status === snooze.deliveryStatus,
-              ),
-            );
+            for (const item of list) {
+              const snooze = current.get(item.code);
+              if (snooze && snooze.until > now && snooze.delivery === item.delivery_status) next.set(item.code, snooze);
+            }
             return next.size === current.size ? current : next;
           });
-        if (requests.length === 0) setPairingError(null);
-        requestCount = requests.length;
+          count = list.length;
+          if (!count) setFailure(null);
         } catch {
-          requestCount = 0;
+          count = 0;
         }
-      } while (pairingRefreshPendingRef.current);
-      return requestCount;
-    })();
-    const clearRequest = () => {
-      if (pairingRefreshRef.current === request) pairingRefreshRef.current = null;
+      } while (again);
+      pending = null;
+      return count;
+    }
+    return {
+      refresh() {
+        if (pending) again = true;
+        return pending ??= read();
+      },
+      pause() { again = false; },
     };
-    pairingRefreshRef.current = request;
-    void request.then(clearRequest, clearRequest);
-    return request;
-  }, [getToken]);
+  }, [client, getToken]);
 
   useEffect(() => {
-    if (!pageVisible) return undefined;
-
+    if (!pageVisible) return;
     let disposed = false;
-    let timer: number | null = null;
+    let timer: number | undefined;
     const poll = async () => {
-      const requestCount = await refreshPairingRequests();
+      const count = await reads.refresh();
       if (disposed) return;
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(
-        () => void poll(),
-        requestCount > 0 ? PAIRING_POLL_INTERVAL_MS : PAIRING_IDLE_POLL_INTERVAL_MS,
-      );
+      window.clearTimeout(timer);
+      timer = window.setTimeout(poll, count ? PAIRING_POLL_INTERVAL_MS : PAIRING_IDLE_POLL_INTERVAL_MS);
     };
-    const requestRefresh = () => { void poll(); };
-    const unsubscribePairing = client.onPairingChange(requestRefresh);
-    const unsubscribeReady = client.onReady(requestRefresh);
+    const unsubscribePairing = client.onPairingChange(poll);
+    const unsubscribeReady = client.onReady(poll);
     void poll();
     return () => {
       disposed = true;
-      pairingRefreshPendingRef.current = false;
-      if (timer !== null) window.clearTimeout(timer);
+      reads.pause();
+      window.clearTimeout(timer);
       unsubscribePairing();
       unsubscribeReady();
     };
-  }, [client, pageVisible, refreshPairingRequests]);
+  }, [client, pageVisible, reads]);
 
-  const visiblePairingRequests = useMemo(
-    () => {
-      const now = Date.now();
-      return pairingRequests.filter((request) => {
-        const snooze = snoozedPairingCodes.get(request.code);
-        return !snooze || snooze.until <= now;
+  async function act(action: Action, code: string) {
+    setBusyCode(code);
+    setFailure(null);
+    try {
+      const payload = await runPairingAction(client, action, code);
+      setRequests(Array.isArray(payload.requests) ? payload.requests : []);
+      setSnoozes((current) => {
+        if (!current.has(code)) return current;
+        const next = new Map(current);
+        next.delete(code);
+        return next;
       });
-    },
-    [pairingRequests, snoozedPairingCodes],
-  );
+    } catch (e) {
+      setFailure({ message: (e as Error).message, action, code });
+    } finally {
+      setBusyCode(null);
+      void reads.refresh();
+    }
+  }
 
-  const onPairingAction = useCallback(
-    async (action: "approve" | "deny", code: string) => {
-      setPairingBusyCode(code);
-      setPairingError(null);
-      try {
-        const payload = await runPairingAction(client, action, code);
-        setPairingRequests(Array.isArray(payload.requests) ? payload.requests : []);
-        setSnoozedPairingCodes((current) => {
-          if (!current.has(code)) return current;
-          const next = new Map(current);
-          next.delete(code);
-          return next;
-        });
-      } catch (e) {
-        setPairingError({ message: (e as Error).message, action, code });
-      } finally {
-        setPairingBusyCode(null);
-        void refreshPairingRequests();
-      }
-    },
-    [client, refreshPairingRequests],
-  );
-
-  const onDismissPairingRequest = useCallback((request: PairingRequestInfo) => {
-    setPairingError(null);
-    setSnoozedPairingCodes((current) => {
-      const next = new Map(current);
-      next.set(request.code, {
-        until: Date.now() + PAIRING_DISMISS_SNOOZE_MS,
-        deliveryStatus: request.delivery_status,
-      });
-      return next;
-    });
-  }, []);
-
+  function dismiss({ code, delivery_status }: PairingRequestInfo) {
+    setFailure(null);
+    setSnoozes((current) => new Map(current).set(code, {
+      until: Date.now() + PAIRING_DISMISS_SNOOZE_MS,
+      delivery: delivery_status,
+    }));
+  }
   const reopenPairing = useCallback(() => {
-    setSnoozedPairingCodes((current) => (current.size === 0 ? current : new Map()));
-    setPairingError(null);
+    setSnoozes((current) => current.size ? new Map() : current);
+    setFailure(null);
   }, []);
-
-  const snoozedPendingCount = visiblePairingRequests.length === 0 ? pairingRequests.length : 0;
-  const contextValue = useMemo<ChannelPairingContextValue>(() => ({
-    snoozedPendingCount,
-    reopenPairing,
-  }), [reopenPairing, snoozedPendingCount]);
+  const visible = useMemo(() => {
+    const now = Date.now();
+    return requests.filter(({ code }) => (snoozes.get(code)?.until ?? 0) <= now);
+  }, [requests, snoozes]);
+  const snoozedPendingCount = visible.length ? 0 : requests.length;
+  const context = useMemo(() => ({ snoozedPendingCount, reopenPairing }), [reopenPairing, snoozedPendingCount]);
 
   return (
-    <ChannelPairingContext.Provider value={contextValue}>
+    <ChannelPairingContext.Provider value={context}>
       {children}
-      {visiblePairingRequests.length > 0 ? (
+      {visible.length > 0 && (
         <Suspense fallback={null}>
-          <PairingCodePopup
-            requests={visiblePairingRequests}
-            total={visiblePairingRequests.length}
-            busyCode={pairingBusyCode}
-            error={pairingError?.message ?? null}
-            onRetry={pairingError ? () => void onPairingAction(pairingError.action, pairingError.code) : undefined}
-            onClearError={() => setPairingError(null)}
-            onApprove={(code) => void onPairingAction("approve", code)}
-            onDeny={(code) => void onPairingAction("deny", code)}
-            onDismiss={onDismissPairingRequest}
-          />
+          <PairingCodePopup requests={visible} total={visible.length} busyCode={busyCode}
+            error={failure?.message ?? null}
+            onRetry={failure ? () => void act(failure.action, failure.code) : undefined}
+            onClearError={() => setFailure(null)} onDismiss={dismiss}
+            onApprove={(code) => void act("approve", code)} onDeny={(code) => void act("deny", code)} />
         </Suspense>
-      ) : null}
+      )}
     </ChannelPairingContext.Provider>
   );
 }

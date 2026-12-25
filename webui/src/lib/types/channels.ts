@@ -1,25 +1,31 @@
 import type { RestartState } from "./settings";
 
-export interface NanobotFeatureInfo {
+interface ChannelRuntime {
   name: string;
+  enabled: boolean;
+  running?: boolean;
+  runtime_status?: ChannelRuntimeStatus;
+  runtime_error?: string;
+}
+
+interface ChannelConfiguration {
+  configured: boolean;
+  config_values: Record<string, string>;
+  configured_fields: string[];
+}
+
+export interface NanobotFeatureInfo extends ChannelRuntime, Partial<ChannelConfiguration> {
   display_name: string;
   capabilities?: string[];
   settings_visible?: boolean;
   webui?: string;
   type: "channel" | "feature" | string;
-  enabled: boolean;
-  running?: boolean;
-  runtime_status?: ChannelRuntimeStatus;
-  runtime_error?: string;
-  configured?: boolean;
-  config_values?: Record<string, string>;
-  configured_fields?: string[];
   setup?: ChannelSetupContract;
   instances?: NanobotChannelInstanceInfo[];
-    installed: boolean;
-    requires_dependencies?: boolean;
-    dependencies?: string[];
-    ready: boolean;
+  installed: boolean;
+  requires_dependencies?: boolean;
+  dependencies?: string[];
+  ready: boolean;
   status: "enabled" | "missing_dependency" | "not_enabled" | string;
   install_supported: boolean;
   requires_restart: boolean;
@@ -38,27 +44,15 @@ export interface ChannelSetupContractField {
 
 export interface ChannelSetupContract {
   fields: ChannelSetupContractField[];
-  requirements?: ChannelSetupContractRequirement[];
+  requirements?: Array<{ alternatives: string[][] }>;
   official_url?: string;
   verifies_connection?: boolean;
 }
 
-interface ChannelSetupContractRequirement {
-  alternatives: string[][];
-}
-
-export interface NanobotChannelInstanceInfo {
+export interface NanobotChannelInstanceInfo extends ChannelRuntime, ChannelConfiguration {
   id: string;
-  name: string;
   display_name?: string;
   avatar_url?: string;
-  enabled: boolean;
-  running?: boolean;
-  runtime_status?: ChannelRuntimeStatus;
-  runtime_error?: string;
-  configured: boolean;
-  config_values: Record<string, string>;
-  configured_fields: string[];
 }
 
 export type ChannelRuntimeStatus = "running" | "starting" | "failed" | "stopped" | string;
@@ -123,13 +117,10 @@ export interface PairingRequestInfo {
 
 export interface PairingPayload {
   requests: PairingRequestInfo[];
-  last_action?: {
+  last_action?: Partial<Pick<PairingRequestInfo, "code" | "channel" | "sender_id">> & {
     ok: boolean;
     action: "approve" | "deny" | string;
     message: string;
-    code?: string;
-    channel?: string;
-    sender_id?: string;
   };
 }
 

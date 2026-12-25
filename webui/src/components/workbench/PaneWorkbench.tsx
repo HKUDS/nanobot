@@ -12,6 +12,7 @@ import {
 } from "@/icons";
 import {
   type KeyboardEvent,
+  type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   useCallback,
@@ -45,7 +46,7 @@ import {
   splitRatioBounds,
   type WorkbenchResizeHandle,
 } from "@/components/workbench/workbench-layout";
-import type { WorkbenchLayout } from "@/components/workbench/workbench-model";
+import type { WorkbenchLayout } from "@/application/shell/workbench-model";
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import type { SessionHandle } from "@/lib/types";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -58,11 +59,8 @@ export interface WorkbenchPane {
   handle?: SessionHandle | null;
 }
 
-interface AttachableWorkbenchTopic {
-  key: string;
-  title: string;
+interface AttachableWorkbenchTopic extends Omit<WorkbenchPane, "reactKey"> {
   projectName?: string;
-  handle?: SessionHandle | null;
 }
 
 interface PaneRenderContext {
@@ -101,50 +99,63 @@ const LAYOUT_MOTION_EASING = "cubic-bezier(0.2, 0, 0, 1)";
 const EMPTY_SPLIT_RATIOS: number[] = [];
 const IGNORE_SPLIT_RATIO_CHANGE = () => {};
 
-const LAYOUT_CONTROLS: Array<{
-  icon: IconComponent;
-  layout: WorkbenchLayout;
-  label: string;
-}> = [
+const LAYOUT_CONTROLS = [
   { icon: Columns2, layout: "columns", label: "Columns" },
   { icon: Rows2, layout: "rows", label: "Rows" },
   { icon: Grid2X2, layout: "grid", label: "Grid" },
   { icon: PanelsTopLeft, layout: "bsp", label: "BSP" },
   { icon: PanelLeft, layout: "main-stack", label: "Main and stack" },
-];
+] satisfies { icon: IconComponent; layout: WorkbenchLayout; label: string }[];
+
+const headerButton = {
+  type: "button", variant: "ghost", size: "icon",
+  className: "host-no-drag h-8 w-8 rounded-full text-muted-foreground/85 hover:text-foreground",
+} as const;
 
 function isPaneAction(target: EventTarget | null): boolean {
   return target instanceof Element
     && target.closest("[data-workbench-pane-action]") !== null;
 }
 
-function movePaneToSlot(
-  paneKeys: readonly string[],
-  paneKey: string,
-  targetKey: string,
-): string[] {
-  const fromIndex = paneKeys.indexOf(paneKey);
-  const targetIndex = paneKeys.indexOf(targetKey);
-  if (fromIndex < 0 || targetIndex < 0 || fromIndex === targetIndex) return [...paneKeys];
-  const next = paneKeys.filter((key) => key !== paneKey);
-  next.splice(targetIndex, 0, paneKey);
-  return next;
-}
-
-function paneSlotAtPoint(
-  rects: readonly DOMRect[],
-  x: number,
-  y: number,
-): number | null {
-  for (const [index, rect] of rects.entries()) {
-    if (
-      x >= rect.left
-      && x <= rect.right
-      && y >= rect.top
-      && y <= rect.bottom
-    ) return index;
+function trackPointer<Gesture extends { pointerId: number }>(
+  ref: MutableRefObject<Gesture | null>,
+  cursor: "grabbing" | "col-resize" | "row-resize",
+  move: (gesture: Gesture, event: PointerEvent) => void,
+  end: (gesture: Gesture) => void,
+) {
+  function finish() {
+    const gesture = ref.current;
+    if (!gesture) return;
+    ref.current = null;
+    end(gesture);
   }
-  return null;
+  function onMove(event: PointerEvent) {
+    const gesture = ref.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    if ((event.buttons & 1) === 0) finish();
+    else move(gesture, event);
+  }
+  function onEnd(event: PointerEvent) {
+    if (ref.current?.pointerId === event.pointerId) finish();
+  }
+
+  const { style } = document.documentElement;
+  const previousCursor = style.cursor;
+  const previousUserSelect = style.userSelect;
+  style.cursor = cursor;
+  if (cursor !== "grabbing") style.userSelect = "none";
+  window.addEventListener("pointermove", onMove, { passive: false });
+  window.addEventListener("pointerup", onEnd);
+  window.addEventListener("pointercancel", onEnd);
+  window.addEventListener("blur", finish);
+  return () => {
+    style.cursor = previousCursor;
+    if (cursor !== "grabbing") style.userSelect = previousUserSelect;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onEnd);
+    window.removeEventListener("pointercancel", onEnd);
+    window.removeEventListener("blur", finish);
+  };
 }
 
 interface PaneMeasurements {
@@ -187,11 +198,15 @@ function animatePane(element: HTMLElement, before: DOMRect | undefined, after: D
   ], { duration: 180, easing: LAYOUT_MOTION_EASING });
 }
 
-function paneInDirection(
-  rects: ReadonlyMap<string, DOMRect>,
-  paneKey: string,
-  direction: "left" | "right" | "up" | "down",
-): string | null {
+const RESIZE_KEYS = {
+  vertical: ["ArrowLeft", "ArrowRight"],
+  horizontal: ["ArrowUp", "ArrowDown"],
+};
+const MOVE_KEYS = [...RESIZE_KEYS.vertical, ...RESIZE_KEYS.horizontal];
+
+function paneInDirection(rects: ReadonlyMap<string, DOMRect>, paneKey: string, arrow: string) {
+  const alongX = RESIZE_KEYS.vertical.includes(arrow);
+  const sign = arrow === "ArrowLeft" || arrow === "ArrowUp" ? -1 : 1;
   const source = rects.get(paneKey);
   if (!source) return null;
   const sourceX = source.left + source.width / 2;
@@ -201,53 +216,90 @@ function paneInDirection(
     if (key === paneKey) continue;
     const deltaX = rect.left + rect.width / 2 - sourceX;
     const deltaY = rect.top + rect.height / 2 - sourceY;
-    const primary = direction === "left"
-      ? -deltaX
-      : direction === "right"
-        ? deltaX
-        : direction === "up"
-          ? -deltaY
-          : deltaY;
+    const primary = sign * (alongX ? deltaX : deltaY);
     if (primary <= 1) continue;
-    const cross = direction === "left" || direction === "right"
-      ? Math.abs(deltaY)
-      : Math.abs(deltaX);
+    const cross = Math.abs(alongX ? deltaY : deltaX);
     const score = primary + cross * 0.35;
     if (!best || score < best.score) best = { key, score };
   }
   return best?.key ?? null;
 }
 
-function HeaderIconButton({
-  disabled,
-  disabledLabel,
-  icon: Icon,
-  label,
-  onClick,
-}: {
-  disabled?: boolean;
-  disabledLabel?: string;
-  icon: IconComponent;
-  label: string;
-  onClick: () => void;
+// The detach button is deliberately outside the menu's vertical focus order.
+function handleTargetKey(event: KeyboardEvent<HTMLElement>, detach?: () => void) {
+  const { key, currentTarget } = event;
+  const row = currentTarget.parentElement;
+  let target: HTMLElement | null | undefined;
+  if (!detach) {
+    if (key !== "ArrowRight") return;
+    target = row?.querySelector<HTMLElement>("[data-menu-row-action]");
+    if (!target) return;
+  } else if (key === "Enter" || key === " ") {
+    event.preventDefault();
+    event.stopPropagation();
+    detach();
+    return;
+  } else {
+    target = row?.querySelector<HTMLElement>('[role="menuitem"]');
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      const menu = currentTarget.closest('[role="menu"]');
+      const items = Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])') ?? []);
+      const index = target ? items.indexOf(target) : -1;
+      if (index < 0) return;
+      const step = key === "ArrowDown" ? 1 : -1;
+      target = items[(index + step + items.length) % items.length];
+    } else if (key !== "ArrowLeft") return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  target?.focus();
+}
+
+// The composer target and both top-bar switchers share this two-action focus model.
+export function PaneMenuRow({ current, onSelect, onRemove, removeLabel, children }: {
+  current: boolean;
+  onSelect: () => void;
+  onRemove?: () => void;
+  removeLabel: string;
+  children: ReactNode;
 }) {
   return (
-    <HoverHint content={disabled ? disabledLabel ?? label : label} side="bottom">
-        <span className="inline-flex">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            disabled={disabled}
-            aria-label={label}
-            onClick={onClick}
-            className="host-no-drag h-8 w-8 shrink-0 rounded-full text-muted-foreground/85 hover:text-foreground"
-          >
-            <Icon className="h-4 w-4" aria-hidden />
-          </Button>
-        </span>
-    </HoverHint>
+    <div className="flex items-center gap-1">
+      <DropdownMenuItem onSelect={onSelect} onKeyDown={handleTargetKey}
+        className={cn("min-w-0 flex-1 gap-2", current && "font-medium text-foreground")}>
+        {children}
+        {current && <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden />}
+      </DropdownMenuItem>
+      {onRemove && <button type="button" tabIndex={-1} data-menu-row-action="" aria-label={removeLabel}
+        onClick={event => {
+          event.stopPropagation();
+          onRemove();
+        }}
+        onKeyDown={event => handleTargetKey(event, onRemove)}
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:bg-foreground/[0.08] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <X className="h-3.5 w-3.5" aria-hidden />
+      </button>}
+    </div>
   );
+}
+
+// Escape returns focus to the trigger. A selection leaves focus with the pane.
+function usePaneMenu(captureLayout: () => void) {
+  const selected = useRef(false);
+  return {
+    select(action?: () => void) {
+      selected.current = true;
+      if (!action) return;
+      captureLayout();
+      action();
+    },
+    onCloseAutoFocus(event: Event) {
+      if (!selected.current) return;
+      selected.current = false;
+      event.preventDefault();
+    },
+  };
 }
 
 export function PaneWorkbench({
@@ -273,12 +325,11 @@ export function PaneWorkbench({
   const { t } = useTranslation();
   const compact = useMediaQuery("(max-width: 767px)");
   const sharedComposer = chrome && panes.length > 1;
+  const showHandles = sharedComposer && !compact;
   const [headerPortalTarget, setHeaderPortalTarget] = useState<HTMLElement | null>(null);
   const [composerPortalTarget, setComposerPortalTarget] = useState<HTMLElement | null>(null);
   const [navigationFrame, setNavigationFrame] = useState<HTMLElement | null>(null);
   const [targetMenuOpen, setTargetMenuOpen] = useState(false);
-  const suppressLayoutFocusRef = useRef(false);
-  const suppressAddPaneFocusRef = useRef(false);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const footerRef = useRef<HTMLElement>(null);
   const [gridWidth, setGridWidth] = useState(0);
@@ -317,7 +368,6 @@ export function PaneWorkbench({
     () => panes.map((pane) => pane.key),
     [panes],
   );
-  const sourcePaneOrderKey = sourcePaneOrder.join("\u0000");
   const [previewPaneKeys, setPreviewPaneKeys] = useState(sourcePaneOrder);
   const previewPaneKeysRef = useRef(sourcePaneOrder);
   const dragGestureRef = useRef<{
@@ -338,12 +388,8 @@ export function PaneWorkbench({
       ...panes.filter((pane) => !previewPaneKeys.includes(pane.key)),
     ];
   }, [panes, previewPaneKeys]);
-  const displayedPanes = useMemo(() => {
-    if (!compact) return orderedPanes;
-    const activePane = orderedPanes.find((pane) => pane.key === activePaneKey)
-      ?? orderedPanes[0];
-    return activePane ? [activePane] : [];
-  }, [activePaneKey, compact, orderedPanes]);
+  const activePaneForTarget = orderedPanes.find(pane => pane.key === activePaneKey) ?? orderedPanes[0];
+  const displayedPanes = compact ? (activePaneForTarget ? [activePaneForTarget] : []) : orderedPanes;
   const multiplePanes = displayedPanes.length > 1;
   const paneOrder = displayedPanes.map((pane) => pane.key).join("\u0000");
 
@@ -351,13 +397,16 @@ export function PaneWorkbench({
     if (dragGestureRef.current) return;
     previewPaneKeysRef.current = sourcePaneOrder;
     setPreviewPaneKeys(sourcePaneOrder);
-  }, [sourcePaneOrder, sourcePaneOrderKey]);
+  }, [sourcePaneOrder]);
+
+  const previewRatios = useCallback((ratios: number[]) => {
+    previewSplitRatiosRef.current = ratios;
+    setPreviewSplitRatios(ratios);
+  }, []);
 
   useLayoutEffect(() => {
-    if (resizeGestureRef.current) return;
-    previewSplitRatiosRef.current = splitRatios;
-    setPreviewSplitRatios(splitRatios);
-  }, [sourceSplitRatiosKey, splitRatios]);
+    if (!resizeGestureRef.current) previewRatios(splitRatios);
+  }, [previewRatios, sourceSplitRatiosKey, splitRatios]);
 
   const measurePanes = useCallback((): PaneMeasurements => {
     const byKey = new Map<string, DOMRect>();
@@ -371,19 +420,20 @@ export function PaneWorkbench({
     return { byKey, byElement };
   }, []);
 
-  const captureLayout = useCallback(() => {
-    previousLayout.current = measurePanes();
+  const cancelAnimations = useCallback(() => {
     for (const animation of animationsRef.current.values()) animation.cancel();
     animationsRef.current.clear();
-  }, [measurePanes]);
+  }, []);
+
+  const captureLayout = useCallback(() => {
+    previousLayout.current = measurePanes();
+    cancelAnimations();
+  }, [cancelAnimations, measurePanes]);
 
   useLayoutEffect(() => {
     const previous = previousLayout.current;
     const continuesLayout = previous && [...paneRefs.current.keys()].some(key => previous.byKey.has(key));
-    if (!continuesLayout) {
-      for (const animation of animationsRef.current.values()) animation.cancel();
-      animationsRef.current.clear();
-    }
+    if (!continuesLayout) cancelAnimations();
     const next = measurePanes();
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -405,32 +455,30 @@ export function PaneWorkbench({
       }
     }
     previousLayout.current = next;
-  }, [activePaneKey, displayedPanes.length, layout, measurePanes, paneOrder, resizingRatioIndex]);
+  }, [activePaneKey, cancelAnimations, displayedPanes.length, layout, measurePanes, paneOrder, resizingRatioIndex]);
 
-  useEffect(() => () => {
-    for (const animation of animationsRef.current.values()) animation.cancel();
-  }, []);
+  useEffect(() => cancelAnimations, [cancelAnimations]);
 
-  const activatePane = useCallback((key: string, target: EventTarget | null) => {
+  function activatePane(key: string, target: EventTarget | null = null) {
     if (key === activePaneKey || isPaneAction(target)) return;
     captureLayout();
     onActivatePane(key);
-  }, [activePaneKey, captureLayout, onActivatePane]);
+  }
 
   const applyPaneOrder = useCallback((paneKey: string, targetKey: string) => {
-    const next = movePaneToSlot(previewPaneKeysRef.current, paneKey, targetKey);
-    if (next.every((key, index) => previewPaneKeysRef.current[index] === key)) return;
+    const order = previewPaneKeysRef.current;
+    const targetIndex = order.indexOf(targetKey);
+    if (paneKey === targetKey || targetIndex < 0 || !order.includes(paneKey)) return;
+    const next = order.filter(key => key !== paneKey);
+    next.splice(targetIndex, 0, paneKey);
     captureLayout();
     previewPaneKeysRef.current = next;
     setPreviewPaneKeys(next);
     onPaneOrderChange(next);
   }, [captureLayout, onPaneOrderChange]);
 
-  const handleMovePointerDown = useCallback((
-    paneKey: string,
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
-    if (event.button !== 0 || compact || panes.length < 2) return;
+  function handleMovePointerDown(paneKey: string, event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
     const paneRects = measurePanes().byKey;
     dragGestureRef.current = {
       pointerId: event.pointerId,
@@ -443,83 +491,31 @@ export function PaneWorkbench({
       started: false,
     };
     setDraggingPaneKey(paneKey);
-  }, [compact, measurePanes, panes.length]);
-
-  const handleMovePointerMove = useCallback((event: globalThis.PointerEvent) => {
-    const gesture = dragGestureRef.current;
-    if (!gesture || gesture.pointerId !== event.pointerId) return;
-    const distance = Math.hypot(
-      event.clientX - gesture.startX,
-      event.clientY - gesture.startY,
-    );
-    if (!gesture.started) {
-      if (distance < 8) return;
-      gesture.started = true;
-    }
-    event.preventDefault();
-    const targetIndex = paneSlotAtPoint(gesture.slotRects, event.clientX, event.clientY);
-    const targetKey = targetIndex === null
-      ? null
-      : previewPaneKeysRef.current[targetIndex] ?? null;
-    if (targetKey) applyPaneOrder(gesture.paneKey, targetKey);
-  }, [applyPaneOrder]);
-
-  const finishMoveGesture = useCallback(() => {
-    if (!dragGestureRef.current) return;
-    dragGestureRef.current = null;
-    setDraggingPaneKey(null);
-  }, []);
+  }
 
   useEffect(() => {
     if (!draggingPaneKey) return;
-
-    const handlePointerMove = (event: globalThis.PointerEvent) => {
-      const gesture = dragGestureRef.current;
-      if (!gesture || gesture.pointerId !== event.pointerId) return;
-      if ((event.buttons & 1) === 0) {
-        finishMoveGesture();
-        return;
+    return trackPointer(dragGestureRef, "grabbing", (gesture, event) => {
+      const { clientX: x, clientY: y } = event;
+      if (!gesture.started) {
+        if (Math.hypot(x - gesture.startX, y - gesture.startY) < 8) return;
+        gesture.started = true;
       }
-      handleMovePointerMove(event);
-    };
-    const handlePointerEnd = (event: globalThis.PointerEvent) => {
-      if (dragGestureRef.current?.pointerId === event.pointerId) finishMoveGesture();
-    };
-    const root = document.documentElement;
-    const previousCursor = root.style.cursor;
-    root.style.cursor = "grabbing";
-    window.addEventListener("pointermove", handlePointerMove, { passive: false });
-    window.addEventListener("pointerup", handlePointerEnd);
-    window.addEventListener("pointercancel", handlePointerEnd);
-    window.addEventListener("blur", finishMoveGesture);
-    return () => {
-      root.style.cursor = previousCursor;
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerEnd);
-      window.removeEventListener("pointercancel", handlePointerEnd);
-      window.removeEventListener("blur", finishMoveGesture);
-    };
-  }, [draggingPaneKey, finishMoveGesture, handleMovePointerMove]);
+      event.preventDefault();
+      const slot = gesture.slotRects.findIndex(rect =>
+        x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
+      const targetKey = previewPaneKeysRef.current[slot];
+      if (targetKey) applyPaneOrder(gesture.paneKey, targetKey);
+    }, () => setDraggingPaneKey(null));
+  }, [draggingPaneKey, applyPaneOrder]);
 
-  const handleMoveKeyDown = useCallback((
-    paneKey: string,
-    event: KeyboardEvent<HTMLButtonElement>,
-  ) => {
-    const direction = (() => {
-      switch (event.key) {
-        case "ArrowLeft": return "left";
-        case "ArrowRight": return "right";
-        case "ArrowUp": return "up";
-        case "ArrowDown": return "down";
-        default: return null;
-      }
-    })();
-    if (!direction) return;
-    const targetKey = paneInDirection(measurePanes().byKey, paneKey, direction);
+  function handleMoveKeyDown(paneKey: string, event: KeyboardEvent<HTMLButtonElement>) {
+    if (!MOVE_KEYS.includes(event.key)) return;
+    const targetKey = paneInDirection(measurePanes().byKey, paneKey, event.key);
     if (!targetKey) return;
     event.preventDefault();
     applyPaneOrder(paneKey, targetKey);
-  }, [applyPaneOrder, measurePanes]);
+  }
 
   const MIN_COLUMN_WIDTH_PX = 360;
   const columnsConstrained = !compact
@@ -535,218 +531,117 @@ export function PaneWorkbench({
     previewSplitRatios,
   ), [displayedPanes.length, effectiveLayout, previewSplitRatios]);
 
-  const handleResizePointerDown = useCallback((
-    handle: WorkbenchResizeHandle,
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
-    if (event.button !== 0 || compact) return;
+  function handleResizePointerDown(handle: WorkbenchResizeHandle, event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    previewSplitRatiosRef.current = layoutGeometry.splitRatios;
-    setPreviewSplitRatios(layoutGeometry.splitRatios);
-    resizeGestureRef.current = {
-      pointerId: event.pointerId,
-      handle,
-      changed: false,
-    };
+    previewRatios(layoutGeometry.splitRatios);
+    resizeGestureRef.current = { pointerId: event.pointerId, handle, changed: false };
     setResizingRatioIndex(handle.ratioIndex);
-  }, [compact, layoutGeometry.splitRatios]);
-
-  const handleResizePointerMove = useCallback((event: globalThis.PointerEvent) => {
-    const gesture = resizeGestureRef.current;
-    const grid = gridRef.current;
-    if (!gesture || !grid || gesture.pointerId !== event.pointerId) return;
-    const rect = grid.getBoundingClientRect();
-    const axisExtent = gesture.handle.axis === "vertical" ? rect.width : rect.height;
-    if (axisExtent <= 0) return;
-    const normalizedPosition = gesture.handle.axis === "vertical"
-      ? (event.clientX - rect.left) / rect.width
-      : (event.clientY - rect.top) / rect.height;
-    const ratio = resizeHandleRatio(gesture.handle, normalizedPosition, axisExtent);
-    const current = previewSplitRatiosRef.current;
-    if (Math.abs((current[gesture.handle.ratioIndex] ?? 0) - ratio) < 0.0001) return;
-    event.preventDefault();
-    const next = [...current];
-    next[gesture.handle.ratioIndex] = ratio;
-    gesture.changed = true;
-    previewSplitRatiosRef.current = next;
-    setPreviewSplitRatios(next);
-  }, []);
-
-  const finishResizeGesture = useCallback(() => {
-    const gesture = resizeGestureRef.current;
-    if (!gesture) return;
-    resizeGestureRef.current = null;
-    setResizingRatioIndex(null);
-    if (gesture.changed) onSplitRatiosChange([...previewSplitRatiosRef.current]);
-  }, [onSplitRatiosChange]);
+  }
 
   useEffect(() => {
     if (resizingRatioIndex === null) return;
-    const handlePointerMove = (event: globalThis.PointerEvent) => {
-      const gesture = resizeGestureRef.current;
-      if (!gesture || gesture.pointerId !== event.pointerId) return;
-      if ((event.buttons & 1) === 0) {
-        finishResizeGesture();
-        return;
-      }
-      handleResizePointerMove(event);
-    };
-    const handlePointerEnd = (event: globalThis.PointerEvent) => {
-      if (resizeGestureRef.current?.pointerId === event.pointerId) finishResizeGesture();
-    };
-    const root = document.documentElement;
-    const previousCursor = root.style.cursor;
-    const previousUserSelect = root.style.userSelect;
-    root.style.cursor = resizeGestureRef.current?.handle.axis === "vertical"
-      ? "col-resize"
-      : "row-resize";
-    root.style.userSelect = "none";
-    window.addEventListener("pointermove", handlePointerMove, { passive: false });
-    window.addEventListener("pointerup", handlePointerEnd);
-    window.addEventListener("pointercancel", handlePointerEnd);
-    window.addEventListener("blur", finishResizeGesture);
-    return () => {
-      root.style.cursor = previousCursor;
-      root.style.userSelect = previousUserSelect;
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerEnd);
-      window.removeEventListener("pointercancel", handlePointerEnd);
-      window.removeEventListener("blur", finishResizeGesture);
-    };
-  }, [finishResizeGesture, handleResizePointerMove, resizingRatioIndex]);
+    const cursor = resizeGestureRef.current?.handle.axis === "vertical" ? "col-resize" : "row-resize";
+    return trackPointer(resizeGestureRef, cursor, (gesture, event) => {
+      const rect = gridRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const { handle } = gesture;
+      const vertical = handle.axis === "vertical";
+      const extent = vertical ? rect.width : rect.height;
+      if (extent <= 0) return;
+      const offset = vertical ? event.clientX - rect.left : event.clientY - rect.top;
+      const ratio = resizeHandleRatio(handle, offset / extent, extent);
+      const current = previewSplitRatiosRef.current;
+      if (Math.abs((current[handle.ratioIndex] ?? 0) - ratio) < 0.0001) return;
+      event.preventDefault();
+      const next = [...current];
+      next[handle.ratioIndex] = ratio;
+      gesture.changed = true;
+      previewRatios(next);
+    }, gesture => {
+      setResizingRatioIndex(null);
+      if (gesture.changed) onSplitRatiosChange([...previewSplitRatiosRef.current]);
+    });
+  }, [onSplitRatiosChange, previewRatios, resizingRatioIndex]);
 
-  const handleResizeKeyDown = useCallback((
-    handle: WorkbenchResizeHandle,
-    event: KeyboardEvent<HTMLButtonElement>,
-  ) => {
-    const decreasing = handle.axis === "vertical" ? event.key === "ArrowLeft" : event.key === "ArrowUp";
-    const increasing = handle.axis === "vertical" ? event.key === "ArrowRight" : event.key === "ArrowDown";
-    if (!decreasing && !increasing && event.key !== "Home" && event.key !== "End") return;
+  function handleResizeKeyDown(handle: WorkbenchResizeHandle, event: KeyboardEvent<HTMLButtonElement>) {
+    const [decrease, increase] = RESIZE_KEYS[handle.axis];
+    if (![decrease, increase, "Home", "End"].includes(event.key)) return;
     const rect = gridRef.current?.getBoundingClientRect();
     const axisExtent = handle.axis === "vertical" ? rect?.width : rect?.height;
     const bounds = splitRatioBounds(handle, axisExtent && axisExtent > 0 ? axisExtent : 1000);
     const current = layoutGeometry.splitRatios[handle.ratioIndex] ?? 0.5;
-    const step = event.shiftKey ? 0.1 : 0.03;
-    const nextRatio = event.key === "Home"
-      ? bounds.min
-      : event.key === "End"
-        ? bounds.max
-        : Math.min(bounds.max, Math.max(bounds.min, current + (increasing ? step : -step)));
+    const step = (event.shiftKey ? 0.1 : 0.03) * (event.key === increase ? 1 : -1);
     event.preventDefault();
     const next = [...layoutGeometry.splitRatios];
-    next[handle.ratioIndex] = nextRatio;
-    previewSplitRatiosRef.current = next;
-    setPreviewSplitRatios(next);
+    next[handle.ratioIndex] = event.key === "Home" ? bounds.min
+      : event.key === "End" ? bounds.max
+      : Math.min(bounds.max, Math.max(bounds.min, current + step));
+    previewRatios(next);
     onSplitRatiosChange(next);
-  }, [layoutGeometry.splitRatios, onSplitRatiosChange]);
+  }
 
-  const gridStyle = layoutGeometry.gridStyle;
-  const currentLayout = LAYOUT_CONTROLS.find((control) => control.layout === effectiveLayout)
-    ?? LAYOUT_CONTROLS[0];
+  const layoutMenu = usePaneMenu(captureLayout);
+  const addMenu = usePaneMenu(captureLayout);
+  const currentLayout = LAYOUT_CONTROLS.find(control => control.layout === effectiveLayout) ?? LAYOUT_CONTROLS[0];
+  const canAttach = !!attachableTopics?.length && !!onAttachPane && !addPaneDisabled;
+  const addLabel = t("workbench.addPane", { defaultValue: "Add pane" });
+  const addButton = (
+    <Button {...headerButton} aria-label={addLabel} className={cn(headerButton.className, "shrink-0")}
+      data-testid={canAttach ? "workbench-add-pane-trigger" : undefined}
+      disabled={addPaneDisabled}
+      onClick={canAttach ? undefined : () => {
+        captureLayout();
+        onAddPane();
+      }}>
+      <Plus className="h-4 w-4" aria-hidden />
+    </Button>
+  );
   const headerActions = chrome && !compact ? (
-    <div
-      data-workbench-pane-action
-      className="host-no-drag flex items-center gap-0.5"
-    >
-      {showLayoutControl ? (
+    <div data-workbench-pane-action className="host-no-drag flex items-center gap-0.5">
+      {showLayoutControl && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t("workbench.layout", {
-                defaultValue: "Pane layout",
-              })}
-              className="host-no-drag h-8 w-8 rounded-full text-muted-foreground/85 hover:text-foreground"
-            >
+            <Button {...headerButton} aria-label={t("workbench.layout", { defaultValue: "Pane layout" })}>
               <BlurMorph contentKey={currentLayout.layout} variant="icon" className="h-4 w-4">
                 <currentLayout.icon className="h-4 w-4" aria-hidden />
               </BlurMorph>
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            onCloseAutoFocus={(event) => {
-              if (suppressLayoutFocusRef.current) {
-                suppressLayoutFocusRef.current = false;
-                event.preventDefault();
-              }
-            }}
-          >
-            <DropdownMenuRadioGroup
-              value={effectiveLayout}
-              onValueChange={(value) => {
-                const next = value as WorkbenchLayout;
-                suppressLayoutFocusRef.current = true;
-                if (next === layout) return;
-                captureLayout();
-                onLayoutChange(next);
-              }}
-            >
-              {LAYOUT_CONTROLS.map((control) => {
-                const constrained = control.layout === "columns" && columnsConstrained;
+          <DropdownMenuContent align="end" onCloseAutoFocus={layoutMenu.onCloseAutoFocus}>
+            <DropdownMenuRadioGroup value={effectiveLayout} onValueChange={value => {
+              layoutMenu.select(value === layout ? undefined : () => onLayoutChange(value as WorkbenchLayout));
+            }}>
+              {LAYOUT_CONTROLS.map(({ layout: value, icon: Icon, label }) => {
+                const constrained = value === "columns" && columnsConstrained;
                 return (
-                  <DropdownMenuRadioItem
-                    key={control.layout}
-                    value={control.layout}
-                    disabled={constrained}
-                    className="gap-2"
-                  >
-                    <control.icon aria-hidden />
-                    <span className="min-w-0 flex-1">
-                      {t(`workbench.layouts.${control.layout}`, {
-                        defaultValue: control.label,
-                      })}
-                    </span>
-                    {constrained ? (
-                      <span className="shrink-0 text-[11px] text-muted-foreground/75">
-                        {t("workbench.layouts.columnsConstrained", {
-                          defaultValue: "Needs wider window",
-                        })}
-                      </span>
-                    ) : null}
+                  <DropdownMenuRadioItem key={value} value={value} disabled={constrained} className="gap-2">
+                    <Icon aria-hidden />
+                    <span className="min-w-0 flex-1">{t(`workbench.layouts.${value}`, { defaultValue: label })}</span>
+                    {constrained && <span className="shrink-0 text-[11px] text-muted-foreground/75">
+                      {t("workbench.layouts.columnsConstrained", { defaultValue: "Needs wider window" })}
+                    </span>}
                   </DropdownMenuRadioItem>
                 );
               })}
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-      ) : null}
-      {attachableTopics && attachableTopics.length > 0 && onAttachPane && !addPaneDisabled ? (
+      )}
+      {canAttach ? (
         <DropdownMenu modal={false}>
-          <HoverHint content={t("workbench.addPane", { defaultValue: "Add pane" })} side="bottom">
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                data-testid="workbench-add-pane-trigger"
-                aria-label={t("workbench.addPane", { defaultValue: "Add pane" })}
-                className="host-no-drag h-8 w-8 shrink-0 rounded-full text-muted-foreground/85 hover:text-foreground"
-              >
-                <Plus className="h-4 w-4" aria-hidden />
-              </Button>
-            </DropdownMenuTrigger>
+          <HoverHint content={addLabel} side="bottom">
+            <DropdownMenuTrigger asChild>{addButton}</DropdownMenuTrigger>
           </HoverHint>
           <DropdownMenuContent
             align="end"
             className="zen-no-scrollbar max-h-[min(var(--radix-dropdown-menu-content-available-height),22rem)] w-64"
-            onCloseAutoFocus={(event) => {
-              if (suppressAddPaneFocusRef.current) {
-                suppressAddPaneFocusRef.current = false;
-                event.preventDefault();
-              }
-            }}
+            onCloseAutoFocus={addMenu.onCloseAutoFocus}
           >
             <DropdownMenuItem
               data-testid="workbench-add-blank-pane"
-              onSelect={() => {
-                suppressAddPaneFocusRef.current = true;
-                captureLayout();
-                onAddPane();
-              }}
+              onSelect={() => addMenu.select(onAddPane)}
             >
               <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
               <span>{t("workbench.newBlankPane", { defaultValue: "New blank pane" })}</span>
@@ -755,46 +650,26 @@ export function PaneWorkbench({
             <DropdownMenuLabel className="px-2 py-1 text-[11px] font-medium text-muted-foreground/80">
               {t("workbench.attachExisting", { defaultValue: "Add existing topic" })}
             </DropdownMenuLabel>
-            {attachableTopics.map((topic) => (
-              <DropdownMenuItem
-                key={topic.key}
-                data-testid={`workbench-attach-topic-${topic.key}`}
-                onSelect={() => {
-                  suppressAddPaneFocusRef.current = true;
-                  captureLayout();
-                  onAttachPane(topic.key);
-                }}
-                className="justify-between gap-2"
-              >
-                <span className="min-w-0 flex-1 truncate">{topic.title}</span>
-                {topic.projectName ? (
-                  <span className="max-w-[5.5rem] shrink-0 truncate text-[11px] text-muted-foreground/65">
-                    {topic.projectName}
-                  </span>
-                ) : null}
+            {attachableTopics.map(({ key, title, projectName }) => (
+              <DropdownMenuItem key={key} data-testid={`workbench-attach-topic-${key}`}
+                onSelect={() => addMenu.select(() => onAttachPane(key))} className="justify-between gap-2">
+                <span className="min-w-0 flex-1 truncate">{title}</span>
+                {projectName && <span className="max-w-[5.5rem] shrink-0 truncate text-[11px] text-muted-foreground/65">
+                  {projectName}
+                </span>}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
-        <HeaderIconButton
-          disabled={addPaneDisabled}
-          disabledLabel={addPaneDisabledLabel}
-          icon={Plus}
-          label={t("workbench.addPane", { defaultValue: "Add pane" })}
-          onClick={() => {
-            captureLayout();
-            onAddPane();
-          }}
-        />
+        <HoverHint content={addPaneDisabled ? addPaneDisabledLabel ?? addLabel : addLabel} side="bottom">
+          <span className="inline-flex">{addButton}</span>
+        </HoverHint>
       )}
     </div>
   ) : null;
 
-  const activePaneForTarget = multiplePanes
-    ? (orderedPanes.find((pane) => pane.key === activePaneKey) ?? orderedPanes[0])
-    : null;
-  const composerTargetControl = activePaneForTarget ? (
+  const composerTargetControl = multiplePanes && activePaneForTarget ? (
     <DropdownMenu open={targetMenuOpen} onOpenChange={setTargetMenuOpen} modal={false}>
       <HoverHint content={activePaneForTarget.title} side="top" enabled={Boolean(activePaneForTarget.handle) && !targetMenuOpen}>
         <DropdownMenuTrigger asChild>
@@ -839,84 +714,21 @@ export function PaneWorkbench({
         </DropdownMenuTrigger>
       </HoverHint>
       <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-64">
-        {orderedPanes.map((pane) => {
-          const isCurrent = pane.key === activePaneForTarget.key;
-          const handleDetach = () => {
-            if (!onDetachPane) return;
-            setTargetMenuOpen(false);
-            captureLayout();
-            onDetachPane(pane.key);
-          };
-          return (
-            <div key={pane.key} className="flex items-center gap-1">
-              <DropdownMenuItem
-                onSelect={() => {
-                  if (!isCurrent) {
-                    captureLayout();
-                    onActivatePane(pane.key);
-                  }
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "ArrowRight") {
-                    const secondary = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>("[data-menu-row-action]");
-                    if (secondary) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      secondary.focus();
-                    }
-                  }
-                }}
-                className={cn("min-w-0 flex-1 gap-2", isCurrent && "font-medium text-foreground")}
-              >
-                {pane.handle ? (
-                  <span className="shrink-0 text-[11px]">
-                    <SessionHandleLabel id={pane.handle.id}>
-                      @{pane.handle.name}
-                    </SessionHandleLabel>
-                  </span>
-                ) : null}
-                <span className="min-w-0 flex-1 truncate">{pane.title}</span>
-                {isCurrent ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
-              </DropdownMenuItem>
-              {onDetachPane ? (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-menu-row-action=""
-                  aria-label={t("workbench.detachPaneNamed", { defaultValue: "Remove {{title}} from split", title: pane.title })}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleDetach();
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "ArrowLeft") {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      event.currentTarget.parentElement?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-                    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                      const menu = event.currentTarget.closest<HTMLElement>('[role="menu"]');
-                      const items = Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])') ?? []);
-                      const current = event.currentTarget.parentElement?.querySelector<HTMLElement>('[role="menuitem"]');
-                      const index = current ? items.indexOf(current) : -1;
-                      if (items.length && index >= 0) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
-                      }
-                    } else if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      handleDetach();
-                    }
-                  }}
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:bg-foreground/[0.08] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden />
-                </button>
-              ) : null}
-            </div>
-          );
-        })}
+        {orderedPanes.map(({ key, handle, title }) => (
+          <PaneMenuRow key={key} current={key === activePaneForTarget.key}
+            onSelect={() => { if (key !== activePaneForTarget.key) activatePane(key); }}
+            removeLabel={t("workbench.detachPaneNamed", { defaultValue: "Remove {{title}} from split", title })}
+            onRemove={onDetachPane && (() => {
+              setTargetMenuOpen(false);
+              captureLayout();
+              onDetachPane(key);
+            })}>
+            {handle && <span className="shrink-0 text-[11px]">
+              <SessionHandleLabel id={handle.id}>@{handle.name}</SessionHandleLabel>
+            </span>}
+            <span className="min-w-0 flex-1 truncate">{title}</span>
+          </PaneMenuRow>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   ) : undefined;
@@ -953,7 +765,7 @@ export function PaneWorkbench({
               !sharedComposer && "overflow-hidden",
               chrome && multiplePanes && "gap-px",
             )}
-            style={gridStyle}
+            style={layoutGeometry.gridStyle}
           >
             {displayedPanes.map((pane, index) => {
               const active = pane.key === activePaneKey;
@@ -989,7 +801,7 @@ export function PaneWorkbench({
                     navigationFrame: displayedPanes.length === 1 ? navigationFrame : undefined,
                     headerActions,
                   })}
-                  {chrome && panes.length > 1 && !compact ? (
+                  {showHandles ? (
                     <HoverHint
                       enabled={active}
                       side="top"
@@ -1005,7 +817,7 @@ export function PaneWorkbench({
                             defaultValue: "Move {{title}} pane",
                             title: pane.title,
                           }) : undefined}
-                          aria-keyshortcuts={active ? "ArrowLeft ArrowRight ArrowUp ArrowDown" : undefined}
+                          aria-keyshortcuts={active ? MOVE_KEYS.join(" ") : undefined}
                           data-workbench-pane-action
                           data-workbench-move-handle
                           data-testid={`pane-move-handle-${pane.key}`}
@@ -1035,10 +847,14 @@ export function PaneWorkbench({
               );
             })}
           </div>
-          {chrome && panes.length > 1 && !compact ? layoutGeometry.resizeHandles.map(
+          {showHandles ? layoutGeometry.resizeHandles.map(
             (handle, index) => {
               const ratio = layoutGeometry.splitRatios[handle.ratioIndex] ?? 0.5;
               const vertical = handle.axis === "vertical";
+              const resizing = resizingRatioIndex === handle.ratioIndex;
+              const lineSize = resizing
+                ? (vertical ? "w-0.5" : "h-0.5")
+                : (vertical ? "w-px group-hover:w-0.5 group-focus-visible:w-0.5" : "h-px group-hover:h-0.5 group-focus-visible:h-0.5");
               const bounds = splitRatioBounds(handle, 1000);
               return (
                 <button
@@ -1053,9 +869,7 @@ export function PaneWorkbench({
                   aria-valuemin={Math.round(bounds.min * 100)}
                   aria-valuemax={Math.round(bounds.max * 100)}
                   aria-valuenow={Math.round(ratio * 100)}
-                  aria-keyshortcuts={vertical
-                    ? "ArrowLeft ArrowRight Home End"
-                    : "ArrowUp ArrowDown Home End"}
+                  aria-keyshortcuts={`${RESIZE_KEYS[handle.axis].join(" ")} Home End`}
                   data-workbench-pane-action
                   data-workbench-resize-handle={handle.ratioIndex}
                   onPointerDown={(event) => handleResizePointerDown(handle, event)}
@@ -1072,20 +886,9 @@ export function PaneWorkbench({
                     className={cn(
                       "pointer-events-none absolute bg-transparent transition-[background-color,width,height] duration-150 motion-reduce:transition-none",
                       "group-hover:bg-foreground/20 group-focus-visible:bg-foreground/25",
-                      resizingRatioIndex === handle.ratioIndex && "bg-foreground/35",
-                      vertical
-                        ? cn(
-                            "inset-y-0 left-1/2 -translate-x-1/2",
-                            resizingRatioIndex === handle.ratioIndex
-                              ? "w-0.5"
-                              : "w-px group-hover:w-0.5 group-focus-visible:w-0.5",
-                          )
-                        : cn(
-                            "inset-x-0 top-1/2 -translate-y-1/2",
-                            resizingRatioIndex === handle.ratioIndex
-                              ? "h-0.5"
-                              : "h-px group-hover:h-0.5 group-focus-visible:h-0.5",
-                          ),
+                      resizing && "bg-foreground/35",
+                      vertical ? "inset-y-0 left-1/2 -translate-x-1/2" : "inset-x-0 top-1/2 -translate-y-1/2",
+                      lineSize,
                     )}
                   />
                   <span
@@ -1093,7 +896,7 @@ export function PaneWorkbench({
                     className={cn(
                       "pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/40 transition-[opacity,transform,background-color] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
                       vertical ? "h-8 w-[3px]" : "h-[3px] w-8",
-                      resizingRatioIndex === handle.ratioIndex
+                      resizing
                         ? "scale-100 bg-foreground/60 opacity-100"
                         : "opacity-0 motion-safe:scale-75 group-hover:opacity-100 motion-safe:group-hover:scale-100 group-focus-visible:opacity-100 motion-safe:group-focus-visible:scale-100",
                     )}

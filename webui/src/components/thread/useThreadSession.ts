@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Pane } from "@/application/pane/pane";
+import type { PaneTarget } from "@/application/pane/view";
 import { useNanobotStream } from "@/hooks/useNanobotStream";
 import type { SearchMessageTarget } from "@/lib/api";
 import type { UIMessage } from "@/lib/types";
@@ -7,29 +9,18 @@ import { useClient } from "@/providers/ClientProvider";
 import { useThreadHistory } from "./useThreadHistory";
 
 function latestActiveTurnId(messages: UIMessage[], runStartedAt: number | null): string | null {
+  let latest: string | null = null;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.isStreaming && message.turnId) return message.turnId;
+    const { turnId, isStreaming, role, createdAt } = messages[index];
+    if (!turnId) continue;
+    if (isStreaming) return turnId;
+    if (!latest && role !== "user" && runStartedAt !== null && createdAt >= runStartedAt * 1000) latest = turnId;
   }
-  if (runStartedAt === null) return null;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (
-      message.role !== "user"
-      && message.turnId
-      && message.createdAt >= runStartedAt * 1000
-    ) return message.turnId;
-  }
-  return null;
+  return latest;
 }
 
 interface ThreadSessionOptions {
-  chatId: string | null;
-  historyKey: string | null;
-  openingHistoryKey: string | null;
-  waitingForSession: boolean;
-  setSubmittedViewportTurn: (turn: { chatId: string; turnId: string }) => void;
-  temporary: boolean;
+  turns: Pick<Pane, "recordSubmittedTurn" | "forgetPendingTurn" | "pendingTurn">;
   temporaryChatIds: readonly string[];
   messageCache?: ThreadMessageCache;
   searchTarget?: SearchMessageTarget;
@@ -37,24 +28,22 @@ interface ThreadSessionOptions {
   onForkChat?: (sourceChatId: string, beforeUserIndex: number) => Promise<string | null>;
 }
 
-export function useThreadSession({
-  chatId, historyKey, openingHistoryKey, waitingForSession, temporary, temporaryChatIds,
-  messageCache, searchTarget, onTurnEnd, onForkChat, setSubmittedViewportTurn,
-}: ThreadSessionOptions) {
+export function useThreadSession(
+  { chatId, streamChatId, historyKey, waitingForSession, temporary }: PaneTarget,
+  { turns, temporaryChatIds, messageCache, searchTarget, onTurnEnd, onForkChat }: ThreadSessionOptions,
+) {
   const { client } = useClient();
-  const streamChatId = chatId ?? (openingHistoryKey?.startsWith("websocket:") ? openingHistoryKey.slice("websocket:".length) : null);
-  const activeViewportTurnByChatIdRef = useRef<Map<string, string>>(new Map());
   const knownTemporaryChatIdsRef = useRef(new Set<string>());
-  const localMessageCacheRef = useRef(new ThreadMessageCache(
+  const [localMessageCache] = useState(() => new ThreadMessageCache(
     (key) => knownTemporaryChatIdsRef.current.has(key),
   ));
-  const messageCacheRef = useRef(messageCache ?? localMessageCacheRef.current);
-  messageCacheRef.current = messageCache ?? localMessageCacheRef.current;
+  const messageCacheRef = useRef(messageCache ?? localMessageCache);
+  messageCacheRef.current = messageCache ?? localMessageCache;
   const sessionKeyByChatIdRef = useRef<Map<string, string>>(new Map());
   const handleTurnEnd = useCallback(() => {
-    if (chatId) activeViewportTurnByChatIdRef.current.delete(chatId);
+    if (chatId) turns.forgetPendingTurn(chatId);
     onTurnEnd?.();
-  }, [chatId, onTurnEnd]);
+  }, [chatId, onTurnEnd, turns]);
   const stream = useNanobotStream(
     streamChatId, undefined, false, handleTurnEnd, undefined, undefined,
     { key: historyKey, cache: messageCacheRef.current, temporary },
@@ -73,11 +62,11 @@ export function useThreadSession({
     for (const cachedChatId of knownTemporaryChatIdsRef.current) {
       if (!retained.has(cachedChatId)) {
         if (!messageCache) messageCacheRef.current.delete(cachedChatId);
-        activeViewportTurnByChatIdRef.current.delete(cachedChatId);
+        turns.forgetPendingTurn(cachedChatId);
         knownTemporaryChatIdsRef.current.delete(cachedChatId);
       }
     }
-  }, [messageCache, temporaryChatIds]);
+  }, [messageCache, temporaryChatIds, turns]);
 
   const currentRunStartedAt = messagesReady ? runStartedAt : null;
   const turnActive = messagesReady && isStreaming;
@@ -85,22 +74,15 @@ export function useThreadSession({
     () => turnActive ? latestActiveTurnId(displayMessages, currentRunStartedAt) : null,
     [currentRunStartedAt, displayMessages, turnActive],
   );
-  const rememberedViewportTurnId = chatId
-    ? activeViewportTurnByChatIdRef.current.get(chatId) ?? null
-    : null;
-  const canonicalRunTurnId = chatId && messagesReady && turnActive
-    ? client.getRunTurnId(chatId)
-    : null;
-  const viewportTurnId = messagesReady && turnActive
-    ? canonicalRunTurnId
-      ?? rememberedViewportTurnId
-      ?? historyActiveTurnId
-      ?? restoredViewportTurnId
+  const canonicalRunTurnId = chatId && turnActive ? client.getRunTurnId(chatId) : null;
+  const composerTurnId = turnActive && chatId ? canonicalRunTurnId ?? historyActiveTurnId : null;
+  const viewportTurnId = turnActive
+    ? canonicalRunTurnId ?? turns.pendingTurn(chatId) ?? historyActiveTurnId ?? restoredViewportTurnId
     : null;
   useEffect(() => {
     if (!chatId || !messagesReady || turnActive) return;
-    activeViewportTurnByChatIdRef.current.delete(chatId);
-  }, [chatId, messagesReady, turnActive]);
+    turns.forgetPendingTurn(chatId);
+  }, [chatId, messagesReady, turnActive, turns]);
 
   const handleForkFromMessage = useCallback(
     async (beforeUserIndex: number) => {
@@ -112,19 +94,17 @@ export function useThreadSession({
     [chatId, onForkChat],
   );
 
-  return {
-    stream, history, turnActive, currentRunStartedAt, viewportTurnId, handleForkFromMessage,
-    delivery: {
-      chatId, temporary, sendToThread: stream.send, recallTurn: stream.recallTurn,
-      draftKeyFor: (id: string) => sessionKeyByChatIdRef.current.get(id) ?? `websocket:${id}`,
-      isTemporary: (id: string) => knownTemporaryChatIdsRef.current.has(id),
-      discardCachedMessages: (key: string) => messageCacheRef.current.delete(key),
-      recordSubmittedTurn(id: string, turnId: string) {
-        activeViewportTurnByChatIdRef.current.set(id, turnId);
-        setSubmittedViewportTurn({ chatId: id, turnId });
-      },
-    },
-  };
+  // Transcript publications do not change the destination or its send callbacks.
+  const delivery = useMemo(() => ({
+    chatId, temporary, sendToThread: stream.send, recallTurn: stream.recallTurn,
+    draftKeyFor: (id: string) => sessionKeyByChatIdRef.current.get(id) ?? `websocket:${id}`,
+    isTemporary: (id: string) => knownTemporaryChatIdsRef.current.has(id),
+    discardCachedMessages: (key: string) => messageCacheRef.current.delete(key),
+    recordSubmittedTurn: turns.recordSubmittedTurn,
+  }), [chatId, stream.send, stream.recallTurn, temporary, turns]);
+
+  return { stream, history, turnActive, currentRunStartedAt, viewportTurnId, composerTurnId, handleForkFromMessage,
+    delivery, messageCache: messageCacheRef.current };
 }
 
 export function useThreadQueueCompletions(chatId: string | null, { completedTurnIds, hasPendingToolCalls }: Pick<

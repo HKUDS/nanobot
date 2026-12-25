@@ -16,11 +16,22 @@ export interface HostFrame {
 interface PendingSwitch { id: string; name: string }
 interface SwitchFailure { id: string; code: string }
 
+// Commands can follow one another before React commits the next render.
+function useLiveValue<T>(initial: T | (() => T), persist?: (value: T) => void) {
+  const [value, render] = useState<T>(initial);
+  const latest = useRef(value);
+  const set = useCallback((next: T) => {
+    latest.current = next;
+    render(next);
+    persist?.(next);
+  }, [persist]);
+  return [value, set, latest] as const;
+}
+
 export function useHostSessions() {
   const { client, getToken } = useClient();
   const pageVisible = usePageVisibility();
-  const [directory, setDirectory] = useState<RemoteDirectory | null>(null);
-  const directoryRef = useRef(directory);
+  const [directory, setDirectory, directoryRef] = useLiveValue<RemoteDirectory | null>(null);
   const directoryRead = useRef<{ generation: number; ids: string[]; promise: Promise<RemoteDirectory> } | null>(null);
   const observers = useRef(0);
   const [observing, setObserving] = useState(false);
@@ -30,15 +41,13 @@ export function useHostSessions() {
     return () => { observers.current -= 1; setObserving(observers.current > 0); };
   }, []);
   const [directoryError, setDirectoryError] = useState(false);
-  const [selected, setSelected] = useState<SelectedRemote | null>(() => readPairReturn() ? null : readSelectedRemote());
-  const [recentIds, setRecentIds] = useState(readRecentRemotes);
-  const recentIdsRef = useRef(recentIds);
-  const selectedRef = useRef(selected);
+  const [selected, setSelected, selectedRef] = useLiveValue<SelectedRemote | null>(
+    () => readPairReturn() ? null : readSelectedRemote(), rememberSelectedRemote);
+  const [recentIds, setRecentIds, recentIdsRef] = useLiveValue(readRecentRemotes);
   const initial = useRef(selected);
   const cache = useRef(new Map<string, HostFrame>());
   const [frames, setFrames] = useState<HostFrame[]>([]);
-  const [pending, setPending] = useState<PendingSwitch | null>(() => selected ? { id: selected.id, name: selected.name } : null);
-  const pendingRef = useRef<PendingSwitch | null>(pending);
+  const [pending, setPendingSwitch, pendingRef] = useLiveValue<PendingSwitch | null>(() => selected && { id: selected.id, name: selected.name });
   const [failure, setFailure] = useState<SwitchFailure | null>(null);
   const clearError = useCallback(() => setFailure(null), []);
   const directoryGeneration = useRef(0);
@@ -46,27 +55,19 @@ export function useHostSessions() {
   const epoch = useRef(0);
   const waiter = useRef<{ id: string; finish: (ready: boolean) => void } | null>(null);
   const publish = useCallback(() => { if (mounted.current) setFrames([...cache.current.values()]); }, []);
-  const setPendingSwitch = useCallback((value: PendingSwitch | null) => {
-    pendingRef.current = value;
-    if (mounted.current) setPending(value);
-  }, []);
   const cancel = useCallback(() => {
     epoch.current += 1;
     waiter.current?.finish(false);
     waiter.current = null;
-    setPendingSwitch(null);
-  }, [setPendingSwitch]);
+    if (mounted.current) setPendingSwitch(null);
+    else pendingRef.current = null;
+  }, [pendingRef, setPendingSwitch]);
   const select = useCallback((value: SelectedRemote | null) => {
-    selectedRef.current = value;
     setSelected(value);
-    rememberSelectedRemote(value);
-    if (value) {
-      recentIdsRef.current = rememberRecentRemote(value.id, recentIdsRef.current);
-      setRecentIds(recentIdsRef.current);
-    }
-    setFailure(null);
+    if (value) setRecentIds(rememberRecentRemote(value.id, recentIdsRef.current));
+    clearError();
     publish();
-  }, [publish]);
+  }, [clearError, publish, recentIdsRef, setRecentIds, setSelected]);
   const local = useCallback(() => { cancel(); select(null); }, [cancel, select]);
   const reveal = useCallback((id: string) => {
     const frame = cache.current.get(id);
@@ -74,26 +75,39 @@ export function useHostSessions() {
     cancel(); select(frame.connection);
     return true;
   }, [cancel, select]);
-  const applyDirectory = useCallback((next: RemoteDirectory) => {
-    directoryRef.current = next;
+  const applyDirectory = useCallback((next: RemoteDirectory, probe = false) => {
     setDirectory(next); setDirectoryError(false);
-    let changed = false;
-    for (const profile of next.profiles) {
-      const frame = cache.current.get(profile.id);
-      if (frame && frame.connection.name !== profile.name) {
+    const profileFor = (id: string) => next.profiles.find(item => item.id === id);
+    const syncName = <T extends PendingSwitch>(host: T | null, update: (value: T) => void) => {
+      if (!host) return;
+      const profile = profileFor(host.id);
+      if (profile && profile.name !== host.name) update({ ...host, name: profile.name });
+    };
+    syncName(selectedRef.current, setSelected);
+    syncName(pendingRef.current, setPendingSwitch);
+    let dirty = false;
+    for (const [id, frame] of cache.current) {
+      const profile = profileFor(id);
+      if (profile && profile.name !== frame.connection.name) {
         frame.connection = { ...frame.connection, name: profile.name };
-        changed = true;
+        dirty = true;
       }
-      if (selectedRef.current?.id === profile.id && selectedRef.current.name !== profile.name) {
-        const value = { ...selectedRef.current, name: profile.name };
-        selectedRef.current = value; setSelected(value); rememberSelectedRemote(value);
+      if (!probe || id === pendingRef.current?.id) continue;
+      const changed = (!!profile?.gateway_id && profile.gateway_id !== frame.connection.gateway_id)
+        || (!!profile?.view_id && profile.view_id !== frame.connection.view_id);
+      const connected = !!profile?.connected && !changed;
+      if (connected) frame.failures = 0;
+      else if (!profile?.gateway_id || changed || needsRemoteSetup(profile.connection_error || "")) frame.failures = 2;
+      else if (profile.health_check !== frame.healthCheck) frame.failures += 1;
+      frame.healthCheck = profile?.health_check;
+      if (connected || frame.failures >= 2) {
+        frame.offline = !connected;
+        frame.error = connected ? "" : changed ? "instance_changed" : profile?.connection_error || (!profile ? "profile_not_found" : "");
       }
-      if (pendingRef.current?.id === profile.id && pendingRef.current.name !== profile.name) {
-        setPendingSwitch({ id: profile.id, name: profile.name });
-      }
+      if (connected && frame.loaded) setFailure(current => current?.id === id ? null : current);
     }
-    if (changed) publish();
-  }, [publish, setPendingSwitch]);
+    if (dirty || (probe && cache.current.size)) publish();
+  }, [pendingRef, publish, selectedRef, setDirectory, setPendingSwitch, setSelected]);
   const [namePreview, setNamePreview] = useState<PendingSwitch | null>(null);
   const rename = useCallback(async (id: string, name: string) => {
     const intent = { id, name };
@@ -120,29 +134,12 @@ export function useHostSessions() {
       if (ids.every((id) => pendingRead.ids.includes(id))) return pendingRead.promise;
       return pendingRead.promise.catch(() => {}).then(() => read(ids, wanted));
     }
+    const current = () => mounted.current && generation === directoryGeneration.current;
     const promise = readRemoteInstances(getToken(), ids).then((next) => {
-      if (!mounted.current || generation !== directoryGeneration.current) return next;
-      applyDirectory(next);
-      for (const [id, frame] of cache.current) {
-        if (id === pendingRef.current?.id) continue;
-        const profile = next.profiles.find((item) => item.id === id);
-        const changed = (!!profile?.gateway_id && profile.gateway_id !== frame.connection.gateway_id)
-          || (!!profile?.view_id && profile.view_id !== frame.connection.view_id);
-        const connected = !!profile?.connected && !changed;
-        if (connected) frame.failures = 0;
-        else if (!profile?.gateway_id || changed || needsRemoteSetup(profile.connection_error || "")) frame.failures = 2;
-        else if (profile.health_check !== frame.healthCheck) frame.failures += 1;
-        frame.healthCheck = profile?.health_check;
-        if (connected || frame.failures >= 2) {
-          frame.offline = !connected;
-          frame.error = connected ? "" : changed ? "instance_changed" : profile?.connection_error || (!profile ? "profile_not_found" : "");
-        }
-        if (connected && frame.loaded) setFailure((current) => current?.id === id ? null : current);
-      }
-      if (cache.current.size) publish();
+      if (current()) applyDirectory(next, true);
       return next;
     }).catch((reason: unknown) => {
-      if (mounted.current && generation === directoryGeneration.current) {
+      if (current()) {
         setDirectoryError(true);
         for (const id of ids) {
           const frame = cache.current.get(id);
@@ -158,13 +155,13 @@ export function useHostSessions() {
     const finish = () => { if (directoryRead.current?.promise === promise) directoryRead.current = null; };
     void promise.then(finish, finish);
     return promise;
-  }, [applyDirectory, getToken, publish]);
+  }, [applyDirectory, directoryRef, getToken, pendingRef, publish]);
   const healthTargets = useCallback(() => {
     const profiles = directoryRef.current?.profiles ?? [];
     const ids = observers.current ? profiles.filter((profile) => profile.gateway_id).map((profile) => profile.id) : [];
     if (selectedRef.current && cache.current.has(selectedRef.current.id)) ids.push(selectedRef.current.id);
     return [...new Set(ids)].filter((id) => id !== pendingRef.current?.id);
-  }, []);
+  }, [directoryRef, pendingRef, selectedRef]);
   const refresh = useCallback(async () => {
     const next = await readDirectory();
     const ids = healthTargets();
@@ -201,9 +198,7 @@ export function useHostSessions() {
       }
       const connection = validateRemoteConnection(await remoteAction<RemoteConnection>(client, "connect", { id }));
       directoryGeneration.current += 1;
-      if (!wanted()) {
-        return;
-      }
+      if (!wanted()) return;
       let frame = cache.current.get(id);
       if (!frame || frame.connection.url !== connection.url || frame.connection.gateway_id !== connection.gateway_id
         || frame.connection.view_id !== connection.view_id) {
@@ -241,7 +236,7 @@ export function useHostSessions() {
       }
       if (attempt === epoch.current) setPendingSwitch(null);
     }
-  }, [cancel, client, directory, publish, readDirectory, refresh, select, setPendingSwitch]);
+  }, [cancel, client, directory, pendingRef, publish, readDirectory, refresh, select, setPendingSwitch]);
   const connectRef = useRef(connect);
   connectRef.current = connect;
   const loaded = useCallback((id: string) => {
@@ -260,7 +255,7 @@ export function useHostSessions() {
     cache.current.delete(id);
     applyDirectory(next);
     publish();
-  }, [applyDirectory, cancel, client, local, publish]);
+  }, [applyDirectory, cancel, client, local, pendingRef, publish, selectedRef]);
   const disconnect = useCallback((id: string) => closeConnection(id, "disconnect"), [closeConnection]);
   const remove = useCallback((id: string) => closeConnection(id, "remove"), [closeConnection]);
 
@@ -289,32 +284,32 @@ export function useHostSessions() {
       void connectRef.current(saved.id).catch(() => {});
     });
     return () => { window.clearTimeout(timer); unsubscribe(); };
-  }, [client, setPendingSwitch]);
+  }, [client, selectedRef, setPendingSwitch]);
   useEffect(() => {
     if (window.top !== window || !pageVisible || (!selected?.id && !observing)) return;
     let disposed = false;
     let running = false;
     let refreshPending = false;
     let timer: number | undefined;
-    const hidden = () => document.visibilityState === "hidden";
+    const visible = () => !disposed && document.visibilityState !== "hidden";
     const poll = async (readList = false) => {
-      if (disposed || hidden()) return;
+      if (!visible()) return;
       if (running) { refreshPending = true; return; }
       running = true;
       window.clearTimeout(timer);
       try {
         do {
           refreshPending = false;
-          if (readList || (observing && !healthTargets().length)) await readDirectory([], () => !disposed && !hidden());
-          if (disposed || hidden()) break;
+          if (readList || (observing && !healthTargets().length)) await readDirectory([], visible);
+          if (!visible()) break;
           const ids = healthTargets();
-          if (ids.length) await readDirectory(ids, () => !disposed && !hidden());
+          if (ids.length) await readDirectory(ids, visible);
         } while (refreshPending && !disposed);
       } catch {
         // Keep the retained page; readDirectory owns health/error projection.
       } finally {
         running = false;
-        if (refreshPending && !disposed && !hidden()) void poll(true);
+        if (refreshPending && visible()) void poll(true);
         else if (!disposed && (healthTargets().length || observing)) timer = window.setTimeout(() => void poll(), 5_000);
       }
     };

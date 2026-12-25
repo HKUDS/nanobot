@@ -86,7 +86,7 @@ export function summarizeShellCommand(
   };
 }
 
-function truncateMiddle(value: string, maxLength: number): string {
+export function truncateMiddle(value: string, maxLength: number): string {
   if (value.length <= maxLength) return value;
   const head = Math.ceil((maxLength - 1) * 0.62);
   const tail = Math.floor((maxLength - 1) * 0.38);

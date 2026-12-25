@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { type ShellView } from "@/shell-route";
-import type { SettingsPayload } from "@/lib/types";
+import { useEffect, useState } from "react";
+import { createShellSettings, initialShellSettings } from "@/application/settings/shell-settings";
+import type { ShellView } from "@/shell-route";
 import { fetchSettings } from "@/lib/endpoints/settings";
 import type { NanobotClient } from "@/lib/nanobot-client";
 
@@ -11,41 +11,16 @@ interface ShellSettingsOptions {
 }
 
 export function useShellSettings({ client, getToken, view }: ShellSettingsOptions) {
-  const [settingsSnapshot, setSettingsSnapshot] = useState<SettingsPayload | null>(null);
-  const [settingsLoading, setSettingsLoading] = useState(true);
-  const settingsSnapshotRef = useRef(settingsSnapshot);
-  settingsSnapshotRef.current = settingsSnapshot;
+  // Keep a save's shell snapshot in the same React batch as the editor's draft reset.
+  const [snapshot, publish] = useState(initialShellSettings);
+  const [model] = useState(() => createShellSettings(publish));
   const settingsOwnsSnapshot = view === "settings" || view === "apps" || view === "automations";
-  const settingsRefreshGenerationRef = useRef(0);
 
   useEffect(() => {
-    if (settingsOwnsSnapshot || settingsSnapshotRef.current !== null) {
-      setSettingsLoading(false);
-      return;
-    }
-    let cancelled = false;
-    const requestGeneration = settingsRefreshGenerationRef.current;
-    setSettingsLoading(true);
-    fetchSettings(getToken(), "", client)
-      .then((payload) => {
-        if (!cancelled && requestGeneration === settingsRefreshGenerationRef.current) {
-          setSettingsSnapshot(payload);
-        }
-      })
-      .catch(() => {
-        if (!cancelled && requestGeneration === settingsRefreshGenerationRef.current) {
-          setSettingsSnapshot(null);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setSettingsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [client, getToken, settingsOwnsSnapshot]);
+    void model.bootstrap(settingsOwnsSnapshot ? undefined : () => fetchSettings(getToken(), "", client));
+    return model.cancel;
+  }, [model, client, getToken, settingsOwnsSnapshot]);
 
-  return {
-    settingsSnapshot, setSettingsSnapshot, settingsLoading, settingsRefreshGenerationRef,
-  };
+  const { setSettingsSnapshot, settingsRefreshGenerationRef } = model;
+  return { ...snapshot, setSettingsSnapshot, settingsRefreshGenerationRef };
 }

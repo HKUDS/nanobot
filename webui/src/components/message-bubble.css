@@ -34,20 +34,15 @@
 }
 
 .user-message-collapsible-masked {
-  -webkit-mask-image: linear-gradient(
+  --user-message-mask: linear-gradient(
     to bottom,
     #000 0%,
     #000 calc(100% - 2.25rem),
     rgb(0 0 0 / 0.3) calc(100% - 0.625rem),
     transparent 100%
   );
-  mask-image: linear-gradient(
-    to bottom,
-    #000 0%,
-    #000 calc(100% - 2.25rem),
-    rgb(0 0 0 / 0.3) calc(100% - 0.625rem),
-    transparent 100%
-  );
+  -webkit-mask-image: var(--user-message-mask);
+  mask-image: var(--user-message-mask);
 }
 
 .user-message-toggle {

@@ -199,3 +199,24 @@ test.skipIf(project !== "webui")("CLI detects an eager Vite registry cycle and p
   write("webui/src/channel-plugins/registry.ts", 'export const plugins = import.meta.glob("../../../nanobot/channels/*/webui/index.ts");\n');
   expect(run().exitCode).toBe(0);
 });
+
+test("application models cannot depend on the renderer, even through type-only view imports", () => {
+  const model = "webui/src/application/thread/session.ts";
+  for (const source of [
+    'import { useState } from "react";',
+    'import { motion } from "motion/react";',
+    'import { useVirtualizer } from "@tanstack/react-virtual";',
+    'import type { View } from "@/components/View";',
+    'export * from "../../providers/session";',
+    'void import("@/hooks/useSession");',
+  ]) expect(inspect(model, source)).toHaveLength(1);
+  expect(inspect(model, 'import { project } from "@/lib/model";')).toHaveLength(0);
+});
+
+test.skipIf(project !== "webui")("application models cannot load React via a library barrel", () => {
+  write("webui/src/application/pane/view.ts", 'export * from "../../lib/model";');
+  write("webui/src/lib/model.ts", 'export const load = () => import("react");');
+  const result = run();
+  expect(result.exitCode).toBe(1);
+  expect(new TextDecoder().decode(result.stderr)).toContain("view.ts -> webui/src/lib/model.ts -> react");
+});

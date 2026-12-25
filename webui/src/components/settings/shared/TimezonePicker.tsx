@@ -1,5 +1,6 @@
 import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { PickerTriggerProps, ValueField } from "./SettingsControls";
 import { ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -33,10 +34,7 @@ function timezoneCatalog(request: TimezoneRequest) {
   };
 }
 
-export function TimezonePicker({ value, onChange, ...triggerProps }: {
-  value: string;
-  onChange: (value: string) => void;
-} & Pick<ComponentProps<typeof Button>, "id" | "aria-label" | "aria-describedby" | "aria-invalid" | "disabled">) {
+export function TimezonePicker({ value, onChange, ...triggerProps }: ValueField & PickerTriggerProps) {
   const { i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const supported = useMemo(() => new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]), []);

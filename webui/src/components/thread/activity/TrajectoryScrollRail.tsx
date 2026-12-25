@@ -1,4 +1,6 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import type { TrajectoryRow } from "./trajectory-graph-model";
+import type { MeasuredTrajectoryGeometry } from "./TrajectoryGraphRail";
 import { cn } from "@/lib/utils";
 import { branchCssColor, type BranchColorToken } from "./tool-event-utils";
 
@@ -9,30 +11,19 @@ export interface TrajectoryMinimapMarker {
   ratio?: number;
 }
 
-interface TrajectoryScrollRailProps {
+interface TrajectoryScrollRailProps extends Pick<HTMLDivElement, "scrollTop" | "scrollHeight" | "clientHeight"> {
   scrollNode: HTMLDivElement;
-  scrollTop: number;
-  scrollHeight: number;
-  clientHeight: number;
-  markers: TrajectoryMinimapMarker[];
+  markers?: TrajectoryMinimapMarker[];
+  rows?: TrajectoryRow[];
+  geometry?: MeasuredTrajectoryGeometry;
   onUserScroll?: () => void;
   onDraggingChange?: (dragging: boolean) => void;
 }
 
-function markerColor(tone: TrajectoryMinimapMarker["tone"]): string {
-  if (tone === "trunk") return "var(--traj-muted)";
-  if (tone === "edit") return "var(--traj-edit)";
-  return branchCssColor(tone);
-}
+const clamp = (value: number, max = 1) => Math.min(max, Math.max(0, value));
 
 export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
-  scrollNode,
-  scrollTop,
-  scrollHeight,
-  clientHeight,
-  markers,
-  onUserScroll,
-  onDraggingChange,
+  scrollNode, scrollTop, scrollHeight, clientHeight, markers, rows, geometry, onUserScroll, onDraggingChange,
 }: TrajectoryScrollRailProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ startY: number; startScrollTop: number } | null>(null);
@@ -61,38 +52,21 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
 
   const maxScroll = Math.max(1, scrollHeight - clientHeight);
   const visibleRatio = Math.min(1, Math.max(0.14, clientHeight / Math.max(1, scrollHeight)));
-  const scrollProgress = Math.min(1, Math.max(0, scrollTop / maxScroll));
   const thumbHeightPct = visibleRatio * 100;
-  const thumbTopPct = scrollProgress * (100 - thumbHeightPct);
+  const thumbTopPct = clamp(scrollTop / maxScroll) * (100 - thumbHeightPct);
 
-  const jumpToClientY = useCallback(
-    (clientY: number, smooth: boolean) => {
-      const track = trackRef.current;
-      if (!track) return;
-      const rect = track.getBoundingClientRect();
-      if (rect.height <= 0) return;
-      const ratio = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
-      const target = ratio * scrollHeight - clientHeight / 2;
-      scrollNode.scrollTo({
-        top: Math.min(maxScroll, Math.max(0, target)),
-        behavior: smooth ? "smooth" : "auto",
-      });
-    },
-    [clientHeight, maxScroll, scrollHeight, scrollNode],
-  );
-
-  const handleTrackPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+  const pointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
+    const track = event.currentTarget === trackRef.current;
+    if (!track) event.stopPropagation();
     onUserScroll?.();
-    jumpToClientY(event.clientY, true);
-  };
-
-  const handleThumbPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onUserScroll?.();
+    if (track) {
+      const { top, height } = event.currentTarget.getBoundingClientRect();
+      if (height <= 0) return;
+      const target = clamp((event.clientY - top) / height) * scrollHeight - clientHeight / 2;
+      return scrollNode.scrollTo({ top: clamp(target, maxScroll), behavior: "smooth" });
+    }
     onDraggingChange?.(true);
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = { startY: event.clientY, startScrollTop: scrollNode.scrollTop };
@@ -104,41 +78,50 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
     const track = trackRef.current;
     if (!drag || !track) return;
     onUserScroll?.();
-    const trackHeight = track.getBoundingClientRect().height;
-    const travelHeight = Math.max(1, trackHeight * (1 - visibleRatio));
-    const deltaY = event.clientY - drag.startY;
-    const nextScroll = drag.startScrollTop + (deltaY / travelHeight) * maxScroll;
-    scrollNode.scrollTop = Math.min(maxScroll, Math.max(0, nextScroll));
+    const travel = Math.max(1, track.getBoundingClientRect().height * (1 - visibleRatio));
+    const fraction = (event.clientY - drag.startY) / travel;
+    scrollNode.scrollTop = clamp(drag.startScrollTop + fraction * maxScroll, maxScroll);
   };
 
   const handleThumbPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (dragRef.current) {
-      dragRef.current = null;
-      setDragging(false);
-      onDraggingChange?.(false);
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
-    }
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setDragging(false);
+    onDraggingChange?.(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
 
-  const resolveRatio = (marker: TrajectoryMinimapMarker, idx: number) =>
-    typeof marker.ratio === "number" && Number.isFinite(marker.ratio)
-      ? Math.min(1, Math.max(0, marker.ratio))
-      : (idx + 0.5) / Math.max(1, markers.length);
-
-  const sampled = markers.length <= 28
-    ? markers.map((m, idx) => ({ marker: m, ratio: resolveRatio(m, idx) }))
-    : markers
-        .map((m, idx) => ({ marker: m, ratio: resolveRatio(m, idx) }))
-        .filter((entry, idx) => entry.marker.prominent || idx % Math.ceil(markers.length / 22) === 0);
+  const sampled = useMemo(() => {
+    const source = markers ?? rows ?? [];
+    const stride = source.length <= 28 ? 1 : Math.ceil(source.length / 22);
+    const points = [];
+    for (const [index, entry] of source.entries()) {
+      const tone = "tone" in entry ? entry.tone : entry.status === "error" ? "error"
+        : entry.kind === "file-edit" ? "edit" : entry.mergeColor ?? entry.branchColor ?? "trunk";
+      const prominent = "tone" in entry ? entry.prominent : tone !== "trunk";
+      if (!prominent && index % stride) continue;
+      const measured = "tone" in entry ? entry.ratio
+        : geometry && geometry.height > 0 ? geometry.rowY[index] / geometry.height : undefined;
+      const ratio = measured !== undefined && Number.isFinite(measured) ? clamp(measured) : (index + 0.5) / source.length;
+      const pct = ratio * 100;
+      const size = prominent ? "4px" : "2.5px";
+      const style = {
+        top: `${pct}%`, width: size, height: size,
+        borderRadius: tone === "edit" ? "1px" : "9999px",
+        transform: tone === "edit" ? "translate(-50%, -50%) rotate(45deg)" : "translate(-50%, -50%)",
+        backgroundColor: tone === "edit" ? "var(--traj-edit)" : tone === "trunk" ? "var(--traj-muted)" : branchCssColor(tone),
+      };
+      points.push({ id: entry.id, pct, prominent, style });
+    }
+    return points;
+  }, [markers, rows, geometry]);
 
   return (
     <div
       ref={trackRef}
       data-testid="trajectory-scroll-rail"
       aria-hidden="true"
-      onPointerDown={handleTrackPointerDown}
+      onPointerDown={pointerDown}
       className={cn(
         "trajectory-scroll-rail group/rail absolute bottom-2 end-0.5 top-2 z-10 w-3.5 cursor-pointer select-none",
         dragging && "is-dragging",
@@ -152,40 +135,26 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
       />
 
       <div className="pointer-events-none absolute inset-x-0 bottom-1.5 top-1.5">
-        {sampled.map(({ marker, ratio }) => {
-          const pct = ratio * 100;
+        {sampled.map(({ id, pct, prominent, style }) => {
           const inViewport = pct >= thumbTopPct && pct <= thumbTopPct + thumbHeightPct;
-          const size = marker.prominent ? 4 : 2.5;
+          const opacity = prominent ? (inViewport ? 0.9 : 0.65) : (inViewport ? 0.5 : 0.28);
           return (
             <span
-              key={marker.id}
+              key={id}
               className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 transition-opacity duration-150"
-              style={{
-                top: `${pct}%`,
-                width: `${size}px`,
-                height: `${size}px`,
-                borderRadius: marker.tone === "edit" ? "1px" : "9999px",
-                transform: marker.tone === "edit"
-                  ? "translate(-50%, -50%) rotate(45deg)"
-                  : "translate(-50%, -50%)",
-                backgroundColor: markerColor(marker.tone),
-                opacity: marker.prominent ? (inViewport ? 0.9 : 0.65) : (inViewport ? 0.5 : 0.28),
-              }}
+              style={{ ...style, opacity }}
             />
           );
         })}
       </div>
 
       <div
-        onPointerDown={handleThumbPointerDown}
+        onPointerDown={pointerDown}
         onPointerMove={handleThumbPointerMove}
         onPointerUp={handleThumbPointerUp}
         onPointerCancel={handleThumbPointerUp}
         className="trajectory-scroll-lens absolute left-1/2 w-[9px] -translate-x-1/2 cursor-grab rounded-full active:cursor-grabbing"
-        style={{
-          top: `${thumbTopPct}%`,
-          height: `${thumbHeightPct}%`,
-        }}
+        style={{ top: `${thumbTopPct}%`, height: `${thumbHeightPct}%` }}
       />
     </div>
   );

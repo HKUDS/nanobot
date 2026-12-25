@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MotionGlobalConfig } from "motion/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AnswerStream } from "@/application/thread/thread-session";
 import { PromptNavigator } from "@/components/thread/PromptNavigator";
+import { AnswerStreamContext } from "@/components/thread/streaming-answer";
 import {
   HISTORY_WINDOW_INCREMENT,
   INITIAL_HISTORY_WINDOW,
@@ -2110,7 +2112,7 @@ describe("ThreadViewport", () => {
       }
     }
 
-    for (const ownership of ["opening follow", "user takeover"] as const) {
+    for (const ownership of ["opening follow", "user takeover", "direct append"] as const) {
       resetViewportScenario();
       const clock = controlAnimationFrames();
       const resizeObserver = stubResizeObserver();
@@ -2121,12 +2123,22 @@ describe("ThreadViewport", () => {
           { ...submittedMessages[2], createdAt: 101 },
           answer,
         ];
+        const stream = ownership === "direct append" ? new AnswerStream() : undefined;
         const viewport = (threadMessages: UIMessage[], key: string, ready = true) => (
-          <ThreadViewport messages={threadMessages} conversationKey={key} conversationReady={ready}
-            isStreaming={key === "running"} activeTurnId={key === "running" ? "turn-2" : null}
-            composer={<div>composer</div>} />
+          <AnswerStreamContext.Provider value={stream}>
+            <ThreadViewport messages={threadMessages} conversationKey={key} conversationReady={ready}
+              isStreaming={key === "running"} activeTurnId={key === "running" ? "turn-2" : null}
+              composer={<div>composer</div>} />
+          </AnswerStreamContext.Provider>
         );
         const { container, rerender } = render(viewport(messages, "previous"));
+        let tail = answer;
+        const append = (text: string) => {
+          const next = { ...tail, content: tail.content + text };
+          if (stream) act(() => { expect(stream.append(tail, next)).toBe(true); });
+          else rerender(viewport([...running.slice(0, -1), next], "running"));
+          tail = next;
+        };
         const scroller = getScroller(container);
         const frame = scroller.closest<HTMLElement>(".thread-viewport-frame")!;
         Object.defineProperty(frame, "clientHeight", { configurable: true, value: 600 });
@@ -2139,7 +2151,7 @@ describe("ThreadViewport", () => {
 
         const notifyResize = () => resizeObserver.notify(scroller);
         mockScrollGeometry(scroller, 2_600, 900, scroller.scrollTop);
-        rerender(viewport([...running.slice(0, -1), { ...answer, content: "more output" }], "running"));
+        append(" more output");
         notifyResize();
         clock.frame(0);
 
@@ -2151,11 +2163,11 @@ describe("ThreadViewport", () => {
         mockScrollGeometry(scroller, 2_600, 600, scroller.scrollTop);
         notifyResize();
         clock.frame(0);
-        const settledTop = ownership === "opening follow" ? 2_000 : 1_000;
+        const settledTop = ownership === "user takeover" ? 1_000 : 2_000;
         expect(scroller.scrollTop).toBe(settledTop);
 
         mockScrollGeometry(scroller, 3_000, 600, scroller.scrollTop);
-        rerender(viewport([...running.slice(0, -1), { ...answer, content: "even more output" }], "running"));
+        append(" even more output");
         notifyResize();
         clock.frame(0);
         expect(scroller.scrollTop).toBe(settledTop);

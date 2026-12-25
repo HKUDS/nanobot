@@ -1,13 +1,8 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
-
-import { HoverHint } from "@/components/ui/hover-hint";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { watchLayout } from "./dom-effects";
+import { moveOption, type ValueField } from "./form-control";
+import { HoverHint } from "./hover-hint";
 
 interface SegmentedControlOption<T extends string> {
   value: T;
@@ -16,10 +11,8 @@ interface SegmentedControlOption<T extends string> {
   tooltip?: string;
 }
 
-interface SegmentedControlProps<T extends string> {
-  value: T;
+interface SegmentedControlProps<T extends string> extends ValueField<T> {
   options: Array<SegmentedControlOption<T>>;
-  onChange: (value: T) => void;
   ariaLabel?: string;
   mode?: "buttons" | "tabs" | "radio";
   className?: string;
@@ -27,161 +20,81 @@ interface SegmentedControlProps<T extends string> {
   indicatorClassName?: string;
 }
 
-interface IndicatorGeometry {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
+interface Indicator extends Pick<DOMRect, "left" | "top" | "width" | "height"> {
   baseWidth: number;
   animate: boolean;
 }
 
-function sameGeometry(
-  previous: IndicatorGeometry,
-  next: Omit<IndicatorGeometry, "animate" | "baseWidth">,
-): boolean {
-  return previous.left === next.left
-    && previous.top === next.top
-    && previous.width === next.width
-    && previous.height === next.height;
-}
-
 export function SegmentedControl<T extends string>({
-  value,
-  options,
-  onChange,
-  ariaLabel,
-  mode = "buttons",
-  className,
-  itemClassName,
-  indicatorClassName,
+  value, options, onChange, ariaLabel, mode = "buttons", className, itemClassName, indicatorClassName,
 }: SegmentedControlProps<T>) {
-  const tabs = mode === "tabs";
-  const radio = mode === "radio";
-  const rovingFocus = tabs || radio;
-  const rootRef = useRef<HTMLDivElement>(null);
-  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const previousValueRef = useRef<T | undefined>(undefined);
-  const [indicator, setIndicator] = useState<IndicatorGeometry | null>(null);
-  const selectedIndex = options.findIndex((option) => option.value === value);
-  const optionValuesKey = options.map((option) => option.value).join("\u0000");
+  const root = useRef<HTMLDivElement>(null);
+  const items = useRef<Array<HTMLButtonElement | null>>([]);
+  const previous = useRef(value);
+  const [indicator, setIndicator] = useState<Indicator | null>(null);
+  const selectedIndex = options.findIndex(option => option.value === value);
+  const optionValuesKey = options.map(option => option.value).join("\u0000");
 
   useLayoutEffect(() => {
-    const measure = (animate: boolean) => {
-      const item = itemRefs.current[selectedIndex];
-      if (!item) {
-        setIndicator(null);
-        return;
-      }
-
-      const next = {
-        left: item.offsetLeft,
-        top: item.offsetTop,
-        width: item.offsetWidth,
-        height: item.offsetHeight,
-      };
-      setIndicator((previous) => {
-        if (previous && sameGeometry(previous, next)) return previous;
-        const baseWidth = !animate || !previous?.width ? Math.max(next.width, 1) : previous.baseWidth;
-        return { ...next, baseWidth, animate: Boolean(previous?.width) && animate };
+    const measure = (changed: boolean) => {
+      const item = items.current[selectedIndex];
+      if (!item) return setIndicator(null);
+      const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = item;
+      setIndicator(last => {
+        if (last && last.left === left && last.top === top && last.width === width && last.height === height) return last;
+        // Preserve the base width through successive selections. Resize establishes a new base.
+        const animate = changed && !!last?.width;
+        const baseWidth = animate ? last.baseWidth : Math.max(width, 1);
+        return { left, top, width, height, baseWidth, animate };
       });
     };
-
-    const valueChanged = previousValueRef.current !== undefined
-      && previousValueRef.current !== value;
-    measure(valueChanged);
-    previousValueRef.current = value;
-
-    const handleResize = () => measure(false);
-    window.addEventListener("resize", handleResize);
-
-    const observer = typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(handleResize);
-    if (observer) {
-      if (rootRef.current) observer.observe(rootRef.current);
-      itemRefs.current.forEach((item) => {
-        if (item) observer.observe(item);
-      });
-    }
-
-    return () => {
-      window.removeEventListener("resize", handleResize);
-      observer?.disconnect();
-    };
+    measure(previous.current !== value);
+    previous.current = value;
+    return watchLayout(() => measure(false), [root.current, ...items.current]);
   }, [optionValuesKey, selectedIndex, value]);
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    if (!rovingFocus) return;
-
-    let nextIndex: number | null = null;
-    if (event.key === "ArrowRight") nextIndex = (index + 1) % options.length;
-    if (event.key === "ArrowLeft") nextIndex = (index - 1 + options.length) % options.length;
-    if (radio && event.key === "ArrowDown") nextIndex = (index + 1) % options.length;
-    if (radio && event.key === "ArrowUp") nextIndex = (index - 1 + options.length) % options.length;
-    if (event.key === "Home") nextIndex = 0;
-    if (event.key === "End") nextIndex = options.length - 1;
-    if (nextIndex === null) return;
-
-    event.preventDefault();
-    const next = options[nextIndex];
-    if (!next) return;
-    onChange(next.value);
-    itemRefs.current[nextIndex]?.focus();
-  };
-
+  const tabs = mode === "tabs";
+  const radio = mode === "radio";
+  const roving = mode !== "buttons";
   return (
-    <div
-      ref={rootRef}
-      role={tabs ? "tablist" : radio ? "radiogroup" : ariaLabel ? "group" : undefined}
-      aria-label={ariaLabel}
-      className={cn(
+    <div ref={root} role={tabs ? "tablist" : radio ? "radiogroup" : ariaLabel ? "group" : undefined}
+      aria-label={ariaLabel} className={cn(
         "segmented-control relative isolate inline-flex min-h-8 max-w-full flex-nowrap items-center gap-1 rounded-full p-1 text-ui-label text-muted-foreground",
         className,
-      )}
-    >
-      {indicator ? (
-        <span
-          aria-hidden
-          data-segmented-control-indicator
-          data-animate={indicator.animate ? "true" : "false"}
-          className={cn(
-            "segmented-control-indicator pointer-events-none absolute left-0 z-0 rounded-full",
-            indicatorClassName,
-          )}
+      )}>
+      {indicator && (
+        <span aria-hidden data-segmented-control-indicator data-animate={indicator.animate ? "true" : "false"}
+          className={cn("segmented-control-indicator pointer-events-none absolute left-0 z-0 rounded-full", indicatorClassName)}
           style={{
-            top: indicator.top,
-            width: indicator.baseWidth,
-            height: indicator.height,
+            top: indicator.top, width: indicator.baseWidth, height: indicator.height,
             transformOrigin: "left center",
             translate: `${indicator.left}px 0`,
             scale: `${indicator.width / indicator.baseWidth} 1`,
-          }}
-        />
-      ) : null}
+          }} />
+      )}
       {options.map((option, index) => {
         const selected = value === option.value;
         const button = (
-          <button
-            ref={(item) => {
-              itemRefs.current[index] = item;
-            }}
-            key={option.value}
-            type="button"
+          <button key={option.value} ref={item => { items.current[index] = item; }} type="button"
             role={tabs ? "tab" : radio ? "radio" : undefined}
             aria-label={option.ariaLabel}
             aria-selected={tabs ? selected : undefined}
             aria-checked={radio ? selected : undefined}
-            aria-pressed={rovingFocus ? undefined : selected}
-            tabIndex={rovingFocus ? (selected || (selectedIndex < 0 && index === 0) ? 0 : -1) : undefined}
+            aria-pressed={roving ? undefined : selected}
+            tabIndex={!roving ? undefined : selected || (selectedIndex < 0 && index === 0) ? 0 : -1}
             onClick={() => onChange(option.value)}
-            onKeyDown={(event) => handleKeyDown(event, index)}
+            onKeyDown={event => {
+              if (!roving) return;
+              const next = moveOption(event, index, options.length, mode);
+              if (next === undefined || !options[next]) return;
+              onChange(options[next].value);
+              items.current[next]?.focus();
+            }}
             className={cn(
               "relative z-[1] min-w-0 truncate whitespace-nowrap rounded-full px-3 py-1 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               selected ? "text-foreground" : "glass-item hover:text-foreground",
               itemClassName,
-            )}
-          >
+            )}>
             {option.label}
           </button>
         );

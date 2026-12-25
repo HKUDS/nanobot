@@ -44,20 +44,10 @@ interface ButtonProps
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
-    const iconOnly = size === "icon";
-    const isPill = !iconOnly && /\brounded-full\b/.test(className ?? "");
-    const resolvedVariant = iconOnly && variant === "ghost" ? "icon" : variant;
-    return (
-      <Comp
-        className={cn(
-          buttonVariants({ variant: resolvedVariant, size }),
-          isPill && size === "sm" && "px-4",
-          className,
-        )}
-        ref={ref}
-        {...props}
-      />
-    );
+    const resolvedVariant = size === "icon" && variant === "ghost" ? "icon" : variant;
+    const pillPadding = size === "sm" && /\brounded-full\b/.test(className ?? "") && "px-4";
+    const classes = cn(buttonVariants({ variant: resolvedVariant, size }), pillPadding, className);
+    return <Comp className={classes} ref={ref} {...props} />;
   },
 );
 Button.displayName = "Button";

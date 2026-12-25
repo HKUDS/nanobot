@@ -103,10 +103,7 @@
     font-weight: 400;
   }
 
-  .markdown-content .contains-task-list {
-    @apply list-none pl-0;
-  }
-
+  .markdown-content .contains-task-list,
   .markdown-content .task-list-item {
     @apply list-none pl-0;
   }
@@ -115,10 +112,9 @@
   .markdown-content {
     min-width: 0;
     max-width: 100%;
-    overflow-wrap: anywhere;
-    word-wrap: break-word;
   }
 
+  .markdown-content,
   .markdown-content a,
   .markdown-content code {
     overflow-wrap: anywhere;
@@ -212,10 +208,7 @@ html[data-custom-background] .markdown-inline-code {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .markdown-content.markdown-streaming:not(.markdown-blur-in) > :is(p, ul, ol, blockquote, pre, h1, h2, h3, h4, table) {
-    animation: markdown-stream-block-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
+  .markdown-content.markdown-streaming:not(.markdown-blur-in) > :is(p, ul, ol, blockquote, pre, h1, h2, h3, h4, table),
   .markdown-content.markdown-blur-in > :is(pre, table) {
     animation: markdown-stream-block-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }

@@ -10,11 +10,11 @@ import {
   type AttachmentError,
 } from "@/hooks/useAttachedImages";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
-import { quoteText } from "@/lib/composer-draft";
-import { attachmentCaption } from "@/lib/inline-attachments";
 import type { WebUIIngressLimits } from "@/lib/types";
-import { formatQuotedUserMessage } from "@/lib/user-message-quote";
-import { queuedUploadBytes, type QueuedPromptContent } from "./useQueuedPrompt";
+import { queuedUploadBytes, type QueuedPromptContent } from "@/application/composer/queue";
+import { checkedCaption } from "@/application/composer/submission";
+
+export { utf8Bytes } from "@/application/composer/submission";
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -22,32 +22,39 @@ export function formatBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
-export function utf8Bytes(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
+export interface ComposerValidationProps {
+  draftKey?: string;
+  ingressLimits?: WebUIIngressLimits | null;
+  imageInputBlocked?: boolean;
+  onInspectImagePreset?: () => void;
+  modelNeedsSetup?: boolean;
+  userShellEnabled?: boolean;
+  onModelBadgeClick?: () => void;
+  connectionOffline?: boolean;
+  blockSendWhileOffline?: boolean;
 }
 
-export function useComposerValidation(
-  t: TFunction,
-  focusTextarea: () => void,
-  {
-    draftKey, scopeIdentity, ingressLimits, imageInputBlocked, onInspectImagePreset,
-    modelNeedsSetup, userShellEnabled, requiresModelSetup, offlineBlocked, onModelBadgeClick,
-  }: {
-    draftKey?: string;
-    scopeIdentity: string;
-    ingressLimits: WebUIIngressLimits | null;
-    imageInputBlocked: boolean;
-    onInspectImagePreset?: () => void;
-    modelNeedsSetup: boolean;
-    userShellEnabled: boolean;
-    requiresModelSetup: boolean;
-    offlineBlocked: boolean;
-    onModelBadgeClick?: () => void;
-  },
-) {
+function useSendBlocker(t: TFunction, scope: unknown, dedupeKey: string, message: string, label?: string, run?: () => void) {
+  const begin = useToastAttempt(scope);
+  return useCallback(() => {
+    begin().show?.({
+      dedupeKey, tone: "error", message: t(message),
+      action: label && run ? { label: t(label), run } : undefined,
+    });
+  }, [begin, dedupeKey, message, label, run, t]);
+}
+
+export function useComposerValidation(t: TFunction, focusTextarea: () => void, scopeIdentity: string, value: string, {
+  draftKey, ingressLimits, imageInputBlocked, onInspectImagePreset, modelNeedsSetup, userShellEnabled = true,
+  onModelBadgeClick, connectionOffline, blockSendWhileOffline,
+}: ComposerValidationProps) {
+  const isUserShell = userShellEnabled && value.trimStart().startsWith("!");
+  const requiresModelSetup = !!modelNeedsSetup && !isUserShell;
+  const offlineBlocked = !!blockSendWhileOffline && !!connectionOffline && !isUserShell;
   const [modelSetupAttempt, setModelSetupAttempt] = useState(0);
   const beginError = useToastAttempt(`${draftKey}:${scopeIdentity}`);
-  const beginPresetError = useToastAttempt(onInspectImagePreset);
+  const promptPreset = useSendBlocker(t, onInspectImagePreset, "composer-image-preset",
+    "errors.modelRequestFailed.imageInputTitle", "settings.models.viewPreset", onInspectImagePreset);
   const reportError = useCallback((message: string, detail?: string) => {
     beginError().show?.({
       message,
@@ -58,110 +65,72 @@ export function useComposerValidation(
     });
   }, [beginError, focusTextarea, t]);
   useEffect(() => setModelSetupAttempt(0), [draftKey, requiresModelSetup]);
-  const showModelSetupHint = requiresModelSetup && modelSetupAttempt > 0;
-  const beginSetupPrompt = useToastAttempt(
-    requiresModelSetup ? `${draftKey}:${Boolean(onModelBadgeClick)}` : "model-ready",
-  );
-  const beginOfflinePrompt = useToastAttempt(offlineBlocked ? draftKey : "gateway-online");
+  const promptSetup = useSendBlocker(t, requiresModelSetup ? `${draftKey}:${Boolean(onModelBadgeClick)}` : "model-ready",
+    "composer-model-setup", "thread.composer.setupBeforeSending", "thread.composer.reauthSettings", onModelBadgeClick);
+  const promptOfflineSend = useSendBlocker(t, offlineBlocked ? draftKey : "gateway-online",
+    "composer-offline-send", "thread.composer.offlineBeforeSending");
   const promptModelSetup = useCallback(() => {
-    setModelSetupAttempt((attempt) => attempt + 1);
-    beginSetupPrompt().show?.({
-      message: t("thread.composer.setupBeforeSending"),
-      tone: "error",
-      dedupeKey: "composer-model-setup",
-      action: onModelBadgeClick
-        ? { label: t("thread.composer.reauthSettings"), run: onModelBadgeClick }
-        : undefined,
-    });
-  }, [beginSetupPrompt, onModelBadgeClick, t]);
-  const promptOfflineSend = useCallback(() => {
-    beginOfflinePrompt().show?.({
-      message: t("thread.composer.offlineBeforeSending"),
-      tone: "error",
-      dedupeKey: "composer-offline-send",
-    });
-  }, [beginOfflinePrompt, t]);
+    setModelSetupAttempt(attempt => attempt + 1);
+    promptSetup();
+  }, [promptSetup]);
   const maxAttachments = ingressLimits?.attachments.max_count
     ?? MAX_ATTACHMENTS_PER_MESSAGE;
   const maxFileBytes = ingressLimits?.attachments.max_file_bytes ?? MAX_ATTACHMENT_BYTES;
   const maxTextBytes = ingressLimits?.message.max_text_bytes ?? 64 * 1024;
 
-  const formatRejection = useCallback(
-    (reason: Exclude<AttachmentError, "too_large">): string => {
-      const key = `thread.composer.imageRejected.${reason}`;
-      const fallback = reason === "too_many_videos"
-        ? "Max 1 video per message"
-        : reason === "too_many_attachments"
-        ? `Max ${maxAttachments} attachments per message`
-        : reason === "empty_file"
-          ? "Empty files cannot be attached"
-          : reason === "total_too_large"
-            ? "The attachments exceed the total size limit. Remove some or use smaller files."
-            : "Unsupported file type";
-      return t(key, { max: maxAttachments, defaultValue: fallback });
-    },
-    [maxAttachments, t],
-  );
-
-  const formatUploadTooLarge = useCallback(
-    (size: number, maximum: number) => t("thread.composer.imageRejected.too_large", {
-      size: formatBytes(size), max: formatBytes(maximum),
-    }),
-    [t],
-  );
-
-  const textTooLargeMessage = useCallback(
-    () => t("thread.composer.textTooLarge", {
-      max: formatBytes(maxTextBytes),
-      defaultValue: `Message text is too large (max ${formatBytes(maxTextBytes)})`,
-    }),
-    [maxTextBytes, t],
-  );
-
-  const queuedPromptError = useCallback((prompt: QueuedPromptContent): string | null => {
-    const caption = attachmentCaption(prompt.text, prompt.anchors, prompt.images).trim();
-    if (utf8Bytes(formatQuotedUserMessage(caption, quoteText(prompt.quotedContext ?? null))) > maxTextBytes) {
-      return textTooLargeMessage();
+  const upload = useCallback((reason: AttachmentError, size = 0, kind?: string | null) => {
+    const key = `thread.composer.imageRejected.${reason}`;
+    if (reason === "too_large") {
+      return t(key, { size: formatBytes(size), max: formatBytes(kind === "video" ? MAX_VIDEO_BYTES : maxFileBytes) });
     }
-    const attachments = prompt.images ?? [];
+    const defaults: Partial<Record<AttachmentError, string>> = {
+      too_many_videos: "Max 1 video per message",
+      too_many_attachments: `Max ${maxAttachments} attachments per message`,
+      empty_file: "Empty files cannot be attached",
+      total_too_large: "The attachments exceed the total size limit. Remove some or use smaller files.",
+    };
+    return t(key, { max: maxAttachments, defaultValue: defaults[reason] ?? "Unsupported file type" });
+  }, [t, maxAttachments, maxFileBytes]);
+
+  const textTooLargeMessage = useCallback(() => {
+    const max = formatBytes(maxTextBytes);
+    return t("thread.composer.textTooLarge", { max, defaultValue: `Message text is too large (max ${max})` });
+  }, [maxTextBytes, t]);
+
+  const attachmentError = useCallback(({ images: attachments = [] }: QueuedPromptContent): string | null => {
     const videos = attachments.filter((item) => item.kind === "video").length;
-    if (videos > MAX_VIDEOS_PER_MESSAGE) return formatRejection("too_many_videos");
-    if (attachments.length - videos > maxAttachments) return formatRejection("too_many_attachments");
-    const oversized = attachments.find((item) => queuedUploadBytes(item) > (item.kind === "video" ? MAX_VIDEO_BYTES : maxFileBytes));
-    if (oversized) {
-      return formatUploadTooLarge(queuedUploadBytes(oversized), oversized.kind === "video" ? MAX_VIDEO_BYTES : maxFileBytes);
+    if (videos > MAX_VIDEOS_PER_MESSAGE) return upload("too_many_videos");
+    if (attachments.length - videos > maxAttachments) return upload("too_many_attachments");
+    let total = 0;
+    for (const item of attachments) {
+      const size = queuedUploadBytes(item);
+      if (size > (item.kind === "video" ? MAX_VIDEO_BYTES : maxFileBytes)) return upload("too_large", size, item.kind);
+      if (item.kind !== "video") total += size;
     }
-    const total = attachments.reduce((sum, item) => sum + (item.kind === "video" ? 0 : queuedUploadBytes(item)), 0);
-    if (total > (ingressLimits?.attachments.max_total_bytes ?? MAX_TOTAL_ATTACHMENT_BYTES)) {
-      return formatRejection("total_too_large");
-    }
-    return null;
-  }, [formatRejection, formatUploadTooLarge, ingressLimits, maxAttachments, maxFileBytes, maxTextBytes, textTooLargeMessage]);
+    const limit = ingressLimits?.attachments.max_total_bytes ?? MAX_TOTAL_ATTACHMENT_BYTES;
+    return total > limit ? upload("total_too_large") : null;
+  }, [upload, ingressLimits, maxAttachments, maxFileBytes]);
 
-  const validatePrompt = useCallback((prompt: QueuedPromptContent): boolean => {
+  const validatePrompt = useCallback((prompt: QueuedPromptContent, checkedText = false): boolean => {
     if (modelNeedsSetup && !(userShellEnabled && prompt.text.trimStart().startsWith("!"))) {
       promptModelSetup();
       return false;
     }
     if (imageInputBlocked && prompt.images?.some(({ kind }) => kind === "image")) {
-      beginPresetError().show?.({
-        dedupeKey: "composer-image-preset",
-        message: t("errors.modelRequestFailed.imageInputTitle"),
-        tone: "error",
-        action: onInspectImagePreset
-          ? { label: t("settings.models.viewPreset"), run: onInspectImagePreset }
-          : undefined,
-      });
+      promptPreset();
       return false;
     }
-    const error = queuedPromptError(prompt);
+    // A direct submission has already measured the text; a queued merge must be measured as a whole.
+    const error = !checkedText && checkedCaption(prompt, maxTextBytes) === null ? textTooLargeMessage() : attachmentError(prompt);
     if (error) reportError(error);
     return error === null;
-  }, [imageInputBlocked, modelNeedsSetup, onInspectImagePreset, promptModelSetup, queuedPromptError, reportError, beginPresetError, t, userShellEnabled]);
+  }, [imageInputBlocked, modelNeedsSetup, promptPreset, promptModelSetup, attachmentError, reportError,
+    userShellEnabled, maxTextBytes, textTooLargeMessage]);
 
   return {
-    reportError, validatePrompt, maxTextBytes, textTooLargeMessage,
-    modelSetupAttempt, showModelSetupHint, promptModelSetup, promptOfflineSend,
-    upload: { formatRejection, formatUploadTooLarge, maxFileBytes },
+    reportError, validatePrompt, maxTextBytes, textTooLargeMessage, upload,
+    isUserShell, requiresModelSetup, offlineBlocked,
+    modelSetupAttempt: requiresModelSetup ? modelSetupAttempt : 0,
+    blockedAction: requiresModelSetup ? promptModelSetup : offlineBlocked ? promptOfflineSend : undefined,
   };
 }

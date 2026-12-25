@@ -1,79 +1,75 @@
-import { useMemo } from "react";
-import { MAX_WORKBENCH_PANES, type WorkbenchState } from "@/components/workbench/workbench-model";
-import type { ChatSummary } from "@/lib/types";
-import type { WorkbenchTabState } from "@/lib/types";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { MAX_WORKBENCH_PANES, workbenchTabForPane } from "@/application/shell/workbench-model";
+import type { SearchMessageTarget } from "@/lib/history-search";
+import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
+import type { WorkbenchLayout } from "@/application/shell/workbench-model";
+import { normalizeWorkspaceScope } from "@/lib/workspace";
+import type { ShellCatalog } from "./useShellCatalog";
+import { chatRoute, type ShellNavigation } from "./useShellNavigation";
+import type { TemporaryChats } from "./useTemporaryChats";
 
-interface VisiblePanesOptions {
-  activeKey: string | null;
-  workbenchState: WorkbenchState;
-  nativeSessionKeys: Set<string>;
-  temporaryChatActive: boolean;
-  activeSession: ChatSummary | null;
-  activeTabState: WorkbenchTabState | null;
-  openingPaneKey: string | null;
-  sessionsByKey: Map<string, ChatSummary>;
-  titleForSession: (session: ChatSummary) => string;
-  headerTitle: string;
-}
+export type VisiblePanes = ReturnType<typeof useVisiblePanes>;
 
-export function useVisiblePanes({
-  activeKey, workbenchState, nativeSessionKeys, temporaryChatActive, activeSession,
-  activeTabState, openingPaneKey, sessionsByKey, titleForSession, headerTitle,
-}: VisiblePanesOptions) {
-  const workbenchPaneSessions = useMemo(() => (activeTabState?.layoutPaneKeys ?? [])
-    .flatMap(key => nativeSessionKeys.has(key) ? sessionsByKey.get(key) ?? [] : []), [activeTabState, nativeSessionKeys, sessionsByKey]);
-  const paneChromeEnabled = Boolean(activeKey && activeSession && !temporaryChatActive && activeTabState);
-  const activeTabVisible = Boolean(
-    activeTabState
-    && (activeTabState.explicit || activeTabState.paneKeys.length > 1),
-  );
-  const renderedWorkbenchPanes = useMemo(() => {
-    if (paneChromeEnabled) {
-      return workbenchPaneSessions.map((session) => ({
-        key: session.key,
-        reactKey: session.key !== openingPaneKey && session.key === activeTabState?.paneKeys[0]
-          ? "tab-root"
-          : `pane:${session.key}`,
-        title: titleForSession(session),
-        handle: session.handle,
-      }));
-    }
-    return [{
-      key: activeKey ?? "new-topic",
-      reactKey: activeKey && activeKey === openingPaneKey ? `pane:${activeKey}` : "tab-root",
-      title: headerTitle,
-      handle: activeSession?.handle ?? null,
-    }];
-  }, [
-    activeKey,
-    activeSession?.handle,
-    activeTabState?.paneKeys,
-    openingPaneKey,
-    headerTitle,
-    paneChromeEnabled,
-    titleForSession,
-    workbenchPaneSessions,
-  ]);
-  const renderedActivePaneKey = activeKey ?? renderedWorkbenchPanes[0].key;
-  const renderedWorkbenchLayout = paneChromeEnabled && activeTabState
-    ? activeTabState.layout
-    : "columns";
-  const renderedWorkbenchSplitRatios = paneChromeEnabled && activeTabState
-    ? activeTabState.splitRatios
-    : [];
+export function useVisiblePanes(catalog: ShellCatalog, nav: ShellNavigation, temporary: TemporaryChats) {
+  const { t } = useTranslation();
+  const { sessionsByKey, nativeSessionKeys, workbenchState, titleForSession, deletingKeys, source } = catalog;
+  const { chatKey, route, chatVisible, mobile, navigate, setDraft, setWorkspaceError, remote } = nav;
+  const { get, active } = temporary;
+  const currentTemp = active.find(row => row.session.key === chatKey);
+  const session = currentTemp?.session ?? (chatKey && sessionsByKey.get(chatKey) || null);
+  const headerTitle = currentTemp ? deriveTemporaryChatTitle(currentTemp.session.preview, t("temporaryChat.title"))
+    : session ? titleForSession(session) : t("app.brand");
+  const match = useMemo(() => chatKey && !currentTemp && session?.kind !== "channel"
+    ? workbenchTabForPane(workbenchState, chatKey) : null, [chatKey, currentTemp, session?.kind, workbenchState]);
+  const tab = match?.tab;
+  const chrome = Boolean(tab && session);
+  const limitReached = Boolean(tab && tab.paneKeys.length >= MAX_WORKBENCH_PANES);
+  const listed = useCallback((keys: string[]) => keys.flatMap(key =>
+    nativeSessionKeys.has(key) ? sessionsByKey.get(key) ?? [] : []), [nativeSessionKeys, sessionsByKey]);
+  const group = useMemo(() => listed(tab?.layoutPaneKeys ?? []), [listed, tab]);
+  const visibleSessionKeys = useMemo(() => new Set(!chatVisible || !session ? []
+    : !mobile && tab ? listed(tab.paneKeys).map(row => row.key) : [session.key]), [chatVisible, listed, mobile, session, tab]);
   const paneGroups = useMemo(() => Object.fromEntries(Object.entries(workbenchState.tabs).flatMap(([tabKey, tab]) => {
-    const panes = tab.paneKeys.flatMap(key => nativeSessionKeys.has(key) ? sessionsByKey.get(key) ?? [] : []);
+    const panes = listed(tab.paneKeys);
     if (!panes.length) return [];
     return [[tabKey, { tabKey, title: tab.title ?? titleForSession(panes[0]), panes,
       visible: tab.explicit || panes.length > 1 }] as const];
-  })), [nativeSessionKeys, sessionsByKey, titleForSession, workbenchState.tabs]);
-  const activePaneLimitReached = Boolean(
-    activeTabState && activeTabState.paneKeys.length >= MAX_WORKBENCH_PANES,
-  );
+  })), [listed, titleForSession, workbenchState.tabs]);
 
+  // A deep link starts without a catalog row. Keep its pane mounted through hydration,
+  // even after the history-opening hint has been cleared by a later navigation.
+  const [openingHistoryKey, setOpening] = useState(() => chatVisible && !remote?.embeddedManagement
+    && !route.temporary && !session && chatKey?.startsWith("websocket:") ? chatKey : null);
+  const openingPaneKey = useRef(openingHistoryKey).current;
+  if (openingHistoryKey && (chatKey !== openingHistoryKey || !chatVisible)) setOpening(null);
+  const panes = useMemo(() => {
+    if (!chrome) return [{
+      key: chatKey ?? "new-topic", title: headerTitle, handle: session?.handle ?? null,
+      reactKey: chatKey && chatKey === openingPaneKey ? `pane:${chatKey}` : "tab-root",
+    }];
+    return group.map(row => ({
+      key: row.key, title: titleForSession(row), handle: row.handle,
+      reactKey: row.key !== openingPaneKey && row.key === tab?.paneKeys[0] ? "tab-root" : `pane:${row.key}`,
+    }));
+  }, [chatKey, chrome, group, headerTitle, openingPaneKey, session?.handle, tab, titleForSession]);
+
+  const onSelectSession = useCallback((key: string, searchTarget?: SearchMessageTarget) => {
+    if (deletingKeys.has(key)) return;
+    const selected = get(key) ?? source.sessions.find(row => row.key === key);
+    setDraft(selected?.kind !== "channel" && selected?.workspaceScope ? normalizeWorkspaceScope(selected.workspaceScope) : null);
+    setWorkspaceError(null);
+    const visible = !mobile && route.view === "chat" && tab?.paneKeys.includes(key);
+    navigate(chatRoute(key), { animate: !visible, viewed: true, focusComposer: !searchTarget, searchTarget });
+  }, [deletingKeys, get, mobile, navigate, route.view, setDraft, setWorkspaceError, source.sessions, tab]);
+
+  const layout: WorkbenchLayout = chrome && tab ? tab.layout : "columns";
   return {
-    workbenchPaneSessions, paneChromeEnabled, activeTabVisible, renderedWorkbenchPanes,
-    renderedActivePaneKey, renderedWorkbenchLayout, renderedWorkbenchSplitRatios, paneGroups,
-    activePaneLimitReached,
+    session, currentTemp, headerTitle, tab, tabKey: match?.tabKey, group, visibleSessionKeys, paneGroups,
+    limitReached, openingHistoryKey, onSelectSession,
+    workbench: {
+      panes, activePaneKey: chatKey ?? panes[0].key, chrome, layout, splitRatios: chrome && tab ? tab.splitRatios : [],
+      showLayoutControl: Boolean(tab && (tab.explicit || tab.paneKeys.length > 1)), onActivatePane: onSelectSession,
+    },
   };
 }

@@ -1,12 +1,9 @@
 import type { GatewayEvents, GatewaySocket } from "../../../packages/client-core/gateway-connection";
 import type { RuntimeCapabilities, RuntimeSurface } from "./types";
 
-interface RuntimeHost {
+interface RuntimeHost extends Pick<NanobotHostApi, "restartEngine" | "openLogs" | "exportDiagnostics"> {
   surface: RuntimeSurface;
   capabilities: RuntimeCapabilities;
-  restartEngine?: () => Promise<void>;
-  openLogs?: () => Promise<void>;
-  exportDiagnostics?: () => Promise<string>;
 }
 
 interface HostRuntimeInfo {
@@ -22,20 +19,19 @@ interface HostRuntimeInfo {
   engine_transport?: "unix_socket";
 }
 
-interface NanobotHostApi {
+interface NanobotHostApi extends Partial<HostSocketBridge> {
   getRuntimeInfo?(): Promise<HostRuntimeInfo>;
   restartEngine?(): Promise<void>;
   openLogs?(): Promise<void>;
   exportDiagnostics?(): Promise<string>;
-  openSocket?(url: string): Promise<string>;
-  sendSocket?(id: string, data: string): Promise<void>;
-  closeSocket?(id: string): Promise<void>;
-  onSocketEvent?(
-    listener: (event: HostSocketEvent) => void,
-  ): () => void;
-  onRuntimeStatus?(
-    listener: (status: HostRuntimeInfo["engine_status"]) => void,
-  ): () => void;
+  onRuntimeStatus?(listener: (status: HostRuntimeInfo["engine_status"]) => void): () => void;
+}
+
+interface HostSocketBridge {
+  openSocket(url: string): Promise<string>;
+  sendSocket(id: string, data: string): Promise<void>;
+  closeSocket(id: string): Promise<void>;
+  onSocketEvent(listener: (event: HostSocketEvent) => void): () => void;
 }
 
 type HostSocketEvent =
@@ -43,11 +39,6 @@ type HostSocketEvent =
   | { data: string; id: string; type: "message" }
   | { id: string; message: string; type: "error" }
   | { code?: number; id: string; reason?: string; type: "close" };
-
-type HostSocketBridge = Required<Pick<
-  NanobotHostApi,
-  "closeSocket" | "onSocketEvent" | "openSocket" | "sendSocket"
->>;
 
 declare global {
   interface Window {
@@ -74,15 +65,14 @@ export function createRuntimeHost(
   capabilities?: Partial<RuntimeCapabilities> | null,
 ): RuntimeHost {
   const api = getHostApi();
-  const mergedCapabilities = {
-    can_export_diagnostics: false,
-    can_open_logs: false,
-    can_restart_engine: false,
-    ...(capabilities ?? {}),
-  };
   return {
     surface,
-    capabilities: mergedCapabilities,
+    capabilities: {
+      can_export_diagnostics: false,
+      can_open_logs: false,
+      can_restart_engine: false,
+      ...capabilities,
+    },
     restartEngine: api?.restartEngine?.bind(api),
     openLogs: api?.openLogs?.bind(api),
     exportDiagnostics: api?.exportDiagnostics?.bind(api),
@@ -93,13 +83,11 @@ export function getRuntimeHost(
   surface?: string | null,
   capabilities?: Partial<RuntimeCapabilities> | null,
 ): RuntimeHost {
-  const runtimeSurface =
-    surface == null ? (isNativeRuntime() ? "native" : "browser") : toRuntimeSurface(surface);
-  return createRuntimeHost(runtimeSurface, capabilities);
+  return createRuntimeHost(surface == null && isNativeRuntime() ? "native" : toRuntimeSurface(surface), capabilities);
 }
 
 export function isNativeRuntime(surface?: string | null): boolean {
-  return getHostApi() !== null || toRuntimeSurface(surface) === "native";
+  return getHostApi() !== null || surface === "native";
 }
 
 export function isManagedDesktopWindow(): boolean {
@@ -121,9 +109,11 @@ export function localDocumentOpener() {
 }
 
 export function openGatewaySocket(url: string, events: GatewayEvents, factory?: (url: string) => WebSocket): GatewaySocket {
-  const api = !factory && getHostSocketBridge();
-  if (api) return openNativeSocket(api, url, events);
-  if (!factory && url.startsWith("nanobot-host://")) throw new Error("Host WebSocket bridge is not available");
+  if (!factory) {
+    const api = getHostApi();
+    if (hasSocketBridge(api)) return openNativeSocket(api, url, events);
+    if (url.startsWith("nanobot-host://")) throw new Error("Host WebSocket bridge is not available");
+  }
   const socket = factory ? factory(url) : new WebSocket(url);
   socket.onopen = events.opened;
   socket.onmessage = event => { if (typeof event.data === "string") events.message(event.data); };
@@ -136,23 +126,8 @@ export function openGatewaySocket(url: string, events: GatewayEvents, factory?: 
   };
 }
 
-function getHostSocketBridge(): HostSocketBridge | null {
-  const api = getHostApi();
-  const { closeSocket, onSocketEvent, openSocket, sendSocket } = api ?? {};
-  if (
-    !openSocket
-    || !sendSocket
-    || !closeSocket
-    || !onSocketEvent
-  ) {
-    return null;
-  }
-  return {
-    closeSocket: (id) => closeSocket.call(api, id),
-    onSocketEvent: (listener) => onSocketEvent.call(api, listener),
-    openSocket: (url) => openSocket.call(api, url),
-    sendSocket: (id, data) => sendSocket.call(api, id, data),
-  };
+function hasSocketBridge(api: NanobotHostApi | null): api is HostSocketBridge {
+  return !!(api?.openSocket && api.sendSocket && api.closeSocket && api.onSocketEvent);
 }
 
 const MAX_EARLY_EVENTS = 128;
@@ -166,11 +141,9 @@ function openNativeSocket(api: HostSocketBridge, url: string, events: GatewayEve
   function receive(event: HostSocketEvent) {
     if (closed) return;
     if (id === undefined) {
-      if (early.length < MAX_EARLY_EVENTS) early.push(event);
-      else if (early.length === MAX_EARLY_EVENTS) {
-        early.push(event);
-        queueMicrotask(fail);
-      }
+      if (early.length > MAX_EARLY_EVENTS) return;
+      early.push(event);
+      if (early.length > MAX_EARLY_EVENTS) queueMicrotask(fail);
       return;
     }
     if (event.id !== id) return;

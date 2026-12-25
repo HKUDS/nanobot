@@ -2,15 +2,12 @@ import { Zap } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import type { ValueField } from "@/components/ui/form-control";
 import { HoverHint } from "@/components/ui/hover-hint";
 import type { CodexFastMode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export function CodexSpeedControl({ value, onChange, ultrafastSupported }: {
-  value: CodexFastMode;
-  onChange: (value: CodexFastMode) => void;
-  ultrafastSupported?: boolean;
-}) {
+export function CodexSpeedControl({ value, onChange, ultrafastSupported }: ValueField<CodexFastMode> & { ultrafastSupported?: boolean }) {
   const { t } = useTranslation();
   const title = t("thread.composer.modelOptions.codexFast");
   const help = t("settings.providers.capabilityFastModeHelp");
@@ -21,6 +18,11 @@ export function CodexSpeedControl({ value, onChange, ultrafastSupported }: {
         const ultra = mode === "ultrafast";
         const label = ultra ? t("thread.composer.modelOptions.ultrafast") : title;
         const selected = value === mode;
+        const iconClass = cn(
+          ultra ? "relative size-4" : "size-3.5",
+          "transition-transform duration-200 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none",
+          selected && (ultra ? "motion-safe:scale-105" : "motion-safe:scale-110"),
+        );
         return (
           <HoverHint key={String(mode)} content={<><strong className="block">{label}</strong>{help}</>}>
             <Button
@@ -37,19 +39,11 @@ export function CodexSpeedControl({ value, onChange, ultrafastSupported }: {
                 selected ? "bg-foreground text-background" : "bg-foreground/[0.07] text-muted-foreground group-hover/speed:bg-foreground/[0.12] group-hover/speed:text-foreground",
               )}>
                 {ultra ? (
-                  <span className={cn(
-                    "relative size-4 transition-transform duration-200 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none",
-                    selected && "motion-safe:scale-105",
-                  )}>
+                  <span className={iconClass}>
                     <Zap className="absolute left-0 top-0 size-3 opacity-60" />
                     <Zap className="absolute bottom-0 right-0 size-3" />
                   </span>
-                ) : (
-                  <Zap className={cn(
-                    "size-3.5 transition-transform duration-200 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none",
-                    selected && "motion-safe:scale-110",
-                  )} />
-                )}
+                ) : <Zap className={iconClass} />}
               </span>
             </Button>
           </HoverHint>

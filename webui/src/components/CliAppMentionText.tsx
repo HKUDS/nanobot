@@ -1,34 +1,17 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-
-import {
-  INLINE_TOKEN_HIGHLIGHT_COLOR,
-  InlineTokenHighlight,
-} from "@/components/InlineTokenHighlight";
+import { INLINE_TOKEN_HIGHLIGHT_COLOR, InlineTokenHighlight } from "@/components/InlineTokenHighlight";
+import { splitInlineText } from "@/components/SkillReferenceText";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { logoFallbackUrls } from "@/lib/provider-brand";
 import { sessionHandleColor } from "@/lib/session-handle";
 import type { CliAppInfo, McpPresetInfo, SessionMention } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import {
-  composerMentionLabel,
-  isCapabilityMentionStart,
-  type CapabilityMentionSegment,
-} from "@/lib/composer-mention-text";
-
-// A heavier font weight can change glyph widths and misalign the overlay with the textarea caret.
-const COMPOSER_BRAND_NAME_CLASS = "[-webkit-text-stroke:0.4px_currentColor]";
+import { composerMentionLabel, isCapabilityMentionStart, type CapabilityMentionSegment } from "@/lib/composer-mention-text";
 
 export function capabilityInitials(app: Pick<CliAppInfo, "name" | "display_name">): string {
-  const value = app.display_name || app.name;
-  return (
-    value
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join("") || app.name.slice(0, 2).toUpperCase()
-  );
+  const words = (app.display_name || app.name).match(/\S+/g);
+  return words?.slice(0, 2).map(word => word[0].toUpperCase()).join("") || app.name.slice(0, 2).toUpperCase();
 }
 
 export function splitCapabilityMentionSegments(
@@ -37,177 +20,101 @@ export function splitCapabilityMentionSegments(
   mcpPresets: McpPresetInfo[] = [],
   sessionMentions: SessionMention[] = [],
 ): CapabilityMentionSegment[] {
-  if (!value || (cliApps.length === 0 && mcpPresets.length === 0 && sessionMentions.length === 0)) {
-    return value ? [{ kind: "text", text: value }] : [];
-  }
-  const cliAppsByName = new Map(
-    cliApps
-      .filter((app) => app.installed)
-      .map((app) => [app.name.toLowerCase(), app]),
-  );
-  const mcpPresetsByName = new Map(
-    mcpPresets
-      .filter((preset) => preset.installed && preset.configured)
-      .map((preset) => [preset.name.toLowerCase(), preset]),
-  );
-  const sessionsByName = new Map(
-    sessionMentions.map((mention) => [mention.name.toLowerCase(), mention]),
-  );
-  if (cliAppsByName.size === 0 && mcpPresetsByName.size === 0 && sessionsByName.size === 0) {
-    return [{ kind: "text", text: value }];
-  }
+  if (!value) return [];
+  if (!value.includes("@")) return [{ kind: "text", text: value }];
 
-  const segments: CapabilityMentionSegment[] = [];
-  const mentionRe = /@([\p{L}\p{N}_-]+)(?=$|[^\p{L}\p{N}_-])/giu;
-  let cursor = 0;
-  let match: RegExpExecArray | null;
-  while ((match = mentionRe.exec(value)) !== null) {
-    if (!isCapabilityMentionStart(value, match.index)) continue;
-    const name = match[1] ?? "";
-    const key = name.toLowerCase();
-    const session = sessionsByName.get(key);
-    const app = session ? null : cliAppsByName.get(key);
-    const preset = session || app ? null : mcpPresetsByName.get(key);
-    if (!app && !preset && !session) continue;
+  // Later entries win, including session handles that shadow installed tools.
+  const targets = new Map<string, (text: string) => CapabilityMentionSegment>();
+  for (const preset of mcpPresets) {
+    if (preset.installed && preset.configured) targets.set(preset.name.toLowerCase(), text => ({ kind: "mcp", text, preset }));
+  }
+  for (const app of cliApps) {
+    if (app.installed) targets.set(app.name.toLowerCase(), text => ({ kind: "cli", text, app }));
+  }
+  for (const mention of sessionMentions) {
+    targets.set(mention.name.toLowerCase(), text => ({ kind: "session", text, mention }));
+  }
+  if (!targets.size) return [{ kind: "text", text: value }];
 
-    const mentionStart = match.index;
-    const mentionEnd = mentionStart + name.length + 1;
-    if (mentionStart > cursor) {
-      segments.push({ kind: "text", text: value.slice(cursor, mentionStart) });
-    }
-    if (app) {
-      segments.push({ kind: "cli", text: value.slice(mentionStart, mentionEnd), app });
-    } else if (preset) {
-      segments.push({ kind: "mcp", text: value.slice(mentionStart, mentionEnd), preset });
-    } else if (session) {
-      segments.push({
-        kind: "session",
-        text: value.slice(mentionStart, mentionEnd),
-        mention: session,
-      });
-    }
-    cursor = mentionEnd;
-  }
-  if (cursor < value.length) {
-    segments.push({ kind: "text", text: value.slice(cursor) });
-  }
-  return segments.length ? segments : [{ kind: "text", text: value }];
+  return splitInlineText<CapabilityMentionSegment>(value, /@([\p{L}\p{N}_-]+)/giu, match => {
+    if (!isCapabilityMentionStart(value, match.index)) return;
+    return targets.get(match[1].toLowerCase())?.(match[0]);
+  });
 }
 
-export function CapabilityMentionToken({
-  segment,
-  variant,
-  isHero = false,
-}: {
-  segment: Exclude<CapabilityMentionSegment, { kind: "text" }>;
+type TokenProps<T> = {
+  segment: T;
   variant: "composer" | "message";
   isHero?: boolean;
-}) {
+};
+
+type Mention = Exclude<CapabilityMentionSegment, { kind: "text" }>;
+
+export function CapabilityMentionToken({ segment, variant, isHero = false }: TokenProps<Mention>) {
   if (segment.kind === "attachment") {
     return <InlineTokenHighlight color={INLINE_TOKEN_HIGHLIGHT_COLOR} className="font-normal">{segment.text}</InlineTokenHighlight>;
   }
-  if (segment.kind === "session") {
-    return <SessionMentionToken mention={segment.mention} label={segment.text} variant={variant} />;
+  if (segment.kind !== "session") {
+    return <BrandedMentionToken key={segment.kind} segment={segment} variant={variant} isHero={isHero} />;
   }
-  return <BrandedMentionToken key={segment.kind} segment={segment} variant={variant} isHero={isHero} />;
-}
 
-function SessionMentionToken({
-  mention,
-  label,
-  variant,
-}: {
-  mention: SessionMention;
-  label: string;
-  variant: "composer" | "message";
-}) {
-  const color = mention.id
-    ? sessionHandleColor(mention.id)
-    : INLINE_TOKEN_HIGHLIGHT_COLOR;
+  const { mention } = segment;
+  const color = mention.id ? sessionHandleColor(mention.id) : INLINE_TOKEN_HIGHLIGHT_COLOR;
   const token = (
-    <InlineTokenHighlight
-      testId={`${variant}-session-mention-${mention.name}`}
-      title={`Session: ${mention.title || mention.name}`}
-      color={color}
-      className={variant === "composer" ? "font-normal" : undefined}
-    >
-      {label}
+    <InlineTokenHighlight testId={`${variant}-session-mention-${mention.name}`}
+      title={`Session: ${mention.title || mention.name}`} color={color}
+      className={variant === "composer" ? "font-normal" : undefined}>
+      {segment.text}
     </InlineTokenHighlight>
   );
   if (variant === "composer") return token;
   return (
-    <a
-      href={`#/chat/${encodeURIComponent(mention.session_key)}`}
+    <a href={`#/chat/${encodeURIComponent(mention.session_key)}`}
       className="rounded-sm underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-      style={{ textDecorationColor: color }}
-    >
+      style={{ textDecorationColor: color }}>
       {token}
     </a>
   );
 }
 
-function BrandedMentionToken({
-  segment,
-  variant,
-  isHero,
-}: {
-  segment: Extract<CapabilityMentionSegment, { kind: "cli" | "mcp" }>;
-  variant: "composer" | "message";
-  isHero?: boolean;
-}) {
+// A heavier font weight would misalign the composer overlay with the textarea caret.
+const COMPOSER_BRAND_NAME_CLASS = "[-webkit-text-stroke:0.4px_currentColor]";
+
+type BrandedMention = Extract<Mention, { kind: "cli" | "mcp" }>;
+
+function BrandedMentionToken({ segment, variant, isHero }: TokenProps<BrandedMention>) {
   const { t } = useTranslation();
   const { kind, text } = segment;
   const item = kind === "cli" ? segment.app : segment.preset;
   const displayName = item.display_name?.trim() || item.name;
-  const mentionName = variant === "message" ? displayName : composerMentionLabel(segment).slice(1);
+  const message = variant === "message";
   const logoUrls = useMemo(() => logoFallbackUrls(item.logo_url), [item.logo_url]);
   const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(logoUrls);
-  const showLogo = Boolean(logoUrl);
   const prefix = `${variant}-${kind}-mention`;
+  const title = t(kind === "cli" ? "thread.composer.mentions.cliTitle" : "thread.composer.mentions.mcpTitle", {
+    name: message ? `${displayName} (${text})` : displayName,
+  });
 
   return (
-    <InlineTokenHighlight
-      testId={`${prefix}-${item.name}`}
-      title={t(kind === "cli" ? "thread.composer.mentions.cliTitle" : "thread.composer.mentions.mcpTitle", {
-        name: variant === "message" ? `${displayName} (${text})` : displayName,
-      })}
-      className={variant === "composer" ? "font-normal" : "inline-flex max-w-full items-baseline [overflow-wrap:anywhere]"}
-    >
-      <span
-        className={cn(
-          "relative",
-          variant === "composer" ? "inline" : "inline-block",
-          variant === "message" && "shrink-0",
-          showLogo && "text-transparent",
-          showLogo && variant === "message" && "mr-1 w-[1.1em]",
-        )}
-        style={{ lineHeight: "inherit" }}
-      >
+    <InlineTokenHighlight testId={`${prefix}-${item.name}`} title={title}
+      className={message ? "inline-flex max-w-full items-baseline [overflow-wrap:anywhere]" : "font-normal"}>
+      <span style={{ lineHeight: "inherit" }} className={cn(
+        "relative", message ? "inline-block shrink-0" : "inline",
+        logoUrl && "text-transparent", logoUrl && message && "mr-1 w-[1.1em]",
+      )}>
         @
-        {showLogo ? (
-          <span
-            data-testid={`${prefix}-logo-${item.name}`}
-            className={cn(
-              "absolute left-0 top-1/2 grid -translate-y-1/2 place-items-center overflow-hidden rounded-[0.25em]",
-              variant === "message"
-                ? "h-[1.1em] w-[1.1em]"
-                : isHero ? "h-[0.92em] w-[0.92em]" : "h-[0.9em] w-[0.9em]",
-            )}
-          >
-            <img
-              src={logoUrl ?? ""}
-              alt=""
-              className="h-full w-full object-contain"
-              decoding="async"
-              loading="lazy"
-              onLoad={onLogoLoad}
-              onError={onLogoError}
-            />
+        {logoUrl && (
+          <span data-testid={`${prefix}-logo-${item.name}`} className={cn(
+            "absolute left-0 top-1/2 grid -translate-y-1/2 place-items-center overflow-hidden rounded-[0.25em]",
+            message ? "h-[1.1em] w-[1.1em]" : isHero ? "h-[0.92em] w-[0.92em]" : "h-[0.9em] w-[0.9em]",
+          )}>
+            <img src={logoUrl} alt="" className="h-full w-full object-contain" decoding="async" loading="lazy"
+              onLoad={onLogoLoad} onError={onLogoError} />
           </span>
-        ) : null}
+        )}
       </span>
-      <span className={variant === "message" ? "min-w-0 font-semibold" : COMPOSER_BRAND_NAME_CLASS}>
-        {mentionName}
+      <span className={message ? "min-w-0 font-semibold" : COMPOSER_BRAND_NAME_CLASS}>
+        {message ? displayName : composerMentionLabel(segment).slice(1)}
       </span>
     </InlineTokenHighlight>
   );

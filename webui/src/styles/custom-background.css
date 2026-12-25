@@ -53,16 +53,8 @@ html[data-custom-background] [data-settings-scrollport] {
 
 html[data-custom-background] .settings-group:not(:where(.liquid-glass-modal *)),
 html[data-custom-background] .bg-settings-surface,
-html[data-custom-background] .thread-composer-surface:not(.liquid-glass-surface),
-html[data-custom-background] .user-message-surface,
-html[data-custom-background] .side-panel-surface:not(.liquid-glass-modal) {
+html[data-custom-background] .user-message-surface {
   background-color: hsl(var(--settings-surface) / 0.78);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-}
-
-html[data-custom-background] .floating-panel-surface:not(.liquid-glass-panel) {
-  background-color: hsl(var(--popover) / 0.78);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
@@ -99,16 +91,8 @@ html[data-custom-background] aside.bg-settings-surface {
   html[data-custom-background] .settings-group:not(:where(.liquid-glass-modal *)),
   html[data-custom-background] .bg-settings-surface,
   html[data-custom-background] aside.bg-settings-surface,
-  html[data-custom-background] .thread-composer-surface:not(.liquid-glass-surface),
-  html[data-custom-background] .user-message-surface,
-  html[data-custom-background] .side-panel-surface:not(.liquid-glass-modal) {
+  html[data-custom-background] .user-message-surface {
     background-color: hsl(var(--settings-surface));
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  html[data-custom-background] .floating-panel-surface:not(.liquid-glass-panel) {
-    background-color: hsl(var(--popover));
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -131,8 +115,7 @@ html[data-custom-background] aside.bg-settings-surface {
   html[data-custom-background] [data-workspace-topbar],
   html[data-custom-background] .settings-group:not(:where(.liquid-glass-modal *)),
   html[data-custom-background] .bg-settings-surface,
-  html[data-custom-background] aside.bg-settings-surface,
-  html[data-custom-background] .floating-panel-surface:not(.liquid-glass-panel) {
+  html[data-custom-background] aside.bg-settings-surface {
     background-color: Canvas;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

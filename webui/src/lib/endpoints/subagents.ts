@@ -2,7 +2,7 @@ import type {
   PromotedSubagentChat, SubagentTaskSnapshot, SubagentTasksPayload, WebuiThreadPersistedPayload,
 } from "../types";
 import { isSubagentTask } from "../subagent-tasks";
-import { request, type WebUIMutationTransport, mutation } from "./transport";
+import { request, sessionPath, type WebUIMutationTransport, mutation } from "./transport";
 import { isRecord, parseWebuiThreadPayload } from "./history";
 
 export async function fetchSubagentTasks(
@@ -11,7 +11,7 @@ export async function fetchSubagentTasks(
   signal?: AbortSignal,
 ): Promise<SubagentTasksPayload> {
   const payload = await request<unknown>(
-    `/api/sessions/${encodeURIComponent(sessionKey)}/subagents`,
+    `${sessionPath(sessionKey)}/subagents`,
     token,
     { signal, cache: "no-store" },
   );
@@ -33,11 +33,15 @@ export async function fetchSubagentThread(
   signal?: AbortSignal,
 ): Promise<WebuiThreadPersistedPayload> {
   const payload = await request<unknown>(
-    `/api/sessions/${encodeURIComponent(sessionKey)}/subagents/${encodeURIComponent(taskId)}/webui-thread`,
+    `${sessionPath(sessionKey, taskId)}/webui-thread`,
     token,
     { signal, cache: "no-store" },
   );
   return parseWebuiThreadPayload(payload);
+}
+
+function taskAction(transport: WebUIMutationTransport, action: "promote" | "cancel", sessionKey: string, taskId: string) {
+  return mutation<unknown>(transport, `subagent.${action}`, { session_key: sessionKey, task_id: taskId });
 }
 
 export async function promoteSubagentTask(
@@ -45,10 +49,7 @@ export async function promoteSubagentTask(
   sessionKey: string,
   taskId: string,
 ): Promise<PromotedSubagentChat> {
-  const res = await mutation<Record<string, unknown>>(transport, "subagent.promote", {
-    session_key: sessionKey,
-    task_id: taskId,
-  });
+  const res = await taskAction(transport, "promote", sessionKey, taskId);
   if (
     !isRecord(res)
     || typeof res.chat_id !== "string"
@@ -69,10 +70,7 @@ export async function cancelSubagentTask(
   sessionKey: string,
   taskId: string,
 ): Promise<SubagentTaskSnapshot> {
-  const body = await mutation<Record<string, unknown>>(transport, "subagent.cancel", {
-    session_key: sessionKey,
-    task_id: taskId,
-  });
+  const body = await taskAction(transport, "cancel", sessionKey, taskId);
   const task = isRecord(body) ? body.task : body;
   if (!isSubagentTask(task) || task.task_id !== taskId) {
     throw new Error("Invalid subagent cancellation response");

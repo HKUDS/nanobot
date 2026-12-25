@@ -1,7 +1,5 @@
 /**
- * Streaming text pacing, unit segmentation, and in-progress Markdown
- * stabilization helpers.
- *
+ * Streaming text pacing, unit segmentation, and in-progress Markdown stabilization.
  * Adapted from the streamed text presentation design by kubai087
  * (https://github.com/kubai087).
  */
@@ -35,182 +33,81 @@ export interface PaceState {
 
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303F\uFF00-\uFFEF]/u;
 const CLOSING_PUNCT_RE = /^[。，、；：！？）】》」』”’…—.,;:!?)\]}"'·•]/u;
-const CJK_PHRASE_END_RE = /[，。、；：！？]/u;
-const ASCII_PHRASE_END_RE = /[,.;:!?]/;
-const CLOSING_WRAP_RE = /[”’"'）)】》」』)\]}]/u;
-const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
+const CLOSING_WRAP_RE = /[”’"'）)】》」』\]}]/u;
 const HORIZONTAL_SPACE_RE = /^[ \t]+$/;
-
-type GraphemeSegment = { segment: string; index: number };
-
-const graphemeSegmenter: Intl.Segmenter | null =
-  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
-    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
-    : null;
-
-function splitGraphemes(text: string): GraphemeSegment[] {
-  if (!text) return [];
-  if (graphemeSegmenter) {
-    const out: GraphemeSegment[] = [];
-    for (const part of graphemeSegmenter.segment(text)) {
-      out.push({ segment: part.segment, index: part.index });
-    }
-    return out;
-  }
-  const out: GraphemeSegment[] = [];
-  let index = 0;
-  for (const ch of Array.from(text)) {
-    out.push({ segment: ch, index });
-    index += ch.length;
-  }
-  return out;
-}
-
-function isCjkSegment(segment: string): boolean {
-  return CJK_CHAR_RE.test(segment);
-}
+const isNewline = (part: string) => part === "\n" || part === "\r\n";
+const graphemeSegmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+  ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 
 export function splitRevealUnits(text: string, unit: StreamRevealUnit): RevealUnit[] {
   if (!text) return [];
-  const graphemes = splitGraphemes(text);
-
-  if (unit === "letter") {
-    return graphemes.map((g) => ({
-      start: g.index,
-      end: g.index + g.segment.length,
-      text: g.segment,
-      complete: true,
-    }));
-  }
-
   const words: RevealUnit[] = [];
-  let i = 0;
-  while (i < graphemes.length) {
-    const g = graphemes[i];
-    const start = g.index;
-    let end = start + g.segment.length;
-    i += 1;
-
-    if (g.segment === "\n" || g.segment === "\r\n") {
-      words.push({ start, end, text: g.segment, complete: true });
-      continue;
-    }
-
-    if (HORIZONTAL_SPACE_RE.test(g.segment)) {
-      while (i < graphemes.length && HORIZONTAL_SPACE_RE.test(graphemes[i].segment)) {
-        end = graphemes[i].index + graphemes[i].segment.length;
-        i += 1;
+  let end = 0;
+  if (unit === "letter") {
+    // Segment offsets are UTF-16 indices, as are the source slices used for pacing.
+    if (graphemeSegmenter) {
+      for (const { segment, index } of graphemeSegmenter.segment(text)) {
+        words.push({ start: index, end: index + segment.length, text: segment, complete: true });
       }
-      words.push({ start, end, text: text.slice(start, end), complete: true });
-      continue;
-    }
-
-    if (isCjkSegment(g.segment)) {
-      while (i < graphemes.length && CLOSING_PUNCT_RE.test(graphemes[i].segment)) {
-        end = graphemes[i].index + graphemes[i].segment.length;
-        i += 1;
+    } else {
+      for (const part of text) {
+        const start = end;
+        end += part.length;
+        words.push({ start, end, text: part, complete: true });
       }
-      while (i < graphemes.length && HORIZONTAL_SPACE_RE.test(graphemes[i].segment)) {
-        end = graphemes[i].index + graphemes[i].segment.length;
-        i += 1;
-      }
-      words.push({ start, end, text: text.slice(start, end), complete: true });
-      continue;
     }
-
-    while (
-      i < graphemes.length
-      && graphemes[i].segment !== "\n"
-      && graphemes[i].segment !== "\r\n"
-      && !HORIZONTAL_SPACE_RE.test(graphemes[i].segment)
-      && !isCjkSegment(graphemes[i].segment)
-    ) {
-      end = graphemes[i].index + graphemes[i].segment.length;
-      i += 1;
-    }
-    const wordCoreEnd = end;
-    while (i < graphemes.length && HORIZONTAL_SPACE_RE.test(graphemes[i].segment)) {
-      end = graphemes[i].index + graphemes[i].segment.length;
-      i += 1;
-    }
-    const wordText = text.slice(start, end);
-    const complete =
-      end > wordCoreEnd
-      || i < graphemes.length
-      || /[,.;:!?)}\]'"`]$/.test(wordText)
-      || wordText.length > 24;
-    words.push({ start, end, text: wordText, complete });
+    return words;
   }
 
+  const parts = graphemeSegmenter
+    ? Array.from(graphemeSegmenter.segment(text), part => part.segment) : Array.from(text);
+  for (let i = 0; i < parts.length;) {
+    const first = parts[i++];
+    const start = end;
+    end += first.length;
+    let complete = true;
+    if (!isNewline(first)) {
+      if (CJK_CHAR_RE.test(first)) {
+        while (i < parts.length && CLOSING_PUNCT_RE.test(parts[i])) end += parts[i++].length;
+      } else if (!HORIZONTAL_SPACE_RE.test(first)) {
+        while (i < parts.length && !isNewline(parts[i])
+          && !HORIZONTAL_SPACE_RE.test(parts[i]) && !CJK_CHAR_RE.test(parts[i])) {
+          end += parts[i++].length;
+        }
+        complete = i < parts.length || end - start > 24 || /[,.;:!?)}\]'"`]$/.test(text[end - 1]);
+      }
+      while (i < parts.length && HORIZONTAL_SPACE_RE.test(parts[i])) end += parts[i++].length;
+    }
+    words.push({ start, end, text: text.slice(start, end), complete });
+  }
   if (unit === "word") return words;
 
   const phrases: RevealUnit[] = [];
-  let phraseStart = 0;
-  for (let w = 0; w < words.length; w += 1) {
-    const word = words[w];
-    if (!isPhraseEndingWord(text, word)) continue;
-    let end = word.end;
-    while (
-      w + 1 < words.length
-      && words[w + 1].text !== "\n"
-      && words[w + 1].text !== "\r\n"
-      && isTrailingCloseOrSpace(words[w + 1].text)
-    ) {
-      w += 1;
-      end = words[w].end;
-    }
-    phrases.push({ start: phraseStart, end, text: text.slice(phraseStart, end), complete: true });
-    phraseStart = end;
+  let start = 0;
+  for (let i = 0; i < words.length; i++) {
+    if (!isPhraseEndingWord(text, words[i])) continue;
+    while (i + 1 < words.length && !isNewline(words[i + 1].text)
+      && Array.from(words[i + 1].text.trim()).every(ch => CLOSING_WRAP_RE.test(ch))) i++;
+    const end = words[i].end;
+    phrases.push({ start, end, text: text.slice(start, end), complete: true });
+    start = end;
   }
-
-  if (phraseStart < text.length) {
-    phrases.push({
-      start: phraseStart,
-      end: text.length,
-      text: text.slice(phraseStart),
-      complete: false,
-    });
-  }
+  if (start < text.length) phrases.push({ start, end: text.length, text: text.slice(start), complete: false });
   return phrases;
 }
 
-function isTrailingCloseOrSpace(value: string): boolean {
-  const trimmed = value.trim();
-  return !trimmed || Array.from(trimmed).every((ch) => CLOSING_WRAP_RE.test(ch));
-}
-
-function isPhraseEndingWord(fullText: string, word: RevealUnit): boolean {
-  const raw = word.text;
-  if (raw === "\n" || raw === "\r\n") return true;
-
-  const trimmed = raw.trimEnd();
-  if (!trimmed) return false;
-
-  let cursor = trimmed.length - 1;
-  while (cursor > 0 && CLOSING_WRAP_RE.test(trimmed[cursor])) cursor -= 1;
-  const ch = trimmed[cursor];
-
-  if (CJK_PHRASE_END_RE.test(ch)) return true;
-  if (!ASCII_PHRASE_END_RE.test(ch)) return false;
-
-  const charGlobalIndex = word.start + cursor;
-  const nextChar = fullText[charGlobalIndex + 1] ?? "";
-  if (ch === ":" && fullText.slice(charGlobalIndex + 1, charGlobalIndex + 3) === "//") return false;
-  if (nextChar && (WORD_CHAR_RE.test(nextChar) || nextChar === "/")) return false;
-  if (!nextChar && (ch === "." || ch === "," || ch === ":")) {
-    const prevChar = charGlobalIndex > 0 ? fullText[charGlobalIndex - 1] : "";
-    if (/\d/.test(prevChar)) return false;
-  }
-  return true;
+function isPhraseEndingWord(text: string, word: RevealUnit): boolean {
+  if (isNewline(word.text)) return true;
+  let i = word.start + word.text.trimEnd().length - 1;
+  while (i > word.start && CLOSING_WRAP_RE.test(text[i])) i--;
+  if (i < word.start) return false;
+  if (/[，。、；：！？]/u.test(text[i])) return true;
+  if (!/[,.;:!?]/.test(text[i]) || /[\p{L}\p{N}_/]/u.test(text[i + 1] ?? "")) return false;
+  return !(i + 1 === text.length && /[.,:]/.test(text[i]) && /\d/.test(text[i - 1]));
 }
 
 export function createPaceState(initialRevealed: number, speedCps: number = STREAM_REVEAL_DEFAULTS.speedCps): PaceState {
-  return {
-    revealed: Math.max(0, initialRevealed),
-    rate: speedCps,
-    carry: 0,
-    finishRate: null,
-  };
+  return { revealed: Math.max(0, initialRevealed), rate: speedCps, carry: 0, finishRate: null };
 }
 
 export function stepPaceState(
@@ -221,234 +118,112 @@ export function stepPaceState(
   dtSec: number,
   speedCps: number = STREAM_REVEAL_DEFAULTS.speedCps,
 ): { revealed: number; settled: boolean; hasPendingBacklog: boolean } {
-  const totalLength = source.length;
-  if (state.revealed > totalLength) {
-    state.revealed = totalLength;
+  const total = source.length;
+  if (state.revealed > total) {
+    state.revealed = total;
     state.carry = 0;
   }
+  const start = state.revealed;
+  const remaining = total - start;
+  let backlog = remaining;
+  if (remaining > 0) {
+    const { backlogWindowSec, finishWindowSec, minSpeedFactor, rateSmoothing } = STREAM_REVEAL_DEFAULTS;
+    const rate = Math.max(state.rate, remaining / (streaming ? backlogWindowSec : finishWindowSec));
+    const estimate = Math.ceil(rate * dtSec + state.carry) + 16;
+    const window = unit === "letter" ? Math.max(64, estimate * 2)
+      : unit === "word" ? Math.max(128, estimate * 2 + 48) : remaining;
+    const units = splitRevealUnits(source.slice(start, start + window), unit);
 
-  if (state.revealed >= totalLength) {
-    if (!streaming) {
+    if (streaming) {
+      // Only the final word/phrase can be incomplete. A bounded window may also
+      // end mid-word; don't count that artificial cut as the end of the backlog.
+      const last = window >= remaining ? units.at(-1)
+        : unit === "word" ? splitRevealUnits(source.slice(Math.max(start, total - 32)), unit).at(-1) : undefined;
+      if (last && !last.complete) backlog -= last.text.length;
       state.finishRate = null;
-      state.carry = 0;
-    }
-    return { revealed: totalLength, settled: !streaming, hasPendingBacklog: false };
-  }
-
-  const remaining = totalLength - state.revealed;
-  const estimatedRate = streaming
-    ? Math.max(state.rate, remaining / STREAM_REVEAL_DEFAULTS.backlogWindowSec)
-    : Math.max(state.rate, remaining / STREAM_REVEAL_DEFAULTS.finishWindowSec);
-  const estimatedStep = Math.ceil(estimatedRate * dtSec + state.carry) + 16;
-
-  let sliceLen = remaining;
-  let revealableEnd = totalLength;
-  if (unit === "letter") {
-    sliceLen = Math.min(remaining, Math.max(64, estimatedStep * 2));
-  } else if (unit === "word") {
-    sliceLen = Math.min(remaining, Math.max(128, estimatedStep * 2 + 48));
-    if (streaming && sliceLen < remaining) {
-      const tailEnd = source.slice(Math.max(state.revealed, totalLength - 32));
-      const endWords = splitRevealUnits(tailEnd, "word");
-      const lastWord = endWords[endWords.length - 1];
-      if (lastWord && !lastWord.complete) {
-        revealableEnd = totalLength - lastWord.text.length;
-      }
-    }
-  }
-
-  const tailUnits = splitRevealUnits(source.slice(state.revealed, state.revealed + sliceLen), unit);
-  if (sliceLen === remaining) {
-    revealableEnd = state.revealed;
-    for (const item of tailUnits) {
-      if (streaming && (unit === "phrase" || unit === "word") && !item.complete) break;
-      revealableEnd = state.revealed + item.end;
-    }
-  }
-
-  const backlog = Math.max(0, revealableEnd - state.revealed);
-  if (streaming) {
-    state.finishRate = null;
-    if (backlog === 0) {
-      return { revealed: state.revealed, settled: false, hasPendingBacklog: false };
-    }
-    const target = Math.max(
-      STREAM_REVEAL_DEFAULTS.minSpeedFactor * speedCps,
-      backlog / STREAM_REVEAL_DEFAULTS.backlogWindowSec,
-    );
-    state.rate += (target - state.rate) * Math.min(1, dtSec * STREAM_REVEAL_DEFAULTS.rateSmoothing);
-    state.carry += state.rate * dtSec;
-  } else {
-    if (state.finishRate === null) {
-      state.finishRate = Math.max(state.rate, remaining / STREAM_REVEAL_DEFAULTS.finishWindowSec);
-    }
-    state.rate = state.finishRate;
-    state.carry += state.rate * dtSec;
-  }
-
-  const startRevealed = state.revealed;
-  const maxUnitCost = Math.max(1, speedCps * (unit === "phrase" ? 0.12 : 0.35));
-  for (const item of tailUnits) {
-    if (streaming && (unit === "phrase" || unit === "word") && !item.complete) break;
-    if (startRevealed + item.end > revealableEnd) break;
-    const unitLength = item.end - item.start;
-    const cost = Math.min(unitLength, maxUnitCost);
-    if (state.carry >= cost) {
-      state.carry -= cost;
-      state.revealed += unitLength;
+      if (!backlog) return { revealed: start, settled: false, hasPendingBacklog: false };
+      const target = Math.max(minSpeedFactor * speedCps, backlog / backlogWindowSec);
+      state.rate += (target - state.rate) * Math.min(1, dtSec * rateSmoothing);
     } else {
-      break;
+      state.finishRate ??= rate;
+      state.rate = state.finishRate;
     }
+    state.carry += state.rate * dtSec;
+    const maxCost = Math.max(1, speedCps * (unit === "phrase" ? 0.12 : 0.35));
+    for (const item of units) {
+      const cost = Math.min(item.end - item.start, maxCost);
+      if (item.end > backlog || (streaming && !item.complete) || state.carry < cost) break;
+      state.carry -= cost;
+      state.revealed = start + item.end;
+    }
+    if (state.revealed >= start + backlog) state.carry = Math.min(state.carry, 1);
   }
-
-  if (state.revealed >= revealableEnd) {
-    state.carry = Math.min(state.carry, 1);
-  }
-
-  const settled = !streaming && state.revealed >= totalLength;
+  const settled = !streaming && state.revealed >= total;
   if (settled) {
     state.finishRate = null;
     state.carry = 0;
   }
-  const hasPendingBacklog = streaming
-    ? state.revealed < revealableEnd
-    : state.revealed < totalLength;
-  return { revealed: state.revealed, settled, hasPendingBacklog };
+  return { revealed: state.revealed, settled, hasPendingBacklog: state.revealed < start + backlog };
 }
 
 const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/;
 const TABLE_ROW_RE = /^[ \t]*\|.*\|[ \t]*$/;
 const TABLE_SEP_RE = /^[ \t]*\|?([ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/;
+const isTableLine = (line: string) => TABLE_ROW_RE.test(line) || TABLE_SEP_RE.test(line);
 
-interface OpenFenceState {
-  char: "`" | "~";
-  len: number;
-  lineStart: number;
-  bodyStart: number;
+export function matchesCachedPrefix(source: string, reference: string, length: number): boolean {
+  return length > 0 && source.length >= length && reference.length >= length
+    && source.charCodeAt(length - 1) === reference.charCodeAt(length - 1)
+    && source.charCodeAt(0) === reference.charCodeAt(0)
+    && source.startsWith(reference.slice(0, length));
 }
 
-let stabilizeFenceCache: {
-  source: string;
-  completedOffset: number;
-  openFence: OpenFenceState | null;
-} = {
-  source: "",
-  completedOffset: 0,
-  openFence: null,
-};
-
-function isClosingFenceLine(
-  source: string,
-  start: number,
-  end: number,
-  char: "`" | "~",
-  minLen: number,
-): boolean {
+// Shared with the block cache. Do not slice each body line of a streaming code block.
+export function isClosingFence(source: string, start: number, end: number, marker: string): boolean {
   let pos = start;
-  let indent = 0;
-  while (pos < end && indent < 3 && (source.charCodeAt(pos) === 32 || source.charCodeAt(pos) === 9)) {
-    pos += 1;
-    indent += 1;
-  }
-  const fenceCode = char.charCodeAt(0);
-  let count = 0;
-  while (pos < end && source.charCodeAt(pos) === fenceCode) {
-    pos += 1;
-    count += 1;
-  }
-  if (count < minLen) return false;
-  while (pos < end) {
-    const code = source.charCodeAt(pos);
-    if (code !== 32 && code !== 9) return false;
-    pos += 1;
-  }
-  return true;
+  while (pos < end && pos < start + 3 && (source[pos] === " " || source[pos] === "\t")) pos++;
+  const first = pos;
+  while (pos < end && source[pos] === marker[0]) pos++;
+  if (pos - first < marker.length) return false;
+  while (pos < end && (source[pos] === " " || source[pos] === "\t")) pos++;
+  return pos === end;
 }
 
-function advanceFenceLine(
-  source: string,
-  lineStart: number,
-  lineEnd: number,
-  hasTrailingNewline: boolean,
-  openFence: OpenFenceState | null,
-): OpenFenceState | null {
-  if (!openFence) {
-    const line = source.slice(lineStart, lineEnd);
-    const match = FENCE_OPEN_RE.exec(line);
-    if (match && !(match[1][0] === "`" && match[2].includes("`"))) {
-      return {
-        char: match[1][0] as "`" | "~",
-        len: match[1].length,
-        lineStart,
-        bodyStart: hasTrailingNewline ? lineEnd + 1 : -1,
-      };
-    }
-    return null;
-  }
-  return isClosingFenceLine(source, lineStart, lineEnd, openFence.char, openFence.len)
-    ? null
-    : openFence;
-}
-
-function matchesCachedPrefix(source: string, reference: string, length: number): boolean {
-  if (length <= 0 || source.length < length || reference.length < length) return false;
-  if (source.charCodeAt(length - 1) !== reference.charCodeAt(length - 1)) return false;
-  if (source.charCodeAt(0) !== reference.charCodeAt(0)) return false;
-  return source.startsWith(reference.slice(0, length));
-}
+interface OpenFence { marker: string; start: number; body: number }
+interface FenceCursor { source: string; offset: number; fence: OpenFence | null }
+let cursor: FenceCursor = { source: "", offset: 0, fence: null };
 
 export function stabilizeStreamingMarkdown(source: string, streaming: boolean): string {
   if (!streaming || !source) return source;
-
-  let scanStart = 0;
-  let openFence: OpenFenceState | null = null;
-  if (matchesCachedPrefix(source, stabilizeFenceCache.source, stabilizeFenceCache.completedOffset)) {
-    scanStart = stabilizeFenceCache.completedOffset;
-    openFence = stabilizeFenceCache.openFence ? { ...stabilizeFenceCache.openFence } : null;
-  }
-
-  let pos = scanStart;
-  while (pos < source.length) {
-    const nl = source.indexOf("\n", pos);
-    if (nl < 0) break;
-    openFence = advanceFenceLine(source, pos, nl, true, openFence);
-    pos = nl + 1;
-  }
-
-  stabilizeFenceCache = {
-    source,
-    completedOffset: pos,
-    openFence: openFence ? { ...openFence } : null,
-  };
-
-  const finalFence = advanceFenceLine(source, pos, source.length, false, openFence);
-
-  if (finalFence) {
-    if (finalFence.bodyStart < 0 || source.slice(finalFence.bodyStart).trim().length === 0) {
-      return source.slice(0, finalFence.lineStart > 0 ? finalFence.lineStart - 1 : 0).trimEnd();
+  const cached = matchesCachedPrefix(source, cursor.source, cursor.offset);
+  let offset = cached ? cursor.offset : 0;
+  let fence = cached ? cursor.fence : null;
+  // Cache only complete lines. The partial final line can still change type.
+  for (;;) {
+    const newline = source.indexOf("\n", offset);
+    const end = newline < 0 ? source.length : newline;
+    if (newline < 0) cursor = { source, offset, fence };
+    if (fence) {
+      if (isClosingFence(source, offset, end, fence.marker)) fence = null;
+    } else {
+      const match = FENCE_OPEN_RE.exec(source.slice(offset, end));
+      if (match && !(match[1][0] === "`" && match[2].includes("`"))) {
+        fence = { marker: match[1], start: offset, body: end + 1 };
+      }
     }
-    return source;
+    if (newline < 0) break;
+    offset = newline + 1;
   }
+  if (fence) return source.slice(fence.body).trim() ? source : source.slice(0, fence.start).trimEnd();
 
-  const lastNewline = pos - 1;
-  const lastLine = source.slice(pos);
-  const prevNewline = lastNewline >= 0 ? source.lastIndexOf("\n", lastNewline - 1) : -1;
-  const prevLine = lastNewline >= 0 ? source.slice(prevNewline + 1, lastNewline) : "";
-  const prevPrevNewline = prevNewline >= 0 ? source.lastIndexOf("\n", prevNewline - 1) : -1;
-  const prevPrevLine = prevNewline >= 0 ? source.slice(prevPrevNewline + 1, prevNewline) : "";
-
-  if (/^[ \t]*\|/.test(lastLine) && !TABLE_ROW_RE.test(prevLine) && !TABLE_SEP_RE.test(prevLine)) {
-    return lastNewline >= 0 ? source.slice(0, lastNewline).trimEnd() : "";
+  const last = source.slice(offset);
+  const prevStart = offset ? source.lastIndexOf("\n", offset - 2) + 1 : 0;
+  const prev = offset ? source.slice(prevStart, offset - 1) : "";
+  if (/^[ \t]*\|/.test(last) && !isTableLine(prev)) return source.slice(0, offset).trimEnd();
+  if (TABLE_ROW_RE.test(prev) && /^[ \t]*\|?[\s:|-]*$/.test(last)) {
+    const before = prevStart ? source.slice(source.lastIndexOf("\n", prevStart - 2) + 1, prevStart - 1) : "";
+    if (!isTableLine(before)) return source.slice(0, prevStart).trimEnd();
   }
-  if (
-    TABLE_ROW_RE.test(prevLine)
-    && !TABLE_ROW_RE.test(prevPrevLine)
-    && !TABLE_SEP_RE.test(prevPrevLine)
-    && /^[ \t]*\|?[\s:|-]*$/.test(lastLine)
-  ) {
-    return prevNewline >= 0 ? source.slice(0, prevNewline).trimEnd() : "";
-  }
-
   return hideTrailingIncompleteMarker(source);
 }
 
@@ -466,11 +241,11 @@ function hasOddUnescaped(text: string, token: string): boolean {
 function hideTrailingIncompleteMarker(text: string): string {
   if (/(^|[^\\])\\$/.test(text)) return text.slice(0, -1);
   if (/\\[([]$/.test(text)) return text.slice(0, -2);
-  if (text.endsWith("$$") && hasOddUnescaped(text, "$$")) return text.slice(0, -2);
-  if (text.endsWith("~~") && hasOddUnescaped(text, "~~")) return text.slice(0, -2);
-  const runMatch = /(`{1,3}|\*{1,3})$/.exec(text);
-  if (runMatch) {
-    const before = text.slice(0, -runMatch[1].length);
+  const pair = text.slice(-2);
+  if ((pair === "$$" || pair === "~~") && hasOddUnescaped(text, pair)) return text.slice(0, -2);
+  const run = /(`{1,3}|\*{1,3})$/.exec(text);
+  if (run) {
+    const before = text.slice(0, run.index);
     if (!before || /[\s([{—–-]$/.test(before)) return before;
   }
   return text;

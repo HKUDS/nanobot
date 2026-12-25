@@ -1,275 +1,139 @@
-import { useEffect, useLayoutEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
-
+import { useEffect, useId, useLayoutEffect, useState, type KeyboardEvent, type RefObject } from "react";
+import type { Dispatch, SetStateAction } from "react";
+import type { DismissedPalette, useComposerCommands, useComposerSearch } from "./useComposerCommands";
+import { watchComposerSize } from "./useComposerSizing";
 import {
-  CliAppMentionPalette,
-  SkillPalette,
-  SlashCommandPalette,
-  type MentionCandidate,
-  type SkillPaletteItem,
-  type SlashPaletteCommand,
-  type SlashPaletteLayout,
-  type SlashPalettePlacement,
+  CliAppMentionPalette, SkillPalette, SlashCommandPalette, type MentionCandidate,
+  type SkillPaletteItem, type SlashPaletteCommand, type SlashPaletteLayout,
 } from "./ComposerPalette";
 
 const SLASH_PALETTE_GAP_PX = 8;
 const SLASH_PALETTE_MAX_HEIGHT_PX = 288;
 const SLASH_PALETTE_MIN_HEIGHT_PX = 144;
 
-function visualViewportBounds(): { top: number; bottom: number; height: number } {
+function getVisibleBounds(el: HTMLElement) {
+  // The fitted root accounts for WebKit's keyboard pan, but fitting stops during pinch zoom.
   const viewport = window.visualViewport;
-  if (!viewport) {
-    return { top: 0, bottom: window.innerHeight, height: window.innerHeight };
-  }
-  const top = Math.max(0, viewport.offsetTop);
-  const height = Math.max(0, viewport.height);
-  return { top, bottom: top + height, height };
-}
-
-function getVisibleBounds(el: HTMLElement): { top: number; bottom: number } {
-  // The fitted root already accounts for WebKit's keyboard pan, but fitting stops during pinch zoom.
-  const fittedRoot = window.visualViewport?.scale === 1
-    ? el.closest("#root.visual-viewport")
-    : null;
-  const viewport = fittedRoot?.getBoundingClientRect() ?? visualViewportBounds();
-  let top = viewport.top;
-  let bottom = viewport.bottom;
-  let parent = el.parentElement;
-
-  while (parent) {
-    const style = window.getComputedStyle(parent);
-    if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {
+  const root = viewport?.scale === 1 ? el.closest("#root.visual-viewport")?.getBoundingClientRect() : null;
+  let top = root?.top ?? Math.max(0, viewport?.offsetTop ?? 0);
+  let bottom = root?.bottom ?? top + Math.max(0, viewport?.height ?? window.innerHeight);
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    if (/(auto|scroll|hidden|clip)/.test(window.getComputedStyle(parent).overflowY)) {
       const rect = parent.getBoundingClientRect();
       top = Math.max(top, rect.top);
       bottom = Math.min(bottom, rect.bottom);
     }
-    parent = parent.parentElement;
   }
-
   return { top, bottom };
 }
 
-export interface ComposerPaletteSearch {
-  value: string;
-  cursorPosition: number;
-  interactionDisabled: boolean;
-  isUserShell: boolean;
-}
-
-interface CommandMenu {
-  slashQuery: string | null;
-  skillQuery: { text: string } | null;
-  filteredSkills: SkillPaletteItem[];
-  filteredSlashCommands: SlashPaletteCommand[];
-  chooseSkill: (skill: SkillPaletteItem) => void;
-  chooseSlashCommand: (command: SlashPaletteCommand) => void;
-  setSlashMenuDismissed: (dismissed: boolean) => void;
-}
-
-interface MentionMenu {
-  cliAppMention: { query: string } | null;
-  filteredMentionCandidates: MentionCandidate[];
-  chooseMentionCandidate: (candidate: MentionCandidate) => void;
-  setCliAppMenuDismissed: (dismissed: boolean) => void;
+function useSelection(count: number, query?: string, slash?: string | null) {
+  const [index, setIndex] = useState(0);
+  useEffect(() => setIndex(0), [query, slash]);
+  useEffect(() => {
+    if (index >= count) setIndex(0);
+  }, [count, index]);
+  const clamp = (value: number) => Math.max(0, Math.min(value, count - 1));
+  return {
+    selectedIndex: clamp(index),
+    onHover: setIndex,
+    move: (delta: number) => setIndex(current => (clamp(current) + delta + count) % count),
+  };
 }
 
 export function useComposerPalette(
-  formRef: RefObject<HTMLFormElement>,
-  isHero: boolean,
-  paletteId: string,
-  commands: CommandMenu,
-  mentions: MentionMenu,
+  formRef: RefObject<HTMLFormElement>, isHero: boolean,
+  { filteredSkills: skills, filteredSlashCommands: commands, slashQuery, skillQuery }: ReturnType<typeof useComposerCommands>,
+  mention: ReturnType<typeof useComposerSearch>["mention"], candidates: MentionCandidate[],
+  setDismissed: Dispatch<SetStateAction<DismissedPalette>>,
+  chooseCommand: (item: SkillPaletteItem | SlashPaletteCommand) => void,
+  insertMention: (name: string, range: { start: number; end: number }) => void,
 ) {
-  const {
-    slashQuery, skillQuery, filteredSkills, filteredSlashCommands,
-    chooseSkill, chooseSlashCommand, setSlashMenuDismissed,
-  } = commands;
-  const { cliAppMention, filteredMentionCandidates, chooseMentionCandidate, setCliAppMenuDismissed } = mentions;
-  const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
-  const [selectedCliAppIndex, setSelectedCliAppIndex] = useState(0);
-  const showSkillMenu = filteredSkills.length > 0;
-  const showSlashMenu = !showSkillMenu && filteredSlashCommands.length > 0;
-  const showCliAppMenu = filteredMentionCandidates.length > 0;
-  const [slashPaletteLayout, setSlashPaletteLayout] = useState<SlashPaletteLayout>({
-    placement: "above",
-    maxHeight: SLASH_PALETTE_MAX_HEIGHT_PX,
-  });
-
-  const activeCommandCount = showSkillMenu ? filteredSkills.length : filteredSlashCommands.length;
-  const activeCommandIndex = activeCommandCount > 0
-    ? Math.min(Math.max(selectedCommandIndex, 0), activeCommandCount - 1)
-    : 0;
-  const activeCliAppIndex = filteredMentionCandidates.length > 0
-    ? Math.min(Math.max(selectedCliAppIndex, 0), filteredMentionCandidates.length - 1)
-    : 0;
-  const activePaletteCount = showCliAppMenu
-    ? filteredMentionCandidates.length
-    : activeCommandCount;
-  const showAnyPalette = activePaletteCount > 0;
-  const activePaletteOptionIndex = showCliAppMenu ? activeCliAppIndex : activeCommandIndex;
+  const listboxId = useId();
+  const commandSelection = useSelection(skills.length || commands.length, skillQuery?.query, slashQuery);
+  const mentionSelection = useSelection(candidates.length, mention?.query);
+  const active = candidates.length ? mentionSelection : commandSelection;
+  const open = !!(candidates.length || skills.length || commands.length);
+  const [layout, setLayout] = useState<SlashPaletteLayout>({ placement: "above", maxHeight: SLASH_PALETTE_MAX_HEIGHT_PX });
 
   useEffect(() => {
-    setSelectedCommandIndex(0);
-  }, [skillQuery?.text, slashQuery]);
-
-  useEffect(() => {
-    setSelectedCliAppIndex(0);
-  }, [cliAppMention?.query]);
-
-  useEffect(() => {
-    if (selectedCommandIndex >= activeCommandCount) {
-      setSelectedCommandIndex(0);
-    }
-  }, [activeCommandCount, selectedCommandIndex]);
-
-  useEffect(() => {
-    if (selectedCliAppIndex >= filteredMentionCandidates.length) {
-      setSelectedCliAppIndex(0);
-    }
-  }, [filteredMentionCandidates.length, selectedCliAppIndex]);
-
-  useEffect(() => {
-    if (!showAnyPalette) return;
-
-    const dismissOnPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (target instanceof Node && formRef.current?.contains(target)) return;
-      setSlashMenuDismissed(true);
-      setCliAppMenuDismissed(true);
+    if (!open) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && formRef.current?.contains(event.target)) return;
+      setDismissed("both");
     };
-
-    document.addEventListener("pointerdown", dismissOnPointerDown, true);
-    return () => {
-      document.removeEventListener("pointerdown", dismissOnPointerDown, true);
-    };
-  }, [showAnyPalette]);
+    document.addEventListener("pointerdown", dismiss, true);
+    return () => document.removeEventListener("pointerdown", dismiss, true);
+  }, [open, formRef, setDismissed]);
 
   useLayoutEffect(() => {
-    if (!showAnyPalette) return;
-
-    const updateLayout = () => {
+    if (!open) return;
+    const update = () => {
       const form = formRef.current;
       if (!form) return;
       const rect = form.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return;
-
       const bounds = getVisibleBounds(form);
-      const spaceAbove = Math.max(0, rect.top - bounds.top - SLASH_PALETTE_GAP_PX);
-      const spaceBelow = Math.max(0, bounds.bottom - rect.bottom - SLASH_PALETTE_GAP_PX);
-      const beside = rect.width >= 640
-        && !!form.closest("#root.short-visual-viewport");
-      const placement: SlashPalettePlacement =
-        beside ? "beside" : spaceAbove >= SLASH_PALETTE_MIN_HEIGHT_PX || spaceAbove >= spaceBelow
-          ? "above"
-          : "below";
-      const available = beside
-        ? Math.max(0, bounds.bottom - bounds.top)
-        : placement === "above" ? spaceAbove : spaceBelow;
+      const above = Math.max(0, rect.top - bounds.top - SLASH_PALETTE_GAP_PX);
+      const below = Math.max(0, bounds.bottom - rect.bottom - SLASH_PALETTE_GAP_PX);
+      const beside = rect.width >= 640 && !!form.closest("#root.short-visual-viewport");
+      const placement = beside ? "beside" : above >= SLASH_PALETTE_MIN_HEIGHT_PX || above >= below ? "above" : "below";
+      const available = beside ? Math.max(0, bounds.bottom - bounds.top) : placement === "above" ? above : below;
       const maxHeight = Math.min(SLASH_PALETTE_MAX_HEIGHT_PX, available);
-
-      setSlashPaletteLayout((current) =>
-        current.placement === placement && current.maxHeight === maxHeight
-          ? current
-          : { placement, maxHeight },
-      );
+      setLayout(current => current.placement === placement && current.maxHeight === maxHeight ? current : { placement, maxHeight });
     };
-
-    updateLayout();
-    const onDocumentScroll = (event: Event) => {
-      const target = event.target;
+    const stop = watchComposerSize(update, formRef.current);
+    const onDocumentScroll = ({ target }: Event) => {
       if (target instanceof Node && formRef.current && !target.contains(formRef.current)) return;
-      updateLayout();
+      update();
     };
     const viewport = window.visualViewport;
-    viewport?.addEventListener("resize", updateLayout);
-    viewport?.addEventListener("scroll", updateLayout);
-    window.addEventListener("resize", updateLayout);
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
     document.addEventListener("scroll", onDocumentScroll, true);
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateLayout);
-    if (formRef.current) observer?.observe(formRef.current);
     return () => {
-      observer?.disconnect();
-      viewport?.removeEventListener("resize", updateLayout);
-      viewport?.removeEventListener("scroll", updateLayout);
-      window.removeEventListener("resize", updateLayout);
+      stop();
+      viewport?.removeEventListener("resize", update);
+      viewport?.removeEventListener("scroll", update);
       document.removeEventListener("scroll", onDocumentScroll, true);
     };
-  }, [filteredMentionCandidates.length, filteredSkills.length, filteredSlashCommands.length, showAnyPalette]);
+  }, [candidates.length, skills.length, commands.length, formRef, open]);
 
-  const onPaletteKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>): boolean => {
-    if (!showAnyPalette) return false;
+  function chooseMention(candidate: MentionCandidate) {
+    if (mention) insertMention(candidate.name, mention);
+  }
+  const { selectedIndex, onHover } = active;
+  const common = { listboxId, selectedIndex, onHover, layout, isHero };
+  const menu = candidates.length ? (
+    <CliAppMentionPalette {...common} candidates={candidates} query={mention?.query ?? ""} onChoose={chooseMention} />
+  ) : skills.length ? (
+    <SkillPalette {...common} skills={skills} query={skillQuery?.query ?? ""} onChoose={chooseCommand} />
+  ) : commands.length ? (
+    <SlashCommandPalette {...common} commands={commands} query={slashQuery ?? ""} onChoose={chooseCommand} />
+  ) : null;
+
+  function onPaletteKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!open) return false;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const setIndex = showCliAppMenu ? setSelectedCliAppIndex : setSelectedCommandIndex;
-      const delta = e.key === "ArrowDown" ? 1 : -1;
-      setIndex((idx) => {
-        const clamped = Math.min(Math.max(idx, 0), activePaletteCount - 1);
-        return (clamped + delta + activePaletteCount) % activePaletteCount;
-      });
-      return true;
-    }
-    if ((e.key === "Tab" || e.key === "Enter") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      active.move(e.key === "ArrowDown" ? 1 : -1);
+    } else if ((e.key === "Tab" || e.key === "Enter") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
-      if (showCliAppMenu) {
-        const candidate = filteredMentionCandidates[activeCliAppIndex];
-        if (candidate) chooseMentionCandidate(candidate);
-      } else if (showSkillMenu) {
-        const skill = filteredSkills[activeCommandIndex];
-        if (skill) chooseSkill(skill);
-      } else {
-        const command = filteredSlashCommands[activeCommandIndex];
-        if (command) chooseSlashCommand(command);
-      }
-      return true;
-    }
-    if (e.key === "Escape") {
+      if (candidates.length) chooseMention(candidates[selectedIndex]);
+      else chooseCommand(skills[selectedIndex] ?? commands[selectedIndex]);
+    } else if (e.key === "Escape") {
       e.preventDefault();
-      if (showCliAppMenu) setCliAppMenuDismissed(true);
-      else setSlashMenuDismissed(true);
-      return true;
-    }
-    return false;
-  };
-
-  const paletteBeside = showAnyPalette && slashPaletteLayout.placement === "beside";
-
-  const commandPalette = !showCliAppMenu && showSkillMenu ? (
-    <SkillPalette
-      listboxId={paletteId}
-      skills={filteredSkills}
-      query={skillQuery?.text ?? ""}
-      selectedIndex={activeCommandIndex}
-      layout={slashPaletteLayout}
-      isHero={isHero}
-      onHover={setSelectedCommandIndex}
-      onChoose={chooseSkill}
-    />
-  ) : !showCliAppMenu && showSlashMenu ? (
-    <SlashCommandPalette
-      listboxId={paletteId}
-      commands={filteredSlashCommands}
-      query={slashQuery ?? ""}
-      selectedIndex={activeCommandIndex}
-      layout={slashPaletteLayout}
-      isHero={isHero}
-      onHover={setSelectedCommandIndex}
-      onChoose={chooseSlashCommand}
-    />
-  ) : null;
-  const mentionPalette = showCliAppMenu ? (
-    <CliAppMentionPalette
-      listboxId={paletteId}
-      candidates={filteredMentionCandidates}
-      query={cliAppMention?.query ?? ""}
-      selectedIndex={activeCliAppIndex}
-      layout={slashPaletteLayout}
-      isHero={isHero}
-      onHover={setSelectedCliAppIndex}
-      onChoose={chooseMentionCandidate}
-    />
-  ) : null;
+      setDismissed(current => current ? "both" : candidates.length ? "mention" : "command");
+    } else return false;
+    return true;
+  }
 
   return {
-    commandPalette, mentionPalette, onPaletteKeyDown, paletteBeside, slashPaletteLayout,
-    showAnyPalette, activePaletteOptionIndex,
+    menu, onPaletteKeyDown, paletteBeside: open && layout.placement === "beside", maxHeight: layout.maxHeight,
+    aria: {
+      "aria-haspopup": "listbox", "aria-autocomplete": "list", "aria-expanded": open,
+      "aria-controls": open ? listboxId : undefined,
+      "aria-activedescendant": open ? `${listboxId}-option-${selectedIndex}` : undefined,
+    } as const,
   };
 }
