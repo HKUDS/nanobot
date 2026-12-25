@@ -158,6 +158,10 @@ nanobot gateway status | logs | restart | stop
 
 </details>
 
+## Agent-to-Agent protocol (optional)
+
+Install with `nanobot-ai[a2a]` and enable `channels.a2a.enabled` in your config to expose an A2A Agent Card and message endpoint. The server listens on `127.0.0.1:8080` by default; put authentication and TLS at a trusted reverse proxy before exposing it publicly. The optional `call_a2a_agent` tool discovers and calls other A2A agents when the SDK is installed.
+
 ## Docs
 
 - **First time?** [Beginner Walkthrough](./docs/start-without-technical-background.md) · [Install & Quick Start](./docs/quick-start.md) · [Documentation Index](./docs/README.md)
