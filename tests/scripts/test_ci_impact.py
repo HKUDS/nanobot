@@ -172,6 +172,16 @@ def test_static_impact_graph_selection_and_isolation(tmp_path: Path) -> None:
     } <= conftest_selected
     assert "tests/unrelated/test_u0.py" not in conftest_selected
 
+    helper = "tests/agent/runner_helpers.py"
+    core = "tests/agent/test_runner_core.py"
+    continuation = "tests/agent/test_runner_goal_continue.py"
+    _write(repo, helper, "def make_run_spec():\n    return 1\n")
+    for consumer in (core, continuation):
+        _write(repo, consumer, "from agent.runner_helpers import make_run_spec\ndef test_run():\n    assert make_run_spec()\n")
+    mixed = analyze_impact([helper, core], root=repo)
+    assert mixed["mode"] == "affected"
+    assert mixed["selected_tests"] == [core, continuation]
+
     non_python = analyze_impact(["docs/ci.md", "ICONS.md", "webui/src/App.tsx"], root=repo)
     assert non_python["mode"] == "affected"
     assert non_python["selected_test_count"] == 0
@@ -471,8 +481,15 @@ def test_build_python_test_matrix_prunes_inactive_vms_and_never_empty(tmp_path: 
     ]
     assert {entry["lane"] for entry in provider_matrix} == {"linux_main", "windows_core"}
 
-    channel_test = analyze_impact(["nanobot/channels/discord/tests/test_discord.py"], root=repo)
+    shared = "nanobot/channels/discord/tests/test_discord.py"
+    consumer = "nanobot/channels/discord/tests/test_receipts.py"
+    _write(repo, "nanobot/channels/discord/tests/__init__.py", "")
+    _write(repo, consumer, "from .test_discord import start_discord\ndef test_receipt():\n    assert start_discord()\n")
+    channel_test = analyze_impact([shared], root=repo)
     assert channel_test["mode"] == "affected"
+    lanes = channel_test["lanes"]
+    assert isinstance(lanes, dict)
+    assert lanes["linux_main"] == lanes["windows_clients"] == [shared, consumer]
     channel_matrix = build_python_test_matrix(channel_test)
     assert [entry["name"] for entry in channel_matrix] == [
         "minimum, 3.11",
