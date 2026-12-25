@@ -1,14 +1,18 @@
 @layer components {
   :root {
-    --control-fill: hsl(var(--foreground) / 0.038);
-    --control-hover-fill: hsl(var(--foreground) / 0.065);
-    --control-active-fill: hsl(var(--foreground) / 0.085);
+    --control-fill: hsl(var(--foreground) / 0.044);
+    --control-hover-fill: hsl(var(--foreground) / 0.074);
+    --control-active-fill: hsl(var(--foreground) / 0.098);
+    --control-edge: hsl(var(--foreground) / 0.12);
+    --control-specular: rgb(255 255 255 / 0.72);
   }
 
   .dark {
-    --control-fill: hsl(var(--foreground) / 0.055);
-    --control-hover-fill: hsl(var(--foreground) / 0.085);
-    --control-active-fill: hsl(var(--foreground) / 0.105);
+    --control-fill: hsl(var(--foreground) / 0.065);
+    --control-hover-fill: hsl(var(--foreground) / 0.098);
+    --control-active-fill: hsl(var(--foreground) / 0.125);
+    --control-edge: rgb(255 255 255 / 0.11);
+    --control-specular: rgb(255 255 255 / 0.07);
   }
 
   .glass-control {
@@ -16,14 +20,19 @@
     border-color: transparent;
   }
 
+  .glass-control:not(.border-border) {
+    --tw-shadow: inset 0 1px 0 var(--control-specular), inset 0 0 0 1px var(--control-edge);
+    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+  }
+
   .glass-field:focus-visible {
     outline: none;
     background-color: var(--control-active-fill);
-    --tw-ring-color: hsl(var(--ring) / 0.65);
+    --tw-ring-color: hsl(var(--ring) / 0.8);
   }
 
   :where(:root:not([data-focus-modality="pointer"])) .glass-field:focus-visible {
-    @apply ring-1 ring-inset;
+    @apply ring-2 ring-inset;
   }
 
   @media (prefers-contrast: more) {
@@ -60,6 +69,7 @@
       --control-hover-fill: hsl(var(--accent));
       --control-active-fill: hsl(var(--accent));
       border-color: hsl(var(--muted-foreground));
+      --tw-shadow: 0 0 #0000;
     }
   }
 
@@ -79,6 +89,10 @@
 
   .control-layout.rounded-full {
     padding-inline: 1rem 0.75rem;
+  }
+
+  :where(.glass-item, .control-layout) > svg:first-child {
+    translate: 0 -0.5px;
   }
 
   .icon-action:is([aria-pressed="true"], [data-state="open"], [aria-current="page"]) {

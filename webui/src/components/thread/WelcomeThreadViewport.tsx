@@ -48,8 +48,8 @@ export function WelcomeThreadViewport({
           data-layout={layout} data-inline-composer={layout === "thread" ? "true" : undefined}
           className={cn(
             "thread-layout relative mx-auto grid min-h-full w-full",
-            overview ? "thread-overview-layout h-full px-3 sm:px-4" : initialLoading ? "h-full"
-              : "max-w-[72rem] px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-6 sm:px-4 sm:py-12",
+            overview ? "thread-overview-layout h-full px-[var(--page-gutter)]" : initialLoading ? "h-full"
+              : "max-w-[72rem] px-[var(--page-gutter)] pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-6 sm:py-12",
           )}>
           <div data-testid="thread-empty-region" className={cn(
             "thread-empty-region relative col-start-1 row-start-1 min-h-0 min-w-0 w-full",
@@ -65,7 +65,7 @@ export function WelcomeThreadViewport({
                 initialLoading ? "thread-composer-dock pointer-events-none" : "self-center",
               )}>
                 <div className={initialLoading
-                  ? "px-3 pb-[calc(0.25rem+env(safe-area-inset-bottom))] sm:px-4 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+                  ? "px-[var(--page-gutter)] pb-[calc(0.25rem+env(safe-area-inset-bottom))] sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
                   : undefined}>
                   <div data-testid="thread-composer-motion" className="pointer-events-auto mx-auto w-full max-w-[58rem]">
                     {composer}

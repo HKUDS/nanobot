@@ -5,19 +5,19 @@
   --liquid-glass-panel-refract-blur: 4px;
   --liquid-glass-surface-blur: 12px;
   --liquid-glass-gain: 1.02;
-  --liquid-glass-saturate: 1.85;
+  --liquid-glass-saturate: 1.42;
   --liquid-glass-capsule-gain: 1.02;
-  --liquid-glass-capsule-saturate: 1.95;
+  --liquid-glass-capsule-saturate: 1.48;
 
-  --liquid-glass-capsule-bg: rgb(255 255 255 / 0.5);
-  --liquid-glass-panel-bg: rgb(255 255 255 / 0.56);
-  --liquid-glass-surface-bg: rgb(255 255 255 / 0.62);
-  --liquid-glass-dock-bg: rgb(255 255 255 / 0.56);
-  --liquid-glass-modal-bg: rgb(255 255 255 / 0.78);
+  --liquid-glass-capsule-bg: rgb(255 255 255 / 0.68);
+  --liquid-glass-panel-bg: rgb(255 255 255 / 0.74);
+  --liquid-glass-surface-bg: rgb(255 255 255 / 0.78);
+  --liquid-glass-dock-bg: rgb(255 255 255 / 0.72);
+  --liquid-glass-modal-bg: rgb(255 255 255 / 0.86);
   --liquid-glass-modal-blur: 22px;
 
-  --liquid-glass-edge: rgb(15 23 42 / 0.11);
-  --liquid-glass-specular-top: rgb(255 255 255 / 0.9);
+  --liquid-glass-edge: rgb(15 23 42 / 0.1);
+  --liquid-glass-specular-top: rgb(255 255 255 / 0.94);
   --liquid-glass-rim-shine: 0.48;
   --liquid-glass-capsule-shine: 0.62;
 
@@ -34,18 +34,18 @@
   --liquid-glass-panel-refract-blur: 6px;
   --liquid-glass-surface-blur: 14px;
   --liquid-glass-gain: 1.04;
-  --liquid-glass-saturate: 1.65;
+  --liquid-glass-saturate: 1.38;
   --liquid-glass-capsule-gain: 1.06;
-  --liquid-glass-capsule-saturate: 1.75;
+  --liquid-glass-capsule-saturate: 1.45;
 
-  --liquid-glass-capsule-bg: rgb(72 72 72 / 0.46);
-  --liquid-glass-panel-bg: rgb(62 62 62 / 0.58);
-  --liquid-glass-surface-bg: rgb(60 60 60 / 0.66);
-  --liquid-glass-dock-bg: rgb(56 56 56 / 0.6);
-  --liquid-glass-modal-bg: rgb(54 54 54 / 0.8);
+  --liquid-glass-capsule-bg: rgb(42 45 52 / 0.72);
+  --liquid-glass-panel-bg: rgb(39 42 48 / 0.78);
+  --liquid-glass-surface-bg: rgb(39 42 48 / 0.82);
+  --liquid-glass-dock-bg: rgb(37 40 46 / 0.76);
+  --liquid-glass-modal-bg: rgb(35 38 44 / 0.88);
   --liquid-glass-modal-blur: 24px;
 
-  --liquid-glass-edge: rgb(255 255 255 / 0.08);
+  --liquid-glass-edge: rgb(255 255 255 / 0.1);
   --liquid-glass-specular-top: rgb(255 255 255 / 0.14);
   --liquid-glass-rim-shine: 0.12;
   --liquid-glass-capsule-shine: 0.22;
@@ -57,19 +57,19 @@
 }
 
 html[data-custom-background] {
-  --liquid-glass-capsule-bg: rgb(255 255 255 / 0.42);
-  --liquid-glass-panel-bg: rgb(255 255 255 / 0.5);
-  --liquid-glass-surface-bg: rgb(255 255 255 / 0.56);
-  --liquid-glass-dock-bg: rgb(255 255 255 / 0.5);
-  --liquid-glass-modal-bg: rgb(255 255 255 / 0.72);
+  --liquid-glass-capsule-bg: rgb(255 255 255 / 0.56);
+  --liquid-glass-panel-bg: rgb(255 255 255 / 0.64);
+  --liquid-glass-surface-bg: rgb(255 255 255 / 0.68);
+  --liquid-glass-dock-bg: rgb(255 255 255 / 0.62);
+  --liquid-glass-modal-bg: rgb(255 255 255 / 0.8);
 }
 
 html[data-custom-background].dark {
-  --liquid-glass-capsule-bg: rgb(64 64 64 / 0.42);
-  --liquid-glass-panel-bg: rgb(56 56 56 / 0.52);
-  --liquid-glass-surface-bg: rgb(54 54 54 / 0.58);
-  --liquid-glass-dock-bg: rgb(50 50 50 / 0.54);
-  --liquid-glass-modal-bg: rgb(48 48 48 / 0.74);
+  --liquid-glass-capsule-bg: rgb(42 45 52 / 0.62);
+  --liquid-glass-panel-bg: rgb(38 41 47 / 0.68);
+  --liquid-glass-surface-bg: rgb(38 41 47 / 0.74);
+  --liquid-glass-dock-bg: rgb(36 39 45 / 0.68);
+  --liquid-glass-modal-bg: rgb(34 37 43 / 0.82);
 }
 
 @layer components {

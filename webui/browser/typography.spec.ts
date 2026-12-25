@@ -314,11 +314,11 @@ test("reading typography prose measure, heading proximity, settled text-wrap, an
     await fallbackPage.route("**/*.woff2", (route) => route.abort());
 
     await loadedPage.goto("/browser/fixture.html?case=typography");
-    await loadedPage.evaluate(() => document.fonts.ready);
-
     const preview = loadedPage.locator('section[aria-label="Reading preview"] .markdown-content');
     const firstParagraph = preview.locator("> p").first();
     await expect(firstParagraph).toBeVisible();
+    await expect(preview.locator(".katex")).toHaveCount(7);
+    await loadedPage.evaluate(() => document.fonts.ready);
 
     const bodyStyle = await firstParagraph.evaluate((node) => {
       const style = getComputedStyle(node);

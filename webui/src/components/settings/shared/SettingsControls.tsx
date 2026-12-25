@@ -35,8 +35,8 @@ export function CapabilityInstallNotice({ title, description, installing }: {
         <Icon className="h-4 w-4 text-muted-foreground" aria-hidden />
       </BlurMorph>
       <div className="min-w-0">
-        <p className="text-[12.5px] font-medium text-foreground">{title}</p>
-        <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">{description}</p>
+        <p className="text-ui font-medium text-foreground">{title}</p>
+        <p className="mt-0.5 text-caption leading-5 text-muted-foreground">{description}</p>
       </div>
     </div>
   );
@@ -217,7 +217,7 @@ export function RestartSettingsFooter({
 
   return (
     <div className={cn("settings-footer", autoSave && "settings-footer-auto")}>
-      <div role={error ? "alert" : "status"} className="min-w-0 text-[13px] leading-5 text-muted-foreground">
+      <div role={error ? "alert" : "status"} className="min-w-0 text-ui text-muted-foreground">
         <SettingsStatusMessage tone={tone}>{status}</SettingsStatusMessage>
       </div>
       <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
@@ -276,7 +276,7 @@ const pillStyles = {
 export function StatusPill({ children, tone = "neutral" }: { children: ReactNode; tone?: keyof typeof pillStyles }) {
   return (
     <span className={cn(
-      "inline-flex max-w-[260px] select-none items-center rounded-full px-3 py-1 text-[12px] font-medium transition-colors duration-200",
+      "inline-flex max-w-[260px] select-none items-center rounded-full px-3 py-1 text-ui-label transition-colors duration-200",
       pillStyles[tone],
     )}>
       <BlurMorph contentKey={statusKey(tone, children)} inline className="min-w-0 max-w-full">
@@ -312,12 +312,12 @@ export function NumberInput({ value, min, max, onChange, suffix }: ValueField<nu
             setDraft({ text, value: parsed });
             onChange(parsed);
           }}
-          className={cn("h-9 w-full rounded-full text-[13px]", suffix && "pr-12")}
+          className={cn("h-9 w-full rounded-full text-ui", suffix && "pr-12")}
         />
-        {suffix ? <span className="pointer-events-none absolute inset-y-0 right-3 flex select-none items-center text-[12px] text-muted-foreground">{suffix}</span> : null}
+        {suffix ? <span className="pointer-events-none absolute inset-y-0 right-3 flex select-none items-center text-caption text-muted-foreground">{suffix}</span> : null}
       </div>
       {invalid && (
-        <p id={errorId} role="alert" className="mt-1 text-[12px] leading-4 text-destructive">
+        <p id={errorId} role="alert" className="mt-1 text-caption leading-4 text-destructive">
           {t("settings.validation.numberRange", {
             min,
             max,

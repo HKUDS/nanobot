@@ -26,6 +26,7 @@ export default {
     },
     extend: {
       fontSize: {
+        "ui-micro": ["0.6875rem", { lineHeight: "1rem", fontWeight: "500" }],
         ui: ["0.8125rem", { lineHeight: "1.25rem", fontWeight: "400" }],
         "ui-label": ["0.75rem", { lineHeight: "1.125rem", fontWeight: "500" }],
         "ui-heading": ["0.8125rem", { lineHeight: "1.25rem", fontWeight: "600" }],
@@ -41,17 +42,13 @@ export default {
       },
       fontFamily: {
         sans: [
-          "system-ui",
-          "-apple-system",
-          "BlinkMacSystemFont",
-          '"Segoe UI"',
-          "Roboto",
-          '"Helvetica Neue"',
-          "Arial",
-          '"Noto Sans"',
-          '"Noto Sans SC"',
+          '"Open Sans"',
+          '"Open Sans Fallback"',
           '"PingFang SC"',
           '"Hiragino Sans GB"',
+          '"Noto Sans CJK SC"',
+          '"Noto Sans SC"',
+          '"Microsoft YaHei UI"',
           '"Microsoft YaHei"',
           "sans-serif",
           '"Apple Color Emoji"',
