@@ -160,6 +160,7 @@
 }
 .goal-island-summary .markdown-content {
   --text-reading-size: 13px;
+  --reading-prose-measure: none;
 }
 .goal-island-summary .markdown-content h2 {
   display: -webkit-box;
@@ -206,6 +207,7 @@
 .goal-island-body .markdown-content {
   --text-reading-size: 13px;
   --reading-line-height: 1.58;
+  --reading-prose-measure: none;
   overflow-wrap: anywhere;
   color: hsl(var(--foreground) / 72%);
 }
@@ -223,6 +225,7 @@
 .goal-island-blocked .markdown-content.goal-island-reason {
   --text-reading-size: 13px;
   --reading-line-height: 19px;
+  --reading-prose-measure: none;
   --tw-prose-body: var(--goal-blocked-color);
   --tw-prose-headings: var(--goal-blocked-color);
   --tw-prose-bold: var(--goal-blocked-color);

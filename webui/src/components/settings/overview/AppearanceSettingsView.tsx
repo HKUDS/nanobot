@@ -185,28 +185,26 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
             options={[{ value: "auto", label: t("settings.values.collapsed") }, { value: "expanded", label: t("settings.values.expanded") }]}
             onChange={(activityMode) => onChangeLocalPrefs((previous) => ({ ...previous, activityMode }))} />
         </SettingsRow>
-        <div className="settings-group-divider">
-          <SettingsRow
-            targetId="appearance:file-edit-display"
-            title={
-              <AnimatedSettingsHint
-                contentKey={localPrefs.fileEditDisplayMode}
-                description={t(`settings.appearance.${editHelp[localPrefs.fileEditDisplayMode]}`)}
-              >
-                {t("settings.rows.fileEditDisplay")}
-              </AnimatedSettingsHint>
-            }
-          >
-            <SegmentedControl<FileEditDisplayMode> value={localPrefs.fileEditDisplayMode}
-              ariaLabel={t("settings.rows.fileEditDisplay")}
-              options={[
-                { value: "summary", label: t("settings.values.summary") },
-                { value: "diff", label: t("settings.values.diff") },
-                { value: "collapsed_diff", label: t("settings.values.collapsedDiff") },
-              ]}
-              onChange={(fileEditDisplayMode) => onChangeLocalPrefs((previous) => ({ ...previous, fileEditDisplayMode }))} />
-          </SettingsRow>
-        </div>
+        <SettingsRow
+          targetId="appearance:file-edit-display"
+          title={
+            <AnimatedSettingsHint
+              contentKey={localPrefs.fileEditDisplayMode}
+              description={t(`settings.appearance.${editHelp[localPrefs.fileEditDisplayMode]}`)}
+            >
+              {t("settings.rows.fileEditDisplay")}
+            </AnimatedSettingsHint>
+          }
+        >
+          <SegmentedControl<FileEditDisplayMode> value={localPrefs.fileEditDisplayMode}
+            ariaLabel={t("settings.rows.fileEditDisplay")}
+            options={[
+              { value: "summary", label: t("settings.values.summary") },
+              { value: "diff", label: t("settings.values.diff") },
+              { value: "collapsed_diff", label: t("settings.values.collapsedDiff") },
+            ]}
+            onChange={(fileEditDisplayMode) => onChangeLocalPrefs((previous) => ({ ...previous, fileEditDisplayMode }))} />
+        </SettingsRow>
       </SettingsGroup>
     </section>
   </div>;
