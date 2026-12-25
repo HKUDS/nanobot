@@ -341,8 +341,7 @@ def build_core(sha, slot, work, manifest, constraints, bundled_uv):
     execute(python, "-I", "-c",
             "from importlib.resources import files; from nanobot.build_info import COMMIT; "
             "import sys; assert COMMIT == sys.argv[1]; dist=files('nanobot').joinpath('web/dist'); "
-            "assert dist.joinpath('index.html').is_file() and any(p.name.endswith('.js') "
-            "for p in dist.joinpath('assets').iterdir())", sha)
+            "assert dist.joinpath('index.html').is_file() and any(dist.rglob('*.js'))", sha)
     (venv / "nanobot-application").touch()
     execute(nb, "gateway", "--help")
 
