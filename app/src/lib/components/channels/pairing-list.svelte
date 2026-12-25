@@ -1,11 +1,10 @@
 <script lang="ts">
-  import { slide } from 'svelte/transition'
-
   import Section from '#lib/components/settings/section.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import { attempt } from '#lib/utils/attempt.js'
+  import { fold, soft } from '#lib/utils/motion.js'
 
   const EVERY = 5000
   const host = getHost()
@@ -23,10 +22,10 @@
 </script>
 
 {#if requests.length > 0}
-  <div transition:slide={{ duration: 220 }}>
+  <div transition:fold>
     <Section title={m.channels_people()} note={m.channels_people_note()}>
       {#each requests as { code, channel, sender_id } (code)}
-        <div class="request">
+        <div class="request" transition:soft>
           <span class="code">{code}</span>
           <p>
             <span class="who">{sender_id}</span>

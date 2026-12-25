@@ -10,6 +10,7 @@
   import { attempt } from '#lib/utils/attempt.js'
   import { nextRun } from '#lib/utils/automations.js'
   import { topicLink } from '#lib/utils/links.js'
+  import { soft, spread } from '#lib/utils/motion.js'
   import { describeSchedule } from '#lib/utils/schedule.js'
   import { clockTime, shortDate, startOfDay } from '#lib/utils/time.js'
 
@@ -61,7 +62,7 @@
   }
 </script>
 
-<article class="automation" data-open={open || undefined}>
+<article class="automation" transition:soft data-open={open || undefined}>
   <button
     type="button"
     class="head ui-margin"
@@ -75,9 +76,11 @@
       <span class="detail">{detail}</span>
     </span>
     {#if running}
-      <span class="state running">{m.auto_running()}</span>
+      <span class="state running" transition:spread>
+        {m.auto_running()}
+      </span>
     {:else if failed}
-      <span class="state failed">{m.auto_failed()}</span>
+      <span class="state failed" transition:spread>{m.auto_failed()}</span>
     {/if}
   </button>
 

@@ -114,14 +114,7 @@
       min-width: 0;
 
       &[data-state='active'] {
-        animation: settle var(--time-move) var(--glide);
-      }
-    }
-
-    @keyframes settle {
-      from {
-        opacity: 0;
-        translate: 0 0.25rem;
+        animation: ui-enter var(--time-settle) var(--glide);
       }
     }
   }

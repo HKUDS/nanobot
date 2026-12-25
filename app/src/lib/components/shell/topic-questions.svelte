@@ -22,9 +22,17 @@
   let title = $derived(
     desk.question?.type === 'rename' ? desk.question.topic.title : '',
   )
-  let tags = $derived<readonly string[]>(
-    desk.question?.type === 'tags' ? desk.question.topic.tags : [],
-  )
+  /**
+   * The tags all of the topics have. Others are left as they are.
+   */
+  const shared = $derived.by<readonly string[]>(() => {
+    if (desk.question?.type !== 'tags') return []
+    const [first, ...rest] = desk.question.topics
+    return (first?.tags ?? []).filter((tag) =>
+      rest.every((topic) => topic.tags.includes(tag)),
+    )
+  })
+  let tags = $derived(shared)
   let newTag = $state('')
   /**
    * Automations that would go with the topic, and must be agreed to.
@@ -59,8 +67,13 @@
     const { question } = desk
     if (question?.type !== 'tags') return
     addTag()
-    const chosen = tags
-    void attempt(() => topics.tag(question.topic.key, chosen))
+    const changes = new Map(
+      question.topics.map(({ key, tags: had }) => {
+        const own = had.filter((tag) => !shared.includes(tag))
+        return [key, [...new Set([...own, ...tags])]] as const
+      }),
+    )
+    void attempt(() => topics.tag(changes))
     close()
   }
 

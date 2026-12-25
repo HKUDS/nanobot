@@ -13,6 +13,7 @@
     Suggestions,
   } from '#lib/state/suggestions.svelte.js'
   import type { IconComponent } from '#lib/types/ui.js'
+  import { soft } from '#lib/utils/motion.js'
 
   interface Props {
     id: string
@@ -40,7 +41,8 @@
 <!-- The field keeps the focus, so the list follows its keys. -->
 <div
   {id}
-  class="suggestions ui-float ui-list ui-enter"
+  class="suggestions ui-float ui-list"
+  transition:soft
   role="listbox"
   aria-label={m.compose_suggestions()}
 >
@@ -76,7 +78,6 @@
       inset: auto 0 calc(100% + 0.5rem);
       max-height: min(19rem, 45dvh);
       overflow-y: auto;
-      scrollbar-width: thin;
     }
 
     .label {

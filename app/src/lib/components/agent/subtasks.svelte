@@ -5,6 +5,7 @@
   import { m } from '#lib/paraglide/messages.js'
   import type { Subtask, SubtaskState } from '#lib/types/agent.js'
   import { formatDuration } from '#lib/utils/duration.js'
+  import { glide, soft } from '#lib/utils/motion.js'
 
   interface Props {
     tasks: readonly Subtask[]
@@ -41,9 +42,9 @@
   Work handed to subagents, side by side. Each keeps its own time in the
   margin, says what it is doing, and can be stopped alone.
 -->
-<ul class="subtasks {className}">
+<ul class="subtasks {className}" transition:soft {@attach glide}>
   {#each tasks as task (task.id)}
-    <li class="task ui-margin" data-state={task.state}>
+    <li class="task ui-margin" transition:soft data-state={task.state}>
       <span class="ui-fact">
         {task.state === 'queued' ? '' : formatDuration(task.ms)}
       </span>
@@ -63,7 +64,7 @@
           {/if}
           <span class="state">{stateNames[task.state]()}</span>
         </p>
-        {#if task.note}<p class="note">{task.note}</p>{/if}
+        {#if task.note}<p class="note" in:soft>{task.note}</p>{/if}
       </div>
       {#if onStop && canStop(task)}
         <Button

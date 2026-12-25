@@ -7,7 +7,6 @@
   import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone'
   import RotateCw from '@lucide/svelte/icons/rotate-cw'
 
-  import NanobotMark from '#lib/components/brand/nanobot-mark.svelte'
   import DropdownMenu from '#lib/components/ui/dropdown-menu.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getDoor, getHost } from '#lib/state/host.svelte.js'
@@ -16,9 +15,6 @@
   const host = getHost()
   const door = getDoor()
 
-  const busy = $derived(
-    host().topics.active.some(({ state }) => state === 'running'),
-  )
   const name = $derived(host().workspaces?.host?.name ?? m.app_name())
   const version = $derived(host().settings?.version?.current)
 
@@ -65,11 +61,6 @@
 <DropdownMenu {items} align="start">
   {#snippet trigger(props)}
     <button {...props} type="button" class="host">
-      <NanobotMark
-        size={18}
-        activity={busy ? 'working' : 'idle'}
-        label={busy ? m.topic_state_running() : undefined}
-      />
       <span class="name">{name}</span>
       {#if host().updates.news}<span class="news"></span>{/if}
       <ChevronsUpDown size={12} aria-hidden="true" />

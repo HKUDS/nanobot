@@ -19,10 +19,21 @@
      * The page scrolls and pads itself.
      */
     bare?: boolean
+    /**
+     * The heading is something to work with, and needs the line to itself.
+     */
+    wide?: boolean
     children: Snippet
   }
 
-  let { title, heading, tools, bare = false, children }: Props = $props()
+  let {
+    title,
+    heading,
+    tools,
+    bare = false,
+    wide = false,
+    children,
+  }: Props = $props()
 </script>
 
 <svelte:head>
@@ -30,7 +41,7 @@
 </svelte:head>
 
 <main class="page">
-  <Bar {title} {heading} {tools} />
+  <Bar {title} {heading} {tools} {wide} />
   {#if bare}
     {@render children()}
   {:else}

@@ -7,6 +7,7 @@
   import { m } from '#lib/paraglide/messages.js'
   import type { Attacher } from '#lib/state/attacher.svelte.js'
   import type { Draft } from '#lib/state/draft.svelte.js'
+  import { fold, glide } from '#lib/utils/motion.js'
 
   import FileChip from './file-chip.svelte'
 
@@ -31,7 +32,7 @@
   <div>
     <div class="pins">
       {#each draft.quotes as quote (quote)}
-        <div class="line ui-enter">
+        <div class="line" transition:fold>
           <Quote size={14} aria-hidden="true" />
           <span class="ui-item-label">{quote}</span>
           <Button
@@ -46,7 +47,7 @@
         </div>
       {/each}
       {#if draft.automation}
-        <div class="line ui-enter">
+        <div class="line" transition:fold>
           <CalendarClock size={14} aria-hidden="true" />
           <span class="ui-item-label">{m.automation_note()}</span>
           <Button
@@ -61,14 +62,14 @@
         </div>
       {/if}
       {#if draft.files.length > 0}
-        <div class="files">
+        <div class="files" transition:fold {@attach glide}>
           {#each draft.files as file (file.id)}
             <FileChip {file} onRemove={() => draft.detach(file.id)} />
           {/each}
         </div>
       {/if}
       {#if offered}
-        <div class="line ui-enter">
+        <div class="line" transition:fold>
           <Button size="sm" onclick={() => attacher.accept(offered)}>
             {m.attach_offer({ name: offered.name })}
           </Button>
@@ -90,7 +91,7 @@
     .pins {
       display: grid;
       gap: var(--space-1);
-      padding: 0.25rem 0.25rem 0.25rem calc(var(--margin) - 0.5rem);
+      padding: 0.25rem 0.25rem 0.25rem 0.5rem;
       font-size: var(--text-sm);
     }
 

@@ -53,7 +53,7 @@
       duration: moveMs,
       easing: expoOut,
       css: (t, u) =>
-        `opacity: ${Math.min(1, t * 1.6)}; translate: 0 ${u}rem; scale: ${0.98 + t * 0.02}`,
+        `opacity: ${Math.min(1, t * 1.6)}; translate: 0 ${u * 0.375}rem; scale: ${0.98 + t * 0.02}`,
     }
   }
 

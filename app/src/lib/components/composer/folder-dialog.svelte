@@ -212,7 +212,6 @@
     .list {
       height: min(18rem, 40dvh);
       overflow-y: auto;
-      scrollbar-width: thin;
     }
 
     .list > button {

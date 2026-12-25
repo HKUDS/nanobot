@@ -79,6 +79,22 @@ function isStuck({ recoveryState: state }: ChatSummary): boolean {
 }
 
 /**
+ * The gateway keeps a topic in one set of panes only, so it has to leave
+ * the one it was in. A set ends when its first topic goes, or its last
+ * other.
+ */
+function release(
+  tab: WorkbenchTabState,
+  taken: readonly string[],
+): WorkbenchTabState | undefined {
+  const [first = ''] = tab.paneKeys
+  const paneKeys = tab.paneKeys.filter((key) => !taken.includes(key))
+  if (taken.includes(first) || paneKeys.length < 2) return undefined
+  if (paneKeys.length === tab.paneKeys.length) return tab
+  return { ...tab, paneKeys, layoutPaneKeys: paneKeys, splitRatios: [] }
+}
+
+/**
  * Every topic on the gateway, with what the user has made of them: names,
  * pins, tags and order. All of that is stored on the gateway, so it is the
  * same in every window.
@@ -173,6 +189,32 @@ export class Topics {
     return [...groups.values()]
   })
 
+  /**
+   * What was touched last, but for what the lists above already show.
+   */
+  readonly recent = $derived(
+    this.open
+      .filter(({ state, pinned }) => state === 'idle' && !pinned)
+      .toSorted(COMPARE.updated_desc),
+  )
+
+  /**
+   * Every project with all its topics, always in the same order, so each is
+   * found where it was.
+   */
+  readonly projects = $derived.by(() => {
+    const all = Map.groupBy(this.open, ({ project }) => project.id)
+    return [...all.values()]
+      .flatMap(([first, ...rest]) =>
+        first ? { project: first.project, topics: [first, ...rest] } : [],
+      )
+      .toSorted(
+        ({ project: a }, { project: b }) =>
+          Number(b.id === 'home') - Number(a.id === 'home') ||
+          a.name.localeCompare(b.name),
+      )
+  })
+
   readonly tags = $derived(
     [...new Set(Object.values(this.sidebar.tags_by_key).flat())].toSorted(),
   )
@@ -262,18 +304,27 @@ export class Topics {
     })
   }
 
-  async pin(key: string, pinned: boolean) {
-    const others = this.sidebar.pinned_keys.filter((item) => item !== key)
-    this.gateway.write({ type: 'update_active_dialogue', key, pinned })
-    await this.save({ pinned_keys: pinned ? [key, ...others] : others })
+  async pin(keys: readonly string[], pinned: boolean) {
+    const others = this.sidebar.pinned_keys.filter(
+      (key) => !keys.includes(key),
+    )
+    for (const key of keys) {
+      this.gateway.write({ type: 'update_active_dialogue', key, pinned })
+    }
+    await this.save({ pinned_keys: pinned ? [...keys, ...others] : others })
   }
 
-  tag(key: string, tags: readonly string[]): Promise<void> {
-    const old = this.sidebar.tags_by_key
+  /**
+   * Gives each topic exactly these tags.
+   */
+  tag(tags: ReadonlyMap<string, readonly string[]>): Promise<void> {
+    const all = { ...this.sidebar.tags_by_key, ...Object.fromEntries(tags) }
     return this.save({
-      tags_by_key: tags.length
-        ? { ...old, [key]: [...tags] }
-        : without(old, key),
+      tags_by_key: Object.fromEntries(
+        Object.entries(all)
+          .filter(([, list]) => list.length > 0)
+          .map(([key, list]) => [key, [...list]]),
+      ),
     })
   }
 
@@ -327,11 +378,13 @@ export class Topics {
     const keyOf = (id: string) => this.byChat.get(id)?.key ?? []
     const [key, ...rest] = [chatId, ...others].flatMap(keyOf)
     if (!key) return Promise.resolve()
-    const { tabs } = this.sidebar.workbench
-    const kept = Object.entries(tabs).filter(
-      ([, { paneKeys }]) => paneKeys[0] !== key,
-    )
     const paneKeys = [key, ...rest]
+    const kept = Object.entries(this.sidebar.workbench.tabs).flatMap(
+      ([id, tab]) => {
+        const left = release(tab, paneKeys)
+        return left ? [[id, left] as const] : []
+      },
+    )
     const tab: WorkbenchTabState = {
       explicit: true,
       title: null,

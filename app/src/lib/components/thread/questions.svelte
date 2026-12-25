@@ -85,7 +85,6 @@
       max-height: min(28rem, 60vh);
       overflow-y: auto;
       overscroll-behavior: contain;
-      scrollbar-width: thin;
     }
 
     button {

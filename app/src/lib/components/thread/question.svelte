@@ -10,6 +10,7 @@
   import { getRoom } from '#lib/state/room.svelte.js'
   import type { Delivery, Input } from '#lib/types/thread.js'
   import { attempt } from '#lib/utils/attempt.js'
+  import { fold, soft } from '#lib/utils/motion.js'
   import { clockTime, fullTime } from '#lib/utils/time.js'
 
   import Media from './media.svelte'
@@ -115,7 +116,7 @@
     {/if}
     {#if input.quote}<blockquote>{input.quote}</blockquote>{/if}
     {#if editing}
-      <div class="editor" bind:this={editor}>
+      <div class="editor" in:soft bind:this={editor}>
         <Textarea
           bind:value={draft}
           aria-label={m.input_edit()}
@@ -164,6 +165,7 @@
     {#if notes[input.delivery]}
       <p
         class="note"
+        transition:fold
         data-failed={input.delivery === 'failed' || undefined}
       >
         {notes[input.delivery]?.()}
@@ -210,10 +212,27 @@
         inset-block-start: 0;
         z-index: 2;
         padding-block-end: var(--space-3);
-        background: linear-gradient(
-          var(--plane) calc(100% - 0.75rem),
-          transparent
-        );
+        container-type: scroll-state;
+
+        /* Only a heading with answers passing under it needs a ground. */
+        &::before {
+          position: absolute;
+          inset: 0;
+          z-index: -1;
+          background: color-mix(in oklab, var(--plane) 92%, transparent);
+          backdrop-filter: blur(18px);
+          mask: linear-gradient(black calc(100% - 0.75rem), transparent);
+          content: '';
+
+          @supports (container-type: scroll-state) {
+            opacity: 0;
+            transition: opacity var(--time-tint) linear;
+
+            @container scroll-state(stuck: top) {
+              opacity: 1;
+            }
+          }
+        }
       }
     }
 

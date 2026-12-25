@@ -10,6 +10,7 @@
   import { getHost } from '#lib/state/host.svelte.js'
   import type { NanobotFeatureInfo } from '#lib/types/channels.js'
   import { channelState, isUsed } from '#lib/utils/channel-state.js'
+  import { glide, soft } from '#lib/utils/motion.js'
 
   const host = getHost()
   const channels = $derived(host().channels)
@@ -41,11 +42,11 @@
     {#each used as channel (channel.name)}
       {@render row(channel, channelState(channel))}
     {:else}
-      <p class="none">{m.channels_none()}</p>
+      <p class="none" transition:soft>{m.channels_none()}</p>
     {/each}
   </Section>
   <Section title={m.channels_off()} note={m.channels_off_note()}>
-    <div class="grid">
+    <div class="grid" {@attach glide}>
       {#each others as channel (channel.name)}
         {@render row(channel)}
       {/each}

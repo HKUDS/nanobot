@@ -9,6 +9,7 @@
   import type { Step } from '#lib/types/thread.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { formatDuration } from '#lib/utils/duration.js'
+  import { soft } from '#lib/utils/motion.js'
   import { describe } from '#lib/utils/tools.js'
 
   import StepDetail from './step-detail.svelte'
@@ -56,7 +57,7 @@
   }
 </script>
 
-<li class="step" data-state={step.state} data-type={step.type}>
+<li class="step" in:soft data-state={step.state} data-type={step.type}>
   <button
     type="button"
     class="line ui-margin"

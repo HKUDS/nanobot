@@ -31,6 +31,29 @@ export interface Topic {
   session: ChatSummary
 }
 
+/**
+ * What the topics are arranged by.
+ */
+export type Lens = 'project' | 'time' | 'tag'
+
+/**
+ * What all topics on a shelf have in common.
+ */
+export interface TopicPlace {
+  project?: string
+  tag?: string
+}
+
+export interface TopicShelf {
+  id: string
+  title: string
+  topics: readonly Topic[]
+  /**
+   * Missing when the shelf is only a part of the list, such as a day.
+   */
+  place?: TopicPlace
+}
+
 export interface TopicGroup {
   project: Project
   topics: Topic[]

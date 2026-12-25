@@ -22,6 +22,7 @@
   import { messageOf } from '#lib/utils/guard.js'
   import { topicLink } from '#lib/utils/links.js'
   import { namesIn } from '#lib/utils/mentions.js'
+  import { fold, spread } from '#lib/utils/motion.js'
 
   import type { WorkspaceScopePayload } from '../../../../../packages/client-core/sessions'
   import AddMenu from './add-menu.svelte'
@@ -45,7 +46,7 @@
     status?: string
     placeholder?: string
     /**
-     * Suggestions open below, where there is room.
+     * At the top of the page: suggestions open below, and the cat is above.
      */
     high?: boolean
     /**
@@ -325,6 +326,8 @@
     {status}
     {marks}
     code={shell}
+    alone={high}
+    shut={temporary}
     filled={draft.files.length > 0 || draft.quotes.length > 0}
     placeholder={
       draft.automation ? m.automation_placeholder() : placeholder
@@ -339,7 +342,11 @@
   >
     {#snippet top()}
       {@render above?.()}
-      {#if goal?.active}<GoalStrip {goal} onCancel={cancelGoal} />{/if}
+      {#if goal?.active}
+        <div transition:fold>
+          <GoalStrip {goal} onCancel={cancelGoal} />
+        </div>
+      {/if}
       {#if chatId}
         <Queue
           {draft}
@@ -371,11 +378,13 @@
         onOptions={(options) => (draft.options = options)}
       />
       {#if scope && !temporary}
-        <PlaceMenu
-          {scope}
-          settled={chatId !== undefined}
-          onScope={moveTo}
-        />
+        <div class="ui-slot" transition:spread>
+          <PlaceMenu
+            {scope}
+            settled={chatId !== undefined}
+            onScope={moveTo}
+          />
+        </div>
       {/if}
       <span class="gap"></span>
       {@render extra?.()}
@@ -383,19 +392,21 @@
 
     {#snippet actions()}
       {#if listens && recorder.state === 'idle'}
-        <Tooltip text={m.voice_start()}>
-          {#snippet children(props)}
-            <Button
-              {...props}
-              variant="ghost"
-              icon
-              aria-label={m.voice_start()}
-              onclick={listen}
-            >
-              <Mic size={16} aria-hidden="true" />
-            </Button>
-          {/snippet}
-        </Tooltip>
+        <div class="ui-slot" transition:spread>
+          <Tooltip text={m.voice_start()}>
+            {#snippet children(props)}
+              <Button
+                {...props}
+                variant="ghost"
+                icon
+                aria-label={m.voice_start()}
+                onclick={listen}
+              >
+                <Mic size={16} aria-hidden="true" />
+              </Button>
+            {/snippet}
+          </Tooltip>
+        </div>
       {/if}
     {/snippet}
   </Console>

@@ -5,6 +5,7 @@
   import Glider from '#lib/components/ui/glider.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
+  import { glide } from '#lib/utils/motion.js'
   import { settingsPlaces } from '#lib/utils/settings-places.js'
 
   import type { LayoutProps } from './$types'
@@ -46,11 +47,9 @@
       {/each}
     </nav>
     <div class="scroll">
-      {#key place?.id}
-        <div class="column ui-enter">
-          {#if host().settings}{@render children()}{/if}
-        </div>
-      {/key}
+      <div class="column" {@attach glide}>
+        {#if host().settings}{@render children()}{/if}
+      </div>
     </div>
   </div>
 </Page>
@@ -60,7 +59,8 @@
     .settings {
       display: grid;
       flex: 1;
-      grid-template-columns: 12rem minmax(0, 1fr);
+      grid-template-columns: 11rem minmax(0, 46rem);
+      justify-content: center;
       min-height: 0;
     }
 
@@ -102,6 +102,10 @@
       min-height: 0;
       overflow-y: auto;
       scrollbar-gutter: stable;
+
+      :global(:root[data-passing='section']) & {
+        view-transition-name: place;
+      }
     }
 
     .column {
@@ -112,6 +116,7 @@
     @media (width < 52rem) {
       .settings {
         grid-template-rows: auto minmax(0, 1fr);
+        justify-content: normal;
         grid-template-columns: minmax(0, 1fr);
       }
 

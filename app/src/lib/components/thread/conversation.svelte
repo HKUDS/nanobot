@@ -10,6 +10,7 @@
   import { getRoom } from '#lib/state/room.svelte.js'
   import type { Turn } from '#lib/state/turn.svelte.js'
   import type { Activity } from '#lib/types/agent.js'
+  import { fold, soft, spread } from '#lib/utils/motion.js'
   import { percent } from '#lib/utils/number.js'
   import { sayNow } from '#lib/utils/turn-summary.js'
 
@@ -96,27 +97,31 @@
       >
         {#snippet top()}
           {#if room().crew.working.length > 0}
-            <CrewStrip
-              tasks={room().crew.working}
-              onOpen={() => room().toggle({ type: 'tasks' })}
-            />
+            <div transition:fold>
+              <CrewStrip
+                tasks={room().crew.working}
+                onOpen={() => room().toggle({ type: 'tasks' })}
+              />
+            </div>
           {/if}
         {/snippet}
         {#snippet actions()}
           {const filled = $derived(room().filled)}
           {#if filled !== undefined}
-            <Tooltip text={m.context_open()}>
-              {#snippet children(props)}
-                <Button
-                  {...props}
-                  variant="ghost"
-                  aria-label={m.context_fill({ share: percent(filled) })}
-                  onclick={() => room().toggle({ type: 'context' })}
-                >
-                  <span class="ui-fact">{percent(filled)}</span>
-                </Button>
-              {/snippet}
-            </Tooltip>
+            <div class="ui-slot" transition:spread>
+              <Tooltip text={m.context_open()}>
+                {#snippet children(props)}
+                  <Button
+                    {...props}
+                    variant="ghost"
+                    aria-label={m.context_fill({ share: percent(filled) })}
+                    onclick={() => room().toggle({ type: 'context' })}
+                  >
+                    <span class="ui-fact">{percent(filled)}</span>
+                  </Button>
+                {/snippet}
+              </Tooltip>
+            </div>
           {/if}
         {/snippet}
       </Composer>
@@ -132,7 +137,9 @@
   {/if}
 
   {#if dragging}
-    <div class="drop ui-enter"><p>{m.drop_files()}</p></div>
+    <div class="drop" transition:soft={{ by: 0 }}>
+      <p>{m.drop_files()}</p>
+    </div>
   {/if}
 </div>
 
@@ -158,15 +165,6 @@
 
       & > :global(*) {
         pointer-events: auto;
-      }
-
-      /* What scrolls past goes out of sight under it, on a hard edge. */
-      &::before {
-        content: '';
-        position: absolute;
-        inset: auto 0 0;
-        height: 2.5rem;
-        background: var(--plane);
       }
     }
 

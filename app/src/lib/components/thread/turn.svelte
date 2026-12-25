@@ -4,6 +4,7 @@
   import { preferences } from '#lib/state/preferences.svelte.js'
   import type { Turn } from '#lib/state/turn.svelte.js'
   import type { Block, Compaction } from '#lib/types/thread.js'
+  import { soft } from '#lib/utils/motion.js'
 
   import AnswerView from './answer.svelte'
   import Question from './question.svelte'
@@ -57,7 +58,7 @@
 
 {#snippet compaction(phase: Compaction['phase'])}
   {#if phase in COMPACTIONS}
-    <p class="compaction">{COMPACTIONS[phase]?.()}</p>
+    <p class="compaction" in:soft>{COMPACTIONS[phase]?.()}</p>
   {/if}
 {/snippet}
 
@@ -69,7 +70,8 @@
   {/each}
 {:else}
   <article
-    class="turn"
+    class="turn ui-part"
+    in:soft
     data-live={!turn.ended || undefined}
     data-turn={turn.id}
   >
@@ -81,7 +83,7 @@
       {const shown = $derived(open || !folds(block))}
       <!-- Each stays where it is mounted: it folds, but is never drawn anew. -->
       <div class="ui-reveal" data-open={shown || undefined} inert={!shown}>
-        <div class="block">
+        <div class="block" in:soft>
           {#if block.type === 'work'}
             <ol>
               {#each block.steps as step (step.id)}
@@ -103,7 +105,7 @@
       </div>
     {/each}
     {#if turn.ended}
-      <div class="end"><TurnEnd {turn} {last} /></div>
+      <div class="end" in:soft><TurnEnd {turn} {last} /></div>
     {/if}
   </article>
 {/if}

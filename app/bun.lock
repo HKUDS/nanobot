@@ -6,6 +6,7 @@
       "name": "app",
       "devDependencies": {
         "@inlang/paraglide-js": "^3.5.1",
+        "@internationalized/date": "^3.12.4",
         "@lucide/svelte": "^1.96.0",
         "@sveltejs/adapter-static": "^4.0.2",
         "@sveltejs/kit": "^3.7.0",

@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
 
+  import { glide, soft } from '#lib/utils/motion.js'
+
   interface Props {
     title?: string
     note?: string
@@ -12,7 +14,7 @@
 </script>
 
 <!-- Some settings that belong together. Space keeps them apart, not boxes. -->
-<section class="section">
+<section class="section ui-part" transition:soft>
   {#if title}
     <header>
       <div>
@@ -22,7 +24,7 @@
       {@render tools?.()}
     </header>
   {/if}
-  <div class="rows">{@render children()}</div>
+  <div class="rows" {@attach glide}>{@render children()}</div>
 </section>
 
 <style>

@@ -7,6 +7,7 @@
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getRoom } from '#lib/state/room.svelte.js'
+  import { glide, soft } from '#lib/utils/motion.js'
   import {
     changedFiles,
     mediaIn,
@@ -50,9 +51,9 @@
   }
 </script>
 
-<div class="files">
+<div class="files" {@attach glide}>
   {#if turnId}
-    <p class="scope">
+    <p class="scope" transition:soft>
       <span>{m.files_one_turn()}</span>
       <Button
         size="sm"
@@ -65,15 +66,15 @@
   {/if}
 
   {#if empty}
-    <p class="ui-empty">{m.files_empty()}</p>
+    <p class="ui-empty" transition:soft>{m.files_empty()}</p>
   {/if}
 
   {#if changed.length > 0}
-    <section>
+    <section transition:soft {@attach glide}>
       <h3>{m.files_changed()}</h3>
       {#each changed as file (file.path)}
         {const open = $derived(isOpen(file.path))}
-        <div class="file">
+        <div class="file" transition:soft>
           <button
             type="button"
             class="row"
@@ -117,19 +118,20 @@
   {/if}
 
   {#if media.length > 0}
-    <section>
+    <section transition:soft {@attach glide}>
       <h3>{m.files_attached()}</h3>
       <div class="media"><Media {media} compact /></div>
     </section>
   {/if}
 
   {#if read.length > 0}
-    <section>
+    <section transition:soft {@attach glide}>
       <h3>{m.files_read()}</h3>
       {#each read as path (path)}
         <button
           type="button"
           class="row"
+          transition:soft
           data-plain
           onclick={() => room().openFile(path)}
         >

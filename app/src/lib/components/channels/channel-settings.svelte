@@ -14,6 +14,7 @@
   } from '#lib/types/channels.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { formOf } from '#lib/utils/channel-pack.js'
+  import { fold } from '#lib/utils/motion.js'
 
   import ChannelField from './channel-field.svelte'
 
@@ -161,7 +162,7 @@
       {busy === 'checking' ? m.channel_checking() : m.channel_check()}
     </Button>
     {#if report}
-      <ul class="ui-enter" role="status">
+      <ul role="status" transition:fold>
         {#each troubles as { id, label, status, message } (id)}
           <li data-status={status}>{label}: {message}</li>
         {:else}

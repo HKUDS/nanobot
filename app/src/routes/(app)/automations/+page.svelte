@@ -6,7 +6,7 @@
   import Timetable from '#lib/components/automations/timetable.svelte'
   import Page from '#lib/components/shell/page.svelte'
   import Button from '#lib/components/ui/button.svelte'
-  import Input from '#lib/components/ui/input.svelte'
+  import SearchField from '#lib/components/ui/search-field.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import { matches } from '#lib/utils/tool-state.js'
@@ -27,28 +27,19 @@
   )
 </script>
 
-<Page title={m.nav_automations()}>
+{#snippet find()}
+  <SearchField bind:value={search} label={m.auto_find()} />
+{/snippet}
+
+<Page
+  title={m.nav_automations()}
+  heading={jobs.length > MANY ? find : undefined}
+>
   {#snippet tools()}
     <Button onclick={() => void goto(`${resolve('/(app)')}?automation`)}>
       <Plus size={16} aria-hidden="true" />
       {m.auto_new()}
     </Button>
   {/snippet}
-  {#if jobs.length > MANY}
-    <div class="search">
-      <Input
-        bind:value={search}
-        type="search"
-        placeholder={m.auto_find()}
-        aria-label={m.auto_find()}
-      />
-    </div>
-  {/if}
   <Timetable jobs={found} />
 </Page>
-
-<style>
-  .search {
-    margin: 0 0 1.5rem var(--margin);
-  }
-</style>

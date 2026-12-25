@@ -4,7 +4,7 @@
   import Square from '@lucide/svelte/icons/square'
   import type { Snippet } from 'svelte'
 
-  import NanobotMark from '#lib/components/brand/nanobot-mark.svelte'
+  import Cat from '#lib/components/brand/cat.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import Tooltip from '#lib/components/ui/tooltip.svelte'
   import { m } from '#lib/paraglide/messages.js'
@@ -14,6 +14,7 @@
   } from '#lib/types/agent.js'
   import { keyLabel } from '#lib/utils/keys.js'
   import type { Span } from '#lib/utils/mentions.js'
+  import { grow, soft, spread } from '#lib/utils/motion.js'
 
   import Picture from './picture.svelte'
 
@@ -33,6 +34,14 @@
      */
     choices?: readonly string[]
     attachments?: readonly PictureData[]
+    /**
+     * The cat sits in the middle and larger, where nothing is above it.
+     */
+    alone?: boolean
+    /**
+     * It looks away.
+     */
+    shut?: boolean
     placeholder: string
     label: string
     field?: HTMLTextAreaElement
@@ -49,7 +58,7 @@
      */
     code?: boolean
     /**
-     * Unfolds above the draft.
+     * Opens above the draft.
      */
     top?: Snippet
     /**
@@ -84,6 +93,8 @@
     fact,
     choices = [],
     attachments = [],
+    alone = false,
+    shut = false,
     placeholder,
     label,
     field = $bindable(),
@@ -165,16 +176,21 @@
 </script>
 
 <!--
-  Where you and the agent meet. Its face is always in the margin, and
-  whatever it is doing or needs from you unfolds inside the same object.
+  Where you and the agent meet. The cat rests on its edge, and whatever it
+  is doing or needs from you opens inside the same object.
 -->
-<div class="console {className}">
+<div class="console {className}" data-busy={busy || undefined}>
+  <div class="cat" data-alone={alone || undefined}>
+    <Cat size={alone ? 60 : 36} {activity} {shut} written={draft.length} />
+  </div>
   <div class="body">
     <div class="ui-reveal" data-open={told || undefined} inert={!told}>
       <div>
         <div class="status" role="status">
           <span class="ui-item-label">{status}</span>
-          {#if fact}<span class="ui-fact">{fact}</span>{/if}
+          {#if fact}
+            <span class="ui-fact" transition:spread>{fact}</span>
+          {/if}
         </div>
       </div>
     </div>
@@ -200,33 +216,34 @@
     {@render top?.()}
 
     <div class="entry">
-      <NanobotMark {activity} size={20} class="face" />
-      {#if stand}{@render stand()}{/if}
-      <div class="paper" data-code={code || undefined} hidden={!!stand}>
-        {#if marks.length > 0}
-          <div class="mirror" aria-hidden="true">
-            {#each pieces as piece, index (index)}
-              {#if piece.marked}
-                <mark>{piece.text}</mark>
-              {:else}
-                {piece.text}
-              {/if}
-            {/each}
-          </div>
-        {/if}
-        <textarea
-          bind:this={field}
-          bind:value={draft}
-          rows="1"
-          {placeholder}
-          aria-label={label}
-          spellcheck={!code}
-          onkeydown={handleKeydown}
-          onkeyup={tellCaret}
-          oninput={tellCaret}
-          onclick={tellCaret}
-          onpaste={onPaste}
-        ></textarea>
+      <div {@attach grow}>
+        {#if stand}<div in:soft>{@render stand()}</div>{/if}
+        <div class="paper" data-code={code || undefined} hidden={!!stand}>
+          {#if marks.length > 0}
+            <div class="mirror" aria-hidden="true">
+              {#each pieces as piece, index (index)}
+                {#if piece.marked}
+                  <mark>{piece.text}</mark>
+                {:else}
+                  {piece.text}
+                {/if}
+              {/each}
+            </div>
+          {/if}
+          <textarea
+            bind:this={field}
+            bind:value={draft}
+            rows="1"
+            {placeholder}
+            aria-label={label}
+            spellcheck={!code}
+            onkeydown={handleKeydown}
+            onkeyup={tellCaret}
+            oninput={tellCaret}
+            onclick={tellCaret}
+            onpaste={onPaste}
+          ></textarea>
+        </div>
       </div>
     </div>
 
@@ -253,53 +270,59 @@
       {@render tools?.()}
       {@render actions?.()}
       {#if busy}
-        <Tooltip text={m.agent_stop()} shortcut="Esc">
-          {#snippet children(props)}
-            <Button
-              {...props}
-              variant="live"
-              icon
-              aria-label={m.agent_stop()}
-              onclick={onStop}
-            >
-              <Square size={10} fill="currentColor" aria-hidden="true" />
-            </Button>
-          {/snippet}
-        </Tooltip>
+        <div class="ui-slot" transition:spread>
+          <Tooltip text={m.agent_stop()} shortcut="Esc">
+            {#snippet children(props)}
+              <Button
+                {...props}
+                variant="live"
+                icon
+                aria-label={m.agent_stop()}
+                onclick={onStop}
+              >
+                <Square size={10} fill="currentColor" aria-hidden="true" />
+              </Button>
+            {/snippet}
+          </Tooltip>
+        </div>
       {/if}
       {#if busy && !empty}
-        <Tooltip text={m.agent_queue()} shortcut={keyLabel('mod+enter')}>
-          {#snippet children(props)}
-            <Button
-              {...props}
-              variant="ghost"
-              icon
-              aria-label={m.agent_queue()}
-              onclick={() => send(true)}
-            >
-              <ListEnd size={16} aria-hidden="true" />
-            </Button>
-          {/snippet}
-        </Tooltip>
+        <div class="ui-slot" transition:spread>
+          <Tooltip text={m.agent_queue()} shortcut={keyLabel('mod+enter')}>
+            {#snippet children(props)}
+              <Button
+                {...props}
+                variant="ghost"
+                icon
+                aria-label={m.agent_queue()}
+                onclick={() => send(true)}
+              >
+                <ListEnd size={16} aria-hidden="true" />
+              </Button>
+            {/snippet}
+          </Tooltip>
+        </div>
       {/if}
       {#if !busy || !empty}
-        <Tooltip
-          text={busy ? m.agent_join() : m.agent_send()}
-          shortcut={keyLabel('enter')}
-        >
-          {#snippet children(props)}
-            <Button
-              {...props}
-              variant="primary"
-              icon
-              disabled={empty}
-              aria-label={busy ? m.agent_join() : m.agent_send()}
-              onclick={() => send()}
-            >
-              <ArrowUp size={16} aria-hidden="true" />
-            </Button>
-          {/snippet}
-        </Tooltip>
+        <div class="ui-slot" transition:spread>
+          <Tooltip
+            text={busy ? m.agent_join() : m.agent_send()}
+            shortcut={keyLabel('enter')}
+          >
+            {#snippet children(props)}
+              <Button
+                {...props}
+                variant="primary"
+                icon
+                disabled={empty}
+                aria-label={busy ? m.agent_join() : m.agent_send()}
+                onclick={() => send()}
+              >
+                <ArrowUp size={16} aria-hidden="true" />
+              </Button>
+            {/snippet}
+          </Tooltip>
+        </div>
       {/if}
     </div>
   </div>
@@ -308,32 +331,70 @@
 <style>
   @layer components {
     .console {
+      position: relative;
       border-radius: var(--radius-xl);
-      /* Two flat planes. The hard stop is the fold, in line with the code's. */
-      background: linear-gradient(
-        90deg,
-        var(--console-lit) var(--fold),
-        var(--console) var(--fold)
-      );
+      background: var(--console);
       box-shadow: var(--lift-console);
+    }
+
+    /* Work goes along its upper edge, as a stripe lying down. */
+    .console::before {
+      content: '';
+      position: absolute;
+      inset: 0 var(--radius-xl) auto;
+      height: 2px;
+      background: linear-gradient(var(--ember) 0 0) no-repeat 0 0 / 30% 100%;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 400ms linear;
+    }
+
+    .console[data-busy]::before {
+      opacity: 1;
+      animation: along 2.6s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+    }
+
+    @keyframes along {
+      from {
+        background-position-x: -45%;
+      }
+
+      to {
+        background-position-x: 145%;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .console[data-busy]::before {
+        animation: none;
+        background-size: 100% 100%;
+      }
+    }
+
+    .cat {
+      position: absolute;
+      inset: auto auto 100% 0.875rem;
+
+      &[data-alone] {
+        inset-inline: 0;
+        display: grid;
+        justify-items: center;
+      }
     }
 
     /* Everything inside resolves its colours as dark, in both themes. */
     .body {
+      /* What hangs beside a line in here needs only the room of an icon. */
+      --margin: 2.25rem;
+      --hang: 0px;
+      position: relative;
       color-scheme: dark;
       padding: 0.5rem;
       color: var(--ink);
     }
 
     .entry {
-      display: grid;
-      grid-template-columns: calc(var(--margin) - 0.5rem) minmax(0, 1fr);
-
-      & > :global(.face) {
-        justify-self: end;
-        /* Centred on the margin's plane. */
-        margin: 0.5rem calc((var(--margin) + var(--hang) - 20px) / 2) 0 0;
-      }
+      padding-inline-start: 0.5rem;
     }
 
     /* The draft and what lies behind it share one cell, and scroll as one. */
@@ -398,7 +459,7 @@
       display: flex;
       align-items: center;
       gap: var(--space-3);
-      padding: 0.25rem 0.5rem 0.125rem calc(var(--margin) - 0.5rem);
+      padding: 0.25rem 0.5rem 0.125rem;
       font-size: var(--text-sm);
       color: var(--ember-text);
     }
@@ -407,14 +468,14 @@
       display: flex;
       flex-wrap: wrap;
       gap: var(--space-2);
-      padding: 0.375rem 0.5rem 0.25rem calc(var(--margin) - 0.5rem);
+      padding: 0.375rem 0.5rem 0.25rem;
     }
 
     .choices {
       display: flex;
       flex-wrap: wrap;
       gap: var(--space-2);
-      padding: 0.25rem 2px 0.5rem calc(var(--margin) - 0.5rem);
+      padding: 0.25rem 2px 0.5rem 0.5rem;
     }
 
     .tools {
@@ -422,9 +483,7 @@
       align-items: center;
       gap: var(--space-1);
       /* The first icon, not its button, lines up with the words above. */
-      padding-inline-start: calc(
-        var(--margin) - 0.5rem - (var(--control-md) - 1rem) / 2
-      );
+      padding-inline-start: calc(0.5rem - (var(--control-md) - 1rem) / 2);
     }
   }
 </style>

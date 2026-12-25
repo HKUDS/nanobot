@@ -40,13 +40,22 @@
       place-items: center;
       width: var(--logo);
       height: var(--logo);
-      font-size: calc(var(--logo) * 0.7);
+      font-size: calc(var(--logo) * 0.46);
       font-weight: 600;
       line-height: 1;
       color: var(--ink-3);
 
       & > * {
         grid-area: 1 / 1;
+      }
+
+      & > span {
+        display: grid;
+        place-items: center;
+        width: 100%;
+        height: 100%;
+        border-radius: 24%;
+        background: var(--well);
       }
     }
 

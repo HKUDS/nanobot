@@ -78,7 +78,7 @@
 <style>
   @layer components {
     .drawing {
-      --diagram-fill: var(--canvas);
+      --diagram-fill: var(--well);
       display: flex;
       flex-direction: column;
       gap: var(--space-2);

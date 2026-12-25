@@ -2,12 +2,12 @@
   import ArrowUp from '@lucide/svelte/icons/arrow-up'
   import Pencil from '@lucide/svelte/icons/pencil'
   import Trash2 from '@lucide/svelte/icons/trash-2'
-  import { flip } from 'svelte/animate'
 
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import type { Draft } from '#lib/state/draft.svelte.js'
   import type { Message } from '#lib/types/draft.js'
+  import { fold, glide } from '#lib/utils/motion.js'
 
   interface Props {
     draft: Draft
@@ -24,16 +24,16 @@
 </script>
 
 {#if draft.queue.length > 0}
-  <section class="queue" aria-label={m.queue_title()}>
+  <section class="queue" transition:fold aria-label={m.queue_title()}>
     <header>
       <span>{draft.held ? m.queue_held() : m.queue_title()}</span>
       {#if draft.held}
         <Button size="sm" onclick={onResume}>{m.queue_resume()}</Button>
       {/if}
     </header>
-    <ol>
+    <ol {@attach glide}>
       {#each draft.queue as message, index (message.id)}
-        <li class="ui-enter" animate:flip={{ duration: 240 }}>
+        <li transition:fold>
           <span class="ui-fact">{index + 1}</span>
           <span class="ui-item-label">
             {message.text ||
@@ -86,7 +86,7 @@
       align-items: center;
       justify-content: space-between;
       min-height: 1.5rem;
-      padding-inline-start: calc(var(--margin) - 0.5rem);
+      padding-inline-start: 0.5rem;
       font-size: var(--text-xs);
       font-weight: 500;
       color: var(--ink-3);
@@ -106,8 +106,7 @@
       min-height: var(--row);
 
       & > .ui-fact {
-        padding-inline-end: calc(var(--hang) + 0.5rem);
-        text-align: end;
+        padding-inline-start: 0.5rem;
       }
     }
 

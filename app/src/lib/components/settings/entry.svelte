@@ -7,6 +7,7 @@
   import DropdownMenu from '#lib/components/ui/dropdown-menu.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import type { MenuEntry } from '#lib/types/ui.js'
+  import { soft } from '#lib/utils/motion.js'
 
   interface Props {
     /**
@@ -38,7 +39,12 @@
 </script>
 
 <!-- One of several things that can be opened and acted on. -->
-<div class="entry" data-quiet={quiet || undefined} {@attach attach}>
+<div
+  class="entry"
+  transition:soft
+  data-quiet={quiet || undefined}
+  {@attach attach}
+>
   <span class="mark">{@render mark?.()}</span>
   <button type="button" class="open" disabled={!onOpen} onclick={onOpen}>
     <span class="title">{title}</span>

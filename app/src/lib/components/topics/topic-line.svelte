@@ -1,29 +1,38 @@
 <script lang="ts">
+  import CircleAlert from '@lucide/svelte/icons/circle-alert'
   import Pin from '@lucide/svelte/icons/pin'
   import Repeat from '@lucide/svelte/icons/repeat'
 
-  import NanobotMark from '#lib/components/brand/nanobot-mark.svelte'
+  import Stripes from '#lib/components/brand/stripes.svelte'
   import Checkbox from '#lib/components/ui/checkbox.svelte'
   import ContextMenu from '#lib/components/ui/context-menu.svelte'
   import { m } from '#lib/paraglide/messages.js'
+  import { minutes } from '#lib/state/clock.svelte.js'
   import { getDesk } from '#lib/state/desk.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import type { Topic, TopicState } from '#lib/types/topic.js'
   import { topicLink } from '#lib/utils/links.js'
-  import { clockTime } from '#lib/utils/time.js'
+  import { agoShort } from '#lib/utils/time.js'
   import { topicMenu } from '#lib/utils/topic-menu.js'
 
   interface Props {
     topic: Topic
+    /**
+     * Says which project it is from, where the shelf does not.
+     */
+    placed: boolean
     selected: boolean
     /**
      * Others are, so choosing comes before opening.
      */
     selecting: boolean
-    onSelect: (selected: boolean) => void
+    /**
+     * With `through`, all from the last one chosen up to this one.
+     */
+    onSelect: (selected: boolean, through: boolean) => void
   }
 
-  let { topic, selected, selecting, onSelect }: Props = $props()
+  let { topic, placed, selected, selecting, onSelect }: Props = $props()
 
   const host = getHost()
   const desk = getDesk()
@@ -37,52 +46,68 @@
   }
 
   function handleClick(event: MouseEvent) {
-    if (!selecting) return
+    if (event.metaKey || event.ctrlKey) return
+    if (!selecting && !event.shiftKey) return
     event.preventDefault()
-    onSelect(!selected)
+    onSelect(!selected, event.shiftKey)
+  }
+
+  function handleKeydown(event: KeyboardEvent) {
+    if (event.key !== 'x' || event.metaKey || event.ctrlKey) return
+    event.preventDefault()
+    onSelect(!selected, false)
+  }
+
+  function startDrag(event: DragEvent) {
+    desk.dragged = topic.chatId
+    event.dataTransfer?.setData('text/plain', topic.title)
   }
 </script>
 
 <ContextMenu items={topicMenu(topic, host().topics, desk)}>
   <div
-    class="line ui-margin"
+    class="line"
     role="listitem"
+    data-state={topic.state}
     data-selected={selected || undefined}
     data-selecting={selecting || undefined}
   >
-    <div class="mark">
-      <span class="when ui-fact">{clockTime(topic.updatedAt)}</span>
-      <span class="choose">
-        <Checkbox
-          checked={selected}
-          aria-label={m.topics_select({ title: topic.title })}
-          onCheckedChange={onSelect}
-        />
-      </span>
-    </div>
-    <a href={topicLink(topic.chatId)} onclick={handleClick}>
-      <span class="title">
-        {#if topic.state === 'running'}
-          <NanobotMark size={14} activity="working" />
-        {/if}
-        <span class="name">{topic.title}</span>
-        {#if topic.pinned}<Pin size={12} aria-label={m.topic_pin()} />{/if}
-        {#if topic.automations > 0}
+    <a
+      class="topic"
+      href={topicLink(topic.chatId)}
+      title={topic.preview}
+      draggable="true"
+      onclick={handleClick}
+      onkeydown={handleKeydown}
+      ondragstart={startDrag}
+      ondragend={() => (desk.dragged = undefined)}
+    >
+      <span class="sign">
+        {#if topic.state === 'stuck'}
+          <CircleAlert size={14} aria-hidden="true" />
+        {:else if topic.state === 'unread'}
+          <span class="eye"></span>
+        {:else if topic.state !== 'idle'}
+          <Stripes moving={topic.state === 'running'} />
+        {:else if topic.pinned}
+          <Pin size={12} aria-hidden="true" />
+        {:else if topic.automations > 0}
           <Repeat size={12} aria-hidden="true" />
         {/if}
-        {#if topic.state !== 'idle'}
-          <span class="state" data-state={topic.state}>
-            {STATES[topic.state]()}
-          </span>
-        {/if}
       </span>
-      {#if topic.preview && topic.preview !== topic.title}
-        <span class="preview">{topic.preview}</span>
-      {/if}
+      <span class="name">{topic.title}</span>
+      <span class="ui-spoken">{STATES[topic.state]()}</span>
+      {#if placed}<span class="place">{topic.project.name}</span>{/if}
+      <span class="when ui-fact">
+        {agoShort(topic.updatedAt, minutes.now)}
+      </span>
     </a>
-    <span class="place">
-      {#each topic.tags as tag (tag)}<span class="tag">{tag}</span>{/each}
-      <span>{topic.project.name}</span>
+    <span class="choose">
+      <Checkbox
+        checked={selected}
+        aria-label={m.topics_select({ title: topic.title })}
+        onCheckedChange={(on) => onSelect(on, false)}
+      />
     </span>
   </div>
 </ContextMenu>
@@ -91,122 +116,118 @@
   @layer components {
     .line {
       position: relative;
-      align-items: baseline;
-      padding-block: 0.5rem;
+      min-height: var(--row);
+      margin-inline: -0.5rem;
+      border-radius: var(--radius-sm);
+      content-visibility: auto;
+      contain-intrinsic-block-size: auto var(--row);
 
-      &::before {
-        position: absolute;
-        inset: 0 -0.75rem 0 0;
-        z-index: -1;
-        border-radius: var(--radius-md);
-        content: '';
-        transition: background var(--time-tint) linear;
-      }
-
-      &:hover::before {
+      &:is(:hover, :focus-within) {
         background: var(--hover);
       }
 
-      &[data-selected]::before {
+      &[data-selected] {
         background: var(--well-hover);
       }
     }
 
-    .mark {
-      position: relative;
-      padding-inline-end: var(--hang);
-      text-align: end;
+    /* Takes no room while there is nothing to say. */
+    .sign {
+      display: grid;
+      place-items: center;
+      color: var(--ink-3);
+
+      &:not(:has(*)) {
+        display: none;
+      }
+
+      .line[data-state='running'] & {
+        color: var(--ember);
+      }
+
+      .line[data-state='stuck'] & {
+        color: var(--warning);
+      }
     }
 
+    /* The time gives way to the box, in the same place. */
     .choose {
       position: absolute;
-      inset-block-start: 0.125rem;
-      inset-inline-end: var(--hang);
+      inset-block: 0;
+      inset-inline-end: 0.5rem;
+      display: grid;
+      place-items: center;
+    }
+
+    .choose,
+    .when {
+      transition: opacity var(--time-tint) linear;
+    }
+
+    .line:not(:hover, :focus-within, [data-selecting]) .choose {
       opacity: 0;
     }
 
-    .line:is(:hover, :focus-within, [data-selecting]) {
-      & .choose {
-        opacity: 1;
-      }
+    .line:is(:hover, :focus-within, [data-selecting]) .when {
+      opacity: 0;
+    }
 
-      & .when {
-        visibility: hidden;
+    @media (hover: none) {
+      .line:not([data-selecting]) {
+        & .choose {
+          opacity: 0;
+          pointer-events: none;
+        }
+
+        & .when {
+          opacity: 1;
+        }
       }
     }
 
-    a {
-      display: block;
-      min-width: 0;
-      padding-inline-end: 9rem;
-      text-decoration: none;
+    /* One of the logo's eyes, wide open. */
+    .eye {
+      width: 5px;
+      height: 9px;
+      border-radius: var(--radius-full);
+      background: var(--ink);
     }
 
-    .title {
+    .topic {
       display: flex;
-      gap: 0.375rem;
+      gap: 0.5rem;
       align-items: center;
+      min-width: 0;
+      height: var(--row);
+      padding-inline: 0.5rem;
+      border-radius: var(--radius-sm);
+      font-size: var(--text-sm);
+      text-decoration: none;
       color: var(--ink);
+      cursor: default;
+      outline-offset: -2px;
     }
 
-    .name,
-    .preview {
+    .name {
+      flex: 1;
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-    }
 
-    .preview {
-      display: block;
-      font-size: var(--text-sm);
-      color: var(--ink-3);
-    }
-
-    .title :global(svg) {
-      flex: none;
-      color: var(--ink-3);
-    }
-
-    .state {
-      flex: none;
-      font-size: var(--text-xs);
-      color: var(--ink-2);
-
-      &[data-state='stuck'] {
-        color: var(--warning);
-      }
-
-      &[data-state='running'] {
-        color: var(--ember-text);
+      .line:is([data-state='unread'], [data-state='stuck']) & {
+        font-weight: 600;
       }
     }
 
     .place {
-      position: absolute;
-      inset-block-start: 0.625rem;
-      inset-inline-end: 0;
-      display: flex;
-      gap: 0.5rem;
-      max-width: 8.5rem;
+      flex: none;
+      max-width: 6rem;
       overflow: hidden;
       font-size: var(--text-xs);
+      text-overflow: ellipsis;
       white-space: nowrap;
       color: var(--ink-3);
-      pointer-events: none;
-    }
-
-    .tag {
-      color: var(--ink-2);
-    }
-
-    @media (width < 48rem) {
-      a {
-        padding-inline-end: 0;
-      }
-
-      .place {
-        display: none;
-      }
     }
   }
 </style>

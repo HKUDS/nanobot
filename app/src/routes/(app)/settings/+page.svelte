@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BackdropSettings from '#lib/components/backdrop/backdrop-settings.svelte'
   import ChoiceField from '#lib/components/settings/choice-field.svelte'
   import Field from '#lib/components/settings/field.svelte'
   import Section from '#lib/components/settings/section.svelte'
@@ -56,6 +57,8 @@
     }}
   />
 </Section>
+
+<BackdropSettings />
 
 <Section title={m.look_reading()}>
   <Field label={m.look_size()} hint={m.look_size_hint()}>

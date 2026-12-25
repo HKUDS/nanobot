@@ -6,6 +6,7 @@
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import type { AttachedFile } from '#lib/types/draft.js'
+  import { soft } from '#lib/utils/motion.js'
   import { fileSize } from '#lib/utils/number.js'
 
   interface Props {
@@ -16,7 +17,7 @@
   let { file, onRemove }: Props = $props()
 </script>
 
-<div class="file ui-enter" title={file.name}>
+<div class="file" title={file.name} transition:soft>
   {#if file.preview}
     <img src={file.preview} alt="" />
   {:else if file.kind === 'video'}

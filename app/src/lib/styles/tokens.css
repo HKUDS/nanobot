@@ -2,15 +2,24 @@
  * The logo is folded paper: flat planes, two tones meeting at a hard edge,
  * light from one side, and two upright eyes. The system borrows only that.
  *
- * 1. Margin and column. Facts from the machine (time, duration, line number)
- *    hang in the margin; content sits in the column. No bubbles, no cards.
- * 2. The fold. Margin and column meet as two flat tones with a crisp edge,
- *    always at the same place. No gradients.
- * 3. The eye. Whatever slides (a switch, a slider) has the logo's eye as its
+ * 0. One solid ground, no frame. There is no sidebar: the cat in the corner
+ *    opens what is in reach, and every header leads back to the first page.
+ * 1. Margin and column. In what is read, facts from the machine (time,
+ *    duration, line number) hang in the margin and content sits in the
+ *    column. No bubbles, no cards.
+ * 2. The eye. Whatever slides (a switch, a slider) has the logo's eye as its
  *    thumb. Nothing else is decorated with it.
- * 4. The console is where you and the agent meet: one solid dark object in
- *    both themes, with the face in its margin showing what the agent does.
- * 5. Hard light. Keys have a crisp lower edge and travel 1px when pressed,
+ * 3. The console is where you and the agent meet: one solid dark object in
+ *    both themes, with the cat resting on its edge in the logo's own
+ *    colours. Keep it small.
+ * 4. Stripes, from its forehead, stand for work under way: three for a run,
+ *    one for each subagent.
+ * 5. Shelves. Whatever there is much of stands in columns under short
+ *    headings, always in the same order, with what looks through it in the
+ *    header.
+ * 6. Motion explains, it does not perform. Things appear where they stand
+ *    and leave the way they came. Nothing travels across the page.
+ * 7. Hard light. Keys have a crisp lower edge and travel 1px when pressed,
  *    fields are cut in, and only floating things cast a soft shadow.
  *
  * Greys have zero chroma: tinted greys read as dirt. Ember means the agent
@@ -19,12 +28,10 @@
 :root {
   color-scheme: light dark;
 
-  /* Planes, back to front. */
-  --canvas: light-dark(oklch(0.95 0 0), oklch(0.15 0 0));
+  /* Planes, back to front. There is one ground, the same on every page. */
   --plane: light-dark(oklch(1 0 0), oklch(0.19 0 0));
   --float: light-dark(oklch(1 0 0), oklch(0.245 0 0));
   --console: light-dark(oklch(0.2 0 0), oklch(0.265 0 0));
-  --console-lit: light-dark(oklch(0.27 0 0), oklch(0.325 0 0));
   --inverse: light-dark(oklch(0.215 0 0), oklch(0.94 0 0));
   --inverse-hover: light-dark(oklch(0.32 0 0), oklch(1 0 0));
   --scrim: light-dark(oklch(0 0 0 / 0.2), oklch(0 0 0 / 0.55));
@@ -123,7 +130,7 @@
   --space-8: 2rem;
   --space-12: 3rem;
 
-  /* The margin that facts hang in. The fold runs just inside its edge. */
+  /* The margin that facts hang in. The fold of a listing runs just inside its edge. */
   --margin: 4rem;
   --hang: 14px;
   --fold: calc(var(--margin) - var(--hang));
@@ -183,8 +190,8 @@
 
   /*
    * Motion. `glide` is a critically damped spring: quick to start, no
-   * overshoot. Position and size move; controls never squash or bounce.
-   * Leaving is always quicker than arriving.
+   * overshoot. Controls never squash or bounce. Whatever has a way in has
+   * the same way out, only quicker.
    */
   --glide: linear(
     0,
@@ -212,8 +219,8 @@
   --leave: cubic-bezier(0.4, 0, 1, 1);
   --time-tint: 100ms;
   --time-leave: 130ms;
-  --time-move: 280ms;
-  --time-settle: 360ms;
+  --time-move: 200ms;
+  --time-settle: 240ms;
 
   /* Native desktop host window-control insets */
   --window-controls-top: 0px;

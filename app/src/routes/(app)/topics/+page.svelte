@@ -1,46 +1,60 @@
 <script lang="ts">
-  import Archive from '@lucide/svelte/icons/archive'
-  import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
-  import Trash2 from '@lucide/svelte/icons/trash-2'
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
+  import { page } from '$app/state'
   import X from '@lucide/svelte/icons/x'
-  import { SvelteSet } from 'svelte/reactivity'
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 
   import Page from '#lib/components/shell/page.svelte'
+  import TopicActs from '#lib/components/topics/topic-acts.svelte'
   import TopicLine from '#lib/components/topics/topic-line.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import SearchField from '#lib/components/ui/search-field.svelte'
-  import Select from '#lib/components/ui/select.svelte'
+  import Shelf from '#lib/components/ui/shelf.svelte'
+  import Shelves from '#lib/components/ui/shelves.svelte'
+  import ToggleGroup from '#lib/components/ui/toggle-group.svelte'
   import Toggle from '#lib/components/ui/toggle.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getDesk } from '#lib/state/desk.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
-  import type { Topic } from '#lib/types/topic.js'
+  import { preferences } from '#lib/state/preferences.svelte.js'
+  import type { Lens, TopicPlace, TopicShelf } from '#lib/types/topic.js'
   import { attempt } from '#lib/utils/attempt.js'
-  import { dayName, startOfDay } from '#lib/utils/time.js'
+  import { soft, spread } from '#lib/utils/motion.js'
+  import { topicFinder } from '#lib/utils/topic-search.js'
+  import { shelvesOf } from '#lib/utils/topic-shelves.js'
 
   const host = getHost()
   const desk = getDesk()
   const topics = $derived(host().topics)
 
   /**
-   * Rows added each time the end comes near.
+   * On a shelf at first, and added each time there is to be more.
    */
-  const STEP = 80
+  const FEW = 6
+  const MORE = 60
+
+  const base = resolve('/(app)/topics')
 
   let search = $state('')
-  let project = $state('')
-  let tag = $state('')
   let archived = $state(false)
-  let shown = $state(STEP)
   const chosen = new SvelteSet<string>()
+  const extra = new SvelteMap<string, number>()
+  let last: string | undefined
 
-  const words = $derived(search.toLowerCase().split(/\s+/u).filter(Boolean))
+  /**
+   * The one shelf that is open, when there is one. It is in the address, so
+   * going back leads to all of them.
+   */
+  const project = $derived(page.url.searchParams.get('project'))
+  const tag = $derived(page.url.searchParams.get('tag'))
+  const inside = $derived(
+    tag ??
+      topics.all.find((topic) => topic.project.id === project)?.project
+        .name,
+  )
 
-  function reads({ title, preview, project: { name }, tags }: Topic) {
-    const text = [title, preview, name, ...tags].join(' ').toLowerCase()
-    return words.every((word) => text.includes(word))
-  }
-
+  const reads = $derived(topicFinder(search))
   const found = $derived(
     topics.all
       .filter((topic) => topic.archived === archived)
@@ -50,193 +64,279 @@
       .toSorted((a, b) => b.updatedAt - a.updatedAt),
   )
 
-  const days = $derived(
-    [
-      ...Map.groupBy(found.slice(0, shown), ({ updatedAt }) =>
-        startOfDay(updatedAt),
-      ),
-    ].map(([at, list]) => ({ at, list })),
-  )
-
-  const projects = $derived([
-    { value: '', label: m.topics_everywhere() },
-    ...[
-      ...new Map(topics.all.map((t) => [t.project.id, t.project])).values(),
-    ].map(({ id, name }) => ({ value: id, label: name })),
-  ])
+  const lens = $derived<Lens>(inside ? 'time' : preferences.all.lens)
 
   /**
-   * Only what can be seen is acted on.
+   * There from the start, so nothing moves away while a topic is carried.
    */
-  const selected = $derived(found.filter(({ key }) => chosen.has(key)))
+  const canPin = $derived(!archived && !search.trim() && found.length > 0)
 
-  function select(key: string, on: boolean) {
-    if (on) chosen.add(key)
-    else chosen.delete(key)
+  /**
+   * What needs a look and what was kept come before any order.
+   */
+  const first = $derived(
+    [
+      {
+        id: 'now',
+        title: m.nav_now(),
+        topics: found.filter(({ state }) => state !== 'idle'),
+      },
+      {
+        id: 'pinned',
+        title: m.nav_pinned(),
+        topics: found.filter(({ pinned }) => pinned),
+      },
+    ].filter(
+      ({ id, topics: list }) =>
+        list.length > 0 || (id === 'pinned' && canPin),
+    ),
+  )
+  const shelves = $derived<readonly TopicShelf[]>([
+    ...(inside ? [] : first),
+    ...shelvesOf(found, lens),
+  ])
+
+  function shownOf({ id, topics: list }: TopicShelf) {
+    return list.slice(0, FEW + (extra.get(id) ?? 0))
   }
 
-  async function archive() {
-    const keys = selected.map(({ key }) => key)
-    await attempt(() => topics.archive(keys, !archived))
-    chosen.clear()
+  const selected = $derived(found.filter(({ key }) => chosen.has(key)))
+
+  function addressOf(place: TopicPlace): string {
+    return `${base}?${new URLSearchParams({ ...place })}`
+  }
+
+  /**
+   * From the last one chosen up to this one, in either direction.
+   */
+  function between(key: string): readonly string[] {
+    const order = shelves.flatMap(shownOf).map((topic) => topic.key)
+    const [from = 0, to = 0] = [
+      order.indexOf(last ?? key),
+      order.indexOf(key),
+    ]
+      .map((at) => Math.max(0, at))
+      .toSorted((a, b) => a - b)
+    return order.slice(from, to + 1)
+  }
+
+  function select(key: string, on: boolean, through: boolean) {
+    const turn = (each: string) =>
+      on ? chosen.add(each) : chosen.delete(each)
+    for (const each of through ? between(key) : [key]) turn(each)
+    last = key
+  }
+
+  /**
+   * One that is chosen brings the others along.
+   */
+  const carried = $derived.by(() => {
+    const topic = topics.byChat.get(desk.dragged ?? '')
+    if (!topic) return []
+    return chosen.has(topic.key) ? selected : [topic]
+  })
+
+  function pin() {
+    const keys = carried.map(({ key }) => key)
+    void attempt(() => topics.pin(keys, true))
+  }
+
+  function putUnder(name: string) {
+    const tags = carried.map(
+      ({ key, tags: had }) => [key, [...new Set([...had, name])]] as const,
+    )
+    void attempt(() => topics.tag(new Map(tags)))
+  }
+
+  function dropOn({ id, place }: TopicShelf): (() => void) | undefined {
+    if (carried.length === 0) return
+    if (id === 'pinned') return pin
+    const name = place?.tag
+    return name === undefined ? undefined : () => putUnder(name)
   }
 
   function handleKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape' && !event.defaultPrevented) chosen.clear()
   }
 
-  function more(node: HTMLElement) {
-    const watch = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) shown += STEP
-    })
-    watch.observe(node)
-    return () => watch.disconnect()
-  }
+  const lenses = [
+    { value: 'project', label: m.topics_project() },
+    { value: 'time', label: m.topics_time() },
+    { value: 'tag', label: m.topics_tag() },
+  ]
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
 
-{#snippet tools()}
-  {#if selected.length > 0}
-    <span class="ui-fact" role="status">
-      {m.topics_selected({ count: selected.length })}
-    </span>
-    <Button variant="ghost" onclick={() => void archive()}>
-      {#if archived}
-        <ArchiveRestore size={14} aria-hidden="true" />
-        {m.topic_unarchive()}
+<Page title={m.nav_topics()} bare wide>
+  {#snippet heading()}
+    <div class="line">
+      {#if selected.length > 0}
+        <div class="acts" transition:soft>
+          <TopicActs {selected} {archived} onDone={() => chosen.clear()} />
+        </div>
       {:else}
-        <Archive size={14} aria-hidden="true" />
-        {m.topic_archive()}
+        <div class="look" transition:soft>
+          {#if inside}
+            <div class="ui-slot" transition:spread>
+              <Button
+                aria-label={m.topics_all_again()}
+                onclick={() => void goto(base)}
+              >
+                <span class="inside">{inside}</span>
+                <X size={14} aria-hidden="true" />
+              </Button>
+            </div>
+          {/if}
+          <div class="search">
+            <SearchField bind:value={search} label={m.topics_find()} />
+          </div>
+          {#if !inside}
+            <div class="ui-slot" transition:spread>
+              <ToggleGroup
+                value={lens}
+                options={lenses}
+                aria-label={m.topics_lens()}
+                onValueChange={(value) => {
+                  if (value) preferences.set('lens', value as Lens)
+                }}
+              />
+            </div>
+          {/if}
+          <Toggle bind:pressed={archived}>{m.topics_archived()}</Toggle>
+        </div>
       {/if}
-    </Button>
-    <Button
-      variant="ghost"
-      onclick={() => (desk.question = { type: 'delete', topics: selected })}
-    >
-      <Trash2 size={14} aria-hidden="true" />
-      {m.topic_delete()}
-    </Button>
-    <Button
-      variant="ghost"
-      icon
-      aria-label={m.ui_cancel()}
-      onclick={() => chosen.clear()}
-    >
-      <X size={16} aria-hidden="true" />
-    </Button>
-  {/if}
-{/snippet}
-
-<Page title={m.nav_topics()} {tools}>
-  <div class="filters">
-    <SearchField bind:value={search} label={m.topics_find()} />
-    <div class="where">
-      <Select
-        bind:value={project}
-        options={projects}
-        aria-label={m.topics_project()}
-      />
     </div>
-    <Toggle bind:pressed={archived}>{m.topics_archived()}</Toggle>
-  </div>
-  {#if topics.tags.length > 0}
-    <div class="tags" role="group" aria-label={m.topic_tags()}>
-      {#each topics.tags as name (name)}
-        <Toggle
-          pressed={tag === name}
-          onPressedChange={(on) => (tag = on ? name : '')}
-        >
-          {name}
-        </Toggle>
-      {/each}
-    </div>
-  {/if}
+  {/snippet}
 
-  {#each days as { at, list } (at)}
-    <section>
-      <h2 class="ui-heading">{dayName(at)}</h2>
-      <div role="list">
-        {#each list as topic (topic.key)}
-          <TopicLine
-            {topic}
-            selected={chosen.has(topic.key)}
-            selecting={selected.length > 0}
-            onSelect={(on) => select(topic.key, on)}
-          />
+  <Shelves target=".topic" busy={topics.loading}>
+    {#each shelves as shelf (shelf.id)}
+      {const shown = $derived(shownOf(shelf))}
+      {const left = $derived(shelf.topics.length - shown.length)}
+      <Shelf
+        title={shelf.title}
+        count={shelf.topics.length}
+        href={shelf.place && addressOf(shelf.place)}
+        wide={extra.has(shelf.id)}
+        onDrop={dropOn(shelf)}
+      >
+        {#each shown as topic (topic.key)}
+          <div transition:soft>
+            <TopicLine
+              {topic}
+              placed={!shelf.place?.project && !project}
+              selected={chosen.has(topic.key)}
+              selecting={selected.length > 0}
+              onSelect={(on, through) => select(topic.key, on, through)}
+            />
+          </div>
+        {:else}
+          <p class="hint" transition:soft>{m.topics_pin_hint()}</p>
         {/each}
+        {#snippet foot()}
+          {#if left > 0}
+            <button
+              type="button"
+              class="rest"
+              in:soft
+              onclick={() =>
+                extra.set(shelf.id, (extra.get(shelf.id) ?? 0) + MORE)
+              }
+            >
+              {m.topics_more({ count: left })}
+            </button>
+          {:else if extra.has(shelf.id)}
+            <button
+              type="button"
+              class="rest"
+              in:soft
+              onclick={() => extra.delete(shelf.id)}
+            >
+              {m.topics_less()}
+            </button>
+          {/if}
+        {/snippet}
+      </Shelf>
+    {:else}
+      {#if !topics.loading}
+        <p class="none" transition:soft>
+          {archived ? m.topics_none_archived() : m.topics_none()}
+        </p>
+      {/if}
+    {/each}
+    {#if search.trim()}
+      <div class="deeper" transition:soft>
+        <Button variant="ghost" onclick={() => (desk.palette = true)}>
+          {m.topics_deeper()}
+        </Button>
       </div>
-    </section>
-  {:else}
-    {#if !topics.loading}
-      <p class="none">
-        {archived ? m.topics_none_archived() : m.topics_none()}
-      </p>
     {/if}
-  {/each}
-  {#if found.length > shown}
-    {#key shown}<div class="more" {@attach more}></div>{/key}
-  {/if}
-  {#if search.trim()}
-    <div class="deeper">
-      <Button variant="ghost" onclick={() => (desk.palette = true)}>
-        {m.topics_deeper()}
-      </Button>
-    </div>
-  {/if}
+  </Shelves>
 </Page>
 
 <style>
-  .filters {
+  /* What is done to the chosen ones takes the place of looking for them. */
+  .line {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+
+    & > * {
+      grid-area: 1 / 1;
+      min-width: 0;
+    }
+  }
+
+  .look {
     display: flex;
     gap: 0.5rem;
     align-items: center;
   }
 
-  .where {
-    flex: none;
-    width: 11rem;
-  }
-
-  .tags {
+  .search {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem;
-    margin-block-start: 0.75rem;
+    flex: 1;
+    min-width: 8rem;
   }
 
-  section {
-    margin-block-start: 2rem;
+  .inside {
+    max-width: 10rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  h2 {
-    margin-inline-start: var(--margin);
-    margin-block-end: 0.25rem;
-    padding-inline: 0;
+  .rest {
+    padding: 0;
+    font-size: var(--text-xs);
+    line-height: var(--row);
+    color: var(--ink-3);
+    cursor: default;
+
+    &:hover {
+      color: var(--ink);
+    }
+  }
+
+  .hint {
+    padding-block: 0.25rem;
+    font-size: var(--text-sm);
+    text-wrap: pretty;
+    color: var(--ink-3);
   }
 
   .none,
   .deeper {
-    margin: 2rem 0 0 var(--margin);
+    grid-column: 1 / -1;
     color: var(--ink-3);
   }
 
-  .more {
-    height: 1px;
-  }
-
   @media (width < 48rem) {
-    .filters {
-      display: grid;
-      grid-template-columns: 1fr auto;
-
-      & > :global(:first-child) {
-        grid-column: 1 / -1;
-      }
+    .look {
+      flex-wrap: wrap;
     }
 
-    .where {
-      width: auto;
+    .search {
+      flex-basis: 60%;
     }
   }
 </style>

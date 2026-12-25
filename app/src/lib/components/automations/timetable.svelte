@@ -4,6 +4,7 @@
   import { getHost } from '#lib/state/host.svelte.js'
   import type { SessionAutomationJob } from '#lib/types/automations.js'
   import { timetable } from '#lib/utils/automations.js'
+  import { glide, soft } from '#lib/utils/motion.js'
 
   import AutomationDialog from './automation-dialog.svelte'
   import AutomationRow from './automation-row.svelte'
@@ -32,31 +33,33 @@
   })
 </script>
 
-{#each groups as { id: group, title, jobs: listed }, index (group)}
-  <section class="ui-enter" style:--enter-delay="{index * 40}ms">
-    <h2>{title}</h2>
-    {#each listed as job (job.id)}
-      <AutomationRow
-        {job}
-        {here}
-        open={open === job.id}
-        onToggle={() => {
-          open = open === job.id ? undefined : job.id
-        }}
-        onEdit={() => {
-          editing = job
-        }}
-      />
-    {/each}
-  </section>
-{:else}
-  {#if host().automations.known}
-    <div class="none ui-enter">
-      <p>{m.auto_none()}</p>
-      <p class="hint">{m.auto_none_hint()}</p>
-    </div>
-  {/if}
-{/each}
+<div class="groups" {@attach glide}>
+  {#each groups as { id: group, title, jobs: listed } (group)}
+    <section class="ui-part" transition:soft {@attach glide}>
+      <h2>{title}</h2>
+      {#each listed as job (job.id)}
+        <AutomationRow
+          {job}
+          {here}
+          open={open === job.id}
+          onToggle={() => {
+            open = open === job.id ? undefined : job.id
+          }}
+          onEdit={() => {
+            editing = job
+          }}
+        />
+      {/each}
+    </section>
+  {:else}
+    {#if host().automations.known}
+      <div class="none ui-part" transition:soft>
+        <p>{m.auto_none()}</p>
+        <p class="hint">{m.auto_none_hint()}</p>
+      </div>
+    {/if}
+  {/each}
+</div>
 
 {#if editing}
   {#key editing.id}

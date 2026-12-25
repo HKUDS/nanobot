@@ -20,7 +20,8 @@
   }
 }
 
-/* Unfolds to the height of its one child. Pair with `inert` when closed. */
+/* Opens to the height of its one child, and closes the same way.
+   Pair with `inert` when closed. */
 .ui-reveal {
   display: grid;
   grid-template-rows: 0fr;
@@ -54,17 +55,14 @@
   transform-origin: var(--bits-floating-transform-origin, center);
   transition:
     opacity var(--time-tint) linear,
-    scale var(--time-move) var(--glide),
-    translate var(--time-move) var(--glide);
+    scale var(--time-move) var(--glide);
 
-  &[data-starting-style] {
+  &:is([data-starting-style], [data-ending-style]) {
     opacity: 0;
-    scale: 0.97;
+    scale: 0.98;
   }
 
   &[data-ending-style] {
-    opacity: 0;
-    scale: 0.985;
     transition:
       opacity var(--time-leave) var(--leave),
       scale var(--time-leave) var(--leave);
@@ -178,18 +176,14 @@
   outline: none;
   transition:
     opacity 160ms linear,
-    scale var(--time-settle) var(--glide),
-    translate var(--time-settle) var(--glide);
+    scale var(--time-settle) var(--glide);
 
-  &[data-starting-style] {
+  &:is([data-starting-style], [data-ending-style]) {
     opacity: 0;
-    scale: 0.975;
-    translate: 0 0.375rem;
+    scale: 0.98;
   }
 
   &[data-ending-style] {
-    opacity: 0;
-    scale: 0.99;
     transition:
       opacity var(--time-leave) var(--leave),
       scale var(--time-leave) var(--leave);
@@ -198,16 +192,11 @@
   /* Thumb reach: modals rest at the bottom on small screens. */
   @media (width < 40rem) {
     margin-block-end: var(--space-3);
-
-    &[data-starting-style] {
-      scale: 1;
-      translate: 0 3rem;
-    }
   }
 }
 
-/* Comes into focus where it stands. For things that arrive, never for ones
-   that only changed. */
+/* Slides up into focus. For what takes the place of something else at once.
+   What can also leave has `soft` from utils/motion. */
 .ui-enter {
   animation: ui-enter var(--time-settle) var(--glide) backwards;
   animation-delay: var(--enter-delay, 0ms);
@@ -216,8 +205,28 @@
 @keyframes ui-enter {
   from {
     opacity: 0;
-    filter: blur(6px);
-    translate: 0 0.375rem;
+    filter: blur(5px);
+    translate: 0 8px;
+  }
+}
+
+@keyframes ui-leave {
+  to {
+    opacity: 0;
+    filter: blur(5px);
+    translate: 0 -8px;
+  }
+}
+
+@keyframes ui-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ui-hold {
+  from {
+    opacity: 1;
   }
 }
 
@@ -225,6 +234,12 @@
   .ui-enter {
     animation: none;
   }
+}
+
+/* Around one thing in a line that comes and goes with `spread`. */
+.ui-slot {
+  display: flex;
+  flex: none;
 }
 
 /* Read aloud, never seen. */
@@ -235,4 +250,24 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* A link to one of the pages, with its drawing. */
+.ui-place {
+  position: relative;
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  height: var(--control-md);
+  padding-inline: 0.5rem;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  color: var(--ink-2);
+  cursor: default;
+  transition: color var(--time-tint) linear;
+
+  &:is(:hover, [aria-current]) {
+    color: var(--ink);
+  }
 }

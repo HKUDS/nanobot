@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
 
+  import { fold, soft } from '#lib/utils/motion.js'
+
   interface Props {
     label: string
     hint?: string
@@ -19,14 +21,16 @@
 </script>
 
 <!-- One setting: what it is on the left, how it stands on the right. -->
-<div class="field" data-wide={wide || undefined}>
+<div class="field" transition:soft data-wide={wide || undefined}>
   <div class="text">
     <p class="label">{label}</p>
     {#if hint}<p class="hint">{hint}</p>{/if}
   </div>
   <div class="control">
     {@render children()}
-    {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    {#if problem}
+      <p class="problem" role="alert" transition:fold>{problem}</p>
+    {/if}
   </div>
 </div>
 

@@ -87,7 +87,7 @@
 
 <style>
   .use {
-    margin-block: 1.5rem;
+    margin-block: 1rem;
   }
 
   .missing {
@@ -105,8 +105,7 @@
   }
 
   .text {
-    /* In line with the name, past the mark. */
-    --margin: 3.125rem;
+    --margin: 0px;
     padding-block-start: 1.5rem;
     border-block-start: 1px solid var(--line);
   }

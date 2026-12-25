@@ -44,6 +44,20 @@ export function startOfDay(at: number): number {
   return new Date(at).setHours(0, 0, 0, 0)
 }
 
+export function startOfMonth(at: number): number {
+  return new Date(startOfDay(at)).setDate(1)
+}
+
+/**
+ * With the year only when it is another one.
+ */
+export function monthName(at: number): string {
+  const same = new Date(at).getFullYear() === new Date().getFullYear()
+  return same
+    ? format(at, 'month', { month: 'long' })
+    : format(at, 'month year', { month: 'long', year: 'numeric' })
+}
+
 /**
  * The day as people call it: today, yesterday, Monday, 3 May.
  */

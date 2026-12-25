@@ -1,12 +1,17 @@
 <script lang="ts">
-  import PanelLeft from '@lucide/svelte/icons/panel-left'
+  import { resolve } from '$app/paths'
+  import { page } from '$app/state'
   import type { Snippet } from 'svelte'
 
+  import NavIcon from '#lib/components/icons/nav-icon.svelte'
   import Button from '#lib/components/ui/button.svelte'
+  import Swap from '#lib/components/ui/swap.svelte'
+  import Tooltip from '#lib/components/ui/tooltip.svelte'
   import { m } from '#lib/paraglide/messages.js'
-  import { getDesk } from '#lib/state/desk.svelte.js'
-  import { getHost } from '#lib/state/host.svelte.js'
-  import { preferences } from '#lib/state/preferences.svelte.js'
+  import { keyLabel } from '#lib/utils/keys.js'
+
+  import CatDoor from './cat-door.svelte'
+  import NowChips from './now-chips.svelte'
 
   interface Props {
     title: string
@@ -16,45 +21,65 @@
     heading?: Snippet
     tools?: Snippet
     /**
-     * At the left edge, where the sidebar comes back from.
+     * At the left edge, where the cat sits.
      */
     first?: boolean
+    /**
+     * The heading is something to work with, and needs the line to itself.
+     */
+    wide?: boolean
   }
 
-  let { title, heading, tools, first = true }: Props = $props()
+  let {
+    title,
+    heading,
+    tools,
+    first = true,
+    wide = false,
+  }: Props = $props()
 
-  const host = getHost()
-  const desk = getDesk()
-  const waiting = $derived(host().topics.active.length)
-
-  function reopen() {
-    if (matchMedia('(width < 48rem)').matches) desk.drawer = true
-    else preferences.set('sidebarOpen', true)
-  }
+  const home = resolve('/(app)')
+  const away = $derived(page.url.pathname !== home)
 </script>
 
-<header class="bar" data-closed={!preferences.all.sidebarOpen || undefined}>
+<header
+  class="bar"
+  data-first={first || undefined}
+  data-wide={wide || undefined}
+>
   {#if first}
-    <div class="reopen">
-      <Button
-        variant="ghost"
-        icon
-        aria-label={
-          waiting > 0
-            ? m.nav_open_waiting({ count: waiting })
-            : m.nav_open()
-        }
-        onclick={reopen}
-      >
-        <PanelLeft size={16} aria-hidden="true" />
-        {#if waiting > 0}<span class="waiting">{waiting}</span>{/if}
-      </Button>
-    </div>
+    <CatDoor />
   {/if}
   <div class="heading">
-    {#if heading}{@render heading()}{:else}<h1>{title}</h1>{/if}
+    {#if heading}
+      {@render heading()}
+    {:else}
+      <Swap of={title}><h1>{title}</h1></Swap>
+    {/if}
   </div>
+  {#if first && !wide}<NowChips />{/if}
   {#if tools}<div class="tools">{@render tools()}</div>{/if}
+  {#if first}
+    <!-- Its room opens and closes on the way from and to the first page. -->
+    <div class="corner" data-open={away || undefined}>
+      {#if away}
+        <Tooltip text={m.nav_new()} shortcut={keyLabel('mod+shift+O')}>
+          {#snippet children(props)}
+            <Button
+              {...props}
+              href={home}
+              variant="ghost"
+              icon
+              class="new"
+              aria-label={m.nav_new()}
+            >
+              <NavIcon name="new" />
+            </Button>
+          {/snippet}
+        </Tooltip>
+      {/if}
+    </div>
+  {/if}
 </header>
 
 <style>
@@ -64,40 +89,9 @@
       flex-shrink: 0;
       gap: var(--space-2);
       align-items: center;
-      height: 3rem;
-      padding-inline: 1rem 0.625rem;
+      min-height: 3rem;
+      padding-inline: 0.625rem;
       margin-block-start: var(--window-controls-top);
-    }
-
-    .reopen {
-      display: none;
-
-      .bar[data-closed] & {
-        display: block;
-      }
-
-      @media (width < 48rem) {
-        display: block;
-      }
-
-      & > :global(.button) {
-        position: relative;
-        margin-inline-start: -0.375rem;
-      }
-    }
-
-    .waiting {
-      position: absolute;
-      inset: 1px 1px auto auto;
-      min-width: 0.875rem;
-      padding-inline: 0.1875rem;
-      border-radius: var(--radius-full);
-      background: var(--ink);
-      font-size: 0.5625rem;
-      font-weight: 700;
-      line-height: 0.875rem;
-      text-align: center;
-      color: var(--ink-inverse);
     }
 
     .heading {
@@ -115,10 +109,85 @@
       white-space: nowrap;
     }
 
+    .corner {
+      /* With the space before it, there is nothing left of it when shut. */
+      --shut: calc(-1 * var(--space-2));
+      display: flex;
+      flex: none;
+      justify-content: end;
+      width: 0;
+      margin-inline-start: var(--shut);
+
+      &[data-open] {
+        width: var(--control-md);
+        margin-inline-start: -0.375rem;
+      }
+
+      :global(:root[data-arriving][data-from='home']) &[data-open] {
+        animation: open 300ms var(--glide) 60ms backwards;
+      }
+
+      :global(:root[data-arriving='page']) &:not([data-open]) {
+        animation: shut 300ms var(--glide) 60ms backwards;
+      }
+    }
+
+    @keyframes open {
+      from {
+        width: 0;
+        margin-inline-start: var(--shut);
+      }
+    }
+
+    @keyframes shut {
+      from {
+        width: var(--control-md);
+        margin-inline-start: -0.375rem;
+      }
+    }
+
     .tools {
       display: flex;
       gap: 0.125rem;
       align-items: center;
+    }
+
+    /* Each part by itself, so those that stay the same are left alone. */
+    :global(:root:is([data-passing='page'], [data-passing='topic']))
+      .bar[data-first] {
+      & :global(.door) {
+        view-transition-name: door;
+      }
+
+      & :global(.new) {
+        view-transition-name: new;
+      }
+
+      & > :global(.chips) {
+        view-transition-name: chips;
+      }
+
+      & > .heading {
+        view-transition-name: title;
+      }
+    }
+
+    :global(:root[data-passing='page']) .bar[data-first] > .tools {
+      view-transition-name: tools;
+    }
+
+    /* What is worked with goes below, and stays there. */
+    @media (width < 48rem) {
+      .bar[data-wide] {
+        flex-wrap: wrap;
+        justify-content: space-between;
+        padding-block-end: 0.5rem;
+
+        & > .heading {
+          flex-basis: 100%;
+          order: 1;
+        }
+      }
     }
   }
 </style>

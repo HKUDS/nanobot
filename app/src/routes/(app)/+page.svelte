@@ -6,27 +6,73 @@
   import { onMount } from 'svelte'
 
   import Composer from '#lib/components/composer/composer.svelte'
+  import NavIcon from '#lib/components/icons/nav-icon.svelte'
   import Page from '#lib/components/shell/page.svelte'
+  import DeskList from '#lib/components/topics/desk-list.svelte'
+  import Swap from '#lib/components/ui/swap.svelte'
   import Toggle from '#lib/components/ui/toggle.svelte'
+  import Tooltip from '#lib/components/ui/tooltip.svelte'
   import { m } from '#lib/paraglide/messages.js'
-  import { minutes } from '#lib/state/clock.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import { NEW } from '#lib/state/post.svelte.js'
-  import { topicLink } from '#lib/utils/links.js'
+  import type { Project } from '#lib/types/topic.js'
+  import { keyLabel } from '#lib/utils/keys.js'
+  import { soft } from '#lib/utils/motion.js'
   import { takeReturned } from '#lib/utils/pairing.js'
-  import { agoShort } from '#lib/utils/time.js'
+  import { samePath } from '#lib/utils/path.js'
+  import { places } from '#lib/utils/places.js'
 
   const host = getHost()
 
-  const RECENT = 4
-
   const draft = $derived(host().post.draft(NEW))
-  const recent = $derived(
-    host()
-      .topics.all.filter(({ archived }) => !archived)
-      .toSorted((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, RECENT),
+  const topics = $derived(host().topics)
+
+  let composer = $state<Composer>()
+  let desk = $state<DeskList>()
+  /**
+   * A channel has topics, but none can be begun there from here.
+   */
+  let channel = $state<string>()
+
+  const place = $derived(
+    channel ??
+      topics.projects.find(({ project: { path } }) => {
+        const chosen = draft.setting.scope?.project_path
+        return path && chosen && samePath(path, chosen)
+      })?.project.id ??
+      '',
   )
+
+  function scopeOf(path: string | undefined) {
+    if (!path) return
+    const { access_mode = 'restricted' } =
+      host().workspaces?.default_scope ?? {}
+    return { project_path: path, access_mode } as const
+  }
+
+  function choose(project: Project | undefined) {
+    channel = project?.channel ? project.id : undefined
+    draft.setting = { ...draft.setting, scope: scopeOf(project?.path) }
+    composer?.focus()
+  }
+
+  function atEnd(target: EventTarget | null): boolean {
+    return (
+      target instanceof HTMLTextAreaElement &&
+      target.selectionEnd === target.value.length
+    )
+  }
+
+  /**
+   * Down from the last line leads to what was found.
+   */
+  function handleKeydown(event: KeyboardEvent) {
+    if (event.key !== 'ArrowDown' || event.defaultPrevented) return
+    if (!atEnd(event.target)) return
+    event.preventDefault()
+    desk?.enter()
+  }
+
   const hour = new Date().getHours()
   const greeting = [
     { until: 5, say: m.home_evening },
@@ -65,6 +111,13 @@
 </script>
 
 <Page title={m.nav_new()} bare>
+  {#snippet heading()}
+    <Swap of={draft.setting.private}>
+      <h1>
+        {draft.setting.private ? m.home_private_note() : greeting?.say()}
+      </h1>
+    </Swap>
+  {/snippet}
   {#snippet tools()}
     <Toggle
       bind:pressed={
@@ -73,87 +126,98 @@
       }
     >
       <EyeOff size={16} aria-hidden="true" />
-      {m.home_private()}
+      <span class="wide">{m.home_private()}</span>
     </Toggle>
+    <nav class="places" aria-label={m.nav_go()}>
+      {#each places() as { id, href, label, shortcut } (id)}
+        <Tooltip text={label} shortcut={keyLabel(shortcut)}>
+          {#snippet children(props)}
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+            <a {...props} class="ui-place" {href} aria-label={label}>
+              <NavIcon name={id} />
+            </a>
+          {/snippet}
+        </Tooltip>
+      {/each}
+    </nav>
   {/snippet}
 
   <div class="home">
-    <div class="middle">
-      <h2 class="ui-enter">
-        {draft.setting.private ? m.home_private_note() : greeting?.say()}
-      </h2>
-      <div class="writer ui-enter" style:--enter-delay="60ms">
-        <Composer high />
+    <div
+      class="writer ui-part"
+      role="presentation"
+      onkeydown={handleKeydown}
+    >
+      <Composer bind:this={composer} high />
+    </div>
+    <div class="scroll">
+      <div class="column">
+        {#if !draft.setting.private}
+          <div transition:soft>
+            <DeskList
+              bind:this={desk}
+              text={draft.text}
+              {place}
+              onPlace={choose}
+              onLeave={() => composer?.focus()}
+            />
+          </div>
+        {/if}
       </div>
-      {#if recent.length > 0 && !draft.setting.private}
-        <nav
-          class="recent ui-enter"
-          style:--enter-delay="120ms"
-          aria-label={m.home_continue()}
-        >
-          {#each recent as topic (topic.key)}
-            <a class="ui-margin" href={topicLink(topic.chatId)}>
-              <span class="ui-fact">
-                {agoShort(topic.updatedAt, minutes.now)}
-              </span>
-              <span class="title">{topic.title}</span>
-            </a>
-          {/each}
-        </nav>
-      {/if}
     </div>
   </div>
 </Page>
 
 <style>
   @layer components {
+    h1 {
+      font-size: var(--text-md);
+      font-weight: 600;
+    }
+
+    .places {
+      display: flex;
+    }
+
+    /* The console begins at the same height whatever is under it. */
     .home {
       display: flex;
       flex: 1;
       flex-direction: column;
       min-height: 0;
-      padding: 1rem 0.75rem;
-      overflow-y: auto;
-    }
-
-    .middle {
-      display: grid;
-      gap: var(--space-5);
-      width: min(100%, 48.5rem);
-      margin: auto;
-      transform: translateY(-3vh);
-    }
-
-    h2 {
-      padding-inline-start: var(--margin);
-      font-size: 1.5rem;
-      font-weight: 600;
-      letter-spacing: -0.02em;
+      padding-block-start: calc(
+        var(--brow) - 3rem - var(--window-controls-top)
+      );
     }
 
     /* Its suggestions lie over what follows. */
     .writer {
       position: relative;
       z-index: 1;
+      flex: none;
+      width: min(100%, 50rem);
+      padding-inline: 0.75rem;
+      margin-inline: auto;
     }
 
-    .recent > a {
-      align-items: baseline;
-      padding-block: 0.3125rem;
-      border-radius: var(--radius-md);
-      text-decoration: none;
-      color: var(--ink-2);
+    .scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      scrollbar-gutter: stable both-edges;
+    }
 
-      &:hover {
-        background: var(--hover);
-        color: var(--ink);
+    .column {
+      position: relative;
+      width: min(100%, 50rem);
+      padding-inline: 0.75rem;
+      margin-inline: auto;
+    }
+
+    @media (width < 40rem) {
+      .wide {
+        display: none;
       }
-    }
-
-    .title {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
   }
 </style>

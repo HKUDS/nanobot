@@ -4,8 +4,10 @@
 
   import Button from '#lib/components/ui/button.svelte'
   import Glider from '#lib/components/ui/glider.svelte'
+  import Swap from '#lib/components/ui/swap.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getRoom, type Sight } from '#lib/state/room.svelte.js'
+  import { spread } from '#lib/utils/motion.js'
   import { fileName } from '#lib/utils/path.js'
   import { taskTitle } from '#lib/utils/subtasks.js'
 
@@ -54,34 +56,40 @@
 
 <aside class="aside" aria-label={m.aside_label()}>
   <header class="bar">
-    {#if detail}
-      <Button
-        variant="ghost"
-        icon
-        aria-label={m.aside_back()}
-        onclick={goBack}
-      >
-        <ArrowLeft size={16} aria-hidden="true" />
-      </Button>
-      <h2>{detail}</h2>
-    {:else}
-      <div class="tabs" role="tablist">
-        <Glider target="[aria-selected='true']" />
-        {#each tabs as { type, label } (type)}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={sight?.type === type}
-            onclick={() => room().turnTo({ type })}
+    <Swap of={detail}>
+      {#if detail}
+        <div class="named">
+          <Button
+            variant="ghost"
+            icon
+            aria-label={m.aside_back()}
+            onclick={goBack}
           >
-            {label()}
-            {#if type === 'tasks' && working > 0}
-              <span class="ui-fact working">{working}</span>
-            {/if}
-          </button>
-        {/each}
-      </div>
-    {/if}
+            <ArrowLeft size={16} aria-hidden="true" />
+          </Button>
+          <h2>{detail}</h2>
+        </div>
+      {:else}
+        <div class="tabs" role="tablist">
+          <Glider target="[aria-selected='true']" />
+          {#each tabs as { type, label } (type)}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sight?.type === type}
+              onclick={() => room().turnTo({ type })}
+            >
+              {label()}
+              {#if type === 'tasks' && working > 0}
+                <span class="ui-fact working" transition:spread>
+                  {working}
+                </span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </Swap>
     <Button
       variant="ghost"
       icon
@@ -92,7 +100,7 @@
       <X size={16} aria-hidden="true" />
     </Button>
   </header>
-  {#key sight?.type}
+  <Swap of={detail ?? sight?.type} fill>
     <div class="view" role="group" aria-label={detail}>
       {#if sight?.type === 'files'}
         <FilesView turnId={sight.turnId} />
@@ -101,14 +109,14 @@
       {:else if sight?.type === 'tasks'}
         <TasksView />
       {:else if sight?.type === 'task'}
-        {#key sight.taskId}<TaskView taskId={sight.taskId} />{/key}
+        <TaskView taskId={sight.taskId} />
       {:else if sight?.type === 'automations'}
         <AutomationsView />
       {:else if sight?.type === 'context'}
         <ContextView requestId={sight.requestId} />
       {/if}
     </div>
-  {/key}
+  </Swap>
 </aside>
 
 <style>
@@ -134,6 +142,12 @@
       & > :global(.close) {
         margin-inline-start: auto;
       }
+    }
+
+    .named {
+      display: flex;
+      gap: 0.25rem;
+      align-items: center;
     }
 
     h2 {
@@ -185,13 +199,6 @@
       flex: 1;
       flex-direction: column;
       min-height: 0;
-      animation: ui-enter var(--time-move) var(--glide);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .view {
-        animation: none;
-      }
     }
   }
 </style>

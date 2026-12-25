@@ -1,6 +1,11 @@
+import type { Effect, Ground } from '#lib/types/backdrop.js'
+import type { Lens } from '#lib/types/topic.js'
 import { recall, remember } from '#lib/utils/storage.js'
 import { applyTheme, type ThemePreference } from '#lib/utils/theme.js'
 
+/**
+ * Also read by `app.html`, which sets the theme before anything is drawn.
+ */
 const KEY = 'nanobot-webui.settings-preferences'
 
 export type StepsView = 'auto' | 'expanded'
@@ -18,9 +23,19 @@ const DEFAULTS = {
   notify: false,
   notifyPreview: false,
   notifySound: false,
-  sidebarOpen: true,
-  sidebarWidth: 272,
   asideWidth: 440,
+  lens: 'project' as Lens,
+  ground: 'plain' as Ground,
+  effect: 'none' as Effect,
+  /**
+   * Pixels across one cell of the effect.
+   */
+  cell: 5,
+  /**
+   * Percent.
+   */
+  strength: 10,
+  groundMoves: true,
 }
 
 export type PreferenceName = keyof typeof DEFAULTS

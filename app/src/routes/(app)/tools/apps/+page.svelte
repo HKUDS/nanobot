@@ -3,15 +3,16 @@
   import Directory from '#lib/components/tools/directory.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
+  import { getToolSearch } from '#lib/state/tool-search.svelte.js'
   import type { CliAppInfo } from '#lib/types/apps.js'
   import type { DirectoryItem } from '#lib/types/directory.js'
+  import { bySubject } from '#lib/utils/tool-groups.js'
   import { appState, matches } from '#lib/utils/tool-state.js'
 
   const host = getHost()
+  const search = getToolSearch()
   const shelf = $derived(host().catalog.apps)
   const apps = $derived(shelf.current?.apps ?? [])
-
-  let search = $state('')
 
   function itemOf(app: CliAppInfo): DirectoryItem {
     return {
@@ -25,7 +26,7 @@
 
   const found = $derived(
     apps.filter((app) =>
-      matches(search, app.display_name, app.description, app.category),
+      matches(search.text, app.display_name, app.description, app.category),
     ),
   )
   const groups = $derived([
@@ -34,20 +35,19 @@
       title: m.tools_added(),
       items: found.filter(({ installed }) => installed).map(itemOf),
     },
-    {
-      id: 'all',
-      title: m.tools_all(),
-      items: found.filter(({ installed }) => !installed).map(itemOf),
-    },
+    ...bySubject(
+      found
+        .filter(({ installed }) => !installed)
+        .map((app) => ({ category: app.category, item: itemOf(app) })),
+    ),
   ])
 </script>
 
 <Directory
   note={m.tools_apps_note()}
   {groups}
-  bind:search
   loading={!shelf.current}
-  has={(id) => apps.some(({ name }) => name === id)}
+  nameOf={(id) => apps.find(({ name }) => name === id)?.display_name}
 >
   {#snippet detail(id)}
     {const app = $derived(apps.find(({ name }) => name === id))}

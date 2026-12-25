@@ -15,6 +15,7 @@
   import { Room, setRoom } from '#lib/state/room.svelte.js'
   import { drag } from '#lib/utils/drag.js'
   import { topicLink } from '#lib/utils/links.js'
+  import { soft, spread } from '#lib/utils/motion.js'
   import { topicMenu } from '#lib/utils/topic-menu.js'
 
   import Conversation from './conversation.svelte'
@@ -80,20 +81,25 @@
 <svelte:document bind:visibilityState={visibility} />
 
 {#snippet tools()}
-  {#if topic}<Questions {room} />{/if}
   {#if topic}
-    <DropdownMenu items={topicMenu(topic, host().topics, desk)} align="end">
-      {#snippet trigger(props)}
-        <Button
-          {...props}
-          variant="ghost"
-          icon
-          aria-label={m.topic_more({ title })}
-        >
-          <Ellipsis size={16} aria-hidden="true" />
-        </Button>
-      {/snippet}
-    </DropdownMenu>
+    <div class="ui-slot" transition:spread>
+      <Questions {room} />
+      <DropdownMenu
+        items={topicMenu(topic, host().topics, desk)}
+        align="end"
+      >
+        {#snippet trigger(props)}
+          <Button
+            {...props}
+            variant="ghost"
+            icon
+            aria-label={m.topic_more({ title })}
+          >
+            <Ellipsis size={16} aria-hidden="true" />
+          </Button>
+        {/snippet}
+      </DropdownMenu>
+    </div>
   {/if}
   <Button
     variant="ghost"
@@ -149,7 +155,9 @@
         {@attach drag(({ x }) => resize(x))}
       ></div>
       <div class="content">
-        {#if room.sight}<Aside />{/if}
+        {#if room.sight}
+          <div class="held" out:soft><Aside /></div>
+        {/if}
       </div>
     </div>
   </div>
@@ -205,6 +213,10 @@
       }
     }
 
+    .held {
+      height: 100%;
+    }
+
     .grip {
       position: absolute;
       inset: 0 auto 0 -3px;
@@ -226,11 +238,13 @@
         inset: 0;
         z-index: 6;
         background: var(--plane);
-        transition: translate var(--time-settle) var(--glide);
+        transition:
+          opacity 160ms linear,
+          visibility 160ms linear;
 
         .split:not([data-aside]) & {
-          translate: 100%;
-          transition: translate 180ms var(--leave);
+          visibility: hidden;
+          opacity: 0;
         }
       }
 

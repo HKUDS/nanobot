@@ -9,6 +9,7 @@
   import { getRoom } from '#lib/state/room.svelte.js'
   import { toastStore } from '#lib/state/toast.svelte.js'
   import { followEnd } from '#lib/utils/follow-end.js'
+  import { soft } from '#lib/utils/motion.js'
   import { dayName, startOfDay } from '#lib/utils/time.js'
 
   import TurnView from './turn.svelte'
@@ -115,7 +116,7 @@
   }
 </script>
 
-<div class="view">
+<div class="view said">
   <div
     class="scroll"
     bind:this={view}
@@ -135,13 +136,13 @@
         {/key}
       {/if}
       {#each thread.turns as turn, index (turn.id)}
-        {#if days[index]}<p class="day">{days[index]}</p>{/if}
+        {#if days[index]}<p class="day" in:soft>{days[index]}</p>{/if}
         {const last = $derived(turn === thread.last)}
         <!-- The gateway may begin one and then go on in another. -->
         {#if last || turn.blocks.length > 0}<TurnView {turn} {last} />{/if}
       {/each}
       {#if thread.problem}
-        <div class="problem">
+        <div class="problem" in:soft>
           <p>{m.thread_failed()}</p>
           <p class="ui-fact">{thread.problem}</p>
           <Button onclick={() => void thread.read()}>
@@ -168,11 +169,12 @@
 
     .scroll {
       height: 100%;
+      /* What scrolls past goes out of sight under the console, on a hard
+         edge. The room behind is not to be covered. */
+      clip-path: inset(0 0 2.5rem);
       overflow: hidden auto;
       overscroll-behavior: contain;
       scrollbar-gutter: stable both-edges;
-      scrollbar-width: thin;
-      scrollbar-color: var(--faint) transparent;
     }
 
     .turns {
@@ -214,14 +216,11 @@
       inset-block-end: calc(var(--dock, 0px) + 0.75rem);
       inset-inline-start: 50%;
       z-index: 2;
-      translate: -50% 0.25rem;
+      translate: -50%;
       opacity: 0;
-      transition:
-        opacity 160ms linear,
-        translate var(--time-move) var(--glide);
+      transition: opacity 160ms linear;
 
       &[data-shown] {
-        translate: -50% 0;
         opacity: 1;
       }
     }

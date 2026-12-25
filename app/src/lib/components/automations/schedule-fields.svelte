@@ -2,6 +2,7 @@
   import Field from '#lib/components/settings/field.svelte'
   import PlainField from '#lib/components/settings/plain-field.svelte'
   import Input from '#lib/components/ui/input.svelte'
+  import MomentField from '#lib/components/ui/moment-field.svelte'
   import Select from '#lib/components/ui/select.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { type Plan, weekdayName } from '#lib/utils/schedule.js'
@@ -47,11 +48,9 @@
 </Field>
 
 {#if plan.rhythm === 'once'}
-  <PlainField
-    label={m.auto_time()}
-    type="datetime-local"
-    bind:value={plan.once}
-  />
+  <Field label={m.auto_time()}>
+    <MomentField bind:value={plan.once} aria-label={m.auto_time()} />
+  </Field>
 {:else if plan.rhythm === 'every'}
   <Field label={m.auto_interval()}>
     <div class="pair">
@@ -98,7 +97,9 @@
 {/if}
 
 {#if timed}
-  <PlainField label={m.auto_time()} type="time" bind:value={plan.time} />
+  <Field label={m.auto_time()}>
+    <MomentField bind:value={plan.time} daily aria-label={m.auto_time()} />
+  </Field>
 {/if}
 
 {#if timed || plan.rhythm === 'cron'}

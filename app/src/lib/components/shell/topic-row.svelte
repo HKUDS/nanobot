@@ -83,7 +83,7 @@
       draggable="true"
       ondragstart={startDrag}
       ondragend={() => (desk.dragged = undefined)}
-      onclick={() => (desk.drawer = false)}
+      onclick={() => (desk.panel = false)}
     >
       <span class="side">
         {#if topic.state === 'running'}

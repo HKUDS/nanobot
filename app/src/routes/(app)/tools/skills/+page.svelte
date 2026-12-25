@@ -8,6 +8,7 @@
   import SkillDetail from '#lib/components/tools/skill-detail.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
+  import { getToolSearch } from '#lib/state/tool-search.svelte.js'
   import type { DirectoryItem } from '#lib/types/directory.js'
   import type {
     MarketplaceSkillSummary,
@@ -17,10 +18,10 @@
 
   const PAUSE = 300
   const host = getHost()
+  const search = getToolSearch()
   const shelf = $derived(host().catalog.skills)
   const skills = $derived(shelf.current ?? [])
 
-  let search = $state('')
   let market = $state.raw<readonly MarketplaceSkillSummary[]>([])
   let offline = $state(false)
 
@@ -28,7 +29,7 @@
    * Looks elsewhere once the typing rests.
    */
   $effect(() => {
-    const text = search.trim()
+    const text = search.text.trim()
     const { http } = host().gateway
     let current = true
     const timer = setTimeout(
@@ -66,7 +67,7 @@
 
   const found = $derived(
     skills.filter((skill) =>
-      matches(search, skill.name, skill.description),
+      matches(search.text, skill.name, skill.description),
     ),
   )
   const groups = $derived([
@@ -103,11 +104,10 @@
 <Directory
   note={m.tools_skills_note()}
   {groups}
-  bind:search
   loading={!shelf.current}
-  has={(id) =>
-    skills.some(({ name }) => name === id) ||
-    market.some((item) => `market:${item.id}` === id)
+  nameOf={(id) =>
+    skills.find(({ name }) => name === id)?.name ??
+    market.find((item) => `market:${item.id}` === id)?.name
   }
 >
   {#snippet detail(id)}

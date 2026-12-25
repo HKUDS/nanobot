@@ -5,6 +5,7 @@
   import { getRoom } from '#lib/state/room.svelte.js'
   import type { Subtask } from '#lib/types/agent.js'
   import { attempt } from '#lib/utils/attempt.js'
+  import { glide, soft } from '#lib/utils/motion.js'
   import { asSubtask } from '#lib/utils/subtasks.js'
 
   const room = getRoom()
@@ -29,15 +30,17 @@
   }
 </script>
 
-<div class="tasks">
+<div class="tasks" {@attach glide}>
   {#if crew.tasks.length === 0}
-    <p class="ui-empty">{m.tasks_empty()}</p>
+    <p class="ui-empty" transition:soft>{m.tasks_empty()}</p>
   {/if}
   {#if working.length > 0}
     <Subtasks tasks={working} onOpen={open} onStop={stop} />
   {/if}
   {#if earlier.length > 0}
-    {#if working.length > 0}<h3>{m.tasks_earlier()}</h3>{/if}
+    {#if working.length > 0}
+      <h3 transition:soft>{m.tasks_earlier()}</h3>
+    {/if}
     <Subtasks tasks={earlier} onOpen={open} />
   {/if}
 </div>

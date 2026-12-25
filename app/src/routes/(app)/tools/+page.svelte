@@ -1,42 +1,56 @@
 <script lang="ts">
-  import Plus from '@lucide/svelte/icons/plus'
-
+  import { changeServer } from '#lib/api/tools.js'
   import Directory from '#lib/components/tools/directory.svelte'
   import ServerDetail from '#lib/components/tools/server-detail.svelte'
-  import ServerDialog from '#lib/components/tools/server-dialog.svelte'
-  import Button from '#lib/components/ui/button.svelte'
-  import Tooltip from '#lib/components/ui/tooltip.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
+  import { getToolSearch } from '#lib/state/tool-search.svelte.js'
   import type { DirectoryItem } from '#lib/types/directory.js'
   import type { McpPresetInfo } from '#lib/types/mcp.js'
+  import { bySubject } from '#lib/utils/tool-groups.js'
   import { matches, serverState } from '#lib/utils/tool-state.js'
 
   const host = getHost()
+  const search = getToolSearch()
   const shelf = $derived(host().catalog.servers)
   const servers = $derived(shelf.current?.presets ?? [])
 
-  let search = $state('')
-  let adding = $state(false)
+  /**
+   * Nothing has to be asked before it can be used.
+   */
+  function isReady(server: McpPresetInfo): boolean {
+    const { installed, install_supported: supported, auth } = server
+    if (installed || !supported || auth === 'oauth') return false
+    return server.required_fields.every(({ required }) => !required)
+  }
+
+  function isBroken(server: McpPresetInfo): boolean {
+    if (!server.installed) return false
+    return server.runtime_status === 'failed' || Boolean(server.error)
+  }
+
+  async function add(name: string) {
+    host().takeServers(
+      await changeServer(host().gateway, 'enable', { name }),
+    )
+  }
 
   function itemOf(server: McpPresetInfo): DirectoryItem {
-    const broken =
-      server.installed &&
-      (server.runtime_status === 'failed' || Boolean(server.error))
     return {
       id: server.name,
       name: server.display_name,
       detail: server.description,
       logo: server.logo_url,
       state: serverState(server),
-      tone: broken ? 'danger' : undefined,
+      tone: isBroken(server) ? 'danger' : undefined,
+      onAdd: isReady(server) ? () => add(server.name) : undefined,
     }
   }
 
   const found = $derived(
     servers.filter((server) =>
       matches(
-        search,
+        search.text,
         server.display_name,
         server.description,
         server.category,
@@ -49,46 +63,25 @@
       title: m.tools_added(),
       items: found.filter(({ installed }) => installed).map(itemOf),
     },
-    {
-      id: 'all',
-      title: m.tools_all(),
-      items: found.filter(({ installed }) => !installed).map(itemOf),
-    },
+    ...bySubject(
+      found
+        .filter(({ installed }) => !installed)
+        .map((server) => ({
+          category: server.category,
+          item: itemOf(server),
+        })),
+    ),
   ])
 </script>
 
 <Directory
   note={m.tools_servers_note()}
   {groups}
-  bind:search
   loading={!shelf.current}
-  has={(id) => servers.some(({ name }) => name === id)}
+  nameOf={(id) => servers.find(({ name }) => name === id)?.display_name}
 >
-  {#snippet tools()}
-    <Tooltip text={m.tools_own()}>
-      {#snippet children(props)}
-        <Button
-          {...props}
-          icon
-          aria-label={m.tools_own()}
-          onclick={() => {
-            adding = true
-          }}
-        >
-          <Plus size={16} aria-hidden="true" />
-        </Button>
-      {/snippet}
-    </Tooltip>
-  {/snippet}
   {#snippet detail(id)}
     {const server = $derived(servers.find(({ name }) => name === id))}
     {#if server}<ServerDetail {server} />{/if}
   {/snippet}
 </Directory>
-
-<ServerDialog
-  open={adding}
-  onClose={() => {
-    adding = false
-  }}
-/>

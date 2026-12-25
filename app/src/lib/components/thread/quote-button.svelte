@@ -3,6 +3,7 @@
 
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
+  import { soft } from '#lib/utils/motion.js'
 
   interface Props {
     /**
@@ -55,7 +56,8 @@
 
 {#if place}
   <div
-    class="quote ui-enter"
+    class="quote"
+    transition:soft
     style:left="{place.x}px"
     style:top="{place.y}px"
   >

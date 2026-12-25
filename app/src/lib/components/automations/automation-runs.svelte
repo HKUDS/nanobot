@@ -6,6 +6,7 @@
   import type { SessionAutomationJob } from '#lib/types/automations.js'
   import { formatDuration } from '#lib/utils/duration.js'
   import { messageOf } from '#lib/utils/guard.js'
+  import { fold } from '#lib/utils/motion.js'
   import { fullTime } from '#lib/utils/time.js'
 
   interface Props {
@@ -52,7 +53,7 @@
         <span class="ui-fact">{lengthOf(run)}</span>
       </button>
       {#if open === run.run_at_ms}
-        <div class="result ui-enter">
+        <div class="result" transition:fold>
           {#if run.error}
             <p class="error">{run.error}</p>
           {:else}

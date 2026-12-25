@@ -7,7 +7,6 @@
   import ListMinus from '@lucide/svelte/icons/list-minus'
   import ListPlus from '@lucide/svelte/icons/list-plus'
   import Trash2 from '@lucide/svelte/icons/trash-2'
-  import { flip } from 'svelte/animate'
 
   import { tryModel } from '#lib/api/models.js'
   import Entry from '#lib/components/settings/entry.svelte'
@@ -21,6 +20,7 @@
   import type { ModelPreset } from '#lib/types/settings.js'
   import type { MenuEntry } from '#lib/types/ui.js'
   import { attempt } from '#lib/utils/attempt.js'
+  import { soft } from '#lib/utils/motion.js'
   import { tokens } from '#lib/utils/number.js'
   import { reorder } from '#lib/utils/reorder.js'
 
@@ -226,7 +226,7 @@
     </div>
   {/if}
   {#each used as preset, index (preset.name)}
-    <div animate:flip={{ duration: 260 }}>
+    <div transition:soft>
       {@render row(preset, index + 1)}
     </div>
   {:else}
@@ -237,7 +237,7 @@
 {#if others.length > 0}
   <Section title={m.models_other()} note={m.models_other_note()}>
     {#each others as preset (preset.name)}
-      <div animate:flip={{ duration: 260 }}>{@render row(preset, 0)}</div>
+      <div transition:soft>{@render row(preset, 0)}</div>
     {/each}
   </Section>
 {/if}

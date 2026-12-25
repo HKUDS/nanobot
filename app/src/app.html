@@ -24,6 +24,18 @@
     <style>
       @layer reset, tokens, base, recipes, components;
     </style>
+    <!-- The chosen theme, before anything is drawn in the wrong one. -->
+    <script>
+      try {
+        const key = 'nanobot-webui.settings-preferences'
+        const { theme } = JSON.parse(localStorage.getItem(key)) ?? {}
+        if (theme === 'light' || theme === 'dark') {
+          document.documentElement.dataset.theme = theme
+        }
+      } catch {
+        // Nothing is remembered, so the system decides.
+      }
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

@@ -5,8 +5,10 @@
 
   import { m } from '#lib/paraglide/messages.js'
   import type { TriggerSnippet } from '#lib/types/ui.js'
+  import { grow } from '#lib/utils/motion.js'
 
   import Button from './button.svelte'
+  import Swap from './swap.svelte'
 
   type DialogSize = 'sm' | 'md' | 'lg'
 
@@ -63,7 +65,9 @@
               {#if title}
                 <Dialog.Title>
                   {#snippet child({ props: titleProps })}
-                    <h2 {...titleProps} class="title">{title}</h2>
+                    <h2 {...titleProps} class="title">
+                      <Swap of={title}>{title}</Swap>
+                    </h2>
                   {/snippet}
                 </Dialog.Title>
               {/if}
@@ -91,7 +95,7 @@
           </div>
 
           <div class="body">
-            {@render children?.()}
+            <div {@attach grow}>{@render children?.()}</div>
           </div>
 
           {#if footer}

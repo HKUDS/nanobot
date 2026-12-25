@@ -56,7 +56,7 @@ export function typeOf({ name, type }: File): string | undefined {
   return TYPES[extension] ?? known
 }
 
-function readAsDataUrl(blob: Blob): Promise<string> {
+export function readAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => {

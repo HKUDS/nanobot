@@ -46,7 +46,7 @@ export function topicMenu(
       id: 'pin',
       label: pinned ? m.topic_unpin() : m.topic_pin(),
       icon: pinned ? PinOff : Pin,
-      onSelect: () => void attempt(() => topics.pin(key, !pinned)),
+      onSelect: () => void attempt(() => topics.pin([key], !pinned)),
     },
     {
       id: 'rename',
@@ -61,7 +61,7 @@ export function topicMenu(
       label: m.topic_tags(),
       icon: Tag,
       onSelect: () => {
-        desk.question = { type: 'tags', topic }
+        desk.question = { type: 'tags', topics: [topic] }
       },
     },
     ...besideEntry(chatId, desk),

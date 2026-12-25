@@ -6,6 +6,7 @@
   import { getHost } from '#lib/state/host.svelte.js'
   import { attempt } from '#lib/utils/attempt.js'
   import { drag } from '#lib/utils/drag.js'
+  import { soft } from '#lib/utils/motion.js'
 
   import Pane from './pane.svelte'
 
@@ -106,7 +107,7 @@
   style:--columns={shares.map((share) => `minmax(0, ${share}fr)`).join(' ')}
 >
   {#each panes as id, index (id)}
-    <div class="cell" data-extra={index > 0 || undefined}>
+    <div class="cell" data-extra={index > 0 || undefined} in:soft>
       {#if index > 0}
         <div
           class="grip"
@@ -129,7 +130,8 @@
   {/each}
   {#if welcome}
     <div
-      class="welcome ui-enter"
+      class="welcome"
+      transition:soft={{ by: 0 }}
       role="presentation"
       data-over={hovering || undefined}
       ondragover={(event) => {
@@ -162,6 +164,12 @@
       &[data-extra] {
         box-shadow: -1px 0 0 var(--line);
       }
+    }
+
+    :global(:root[data-passing='topic'])
+      .cell:not([data-extra])
+      :global(.said) {
+      view-transition-name: place;
     }
 
     .grip {

@@ -9,6 +9,7 @@
   import { getRoom } from '#lib/state/room.svelte.js'
   import type { TurnUsage } from '#lib/types/messages.js'
   import { formatDuration } from '#lib/utils/duration.js'
+  import { glide, soft } from '#lib/utils/motion.js'
   import { compact, percent, whole } from '#lib/utils/number.js'
 
   import ContextMap from './context-map.svelte'
@@ -105,7 +106,7 @@
   })
 </script>
 
-<div class="context">
+<div class="context" {@attach glide}>
   {#if request}
     <section class="fill">
       <p class="total">
@@ -141,7 +142,7 @@
     {/if}
 
     {#if last > 0}
-      <div class="time">
+      <div class="time" transition:soft>
         <Button
           size="sm"
           variant="ghost"
@@ -173,12 +174,13 @@
     {/if}
 
     {#if files.length > 0}
-      <section>
+      <section transition:soft {@attach glide}>
         <h3>{m.context_files()}</h3>
         {#each files as file (file.path)}
           <button
             type="button"
             class="file"
+            transition:soft
             data-state={file.state}
             onclick={() => room().openFile(file.path)}
           >

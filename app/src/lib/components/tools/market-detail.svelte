@@ -67,6 +67,6 @@
 
 <style>
   .parts {
-    margin-block-start: 2rem;
+    margin-block-start: 1.25rem;
   }
 </style>

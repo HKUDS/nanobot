@@ -1,6 +1,5 @@
 <script lang="ts">
-  import Users from '@lucide/svelte/icons/users-round'
-
+  import Stripes from '#lib/components/brand/stripes.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { seconds } from '#lib/state/clock.svelte.js'
   import { taskMs } from '#lib/state/crew.svelte.js'
@@ -14,6 +13,11 @@
     onOpen: () => void
   }
 
+  /**
+   * More than this many stripes are only a pattern.
+   */
+  const MOST = 5
+
   let { tasks, onOpen }: Props = $props()
 
   const longest = $derived.by(() => {
@@ -24,7 +28,10 @@
 
 <!-- Who else is at work. They go on when the agent itself is done. -->
 <button type="button" class="crew" onclick={onOpen}>
-  <span class="icon"><Users size={16} aria-hidden="true" /></span>
+  <!-- One stripe each. -->
+  <span class="icon">
+    <Stripes size={14} count={Math.min(tasks.length, MOST)} />
+  </span>
   <span class="names">
     <strong>{m.tasks_working({ count: tasks.length })}</strong>
     {tasks.map(taskTitle).join(' · ')}
@@ -61,7 +68,9 @@
     .icon {
       display: grid;
       justify-self: end;
-      margin-inline-end: calc((var(--margin) + var(--hang) - 1rem) / 2);
+      justify-items: center;
+      width: 1.75rem;
+      margin-inline-end: calc((var(--margin) + var(--hang) - 1.75rem) / 2);
       color: var(--ember);
     }
 

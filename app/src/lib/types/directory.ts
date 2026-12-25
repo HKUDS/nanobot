@@ -8,6 +8,10 @@ export interface DirectoryItem {
    */
   state?: string
   tone?: 'danger'
+  /**
+   * Given when it can be added at once, with nothing to fill in.
+   */
+  onAdd?: () => Promise<void>
 }
 
 export interface DirectoryGroup {

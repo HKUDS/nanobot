@@ -1,6 +1,7 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
 
+  import Stripes from '#lib/components/brand/stripes.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { tenths } from '#lib/state/clock.svelte.js'
   import type { Turn } from '#lib/state/turn.svelte.js'
@@ -36,6 +37,7 @@
     {ms > 0 ? formatDuration(ms) : ''}
   </span>
   <span class="line">
+    {#if live}<Stripes size={12} class="working" />{/if}
     {#key live ? summary : ''}
       <span class="summary" data-live={live || undefined}>{summary}</span>
     {/key}
@@ -68,6 +70,11 @@
       min-width: 0;
       font-size: var(--text-sm);
       color: var(--ink-2);
+    }
+
+    .line > :global(.working) {
+      margin-inline-end: 0.25rem;
+      color: var(--ember);
     }
 
     .summary {

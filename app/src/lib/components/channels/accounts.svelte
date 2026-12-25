@@ -12,6 +12,7 @@
     ChannelAccounts,
   } from '#lib/types/channels.js'
   import { attempt } from '#lib/utils/attempt.js'
+  import { soft } from '#lib/utils/motion.js'
 
   import Members from './members.svelte'
 
@@ -59,7 +60,7 @@
       <Button onclick={onConnect}>{m.channel_connect()}</Button>
     {/snippet}
     {#each installations as account (account.organization_id)}
-      <div class="account">
+      <div class="account" transition:soft>
         <p>
           {account.organization_name}
           {#if account.authorization_status === 'missing_scopes'}
