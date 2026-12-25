@@ -181,6 +181,11 @@
       height: 100%;
       min-height: 0;
 
+      /* Only the last one reaches the end of the window. */
+      &:has(+ .cell) {
+        --window-end: 0.625rem;
+      }
+
       &[data-extra] {
         box-shadow: -1px 0 0 var(--line);
       }

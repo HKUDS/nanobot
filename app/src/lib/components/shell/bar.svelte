@@ -15,6 +15,7 @@
   import { getHost } from '#lib/state/host.svelte.js'
   import type { MenuEntry } from '#lib/types/ui.js'
   import { appMenu } from '#lib/utils/app-menu.js'
+  import { dragsWindow } from '#lib/utils/desktop.js'
   import { keyLabel } from '#lib/utils/keys.js'
 
   import CatDoor from './cat-door.svelte'
@@ -66,8 +67,10 @@
 
 <header
   class="bar"
+  data-workspace-topbar
   data-first={first || undefined}
   data-wide={wide || undefined}
+  {@attach dragsWindow}
 >
   {#if first}
     <CatDoor />
@@ -160,8 +163,12 @@
       gap: var(--space-2);
       align-items: center;
       min-height: 3rem;
-      padding-inline: 0.625rem;
-      margin-block-start: var(--window-controls-top);
+      padding-inline: 0.625rem var(--window-end);
+      margin-block-start: var(--window-top);
+
+      &[data-first] {
+        padding-inline-start: var(--window-start);
+      }
     }
 
     .heading {

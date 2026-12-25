@@ -7,6 +7,7 @@
   import Swap from '#lib/components/ui/swap.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getRoom, type Sight } from '#lib/state/room.svelte.js'
+  import { dragsWindow } from '#lib/utils/desktop.js'
   import { spread } from '#lib/utils/motion.js'
   import { fileName } from '#lib/utils/path.js'
   import { taskTitle } from '#lib/utils/subtasks.js'
@@ -61,7 +62,7 @@
 </script>
 
 <aside class="aside" aria-label={m.aside_label()}>
-  <header class="bar">
+  <header class="bar" data-workspace-topbar {@attach dragsWindow}>
     <Swap of={detail}>
       {#if detail}
         <div class="named">
@@ -142,8 +143,8 @@
       gap: 0.25rem;
       align-items: center;
       height: 3rem;
-      padding-inline: 0.75rem 0.625rem;
-      margin-block-start: var(--window-controls-top);
+      padding-inline: 0.75rem var(--window-end);
+      margin-block-start: var(--window-top);
 
       & > :global(.close) {
         margin-inline-start: auto;

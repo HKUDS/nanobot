@@ -24,13 +24,21 @@
     <style>
       @layer reset, tokens, base, recipes, components;
     </style>
-    <!-- The chosen theme, before anything is drawn in the wrong one. -->
+    <!-- The window's buttons and the chosen theme, before anything is drawn. -->
     <script>
+      // The desktop's own style sheet goes by these names.
+      const agent = navigator.userAgent.split(' ')
+      const root = document.documentElement
+      if (agent.includes('nanobot-window/overlay-left')) {
+        root.classList.add('window-controls-left')
+      } else if (agent.includes('nanobot-window/overlay')) {
+        root.classList.add('window-controls-overlay')
+      }
       try {
         const key = 'nanobot-webui.settings-preferences'
         const { theme } = JSON.parse(localStorage.getItem(key)) ?? {}
         if (theme === 'light' || theme === 'dark') {
-          document.documentElement.dataset.theme = theme
+          root.dataset.theme = theme
         }
       } catch {
         // Nothing is remembered, so the system decides.

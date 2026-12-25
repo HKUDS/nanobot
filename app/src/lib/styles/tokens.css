@@ -235,10 +235,19 @@
   --time-move: 200ms;
   --time-settle: 240ms;
 
-  /* Native desktop host window-control insets */
-  --window-controls-top: 0px;
-  --window-controls-left: 0px;
-  --window-controls-right: 0px;
+  /*
+   * What the buttons of a desktop window leave free. Its host gives the
+   * three lengths behind them, in a sheet that anything set here would win
+   * over, so they are only read.
+   */
+  --window-top: var(--window-controls-top, 0px);
+  --window-start: max(0.625rem, var(--window-controls-left, 0px));
+  --window-end: max(0.625rem, var(--window-controls-right, 0px));
+}
+
+/* macOS puts them over the page, and says no more than that. */
+:root.window-controls-left {
+  --window-start: 4.75rem;
 }
 
 :root[data-theme='light'] {

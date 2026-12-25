@@ -323,6 +323,10 @@
         grid-template-columns: minmax(0, 1fr) var(--aside);
       }
 
+      &[data-aside] > .main {
+        --window-end: 0.625rem;
+      }
+
       &:has(.grip:active) {
         transition: none;
       }

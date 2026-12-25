@@ -193,7 +193,7 @@
      */
     .home::before {
       content: '';
-      flex: 0 0 calc(var(--brow) - 3rem - var(--window-controls-top));
+      flex: 0 0 calc(var(--brow) - 3rem - var(--window-top));
       /* The cat needs this much, however low the window. */
       min-height: 2.75rem;
       /* It goes further than most things, and takes longer for it. */

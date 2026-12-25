@@ -11,6 +11,7 @@
   import { m } from '#lib/paraglide/messages.js'
   import { getDoor, getHost } from '#lib/state/host.svelte.js'
   import type { MenuEntry } from '#lib/types/ui.js'
+  import { inDesktopWindow } from '#lib/utils/desktop.js'
 
   const host = getHost()
   const door = getDoor()
@@ -49,12 +50,16 @@
       disabled: host().online,
       onSelect: () => host().gateway.reconnect(),
     },
-    {
-      id: 'out',
-      label: m.nav_sign_out(),
-      icon: LogOut,
-      onSelect: () => door.signOut(),
-    },
+    ...(inDesktopWindow()
+      ? []
+      : [
+          {
+            id: 'out',
+            label: m.nav_sign_out(),
+            icon: LogOut,
+            onSelect: () => door.signOut(),
+          },
+        ]),
   ])
 </script>
 
