@@ -9,5 +9,6 @@
     "oxlint.config.ts",
     "oxfmt.config.ts",
     "project.inlang/paraglide.config.ts"
-  ]
+  ],
+  "exclude": ["src/service-worker"]
 }

@@ -59,7 +59,7 @@
       <Slider
         value={own.readingSize}
         min={13}
-        max={20}
+        max={28}
         aria-label={m.look_size()}
         onValueChange={(value) => preferences.set('readingSize', value)}
       />

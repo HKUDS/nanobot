@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { afterNavigate } from '$app/navigation'
   import { page } from '$app/state'
 
   import Page from '#lib/components/shell/page.svelte'
@@ -6,6 +7,7 @@
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import { glide } from '#lib/utils/motion.js'
+  import { reveal } from '#lib/utils/settings-index.js'
   import { settingsPlaces } from '#lib/utils/settings-places.js'
 
   import type { LayoutProps } from './$types'
@@ -25,6 +27,13 @@
         page.url.pathname.startsWith(`${href}/`),
     ) ?? places[0],
   )
+  let column = $state<HTMLElement>()
+
+  afterNavigate(() => {
+    const { setting } = page.state
+    if (setting && column) reveal(column, setting)
+  })
+
   const above = $derived(page.params.name ? place?.href : undefined)
 </script>
 
@@ -49,7 +58,7 @@
       {/each}
     </nav>
     <div class="scroll">
-      <div class="column" {@attach glide}>
+      <div class="column" bind:this={column} {@attach glide}>
         {#if host().settings}{@render children()}{/if}
       </div>
     </div>

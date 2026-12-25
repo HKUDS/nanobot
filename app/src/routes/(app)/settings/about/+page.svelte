@@ -8,6 +8,7 @@
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
+  import { REPOSITORY, reportLink } from '#lib/utils/project-links.js'
 
   const host = getHost()
   const updates = $derived(host().updates)
@@ -36,10 +37,22 @@
   const links = $derived([
     {
       label: m.about_docs(),
+      text: 'nanobot.wiki',
       href: settings?.docs?.base_url ?? 'https://nanobot.wiki/',
     },
-    { label: m.about_source(), href: 'https://github.com/HKUDS/nanobot' },
+    { label: m.about_source(), text: 'HKUDS/nanobot', href: REPOSITORY },
+    {
+      label: m.about_install(),
+      text: 'README',
+      href: `${REPOSITORY}#-install`,
+    },
+    {
+      label: m.about_report(),
+      text: 'GitHub Issues',
+      href: settings ? reportLink(settings) : REPOSITORY,
+    },
   ])
+  const commit = $derived(settings?.version?.commit)
 
   async function setPreview(on: boolean) {
     await updates.api.channel(
@@ -62,6 +75,16 @@
   <Field label={m.about_version()} hint={standing}>
     <div class="version">
       <span class="ui-fact">{version}</span>
+      {#if commit}
+        <a
+          class="ui-fact"
+          href="{REPOSITORY}/commit/{commit}"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {commit.slice(0, 7)}
+        </a>
+      {/if}
       {#if updates.available}
         <Button variant="primary" onclick={() => void updates.begin()}>
           {m.about_update()}
@@ -113,11 +136,11 @@
       </span>
     </Field>
   {/if}
-  {#each links as { label, href } (href)}
+  {#each links as { label, text, href } (href)}
     <Field {label}>
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
       <a {href} target="_blank" rel="noreferrer">
-        {new URL(href).host}
+        {text}
         <ExternalLink size={12} aria-hidden="true" />
       </a>
     </Field>

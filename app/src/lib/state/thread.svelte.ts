@@ -6,6 +6,7 @@ import {
 } from '#lib/api/thread.js'
 import type { WebuiThreadPersistedPayload } from '#lib/types/history.js'
 import type { Input } from '#lib/types/thread.js'
+import { rejectionNote } from '#lib/utils/failure.js'
 import { messageOf } from '#lib/utils/guard.js'
 
 import type { RecoveryState } from '../../../../packages/client-events/notifications'
@@ -107,7 +108,7 @@ export class Thread {
         if (id === this.chatId) this.#hear(event)
       }),
       gateway.rejected.on(({ turnId, reason, detail }) => {
-        if (turnId) this.fail(turnId, reason ?? detail)
+        if (turnId) this.fail(turnId, rejectionNote(detail, reason))
       }),
     ]
   }

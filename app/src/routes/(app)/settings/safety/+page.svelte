@@ -13,6 +13,7 @@
   import { getHost } from '#lib/state/host.svelte.js'
   import type { SandboxCheck } from '#lib/types/settings.js'
   import { attempt } from '#lib/utils/attempt.js'
+  import { sandboxReason } from '#lib/utils/sandbox.js'
 
   const host = getHost()
   const advanced = $derived(host().settings?.advanced)
@@ -99,7 +100,7 @@
         <RuntimeField
           path="tools.exec.sandbox"
           label={m.safety_sandbox()}
-          hint={sandbox.reason || verdicts[sandbox.state]()}
+          hint={sandboxReason(sandbox.reason) ?? verdicts[sandbox.state]()}
           options={[
             { value: '', label: m.safety_sandbox_off() },
             {

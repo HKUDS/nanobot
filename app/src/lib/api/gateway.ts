@@ -2,7 +2,7 @@ import type {
   BootstrapResponse,
   WebUIIngressLimits,
 } from '#lib/types/bootstrap.js'
-import type { InboundEvent, Outbound } from '#lib/types/events.js'
+import type { EventOf, InboundEvent, Outbound } from '#lib/types/events.js'
 import type {
   OutboundCliAppMention,
   OutboundMcpPresetMention,
@@ -48,10 +48,6 @@ import {
   turnIdOf,
 } from './observation.js'
 
-type EventOf<K extends InboundEvent['event']> = Extract<
-  InboundEvent,
-  { event: K }
->
 export type CommandReply = EventOf<'message'> | undefined
 
 export interface SendOptions {

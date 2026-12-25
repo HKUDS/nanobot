@@ -298,3 +298,8 @@ export type Outbound =
       turn_id?: string
       webui?: true
     }
+
+export type EventOf<K extends InboundEvent['event']> = Extract<
+  InboundEvent,
+  { event: K }
+>

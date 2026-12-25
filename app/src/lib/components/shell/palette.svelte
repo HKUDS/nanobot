@@ -21,6 +21,7 @@
   import type { IconComponent } from '#lib/types/ui.js'
   import { keyLabel } from '#lib/utils/keys.js'
   import { topicLink } from '#lib/utils/links.js'
+  import { knownSettings } from '#lib/utils/settings-index.js'
   import { settingsPlaces } from '#lib/utils/settings-places.js'
 
   import CommandSheet from './command-sheet.svelte'
@@ -111,9 +112,21 @@
     },
   ]
 
-  const settings = settingsPlaces().map((place) =>
-    to(`settings-${place.id}`, place.label, place.icon, place.href),
-  )
+  const settings = [
+    ...settingsPlaces().map((place) =>
+      to(`settings-${place.id}`, place.label, place.icon, place.href),
+    ),
+    ...knownSettings().map(({ place, spot }) => ({
+      id: `setting-${place.id}-${spot.section}-${spot.label}`,
+      label: spot.label,
+      detail: [place.label, spot.section].filter(Boolean).join(' · '),
+      icon: place.icon,
+      onSelect: () => {
+        desk.palette = false
+        void goto(place.href, { state: { setting: spot } })
+      },
+    })),
+  ]
 
   const groups = $derived.by((): CommandGroupEntry[] => {
     const list = query ? topics.all : topics.open.slice(0, RECENT)

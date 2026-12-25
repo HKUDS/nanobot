@@ -52,6 +52,22 @@ export function failureTitle(failure: TurnFailure): string {
   return (TITLES[error] ?? m.failure_model)()
 }
 
+const REJECTIONS: Record<string, () => string> = {
+  message_too_big: m.reject_large,
+  workspace_scope_rejected: m.reject_place,
+  temporary_chat_command_rejected: m.reject_private,
+  message_rejected: m.reject_message,
+}
+
+/**
+ * Why the gateway did not take something. It may say more itself.
+ */
+export function rejectionNote(detail: string, reason?: string): string {
+  const codes = [reason, detail].filter((code) => code !== undefined)
+  const known = codes.find((code) => code in REJECTIONS)
+  return known ? (REJECTIONS[known]?.() ?? known) : (codes[0] ?? detail)
+}
+
 export function failureNote({ attempts }: TurnFailure): string | undefined {
   return attempts && attempts > 1
     ? m.failure_attempts({ count: attempts })

@@ -17,10 +17,10 @@
 
   import Announcer from './announcer.svelte'
   import ConnectionNotice from './connection-notice.svelte'
+  import GatewayNotices from './gateway-notices.svelte'
   import PairingNotice from './pairing-notice.svelte'
   import Palette from './palette.svelte'
   import RestartNotice from './restart-notice.svelte'
-  import SignInNotice from './sign-in-notice.svelte'
   import StarPrompt from './star-prompt.svelte'
   import TopicQuestions from './topic-questions.svelte'
 
@@ -122,7 +122,7 @@
 <ConnectionNotice />
 <PairingNotice />
 <RestartNotice />
-<SignInNotice />
+<GatewayNotices />
 <StarPrompt />
 <UpdateDialog />
 

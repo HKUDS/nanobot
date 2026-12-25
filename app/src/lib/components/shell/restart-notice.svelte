@@ -30,9 +30,28 @@
     })
   }
 
+  /**
+   * Only a restart that was seen to begin has a length.
+   */
+  let since = 0
+
+  function time(restarting: boolean) {
+    if (restarting) {
+      since ||= Date.now()
+      return
+    }
+    if (!since || !host().online) return
+    const seconds = Math.round((Date.now() - since) / 1000)
+    since = 0
+    toastStore.push({ title: m.restart_done({ seconds }), tone: 'success' })
+  }
+
   $effect(() => {
     const { restarting } = host()
     const asked = needed
-    untrack(() => show(restarting, asked))
+    untrack(() => {
+      show(restarting, asked)
+      time(restarting)
+    })
   })
 </script>
