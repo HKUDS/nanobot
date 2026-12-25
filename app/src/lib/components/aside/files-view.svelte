@@ -7,7 +7,7 @@
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getRoom } from '#lib/state/room.svelte.js'
-  import { glide, soft } from '#lib/utils/motion.js'
+  import { glide, linger, soft } from '#lib/utils/motion.js'
   import {
     changedFiles,
     mediaIn,
@@ -99,9 +99,11 @@
           >
             <div class="edits">
               {#if open}
-                {#each file.edits as edit (edit.call_id)}
-                  <FileEdit {edit} />
-                {/each}
+                <div class="changes" out:linger>
+                  {#each file.edits as edit (edit.call_id)}
+                    <FileEdit {edit} />
+                  {/each}
+                </div>
               {/if}
               <Button
                 size="sm"
@@ -208,6 +210,12 @@
 
     .deleted {
       color: var(--danger);
+    }
+
+    .changes {
+      display: grid;
+      gap: var(--space-1);
+      min-width: 0;
     }
 
     .edits {

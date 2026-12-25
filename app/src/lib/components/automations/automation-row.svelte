@@ -9,7 +9,7 @@
   import { attempt } from '#lib/utils/attempt.js'
   import { nextRun } from '#lib/utils/automations.js'
   import { topicLink } from '#lib/utils/links.js'
-  import { soft, spread } from '#lib/utils/motion.js'
+  import { linger, soft, spread } from '#lib/utils/motion.js'
   import { describeSchedule } from '#lib/utils/schedule.js'
   import { clockTime, shortDate, startOfDay } from '#lib/utils/time.js'
   import { offerUndo } from '#lib/utils/undo.js'
@@ -99,7 +99,7 @@
   <div class="ui-reveal" data-open={open || undefined} inert={!open}>
     <div>
       {#if open}
-        <div class="body">
+        <div class="body" out:linger>
           {#if job.payload.message}
             <p class="message">{job.payload.message}</p>
           {/if}

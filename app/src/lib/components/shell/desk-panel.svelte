@@ -17,7 +17,7 @@
   import { attempt } from '#lib/utils/attempt.js'
   import { keyLabel } from '#lib/utils/keys.js'
   import { shelfLink } from '#lib/utils/links.js'
-  import { glide, soft } from '#lib/utils/motion.js'
+  import { glide, linger, soft } from '#lib/utils/motion.js'
   import { isAt, places } from '#lib/utils/places.js'
   import { renameProject } from '#lib/utils/topic-menu.js'
 
@@ -176,17 +176,19 @@
             >
               <div>
                 {#if open}
-                  {@render rows(list.slice(0, IN_PROJECT), false, true)}
-                  {#if list.length > IN_PROJECT}
-                    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-                    <a
-                      class="rest"
-                      href={shelfLink({ project: project.id })}
-                      onclick={() => (desk.panel = false)}
-                    >
-                      {m.home_all({ count: list.length })}
-                    </a>
-                  {/if}
+                  <div out:linger>
+                    {@render rows(list.slice(0, IN_PROJECT), false, true)}
+                    {#if list.length > IN_PROJECT}
+                      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+                      <a
+                        class="rest"
+                        href={shelfLink({ project: project.id })}
+                        onclick={() => (desk.panel = false)}
+                      >
+                        {m.home_all({ count: list.length })}
+                      </a>
+                    {/if}
+                  </div>
                 {/if}
               </div>
             </div>
