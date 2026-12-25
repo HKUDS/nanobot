@@ -1,4 +1,3 @@
-import json
 import socket
 import subprocess
 import sys
@@ -38,39 +37,45 @@ def test_isolation_retains_windows_cpu_identity_without_developer_paths():
 
 @pytest.fixture
 def frontend(tmp_path):
-    assets = tmp_path / "assets"
-    assets.mkdir()
-    for name in ("entry.js", "lazy.js", "style.css"):
-        (assets / name).write_text("compiled content", encoding="utf-8")
-    manifest = {
-        "index.html": {"file": "assets/entry.js", "css": ["assets/style.css"],
-                       "dynamicImports": ["settings"]},
-        "settings": {"file": "assets/lazy.js", "imports": ["index.html"]},
-    }
-    (tmp_path / "index.html").write_text('<script src="/assets/entry.js"></script>')
-    (tmp_path / "asset-manifest.json").write_text(json.dumps(manifest))
+    built = tmp_path / "_app/immutable"
+    for name, content in {
+        "entry/start.aaaaaaa1.js": 'import"../chunks/bbbbbb-2.js";import("./other.js");"../../node_modules/punycode.js"',
+        "chunks/bbbbbb-2.js": 'const lazy=["../nodes/1.ddddddd4.js","../assets/1.eeeeeee5.css"]',
+        "nodes/1.ddddddd4.js": "import`../entry/start.aaaaaaa1.js`",
+        "assets/1.eeeeeee5.css": "@font-face{src:url(./font.fffffff6.woff2)}",
+        "assets/font.fffffff6.woff2": "font",
+    }.items():
+        (built / name).parent.mkdir(parents=True, exist_ok=True)
+        (built / name).write_text(content, encoding="utf-8")
+    (tmp_path / "index.html").write_text('<link href="/_app/immutable/entry/start.aaaaaaa1.js">')
     return tmp_path
 
 
-def test_manifest_covers_lazy_assets_not_only_initial_html(frontend):
-    assert webui_assets(frontend) == {"assets/entry.js", "assets/lazy.js", "assets/style.css"}
-    (frontend / "assets/lazy.js").unlink()
-    with pytest.raises(ValueError, match="Missing or empty.*lazy.js"):
+def test_assets_cover_lazy_files_not_only_initial_html(frontend):
+    built = {path.relative_to(frontend).as_posix()
+             for path in (frontend / "_app").rglob("*") if path.is_file()}
+    assert webui_assets(frontend) == built
+
+
+@pytest.mark.parametrize("name", ["nodes/1.ddddddd4.js", "assets/font.fffffff6.woff2"])
+def test_missing_or_empty_lazy_file_fails_even_if_entrypoint_exists(frontend, name):
+    path = frontend / "_app/immutable" / name
+    path.write_text("")
+    with pytest.raises(ValueError, match=f"Missing or empty.*{name}"):
+        webui_assets(frontend)
+    path.unlink()
+    with pytest.raises(ValueError, match=f"Missing or empty.*{name}"):
         webui_assets(frontend)
 
 
-def test_missing_import_record_fails_even_if_entrypoint_exists(frontend):
-    path = frontend / "asset-manifest.json"
-    manifest = json.loads(path.read_text())
-    del manifest["settings"]
-    path.write_text(json.dumps(manifest))
-    with pytest.raises(ValueError, match="Missing WebUI manifest dependency"):
-        webui_assets(frontend)
-
-
-def test_stale_html_cannot_pass_against_an_unrelated_manifest(frontend):
-    (frontend / "index.html").write_text('<script src="/assets/old.js"></script>')
-    with pytest.raises(ValueError, match="HTML entrypoints"):
+@pytest.mark.parametrize(("html", "error"), [
+    ('<link href="/_app/immutable/entry/start.old00000.js">', "Missing or empty"),
+    ("<main>no scripts</main>", "no compiled entrypoint"),
+    ('<link href="/../outside.aaaaaaa1.js">', "no compiled entrypoint"),
+])
+def test_page_that_does_not_match_its_files_is_refused(frontend, html, error):
+    (frontend / "index.html").write_text(html)
+    with pytest.raises(ValueError, match=error):
         webui_assets(frontend)
 
 

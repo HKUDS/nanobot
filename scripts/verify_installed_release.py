@@ -26,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 
 def host_environment(environment: dict[str, str]) -> dict[str, str]:
@@ -36,25 +36,32 @@ def host_environment(environment: dict[str, str]) -> dict[str, str]:
                                "PROCESSOR_IDENTIFIER", "NUMBER_OF_PROCESSORS"}}
 
 
+# Built files end in a hash of eight characters, unlike the paths libraries mention in their text.
+_WEBUI_REFERENCE = re.compile(r"""["'`(]((?:/|\.{1,2}/)(?:[^"'`()\s?#]*[./])?[\w-]{8}\.\w+)["'`)?#]""")
+
+
 def webui_assets(directory: Path) -> set[str]:
-    manifest = json.loads((directory / "asset-manifest.json").read_text(encoding="utf-8"))
+    """Follow the page to every file it can load, also those it loads later."""
+    root = directory.resolve()
     files: set[str] = set()
-    for key, record in manifest.items():
-        for dependency in [*record.get("imports", []), *record.get("dynamicImports", [])]:
-            if dependency not in manifest:
-                raise ValueError(f"Missing WebUI manifest dependency: {key} -> {dependency}")
-        for filename in [record["file"], *record.get("css", []), *record.get("assets", [])]:
-            relative = PurePosixPath(filename)
-            if (relative.is_absolute() or ".." in relative.parts or "\\" in filename
-                    or not (directory / filename).resolve().is_relative_to(directory.resolve())):
-                raise ValueError(f"Invalid WebUI asset path: {filename}")
-            if not (directory / filename).is_file() or not (directory / filename).stat().st_size:
-                raise ValueError(f"Missing or empty WebUI asset: {filename}")
-            files.add(filename)
-    html = (directory / "index.html").read_text(encoding="utf-8")
-    entries = set(re.findall(r'(?:src|href)="/(assets/[^"?#]+\.(?:js|css))"', html))
-    if not entries or not entries <= files:
-        raise ValueError("WebUI HTML entrypoints are absent from the compiled manifest")
+    pending = ["index.html"]
+    while pending:
+        source = pending.pop()
+        text = (root / source).read_text(encoding="utf-8")
+        for reference in _WEBUI_REFERENCE.findall(text):
+            path = (root / source).parent / reference if reference.startswith(".") else root / reference[1:]
+            path = path.resolve()
+            if not path.is_relative_to(root / "_app/immutable"):
+                continue
+            filename = path.relative_to(root).as_posix()
+            if not path.is_file() or not path.stat().st_size:
+                raise ValueError(f"Missing or empty WebUI asset: {source} -> {filename}")
+            if filename not in files:
+                files.add(filename)
+                if path.suffix in {".css", ".js"}:
+                    pending.append(filename)
+        if source == "index.html" and not any(name.endswith(".js") for name in files):
+            raise ValueError("WebUI HTML has no compiled entrypoint")
     return files
 
 
@@ -121,7 +128,7 @@ def gateway_probe(version: str, directory: Path) -> dict[str, object]:
                 if code != 200 or json.loads(body).get("webui", {}).get("version") != version:
                     raise ValueError("Running gateway did not report the installed candidate version")
                 code, body = get(web_port, "/")
-                if code != 200 or b"<html" not in body.lower() or b"/assets/" not in body:
+                if code != 200 or b"<html" not in body.lower() or b"/_app/immutable/" not in body:
                     raise ValueError("Running gateway did not serve the built WebUI")
             finally:
                 if process.poll() is None:
@@ -192,7 +199,7 @@ async def verify_installed_release(
         TestServer(app, host="127.0.0.1"), timeout=ClientTimeout(total=5),
         headers={"Accept-Encoding": "identity"},
     ) as client:
-        for filename in ["index.html", "asset-manifest.json", *sorted(files)]:
+        for filename in ["index.html", *sorted(files)]:
             response = await client.get("/" if filename == "index.html" else f"/{filename}")
             if response.status != 200 or response.headers.get("X-Nanobot-UI") != "local":
                 raise ValueError(f"Installed WebUI asset was not served: {filename}")
