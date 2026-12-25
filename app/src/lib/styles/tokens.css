@@ -81,9 +81,6 @@
      is never changed. What does not fit in is grey. */
   --chart-1: light-dark(#257de0, #338ced);
   --chart-2: light-dark(#00b894, #00a888);
-  --chart-3: light-dark(#f2a600, #d28e05);
-  --chart-4: light-dark(#ee7fac, #e24d8b);
-  --chart-5: light-dark(#6a4ce2, #9887ef);
   --chart-rest: light-dark(oklch(0.72 0 0), oklch(0.5 0 0));
 
   --focus: light-dark(oklch(0.56 0 0), oklch(0.7 0 0));
@@ -108,10 +105,6 @@
   --danger-solid-hover: oklch(0.485 0.19 18);
   --danger-ink: oklch(0.99 0 0);
   --info: light-dark(oklch(0.52 0.15 252), oklch(0.79 0.115 246));
-  --info-soft: light-dark(
-    oklch(0.6 0.16 252 / 0.12),
-    oklch(0.79 0.115 246 / 0.16)
-  );
 
   /* Type. Reading size is a user preference; controls never follow it. */
   --font-sans:
@@ -141,7 +134,6 @@
   --space-5: 1.25rem;
   --space-6: 1.5rem;
   --space-8: 2rem;
-  --space-12: 3rem;
 
   /* The margin that facts hang in. The fold of a listing runs just inside its edge. */
   --margin: 4rem;

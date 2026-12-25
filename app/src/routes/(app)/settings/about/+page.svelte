@@ -155,6 +155,8 @@
   {/each}
 </Section>
 
+<p class="brands">{m.about_brands()}</p>
+
 <style>
   .head {
     display: flex;
@@ -183,6 +185,11 @@
   .more {
     justify-content: end;
     font-size: var(--text-sm);
+  }
+
+  .brands {
+    font-size: var(--text-xs);
+    color: var(--ink-3);
   }
 
   a {

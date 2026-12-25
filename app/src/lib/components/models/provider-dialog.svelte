@@ -121,8 +121,11 @@
       <PlainField label={m.provider_name()} bind:value={form.name} />
     {/if}
     {#if endpoints.length > 1}
-      <Field label={m.provider_endpoint()} wide>
-        <!-- Each is another door, and a key fits only one of them. -->
+      <Field
+        label={m.provider_endpoint()}
+        hint={m.provider_endpoint_hint()}
+        wide
+      >
         <div class="doors" role="group" aria-label={m.provider_endpoint()}>
           {#each endpoints as endpoint (endpoint.api_base)}
             <button

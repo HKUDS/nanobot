@@ -93,13 +93,18 @@ export function deleteSkill(
   return gateway.mutate('skill.delete', { name })
 }
 
+/**
+ * The markets do not look for a single letter.
+ */
+const isSearch = (text: string) => !/^[\x20-\x7e]?$/u.test(text)
+
 export function findSkills(
   http: Http,
   text: string,
 ): Promise<SkillsSearchPayload | SkillsTrendingPayload> {
   const provider = 'all'
   return http.json(
-    text
+    isSearch(text)
       ? withQuery('/api/webui/skills/search', { q: text, provider })
       : withQuery('/api/webui/skills/trending', { provider }),
   )
