@@ -429,6 +429,8 @@
   "host_forget_text": "只移除此电脑上的这条连接，其他连接和服务器上的数据会保留。",
   "host_forget_title": "移除 {name}？",
   "host_from_ssh": "来自 SSH 配置",
+  "host_here_off": "未连接",
+  "host_here_on": "已连接到这台电脑",
   "host_key": "私钥路径",
   "host_known": "这个 nanobot 已保存过。它在列表中的位置不变，这次授权会成为另一种连接方式。",
   "host_local": "本地 nanobot",

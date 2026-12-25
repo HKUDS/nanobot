@@ -112,6 +112,7 @@
             <div transition:fold>
               <CrewStrip
                 tasks={room().crew.working}
+                hueOf={(id) => room().crew.hueOf(id)}
                 onOpen={() => room().toggle({ type: 'tasks' })}
               />
             </div>

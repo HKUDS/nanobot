@@ -1,6 +1,7 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
 
+  import CrewCat from '#lib/components/brand/crew-cat.svelte'
   import Stripes from '#lib/components/brand/stripes.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { tenths } from '#lib/state/clock.svelte.js'
@@ -57,6 +58,16 @@
    */
   const FEWEST = 2
 
+  /**
+   * More of them are a number.
+   */
+  const MOST_CATS = 6
+
+  /**
+   * Whom it sent off here, and not before.
+   */
+  const crew = $derived(graph.tasks.filter(({ from }) => from >= 0))
+
   const now = $derived(live ? tenths.now : 0)
   /**
    * The turn came to an end right here.
@@ -103,6 +114,30 @@
     <span class="chevron" aria-hidden="true">
       <ChevronRight size={14} />
     </span>
+    {#if crew.length > 0}
+      <span class="crew" transition:spread>
+        {#each crew.slice(0, MOST_CATS) as task (task.id)}
+          <span
+            class="cat"
+            role="presentation"
+            data-tone={task.tone}
+            data-pointed={task.id === pointed || undefined}
+            style:--crew={task.hue}
+            onpointerenter={() => onPoint(task.id)}
+            onpointerleave={() => onPoint(undefined)}
+            onclick={(event) => {
+              event.stopPropagation()
+              onOpen(task)
+            }}
+          >
+            <CrewCat live={task.live} />
+          </span>
+        {/each}
+        {#if crew.length > MOST_CATS}
+          <span class="ui-fact">+{crew.length - MOST_CATS}</span>
+        {/if}
+      </span>
+    {/if}
     {#if count >= FEWEST}
       <span class="shape" transition:spread>
         <RunGraphView
@@ -165,6 +200,28 @@
 
       .bar[data-failed] & {
         color: var(--danger);
+      }
+    }
+
+    .crew {
+      display: flex;
+      flex: none;
+      align-items: center;
+      margin-inline-start: 0.375rem;
+    }
+
+    .cat {
+      display: grid;
+      padding: 0.25rem 0.125rem;
+      color: var(--crew);
+      transition: scale var(--time-move) var(--glide);
+
+      &[data-tone='failed'] {
+        color: var(--danger);
+      }
+
+      &[data-pointed] {
+        scale: 1.2;
       }
     }
 

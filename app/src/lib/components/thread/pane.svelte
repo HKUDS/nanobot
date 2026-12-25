@@ -21,7 +21,7 @@
   import type { MenuEntry } from '#lib/types/ui.js'
   import { drag } from '#lib/utils/drag.js'
   import { keyLabel } from '#lib/utils/keys.js'
-  import { topicLink } from '#lib/utils/links.js'
+  import { projectLink, topicLink } from '#lib/utils/links.js'
   import { soft, spread } from '#lib/utils/motion.js'
   import { topicMenu } from '#lib/utils/topic-menu.js'
 
@@ -184,7 +184,10 @@
   <Swap of={title}>
     <div class="named">
       {#if topic && host().topics.projects.length > 1}
-        <span class="project">{topic.project.name}</span>
+        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+        <a class="project" href={projectLink(topic.project)}>
+          {topic.project.name}
+        </a>
         <ChevronRight size={12} class="under" aria-hidden="true" />
       {/if}
       <h1>
@@ -269,11 +272,24 @@
     .project {
       flex: none;
       max-width: 9rem;
+      padding: 0.125rem 0.375rem;
+      margin-inline: -0.375rem -0.125rem;
+      border-radius: var(--radius-sm);
       overflow: hidden;
       font-size: var(--text-md);
       text-overflow: ellipsis;
       white-space: nowrap;
+      text-decoration: none;
       color: var(--ink-3);
+      cursor: default;
+      transition:
+        color var(--time-tint) linear,
+        background-color var(--time-tint) linear;
+
+      &:hover {
+        background: var(--hover);
+        color: var(--ink);
+      }
     }
 
     h1 {

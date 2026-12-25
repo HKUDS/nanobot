@@ -71,8 +71,10 @@
     oklch(0.75 0.145 53 / 0.22)
   );
 
-  /* Subagents, where they stand next to the agent itself. */
-  --crew: light-dark(oklch(0.52 0.085 200), oklch(0.78 0.09 195));
+  /* Subagents, told apart where they stand next to the agent itself. */
+  --crew-1: var(--ember);
+  --crew-2: light-dark(oklch(0.52 0.085 200), oklch(0.78 0.09 195));
+  --crew-3: light-dark(oklch(0.52 0.15 285), oklch(0.74 0.12 288));
 
   /* The part of a bar that is not filled yet. */
   --faint: light-dark(oklch(0 0 0 / 0.17), oklch(1 0 0 / 0.2));
@@ -165,21 +167,20 @@
    * accepts colours, not whole shadows, so it wraps each colour.
    */
   --lift-1:
-    inset 0 1px 0 light-dark(transparent, oklch(1 0 0 / 0.08)),
-    0 0 0 1px light-dark(oklch(0 0 0 / 0.07), oklch(0 0 0 / 0.35)),
-    0 1px 0 1px light-dark(oklch(0 0 0 / 0.13), oklch(0 0 0 / 0.5));
-  --lift-solid:
-    inset 0 1px 0 light-dark(oklch(1 0 0 / 0.22), transparent),
-    0 1px 0 light-dark(oklch(0 0 0 / 0.45), oklch(0 0 0 / 0.6));
-  --cut: inset 0 1px 0 light-dark(oklch(0 0 0 / 0.1), oklch(0 0 0 / 0.45));
+    inset 0 0 0 1px light-dark(oklch(0 0 0 / 0.07), oklch(1 0 0 / 0.05)),
+    0 1px 2px light-dark(oklch(0 0 0 / 0.05), oklch(0 0 0 / 0.16));
+  --lift-solid: 0 1px 2px
+    light-dark(oklch(0 0 0 / 0.14), oklch(0 0 0 / 0.2));
+  --cut: inset 0 0 0 1px
+    light-dark(oklch(0 0 0 / 0.05), oklch(1 0 0 / 0.04));
   --lift-2:
     0 0 0 1px light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.09)),
     0 2px 6px -1px light-dark(oklch(0 0 0 / 0.06), oklch(0 0 0 / 0.3)),
     0 12px 28px -8px light-dark(oklch(0 0 0 / 0.14), oklch(0 0 0 / 0.55));
   --lift-console:
     inset 0 1px 0 light-dark(oklch(1 0 0 / 0.16), oklch(1 0 0 / 0.1)),
-    0 1px 0 light-dark(oklch(0 0 0 / 0.5), oklch(0 0 0 / 0.7)),
-    0 16px 32px -12px light-dark(oklch(0 0 0 / 0.32), oklch(0 0 0 / 0.6));
+    0 1px 2px light-dark(oklch(0 0 0 / 0.16), oklch(0 0 0 / 0.24)),
+    0 16px 32px -14px light-dark(oklch(0 0 0 / 0.24), oklch(0 0 0 / 0.42));
   --lift-3:
     0 0 0 1px light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.1)),
     0 8px 20px -6px light-dark(oklch(0 0 0 / 0.1), oklch(0 0 0 / 0.4)),

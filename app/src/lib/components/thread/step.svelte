@@ -1,8 +1,10 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import Quote from '@lucide/svelte/icons/quote'
+  import Square from '@lucide/svelte/icons/square'
   import type { Snippet } from 'svelte'
 
+  import CrewCat from '#lib/components/brand/crew-cat.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { tenths } from '#lib/state/clock.svelte.js'
@@ -13,14 +15,36 @@
   import { attempt } from '#lib/utils/attempt.js'
   import { formatDuration } from '#lib/utils/duration.js'
   import { linger, soft } from '#lib/utils/motion.js'
-  import { describe, isWatched, quoteOf } from '#lib/utils/tools.js'
+  import { asSubtask, canStop, stateName } from '#lib/utils/subtasks.js'
+  import {
+    describe,
+    isWatched,
+    quoteOf,
+    toolKind,
+  } from '#lib/utils/tools.js'
   import { waitLeft } from '#lib/utils/wait.js'
 
+  import {
+    isActiveSubagentTask,
+    type ObservedSubagentTask,
+  } from '../../../../../packages/client-core/subagent-tasks'
   import StepDetail from './step-detail.svelte'
 
   interface Props {
     step: Step
     turn: Turn
+    /**
+     * Whom it sent off. The step is then all about them.
+     */
+    task?: ObservedSubagentTask
+    /**
+     * Their colour.
+     */
+    hue?: string
+    /**
+     * It is looked at in the graph.
+     */
+    pointed?: boolean
     /**
      * Whether the user opened or closed it.
      */
@@ -33,7 +57,17 @@
     lanes?: Snippet
   }
 
-  let { step, turn, chosen, onChoose, onPoint, lanes }: Props = $props()
+  let {
+    step,
+    turn,
+    task,
+    hue,
+    pointed = false,
+    chosen,
+    onChoose,
+    onPoint,
+    lanes,
+  }: Props = $props()
 
   /**
    * What is over sooner than this only flickers by.
@@ -58,13 +92,28 @@
         step.edits.length > 0 &&
         preferences.all.edits === 'diff'),
   )
+  /**
+   * It has something to unfold right here.
+   */
+  const folds = $derived(step.type !== 'withheld' && !task)
   const open = $derived(chosen ?? byItself)
 
-  const saying = $derived(describe(step))
-  const running = $derived(step.state === 'running')
-  const ms = $derived(
-    running ? Math.max(0, tenths.now - step.startedAt) : step.ms,
+  const subtask = $derived.by(() => {
+    if (!task) return
+    if (isActiveSubagentTask(task)) void tenths.now
+    return asSubtask(task)
+  })
+  const helps = $derived(
+    step.type === 'tool' && toolKind(step.name) === 'delegate',
   )
+  const saying = $derived(
+    subtask ? { verb: subtask.title } : describe(step),
+  )
+  const running = $derived(step.state === 'running')
+  const ms = $derived.by(() => {
+    if (subtask) return subtask.ms
+    return running ? Math.max(0, tenths.now - step.startedAt) : step.ms
+  })
   const left = $derived(
     step.type === 'tool' ? waitLeft(step, tenths.now) : undefined,
   )
@@ -79,7 +128,9 @@
   )
 
   function press() {
-    if (step.type === 'withheld') {
+    if (subtask) {
+      room().show({ type: 'task', taskId: subtask.id })
+    } else if (step.type === 'withheld') {
       const { id, ref } = step
       void attempt(
         () => room().thread.reveal(turn, id, ref),
@@ -97,6 +148,8 @@
   data-step={step.id}
   data-state={step.state}
   data-type={step.type}
+  data-pointed={pointed || undefined}
+  data-crew={subtask?.state}
   onpointerenter={() => onPoint(true)}
   onpointerleave={() => onPoint(false)}
 >
@@ -104,13 +157,22 @@
   <button
     type="button"
     class="line"
-    aria-expanded={step.type === 'withheld' ? undefined : open}
+    aria-expanded={folds ? open : undefined}
+    aria-label={subtask && m.task_open({ title: subtask.title })}
     title={left === undefined ? undefined : m.tool_wait_hint()}
     onclick={press}
   >
     <span class="what">
+      {#if helps}
+        <span class="who" style:color={hue}>
+          <CrewCat live={subtask?.state === 'running'} />
+        </span>
+      {/if}
       <span class="verb">{saying.verb}</span>
       {#if saying.subject}<code>{saying.subject}</code>{/if}
+      {#if subtask && subtask.state !== 'done'}
+        <span class="state">{stateName(subtask.state)}</span>
+      {/if}
       {#if counts?.added}
         <span class="ui-fact added">+{counts.added}</span>
       {/if}
@@ -123,8 +185,20 @@
     </span>
     <span class="ui-fact">{time}</span>
   </button>
-  {#if step.type !== 'withheld' && !room().quiet && !running}
-    <div class="quote">
+  {#if subtask && canStop(subtask)}
+    <div class="act">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon
+        aria-label={m.agent_task_stop({ title: subtask.title })}
+        onclick={() => void attempt(() => room().crew.stop(subtask.id))}
+      >
+        <Square size={10} fill="currentColor" aria-hidden="true" />
+      </Button>
+    </div>
+  {:else if step.type !== 'withheld' && !room().quiet && !running}
+    <div class="act">
       <Button
         variant="ghost"
         size="sm"
@@ -142,7 +216,7 @@
       </Button>
     </div>
   {/if}
-  {#if step.type !== 'withheld'}
+  {#if folds}
     <div class="ui-reveal" data-open={open || undefined} inert={!open}>
       <div>
         {#if open}
@@ -159,7 +233,7 @@
       position: relative;
     }
 
-    .quote {
+    .act {
       position: absolute;
       inset: 0.0625rem 0 auto auto;
       opacity: 0;
@@ -184,7 +258,8 @@
       color: var(--ink-2);
       cursor: default;
 
-      &:hover {
+      &:hover,
+      .step[data-pointed] & {
         color: var(--ink);
       }
 
@@ -201,10 +276,30 @@
       min-width: 0;
     }
 
+    .who {
+      display: grid;
+      flex: none;
+      align-self: center;
+    }
+
+    .state {
+      flex: none;
+      font-size: var(--text-xs);
+      color: var(--ink-3);
+
+      .step[data-crew='error'] & {
+        color: var(--danger);
+      }
+
+      .step:is([data-crew='incomplete'], [data-crew='interrupted']) & {
+        color: var(--warning);
+      }
+    }
+
     .verb {
       flex-shrink: 0;
 
-      .step:is([data-type='remark']) & {
+      .step:is([data-type='remark'], [data-crew]) & {
         flex-shrink: 1;
         min-width: 0;
         overflow: hidden;
@@ -246,6 +341,7 @@
         opacity var(--time-tint) linear;
 
       .line:is(:hover, :focus-visible) &,
+      .step[data-crew] &,
       .line[aria-expanded='true'] & {
         opacity: 1;
       }

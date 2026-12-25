@@ -1,5 +1,5 @@
 import type { Turn } from '#lib/state/turn.svelte.js'
-import type { Step } from '#lib/types/thread.js'
+import type { Step, ToolStep } from '#lib/types/thread.js'
 
 import {
   isActiveSubagentTask,
@@ -28,6 +28,10 @@ export interface GraphStep {
    * It began while the one before was still going on.
    */
   beside: boolean
+  /**
+   * It sent a subagent off, whose line then says all of it.
+   */
+  sends: boolean
 }
 
 /**
@@ -40,6 +44,10 @@ export interface GraphTask {
   live: boolean
   start: number
   end: number
+  /**
+   * A colour of its own.
+   */
+  hue: string
   lane: number
   /**
    * The step it leaves at, and the one it is back before. Without that it
@@ -60,12 +68,16 @@ export interface RunGraph {
    * How far down or left the lines of subagents begin.
    */
   offset: number
+  /**
+   * How many lines there can be beside that of the agent.
+   */
+  lanes: number
 }
 
 /**
  * More at once than this share the last lane.
  */
-const MOST_LANES = 2
+const MOST_LANES = 6
 /**
  * Two that begin together never do so at the very same moment.
  */
@@ -99,10 +111,12 @@ function graphSteps(steps: readonly Step[], now: number): GraphStep[] {
     const { id, startedAt: start } = step
     const end = endOfStep(step, now)
     // Of what was read back without its times nothing is known.
-    const beside = step.type === 'tool' && start + MOMENT_MS < until
+    const sends = sendsOff(step)
+    const beside =
+      step.type === 'tool' && !sends && start + MOMENT_MS < until
     until = beside ? Math.max(until, end) : end
     const live = step.state === 'running'
-    return { id, ...lookOf(step), live, start, end, beside }
+    return { id, ...lookOf(step), live, start, end, beside, sends }
   })
 }
 
@@ -119,7 +133,7 @@ function graphTask(
   steps: readonly GraphStep[],
   from: number,
   now: number,
-): Omit<GraphTask, 'lane'> {
+): Omit<GraphTask, 'lane' | 'hue'> {
   const start = task.created_at * 1000
   const end = endOfTask(task, now)
   const live = isActiveSubagentTask(task)
@@ -141,7 +155,7 @@ function graphTask(
 /**
  * Whether a step sent someone off, and did not call one back.
  */
-function sendsOff(step: Step): boolean {
+function sendsOff(step: Step): step is ToolStep {
   return (
     step.type === 'tool' &&
     toolKind(step.name) === 'delegate' &&
@@ -151,10 +165,25 @@ function sendsOff(step: Step): boolean {
 }
 
 /**
- * The steps they were sent off in, one for each. If they do not match it is
- * the last one before that did so, or whatever the agent did at that time.
+ * The steps they were sent off in. Each says who it was; where that is not
+ * known they are matched one by one. If there are more or fewer, it is the
+ * last one before that sent someone, or whatever the agent did at that
+ * time.
  */
 function originsOf(
+  tasks: readonly ObservedSubagentTask[],
+  steps: readonly Step[],
+): number[] {
+  const guesses = guessOrigins(tasks, steps)
+  return tasks.map(({ task_id: id }, at) => {
+    const known = steps.findIndex(
+      (step) => sendsOff(step) && step.result?.includes(id),
+    )
+    return known === -1 ? (guesses[at] ?? 0) : known
+  })
+}
+
+function guessOrigins(
   tasks: readonly ObservedSubagentTask[],
   steps: readonly Step[],
 ): number[] {
@@ -198,17 +227,23 @@ export function runGraph(
   { steps: all }: Turn,
   crew: readonly ObservedSubagentTask[],
   now: number,
+  hueOf: (taskId: string) => string,
 ): RunGraph {
   const steps = graphSteps(all, now)
   const sorted = crew.toSorted((a, b) => a.created_at - b.created_at)
   const origins = originsOf(sorted, all)
-  const tasks = sorted.map((task, index) =>
-    graphTask(task, steps, origins[index] ?? 0, now),
+  const tasks = inLanes(
+    sorted.map((task, index) => ({
+      ...graphTask(task, steps, origins[index] ?? 0, now),
+      hue: hueOf(task.task_id),
+    })),
   )
+  const offset = steps.some(({ beside }) => beside) ? 1 : 0
   return {
     steps,
-    tasks: inLanes(tasks),
-    offset: steps.some(({ beside }) => beside) ? 1 : 0,
+    tasks,
+    offset,
+    lanes: offset + Math.max(0, ...tasks.map(({ lane }) => lane + 1)),
   }
 }
 
@@ -252,16 +287,23 @@ export interface Row {
   leaving: readonly GraphTask[]
   passing: readonly GraphTask[]
   joining: readonly GraphTask[]
+  /**
+   * The one it sent off, if the row is about nothing else.
+   */
+  sent?: GraphTask
 }
 
 export function rowAt({ steps, tasks }: RunGraph, index: number): Row {
   const { length } = steps
   const joinsAt = ({ to = length }: GraphTask) => to
+  const step = steps[index]
+  const leaving = tasks.filter(({ from }) => from === index)
   return {
-    step: steps[index],
+    step,
     first: index === 0,
     last: index >= length - 1,
-    leaving: tasks.filter(({ from }) => from === index),
+    leaving,
+    sent: step?.sends && leaving.length === 1 ? leaving[0] : undefined,
     passing: tasks.filter(
       (task) => task.from < index && joinsAt(task) > index,
     ),

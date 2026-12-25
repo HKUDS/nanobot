@@ -25,6 +25,8 @@
     room().show({ type: 'task', taskId: id })
   }
 
+  const hueOf = ({ id }: Subtask) => crew.hueOf(id)
+
   function stop({ id }: Subtask) {
     void attempt(() => crew.stop(id))
   }
@@ -35,13 +37,13 @@
     <p class="ui-empty" transition:soft>{m.tasks_empty()}</p>
   {/if}
   {#if working.length > 0}
-    <Subtasks tasks={working} onOpen={open} onStop={stop} />
+    <Subtasks tasks={working} onOpen={open} onStop={stop} {hueOf} />
   {/if}
   {#if earlier.length > 0}
     {#if working.length > 0}
       <h3 transition:soft>{m.tasks_earlier()}</h3>
     {/if}
-    <Subtasks tasks={earlier} onOpen={open} />
+    <Subtasks tasks={earlier} onOpen={open} {hueOf} />
   {/if}
 </div>
 

@@ -7,6 +7,7 @@
   import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone'
   import RotateCw from '@lucide/svelte/icons/rotate-cw'
 
+  import LinkMark from '#lib/components/icons/link-mark.svelte'
   import DropdownMenu from '#lib/components/ui/dropdown-menu.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getDoor, getHost } from '#lib/state/host.svelte.js'
@@ -17,13 +18,16 @@
   const door = getDoor()
 
   const name = $derived(host().workspaces?.host?.name ?? m.app_name())
+  const state = $derived(
+    host().online ? m.host_here_on() : m.host_here_off(),
+  )
   const version = $derived(host().settings?.version?.current)
 
   const items = $derived<readonly MenuEntry[]>([
     {
       type: 'label',
       id: 'name',
-      label: version ? `${name} · ${version}` : name,
+      label: version ? `${state} · ${version}` : state,
     },
     ...(host().updates.news
       ? [
@@ -65,7 +69,9 @@
 
 <DropdownMenu {items} align="start">
   {#snippet trigger(props)}
-    <button {...props} type="button" class="host">
+    <button {...props} type="button" class="host" title={state}>
+      <LinkMark on={host().online} />
+      <span class="ui-spoken">{state}:</span>
       <span class="name">{name}</span>
       {#if host().updates.news}<span class="news"></span>{/if}
       <ChevronsUpDown size={12} aria-hidden="true" />
@@ -78,7 +84,7 @@
     .host {
       display: flex;
       align-items: center;
-      gap: 0.625rem;
+      gap: 0.5rem;
       min-width: 0;
       height: var(--control-md);
       padding-inline: 0.625rem 0.5rem;

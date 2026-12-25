@@ -74,6 +74,12 @@
     add: m.agent_line_added(),
     remove: m.agent_line_removed(),
   })
+  /**
+   * Nothing would stand in the margin, so there is none.
+   */
+  const plain = $derived(
+    lines.every(({ kind, number }) => !kind && number === undefined),
+  )
   const pointing = $derived(lines.some((line) => line.kind === 'mark'))
 </script>
 
@@ -83,6 +89,7 @@
 -->
 <figure
   class="listing {className}"
+  data-plain={plain || undefined}
   data-pointing={pointing || undefined}
   data-live={live || undefined}
   data-wrap={preferences.all.codeWrap || undefined}
@@ -141,6 +148,12 @@
       flex-direction: column;
       min-width: 0;
       margin: 0;
+
+      &[data-plain] {
+        --margin: 0px;
+        --hang: 0px;
+        --fold: 0px;
+      }
     }
 
     figcaption {
@@ -205,6 +218,10 @@
       width: max-content;
       min-width: 100%;
 
+      .listing[data-plain] & {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
       .listing[data-wrap] & {
         width: auto;
       }
@@ -228,6 +245,10 @@
       text-align: end;
       white-space: pre;
       user-select: none;
+
+      .listing[data-plain] & {
+        display: none;
+      }
 
       /* The number of a line is not a part of what is quoted. */
       &::highlight(quoted) {

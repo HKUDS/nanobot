@@ -429,6 +429,8 @@
   "host_forget_text": "저장된 이 연결만 제거됩니다. 다른 연결과 서버의 데이터는 그대로 유지됩니다.",
   "host_forget_title": "{name}을(를) 삭제할까요?",
   "host_from_ssh": "SSH 설정에서 선택",
+  "host_here_off": "연결되지 않음",
+  "host_here_on": "이 컴퓨터에 연결됨",
   "host_key": "개인 키 경로",
   "host_known": "이미 저장된 nanobot입니다. 항목은 그대로 유지되고 또 다른 연결 방법으로 추가됩니다.",
   "host_local": "로컬 nanobot",

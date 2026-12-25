@@ -9,6 +9,11 @@ import {
   type ObservedSubagentTask,
 } from '../../../../packages/client-core/subagent-tasks'
 
+/**
+ * How many colours there are for them.
+ */
+const HUES = 3
+
 type View = ReturnType<ClientSubagentTasks['view']>
 
 /**
@@ -46,6 +51,29 @@ export class Crew {
   readonly working = $derived.by(() =>
     this.tasks.filter(isActiveSubagentTask),
   )
+
+  /**
+   * The colour of each, the same wherever it is seen. Those sent off
+   * together differ, and every turn begins with the first.
+   */
+  readonly #hues = $derived.by(() => {
+    const sorted = this.tasks.toSorted(
+      (a, b) => a.created_at - b.created_at,
+    )
+    const turns = Map.groupBy(sorted, (task) => task.origin_turn_id)
+    return new Map(
+      [...turns.values()].flatMap((tasks) =>
+        tasks.map(({ task_id: id }, index) => [
+          id,
+          `var(--crew-${(index % HUES) + 1})`,
+        ]),
+      ),
+    )
+  })
+
+  hueOf(taskId: string): string {
+    return this.#hues.get(taskId) ?? 'var(--crew-1)'
+  }
 
   stop(taskId: string): Promise<void> {
     return this.#view.stop(taskId)

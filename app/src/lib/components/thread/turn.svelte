@@ -65,7 +65,11 @@
     room().crew.tasks.filter(({ origin_turn_id: id }) => id === turn.id),
   )
   const ticking = $derived(!turn.ended || crew.some(isActiveSubagentTask))
-  const graph = $derived(runGraph(turn, crew, ticking ? tenths.now : 0))
+  const graph = $derived(
+    runGraph(turn, crew, ticking ? tenths.now : 0, (id) =>
+      room().crew.hueOf(id),
+    ),
+  )
   /**
    * How many steps there are before each of the blocks.
    */

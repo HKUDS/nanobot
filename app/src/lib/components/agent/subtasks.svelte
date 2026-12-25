@@ -1,11 +1,13 @@
 <script lang="ts">
   import Square from '@lucide/svelte/icons/square'
 
+  import CrewCat from '#lib/components/brand/crew-cat.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
-  import type { Subtask, SubtaskState } from '#lib/types/agent.js'
+  import type { Subtask } from '#lib/types/agent.js'
   import { formatDuration } from '#lib/utils/duration.js'
   import { glide, soft } from '#lib/utils/motion.js'
+  import { canStop, stateName } from '#lib/utils/subtasks.js'
 
   interface Props {
     tasks: readonly Subtask[]
@@ -17,25 +19,20 @@
      * Shows what one of them does.
      */
     onOpen?: (task: Subtask) => void
+    /**
+     * The colour each is known by.
+     */
+    hueOf?: (task: Subtask) => string
     class?: string
   }
 
-  let { tasks, onStop, onOpen, class: className = '' }: Props = $props()
-
-  const stateNames: Record<SubtaskState, () => string> = {
-    queued: m.agent_task_queued,
-    running: m.agent_task_running,
-    stopping: m.agent_task_stopping,
-    done: m.agent_task_done,
-    incomplete: m.agent_task_incomplete,
-    error: m.agent_task_error,
-    cancelled: m.agent_task_cancelled,
-    interrupted: m.agent_task_interrupted,
-  }
-
-  function canStop(task: Subtask): boolean {
-    return task.state === 'queued' || task.state === 'running'
-  }
+  let {
+    tasks,
+    onStop,
+    onOpen,
+    hueOf,
+    class: className = '',
+  }: Props = $props()
 </script>
 
 <!--
@@ -50,6 +47,9 @@
       </span>
       <div class="what">
         <p class="head">
+          <span class="who" style:color={hueOf?.(task)}>
+            <CrewCat live={task.state === 'running'} />
+          </span>
           {#if onOpen}
             <button
               type="button"
@@ -62,7 +62,7 @@
           {:else}
             <span class="title">{task.title}</span>
           {/if}
-          <span class="state">{stateNames[task.state]()}</span>
+          <span class="state">{stateName(task.state)}</span>
         </p>
         {#if task.note}<p class="note" in:soft>{task.note}</p>{/if}
       </div>
@@ -110,6 +110,13 @@
       display: flex;
       align-items: baseline;
       gap: var(--space-2);
+    }
+
+    .who {
+      display: grid;
+      flex: none;
+      align-self: center;
+      color: var(--crew-1);
     }
 
     .title {

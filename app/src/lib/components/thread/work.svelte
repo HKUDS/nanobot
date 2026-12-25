@@ -36,7 +36,12 @@
 
   const room = getRoom()
 
-  let pointed = $state<string>()
+  /**
+   * A row, and what of the graph is pointed at in it or in the headline.
+   */
+  let row = $state<string>()
+  let mark = $state<string>()
+  const pointed = $derived(mark ?? row)
 
   const steps = $derived(work?.steps ?? [])
   /**
@@ -54,13 +59,17 @@
   const open = $derived((work && room().worksOpen.get(work.id)) ?? byItself)
   const trailing = $derived(steps.length > 0 && (live || hasTail(graph)))
 
-  function openMark(mark: GraphStep | GraphTask) {
-    if ('title' in mark) room().show({ type: 'task', taskId: mark.id })
-    else room().goToStep(turn.id, mark.id)
+  function openMark(at: GraphStep | GraphTask) {
+    if ('title' in at) room().show({ type: 'task', taskId: at.id })
+    else room().goToStep(turn.id, at.id)
   }
 
   function point(id: string | undefined) {
-    pointed = id
+    mark = id
+  }
+
+  function crewOf(sent: GraphTask | undefined) {
+    return room().crew.tasks.find(({ task_id: id }) => id === sent?.id)
   }
 
   function toggle() {
@@ -93,17 +102,23 @@
   <div>
     <ol>
       {#each steps as step, index (step.id)}
+        {const part = $derived(rowAt(graph, index))}
+        {const id = $derived(part.sent?.id ?? step.id)}
         <Step
           {step}
           {turn}
+          task={crewOf(part.sent)}
+          hue={part.sent?.hue}
+          pointed={pointed === id}
           chosen={room().stepsOpen.get(step.id)}
           onChoose={(next) => room().stepsOpen.set(step.id, next)}
-          onPoint={(over) => point(over ? step.id : undefined)}
+          onPoint={(over) => (row = over ? id : undefined)}
         >
           {#snippet lanes()}
             <RunLanes
-              row={rowAt(graph, index)}
+              row={part}
               offset={graph.offset}
+              lanes={graph.lanes}
               open={trailing}
               {pointed}
               onPoint={point}
@@ -118,6 +133,7 @@
         <RunLanes
           row={rowAt(graph, steps.length)}
           offset={graph.offset}
+          lanes={graph.lanes}
           open={live}
           {pointed}
           onPoint={point}

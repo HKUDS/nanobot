@@ -37,6 +37,10 @@
   const EDGE = 6
   const LINE = 9
   const ASIDE = 5.5
+  /**
+   * How deep all lines of subagents go together, and one at most.
+   */
+  const DEEPEST = 14
   const LANE = 5
 
   const count = $derived(graph.steps.length)
@@ -47,21 +51,26 @@
   const lanes = $derived(
     Math.max(0, ...graph.tasks.map(({ lane }) => lane + 1)),
   )
+  const lane = $derived(Math.min(LANE, DEEPEST / Math.max(1, lanes)))
   const beyond = $derived(graph.tasks.some(({ to }) => to === undefined))
   const end = $derived(atOf(Math.max(0, count - 1)))
   /**
    * Past the last one, for what is still to come.
    */
   const tail = $derived(live || beyond || stopped ? GAP.most : 0)
+  /**
+   * What leaves at the first step does so a little before it.
+   */
+  const begin = $derived(graph.steps[0]?.sends ? 0 : EDGE)
   const width = $derived(end + tail + EDGE)
-  const height = $derived(LINE + Math.max(EDGE, lanes * LANE + EDGE - 1))
+  const height = $derived(LINE + Math.max(EDGE, lanes * lane + EDGE - 1))
 
   function atOf(index: number): number {
     return EDGE + index * gap
   }
 
-  function depthOf({ lane }: GraphTask): number {
-    return LINE + (lane + 1) * LANE + 1
+  function depthOf(task: GraphTask): number {
+    return LINE + (task.lane + 1) * lane + 1
   }
 
   function pathOf(task: GraphTask): string {
@@ -69,10 +78,11 @@
     const to = task.to === undefined ? end + tail : atOf(task.to)
     const y = depthOf(task)
     const bend = Math.min(GAP.most * 0.7, (to - from) / 2)
+    const lead = Math.min(EDGE, gap)
     const down =
       task.from < 0
         ? `M0 ${y}`
-        : `M${from} ${LINE}C${from + bend / 2} ${LINE} ${from + bend / 2} ${y} ${from + bend} ${y}`
+        : `M${from - lead} ${LINE}C${from - lead / 2} ${LINE} ${from - lead / 2} ${y} ${from} ${y}`
     if (task.live || task.onward) return `${down}H${to}`
     return `${down}H${to - bend}C${to - bend / 2} ${y} ${to - bend / 2} ${LINE} ${to} ${LINE}`
   }
@@ -82,13 +92,15 @@
    */
   function markAt({ offsetX, offsetY }: MouseEvent) {
     const index = Math.round((offsetX - EDGE) / gap)
-    const below = offsetY > LINE + LANE / 2
-    const task =
-      below &&
-      graph.tasks.find(
-        ({ from, to = Infinity }) => from <= index && index <= to,
+    const step = graph.steps[Math.min(count - 1, Math.max(0, index))]
+    const [task] = graph.tasks
+      .filter(({ from, to = Infinity }) => from <= index && index <= to)
+      .toSorted(
+        (a, b) =>
+          Math.abs(depthOf(a) - offsetY) - Math.abs(depthOf(b) - offsetY),
       )
-    return task || graph.steps[Math.min(count - 1, Math.max(0, index))]
+    const below = step?.sends || offsetY > LINE + lane / 2
+    return (below && task) || step
   }
 
   function handleClick(event: MouseEvent) {
@@ -116,10 +128,10 @@
 >
   <rect
     class="line"
-    x={EDGE}
+    x={begin}
     y={LINE - 0.75}
     height="1.5"
-    style:width="{end - EDGE + (live || stopped ? tail : 0)}px"
+    style:width="{end - begin + (live || stopped ? tail : 0)}px"
   />
   {#if live}
     <rect class="spark" x={end} y={LINE - 0.75} width={tail} height="1.5" />
@@ -130,7 +142,18 @@
       d={pathOf(task)}
       data-tone={task.tone}
       data-pointed={task.id === pointed || undefined}
+      style:--crew={task.hue}
     />
+    {#if task.from >= 0}
+      <circle
+        class="near"
+        cx={atOf(task.from)}
+        cy={depthOf(task)}
+        r="2.5"
+        data-tone={task.tone}
+        style:--crew={task.hue}
+      />
+    {/if}
     {#if task.live}
       <circle
         class="far"
@@ -138,10 +161,12 @@
         cy={depthOf(task)}
         r="2.25"
         data-tone={task.tone}
+        style:--crew={task.hue}
       />
     {/if}
   {/each}
   {#each graph.steps as step, index (step.id)}
+    {const own = $derived(!graph.tasks.some(({ from }) => from === index))}
     {#if step.beside}
       <path
         class="aside"
@@ -149,25 +174,28 @@
         2 * ASIDE} {atOf(index) + gap * 0.7} {LINE}"
       />
     {/if}
-    <g
-      class="mark"
-      style:translate="{atOf(index)}px {LINE - (step.beside ? ASIDE : 0)}px"
-    >
+    {#if own || !step.sends}
       <g
-        class="node"
-        data-shape={step.shape}
-        data-tone={step.tone}
-        data-live={step.live || undefined}
-        data-pointed={step.id === pointed || undefined}
+        class="mark"
+        style:translate="{atOf(index)}px {LINE -
+        (step.beside ? ASIDE : 0)}px"
       >
-        {#if step.live}<circle class="halo" r="5" />{/if}
-        {#if step.shape === 'diamond'}
-          <rect x="-2.5" y="-2.5" width="5" height="5" rx="0.75" />
-        {:else}
-          <circle r={step.shape === 'ring' ? 2.75 : 2.5} />
-        {/if}
+        <g
+          class="node"
+          data-shape={step.shape}
+          data-tone={step.tone}
+          data-live={step.live || undefined}
+          data-pointed={step.id === pointed || undefined}
+        >
+          {#if step.live}<circle class="halo" r="5" />{/if}
+          {#if step.shape === 'diamond'}
+            <rect x="-2.5" y="-2.5" width="5" height="5" rx="0.75" />
+          {:else}
+            <circle r={step.shape === 'ring' ? 2.75 : 2.5} />
+          {/if}
+        </g>
       </g>
-    </g>
+    {/if}
   {/each}
   {#if stopped}
     <rect
@@ -206,9 +234,15 @@
     .branch {
       stroke: var(--crew);
 
+      transition: stroke-width var(--time-tint) linear;
+
       &[data-pointed] {
         stroke-width: 2.5;
       }
+    }
+
+    .near {
+      fill: var(--crew);
     }
 
     .far,
@@ -226,7 +260,7 @@
       stroke: var(--danger);
     }
 
-    .far[data-tone='failed'] {
+    :is(.near, .far)[data-tone='failed'] {
       fill: var(--danger);
     }
 

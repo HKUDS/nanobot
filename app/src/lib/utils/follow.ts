@@ -26,6 +26,17 @@ function placeIn(container: HTMLElement, target: HTMLElement) {
 }
 
 /**
+ * Between two items there is nothing to be on for a moment: a gap, a line,
+ * or only the time from leaving one to entering the next. So it stays for a
+ * little, and only what is not taken up again fades.
+ */
+const STAY_MS = 160
+/**
+ * As long as it takes to fade, after which it is no longer anywhere.
+ */
+const FADE_MS = 100
+
+/**
  * Keeps an absolutely positioned element on top of the sibling that matches
  * `selector`, so a selection travels between items instead of blinking from
  * one to the next. The parent must be positioned.
@@ -37,6 +48,7 @@ export function follow(selector: string): Attachment<HTMLElement> {
     const container = parentElement
 
     let visible = false
+    let leaving: ReturnType<typeof setTimeout> | undefined
     let watched: HTMLElement | null = null
     const resize = new ResizeObserver(() => {
       place()
@@ -64,15 +76,28 @@ export function follow(selector: string): Attachment<HTMLElement> {
       marker.style.transitionProperty = ''
     }
 
+    function stand(target: HTMLElement) {
+      clearTimeout(leaving)
+      leaving = undefined
+      if (visible) moveTo(target)
+      else appearAt(target)
+      visible = true
+      marker.style.opacity = '1'
+    }
+
+    function leave() {
+      if (!visible || leaving) return
+      leaving = setTimeout(() => {
+        marker.style.opacity = '0'
+        leaving = setTimeout(() => (visible = false), FADE_MS)
+      }, STAY_MS)
+    }
+
     function place() {
       const target = container.querySelector<HTMLElement>(selector)
       watch(target)
-      if (target) {
-        if (visible) moveTo(target)
-        else appearAt(target)
-      }
-      visible = target !== null
-      marker.style.opacity = visible ? '1' : '0'
+      if (target) stand(target)
+      else leave()
     }
 
     const mutations = new MutationObserver(place)
@@ -85,6 +110,7 @@ export function follow(selector: string): Attachment<HTMLElement> {
     place()
 
     return () => {
+      clearTimeout(leaving)
       mutations.disconnect()
       resize.disconnect()
     }

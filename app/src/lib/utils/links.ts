@@ -1,9 +1,17 @@
 import { resolve } from '$app/paths'
 
-import type { TopicPlace } from '#lib/types/topic.js'
+import type { Project, TopicPlace } from '#lib/types/topic.js'
 
 export function topicLink(chatId: string): string {
   return resolve('/(app)/t/[id]', { id: chatId })
+}
+
+/**
+ * Where a project is. That of nanobot itself goes by the name of the first
+ * page, so that is where it leads.
+ */
+export function projectLink({ id }: Project): string {
+  return id === 'home' ? resolve('/(app)') : shelfLink({ project: id })
 }
 
 /**

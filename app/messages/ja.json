@@ -429,6 +429,8 @@
   "host_forget_text": "この保存済み接続のみが削除されます。他の接続やサーバー上のデータは保持されます。",
   "host_forget_title": "{name} を削除しますか？",
   "host_from_ssh": "SSH 設定から選択",
+  "host_here_off": "未接続",
+  "host_here_on": "このコンピューターに接続中",
   "host_key": "秘密鍵のパス",
   "host_known": "この nanobot は保存済みです。項目はそのままで、別の接続方法として追加されます。",
   "host_local": "ローカル nanobot",

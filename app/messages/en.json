@@ -438,6 +438,8 @@
   "host_forget_text": "Only this saved connection will be removed. Other connections and data on the server will stay.",
   "host_forget_title": "Forget {name}?",
   "host_from_ssh": "From your SSH config",
+  "host_here_off": "Not connected",
+  "host_here_on": "Connected to this computer",
   "host_key": "Private key path",
   "host_known": "This nanobot is saved already. It keeps its place, and this becomes another way to it.",
   "host_local": "Local nanobot",

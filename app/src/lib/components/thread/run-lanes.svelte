@@ -8,6 +8,10 @@
      */
     offset: number
     /**
+     * How many lines there have to be room for.
+     */
+    lanes: number
+    /**
      * More may come below it.
      */
     open?: boolean
@@ -19,52 +23,73 @@
   let {
     row,
     offset,
+    lanes,
     open = false,
     pointed,
     onPoint,
     onOpen,
   }: Props = $props()
 
+  /**
+   * From the line of the agent to another one, and back to it.
+   */
+  const AWAY = 'M1 0C1 .7 0 .3 0 1'
+  const BACK = 'M0 0C0 .7 1 .3 1 1'
+
   const step = $derived(row.step)
   const tail = $derived(!row.step)
+  const leaves = $derived(row.leaving.length > 0)
 
   function laneOf({ lane }: GraphTask): number {
     return lane + offset + 1
   }
+
+  /**
+   * What a subagent has is one thing to point at, wherever along its line.
+   */
+  function touch(task: GraphTask) {
+    return {
+      role: 'presentation',
+      onpointerenter: () => onPoint?.(task.id),
+      onpointerleave: () => onPoint?.(undefined),
+      onclick: () => onOpen?.(task),
+    }
+  }
 </script>
 
 <!-- Stretched to any size, and drawn as thin as every other line. -->
-{#snippet curve(
-  name: string,
-  d: string,
-  lane: number,
-  task?: GraphTask,
-  start = 0,
-)}
+{#snippet curve(name: string, d: string, lane: number, task?: GraphTask)}
   <svg
     class="curve {name}"
     viewBox="0 0 1 1"
     preserveAspectRatio="none"
     data-tone={task?.tone}
+    data-pointed={(task && task.id === pointed) || undefined}
     style:--lane={lane}
-    style:--start={start}
+    style:--crew={task?.hue}
   >
-    <path {d} vector-effect="non-scaling-stroke" />
+    <path class="ink" {d} vector-effect="non-scaling-stroke" />
+    {#if task}
+      <path
+        {...touch(task)}
+        class="hit"
+        {d}
+        vector-effect="non-scaling-stroke"
+      />
+    {/if}
   </svg>
 {/snippet}
 
 {#snippet strand(task: GraphTask, part: 'whole' | 'rest' | 'end')}
   <span
+    {...touch(task)}
     class="strand"
-    role="presentation"
     data-part={part}
     data-tone={task.tone}
     data-live={task.live || undefined}
     data-pointed={task.id === pointed || undefined}
     style:--lane={laneOf(task)}
-    onpointerenter={() => onPoint?.(task.id)}
-    onpointerleave={() => onPoint?.(undefined)}
-    onclick={() => onOpen?.(task)}
+    style:--crew={task.hue}
   ></span>
 {/snippet}
 
@@ -73,37 +98,45 @@
   the margin, what it did at the same time steps aside from it, and
   subagents leave it and come back.
 -->
-<span class="lanes" aria-hidden="true" data-tail={tail || undefined}>
+<span
+  class="lanes"
+  aria-hidden="true"
+  data-tail={tail || undefined}
+  style:--lanes={Math.max(1, lanes)}
+>
   <span
     class="main"
-    data-first={row.first || undefined}
+    data-first={(row.first && !leaves) || undefined}
     data-last={(row.last && !open) || undefined}
     data-live={step?.live || (tail && open) || undefined}
   ></span>
   {#each row.passing as task (task.id)}
     {@render strand(task, 'whole')}
   {/each}
-  {#each row.leaving as task (task.id)}
-    {@render curve(
-      'leaves',
-      'M1 0C1 .7 0 .3 0 1',
-      laneOf(task),
-      task,
-      step?.beside ? 1 : 0,
-    )}
-    {@render strand(task, 'rest')}
-  {/each}
   {#each row.joining as task (task.id)}
     {#if task.live}
       {@render strand(task, 'end')}
     {:else}
-      {@render curve('joins', 'M0 0C0 .7 1 .3 1 1', laneOf(task), task)}
+      {@render curve('joins', BACK, laneOf(task), task)}
     {/if}
   {/each}
-  {#if step}
+  {#each row.leaving as task (task.id)}
+    {@render curve('joins', AWAY, laneOf(task), task)}
+    {@render strand(task, 'rest')}
+    <span
+      {...touch(task)}
+      class="node"
+      data-shape="dot"
+      data-tone={task.tone}
+      data-pointed={task.id === pointed || undefined}
+      style:--lane={laneOf(task)}
+      style:--crew={task.hue}
+    ></span>
+  {/each}
+  {#if step && !(step.sends && leaves)}
     {#if step.beside}
-      {@render curve('joins out', 'M1 0C1 .7 0 .3 0 1', 1)}
-      {@render curve('leaves', 'M0 0C0 .7 1 .3 1 1', 1)}
+      {@render curve('joins', AWAY, 1)}
+      {@render curve('leaves', BACK, 1)}
     {/if}
     <span
       class="node"
@@ -122,16 +155,13 @@
     .lanes {
       --mid: 0.8125rem;
       --thin: 1.5px;
-      --gap: 0.75rem;
+      /* The more there are, the closer they run. */
+      --gap: min(0.75rem, (100% - 0.375rem) / var(--lanes));
       --quiet: color-mix(in oklab, var(--ink) 26%, transparent);
       position: absolute;
       inset: 0 auto 0 0;
       width: calc(var(--margin) - 1.125rem);
       pointer-events: none;
-
-      @container pane (width < 40rem) {
-        --gap: 0.5rem;
-      }
     }
 
     .main,
@@ -183,9 +213,21 @@
       pointer-events: auto;
       animation: grow 320ms var(--glide) backwards;
       transform-origin: top;
+      transition: box-shadow var(--time-tint) linear;
 
       &[data-part='rest'] {
-        top: calc(2 * var(--mid));
+        top: var(--mid);
+      }
+
+      /* A light runs down the line for as long as it goes on. */
+      &[data-live] {
+        background: linear-gradient(
+            transparent,
+            color-mix(in oklab, currentcolor 35%, var(--ink)),
+            transparent
+          )
+          0 0 / 100% 1.5rem no-repeat currentcolor;
+        animation: flow 1.5s linear infinite;
       }
 
       &[data-part='end'] {
@@ -200,7 +242,7 @@
       }
 
       &[data-pointed] {
-        box-shadow: 0 0 0 1px currentcolor;
+        box-shadow: 0 0 0 0.75px currentcolor;
       }
 
       &[data-part='end']::after {
@@ -219,13 +261,14 @@
 
     .curve {
       position: absolute;
-      right: calc(var(--start) * var(--gap));
-      width: calc((var(--lane) - var(--start)) * var(--gap));
+      right: 0;
+      width: calc(var(--lane) * var(--gap));
       height: var(--mid);
       overflow: visible;
       fill: none;
       stroke: var(--quiet);
       stroke-width: var(--thin);
+      transition: stroke-width var(--time-tint) linear;
 
       &.leaves {
         top: var(--mid);
@@ -238,6 +281,17 @@
       &[data-tone='crew'] {
         stroke: var(--crew);
       }
+
+      /* As thick as the rest of the line then is. */
+      &[data-pointed] {
+        stroke-width: calc(var(--thin) + 1.5px);
+      }
+    }
+
+    .hit {
+      stroke: transparent;
+      stroke-width: 10px;
+      pointer-events: stroke;
     }
 
     :is(.strand, .curve)[data-tone='failed'] {
@@ -275,6 +329,14 @@
         color: var(--ember);
       }
 
+      &[data-tone='crew'] {
+        color: var(--crew);
+      }
+
+      &:is([data-tone='crew'], [role]) {
+        pointer-events: auto;
+      }
+
       &[data-tone='failed'] {
         color: var(--danger);
       }
@@ -301,6 +363,16 @@
     @keyframes grow {
       from {
         scale: 1 0;
+      }
+    }
+
+    @keyframes flow {
+      from {
+        background-position-y: -1.5rem;
+      }
+
+      to {
+        background-position-y: calc(100% + 1.5rem);
       }
     }
 

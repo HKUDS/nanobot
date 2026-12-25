@@ -142,11 +142,11 @@
           background: var(--key-hover);
         }
 
-        /* Pressed flush: the lower edge disappears. */
+        /* Pressed flush: nothing is cast. */
         &:active,
         &[data-state='open'] {
           background: var(--key-press);
-          box-shadow: 0 0 0 1px var(--line);
+          box-shadow: none;
         }
       }
 

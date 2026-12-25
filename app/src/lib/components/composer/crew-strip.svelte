@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Stripes from '#lib/components/brand/stripes.svelte'
+  import CrewCat from '#lib/components/brand/crew-cat.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { seconds } from '#lib/state/clock.svelte.js'
   import { taskMs } from '#lib/state/crew.svelte.js'
@@ -10,15 +10,16 @@
 
   interface Props {
     tasks: readonly ObservedSubagentTask[]
+    hueOf: (taskId: string) => string
     onOpen: () => void
   }
 
   /**
-   * More than this many stripes are only a pattern.
+   * There is room for this many in the margin.
    */
-  const MOST = 5
+  const MOST = 3
 
-  let { tasks, onOpen }: Props = $props()
+  let { tasks, hueOf, onOpen }: Props = $props()
 
   const longest = $derived.by(() => {
     void seconds.now
@@ -28,9 +29,10 @@
 
 <!-- Who else is at work. They go on when the agent itself is done. -->
 <button type="button" class="crew" onclick={onOpen}>
-  <!-- One stripe each. -->
   <span class="icon">
-    <Stripes size={14} count={Math.min(tasks.length, MOST)} />
+    {#each tasks.slice(0, MOST) as { task_id: id } (id)}
+      <span class="cat" style:color={hueOf(id)}><CrewCat live /></span>
+    {/each}
   </span>
   <span class="names">
     <strong>{m.tasks_working({ count: tasks.length })}</strong>
@@ -43,13 +45,12 @@
   @layer components {
     .crew {
       display: grid;
-      grid-template-columns: calc(var(--margin) - 0.5rem) minmax(
-          0,
-          1fr
-        ) auto;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 0.5rem;
       align-items: center;
       width: 100%;
       min-height: var(--row);
+      padding-inline-start: 0.625rem;
       font-size: var(--text-sm);
       text-align: start;
       color: var(--ink-2);
@@ -66,12 +67,17 @@
     }
 
     .icon {
+      display: flex;
+      justify-content: center;
+    }
+
+    /* Side by side, a little closer than they would stand alone. */
+    .cat {
       display: grid;
-      justify-self: end;
-      justify-items: center;
-      width: 1.75rem;
-      margin-inline-end: calc((var(--margin) + var(--hang) - 1.75rem) / 2);
-      color: var(--ember);
+
+      & + & {
+        margin-inline-start: -0.125rem;
+      }
     }
 
     .names {
