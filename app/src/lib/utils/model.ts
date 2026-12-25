@@ -1,4 +1,5 @@
 import { m } from '#lib/paraglide/messages.js'
+import type { SettingsPayload } from '#lib/types/settings.js'
 
 const EFFORTS: Record<string, () => string> = {
   auto: m.effort_auto,
@@ -20,4 +21,52 @@ const EFFORTS: Record<string, () => string> = {
 export function effortName(value: string | null | undefined): string {
   if (!value) return m.effort_auto()
   return EFFORTS[value]?.() ?? value
+}
+
+type Models = SettingsPayload['model_presets']
+
+/**
+ * The model asked for, or the one everything uses.
+ */
+export function modelOf(
+  models: Models,
+  preset?: string | null,
+): Models[number] | undefined {
+  return (
+    models.find(({ name }) => name === preset) ??
+    models.find(({ active }) => active)
+  )
+}
+
+/**
+ * Whether the model has a provider that can be reached. Until the settings
+ * are there, nothing speaks against it.
+ */
+export function isSetUp(
+  settings: SettingsPayload | undefined,
+  preset?: string | null,
+): boolean {
+  if (!settings) return true
+  const model = modelOf(settings.model_presets, preset)
+  if (!model?.model) return false
+  const { provider, resolved_provider: resolved } = model
+  const name = provider === 'auto' ? resolved : provider
+  return settings.providers.some(
+    (row) => row.name === name && row.configured,
+  )
+}
+
+/**
+ * Whether it reads images, or another model stands in for that.
+ */
+export function readsImages(
+  settings: SettingsPayload | undefined,
+  preset?: string | null,
+): boolean {
+  if (!settings) return true
+  const model = modelOf(settings.model_presets, preset)
+  return (
+    model?.supports_images !== false ||
+    settings.image_fallback_configured !== false
+  )
 }

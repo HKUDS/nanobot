@@ -1,7 +1,7 @@
 import { m } from '#lib/paraglide/messages.js'
 import type { AttachedFile } from '#lib/types/draft.js'
 import { readFile, typeOf } from '#lib/utils/files.js'
-import { messageOf } from '#lib/utils/guard.js'
+import { messageOf, statusOf } from '#lib/utils/guard.js'
 import { fileSize } from '#lib/utils/number.js'
 
 import {
@@ -18,6 +18,8 @@ const NO_LIMITS = {
   max_file_bytes: Infinity,
   max_total_bytes: Infinity,
 }
+
+const FORBIDDEN = 403
 
 function refuse(title: string, description?: string) {
   toastStore.push({ title, description, tone: 'warning' })
@@ -114,8 +116,9 @@ export class Attacher {
         chat_id: this.chatId(),
       })
       if (isLocalAttachment(found)) this.offered = found
-    } catch {
-      // It only looked like a path.
+    } catch (error) {
+      // Any other trouble means that it only looked like a path.
+      if (statusOf(error) === FORBIDDEN) refuse(m.attach_outside())
     }
   }
 

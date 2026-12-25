@@ -12,7 +12,7 @@
   import { getHost } from '#lib/state/host.svelte.js'
   import type { SessionModelOptions } from '#lib/types/draft.js'
   import type { MenuEntry } from '#lib/types/ui.js'
-  import { effortName } from '#lib/utils/model.js'
+  import { effortName, isSetUp, modelOf } from '#lib/utils/model.js'
   import { tokens } from '#lib/utils/number.js'
 
   interface Props {
@@ -45,10 +45,8 @@
   }
 
   const models = $derived(host().models)
-  const model = $derived(
-    models.find(({ name }) => name === preset) ??
-      models.find(({ active }) => active),
-  )
+  const model = $derived(modelOf(models, preset))
+  const ready = $derived(isSetUp(host().settings, preset))
   const chosen = $derived(options ?? INHERIT)
   const capability = $derived(fixed ? undefined : model?.model_options)
   const effort = $derived(
@@ -146,7 +144,9 @@
       aria-label={m.model_choose()}
     >
       <Box size={16} aria-hidden="true" />
-      <span class="name">{model ? nameOf(model) : m.model_none()}</span>
+      <span class="name">
+        {model && ready ? nameOf(model) : m.model_setup()}
+      </span>
       {#if chosen.reasoning_effort}
         <span class="ui-fact">{effortName(chosen.reasoning_effort)}</span>
       {/if}

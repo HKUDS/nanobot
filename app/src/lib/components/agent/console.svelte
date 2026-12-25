@@ -1,5 +1,7 @@
 <script lang="ts">
   import ArrowUp from '@lucide/svelte/icons/arrow-up'
+  import ChevronsDownUp from '@lucide/svelte/icons/chevrons-down-up'
+  import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down'
   import ListEnd from '@lucide/svelte/icons/list-end'
   import Square from '@lucide/svelte/icons/square'
   import type { Snippet } from 'svelte'
@@ -133,6 +135,16 @@
     }))
   })
 
+  /**
+   * How high a draft may be before it scrolls, unless it is given more
+   * room.
+   */
+  const ROOM = 256
+  let height = $state(0)
+  let wanted = $state(false)
+  const long = $derived(height > ROOM)
+  const roomy = $derived(long && wanted)
+
   function send(later = false) {
     if (!empty) onSend(busy && later)
   }
@@ -213,7 +225,13 @@
     <div class="entry">
       <div {@attach grow}>
         {#if stand}<div in:soft>{@render stand()}</div>{/if}
-        <div class="paper" data-code={code || undefined} hidden={!!stand}>
+        <div
+          class="paper"
+          style:--room="{ROOM}px"
+          data-code={code || undefined}
+          data-roomy={roomy || undefined}
+          hidden={!!stand}
+        >
           {#if marks.length > 0}
             <div class="mirror" aria-hidden="true">
               {#each pieces as piece, index (index)}
@@ -228,6 +246,7 @@
           <textarea
             bind:this={field}
             bind:value={draft}
+            bind:offsetHeight={height}
             rows="1"
             {placeholder}
             aria-label={label}
@@ -240,6 +259,24 @@
           ></textarea>
         </div>
       </div>
+      {#if long}
+        {const Icon = $derived(roomy ? ChevronsDownUp : ChevronsUpDown)}
+        <div class="room" transition:soft>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            aria-label={roomy ? m.agent_room_less() : m.agent_room_more()}
+            aria-expanded={roomy}
+            onclick={() => {
+              wanted = !roomy
+              field?.focus()
+            }}
+          >
+            <Icon size={14} aria-hidden="true" />
+          </Button>
+        </div>
+      {/if}
     </div>
 
     <div
@@ -383,13 +420,23 @@
     }
 
     .entry {
+      position: relative;
       padding-inline-start: 0.5rem;
+
+      &:has(.room) .paper {
+        padding-inline-end: 1.75rem;
+      }
+    }
+
+    .room {
+      position: absolute;
+      inset: 0 0 auto auto;
     }
 
     /* The draft and what lies behind it share one cell, and scroll as one. */
     .paper {
       display: grid;
-      max-height: min(16rem, 40dvh);
+      max-height: min(var(--room), 40dvh);
       overflow-y: auto;
       scrollbar-width: none;
       font-size: var(--reading-size);
@@ -397,6 +444,10 @@
 
       &[hidden] {
         display: none;
+      }
+
+      &[data-roomy] {
+        max-height: 60dvh;
       }
 
       &[data-code] {

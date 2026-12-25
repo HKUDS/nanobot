@@ -4,6 +4,7 @@
   import CalendarClock from '@lucide/svelte/icons/calendar-clock'
   import ChartNoAxesColumn from '@lucide/svelte/icons/chart-no-axes-column'
   import EyeOff from '@lucide/svelte/icons/eye-off'
+  import Filter from '@lucide/svelte/icons/filter'
   import LayoutGrid from '@lucide/svelte/icons/layout-grid'
   import Library from '@lucide/svelte/icons/library'
   import MessageSquare from '@lucide/svelte/icons/message-square'
@@ -23,6 +24,11 @@
   import { topicLink } from '#lib/utils/links.js'
   import { knownSettings } from '#lib/utils/settings-index.js'
   import { settingsPlaces } from '#lib/utils/settings-places.js'
+  import {
+    narrowings,
+    readSearch,
+    topicFinder,
+  } from '#lib/utils/topic-search.js'
 
   import CommandSheet from './command-sheet.svelte'
 
@@ -33,10 +39,11 @@
   const MOST_HITS = 30
 
   let search = $state('')
+  const asked = $derived(readSearch(search))
   const query = $derived(search.trim())
   const topics = $derived(host().topics)
   const lookup = new Lookup(
-    () => query,
+    () => asked.text,
     (text, signal, onFound) =>
       searchMessages(
         host().gateway.http,
@@ -46,7 +53,32 @@
         onFound,
       ),
   )
-  const hits = $derived(lookup.hits.slice(0, MOST_HITS))
+  const hits = $derived(lookup.hits.filter(isInside).slice(0, MOST_HITS))
+
+  function isInside({ chatId }: Hit): boolean {
+    const topic = topics.byChat.get(chatId)
+    return !asked.narrow || (topic !== undefined && asked.fits(topic))
+  }
+
+  /**
+   * Instead of the last word, which only looked for the way to say it.
+   */
+  function narrow(word: string) {
+    search = `${search.replace(/\S*$/u, '')}${word} `
+  }
+
+  const ways = $derived(
+    narrowings(topics.projects.map(({ project }) => project))
+      .filter(({ word }) => !query.includes(word))
+      .map(({ word, name }) => ({
+        id: word,
+        label: name,
+        detail: word,
+        icon: Filter,
+        keywords: [word],
+        onSelect: () => narrow(word),
+      })),
+  )
 
   function leave(href: string) {
     desk.palette = false
@@ -129,11 +161,15 @@
   ]
 
   const groups = $derived.by((): CommandGroupEntry[] => {
-    const list = query ? topics.all : topics.open.slice(0, RECENT)
+    const list = query
+      ? topics.all.filter(topicFinder(search))
+      : topics.open.slice(0, RECENT)
     return [
       {
         id: 'topics',
         heading: query ? m.nav_topics() : m.nav_recent(),
+        // The words that narrow it are not in any title.
+        found: asked.narrow,
         items: list.map((topic) => ({
           id: topic.key,
           label: topic.title,
@@ -145,7 +181,10 @@
       },
       { id: 'places', heading: m.nav_go(), items: places },
       ...(query
-        ? [{ id: 'settings', heading: m.nav_settings(), items: settings }]
+        ? [
+            { id: 'settings', heading: m.nav_settings(), items: settings },
+            { id: 'ways', heading: m.nav_only(), items: ways },
+          ]
         : []),
       ...(hits.length > 0
         ? [
@@ -177,7 +216,7 @@
   bind:search
   title={m.nav_search()}
   placeholder={m.nav_search_hint()}
-  mark={query}
+  mark={asked.text}
   {groups}
   looking={lookup.looking}
 />

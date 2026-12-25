@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import Mic from '@lucide/svelte/icons/mic'
   import type { Snippet } from 'svelte'
   import { tick } from 'svelte'
@@ -23,6 +24,7 @@
   import { messageOf } from '#lib/utils/guard.js'
   import { topicLink } from '#lib/utils/links.js'
   import { namesIn } from '#lib/utils/mentions.js'
+  import { isSetUp, readsImages } from '#lib/utils/model.js'
   import { fold, spread } from '#lib/utils/motion.js'
 
   import type { WorkspaceScopePayload } from '../../../../../packages/client-core/sessions'
@@ -113,6 +115,11 @@
   let field = $state<HTMLTextAreaElement>()
   let choosing = $state<string>()
   let opening = $state(false)
+
+  const preset = $derived(
+    choosing ??
+      (chatId ? topic?.session.modelPreset : draft.setting.preset),
+  )
 
   const known = $derived(new Set(suggestions.names))
   const marks = $derived(
@@ -216,9 +223,38 @@
     return long
   }
 
+  /**
+   * What the chosen model lacks for this message. A command of the shell or
+   * of nanobot itself needs none.
+   */
+  function lacking(): string | undefined {
+    const { settings } = host()
+    if (/^[/!]/u.test(draft.text)) return undefined
+    if (!isSetUp(settings, preset)) return m.compose_no_model()
+    const seen = draft.files.some(({ kind }) => kind === 'image')
+    return seen && !readsImages(settings, preset)
+      ? m.compose_no_images()
+      : undefined
+  }
+
+  function isAble(): boolean {
+    const title = lacking()
+    if (title) {
+      toastStore.push({
+        title,
+        tone: 'warning',
+        action: {
+          label: m.model_manage(),
+          onClick: () => void goto(resolve('/(app)/settings/models')),
+        },
+      })
+    }
+    return !title
+  }
+
   function send(later: boolean) {
     const message = post.compose(draft)
-    if (tooLong(message.text)) return
+    if (tooLong(message.text) || !isAble()) return
     if (chatId) deliver(chatId, message, later)
     else void open(message)
   }
@@ -397,10 +433,7 @@
         onType={type}
       />
       <ModelMenu
-        preset={
-          choosing ??
-          (chatId ? topic?.session.modelPreset : draft.setting.preset)
-        }
+        {preset}
         options={draft.options ?? topic?.session.modelOptions}
         fixed={temporary}
         onPreset={choosePreset}
