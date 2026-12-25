@@ -34,6 +34,10 @@ export class Hosts {
    */
   going = $state.raw<{ id: string; name: string }>()
   stage = $state.raw<Stage>({ type: 'busy' })
+  /**
+   * The one whose settings are being changed.
+   */
+  editing = $state.raw<SavedHost>()
 
   constructor(gateway: Gateway) {
     this.api = new HostsApi(gateway)
@@ -42,6 +46,21 @@ export class Hosts {
 
   readonly saved = $derived.by<readonly SavedHost[]>(
     () => this.shelf.current?.profiles ?? [],
+  )
+
+  /**
+   * One nanobot may be saved more than once, with other keys. The way that
+   * is open comes first.
+   */
+  readonly groups = $derived.by<readonly (readonly SavedHost[])[]>(() =>
+    [
+      ...Map.groupBy(
+        this.saved,
+        ({ instance_id: instance, id }) => instance ?? id,
+      ).values(),
+    ].map((ways) =>
+      ways.toSorted((a, b) => Number(b.connected) - Number(a.connected)),
+    ),
   )
 
   readonly connected = $derived.by(() =>
@@ -129,6 +148,14 @@ export class Hosts {
 
   stop() {
     this.going = undefined
+  }
+
+  /**
+   * Where it is or how to get in has to be told by hand.
+   */
+  correct() {
+    this.editing = this.saved.find(({ id }) => id === this.going?.id)
+    this.stop()
   }
 }
 

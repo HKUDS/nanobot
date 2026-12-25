@@ -78,6 +78,9 @@
 
 {#if preview}
   <p>{m.host_pair_access()}</p>
+  {#if preview.existing_connection}
+    <p class="quiet">{m.host_known()}</p>
+  {/if}
   <div class="facts">
     <Field label={m.host_address()}>
       <span class="ui-fact">{preview.host}</span>

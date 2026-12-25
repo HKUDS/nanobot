@@ -1,5 +1,7 @@
 <script lang="ts">
+  import GitCompareArrows from '@lucide/svelte/icons/git-compare-arrows'
   import Pencil from '@lucide/svelte/icons/pencil'
+  import Settings2 from '@lucide/svelte/icons/settings-2'
   import Trash from '@lucide/svelte/icons/trash-2'
   import Unplug from '@lucide/svelte/icons/unplug'
 
@@ -16,14 +18,20 @@
   import { hostProblem } from '#lib/utils/host-problem.js'
   import { fullTime } from '#lib/utils/time.js'
 
+  import HostVersions from './host-versions.svelte'
+
   interface Props {
     hosts: Hosts
     host: SavedHost
+    /**
+     * It leads to the same nanobot as the one above it.
+     */
+    another?: boolean
   }
 
-  let { hosts, host }: Props = $props()
+  let { hosts, host, another = false }: Props = $props()
 
-  let asking = $state<'rename' | 'disconnect' | 'forget'>()
+  let asking = $state<'rename' | 'versions' | 'disconnect' | 'forget'>()
   let name = $state('')
 
   /**
@@ -51,6 +59,24 @@
       onSelect: () => {
         ;({ name } = host)
         asking = 'rename'
+      },
+    },
+    {
+      id: 'edit',
+      label: m.host_edit(),
+      icon: Settings2,
+      // The gateway changes nothing under an open connection.
+      disabled: host.connected,
+      onSelect: () => {
+        hosts.editing = host
+      },
+    },
+    {
+      id: 'versions',
+      label: m.host_versions(),
+      icon: GitCompareArrows,
+      onSelect: () => {
+        asking = 'versions'
       },
     },
     {
@@ -83,7 +109,7 @@
   }
 </script>
 
-<Entry title={host.name} {detail} {items}>
+<Entry title={another ? m.host_another() : host.name} {detail} {items}>
   {#snippet mark()}
     <span
       class="light"
@@ -118,6 +144,13 @@
     </Button>
   {/snippet}
 </Dialog>
+
+<HostVersions
+  open={asking === 'versions'}
+  {host}
+  here={hosts.shelf.current?.client_version}
+  onOpenChange={closeUnless}
+/>
 
 <AlertDialog
   open={asking === 'disconnect'}

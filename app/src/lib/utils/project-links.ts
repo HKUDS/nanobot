@@ -1,6 +1,7 @@
 import type { SettingsPayload } from '#lib/types/settings.js'
 
 export const REPOSITORY = 'https://github.com/HKUDS/nanobot'
+export const UPDATING = `${REPOSITORY}/blob/main/docs/quick-start.md#updating`
 
 function versionOf({ version }: SettingsPayload): string {
   const commit = version?.commit ? `(commit ${version.commit})` : ''

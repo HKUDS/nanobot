@@ -62,8 +62,10 @@
     >
       {#snippet tail()}{m.host_current()}{/snippet}
     </Entry>
-    {#each hosts.saved as saved (saved.id)}
-      <HostRow {hosts} host={saved} />
+    {#each hosts.groups as ways (ways[0]?.id)}
+      {#each ways as way, index (way.id)}
+        <HostRow {hosts} host={way} another={index > 0} />
+      {/each}
     {/each}
   </Section>
 {/if}
@@ -76,6 +78,16 @@
     onClose={() => {
       adding = false
       returned = undefined
+    }}
+  />
+{/if}
+{#if hosts.editing}
+  <HostDialog
+    open
+    {hosts}
+    host={hosts.editing}
+    onClose={() => {
+      hosts.editing = undefined
     }}
   />
 {/if}

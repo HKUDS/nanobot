@@ -13,6 +13,10 @@
   let { hosts }: Props = $props()
 
   const { going, stage } = $derived(hosts)
+  const correctable = $derived(
+    (stage.type === 'choose' || stage.type === 'problem') &&
+      hosts.saved.some(({ id, paired }) => id === going?.id && !paired),
+  )
 
   const TITLES: Record<typeof stage.type, (name: string) => string> = {
     busy: (name) => m.host_connecting({ name }),
@@ -51,6 +55,7 @@
       </button>
     {:else}
       <p>{m.host_not_found()}</p>
+      <p class="quiet">{m.host_not_found_text()}</p>
     {/each}
   {:else if stage.type === 'problem'}
     <p role="alert">{hostProblem(stage.code)}</p>
@@ -60,6 +65,11 @@
     <Button variant="ghost" onclick={() => hosts.stop()}>
       {m.ui_cancel()}
     </Button>
+    {#if correctable}
+      <Button onclick={() => hosts.correct()}>
+        {stage.type === 'choose' ? m.host_place() : m.host_edit()}
+      </Button>
+    {/if}
     {#if stage.type === 'verify'}
       <Button variant="primary" onclick={() => void hosts.trust()}>
         {m.host_verify_connect()}

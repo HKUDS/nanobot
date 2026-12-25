@@ -11,11 +11,32 @@ export interface HostProfile {
   runtime_user: string
 }
 
+/**
+ * Whether what runs here and what runs there understand each other.
+ */
+export type HostFit =
+  | 'compatible'
+  | 'unchecked'
+  | 'unknown'
+  | 'update_host'
+  | 'update_client'
+
+interface HostCompatibility {
+  status: HostFit
+  client_version: string
+  host_version: string
+}
+
 export interface SavedHost extends HostProfile {
   id: string
   connected: boolean
   connection_error?: string
   gateway_id?: string
+  /**
+   * The same for each way to one nanobot.
+   */
+  instance_id?: string
+  compatibility?: HostCompatibility
   /**
    * It let this computer in by a command, and its access runs out.
    */
@@ -27,6 +48,7 @@ export interface SavedHost extends HostProfile {
 export interface HostDirectory {
   available: boolean
   machine_name?: string
+  client_version?: string
   profiles: SavedHost[]
 }
 
@@ -72,4 +94,5 @@ export interface PairPreview {
   hostname: string
   fingerprint: string
   authorized_until: number
+  existing_connection?: { id: string; name: string; connected: boolean }
 }

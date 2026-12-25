@@ -8,7 +8,11 @@
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
-  import { REPOSITORY, reportLink } from '#lib/utils/project-links.js'
+  import {
+    REPOSITORY,
+    reportLink,
+    UPDATING,
+  } from '#lib/utils/project-links.js'
 
   const host = getHost()
   const updates = $derived(host().updates)
@@ -43,8 +47,8 @@
     { label: m.about_source(), text: 'HKUDS/nanobot', href: REPOSITORY },
     {
       label: m.about_install(),
-      text: 'README',
-      href: `${REPOSITORY}#-install`,
+      text: 'quick-start.md',
+      href: UPDATING,
     },
     {
       label: m.about_report(),

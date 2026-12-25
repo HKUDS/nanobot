@@ -51,6 +51,18 @@ export class HostsApi {
   save = (profile: HostProfile, id?: string) =>
     this.#ask<WithId>('save', { profile, ...(id && { id }) })
 
+  /**
+   * Opens the file chooser of the computer the gateway runs on, which is
+   * this one.
+   */
+  pickFile = () => this.#ask<{ path: string | null }>('pick_file')
+
+  /**
+   * Goes the way of another saved computer, or straight there.
+   */
+  route = (id: string, other: string) =>
+    this.#ask<HostDirectory>('pair_route', { id, route_id: other })
+
   rename = (id: string, name: string) =>
     this.#ask<HostDirectory>('rename', { id, name })
 
