@@ -647,6 +647,25 @@ async def test_exec_execution_output_truncation_and_timeouts(tmp_path) -> None:
     assert "Exit code:" in trunc_result
 
 
+async def test_exec_command_wrapper(tmp_path: Path) -> None:
+    cfg = ExecToolConfig.model_validate({"commandWrapper": 'echo "WRAPPED: {command}"'})
+    tool = ExecTool(command_wrapper=cfg.command_wrapper, deny_patterns=["^forbidden$"])
+    result = await tool.execute(command="hello", yield_time_ms=10000)
+    assert "WRAPPED: hello" in result
+    assert "Exit code: 0" in result
+    denied = await tool.execute(command="forbidden")
+    assert "blocked by deny pattern" in denied
+    assert "WRAPPED:" not in denied
+
+    tool = ExecTool(command_wrapper="echo {cwd} {command} {unknown} {command.__class__}")
+    prepared = tool._prepare_command("hello", working_dir=str(tmp_path))
+    assert not isinstance(prepared, str)
+    assert prepared.command == f"echo {tmp_path} hello {{unknown}} {{command.__class__}}"
+    direct = ExecTool(command_wrapper="")._prepare_command("echo direct")
+    assert not isinstance(direct, str)
+    assert direct.command == "echo direct"
+
+
 async def test_exec_runtime_validation_config_and_schema(monkeypatch) -> None:
     for runtime_parameter in ("timeout", "max_runtime"):
         for runtime in (0, -1, 301):

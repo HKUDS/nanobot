@@ -18,6 +18,7 @@ class ExecToolConfig(Base):
     idle_action: Literal["report", "terminate"] = "report"
     path_prepend: str = ""
     path_append: str = ""
+    command_wrapper: str = ""
     sandbox: str = ""
     sandbox_launcher: str = ""
     sandbox_ro_binds: list[str] = Field(default_factory=list)
