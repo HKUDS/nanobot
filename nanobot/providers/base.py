@@ -828,9 +828,11 @@ class LLMProvider(ABC):
         error_type, error_code = cls._extract_error_type_code(payload)
         header_delay = cls._extract_retry_after_from_headers(headers)
         delay = header_delay if header_delay is not None else cls._extract_retry_after(message)
+        usage = getattr(error, "usage", None)
         return LLMResponse(
             content=message,
             finish_reason="error",
+            usage=usage if isinstance(usage, LLMUsage) else None,
             retry_after=delay,
             error_status_code=int(status) if status is not None else None,
             error_kind=next((token for token in ("timeout", "connection") if token in kind), None),

@@ -554,6 +554,30 @@ async def test_deepseek_interruption_is_not_a_completed_chat(chat_sdk, reason):
         assert LLMProvider.public_error_kind(result) == "server"
 
 
+@pytest.mark.parametrize(("code", "recorded"), [
+    ("invalid_prompt", [("error", 7)]),
+    ("server_error", [("error", 7), ("stop", 7)]),
+])
+async def test_deepseek_failed_response_keeps_reported_usage(chat_sdk, code, recorded):
+    usage = {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
+    provider, requests = chat_sdk([
+        _EventStream([{"type": "response.failed", "response": {
+            "status": "failed", "error": {"code": code, "message": "failed"}, "usage": usage,
+        }}]),
+        _EventStream([{"type": "response.completed", "response": {
+            "status": "completed", "output": [], "usage": usage,
+        }}]),
+    ])
+    provider._spec = find_by_name("deepseek")
+    provider._preset_model_api = ModelAPICapabilities(("responses",), "responses")
+    calls = []
+    provider.set_llm_call_observer(calls.append)
+    result = await provider.chat_stream_with_retry(messages=[{"role": "user", "content": "work"}])
+    assert all(request.url.path.endswith("/responses") for request in requests)
+    assert [(call.finish_reason, call.usage and call.usage.total_tokens) for call in calls] == recorded
+    assert result.usage.total_tokens == 7
+
+
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("reason", ["insufficient_system_resource", "aborted"])
 async def test_deepseek_interruption_retry_and_failover(chat_sdk, streaming, reason):
