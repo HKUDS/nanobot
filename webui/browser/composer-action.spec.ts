@@ -127,6 +127,8 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
       await page.setViewportSize({ width: 1280, height: 844 });
       await page.getByTestId("subagent-task-dock-trigger").click();
       const row = page.getByTestId("subagent-task-tree").getByRole("listitem").last();
+      await expect(row).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
       const title = row.getByRole("button").first();
       const stop = row.getByRole("button").last();
       const arrow = title.locator('[data-icon="chevron-right"]');
