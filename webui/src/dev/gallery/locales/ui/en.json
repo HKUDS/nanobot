@@ -1,7 +1,6 @@
 {
   "pageTitle": "nanobot component gallery",
   "title": "Component gallery",
-  "subtitle": "Try components and their states",
   "darkMode": "Dark mode",
   "navigation": "Component navigation",
   "inventoryView": "Inventory view",
@@ -54,7 +53,6 @@
   "mobileWidth": "Mobile width",
   "previousComponent": "Previous",
   "nextComponent": "Next",
-  "channelsGroup": "Channels",
   "mitLicense": "MIT Open Source",
   "collapseAll": "Collapse all",
   "expandAll": "Expand all",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "All",
-    "shared": "Shared views & shell",
-    "icons": "Icons",
-    "hosts": "Hosts",
-    "settings": "Settings",
-    "settingsShared": "Settings / shared",
-    "conversation": "Conversation",
-    "foundations": "Foundations",
-    "workbench": "Workbench",
-    "channel": "Channels / {{channel}}"
+    "all": "All"
   }
 }

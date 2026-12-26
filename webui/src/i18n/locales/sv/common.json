@@ -1047,7 +1047,6 @@
       "configImport": "Importera mcp.json",
       "importConfig": "Importera",
       "openDocs": "Öppna dokumentation",
-      "test": "Testa",
       "remove": "Ta bort",
       "enable": "Aktivera",
       "setup": "Anslut",
@@ -1740,7 +1739,6 @@
       "next": {
         "paused": "Inaktiverad",
         "pending": "Körs nu",
-        "local": "Väntar på utlösare",
         "none": "Ingen nästa körning"
       },
       "message": {
@@ -2649,7 +2647,6 @@
   },
   "fileActions": {
     "menu": "Filåtgärder för {{name}}",
-    "title": "Filåtgärder",
     "copyAbsolute": "Kopiera absolut sökväg",
     "copyRelative": "Kopiera relativ sökväg",
     "copyReference": "Kopiera referens",

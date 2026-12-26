@@ -12,8 +12,7 @@
         "label": "Zasady w grupach",
         "choices": {
           "mention": "Tylko wzmianki",
-          "open": "Wszystkie wiadomości",
-          "allowlist": "Lista dozwolonych"
+          "open": "Wszystkie wiadomości"
         }
       },
       "useProxy": {

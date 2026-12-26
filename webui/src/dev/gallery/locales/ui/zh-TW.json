@@ -1,7 +1,6 @@
 {
   "pageTitle": "nanobot 元件圖鑑",
   "title": "元件圖鑑",
-  "subtitle": "查看元件效果與互動狀態",
   "darkMode": "深色模式",
   "navigation": "元件導覽",
   "inventoryView": "目錄檢視",
@@ -54,7 +53,6 @@
   "mobileWidth": "行動寬度",
   "previousComponent": "上一個",
   "nextComponent": "下一個",
-  "channelsGroup": "頻道",
   "mitLicense": "MIT 開源",
   "collapseAll": "全部摺疊",
   "expandAll": "全部展開",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "全部",
-    "shared": "共用檢視與外殼",
-    "icons": "圖示",
-    "hosts": "主機",
-    "settings": "設定",
-    "settingsShared": "設定 / 共用元件",
-    "conversation": "對話",
-    "foundations": "基礎元件",
-    "workbench": "工作台",
-    "channel": "頻道 / {{channel}}"
+    "all": "全部"
   }
 }

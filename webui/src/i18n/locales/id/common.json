@@ -1317,7 +1317,6 @@
       "configImport": "Impor mcp.json",
       "importConfig": "Impor",
       "openDocs": "Buka dokumentasi",
-      "test": "Uji",
       "remove": "Hapus",
       "enable": "Aktifkan",
       "setup": "Hubungkan",
@@ -1740,7 +1739,6 @@
       "next": {
         "paused": "Dinonaktifkan",
         "pending": "Sedang berjalan",
-        "local": "Menunggu pemicu",
         "none": "Tidak ada jadwal berikutnya"
       },
       "message": {
@@ -2649,7 +2647,6 @@
   },
   "fileActions": {
     "menu": "Tindakan file untuk {{name}}",
-    "title": "Tindakan file",
     "copyAbsolute": "Salin jalur absolut",
     "copyRelative": "Salin jalur relatif",
     "copyReference": "Salin referensi",

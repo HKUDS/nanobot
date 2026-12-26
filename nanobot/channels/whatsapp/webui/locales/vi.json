@@ -12,8 +12,7 @@
         "label": "Quy tắc nhóm",
         "choices": {
           "mention": "Chỉ khi được nhắc",
-          "open": "Mọi tin nhắn",
-          "allowlist": "Danh sách cho phép"
+          "open": "Mọi tin nhắn"
         }
       },
       "useProxy": {

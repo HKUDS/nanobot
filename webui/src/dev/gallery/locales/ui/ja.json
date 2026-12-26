@@ -1,7 +1,6 @@
 {
   "pageTitle": "nanobot コンポーネントギャラリー",
   "title": "コンポーネントギャラリー",
-  "subtitle": "コンポーネントと各状態を試す",
   "darkMode": "ダークモード",
   "navigation": "コンポーネントナビゲーション",
   "inventoryView": "一覧表示",
@@ -54,7 +53,6 @@
   "mobileWidth": "モバイル幅",
   "previousComponent": "前へ",
   "nextComponent": "次へ",
-  "channelsGroup": "チャンネル",
   "mitLicense": "MIT オープンソース",
   "collapseAll": "すべて折りたたむ",
   "expandAll": "すべて展開",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "すべて",
-    "shared": "共有ビューとシェル",
-    "icons": "アイコン",
-    "hosts": "ホスト",
-    "settings": "設定",
-    "settingsShared": "設定 / 共有",
-    "conversation": "会話",
-    "foundations": "基本コンポーネント",
-    "workbench": "ワークベンチ",
-    "channel": "チャンネル / {{channel}}"
+    "all": "すべて"
   }
 }

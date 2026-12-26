@@ -1,7 +1,6 @@
 {
   "pageTitle": "Galeria de componentes do nanobot",
   "title": "Galeria de componentes",
-  "subtitle": "Experimente os componentes e seus estados",
   "darkMode": "Modo escuro",
   "navigation": "Navegação de componentes",
   "inventoryView": "Visualização do catálogo",
@@ -54,7 +53,6 @@
   "mobileWidth": "Largura móvel",
   "previousComponent": "Anterior",
   "nextComponent": "Próximo",
-  "channelsGroup": "Canais",
   "mitLicense": "Open source MIT",
   "collapseAll": "Recolher tudo",
   "expandAll": "Expandir tudo",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "Todas",
-    "shared": "Visualizações compartilhadas e interface",
-    "icons": "Ícones",
-    "hosts": "Hosts",
-    "settings": "Configurações",
-    "settingsShared": "Configurações / compartilhados",
-    "conversation": "Conversa",
-    "foundations": "Componentes básicos",
-    "workbench": "Área de trabalho",
-    "channel": "Canais / {{channel}}"
+    "all": "Todas"
   }
 }

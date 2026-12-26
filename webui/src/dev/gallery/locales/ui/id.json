@@ -1,7 +1,6 @@
 {
   "pageTitle": "Galeri komponen nanobot",
   "title": "Galeri komponen",
-  "subtitle": "Coba komponen dan berbagai statusnya",
   "darkMode": "Mode gelap",
   "navigation": "Navigasi komponen",
   "inventoryView": "Tampilan katalog",
@@ -54,7 +53,6 @@
   "mobileWidth": "Lebar seluler",
   "previousComponent": "Sebelumnya",
   "nextComponent": "Berikutnya",
-  "channelsGroup": "Kanal",
   "mitLicense": "Sumber terbuka MIT",
   "collapseAll": "Tutup semua",
   "expandAll": "Buka semua",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "Semua",
-    "shared": "Tampilan bersama dan kerangka aplikasi",
-    "icons": "Ikon",
-    "hosts": "Host",
-    "settings": "Pengaturan",
-    "settingsShared": "Pengaturan / bersama",
-    "conversation": "Percakapan",
-    "foundations": "Komponen dasar",
-    "workbench": "Ruang kerja",
-    "channel": "Kanal / {{channel}}"
+    "all": "Semua"
   }
 }

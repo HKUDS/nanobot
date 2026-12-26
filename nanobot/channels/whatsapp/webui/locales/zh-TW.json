@@ -12,8 +12,7 @@
         "label": "群聊規則",
         "choices": {
           "mention": "提及回覆",
-          "open": "全部訊息",
-          "allowlist": "允許清單"
+          "open": "全部訊息"
         }
       },
       "useProxy": {

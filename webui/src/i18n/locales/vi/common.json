@@ -1317,7 +1317,6 @@
       "configImport": "Nhập mcp.json",
       "importConfig": "Nhập",
       "openDocs": "Mở tài liệu",
-      "test": "Kiểm tra",
       "remove": "Xóa",
       "enable": "Bật",
       "setup": "Kết nối",
@@ -1740,7 +1739,6 @@
       "next": {
         "paused": "Đã tắt",
         "pending": "Đang chạy",
-        "local": "Đang chờ kích hoạt",
         "none": "Không có lần chạy tiếp theo"
       },
       "message": {
@@ -2649,7 +2647,6 @@
   },
   "fileActions": {
     "menu": "Thao tác tệp {{name}}",
-    "title": "Thao tác tệp",
     "copyAbsolute": "Sao chép đường dẫn tuyệt đối",
     "copyRelative": "Sao chép đường dẫn tương đối",
     "copyReference": "Sao chép tham chiếu",

@@ -1317,7 +1317,6 @@
       "configImport": "mcp.json をインポート",
       "importConfig": "インポート",
       "openDocs": "ドキュメントを開く",
-      "test": "テスト",
       "remove": "削除",
       "enable": "有効化",
       "setup": "接続",
@@ -1740,7 +1739,6 @@
       "next": {
         "paused": "無効",
         "pending": "実行中",
-        "local": "トリガー待ち",
         "none": "次回実行なし"
       },
       "message": {
@@ -2649,7 +2647,6 @@
   },
   "fileActions": {
     "menu": "{{name}} のファイル操作",
-    "title": "ファイル操作",
     "copyAbsolute": "絶対パスをコピー",
     "copyRelative": "相対パスをコピー",
     "copyReference": "参照をコピー",
