@@ -367,6 +367,7 @@ class AgentLoop:
             loop,
             tools_config=config.tools,
             network_config=config.network,
+            openrouter_provider_config=config.providers.openrouter,
             provider_snapshot_loader=provider_snapshot_loader,
         )
         return loop

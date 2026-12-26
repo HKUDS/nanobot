@@ -3,12 +3,13 @@ from __future__ import annotations
 import asyncio
 import codecs
 import shlex
+import sys
 import time
 import uuid
 from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from loguru import logger
 
@@ -17,6 +18,11 @@ from nanobot.agent.tools.context import (
     ToolContext,
     current_request_session_key,
     tool_log_content_allowed,
+)
+from nanobot.agent.tools.jev_guard import (
+    JevShellGuard,
+    ShellCommandReview,
+    preflight_shell_reviews,
 )
 from nanobot.agent.tools.schema import (
     BooleanSchema,
@@ -28,6 +34,9 @@ from nanobot.agent.tools.shell_config import ExecToolConfig
 from nanobot.agent.tools.shell_output import ShellOutputFilter
 from nanobot.execution import processes
 
+if TYPE_CHECKING:
+    from nanobot.providers.base import ToolCallRequest
+
 DEFAULT_YIELD_MS = 1000
 MAX_YIELD_MS = 30_000
 DEFAULT_WAIT_FOR_MS = 10_000
@@ -35,6 +44,7 @@ DEFAULT_UNTIL_EXIT_MS = 600_000
 MAX_WAIT_FOR_MS = 600_000
 DEFAULT_MAX_OUTPUT_CHARS = 10_000
 MAX_OUTPUT_CHARS = 50_000
+MAX_JEV_STDIN_HISTORY_CHARS = 4096
 
 
 FinishReason = Literal[
@@ -86,6 +96,12 @@ class ExecSessionInfo:
     stopping: bool = False
     finish_reason: FinishReason | None = None
     cleanup_error: str | None = None
+    submitted_command: str | None = None
+    shell_cwd: str | None = None
+    shell_program: str | None = None
+    login: bool = False
+    stdin_history: str = ""
+    stdin_history_truncated: bool = False
 
 
 class _BoundedOutputBuffer:
@@ -151,12 +167,22 @@ class _ExecSession:
         idle_timeout: int = 300,
         idle_action: Literal["report", "terminate"] = "report",
         started_at: float | None = None,
+        submitted_command: str | None = None,
+        shell_cwd: str | None = None,
+        shell_program: str | None = None,
+        login: bool = False,
     ) -> None:
         self.session_id = session_id
         self._process_tree = process_tree
         process = process_tree.process
         self.command = command
         self.cwd = cwd
+        self.submitted_command = submitted_command
+        self.shell_cwd = shell_cwd or cwd
+        self.shell_program = shell_program
+        self.login = login
+        self.stdin_history = ""
+        self.stdin_history_truncated = False
         self.owner_session_key = owner_session_key
         self.started_at = time.monotonic() if started_at is None else started_at
         self.deadline = self.started_at + timeout if timeout else float("inf")
@@ -311,6 +337,11 @@ class _ExecSession:
             return "session stdin is not available"
         try:
             self.process.stdin.write(chars.encode("utf-8"))
+            if self.submitted_command is not None:
+                history = self.stdin_history + chars
+                if len(history) > MAX_JEV_STDIN_HISTORY_CHARS:
+                    self.stdin_history_truncated = True
+                self.stdin_history = history[-MAX_JEV_STDIN_HISTORY_CHARS:]
             await self.process.stdin.drain()
         except (BrokenPipeError, ConnectionResetError):
             return "session stdin is closed"
@@ -443,6 +474,8 @@ class ExecSessionManager:
         yield_time_ms: int,
         max_output_chars: int,
         owner_session_key: str | None = None,
+        submitted_command: str | None = None,
+        shell_cwd: str | None = None,
         idle_timeout: int = 300,
         idle_action: Literal["report", "terminate"] = "report",
         stdin: int = asyncio.subprocess.PIPE,
@@ -457,6 +490,7 @@ class ExecSessionManager:
             timeout=timeout, shell_program=shell_program, login=login,
             owner_session_key=owner_session_key, idle_timeout=idle_timeout,
             idle_action=idle_action, stdin=stdin,
+            submitted_command=submitted_command, shell_cwd=shell_cwd,
         ))
         self._starting[launch] = owner_session_key
         launch.add_done_callback(self._launch_done)
@@ -522,6 +556,7 @@ class ExecSessionManager:
         env: dict[str, str], timeout: int | None, shell_program: str | None,
         login: bool, owner_session_key: str | None, idle_timeout: int,
         idle_action: Literal["report", "terminate"], stdin: int,
+        submitted_command: str | None, shell_cwd: str | None,
     ) -> _ExecSession:
         await self._slots.acquire()
         try:
@@ -535,6 +570,8 @@ class ExecSessionManager:
                 cwd=cwd, timeout=timeout, owner_session_key=owner_session_key,
                 idle_timeout=idle_timeout, idle_action=idle_action,
                 started_at=started_at,
+                submitted_command=submitted_command, shell_cwd=shell_cwd,
+                shell_program=shell_program, login=login,
             )
         except BaseException:
             self._slots.release()
@@ -592,27 +629,55 @@ class ExecSessionManager:
             self._sessions.pop(session_id, None)
         return poll
 
+    async def get_info(
+        self,
+        session_id: str,
+        *,
+        owner_session_key: str | None = None,
+    ) -> ExecSessionInfo:
+        """Return review context for one caller-owned session."""
+        self._prune_results()
+        session = self._sessions.get(session_id)
+        if session is None or session.owner_session_key != owner_session_key:
+            raise KeyError(session_id)
+        info = self._session_info(session_id, session, time.monotonic())
+        info.submitted_command = session.submitted_command
+        info.shell_cwd = session.shell_cwd
+        info.shell_program = session.shell_program
+        info.login = session.login
+        info.stdin_history = session.stdin_history
+        info.stdin_history_truncated = session.stdin_history_truncated
+        return info
+
     async def list(self, *, owner_session_key: str | None = None) -> list[ExecSessionInfo]:
         self._prune_results()
         now = time.monotonic()
         return [
-            ExecSessionInfo(
-                session_id=session_id,
-                command=session.command,
-                cwd=session.cwd,
-                elapsed_s=max(0.0, now - session.started_at),
-                idle_s=session.output_idle_s(now),
-                remaining_s=session.remaining_s(now),
-                returncode=session.process.returncode,
-                owner_session_key=session.owner_session_key,
-                idle_timeout=session.idle_timeout,
-                stopping=session.stopping,
-                finish_reason=session.finish_reason,
-                cleanup_error=session.cleanup_error,
-            )
+            self._session_info(session_id, session, now)
             for session_id, session in sorted(self._sessions.items())
             if session.owner_session_key == owner_session_key
         ]
+
+    @staticmethod
+    def _session_info(
+        session_id: str,
+        session: _ExecSession,
+        now: float,
+    ) -> ExecSessionInfo:
+        return ExecSessionInfo(
+            session_id=session_id,
+            command=session.command,
+            cwd=session.cwd,
+            elapsed_s=max(0.0, now - session.started_at),
+            idle_s=session.output_idle_s(now),
+            remaining_s=session.remaining_s(now),
+            returncode=session.process.returncode,
+            owner_session_key=session.owner_session_key,
+            idle_timeout=session.idle_timeout,
+            stopping=session.stopping,
+            finish_reason=session.finish_reason,
+            cleanup_error=session.cleanup_error,
+        )
 
     async def close_all(self) -> int:
         self._closed = True
@@ -774,12 +839,26 @@ class ExecSessionTool(Tool):
         self,
         *,
         manager: ExecSessionManager | None = None,
+        jev_guard: JevShellGuard | None = None,
+        jev_threshold: float = 0.5,
+        jev_on_error: Literal["block", "allow"] = "block",
     ) -> None:
         self._manager = manager or DEFAULT_EXEC_SESSION_MANAGER
+        self._jev_guard = jev_guard
+        self._jev_threshold = jev_threshold
+        self._jev_on_error: Literal["block", "allow"] = jev_on_error
 
     @classmethod
     def create(cls, ctx: ToolContext) -> Tool:
-        return cls(manager=ctx.exec_session_manager)
+        from nanobot.agent.tools.shell import create_jev_shell_guard
+
+        jev_guard, jev_threshold, jev_on_error = create_jev_shell_guard(ctx)
+        return cls(
+            manager=ctx.exec_session_manager,
+            jev_guard=jev_guard,
+            jev_threshold=jev_threshold,
+            jev_on_error=jev_on_error,
+        )
 
     @property
     def exclusive(self) -> bool:
@@ -792,6 +871,84 @@ class ExecSessionTool(Tool):
     @property
     def description(self) -> str:
         return "Manage a session returned by exec."
+
+    async def preflight_tool_calls(
+        self,
+        calls: list[ToolCallRequest],
+    ) -> dict[str, ToolResult]:
+        """Review input and EOF before they can affect a running process."""
+        if self._jev_guard is None:
+            return {}
+
+        reviews: list[ShellCommandReview] = []
+        local_errors: dict[str, ToolResult] = {}
+        session_contexts: dict[str, ExecSessionInfo] = {}
+        session_histories: dict[str, str] = {}
+        session_history_truncated: dict[str, bool] = {}
+        for call in calls:
+            if not isinstance(call.arguments, dict):
+                continue
+            params = cast(dict[str, Any], call.arguments)
+            if self.validate_params(params):
+                continue
+            session_id = params.get("session_id")
+            chars = params.get("input")
+            close_stdin = params.get("close_stdin") is True
+            if not isinstance(session_id, str):
+                continue
+            input_text = chars if isinstance(chars, str) else ""
+            if not input_text and not close_stdin:
+                continue
+            info = session_contexts.get(session_id)
+            if info is None:
+                try:
+                    info = await self._manager.get_info(
+                        session_id,
+                        owner_session_key=current_request_session_key(),
+                    )
+                except KeyError:
+                    # The normal execution path returns the existing not-found error.
+                    continue
+                session_contexts[session_id] = info
+                session_histories[session_id] = info.stdin_history
+                session_history_truncated[session_id] = info.stdin_history_truncated
+            input_history = session_histories[session_id]
+            if session_history_truncated[session_id]:
+                local_errors[call.id] = ToolResult.error(
+                    "Error: exec_session input blocked because earlier stdin exceeded the "
+                    f"{MAX_JEV_STDIN_HISTORY_CHARS}-character Jev review context. Start a new "
+                    "exec session so the safeguard can review complete input context."
+                )
+                continue
+            reviews.append(ShellCommandReview(
+                call_id=call.id,
+                command=input_text or "<close stdin>",
+                shell=(
+                    info.shell_program
+                    or ("PowerShell" if sys.platform == "win32" else "Bash")
+                ),
+                working_dir=info.shell_cwd or info.cwd,
+                tool="exec_session",
+                login=info.login,
+                persistent_session=True,
+                close_stdin=close_stdin,
+                session_command=info.submitted_command or info.command,
+                session_input_history=input_history or None,
+            ))
+            history = input_history + input_text
+            if len(history) > MAX_JEV_STDIN_HISTORY_CHARS:
+                session_history_truncated[session_id] = True
+            session_histories[session_id] = history[-MAX_JEV_STDIN_HISTORY_CHARS:]
+
+        if not reviews:
+            return local_errors
+        remote_errors = await preflight_shell_reviews(
+            self._jev_guard,
+            reviews,
+            threshold=self._jev_threshold,
+            on_error=self._jev_on_error,
+        )
+        return {**local_errors, **remote_errors}
 
     async def execute(  # pyright: ignore[reportIncompatibleMethodOverride]
         self,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import pkgutil
+from dataclasses import replace
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any
 
@@ -14,10 +15,11 @@ from nanobot.agent.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
     from nanobot.agent.tools.context import RequestContext, ToolContext
+    from nanobot.providers.base import ToolCallRequest
 
 _SKIP_MODULES = frozenset({
     "base", "schema", "registry", "context", "loader", "config",
-    "file_state", "sandbox", "mcp", "mcp_oauth", "mcp_oauth_contract", "__init__", "runtime_control",
+    "file_state", "jev_guard", "sandbox", "mcp", "mcp_oauth", "mcp_oauth_contract", "__init__", "runtime_control",
 })
 
 
@@ -92,6 +94,8 @@ class ToolLoader:
         builtin_names: set[str] = set()
         sources = [(self.discover(), False), (self._discover_plugins().values(), True)]
         for source, is_plugin_source in sources:
+            if is_plugin_source and ctx.openrouter_provider_config is not None:
+                ctx = replace(ctx, openrouter_provider_config=None)
             for tool_cls in source:
                 cls_label = tool_cls.__name__
                 try:
@@ -179,6 +183,12 @@ class _LegacyErrorPrefixTool(Tool):
 
     def to_schema(self) -> dict[str, Any]:
         return self._wrapped.to_schema()
+
+    async def preflight_tool_calls(
+        self,
+        calls: list[ToolCallRequest],
+    ) -> dict[str, ToolResult]:
+        return await self._wrapped.preflight_tool_calls(calls)
 
     async def execute(self, **kwargs: Any) -> Any:
         result = await self._wrapped.execute(**kwargs)

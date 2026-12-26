@@ -6,6 +6,17 @@ from pydantic import AliasChoices, Field, model_validator
 from nanobot.config_base import Base
 
 
+class JevGuardConfig(Base):
+    """Optional Jev shell-command safeguard configuration."""
+
+    enabled: bool = False
+    model: str = "~typesafe/jev-latest"
+    threshold: float = Field(default=0.5, ge=0, le=1)
+    timeout_s: float = Field(default=15.0, gt=0, le=120)
+    batch_size: int = Field(default=16, ge=1, le=32)
+    on_error: Literal["block", "allow"] = "block"
+
+
 class ExecToolConfig(Base):
     """Shell exec tool configuration."""
     enable: bool = True
@@ -25,6 +36,7 @@ class ExecToolConfig(Base):
     allowed_env_keys: list[str] = Field(default_factory=list)
     allow_patterns: list[str] = Field(default_factory=list)
     deny_patterns: list[str] = Field(default_factory=list)
+    jev_guard: JevGuardConfig = Field(default_factory=JevGuardConfig)
 
     @model_validator(mode="before")
     @classmethod
