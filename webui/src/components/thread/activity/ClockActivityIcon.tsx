@@ -35,8 +35,8 @@ export function useClockPresentation(
 }
 
 export function ClockActivityIcon({
-  mode, active = false, error = false, interrupted = false, progress, handAngles, className,
-}: ClockIconProps & { className?: string }) {
+  mode, active = false, error = false, interrupted = false, progress, handAngles,
+}: ClockIconProps) {
   const isWait = mode === "wait";
   const cy = isWait ? 9.05 : 8;
   const r = isWait ? 6.1 : 6.2;
@@ -54,7 +54,6 @@ export function ClockActivityIcon({
         "h-3.5 w-3.5 shrink-0",
         isWait && "-translate-y-px",
         error ? "text-destructive/85" : active ? "text-[var(--traj-active)]" : "text-muted-foreground",
-        className,
       )}
     >
       {isWait ? (

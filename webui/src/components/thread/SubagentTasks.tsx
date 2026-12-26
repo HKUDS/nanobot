@@ -20,7 +20,7 @@ import { sidePanelSurfaceClassName } from "@/components/ui/floating-surface";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
 import { DiffViewportContext } from "@/components/thread/activity/DiffViewportContext";
 import { TaskElapsed } from "@/components/thread/SubagentTaskElapsed";
-import { SubagentTasksContext, useSubagentTasks, type SubagentTasksContextValue } from "./subagent-tasks-context";
+import { useSubagentTasks, type SubagentTasksContextValue } from "./subagent-tasks-context";
 import { SubagentThread } from "./SubagentThread";
 import { ThreadComposer } from "./ThreadComposer";
 import { ComposerActionIcon } from "./ComposerActionIcon";
@@ -271,14 +271,6 @@ function useSubagentTasksController({
   return { value, detailSurface };
 }
 
-export function SubagentTasksProvider({ children, ...props }: ControllerProps & { children: ReactNode }) {
-  const { value, detailSurface } = useSubagentTasksController(props);
-  return <SubagentTasksContext.Provider value={value}>
-    {children}
-    {detailSurface}
-  </SubagentTasksContext.Provider>;
-}
-
 export function SubagentTasksHost({ onContextChange, ...props }: ControllerProps & {
   onContextChange: (value: SubagentTasksContextValue | null) => void;
 }) {
@@ -288,7 +280,7 @@ export function SubagentTasksHost({ onContextChange, ...props }: ControllerProps
   return detailSurface;
 }
 
-export function canStopTask(task: SubagentTaskSnapshot) {
+function canStopTask(task: SubagentTaskSnapshot) {
   return !task.promoted && (task.state === "queued" || task.state === "running");
 }
 

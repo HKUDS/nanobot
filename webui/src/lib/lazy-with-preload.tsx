@@ -3,7 +3,7 @@ import { createElement, forwardRef, lazy, useLayoutEffect, useState, type Compon
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyComponent = ComponentType<any>;
 type Loader<T> = () => Promise<{ default: T }>;
-export type Preloadable<T> = T & { preload: () => Promise<void> };
+type Preloadable<T> = T & { preload: () => Promise<void> };
 
 // React can replay a suspended mount across timer ticks. Pin the failed attempt to
 // this mount before releasing it for retries, then throw before the browser paints.

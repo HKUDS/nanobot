@@ -215,7 +215,6 @@ export function buildSettingsSearchItems({
 export function matchSettingsSearchItems(
   items: readonly SettingsSearchItem[],
   rawQuery: string,
-  limit = 8,
 ): SettingsSearchItem[] {
   const query = rawQuery.trim().toLocaleLowerCase();
   if (!query) return [];
@@ -233,5 +232,5 @@ export function matchSettingsSearchItems(
     else if (title.includes(query) || path.includes(query)) partial.push(item);
     else other.push(item);
   }
-  return exact.concat(prefixes, partial, other).slice(0, limit);
+  return exact.concat(prefixes, partial, other).slice(0, 8);
 }

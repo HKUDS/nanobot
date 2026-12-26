@@ -19,8 +19,8 @@ type CommandRow = Pick<SlashCommand, "command" | "title" | "description" | "icon
   accepts_args?: unknown;
 };
 
-export async function listSlashCommands(token: string, base = ""): Promise<SlashCommand[]> {
-  const { commands } = await request<{ commands: CommandRow[] }>(`${base}/api/commands`, token);
+export async function listSlashCommands(token: string): Promise<SlashCommand[]> {
+  const { commands } = await request<{ commands: CommandRow[] }>("/api/commands", token);
   return commands.flatMap(({ command, title, description, icon, arg_hint, lifecycle, accepts_args }) => {
     if (!isLifecycle(lifecycle)) return [];
     return [{

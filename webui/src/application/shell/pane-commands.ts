@@ -1,7 +1,7 @@
 import { MAX_WORKBENCH_PANES, addWorkbenchPane, attachWorkbenchPane, createWorkbenchTab, detachWorkbenchPane,
   dissolveWorkbenchTab, workbenchTabForPane, type WorkbenchState } from "./workbench-model";
 
-export interface PaneCatalog {
+interface PaneCatalog {
   sessionsByKey: { has(key: string): boolean };
   archivedPaneKeys: ReadonlySet<string>;
   workbenchState: WorkbenchState;

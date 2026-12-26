@@ -715,7 +715,7 @@ describe("ThreadComposer", () => {
     const onResolveWorkspaceProject = vi.fn().mockResolvedValue(project);
     Object.defineProperty(window, "nanobotHost", {
       configurable: true,
-      value: { getRuntimeInfo: vi.fn(), restartEngine: vi.fn(), openLogs: vi.fn(), exportDiagnostics: vi.fn() },
+      value: { restartEngine: vi.fn(), openLogs: vi.fn(), exportDiagnostics: vi.fn() },
     });
     render(
       <ThreadComposer

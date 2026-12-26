@@ -224,7 +224,7 @@ const FEATURED_CARD_ORDER = [
 ];
 
 // Deduplicate multi-file examples into a single visual bento card so each preview appears once.
-export function buildLibraryCards(
+function buildLibraryCards(
   filtered: ComponentSource[],
   examplesByPath: Map<string, ComponentExample>,
   view: "previews" | "all",

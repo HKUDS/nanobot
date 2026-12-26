@@ -992,7 +992,7 @@ export function TrajectoryFileEditRow({ anchorIndex = 0, edit, displayMode, onOp
   );
 }
 
-export function matchTrajectorySubagentTask<T extends { task_id: string; title: string; task_description: string }>(
+function matchTrajectorySubagentTask<T extends { task_id: string; title: string; task_description: string }>(
   row: Pick<TrajectoryRow, "subagentTaskId" | "subagentLabel">,
   items: GenericToolRunItem[],
   tasks: readonly T[],

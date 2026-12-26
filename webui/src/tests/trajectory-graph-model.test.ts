@@ -8,7 +8,7 @@ import type { TFunction } from "i18next";
 import { describeClockActivity, formatClockDuration, formatClockLocalTime } from "@/components/thread/activity/clock-activity-model";
 import { parseGenericToolTrace, describeGenericToolRun, type GenericToolStatus } from "@/components/thread/activity/generic-tool-model";
 import enCommon from "@/i18n/locales/en/common.json";
-import { formatToolCallTrace, canonicalToolTrace, mergeToolProgressTraceLines, mergeUniqueToolTraceLines } from "@/lib/tool-traces";
+import { formatToolCallTrace, canonicalToolTrace, mergeToolProgress, mergeUniqueToolTraceLines } from "@/lib/tool-traces";
 import { describeExecSession, execSessionCommands, sessionIdFromExecResult } from "@/components/thread/activity/exec-session-model";
 import { redactActivityText } from "@/components/thread/activity/activity-text";
 import { describeMcpActivity } from "@/components/thread/activity/mcp-activity-model";
@@ -1317,7 +1317,7 @@ describe("trajectory-graph-model", () => {
       });
 
       it("replaces an empty streaming placeholder when hosted search arguments arrive", () => {
-        expect(mergeToolProgressTraceLines(
+        expect(mergeToolProgress(
           ["web_search()"],
           [{ phase: "start", call_id: "ws-1", name: "web_search", arguments: {} }],
           ['web_search({"query":"nanobot news"})'],
@@ -1327,7 +1327,7 @@ describe("trajectory-graph-model", () => {
             name: "web_search",
             arguments: { query: "nanobot news" },
           }],
-        )).toEqual(['web_search({"query":"nanobot news"})']);
+        ).traces).toEqual(['web_search({"query":"nanobot news"})']);
       });
     });
   });

@@ -5,8 +5,7 @@ import type {
   ThreadProjectionEvent, ToolProgressEvent, UIFileEdit, UIMessage, UIModelRequestSnapshot, UITurnPhase,
 } from "@/lib/types";
 
-export type { ThreadProjectionEvent } from "@/lib/types";
-export type UIMessageTurnFields = Pick<UIMessage, "turnId" | "turnPhase" | "turnSeq">;
+type UIMessageTurnFields = Pick<UIMessage, "turnId" | "turnPhase" | "turnSeq">;
 type EventOf<K extends ThreadProjectionEvent["event"]> = Extract<ThreadProjectionEvent, { event: K }>;
 
 export interface ThreadProjectionState {
@@ -59,8 +58,8 @@ function isAssistant(row: UIMessage, turn: UIMessageTurnFields): boolean {
   return row.role === "assistant" && row.kind !== "trace" && matchesTurn(row, turn);
 }
 
-export function finalizeStreamedTurn(prev: UIMessage[], turn: UIMessageTurnFields = {}): UIMessage[] {
-  return prev.map((row) => row.isStreaming && matchesTurn(row, turn)
+export function finalizeStreamedTurn(prev: UIMessage[]): UIMessage[] {
+  return prev.map((row) => row.isStreaming
     ? { ...row, isStreaming: false, reasoningStreaming: false } : row);
 }
 
@@ -95,10 +94,10 @@ function closeAnswer(state: ThreadProjectionState, mutable = false): void {
   state.mergeReasoning = false;
 }
 
-export function closeThreadProjectionAnswer(state: ThreadProjectionState, mutableCollections = false): ThreadProjectionState {
+export function closeThreadProjectionAnswer(state: ThreadProjectionState): ThreadProjectionState {
   if (!state.activeAssistantId) return state;
   const next = { ...state };
-  closeAnswer(next, mutableCollections);
+  closeAnswer(next);
   return next;
 }
 

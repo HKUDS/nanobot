@@ -12,7 +12,6 @@ import { selectableAncestor, selectionInk } from "./SelectionInk";
 const MAX_QUOTED_CONTEXT_CHARS = 4_000;
 
 export type QuoteSelection = (text: string, source: QuoteSource, focus: boolean) => void;
-export { SelectionToolbarContext };
 
 interface SelectionState {
   ink?: ReturnType<typeof selectionInk>;

@@ -36,7 +36,7 @@ export interface PairConnectionPreview {
   existing_connection?: { id: string; name: string; connected: boolean };
 }
 
-export type QuickPairPanel = "command" | "help" | null;
+type QuickPairPanel = "command" | "help" | null;
 
 export interface QuickPairSetupState {
   request: PairInvitation | null;

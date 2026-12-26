@@ -7,15 +7,15 @@ const PINNED_PANEL_MIN_VIEWPORT_WIDTH = 1360;
 const key = "nanobot-webui.active-dialogues-panel";
 const margin = 8;
 
-export function useCanFloatPanel(minWidth = PINNED_PANEL_MIN_VIEWPORT_WIDTH): boolean {
-  const read = () => typeof window === "undefined" || window.innerWidth >= minWidth;
+export function useCanFloatPanel(): boolean {
+  const read = () => typeof window === "undefined" || window.innerWidth >= PINNED_PANEL_MIN_VIEWPORT_WIDTH;
   const [fits, setFits] = useState(read);
   useLayoutEffect(() => {
-    const update = () => setFits(window.innerWidth >= minWidth);
+    const update = () => setFits(window.innerWidth >= PINNED_PANEL_MIN_VIEWPORT_WIDTH);
     update();
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
-  }, [minWidth]);
+  }, []);
   return fits;
 }
 

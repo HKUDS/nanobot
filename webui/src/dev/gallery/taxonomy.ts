@@ -38,7 +38,7 @@ export type GallerySubcategoryKey =
   | "channelWhatsapp"
   | "channelConnectors";
 
-export interface ComponentTaxonomy {
+interface ComponentTaxonomy {
   domain: GalleryDomainKey;
   subcategory: GallerySubcategoryKey;
 }

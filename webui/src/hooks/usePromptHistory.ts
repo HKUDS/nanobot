@@ -132,7 +132,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   const directory = useMemo(() => index && promptDirectory(index.prompts
     .filter(item => !isSystemCommandTurnId(item.turnId))
     .map((item, position) => ({
-      ...item, index: position,
+      ...item,
       label: item.preview.replace(/\s+/g, " ").trim().slice(0, 80) || t("thread.promptNavigator.promptFallback", { index: position + 1 }),
     }))), [index, t]);
   const cache = useRef<PromptAnchorCache | null>(null);

@@ -12,7 +12,7 @@ export interface ClockIconProps {
   handAngles?: { hour: number; minute: number };
 }
 
-export interface ClockPresentation {
+interface ClockPresentation {
   active: boolean;
   error: boolean;
   action: string;

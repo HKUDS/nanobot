@@ -328,7 +328,6 @@ function collectActivity(input: UIMessage[], active: boolean) {
       path: last.path, absolute_path: last.absolute_path,
       added: result?.added ?? 0, deleted: result?.deleted ?? 0, diff: result?.diff,
       binary: !success?.turn_diff && !!(success ?? last).binary,
-      approximate: active && !success && !!last.approximate,
       status: !active && last.status === "editing" ? "done" : last.status,
       operation: last.operation, error: last.error, pending: !!last.pending && !last.path,
       netUnavailable: net === null,

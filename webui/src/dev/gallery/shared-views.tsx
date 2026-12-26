@@ -70,7 +70,7 @@ function FilesPreview() {
     delete: '--- a/src/greeting.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const greeting = "Hello";\n',
   };
   const edit: FileEditSummary = {
-    key: "example-edit", path: "src/greeting.ts", added: operation === "delete" ? 0 : 1, deleted: operation === "create" ? 0 : 1, approximate: false, binary: false,
+    key: "example-edit", path: "src/greeting.ts", added: operation === "delete" ? 0 : 1, deleted: operation === "create" ? 0 : 1, binary: false,
     status: state, pending: state === "editing", operation, error: state === "error" ? t("controls.files.error") : undefined,
     diff: { format: "unified", text: diffs[operation] },
   };

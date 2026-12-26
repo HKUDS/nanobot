@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import { canonicalToolTrace, formatToolCallTrace } from "@/lib/tool-traces";
 import type { ToolProgressEvent } from "@/lib/types";
 
-import { redactActivityText, safeActivityDetail } from "./activity-text";
+import { redactActivityText } from "./activity-text";
 import type { GenericToolStatus } from "./generic-tool-model";
 import { phaseStatus, recordOf, STATUS_RANK, stringField, toolEventArguments, toolEventName } from "./tool-event-utils";
 import { displayWebHost, formatCompactWebUrl, parseSafeActivityHttpUrl } from "./web-url";
@@ -13,7 +13,6 @@ export interface WebSearchRunModel {
   target: "web" | "x";
   status: GenericToolStatus;
   sources: { title: string; href: string; host: string; displayUrl: string }[];
-  error?: string;
 }
 
 export function webSearchRunsByTraceLine(events: ToolProgressEvent[]) {
@@ -34,7 +33,6 @@ export function webSearchRunsByTraceLine(events: ToolProgressEvent[]) {
       query: stringField(toolEventArguments(event), ["query", "q", "text"]) || existing?.query || "",
       target, status,
       sources: sources.length ? sources : existing?.sources ?? [],
-      error: status === "error" ? readableError(event.error) : undefined,
     });
   }
   return runs;
@@ -116,14 +114,5 @@ function* candidates(result: unknown) {
         break;
       }
     }
-  }
-}
-
-function readableError(error: unknown): string | undefined {
-  if (!error) return;
-  try {
-    return safeActivityDetail(typeof error === "string" && error.trim() ? error : JSON.stringify(error), 240);
-  } catch {
-    return "Web search failed";
   }
 }

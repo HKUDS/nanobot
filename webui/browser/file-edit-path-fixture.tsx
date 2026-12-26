@@ -11,7 +11,7 @@ const paths = [longEditPath, "src/verify.py", `C:/项目/带空格的目录/${"v
 function makeEdit(path: string, index: number): FileEditSummary {
   return {
     key: path, path, added: index === 1 ? 33 : 12345, deleted: index === 1 ? 0 : 6789,
-    approximate: false, binary: false, status: "done", pending: false,
+    binary: false, status: "done", pending: false,
     diff: { format: "unified", text: "--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new\n" },
   };
 }

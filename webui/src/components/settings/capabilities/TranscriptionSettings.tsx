@@ -6,7 +6,7 @@ import { NumberInput, SettingsInput, RestartSettingsFooter, SettingsRow } from "
 import type { TranscriptionSettingsUpdate } from "@/lib/types";
 import { MediaGroup, useCapabilityForm, type MediaCapability } from "./CapabilityForm";
 
-export { DEFAULT_TRANSCRIPTION_SETTINGS, transcriptionFormFromPayload, transcriptionNumbersValid } from "@/application/settings/editors/capabilities";
+export { DEFAULT_TRANSCRIPTION_SETTINGS, transcriptionFormFromPayload } from "@/application/settings/editors/capabilities";
 
 const inputClass = "h-9 w-full rounded-full text-end text-[13px]";
 

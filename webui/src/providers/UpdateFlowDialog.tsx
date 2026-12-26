@@ -11,7 +11,7 @@ import { ApiError, createUpdateReview, readUpdateReview, readUpdateJob, prepareU
   type UpdateReviewResponse, type UpdateJob } from "@/lib/api";
 import type { NanobotClient } from "@/lib/nanobot-client";
 
-export const UPDATE_STORAGE_KEY = "nanobot.pending-update.v1";
+const UPDATE_STORAGE_KEY = "nanobot.pending-update.v1";
 const RECOVERY_KEY = "nanobot.pending-update-recovery.v1";
 const docsHref = "https://github.com/HKUDS/nanobot/blob/main/docs/updating.md#installation-owners";
 const terminal = new Set(["preparation_failed", "handoff_failed", "restart_failed", "succeeded", "failed", "cancelled"]);
@@ -45,7 +45,7 @@ function forget() {
   } catch { /* Storage may be disabled. */ }
 }
 
-export interface UpdateFlowDialogProps {
+interface UpdateFlowDialogProps {
   client: NanobotClient;
   token: string;
   enabled: boolean;

@@ -6,25 +6,10 @@ interface RuntimeHost extends Pick<NanobotHostApi, "restartEngine" | "openLogs" 
   capabilities: RuntimeCapabilities;
 }
 
-interface HostRuntimeInfo {
-  surface: "native";
-  app_version: string;
-  engine_status: "starting" | "ready" | "restarting" | "stopped" | "crashed";
-  data_dir: string;
-  logs_dir: string;
-  config_path: string;
-  workspace_path: string;
-  python: string;
-  api_base?: string;
-  engine_transport?: "unix_socket";
-}
-
 interface NanobotHostApi extends Partial<HostSocketBridge> {
-  getRuntimeInfo?(): Promise<HostRuntimeInfo>;
   restartEngine?(): Promise<void>;
   openLogs?(): Promise<void>;
   exportDiagnostics?(): Promise<string>;
-  onRuntimeStatus?(listener: (status: HostRuntimeInfo["engine_status"]) => void): () => void;
 }
 
 interface HostSocketBridge {
@@ -56,7 +41,7 @@ function getHostApi(): NanobotHostApi | null {
   return window.nanobotHost ?? null;
 }
 
-export function toRuntimeSurface(surface: string | null | undefined): RuntimeSurface {
+function toRuntimeSurface(surface: string | null | undefined): RuntimeSurface {
   return surface === "native" ? "native" : "browser";
 }
 

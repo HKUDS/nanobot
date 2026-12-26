@@ -255,11 +255,9 @@ interface DialogHeaderProps extends React.HTMLAttributes<HTMLDivElement> {
   chrome?: boolean;
   actions?: React.ReactNode;
   showCloseButton?: boolean;
-  onClose?: () => void;
-  closeLabel?: string;
 }
 
-export function DialogHeader({ className, chrome, actions, showCloseButton, onClose, closeLabel, children, ...props }: DialogHeaderProps) {
+export function DialogHeader({ className, chrome, actions, showCloseButton, children, ...props }: DialogHeaderProps) {
   const overlayClose = React.useContext(DialogCloseContext);
   const toolbar = actions || showCloseButton;
   return (
@@ -271,7 +269,7 @@ export function DialogHeader({ className, chrome, actions, showCloseButton, onCl
         <div className="flex min-w-0 flex-1 flex-col space-y-1.5">{children}</div>
         <div className="-me-2 -mt-1 flex shrink-0 items-center gap-1">
           {actions}
-          {showCloseButton && <DialogCloseButton onClick={onClose} label={closeLabel} />}
+          {showCloseButton && <DialogCloseButton />}
         </div>
       </> : children}
     </div>

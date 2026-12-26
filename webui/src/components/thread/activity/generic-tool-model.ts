@@ -27,7 +27,6 @@ interface GenericToolTrace {
 export interface GenericToolRunItem {
   trace: GenericToolTrace;
   status: GenericToolStatus;
-  error?: string;
 }
 
 const families = new Map<string, ToolFamily>();

@@ -6,7 +6,7 @@ export type { SubagentTaskSnapshot } from "../../../packages/client-core/subagen
 export type { ConnectionStatus } from "../../../packages/client-core/gateway-connection";
 export type {
   UIContextCompaction, UITurnPhase, MessageDeliveryStatus, InputProcessingStatus,
-  MessageDeliveryErrorKind, UIImage, UIMediaKind, UIMediaAttachment, RoundUsage, ResponseSource,
+  MessageDeliveryErrorKind, UIImage, UIMediaKind, UIMediaAttachment, ResponseSource,
   RetryStatus, UIMessage, ContextGraphNode, ContextGraph,
   ContextInspection, ContextSnapshot, UIModelRequestSnapshot, UICliAppAttachment,
   UIMcpPresetAttachment, SessionMention, GoalStateWsPayload, ToolProgressEvent, UIFileDiff,

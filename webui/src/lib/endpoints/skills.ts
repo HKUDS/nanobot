@@ -8,8 +8,8 @@ const skills = "/api/webui/skills";
 
 export const fetchSkills = /*#__PURE__*/ readEndpoint<SkillsPayload>(skills);
 
-export const fetchSkillDetail = /*#__PURE__*/ resourceEndpoint<SkillDetail, [name: string, base?: string]>(
-  (name, base = "") => `${base}${skills}/${encodeURIComponent(name)}`,
+export const fetchSkillDetail = /*#__PURE__*/ resourceEndpoint<SkillDetail, [name: string]>(
+  (name) => `${skills}/${encodeURIComponent(name)}`,
 );
 
 export const updateSkillEnabled = /*#__PURE__*/ mutationEndpoint<SkillActionPayload, [name: string, enabled: boolean]>(
@@ -21,18 +21,18 @@ export const deleteSkill = /*#__PURE__*/ mutationEndpoint<SkillActionPayload, [n
 );
 
 export const searchMarketplaceSkills = /*#__PURE__*/ resourceEndpoint<SkillsSearchPayload, [
-  query: string, provider?: MarketplaceProvider, base?: string,
-]>((q, provider = "all", base = "") => `${base}${skills}/search?${new URLSearchParams({ q, provider })}`);
+  query: string, provider?: MarketplaceProvider,
+]>((q, provider = "all") => `${skills}/search?${new URLSearchParams({ q, provider })}`);
 
 export const fetchTrendingMarketplaceSkills = /*#__PURE__*/ resourceEndpoint<SkillsTrendingPayload, [
-  provider?: MarketplaceProvider, base?: string,
-]>((provider = "all", base = "") => `${base}${skills}/trending?${new URLSearchParams({ provider })}`);
+  provider?: MarketplaceProvider,
+]>((provider = "all") => `${skills}/trending?${new URLSearchParams({ provider })}`);
 
-export const fetchMarketplaceSkillTrends = /*#__PURE__*/ resourceEndpoint<SkillsTrendsPayload, [skillIds: string[], base?: string]>(
-  (skillIds, base = "") => {
+export const fetchMarketplaceSkillTrends = /*#__PURE__*/ resourceEndpoint<SkillsTrendsPayload, [skillIds: string[]]>(
+  (skillIds) => {
     const params = new URLSearchParams();
     skillIds.forEach(id => params.append("id", id));
-    return `${base}${skills}/trends?${params}`;
+    return `${skills}/trends?${params}`;
   },
 );
 

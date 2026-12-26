@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
-import { HostNavigationContext, HostSwitcher, RemoteHostMenu, type HostPicker } from "@/components/remote/HostSwitcher";
+import { HostNavigationContext, HostSwitcher, type HostPicker } from "@/components/remote/HostSwitcher";
+import { RemoteHostMenu } from "@/components/remote/HostSwitcherView";
 import { ToastProvider } from "@/components/ui/toast";
 import { readRecentRemotes, rememberRecentRemote } from "@/lib/remote-instances";
 

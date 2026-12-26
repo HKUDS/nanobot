@@ -203,7 +203,7 @@ export function guardFocusModalityCss(): Plugin {
   };
 }
 
-export function writeCompressedWebuiAssets(outputDir: string, fileNames: string[]): void {
+function writeCompressedWebuiAssets(outputDir: string, fileNames: string[]): void {
   for (const fileName of fileNames) {
     if (!GZIP_ASSET_PATTERN.test(fileName)) continue;
     const outputPath = path.resolve(outputDir, fileName);

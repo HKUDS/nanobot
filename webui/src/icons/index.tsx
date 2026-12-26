@@ -30,7 +30,6 @@ export const ArrowRight = /*#__PURE__*/ createIcon("arrow-right", <path d="M2.5 
 export const ArrowDown = /*#__PURE__*/ createIcon("arrow-down", <path d="M8 2.5L8 12.5M11.75 8.75L8 12.5 4.25 8.75" fill="none"/>);
 export const ArrowLeft = /*#__PURE__*/ createIcon("arrow-left", <path d="M13.5 8L3.5 8M7.25 11.75L3.5 8 7.25 4.25" fill="none"/>);
 export const ArrowUpRight = /*#__PURE__*/ createIcon("arrow-up-right", <path d="M3.5 12.5L11.75 4.25M6.25 4.25H11.75V9.75" fill="none"/>);
-export const ArrowRightLeft = /*#__PURE__*/ createIcon("arrow-right-left", <path d="M3 5.5H13M10.5 3L13 5.5L10.5 8M13 10.5H3M5.5 8L3 10.5L5.5 13" fill="none"/>);
 export const CornerDownRight = /*#__PURE__*/ createIcon("corner-down-right", <path d="M3.5 3.25V7.5C3.5 8.85 4.2 9.45 5.5 9.45H12.5M9.75 6.7L12.5 9.45L9.75 12.2" fill="none"/>);
 export const ExternalLink = /*#__PURE__*/ createIcon("external-link", <><path d="M7.5 2.5H4.7C3.2 2.5 2.5 3.2 2.5 4.7V11.3C2.5 12.8 3.2 13.5 4.7 13.5H11.3C12.8 13.5 13.5 12.8 13.5 11.3V8.5" fill="none"/><path d="M9.5 2.5H13.5V6.5M7.5 8.5L13.25 2.75" fill="none"/></>);
 export const Maximize2 = /*#__PURE__*/ createIcon("maximize", <path d="M9.75 2.5H13.5V6.25M13.25 2.75L9.5 6.5M6.25 13.5H2.5V9.75M2.75 13.25L6.5 9.5" fill="none"/>);

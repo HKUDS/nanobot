@@ -44,9 +44,6 @@ export class ThreadMotionCoordinator {
   snapshot() { return { mode: this.mode }; }
   isNavigatingToBottom() { return this.mode === "navigating-latest" || this.mode === "follow-stream"; }
   isBrowsingHistory() { return this.mode === "browsing-history"; }
-  isAutoFollowPaused() {
-    return this.isBrowsingHistory() || this.mode === "navigating-history" || this.mode === "navigating-latest";
-  }
 
   private automaticMode(): ThreadMotionMode { return this.turnId || this.streaming ? "idle" : "follow-latest"; }
   private isPromptMode() { return this.mode === "anchor-prompt" || this.mode === "reading-prompt"; }

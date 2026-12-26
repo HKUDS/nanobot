@@ -4,7 +4,7 @@ import { MessageEditingProvider } from "./MessageEditing";
 import { AnswerStreamContext } from "./streaming-answer";
 import { ThreadViewport, type ThreadViewportHandle } from "./ThreadViewport";
 
-export interface ThreadConversationViewportProps extends ComponentProps<typeof ThreadViewport> {
+interface ThreadConversationViewportProps extends ComponentProps<typeof ThreadViewport> {
   answerStream?: AnswerStream;
   editing: Omit<ComponentProps<typeof MessageEditingProvider>, "children">;
 }

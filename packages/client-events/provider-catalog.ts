@@ -112,7 +112,7 @@ type HostedSearchToolType = "web_search" | "x_search";
 
 export type ProviderRequestOptionId = "codex_fast" | "openai_search" | "grok_x_search";
 
-export type ProviderRequestOptionSpec =
+type ProviderRequestOptionSpec =
   | {
       readonly id: "codex_fast";
       readonly kind: "priority";

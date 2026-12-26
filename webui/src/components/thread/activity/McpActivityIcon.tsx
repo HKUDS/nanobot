@@ -13,7 +13,7 @@ const MAX_FAILURES = 128;
 function iconSizeRank(sizes: string[] | undefined, pixels: number) {
   if (!sizes?.length || sizes.includes("any")) return 0;
   let rank = Infinity;
-  for (const size of sizes ?? []) {
+  for (const size of sizes) {
     const match = /^(\d+)x(\d+)$/.exec(size);
     if (!match) continue;
     const side = Math.min(Number(match[1]), Number(match[2]));

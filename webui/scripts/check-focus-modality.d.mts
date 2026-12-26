@@ -8,4 +8,3 @@ export interface FocusModalityViolation {
 export function isSelectorGatedOnKeyboardModality(selector: string): boolean;
 export function findCssFocusModalityViolations(cssText: string, filePath?: string): FocusModalityViolation[];
 export function findRepoFocusModalityViolations(repoRoot: string): FocusModalityViolation[];
-export function findDistFocusModalityViolations(distDir: string): FocusModalityViolation[];

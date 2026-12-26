@@ -25,19 +25,17 @@ const sheetSides = {
 interface SheetContentProps extends Dialog.DialogContentProps {
   side?: keyof typeof sheetSides | null;
   closeButtonClassName?: string;
-  showCloseButton?: boolean;
-  overlayClassName?: string;
 }
 
 export const SheetContent = forwardRef<HTMLDivElement, SheetContentProps>(({
-  side = "right", className, children, closeButtonClassName, showCloseButton = true, overlayClassName, style, ...props
+  side = "right", className, children, closeButtonClassName, style, ...props
 }, ref) => {
   const { t } = useTranslation();
   const surface = useOverlaySurfaceRef("dialog", ref);
   const bottom = side === "bottom";
   const overlay = <Dialog.Overlay className={cn(
     "fixed inset-0 z-50 bg-black/40", layerAnimation, layerFade, layerReducedMotion,
-    cn((side === "right" || side === "left") && modalOverlayClassName, overlayClassName),
+    (side === "right" || side === "left") && modalOverlayClassName,
   )} />;
   const content = (
     <Dialog.Content {...props} ref={bottom ? undefined : surface}
@@ -47,16 +45,14 @@ export const SheetContent = forwardRef<HTMLDivElement, SheetContentProps>(({
         layerFade, "duration-200 motion-reduce:transition-none", layerReducedMotion, className,
       )}>
       {children}
-      {showCloseButton && (
-        <Dialog.Close className={cn(
-          "icon-action absolute end-2 top-2 grid size-10 place-items-center rounded-full opacity-70 ring-offset-background transition-[opacity,scale] duration-150 motion-reduce:transition-none",
-          "hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none",
-          closeButtonClassName,
-        )}>
-          <X className="h-4 w-4" />
-          <span className="sr-only">{t("common.close")}</span>
-        </Dialog.Close>
-      )}
+      <Dialog.Close className={cn(
+        "icon-action absolute end-2 top-2 grid size-10 place-items-center rounded-full opacity-70 ring-offset-background transition-[opacity,scale] duration-150 motion-reduce:transition-none",
+        "hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none",
+        closeButtonClassName,
+      )}>
+        <X className="h-4 w-4" />
+        <span className="sr-only">{t("common.close")}</span>
+      </Dialog.Close>
     </Dialog.Content>
   );
   return <Dialog.Portal>{bottom

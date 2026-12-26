@@ -61,7 +61,7 @@ function toolEventKey(event: ToolProgressEvent): string {
   return formatToolCallTrace(event) ?? JSON.stringify(event);
 }
 
-export function mergeToolProgressEvents(
+function mergeToolProgressEvents(
   previous: ToolProgressEvent[] | undefined,
   incoming: ToolProgressEvent[],
 ): ToolProgressEvent[] {
@@ -124,11 +124,4 @@ export function mergeToolProgress(
   const other = candidates.filter((line) => !keys.has(canonicalToolTrace(line)));
   const { traces } = mergeUniqueToolTraceLines(other, toolTraceLinesFromEvents(toolEvents));
   return { toolEvents, traces };
-}
-
-export function mergeToolProgressTraceLines(
-  previousTraces: string[], previousEvents: ToolProgressEvent[] | undefined,
-  incomingTraces: string[], incomingEvents: ToolProgressEvent[],
-): string[] {
-  return mergeToolProgress(previousTraces, previousEvents, incomingTraces, incomingEvents).traces;
 }

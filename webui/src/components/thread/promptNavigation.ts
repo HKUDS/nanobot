@@ -9,7 +9,6 @@ export interface PromptAnchor {
   label: string;
   preview: string;
   createdAt: number;
-  index: number;
   cursor?: string;
 }
 
@@ -21,7 +20,7 @@ export interface PromptAnchorCache {
   index?: PromptAnchor[];
 }
 
-export function samePromptUserMessage(left: UIMessage, right: UIMessage): boolean {
+function samePromptUserMessage(left: UIMessage, right: UIMessage): boolean {
   return left === right || (left.id === right.id && left.inputId === right.inputId && left.turnId === right.turnId
     && left.createdAt === right.createdAt && left.content === right.content);
 }
@@ -73,7 +72,7 @@ export function cachedUserPromptAnchors(
   const prompts = index ? [...index] : local;
   if (index) {
     const ids = new Set(users.map(user => user.id));
-    for (const prompt of local) if (ids.has(prompt.id)) prompts.push({ ...prompt, index: prompts.length });
+    for (const prompt of local) if (ids.has(prompt.id)) prompts.push(prompt);
   }
   cache.current = { users, settledAnswers, locale, prompts, index };
   return prompts;
@@ -88,11 +87,10 @@ export function userPromptAnchors(messages: UIMessage[]): PromptAnchor[] {
   const answers = new Map<string, string>();
   for (const { role, id, inputId, turnId, createdAt, content, responseInputIds } of messages) {
     if (role === "user") {
-      const index = prompts.length;
       const text = content.replace(/\n{3,}/g, "\n\n").trim();
-      const fallback = text ? "" : i18n.t("thread.promptNavigator.promptFallback", { index: index + 1, defaultValue: `Prompt ${index + 1}` });
+      const fallback = text ? "" : i18n.t("thread.promptNavigator.promptFallback", { index: prompts.length + 1, defaultValue: `Prompt ${prompts.length + 1}` });
       prompts.push({
-        id, inputId, ...(turnId ? { turnId } : {}), createdAt, index, answerPreview: "",
+        id, inputId, ...(turnId ? { turnId } : {}), createdAt, answerPreview: "",
         label: truncate(text.replace(/\s+/g, " "), 80) || fallback, preview: truncate(text, 320) || fallback,
       });
     } else if (role === "assistant") {

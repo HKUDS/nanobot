@@ -1,4 +1,4 @@
-import { act, cleanup } from "@testing-library/react";
+import { cleanup } from "@testing-library/react";
 import { vi } from "vitest";
 
 import type { ChatSummary, CliAppInfo, McpPresetInfo, SlashCommand, WorkspaceScopePayload } from "@/lib/types";
@@ -252,12 +252,6 @@ export function mockVoiceRecorder(blob = new Blob(["voice"], { type: "audio/webm
 
   vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
   return { getUserMedia, stopTrack };
-}
-
-export async function waitForVoiceCapture(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 700));
-  });
 }
 
 export function stubCoarsePointer(): void {

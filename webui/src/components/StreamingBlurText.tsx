@@ -12,7 +12,7 @@ import { MotionGlobalConfig, useReducedMotion } from "motion/react";
 import { useStreamingBuffer } from "@/hooks/useStreamingBuffer";
 import { STREAM_REVEAL_DEFAULTS, type StreamRevealUnit } from "@/lib/streaming-reveal";
 
-export interface StreamingBlurContextValue {
+interface StreamingBlurContextValue {
   active: boolean;
   reducedMotion: boolean;
   preSettledPassRef: MutableRefObject<boolean>;

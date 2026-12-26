@@ -14,7 +14,7 @@ interface ComposerMode {
   maxTextBytes: number;
 }
 
-export function utf8Bytes(value: string): number {
+function utf8Bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 

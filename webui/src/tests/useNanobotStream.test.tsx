@@ -1358,7 +1358,7 @@ describe("useNanobotStream", () => {
     });
   });
 
-  it("collapses tool hints, agent_ui progress, and structured tool_events into trace rows", () => {
+  it("collapses tool hints, progress messages, and structured tool_events into trace rows", () => {
     runSyncScenario(() => {
       const fake = fakeClient();
       const { result } = renderHook(() => useNanobotStream("chat-t", EMPTY_MESSAGES), {
@@ -1412,10 +1412,6 @@ describe("useNanobotStream", () => {
           chat_id: "chat-au",
           text: "progress · panel tick",
           kind: "progress",
-          agent_ui: {
-            kind: "panel",
-            data: { version: 1, event: "tick", id: "x1" },
-          },
         });
       });
       expect(result.current.messages).toHaveLength(1);

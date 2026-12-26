@@ -18,8 +18,8 @@ export function defaultShellRoute(): ShellRoute {
   return { view: "chat", activeKey: null, settingsSection: "overview" };
 }
 
-export function overviewShellRoute(activeKey: string | null = null): ShellRoute {
-  return { view: "overview", activeKey, settingsSection: "overview" };
+export function overviewShellRoute(): ShellRoute {
+  return { view: "overview", activeKey: null, settingsSection: "overview" };
 }
 
 export function shellViewForSettingsSection(section: SettingsSectionKey): ShellView {

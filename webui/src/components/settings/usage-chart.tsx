@@ -45,7 +45,7 @@ export function UsageTabs<T extends string>(props: {
   );
 }
 
-export function UsageSourceLabel({ source }: { source: KnownSourceKey }) {
+function UsageSourceLabel({ source }: { source: KnownSourceKey }) {
   const { t } = useTranslation();
   const labels: Record<KnownSourceKey, string> = {
     user: t("settings.usage.sources.user", { defaultValue: "Chat" }),

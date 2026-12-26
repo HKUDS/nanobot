@@ -1,7 +1,7 @@
 import type { GatewayRequests } from "../../../../packages/client-core/gateway-requests";
 import { fetchWithTimeout, RequestTimeoutError } from "../http";
 
-export const API_MUTATION_TIMEOUT_MS = 20_000;
+const API_MUTATION_TIMEOUT_MS = 20_000;
 export const PACKAGE_MUTATION_TIMEOUT_MS = 150_000;
 export class ApiError extends Error {
   status: number;

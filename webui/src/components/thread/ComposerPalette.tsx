@@ -28,7 +28,7 @@ const BUILTIN_COMMAND_ICONS: Record<string, icons.IconComponent> = {
   "/dream-prompt": icons.PromptTemplateIcon, "/help": icons.HelpIcon, "/pairing": icons.PairingIcon,
 };
 
-export type SlashPalettePlacement = "above" | "below" | "beside";
+type SlashPalettePlacement = "above" | "below" | "beside";
 export interface SlashPaletteLayout { placement: SlashPalettePlacement; maxHeight: number; }
 export interface SlashPaletteCommand extends Pick<SlashCommand, "command" | "title" | "description" | "icon" | "argHint"> {
   detail: string;

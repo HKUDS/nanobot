@@ -22,8 +22,8 @@ export const startMcpOAuth = /*#__PURE__*/ mutationEndpoint<McpOAuthFlowPayload,
   30_000,
 );
 
-export const fetchMcpOAuthStatus = /*#__PURE__*/ resourceEndpoint<McpOAuthFlowPayload, [flowId: string, base?: string]>(
-  (flowId, base = "") => `${base}/api/settings/mcp-oauth/status?${new URLSearchParams({ flow_id: flowId })}`,
+export const fetchMcpOAuthStatus = /*#__PURE__*/ resourceEndpoint<McpOAuthFlowPayload, [flowId: string]>(
+  (flowId) => `/api/settings/mcp-oauth/status?${new URLSearchParams({ flow_id: flowId })}`,
 );
 
 export const completeMcpOAuth = /*#__PURE__*/ mutationEndpoint<McpOAuthFlowPayload, [flowId: string, callbackUrl: string]>(

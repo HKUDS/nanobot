@@ -234,11 +234,8 @@ export function parseWebuiThreadPayload(value: unknown): WebuiThreadPersistedPay
 export async function fetchWebuiThread(
   token: string,
   key: string,
-  optionsOrBase?: FetchWebuiThreadOptions | string,
-  base: string = "",
+  options?: FetchWebuiThreadOptions,
 ): Promise<WebuiThreadPersistedPayload | null> {
-  const options = typeof optionsOrBase === "string" ? undefined : optionsOrBase;
-  const resolvedBase = typeof optionsOrBase === "string" ? optionsOrBase : base;
   const params = new URLSearchParams();
   if (options?.limit !== undefined) params.set("limit", String(options.limit));
   if (options?.direction) params.set("direction", options.direction);
@@ -246,7 +243,7 @@ export async function fetchWebuiThread(
   if (options?.after) params.set("after", options.after);
   params.set("include_model_requests", "1");
   params.set("context_graph_encoding", "references-v1");
-  const url = `${resolvedBase}${sessionPath(key)}/webui-thread?${params}`;
+  const url = `${sessionPath(key)}/webui-thread?${params}`;
   const revision = options?.revision;
   const res = await fetchUncached(url, token, options?.signal, revision && `"${revision}"`);
   if (res.status === 304 && options?.cached) return options.cached;
@@ -281,9 +278,9 @@ export async function fetchPromptIndex(token: string, key: string, signal: Abort
     revision: typeof body.revision === "string" ? body.revision : undefined };
 }
 
-async function traceDetail(token: string, key: string, ref: string, base: string, taskId?: string): Promise<WebuiThreadTraceDetailPayload> {
+async function traceDetail(token: string, key: string, ref: string, taskId?: string): Promise<WebuiThreadTraceDetailPayload> {
   const query = new URLSearchParams({ ref });
-  const url = `${base}${sessionPath(key, taskId)}/webui-thread/trace-detail?${query}`;
+  const url = `${sessionPath(key, taskId)}/webui-thread/trace-detail?${query}`;
   const res = await fetchUncached(url, token);
   if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
   const value: unknown = await res.json();
@@ -298,10 +295,10 @@ async function traceDetail(token: string, key: string, ref: string, base: string
   };
 }
 
-export function fetchSubagentThreadTraceDetail(token: string, sessionKey: string, taskId: string, ref: string, base = "") {
-  return traceDetail(token, sessionKey, ref, base, taskId);
+export function fetchSubagentThreadTraceDetail(token: string, sessionKey: string, taskId: string, ref: string) {
+  return traceDetail(token, sessionKey, ref, taskId);
 }
 
-export function fetchWebuiThreadTraceDetail(token: string, key: string, ref: string, base = "") {
-  return traceDetail(token, key, ref, base);
+export function fetchWebuiThreadTraceDetail(token: string, key: string, ref: string) {
+  return traceDetail(token, key, ref);
 }

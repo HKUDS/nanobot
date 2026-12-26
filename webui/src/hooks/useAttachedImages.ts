@@ -130,7 +130,6 @@ async function encodeFile(file: File, limit: number) {
 }
 
 function encodeError(reason: EncodeFailure["reason"] | "too_large"): AttachmentError {
-  if (reason === "invalid_mime") return "magic_mismatch";
   if (reason === "too_large_after_normalize") return "too_large";
   return reason;
 }

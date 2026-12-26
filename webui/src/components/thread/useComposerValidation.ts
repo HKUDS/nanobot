@@ -14,8 +14,6 @@ import type { WebUIIngressLimits } from "@/lib/types";
 import { queuedUploadBytes, type QueuedPromptContent } from "@/application/composer/queue";
 import { checkedCaption } from "@/application/composer/submission";
 
-export { utf8Bytes } from "@/application/composer/submission";
-
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;

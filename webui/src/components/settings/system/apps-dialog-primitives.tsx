@@ -28,7 +28,7 @@ type DialogHeading = {
   children?: ReactNode;
 };
 
-export function AppsDialogHeader({
+function AppsDialogHeader({
   icon, title, description, statusTone: tone, statusLabel, closeLabel, onClose, children,
 }: DialogHeading & { closeLabel: string; onClose: () => void }) {
   return (
@@ -61,7 +61,7 @@ export function AppsDialogHeader({
   );
 }
 
-export function AppsDialogTabBadge({ count, active }: { count: number; active: boolean }) {
+function AppsDialogTabBadge({ count, active }: { count: number; active: boolean }) {
   return (
     <span
       aria-hidden

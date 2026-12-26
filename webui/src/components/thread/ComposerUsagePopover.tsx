@@ -36,7 +36,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * meterCircle.r;
 
 export function ComposerUsagePopover({
   context, rounds, snapshots = [], hasHistory = false, forceDrawer = false, onOpenFile,
-  showLabel = false, compactLabel = false, sidebarHost, sessionKey, children, open: controlledOpen, onOpenChange,
+  showLabel = false, sidebarHost, sessionKey, children, open: controlledOpen, onOpenChange,
 }: {
   context: ComposerContextUsage | null;
   rounds: readonly ComposerRoundUsage[];
@@ -45,7 +45,6 @@ export function ComposerUsagePopover({
   forceDrawer?: boolean;
   onOpenFile?: (path: string) => void;
   showLabel?: boolean;
-  compactLabel?: boolean;
   sidebarHost?: HTMLElement | null;
   sessionKey?: string | null;
   children?: (renderControl: ComposerUsageControl | undefined) => ReactNode;
@@ -136,7 +135,7 @@ export function ComposerUsagePopover({
   };
 
   return <>
-    {children ? children(available ? renderControl : undefined) : available && renderControl({ showLabel, compactLabel })}
+    {children ? children(available ? renderControl : undefined) : available && renderControl({ showLabel, compactLabel: false })}
     {available && (useDrawer ? <Dialog open={open} onOpenChange={setOpen} modal={!sidebarHost}>
       <DialogContent {...panel} portalContainer={sidebarHost} placement="bottom" aria-describedby={undefined}
         overlayClassName={cn("context-drawer-backdrop", sidebarHost && "absolute bg-black/25 backdrop-blur-[8px] sm:bg-transparent sm:backdrop-blur-none")}

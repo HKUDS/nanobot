@@ -5,8 +5,8 @@ import type {
 import { request, readEndpoint, resourceEndpoint, sessionPath, type WebUIMutationTransport, mutation } from "./transport";
 import { rememberAutomations } from "../settings-revisits";
 
-export const fetchSessionAutomations = /*#__PURE__*/ resourceEndpoint<SessionAutomationsPayload, [key: string, base?: string]>(
-  (key, base = "") => `${base}${sessionPath(key)}/automations`,
+export const fetchSessionAutomations = /*#__PURE__*/ resourceEndpoint<SessionAutomationsPayload, [key: string]>(
+  (key) => `${sessionPath(key)}/automations`,
 );
 
 export const fetchAutomations = /*#__PURE__*/ readEndpoint<AutomationsPayload>("/api/webui/automations");

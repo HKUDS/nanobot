@@ -6,7 +6,6 @@ const ATTENTION_PRIORITY = { recovery: 0, running: 1, updated: 2, idle: 3 };
 export type SessionAttentionState = keyof typeof ATTENTION_PRIORITY;
 export type EnrichedSession = ReturnType<typeof enrichSession>;
 export type SessionIntelligenceSnapshot = ReturnType<typeof buildSessionIntelligence>;
-export type ProjectWorkspaceGroup = SessionIntelligenceSnapshot["projects"][number];
 export type OverviewScope = "all" | { projectId: string };
 
 const DAY_MS = 24 * 60 * 60_000;

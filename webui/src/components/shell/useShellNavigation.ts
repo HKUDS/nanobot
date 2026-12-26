@@ -32,7 +32,7 @@ interface NavigationOptions {
   searchTarget?: SearchMessageTarget;
 }
 
-export type Navigate = (route: ShellRoute, options?: NavigationOptions) => void;
+type Navigate = (route: ShellRoute, options?: NavigationOptions) => void;
 export type ShellNavigation = ReturnType<typeof useShellNavigation>;
 export const chatRoute = (activeKey: string | null): ShellRoute => ({ ...defaultShellRoute(), activeKey });
 const workspace = ({ view }: ShellRoute) => view === "chat" || view === "overview";

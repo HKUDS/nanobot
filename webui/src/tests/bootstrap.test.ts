@@ -286,7 +286,6 @@ describe("bootstrap", () => {
         Object.defineProperty(window, "nanobotHost", {
           configurable: true,
           value: {
-            getRuntimeInfo: vi.fn(),
             restartEngine,
             openLogs,
             exportDiagnostics,
