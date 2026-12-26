@@ -7,6 +7,7 @@ test("preset summary keeps settings visible across widths and About layout reser
     try {
       await page.setViewportSize({ width: 390, height: 900 });
       await page.goto("/browser/fixture.html?case=skeleton-additions&surface=settings&state=loaded&section=models");
+      await page.getByTestId("skeleton-additions").waitFor({ state: "attached" });
 
       for (const width of [390, 1280]) {
         await page.setViewportSize({ width, height: 900 });
@@ -66,29 +67,8 @@ test("preset summary keeps settings visible across widths and About layout reser
     }
   }
 
-  // About current-version feedback row height & wordmark space reservation (merged from about-layout.spec.ts)
-  {
-    const page = await context.newPage();
-    try {
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
-      const positions: number[] = [];
-      for (const state of ["loaded", "loading"]) {
-        await page.goto(`/browser/fixture.html?case=skeleton-additions&surface=settings&state=${state}&section=about`);
-        await page.addStyleTag({ content: "body { font-family: monospace; }" });
-        if (state === "loaded") await page.getByText("You're up to date", { exact: true }).waitFor();
-        const row = page.locator("[data-settings-section] .settings-list-row").first();
-        await row.waitFor();
-        positions.push((await row.boundingBox())!.y);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-      }
-      expect(Math.abs(positions[0] - positions[1])).toBeLessThan(0.5);
-    } finally {
-      await page.close();
-    }
-  }
-
+  // Check both About layouts on the same two page loads.
+  const positions: number[] = [];
   for (const state of ["loaded", "loading"]) {
     const page = await context.newPage();
     let release!: () => void;
@@ -96,6 +76,7 @@ test("preset summary keeps settings visible across widths and About layout reser
     try {
       await page.setViewportSize({ width: 1440, height: 1000 });
       await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
       await page.route("**/brand/nanobot_wordmark.svg", async route => {
         await pendingImage;
         await route.continue();
@@ -110,9 +91,15 @@ test("preset summary keeps settings visible across widths and About layout reser
       expect(await wordmark.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
       const after = await row.boundingBox();
       expect(Math.abs(after!.y - before!.y)).toBeLessThan(0.5);
+
+      await page.addStyleTag({ content: "body { font-family: monospace; }" });
+      if (state === "loaded") await page.getByText("You're up to date", { exact: true }).waitFor();
+      positions.push((await row.boundingBox())!.y);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
     } finally {
       release();
       await page.close();
     }
   }
+  expect(Math.abs(positions[0] - positions[1])).toBeLessThan(0.5);
 });
