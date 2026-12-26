@@ -79,6 +79,7 @@ describe("liquid-glass", () => {
     const originalRO = globalThis.ResizeObserver;
 
     beforeEach(() => {
+      document.documentElement.dataset.themeStyle = "sunset";
       restoreCanvas = stubCanvas2d(image => { painted = image; });
       vi.useFakeTimers();
       globalThis.ResizeObserver = class {
@@ -95,6 +96,8 @@ describe("liquid-glass", () => {
       window.matchMedia = originalMatchMedia;
       globalThis.ResizeObserver = originalRO;
       document.documentElement.classList.remove("dark");
+      delete document.documentElement.dataset.themeStyle;
+      delete document.documentElement.dataset.customBackground;
       document.body.innerHTML = "";
     });
 
@@ -299,6 +302,46 @@ describe("liquid-glass", () => {
         document.documentElement.classList.remove("dark");
       }
     });
+
+    it("disables optical rim and bezel refraction in plain solid-color mode and reactively toggles with theme-style or custom-background", async () => {
+      const { happyDOM } = window as unknown as HappyWindow;
+      Object.defineProperty(navigator, "userAgent", {
+        configurable: true,
+        value: "Mozilla/5.0 Chrome/139.0.0.0 Safari/537.36",
+      });
+      delete document.documentElement.dataset.themeStyle;
+      delete document.documentElement.dataset.customBackground;
+
+      const capsule = makeSizedBox(160, 36, "18px", "superellipse(1.5)");
+      const detach = attachLiquidGlass(capsule, { rim: "along", refract: true });
+      try {
+        expect(capsule.hasAttribute("data-lg-rim")).toBe(false);
+        expect(capsule.style.getPropertyValue("--lg-rim")).toBe("");
+        expect(capsule.hasAttribute("data-lg-refract")).toBe(false);
+        expect(capsule.style.getPropertyValue("--lg-filter")).toBe("");
+
+        document.documentElement.dataset.themeStyle = "sunset";
+        await happyDOM.waitUntilComplete();
+        expect(capsule.hasAttribute("data-lg-rim")).toBe(true);
+        expect(capsule.style.getPropertyValue("--lg-rim")).toContain("data:image/png");
+        expect(capsule.hasAttribute("data-lg-refract")).toBe(true);
+        expect(capsule.style.getPropertyValue("--lg-filter")).toMatch(/^url\("#nb-lg-\d+"\) var\(--lg-finish\)$/);
+
+        delete document.documentElement.dataset.themeStyle;
+        await happyDOM.waitUntilComplete();
+        expect(capsule.hasAttribute("data-lg-rim")).toBe(false);
+        expect(capsule.style.getPropertyValue("--lg-rim")).toBe("");
+        expect(capsule.hasAttribute("data-lg-refract")).toBe(false);
+        expect(capsule.style.getPropertyValue("--lg-filter")).toBe("");
+
+        document.documentElement.dataset.customBackground = "";
+        await happyDOM.waitUntilComplete();
+        expect(capsule.hasAttribute("data-lg-rim")).toBe(true);
+        expect(capsule.hasAttribute("data-lg-refract")).toBe(true);
+      } finally {
+        detach();
+      }
+    });
   });
 
   describe("liquid-glass bit-for-bit pixel parity", () => {
@@ -491,10 +534,12 @@ describe("liquid-glass", () => {
       Object.defineProperty(navigator, "userAgent", { configurable: true, value: originalUA });
       Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: originalDPR });
       globalThis.ResizeObserver = originalRO;
+      delete document.documentElement.dataset.themeStyle;
       document.body.innerHTML = "";
     });
 
     it("produces 100% byte-for-byte identical ImageData and dataURLs across odd/even capsules, toolbars, panels, and corner shapes", () => {
+      document.documentElement.dataset.themeStyle = "sunset";
       Object.defineProperty(navigator, "userAgent", {
         configurable: true,
         value: "Mozilla/5.0 Chrome/139.0.0.0 Safari/537.36",

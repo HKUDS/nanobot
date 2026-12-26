@@ -12,6 +12,7 @@
 .native-host [data-toast-viewport] { --toast-top: 3rem; }
 
 .toast-card {
+  isolation: isolate;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--liquid-glass-panel-bg);
@@ -20,6 +21,11 @@
   color: hsl(var(--popover-foreground));
   box-shadow: inset 0 1px 0 var(--liquid-glass-specular-top), var(--liquid-glass-capsule-drop);
   animation: toast-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+html:not([data-theme-style]):not([data-custom-background]) .toast-card {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 [data-toast-viewport="thread"] {

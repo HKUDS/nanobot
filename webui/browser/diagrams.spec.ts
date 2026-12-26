@@ -79,7 +79,7 @@ test("streaming fence, viewer camera, mixed styles, multi-diagrams, limits, sani
       await expect(dialog.locator("img")).toHaveAttribute("src", before!);
       await page.evaluate(() => document.documentElement.classList.toggle("dark"));
       await expect(dialog.locator("img")).not.toHaveAttribute("src", before!);
-      await expect(dialog).toHaveCSS("background-color", "rgb(53, 54, 59)");
+      await expect(dialog).toHaveCSS("background-color", "rgb(48, 48, 48)");
       await expect(fit).toHaveText("150%");
       await dialog.press("Escape");
       await expect(dialog).not.toBeVisible();

@@ -504,18 +504,28 @@ function isDeferredTransition(): boolean {
   return root.hasAttribute("data-session-hero") || root.hasAttribute("data-theme-snapshot");
 }
 
+function isPlainBackgroundMode(): boolean {
+  if (typeof document === "undefined") return false;
+  const root = document.documentElement;
+  return !root.hasAttribute("data-theme-style") && !root.hasAttribute("data-custom-background");
+}
+
 function subscribeThemeChanges(listener: () => void): () => void {
   themeListeners.add(listener);
   if (!themeObserver && typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
     themeObserver = new MutationObserver(records => {
-      if (records.some(({ attributeName }) => attributeName === "class" || attributeName === "data-custom-background")) {
+      if (records.some(({ attributeName }) =>
+        attributeName === "class"
+        || attributeName === "data-custom-background"
+        || attributeName === "data-theme-style"
+      )) {
         notifyThemeChange();
       }
       if (!isDeferredTransition()) deferredFits.forEach(fit => fit());
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "data-custom-background", "data-session-hero", "data-theme-snapshot"],
+      attributeFilter: ["class", "data-custom-background", "data-theme-style", "data-session-hero", "data-theme-snapshot"],
     });
     themeMedia = transparencyMedia();
     themeMedia?.addEventListener?.("change", notifyThemeChange);
@@ -560,7 +570,7 @@ export function attachLiquidGlass(
     }
     deferredFits.delete(fitFull);
     if (width < 4 || height < 4) return;
-    if (transparencyMedia()?.matches) return clear();
+    if (transparencyMedia()?.matches || isPlainBackgroundMode()) return clear();
     const shape = paintRim(element, width, height, rim, false);
     if (!refract || !shape || !supportsBackdropRefraction() || width * height > VAST_AREA) return clearRefraction();
     const lens = ensureBezelFilter(shape);
@@ -583,7 +593,7 @@ export function attachLiquidGlass(
     height = nextHeight;
     clearTimeout(settleTimer);
     if (width < 4 || height < 4) return;
-    if (firstFit || transparencyMedia()?.matches || isDeferredTransition()) return fitFull();
+    if (firstFit || transparencyMedia()?.matches || isPlainBackgroundMode() || isDeferredTransition()) return fitFull();
     const shape = paintRim(element, width, height, rim, true);
     if (active && shape && (Math.abs(width - active.shape.width) > 1 || Math.abs(height - active.shape.height) > 1)) {
       clearRefraction();

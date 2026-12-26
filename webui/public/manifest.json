@@ -7,8 +7,8 @@
   "background_color": "#fbfaf9",
   "theme_color": "#fbfaf9",
   "color_scheme_dark": {
-    "background_color": "#27292d",
-    "theme_color": "#27292d"
+    "background_color": "#1f1f1f",
+    "theme_color": "#1f1f1f"
   },
   "icons": [
     {

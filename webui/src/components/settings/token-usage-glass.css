@@ -69,6 +69,16 @@ html[data-custom-background] {
     box-shadow: var(--token-glass-shadow);
   }
 
+  html:not([data-theme-style]):not([data-custom-background]) .token-glass-surface {
+    background-color: hsl(var(--card));
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow:
+      inset 0 0 0 1px hsl(var(--border) / 0.72),
+      var(--token-glass-shadow);
+  }
+
   .token-heatmap-viewport {
     -webkit-mask-image: linear-gradient(to right, rgb(0 0 0 / 0.20) 0%, #000 11%, #000 100%);
     mask-image: linear-gradient(to right, rgb(0 0 0 / 0.20) 0%, #000 11%, #000 100%);

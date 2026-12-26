@@ -606,14 +606,14 @@ describe("bootstrap", () => {
 
         expect(themeColor?.content).toBe("#fbfaf9");
         expect(themeColor?.dataset.themeColorLight).toBe("#fbfaf9");
-        expect(themeColor?.dataset.themeColorDark).toBe("#27292d");
+        expect(themeColor?.dataset.themeColorDark).toBe("#1f1f1f");
         expect(lightBodyBackground).toBe("#fbfaf9");
-        expect(darkBodyBackground).toBe("#27292d");
+        expect(darkBodyBackground).toBe("#1f1f1f");
         expect(manifest).not.toHaveProperty("orientation");
         expect(manifest.background_color).toBe("#fbfaf9");
         expect(manifest.theme_color).toBe("#fbfaf9");
-        expect(manifest.color_scheme_dark?.background_color).toBe("#27292d");
-        expect(manifest.color_scheme_dark?.theme_color).toBe("#27292d");
+        expect(manifest.color_scheme_dark?.background_color).toBe("#1f1f1f");
+        expect(manifest.color_scheme_dark?.theme_color).toBe("#1f1f1f");
       });
 
       it("meets WCAG contrast and ergonomic LCD dark/light contrast ranges across core surface tokens", () => {
@@ -729,6 +729,16 @@ describe("bootstrap", () => {
             blend(darkCapRgb, [200 / 255, 150 / 255, 100 / 255], darkCapAlpha),
           ),
         ).toBeGreaterThanOrEqual(4.5);
+
+        // Plain solid-color mode disables Liquid Glass translucency with opaque surface tokens
+        const plainGlass = parseVars(
+          "src/styles/liquid-glass.css",
+          "html:not([data-theme-style]):not([data-custom-background])",
+        );
+        expect(plainGlass["--liquid-glass-capsule-bg"]).toBe("hsl(var(--card))");
+        expect(plainGlass["--liquid-glass-surface-bg"]).toBe("hsl(var(--card))");
+        expect(plainGlass["--liquid-glass-panel-bg"]).toBe("hsl(var(--popover))");
+        expect(plainGlass["--liquid-glass-modal-bg"]).toBe("hsl(var(--popover))");
       });
     });
   });

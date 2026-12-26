@@ -27,7 +27,7 @@
     linear-gradient(122deg, transparent 50%, #10121714 57%, #ffbe7212 65%, #10121710 70%, #ffbe7218 78%, transparent 86%),
     radial-gradient(ellipse at 96% 5%, #c4804a23, transparent 60%),
     radial-gradient(ellipse at 5% 75%, #83a0c118, transparent 55%),
-    linear-gradient(#24252a, #1e2024, #1c1d1e);
+    linear-gradient(#242424, #1f1f1f, #1b1b1b);
   --style-sunset: url("../assets/sunset-dark.webp") 78% 70% / cover no-repeat;
   --sunset-thread-opacity: 0.34;
   --paper-shadow: 0.76;
@@ -50,10 +50,10 @@
   html[data-theme-style]:not(.dark) { --settings-surface: 35 20% 94%; }
 
   html.dark[data-theme-style] {
-    --background: 224 7% 15.5%;
-    --foreground: 34 12% 89%;
-    --card: 224 6% 19.5%;
-    --liquid-glass-surface-bg: rgb(42 45 52 / 0.84);
+    --background: 0 0% 12.16%;
+    --foreground: 34 10% 88%;
+    --card: 0 0% 15.69%;
+    --liquid-glass-surface-bg: rgb(38 38 38 / 0.84);
     --style-message: #39332f;
     --style-accent: #ef9847;
   }

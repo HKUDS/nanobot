@@ -71,7 +71,7 @@ describe("useTheme", () => {
       themeColor.name = "theme-color";
       themeColor.content = "#fbfaf9";
       themeColor.dataset.themeColorLight = "#fbfaf9";
-      themeColor.dataset.themeColorDark = "#27292d";
+      themeColor.dataset.themeColorDark = "#1f1f1f";
       document.head.append(themeColor);
     });
 
@@ -110,7 +110,7 @@ describe("useTheme", () => {
       const first = renderHook(useTheme);
       const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
       expect(document.documentElement).toHaveClass("dark");
-      expect(themeColor?.content).toBe("#27292d");
+      expect(themeColor?.content).toBe("#1f1f1f");
 
       act(() => first.result.current.setTheme("light"));
       expect(document.documentElement).not.toHaveClass("dark");
@@ -160,7 +160,7 @@ describe("useTheme", () => {
       expect(first.result.current.preference).toBe("system");
       expect(first.result.current.theme).toBe("dark");
       expect(document.documentElement).toHaveClass("dark");
-      expect(themeColor?.content).toBe("#27292d");
+      expect(themeColor?.content).toBe("#1f1f1f");
 
       changeSystemTheme(false);
       expect(first.result.current.theme).toBe("light");
