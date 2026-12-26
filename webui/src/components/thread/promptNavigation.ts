@@ -114,8 +114,9 @@ export function findPromptElement(scrollEl: HTMLElement, promptId: string): HTML
   return null;
 }
 
-export function promptTop(scrollEl: HTMLElement, target: HTMLElement): number {
+export function promptTop(scrollEl: HTMLElement, target: Element): number {
   const scrollTop = scrollEl.getBoundingClientRect().top;
   const targetTop = target.getBoundingClientRect().top;
-  return scrollTop !== 0 || targetTop !== 0 ? targetTop - scrollTop + scrollEl.scrollTop : target.offsetTop;
+  if (scrollTop === 0 && targetTop === 0 && target instanceof HTMLElement) return target.offsetTop;
+  return targetTop - scrollTop + scrollEl.scrollTop;
 }

@@ -113,7 +113,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                     <ThreadMessages {...messageOptions} key={fromWelcome ? null : messagesKey} editScope={messagesKey}
                       messages={view.visibleMessages} isStreaming={view.isStreaming} activeTurnId={view.activeTurnId}
                       historyComplete={view.historyExhausted && !history?.hasMoreAfter} historyRows={dom.historyRows}
-                      searchHit={navigation?.target?.search ? navigation.target : null} beforeUnit={beforeUnit} topInset
+                      searchHit={navigation?.target?.query ? navigation.target : undefined} beforeUnit={beforeUnit} topInset
                       hiddenUserMessageCount={view.hiddenUserMessageCount} forkBoundaryMessageCount={view.visibleForkBoundaryMessageCount} />
                   </DiagramScope>
                 </DiffViewportContext.Provider>

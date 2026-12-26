@@ -5,8 +5,8 @@ import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { searchHitRange } from "@/components/thread/quote-ranges";
 import { preloadMarkdownText } from "@/components/MarkdownText";
 
-function rect(left: number, top: number, width: number, height: number) {
-  return { x: left, y: top, left, top, width, height, right: left + width, bottom: top + height };
+function measureLines(...lines: DOMRect[]) {
+  return vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(lines as unknown as DOMRectList);
 }
 
 function message(content: string, role: "assistant" | "user" = "assistant") {
@@ -17,6 +17,7 @@ beforeEach(mockBrowserFocus);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("searchHitRange", () => {
@@ -63,9 +64,7 @@ describe("searchHitRange", () => {
 describe("ThreadMessages search hit highlight", () => {
   it("draws rounded rects over the matched words only and places the overlay after message surfaces", async () => {
     await preloadMarkdownText();
-    vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
-      [rect(40, 100, 80, 20), rect(10, 132, 60, 20)] as unknown as DOMRectList,
-    );
+    measureLines(new DOMRect(40, 100, 80, 20), new DOMRect(10, 132, 60, 20));
     const { rerender } = render(<ThreadMessages searchHit={{ id: "answer", sequence: 1, query: "twenty minutes" }}
       messages={message("We waited twenty minutes, then twenty minutes more before the reply landed.")} />);
     await screen.findByText(/We waited/);
@@ -88,41 +87,29 @@ describe("ThreadMessages search hit highlight", () => {
     expect(userInk.querySelectorAll("rect")).toHaveLength(2);
   });
 
-  it("never paints the message column when there is no visible match", async () => {
+  it("only measures visible words and clears the marks on leaving search", async () => {
     await preloadMarkdownText();
-    vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
-      [rect(0, 0, 80, 20)] as unknown as DOMRectList,
-    );
-    const content = "Twenty **minutes** later, see [the docs](https://secret.example).";
-    const { rerender } = render(<ThreadMessages messages={message(content)} />);
+    const measure = measureLines(new DOMRect(0, 0, 80, 20));
+    const messages = message("Twenty **minutes** later, see [the docs](https://secret.example).");
+    const { rerender } = render(<ThreadMessages messages={messages} />);
     await screen.findByText(/Twenty/);
     const ink = () => document.querySelector('[data-ink="search"]');
-    for (const query of [undefined, "secret.example", "unrelated"]) {
-      rerender(<ThreadMessages searchHit={{ id: "answer", sequence: 1, query }} messages={message(content)} />);
+    for (const query of ["secret.example", "unrelated"]) {
+      rerender(<ThreadMessages searchHit={{ id: "answer", sequence: 1, query }} messages={messages} />);
       expect(ink()).toBeNull();
-      expect(document.querySelector("[data-search-hit-fallback]")).toBeNull();
     }
-
-    rerender(<ThreadMessages searchHit={{ id: "answer", sequence: 2, query: "**twenty** minutes" }}
-      messages={message(content)} />);
-    expect(ink()?.querySelectorAll("rect")).toHaveLength(1);
-    expect(document.querySelector("[data-search-hit-fallback]")).toBeNull();
-
-    rerender(<ThreadMessages searchHit={{ id: "answer", sequence: 3, query: "`minutes`" }}
-      messages={message(content)} />);
-    expect(ink()?.querySelectorAll("rect")).toHaveLength(1);
-    expect(document.querySelector("[data-search-hit-fallback]")).toBeNull();
-
-    rerender(<ThreadMessages messages={message(content)} />);
+    expect(measure).not.toHaveBeenCalled();
+    for (const query of ["**twenty** minutes", "`minutes`"]) {
+      rerender(<ThreadMessages searchHit={{ id: "answer", sequence: 2, query }} messages={messages} />);
+      expect(ink()?.querySelectorAll("rect")).toHaveLength(1);
+    }
+    rerender(<ThreadMessages messages={messages} />);
     expect(ink()).toBeNull();
-    expect(document.querySelector("[data-search-hit-fallback]")).toBeNull();
   });
 
   it("stops measuring after the fade and restarts on another jump to the same words", async () => {
     await preloadMarkdownText();
-    const rects = vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
-      [rect(0, 0, 80, 20)] as unknown as DOMRectList,
-    );
+    const rects = measureLines(new DOMRect(0, 0, 80, 20));
     const jump = (sequence: number) => <ThreadMessages searchHit={{ id: "answer", sequence, query: "needle" }}
       messages={message("Find needle")} />;
     vi.useFakeTimers();
@@ -140,23 +127,33 @@ describe("ThreadMessages search hit highlight", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("re-evaluates highlight when rendered content mutates without resizing", async () => {
+  it("remeasures the same range on resize but rematches when Markdown replaces the text", async () => {
     await preloadMarkdownText();
-    vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
-      [rect(0, 0, 80, 20)] as unknown as DOMRectList,
-    );
-    render(<ThreadMessages searchHit={{ id: "answer", sequence: 1, query: "secret.example" }}
+    let resize!: () => void;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private draw: () => void) {}
+      observe(block: Element) { if (block.parentElement?.hasAttribute("data-search-hit-id")) resize = this.draw; }
+      disconnect() {}
+    });
+    const lookup = vi.fn();
+    vi.stubGlobal("CSS", { ...CSS, highlights: { get: lookup } });
+    const bounds = new DOMRect(0, 0, 80, 20);
+    const measure = measureLines(bounds);
+    const { unmount } = render(<ThreadMessages searchHit={{ id: "answer", sequence: 1, query: "secret.example" }}
       messages={message("See secret.example")} />);
     const paragraph = await screen.findByText(/secret\.example/);
-    expect(document.querySelector('[data-ink="search"]')).not.toBeNull();
-    expect(document.querySelector("[data-search-hit-fallback]")).toBeNull();
-
+    const line = () => document.querySelector('[data-ink="search"] rect');
+    expect(line()).toHaveAttribute("width", "80");
+    const range = measure.mock.contexts.at(-1);
+    bounds.width = 60;
+    act(() => resize());
+    expect(line()).toHaveAttribute("width", "60");
+    expect(measure.mock.contexts.at(-1)).toBe(range);
     await act(async () => {
       paragraph.innerHTML = 'See <a href="https://secret.example/ref">the docs</a>';
     });
-    await waitFor(() => {
-      expect(document.querySelector('[data-ink="search"]')).toBeNull();
-      expect(document.querySelector("[data-search-hit-fallback]")).toBeNull();
-    });
+    await waitFor(() => expect(line()).toBeNull());
+    unmount();
+    expect(lookup).not.toHaveBeenCalledWith("draft-quote");
   });
 });

@@ -34,7 +34,6 @@ function quoteRange(root: HTMLElement, { source, text }: DraftQuote) {
 }
 
 export function searchHitRange(root: Element, query: string) {
-  if (!query) return null;
   // Inline markup may split the phrase, but a paragraph boundary ends it.
   const blocks: Text[][] = [];
   let previous: Element | null = null;
@@ -69,14 +68,14 @@ export function TextHighlights({ root, marks }: Highlights) {
     const search = typeof marks === "string";
     const body = search ? host.firstElementChild! : host;
     if (search && hasKeyboardFocusIntent(host.ownerDocument)) host.focus({ preventScroll: true });
-    let ranges: (Range | null | undefined)[] = [];
-    const clear = () => {
+    const resolve = () => search ? [searchHitRange(body, marks)] : marks.map(item => quoteRange(host, item));
+    let ranges = resolve();
+    const clearQuotes = () => {
+      if (search) return;
       const native = CSS.highlights?.get(HIGHLIGHT);
       for (const range of ranges) if (range && native?.delete(range) && !native.size) CSS.highlights.delete(HIGHLIGHT);
     };
     const draw = () => {
-      clear();
-      ranges = search ? [searchHitRange(body, marks)] : marks.map(item => quoteRange(host, item));
       const next: ReactPortal[] = [];
       for (const range of ranges) {
         if (!range) continue;
@@ -95,16 +94,19 @@ export function TextHighlights({ root, marks }: Highlights) {
     };
     const resize = new ResizeObserver(draw);
     const changes = new MutationObserver(() => {
+      if (!search && ranges.every(r => r && !r.collapsed && body.contains(r.startContainer))) return;
+      clearQuotes();
+      ranges = resolve();
       // Commit the new line position before the viewport measures the rendered Markdown.
       if (search) flushSync(draw);
-      else if (ranges.some(r => !r || r.collapsed || !body.contains(r.startContainer))) draw();
+      else draw();
     });
     draw();
     changes.observe(body, { childList: true, characterData: search, subtree: true });
     const stop = () => {
       changes.disconnect();
       resize.disconnect();
-      clear();
+      clearQuotes();
     };
     const timer = search ? window.setTimeout(() => { stop(); setOverlays([]); }, 3000) : undefined;
     return () => { clearTimeout(timer); stop(); };

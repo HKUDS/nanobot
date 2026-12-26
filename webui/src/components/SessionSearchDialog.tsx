@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { displayTitle, visibleSessionPreview } from "@/lib/format";
 import { findLoadedMessage } from "@/lib/loaded-message-search";
-import { HISTORY_SEARCH_LIMIT, type SearchMessageTarget } from "@/lib/api";
+import { HISTORY_SEARCH_LIMIT, type MessageLocation, type SearchMessageTarget } from "@/lib/history-search";
 import { useHistorySearch, useHistorySearchInput } from "@/hooks/useHistorySearch";
 import { PersistentToast, ToastViewport } from "@/components/ui/toast";
 import {
@@ -94,7 +94,7 @@ interface SessionSearchDialogProps {
   onSelect: (key: string, target?: SearchMessageTarget) => void;
 }
 
-type SessionSearchResult = ReturnType<typeof useSessionIndex>[number] & { target?: SearchMessageTarget };
+type SessionSearchResult = ReturnType<typeof useSessionIndex>[number] & { target?: MessageLocation };
 
 function useSessionIndex({
   sessions, activeKey, titleOverrides, projectNameOverrides, defaultWorkspacePath,
@@ -195,12 +195,10 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
         continue;
       }
       const { key, chatId, kind } = entry.session;
-      const hit: (SearchMessageTarget & { preview: string }) | undefined = matches.get(chatId)
+      const hit = matches.get(chatId)
         ?? (kind !== "channel" && messageCache ? findLoadedMessage(messageCache.readLoadedMessages(key), parsed.textQuery) : undefined);
-      if (hit) {
-        const { preview, messageId, cursor, generation } = hit;
-        results.push({ ...entry, preview, target: { messageId, cursor, generation, query: parsed.textQuery } });
-      } else if (!history.pending && parsed.matches(entry.summaryText)) results.push(entry);
+      if (hit) results.push({ ...entry, preview: hit.preview, target: hit });
+      else if (!history.pending && parsed.matches(entry.summaryText)) results.push(entry);
     }
     return results;
   }, [candidates, history.pending, history.matches, messageCache, parsed, searchRevision]);
@@ -241,8 +239,9 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
     if (searchPending) return;
     returnFocus.current = null;
     onOpenChange(false);
-    if (target) onSelect(session.key, target);
-    else onSelect(session.key);
+    if (!target) return onSelect(session.key);
+    const { messageId, cursor, generation } = target;
+    onSelect(session.key, { messageId, cursor, generation, query: parsed.textQuery });
   };
 
   const clearSearch = (focusInput: boolean) => {

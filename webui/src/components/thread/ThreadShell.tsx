@@ -414,7 +414,7 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
           </div>
         )}
         {headerPortalTarget === undefined ? threadHeader : null}
-        {conversationElement && Array.isArray(quotedContext) && <TextHighlights root={conversationElement} marks={quotedContext} />}
+        {conversationElement && Array.isArray(quotedContext) && quotedContext.length > 0 && <TextHighlights root={conversationElement} marks={quotedContext} />}
         <FilePreviewAvailabilityProvider
           resolve={previewSessionKey ? resolveFilePreviewAvailability : undefined}
         >

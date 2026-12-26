@@ -317,7 +317,7 @@ const ThreadList = memo(function ThreadList({
         if (!suppressUnit) previousVisible = unit;
         const deferOffscreenRender = index < units.length - 1 && !quotedUnits?.has(unitKeys[index])
           && (message ? assistant && !message.isStreaming : index !== liveActivity);
-        const hit = searchHit && unit.type === "message"
+        const hit = searchHit && !suppressUnit && unit.type === "message"
           && (unit.message.id === searchHit.id || unit.answerIds?.includes(searchHit.id));
         const isEditing = !!selected && !!user?.id && editSourceId(user) === editSourceId(selected);
         if (isEditing) editSourceVisible = true;
@@ -710,7 +710,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
             ) : null}
           </div>
         ) : null}
-        {searchHit && !suppressUnit && <TextHighlights key={searchHit.sequence} root={contentRef} marks={searchHit.query ?? ""} />}
+        {searchHit?.query && <TextHighlights key={searchHit.sequence} root={contentRef} marks={searchHit.query} />}
       </div>
     </>
   );

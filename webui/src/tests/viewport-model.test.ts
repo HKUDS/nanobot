@@ -19,7 +19,7 @@ describe("history window", () => {
   it("extends search up to but not across the prior turn and skips geometry only for a stable streaming tail", () => {
     const messages = [message("old", "assistant"), message("trace", "assistant", "turn"), message("hit", "assistant", "turn"),
       ...Array.from({ length: 125 }, (_, i) => message(String(i)))];
-    expect(targetWindowSize(messages, { id: "hit", search: true })).toBe(127);
+    expect(targetWindowSize(messages, { id: "hit", query: "hit" })).toBe(127);
     expect(targetWindowSize(messages, { id: "hit" })).toBe(126);
     const layout = new MessageLayout();
     const tail = [{ ...message("answer", "assistant"), isStreaming: true }];

@@ -32,13 +32,13 @@ export function projectHistory(messages: UIMessage[], count: number) {
 
 export interface PromptTarget {
   id: string;
-  search?: boolean;
+  query?: string;
 }
 
 export function targetWindowSize(messages: UIMessage[], target: PromptTarget): number {
   let start = messages.findIndex((message) => message.id === target.id);
   // A search hit in an answer needs the preceding activity from the same turn.
-  if (target.search && messages[start]?.role === "assistant") {
+  if (target.query && messages[start]?.role === "assistant") {
     const turn = messages[start].turnId;
     while (start > 0) {
       const previous = messages[start - 1];
