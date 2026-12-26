@@ -18,7 +18,7 @@ export interface PromptHistoryNavigation {
     hasMoreAfter: boolean;
     forkBoundaryMessageCount: number | null;
   } | null;
-  target: { id: string; sequence: number; search?: boolean } | null;
+  target: { id: string; sequence: number; search?: boolean; query?: string } | null;
   operation: "jump" | "search" | "older" | "newer" | null;
   loading: boolean;
   error: string | null;
@@ -156,7 +156,9 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       setPages(next);
     }
     const refreshIndex = () => setRefresh(value => value + 1);
-    const select = ({ id, search }: Destination) => setTarget({ id, sequence: ++sequence, ...(search && { search: true }) });
+    const select = ({ id, search }: Destination) => setTarget({
+      id, sequence: ++sequence, ...(search && { search: true, query: search.query }),
+    });
     function cancel() {
       searchTarget = null;
       request?.abort();

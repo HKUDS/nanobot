@@ -115,6 +115,40 @@ it("aborts the selected page when the live history owner changes generation", as
   expect(api.fetchWebuiThread).toHaveBeenCalledOnce();
 });
 
+it("anchors a located search hit on the matched words, not the message row", async () => {
+  const selection = { messageId: "a10", cursor: "10", query: "twenty minutes" };
+  vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce({
+    ...page(10),
+    events: [
+      { event: "user_message", chat_id: "a", projection_id: "u10", text: "question 10", starts_turn: true },
+      { event: "message", chat_id: "a", projection_id: "a10", text: "We waited twenty minutes, then twenty minutes more." },
+    ],
+  });
+  function Conversation({ messages }: { messages: UIMessage[] }) {
+    const navigation = usePromptHistory("a", 1, messages, undefined, selection);
+    return <ThreadViewport messages={messages} navigation={navigation} isStreaming />;
+  }
+  const rects = vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
+    [{ x: 40, y: 900, left: 40, top: 900, width: 80, height: 20, right: 120, bottom: 920 }] as unknown as DOMRectList,
+  );
+  render(<Conversation messages={latest} />, { wrapper: wrapper(false) });
+  const region = screen.getByTestId("thread-message-region");
+  Object.defineProperties(region, {
+    scrollHeight: { configurable: true, value: 2400 }, clientHeight: { configurable: true, value: 600 },
+  });
+  const offsets = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+    if (this.hasAttribute("data-search-match-anchor")) return 900;
+    return this.dataset.searchHitId === selection.messageId ? 720 : 0;
+  });
+  try {
+    await waitFor(() => expect(region.querySelector("[data-search-hit-id='a10'] [data-search-ink]")).not.toBeNull());
+    await waitFor(() => expect(region.scrollTop).toBe(900));
+  } finally {
+    offsets.mockRestore();
+    rects.mockRestore();
+  }
+});
+
 it("marks the folded bubble for a matching live answer slice without reading history", async () => {
   const messages: UIMessage[] = [latest[0],
     { id: "a", role: "assistant", content: "first part", createdAt: 2001 },

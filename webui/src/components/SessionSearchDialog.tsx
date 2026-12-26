@@ -199,7 +199,7 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
         ?? (kind !== "channel" && messageCache ? findLoadedMessage(messageCache.readLoadedMessages(key), parsed.textQuery) : undefined);
       if (hit) {
         const { preview, messageId, cursor, generation } = hit;
-        results.push({ ...entry, preview, target: { messageId, cursor, generation } });
+        results.push({ ...entry, preview, target: { messageId, cursor, generation, query: parsed.textQuery } });
       } else if (!history.pending && parsed.matches(entry.summaryText)) results.push(entry);
     }
     return results;

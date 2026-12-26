@@ -8,17 +8,25 @@ const routes = [
   ["automations", "automations"], ["remote", "remote"],
 ] as const;
 
-async function selectColdResult(page: Page, { keyboard = false } = {}) {
+async function selectColdResult(
+  page: Page,
+  {
+    keyboard = false,
+    query = "needle",
+    preview = "Old needle answer",
+    body = preview,
+  }: { keyboard?: boolean; query?: string; preview?: string; body?: string } = {},
+) {
   const sibling = "websocket:other";
   let release!: () => void;
   const latestPage = new Promise<void>(resolve => { release = resolve; });
   const key = "websocket:archive";
   const generation = "saved";
-  const selection = { chatId: "archive", messageId: "answer13", generation, cursor: "hit-page", preview: "Old needle answer" };
+  const selection = { chatId: "archive", messageId: "answer13", generation, cursor: "hit-page", preview };
   const reads: (string | null)[] = [];
   const events = Array.from({ length: 24 }, (_, i) => [
     { event: "user_message", chat_id: "archive", turn_id: `t${i}`, projection_id: `u${i}`, starts_turn: true, text: `Question ${i}` },
-    { event: "message", chat_id: "archive", turn_id: `t${i}`, projection_id: `answer${i}`, text: i === 13 ? selection.preview : `Answer ${i}` },
+    { event: "message", chat_id: "archive", turn_id: `t${i}`, projection_id: `answer${i}`, text: i === 13 ? body : `Answer ${i}` },
   ]).flat();
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
@@ -51,7 +59,7 @@ async function selectColdResult(page: Page, { keyboard = false } = {}) {
   await page.goto("/#/chat");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("textbox").fill("needle");
+  await dialog.getByRole("textbox").fill(query);
   const result = dialog.getByRole("button", { name: /Earlier conversation/ });
   await expect(result).toBeVisible();
   await expect(result).toBeEnabled();
@@ -234,22 +242,52 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       release();
       const row = region.locator('[data-search-hit-id="answer13"]');
       await expect(row).toContainText(selection.preview);
-      const content = row.locator(":scope > div");
-      await expect(content).toHaveCSS("animation-duration", "2.5s");
+      const ink = row.locator("[data-search-ink]");
+      await expect(ink).toHaveCSS("animation-duration", "3s");
       const visual = await row.evaluate((element) => {
         const rowStyle = getComputedStyle(element);
-        const contentElement = element.firstElementChild!;
-        const contentStyle = getComputedStyle(contentElement);
+        const content = element.firstElementChild!;
+        const line = element.querySelector("[data-search-ink] rect")!;
         return {
           rowOutline: rowStyle.outlineStyle,
           contentWidth: element.clientWidth - parseFloat(rowStyle.paddingLeft) - parseFloat(rowStyle.paddingRight),
-          indicatorWidth: contentElement.getBoundingClientRect().width,
-          background: contentStyle.backgroundColor,
+          contentBackground: getComputedStyle(content).backgroundColor,
+          lineWidth: line.getBoundingClientRect().width,
+          lineRadius: line.getAttribute("rx"),
+          marked: element.querySelector("[data-search-ink]")!.getBoundingClientRect().width,
         };
       });
       expect(visual.rowOutline).toBe("none");
-      expect(visual.indicatorWidth).toBeLessThanOrEqual(visual.contentWidth + 24.5);
-      expect(visual.background).not.toBe("rgba(0, 0, 0, 0)");
+      expect(visual.contentBackground).toBe("rgba(0, 0, 0, 0)");
+      expect(visual.lineRadius).toBe("4");
+      expect(visual.lineWidth).toBeLessThan(visual.contentWidth / 2);
+      expect(visual.marked).toBeLessThanOrEqual(visual.contentWidth + 24.5);
+      await expect(ink).toHaveCSS("z-index", "3");
+      await expect(ink).toHaveCSS("mix-blend-mode", "multiply");
+      await expect(ink).toHaveCSS("fill", /rgba?\(250, 204, 21/);
+      await expect.poll(() => ink.evaluate(element => getComputedStyle(element).opacity), { timeout: 4000 })
+        .toBe("0");
+    } finally {
+      await page.close();
+    }
+  }
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 1600, height: 900 });
+      const { region, release } = await selectColdResult(page, {
+        query: "secret.example",
+        preview: "See [the docs](https://secret.example/ref)",
+      });
+      release();
+      const row = region.locator('[data-search-hit-id="answer13"]');
+      await expect(row.getByRole("link", { name: "the docs" })).toBeVisible();
+      await expect(row.locator("[data-search-ink]")).toHaveCount(0);
+      const content = row.locator(".search-hit-content");
+      await expect(content).toHaveAttribute("data-search-hit-fallback", "");
+      await expect(content).toHaveCSS("animation-duration", "2.5s");
+      const background = await content.evaluate(element => getComputedStyle(element).backgroundColor);
+      expect(background).not.toBe("rgba(0, 0, 0, 0)");
       await expect.poll(() => content.evaluate(element => getComputedStyle(element).backgroundColor), { timeout: 4000 })
         .toBe("rgba(0, 0, 0, 0)");
     } finally {
@@ -267,6 +305,9 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       await expect(row).toContainText(selection.preview);
       await expect(row).toHaveCSS("outline-style", "none");
       await expect(row).toBeFocused();
+      const ink = row.locator("[data-search-ink]");
+      await expect(ink).toHaveCSS("z-index", "3");
+      await expect(ink).toHaveCSS("mix-blend-mode", dark ? "normal" : "multiply");
       const content = row.locator(":scope > div");
       await expect(content).toHaveCSS("outline-style", "solid");
       await expect(content).toHaveCSS("outline-width", "2px");
@@ -297,10 +338,9 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       release();
       const row = region.locator('[data-search-hit-id="answer13"]');
       await expect(row).toContainText(selection.preview);
-      const content = row.locator(":scope > div");
-      await expect(content).toHaveCSS("animation-name", "none");
-      const background = await content.evaluate(element => getComputedStyle(element).backgroundColor);
-      expect(background).not.toBe("rgba(0, 0, 0, 0)");
+      const ink = row.locator("[data-search-ink]");
+      await expect(ink).toHaveCSS("animation-name", "none");
+      await expect(ink).toHaveCSS("opacity", "1");
     } finally {
       await page.close();
     }

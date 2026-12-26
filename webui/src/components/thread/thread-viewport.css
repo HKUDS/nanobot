@@ -225,11 +225,40 @@
 }
 
 .search-hit-content {
+  position: relative;
+  isolation: isolate;
   margin-inline: -12px;
   padding-inline: 12px;
   border-radius: var(--radius-control);
+}
+
+.search-hit-content[data-search-hit-fallback] {
   background-color: hsl(var(--ring) / 0.08);
-  animation: search-hit-fade 2.5s ease-out forwards;
+  animation: search-hit-fallback-fade 2.5s ease-out forwards;
+}
+
+.search-hit-ink {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: var(--search-hit);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  animation: search-hit-fade 3s linear forwards;
+}
+
+.dark .search-hit-ink {
+  mix-blend-mode: normal;
+}
+
+.search-hit-anchor {
+  position: absolute;
+  inset-inline: 0;
+  height: 0;
+  pointer-events: none;
 }
 
 :where(:root:not([data-focus-modality="pointer"])) .thread-message-row[data-search-hit-id]:focus-visible {
@@ -241,7 +270,17 @@
   outline-offset: 2px;
 }
 
+/* 2.5s at full strength, then 0.5s out. */
 @keyframes search-hit-fade {
+  0%, 83.333% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes search-hit-fallback-fade {
   from {
     background-color: hsl(var(--ring) / 0.08);
   }
@@ -251,7 +290,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .search-hit-content {
+  .search-hit-ink,
+  .search-hit-content[data-search-hit-fallback] {
     animation: none;
   }
 }
@@ -259,5 +299,13 @@
 @media (prefers-contrast: more), (forced-colors: active) {
   .thread-message-row:focus-visible > .search-hit-content {
     outline-color: Highlight;
+  }
+}
+
+@media (forced-colors: active) {
+  .search-hit-ink {
+    fill: Highlight;
+    mix-blend-mode: normal;
+    opacity: 0.4;
   }
 }
