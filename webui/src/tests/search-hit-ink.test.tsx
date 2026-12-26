@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockBrowserFocus } from "./browser-focus";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
-import { searchHitRange } from "@/components/thread/searchHitInk";
+import { searchHitRange } from "@/components/thread/quote-ranges";
 import { preloadMarkdownText } from "@/components/MarkdownText";
 
 function rect(left: number, top: number, width: number, height: number) {
@@ -66,10 +66,10 @@ describe("ThreadMessages search hit highlight", () => {
     vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
       [rect(40, 100, 80, 20), rect(10, 132, 60, 20)] as unknown as DOMRectList,
     );
-    const { rerender } = render(<ThreadMessages searchHitId="answer" searchHitSequence={1} searchHitQuery="twenty minutes"
+    const { rerender } = render(<ThreadMessages searchHit={{ id: "answer", sequence: 1, query: "twenty minutes" }}
       messages={message("We waited twenty minutes, then twenty minutes more before the reply landed.")} />);
     await screen.findByText(/We waited/);
-    const wrapper = document.querySelector(".search-hit-content")!;
+    const wrapper = document.querySelector("[data-search-hit-id] > div")!;
     const ink = wrapper.querySelector('[data-ink="search"]')!;
     const bubble = wrapper.querySelector("[data-assistant-message]")!;
     expect(bubble.compareDocumentPosition(ink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -78,42 +78,37 @@ describe("ThreadMessages search hit highlight", () => {
       .toEqual([["40", "100", "4"], ["10", "132", "4"]]);
     expect(window.getSelection()?.rangeCount).toBe(0);
 
-    rerender(<ThreadMessages searchHitId="answer" searchHitSequence={2} searchHitQuery="twenty minutes"
+    rerender(<ThreadMessages searchHit={{ id: "answer", sequence: 2, query: "twenty minutes" }}
       messages={message("We waited twenty minutes.", "user")} />);
     await screen.findByText(/We waited/);
-    const userWrapper = document.querySelector(".search-hit-content")!;
+    const userWrapper = document.querySelector("[data-search-hit-id] > div")!;
     const userInk = userWrapper.querySelector('[data-ink="search"]')!;
     const userBubble = userWrapper.querySelector("[data-user-text-bubble]")!;
     expect(userBubble.compareDocumentPosition(userInk) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(userInk.querySelectorAll("rect")).toHaveLength(2);
   });
 
-  it("falls back to the message column when the query is missing or only matches raw Markdown", async () => {
+  it("never paints the message column when there is no visible match", async () => {
     await preloadMarkdownText();
     vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
       [rect(0, 0, 80, 20)] as unknown as DOMRectList,
     );
     const content = "Twenty **minutes** later, see [the docs](https://secret.example).";
-    const { rerender } = render(<ThreadMessages searchHitId="answer" messages={message(content)} />);
+    const { rerender } = render(<ThreadMessages messages={message(content)} />);
     await screen.findByText(/Twenty/);
     const ink = () => document.querySelector('[data-ink="search"]');
-    expect(ink()).toBeNull();
-    expect(document.querySelector(".search-hit-content")).toHaveAttribute("data-search-hit-fallback");
+    for (const query of [undefined, "secret.example", "unrelated"]) {
+      rerender(<ThreadMessages searchHit={{ id: "answer", sequence: 1, query }} messages={message(content)} />);
+      expect(ink()).toBeNull();
+      expect(document.querySelector("[data-search-hit-fallback]")).toBeNull();
+    }
 
-    rerender(<ThreadMessages searchHitId="answer" searchHitQuery="secret.example" messages={message(content)} />);
-    expect(ink()).toBeNull();
-    expect(document.querySelector(".search-hit-content")).toHaveAttribute("data-search-hit-fallback");
-
-    rerender(<ThreadMessages searchHitId="answer" searchHitQuery="unrelated" messages={message(content)} />);
-    expect(ink()).toBeNull();
-    expect(document.querySelector(".search-hit-content")).toHaveAttribute("data-search-hit-fallback");
-
-    rerender(<ThreadMessages searchHitId="answer" searchHitSequence={2} searchHitQuery="**twenty** minutes"
+    rerender(<ThreadMessages searchHit={{ id: "answer", sequence: 2, query: "**twenty** minutes" }}
       messages={message(content)} />);
     expect(ink()?.querySelectorAll("rect")).toHaveLength(1);
     expect(document.querySelector("[data-search-hit-fallback]")).toBeNull();
 
-    rerender(<ThreadMessages searchHitId="answer" searchHitSequence={3} searchHitQuery="`minutes`"
+    rerender(<ThreadMessages searchHit={{ id: "answer", sequence: 3, query: "`minutes`" }}
       messages={message(content)} />);
     expect(ink()?.querySelectorAll("rect")).toHaveLength(1);
     expect(document.querySelector("[data-search-hit-fallback]")).toBeNull();
@@ -128,12 +123,12 @@ describe("ThreadMessages search hit highlight", () => {
     const rects = vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
       [rect(0, 0, 80, 20)] as unknown as DOMRectList,
     );
-    const jump = (sequence: number) => <ThreadMessages searchHitId="answer" searchHitSequence={sequence}
-      searchHitQuery="needle" messages={message("Find needle")} />;
+    const jump = (sequence: number) => <ThreadMessages searchHit={{ id: "answer", sequence, query: "needle" }}
+      messages={message("Find needle")} />;
     vi.useFakeTimers();
     try {
       const { rerender } = render(jump(1));
-      const row = document.querySelector(".search-hit-content")!;
+      const row = document.querySelector("[data-search-hit-id]")!;
       expect(row.querySelector("svg rect")).not.toBeNull();
       act(() => { vi.advanceTimersByTime(3100); });
       rects.mockClear();
@@ -150,7 +145,7 @@ describe("ThreadMessages search hit highlight", () => {
     vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
       [rect(0, 0, 80, 20)] as unknown as DOMRectList,
     );
-    render(<ThreadMessages searchHitId="answer" searchHitSequence={1} searchHitQuery="secret.example"
+    render(<ThreadMessages searchHit={{ id: "answer", sequence: 1, query: "secret.example" }}
       messages={message("See secret.example")} />);
     const paragraph = await screen.findByText(/secret\.example/);
     expect(document.querySelector('[data-ink="search"]')).not.toBeNull();
@@ -161,7 +156,7 @@ describe("ThreadMessages search hit highlight", () => {
     });
     await waitFor(() => {
       expect(document.querySelector('[data-ink="search"]')).toBeNull();
-      expect(document.querySelector(".search-hit-content")).toHaveAttribute("data-search-hit-fallback");
+      expect(document.querySelector("[data-search-hit-fallback]")).toBeNull();
     });
   });
 });

@@ -196,7 +196,7 @@ export const PromptNavigator = memo(function PromptNavigator({
             inputRef.current?.focus();
           }}
           onCloseAutoFocus={(event) => {
-            if (document.activeElement?.matches("[data-search-hit-id]")) return event.preventDefault();
+            if (document.activeElement?.closest("[data-search-hit-id]")) return event.preventDefault();
             event.preventDefault();
             const target = openerRef.current?.isConnected ? openerRef.current : triggerRef.current;
             target?.focus({ preventScroll: true });

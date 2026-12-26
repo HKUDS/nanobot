@@ -848,7 +848,7 @@ test.describe("touch message actions", () => {
         await results.getByRole("option", { name: /Jump to message: Question for plain/ }).tap();
         await expect(dialog).not.toBeVisible();
         await expect(page.getByText("Question for plain", { exact: true })).toBeInViewport();
-        const hit = page.locator('[data-search-hit-id="plain-prompt"]');
+        const hit = page.locator('[data-search-hit-id="plain-prompt"] > div');
         await expect(hit.locator('[data-ink="search"] rect').first()).toBeInViewport();
         await expect(hit).not.toBeFocused();
         await page.getByRole("button", { name: "Message navigation" }).tap();

@@ -5,7 +5,7 @@ import { MessageBlockMenuActions, MessageBubble, MessageCopyButton } from "@/com
 import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { sameHistoryRowIdentity, type HistoryRowIdentity, type HistoryRowSource } from "@/components/thread/history-row-identity";
-import { SearchHitInk } from "./searchHitInk";
+import { TextHighlights } from "./quote-ranges";
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
 import { sameAnswerLayout, shallowMessageEqual, StreamingAnswer, streamingAnswer, useDisplayUnit, useStreamingAnswer } from "./streaming-answer";
 import { AssistantSelectionAction, type QuoteSelection } from "@/components/thread/AssistantSelectionAction";
@@ -13,9 +13,9 @@ import { editSourceId, messageEditorSlots, useMessageEditing } from "@/component
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useFloatingPortal } from "@/components/ui/floating-portal";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import type { PromptHistoryNavigation } from "@/hooks/usePromptHistory";
 import { isAnswerClosed, leadingDisplayNoopCount, projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
 import { formatMessageHoverTime } from "@/lib/format-time";
-import { hasKeyboardFocusIntent } from "@/lib/focus-modality";
 import { cn } from "@/lib/utils";
 import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, UIMessage } from "@/lib/types";
 
@@ -23,9 +23,7 @@ interface ThreadMessagesProps {
   editScope?: string | null;
   historyComplete?: boolean;
   historyRows?: WeakMap<HTMLElement, HistoryRowIdentity>;
-  searchHitId?: string;
-  searchHitSequence?: number;
-  searchHitQuery?: string;
+  searchHit?: PromptHistoryNavigation["target"];
   messages: UIMessage[];
   beforeUnit?: { key: string; content: ReactNode };
   topInset?: boolean;
@@ -235,7 +233,7 @@ export function ThreadMessages(props: ThreadMessagesProps) {
 type ThreadListProps = ThreadMessagesProps & { units: DisplayUnit[] };
 
 const ThreadList = memo(function ThreadList({
-  units, messages, editScope, historyComplete = false, searchHitId, searchHitSequence, searchHitQuery,
+  units, messages, editScope, historyComplete = false, searchHit,
   beforeUnit, topInset, quotedUnits, onQuoteSelection, hiddenUserMessageCount = 0,
   isStreaming = false, activeTurnId = null, runStartedAt, retryStatus = null, forkBoundaryMessageCount,
   ...rowOptions
@@ -319,9 +317,8 @@ const ThreadList = memo(function ThreadList({
         if (!suppressUnit) previousVisible = unit;
         const deferOffscreenRender = index < units.length - 1 && !quotedUnits?.has(unitKeys[index])
           && (message ? assistant && !message.isStreaming : index !== liveActivity);
-        const unitSearchHitId = searchHitId && unit.type === "message"
-          && (unit.message.id === searchHitId || unit.answerIds?.includes(searchHitId))
-          ? searchHitId : undefined;
+        const hit = searchHit && unit.type === "message"
+          && (unit.message.id === searchHit.id || unit.answerIds?.includes(searchHit.id));
         const isEditing = !!selected && !!user?.id && editSourceId(user) === editSourceId(selected);
         if (isEditing) editSourceVisible = true;
         const forkIndex = assistant && forkFlags[index] ? nextUserIndex : undefined;
@@ -344,9 +341,7 @@ const ThreadList = memo(function ThreadList({
             mobileActions={mobileActions}
             marginTop={prelude ? "" : marginTop}
             userPromptId={user?.id}
-            searchHitId={unitSearchHitId}
-            searchHitQuery={unitSearchHitId ? searchHitQuery : undefined}
-            searchHitSequence={unitSearchHitId ? searchHitSequence : undefined}
+            searchHit={hit ? searchHit : undefined}
             editing={editing}
             isEditing={isEditing}
             hasBodyBelow={following?.role === "assistant"}
@@ -470,8 +465,7 @@ function rowActions(setOpen: (update: (key: string | null) => string | null) => 
 
 interface ThreadDisplayUnitProps extends Pick<ThreadMessagesProps,
   "cliApps" | "mcpPresets" | "slashCommands" | "temporary" | "historyRows" | "traceDetailScope"
-  | "onLoadTraceDetails" | "onOpenFilePreview" | "onForkFromMessage" | "searchHitId" | "searchHitSequence"
-  | "searchHitQuery"> {
+  | "onLoadTraceDetails" | "onOpenFilePreview" | "onForkFromMessage" | "searchHit"> {
   tail: boolean;
   mobileActions: boolean;
   unitKey: string;
@@ -566,7 +560,7 @@ function MessageBlockMenu({
 
 const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   unit: row, unitKey, tail, scrollAnchor, historyRows, marginTop, userPromptId,
-  searchHitId, searchHitQuery, searchHitSequence, editing, isEditing, suppressUnit, deferOffscreenRender, layout,
+  searchHit, editing, isEditing, suppressUnit, deferOffscreenRender, layout,
   mobileActions, contextBlockKey, contextBlockMenuOpen, actions, forkIndex, onForkFromMessage,
   hasBodyBelow, activityOutcome, isTurnStreaming, runStartedAtMs, retryStatus,
   temporary = false, traceDetailScope = null, onLoadTraceDetails, onOpenFilePreview,
@@ -574,11 +568,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
 }: ThreadDisplayUnitProps) {
   const unit = useDisplayUnit(row, tail);
   const elementRef = useRef<HTMLDivElement>(null);
-  const searchHitContentRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const row = elementRef.current;
-    if (searchHitId && row && hasKeyboardFocusIntent(row.ownerDocument)) row.focus({ preventScroll: true });
-  }, [searchHitId, searchHitSequence]);
+  const contentRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = elementRef.current;
     if (!element || !historyRows) return;
@@ -594,7 +584,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   const placeholderHeightRef = useRef(0);
   const [nearViewport, setNearViewport] = useState(true);
   const [interacted, setInteracted] = useState(false);
-  const retainContent = !deferOffscreenRender || interacted || nearViewport || !!searchHitId;
+  const retainContent = !deferOffscreenRender || interacted || nearViewport || !!searchHit;
   useEffect(() => {
     const element = elementRef.current;
     if (!element || !deferOffscreenRender || interacted) return;
@@ -663,8 +653,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
         data-thread-display-unit={unitKey}
         data-thread-editing={isEditing || undefined}
         data-user-prompt-id={userPromptId}
-        data-search-hit-id={searchHitId}
-        tabIndex={searchHitId ? -1 : undefined}
+        data-search-hit-id={searchHit?.id}
         data-message-context-block={contextBlockKey}
         onPointerEnter={(event) => {
           if (event.pointerType === "touch") return;
@@ -698,10 +687,10 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
             onOpenFilePreview={onOpenFilePreview}
           />
         ) : (
-          <div ref={searchHitContentRef} className={searchHitId ? "search-hit-content" : undefined}>
+          <div ref={contentRef} tabIndex={searchHit ? -1 : undefined} className={searchHit ? "relative isolate rounded-control" : undefined}>
             <MessageBubble
               message={unit.message}
-              searchHitSequence={searchHitSequence}
+              searchHitSequence={searchHit?.sequence}
               editor={isEditing ? messageEditorSlots() : undefined}
               temporary={temporary}
               cliApps={cliApps}
@@ -721,7 +710,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
             ) : null}
           </div>
         ) : null}
-        {searchHitId && !suppressUnit && <SearchHitInk key={searchHitSequence} contentRef={searchHitContentRef} query={searchHitQuery} />}
+        {searchHit && !suppressUnit && <TextHighlights key={searchHit.sequence} root={contentRef} marks={searchHit.query ?? ""} />}
       </div>
     </>
   );

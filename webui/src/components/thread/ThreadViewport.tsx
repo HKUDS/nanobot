@@ -51,7 +51,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   }, ref);
   const { dom, scroll, hasMessages, composerDockHeight, keyboardInsetBottom, retainedHistorySlotKey: slot } = view;
   const history = navigation?.window;
-  const hit = navigation?.target?.search ? navigation.target : null;
   const threadLayout = hasMessages || initialLoading || !!initialError;
   const hasComposer = composer != null;
   const inline = hasComposer && threadLayout;
@@ -114,7 +113,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                     <ThreadMessages {...messageOptions} key={fromWelcome ? null : messagesKey} editScope={messagesKey}
                       messages={view.visibleMessages} isStreaming={view.isStreaming} activeTurnId={view.activeTurnId}
                       historyComplete={view.historyExhausted && !history?.hasMoreAfter} historyRows={dom.historyRows}
-                      searchHitId={hit?.id} searchHitSequence={hit?.sequence} searchHitQuery={hit?.query} beforeUnit={beforeUnit} topInset
+                      searchHit={navigation?.target?.search ? navigation.target : null} beforeUnit={beforeUnit} topInset
                       hiddenUserMessageCount={view.hiddenUserMessageCount} forkBoundaryMessageCount={view.visibleForkBoundaryMessageCount} />
                   </DiagramScope>
                 </DiffViewportContext.Provider>

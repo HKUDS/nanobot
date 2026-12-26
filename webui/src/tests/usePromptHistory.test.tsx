@@ -47,8 +47,12 @@ function resetScenario() {
 }
 beforeEach(resetScenario);
 
-it("opens a cold assistant search hit with one bounded read and keeps the live tail separate", async () => {
-  const selection = { messageId: "a10", cursor: "10" };
+it.each([
+  { query: undefined, top: 720 },
+  { query: "answer", top: 900 },
+])("locates a cold hit at $top with one bounded read and keeps the live tail separate", async ({ query, top }) => {
+  const restore = mockBrowserFocus();
+  const selection = { messageId: "a10", cursor: "10", query };
   function Conversation({ messages }: { messages: UIMessage[] }) {
     const navigation = usePromptHistory("a", 1, messages, undefined, selection);
     return <ThreadViewport messages={messages} navigation={navigation} isStreaming />;
@@ -61,10 +65,19 @@ it("opens a cold assistant search hit with one bounded read and keeps the live t
   const offsets = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
     return this.dataset.searchHitId === selection.messageId ? 720 : 0;
   });
+  const rects = vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([new DOMRect(40, 900, 80, 20)] as unknown as DOMRectList);
+  const bounds = vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockImplementation(function (this: SVGElement) {
+    return new DOMRect(40, Number(this.getAttribute("y")) - region.scrollTop, 80, 20);
+  });
   try {
     await waitFor(() => expect(region.querySelector("[data-search-hit-id='a10']")).toHaveTextContent("answer"));
-    await waitFor(() => expect(region.scrollTop).toBe(720));
-  } finally { offsets.mockRestore(); }
+    await waitFor(() => expect(region.scrollTop).toBe(top));
+  } finally {
+    restore();
+    offsets.mockRestore();
+    bounds.mockRestore();
+    rects.mockRestore();
+  }
   expect(api.fetchWebuiThread).toHaveBeenCalledTimes(1);
   expect(api.fetchWebuiThread).toHaveBeenCalledWith("test", "a", expect.objectContaining({ after: "10", limit: 24 }));
   expect(api.fetchPromptIndex).not.toHaveBeenCalled();
@@ -114,41 +127,6 @@ it("aborts the selected page when the live history owner changes generation", as
   expect(result.current.target).toBeNull();
   expect(result.current.window).toBeNull();
   expect(api.fetchWebuiThread).toHaveBeenCalledOnce();
-});
-
-it("anchors a located search hit on the matched words, not the message row", async () => {
-  const restore = mockBrowserFocus();
-  const selection = { messageId: "a10", cursor: "10", query: "twenty minutes" };
-  vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce({
-    ...page(10),
-    events: [
-      { event: "user_message", chat_id: "a", projection_id: "u10", text: "question 10", starts_turn: true },
-      { event: "message", chat_id: "a", projection_id: "a10", text: "We waited twenty minutes, then twenty minutes more." },
-    ],
-  });
-  function Conversation({ messages }: { messages: UIMessage[] }) {
-    const navigation = usePromptHistory("a", 1, messages, undefined, selection);
-    return <ThreadViewport messages={messages} navigation={navigation} isStreaming />;
-  }
-  const rects = vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
-    [{ x: 40, y: 900, left: 40, top: 900, width: 80, height: 20, right: 120, bottom: 920 }] as unknown as DOMRectList,
-  );
-  render(<Conversation messages={latest} />, { wrapper: wrapper(false) });
-  const region = screen.getByTestId("thread-message-region");
-  Object.defineProperties(region, {
-    scrollHeight: { configurable: true, value: 2400 }, clientHeight: { configurable: true, value: 600 },
-  });
-  const bounds = vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockImplementation(function (this: SVGElement) {
-    return new DOMRect(40, Number(this.getAttribute("y")) - region.scrollTop, 80, 20);
-  });
-  try {
-    await waitFor(() => expect(region.querySelector("[data-search-hit-id='a10'] [data-ink='search']")).not.toBeNull());
-    await waitFor(() => expect(region.scrollTop).toBe(900));
-  } finally {
-    restore();
-    bounds.mockRestore();
-    rects.mockRestore();
-  }
 });
 
 it("marks the folded bubble for a matching live answer slice without reading history", async () => {

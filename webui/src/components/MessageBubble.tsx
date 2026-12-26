@@ -419,11 +419,8 @@ function UserTextBubble({
   const collapsed = collapsible && !expanded;
 
   useLayoutEffect(() => {
-    if (searchHitSequence !== undefined) setExpandedForId(messageId);
-  }, [messageId, searchHitSequence]);
-
-  useLayoutEffect(() => {
     if (!bubbleRef.current || editing) return;
+    if (searchHitSequence !== undefined) setExpandedForId(messageId);
     const scroller = viewport?.scroller.current;
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     let watching = false;
@@ -464,7 +461,7 @@ function UserTextBubble({
       observer?.disconnect();
       if (watching) window.removeEventListener("resize", measure);
     };
-  }, [contentKey, editing, collapsible, messageId, viewport]);
+  }, [contentKey, editing, collapsible, messageId, searchHitSequence, viewport]);
 
   function toggle() {
     const bubble = bubbleRef.current;

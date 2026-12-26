@@ -247,7 +247,14 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       const ink = row.locator('[data-ink="search"]');
       await expect(ink).toHaveCSS("animation-delay", "2.5s");
       await expect(ink).toHaveCSS("animation-duration", "0.5s");
-      await expect(ink.locator("rect").first()).toBeInViewport();
+      // The Markdown renderer replaces the taller plain-text placeholder during the jump.
+      const first = ink.locator("rect").first();
+      await expect.poll(() => first.evaluate(line => {
+        const viewport = line.closest(".thread-message-viewport")!;
+        const top = viewport.getBoundingClientRect().top + parseFloat(getComputedStyle(viewport).scrollPaddingTop);
+        return Math.abs(line.getBoundingClientRect().top - top);
+      })).toBeLessThan(1);
+      await expect(first).toBeInViewport();
       const visual = await row.evaluate((element) => {
         const rowStyle = getComputedStyle(element);
         const content = element.firstElementChild!;
@@ -265,12 +272,12 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       expect(visual.contentBackground).toBe("rgba(0, 0, 0, 0)");
       expect(visual.lineRadius).toBe("4");
       expect(visual.lineWidth).toBeLessThan(visual.contentWidth / 2);
-      expect(visual.marked).toBeLessThanOrEqual(visual.contentWidth + 24.5);
+      expect(visual.marked).toBeLessThanOrEqual(visual.contentWidth + 0.5);
       await expect(ink).toHaveCSS("z-index", "3");
       await expect(ink).toHaveCSS("mix-blend-mode", "multiply");
       await expect(ink).toHaveCSS("fill", /rgba?\(250, 204, 21/);
       await expect(ink).toHaveCount(0, { timeout: 4000 });
-      await expect(row.locator(".search-hit-content")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(row.locator(":scope > div")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     } finally {
       await page.close();
     }
@@ -287,13 +294,11 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       const row = region.locator('[data-search-hit-id="answer13"]');
       await expect(row.getByRole("link", { name: "the docs" })).toBeVisible();
       await expect(row.locator('[data-ink="search"]')).toHaveCount(0);
-      const content = row.locator(".search-hit-content");
-      await expect(content).toHaveAttribute("data-search-hit-fallback", "");
-      await expect(content).toHaveCSS("animation-duration", "2.5s");
-      const background = await content.evaluate(element => getComputedStyle(element).backgroundColor);
-      expect(background).not.toBe("rgba(0, 0, 0, 0)");
-      await expect.poll(() => content.evaluate(element => getComputedStyle(element).backgroundColor), { timeout: 4000 })
-        .toBe("rgba(0, 0, 0, 0)");
+      await expect(row.getByRole("link", { name: "the docs" })).toBeInViewport();
+      const content = row.locator(":scope > div");
+      expect(await content.evaluate(element => getComputedStyle(element).animationName)).toBe("none");
+      await expect(content).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(content).toHaveCSS("outline-style", "none");
     } finally {
       await page.close();
     }
@@ -308,11 +313,11 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       const row = region.locator('[data-search-hit-id="answer13"]');
       await expect(row).toContainText(selection.preview);
       await expect(row).toHaveCSS("outline-style", "none");
-      await expect(row).toBeFocused();
       const ink = row.locator('[data-ink="search"]');
       await expect(ink).toHaveCSS("z-index", "3");
       await expect(ink).toHaveCSS("mix-blend-mode", dark ? "normal" : "multiply");
       const content = row.locator(":scope > div");
+      await expect(content).toBeFocused();
       await expect(content).toHaveCSS("outline-style", "solid");
       await expect(content).toHaveCSS("outline-width", "2px");
       const alpha = await content.evaluate(element => {

@@ -57,7 +57,7 @@ export function blockInk(block: Element, range: Range, kind: InkKind, key = 0) {
   if (!lines.length) return null;
   const overlay = createPortal(
     <svg aria-hidden="true" data-ink={kind} className={cn("selection-ink pointer-events-none absolute inset-0 h-full w-full select-none",
-      kind === "selection" && "fill-primary opacity-[0.15]")}>
+      kind === "selection" && "fill-primary opacity-[0.15]", kind === "search" && "z-[3]")}>
       {lines.map((r, i) => <rect key={i} x={r.left - bounds.left} y={r.top - bounds.top}
         width={r.width} height={r.height} rx={4} />)}
     </svg>, block, key,
