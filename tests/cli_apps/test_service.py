@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from nanobot.agent import plugins as agent_plugins
+from nanobot.agent.plugins import AgentPlugins
 from nanobot.agent.skills import SkillsLoader
 from nanobot.apps.cli import service as cli_service
 from nanobot.apps.cli.service import CliAppError, CliAppManager, CliAppsRuntimeConfig
@@ -20,7 +20,7 @@ from nanobot.apps.cli.service import CliAppError, CliAppManager, CliAppsRuntimeC
 
 @pytest.fixture(autouse=True)
 def _isolate_plugin_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(agent_plugins, "get_config_path", lambda: tmp_path / "config/config.json")
+    monkeypatch.setattr("nanobot.config.loader._current_config_path", tmp_path / "config/config.json")
 
 
 def _case_dir(tmp_path: Path, name: str) -> Path:
@@ -462,7 +462,7 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
 ) -> None:
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "pip_install")
-        mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", case / "config/config.json")
         manager = _manager(case)
         _seed_catalog(manager)
         calls: list[list[str]] = []
@@ -503,7 +503,7 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
 
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "preinstalled")
-        mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", case / "config/config.json")
         manager = _manager(case)
         _seed_catalog(manager)
         resolved = case / "bin" / "lark-cli"
@@ -536,7 +536,7 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
 
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "entry_point_dist")
-        mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", case / "config/config.json")
         manager = _manager(case)
         _seed_catalog(manager)
         resolved = case / "bin" / "cli-anything-gimp"
@@ -759,7 +759,7 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
         case = _case_dir(tmp_path, "legacy_alias")
         data_dir = case / "data"
         mp.setattr("nanobot.apps.cli.service.get_runtime_subdir", lambda _name: data_dir)
-        mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", case / "config/config.json")
         workspace = case / "workspace"
         workspace.mkdir()
         manager = CliAppManager(workspace=workspace)
@@ -769,7 +769,7 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
             "display_name": "Uni-Mol Tools",
             "entry_point": "unimol-tools",
         })
-        agent_plugins.set_agent_plugin_enabled(workspace, "cli-app-unimol-tools", True)
+        AgentPlugins(home=case / "config", workspace=workspace).set_enabled("cli-app-unimol-tools", True)
 
         loader = SkillsLoader(workspace)
         assert loader.get_explicitly_invoked_skills("Use $cli-app-unimol_tools") == [

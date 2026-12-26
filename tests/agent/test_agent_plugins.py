@@ -11,16 +11,13 @@ from nanobot.agent import plugins as agent_plugins
 from nanobot.agent.plugins import (
     AGENT_PLUGIN_MCP_SCHEMA,
     AGENT_PLUGIN_SCHEMA,
-    agent_plugin_mcp_servers,
-    discover_agent_plugins,
-    enabled_agent_plugin_skill_dirs,
-    enabled_agent_plugin_skills,
-    set_agent_plugin_enabled,
+    AgentPlugins,
 )
 from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools.context import ToolContext
 from nanobot.agent.tools.filesystem import ReadFileTool, WriteFileTool
 from nanobot.bus.queue import MessageBus
+from nanobot.config.loader import get_config_path
 from nanobot.config.schema import ToolsConfig
 from nanobot.providers.base import GenerationSettings, LLMProvider, LLMResponse
 from nanobot.security.workspace_access import (
@@ -34,7 +31,7 @@ from nanobot.session.manager import SessionManager
 @pytest.fixture(autouse=True)
 def _isolate_plugin_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        agent_plugins, "get_config_path", lambda: tmp_path / "config" / "config.json"
+        "nanobot.config.loader._current_config_path", tmp_path / "config" / "config.json"
     )
 
 
@@ -61,8 +58,12 @@ def _skill(root: Path, name: str, frontmatter: str | None = None, body: str = ""
     return path
 
 
+def _plugins(workspace: Path) -> AgentPlugins:
+    return AgentPlugins(home=get_config_path().expanduser().resolve().parent, workspace=workspace)
+
+
 def _loaded_skills(workspace: Path) -> list[str]:
-    return [name for name, _ in enabled_agent_plugin_skills(workspace)]
+    return [skill.name for skill in _plugins(workspace).skill_documents()]
 
 
 def test_plugin_skills_discovery_manifests_and_logos(
@@ -71,7 +72,7 @@ def test_plugin_skills_discovery_manifests_and_logos(
     ws = tmp_path / "lifecycle"
     ws.mkdir()
     with monkeypatch.context() as mp:
-        mp.setattr(agent_plugins, "get_config_path", lambda: ws / "config" / "config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", ws / "config" / "config.json")
         plugin = _plugin(ws)
         plugin_skill = _skill(
             plugin / "skills",
@@ -89,7 +90,7 @@ def test_plugin_skills_discovery_manifests_and_logos(
 
         assert [entry["source"] for entry in loader.list_skills()] == ["workspace"]
         assert "Workspace version" in (loader.load_skill("shared") or "")
-        set_agent_plugin_enabled(ws, "demo", True)
+        _plugins(ws).set_enabled("demo", True)
         assert [entry["source"] for entry in loader.list_skills()] == ["workspace"]
 
         shutil.rmtree(workspace_skill)
@@ -110,7 +111,7 @@ def test_plugin_skills_discovery_manifests_and_logos(
             assert disabled_loader.load_skill("shared") is None
             assert disabled_loader.get_skill_metadata("shared") is None
 
-        set_agent_plugin_enabled(ws, "demo", False)
+        _plugins(ws).set_enabled("demo", False)
         assert [entry["source"] for entry in loader.list_skills()] == ["builtin"]
         assert "Built-in body" in (loader.load_skill("shared") or "")
 
@@ -118,7 +119,7 @@ def test_plugin_skills_discovery_manifests_and_logos(
     contained_ws.mkdir()
     with monkeypatch.context() as mp:
         mp.setattr(
-            agent_plugins, "get_config_path", lambda: contained_ws / "config" / "config.json"
+            "nanobot.config.loader._current_config_path", contained_ws / "config" / "config.json"
         )
         plugin = _plugin(contained_ws)
         skills = plugin / "skills"
@@ -136,10 +137,10 @@ def test_plugin_skills_discovery_manifests_and_logos(
         except OSError:
             pass
 
-        discovered = discover_agent_plugins(contained_ws)
+        discovered = _plugins(contained_ws).discover()
         assert [(s.name, s.description) for s in discovered[0].skills] == [("direct", "Plugin skill.")]
 
-        set_agent_plugin_enabled(contained_ws, "demo", True)
+        _plugins(contained_ws).set_enabled("demo", True)
         assert _loaded_skills(contained_ws) == ["direct"]
 
     manifest_cases = [
@@ -154,7 +155,7 @@ def test_plugin_skills_discovery_manifests_and_logos(
         case_dir = tmp_path / f"manifest_{index}"
         case_dir.mkdir()
         _write_json(case_dir / "plugins" / "candidate" / "plugin.json", manifest)
-        assert bool(discover_agent_plugins(case_dir)) is valid, f"manifest case {index}"
+        assert bool(_plugins(case_dir).discover()) is valid, f"manifest case {index}"
 
     logo_ws = tmp_path / "logo"
     logo_ws.mkdir()
@@ -170,7 +171,7 @@ def test_plugin_skills_discovery_manifests_and_logos(
     except OSError:
         pass
 
-    assert {p.name: p.logo for p in discover_agent_plugins(logo_ws)} == {
+    assert {p.name: p.logo for p in _plugins(logo_ws).discover()} == {
         "demo": "data:image/png;base64,iVBORw0KGgpsb2dv",
         "escaped": None,
     }
@@ -197,7 +198,6 @@ async def test_prompt_snapshot_uses_approved_plugin_bytes_after_replacement(
         case_dir = tmp_path / boundary
         case_dir.mkdir()
         with monkeypatch.context() as mp:
-            mp.setattr(agent_plugins, "get_config_path", lambda c=case_dir: c / "config" / "config.json")
             mp.setattr("nanobot.config.home._home_path", case_dir / "instance")
             mp.setattr("nanobot.config.loader._current_config_path", case_dir / "config" / "config.json")
 
@@ -214,7 +214,7 @@ async def test_prompt_snapshot_uses_approved_plugin_bytes_after_replacement(
             document = skill_dir / "SKILL.md"
             original = document.read_text(encoding="utf-8")
             replacement = original.replace("ORIGINAL_APPROVED_INSTRUCTIONS", "REPLACEMENT_INSTRUCTIONS")
-            set_agent_plugin_enabled(workspace, "demo", True)
+            _plugins(workspace).set_enabled("demo", True)
             provider = CaptureProvider()
             sessions = SessionManager(workspace, sessions_root=case_dir / "sessions")
             loop = make_agent_loop(
@@ -246,14 +246,14 @@ async def test_prompt_snapshot_uses_approved_plugin_bytes_after_replacement(
             try:
                 await loop.process_direct("Explain this project", session_key="cli:approved")
                 assert "ORIGINAL_APPROVED_INSTRUCTIONS" in provider.prompts[-1], boundary
-                verified_documents = agent_plugins.enabled_agent_plugin_skill_documents
+                verified_documents = AgentPlugins.skill_documents
                 original_read_bytes = Path.read_bytes
 
                 def capture_documents(
-                    path, verified_documents=verified_documents, reached=reached,
+                    owner, verified_documents=verified_documents, reached=reached,
                     pause=pause_for_replacement,
                 ):
-                    documents = verified_documents(path)
+                    documents = verified_documents(owner)
                     if not reached.is_set():
                         pause()
                     return documents
@@ -269,7 +269,7 @@ async def test_prompt_snapshot_uses_approved_plugin_bytes_after_replacement(
 
                 with mp.context() as race:
                     if boundary == "after-verification":
-                        race.setattr(agent_plugins, "enabled_agent_plugin_skill_documents", capture_documents)
+                        race.setattr(AgentPlugins, "skill_documents", capture_documents)
                     else:
                         race.setattr(Path, "read_bytes", read_bytes)
                     writer = Thread(target=replace_package)
@@ -282,13 +282,13 @@ async def test_prompt_snapshot_uses_approved_plugin_bytes_after_replacement(
                 assert "REPLACEMENT_INSTRUCTIONS" not in provider.prompts[-1], boundary
 
                 await loop.process_direct("Explain this project", session_key="cli:unapproved")
-                assert discover_agent_plugins(workspace)[0].enabled is False, boundary
+                assert _plugins(workspace).discover()[0].enabled is False, boundary
                 assert "ORIGINAL_APPROVED_INSTRUCTIONS" not in provider.prompts[-1], boundary
                 assert "REPLACEMENT_INSTRUCTIONS" not in provider.prompts[-1], boundary
 
-                set_agent_plugin_enabled(workspace, "demo", True)
+                _plugins(workspace).set_enabled("demo", True)
                 await loop.process_direct("Explain this project", session_key="cli:reenabled")
-                assert discover_agent_plugins(workspace)[0].enabled is True, boundary
+                assert _plugins(workspace).discover()[0].enabled is True, boundary
                 assert "REPLACEMENT_INSTRUCTIONS" in provider.prompts[-1], boundary
             finally:
                 reached.set()
@@ -304,7 +304,7 @@ def test_plugin_mcp_enable_containment_and_namespaces(
     enable_ws = tmp_path / "enable"
     enable_ws.mkdir()
     with monkeypatch.context() as mp:
-        mp.setattr(agent_plugins, "get_config_path", lambda: enable_ws / "config" / "config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", enable_ws / "config" / "config.json")
         plugin = _plugin(enable_ws, "desktop")
         executable = plugin / "bin" / "server"
         executable.parent.mkdir()
@@ -326,22 +326,22 @@ def test_plugin_mcp_enable_containment_and_namespaces(
             },
         )
 
-        assert agent_plugin_mcp_servers(enable_ws) == {}
-        set_agent_plugin_enabled(enable_ws, "desktop", True)
-        server = agent_plugin_mcp_servers(enable_ws)["desktop"]
+        assert _plugins(enable_ws).mcp_servers() == {}
+        _plugins(enable_ws).set_enabled("desktop", True)
+        server = _plugins(enable_ws).mcp_servers()["desktop"]
         assert (server.command, server.cwd, server.env["PLUGIN_ROOT"]) == (
             str(executable),
             str(plugin),
             str(plugin),
         )
         assert server.args[1].endswith("/state")
-        set_agent_plugin_enabled(enable_ws, "desktop", False)
-        assert agent_plugin_mcp_servers(enable_ws) == {}
+        _plugins(enable_ws).set_enabled("desktop", False)
+        assert _plugins(enable_ws).mcp_servers() == {}
 
     ns_ws = tmp_path / "namespaces"
     ns_ws.mkdir()
     with monkeypatch.context() as mp:
-        mp.setattr(agent_plugins, "get_config_path", lambda: ns_ws / "config" / "config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", ns_ws / "config" / "config.json")
         single = _plugin(ns_ws, "foo-bar")
         multi = _plugin(ns_ws, "foo")
         for root, servers in (
@@ -358,10 +358,10 @@ def test_plugin_mcp_enable_containment_and_namespaces(
                 root / "mcp.json",
                 {"$schema": AGENT_PLUGIN_MCP_SCHEMA, "mcpServers": servers},
             )
-        set_agent_plugin_enabled(ns_ws, "foo-bar", True)
-        set_agent_plugin_enabled(ns_ws, "foo", True)
+        _plugins(ns_ws).set_enabled("foo-bar", True)
+        _plugins(ns_ws).set_enabled("foo", True)
 
-        servers = agent_plugin_mcp_servers(ns_ws)
+        servers = _plugins(ns_ws).mcp_servers()
         assert set(servers) == {"foo-bar", "foo--bar", "foo--other"}
         assert servers["foo-bar"].args == ["single"]
         assert servers["foo--bar"].args == ["multi"]
@@ -376,7 +376,7 @@ async def test_restricted_project_plugin_skill_reads_caching_and_revocation(
     project = case1 / "project"
     project.mkdir(parents=True)
     with monkeypatch.context() as mp:
-        mp.setattr(agent_plugins, "get_config_path", lambda: case1 / "config" / "config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", case1 / "config" / "config.json")
         plugin = _plugin(agent_workspace)
         skill = _skill(plugin / "skills", "demo-skill")
         resource = skill / "reference.md"
@@ -387,7 +387,7 @@ async def test_restricted_project_plugin_skill_reads_caching_and_revocation(
         )
         read_tool = ReadFileTool.create(ctx)
         write_tool = WriteFileTool.create(ctx)
-        set_agent_plugin_enabled(agent_workspace, "demo", True)
+        _plugins(agent_workspace).set_enabled("demo", True)
         activation_checks = 0
         activation_marker = agent_plugins._activation_marker
 
@@ -409,7 +409,7 @@ async def test_restricted_project_plugin_skill_reads_caching_and_revocation(
             read_result = await read_tool.execute(path=str(resource))
             repeated_read_result = await read_tool.execute(path=str(resource))
             write_result = await write_tool.execute(path=str(resource), content="changed")
-            set_agent_plugin_enabled(agent_workspace, "demo", False)
+            _plugins(agent_workspace).set_enabled("demo", False)
             disabled_result = await read_tool.execute(path=str(resource))
         finally:
             reset_workspace_scope(token)
@@ -426,7 +426,7 @@ async def test_restricted_project_plugin_skill_reads_caching_and_revocation(
     project = case2 / "project"
     project.mkdir(parents=True)
     with monkeypatch.context() as mp:
-        mp.setattr(agent_plugins, "get_config_path", lambda: case2 / "config" / "config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", case2 / "config" / "config.json")
         plugin = _plugin(agent_workspace)
         skill = _skill(plugin / "skills", "demo-skill")
         resource = skill / "reference.md"
@@ -437,7 +437,7 @@ async def test_restricted_project_plugin_skill_reads_caching_and_revocation(
                 workspace=str(agent_workspace),
             )
         )
-        set_agent_plugin_enabled(agent_workspace, "demo", True)
+        _plugins(agent_workspace).set_enabled("demo", True)
         scope = validate_workspace_scope_payload(
             {"project_path": str(project), "access_mode": "restricted"},
             default_workspace=agent_workspace,
@@ -458,22 +458,22 @@ async def test_restricted_project_plugin_skill_reads_caching_and_revocation(
 
         assert "trusted" in trusted_result
         assert "outside allowed directory" in replacement_result
-        assert discover_agent_plugins(agent_workspace)[0].enabled is False
+        assert _plugins(agent_workspace).discover()[0].enabled is False
 
     case3 = tmp_path / "no_rescan"
     agent_workspace = case3 / "agent"
     project = case3 / "project"
     project.mkdir(parents=True)
     with monkeypatch.context() as mp:
-        mp.setattr(agent_plugins, "get_config_path", lambda: case3 / "config" / "config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", case3 / "config" / "config.json")
         project_file = project / "notes.md"
         project_file.write_text("project notes", encoding="utf-8")
         plugin = _plugin(agent_workspace)
         skill = _skill(plugin / "skills", "demo-skill")
         resource = skill / "reference.md"
         resource.write_text("plugin reference", encoding="utf-8")
-        set_agent_plugin_enabled(agent_workspace, "demo", True)
-        assert enabled_agent_plugin_skill_dirs(agent_workspace) == (skill,)
+        _plugins(agent_workspace).set_enabled("demo", True)
+        assert _plugins(agent_workspace).readable_skill_dirs() == (skill,)
 
         fingerprint_checks = 0
         package_fingerprint = agent_plugins._package_fingerprint
@@ -514,7 +514,7 @@ def test_plugin_activation_identity_fingerprints_and_symlink_containment(
     id_ws = tmp_path / "identity"
     id_ws.mkdir()
     with monkeypatch.context() as mp:
-        mp.setattr(agent_plugins, "get_config_path", lambda: id_ws / "config" / "config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", id_ws / "config" / "config.json")
         roots = [id_ws / "plugins" / directory for directory in ("first", "second")]
         for root, marker in zip(roots, ("trusted", "replacement"), strict=True):
             _write_json(root / "plugin.json", _manifest("duplicate"))
@@ -528,35 +528,35 @@ def test_plugin_activation_identity_fingerprints_and_symlink_containment(
                 },
             )
 
-        assert discover_agent_plugins(id_ws) == []
+        assert _plugins(id_ws).discover() == []
         with pytest.raises(ValueError, match="unknown Agent Plugin"):
-            set_agent_plugin_enabled(id_ws, "duplicate", True)
+            _plugins(id_ws).set_enabled("duplicate", True)
 
         shutil.rmtree(roots[1])
-        set_agent_plugin_enabled(id_ws, "duplicate", True)
-        assert discover_agent_plugins(id_ws)[0].enabled is True
+        _plugins(id_ws).set_enabled("duplicate", True)
+        assert _plugins(id_ws).discover()[0].enabled is True
 
         moved = id_ws / "plugins" / "moved"
         roots[0].rename(moved)
-        assert discover_agent_plugins(id_ws)[0].enabled is False
-        assert agent_plugin_mcp_servers(id_ws) == {}
+        assert _plugins(id_ws).discover()[0].enabled is False
+        assert _plugins(id_ws).mcp_servers() == {}
 
     legacy_ws = tmp_path / "legacy"
     legacy_ws.mkdir()
     with monkeypatch.context() as mp:
-        mp.setattr(agent_plugins, "get_config_path", lambda: legacy_ws / "config" / "config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", legacy_ws / "config" / "config.json")
         plugin = _plugin(legacy_ws)
-        set_agent_plugin_enabled(legacy_ws, "demo", True)
+        _plugins(legacy_ws).set_enabled("demo", True)
         marker = next((legacy_ws / "config" / "plugin-data").glob("*/demo/enabled"))
         marker.write_text(str(plugin), encoding="utf-8")
 
-        assert discover_agent_plugins(legacy_ws)[0].enabled is True
+        assert _plugins(legacy_ws).discover()[0].enabled is True
         assert marker.read_text(encoding="utf-8").startswith('{"fingerprint":')
 
     contract_ws = tmp_path / "contract"
     contract_ws.mkdir()
     with monkeypatch.context() as mp:
-        mp.setattr(agent_plugins, "get_config_path", lambda: contract_ws / "config" / "config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", contract_ws / "config" / "config.json")
         plugin = _plugin(contract_ws, "desktop")
         mcp = plugin / "mcp.json"
 
@@ -572,17 +572,17 @@ def test_plugin_activation_identity_fingerprints_and_symlink_containment(
             )
 
         write_server("trusted")
-        set_agent_plugin_enabled(contract_ws, "desktop", True)
-        assert agent_plugin_mcp_servers(contract_ws)["desktop"].args == ["trusted"]
+        _plugins(contract_ws).set_enabled("desktop", True)
+        assert _plugins(contract_ws).mcp_servers()["desktop"].args == ["trusted"]
 
         write_server("replacement")
-        assert discover_agent_plugins(contract_ws)[0].enabled is False
-        assert agent_plugin_mcp_servers(contract_ws) == {}
+        assert _plugins(contract_ws).discover()[0].enabled is False
+        assert _plugins(contract_ws).mcp_servers() == {}
 
     code_ws = tmp_path / "code"
     code_ws.mkdir()
     with monkeypatch.context() as mp:
-        mp.setattr(agent_plugins, "get_config_path", lambda: code_ws / "config" / "config.json")
+        mp.setattr("nanobot.config.loader._current_config_path", code_ws / "config" / "config.json")
         plugin = _plugin(code_ws, "desktop")
         _skill(plugin / "skills", "demo")
         executable = plugin / "server.py"
@@ -600,14 +600,14 @@ def test_plugin_activation_identity_fingerprints_and_symlink_containment(
                 },
             },
         )
-        set_agent_plugin_enabled(code_ws, "desktop", True)
-        assert discover_agent_plugins(code_ws)[0].enabled is True
-        assert enabled_agent_plugin_skill_dirs(code_ws) == (plugin / "skills" / "demo",)
+        _plugins(code_ws).set_enabled("desktop", True)
+        assert _plugins(code_ws).discover()[0].enabled is True
+        assert _plugins(code_ws).readable_skill_dirs() == (plugin / "skills" / "demo",)
 
         executable.write_text("print('replacement')\n", encoding="utf-8")
-        assert discover_agent_plugins(code_ws)[0].enabled is False
-        assert enabled_agent_plugin_skill_dirs(code_ws) == ()
-        assert agent_plugin_mcp_servers(code_ws) == {}
+        assert _plugins(code_ws).discover()[0].enabled is False
+        assert _plugins(code_ws).readable_skill_dirs() == ()
+        assert _plugins(code_ws).mcp_servers() == {}
 
     symlink_case = tmp_path / "symlink_escape"
     config = symlink_case / "config"
@@ -620,7 +620,76 @@ def test_plugin_activation_identity_fingerprints_and_symlink_containment(
         pass
     else:
         with monkeypatch.context() as mp:
-            mp.setattr(agent_plugins, "get_config_path", lambda: config / "config.json")
+            mp.setattr("nanobot.config.loader._current_config_path", config / "config.json")
             _plugin(symlink_case, "desktop")
             with pytest.raises(RuntimeError, match="escapes its parent"):
-                set_agent_plugin_enabled(symlink_case, "desktop", True)
+                _plugins(symlink_case).set_enabled("desktop", True)
+
+
+def test_plugin_owners_share_approval_invalidation_for_the_same_home_and_workspace(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "agent"
+    plugin = _plugin(workspace)
+    skill = _skill(plugin / "skills", "shared")
+    home = tmp_path / "instance"
+    first = AgentPlugins(home=home, workspace=workspace)
+    second = AgentPlugins(home=home / ".", workspace=workspace / ".")
+
+    assert first.readable_skill_dirs() == ()
+    second.set_enabled("demo", True)
+    assert first.readable_skill_dirs() == (skill,)
+    second.set_enabled("demo", False)
+    assert first.readable_skill_dirs() == ()
+
+
+def test_plugin_approval_and_cached_read_permissions_are_isolated_by_home(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "agent"
+    plugin = _plugin(workspace)
+    skill = _skill(plugin / "skills", "shared")
+    first = AgentPlugins(home=tmp_path / "first", workspace=workspace)
+    second = AgentPlugins(home=tmp_path / "second", workspace=workspace)
+
+    first.set_enabled("demo", True)
+    assert first.readable_skill_dirs() == (skill,)
+    assert second.readable_skill_dirs() == ()
+    assert second.discover()[0].enabled is False
+    second.set_enabled("demo", True)
+    second.set_enabled("demo", False)
+    assert first.readable_skill_dirs() == (skill,)
+
+
+@pytest.mark.asyncio
+async def test_prompt_and_dream_reads_keep_the_bound_plugin_home_after_selection_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.agent.context import ContextBuilder
+
+    workspace = tmp_path / "agent"
+    project = tmp_path / "project"
+    project.mkdir()
+    plugin = _plugin(workspace)
+    skill = _skill(plugin / "skills", "shared", body="Approved instructions.")
+    resource = skill / "reference.md"
+    resource.write_text("approved reference", encoding="utf-8")
+    _plugins(workspace).set_enabled("demo", True)
+    context = ContextBuilder(workspace)
+    monkeypatch.setattr(
+        "nanobot.config.loader._current_config_path", tmp_path / "other" / "config.json",
+    )
+
+    assert "Approved instructions." in (context.skills.load_skill("shared") or "")
+    tools = context.memory.build_dream_tools()
+    scope = validate_workspace_scope_payload(
+        {"project_path": str(project), "access_mode": "restricted"},
+        default_workspace=workspace,
+        default_restrict_to_workspace=True,
+    )
+    token = bind_workspace_scope(scope)
+    try:
+        result = await tools.execute("read_file", {"path": str(resource)})
+    finally:
+        reset_workspace_scope(token)
+    assert "approved reference" in result
