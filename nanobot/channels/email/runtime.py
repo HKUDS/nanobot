@@ -453,19 +453,19 @@ class EmailChannel(BaseChannel):
         cycle_uids: set[str],
         *,
         allow_epoch_switch: bool = False,
-    ) -> list[dict[str, Any]] | None:
+    ) -> None:
         mailbox = self.config.imap_mailbox or "INBOX"
 
         client = self._open_imap_client(mailbox=mailbox, missing_mailbox_ok=True)
         if client is None:
-            return messages
+            return
 
         try:
             if dedupe:
                 self._check_uidvalidity(client, establish=True, allow_epoch_switch=allow_epoch_switch)
             status, data = client.uid("SEARCH", None, *search_criteria)
             if status != "OK" or not data or not data[0]:
-                return messages
+                return
 
             uids = [raw.decode("ascii", errors="ignore") for raw in data[0].split()]
             if limit > 0 and len(uids) > limit:

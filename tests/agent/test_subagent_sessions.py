@@ -478,7 +478,6 @@ async def test_promoted_child_survives_parent_stop_delete_and_skips_wakeup(tmp_p
                 SESSION_TYPE_KEY: SUBAGENT.name,
                 SUBAGENT_METADATA_KEY: {"task_id": "unpromoted-child", "state": "done"},
             },
-            content=None,
             policy=SessionPolicy(),
         )
         assert await loop.sessions.state.delete(parent_key) is True
@@ -560,7 +559,6 @@ async def test_recover_interrupted_marks_active_subagents_including_promoted(tmp
                     "created_at": 1.0,
                 },
             },
-            content=None,
             policy=SessionPolicy(),
         )
         await loop.sessions.state.create_child(
@@ -573,7 +571,6 @@ async def test_recover_interrupted_marks_active_subagents_including_promoted(tmp
                     "created_at": 1.5,
                 },
             },
-            content=None,
             policy=SessionPolicy(),
         )
         await loop.sessions.state.create_child(
@@ -587,7 +584,6 @@ async def test_recover_interrupted_marks_active_subagents_including_promoted(tmp
                     "created_at": 2.0,
                 },
             },
-            content=None,
             policy=SessionPolicy(),
         )
         await loop.subagents.recover_interrupted()
@@ -768,7 +764,6 @@ async def test_fork_session_strips_subagent_task_metadata(tmp_path: Path) -> Non
                     "created_at": 1.0,
                 },
             },
-            content=None,
             policy=SessionPolicy(),
         )
         child = await loop.sessions.state.get(child_key)

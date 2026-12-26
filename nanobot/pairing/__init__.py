@@ -11,7 +11,6 @@ from nanobot.pairing.store import (
 )
 
 PAIRING_CODE_META_KEY = "_pairing_code"
-PAIRING_COMMAND_META_KEY = "_pairing_command"
 
 __all__ = [
     "approve_code",
@@ -24,5 +23,4 @@ __all__ = [
     "record_delivery",
     "revoke",
     "PAIRING_CODE_META_KEY",
-    "PAIRING_COMMAND_META_KEY",
 ]

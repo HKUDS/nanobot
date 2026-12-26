@@ -41,8 +41,8 @@ def llm_usage_store_path() -> Path:
     return get_data_dir() / "llm_usage.sqlite3"
 
 
-def get_llm_usage_store(path: Path | None = None) -> LLMUsageStore:
-    resolved = (path or llm_usage_store_path()).resolve(strict=False)
+def get_llm_usage_store() -> LLMUsageStore:
+    resolved = llm_usage_store_path().resolve(strict=False)
     with _STORES_LOCK:
         store = _STORES.get(resolved)
         if store is None:
@@ -60,13 +60,11 @@ def record_llm_call(call: LLMCallRecord) -> None:
 
 def llm_usage_payload(
     *,
-    days: int = 371,
     view: Literal["history", "overview", "models"] = "history",
     timezone_name: str | None = None,
 ) -> dict[str, Any]:
     try:
         return get_llm_usage_store().usage_payload(
-            days=days,
             view=view,
             timezone_name=timezone_name,
         )

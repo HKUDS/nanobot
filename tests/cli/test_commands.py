@@ -1990,14 +1990,14 @@ async def test_webui_dev_monitor_and_browser_readiness(monkeypatch, capsys) -> N
         url = "http://127.0.0.1:8765/#/?bootstrapSecret=super-secret"
         mp.setattr(cli_webui_support, "_text_only_browser_name", lambda: None)
         mp.setattr(cli_webui_support, "_launch_browser", lambda value: opened.append(value) or True)
-        assert cli_webui_support._open_webui_browser(url, wait=False) is True
+        assert cli_webui_support._open_webui_browser(url) is True
         assert opened == [url]
         assert _strip_ansi(capsys.readouterr().out) == ""
 
     with monkeypatch.context() as mp:
         mp.setattr(cli_webui_support, "_text_only_browser_name", lambda: None)
         mp.setattr(cli_webui_support, "_launch_browser", lambda _value: False)
-        assert cli_webui_support._open_webui_browser("http://127.0.0.1:8765/", wait=False) is False
+        assert cli_webui_support._open_webui_browser("http://127.0.0.1:8765/") is False
         assert "Could not open a browser automatically." in _strip_ansi(capsys.readouterr().out)
 
     with monkeypatch.context() as mp:
@@ -2009,7 +2009,7 @@ async def test_webui_dev_monitor_and_browser_readiness(monkeypatch, capsys) -> N
             "_launch_browser",
             lambda _value: pytest.fail("text-only browser must not be opened"),
         )
-        assert cli_webui_support._open_webui_browser("http://127.0.0.1:8765/", wait=False) is False
+        assert cli_webui_support._open_webui_browser("http://127.0.0.1:8765/") is False
         output = re.sub(r"\s+", " ", _strip_ansi(capsys.readouterr().out))
         assert "links" in output
         assert "does not support JavaScript" in output
@@ -2079,7 +2079,7 @@ def test_webui_foreground_attaches_managed_and_respects_unmanaged_gateway(
         parsed = urlparse(opened_url)
         assert f"{parsed.scheme}://{parsed.netloc}" == "http://127.0.0.1:8765"
         assert parsed.fragment.startswith("/?bootstrapSecret=")
-        assert seen["open_kwargs"] == {"wait": False}
+        assert seen["open_kwargs"] == {}
         assert seen["lease_release_wait_for_stop"] is False
 
     for dev in (False, True):

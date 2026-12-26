@@ -310,11 +310,6 @@ def _make_published_release(base_dir: Path, mp: pytest.MonkeyPatch):
     return run, manifest, payloads, requests, cache
 
 
-@pytest.fixture
-def published_release(tmp_path, monkeypatch):
-    return _make_published_release(tmp_path, monkeypatch)
-
-
 @pytest.fixture(scope="module")
 def release_https(tmp_path_factory):
     openssl = shutil.which("openssl")

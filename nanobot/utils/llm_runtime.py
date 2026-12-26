@@ -61,19 +61,15 @@ class LLMRuntime:
     def with_generation_overrides(
         self,
         *,
-        temperature: float | None = None,
-        max_tokens: int | None = None,
         reasoning_effort: str | None = None,
     ) -> LLMRuntime:
         generation = self.generation
         return replace(
             self,
             generation=GenerationSettings(
-                temperature=(
-                    generation.temperature if temperature is None else temperature
-                ),
-                max_tokens=generation.max_tokens if max_tokens is None else max_tokens,
-                auto_output_limit=generation.auto_output_limit if max_tokens is None else None,
+                temperature=generation.temperature,
+                max_tokens=generation.max_tokens,
+                auto_output_limit=generation.auto_output_limit,
                 reasoning_effort=(
                     generation.reasoning_effort
                     if reasoning_effort is None

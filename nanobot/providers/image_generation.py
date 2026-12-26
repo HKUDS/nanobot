@@ -469,9 +469,9 @@ def _http_error_detail(response: httpx.Response) -> str:
     return response.text[:500] or "<empty response body>"
 
 
-def _round_to_multiple(value: float, multiple: int = 8) -> int:
-    rounded = int(round(value / multiple) * multiple)
-    return max(multiple, rounded)
+def _round_to_multiple(value: float) -> int:
+    rounded = int(round(value / 8) * 8)
+    return max(8, rounded)
 
 
 def _ollama_dimensions(aspect_ratio: str | None, image_size: str | None) -> tuple[int, int]:

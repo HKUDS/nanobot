@@ -11,7 +11,6 @@ from nanobot.agent.tools.context import RequestContext
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import StreamedResponseEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
-from nanobot.config.schema import AgentDefaults
 from nanobot.events import ModelRequestEvent, RetryStatusEvent
 from nanobot.goal.assembly import install_goal
 from nanobot.providers.base import (
@@ -30,7 +29,6 @@ from nanobot.runtime_context import (
 from nanobot.session.goal_state import GOAL_STATE_KEY
 from nanobot.utils.progress_events import output_events
 
-_MAX_TOOL_RESULT_CHARS = AgentDefaults().max_tool_result_chars
 _GOAL_RUNTIME_GUIDANCE_TAG = "[Goal Runtime Guidance — host instructions]"
 
 

@@ -121,8 +121,8 @@ def _as_optional_str(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _as_float(value: object, default: float = 0.0) -> float:
-    return float(value) if isinstance(value, (int, float)) else default
+def _as_float(value: object) -> float:
+    return float(value) if isinstance(value, (int, float)) else 0.0
 
 
 def _as_state(value: object) -> SubagentState:
@@ -439,7 +439,6 @@ class SubagentService:
                         parent_key,
                         key,
                         metadata=metadata,
-                        content=None,
                         policy=session_policy or SessionPolicy(),
                         expected_parent_generation=parent_generation,
                     ))

@@ -15,7 +15,6 @@ from nanobot.bus.events import (
     INBOUND_META_MODEL_CONTROL,
     INBOUND_META_TRIGGER_CONTROL,
     INBOUND_META_USER_SHELL,
-    OUTBOUND_META_AGENT_UI,
     OutboundMessage,
 )
 from nanobot.bus.outbound_events import (
@@ -569,17 +568,17 @@ class WebUIOutboundDelivery:
         metadata: dict[str, Any] | None,
         phase: str,
         include_source: bool = False,
-    ) -> bool:
+    ) -> None:
         if not self._persists_transcript(chat_id):
             self._transcripts.prepare_event(
                 chat_id, event, metadata=metadata, phase=phase, include_source=include_source,
             )
-            return True
+            return
         persisted = await self._transcripts.prepare_and_append_stream_event(
             chat_id, event, completed_text=completed_text, metadata=metadata,
             phase=phase, include_source=include_source,
         )
-        return self._retain_turn_on_transcript_failure(
+        self._retain_turn_on_transcript_failure(
             chat_id, persisted=persisted, metadata=metadata, phase=phase,
         )
 
@@ -627,9 +626,6 @@ class WebUIOutboundDelivery:
                 msg.chat_id, payload["tool_events"], msg.metadata,
                 persistent=self._persists_transcript(msg.chat_id),
             )
-        agent_ui = msg.metadata.get(OUTBOUND_META_AGENT_UI)
-        if agent_ui is not None:
-            payload["agent_ui"] = agent_ui
         if progress:
             payload["kind"] = "tool_hint" if progress.tool_hint else "progress"
         return dict(payload)

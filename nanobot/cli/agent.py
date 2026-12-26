@@ -313,7 +313,7 @@ def _run_classic(runtime_config: "Config", *, message: str | None, session_id: s
                 if not ch.show_reasoning:
                     reasoning_buffer.clear()
                 else:
-                    cli_terminal._flush_cli_reasoning(reasoning_buffer, None, renderer)
+                    cli_terminal._flush_cli_reasoning(reasoning_buffer, renderer)
                 return
 
             if reasoning:
@@ -322,7 +322,7 @@ def _run_classic(runtime_config: "Config", *, message: str | None, session_id: s
                     return
                 text = reasoning_buffer.add(content)
                 if text:
-                    cli_terminal._print_cli_reasoning(text, None, renderer)
+                    cli_terminal._print_cli_reasoning(text, renderer)
                 return
             if tool_hint and not ch.send_tool_hints:
                 return
@@ -332,7 +332,7 @@ def _run_classic(runtime_config: "Config", *, message: str | None, session_id: s
                 content = format_tool_event_hints(
                     tool_events, max_length=runtime_config.agents.defaults.tool_hint_max_length,
                 )
-            cli_terminal._print_cli_progress_line(content, None, renderer)
+            cli_terminal._print_cli_progress_line(content, renderer)
 
         return _cli_progress
 
@@ -461,7 +461,6 @@ def _run_classic(runtime_config: "Config", *, message: str | None, session_id: s
 
                         if await cli_terminal._maybe_print_interactive_progress(
                             msg,
-                            None,
                             runtime_config.channels,
                             renderer,
                             reasoning_buffer,

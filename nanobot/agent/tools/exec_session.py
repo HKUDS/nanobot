@@ -722,7 +722,7 @@ def format_session_poll(session_id: str, poll: _SessionPoll) -> str:
         remaining = "unlimited" if poll.remaining_s is None else f"{poll.remaining_s:.1f}s"
         parts.append(f"Runtime remaining: {remaining}")
     parts.append(f"Elapsed: {poll.elapsed_s:.1f}s")
-    return "\n".join(parts) if parts else "(no output yet)"
+    return "\n".join(parts)
 
 
 @tool_parameters(

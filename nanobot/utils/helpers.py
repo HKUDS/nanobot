@@ -372,8 +372,8 @@ def safe_filename(name: str) -> str:
     return _UNSAFE_CHARS.sub("_", name).strip()
 
 
-def image_placeholder_text(path: str | None, *, empty: str = "[image]") -> str:
-    return f"[image: {path}]" if path else empty
+def image_placeholder_text(path: str | None) -> str:
+    return f"[image: {path}]" if path else "[image]"
 
 
 def truncate_text(text: str, max_chars: int) -> str:

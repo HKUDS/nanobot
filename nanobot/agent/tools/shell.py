@@ -161,7 +161,6 @@ class ExecTool(Tool):
         allow_patterns: list[str] | None = None,
         restrict_to_workspace: bool = False,
         webui_allow_local_service_access: bool = True,
-        allow_local_preview_access: bool | None = None,
         sandbox: str = "",
         path_prepend: str = "",
         path_append: str = "",
@@ -208,8 +207,6 @@ class ExecTool(Tool):
         )
         self.allow_patterns = allow_patterns or []
         self.restrict_to_workspace = restrict_to_workspace
-        if allow_local_preview_access is not None:
-            webui_allow_local_service_access = allow_local_preview_access
         self.webui_allow_local_service_access = webui_allow_local_service_access
         self.path_prepend = path_prepend
         self.path_append = path_append
@@ -890,13 +887,11 @@ class ExecTool(Tool):
 
     def _active_sandbox_bind_roots(
         self,
-        workspace_root: Path | None = None,
+        workspace_root: Path,
     ) -> list[Path]:
         if self.sandbox not in ("bwrap", "seatbelt") or _IS_WINDOWS:
             return []
         roots = [*self.sandbox_ro_binds, *self.sandbox_rw_binds]
-        if workspace_root is None:
-            return roots
         return [
             root
             for root in roots

@@ -86,7 +86,6 @@ class ImageGenerationTool(Tool):
         *,
         workspace: str | Path,
         config: ImageGenerationToolConfig,
-        provider_config: ProviderConfig | None = None,
         provider_configs: dict[str, ProviderConfig] | None = None,
         network: NetworkConfig | None = None,
     ) -> None:
@@ -94,8 +93,6 @@ class ImageGenerationTool(Tool):
         self.config = config
         self.network = network or NetworkConfig()
         self.provider_configs = dict(provider_configs or {})
-        if provider_config is not None and "openrouter" not in self.provider_configs:
-            self.provider_configs["openrouter"] = provider_config
 
     @property
     def name(self) -> str:

@@ -16,17 +16,13 @@ if TYPE_CHECKING:
     from nanobot.agent.tools.context import RequestContext, ToolContext
 
 _SKIP_MODULES = frozenset({
-    "base", "schema", "registry", "context", "loader", "config",
-    "file_state", "sandbox", "mcp", "mcp_oauth", "mcp_oauth_contract", "__init__", "runtime_control",
+    "base", "schema", "registry", "context", "loader",
+    "file_state", "mcp", "mcp_oauth", "mcp_oauth_contract", "__init__", "runtime_control",
 })
 
 
 class ToolLoader:
-    def __init__(self, package: Any = None, *, test_classes: list[type[Tool]] | None = None):
-        if package is None:
-            import nanobot.agent.tools as _pkg
-            package = _pkg
-        self._package = package
+    def __init__(self, *, test_classes: list[type[Tool]] | None = None):
         self._test_classes = test_classes
         self._discovered: list[type[Tool]] | None = None
         self._plugins: dict[str, type[Tool]] | None = None
@@ -36,13 +32,14 @@ class ToolLoader:
             return list(self._test_classes)
         if self._discovered is not None:
             return self._discovered
+        import nanobot.agent.tools as tools_pkg
         seen: set[int] = set()
         results: list[type[Tool]] = []
-        for _importer, module_name, _ispkg in pkgutil.iter_modules(self._package.__path__):
+        for _importer, module_name, _ispkg in pkgutil.iter_modules(tools_pkg.__path__):
             if module_name.startswith("_") or module_name in _SKIP_MODULES:
                 continue
             try:
-                module = importlib.import_module(f".{module_name}", self._package.__name__)
+                module = importlib.import_module(f".{module_name}", tools_pkg.__name__)
             except Exception:
                 logger.exception("Failed to import tool module: %s", module_name)
                 continue

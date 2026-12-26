@@ -133,7 +133,6 @@ async def test_background_webui_subagent_can_rename_and_notifies_parent_subagent
             SUBAGENT_METADATA_KEY: {"task_id": "child-1", "state": "running"},
             REQUEST_ORIGIN_METADATA_KEY: {"turn_id": "subagent:child-1"},
         },
-        content=None,
         policy=SessionPolicy(),
     )
     context = RequestContext(

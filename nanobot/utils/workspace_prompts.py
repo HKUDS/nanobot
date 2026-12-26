@@ -12,16 +12,12 @@ def workspace_prompt_file(workspace: Path, name: str) -> Path:
     return workspace / "prompts" / f"{name}.md"
 
 
-def load_workspace_prompt_override(
-    path: Path,
-    *,
-    max_chars: int = WORKSPACE_PROMPT_MAX_CHARS,
-) -> tuple[str | None, int]:
+def load_workspace_prompt_override(path: Path) -> tuple[str | None, int]:
     with suppress(OSError, UnicodeDecodeError):
         text = path.read_text(encoding="utf-8").rstrip()
         if text:
             original_chars = len(text)
-            return truncate_text(text, max_chars), original_chars
+            return truncate_text(text, WORKSPACE_PROMPT_MAX_CHARS), original_chars
     return None, 0
 
 

@@ -75,18 +75,17 @@ def skills_install_supported() -> bool:
 async def trending_marketplace_skills(
     workspace_path: Path,
     *,
-    limit: int = 8,
     provider: str = _PROVIDER_ALL,
 ) -> dict[str, Any]:
     selected = _valid_provider(provider)
     if selected == _PROVIDER_SKILLHUB:
-        return await _trending_skillhub_skills(workspace_path, limit=limit)
+        return await _trending_skillhub_skills(workspace_path)
     if selected == _PROVIDER_SKILLS_SH:
-        return await _trending_skills_sh_skills(workspace_path, limit=limit)
+        return await _trending_skills_sh_skills(workspace_path)
 
     results = await asyncio.gather(
-        _trending_skills_sh_skills(workspace_path, limit=limit),
-        _trending_skillhub_skills(workspace_path, limit=limit),
+        _trending_skills_sh_skills(workspace_path),
+        _trending_skillhub_skills(workspace_path),
         return_exceptions=True,
     )
     payloads = [result for result in results if isinstance(result, dict)]
@@ -110,8 +109,6 @@ async def trending_marketplace_skills(
 
 async def _trending_skills_sh_skills(
     workspace_path: Path,
-    *,
-    limit: int,
 ) -> dict[str, Any]:
     try:
         async with _skills_client() as client:
@@ -140,7 +137,7 @@ async def _trending_skills_sh_skills(
             continue
         seen_sources.add(source)
         skills.append(skill)
-        if len(skills) >= min(max(limit, 1), 20):
+        if len(skills) >= 8:
             break
 
     return {
@@ -155,7 +152,6 @@ async def search_marketplace_skills(
     query: str,
     workspace_path: Path,
     *,
-    limit: int = 20,
     provider: str = _PROVIDER_ALL,
 ) -> dict[str, Any]:
     normalized = " ".join(query.split())
@@ -166,13 +162,13 @@ async def search_marketplace_skills(
 
     selected = _valid_provider(provider)
     if selected == _PROVIDER_SKILLHUB:
-        return await _search_skillhub_skills(normalized, workspace_path, limit=limit)
+        return await _search_skillhub_skills(normalized, workspace_path)
     if selected == _PROVIDER_SKILLS_SH:
-        return await _search_skills_sh_skills(normalized, workspace_path, limit=limit)
+        return await _search_skills_sh_skills(normalized, workspace_path)
 
     results = await asyncio.gather(
-        _search_skills_sh_skills(normalized, workspace_path, limit=limit),
-        _search_skillhub_skills(normalized, workspace_path, limit=limit),
+        _search_skills_sh_skills(normalized, workspace_path),
+        _search_skillhub_skills(normalized, workspace_path),
         return_exceptions=True,
     )
     payloads = [result for result in results if isinstance(result, dict)]
@@ -197,14 +193,12 @@ async def search_marketplace_skills(
 async def _search_skills_sh_skills(
     normalized: str,
     workspace_path: Path,
-    *,
-    limit: int,
 ) -> dict[str, Any]:
     try:
         async with _skills_client() as client:
             response = await client.get(
                 _SEARCH_URL,
-                params={"q": normalized, "limit": min(max(limit, 1), 50)},
+                params={"q": normalized, "limit": 20},
             )
             response.raise_for_status()
             payload = _response_json_object(response) or {}
@@ -235,14 +229,12 @@ async def _search_skills_sh_skills(
 async def _search_skillhub_skills(
     normalized: str,
     workspace_path: Path,
-    *,
-    limit: int,
 ) -> dict[str, Any]:
     try:
         async with _skillhub_client() as client:
             response = await client.get(
                 _SKILLHUB_SEARCH_URL,
-                params={"q": normalized, "limit": min(max(limit, 1), 50)},
+                params={"q": normalized, "limit": 20},
             )
             response.raise_for_status()
             payload = _response_json_object(response) or {}
@@ -270,8 +262,6 @@ async def _search_skillhub_skills(
 
 async def _trending_skillhub_skills(
     workspace_path: Path,
-    *,
-    limit: int,
 ) -> dict[str, Any]:
     try:
         async with _skillhub_client() as client:
@@ -293,7 +283,7 @@ async def _trending_skillhub_skills(
         skill = _skillhub_skill(cast(dict[str, Any], row), installed, rank=rank)
         if skill is not None:
             skills.append(skill)
-        if len(skills) >= min(max(limit, 1), 20):
+        if len(skills) >= 8:
             break
     return {
         "skills": skills,

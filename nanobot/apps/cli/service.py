@@ -1121,7 +1121,7 @@ Use the `run_cli_app` tool with `name="{name}"` for command execution. Do not in
                     return "".join(lines[: index + 1]) + "\n" + note + "\n" + "".join(lines[index + 1 :])
         return note + "\n" + content
 
-    def install_skill(self, app: dict[str, Any]) -> Path:
+    def install_skill(self, app: dict[str, Any]) -> None:
         name = str(app["name"])
         path = self.workspace / _plugin_skill_relative_path(name)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1139,7 +1139,6 @@ Use the `run_cli_app` tool with `name="{name}"` for command execution. Do not in
         legacy_dir = self.workspace / "skills" / _skill_name(str(app["name"]), legacy=True)
         if legacy_dir.is_dir():
             shutil.rmtree(legacy_dir)
-        return path
 
     def remove_skill(self, name: str) -> None:
         plugin_root = (self.workspace / _plugin_skill_relative_path(name)).parents[2]

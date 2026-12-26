@@ -35,12 +35,11 @@ class SessionLocation:
         ensure_dir(root)
         with suppress(OSError):
             os.chmod(root, 0o700)
-        self.workspace = canonical_workspace
-        self._migration_lock = FileLock(
+        migration_lock = FileLock(
             str(root / ".workspace-migration.lock"),
             timeout=_SESSION_MIGRATION_LOCK_TIMEOUT_SECONDS,
         )
-        with self._migration_lock:
+        with migration_lock:
             workspace_id = self._load_or_create_workspace_id(canonical_workspace, root)
             workspace_id = self._claim_workspace_namespace(
                 root,
@@ -62,11 +61,11 @@ class SessionLocation:
                 os.close(fd)
 
     @classmethod
-    def _write_text_atomic(cls, path: Path, content: str, *, mode: int = 0o600) -> None:
+    def _write_text_atomic(cls, path: Path, content: str) -> None:
         tmp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
         try:
             with open(tmp, "x", encoding="utf-8") as handle:
-                os.chmod(tmp, mode)
+                os.chmod(tmp, 0o600)
                 handle.write(content)
                 handle.flush()
                 os.fsync(handle.fileno())

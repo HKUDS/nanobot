@@ -26,7 +26,6 @@ async def run_local_trigger_queue(
     submit_turn: Callable[[InboundMessage], Awaitable[OutboundMessage | None]] | None = None,
     is_channel_enabled: Callable[[str], bool],
     poll_interval_s: float = 0.5,
-    batch_size: int = 20,
     admission: RuntimeAdmission | None = None,
 ) -> None:
     if submit_turn is None:
@@ -43,7 +42,7 @@ async def run_local_trigger_queue(
     while True:
         await gate.wait_until_open()
         with gate.activity():
-            deliveries = store.claim_deliveries(limit=batch_size)
+            deliveries = store.claim_deliveries()
             for delivery in deliveries:
                 await _run_delivery(
                     store, delivery, submit_turn=submit_turn,

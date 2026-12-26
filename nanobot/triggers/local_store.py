@@ -191,11 +191,11 @@ class LocalTriggerStore:
                 raise
             return delivery
 
-    def claim_deliveries(self, *, limit: int = 20) -> list[TriggerDelivery]:
+    def claim_deliveries(self) -> list[TriggerDelivery]:
         self._ensure_dirs()
         claimed: list[TriggerDelivery] = []
         with self._lock:
-            for path in sorted(self.inbox_dir.glob("*.json"))[: max(0, limit)]:
+            for path in sorted(self.inbox_dir.glob("*.json"))[:20]:
                 try:
                     data = json.loads(path.read_text(encoding="utf-8"))
                     delivery = TriggerDelivery.from_dict(

@@ -1145,7 +1145,7 @@ class GatewayHTTPHandler:
     def _handle_prompt_index_get(self, request: WsRequest, decoded_key: str, *, history: HistoryReader) -> Response:
         from nanobot.webui.transcript import prompt_index_response, prompt_index_revision
 
-        revision = prompt_index_revision(decoded_key, self._read_session_version(decoded_key), history=history)
+        revision = prompt_index_revision(self._read_session_version(decoded_key), history=history)
         etag = _quoted_etag(revision) if revision else None
         if etag and _etag_matches(_case_insensitive_header(request.headers, "If-None-Match"), etag):
             return _http_response(b"", status=304, extra_headers=[*_NO_STORE_HEADERS, ("ETag", etag)])

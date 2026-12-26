@@ -510,8 +510,8 @@ def refresh_channel_feature_metadata(
     config_path: Path,
     *,
     instance_id: str = "default",
-) -> bool:
-    return bool(channel_cls.refresh_feature_metadata(config_path, instance_id=instance_id))
+) -> None:
+    channel_cls.refresh_feature_metadata(config_path, instance_id=instance_id)
 
 
 def _validate_runtime_name(plugin: ChannelPlugin, runtime_name: Any) -> None:

@@ -382,7 +382,6 @@ async def cmd_dream_restore(ctx: CommandContext) -> OutboundMessage:
 
 
 async def cmd_pairing(ctx: CommandContext) -> OutboundMessage:
-    from nanobot.pairing import PAIRING_COMMAND_META_KEY
     from nanobot.pairing.command import pairing_command_lines
     from nanobot.pairing.events import PairingChanged
 
@@ -390,7 +389,7 @@ async def cmd_pairing(ctx: CommandContext) -> OutboundMessage:
         ctx.loop.bus.publish_nowait(PairingChanged())
 
     parts = pairing_command_lines(ctx.msg.channel, ctx.args, on_change=changed)
-    return command_reply(ctx.msg, "/pairing", *parts, metadata={PAIRING_COMMAND_META_KEY: True})
+    return command_reply(ctx.msg, "/pairing", *parts)
 
 
 async def cmd_skill(ctx: CommandContext) -> OutboundMessage:
@@ -493,10 +492,9 @@ _CORE_BINDINGS = (
     _binding("/help", cmd_help, "circle-help"),
     _binding("/pairing", cmd_pairing, "shield", "[list|approve <code>|deny <code>|revoke <user_id>]"),
 )
-CORE_COMMAND_SPECS = tuple(spec for spec, _ in _CORE_BINDINGS)
 
 
-def build_help_text(specs: tuple[BuiltinCommandSpec, ...] = CORE_COMMAND_SPECS, *, locale: object = None) -> str:
+def build_help_text(specs: tuple[BuiltinCommandSpec, ...], *, locale: object = None) -> str:
     return render(tuple({"text": p} if isinstance(p, str) else p for p in _help_parts(specs)), locale)
 
 

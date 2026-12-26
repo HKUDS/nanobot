@@ -157,12 +157,6 @@ class ModelRuntimeResolver:
     def model_preset(self) -> str | None:
         return self._runtime.model_preset
 
-    def current(self, *, refresh: bool = False) -> LLMRuntime:
-        if refresh:
-            self.refresh()
-            self._refresh_provider_generation()
-        return self._runtime
-
     def admit(self) -> LLMRuntime:
         if self._refresh_required:
             self.refresh()

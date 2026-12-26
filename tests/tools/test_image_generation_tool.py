@@ -109,7 +109,7 @@ async def test_generate_image_tool_stores_artifact_and_source_images(
     tool = ImageGenerationTool(
         workspace=tmp_path,
         config=ImageGenerationToolConfig(enabled=True, max_images_per_turn=2),
-        provider_config=ProviderConfig(api_key="sk-or-test"),
+        provider_configs={"openrouter": ProviderConfig(api_key="sk-or-test")},
     )
 
     result = await tool.execute(
@@ -202,7 +202,7 @@ async def test_generate_image_tool_reports_missing_key(tmp_path: Path) -> None:
     tool = ImageGenerationTool(
         workspace=tmp_path,
         config=ImageGenerationToolConfig(enabled=True),
-        provider_config=ProviderConfig(),
+        provider_configs={"openrouter": ProviderConfig()},
     )
 
     result = await tool.execute(prompt="draw")
@@ -343,7 +343,7 @@ async def test_generate_image_tool_rejects_reference_outside_workspace(tmp_path:
     tool = ImageGenerationTool(
         workspace=tmp_path,
         config=ImageGenerationToolConfig(enabled=True),
-        provider_config=ProviderConfig(api_key="sk-or-test"),
+        provider_configs={"openrouter": ProviderConfig(api_key="sk-or-test")},
     )
 
     result = await tool.execute(prompt="edit", reference_images=[str(outside)])

@@ -521,7 +521,7 @@ class SessionState:
 
     async def create_child(
         self, parent_key: str, key: str, *, metadata: Mapping[str, Any],
-        content: str | None = None, policy: SessionPolicy,
+        policy: SessionPolicy,
         expected_parent_generation: str | None = None,
     ) -> Session:
         values = deepcopy(dict(metadata))
@@ -546,8 +546,6 @@ class SessionState:
                 )
                 child = Session(key=key, policy=effective, metadata=values)
                 child.metadata[PARENT_SESSION_KEY] = parent_key
-                if content is not None:
-                    child.add_message("user", content)
                 self._commit(child)
                 return child
 

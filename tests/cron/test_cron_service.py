@@ -1344,13 +1344,13 @@ async def test_async_save_does_not_overwrite_newer_sync_save(tmp_path) -> None:
         real_write_serialized = service._write_serialized
         first_async_blocked = True
 
-        def gated_write_serialized(content: str, *, generation: int | None = None) -> bool:
+        def gated_write_serialized(content: str, *, generation: int | None = None) -> None:
             nonlocal first_async_blocked
             if first_async_blocked and threading.get_ident() != loop_thread:
                 first_async_blocked = False
                 worker_entered.set()
                 assert allow_worker.wait(timeout=5.0)
-            return real_write_serialized(content, generation=generation)
+            real_write_serialized(content, generation=generation)
 
         loop_thread = threading.get_ident()
         service._write_serialized = gated_write_serialized  # type: ignore[method-assign]

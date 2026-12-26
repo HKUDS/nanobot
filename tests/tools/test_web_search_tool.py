@@ -1117,7 +1117,6 @@ async def test_olostep_search_fallback_and_missing_package(monkeypatch):
 
         fake_mod = types.ModuleType("olostep")
         fake_mod.AsyncOlostep = MockAsyncOlostep
-        fake_mod.Olostep_BaseError = Exception
         mp.setitem(sys.modules, "olostep", fake_mod)
 
         result = await _tool(provider="olostep", api_key="olostep-key").execute(query="test query")
@@ -1137,7 +1136,6 @@ async def test_olostep_search_fallback_and_missing_package(monkeypatch):
 
         fake_mod = types.ModuleType("olostep")
         fake_mod.AsyncOlostep = object
-        fake_mod.Olostep_BaseError = Exception
         mp.setitem(sys.modules, "olostep", fake_mod)
         mp.delenv("OLOSTEP_API_KEY", raising=False)
         with patch("ddgs.DDGS", MockDDGS):

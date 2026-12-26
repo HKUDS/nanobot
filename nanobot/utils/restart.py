@@ -42,8 +42,8 @@ def restart_completed_line(started_at_raw: str) -> CommandLine:
     return line("restart.complete")
 
 
-def format_restart_completed_message(started_at_raw: str, locale: object = None) -> str:
-    return render((restart_completed_line(started_at_raw),), locale)
+def format_restart_completed_message(started_at_raw: str) -> str:
+    return render((restart_completed_line(started_at_raw),))
 
 
 def set_restart_notice_to_env(

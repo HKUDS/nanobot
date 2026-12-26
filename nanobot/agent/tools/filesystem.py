@@ -102,7 +102,6 @@ class _FsTool(Tool):
             extra_read_allowed_files=[root / "memory" / "history.jsonl"],
             restrict_to_workspace=restricted,
             sandbox_restricts_workspace=sandboxed,
-            file_states=ctx.file_state_store,
         )
 
     @property

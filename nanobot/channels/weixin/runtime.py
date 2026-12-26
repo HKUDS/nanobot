@@ -218,10 +218,6 @@ class WeixinAPIError(RuntimeError):
         errmsg: str = "",
         retryable: bool = False,
     ) -> None:
-        self.endpoint = endpoint
-        self.ret = ret
-        self.errcode = errcode
-        self.errmsg = errmsg
         self.retryable = retryable
         code = errcode or ret
         super().__init__(
@@ -2384,7 +2380,8 @@ def _decrypt_aes_ecb(data: bytes, aes_key_b64: str) -> bytes:
     return _pkcs7_unpad_safe(decrypted)
 
 
-def _pkcs7_unpad_safe(data: bytes, block_size: int = 16) -> bytes:
+def _pkcs7_unpad_safe(data: bytes) -> bytes:
+    block_size = 16
     if not data:
         return data
     if len(data) % block_size != 0:

@@ -696,7 +696,7 @@ def analyze_impact(
     }
 
 
-def git_changed_paths(event: str, base: str, head: str, *, cwd: Path = ROOT) -> tuple[list[str] | None, str | None]:
+def git_changed_paths(event: str, base: str, head: str) -> tuple[list[str] | None, str | None]:
     if event == "workflow_dispatch":
         return None, "manual dispatch; full validation"
     if event not in {"pull_request", "push"}:
@@ -707,7 +707,7 @@ def git_changed_paths(event: str, base: str, head: str, *, cwd: Path = ROOT) -> 
     try:
         diff = subprocess.run(
             ["git", "diff", "--name-only", "--no-renames", "-z", diff_range, "--"],
-            cwd=cwd, check=True, capture_output=True, timeout=60,
+            cwd=ROOT, check=True, capture_output=True, timeout=60,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return None, f"git diff unavailable ({type(exc).__name__}); conservative full validation"

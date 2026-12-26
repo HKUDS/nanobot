@@ -31,8 +31,8 @@ def read_update_channel(environment: str | Path | None = None) -> UpdateChannel:
         return UpdateChannel()
 
 
-def write_update_channel(selection: UpdateChannel, environment: str | Path | None = None) -> None:
-    root = installation_state_dir(environment)
+def write_update_channel(selection: UpdateChannel) -> None:
+    root = installation_state_dir()
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = root / "channel.json"
     atomic_write_lines(path, [selection.model_dump_json()])

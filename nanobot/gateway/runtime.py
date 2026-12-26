@@ -54,10 +54,10 @@ class GatewayHealthIdentity:
     version: str
 
 
-def _gateway_health_ready(host: str, port: int, *, timeout_s: float = 0.4,
+def _gateway_health_ready(host: str, port: int, *,
                           expected: GatewayHealthIdentity | None = None,
                           maintenance: bool | None = None) -> bool:
-    connection = http.client.HTTPConnection(local_connect_host(host), port, timeout=timeout_s)
+    connection = http.client.HTTPConnection(local_connect_host(host), port, timeout=0.4)
     try:
         connection.request("GET", "/health")
         response = connection.getresponse()
@@ -384,8 +384,8 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
                 state.update(webui_host=webui_host, webui_port=webui_port)
             self._write_state(state)
 
-    def wait_for_home_webui(self, *, timeout_s: float = 20) -> GatewayWebUI | None:
-        deadline = time.monotonic() + timeout_s
+    def wait_for_home_webui(self) -> GatewayWebUI | None:
+        deadline = time.monotonic() + 20
         while True:
             state = self._read_state()
             if not state or not self._is_pid_running(state["pid"]):
@@ -474,7 +474,7 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             logger.warning("Gateway shutdown signal unavailable; forcing PID tree {}", pid)
         return super()._terminate_windows(pid, timeout_s=timeout_s)
 
-    def _claim_current_process(self, options: GatewayStartOptions) -> GatewayLaunchMode:
+    def _claim_current_process(self, options: GatewayStartOptions) -> None:
         lease = GatewayClientLease(self, kind="gateway-foreground")
         pid = os.getpid()
         while True:
@@ -524,7 +524,7 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
                 self._write_state(state)
                 if launch_mode == "foreground":
                     lease._try_mark_persistent_locked()
-                return launch_mode
+                return
 
     def _release_current_process(self) -> None:
         with self._lifecycle_lock():
@@ -685,8 +685,8 @@ class GatewayClientLease:
                         self._mark_ephemeral_locked()
                 return stopped
 
-    def wait_for_shutdown(self, *, timeout_s: float = 20) -> None:
-        deadline = time.monotonic() + timeout_s
+    def wait_for_shutdown(self) -> None:
+        deadline = time.monotonic() + 20
         while True:
             with self.lifecycle_lock:
                 with self.lock:

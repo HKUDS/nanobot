@@ -273,11 +273,9 @@ class WebUITranscriptRecorder:
     async def prepare_and_append(
         self, chat_id: str, event: dict[str, Any], *, metadata: dict[str, Any] | None = None,
         phase: str | None = None, include_source: bool = False,
-        transcript_overrides: dict[str, Any] | None = None,
     ) -> bool:
         self.prepare_event(chat_id, event, metadata=metadata, phase=phase, include_source=include_source)
-        record = {**event, **(transcript_overrides or {})}
-        return await self.append(chat_id, record, metadata=metadata)
+        return await self.append(chat_id, dict(event), metadata=metadata)
 
     async def prepare_and_append_stream_event(
         self, chat_id: str, event: dict[str, Any], *, completed_text: str | None,
@@ -1446,7 +1444,7 @@ def _assistant_signature_identity(signature: tuple[str, ...]) -> str:
     return hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def prompt_index_revision(session_key: str, session_version: tuple[str, int] | None = None, *, history: HistoryReader) -> str | None:
+def prompt_index_revision(session_version: tuple[str, int] | None = None, *, history: HistoryReader) -> str | None:
     return webui_transcript_revision(history=history, variant={"session_version": session_version})
 
 
@@ -1631,7 +1629,7 @@ def _prompt_view_snapshot(
 
     def read_revision() -> str | None:
         version = session_version_loader() if session_version_loader is not None else None
-        return prompt_index_revision(session_key, version, history=history)
+        return prompt_index_revision(version, history=history)
 
     revision = read_revision()
     cache_key = (path, session_key, revision) if revision else None

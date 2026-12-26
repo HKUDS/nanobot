@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from nanobot.bun import BunUnavailableError, bun_environment, ensure_bun
 
-BuildMode = Literal["auto", "prompt", "warn", "skip"]
+BuildMode = Literal["auto", "warn", "skip"]
 
 _SOURCE_TOP_LEVEL_FILES = (
     "index.html",
@@ -56,17 +56,15 @@ def default_project_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-def default_webui_source_dir(project_root: Path | None = None) -> Path:
-    root = project_root or default_project_root()
-    return root / "webui"
+def default_webui_source_dir() -> Path:
+    return default_project_root() / "webui"
 
 
-def default_webui_dist_dir(project_root: Path | None = None) -> Path:
+def default_webui_dist_dir() -> Path:
     try:
         import nanobot.web as web_pkg  # type: ignore[import-not-found]
     except ImportError:
-        root = project_root or default_project_root()
-        return root / "nanobot" / "web" / "dist"
+        return default_project_root() / "nanobot" / "web" / "dist"
     return Path(web_pkg.__file__).resolve().parent / "dist"
 
 
@@ -201,19 +199,16 @@ def ensure_webui_bundle(
     mode: BuildMode,
     source_dir: Path | None = None,
     dist_dir: Path | None = None,
-    confirm: Callable[[str], bool] | None = None,
     output: Callable[[str], None] | None = None,
     runner: str | None = None,
-    environ: Mapping[str, str] | None = None,
     subprocess_run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run,
 ) -> WebUIBundleStatus:
-    env = environ or os.environ
     status = inspect_webui_bundle(source_dir=source_dir, dist_dir=dist_dir)
     if not status.needs_build:
         return status
 
     detail = describe_webui_bundle_status(status)
-    if env.get("NANOBOT_SKIP_WEBUI_BUILD") == "1" or mode == "skip":
+    if os.environ.get("NANOBOT_SKIP_WEBUI_BUILD") == "1" or mode == "skip":
         _emit(output, f"Warning: {detail} Skipping WebUI build.")
         return status
 
@@ -224,15 +219,6 @@ def ensure_webui_bundle(
             "to refresh it.",
         )
         return status
-
-    if mode == "prompt":
-        if confirm is None:
-            _emit(output, f"Warning: {detail} No interactive confirmation is available.")
-            return status
-        message = "Build WebUI now? This runs `cd webui && bun run build`."
-        if not confirm(message):
-            _emit(output, "Continuing with the existing bundled WebUI build.")
-            return status
 
     try:
         return build_webui_bundle(

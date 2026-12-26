@@ -8,8 +8,6 @@ from nanobot.bus.delivery import DeliveryRequest
 if TYPE_CHECKING:
     from nanobot.events import AgentEvent
 
-OUTBOUND_META_AGENT_UI = "_agent_ui"
-
 INBOUND_META_RUNTIME_CONTROL = "_runtime_control"
 INBOUND_META_USER_SHELL = "_user_shell"
 INBOUND_META_MODEL_OPTIONS = "_model_options"

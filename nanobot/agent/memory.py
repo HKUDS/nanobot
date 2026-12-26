@@ -661,8 +661,8 @@ class _ArchiveInputTooLargeError(ArchiveBudgetError):
     pass
 
 
-def _archive_instruction(count: int) -> dict[str, str]:
-    prompt = render_template("agent/consolidator_archive.md", strip=True, archive_count=count)
+def _archive_instruction() -> dict[str, str]:
+    prompt = render_template("agent/consolidator_archive.md", strip=True)
     return {"role": "user", "content": prompt}
 
 
@@ -718,7 +718,7 @@ def _fitting_prefix(
             anchors.pop()
         start, counted = anchors[-1]
         prefix = ContextGovernor.merge_adjacent_users(rows[start:end])
-        instruction = _archive_instruction(sum(m["role"] != "system" for m in prefix))
+        instruction = _archive_instruction()
         tokens, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, [*prefix, instruction], tools)
         if math.ceil((counted + tokens) * scale) <= budget:
             return end
@@ -752,7 +752,7 @@ class MemoryArchiver:
         if not source_messages:
             return None
 
-        prompt_message = _archive_instruction(len(source_messages))
+        prompt_message = _archive_instruction()
         prompt = prompt_message["content"]
         state_controller: ProviderConversationStateController | None = None
         state_messages: list[dict[str, Any]] = []
@@ -1153,7 +1153,7 @@ class Consolidator:
             replay = await asyncio.to_thread(rebuild, result.text, tail)
             merged = await asyncio.to_thread(ContextGovernor.merge_adjacent_users, replay)
             if archive:
-                merged.append(_archive_instruction(sum(m["role"] != "system" for m in merged)))
+                merged.append(_archive_instruction())
             tokens, _ = await asyncio.to_thread(estimate_prompt_tokens_chain, runtime.provider, runtime.model, merged, tools)
             estimated = math.ceil(tokens * result.scale)
             if estimated <= budget:

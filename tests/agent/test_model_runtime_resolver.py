@@ -264,7 +264,7 @@ def test_resolver_refresh_and_active_preset_transitions() -> None:
 def test_resolver_admission_generation_refresh_and_invalidation() -> None:
     provider = _provider(temperature=0.2, max_tokens=2048)
     gen_resolver = ModelRuntimeResolver(_runtime(provider))
-    admitted = gen_resolver.current()
+    admitted = gen_resolver.runtime
     provider.generation = GenerationSettings(temperature=0.8, max_tokens=512)
     refreshed = gen_resolver.admit()
     assert admitted.generation == GenerationSettings(0.2, 2048, None)
@@ -303,7 +303,8 @@ def test_resolver_admission_generation_refresh_and_invalidation() -> None:
         )
     )
     forced_resolver = ModelRuntimeResolver(_runtime(), provider_snapshot_loader=forced_loader)
-    assert forced_resolver.current(refresh=True).model == "refreshed-model"
+    refreshed_runtime = forced_resolver.refresh()
+    assert refreshed_runtime is not None and refreshed_runtime.model == "refreshed-model"
     forced_loader.assert_called_once_with()
 
 

@@ -65,7 +65,6 @@ def decorate_settings_payload(
     surface: str | None = "browser",
     runtime_capability_overrides: dict[str, Any] | None = None,
     restart_required_sections: list[str] | None = None,
-    apply_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     surface_value = _normalize_surface(surface)
     sections = restart_required_sections
@@ -89,7 +88,7 @@ def decorate_settings_payload(
         result["requires_restart"] = True
     else:
         result["requires_restart"] = bool(result.get("requires_restart", False))
-    result["apply_state"] = apply_state or {
+    result["apply_state"] = {
         "status": "pending" if result["requires_restart"] else "idle",
         "sections": sections,
     }
@@ -102,7 +101,6 @@ def settings_payload(
     surface: str | None = "browser",
     runtime_capability_overrides: dict[str, Any] | None = None,
     restart_required_sections: list[str] | None = None,
-    apply_state: dict[str, Any] | None = None,
     config_path: Path | None = None,
     include_usage: bool = False,
 ) -> dict[str, Any]:
@@ -129,7 +127,6 @@ def settings_payload(
         surface=surface,
         runtime_capability_overrides=runtime_capability_overrides,
         restart_required_sections=restart_required_sections,
-        apply_state=apply_state,
     )
 
 

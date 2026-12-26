@@ -37,12 +37,8 @@ if TYPE_CHECKING:
 console = Console()
 
 _LAZY_DEPENDENCIES = {
-    "WebUIDevError": ("nanobot.webui.dev", "WebUIDevError"),
-    "WebUIDevServer": ("nanobot.webui.dev", "WebUIDevServer"),
     "run_webui_dev_server": ("nanobot.webui.dev", "run_webui_dev_server"),
     "sync_workspace_templates": ("nanobot.utils.helpers", "sync_workspace_templates"),
-    "webui_dev_browser_url": ("nanobot.webui.dev", "webui_dev_browser_url"),
-    "webui_dev_proxy_target": ("nanobot.webui.dev", "webui_dev_proxy_target"),
 }
 
 
@@ -247,7 +243,7 @@ def webui(
             provider_error=provider_error, detached=detach, stops_on_exit=stops_on_exit,
         )
         if not no_open:
-            _open_webui_browser(url, wait=False)
+            _open_webui_browser(url)
 
     from concurrent.futures import ThreadPoolExecutor
 

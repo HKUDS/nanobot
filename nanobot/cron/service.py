@@ -145,18 +145,16 @@ def _persistable_origin_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
     return snapshot
 
 
-def _normalize_agent_turn_job(job: CronJob) -> bool:
+def _normalize_agent_turn_job(job: CronJob) -> None:
     payload = job.payload
-    origin_metadata = _persistable_origin_metadata(payload.origin_metadata)
-    changed = origin_metadata != payload.origin_metadata
-    payload.origin_metadata = origin_metadata
+    payload.origin_metadata = _persistable_origin_metadata(payload.origin_metadata)
 
     if payload.kind != "agent_turn" or not _has_legacy_delivery_context(payload):
-        return changed
+        return
 
     if not payload.channel or not payload.to:
         _disable_malformed_legacy_job(job)
-        return True
+        return
 
     payload.session_key = _legacy_session_key(payload)
     payload.origin_channel = payload.origin_channel or payload.channel
@@ -170,7 +168,6 @@ def _normalize_agent_turn_job(job: CronJob) -> bool:
     payload.channel_meta = {}
     job.updated_at_ms = max(job.updated_at_ms, _now_ms())
     logger.info("Cron: migrated legacy job '{}' ({}) to session-bound payload", job.name, job.id)
-    return True
 
 
 class CronService:
@@ -388,15 +385,14 @@ class CronService:
                     self._write_serialized, self._serialize_store(self._store), generation=self._revision,
                 ))
 
-    def _write_serialized(self, content: str, *, generation: int | None = None) -> bool:
+    def _write_serialized(self, content: str, *, generation: int | None = None) -> None:
         with self._io_lock:
             if generation is not None and generation <= self._written:
-                return False
+                return
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
             self._atomic_write(self.store_path, content)
             if generation is not None:
                 self._written = generation
-            return True
 
     def _write_store(self, store: CronStore) -> None:
         self._write_serialized(self._serialize_store(store))
@@ -465,10 +461,10 @@ class CronService:
     def _can_run(self, job: CronJob) -> bool:
         return not self.is_running(job.id) and self._enabled(job)
 
-    def _enabled(self, job: CronJob, *, force: bool = False) -> bool:
+    def _enabled(self, job: CronJob) -> bool:
         if job.payload.kind == "system_event" and job.id in self._suspended_system_jobs:
             return False
-        return job.enabled or force
+        return job.enabled
 
     def _recompute_next_runs(self) -> None:
         if not self._store:

@@ -142,7 +142,7 @@ def tool_parameters(schema: dict[str, Any]) -> Callable[[type[_ToolT]], type[_To
 
         abstract = getattr(cls, "__abstractmethods__", None)
         if abstract is not None and "parameters" in abstract:
-            cls.__abstractmethods__ = frozenset(abstract - {"parameters"})  # type: ignore[misc]
+            cls.__abstractmethods__ = frozenset(abstract - {"parameters"})
 
         return cls
 

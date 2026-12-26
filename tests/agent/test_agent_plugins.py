@@ -14,7 +14,7 @@ from nanobot.agent.plugins import (
     agent_plugin_mcp_servers,
     discover_agent_plugins,
     enabled_agent_plugin_skill_dirs,
-    enabled_agent_plugin_skills,
+    enabled_agent_plugin_skill_documents,
     set_agent_plugin_enabled,
 )
 from nanobot.agent.skills import SkillsLoader
@@ -62,7 +62,7 @@ def _skill(root: Path, name: str, frontmatter: str | None = None, body: str = ""
 
 
 def _loaded_skills(workspace: Path) -> list[str]:
-    return [name for name, _ in enabled_agent_plugin_skills(workspace)]
+    return [skill.name for skill in enabled_agent_plugin_skill_documents(workspace)]
 
 
 def test_plugin_skills_discovery_manifests_and_logos(

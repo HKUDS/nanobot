@@ -341,8 +341,7 @@ class TestPrepareSession:
         ac.consolidator.compact_idle_session.assert_awaited_once()
 
         replacement = _make_session(key=previous.key)
-        prepared, summary = await ac.prepare_session(replacement, replacement.key)
-        assert prepared is replacement
+        summary = await ac.prepare_session(replacement, replacement.key)
         assert summary is None
 
     async def test_summary_metadata_parsing_and_fallbacks(self):
@@ -354,8 +353,7 @@ class TestPrepareSession:
                 "last_active": last_active.isoformat(),
             },
         })
-        result_session, summary = await ac.prepare_session(session, "cli:test")
-        assert result_session is session
+        summary = await ac.prepare_session(session, "cli:test")
         assert summary is not None
         assert summary["text"] == "Cold summary."
 
@@ -366,8 +364,7 @@ class TestPrepareSession:
         ]:
             ac_fb = _make_autocompact(ttl=0)
             s_fb = _make_session(metadata={"_last_summary": payload}, updated_at=fallback)
-            res_s, res_sum = await ac_fb.prepare_session(s_fb, "cli:test")
-            assert res_s is s_fb, label
+            res_sum = await ac_fb.prepare_session(s_fb, "cli:test")
             assert res_sum == {"text": "Cold summary.", "last_active": fallback.isoformat()}, label
 
         for label, metadata in [
@@ -377,8 +374,7 @@ class TestPrepareSession:
         ]:
             ac_none = _make_autocompact()
             s_none = _make_session(metadata=metadata)
-            res_s, res_sum = await ac_none.prepare_session(s_none, "cli:test")
-            assert res_s is s_none, label
+            res_sum = await ac_none.prepare_session(s_none, "cli:test")
             assert res_sum is None, label
 
     async def test_idle_metadata_preservation_and_dream_session_bypass(self):
@@ -390,8 +386,8 @@ class TestPrepareSession:
             )
             if archiving:
                 ac._archiving.add(session.key)
-            prepared, _ = await ac.prepare_session(session, session.key)
-            assert prepared.metadata["title"] == "Project notes", f"archiving={archiving}"
+            await ac.prepare_session(session, session.key)
+            assert session.metadata["title"] == "Project notes", f"archiving={archiving}"
 
         sm = _mock_sessions()
         ac_dream = _make_autocompact(ttl=15, sessions=sm)
@@ -406,9 +402,8 @@ class TestPrepareSession:
                 },
             },
         )
-        result_session, summary = await ac_dream.prepare_session(dream_session, key)
+        summary = await ac_dream.prepare_session(dream_session, key)
         sm.get_or_create.assert_not_called()
-        assert result_session is dream_session
         assert summary is None
 
 

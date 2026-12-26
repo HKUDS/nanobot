@@ -1564,11 +1564,10 @@ class AgentLoop:
     async def _compact_session(self, ctx: TurnContext) -> None:
         if not ctx.commit_session:
             return
-        ctx.session, pending = await self.auto_compact.prepare_session(
+        ctx.pending_summary = await self.auto_compact.prepare_session(
             ctx.session,
             ctx.session_key,
         )
-        ctx.pending_summary = pending
 
     async def _dispatch_command(self, ctx: TurnContext) -> bool:
         if ctx.kind is TurnKind.SYSTEM or ctx.msg.channel == "system":
@@ -2071,7 +2070,7 @@ class AgentLoop:
                 ),
                 injection_callback=pending_inputs.drain if pending_inputs is not None else None,
                 terminal_injection_callback=(
-                    pending_inputs.wait_at_terminal if pending_inputs is not None else None
+                    pending_inputs.drain if pending_inputs is not None else None
                 ),
                 continuation_callback=(
                     execution_scope.continuation_prompt if execution_scope is not None else None
