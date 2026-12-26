@@ -357,7 +357,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false, showBackButton 
               variant="ghost"
               size="sm"
               onClick={onBackToChat}
-              className="h-9 gap-1.5 rounded-full ps-2.5 pe-3.5 text-[13px] font-medium text-muted-foreground hover:text-foreground"
+              className="h-9 gap-1.5 rounded-full ps-2.5 pe-3.5 text-ui font-medium text-muted-foreground hover:text-foreground"
             >
               <ChevronLeft aria-hidden="true" className="h-4 w-4 rtl:rotate-180" />
               <span>{t("remote.back")}</span>
@@ -368,12 +368,12 @@ export function RemoteConnectionsPage({ hostChromeInset = false, showBackButton 
         <div className="settings-stack">
           {directory?.available && <>
             <SettingsGroup>
-              <button type="button" className="settings-list-row settings-hover flex w-full items-center gap-3 py-3 text-left"
+              <button type="button" className="settings-list-row settings-hover flex w-full items-start gap-3 py-3 text-left"
                 aria-current={connections.localActive || undefined} onClick={connections.selectLocal}>
-                <Laptop className="h-[18px] w-[18px] shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1"><span className="block text-[14px] font-medium">{t("remote.local")}</span>
+                <Laptop className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1"><span className="block text-control-label leading-[21px]">{t("remote.local")}</span>
                   {directory.machine_name && <span className="mt-0.5 block truncate text-xs text-muted-foreground">{directory.machine_name}</span>}</span>
-                {connections.localActive && <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Check className="h-3.5 w-3.5" />{t("remote.current")}</span>}
+                {connections.localActive && <span className="flex self-center items-center gap-1.5 text-xs text-muted-foreground"><Check className="h-3.5 w-3.5" />{t("remote.current")}</span>}
               </button>
             </SettingsGroup>
             {directory.profiles.length > 0 && <SettingsGroup>
@@ -384,11 +384,11 @@ export function RemoteConnectionsPage({ hostChromeInset = false, showBackButton 
                     <>
                       <button type="button" aria-label={`${profile.name} ${profile.host}`} aria-describedby={`${statusId}-${profile.id}`}
                         aria-current={current || undefined}
-                        className="group flex min-h-[60px] min-w-0 flex-1 items-center gap-3 rounded-xl py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" disabled={!!busy} onClick={(event) => {
+                        className="group flex min-h-[60px] min-w-0 flex-1 items-start gap-3 rounded-xl py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" disabled={!!busy} onClick={(event) => {
                         editorTrigger.current = event.currentTarget; void connect(profile.id);
                       }}>
-                        {busy === profile.id ? <LoadingRing className="h-[18px] w-[18px] shrink-0 text-muted-foreground" /> : <Server className="h-[18px] w-[18px] shrink-0 text-muted-foreground" />}
-                        <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium">{profile.name}</span><span className="mt-0.5 block truncate text-xs text-muted-foreground">{profile.host}</span>
+                        {busy === profile.id ? <LoadingRing className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /> : <Server className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />}
+                        <span className="min-w-0 flex-1"><span className="block truncate text-control-label leading-[21px]">{profile.name}</span><span className="mt-0.5 block truncate text-xs text-muted-foreground">{profile.host}</span>
                           {groups.some((other) => other.id !== groupId && other.profile.name === profile.name && other.profile.host === profile.host) && <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={profile.config_path}>{profile.port ? <span className="mr-2">:{profile.port}</span> : null}{profile.config_path}</span>}
                           <span id={`${statusId}-${profile.id}`} className="mt-1 block"><HostConnectionStatus state={connections.hostStates[profile.id] || "closed"} /></span>
                           {profile.compatibility && profile.compatibility.status !== "compatible" && <span className="mt-1 block text-xs text-muted-foreground">
@@ -401,8 +401,8 @@ export function RemoteConnectionsPage({ hostChromeInset = false, showBackButton 
                               })}
                             </span>}
                         </span>
-                        {current ? <CheckMotion scale={0.6}><Check aria-label={t("remote.current")} className="h-4 w-4 shrink-0 text-muted-foreground" /></CheckMotion>
-                          : <ArrowUpRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0" />}
+                        {current ? <CheckMotion scale={0.6} className="self-center"><Check aria-label={t("remote.current")} className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /></CheckMotion>
+                          : <ArrowUpRight aria-hidden className="h-3.5 w-3.5 shrink-0 self-center text-muted-foreground transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0" />}
                       </button>
                       <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" disabled={!!busy}
                         onPointerDown={(event) => { editorTrigger.current = event.currentTarget; }}
@@ -473,7 +473,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false, showBackButton 
             <button type="button" disabled={!!busy || (!!detailConnection && detailConnection.id !== profile.id)} aria-current={connections.activeHostId === profile.id || undefined}
               className="min-w-0 flex-1 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => { setDetailsOpen(false); void connect(profile.id); }}>
-              <span className="flex items-center gap-2 text-[13px] font-medium">{t("remote.sameInstance.connection", { count: index + 1 })}{connections.activeHostId === profile.id && <Check aria-label={t("remote.current")} className="h-3.5 w-3.5" />}</span>
+              <span className="flex items-center gap-2 text-ui font-medium">{t("remote.sameInstance.connection", { count: index + 1 })}{connections.activeHostId === profile.id && <Check aria-label={t("remote.current")} className="h-3.5 w-3.5" />}</span>
               <span className="mt-1 block truncate text-xs text-muted-foreground">{profile.host}</span>
               <HostConnectionStatus state={connections.hostStates[profile.id] || "closed"} />
               {profile.authorized_until != null && <span className="mt-1 block text-xs text-muted-foreground">{t(profile.authorized_until * 1000 <= Date.now() ? "remote.pair.expiredDevice" : "remote.pair.expiringDevice", { date: new Date(profile.authorized_until * 1000).toLocaleString() })}</span>}
@@ -542,7 +542,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false, showBackButton 
               {fingerprint ? (
                 <>
                   <div className="space-y-2 rounded-2xl bg-muted/40 p-3">
-                    <p className="break-all text-[13px] font-medium">{findProfile(fingerprint.id)?.host || form.host}</p>
+                    <p className="break-all text-ui font-medium">{findProfile(fingerprint.id)?.host || form.host}</p>
                     <code className="block select-text break-all text-xs text-muted-foreground">{fingerprint.fingerprint}</code>
                   </div>
                   <p className="text-xs leading-5 text-muted-foreground">{t("remote.verifyHint")}</p>
@@ -550,23 +550,23 @@ export function RemoteConnectionsPage({ hostChromeInset = false, showBackButton 
               ) : locationStep && !editing ? (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-3 rounded-2xl bg-muted/40 px-3 py-2.5">
-                    <span className="min-w-0 text-[13px]"><span className="block font-medium">{t("remote.setup.signedIn")}</span><span className="block truncate text-xs text-muted-foreground">{form.host}</span></span>
+                    <span className="min-w-0 text-ui"><span className="block font-medium">{t("remote.setup.signedIn")}</span><span className="block truncate text-xs text-muted-foreground">{form.host}</span></span>
                     <Button type="button" size="sm" variant="ghost" className="remote-action" disabled={!!busy} onClick={editSSH}>{t("remote.setup.changeServer")}</Button>
                   </div>
                   {!!inspection?.candidates.length && <fieldset className="space-y-2">
-                    <legend className="mb-2 text-[13px] font-medium">{t("remote.setup.chooseNanobot")}</legend>
+                    <legend className="mb-2 text-ui font-medium">{t("remote.setup.chooseNanobot")}</legend>
                     {inspection.candidates.map((candidate) => <label key={candidate.config_path + candidate.runtime_user} className={cn("flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-colors", !manualLocation && form.config_path === candidate.config_path && form.runtime_user === candidate.runtime_user ? "border-foreground/30 bg-muted/40" : "border-border hover:bg-muted/30")}>
                       <input type="radio" name="nanobot-location" className="mt-1 accent-foreground" disabled={!!busy}
                         checked={!manualLocation && form.config_path === candidate.config_path && form.runtime_user === candidate.runtime_user}
                         onChange={() => { edit({ manualLocation: false, errorCode: "" }); setForm({ ...form, config_path: candidate.config_path, runtime_user: candidate.runtime_user }); }} />
-                      <span className="min-w-0 text-[13px]"><span className="block font-medium [overflow-wrap:anywhere]">{candidate.service || t("remote.setup.yourNanobot")}</span>
+                      <span className="min-w-0 text-ui"><span className="block font-medium [overflow-wrap:anywhere]">{candidate.service || t("remote.setup.yourNanobot")}</span>
                         <span className="block break-all text-xs leading-5 text-muted-foreground">{candidate.config_path}</span>
                         {candidate.runtime_user && <span className="mt-1 block text-xs leading-5 text-muted-foreground">{t("remote.setup.serviceAccount", { user: candidate.runtime_user })}</span>}
                       </span>
                     </label>)}
                   </fieldset>}
                   {inspection && !inspection.candidates.length && <div className="space-y-1">
-                    <p className="text-[13px] font-medium">{t("remote.setup.notFound")}</p>
+                    <p className="text-ui font-medium">{t("remote.setup.notFound")}</p>
                     <p className="text-xs leading-5 text-muted-foreground">{t("remote.setup.notFoundHint")}</p>
                   </div>}
                   {inspection?.incomplete && <p className="text-xs leading-5 text-muted-foreground">{t("remote.setup.limitedSearch")}</p>}
@@ -580,7 +580,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false, showBackButton 
                     onChange={(host) => { setForm({ ...form, host }); edit({ commandImported: false, errorCode: "" }); }} onBlur={importCommand} />
                   <div>
                   <button type="button" disabled={!!busy} aria-expanded={sshOptions} aria-controls={optionsId}
-                    className="flex min-h-9 items-center gap-2 rounded-xl text-[13px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex min-h-9 items-center gap-2 rounded-xl text-ui text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => edit({ sshOptions: !sshOptions })}>
                     <ChevronDown className={cn("h-3.5 w-3.5 motion-safe:transition-transform", sshOptions && "rotate-180")} />{t("remote.connectionOptions")}
                   </button>

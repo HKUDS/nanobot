@@ -33,7 +33,7 @@ export const floatingSurfaceMotionClassName =
   `transition-none data-[state=open]:duration-150 data-[state=closed]:duration-100 ease-out ${layerReducedMotion}`;
 
 export const floatingItemClassName =
-  "glass-item touch-target-hit relative flex min-h-8 select-none items-center gap-2 rounded-control px-2.5 py-1.5 text-[13px] text-foreground/75 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0";
+  "glass-item touch-target-hit relative flex min-h-8 select-none items-center gap-2 rounded-control px-2.5 py-1.5 text-ui text-foreground/75 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&>svg:not([class*='h-'])]:h-4 [&>svg:not([class*='w-'])]:w-4 [&>svg]:shrink-0";
 
 export const floatingItemFocusClassName =
   "focus:bg-foreground/[0.055] focus:text-foreground dark:focus:bg-white/[0.08]";
@@ -45,7 +45,7 @@ export const floatingPanelHeaderClassName =
   "mb-1 flex min-h-7 shrink-0 items-center justify-between gap-1 border-b border-foreground/[0.08] pb-1";
 
 export const floatingPanelTitleClassName =
-  "min-w-0 flex-1 select-none truncate text-[11.5px] font-medium text-muted-foreground";
+  "min-w-0 flex-1 select-none truncate text-ui-micro text-muted-foreground";
 
 export const floatingPanelListClassName =
   "min-h-0 space-y-0.5 overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
@@ -69,10 +69,10 @@ export function useFloatingListEnd() {
 }
 
 export const floatingPanelRowClassName =
-  "glass-item host-no-drag touch-target-hit flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] text-foreground/80 outline-none transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:bg-foreground/[0.07] focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  "glass-item host-no-drag touch-target-hit flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-ui text-foreground/80 outline-none transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:bg-foreground/[0.07] focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 export const floatingPanelEmptyClassName =
-  "px-2.5 py-3 text-[13px] text-muted-foreground";
+  "px-2.5 py-3 text-ui text-muted-foreground";
 
 export const floatingPanelFooterClassName =
   "mt-1 shrink-0 border-t border-foreground/[0.08] pt-1";

@@ -64,8 +64,8 @@ test("standalone toggle, settings highlight, home mark, star invitation, and fal
       await capture.dispose();
       expect(sample.transitions).toBe(1);
       const red = Number(sample.middle.match(/[\d.]+/)![0]);
-      expect(red).toBeGreaterThan(48);
-      expect(red).toBeLessThan(255);
+      expect(red).toBeGreaterThan(31);
+      expect(red).toBeLessThan(251);
       await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
       await toggle.click();
       await expect(sun).toHaveCSS("opacity", "1");
@@ -276,12 +276,12 @@ test("standalone toggle, settings highlight, home mark, star invitation, and fal
       await sampleHandle.dispose();
       expect(sample.transitions).toBe(1);
       expect(sample.duration).toBeGreaterThan(0);
-      expect(sample.before).toBe("rgb(255, 255, 255)");
+      expect(sample.before).toBe("rgb(251, 250, 249)");
       expect(sample.midpoint).not.toBeNull();
-      expect(sample.midpoint).not.toBe("rgb(48, 48, 48)");
+      expect(sample.midpoint).not.toBe("rgb(31, 31, 31)");
       expect(sample.midpoint).not.toBe(sample.before);
       await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
-      await expect(pane).toHaveCSS("background-color", "rgb(48, 48, 48)");
+      await expect(pane).toHaveCSS("background-color", "rgb(31, 31, 31)");
       const input = page.getByRole("textbox");
       await expect(input).toBeEditable();
       await input.fill("Editing remains available after the fallback fade");
@@ -535,8 +535,8 @@ test("reduced-motion surface fade and View Transition crossfades work across wid
           };
         });
         expect(middle.durations).toEqual([200, 200]);
-        expect(middle.canvas).toBe(initial === "light" ? "rgb(48, 48, 48)" : "rgb(255, 255, 255)");
-        expect(middle.bubble).toBe(initial === "light" ? "rgba(56, 56, 56, 0.7)" : "rgba(245, 245, 245, 0.7)");
+        expect(middle.canvas).toBe(initial === "light" ? "rgb(31, 31, 31)" : "rgb(251, 250, 249)");
+        expect(middle.bubble).toBe(initial === "light" ? "rgba(45, 45, 45, 0.7)" : "rgba(242, 240, 238, 0.7)");
         expect(middle.oldOpacity).toBeCloseTo(0.5);
         expect(middle.newOpacity).toBeCloseTo(0.5);
         expect(middle.oldOpacity + middle.newOpacity).toBeCloseTo(1);

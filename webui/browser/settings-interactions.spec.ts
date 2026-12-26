@@ -200,7 +200,7 @@ test("timezone picker policies, tooltips, form highlights, dialog alignment, she
       await page.keyboard.press("Tab");
       await page.keyboard.press("Shift+Tab");
       await expect(presetNameInput).toBeFocused();
-      await expect(presetNameInput).toHaveCSS("box-shadow", /0px 0px 0px 1px inset/);
+      await expect(presetNameInput).toHaveCSS("box-shadow", /0px 0px 0px 2px inset/);
 
       const modelRow = editor.locator(".settings-row").filter({ hasText: "Model" }).first();
       await modelRow.hover();

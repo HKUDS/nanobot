@@ -188,7 +188,7 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
   if (!mobile) {
     return (
       <aside className={cn(
-        "flex w-full shrink-0 select-none flex-col bg-settings-canvas px-3 pb-2 lg:sticky lg:top-0 lg:w-48 lg:px-0 lg:pb-10",
+        "flex w-full shrink-0 select-none flex-col bg-settings-canvas px-[var(--page-gutter)] pb-2 lg:sticky lg:top-0 lg:w-48 lg:px-0 lg:pb-10",
         props.hostChromeInset ? "pt-10 lg:pt-[4.75rem]" : "pt-4 lg:pt-10",
       )}>
         {(!props.hideBackButton || search) && (
@@ -224,7 +224,7 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
     <aside className={cn("shrink-0 bg-settings-canvas",
       props.hostChromeInset ? "pt-10" : "pt-[env(safe-area-inset-top)]")}
     >
-      <div className={cn("grid h-11 items-center px-3", search && switcher
+      <div className={cn("grid h-11 items-center px-[var(--page-gutter)]", search && switcher
         ? "grid-cols-[4.75rem_minmax(0,1fr)_4.75rem]"
         : "grid-cols-[2.25rem_minmax(0,1fr)_2.25rem]")}
       >
@@ -236,7 +236,7 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
           <DropdownMenuTrigger asChild>
             <Button ref={menuTrigger} type="button" variant="ghost"
               aria-label={`${t("settings.sidebar.title")}: ${activeLabel}`}
-              className="h-9 min-w-0 max-w-full justify-self-center gap-1.5 px-2.5 text-[14.5px] font-medium"
+              className="h-9 min-w-0 max-w-full justify-self-center gap-1.5 px-2.5 text-control-label"
             >
               <span className="truncate">{activeLabel}</span>
               <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none", open && "rotate-180")} aria-hidden />

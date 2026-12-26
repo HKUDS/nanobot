@@ -13,7 +13,7 @@ export function SettingsAdvancedOptions({ children, ...options }: OpenOptions & 
   return (
     <Disclosure
       {...options}
-      summaryClassName="settings-list-inset flex min-h-12 cursor-pointer items-center justify-between gap-4 rounded-xl text-[13px] leading-5 text-muted-foreground settings-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      summaryClassName="settings-list-inset flex min-h-12 cursor-pointer items-center justify-between gap-4 rounded-xl text-ui text-muted-foreground settings-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       summary={<>
         {t("settings.runtimeConfig.advancedOptions")}
         <ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-data-[state=open]/disclosure:rotate-180 motion-reduce:transition-none" />
@@ -76,7 +76,7 @@ export function SettingsFeature({
         <SettingsRow targetId={targetId} title={children
           ? trigger(title, "flex min-h-9 w-full items-center rounded-lg text-start") : title}>
           {children ? trigger(t("settings.configure"),
-            "mr-3 shrink-0 rounded-lg px-2 py-1 text-[13px] leading-5 text-muted-foreground settings-hover hover:text-foreground",
+            "mr-3 shrink-0 rounded-lg px-2 py-1 text-ui text-muted-foreground settings-hover hover:text-foreground",
             configureButton) : null}
           <ToggleButton checked={enabled} disabled={disabled} ariaLabel={title} label={title}
             onChange={(next) => { changeOpen(next); onChange(next); }} />
@@ -94,7 +94,7 @@ export function SettingsFeature({
         <div className="pb-4 pt-11">{children}</div>
       </DialogContent> : null}
       </Dialog>
-      {error && !open ? <p role="alert" className="settings-list-inset pt-2 text-[13px] leading-5 text-destructive">{error}</p> : null}
+      {error && !open ? <p role="alert" className="settings-list-inset pt-2 text-ui text-destructive">{error}</p> : null}
     </section>
   );
 }

@@ -604,16 +604,144 @@ describe("bootstrap", () => {
           /html\.dark body\s*{[^}]*background:\s*([^;]+);/s,
         )?.[1]?.trim();
 
-        expect(themeColor?.content).toBe("#ffffff");
-        expect(themeColor?.dataset.themeColorLight).toBe("#ffffff");
-        expect(themeColor?.dataset.themeColorDark).toBe("#303030");
-        expect(lightBodyBackground).toBe("#ffffff");
-        expect(darkBodyBackground).toBe("#303030");
+        expect(themeColor?.content).toBe("#fbfaf9");
+        expect(themeColor?.dataset.themeColorLight).toBe("#fbfaf9");
+        expect(themeColor?.dataset.themeColorDark).toBe("#1f1f1f");
+        expect(lightBodyBackground).toBe("#fbfaf9");
+        expect(darkBodyBackground).toBe("#1f1f1f");
         expect(manifest).not.toHaveProperty("orientation");
-        expect(manifest.background_color).toBe("#ffffff");
-        expect(manifest.theme_color).toBe("#ffffff");
-        expect(manifest.color_scheme_dark?.background_color).toBe("#303030");
-        expect(manifest.color_scheme_dark?.theme_color).toBe("#303030");
+        expect(manifest.background_color).toBe("#fbfaf9");
+        expect(manifest.theme_color).toBe("#fbfaf9");
+        expect(manifest.color_scheme_dark?.background_color).toBe("#1f1f1f");
+        expect(manifest.color_scheme_dark?.theme_color).toBe("#1f1f1f");
+      });
+
+      it("meets WCAG contrast and ergonomic LCD dark/light contrast ranges across core surface tokens", () => {
+        type RGB = readonly [number, number, number];
+        const parseVars = (file: string, selector: string): Record<string, string> => {
+          const css = postcss.parse(readFileSync(resolve(process.cwd(), file), "utf8"));
+          const vars: Record<string, string> = {};
+          css.walkRules((rule) => {
+            if (rule.selector.trim() !== selector) return;
+            rule.walkDecls(/^--/, (decl) => { vars[decl.prop] = decl.value.trim(); });
+          });
+          return vars;
+        };
+        const resolveVar = (vars: Record<string, string>, name: string): string => {
+          let value = vars[name];
+          for (let depth = 0; depth < 6 && value?.startsWith("var("); depth += 1) {
+            const inner = value.match(/^var\((--[^,)]+)/)?.[1];
+            if (!inner || !vars[inner]) break;
+            value = vars[inner];
+          }
+          return value ?? "";
+        };
+        const hslToRgb = (raw: string): RGB => {
+          const [h, s, l] = raw.replaceAll("%", "").split(/\s+/).map(Number);
+          const sat = s / 100;
+          const lig = l / 100;
+          const c = (1 - Math.abs(2 * lig - 1)) * sat;
+          const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+          const m = lig - c / 2;
+          const [r, g, b] =
+            h < 60 ? [c, x, 0]
+              : h < 120 ? [x, c, 0]
+                : h < 180 ? [0, c, x]
+                  : h < 240 ? [0, x, c]
+                    : h < 300 ? [x, 0, c]
+                      : [c, 0, x];
+          return [r + m, g + m, b + m];
+        };
+        const hexToRgb = (hex: string): RGB => {
+          const clean = hex.replace("#", "");
+          return [
+            parseInt(clean.slice(0, 2), 16) / 255,
+            parseInt(clean.slice(2, 4), 16) / 255,
+            parseInt(clean.slice(4, 6), 16) / 255,
+          ];
+        };
+        const parseRgba = (raw: string): readonly [RGB, number] => {
+          const m = raw.match(/rgb\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\/\s*([\d.]+)\s*\)/);
+          if (!m) throw new Error(`Unexpected rgba format: ${raw}`);
+          return [[Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255], Number(m[4])];
+        };
+        const blend = (fg: RGB, bg: RGB, alpha: number): RGB => [
+          fg[0] * alpha + bg[0] * (1 - alpha),
+          fg[1] * alpha + bg[1] * (1 - alpha),
+          fg[2] * alpha + bg[2] * (1 - alpha),
+        ];
+        const contrast = (a: RGB, b: RGB): number => {
+          const lum = (rgb: RGB) => {
+            const ch = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+            return 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2]);
+          };
+          const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x);
+          return (l1 + 0.05) / (l2 + 0.05);
+        };
+
+        const light = parseVars("src/styles/tokens.css", ":root");
+        const dark = { ...light, ...parseVars("src/styles/tokens.css", ".dark") };
+        const styleLight = parseVars("src/styles/theme-styles.css", "html[data-theme-style]");
+        const styleDark = parseVars("src/styles/theme-styles.css", "html.dark[data-theme-style]");
+        const plainGlass = parseVars("src/styles/liquid-glass.css", ":root");
+        const glassLight = parseVars(
+          "src/styles/liquid-glass.css",
+          "html:is([data-theme-style], [data-custom-background])",
+        );
+        const glassDark = parseVars(
+          "src/styles/liquid-glass.css",
+          "html.dark:is([data-theme-style], [data-custom-background])",
+        );
+
+        // Ergonomic primary contrast: WCAG AAA (>= 9.5) without harsh glare/halation (<= 15.5)
+        const lightPrimary = contrast(hslToRgb(resolveVar(light, "--foreground")), hslToRgb(resolveVar(light, "--background")));
+        const darkPrimary = contrast(hslToRgb(resolveVar(dark, "--foreground")), hslToRgb(resolveVar(dark, "--background")));
+        const styleDarkPrimary = contrast(hslToRgb(resolveVar(styleDark, "--foreground")), hslToRgb(resolveVar(styleDark, "--background")));
+        for (const ratio of [lightPrimary, darkPrimary, styleDarkPrimary]) {
+          expect(ratio).toBeGreaterThanOrEqual(9.5);
+          expect(ratio).toBeLessThanOrEqual(15.5);
+        }
+
+        // Muted foreground >= 4.5 on canvas, card, and muted surfaces
+        for (const theme of [light, dark]) {
+          const mutedFg = hslToRgb(resolveVar(theme, "--muted-foreground"));
+          for (const surface of ["--background", "--card", "--muted"] as const) {
+            expect(contrast(mutedFg, hslToRgb(resolveVar(theme, surface)))).toBeGreaterThanOrEqual(4.5);
+          }
+          expect(
+            contrast(
+              hslToRgb(resolveVar(theme, "--sidebar-muted-foreground")),
+              hslToRgb(resolveVar(theme, "--sidebar-selected")),
+            ),
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+
+        // Theme-style accent send button meets AA >= 4.5
+        expect(
+          contrast(hslToRgb(styleLight["--background"]), hexToRgb(styleLight["--style-accent"])),
+        ).toBeGreaterThanOrEqual(4.5);
+
+        // Liquid Glass capsules preserve AA >= 4.5 over dark/bright backdrop extremes
+        const [lightCapRgb, lightCapAlpha] = parseRgba(glassLight["--liquid-glass-capsule-bg"]);
+        const [darkCapRgb, darkCapAlpha] = parseRgba(glassDark["--liquid-glass-capsule-bg"]);
+        expect(
+          contrast(
+            hslToRgb(resolveVar(light, "--foreground")),
+            blend(lightCapRgb, [40 / 255, 40 / 255, 40 / 255], lightCapAlpha),
+          ),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrast(
+            hslToRgb(resolveVar(dark, "--foreground")),
+            blend(darkCapRgb, [200 / 255, 150 / 255, 100 / 255], darkCapAlpha),
+          ),
+        ).toBeGreaterThanOrEqual(4.5);
+
+        // Plain solid-color mode defaults to opaque surface tokens
+        expect(plainGlass["--liquid-glass-capsule-bg"]).toBe("hsl(var(--card))");
+        expect(plainGlass["--liquid-glass-surface-bg"]).toBe("hsl(var(--card))");
+        expect(plainGlass["--liquid-glass-panel-bg"]).toBe("hsl(var(--popover))");
+        expect(plainGlass["--liquid-glass-modal-bg"]).toBe("hsl(var(--popover))");
       });
     });
   });

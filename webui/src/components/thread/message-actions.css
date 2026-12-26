@@ -3,13 +3,12 @@
   --message-block-action-width: 1.75rem;
   --message-column-margin: calc((100% - var(--content-column-width)) / 2);
   --message-actions-width: calc(3 * var(--message-block-action-width));
-  padding-left: max(calc(var(--message-actions-width) + 0.75rem), var(--message-column-margin));
-  padding-right: max(calc(2 * var(--message-block-action-width) + 0.75rem), var(--message-column-margin));
+  padding-inline: max(calc(var(--message-actions-width) + 0.75rem), var(--message-column-margin));
 }
 
 @container thread-viewport (width > 59rem) {
   .thread-message-row {
-    padding-left: max(8.25rem, var(--message-column-margin));
+    padding-inline: max(8.25rem, var(--message-column-margin));
   }
 }
 
@@ -79,12 +78,12 @@
 
 @media (max-width: 767px), (hover: none) {
   .thread-message-row {
-    padding-inline: max(1rem, var(--message-column-margin));
+    padding-inline: max(var(--page-gutter, 0.75rem), var(--message-column-margin));
   }
 }
 
 [data-compact-message-actions] .thread-message-row {
-  padding-inline: max(1rem, var(--message-column-margin));
+  padding-inline: max(var(--page-gutter, 0.75rem), var(--message-column-margin));
 }
 
 [data-message-mobile-actions],

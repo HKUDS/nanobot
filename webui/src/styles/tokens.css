@@ -1,7 +1,7 @@
 @layer base {
   :root {
     color-scheme: light;
-    --font-reading:
+    --font-sans:
       "Open Sans",
       "Open Sans Fallback",
       "PingFang SC",
@@ -13,34 +13,36 @@
       sans-serif,
       "Apple Color Emoji",
       "Segoe UI Emoji";
+    --font-reading: var(--font-sans);
     --media-paper: hsl(40 12% 98%);
     --media-ink: hsl(240 4% 10%);
-    --sample-night: hsl(240 3% 19%);
+    --sample-day: hsl(40 20% 98%);
+    --sample-night: hsl(0 0% 12.16%);
     --content-link: #207781;
     --content-link-hover: #1b636e;
     --usage-series-first: #ef8e30;
     --usage-series-second: #646ca4;
     --mcp-badge-bg: #e8e8f3;
     --mcp-badge-fg: #50598e;
-    --background: 0 0% 100%;
-    --foreground: 240 3% 12%;
+    --background: 40 20% 98%;
+    --foreground: 240 4% 15%;
     --card: 0 0% 100%;
-    --card-foreground: 240 3% 12%;
+    --card-foreground: 240 4% 15%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 3% 12%;
+    --popover-foreground: 240 4% 15%;
     --primary: 240 4% 16%;
     --primary-foreground: 0 0% 98%;
-    --secondary: 0 0% 96.1%;
-    --secondary-foreground: 0 0% 9%;
-    --muted: 0 0% 96.1%;
+    --secondary: 40 14% 94%;
+    --secondary-foreground: 240 4% 12%;
+    --muted: 40 14% 94%;
     --muted-foreground: 240 4% 40%;
-    --accent: 0 0% 96.1%;
-    --accent-foreground: 0 0% 9%;
+    --accent: 40 14% 94%;
+    --accent-foreground: 240 4% 12%;
     --destructive: 0 73.7% 41.8%;
     --destructive-foreground: 0 0% 98%;
-    --border: 40 8% 90.5%;
-    --input: 40 8% 90.5%;
-    --ring: 0 0% 3.9%;
+    --border: 38 10% 84%;
+    --input: 38 10% 84%;
+    --ring: 240 5% 18%;
     --inline-token-highlight: #ad450b;
     --inline-reference-highlight: var(--inline-token-highlight);
     --code-comment: #62626b;
@@ -65,16 +67,16 @@
     --radius-prominent: 1.75rem;
     --radius-pill: 9999px;
     --corner-shape: superellipse(1.5);
-    --sidebar: 40 8% 96.8%;
-    --sidebar-foreground: 0 0% 3.9%;
-    --sidebar-content: 240 3% 30%;
-    --sidebar-muted-foreground: 240 2% 44%;
-    --sidebar-selected: 40 1% 89.4%;
-    --sidebar-accent: 0 0% 95.8%;
-    --sidebar-accent-foreground: 0 0% 9%;
-    --sidebar-border: 40 8% 90.5%;
+    --sidebar: 40 16% 95.8%;
+    --sidebar-foreground: 240 4% 12%;
+    --sidebar-content: 240 3% 28%;
+    --sidebar-muted-foreground: 240 4% 37%;
+    --sidebar-selected: 40 10% 89.8%;
+    --sidebar-accent: 40 14% 94%;
+    --sidebar-accent-foreground: 240 4% 12%;
+    --sidebar-border: 38 10% 86%;
     --settings-canvas: var(--background);
-    --settings-surface: 60 6% 96.7%;
+    --settings-surface: 0 0% 100%;
     --automation-view-track: hsl(0 0% 91%);
     --scrollbar-thumb: hsl(var(--muted-foreground) / 0.26);
     --scrollbar-thumb-hover: hsl(var(--muted-foreground) / 0.42);
@@ -106,25 +108,25 @@
     --content-link-hover: #d9ebe9;
     --mcp-badge-bg: rgb(100 108 164 / 0.2);
     --mcp-badge-fg: #c6c9e4;
-    --background: 0 0% 19%;
-    --foreground: 240 4% 96%;
-    --card: 0 0% 22%;
-    --card-foreground: 240 4% 96%;
-    --popover: var(--card);
-    --popover-foreground: 240 4% 96%;
-    --primary: 240 5% 98%;
+    --background: 0 0% 12.16%;
+    --foreground: 0 0% 87.45%;
+    --card: 0 0% 15.69%;
+    --card-foreground: 0 0% 87.45%;
+    --popover: 0 0% 18.82%;
+    --popover-foreground: 0 0% 89%;
+    --primary: 0 0% 93%;
     --primary-foreground: 0 0% 9%;
-    --secondary: var(--card);
-    --secondary-foreground: 0 0% 98%;
-    --muted: var(--card);
-    --muted-foreground: 0 0% 72%;
-    --accent: 0 0% 25%;
-    --accent-foreground: 0 0% 98%;
+    --secondary: 0 0% 17.65%;
+    --secondary-foreground: 0 0% 90%;
+    --muted: 0 0% 17.65%;
+    --muted-foreground: 0 0% 67.45%;
+    --accent: 0 0% 21.57%;
+    --accent-foreground: 0 0% 91%;
     --destructive: 0 93.5% 81.8%;
     --destructive-foreground: 0 0% 9%;
-    --border: 0 0% 28%;
+    --border: 0 0% 24.31%;
     --input: var(--border);
-    --ring: 0 0% 83.1%;
+    --ring: 0 0% 82%;
     --inline-token-highlight: #ef8e30;
     --inline-reference-highlight: #f4a949;
     --code-comment: #b0afb5;
@@ -139,13 +141,13 @@
     --session-handle-lightness: 0.75;
     --session-handle-chroma: 0.055;
     --temporary-control-active: #ef8e30;
-    --sidebar: var(--card);
-    --sidebar-foreground: 0 0% 98%;
-    --sidebar-content: 240 3% 84%;
-    --sidebar-muted-foreground: 240 2% 70%;
-    --sidebar-selected: 0 0% 29.8%;
-    --sidebar-accent: var(--background);
-    --sidebar-accent-foreground: 0 0% 98%;
+    --sidebar: 0 0% 10.59%;
+    --sidebar-foreground: 0 0% 90%;
+    --sidebar-content: 0 0% 82%;
+    --sidebar-muted-foreground: 0 0% 70.98%;
+    --sidebar-selected: 0 0% 19.61%;
+    --sidebar-accent: 0 0% 14.51%;
+    --sidebar-accent-foreground: 0 0% 92%;
     --sidebar-border: var(--border);
     --settings-canvas: var(--background);
     --settings-surface: var(--card);

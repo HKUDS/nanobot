@@ -67,7 +67,7 @@ test("streaming fence, viewer camera, mixed styles, multi-diagrams, limits, sani
       await loadedImage(block.locator("img"));
       await block.getByRole("button", { name: "Enlarge diagram" }).click();
       const dialog = page.getByRole("dialog");
-      await expect(dialog).toHaveCSS("background-color", "rgb(255, 255, 255)");
+      await expect(dialog).toHaveCSS("background-color", "rgb(251, 250, 249)");
       await expect(dialog).toHaveCSS("backdrop-filter", "none");
       await dialog.getByRole("button", { name: "Zoom in" }).click();
       const fit = dialog.getByRole("button", { name: "Fit image" });
@@ -79,7 +79,7 @@ test("streaming fence, viewer camera, mixed styles, multi-diagrams, limits, sani
       await expect(dialog.locator("img")).toHaveAttribute("src", before!);
       await page.evaluate(() => document.documentElement.classList.toggle("dark"));
       await expect(dialog.locator("img")).not.toHaveAttribute("src", before!);
-      await expect(dialog).toHaveCSS("background-color", "rgb(56, 56, 56)");
+      await expect(dialog).toHaveCSS("background-color", "rgb(48, 48, 48)");
       await expect(fit).toHaveText("150%");
       await dialog.press("Escape");
       await expect(dialog).not.toBeVisible();

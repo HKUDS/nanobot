@@ -316,7 +316,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     const current = saved && key === activeKey;
     const onSelect = () => onSelectSession(key);
     const label = <>
-      {handle && <SessionHandleLabel id={handle.id} className="max-w-24 shrink-0 truncate font-mono text-[11px] font-normal">
+      {handle && <SessionHandleLabel id={handle.id} className="max-w-24 shrink-0 truncate font-mono text-ui-micro font-normal">
         @{handle.name}
       </SessionHandleLabel>}
       {!saved && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500/75" aria-hidden />}
@@ -351,7 +351,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     }
     return (
       <DropdownMenuItem onSelect={startTopic} className="font-medium text-foreground/85 focus:text-foreground">
-        <ComposeIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <ComposeIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
         <span className="min-w-0 flex-1 truncate">{t("sidebar.newChat")}</span>
       </DropdownMenuItem>
     );
@@ -416,10 +416,10 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
         aria-keyshortcuts={shortcut && sidebarShortcutAria(shortcut)}
         className={global ? cn(current && "font-medium text-foreground") : navigationItemClass(current)}
       >
-        {Icon && <Icon className="h-3.5 w-3.5" />}
+        {Icon && <Icon className="h-4 w-4" />}
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
         {current ? <Check className={global ? "h-3.5 w-3.5 shrink-0" : "h-3.5 w-3.5 shrink-0 text-foreground/85"} aria-hidden />
-          : shortcut && <kbd className="ml-auto font-sans text-[11px] text-muted-foreground/75">{sidebarShortcutLabel(shortcut, apple)}</kbd>}
+          : shortcut && <kbd className="ml-auto font-sans text-ui-micro text-muted-foreground/75">{sidebarShortcutLabel(shortcut, apple)}</kbd>}
       </DropdownMenuItem>
     );
   }
@@ -442,7 +442,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
 
   function menuAction(Icon: IconComponent, label: string, run: () => void) {
     return <DropdownMenuItem onSelect={run}>
-      <Icon className="h-3.5 w-3.5" />
+      <Icon className="h-4 w-4" />
       {label}
     </DropdownMenuItem>;
   }
@@ -512,7 +512,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
       data-theme-surface
       onMouseDown={dragWindowFromBackground}
       className={cn(
-        "group/topbar relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 px-3 py-1.5 transition-colors sm:gap-3 sm:px-4",
+        "group/topbar relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 px-[var(--page-gutter)] py-1.5 transition-colors sm:gap-3",
         overlayTopBar
           ? cn("-mb-12", !canDragTitlebar && "pointer-events-none")
           : "-mb-3 bg-gradient-to-b to-transparent",
@@ -569,7 +569,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           </HoverHint>
 
           {mobile && hasChatBreadcrumb && (
-            <div className="flex min-w-0 flex-1 items-center gap-1 text-[13px] md:hidden">
+            <div className="flex min-w-0 flex-1 items-center gap-1 text-ui md:hidden">
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/45" />
               {editor || <button type="button" {...projectButton}
                 className="host-no-drag inline-flex min-w-0 items-baseline gap-1.5 py-1 font-medium text-foreground/85 transition-colors hover:text-foreground"
@@ -585,7 +585,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                       current: paneNumber,
                       total: activeGroupPanes.length,
                     })}
-                    className="host-no-drag inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-foreground/[0.06] ps-2 pe-2.5 text-[11.5px] font-medium tabular-nums text-foreground/85 transition-colors hover:bg-foreground/[0.1] dark:bg-white/[0.09]"
+                    className="host-no-drag inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-foreground/[0.06] ps-2 pe-2.5 text-ui-micro tabular-nums text-foreground/85 transition-colors hover:bg-foreground/[0.1] dark:bg-white/[0.09]"
                   >
                     <Columns2 className="h-3 w-3 shrink-0" aria-hidden />
                     <RollingNumber value={`${paneNumber}/${activeGroupPanes.length}`} numericValue={paneNumber} />
@@ -605,7 +605,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           )}
 
           {currentSurface && <nav aria-label={t("workspace.navigation.breadcrumb")}
-            className="flex min-w-0 items-center gap-0.5 text-[13px] leading-[1.25]"
+            className="flex min-w-0 items-center gap-0.5 text-ui leading-[1.25]"
           >
             <BreadcrumbMenu {...rootMenu} label={t("workspace.navigation.switchView")} alignToCapsule={false} className="zen-no-scrollbar w-48">
               {rootMenu.open && <>
@@ -623,7 +623,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           </nav>}
 
           {hasChatBreadcrumb && (
-            <div className={cn("hidden min-w-0 flex-1 items-center gap-0.5 text-[13px] leading-normal md:flex", !editing && "overflow-hidden")}>
+            <div className={cn("hidden min-w-0 flex-1 items-center gap-0.5 text-ui leading-normal md:flex", !editing && "overflow-hidden")}>
               {activeSession ? (
                 <>
                   <button type="button" {...projectButton}
@@ -663,7 +663,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
             data-testid="topbar-back-to-chat"
             onClick={props.onBackToChat}
             aria-label={surfaces.chat.label}
-            className="group liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium leading-[1.25] text-foreground/85 transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-[0.97] motion-reduce:transition-none max-sm:w-9 max-sm:px-0 sm:ps-2.5 sm:pe-3.5"
+            className="group liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-ui font-medium leading-[1.25] text-foreground/85 transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-[0.97] motion-reduce:transition-none max-sm:w-9 max-sm:px-0 sm:ps-2.5 sm:pe-3.5"
           >
             <ArrowLeft className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:-translate-x-0.5 motion-reduce:transition-none rtl:rotate-180 motion-safe:rtl:group-hover:translate-x-0.5" aria-hidden />
             <span className="hidden sm:inline">{surfaces.chat.label}</span>
@@ -675,7 +675,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
             ref={detailCapsuleRef}
             data-edit-title={editing ? activeSession.title : undefined}
             className={cn(
-              "session-crumb-detail liquid-glass-capsule host-no-drag pointer-events-auto hidden h-9 min-w-0 items-center gap-2 rounded-full ps-2.5 text-[13px] leading-normal md:inline-flex",
+              "session-crumb-detail liquid-glass-capsule host-no-drag pointer-events-auto hidden h-9 min-w-0 items-center gap-2 rounded-full ps-2.5 text-ui leading-normal md:inline-flex",
               !editing && hasSwitchTarget ? "pe-2" : "pe-3.5",
               editing ? "min-w-[14rem] max-w-[min(24rem,calc(50vw-9rem))]" : "max-w-[min(19rem,max(10rem,calc(50vw-11rem)))]",
             )}
@@ -692,7 +692,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                     aria-label={t("thread.subagents.fromParent", { parent: parentProvenance.label })}
                     onClick={parentProvenance.navigable ? () => onSelectSession(parentProvenance.key) : undefined}
                     className={cn(
-                      "ms-1 inline-flex h-6 max-w-[7.5rem] shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-muted-foreground",
+                      "ms-1 inline-flex h-6 max-w-[7.5rem] shrink-0 items-center gap-1 rounded-full px-2 text-ui-micro text-muted-foreground",
                       parentProvenance.navigable
                         ? "host-no-drag bg-foreground/[0.045] transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/[0.06] dark:hover:bg-white/[0.11]"
                         : "cursor-default bg-foreground/[0.035] text-muted-foreground/75 dark:bg-white/[0.04]",
@@ -802,7 +802,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                 <LazyHostSwitcherMenuItem onOpenSheet={() => hostSheet.onOpenChange(true)} />
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={props.onToggleTheme}>
-                  <ThemeToggleIcon theme={props.theme} className="h-3.5 w-3.5" />
+                  <ThemeToggleIcon theme={props.theme} className="h-4 w-4" />
                   <span className="min-w-0 flex-1 truncate">
                     {t(props.theme === "dark" ? "workspace.navigation.lightMode" : "workspace.navigation.darkMode")}
                   </span>
@@ -834,7 +834,7 @@ function GlobalMenuContent({ mobile, children, onCloseAutoFocus }: {
     <>
       <Globe2 aria-hidden />
       <span className="min-w-0 flex-1 truncate">{t("settings.rows.language")}</span>
-      <span className="shrink-0 text-[11px] text-muted-foreground/80">
+      <span className="shrink-0 text-ui-micro text-muted-foreground/80">
         {supportedLocales.find(option => option.code === locale)?.nativeLabel}
       </span>
     </>

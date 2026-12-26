@@ -24,7 +24,7 @@
     padding-inline: var(--settings-margin);
   }
   .settings-grid.settings-feature-page {
-    --settings-margin: 0.75rem;
+    --settings-margin: var(--page-gutter, 0.75rem);
     max-inline-size: calc(var(--content-column-width) + 2 * var(--settings-margin));
   }
   .catalog-section {
@@ -42,7 +42,17 @@
       @apply sr-only;
     }
   }
-  .settings-group:not(:where(.liquid-glass-modal *)) { @apply bg-settings-surface; }
+  .settings-group:not(:where(.liquid-glass-modal *)) {
+    @apply bg-settings-surface;
+    box-shadow:
+      0 1px 3px rgb(15 23 42 / 0.035),
+      inset 0 0 0 1px hsl(var(--border) / 0.68);
+  }
+  .dark .settings-group:not(:where(.liquid-glass-modal *)) {
+    box-shadow:
+      0 1px 3px rgb(0 0 0 / 0.24),
+      inset 0 0 0 1px hsl(var(--border) / 0.75);
+  }
   .settings-stack > :not([hidden]) ~ :not([hidden]) {
     margin-block-start: var(--settings-module-gap, 20px);
   }
@@ -97,7 +107,7 @@
   .settings-editor { padding: 16px var(--settings-inset, 16px); }
   @media (min-width: 640px) {
     .settings-grid { --settings-margin: 32px; }
-    .settings-grid.settings-feature-page { --settings-margin: 1rem; }
+    .settings-grid.settings-feature-page { --settings-margin: var(--page-gutter, 1rem); }
   }
   @container (min-width: 640px) {
     .settings-grid .settings-footer {

@@ -1,5 +1,5 @@
 :root {
-  --token-glass-bg: hsl(var(--settings-surface) / 0.84);
+  --token-glass-bg: hsl(var(--card));
   --token-glass-edge: hsl(var(--foreground) / 0.09);
   --token-glass-shadow:
     0 12px 32px -14px rgb(24 24 27 / 0.11),
@@ -19,7 +19,6 @@
 }
 
 .dark {
-  --token-glass-bg: var(--liquid-glass-panel-bg);
   --token-glass-edge: rgb(255 255 255 / 0.09);
   --token-glass-shadow:
     0 14px 36px -12px rgb(0 0 0 / 0.40),
@@ -38,6 +37,11 @@
   --token-bar-primary: var(--inline-reference-highlight);
 }
 
+html:is([data-theme-style], [data-custom-background]) {
+  --token-glass-bg: hsl(var(--settings-surface) / 0.84);
+}
+
+html.dark:is([data-theme-style], [data-custom-background]),
 html[data-custom-background] {
   --token-glass-bg: var(--liquid-glass-panel-bg);
 }
@@ -55,6 +59,12 @@ html[data-custom-background] {
     overflow: hidden;
     border-radius: var(--radius-panel);
     background-color: var(--token-glass-bg);
+    box-shadow:
+      inset 0 0 0 1px hsl(var(--border) / 0.72),
+      var(--token-glass-shadow);
+  }
+
+  :where(html:is([data-theme-style], [data-custom-background])) .token-glass-surface {
     background-image: var(--lg-rim, none);
     background-size: 100% 100%;
     -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
@@ -65,7 +75,7 @@ html[data-custom-background] {
       var(--token-glass-shadow);
   }
 
-  .token-glass-surface[data-lg-rim] {
+  :where(html:is([data-theme-style], [data-custom-background])) .token-glass-surface[data-lg-rim] {
     box-shadow: var(--token-glass-shadow);
   }
 

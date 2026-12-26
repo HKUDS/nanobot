@@ -69,9 +69,9 @@ describe("useTheme", () => {
 
       const themeColor = document.createElement("meta");
       themeColor.name = "theme-color";
-      themeColor.content = "#ffffff";
-      themeColor.dataset.themeColorLight = "#ffffff";
-      themeColor.dataset.themeColorDark = "#303030";
+      themeColor.content = "#fbfaf9";
+      themeColor.dataset.themeColorLight = "#fbfaf9";
+      themeColor.dataset.themeColorDark = "#1f1f1f";
       document.head.append(themeColor);
     });
 
@@ -102,7 +102,7 @@ describe("useTheme", () => {
       systemDark = false;
       mediaEvents = new EventTarget();
       const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-      if (themeColor) themeColor.content = "#ffffff";
+      if (themeColor) themeColor.content = "#fbfaf9";
     }
 
     it("syncs browser chrome, preserves saved explicit choices, and toggles resolved system themes", () => {
@@ -110,11 +110,11 @@ describe("useTheme", () => {
       const first = renderHook(useTheme);
       const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
       expect(document.documentElement).toHaveClass("dark");
-      expect(themeColor?.content).toBe("#303030");
+      expect(themeColor?.content).toBe("#1f1f1f");
 
       act(() => first.result.current.setTheme("light"));
       expect(document.documentElement).not.toHaveClass("dark");
-      expect(themeColor?.content).toBe("#ffffff");
+      expect(themeColor?.content).toBe("#fbfaf9");
       expect(localStorage.getItem("nanobot-webui.theme")).toBe("light");
       expect(first.result.current.preference).toBe("light");
 
@@ -160,12 +160,12 @@ describe("useTheme", () => {
       expect(first.result.current.preference).toBe("system");
       expect(first.result.current.theme).toBe("dark");
       expect(document.documentElement).toHaveClass("dark");
-      expect(themeColor?.content).toBe("#303030");
+      expect(themeColor?.content).toBe("#1f1f1f");
 
       changeSystemTheme(false);
       expect(first.result.current.theme).toBe("light");
       expect(document.documentElement).not.toHaveClass("dark");
-      expect(themeColor?.content).toBe("#ffffff");
+      expect(themeColor?.content).toBe("#fbfaf9");
       expect(localStorage.getItem("nanobot-webui.theme")).toBeNull();
 
       resetThemeState();

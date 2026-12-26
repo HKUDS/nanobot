@@ -19,9 +19,18 @@
     border-radius: var(--radius-pill, 9999px);
     border: 1px solid hsl(var(--border) / 0.65);
     background: var(--liquid-glass-panel-bg, hsl(var(--popover) / 0.92));
+    box-shadow: inset 0 1px 0 var(--liquid-glass-specular-top, transparent), var(--liquid-glass-capsule-drop, 0 4px 16px rgb(0 0 0 / 0.12));
+  }
+  :where(html:is([data-theme-style], [data-custom-background])) .thread-history-status[data-floating="true"] .thread-history-control {
     -webkit-backdrop-filter: blur(var(--liquid-glass-blur, 12px)) brightness(var(--liquid-glass-gain, 1)) saturate(var(--liquid-glass-saturate, 1));
     backdrop-filter: blur(var(--liquid-glass-blur, 12px)) brightness(var(--liquid-glass-gain, 1)) saturate(var(--liquid-glass-saturate, 1));
-    box-shadow: inset 0 1px 0 var(--liquid-glass-specular-top, transparent), var(--liquid-glass-capsule-drop, 0 4px 16px rgb(0 0 0 / 0.12));
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .thread-history-status[data-floating="true"] .thread-history-control {
+      background: hsl(var(--popover));
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
   @media (max-width: 767px) {
     :where(body:has([data-workspace-topbar="mobile"][data-topbar-overlay])) .thread-viewport-frame > .thread-history-status[data-placement="top"] {

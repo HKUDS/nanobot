@@ -504,18 +504,32 @@ function isDeferredTransition(): boolean {
   return root.hasAttribute("data-session-hero") || root.hasAttribute("data-theme-snapshot");
 }
 
+function isPlainBackgroundMode(): boolean {
+  if (typeof document === "undefined") return false;
+  const root = document.documentElement;
+  return !root.hasAttribute("data-theme-style") && !root.hasAttribute("data-custom-background");
+}
+
+function isLiquidGlassDisabled(): boolean {
+  return Boolean(transparencyMedia()?.matches) || isPlainBackgroundMode();
+}
+
 function subscribeThemeChanges(listener: () => void): () => void {
   themeListeners.add(listener);
   if (!themeObserver && typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
     themeObserver = new MutationObserver(records => {
-      if (records.some(({ attributeName }) => attributeName === "class" || attributeName === "data-custom-background")) {
+      if (records.some(({ attributeName }) =>
+        attributeName === "class"
+        || attributeName === "data-custom-background"
+        || attributeName === "data-theme-style"
+      )) {
         notifyThemeChange();
       }
       if (!isDeferredTransition()) deferredFits.forEach(fit => fit());
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "data-custom-background", "data-session-hero", "data-theme-snapshot"],
+      attributeFilter: ["class", "data-custom-background", "data-theme-style", "data-session-hero", "data-theme-snapshot"],
     });
     themeMedia = transparencyMedia();
     themeMedia?.addEventListener?.("change", notifyThemeChange);
@@ -539,6 +553,7 @@ export function attachLiquidGlass(
   let width = 0;
   let height = 0;
   let active: Lens | null = null;
+  let observing = false;
 
   const clearRefraction = () => {
     releaseLens(active);
@@ -555,12 +570,12 @@ export function attachLiquidGlass(
   const fitFull = () => {
     // The two snapshots use different widths or theme palettes. Avoid encoding a canvas mid-snapshot.
     if (isDeferredTransition()) {
-      deferredFits.add(fitFull);
+      deferredFits.add(sync);
       return;
     }
-    deferredFits.delete(fitFull);
+    deferredFits.delete(sync);
     if (width < 4 || height < 4) return;
-    if (transparencyMedia()?.matches) return clear();
+    if (isLiquidGlassDisabled()) return clear();
     const shape = paintRim(element, width, height, rim, false);
     if (!refract || !shape || !supportsBackdropRefraction() || width * height > VAST_AREA) return clearRefraction();
     const lens = ensureBezelFilter(shape);
@@ -583,7 +598,7 @@ export function attachLiquidGlass(
     height = nextHeight;
     clearTimeout(settleTimer);
     if (width < 4 || height < 4) return;
-    if (firstFit || transparencyMedia()?.matches || isDeferredTransition()) return fitFull();
+    if (firstFit || isLiquidGlassDisabled() || isDeferredTransition()) return fitFull();
     const shape = paintRim(element, width, height, rim, true);
     if (active && shape && (Math.abs(width - active.shape.width) > 1 || Math.abs(height - active.shape.height) > 1)) {
       clearRefraction();
@@ -592,14 +607,41 @@ export function attachLiquidGlass(
   };
   const observer = typeof ResizeObserver === "undefined" ? null
     : new ResizeObserver(([entry]) => resize(entry.borderBoxSize?.[0]));
-  if (observer) observer.observe(element, { box: "border-box" });
-  else resize();
-  const stopTheme = subscribeThemeChanges(fitFull);
+  const sync = () => {
+    if (isDeferredTransition()) {
+      deferredFits.add(sync);
+      return;
+    }
+    deferredFits.delete(sync);
+    if (isLiquidGlassDisabled()) {
+      clearTimeout(settleTimer);
+      if (observing) {
+        observer?.disconnect();
+        observing = false;
+        width = 0;
+        height = 0;
+      }
+      if (active || element.hasAttribute("data-lg-rim")) clear();
+      return;
+    }
+    if (!observing) {
+      observing = true;
+      if (observer) observer.observe(element, { box: "border-box" });
+      else resize();
+    } else {
+      fitFull();
+    }
+  };
+  sync();
+  const stopTheme = subscribeThemeChanges(sync);
   return () => {
     clearTimeout(settleTimer);
-    observer?.disconnect();
+    if (observing) {
+      observer?.disconnect();
+      observing = false;
+    }
     stopTheme();
-    clear();
+    if (active || element.hasAttribute("data-lg-rim")) clear();
   };
 }
 

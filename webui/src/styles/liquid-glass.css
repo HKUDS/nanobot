@@ -4,26 +4,34 @@
   --liquid-glass-panel-blur: 12px;
   --liquid-glass-panel-refract-blur: 4px;
   --liquid-glass-surface-blur: 12px;
-  --liquid-glass-gain: 1.02;
-  --liquid-glass-saturate: 1.85;
-  --liquid-glass-capsule-gain: 1.02;
-  --liquid-glass-capsule-saturate: 1.95;
-
-  --liquid-glass-capsule-bg: rgb(255 255 255 / 0.5);
-  --liquid-glass-panel-bg: rgb(255 255 255 / 0.56);
-  --liquid-glass-surface-bg: rgb(255 255 255 / 0.62);
-  --liquid-glass-dock-bg: rgb(255 255 255 / 0.56);
-  --liquid-glass-modal-bg: rgb(255 255 255 / 0.78);
   --liquid-glass-modal-blur: 22px;
+  --liquid-glass-gain: 1.02;
+  --liquid-glass-saturate: 1.42;
+  --liquid-glass-capsule-gain: 1.02;
+  --liquid-glass-capsule-saturate: 1.48;
 
-  --liquid-glass-edge: rgb(15 23 42 / 0.11);
-  --liquid-glass-specular-top: rgb(255 255 255 / 0.9);
+  --liquid-glass-capsule-bg: hsl(var(--card));
+  --liquid-glass-panel-bg: hsl(var(--popover));
+  --liquid-glass-surface-bg: hsl(var(--card));
+  --liquid-glass-dock-bg: hsl(var(--card));
+  --liquid-glass-modal-bg: hsl(var(--popover));
+
+  --liquid-glass-edge: rgb(15 23 42 / 0.1);
+  --liquid-glass-specular-top: transparent;
   --liquid-glass-rim-shine: 0.48;
   --liquid-glass-capsule-shine: 0.62;
 
-  --liquid-glass-capsule-drop: 0 6px 20px -6px rgb(15 23 42 / 0.16), 0 1px 3px rgb(15 23 42 / 0.08);
-  --liquid-glass-panel-shadow: 0 14px 36px -8px rgb(15 23 42 / 0.18), 0 2px 8px -1px rgb(15 23 42 / 0.08);
-  --liquid-glass-surface-shadow: 0 10px 30px -8px rgb(15 23 42 / 0.16), 0 2px 6px -1px rgb(15 23 42 / 0.07);
+  --liquid-glass-capsule-drop:
+    inset 0 0 0 1px hsl(var(--border) / 0.75),
+    0 2px 8px -2px rgb(15 23 42 / 0.08),
+    0 1px 2px rgb(15 23 42 / 0.04);
+  --liquid-glass-panel-shadow:
+    inset 0 0 0 1px hsl(var(--border) / 0.78),
+    0 12px 28px -8px rgb(15 23 42 / 0.14),
+    0 2px 6px -1px rgb(15 23 42 / 0.06);
+  --liquid-glass-surface-shadow:
+    inset 0 0 0 1px hsl(var(--border) / 0.75),
+    0 4px 18px -8px hsl(var(--composer-shadow-color, 240 10% 16%) / 0.12);
   --liquid-glass-dock-shadow: 0 -10px 28px -10px rgb(15 23 42 / 0.13);
 }
 
@@ -33,43 +41,70 @@
   --liquid-glass-panel-blur: 14px;
   --liquid-glass-panel-refract-blur: 6px;
   --liquid-glass-surface-blur: 14px;
-  --liquid-glass-gain: 1.04;
-  --liquid-glass-saturate: 1.65;
-  --liquid-glass-capsule-gain: 1.06;
-  --liquid-glass-capsule-saturate: 1.75;
-
-  --liquid-glass-capsule-bg: rgb(72 72 72 / 0.46);
-  --liquid-glass-panel-bg: rgb(62 62 62 / 0.58);
-  --liquid-glass-surface-bg: rgb(60 60 60 / 0.66);
-  --liquid-glass-dock-bg: rgb(56 56 56 / 0.6);
-  --liquid-glass-modal-bg: rgb(54 54 54 / 0.8);
   --liquid-glass-modal-blur: 24px;
+  --liquid-glass-gain: 1.04;
+  --liquid-glass-saturate: 1.38;
+  --liquid-glass-capsule-gain: 1.06;
+  --liquid-glass-capsule-saturate: 1.45;
 
-  --liquid-glass-edge: rgb(255 255 255 / 0.08);
-  --liquid-glass-specular-top: rgb(255 255 255 / 0.14);
+  --liquid-glass-edge: rgb(255 255 255 / 0.1);
   --liquid-glass-rim-shine: 0.12;
   --liquid-glass-capsule-shine: 0.22;
+
+  --liquid-glass-capsule-drop:
+    inset 0 0 0 1px hsl(var(--border) / 0.82),
+    0 4px 12px -3px rgb(0 0 0 / 0.34),
+    0 1px 2px rgb(0 0 0 / 0.2);
+  --liquid-glass-panel-shadow:
+    inset 0 0 0 1px hsl(var(--border) / 0.85),
+    0 14px 32px -8px rgb(0 0 0 / 0.46),
+    0 2px 6px -1px rgb(0 0 0 / 0.24);
+  --liquid-glass-surface-shadow:
+    inset 0 0 0 1px hsl(var(--border) / 0.8),
+    0 6px 20px -8px rgb(0 0 0 / 0.38);
+  --liquid-glass-dock-shadow: 0 -8px 24px -10px rgb(0 0 0 / 0.28);
+}
+
+html:is([data-theme-style], [data-custom-background]) {
+  --liquid-glass-capsule-bg: rgb(255 255 255 / 0.68);
+  --liquid-glass-panel-bg: rgb(255 255 255 / 0.74);
+  --liquid-glass-surface-bg: rgb(255 255 255 / 0.78);
+  --liquid-glass-dock-bg: rgb(255 255 255 / 0.72);
+  --liquid-glass-modal-bg: rgb(255 255 255 / 0.86);
+  --liquid-glass-specular-top: rgb(255 255 255 / 0.94);
+
+  --liquid-glass-capsule-drop: 0 6px 20px -6px rgb(15 23 42 / 0.16), 0 1px 3px rgb(15 23 42 / 0.08);
+  --liquid-glass-panel-shadow: 0 14px 36px -8px rgb(15 23 42 / 0.18), 0 2px 8px -1px rgb(15 23 42 / 0.08);
+  --liquid-glass-surface-shadow: 0 10px 30px -8px rgb(15 23 42 / 0.16), 0 2px 6px -1px rgb(15 23 42 / 0.07);
+}
+
+html.dark:is([data-theme-style], [data-custom-background]) {
+  --liquid-glass-capsule-bg: rgb(38 38 38 / 0.74);
+  --liquid-glass-panel-bg: rgb(36 36 36 / 0.8);
+  --liquid-glass-surface-bg: rgb(36 36 36 / 0.84);
+  --liquid-glass-dock-bg: rgb(33 33 33 / 0.78);
+  --liquid-glass-modal-bg: rgb(31 31 31 / 0.9);
+  --liquid-glass-specular-top: rgb(255 255 255 / 0.14);
 
   --liquid-glass-capsule-drop: 0 6px 20px -6px rgb(0 0 0 / 0.32), 0 1px 3px rgb(0 0 0 / 0.18);
   --liquid-glass-panel-shadow: 0 12px 30px -8px rgb(0 0 0 / 0.38), 0 2px 6px -1px rgb(0 0 0 / 0.2);
   --liquid-glass-surface-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.34), 0 1px 3px rgb(0 0 0 / 0.18);
-  --liquid-glass-dock-shadow: 0 -8px 24px -10px rgb(0 0 0 / 0.28);
 }
 
 html[data-custom-background] {
-  --liquid-glass-capsule-bg: rgb(255 255 255 / 0.42);
-  --liquid-glass-panel-bg: rgb(255 255 255 / 0.5);
-  --liquid-glass-surface-bg: rgb(255 255 255 / 0.56);
-  --liquid-glass-dock-bg: rgb(255 255 255 / 0.5);
-  --liquid-glass-modal-bg: rgb(255 255 255 / 0.72);
+  --liquid-glass-capsule-bg: rgb(255 255 255 / 0.56);
+  --liquid-glass-panel-bg: rgb(255 255 255 / 0.64);
+  --liquid-glass-surface-bg: rgb(255 255 255 / 0.68);
+  --liquid-glass-dock-bg: rgb(255 255 255 / 0.62);
+  --liquid-glass-modal-bg: rgb(255 255 255 / 0.8);
 }
 
 html[data-custom-background].dark {
-  --liquid-glass-capsule-bg: rgb(64 64 64 / 0.42);
-  --liquid-glass-panel-bg: rgb(56 56 56 / 0.52);
-  --liquid-glass-surface-bg: rgb(54 54 54 / 0.58);
-  --liquid-glass-dock-bg: rgb(50 50 50 / 0.54);
-  --liquid-glass-modal-bg: rgb(48 48 48 / 0.74);
+  --liquid-glass-capsule-bg: rgb(38 38 38 / 0.64);
+  --liquid-glass-panel-bg: rgb(35 35 35 / 0.7);
+  --liquid-glass-surface-bg: rgb(35 35 35 / 0.76);
+  --liquid-glass-dock-bg: rgb(32 32 32 / 0.7);
+  --liquid-glass-modal-bg: rgb(30 30 30 / 0.84);
 }
 
 @layer components {
@@ -78,14 +113,6 @@ html[data-custom-background].dark {
   .thread-composer-surface.liquid-glass-surface {
     --lg-edge: var(--liquid-glass-edge);
     --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
-    background-image: var(--lg-rim, none);
-    background-size: 100% 100%;
-  }
-
-  .liquid-glass-capsule,
-  .liquid-glass-panel {
-    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
-    backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
   }
 
   .liquid-glass-capsule {
@@ -115,6 +142,10 @@ html[data-custom-background].dark {
     box-shadow: var(--liquid-glass-panel-shadow);
   }
 
+  :where(.automation-panel).liquid-glass-panel {
+    background-color: hsl(var(--card));
+  }
+
   .liquid-glass-panel[data-lg-refract] {
     --lg-blur: var(--liquid-glass-panel-refract-blur);
   }
@@ -127,20 +158,14 @@ html[data-custom-background].dark {
   .thread-composer-surface.liquid-glass-surface {
     --lg-blur: var(--liquid-glass-surface-blur);
     background-color: var(--liquid-glass-surface-bg);
-    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
-    backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
     --tw-shadow: var(--liquid-glass-surface-shadow);
     box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
   }
 
   .subagent-task-dock-surface {
     background-color: var(--liquid-glass-dock-bg);
-    -webkit-backdrop-filter: blur(var(--liquid-glass-surface-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
-    backdrop-filter: blur(var(--liquid-glass-surface-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
-    border-color: var(--liquid-glass-edge);
-    box-shadow:
-      inset 0 1px 0 var(--liquid-glass-specular-top),
-      var(--liquid-glass-dock-shadow);
+    border-color: hsl(var(--border) / 0.75);
+    box-shadow: var(--liquid-glass-dock-shadow);
   }
 
   .thread-composer-dock:has(.thread-composer-meta) {
@@ -158,6 +183,51 @@ html[data-custom-background].dark {
     background: linear-gradient(
       to bottom,
       transparent 0%,
+      hsl(var(--background) / 0.88) 42%,
+      hsl(var(--background)) 100%
+    );
+  }
+
+  .liquid-glass-modal {
+    background-color: var(--liquid-glass-modal-bg);
+    box-shadow: var(--liquid-glass-panel-shadow);
+  }
+
+  :where(html:is([data-theme-style], [data-custom-background])) .liquid-glass-capsule,
+  :where(html:is([data-theme-style], [data-custom-background])) .liquid-glass-panel,
+  :where(html:is([data-theme-style], [data-custom-background])) .thread-composer-surface.liquid-glass-surface {
+    background-image: var(--lg-rim, none);
+    background-size: 100% 100%;
+  }
+
+  :where(html:is([data-theme-style], [data-custom-background])) .liquid-glass-capsule,
+  :where(html:is([data-theme-style], [data-custom-background])) .liquid-glass-panel {
+    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
+    backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
+  }
+
+  :where(html:is([data-theme-style], [data-custom-background])) :where(.automation-panel).liquid-glass-panel {
+    background-color: var(--liquid-glass-panel-bg);
+  }
+
+  :where(html:is([data-theme-style], [data-custom-background])) .thread-composer-surface.liquid-glass-surface {
+    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
+    backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
+  }
+
+  :where(html:is([data-theme-style], [data-custom-background])) .subagent-task-dock-surface {
+    -webkit-backdrop-filter: blur(var(--liquid-glass-surface-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
+    backdrop-filter: blur(var(--liquid-glass-surface-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
+    border-color: var(--liquid-glass-edge);
+    box-shadow:
+      inset 0 1px 0 var(--liquid-glass-specular-top),
+      var(--liquid-glass-dock-shadow);
+  }
+
+  :where(html:is([data-theme-style], [data-custom-background])) .thread-composer-dock:has(.thread-composer-meta)::before {
+    background: linear-gradient(
+      to bottom,
+      transparent 0%,
       var(--liquid-glass-surface-bg) 42%,
       var(--liquid-glass-modal-bg) 100%
     );
@@ -167,8 +237,7 @@ html[data-custom-background].dark {
     mask-image: linear-gradient(to bottom, transparent 0%, #000 36%);
   }
 
-  .liquid-glass-modal {
-    background-color: var(--liquid-glass-modal-bg);
+  :where(html:is([data-theme-style], [data-custom-background])) .liquid-glass-modal {
     -webkit-backdrop-filter: blur(var(--liquid-glass-modal-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
     backdrop-filter: blur(var(--liquid-glass-modal-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
     box-shadow: inset 0 1px 0 var(--liquid-glass-specular-top), var(--liquid-glass-panel-shadow);

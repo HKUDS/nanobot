@@ -22,16 +22,18 @@ async function openActiveTopics(
   sessionTitles: readonly (string | SeedSession)[] = titles,
   split = false,
   panelPrefs?: Record<string, unknown>,
+  themeStyle?: "paper" | "sunset",
 ) {
   await page.setViewportSize({ width, height: 800 });
-  await page.addInitScript((prefs) => {
+  await page.addInitScript(({ prefs, style }) => {
     if (!sessionStorage.getItem("__seeded_active_topics")) {
       sessionStorage.setItem("__seeded_active_topics", "1");
       localStorage.clear();
       localStorage.setItem("nanobot.locale", "en");
       if (prefs) localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify(prefs));
+      if (style) localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({ schemaVersion: 1, themeStyle: style }));
     }
-  }, panelPrefs ?? null);
+  }, { prefs: panelPrefs ?? null, style: themeStyle ?? null });
   const sessions = sessionTitles.map((entry, i) => {
     const spec: SeedSession = typeof entry === "string"
       ? {
@@ -691,7 +693,7 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
       await openActiveTopics(page, 1440, [
         { title: "Review release notes", handle: "notes", reply: "Short starter note." },
         { title: "Check browser layout", handle: "layout", reply: denseBlock },
-      ]);
+      ], false, undefined, "paper");
 
       const panel = page.getByRole("region", { name: "Active topics" });
       const grip = panel.getByRole("button", { name: "Move panel" });
@@ -859,6 +861,9 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
       expect(midShell.opacity).toBeGreaterThan(0.5);
       expect(midShellLuma).toBeGreaterThanOrEqual(140);
       expect(midShellLuma).toBeLessThan(245);
+      await page.evaluate(() => { delete document.documentElement.dataset.themeStyle; });
+      await expect(panel).toHaveCSS("backdrop-filter", "none");
+      expect(await minPatchLuma(page, glassClip)).toBeGreaterThanOrEqual(250);
       await cdp.detach();
     } finally {
       await page.close();

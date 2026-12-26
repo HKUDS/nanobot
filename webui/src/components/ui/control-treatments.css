@@ -1,14 +1,14 @@
 @layer components {
   :root {
-    --control-fill: hsl(var(--foreground) / 0.038);
-    --control-hover-fill: hsl(var(--foreground) / 0.065);
-    --control-active-fill: hsl(var(--foreground) / 0.085);
+    --control-fill: hsl(var(--foreground) / 0.052);
+    --control-hover-fill: hsl(var(--foreground) / 0.08);
+    --control-active-fill: hsl(var(--foreground) / 0.105);
   }
 
   .dark {
-    --control-fill: hsl(var(--foreground) / 0.055);
-    --control-hover-fill: hsl(var(--foreground) / 0.085);
-    --control-active-fill: hsl(var(--foreground) / 0.105);
+    --control-fill: hsl(var(--foreground) / 0.068);
+    --control-hover-fill: hsl(var(--foreground) / 0.098);
+    --control-active-fill: hsl(var(--foreground) / 0.125);
   }
 
   .glass-control {
@@ -19,11 +19,11 @@
   .glass-field:focus-visible {
     outline: none;
     background-color: var(--control-active-fill);
-    --tw-ring-color: hsl(var(--ring) / 0.65);
+    --tw-ring-color: hsl(var(--ring) / 0.8);
   }
 
   :where(:root:not([data-focus-modality="pointer"])) .glass-field:focus-visible {
-    @apply ring-1 ring-inset;
+    @apply ring-2 ring-inset;
   }
 
   @media (prefers-contrast: more) {
@@ -79,6 +79,10 @@
 
   .control-layout.rounded-full {
     padding-inline: 1rem 0.75rem;
+  }
+
+  :where(.glass-item, .control-layout) > svg:first-child {
+    translate: 0 -0.5px;
   }
 
   .icon-action:is([aria-pressed="true"], [data-state="open"], [aria-current="page"]) {

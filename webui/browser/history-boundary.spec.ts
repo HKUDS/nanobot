@@ -681,7 +681,7 @@ test("reduced-motion failure keeps its functional 48px slot and retry until natu
   const history = await installHistory(page);
   await page.goto("/browser/fixture.html?case=history-boundary");
   await page.locator("html").evaluate((node) => node.classList.add("dark"));
-  await expect(page.locator("main")).toHaveCSS("background-color", "rgb(48, 48, 48)");
+  await expect(page.locator("main")).toHaveCSS("background-color", "rgb(31, 31, 31)");
   const body = page.getByTestId("thread-message-region");
   const header = page.locator(".thread-history-status");
   await expect(body).toBeVisible();

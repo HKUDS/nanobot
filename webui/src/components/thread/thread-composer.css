@@ -147,6 +147,7 @@
 }
 
 .thread-composer-surface {
+  will-change: opacity;
   transition: var(--theme-paint-transition, background-color 160ms ease-out, box-shadow 160ms ease-out), opacity 160ms ease-out;
   container-name: thread-composer;
   container-type: inline-size;

@@ -180,6 +180,10 @@ test("custom wallpaper covers overview, remote connections, calendar, capability
       await page.getByTestId("topbar-overview-button").click();
       await expect(overview).toBeVisible();
       expect(await page.locator("[data-workspace-stage]").evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgb\(/);
+      await expect(glassPanel).toHaveCSS("backdrop-filter", "none");
+      await expect(glassPanel).toHaveCSS("background-color", /^rgb\(/);
+      await expect(capsule).toHaveCSS("backdrop-filter", "none");
+      await expect(capsule).not.toHaveAttribute("data-lg-refract");
     } finally {
       await page.close();
     }
@@ -270,7 +274,8 @@ test("custom wallpaper covers overview, remote connections, calendar, capability
       const dialog = page.getByRole("dialog", { name: "Image generation" });
       const form = dialog.locator(".settings-group").first();
       await expect(form).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(dialog).toHaveCSS("backdrop-filter", /blur\(/);
+      await expect(dialog).toHaveCSS("background-color", /^rgb\(/);
+      await expect(dialog).toHaveCSS("backdrop-filter", "none");
       const ratio = dialog.getByRole("combobox", { name: "1:1", exact: true });
       await expect(ratio).toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
       await expect(ratio).toHaveCSS("backdrop-filter", "none");
@@ -283,6 +288,8 @@ test("custom wallpaper covers overview, remote connections, calendar, capability
         document.documentElement.classList.add("dark");
         document.documentElement.dataset.customBackground = "";
       });
+      await expect(dialog).toHaveCSS("background-color", /^rgba\(/);
+      await expect(dialog).toHaveCSS("backdrop-filter", /blur\(/);
       await expect(form).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expect(form).toHaveCSS("backdrop-filter", "none");
       await page.emulateMedia({ contrast: "more" });
