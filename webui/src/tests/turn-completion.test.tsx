@@ -690,7 +690,7 @@ describe("prompt-navigator", () => {
       await screen.findByText("Results: 2");
       expect(screen.getByRole("option", { name: "Jump to message: Mount drive" })).toBeVisible();
       await user.keyboard("{Enter}");
-      expect(jump).toHaveBeenCalledWith(shared);
+      expect(jump).toHaveBeenCalledWith({ ...shared, query: "mount" });
     } finally { vi.unstubAllGlobals(); }
   });
 

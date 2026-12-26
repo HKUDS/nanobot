@@ -232,7 +232,7 @@ describe("session-search-dialog", () => {
       fireEvent.change(input, { target: { value: "权限" } });
       await waitForSearch();
       fireEvent.keyDown(input, { key: "Enter" });
-      expect(onBodySelect).toHaveBeenCalledWith("websocket:chat-1", { messageId: "answer" });
+      expect(onBodySelect).toHaveBeenCalledWith("websocket:chat-1", { messageId: "answer", query: "权限" });
       expect(fetch).not.toHaveBeenCalled();
     });
 
@@ -266,7 +266,7 @@ describe("session-search-dialog", () => {
       expect(api).toHaveBeenCalledTimes(3);
       expect(rows.queryByText("stale")).not.toBeInTheDocument();
       fireEvent.keyDown(input, { key: "Enter" });
-      expect(select).toHaveBeenCalledWith(session(2).key, { messageId: hit.messageId, cursor: hit.cursor });
+      expect(select).toHaveBeenCalledWith(session(2).key, { messageId: hit.messageId, cursor: hit.cursor, query: "审批" });
     });
 
     it("shows native hits during a slow channel scan, keeps them on failure, and opens a channel hit after retry", async () => {
@@ -299,7 +299,7 @@ describe("session-search-dialog", () => {
       const row = await screen.findByRole("button", { name: /Chat 1/ });
       expect(screen.queryByText(stale.title)).not.toBeInTheDocument();
       fireEvent.click(row);
-      expect(select).toHaveBeenCalledWith(channel.key, { messageId: "middle", cursor: "at-middle", generation: "g" });
+      expect(select).toHaveBeenCalledWith(channel.key, { messageId: "middle", cursor: "at-middle", generation: "g", query: "蓝鲸灯塔" });
     });
 
     it("keeps a slow history scan when catalog recency reorders the same conversations", async () => {
@@ -334,7 +334,7 @@ describe("session-search-dialog", () => {
       await act(async () => finish(Response.json({ matches: [{ chatId: "chat-2", preview: "old needle",
         messageId: "cold", cursor: "old", generation: "g" }] })));
       fireEvent.keyDown(input, { key: "Enter" });
-      expect(select).toHaveBeenCalledWith(session(3).key, { messageId: "live" });
+      expect(select).toHaveBeenCalledWith(session(3).key, { messageId: "live", query: "needle" });
     });
 
     it("waits for a preview-only conversation's message locator before navigating", async () => {
@@ -352,7 +352,7 @@ describe("session-search-dialog", () => {
       const anchor = { messageId: "answer", cursor: "window", generation: "g" };
       await act(async () => finish(Response.json({ matches: [{ chatId: "chat-1", preview: "found here", ...anchor }] })));
       fireEvent.keyDown(input, { key: "Enter" });
-      expect(select).toHaveBeenCalledWith(session(1).key, anchor);
+      expect(select).toHaveBeenCalledWith(session(1).key, { ...anchor, query: "found" });
     });
 
     it("can retry a failed history search without retyping the query", async () => {

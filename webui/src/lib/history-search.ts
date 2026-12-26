@@ -1,6 +1,7 @@
 import { isChannelChatAlias } from "./session-identity";
 
-export interface SearchMessageTarget { messageId: string; cursor?: string; generation?: string }
+// `query` is the needle that found this message, so the thread can highlight the match itself.
+export interface SearchMessageTarget { messageId: string; cursor?: string; generation?: string; query?: string }
 export interface HistorySearchHit extends SearchMessageTarget { chatId: string; preview: string; cursor: string; createdAt?: number }
 export const HISTORY_SEARCH_LIMIT = 100;
 

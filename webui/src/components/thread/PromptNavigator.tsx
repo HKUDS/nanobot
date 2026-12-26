@@ -98,7 +98,7 @@ export const PromptNavigator = memo(function PromptNavigator({
     const local = loadedMessageMatches([searchable], needle, { lead: 12, liveOnly: scoped });
     for (const hit of [...local, ...(history.matches ?? [])]) {
       hits.set(hit.messageId, { id: hit.messageId, label: hit.preview, preview: hit.preview,
-        createdAt: hit.createdAt ?? 0, target: hit });
+        createdAt: hit.createdAt ?? 0, target: { ...hit, query: needle } });
     }
     return [...hits.values()];
   }, [needle, prompts, scoped, history.matches, searchable]);

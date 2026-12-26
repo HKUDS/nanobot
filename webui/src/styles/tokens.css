@@ -55,6 +55,7 @@
     --session-handle-lightness: 0.5;
     --session-handle-chroma: 0.06;
     --temporary-control-active: #b45309;
+    --search-hit: rgb(250 204 21 / 0.42);
     --radius: 0.4375rem;
     --radius-mark: 0.25rem;
     --radius-compact: 0.5rem;
@@ -139,6 +140,7 @@
     --session-handle-lightness: 0.75;
     --session-handle-chroma: 0.055;
     --temporary-control-active: #ef8e30;
+    --search-hit: rgb(253 224 71 / 0.32);
     --sidebar: var(--card);
     --sidebar-foreground: 0 0% 98%;
     --sidebar-content: 240 3% 84%;

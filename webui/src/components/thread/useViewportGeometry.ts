@@ -68,7 +68,9 @@ function viewportElements(setPhase: (phase: HistoryRevealPhase) => void, setSlot
     const el = scrollRef.current;
     if (!el) return null;
     const hit = el.querySelector<HTMLElement>("[data-search-hit-id]");
-    return hit?.dataset.searchHitId === id ? hit : findPromptElement(el, id);
+    if (hit?.dataset.searchHitId !== id) return findPromptElement(el, id);
+    // Land on the matched words when the search hit could be located in the rendered message.
+    return hit.querySelector<HTMLElement>("[data-search-match-anchor]") ?? hit;
   }
 
   function visibleRow(preferred?: HTMLElement | null) {
