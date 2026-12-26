@@ -841,10 +841,23 @@ test.describe("touch message actions", () => {
         await page.goto("/browser/fixture.html?case=session-transition");
         await page.getByRole("button", { name: "Message navigation" }).tap();
         const dialog = page.getByRole("dialog", { name: "My messages" });
-        await dialog.getByRole("combobox", { name: "Search messages" }).fill("Question for plain");
-        await dialog.getByRole("option", { name: /Jump to message: Question for plain/ }).tap();
+        const search = dialog.getByRole("combobox", { name: "Search messages" });
+        const results = dialog.getByRole("listbox", { name: "Search messages" });
+        await search.fill("Question for plain");
+        await expect(results).toHaveAttribute("aria-busy", "false");
+        await results.getByRole("option", { name: /Jump to message: Question for plain/ }).tap();
         await expect(dialog).not.toBeVisible();
         await expect(page.getByText("Question for plain", { exact: true })).toBeInViewport();
+        const hit = page.locator('[data-search-hit-id="plain-prompt"]');
+        await expect(hit.locator('[data-ink="search"] rect').first()).toBeInViewport();
+        await expect(hit).not.toBeFocused();
+        await page.getByRole("button", { name: "Message navigation" }).tap();
+        await search.fill("Question for plain");
+        await expect(results).toHaveAttribute("aria-busy", "false");
+        await expect(results.getByRole("option", { name: /Jump to message: Question for plain/ })).toBeVisible();
+        await search.press("Enter");
+        await expect(dialog).not.toBeVisible();
+        await expect(hit).toBeFocused();
       } finally {
         await page.close();
       }

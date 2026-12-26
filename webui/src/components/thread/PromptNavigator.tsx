@@ -186,6 +186,7 @@ export const PromptNavigator = memo(function PromptNavigator({
         <DialogContent
           placement="top"
           showCloseButton={false}
+          {...(!open ? { inert: "" } : {})}
           onEscapeKeyDown={event => { if (event.isComposing || event.keyCode === 229) event.preventDefault(); }}
           overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
           aria-describedby={undefined}
@@ -195,6 +196,7 @@ export const PromptNavigator = memo(function PromptNavigator({
             inputRef.current?.focus();
           }}
           onCloseAutoFocus={(event) => {
+            if (document.activeElement?.matches("[data-search-hit-id]")) return event.preventDefault();
             event.preventDefault();
             const target = openerRef.current?.isConnected ? openerRef.current : triggerRef.current;
             target?.focus({ preventScroll: true });

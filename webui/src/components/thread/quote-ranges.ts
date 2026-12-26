@@ -10,17 +10,25 @@ function quoteRange(root: HTMLElement, { source, text }: DraftQuote): Range | un
     `[data-thread-display-unit="${CSS.escape(source.unit)}"] [data-assistant-selectable='true']`,
   );
   if (!answer) return;
-  const walker = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+  const range = textRange(textNodes(answer), source.start, source.end);
+  // Native selection text can include line breaks between blocks that Range.toString() omits.
+  if (range?.toString().replace(/\s/g, "") === text.replace(/\s/g, "")) return range;
+}
+
+export function* textNodes(root: Element) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) yield node as Text;
+}
+
+export function textRange(nodes: Iterable<Text>, start: number, end: number) {
   const range = document.createRange();
   let offset = 0;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const next = offset + (node.textContent?.length ?? 0);
-    if (source.start >= offset && source.start < next) range.setStart(node, source.start - offset);
-    if (source.end <= next) {
-      range.setEnd(node, source.end - offset);
-      // Native selection text can include line breaks between blocks that Range.toString() omits.
-      if (range.toString().replace(/\s/g, "") === text.replace(/\s/g, "")) return range;
-      return;
+  for (const node of nodes) {
+    const next = offset + node.length;
+    if (start >= offset && start < next) range.setStart(node, start - offset);
+    if (end <= next) {
+      range.setEnd(node, end - offset);
+      return range;
     }
     offset = next;
   }

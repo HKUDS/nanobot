@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
-type InkKind = "selection" | "quote";
+type InkKind = "selection" | "quote" | "search";
 const TEXT_BLOCK = "p, h1, h2, h3, h4, h5, h6, li, .whitespace-pre-wrap";
 
 function elementFor(node: Node) {
@@ -37,7 +37,8 @@ export function selectionInk(range: Range, kind: InkKind, key = 0) {
   return ink.length ? ink : null;
 }
 
-export function rangeLineRects(range: Range): DOMRect[] {
+export function blockInk(block: Element, range: Range, kind: InkKind, key = 0) {
+  const bounds = block.getBoundingClientRect();
   const fragments = Array.from(range.getClientRects()).filter(r => r.width && r.height)
     .sort((a, b) => a.top - b.top || a.left - b.left);
   const lines: DOMRect[] = [];
@@ -53,12 +54,6 @@ export function rangeLineRects(range: Range): DOMRect[] {
       lines.push(new DOMRect(r.left, r.top, r.width, r.height));
     }
   }
-  return lines;
-}
-
-function blockInk(block: Element, range: Range, kind: InkKind, key: number) {
-  const bounds = block.getBoundingClientRect();
-  const lines = rangeLineRects(range);
   if (!lines.length) return null;
   const overlay = createPortal(
     <svg aria-hidden="true" data-ink={kind} className={cn("selection-ink pointer-events-none absolute inset-0 h-full w-full select-none",

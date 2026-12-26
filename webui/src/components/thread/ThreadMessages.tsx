@@ -5,7 +5,7 @@ import { MessageBlockMenuActions, MessageBubble, MessageCopyButton } from "@/com
 import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { sameHistoryRowIdentity, type HistoryRowIdentity, type HistoryRowSource } from "@/components/thread/history-row-identity";
-import { sameSearchHitInk, searchHitInk, SearchHitInkLayer, type SearchHitInk } from "@/components/thread/searchHitInk";
+import { SearchHitInk } from "./searchHitInk";
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
 import { sameAnswerLayout, shallowMessageEqual, StreamingAnswer, streamingAnswer, useDisplayUnit, useStreamingAnswer } from "./streaming-answer";
 import { AssistantSelectionAction, type QuoteSelection } from "@/components/thread/AssistantSelectionAction";
@@ -564,27 +564,6 @@ function MessageBlockMenu({
   </div>;
 }
 
-type SearchHitHighlight =
-  | { kind: "ink"; ink: SearchHitInk }
-  | { kind: "fallback" }
-  | null;
-
-function isSearchHitOverlayNode(node: Node): boolean {
-  return node instanceof Element
-    && (node.hasAttribute("data-search-ink") || node.hasAttribute("data-search-match-anchor"));
-}
-
-function isSearchHitContentMutation(record: MutationRecord): boolean {
-  if (record.target instanceof Element && record.target.closest("[data-search-ink], [data-search-match-anchor]")) {
-    return false;
-  }
-  if (record.type === "childList") {
-    const nodes = [...record.addedNodes, ...record.removedNodes];
-    if (nodes.length > 0 && nodes.every(isSearchHitOverlayNode)) return false;
-  }
-  return true;
-}
-
 const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   unit: row, unitKey, tail, scrollAnchor, historyRows, marginTop, userPromptId,
   searchHitId, searchHitQuery, searchHitSequence, editing, isEditing, suppressUnit, deferOffscreenRender, layout,
@@ -596,50 +575,10 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   const unit = useDisplayUnit(row, tail);
   const elementRef = useRef<HTMLDivElement>(null);
   const searchHitContentRef = useRef<HTMLDivElement>(null);
-  const [searchHit, setSearchHit] = useState<SearchHitHighlight>(null);
   useLayoutEffect(() => {
-    if (!searchHitId) {
-      setSearchHit(null);
-      return;
-    }
     const row = elementRef.current;
-    const content = searchHitContentRef.current;
-    if (!row || !content) return;
-    if (hasKeyboardFocusIntent(row.ownerDocument)) {
-      row.focus({ preventScroll: true });
-    }
-    const restartFallback = () => {
-      content.style.animation = "none";
-      void content.offsetWidth;
-      content.style.animation = "";
-    };
-    if (!searchHitQuery) {
-      setSearchHit(previous => previous?.kind === "fallback" ? previous : { kind: "fallback" });
-      restartFallback();
-      return;
-    }
-    const draw = (restart: boolean) => {
-      const next = searchHitInk(content, searchHitQuery);
-      if (next) {
-        setSearchHit(previous => previous?.kind === "ink" && sameSearchHitInk(previous.ink, next)
-          ? previous : { kind: "ink", ink: next });
-        return;
-      }
-      setSearchHit(previous => previous?.kind === "fallback" ? previous : { kind: "fallback" });
-      if (restart) restartFallback();
-    };
-    draw(true);
-    const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => draw(false));
-    resizeObserver?.observe(content);
-    const mutationObserver = typeof MutationObserver === "undefined" ? null : new MutationObserver((records) => {
-      if (records.some(isSearchHitContentMutation)) draw(false);
-    });
-    mutationObserver?.observe(content, { childList: true, characterData: true, subtree: true });
-    return () => {
-      resizeObserver?.disconnect();
-      mutationObserver?.disconnect();
-    };
-  }, [searchHitId, searchHitQuery, searchHitSequence]);
+    if (searchHitId && row && hasKeyboardFocusIntent(row.ownerDocument)) row.focus({ preventScroll: true });
+  }, [searchHitId, searchHitSequence]);
   useLayoutEffect(() => {
     const element = elementRef.current;
     if (!element || !historyRows) return;
@@ -759,13 +698,10 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
             onOpenFilePreview={onOpenFilePreview}
           />
         ) : (
-          <div
-            ref={searchHitContentRef}
-            className={searchHitId ? "search-hit-content" : undefined}
-            data-search-hit-fallback={searchHit?.kind === "fallback" ? "" : undefined}
-          >
+          <div ref={searchHitContentRef} className={searchHitId ? "search-hit-content" : undefined}>
             <MessageBubble
               message={unit.message}
+              searchHitSequence={searchHitSequence}
               editor={isEditing ? messageEditorSlots() : undefined}
               temporary={temporary}
               cliApps={cliApps}
@@ -783,9 +719,9 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
                 className="relative mt-0.5 text-muted-foreground"
               />
             ) : null}
-            {searchHit?.kind === "ink" ? <SearchHitInkLayer key={searchHitSequence ?? 0} ink={searchHit.ink} /> : null}
           </div>
         ) : null}
+        {searchHitId && !suppressUnit && <SearchHitInk key={searchHitSequence} contentRef={searchHitContentRef} query={searchHitQuery} />}
       </div>
     </>
   );

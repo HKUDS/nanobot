@@ -238,23 +238,27 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
     const page = await context.newPage();
     try {
       await page.setViewportSize({ width: 1600, height: 900 });
-      const { region, release, selection } = await selectColdResult(page);
+      const { region, release, selection } = await selectColdResult(page, {
+        body: "Introduction to this topic.\n\n".repeat(50) + "Old needle answer",
+      });
       release();
       const row = region.locator('[data-search-hit-id="answer13"]');
       await expect(row).toContainText(selection.preview);
-      const ink = row.locator("[data-search-ink]");
-      await expect(ink).toHaveCSS("animation-duration", "3s");
+      const ink = row.locator('[data-ink="search"]');
+      await expect(ink).toHaveCSS("animation-delay", "2.5s");
+      await expect(ink).toHaveCSS("animation-duration", "0.5s");
+      await expect(ink.locator("rect").first()).toBeInViewport();
       const visual = await row.evaluate((element) => {
         const rowStyle = getComputedStyle(element);
         const content = element.firstElementChild!;
-        const line = element.querySelector("[data-search-ink] rect")!;
+        const line = element.querySelector('[data-ink="search"] rect')!;
         return {
           rowOutline: rowStyle.outlineStyle,
           contentWidth: element.clientWidth - parseFloat(rowStyle.paddingLeft) - parseFloat(rowStyle.paddingRight),
           contentBackground: getComputedStyle(content).backgroundColor,
           lineWidth: line.getBoundingClientRect().width,
           lineRadius: line.getAttribute("rx"),
-          marked: element.querySelector("[data-search-ink]")!.getBoundingClientRect().width,
+          marked: element.querySelector('[data-ink="search"]')!.getBoundingClientRect().width,
         };
       });
       expect(visual.rowOutline).toBe("none");
@@ -265,8 +269,8 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       await expect(ink).toHaveCSS("z-index", "3");
       await expect(ink).toHaveCSS("mix-blend-mode", "multiply");
       await expect(ink).toHaveCSS("fill", /rgba?\(250, 204, 21/);
-      await expect.poll(() => ink.evaluate(element => getComputedStyle(element).opacity), { timeout: 4000 })
-        .toBe("0");
+      await expect(ink).toHaveCount(0, { timeout: 4000 });
+      await expect(row.locator(".search-hit-content")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     } finally {
       await page.close();
     }
@@ -282,7 +286,7 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       release();
       const row = region.locator('[data-search-hit-id="answer13"]');
       await expect(row.getByRole("link", { name: "the docs" })).toBeVisible();
-      await expect(row.locator("[data-search-ink]")).toHaveCount(0);
+      await expect(row.locator('[data-ink="search"]')).toHaveCount(0);
       const content = row.locator(".search-hit-content");
       await expect(content).toHaveAttribute("data-search-hit-fallback", "");
       await expect(content).toHaveCSS("animation-duration", "2.5s");
@@ -305,7 +309,7 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       await expect(row).toContainText(selection.preview);
       await expect(row).toHaveCSS("outline-style", "none");
       await expect(row).toBeFocused();
-      const ink = row.locator("[data-search-ink]");
+      const ink = row.locator('[data-ink="search"]');
       await expect(ink).toHaveCSS("z-index", "3");
       await expect(ink).toHaveCSS("mix-blend-mode", dark ? "normal" : "multiply");
       const content = row.locator(":scope > div");
@@ -338,7 +342,7 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       release();
       const row = region.locator('[data-search-hit-id="answer13"]');
       await expect(row).toContainText(selection.preview);
-      const ink = row.locator("[data-search-ink]");
+      const ink = row.locator('[data-ink="search"]');
       await expect(ink).toHaveCSS("animation-name", "none");
       await expect(ink).toHaveCSS("opacity", "1");
     } finally {

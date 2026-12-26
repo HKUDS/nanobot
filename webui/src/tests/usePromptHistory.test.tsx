@@ -12,6 +12,7 @@ import { projectThreadEvents } from "@/lib/thread-event-projection";
 import { projectWebuiThreadMessages } from "@/lib/thread-display-projection";
 import { userPromptAnchors } from "@/components/thread/promptNavigation";
 import { setAppLanguage } from "@/i18n";
+import { mockBrowserFocus } from "./browser-focus";
 
 vi.mock("@/lib/api", async (original) => ({ ...await original<typeof api>(), fetchPromptIndex: vi.fn(), fetchWebuiThread: vi.fn() }));
 const index = Array.from({ length: 2000 }, (_, i) => ({
@@ -116,6 +117,7 @@ it("aborts the selected page when the live history owner changes generation", as
 });
 
 it("anchors a located search hit on the matched words, not the message row", async () => {
+  const restore = mockBrowserFocus();
   const selection = { messageId: "a10", cursor: "10", query: "twenty minutes" };
   vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce({
     ...page(10),
@@ -136,15 +138,15 @@ it("anchors a located search hit on the matched words, not the message row", asy
   Object.defineProperties(region, {
     scrollHeight: { configurable: true, value: 2400 }, clientHeight: { configurable: true, value: 600 },
   });
-  const offsets = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
-    if (this.hasAttribute("data-search-match-anchor")) return 900;
-    return this.dataset.searchHitId === selection.messageId ? 720 : 0;
+  const bounds = vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockImplementation(function (this: SVGElement) {
+    return new DOMRect(40, Number(this.getAttribute("y")) - region.scrollTop, 80, 20);
   });
   try {
-    await waitFor(() => expect(region.querySelector("[data-search-hit-id='a10'] [data-search-ink]")).not.toBeNull());
+    await waitFor(() => expect(region.querySelector("[data-search-hit-id='a10'] [data-ink='search']")).not.toBeNull());
     await waitFor(() => expect(region.scrollTop).toBe(900));
   } finally {
-    offsets.mockRestore();
+    restore();
+    bounds.mockRestore();
     rects.mockRestore();
   }
 });

@@ -68,9 +68,7 @@ function viewportElements(setPhase: (phase: HistoryRevealPhase) => void, setSlot
     const el = scrollRef.current;
     if (!el) return null;
     const hit = el.querySelector<HTMLElement>("[data-search-hit-id]");
-    if (hit?.dataset.searchHitId !== id) return findPromptElement(el, id);
-    // Land on the matched words when the search hit could be located in the rendered message.
-    return hit.querySelector<HTMLElement>("[data-search-match-anchor]") ?? hit;
+    return hit?.dataset.searchHitId === id ? hit : findPromptElement(el, id);
   }
 
   function visibleRow(preferred?: HTMLElement | null) {
@@ -107,7 +105,10 @@ function viewportElements(setPhase: (phase: HistoryRevealPhase) => void, setSlot
     const inset = Number.isFinite(padding) ? padding : 0;
     const latestTop = latest ? Math.floor(Math.max(0, promptTop(el, latest) - inset)) : null;
     const target = id && (submitted ? findPromptElement(el, id) : findPrompt(id));
-    const targetTop = target === latest ? latestTop : target ? promptTop(el, target) - inset : null;
+    // Scroll to the words, but keep the message row as the stable history anchor.
+    const match = target && !submitted && target.querySelector('[data-ink="search"] rect');
+    const targetTop = match ? match.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - inset
+      : target === latest ? latestTop : target ? promptTop(el, target) - inset : null;
     const { scrollTop, clientHeight } = el;
     const inFlow = endHeight(el);
     const height = inFlow ?? el.scrollHeight;
