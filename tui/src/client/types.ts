@@ -145,12 +145,11 @@ export type InboundEvent =
       turn_id?: string
     }
   | { event: "file_edit"; chat_id: string; edits: FileEditEvent[]; turn_id?: string }
-  | { event: "delta"; chat_id: string; text: string; stream_id?: string; turn_id?: string }
+  | { event: "delta"; chat_id: string; text: string; turn_id?: string }
   | {
       event: "stream_end"
       chat_id: string
       text?: string
-      stream_id?: string
       resuming?: boolean
       merge_next?: boolean
       turn_id?: string

@@ -134,7 +134,7 @@ export class DiagramViewer {
   private load(force = false): void {
     const item = this.items[this.selected]
     this.revision++
-    const reuse = !force && item === this.item && this.layout === item?.renderedLayout && this.picture
+    const reuse = !force && item === this.item && this.layout === item.renderedLayout && this.picture
     if (!reuse) {
       this.releaseImage()
       this.item = item ?? null

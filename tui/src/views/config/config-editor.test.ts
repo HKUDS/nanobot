@@ -1443,7 +1443,6 @@ describe("runtime-fields", () => {
       state: "passed",
       reason: "",
       launcher: "/usr/bin/bwrap",
-      revision: "rev-1",
       supportedBackend: "bwrap",
     })
     expect(sandboxCheckNotice(passed)).toEqual({
