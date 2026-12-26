@@ -60,7 +60,6 @@
       --control-hover-fill: hsl(var(--accent));
       --control-active-fill: hsl(var(--accent));
       border-color: hsl(var(--muted-foreground));
-      --tw-shadow: 0 0 #0000;
     }
   }
 

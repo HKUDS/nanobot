@@ -16,6 +16,7 @@
     --font-reading: var(--font-sans);
     --media-paper: hsl(40 12% 98%);
     --media-ink: hsl(240 4% 10%);
+    --sample-day: hsl(40 20% 98%);
     --sample-night: hsl(0 0% 12.16%);
     --content-link: #207781;
     --content-link-hover: #1b636e;

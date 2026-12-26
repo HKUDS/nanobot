@@ -683,8 +683,15 @@ describe("bootstrap", () => {
         const dark = { ...light, ...parseVars("src/styles/tokens.css", ".dark") };
         const styleLight = parseVars("src/styles/theme-styles.css", "html[data-theme-style]");
         const styleDark = parseVars("src/styles/theme-styles.css", "html.dark[data-theme-style]");
-        const glassLight = parseVars("src/styles/liquid-glass.css", ":root");
-        const glassDark = parseVars("src/styles/liquid-glass.css", ".dark");
+        const plainGlass = parseVars("src/styles/liquid-glass.css", ":root");
+        const glassLight = parseVars(
+          "src/styles/liquid-glass.css",
+          "html:is([data-theme-style], [data-custom-background])",
+        );
+        const glassDark = parseVars(
+          "src/styles/liquid-glass.css",
+          "html.dark:is([data-theme-style], [data-custom-background])",
+        );
 
         // Ergonomic primary contrast: WCAG AAA (>= 9.5) without harsh glare/halation (<= 15.5)
         const lightPrimary = contrast(hslToRgb(resolveVar(light, "--foreground")), hslToRgb(resolveVar(light, "--background")));
@@ -730,11 +737,7 @@ describe("bootstrap", () => {
           ),
         ).toBeGreaterThanOrEqual(4.5);
 
-        // Plain solid-color mode disables Liquid Glass translucency with opaque surface tokens
-        const plainGlass = parseVars(
-          "src/styles/liquid-glass.css",
-          "html:not([data-theme-style]):not([data-custom-background])",
-        );
+        // Plain solid-color mode defaults to opaque surface tokens
         expect(plainGlass["--liquid-glass-capsule-bg"]).toBe("hsl(var(--card))");
         expect(plainGlass["--liquid-glass-surface-bg"]).toBe("hsl(var(--card))");
         expect(plainGlass["--liquid-glass-panel-bg"]).toBe("hsl(var(--popover))");

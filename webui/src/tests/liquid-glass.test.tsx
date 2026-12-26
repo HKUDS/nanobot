@@ -312,9 +312,14 @@ describe("liquid-glass", () => {
       delete document.documentElement.dataset.themeStyle;
       delete document.documentElement.dataset.customBackground;
 
+      const observeSpy = vi.spyOn(globalThis.ResizeObserver.prototype, "observe");
+      const disconnectSpy = vi.spyOn(globalThis.ResizeObserver.prototype, "disconnect");
+
       const capsule = makeSizedBox(160, 36, "18px", "superellipse(1.5)");
       const detach = attachLiquidGlass(capsule, { rim: "along", refract: true });
       try {
+        expect(observeSpy).toHaveBeenCalledTimes(0);
+        expect(disconnectSpy).toHaveBeenCalledTimes(0);
         expect(capsule.hasAttribute("data-lg-rim")).toBe(false);
         expect(capsule.style.getPropertyValue("--lg-rim")).toBe("");
         expect(capsule.hasAttribute("data-lg-refract")).toBe(false);
@@ -322,6 +327,7 @@ describe("liquid-glass", () => {
 
         document.documentElement.dataset.themeStyle = "sunset";
         await happyDOM.waitUntilComplete();
+        expect(observeSpy).toHaveBeenCalledTimes(1);
         expect(capsule.hasAttribute("data-lg-rim")).toBe(true);
         expect(capsule.style.getPropertyValue("--lg-rim")).toContain("data:image/png");
         expect(capsule.hasAttribute("data-lg-refract")).toBe(true);
@@ -329,6 +335,7 @@ describe("liquid-glass", () => {
 
         delete document.documentElement.dataset.themeStyle;
         await happyDOM.waitUntilComplete();
+        expect(disconnectSpy).toHaveBeenCalledTimes(1);
         expect(capsule.hasAttribute("data-lg-rim")).toBe(false);
         expect(capsule.style.getPropertyValue("--lg-rim")).toBe("");
         expect(capsule.hasAttribute("data-lg-refract")).toBe(false);
@@ -336,10 +343,13 @@ describe("liquid-glass", () => {
 
         document.documentElement.dataset.customBackground = "";
         await happyDOM.waitUntilComplete();
+        expect(observeSpy).toHaveBeenCalledTimes(2);
         expect(capsule.hasAttribute("data-lg-rim")).toBe(true);
         expect(capsule.hasAttribute("data-lg-refract")).toBe(true);
       } finally {
         detach();
+        observeSpy.mockRestore();
+        disconnectSpy.mockRestore();
       }
     });
   });
