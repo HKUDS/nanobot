@@ -127,7 +127,11 @@ from nanobot.session.summary import (
     SessionSummary,
     SessionSummaryCheckpoint,
 )
-from nanobot.triggers.local_session_turns import local_trigger, local_trigger_history
+from nanobot.triggers.local_session_turns import (
+    consume_no_notify,
+    local_trigger,
+    local_trigger_history,
+)
 from nanobot.utils.cancellation import shield_and_drain, task_is_cancelling
 from nanobot.utils.document import reference_non_image_attachments
 from nanobot.utils.llm_runtime import LLMRuntime
@@ -1712,7 +1716,9 @@ class AgentLoop:
         ctx.execution_failure = result.terminal_failure
         ctx.failure_error_kind = result.failure_error_kind
         ctx.failure_message = result.error
-        ctx.suppress_response = result.reply_delivered
+        ctx.suppress_response = consume_no_notify(
+            ctx.msg.metadata, result.messages[ctx.transcript_input.message_count:], result.stop_reason,
+        ) or result.reply_delivered
         ctx.usage = result.usage
         ctx.delivery.record_usage(result.round_usages)
 

@@ -74,6 +74,8 @@ nanobot trigger trg_8K4P2Q9X "Review PR #4502"
 generate-report | nanobot trigger trg_8K4P2Q9X
 ```
 
+If a check should stay quiet when there is nothing to report, say so in the message. The run is still recorded in **Automations**.
+
 Keep the selectors in the copied command when you use it in a script. If the named home already pins the gateway's workspace, `--home` is enough:
 
 ```bash
