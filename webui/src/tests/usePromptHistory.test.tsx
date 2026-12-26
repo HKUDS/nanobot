@@ -12,7 +12,6 @@ import { projectThreadEvents } from "@/lib/thread-event-projection";
 import { projectWebuiThreadMessages } from "@/lib/thread-display-projection";
 import { userPromptAnchors } from "@/components/thread/promptNavigation";
 import { setAppLanguage } from "@/i18n";
-import { mockBrowserFocus } from "./browser-focus";
 
 vi.mock("@/lib/api", async (original) => ({ ...await original<typeof api>(), fetchPromptIndex: vi.fn(), fetchWebuiThread: vi.fn() }));
 const index = Array.from({ length: 2000 }, (_, i) => ({
@@ -47,12 +46,8 @@ function resetScenario() {
 }
 beforeEach(resetScenario);
 
-it.each([
-  { query: "not visible", top: 720 },
-  { query: "answer", top: 900 },
-])("locates a cold hit at $top with one bounded read and keeps the live tail separate", async ({ query, top }) => {
-  const restore = mockBrowserFocus();
-  const selection = { messageId: "a10", cursor: "10", query };
+it("opens a cold assistant search hit with one bounded read and keeps the live tail separate", async () => {
+  const selection = { messageId: "a10", cursor: "10", query: "answer" };
   function Conversation({ messages }: { messages: UIMessage[] }) {
     const navigation = usePromptHistory("a", 1, messages, undefined, selection);
     return <ThreadViewport messages={messages} navigation={navigation} isStreaming />;
@@ -65,19 +60,10 @@ it.each([
   const offsets = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
     return this.dataset.searchHitId === selection.messageId ? 720 : 0;
   });
-  const rects = vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([new DOMRect(40, 900, 80, 20)] as unknown as DOMRectList);
-  const bounds = vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockImplementation(function (this: SVGElement) {
-    return new DOMRect(40, Number(this.getAttribute("y")) - region.scrollTop, 80, 20);
-  });
   try {
     await waitFor(() => expect(region.querySelector("[data-search-hit-id='a10']")).toHaveTextContent("answer"));
-    await waitFor(() => expect(region.scrollTop).toBe(top));
-  } finally {
-    restore();
-    offsets.mockRestore();
-    bounds.mockRestore();
-    rects.mockRestore();
-  }
+    await waitFor(() => expect(region.scrollTop).toBe(720));
+  } finally { offsets.mockRestore(); }
   expect(api.fetchWebuiThread).toHaveBeenCalledTimes(1);
   expect(api.fetchWebuiThread).toHaveBeenCalledWith("test", "a", expect.objectContaining({ after: "10", limit: 24 }));
   expect(api.fetchPromptIndex).not.toHaveBeenCalled();

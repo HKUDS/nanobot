@@ -8,25 +8,17 @@ const routes = [
   ["automations", "automations"], ["remote", "remote"],
 ] as const;
 
-async function selectColdResult(
-  page: Page,
-  {
-    keyboard = false,
-    query = "needle",
-    preview = "Old needle answer",
-    body = preview,
-  }: { keyboard?: boolean; query?: string; preview?: string; body?: string } = {},
-) {
+async function selectColdResult(page: Page, { keyboard = false, query = "needle", answer = "Old needle answer" } = {}) {
   const sibling = "websocket:other";
   let release!: () => void;
   const latestPage = new Promise<void>(resolve => { release = resolve; });
   const key = "websocket:archive";
   const generation = "saved";
-  const selection = { chatId: "archive", messageId: "answer13", generation, cursor: "hit-page", preview };
+  const selection = { chatId: "archive", messageId: "answer13", generation, cursor: "hit-page", preview: answer.slice(-48) };
   const reads: (string | null)[] = [];
   const events = Array.from({ length: 24 }, (_, i) => [
     { event: "user_message", chat_id: "archive", turn_id: `t${i}`, projection_id: `u${i}`, starts_turn: true, text: `Question ${i}` },
-    { event: "message", chat_id: "archive", turn_id: `t${i}`, projection_id: `answer${i}`, text: i === 13 ? body : `Answer ${i}` },
+    { event: "message", chat_id: "archive", turn_id: `t${i}`, projection_id: `answer${i}`, text: i === 13 ? answer : `Answer ${i}` },
   ]).flat();
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
@@ -69,7 +61,9 @@ async function selectColdResult(
   await expect(page).toHaveURL(/#\/chat\/websocket%3Aarchive$/);
   await expect.poll(() => reads).toEqual([null]);
   const pane = page.getByTestId(`workbench-pane-${key}`);
-  return { pane, region: pane.getByTestId("thread-message-region"), release, reads, selection };
+  const region = pane.getByTestId("thread-message-region");
+  const hit = region.locator(`[data-search-hit-id="${selection.messageId}"] > div`);
+  return { pane, region, hit, ink: hit.locator('[data-ink="search"]'), release, reads, selection };
 }
 
 test("chat boot, overview geometry handoff, and deep-link/cold search hydration work cleanly", async ({ context }) => {
@@ -221,12 +215,17 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
   {
     const page = await context.newPage();
     try {
-      const { pane, region, release, reads, selection } = await selectColdResult(page);
+      // A hit in the URL still opens the answer, without painting the entire message.
+      const { pane, region, hit, ink, release, reads, selection } = await selectColdResult(page, {
+        answer: "See [the docs](https://needle.example/ref)",
+      });
       release();
       await expect(pane).toHaveAttribute("data-active", "true");
-      const row = region.locator('[data-search-hit-id="answer13"]');
-      await expect(row).toContainText(selection.preview);
-      await expect(row).toBeInViewport({ ratio: 1 });
+      await expect(hit.getByRole("link", { name: "the docs" })).toBeInViewport({ ratio: 1 });
+      await expect(ink).toHaveCount(0);
+      await expect(hit).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(hit).toHaveCSS("animation-name", "none");
+      await expect(hit).not.toBeFocused();
       await expect(region.getByText("Current tail")).toHaveCount(0);
       await expect(page.getByTestId("active-pane-composer").getByRole("textbox")).not.toBeFocused();
       expect(reads).toEqual([null, selection.cursor]);
@@ -238,67 +237,29 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
     const page = await context.newPage();
     try {
       await page.setViewportSize({ width: 1600, height: 900 });
-      const { region, release, selection } = await selectColdResult(page, {
-        body: "Introduction to this topic.\n\n".repeat(50) + "Old needle answer",
+      const { hit, ink, release } = await selectColdResult(page, {
+        query: "a *needle* here",
+        answer: "Introduction to this topic.\n\n".repeat(50) + "Find **a *needle* here** in this answer.",
       });
       release();
-      const row = region.locator('[data-search-hit-id="answer13"]');
-      await expect(row).toContainText(selection.preview);
-      const ink = row.locator('[data-ink="search"]');
+      // Wait for Markdown to replace the taller placeholder and the jump to settle.
+      const phrase = hit.locator("strong");
+      await expect.poll(() => phrase.evaluate(async element => {
+        await document.fonts.ready;
+        const viewport = element.closest(".thread-message-viewport")!;
+        const top = viewport.getBoundingClientRect().top + parseFloat(getComputedStyle(viewport).scrollPaddingTop);
+        return Math.abs(element.getBoundingClientRect().top - top);
+      })).toBeLessThan(1);
+      const line = ink.locator("rect");
+      await expect(line).toBeInViewport();
+      await expect.poll(() => line.boundingBox()).toEqual(await phrase.boundingBox());
+      await expect(ink).toHaveCSS("fill", /rgba?\(250, 204, 21/);
+      await expect(line).toHaveAttribute("rx", "4");
+      await expect(hit).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      expect(await page.evaluate(() => getSelection()?.toString())).toBe("");
       await expect(ink).toHaveCSS("animation-delay", "2.5s");
       await expect(ink).toHaveCSS("animation-duration", "0.5s");
-      // The Markdown renderer replaces the taller plain-text placeholder during the jump.
-      const first = ink.locator("rect").first();
-      await expect.poll(() => first.evaluate(line => {
-        const viewport = line.closest(".thread-message-viewport")!;
-        const top = viewport.getBoundingClientRect().top + parseFloat(getComputedStyle(viewport).scrollPaddingTop);
-        return Math.abs(line.getBoundingClientRect().top - top);
-      })).toBeLessThan(1);
-      await expect(first).toBeInViewport();
-      const visual = await row.evaluate((element) => {
-        const rowStyle = getComputedStyle(element);
-        const content = element.firstElementChild!;
-        const line = element.querySelector('[data-ink="search"] rect')!;
-        return {
-          rowOutline: rowStyle.outlineStyle,
-          contentWidth: element.clientWidth - parseFloat(rowStyle.paddingLeft) - parseFloat(rowStyle.paddingRight),
-          contentBackground: getComputedStyle(content).backgroundColor,
-          lineWidth: line.getBoundingClientRect().width,
-          lineRadius: line.getAttribute("rx"),
-          marked: element.querySelector('[data-ink="search"]')!.getBoundingClientRect().width,
-        };
-      });
-      expect(visual.rowOutline).toBe("none");
-      expect(visual.contentBackground).toBe("rgba(0, 0, 0, 0)");
-      expect(visual.lineRadius).toBe("4");
-      expect(visual.lineWidth).toBeLessThan(visual.contentWidth / 2);
-      expect(visual.marked).toBeLessThanOrEqual(visual.contentWidth + 0.5);
-      await expect(ink).toHaveCSS("z-index", "3");
-      await expect(ink).toHaveCSS("mix-blend-mode", "multiply");
-      await expect(ink).toHaveCSS("fill", /rgba?\(250, 204, 21/);
       await expect(ink).toHaveCount(0, { timeout: 4000 });
-      await expect(row.locator(":scope > div")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    } finally {
-      await page.close();
-    }
-  }
-  {
-    const page = await context.newPage();
-    try {
-      await page.setViewportSize({ width: 1600, height: 900 });
-      const { region, release } = await selectColdResult(page, {
-        query: "secret.example",
-        preview: "See [the docs](https://secret.example/ref)",
-      });
-      release();
-      const row = region.locator('[data-search-hit-id="answer13"]');
-      await expect(row.getByRole("link", { name: "the docs" })).toBeVisible();
-      await expect(row.locator('[data-ink="search"]')).toHaveCount(0);
-      await expect(row.getByRole("link", { name: "the docs" })).toBeInViewport();
-      const content = row.locator(":scope > div");
-      expect(await content.evaluate(element => getComputedStyle(element).animationName)).toBe("none");
-      await expect(content).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(content).toHaveCSS("outline-style", "none");
     } finally {
       await page.close();
     }
@@ -306,50 +267,26 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
   for (const dark of [false, true]) {
     const page = await context.newPage();
     try {
-      const { pane, region, release, selection } = await selectColdResult(page, { keyboard: true });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const { hit, ink, release } = await selectColdResult(page, { keyboard: true });
       await page.locator("html").evaluate((html, dark) => html.classList.toggle("dark", dark), dark);
       release();
-      await expect(pane).toHaveAttribute("data-active", "true");
-      const row = region.locator('[data-search-hit-id="answer13"]');
-      await expect(row).toContainText(selection.preview);
-      await expect(row).toHaveCSS("outline-style", "none");
-      const ink = row.locator('[data-ink="search"]');
-      await expect(ink).toHaveCSS("z-index", "3");
-      await expect(ink).toHaveCSS("mix-blend-mode", dark ? "normal" : "multiply");
-      const content = row.locator(":scope > div");
-      await expect(content).toBeFocused();
-      await expect(content).toHaveCSS("outline-style", "solid");
-      await expect(content).toHaveCSS("outline-width", "2px");
-      const alpha = await content.evaluate(element => {
-        const match = getComputedStyle(element).outlineColor.match(/^rgba\((?:\s*[\d.]+,){3}\s*([\d.]+)\)$/);
-        return match ? Number(match[1]) : 1;
-      });
-      expect(alpha).toBeLessThan(1);
-      await page.emulateMedia({ contrast: "more" });
-      const colors = await content.evaluate(element => {
-        const probe = element.ownerDocument.createElement("span");
-        probe.style.color = "Highlight";
-        element.ownerDocument.body.append(probe);
-        const highlight = getComputedStyle(probe).color;
-        probe.remove();
-        return { outline: getComputedStyle(element).outlineColor, highlight };
-      });
-      expect(colors.outline).toBe(colors.highlight);
-    } finally {
-      await page.close();
-    }
-  }
-  {
-    const page = await context.newPage();
-    try {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const { region, release, selection } = await selectColdResult(page);
-      release();
-      const row = region.locator('[data-search-hit-id="answer13"]');
-      await expect(row).toContainText(selection.preview);
-      const ink = row.locator('[data-ink="search"]');
+      await expect(hit).toBeFocused();
       await expect(ink).toHaveCSS("animation-name", "none");
       await expect(ink).toHaveCSS("opacity", "1");
+      await expect(ink).toHaveCSS("mix-blend-mode", dark ? "normal" : "multiply");
+      await expect(hit).toHaveCSS("outline-style", "solid");
+      await expect(hit).toHaveCSS("outline-width", "2px");
+      await expect(hit).toHaveCSS("outline-color", /^rgba\(.*?, 0\.\d+\)$/);
+      await page.emulateMedia({ contrast: "more" });
+      const highlight = await page.evaluate(() => {
+        const probe = document.body.appendChild(document.createElement("span"));
+        probe.style.color = "Highlight";
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      await expect(hit).toHaveCSS("outline-color", highlight);
     } finally {
       await page.close();
     }

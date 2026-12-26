@@ -33,7 +33,7 @@ function quoteRange(root: HTMLElement, { source, text }: DraftQuote) {
   if (range?.toString().replace(/\s/g, "") === text.replace(/\s/g, "")) return range;
 }
 
-export function searchHitRange(root: Element, query: string) {
+function searchHitRange(root: Element, query: string) {
   // Inline markup may split the phrase, but a paragraph boundary ends it.
   const blocks: Text[][] = [];
   let previous: Element | null = null;
@@ -103,7 +103,10 @@ export function TextHighlights({ root, marks }: Highlights) {
     });
     draw();
     changes.observe(body, { childList: true, characterData: search, subtree: true });
+    // A late font can change glyph widths without resizing the message.
+    document.fonts.addEventListener?.("loadingdone", draw);
     const stop = () => {
+      document.fonts.removeEventListener?.("loadingdone", draw);
       changes.disconnect();
       resize.disconnect();
       clearQuotes();
