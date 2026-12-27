@@ -221,11 +221,15 @@ describe("SubagentTaskDock and SubagentTasksHost", () => {
     await user.click(trigger);
 
     const taskButton = await screen.findByRole("button", { name: /^Audit config/ });
+    expect(taskButton.querySelector(".loading-ring-arc")).toBeInTheDocument();
     await user.click(taskButton);
 
     const panel = await screen.findByRole("complementary", { name: "Audit config" });
     await waitFor(() => expect(within(panel).getByText("Config looks clean.")).toBeInTheDocument());
     expect(within(panel).getByTestId("subagent-open-as-chat")).toBeInTheDocument();
+    const stop = within(panel).getByRole("button", { name: "Stop Audit config" });
+    expect(stop.querySelector('[data-action-icon="stop"][data-active] .loading-ring-arc')).toBeInTheDocument();
+    expect(within(panel).getByText("Audit config").parentElement?.querySelector(".loading-ring-arc")).toBeNull();
 
     const replyBox = within(panel).getByRole("textbox");
     fireEvent.change(replyBox, { target: { value: "Also check Osaka weather" } });
@@ -245,6 +249,8 @@ describe("SubagentTaskDock and SubagentTasksHost", () => {
 
     await user.click(await screen.findByRole("button", { name: /^Audit config/ }));
     const promotedPanel = await screen.findByRole("complementary", { name: "Audit config" });
+    expect(within(promotedPanel).queryByRole("button", { name: "Stop Audit config" })).toBeNull();
+    expect(within(promotedPanel).getByText("Audit config").parentElement?.querySelector(".loading-ring-arc")).toBeInTheDocument();
     const replyBox2 = within(promotedPanel).getByRole("textbox");
     fireEvent.change(replyBox2, { target: { value: "And Kyoto too" } });
     fireEvent.keyDown(replyBox2, { key: "Enter" });
