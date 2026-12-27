@@ -1124,7 +1124,7 @@
       "removeConfirmDescription": "Det här kopplar från {{name}} och tar bort den sparade MCP-konfigurationen.",
       "saveAndReconnect": "Spara och återanslut",
       "unsavedToolsTitle": "Osparade verktygsändringar",
-      "unsavedToolsDescription": "Du har osparade ändringar för aktiverade verktyg. Vill du spara dem innan du fortsätter eller förkasta dem?"
+      "unsavedToolsDescription": "Spara eller förkasta ändringarna innan du fortsätter?"
     },
     "values": {
       "light": "Ljust",

@@ -159,7 +159,7 @@
       "trustedAuthservIds": {
         "label": "Trusted authentication services",
         "placeholder": "mx.google.com, comma separated",
-        "description": "Required while DKIM or SPF verification is enabled (e.g. mx.google.com). Turn off Verify DKIM and Verify SPF in Advanced if your provider does not add Authentication-Results."
+        "description": "Required while DKIM or SPF is enabled\n\nTurn off Verify DKIM and Verify SPF in Advanced if your provider does not add Authentication-Results."
       }
     }
   }

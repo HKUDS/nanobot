@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ShieldAlert, Trash2 } from "@/icons";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert,
 } from "@/components/ui/alert-dialog";
 import { PersistentToast, ToastViewport, useToast } from "@/components/ui/toast";
 
@@ -52,11 +52,12 @@ export function SkillConfirmation({ kind, name, description, open, onClose, init
 }) {
   const { t } = useTranslation();
   const install = kind === "install";
+  const layout = install ? undefined : compactAlert;
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <AlertDialogContent className={install ? undefined : "max-w-[26rem] grid-cols-1 gap-5 p-5 sm:p-6"}
+      <AlertDialogContent className={layout?.content}
         onOpenAutoFocus={initialFocus && focus(initialFocus)} onCloseAutoFocus={focus(trigger)}>
-        <AlertDialogHeader className={install ? undefined : "space-y-1.5 text-start"}>
+        <AlertDialogHeader className={layout?.header}>
           {install ? (
             <>
               <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-control bg-amber-500/10 text-amber-700 dark:text-amber-300">
@@ -65,7 +66,7 @@ export function SkillConfirmation({ kind, name, description, open, onClose, init
               <AlertDialogTitle>{t("settings.skills.marketplaceConfirmTitle", { name, defaultValue: "Install {{name}}?" })}</AlertDialogTitle>
             </>
           ) : (
-            <AlertDialogTitle aria-label={t("settings.skills.deleteConfirmTitle", { name })} className="text-base tracking-tight">
+            <AlertDialogTitle aria-label={t("settings.skills.deleteConfirmTitle", { name })} className={compactAlert.title}>
               {t("settings.skills.deleteTitle")}
             </AlertDialogTitle>
           )}
@@ -74,14 +75,14 @@ export function SkillConfirmation({ kind, name, description, open, onClose, init
           </AlertDialogDescription>
         </AlertDialogHeader>
         {children}
-        <AlertDialogFooter className={install ? undefined : "flex-row flex-wrap justify-end"}>
-          <AlertDialogCancel className={install ? undefined : "mt-0 rounded-full border-0 px-4 text-ui font-medium sm:h-9"}>
+        <AlertDialogFooter className={layout?.footer}>
+          <AlertDialogCancel className={layout?.cancel}>
             {t("common.cancel", { defaultValue: "Cancel" })}
           </AlertDialogCancel>
           <AlertDialogAction
             disabled={disabled}
             onClick={onConfirm}
-            className={install ? undefined : "gap-1.5 rounded-full bg-destructive/10 text-ui font-medium text-destructive hover:bg-destructive/20 disabled:hover:bg-destructive/10 sm:h-9"}
+            className={layout?.destructive}
           >
             {!install && <Trash2 className="size-4" aria-hidden />}
             {install

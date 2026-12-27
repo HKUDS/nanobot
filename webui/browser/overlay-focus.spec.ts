@@ -167,6 +167,8 @@ test("model picker, composer overlays, shared overlays, feature dialog, and prom
     await featureTrigger.click();
     const featureDialog = page.getByRole("dialog", { name: "Example feature", exact: true });
     await expect(featureDialog).toBeFocused();
+    const heading = featureDialog.getByRole("heading", { name: "Example feature" });
+    expect(await heading.evaluate(node => node.clientHeight)).toBeGreaterThan(1);
     await featureDialog.evaluate(async (node) => { await Promise.all(node.getAnimations().map((animation) => animation.finished)); });
     await settleClose(page, () => page.keyboard.press("Escape"));
     await expect(featureTrigger).toBeFocused();

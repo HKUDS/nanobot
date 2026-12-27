@@ -379,6 +379,11 @@ describe("Settings channels", () => {
         installed: true,
         requires_dependencies: true,
       };
+      const dependencies = [
+        "python-telegram-bot[socks,webhooks]>=22.6,<23.0",
+        "socksio>=1.0,<2.0",
+        "python-socks[asyncio]>=2.8.0,<3.0.0; sys_platform != 'win32'",
+      ];
       const uninstalledTelegram: NanobotFeatureInfo = {
         name: "telegram",
         display_name: "Telegram",
@@ -387,7 +392,9 @@ describe("Settings channels", () => {
         configured: false,
         installed: false,
         requires_dependencies: true,
-        dependencies: ["python-telegram-bot>=21.0"],
+        dependencies,
+        webui: "webui/index.ts",
+        setup: { fields: [channelSetupField("telegram", "token", "secret", { required: true })], requirements: [] },
         ready: false,
         status: "missing_dependency",
         install_supported: true,
@@ -407,7 +414,16 @@ describe("Settings channels", () => {
       const depsGroup = await screen.findByRole("region", { name: "Requires dependencies" });
       expect(within(readyGroup).getByRole("button", { name: "View WeChat settings" })).toBeVisible();
       expect(within(depsGroup).queryByRole("button", { name: "View WeChat settings" })).not.toBeInTheDocument();
-      expect(within(depsGroup).getByRole("button", { name: "View Telegram settings" })).toBeVisible();
+      const telegram = within(depsGroup).getByRole("button", { name: "View Telegram settings" });
+      expect(telegram).toBeVisible();
+      fireEvent.click(telegram);
+      const preview = within(await screen.findByRole("dialog"));
+      expect(preview.getByText("Bot token")).toBeVisible();
+      expect(preview.getByRole("button", { name: "Install dependencies" })).toBeEnabled();
+      for (const pkg of dependencies) expect(preview.getByText(pkg)).not.toBeVisible();
+      fireEvent.click(preview.getByText("Packages to install (3)"));
+      for (const pkg of dependencies) expect(preview.getByText(pkg)).toBeVisible();
+      expect(requestMutationMock).not.toHaveBeenCalled();
       resetSubScenario();
     }
 
@@ -870,6 +886,7 @@ describe("Settings channels", () => {
       const previewDialog = await screen.findByRole("dialog");
       expect(within(previewDialog).getByRole("heading", { name: displayName })).toBeVisible();
       expect(within(previewDialog).getByRole("button", { name: "Help" })).toBeVisible();
+      fireEvent.click(within(previewDialog).getByText(/Packages to install/));
       for (const pkg of dependencies) {
         expect(within(previewDialog).getByText(pkg)).toBeVisible();
       }
@@ -1873,15 +1890,23 @@ describe("Settings channels", () => {
       renderSettingsView({ initialSection: "channels" });
 
       fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
-      expect(screen.getByText("Receiving mail")).toBeInTheDocument();
-      expect(screen.getByText("Sending mail")).toBeInTheDocument();
+      const receiving = screen.getByRole("group", { name: "Receiving mail" });
+      const sending = screen.getByRole("group", { name: "Sending mail" });
+      expect(within(receiving).getByLabelText("IMAP password")).toBeVisible();
+      expect(within(sending).getByLabelText("SMTP password")).toBeVisible();
+      const trustedServices = screen.getByLabelText("Trusted authentication services");
+      expect(sending.compareDocumentPosition(trustedServices) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(trustedServices).toHaveAccessibleDescription(/DKIM or SPF.*Authentication-Results/);
+      const authHelp = screen.getByText(/Authentication-Results/);
+      expect(authHelp).not.toBeVisible();
+      fireEvent.click(screen.getByText(/Required while DKIM or SPF/));
+      expect(authHelp).toBeVisible();
       expect(screen.getByText("Quick fill")).toBeVisible();
       expect(screen.getByRole("button", { name: "Gmail" })).toBeVisible();
       expect(screen.getByRole("button", { name: "Outlook" })).toBeVisible();
       expect(screen.getByRole("button", { name: "iCloud" })).toBeVisible();
       expect(screen.getByText("Enable channel", { selector: "label > span" })).toBeVisible();
       fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-      const trustedServices = screen.getByLabelText("Trusted authentication services");
       expect(trustedServices).toBeVisible();
       fireEvent.change(trustedServices, { target: { value: "mx.receiver.example" } });
       fireEvent.change(screen.getByLabelText("IMAP host"), { target: { value: "imap.custom.test" } });

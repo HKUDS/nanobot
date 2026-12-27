@@ -80,6 +80,7 @@ export function CredentialForm({
     const error = errors?.[key];
     const errorId = error ? `${id}-error` : undefined;
     const descriptionId = description ? `${id}-description` : undefined;
+    const [summary, ...details] = description?.split("\n\n") ?? [];
     const aria = {
       "aria-invalid": Boolean(error),
       "aria-describedby": [descriptionId, errorId].filter(Boolean).join(" ") || undefined,
@@ -100,7 +101,12 @@ export function CredentialForm({
     );
     const messages = <>
       {description && (
-        <p id={descriptionId} className="mt-1.5 text-pretty text-[11px] leading-4 text-muted-foreground">{description}</p>
+        <div id={descriptionId} className="mt-1.5 text-pretty text-[11px] leading-4 text-muted-foreground">
+          {details.length ? <details>
+            <summary className="cursor-pointer py-1 hover:text-foreground">{summary}</summary>
+            <p className="whitespace-pre-line">{details.join("\n\n")}</p>
+          </details> : description}
+        </div>
       )}
       <AnimatedPresencePanel open={Boolean(error)}>
         {error && <span id={errorId} role="alert" className="mt-1 block text-[11px] leading-4 text-destructive">{error}</span>}
@@ -197,10 +203,11 @@ export function CredentialForm({
     const row = (
       <div key={key} className={cn(
         "grid grid-cols-1 gap-y-1.5 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] sm:gap-x-4 sm:gap-y-0",
+        compact && fields.length > 1 && !field.optional && !options && "min-[360px]:max-sm:grid-cols-[1fr_minmax(0,2fr)] min-[360px]:max-sm:gap-x-2",
         select ? "sm:items-center" : "sm:items-start",
       )}>
         {radios ? <span id={`${id}-label`} className="flex items-center sm:min-h-10">{header}</span> : (
-          <label htmlFor={id} className={select ? "min-w-0" : "flex min-w-0 items-center self-start sm:min-h-9"}>{header}</label>
+          <label htmlFor={id} className={select ? "min-w-0" : "flex min-w-0 items-center [overflow-wrap:anywhere] sm:min-h-9 sm:self-start"}>{header}</label>
         )}
         <div className="min-w-0">{control}{messages}</div>
       </div>
@@ -214,7 +221,7 @@ export function CredentialForm({
 
   return (
     <LayoutGroup id={layoutGroupId}>
-      <div className={cn("grid", compact ? "gap-y-4" : "mt-3 gap-y-2.5")}>
+      <div className={cn("grid gap-y-2.5", !compact && "mt-3")}>
         {fields.map(renderField)}
       </div>
     </LayoutGroup>

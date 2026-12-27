@@ -1394,7 +1394,7 @@
       "removeConfirmDescription": "這將中斷 {{name}} 的連線並移除已儲存的 MCP 設定。",
       "saveAndReconnect": "儲存並重新連線",
       "unsavedToolsTitle": "工具變更尚未儲存",
-      "unsavedToolsDescription": "您對已啟用的工具有尚未儲存的變更。要在繼續前儲存還是放棄這些變更？"
+      "unsavedToolsDescription": "繼續前要儲存還是捨棄變更？"
     },
     "observability": {
       "title": "執行追蹤",

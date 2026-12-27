@@ -1124,7 +1124,7 @@
       "removeConfirmDescription": "这将断开 {{name}} 的连接并移除已保存的 MCP 配置。",
       "saveAndReconnect": "保存并重连",
       "unsavedToolsTitle": "工具更改尚未保存",
-      "unsavedToolsDescription": "您对已启用的工具有尚未保存的更改。要在继续前保存还是放弃这些更改？"
+      "unsavedToolsDescription": "继续前要保存还是放弃更改？"
     },
     "values": {
       "light": "浅色",

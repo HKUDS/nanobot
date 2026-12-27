@@ -1394,7 +1394,7 @@
       "removeConfirmDescription": "Thao tác này sẽ ngắt kết nối {{name}} và xóa cấu hình MCP đã lưu.",
       "saveAndReconnect": "Lưu & kết nối lại",
       "unsavedToolsTitle": "Thay đổi công cụ chưa được lưu",
-      "unsavedToolsDescription": "Bạn có thay đổi chưa lưu đối với các công cụ đã bật. Lưu trước khi tiếp tục hay hủy bỏ?"
+      "unsavedToolsDescription": "Lưu hay hủy các thay đổi trước khi tiếp tục?"
     },
     "observability": {
       "title": "Theo dõi chạy",

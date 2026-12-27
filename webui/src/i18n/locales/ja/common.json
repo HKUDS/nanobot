@@ -1394,7 +1394,7 @@
       "removeConfirmDescription": "{{name}} の接続を解除し、保存済みの MCP 設定を削除します。",
       "saveAndReconnect": "保存して再接続",
       "unsavedToolsTitle": "未保存のツール変更",
-      "unsavedToolsDescription": "有効なツールの変更が保存されていません。続行する前に保存しますか、それとも破棄しますか？"
+      "unsavedToolsDescription": "続行する前に変更を保存しますか、それとも破棄しますか？"
     },
     "observability": {
       "title": "実行の追跡",

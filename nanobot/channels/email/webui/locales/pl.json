@@ -160,7 +160,7 @@
       "trustedAuthservIds": {
         "label": "Zaufane usługi uwierzytelniania",
         "placeholder": "Nazwy oddzielone przecinkami, np. mx.google.com",
-        "description": "Podaj co najmniej jedną usługę (np. mx.google.com), gdy weryfikacja DKIM lub SPF jest włączona. Jeśli dostawca poczty nie dodaje nagłówka Authentication-Results, w sekcji „Zaawansowane” wyłącz opcje „Weryfikuj DKIM” i „Weryfikuj SPF”."
+        "description": "Wymagane przy weryfikacji DKIM lub SPF\n\nJeśli dostawca poczty nie dodaje nagłówka Authentication-Results, w sekcji „Zaawansowane” wyłącz opcje „Weryfikuj DKIM” i „Weryfikuj SPF”."
       }
     }
   }

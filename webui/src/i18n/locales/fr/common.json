@@ -1394,7 +1394,7 @@
       "removeConfirmDescription": "Cela déconnectera {{name}} et supprimera sa configuration MCP enregistrée.",
       "saveAndReconnect": "Enregistrer et reconnecter",
       "unsavedToolsTitle": "Modifications d'outils non enregistrées",
-      "unsavedToolsDescription": "Vous avez des modifications non enregistrées pour les outils activés. Voulez-vous les enregistrer ou les ignorer avant de continuer ?"
+      "unsavedToolsDescription": "Enregistrer ou ignorer les modifications avant de continuer ?"
     },
     "observability": {
       "title": "Traces d’exécution",

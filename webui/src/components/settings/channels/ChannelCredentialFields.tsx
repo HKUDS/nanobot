@@ -20,8 +20,9 @@ export function ChannelFieldGroups({ fields, requirements, sectionLabels, ...for
     if (!groups.has(section)) groups.set(section, []);
     groups.get(section)!.push(field);
   }
-  // Advanced and plugin-defined sections retain their order of first appearance.
-  const sections = [...new Set([...primarySections, ...groups.keys()])].filter(section => groups.has(section));
+  // Follow the setup contract for required groups; keep Advanced in the standard order.
+  const sections = requirements.length ? [...groups.keys()]
+    : [...new Set([...primarySections, ...groups.keys()])].filter(section => groups.has(section));
   function sectionLabel(section: string) {
     if (sectionLabels?.[section]) return sectionLabels[section];
     const label = section.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ")
@@ -31,7 +32,7 @@ export function ChannelFieldGroups({ fields, requirements, sectionLabels, ...for
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       {compositeRequirements.map((requirement, index) => (
         <div
           key={index}
@@ -54,12 +55,11 @@ export function ChannelFieldGroups({ fields, requirements, sectionLabels, ...for
       ))}
       {sections.map(section => (
         <fieldset key={section} className="min-w-0">
-          <legend className={groups.size === 1 ? "sr-only" : "mb-2 text-ui-label text-muted-foreground"}>
+          <legend className={groups.size === 1 || (requirements.length && groups.get(section)!.length === 1)
+            ? "sr-only" : "mb-1.5 text-ui-label text-muted-foreground"}>
             {sectionLabel(section)}
           </legend>
-          <div>
-            <CredentialForm fields={groups.get(section)!} {...formProps} compact />
-          </div>
+          <CredentialForm fields={groups.get(section)!} {...formProps} compact />
         </fieldset>
       ))}
     </div>

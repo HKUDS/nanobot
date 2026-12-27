@@ -159,7 +159,7 @@
       "trustedAuthservIds": {
         "label": "Uzticamie autentifikācijas pakalpojumi",
         "placeholder": "mx.google.com, atdalīti ar komatu",
-        "description": "Ja ir ieslēgta DKIM vai SPF pārbaude, norādiet uzticamu pakalpojumu (piemēram, mx.google.com). Ja jūsu pakalpojumu sniedzējs nepievieno galveni Authentication-Results, sadaļā “Papildu” izslēdziet “Pārbaudīt DKIM” un “Pārbaudīt SPF”."
+        "description": "Obligāti, ja ieslēgta DKIM vai SPF pārbaude\n\nJa jūsu pakalpojumu sniedzējs nepievieno galveni Authentication-Results, sadaļā “Papildu” izslēdziet “Pārbaudīt DKIM” un “Pārbaudīt SPF”."
       }
     }
   }

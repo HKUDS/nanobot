@@ -1124,7 +1124,7 @@
       "removeConfirmDescription": "Savienojums ar {{name}} tiks pārtraukts, un saglabātā MCP konfigurācija tiks dzēsta.",
       "saveAndReconnect": "Saglabāt un savienot vēlreiz",
       "unsavedToolsTitle": "Nesaglabātas rīku izmaiņas",
-      "unsavedToolsDescription": "Iespējoto rīku sarakstā ir nesaglabātas izmaiņas. Vai pirms turpināšanas tās saglabāt vai atmest?"
+      "unsavedToolsDescription": "Vai pirms turpināšanas saglabāt vai atmest izmaiņas?"
     },
     "values": {
       "light": "Gaišs",

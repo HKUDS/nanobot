@@ -31,14 +31,14 @@ export function SettingsTextEditor({ id, title, description, placeholder, trigge
         </Button>
       </DialogTrigger>
     </HoverHint>}
-    <DialogContent className="max-w-xl" {...content} {...(hasDescription ? {} : { "aria-describedby": undefined })}>
+    <DialogContent className="max-w-xl grid-cols-1 p-5 sm:p-6" {...content} {...(hasDescription ? {} : { "aria-describedby": undefined })}>
       <DialogHeader>
         <DialogTitle className="text-base">{title}</DialogTitle>
         {hasDescription && <DialogDescription>{help}</DialogDescription>}
       </DialogHeader>
       <Textarea ref={input} value={field.value} disabled={field.disabled} {...invalid} aria-label={title} placeholder={placeholder}
         spellCheck={false} onChange={event => field.onChange(event.target.value)}
-        className="h-[min(40vh,280px)] min-h-24 resize-none rounded-control font-mono text-[13px] leading-6" />
+        rows={5} className="max-h-[max(8rem,40dvh)] min-h-32 resize-none rounded-xl sm:resize-y font-mono text-ui leading-6 [field-sizing:content]" />
       {alert}
       {footer()}
     </DialogContent>

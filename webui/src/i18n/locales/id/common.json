@@ -1394,7 +1394,7 @@
       "removeConfirmDescription": "Ini akan memutus sambungan {{name}} dan menghapus konfigurasi MCP yang tersimpan.",
       "saveAndReconnect": "Simpan & sambungkan ulang",
       "unsavedToolsTitle": "Perubahan alat belum disimpan",
-      "unsavedToolsDescription": "Anda memiliki perubahan yang belum disimpan pada alat yang diaktifkan. Simpan sebelum melanjutkan atau buang?"
+      "unsavedToolsDescription": "Simpan atau buang perubahan sebelum melanjutkan?"
     },
     "observability": {
       "title": "Pelacakan eksekusi",

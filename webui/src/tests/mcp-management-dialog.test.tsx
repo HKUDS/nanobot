@@ -75,9 +75,14 @@ describe("McpManagementDialog", () => {
     cleanup();
 
     const onAction = vi.fn();
-    renderDialog({ initialTab: "tools", onAction });
+    renderDialog({ initialTab: "overview", onAction });
 
     const secondDialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    expect(within(secondDialog).getAllByText("Connected")).toHaveLength(1);
+    const overview = within(secondDialog).getByRole("tabpanel", { name: "Overview" });
+    expect(overview).not.toHaveTextContent("3 / 3");
+    expect(within(overview).getByText("list_sources")).toBeVisible();
+    fireEvent.click(within(overview).getByRole("button", { name: "View all" }));
     fireEvent.change(within(secondDialog).getByRole("textbox", { name: "Search tools" }), {
       target: { value: "write" },
     });
@@ -100,6 +105,7 @@ describe("McpManagementDialog", () => {
     const onAction = vi.fn();
     const preset = { ...connectedPreset, auth: "oauth" as const };
     const { updateDialog } = renderDialog({ initialTab: "connection", onAction, preset });
+    expect(screen.getByText("Authentication").nextElementSibling).toHaveTextContent("OAuth");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(onAction).toHaveBeenCalledWith("sign_out", "docs");
     updateDialog({ ...preset, configured: false, status: "authorization_required" });
@@ -239,8 +245,11 @@ describe("McpManagementDialog", () => {
     expect(reconnectOAuth).toHaveBeenCalledWith("docs", true, { use_proxy: "true" });
     cleanup();
 
-    renderDialog({ initialTab: "connection", preset: { ...connectedPreset, transport: "stdio" } });
+    renderDialog({ initialTab: "connection", preset: { ...connectedPreset, transport: "stdio", connection_summary: "docs mcp" } });
     expect(screen.queryByRole("switch", { name: "Use proxy" })).not.toBeInTheDocument();
+    expect(screen.getByText("Command").nextElementSibling).toHaveTextContent("docs mcp");
+    expect(screen.getByText("Transport").nextElementSibling).toHaveTextContent("STDIO");
+    expect(screen.queryByText("None")).not.toBeInTheDocument();
   });
 
   it("loads tools on entry, preserves draft selections during reinspection, and offers recovery on empty or failed inspection", async () => {
@@ -327,8 +336,8 @@ describe("McpManagementDialog", () => {
 
     fireEvent.click(within(dialog).getByRole("tab", { name: "Overview" }));
     expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeVisible();
-    const toolsTerm = within(dialog).getByText("Tools", { selector: "dt" });
-    expect(toolsTerm.nextElementSibling).toHaveTextContent("3 / 3");
+    const overview = within(dialog).getByRole("tabpanel", { name: "Overview" });
+    expect(within(overview).getByText("3 enabled")).toBeVisible();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     const unsavedDialog = await screen.findByRole("alertdialog", { name: "Unsaved tool changes" });
@@ -344,6 +353,7 @@ describe("McpManagementDialog", () => {
     expect(apiKeyInput).toHaveAttribute("type", "text");
 
     fireEvent.change(apiKeyInput, { target: { value: "sk-new-secret" } });
+    expect(within(dialog).queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
     const saveAndReconnect = within(dialog).getByRole("button", { name: "Save & reconnect" });
     expect(saveAndReconnect).toBeVisible();
     fireEvent.click(saveAndReconnect);
