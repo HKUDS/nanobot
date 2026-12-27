@@ -6,16 +6,23 @@ import json
 import os
 from contextlib import suppress
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from agent.session_helpers import make_agent_loop, stop_loop
 
-from nanobot.agent.automation_turns import AutomationTurnError
-from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.agent.subagent import ScheduledTaskResult, SubagentControlError, SubagentService
+from nanobot.bus.delivery import DELIVERY_RUN_META
+from nanobot.bus.events import InboundMessage
+from nanobot.bus.queue import MessageBus
+from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
+from nanobot.session.recovery import recovery_state_from_metadata
+from nanobot.session.webui_turns import WebuiTurnCoordinator
 from nanobot.triggers.local_runner import run_local_trigger_queue
 from nanobot.triggers.local_store import LocalTriggerStore, TriggerDisabledError
 from nanobot.triggers.local_types import LocalTrigger, TriggerDelivery
 from nanobot.webui.metadata import WEBUI_MESSAGE_SOURCE_METADATA_KEY, WEBUI_TURN_METADATA_KEY
+from nanobot.webui.recovery import RecoveryCoordinator
 
 
 def _channel_is_enabled(_name: str) -> bool:
@@ -284,24 +291,21 @@ async def test_trigger_processing_recovery_in_store_and_queue_start(tmp_path: Pa
     )
     runner_store.enqueue(runner_trigger.id, "Review PR #4591")
     assert len(runner_store.claim_deliveries()) == 1
-    submitted: list[InboundMessage] = []
-
-    async def _submit_turn(msg: InboundMessage):
-        submitted.append(msg)
-        return None
+    subagents = MagicMock(spec=SubagentService)
+    subagents.run_scheduled_task.return_value = ScheduledTaskResult("child", "")
 
     restarted_runner_store = LocalTriggerStore(runner_dir)
     task = asyncio.create_task(
         run_local_trigger_queue(
             store=restarted_runner_store,
-            submit_turn=_submit_turn,
+            subagents=subagents,
             is_channel_enabled=_channel_is_enabled,
             poll_interval_s=0.01,
         )
     )
     try:
         for _ in range(100):
-            if submitted:
+            if subagents.run_scheduled_task.await_count:
                 break
             await asyncio.sleep(0.01)
     finally:
@@ -309,9 +313,9 @@ async def test_trigger_processing_recovery_in_store_and_queue_start(tmp_path: Pa
         with suppress(asyncio.CancelledError):
             await task
 
-    assert len(submitted) == 1
-    assert submitted[0].content == "Review PR #4591"
-    assert submitted[0].metadata["_local_trigger"]["trigger_id"] == runner_trigger.id
+    subagents.run_scheduled_task.assert_awaited_once()
+    assert subagents.run_scheduled_task.await_args.kwargs["instructions"] == "Review PR #4591"
+    assert restarted_runner_store.get(runner_trigger.id).last_status == "ok"
     assert restarted_runner_store.claim_deliveries() == []
 
 
@@ -327,11 +331,12 @@ async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) ->
         session_key="unified:default",
     )
     saved_store.enqueue(saved_trigger.id, "Process this delivery")
-    submit_mock = AsyncMock()
+    subagents = MagicMock(spec=SubagentService)
+    subagents.run_scheduled_task.return_value = ScheduledTaskResult("child", "done")
     task = asyncio.create_task(
         run_local_trigger_queue(
             store=saved_store,
-            submit_turn=submit_mock,
+            subagents=subagents,
             is_channel_enabled=_channel_is_enabled,
         )
     )
@@ -339,9 +344,9 @@ async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) ->
         async with asyncio.timeout(3):
             while not (current := saved_store.get(saved_trigger.id)) or current.last_status != "ok":
                 await asyncio.sleep(0.01)
-        message = submit_mock.await_args.args[0]
-        assert message.session_key == "unified:default"
-        assert (message.channel, message.chat_id) == ("websocket", "chat-1")
+        args = subagents.run_scheduled_task.await_args.kwargs
+        assert args["parent_key"] == "unified:default"
+        assert args["origin"] == ("websocket", "chat-1", {})
     finally:
         task.cancel()
         with suppress(asyncio.CancelledError):
@@ -358,23 +363,18 @@ async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) ->
         origin_metadata={"webui": True, WEBUI_TURN_METADATA_KEY: "old-turn"},
     )
     bound_delivery = bound_store.enqueue(bound_trigger.id, "Review PR #4502")
-    submitted: list[InboundMessage] = []
-
-    async def _submit_bound(msg: InboundMessage):
-        submitted.append(msg)
-        return OutboundMessage(channel=msg.channel, chat_id=msg.chat_id, content="done")
-
+    subagents.reset_mock()
     task = asyncio.create_task(
         run_local_trigger_queue(
             store=bound_store,
-            submit_turn=_submit_bound,
+            subagents=subagents,
             is_channel_enabled=_channel_is_enabled,
             poll_interval_s=0.01,
         )
     )
     try:
         for _ in range(100):
-            if submitted:
+            if subagents.run_scheduled_task.await_count:
                 break
             await asyncio.sleep(0.01)
     finally:
@@ -382,24 +382,12 @@ async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) ->
         with suppress(asyncio.CancelledError):
             await task
 
-    assert len(submitted) == 1
-    msg = submitted[0]
-    assert msg.channel == "websocket"
-    assert msg.chat_id == "chat-1"
-    assert msg.sender_id == "trigger"
-    assert msg.content == "Review PR #4502"
-    assert msg.session_key_override == "websocket:chat-1"
-    assert msg.metadata[WEBUI_TURN_METADATA_KEY].startswith(f"trigger:{bound_trigger.id}:")
-    assert msg.metadata[WEBUI_TURN_METADATA_KEY] != "old-turn"
-    assert msg.metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY] == {
-        "kind": "local_trigger",
-        "label": "PR review",
+    subagents.run_scheduled_task.assert_awaited_once()
+    assert subagents.run_scheduled_task.await_args.kwargs == {
+        "kind": "local_trigger", "name": "PR review", "instructions": "Review PR #4502",
+        "parent_key": "websocket:chat-1", "origin": ("websocket", "chat-1", {"webui": True}),
+        "run_id": bound_delivery.id,
     }
-    assert msg.metadata["_local_trigger"]["trigger_id"] == bound_trigger.id
-    assert (
-        msg.metadata["_local_trigger"]["persist_content"]
-        == "Local trigger received: PR review\n\nReview PR #4502"
-    )
     stored = bound_store.get(bound_trigger.id)
     assert stored is not None
     assert stored.last_status == "ok"
@@ -420,29 +408,32 @@ async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) ->
         session_key="websocket:chat-1",
     )
     ack_delivery = ack_store.enqueue(ack_trigger.id, "Review failed CI")
-    ack_submitted: list[InboundMessage] = []
     release = asyncio.Event()
 
-    async def _submit_waiting(msg: InboundMessage):
-        ack_submitted.append(msg)
+    async def _submit_waiting(*_args, **_kwargs):
         await release.wait()
-        return None
+        return ScheduledTaskResult("child", "")
+
+    subagents.reset_mock()
+    subagents.run_scheduled_task.side_effect = _submit_waiting
 
     task = asyncio.create_task(
         run_local_trigger_queue(
             store=ack_store,
-            submit_turn=_submit_waiting,
+            subagents=subagents,
             is_channel_enabled=_channel_is_enabled,
             poll_interval_s=0.01,
         )
     )
     try:
         for _ in range(100):
-            if ack_submitted:
+            if subagents.run_scheduled_task.await_count:
                 break
             await asyncio.sleep(0.01)
 
-        assert len(ack_submitted) == 1
+        subagents.run_scheduled_task.assert_awaited_once()
+        assert ack_store.pending_automations_for_session(ack_trigger.session_key) == {("local_trigger", ack_trigger.id)}
+        assert not ack_store.pending_automations_for_session("websocket:other")
         assert list(ack_store.processing_dir.glob("*.json"))
         record = _read_run_record(ack_store, ack_delivery.id)
         assert record["status"] == "processing"
@@ -462,6 +453,7 @@ async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) ->
         assert stored is not None
         assert stored.last_status == "ok"
         assert ack_store.claim_deliveries() == []
+        assert not ack_store.pending_automations_for_session(ack_trigger.session_key)
         record = _read_run_record(ack_store, ack_delivery.id)
         assert record["status"] == "ok"
     finally:
@@ -482,16 +474,12 @@ async def test_local_trigger_queue_error_and_interruption_handling(tmp_path: Pat
         session_key="telegram:chat-1",
     )
     unavail_delivery = unavail_store.enqueue(unavail_trigger.id, "Review PR #4502")
-    submitted: list[InboundMessage] = []
-
-    async def _submit_unused(msg: InboundMessage):
-        submitted.append(msg)
-        return OutboundMessage(channel=msg.channel, chat_id=msg.chat_id, content="done")
+    subagents = MagicMock(spec=SubagentService)
 
     task = asyncio.create_task(
         run_local_trigger_queue(
             store=unavail_store,
-            submit_turn=_submit_unused,
+            subagents=subagents,
             is_channel_enabled=lambda name: name == "websocket",
             poll_interval_s=0.01,
         )
@@ -508,7 +496,7 @@ async def test_local_trigger_queue_error_and_interruption_handling(tmp_path: Pat
             await task
 
     stored = unavail_store.get(unavail_trigger.id)
-    assert submitted == []
+    subagents.run_scheduled_task.assert_not_awaited()
     assert stored is not None
     assert stored.last_status == "error"
     assert stored.last_error == "target channel is not enabled: telegram"
@@ -529,14 +517,15 @@ async def test_local_trigger_queue_error_and_interruption_handling(tmp_path: Pat
     interrupt_delivery = interrupt_store.enqueue(interrupt_trigger.id, "Review failed CI")
     started = asyncio.Event()
 
-    async def _submit_hang(_msg: InboundMessage):
+    async def _submit_hang(*_args, **_kwargs):
         started.set()
         await asyncio.Future()
 
+    subagents.run_scheduled_task.side_effect = _submit_hang
     task = asyncio.create_task(
         run_local_trigger_queue(
             store=interrupt_store,
-            submit_turn=_submit_hang,
+            subagents=subagents,
             is_channel_enabled=_channel_is_enabled,
             poll_interval_s=0.01,
         )
@@ -572,14 +561,15 @@ async def test_local_trigger_queue_error_and_interruption_handling(tmp_path: Pat
     fail_delivery = fail_store.enqueue(fail_trigger.id, "Review failed CI")
     fail_started = asyncio.Event()
 
-    async def _submit_error(_msg: InboundMessage):
+    async def _submit_error(*_args, **_kwargs):
         fail_started.set()
-        raise AutomationTurnError("model failed")
+        raise SubagentControlError("model failed")
 
+    subagents.run_scheduled_task.side_effect = _submit_error
     task = asyncio.create_task(
         run_local_trigger_queue(
             store=fail_store,
-            submit_turn=_submit_error,
+            subagents=subagents,
             is_channel_enabled=_channel_is_enabled,
             poll_interval_s=0.01,
         )
@@ -681,3 +671,160 @@ def test_local_trigger_types_from_dict_coercion_and_null_defaults() -> None:
         }
     )
     assert null_history.run_history == []
+
+
+@pytest.mark.parametrize(
+    ("case", "reply", "shown"),
+    [
+        ("quiet", " NO_NOTIFY\n", None),
+        ("report", "Docs changed", "Docs changed"),
+        ("mention", "Issue 42 mentions NO_NOTIFY", "Issue 42 mentions NO_NOTIFY"),
+        ("blank", None, None),
+        ("error", "NO_NOTIFY", None),
+    ],
+    ids=["quiet", "report", "mention", "blank", "error"],
+)
+async def test_local_trigger_stays_silent_only_when_asked(
+    tmp_path: Path, case: str, reply: str | None, shown: str | None,
+) -> None:
+    requests: list[dict] = []
+
+    async def respond(**kwargs):
+        requests.append(kwargs)
+        if len(requests) == 1:
+            return LLMResponse(content=None, tool_calls=[
+                ToolCallRequest(id="check", name="list_dir", arguments={"path": "."}),
+            ])
+        if shown and len(requests) == 3:
+            return LLMResponse(content="Report for the user")
+        return LLMResponse(content=reply, finish_reason="error" if case == "error" else "stop")
+
+    provider = MagicMock(aclose=AsyncMock())
+    provider.get_default_model.return_value = "test-model"
+    provider.generation = GenerationSettings()
+    provider.estimate_prompt_tokens.return_value = (100, "test")
+    provider.can_resume_conversation_state.return_value = False
+    provider.chat_stream_with_retry = respond
+    provider.chat_with_retry = respond
+    bus = MessageBus()
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=provider, model="test-model")
+    key = "websocket:docs"
+    await loop.sessions.state.get_header(key)
+    await loop.sessions.state.update_metadata(key, {"webui": True})
+    WebuiTurnCoordinator(
+        bus=bus, sessions=loop.sessions, recovery=RecoveryCoordinator(loop.sessions, bus),
+    ).subscribe()
+    store = LocalTriggerStore(tmp_path)
+    trigger = store.create(
+        name="Docs check", channel="websocket", chat_id="docs", session_key=key,
+        origin_metadata={"webui": True},
+    )
+    delivery = store.enqueue(trigger.id, "Run check_docs; stay silent if nothing changed")
+    queue = asyncio.create_task(run_local_trigger_queue(
+        store=store, subagents=loop.subagents,
+        is_channel_enabled=_channel_is_enabled, poll_interval_s=0.01,
+    ))
+    try:
+        async with asyncio.timeout(10):
+            while store.get(trigger.id).last_status is None:
+                await asyncio.sleep(0.01)
+        session = await loop.sessions.state.read_replay(key)
+        assert not session.messages, "A silent check must not write task or reply into the parent chat"
+        assert not recovery_state_from_metadata(session.metadata)
+        failed = case in {"blank", "error"}
+        record = _read_run_record(store, delivery.id)
+        assert record["status"] == ("error" if failed else "ok")
+        assert (record.get("response") or None) == shown
+        assert "NO_NOTIFY" in str(requests[0]["messages"][-1]["content"])
+        assert len(requests) > 2 if case == "blank" else len(requests) == 2
+        child, = await loop.subagents.alist_for_parent(key)
+        assert child["state"] == ("error" if failed else "done")
+        if not failed:
+            assert record["check_session_key"] == child["session_key"]
+        while bus.outbound_size:
+            outbound = await bus.consume_outbound()
+            if outbound.content:
+                assert f"{outbound.channel}:{outbound.chat_id}" == child["session_key"]
+        assert bus.inbound_size == int(bool(shown))
+        if shown:
+            notice = await bus.consume_inbound()
+            assert notice.session_key == key
+            assert notice.metadata[DELIVERY_RUN_META] == delivery.id
+            assert notice.metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY] == {"kind": "local_trigger", "label": "Docs check"}
+            assert shown in notice.content
+            await loop._dispatch_inbound(notice)
+            async with asyncio.timeout(5):
+                while key in loop._pending_queues:
+                    await asyncio.sleep(0.01)
+            assert len(requests) == 3
+            parent = await loop.sessions.state.read_replay(key)
+            assert parent.messages[-1]["content"] == "Report for the user"
+    finally:
+        queue.cancel()
+        with suppress(asyncio.CancelledError):
+            await queue
+        await loop.aclose()
+
+
+async def test_trigger_runs_without_a_busy_chats_history_and_reports_to_its_topic(tmp_path: Path) -> None:
+    key = "telegram:1"
+    bus = MessageBus()
+    started, resume = asyncio.Event(), asyncio.Event()
+    requests = []
+
+    async def respond(**kwargs):
+        requests.append(str(kwargs["messages"]))
+        if len(requests) == 1:
+            started.set()
+            await resume.wait()
+            return LLMResponse(content="NO_NOTIFY")
+        if len(requests) == 2:
+            return LLMResponse(content="Docs changed")
+        return LLMResponse(content="Here is the report")
+
+    provider = MagicMock(aclose=AsyncMock())
+    provider.get_default_model.return_value = "test-model"
+    provider.generation = GenerationSettings()
+    provider.estimate_prompt_tokens.return_value = (100, "test")
+    provider.can_resume_conversation_state.return_value = False
+    provider.chat_stream_with_retry = respond
+    provider.chat_with_retry = respond
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=provider, model="test-model")
+    store = LocalTriggerStore(tmp_path)
+    trigger = store.create(
+        name="Docs check", channel="telegram", chat_id="1", session_key=key,
+        origin_metadata={"message_thread_id": 42},
+    )
+    worker = asyncio.create_task(loop.run())
+    queue = asyncio.create_task(run_local_trigger_queue(
+        store=store, subagents=loop.subagents, is_channel_enabled=_channel_is_enabled, poll_interval_s=0.01,
+    ))
+    try:
+        async with asyncio.timeout(10):
+            await bus.publish_inbound(InboundMessage(
+                channel="telegram", sender_id="user", chat_id="1", content="Private question about the silence marker",
+                metadata={"message_thread_id": 7},
+            ))
+            await started.wait()
+            delivery = store.enqueue(trigger.id, "Check the docs")
+            while store.get(trigger.id).last_status is None:
+                await asyncio.sleep(0.01)
+            assert store.get(trigger.id).last_status == "ok"
+            assert len(requests) == 2
+            assert "Check the docs" in requests[1] and "Private question" not in requests[1]
+            resume.set()
+            replies = []
+            while len(replies) < 2:
+                msg = await bus.consume_outbound()
+                if msg.content and msg.event is None:
+                    replies.append(msg)
+            user, report = replies
+            assert user.content == "NO_NOTIFY" and user.metadata["message_thread_id"] == 7
+            assert report.content == "Here is the report" and report.metadata["message_thread_id"] == 42
+            assert report.delivery.run_id == delivery.id
+    finally:
+        resume.set()
+        queue.cancel()
+        with suppress(asyncio.CancelledError):
+            await queue
+        await stop_loop(loop, worker, timeout=5)

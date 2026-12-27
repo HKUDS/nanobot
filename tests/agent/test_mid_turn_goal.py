@@ -125,8 +125,7 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
     sched_dir = tmp_path / "scheduled"
     sched_dir.mkdir()
     msg = InboundMessage(
-        channel="cli", sender_id="user", chat_id="test", content="/goal execute",
-        metadata={"_local_trigger": {"trigger_id": "trigger"}},
+        channel="cli", sender_id="subagent", chat_id="test", content="/goal execute", input_role="system",
     )
     loop = _assembled_loop(bus=MessageBus(), provider=MagicMock(aclose=AsyncMock()), workspace=sched_dir, model="test-model")
     try:

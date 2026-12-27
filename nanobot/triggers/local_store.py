@@ -5,7 +5,8 @@ import os
 import secrets
 import time
 import uuid
-from contextlib import suppress
+from collections.abc import Generator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, cast
 
@@ -47,6 +48,19 @@ class LocalTriggerStore:
         self.failed_dir = self.root / "failed"
         self.runs_dir = self.root / "runs"
         self._lock = FileLock(str(self.root / ".lock"))
+        self._running: set[tuple[str, str]] = set()
+
+    @contextmanager
+    def running(self, trigger: LocalTrigger) -> Generator[None, None, None]:
+        key = (trigger.session_key, trigger.id)
+        self._running.add(key)
+        try:
+            yield
+        finally:
+            self._running.discard(key)
+
+    def pending_automations_for_session(self, session_key: str) -> set[tuple[str, str]]:
+        return {("local_trigger", tid) for key, tid in self._running.copy() if key == session_key}
 
     def command_for(self, trigger_id: str) -> str:
         return trigger_command(trigger_id, self.workspace_path, gateway_workspace=self._gateway_workspace)
@@ -284,6 +298,7 @@ class LocalTriggerStore:
         trigger: LocalTrigger | None = None,
         error: str | None = None,
         response: str | None = None,
+        check_session_key: str | None = None,
     ) -> Path:
         if trigger is None:
             trigger = self.get(delivery.trigger_id)
@@ -293,6 +308,8 @@ class LocalTriggerStore:
             record["error"] = _run_record_text(error)
         if response is not None:
             record["response"] = _run_record_text(response)
+        if check_session_key is not None:
+            record["check_session_key"] = check_session_key
         return self.write_run_record(delivery.id, record)
 
     def _ensure_dirs(self) -> None:

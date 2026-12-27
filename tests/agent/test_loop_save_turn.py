@@ -48,7 +48,6 @@ from nanobot.runtime_context import (
     append_runtime_context,
     public_history_message,
 )
-from nanobot.session.automation_turns import AUTOMATION_HISTORY_META
 from nanobot.session.goal_state import GOAL_STATE_KEY
 from nanobot.session.manager import Session
 from nanobot.session.recovery import (
@@ -66,7 +65,6 @@ from nanobot.session.summary import (
 )
 from nanobot.session.turn_continuation import INTERNAL_CONTINUATION_META
 from nanobot.session.webui_turns import WebuiTurnCoordinator, clear_websocket_turns
-from nanobot.triggers.local_session_turns import LOCAL_TRIGGER_META
 
 _PNG_1X1 = (
     b"\x89PNG\r\n\x1a\n"
@@ -145,7 +143,7 @@ def _project_skill(project: Path, name: str, body: str, *, always: bool = False)
     return path
 
 
-async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp_path: Path) -> None:
+async def test_llm_runtime_and_early_persistence_of_followups(tmp_path: Path) -> None:
     loop = _make_full_loop(tmp_path / "runtime")
     try:
         runtime = loop.llm_runtime()
@@ -159,30 +157,6 @@ async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp
         loop.runtime_resolver.refresh()
         updated = loop.llm_runtime()
         assert updated.provider is next_provider and updated.model == "next-model"
-
-        session = await loop.sessions.state.get("websocket:auto")
-        persisted_trig = await loop._persist_user_message_early(
-            InboundMessage(
-                channel="websocket", sender_id="trigger", chat_id="auto",
-                content="Review PR #4502",
-                metadata={LOCAL_TRIGGER_META: {
-                    "trigger_id": "trg_123", "trigger_name": "PR review", "delivery_id": "tdel_456",
-                    "created_at_ms": 1_700_000_000_000,
-                    "persist_content": "Local trigger received: PR review\n\nReview PR #4502",
-                }},
-            ),
-            session,
-        )
-        assert persisted_trig is True
-        tmsg = session.messages[-1]
-        assert tmsg["content"] == "Local trigger received: PR review\n\nReview PR #4502"
-        assert tmsg[AUTOMATION_HISTORY_META] == {
-            "kind": "local_trigger", "trigger_id": "trg_123",
-            "trigger_name": "PR review", "trigger_delivery_id": "tdel_456",
-        }
-        assert LOCAL_TRIGGER_META not in tmsg
-        assert tmsg["trigger_id"] == "trg_123" and tmsg["trigger_name"] == "PR review"
-        assert tmsg["trigger_delivery_id"] == "tdel_456"
 
         followup = InboundMessage(channel="websocket", sender_id="user", chat_id="chat", content="queued while busy")
         identifier = await loop.sessions.state.queue_followup(followup.session_key, followup)
