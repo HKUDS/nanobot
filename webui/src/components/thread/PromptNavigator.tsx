@@ -100,7 +100,7 @@ export const PromptNavigator = memo(function PromptNavigator({
     const local = loadedMessageMatches([searchable], needle, { lead: 12, liveOnly: scoped });
     for (const hit of [...local, ...(history.matches ?? [])]) {
       hits.set(hit.messageId, { id: hit.messageId, label: hit.preview, preview: hit.preview,
-        createdAt: hit.createdAt ?? 0, target: hit });
+        createdAt: hit.createdAt ?? 0, target: { ...hit, query: needle } });
     }
     return [...hits.values()];
   }, [needle, prompts, scoped, history.matches, searchable]);
@@ -191,6 +191,7 @@ export const PromptNavigator = memo(function PromptNavigator({
         <DialogContent
           placement="top"
           showCloseButton={false}
+          {...(!open ? { inert: "" } : {})}
           onEscapeKeyDown={event => { if (event.isComposing || event.keyCode === 229) event.preventDefault(); }}
           overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
           aria-describedby={undefined}
@@ -200,6 +201,7 @@ export const PromptNavigator = memo(function PromptNavigator({
             inputRef.current?.focus();
           }}
           onCloseAutoFocus={(event) => {
+            if (document.activeElement?.closest("[data-search-hit-id]")) return event.preventDefault();
             event.preventDefault();
             const id = destinationRef.current;
             destinationRef.current = null;

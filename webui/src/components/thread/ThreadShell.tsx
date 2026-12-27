@@ -13,7 +13,7 @@ import type { OpenSubagentChat, SubagentComposerSlotProps } from "./SubagentTask
 import { latestSubagentInputKey, resolveParentSession } from "@/lib/subagent-tasks";
 import type { DraftQuote } from "@/lib/composer-draft";
 import { SelectionToolbarContext } from "./selection-toolbar-context";
-import { QuoteHighlights, revealQuote } from "./quote-ranges";
+import { TextHighlights, revealQuote } from "./quote-ranges";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ShakeBox } from "@/components/ui/motion-primitives";
 import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
@@ -414,7 +414,7 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
           </div>
         )}
         {headerPortalTarget === undefined ? threadHeader : null}
-        {conversationElement && Array.isArray(quotedContext) && <QuoteHighlights root={conversationElement} quotes={quotedContext} />}
+        {conversationElement && Array.isArray(quotedContext) && quotedContext.length > 0 && <TextHighlights root={conversationElement} marks={quotedContext} />}
         <FilePreviewAvailabilityProvider
           resolve={previewSessionKey ? resolveFilePreviewAvailability : undefined}
         >

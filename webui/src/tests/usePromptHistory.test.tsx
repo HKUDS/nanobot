@@ -47,7 +47,7 @@ function resetScenario() {
 beforeEach(resetScenario);
 
 it("opens a cold assistant search hit with one bounded read and keeps the live tail separate", async () => {
-  const selection = { messageId: "a10", cursor: "10" };
+  const selection = { messageId: "a10", cursor: "10", query: "answer" };
   function Conversation({ messages }: { messages: UIMessage[] }) {
     const navigation = usePromptHistory("a", 1, messages, undefined, selection);
     return <ThreadViewport messages={messages} navigation={navigation} isStreaming />;
@@ -77,7 +77,7 @@ it("opens a cold assistant search hit with one bounded read and keeps the live t
 });
 
 it("does not jump to a reused positional ID in a replaced generation or an unversioned cache", async () => {
-  const selection = { messageId: "u1999", generation: "original", cursor: "1999" };
+  const selection = { messageId: "u1999", generation: "original", cursor: "1999", query: "question" };
   const props: { generation?: string; selection: api.SearchMessageTarget } = { generation: "replacement", selection };
   const { result, rerender } = renderHook(({ generation, selection }) => usePromptHistory("a", 1, latest, generation, selection),
     { initialProps: props, wrapper: wrapper(false) });
@@ -98,7 +98,7 @@ it("does not jump to a reused positional ID in a replaced generation or an unver
 });
 
 it("aborts the selected page when the live history owner changes generation", async () => {
-  const hit = { messageId: "a10", generation: "original", cursor: "10" };
+  const hit = { messageId: "a10", generation: "original", cursor: "10", query: "answer" };
   let finish!: (body: WebuiThreadPersistedPayload) => void;
   vi.mocked(api.fetchWebuiThread).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
   const { result, rerender } = renderHook(({ generation }) => usePromptHistory("a", 1, latest, generation, hit),
@@ -121,7 +121,7 @@ it("marks the folded bubble for a matching live answer slice without reading his
     { id: "b", role: "assistant", content: "second part", createdAt: 2002 },
     ...Array.from({ length: 125 }, (_, i) => ({ id: `later-${i}`, role: "user" as const, content: `Later ${i}`, createdAt: 2003 + i })),
   ];
-  const selection = { messageId: "b" };
+  const selection = { messageId: "b", query: "second" };
   function Conversation() {
     const navigation = usePromptHistory("a", 1, messages, undefined, selection);
     return <ThreadViewport messages={messages} navigation={navigation} isStreaming />;
@@ -134,7 +134,7 @@ it("marks the folded bubble for a matching live answer slice without reading his
 });
 
 it("does not report a failed search while only the independent prompt directory has failed", async () => {
-  const hit = { messageId: "a10", cursor: "10" };
+  const hit = { messageId: "a10", cursor: "10", query: "answer" };
   vi.mocked(api.fetchPromptIndex).mockRejectedValue(new Error("Directory offline"));
   let finish!: (body: WebuiThreadPersistedPayload) => void;
   vi.mocked(api.fetchWebuiThread).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -150,7 +150,7 @@ it("does not report a failed search while only the independent prompt directory 
 });
 
 it("does not cancel a user's subsequent page read when the pane loses its search selection", async () => {
-  const initialProps: { selection?: api.SearchMessageTarget } = { selection: { messageId: "a10", cursor: "10" } };
+  const initialProps: { selection?: api.SearchMessageTarget } = { selection: { messageId: "a10", cursor: "10", query: "answer" } };
   const { result, rerender } = renderHook(({ selection }) => usePromptHistory("a", 1, latest, undefined, selection),
     { initialProps, wrapper: wrapper(false) });
   await waitFor(() => expect(result.current.target?.id).toBe("a10"));
@@ -164,7 +164,7 @@ it("does not cancel a user's subsequent page read when the pane loses its search
 
 it("asks for a new selection, not a retry, when the selected history no longer exists", async () => {
   vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce(null);
-  const hit = { messageId: "a10", generation: "original", cursor: "10" };
+  const hit = { messageId: "a10", generation: "original", cursor: "10", query: "answer" };
   const { result } = renderHook(() => usePromptHistory("a", 1, latest, "original", hit), { wrapper: wrapper(false) });
   await waitFor(() => expect(result.current.error).toMatch(/select the message again/i));
   expect(result.current.searchRetryable).toBe(false);
@@ -175,19 +175,19 @@ it("asks for a new selection, not a retry, when the selected history no longer e
 it("supersedes a cold read with a loaded hit, ignores its late result, and rejects a stale cursor", async () => {
   let finish!: (body: WebuiThreadPersistedPayload) => void;
   vi.mocked(api.fetchWebuiThread).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-  const cold: api.SearchMessageTarget = { messageId: "a10", cursor: "10" };
+  const cold: api.SearchMessageTarget = { messageId: "a10", cursor: "10", query: "answer" };
   const { result, rerender } = renderHook(({ selection }) => usePromptHistory("a", 1, latest, undefined, selection), {
     initialProps: { selection: cold }, wrapper: wrapper(false),
   });
   const options = vi.mocked(api.fetchWebuiThread).mock.lastCall?.[2];
   if (typeof options !== "object") throw new Error("expected bounded search read");
-  rerender({ selection: { messageId: "u1999" } });
+  rerender({ selection: { messageId: "u1999", query: "question" } });
   await act(async () => finish(page(10)));
   expect(options.signal?.aborted).toBe(true);
   expect(result.current.window).toBeNull();
   expect(result.current.target?.id).toBe("u1999");
   expect(api.fetchWebuiThread).toHaveBeenCalledTimes(1);
-  rerender({ selection: { messageId: "gone", cursor: "11" } });
+  rerender({ selection: { messageId: "gone", cursor: "11", query: "gone" } });
   await waitFor(() => expect(result.current.error).toMatch(/history changed/i));
   expect(result.current.target).toBeNull();
   expect(result.current.window).toBeNull();

@@ -42,6 +42,7 @@ import type {
 
 interface MessageBubbleProps {
   message: UIMessage;
+  searchHitSequence?: number;
   temporary?: boolean;
   cliApps?: CliAppInfo[];
   mcpPresets?: McpPresetInfo[];
@@ -234,7 +235,7 @@ const EMPTY: never[] = [];
 
 function UserMessage({
   message, temporary = false, cliApps = EMPTY, mcpPresets = EMPTY, slashCommands = EMPTY,
-  onOpenFilePreview, contextMenu, editor,
+  onOpenFilePreview, contextMenu, editor, searchHitSequence,
 }: MessageBubbleProps) {
   const { t } = useTranslation();
   const mediaId = useId();
@@ -257,7 +258,8 @@ function UserMessage({
         <div className="mb-1.5 flex items-center px-4 text-[12px] text-muted-foreground">
           <SessionHandleLabel id={session.id}>{`@${session.name}`}</SessionHandleLabel>
         </div>
-        <UserTextBubble messageId={id} contentKey={content} controls={contextMenu} bodyClassName="bg-secondary/70">
+        <UserTextBubble messageId={id} contentKey={content} searchHitSequence={searchHitSequence}
+          controls={contextMenu} bodyClassName="bg-secondary/70">
           <div data-assistant-selectable="true" className="min-w-0">
             <MarkdownText preserveStreamingLayout onOpenFilePreview={onOpenFilePreview}>{content}</MarkdownText>
           </div>
@@ -298,7 +300,7 @@ function UserMessage({
       </blockquote>
     )}
     {showText && (
-      <UserTextBubble messageId={id} contentKey={text} textEditor={editor?.input} temporary={temporary}
+      <UserTextBubble messageId={id} contentKey={text} searchHitSequence={searchHitSequence} textEditor={editor?.input} temporary={temporary}
         controls={controls} {...edge} bodyClassName={cn(
           "ml-auto w-fit text-left text-reading whitespace-pre-wrap [overflow-wrap:anywhere]",
           temporary ? "border border-dashed border-muted-foreground/40 bg-transparent" : "user-message-surface bg-secondary/70",
@@ -393,9 +395,10 @@ const MIN_COLLAPSE_THRESHOLD = 200;
 const COLLAPSE_SCROLL_INSET = 48;
 
 function UserTextBubble({
-  messageId, contentKey, textEditor, temporary, controls, bodyClassName, edgeState = "solid", onSealEnd, children,
+  messageId, contentKey, searchHitSequence, textEditor, temporary, controls, bodyClassName, edgeState = "solid", onSealEnd, children,
 }: EdgeProps & {
   messageId: string;
+  searchHitSequence?: number;
   contentKey: string;
   textEditor?: ReactNode;
   temporary?: boolean;
@@ -417,6 +420,7 @@ function UserTextBubble({
 
   useLayoutEffect(() => {
     if (!bubbleRef.current || editing) return;
+    if (searchHitSequence !== undefined) setExpandedForId(messageId);
     const scroller = viewport?.scroller.current;
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     let watching = false;
@@ -457,7 +461,7 @@ function UserTextBubble({
       observer?.disconnect();
       if (watching) window.removeEventListener("resize", measure);
     };
-  }, [contentKey, editing, collapsible, messageId, viewport]);
+  }, [contentKey, editing, collapsible, messageId, searchHitSequence, viewport]);
 
   function toggle() {
     const bubble = bubbleRef.current;

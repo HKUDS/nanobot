@@ -845,12 +845,25 @@ test.describe("touch message actions", () => {
           ] } });
         });
         await page.goto("/browser/fixture.html?case=session-transition");
-        await page.getByRole("button", { name: "Message navigation" }).tap();
         const dialog = page.getByRole("dialog", { name: "My messages" });
-        await dialog.getByRole("combobox", { name: "Search messages" }).fill("Question for plain");
-        await dialog.getByRole("option", { name: /Jump to message: Question for plain/ }).tap();
-        await expect(dialog).not.toBeVisible();
-        await expect(page.getByText("Question for plain", { exact: true })).toBeInViewport();
+        const search = dialog.getByRole("combobox", { name: "Search messages" });
+        const hit = page.locator('[data-search-hit-id="plain-prompt"] > div');
+        const ink = hit.locator('[data-ink="search"]');
+        for (const keyboard of [false, true]) {
+          await page.getByRole("button", { name: "Message navigation" }).tap();
+          await search.fill("Question for plain");
+          await expect(dialog.getByRole("listbox")).toHaveAttribute("aria-busy", "false");
+          if (keyboard) await search.press("Enter");
+          else await dialog.getByRole("option", { name: /Jump to message: Question for plain/ }).tap();
+          await expect(dialog).not.toBeVisible();
+          await expect(hit.getByText("Question for plain", { exact: true })).toBeInViewport();
+          await expect(ink.locator("rect").first()).toBeInViewport();
+          if (keyboard) await expect(hit).toBeFocused();
+          else {
+            await expect(hit).not.toBeFocused();
+            await expect(ink).toHaveCount(0);
+          }
+        }
       } finally {
         await page.close();
       }

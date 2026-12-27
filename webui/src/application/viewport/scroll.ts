@@ -127,7 +127,7 @@ export class ViewportScroll {
       if (!allowLoad) return;
       this.prefetch(port, state);
       this.advance(nav, port, distance, near && forward);
-    } else if (owner === "navigation" && nav?.target?.search && this.motion.isBrowsingHistory()) {
+    } else if (owner === "navigation" && nav?.target?.query && this.motion.isBrowsingHistory()) {
       this.view.capture(nav.target.id);
     } else if (near) this.view.clearAnchor();
   }

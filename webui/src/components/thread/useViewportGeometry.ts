@@ -104,7 +104,9 @@ function viewportElements(setPhase: (phase: HistoryRevealPhase) => void, setSlot
     const padding = Number.parseFloat(el.style.scrollPaddingTop || getComputedStyle(el).scrollPaddingTop);
     const inset = Number.isFinite(padding) ? padding : 0;
     const latestTop = latest ? Math.floor(Math.max(0, promptTop(el, latest) - inset)) : null;
-    const target = id && (submitted ? findPromptElement(el, id) : findPrompt(id));
+    const row = id && (submitted ? findPromptElement(el, id) : findPrompt(id));
+    // Scroll to the words, but keep the message row as the stable history anchor.
+    const target = row && !submitted ? row.querySelector('[data-ink="search"] rect') ?? row : row;
     const targetTop = target === latest ? latestTop : target ? promptTop(el, target) - inset : null;
     const { scrollTop, clientHeight } = el;
     const inFlow = endHeight(el);
