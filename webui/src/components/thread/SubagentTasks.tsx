@@ -319,12 +319,13 @@ function PanelAction({ label, primary, ...props }: ComponentProps<"button"> & { 
 
 function TaskTitle({ task }: { task: SubagentTaskSnapshot }) {
   const { t } = useTranslation("common");
+  const hasStopRing = task.state === "running" && canStopTask(task);
   const ref = useRef<HTMLDivElement>(null);
   useLiquidGlass(ref, { rim: "along" });
   return <div ref={ref} className="liquid-glass-capsule pointer-events-auto inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium leading-none text-foreground/90">
     {task.state === "done"
       ? <img src="/brand/nanobot_mark.svg" alt="" draggable={false} className="h-4 w-4 shrink-0 select-none object-contain" />
-      : <TaskStateIcon task={task} />}
+      : !hasStopRing && <TaskStateIcon task={task} />}
     <span className="min-w-0 truncate">{task.title}</span>
     {task.state !== "done" && task.state !== "running" && (
       <span className="shrink-0 text-[11.5px] font-normal text-muted-foreground">{t(`thread.subagents.states.${task.state}`)}</span>
