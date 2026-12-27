@@ -1124,7 +1124,7 @@
       "removeConfirmDescription": "Isso desconectará {{name}} e removerá sua configuração MCP salva.",
       "saveAndReconnect": "Salvar e reconectar",
       "unsavedToolsTitle": "Alterações de ferramentas não salvas",
-      "unsavedToolsDescription": "Você tem alterações não salvas nas ferramentas ativadas. Deseja salvá-las antes de continuar ou descartá-las?"
+      "unsavedToolsDescription": "Salvar ou descartar as alterações antes de continuar?"
     },
     "values": {
       "light": "Claro",

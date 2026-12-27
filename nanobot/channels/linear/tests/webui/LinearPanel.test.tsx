@@ -103,6 +103,13 @@ describe("Linear channel UI", () => {
     mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     const createApp = await screen.findByRole("button", { name: "Create Linear app" }, { timeout: 5000 });
+    expect(screen.getByRole("heading", { name: "Linear", level: 3 })).not.toHaveClass("sr-only");
+    const authorize = screen.getByRole("group", { name: "Authorize in Linear" });
+    const connect = within(authorize).getByRole("button", { name: "Connect Linear" });
+    expect(connect).toBeDisabled();
+    expect(authorize).toHaveClass("grid", "[&>button]:rounded-full");
+    expect(connect).toHaveClass("h-9");
+    expect(createApp).toHaveClass("rounded-full", "min-h-9");
     expect(createApp).toBeEnabled();
     fireEvent.click(createApp);
     const prompt = await screen.findByRole("alertdialog", { name: "Public HTTPS URL" });

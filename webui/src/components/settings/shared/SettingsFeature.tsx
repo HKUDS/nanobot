@@ -90,8 +90,8 @@ export function SettingsFeature({
           if (document.activeElement === fallback) event.preventDefault();
         }
       }} className="settings-grid max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none overflow-y-auto p-0">
-        <DialogTitle className="sr-only">{title}</DialogTitle>
-        <div className="pb-4 pt-11">{children}</div>
+        <DialogTitle className="settings-list-inset pt-5 text-base tracking-tight pe-14">{title}</DialogTitle>
+        <div className="pb-4">{children}</div>
       </DialogContent> : null}
       </Dialog>
       {error && !open ? <p role="alert" className="settings-list-inset pt-2 text-ui text-destructive">{error}</p> : null}

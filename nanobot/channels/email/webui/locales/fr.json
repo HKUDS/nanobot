@@ -160,7 +160,7 @@
       "trustedAuthservIds": {
         "label": "Services d’authentification approuvés",
         "placeholder": "mx.google.com, séparés par des virgules",
-        "description": "Requis tant que la vérification DKIM ou SPF est activée (ex. mx.google.com). Désactivez Vérifier DKIM et Vérifier SPF dans Avancé si votre fournisseur n'ajoute pas Authentication-Results."
+        "description": "Requis si DKIM ou SPF est activé\n\nDésactivez Vérifier DKIM et Vérifier SPF dans Avancé si votre fournisseur n'ajoute pas Authentication-Results."
       }
     }
   }

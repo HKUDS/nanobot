@@ -100,19 +100,23 @@ export function WebSettings(props: WebProps) {
           </BlurMorph>
           <SettingsAdvancedOptions openSignal={props.advancedOpenSignal}>
             <SettingsRow targetId="web:max-results" title={t("settings.rows.maxResults", "Max results")}>
-              <NumberInput value={form.maxResults ?? search.max_results} min={1} max={limits.maxResults}
-                onChange={(maxResults) => change({ maxResults })} />
+              <div className="w-28 sm:w-64">
+                <NumberInput value={form.maxResults ?? search.max_results} min={1} max={limits.maxResults}
+                  onChange={(maxResults) => change({ maxResults })} />
+              </div>
             </SettingsRow>
             <SettingsRow targetId="web:timeout" title={t("settings.rows.timeout", "Timeout")}>
-              <NumberInput value={form.timeout ?? search.timeout} min={1} max={limits.timeout} suffix="s"
-                onChange={(timeout) => change({ timeout })} />
+              <div className="w-28 sm:w-64">
+                <NumberInput value={form.timeout ?? search.timeout} min={1} max={limits.timeout} suffix="s"
+                  onChange={(timeout) => change({ timeout })} />
+              </div>
             </SettingsRow>
             <SettingsRow targetId="web:jina-reader" title={jinaLabel}
               description={t("settings.help.jinaReader", "Use Jina Reader to read web pages when available.")}>
               <CapabilityToggle title={jinaLabel} checked={form.useJinaReader ?? web.fetch.use_jina_reader}
                 onChange={(useJinaReader) => change({ useJinaReader })} />
             </SettingsRow>
-            {props.children}
+            {props.children && <div className="border-t border-border/60 pt-4">{props.children}</div>}
           </SettingsAdvancedOptions>
         </div>
         <RestartSettingsFooter {...footer} error={missingCredential || !!error} message={message()}

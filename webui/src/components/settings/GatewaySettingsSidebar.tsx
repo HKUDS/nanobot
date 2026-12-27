@@ -4,7 +4,7 @@ import { SettingsSidebar } from "@/components/settings/SettingsSidebar";
 import type { SettingsExitGuard } from "@/components/settings/contracts";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert,
 } from "@/components/ui/alert-dialog";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { stopGatewayInstance } from "@/lib/api";
@@ -56,17 +56,17 @@ export function GatewaySettingsSidebar({ requestExit, ...sidebar }: ComponentPro
       setConfirming(true);
     } : undefined} stopDisabled={stopping || sidebar.isRestarting} />
     <AlertDialog open={supported && connected && confirming} onOpenChange={setConfirming}>
-      <AlertDialogContent onCloseAutoFocus={(event) => {
+      <AlertDialogContent className={compactAlert.content} onCloseAutoFocus={(event) => {
         event.preventDefault();
         trigger.current?.focus();
       }}>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("app.system.stopConfirmTitle")}</AlertDialogTitle>
-          <AlertDialogDescription>{t("app.system.stopConfirmDescription")}</AlertDialogDescription>
+        <AlertDialogHeader className={compactAlert.header}>
+          <AlertDialogTitle className={compactAlert.title}>{t("app.system.stopConfirmTitle")}</AlertDialogTitle>
+          <AlertDialogDescription className="text-ui">{t("app.system.stopConfirmDescription")}</AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t("settings.actions.cancel")}</AlertDialogCancel>
-          <AlertDialogAction onClick={confirm} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+        <AlertDialogFooter className={compactAlert.footer}>
+          <AlertDialogCancel className={compactAlert.cancel}>{t("settings.actions.cancel")}</AlertDialogCancel>
+          <AlertDialogAction onClick={confirm} className={compactAlert.destructive}>
             {t("app.system.stopInstance")}
           </AlertDialogAction>
         </AlertDialogFooter>

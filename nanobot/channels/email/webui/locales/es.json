@@ -160,7 +160,7 @@
       "trustedAuthservIds": {
         "label": "Servicios de autenticación confiables",
         "placeholder": "mx.google.com, separados por comas",
-        "description": "Obligatorio mientras la verificación DKIM o SPF esté activada (p. ej., mx.google.com). Desactiva Verificar DKIM y Verificar SPF en Avanzado si tu proveedor no agrega Authentication-Results."
+        "description": "Obligatorio si se verifica DKIM o SPF\n\nDesactiva Verificar DKIM y Verificar SPF en Avanzado si tu proveedor no agrega Authentication-Results."
       }
     }
   }

@@ -159,7 +159,7 @@
       "trustedAuthservIds": {
         "label": "שירותי אימות מהימנים",
         "placeholder": "שמות שרתים בהפרדה בפסיקים, למשל mx.google.com",
-        "description": "נדרש כאשר אימות DKIM או SPF מופעל (למשל mx.google.com). כבה את אימות DKIM ו-SPF בהגדרות מתקדמות אם הספק אינו מוסיף כותרת Authentication-Results."
+        "description": "נדרש כאשר אימות DKIM או SPF מופעל\n\nכבה את אימות DKIM ו-SPF בהגדרות מתקדמות אם הספק אינו מוסיף כותרת Authentication-Results."
       }
     }
   }

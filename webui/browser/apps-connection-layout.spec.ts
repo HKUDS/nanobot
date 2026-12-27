@@ -112,6 +112,11 @@ test("Apps MCP rows, runtime connections, AgentPluginDialog, MCP management, and
           const mcpDialog = page.getByRole("dialog", { name: "Linear", exact: true });
           await expect(mcpDialog).toBeVisible();
           const mcpBox = await settledBox(mcpDialog);
+          await expect(mcpDialog.getByText("list_projects", { exact: true })).toBeInViewport({ ratio: 1 });
+          await mcpDialog.getByRole("tab").last().click();
+          const connectionBox = await settledBox(mcpDialog);
+          expect(connectionBox.height).toBe(mcpBox.height);
+          await expect(mcpDialog.getByRole("button", { name: /^(Reconnect|重新连接)$/ })).toBeInViewport({ ratio: 1 });
           await mcpDialog.getByRole("button", { name: /^(Close|关闭)$/ }).click();
           await expect(mcpDialog).not.toBeVisible();
 

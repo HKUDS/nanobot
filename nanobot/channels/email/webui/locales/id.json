@@ -160,7 +160,7 @@
       "trustedAuthservIds": {
         "label": "Layanan autentikasi tepercaya",
         "placeholder": "mx.google.com, pisahkan dengan koma",
-        "description": "Wajib diisi saat verifikasi DKIM atau SPF aktif (mis. mx.google.com). Matikan Verifikasi DKIM dan Verifikasi SPF di Lanjutan jika penyedia tidak menambahkan Authentication-Results."
+        "description": "Wajib saat verifikasi DKIM atau SPF aktif\n\nMatikan Verifikasi DKIM dan Verifikasi SPF di Lanjutan jika penyedia tidak menambahkan Authentication-Results."
       }
     }
   }

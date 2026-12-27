@@ -102,12 +102,11 @@ export function ChannelProviderPresets({
 }) {
   const { t } = useTranslation();
   if (!presets.length) return null;
+  const title = label ?? t("settings.channels.providerPreset", { defaultValue: "Provider" });
   return (
-    <fieldset>
-      <legend className="mb-1 text-[11px] font-medium text-foreground/85">
-        {label ?? t("settings.channels.providerPreset", { defaultValue: "Provider" })}
-      </legend>
-      <div className="flex flex-wrap gap-2">
+    <div role="group" aria-label={title} className="flex flex-wrap items-center gap-2 sm:grid sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] sm:gap-4">
+      <span className="text-[11px] font-medium text-foreground/85">{title}</span>
+      <div className="flex flex-wrap gap-1.5">
         {presets.map((preset) => (
           <Button
             key={preset.id}
@@ -115,13 +114,13 @@ export function ChannelProviderPresets({
             size="sm"
             variant="outline"
             disabled={disabled}
-            className="h-8 rounded-full px-3.5 text-[12px] font-medium"
+            className="h-8 rounded-full px-2.5 text-[12px] font-medium"
             onClick={() => onApply(preset)}
           >
             {preset.label}
           </Button>
         ))}
       </div>
-    </fieldset>
+    </div>
   );
 }

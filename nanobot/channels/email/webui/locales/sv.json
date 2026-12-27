@@ -160,7 +160,7 @@
       "trustedAuthservIds": {
         "label": "Betrodda autentiseringstjänster",
         "placeholder": "mx.google.com, kommaseparerade",
-        "description": "Krävs när DKIM- eller SPF-verifiering är aktiverad (t.ex. mx.google.com). Slå av Verifiera DKIM och Verifiera SPF under Avancerat om din leverantör inte lägger till huvudet Authentication-Results."
+        "description": "Krävs vid DKIM- eller SPF-verifiering\n\nSlå av Verifiera DKIM och Verifiera SPF under Avancerat om din leverantör inte lägger till huvudet Authentication-Results."
       }
     }
   }

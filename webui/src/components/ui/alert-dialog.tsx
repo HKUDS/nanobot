@@ -4,7 +4,16 @@ import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
 import { layerFade, modalOverlayClassName, modalSurfaceClassName, safeAnimation } from "./floating-surface";
-import { layerPart, ModalViewport, modalDescription, modalFooter, modalTitle } from "./layer-parts";
+import { compactModalFooter, layerPart, ModalViewport, modalDescription, modalFooter, modalTitle } from "./layer-parts";
+
+export const compactAlert = {
+  content: "max-w-[26rem] grid-cols-1 gap-5 p-5 sm:p-6 [overflow-wrap:anywhere]",
+  header: "space-y-1.5 text-start",
+  title: "text-base tracking-tight",
+  footer: compactModalFooter,
+  cancel: "mt-0 border-0",
+  destructive: "gap-1.5 bg-destructive/10 text-destructive hover:bg-destructive/20 disabled:hover:bg-destructive/10",
+};
 
 export const AlertDialog = Alert.Root;
 export const AlertDialogTitle = layerPart(Alert.Title, modalTitle);

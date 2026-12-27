@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode
 import {
   AlertCircle,
   Check,
-  ChevronDown,
   Clipboard,
   ExternalLink,
   Info,
@@ -16,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { channelTranslator } from "@/channel-plugins/i18n";
 import type { ChannelPluginPanelProps } from "@/channel-plugins/types";
 import { CredentialForm, channelFieldInputId } from "@/components/settings/channels/CredentialForm";
+import { ChannelAdvancedButton } from "@/components/settings/channels/ChannelSetupParts";
 import { CHANNEL_SETUP_PANEL_CLASS_NAME, ChannelLogo, ChannelRuntimeError, localizedChannelDisplayName } from "@/components/settings/channels/ChannelIdentity";
 import type { ChannelConfigField } from "@/channel-plugins/catalog";
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,10 @@ import { LinearSecretField } from "./LinearSecretField";
 import type { LinearInstallationSummary } from "./types";
 import { linearManifestUrl } from "./manifest";
 
+const setupAction = {
+  size: "sm", variant: "ghost",
+  className: "h-auto min-h-9 min-w-0 gap-1.5 whitespace-normal rounded-full px-3 py-1.5 text-[12px] text-muted-foreground",
+} as const;
 const PUBLIC_BASE_URL_KEY = "channels.linear.publicBaseUrl";
 const WEBHOOK_PATH_KEY = "channels.linear.webhookPath";
 const CALLBACK_PATH_KEY = "channels.linear.oauthCallbackPath";
@@ -167,13 +171,15 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
   };
   return (
     <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
-      <form noValidate className="flex min-w-0 flex-col gap-4" onSubmit={(event) => {
+      <form noValidate className="flex min-w-0 flex-col gap-3" onSubmit={(event) => {
         event.preventDefault();
         void saveSettings();
       }}>
-        <div className="flex min-h-10 flex-wrap items-center justify-between gap-3 pe-20">
-          <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
-          <h3 className="sr-only">{displayName}</h3>
+        <div className="flex flex-wrap items-center gap-2 pe-20">
+          <div className="flex items-center gap-3">
+            <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
+            <h3 className="text-ui-heading">{displayName}</h3>
+          </div>
           <span role="status" aria-live="polite" aria-atomic="true"
             className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
             <BlurMorph
@@ -204,19 +210,10 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
               </span>
             </BlurMorph>
           ) : null}
-          <button type="button"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded px-1 text-[12px] leading-none text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-offset-2"
-            aria-expanded={advancedOpen} aria-controls={advancedPanelId}
-            onClick={async () => {
-              if (advancedOpen && dirty && !(await saveSettings())) return;
-              setAdvancedOpen((current) => !current);
-            }}>
-            {t("settings.channels.advanced", { defaultValue: "Advanced" })}
-            <ChevronDown className={cn(
-              "h-3.5 w-3.5 transition-transform motion-reduce:transition-none",
-              advancedOpen && "rotate-180",
-            )} aria-hidden />
-          </button>
+          <ChannelAdvancedButton open={advancedOpen} panelId={advancedPanelId} onClick={async () => {
+            if (advancedOpen && dirty && !(await saveSettings())) return;
+            setAdvancedOpen(current => !current);
+          }} />
         </div>
         <ChannelRuntimeError message={feature.runtime_error} />
         <CredentialForm {...formProps} fields={fields.filter((field) => field.key === PUBLIC_BASE_URL_KEY)} />
@@ -267,7 +264,7 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
           </div>
         ) : null}
         <div>
-          <div className="grid gap-y-4">
+          <div className="grid gap-y-3">
             {fields.filter(field => field.key !== PUBLIC_BASE_URL_KEY).map(field => field.secret ? (
               <LinearSecretField
                 key={`${field.key}:${connectionGeneration}`}
@@ -448,10 +445,9 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
         </section>
       ) : null}
       {renderConnectFlow((connectButton) => (
-          <div className="flex flex-wrap items-center justify-end gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-            <div className="me-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" size="sm"
-                className="h-auto min-h-10 whitespace-normal rounded-full px-4 py-2 text-[12px]"
+          <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+              <Button type="button" {...setupAction}
                 disabled={busy || connecting || !onConfigureMcp}
                 onClick={() => {
                   void onConfigureMcp?.("linear");
@@ -459,24 +455,21 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
                 {tx("custom.configureTools", "Configure Linear MCP")}
               </Button>
               {liveManifestUrl ? (
-                <Button asChild variant="outline" size="sm"
-                  className="h-auto min-h-10 max-w-full gap-2 whitespace-normal rounded-full px-4 py-2 text-[12px]">
+                <Button asChild {...setupAction}>
                   <a href={liveManifestUrl} target="_blank" rel="noreferrer">
                     {tx("custom.createApp", "Create Linear app")}
                     <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
                   </a>
                 </Button>
               ) : (
-                <Button type="button" variant="outline" size="sm"
-                  onClick={() => setPublicUrlPromptOpen(true)}
-                  className="h-auto min-h-10 max-w-full whitespace-normal rounded-full px-4 py-2 text-[12px]">
+                <Button type="button" {...setupAction} onClick={() => setPublicUrlPromptOpen(true)}>
                   {tx("custom.createApp", "Create Linear app")}
                 </Button>
               )}
             </div>
             {installations.length === 0 || feature.runtime_status !== "running" || connecting ? (
               <fieldset disabled={busy || dirty || !credentialsSaved || loadingInstallations || disconnectingId !== null}
-                className="min-w-0 sm:col-start-3">
+                className="grid min-w-0 [&>button]:rounded-full [&>button]:text-[12px] [&>button]:font-semibold">
                 <legend className="sr-only">{tx("custom.authorizeTitle", "Authorize in Linear")}</legend>
                 {connectButton}
               </fieldset>

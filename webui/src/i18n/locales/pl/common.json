@@ -1124,7 +1124,7 @@
       "removeConfirmDescription": "Spowoduje to rozłączenie z {{name}} i usunięcie zapisanej konfiguracji MCP.",
       "saveAndReconnect": "Zapisz i połącz ponownie",
       "unsavedToolsTitle": "Niezapisane zmiany narzędzi",
-      "unsavedToolsDescription": "Masz niezapisane zmiany na liście włączonych narzędzi. Zapisać je przed kontynuowaniem czy odrzucić?"
+      "unsavedToolsDescription": "Zapisać czy odrzucić zmiany przed kontynuowaniem?"
     },
     "values": {
       "light": "Jasny",

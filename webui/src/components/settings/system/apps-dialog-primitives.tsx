@@ -3,9 +3,9 @@ import { useTranslation } from "react-i18next";
 import { ChevronRight, ExternalLink, Search, type IconComponent } from "@/icons";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert,
 } from "@/components/ui/alert-dialog";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogCloseButton, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { fadingPanelListClassName, useFloatingListEnd } from "@/components/ui/floating-surface";
@@ -144,8 +144,9 @@ export function ActionIcon({ busy, icon: Icon }: { busy: boolean; icon: IconComp
 
 type Confirmation = { open: boolean; onCancel: () => void };
 
-export function AppConfirmation({ open, title, description, saving, onCancel, children }: Confirmation & {
+export function AppConfirmation({ open, title, label, description, saving, onCancel, children }: Confirmation & {
   title: string;
+  label?: string;
   description: string;
   saving?: boolean;
   children: ReactNode;
@@ -153,13 +154,13 @@ export function AppConfirmation({ open, title, description, saving, onCancel, ch
   const { t } = useTranslation();
   return (
     <AlertDialog open={open} onOpenChange={next => { if (!next && !saving) onCancel(); }}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
+      <AlertDialogContent className={compactAlert.content}>
+        <AlertDialogHeader className={compactAlert.header}>
+          <AlertDialogTitle className={compactAlert.title} aria-label={label}>{title}</AlertDialogTitle>
+          <AlertDialogDescription className="text-ui">{description}</AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={saving}>{t("settings.actions.cancel", "Cancel")}</AlertDialogCancel>
+        <AlertDialogFooter className={compactAlert.footer}>
+          <AlertDialogCancel className={compactAlert.cancel} disabled={saving}>{t("settings.actions.cancel", "Cancel")}</AlertDialogCancel>
           {children}
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -184,8 +185,8 @@ export function ConfirmAppRemoval({ cli, name, onConfirm, ...confirmation }: Con
         name, defaultValue: "This will disconnect {{name}} and remove its saved MCP configuration.",
       });
   return (
-    <AppConfirmation {...confirmation} title={title} description={description}>
-      <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={onConfirm}>
+    <AppConfirmation {...confirmation} title={cli ? title : t("settings.mcp.dangerZone")} label={title} description={description}>
+      <AlertDialogAction className={compactAlert.destructive} onClick={onConfirm}>
         {cli ? t("settings.cliApps.uninstall", "Uninstall CLI") : t("settings.mcp.remove", "Remove")}
       </AlertDialogAction>
     </AppConfirmation>
@@ -208,41 +209,39 @@ export function DocsLink({ url, compact, plugin }: { url: string; compact?: bool
   );
 }
 
-export function InventoryPreview({ label, names, count, displayName, onViewAll }: {
-  label: string;
+export function InventoryPreview({ label, names, count, toolName, onViewAll }: {
+  label: ReactNode;
   names: string[];
   count: number;
-  displayName?: (name: string) => string;
-  onViewAll?: () => void;
+  toolName?: (name: string) => string;
+  onViewAll: () => void;
 }) {
   const { t } = useTranslation();
-  if (!names.length) return null;
-  const title = <h3 className="text-[13px] font-semibold text-foreground">{label}</h3>;
+  if (!names.length && !count) return null;
   const extra = count - names.length;
+  const chip = toolName ? "rounded-control bg-muted/60 px-2.5 py-1 text-ui" : "rounded-full bg-background px-3 py-1 text-[12.5px]";
   return (
-    <section className={cn("rounded-floating bg-muted/45", onViewAll ? "px-4 py-3.5" : "p-4")}>
-      {onViewAll ? (
-        <div className="flex items-center justify-between gap-2">
-          {title}
-          <button type="button" onClick={onViewAll}
-            className="group inline-flex items-center gap-1 rounded-full text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span>{t("settings.apps.viewAllSkills", "View all")}</span>
-            <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
-          </button>
-        </div>
-      ) : title}
-      <div className={cn(onViewAll ? "mt-2.5" : "mt-3", "flex flex-wrap gap-1.5")}>
+    <section className={toolName ? "border-t border-border/55 pt-3" : "rounded-floating bg-muted/45 px-4 py-3.5"}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-[13px] font-semibold text-foreground">{label}</h3>
+        <button type="button" onClick={onViewAll}
+          className="group inline-flex items-center gap-1 rounded-full text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span>{t("settings.apps.viewAllSkills", "View all")}</span>
+          <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
+        </button>
+      </div>
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
         {names.map(name => (
-          <code key={name} className="max-w-full truncate rounded-full bg-background px-3 py-1 text-[12.5px] text-foreground/75">
-            {displayName ? displayName(name) : name}
+          <code key={name} className={cn(chip, "max-w-full", toolName ? "select-text font-mono [overflow-wrap:anywhere]" : "truncate text-foreground/75")}>
+            {toolName ? toolName(name) : name}
           </code>
         ))}
-        {extra > 0 && (onViewAll ? (
+        {extra > 0 && (
           <button type="button" onClick={onViewAll}
-            className="rounded-full bg-background px-3 py-1 text-[12.5px] font-medium tabular-nums text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            className={cn(chip, "font-medium tabular-nums text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
             +{extra}
           </button>
-        ) : <span className="rounded-full bg-background px-3 py-1 text-[12.5px] text-muted-foreground">+{extra}</span>)}
+        )}
       </div>
     </section>
   );

@@ -159,7 +159,7 @@
       "trustedAuthservIds": {
         "label": "Доверенные службы аутентификации",
         "placeholder": "mx.google.com, через запятую",
-        "description": "Обязательно при включённой проверке DKIM или SPF (например, mx.google.com). Отключите проверку DKIM и SPF в разделе «Дополнительно», если сервер не добавляет заголовок Authentication-Results."
+        "description": "Обязательно при проверке DKIM или SPF\n\nОтключите проверку DKIM и SPF в разделе «Дополнительно», если сервер не добавляет заголовок Authentication-Results."
       }
     }
   }

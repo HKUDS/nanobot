@@ -1124,7 +1124,7 @@
       "removeConfirmDescription": "This will disconnect {{name}} and remove its saved MCP configuration.",
       "saveAndReconnect": "Save & reconnect",
       "unsavedToolsTitle": "Unsaved tool changes",
-      "unsavedToolsDescription": "You have unsaved changes to enabled tools. Save them before continuing or discard them?"
+      "unsavedToolsDescription": "Save or discard your changes before continuing?"
     },
     "values": {
       "light": "Light",

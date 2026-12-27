@@ -101,21 +101,17 @@ export function ChannelSetupPanel(props: ChannelPluginPanelProps) {
           </section>
         )}
         {feature.dependencies?.length ? (
-          <section className="space-y-2">
-            <h4 className="text-[12px] font-medium text-muted-foreground">
-              {t("settings.channels.requiredPackages", "Packages to install")}
-            </h4>
-            <div className="flex flex-wrap gap-1.5">
-              {feature.dependencies.map((pkg) => (
-                <code key={pkg} className="select-text rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 font-mono text-[12px] text-foreground">
-                  {pkg}
-                </code>
-              ))}
-            </div>
-          </section>
+          <details className="text-[12px]">
+            <summary className="cursor-pointer rounded py-2 font-medium text-muted-foreground hover:text-foreground">
+              {t("settings.channels.requiredPackages", "Packages to install")} ({feature.dependencies.length})
+            </summary>
+            <ul dir="ltr" className="space-y-1 rounded-control bg-muted/50 p-3 [overflow-wrap:anywhere]">
+              {feature.dependencies.map(pkg => <li key={pkg}><code className="select-text">{pkg}</code></li>)}
+            </ul>
+          </details>
         ) : null}
         {feature.install_supported ? (
-          <div className="flex justify-end pt-2">
+          <div className="flex justify-end">
             <Button type="button" size="sm" disabled={Boolean(actionKey)}
               onClick={() => onAction("enable", feature.name, { installOnly: true, confirmed: true })}
               className="h-9 rounded-full px-4 text-[13px] font-semibold">

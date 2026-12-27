@@ -159,7 +159,7 @@
       "trustedAuthservIds": {
         "label": "可信邮件认证服务",
         "placeholder": "mx.google.com，用逗号分隔",
-        "description": "开启 DKIM 或 SPF 验证时必填（例如 mx.google.com）。如果邮件服务商不提供 Authentication-Results 标头，请在「高级」中关闭验证 DKIM 和验证 SPF。"
+        "description": "开启 DKIM 或 SPF 验证时必填\n\n如果邮件服务商不提供 Authentication-Results 标头，请在「高级」中关闭「验证 DKIM」和「验证 SPF」。"
       }
     }
   },

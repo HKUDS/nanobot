@@ -1394,7 +1394,7 @@
       "removeConfirmDescription": "Esto desconectará {{name}} y eliminará su configuración MCP guardada.",
       "saveAndReconnect": "Guardar y reconectar",
       "unsavedToolsTitle": "Cambios de herramientas sin guardar",
-      "unsavedToolsDescription": "Tienes cambios sin guardar en las herramientas habilitadas. ¿Deseas guardarlos antes de continuar o descartarlos?"
+      "unsavedToolsDescription": "¿Quieres guardar o descartar los cambios antes de continuar?"
     },
     "observability": {
       "title": "Trazas de ejecución",

@@ -132,6 +132,7 @@ describe("SettingsView Apps catalog", () => {
         const setup = await screen.findByRole("dialog", { name: "Shared proxy" });
         expect(dialog).toBeInTheDocument();
         const input = within(setup).getByRole("textbox", { name: "Shared proxy" });
+        expect(within(setup).getByText("Shared proxy", { selector: "label" })).toHaveProperty("control", input);
         await waitFor(() => expect(input).toHaveFocus());
         fireEvent.click(within(setup).getByRole("button", { name: "Cancel" }));
         expect(await screen.findByRole("dialog", { name: "Xmind" })).toBe(dialog);

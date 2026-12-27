@@ -71,9 +71,9 @@ function RuntimeGroups({ page, sandboxSupported }: { page: RuntimeConfigPage; sa
     if (id === "chat") return <Group key={id} hints controls={["switch", "segments"]} />;
     if (id === "proxy") return <Group key={id} titleHint>
       <div className="px-4 py-4 sm:px-5">
-        <div data-shared-proxy-skeleton className="w-full space-y-3">
-          <div data-proxy-address-skeleton className={cn(block, "h-10 w-full rounded-control")} />
-          <div className="flex h-7 items-center justify-between gap-3 py-1">
+        <div data-shared-proxy-skeleton className="w-full space-y-2">
+          <div data-proxy-address-skeleton className={cn(block, "h-10 w-full rounded-full")} />
+          <div className="flex h-10 items-center justify-between gap-3 px-1">
             {bar("h-3 w-40")}{bar("h-3.5 w-3.5 shrink-0")}
           </div>
         </div>
