@@ -184,12 +184,44 @@ async def test_inline_image_and_attachment_share_a_sized_url_live_and_in_history
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("prefix", ["", "sandbox:"])
+@pytest.mark.parametrize("restricted", [False, True])
+async def test_inline_images_follow_chat_access_live_and_on_replay(history, tmp_path, monkeypatch, restricted):
+    gateway, channel = _gateway(history, tmp_path / "workspace", monkeypatch)
+    project = tmp_path / "project"
+    screenshot = project / ".worktrees" / "preview" / "before.png"
+    screenshot.parent.mkdir(parents=True)
+    outside = tmp_path / "after.png"
+    Image.new("RGB", (13, 7)).save(screenshot)
+    Image.new("RGB", (8, 4)).save(outside)
+    await gateway.workspaces.persist_scope("images", default_workspace_scope(project, restricted))
+    ws = AsyncMock()
+    channel._attach(ws, "images")
+    metadata = await history.metadata("images", {WEBUI_TURN_METADATA_KEY: "turn-one"})
+    await gateway.transcripts.append_user_message("images", "compare", metadata=metadata)
+    table = (
+        "| Before | After |\n|---|---|\n"
+        f"| ![before](<{screenshot.as_posix()}>) | ![after](<sandbox:{outside.as_posix()}>) |"
+    )
+    await channel.send(OutboundMessage(channel="websocket", chat_id="images", content=table, metadata=metadata))
+    live = next(event["text"] for event in _frames(ws) if event["event"] == "message")
+    assert "![before](/api/media/" in live and "#nb-size=13x7)" in live
+    if restricted:
+        assert f"![after](<sandbox:{outside.as_posix()}>)" in live
+    else:
+        assert "![after](/api/media/" in live and "#nb-size=8x4)" in live
+    assert history.read("websocket:images")[-1]["text"] == table
+    replay = await _http_thread(gateway, "images")
+    assert next(event["text"] for event in replay["events"] if event["event"] == "message") == live
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prefix, folder", [("", "media/generated"), ("sandbox:", "media/generated"), ("", "../plots")])
 async def test_stream_images_are_signed_before_following_text_without_rewriting_examples(
-    history, tmp_path, monkeypatch, prefix,
+    history, tmp_path, monkeypatch, prefix, folder,
 ):
-    gateway, channel = _gateway(history, tmp_path, monkeypatch)
-    source = tmp_path / "media" / "generated" / "plot (1).png"
+    workspace = tmp_path / "workspace"
+    gateway, channel = _gateway(history, workspace, monkeypatch)
+    source = (workspace / folder / "plot (1).png").resolve()
     source.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (13, 7)).save(source)
     ws = AsyncMock()
@@ -202,7 +234,7 @@ async def test_stream_images_are_signed_before_following_text_without_rewriting_
 
     destination = prefix + source.as_posix()
     image = f"![plot](<{destination}>)"
-    signed = gateway.media.rewrite_local_markdown_images(f"![plot](<{source.as_posix()}>)")
+    signed = gateway.media.rewrite_local_markdown_images(f"![plot](<{source.as_posix()}>)", session_key="websocket:images")
     assert signed.startswith("![plot](/api/media/")
     for part in ("Before !", "[plot]", "(<", destination):
         await channel.send_delta("images", part, metadata, stream_id="answer")

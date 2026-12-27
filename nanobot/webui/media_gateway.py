@@ -21,6 +21,7 @@ from nanobot.webui.media_api import (
     sign_or_stage_media_path,
     signed_media_attachments,
 )
+from nanobot.webui.session_identity import is_webui_session_key
 from nanobot.webui.transcript import rewrite_local_markdown_images
 
 
@@ -110,11 +111,18 @@ class WebUIMediaGateway:
         except (OSError, RuntimeError):
             return None
 
-    def rewrite_local_markdown_images(self, text: str) -> str:
+    def rewrite_local_markdown_images(
+        self, text: str, *, session_key: str = "", scope: WorkspaceScope | None = None,
+    ) -> str:
+        if "![" not in text:
+            return text
+        if is_webui_session_key(session_key) and self._scope_for_session:
+            scope = self._scope_for_session(session_key)
         return rewrite_local_markdown_images(
             text,
             workspace_path=self.workspace_path,
-            media_dir=self._media_dir(None) if "![" in text else None,
+            scope=scope,
+            media_dir=self._media_dir(None),
             sign_path=self.sign_or_stage_media_path,
         )
 

@@ -24,6 +24,7 @@ from nanobot.channels.markdown_images import (
 )
 from nanobot.command.builtin import USER_SHELL_COMMAND
 from nanobot.runtime_context import public_history_message
+from nanobot.security.workspace_access import WorkspaceScope
 from nanobot.session.automation_turns import is_automation_kind
 from nanobot.session.display_history import (
     HISTORY_GENERATION_METADATA_KEY,
@@ -141,6 +142,7 @@ def rewrite_local_markdown_images(
     workspace_path: Path,
     sign_path: Callable[[Path], Mapping[str, Any] | None],
     media_dir: Path | None = None,
+    scope: WorkspaceScope | None = None,
 ) -> str:
     def resolve_url(raw_url: str) -> str | None:
         scheme, _, target = raw_url.partition(":")
@@ -148,7 +150,7 @@ def rewrite_local_markdown_images(
             if target.startswith("//") or not Path(target).is_absolute():
                 return None
             raw_url = target
-        resolved = local_media_path(raw_url, workspace_path, media_dir, video=True)
+        resolved = local_media_path(raw_url, workspace_path, media_dir, video=True, scope=scope)
         if resolved is None:
             return None
         signed = sign_path(resolved)

@@ -10,6 +10,7 @@ from markdown_it.helpers import parseLinkDestination
 from markdown_it.rules_inline import StateInline, image
 from markdown_it.token import Token
 
+from nanobot.security.workspace_access import WorkspaceScope
 from nanobot.security.workspace_policy import resolve_allowed_path
 
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"})
@@ -116,7 +117,9 @@ def project_markdown_images(
     return "".join(parts)
 
 
-def local_media_path(url: str, workspace: Path, media_dir: Path | None, *, video: bool = False) -> Path | None:
+def local_media_path(
+    url: str, workspace: Path, media_dir: Path | None, *, video: bool = False, scope: WorkspaceScope | None = None,
+) -> Path | None:
     if not url or url.startswith(("/api/media/", "#")):
         return None
     try:
@@ -129,8 +132,12 @@ def local_media_path(url: str, workspace: Path, media_dir: Path | None, *, video
         extensions = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS if video else IMAGE_EXTENSIONS
         if path.suffix.lower() not in extensions:
             return None
+        # Keep the base for relative links stable when a chat selects another project.
+        allowed_root: Path | None = workspace
+        if scope is not None:
+            allowed_root = scope.project_path if scope.restrict_to_workspace else None
         resolved = resolve_allowed_path(
-            path, workspace=workspace, allowed_root=workspace,
+            path, workspace=workspace, allowed_root=allowed_root,
             extra_allowed_roots=[media_dir] if media_dir else None,
         )
         if resolved.suffix.lower() in extensions and resolved.is_file():
