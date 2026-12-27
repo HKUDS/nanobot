@@ -404,7 +404,12 @@ async def test_external_media_signs_only_allowed_paths(gateway, tmp_path):
     session.add_message("user", f"a picture\n[image: {unsafe}]", media=[str(image), str(download), str(unsafe)], **{
         INBOUND_META_LOCAL_MEDIA: [str(image), str(unsafe)],
     })
-    session.add_message("assistant", "created a picture ![preview](allowed.png)", media=[str(download), str(unsafe)])
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"outside-image")
+    reference = f"![outside](<{outside.as_posix()}>)"
+    session.add_message(
+        "assistant", f"created a picture ![preview](allowed.png) {reference}", media=[str(download), str(unsafe)],
+    )
     sessions.save(session)
     response = await get(_session_path(key))
     assert response.status_code == 200
@@ -416,7 +421,7 @@ async def test_external_media_signs_only_allowed_paths(gateway, tmp_path):
     local, uploaded = user["media_urls"]
     assert [item["name"] for item in [local, uploaded]] == ["allowed.png", "from-telegram.png"]
     assert assistant["media_urls"] == [uploaded]
-    assert assistant["text"] == f"created a picture ![preview]({local['url']})"
+    assert assistant["text"] == f"created a picture ![preview]({local['url']}) {reference}"
     assert (await get(local["url"], authenticated=False)).body == b"workspace-image"
     assert (await get(uploaded["url"], authenticated=False)).body == b"channel-image"
     await sessions.state.delete(key)

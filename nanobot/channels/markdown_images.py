@@ -10,8 +10,7 @@ from markdown_it.helpers import parseLinkDestination
 from markdown_it.rules_inline import StateInline, image
 from markdown_it.token import Token
 
-from nanobot.security.workspace_access import WorkspaceScope
-from nanobot.security.workspace_policy import resolve_allowed_path
+from nanobot.security.workspace_policy import is_path_allowed, resolve_path
 
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"})
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".webm"})
@@ -117,9 +116,7 @@ def project_markdown_images(
     return "".join(parts)
 
 
-def local_media_path(
-    url: str, workspace: Path, media_dir: Path | None, *, video: bool = False, scope: WorkspaceScope | None = None,
-) -> Path | None:
+def local_media_path(url: str, workspace: Path, *, video: bool = False) -> Path | None:
     if not url or url.startswith(("/api/media/", "#")):
         return None
     try:
@@ -132,19 +129,10 @@ def local_media_path(
         extensions = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS if video else IMAGE_EXTENSIONS
         if path.suffix.lower() not in extensions:
             return None
-        # Keep the base for relative links stable when a chat selects another project.
-        allowed_root: Path | None = workspace
-        if scope is not None:
-            allowed_root = scope.project_path if scope.restrict_to_workspace else None
-        resolved = resolve_allowed_path(
-            path, workspace=workspace, allowed_root=allowed_root,
-            extra_allowed_roots=[media_dir] if media_dir else None,
-        )
-        if resolved.suffix.lower() in extensions and resolved.is_file():
-            return resolved
+        resolved = resolve_path(path, workspace)
+        return resolved if resolved.suffix.lower() in extensions and resolved.is_file() else None
     except (ValueError, OSError, RuntimeError):
-        pass
-    return None
+        return None
 
 
 def extract_reply_images(text: str, workspace: Path, media_dir: Path) -> tuple[str, list[str]]:
@@ -153,8 +141,8 @@ def extract_reply_images(text: str, workspace: Path, media_dir: Path) -> tuple[s
     def extract(url: str, label: str) -> str | None:
         if url.startswith(("http://", "https://", "//", "/api/media/")):
             return None
-        path = local_media_path(url, workspace, media_dir)
-        if path is None:
+        path = local_media_path(url, workspace)
+        if path is None or not is_path_allowed(path, (workspace, media_dir)):
             return label
         paths[str(path)] = None
         return ""

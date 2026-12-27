@@ -226,7 +226,7 @@ class WebUIOutboundDelivery:
                     continue
                 text = "".join(stream.chunks)
                 if delta["event"] == "delta":
-                    text = await self._rewrite_markdown_images(chat_id, text)
+                    text = await self._rewrite_markdown_images(text)
                 body = {**delta, **stream.snapshot(), "text": text}
                 await self._fanout((connection,), body, label=" stream snapshot ")
 
@@ -582,12 +582,10 @@ class WebUIOutboundDelivery:
             chat_id, persisted=persisted, metadata=metadata, phase=phase,
         )
 
-    async def _rewrite_markdown_images(self, chat_id: str, text: str) -> str:
+    async def _rewrite_markdown_images(self, text: str) -> str:
         if "![" not in text:
-            return text
-        return await asyncio.to_thread(
-            self._media.rewrite_local_markdown_images, text, session_key=webui_display_session_key(chat_id),
-        )
+            return self._media.rewrite_local_markdown_images(text)
+        return await asyncio.to_thread(self._media.rewrite_local_markdown_images, text)
 
     async def _message_payload(self, msg: OutboundMessage, progress: ProgressEvent | None) -> dict[str, Any]:
         text = msg.content
@@ -596,7 +594,7 @@ class WebUIOutboundDelivery:
         )
         payload: MessageWirePayload = {
             "event": "message", "chat_id": msg.chat_id,
-            "text": text if literal else await self._rewrite_markdown_images(msg.chat_id, text),
+            "text": text if literal else await self._rewrite_markdown_images(text),
         }
         if literal:
             payload["render_as"] = "text"
@@ -704,7 +702,7 @@ class WebUIOutboundDelivery:
             if delta:
                 buffered.chunks.append(delta)
             completed_text = "".join(buffered.chunks)
-            rewritten = await self._rewrite_markdown_images(chat_id, completed_text)
+            rewritten = await self._rewrite_markdown_images(completed_text)
             if delta or rewritten != completed_text:
                 payload["text"] = rewritten
             buffered.published = len(rewritten)
@@ -725,7 +723,7 @@ class WebUIOutboundDelivery:
             buffered.chunks.append(delta)
             if candidate and ")" in delta:
                 # Parse with full context (including code fences), but send only new text.
-                rendered = await self._rewrite_markdown_images(chat_id, "".join(buffered.chunks))
+                rendered = await self._rewrite_markdown_images("".join(buffered.chunks))
                 delta = rendered[buffered.published:]
             buffered.published += len(delta)
             payload = {"event": "delta", "chat_id": chat_id, "text": delta}

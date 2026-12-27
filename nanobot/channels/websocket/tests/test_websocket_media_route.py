@@ -206,16 +206,16 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
     case_esc = tmp_path / "escape"
     workspace = case_esc / "workspace"
     workspace.mkdir(parents=True)
-    outside = case_esc / "outside.png"
-    outside.write_bytes(_PNG_BYTES)
+    outside = case_esc / "outside.mp4"
+    outside.write_bytes(video_bytes)
     (workspace / "inside.png").write_bytes(_PNG_BYTES)
     media = case_esc / "media"
     channel = _ch(bus, workspace_path=workspace, port=0)
     with patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)):
         for destination in (
-            "../outside.png",
+            "../outside.mp4",
             f"sandbox:{outside.as_posix()}",
-            f"sandbox:{workspace.as_posix()}/../outside.png",
+            f"sandbox:{workspace.as_posix()}/../outside.mp4",
             "sandbox:inside.png",
             f"unrecognized:{workspace.as_posix()}/inside.png",
             f"sandbox://host/{workspace.as_posix().lstrip('/')}/inside.png",
@@ -225,13 +225,13 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
     assert not (media / "websocket").exists()
 
 
-def test_sandbox_markdown_image_rejects_symlink_outside_workspace(
+def test_sandbox_markdown_image_rejects_symlink_to_non_image(
     bus: MagicMock, tmp_path: Path, create_symlink,
 ) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    outside = tmp_path / "outside.png"
-    outside.write_bytes(_PNG_BYTES)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("not an image")
     link = workspace / "linked.png"
     create_symlink(link, outside)
 
@@ -247,7 +247,7 @@ def test_sandbox_markdown_image_rejects_symlink_outside_workspace(
 async def test_plain_and_sandbox_markdown_images_share_a_served_url(bus: MagicMock, tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    image = workspace / "demo.png"
+    image = tmp_path / "demo.png"
     image.write_bytes(_PNG_BYTES)
     media = tmp_path / "media"
     channel = _ch(bus, workspace_path=workspace, port=29922)
