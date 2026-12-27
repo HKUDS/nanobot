@@ -4,12 +4,13 @@ import { branchCssColor, type BranchColorToken } from "./tool-event-utils";
 import type { TrajectoryBranchEdge, TrajectoryRow } from "./trajectory-graph-model";
 
 const x0 = 9;
-const laneX = (lane: number) => x0 + lane * 14;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const GROWTH_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-export function trajectoryRailWidth(maxLane: number): number {
-  return Math.max(20, laneX(maxLane) + 9);
+export function trajectoryRailWidth(maxLane: number, columnWidth = 0): number {
+  // Keep three full-size lanes even in a narrow pane. Wider graphs get up to a sixth of the row.
+  const limit = clamp(Math.round(columnWidth / 6), 60, 96);
+  return clamp(2 * x0 + maxLane * 14, 20, limit);
 }
 
 const branchStroke = (token?: BranchColorToken) => token ? branchCssColor(token) : "var(--traj-trunk-strong)";
@@ -22,6 +23,7 @@ function branchHighlightColor(color: BranchColorToken): string {
 }
 
 export interface MeasuredTrajectoryGeometry {
+  columnWidth?: number;
   height: number;
   rowY: number[];
 }
@@ -30,6 +32,7 @@ interface TrajectoryGraphRailProps {
   rows: TrajectoryRow[];
   branches: TrajectoryBranchEdge[];
   maxLane: number;
+  focusedFork?: string;
   geometry: MeasuredTrajectoryGeometry;
   active: boolean;
   stopped: boolean;
@@ -74,6 +77,7 @@ export function TrajectoryGraphRail({
   rows,
   branches,
   maxLane,
+  focusedFork,
   geometry,
   active,
   stopped,
@@ -142,7 +146,12 @@ export function TrajectoryGraphRail({
 
   if (!ready) return null;
 
-  const width = trajectoryRailWidth(maxLane);
+  const width = trajectoryRailWidth(maxLane, geometry.columnWidth);
+  // Only fold the drawing at the edge. Each task keeps its own path, node and merge point.
+  const laneSpan = width - 2 * x0;
+  const slots = Math.max(1, Math.min(maxLane, Math.floor(laneSpan / 4)));
+  const laneX = (lane: number) => x0 + Math.min(lane, slots) * laneSpan / slots;
+  const focused = focusedFork && branches.find(edge => rows[edge.fromRow]?.id === focusedFork);
   const glowFilterId = `${gradId}-glow`;
   const firstY = rowY[0] ?? 14;
   const lastY = rowY[lastIndex] ?? rowY.at(-1) ?? Math.max(14, height - 14);
@@ -236,7 +245,7 @@ export function TrajectoryGraphRail({
       : outcome === "error" ? 0.82 : edge.color === "brand" ? 0.78 : 0.7;
     const shimmer = live && !settled && animate && (parallel || end > start + 6);
     return (
-      <g key={id}>
+      <g key={id} opacity={focused && edge !== focused ? 0.18 : undefined}>
         {inherited ? (
           <path
             d={d}

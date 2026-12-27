@@ -331,6 +331,24 @@ test("activity wheel, logos, trajectory growth, and exec session behaviors", asy
       const animCounts = await svg.locator("[data-trajectory-stroke]").evaluateAll((els) => els.map((el) => el.getAnimations().length));
       expect(animCounts.length).toBeGreaterThan(1);
       expect(animCounts.every((count) => count === 0)).toBe(true);
+
+      await page.goto(`${trajectoryUrl}&stage=1&tasks`);
+      const tasks = stage.getByTestId("trajectory-subagent-row");
+      await expect(tasks).toHaveCount(10);
+      await expect(svg.locator('[data-trajectory-stroke="async"]')).toHaveCount(10);
+      await expect.poll(async () => (await svg.boundingBox())?.width).toBeLessThanOrEqual(96);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(svg).toHaveCSS("width", "60px");
+      await expect(tasks.last()).toContainText("Review section 10");
+      await expect(stage.locator(".trajectory-rows-column")).toHaveCSS("padding-inline-start", "66px");
+      const forks = svg.locator('g:has(> [data-trajectory-stroke="async"])');
+      await tasks.last().hover();
+      await expect(forks.first()).not.toHaveCSS("opacity", "1");
+      await expect(forks.last()).toHaveCSS("opacity", "1");
+      await page.mouse.move(0, 0);
+      await expect(forks.first()).toHaveCSS("opacity", "1");
+      await page.setViewportSize({ width: 680, height: 580 });
+      await expect.poll(async () => (await svg.boundingBox())?.width).toBeGreaterThan(60);
     } finally {
       await page.close();
     }
