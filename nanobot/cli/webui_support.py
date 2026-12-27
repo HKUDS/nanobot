@@ -73,9 +73,7 @@ console = Console()
 _TEXT_ONLY_BROWSERS = frozenset({"elinks", "links", "links2", "lynx", "w3m"})
 
 _LAZY_WEBUI_BUILD_EXPORTS = {
-    "WebUIBuildError": ("nanobot.webui.build", "WebUIBuildError"),
     "ensure_webui_bundle": ("nanobot.webui.build", "ensure_webui_bundle"),
-    "inspect_webui_bundle": ("nanobot.webui.build", "inspect_webui_bundle"),
 }
 
 
@@ -229,9 +227,9 @@ def _cli_can_prompt() -> bool:
 
 
 def _webui_build_mode_for_interactive(*, yes: bool = False) -> BuildMode:
-    if yes:
+    if yes or _cli_can_prompt():
         return "auto"
-    return "prompt" if _cli_can_prompt() else "warn"
+    return "warn"
 
 
 def _resolve_webui_config_path(config: str | None) -> Path:
@@ -328,17 +326,10 @@ def _prepare_webui_bundle_for_gateway(
     def _print(message: str) -> None:
         console.print(f"[yellow]{escape(message)}[/yellow]")
 
-    def _confirm(message: str) -> bool:
-        return typer.confirm(message, default=True)
-
-    inspect_bundle = _lazy_webui_build("inspect_webui_bundle")
     ensure_bundle = _lazy_webui_build("ensure_webui_bundle")
     try:
-        if mode not in {"skip", "warn"} and inspect_bundle().source_available:
-            mode = "auto"
         ensure_bundle(
             mode=mode,
-            confirm=_confirm if mode == "prompt" else None,
             output=_print,
         )
     except WebUIBuildError as exc:
@@ -476,14 +467,13 @@ def _gateway_health_ready(
     host: str,
     port: int,
     *,
-    timeout_s: float = 0.4,
     expected_instance_id: str | None = None,
 ) -> bool:
     import http.client
     import json
     from typing import cast
 
-    connection = http.client.HTTPConnection(local_connect_host(host), port, timeout=timeout_s)
+    connection = http.client.HTTPConnection(local_connect_host(host), port, timeout=0.4)
     try:
         connection.request("GET", "/health")
         response = connection.getresponse()
@@ -610,9 +600,7 @@ def _print_foreground_port_conflict(
             )
 
 
-def _open_webui_browser(url: str, *, wait: bool = True) -> bool:
-    if wait:
-        _wait_for_webui(url)
+def _open_webui_browser(url: str) -> bool:
     text_browser = _text_only_browser_name()
     if text_browser:
         console.print(

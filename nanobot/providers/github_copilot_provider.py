@@ -274,12 +274,11 @@ class GitHubCopilotProvider(OpenAICompatProvider):
             self._copilot_access_token = str(token)
             return self._copilot_access_token
 
-    async def _refresh_client_api_key(self) -> str:
+    async def _refresh_client_api_key(self) -> None:
         token = await self._get_copilot_access_token()
         client = await self._ensure_client()
         self.api_key = token
         cast(Any, client).api_key = token
-        return token
 
     async def chat(
         self,

@@ -244,9 +244,9 @@ class Session:
         return self._history(view="text", end=end, positions=positions), positions
 
     def get_text_history(
-        self, *, max_tokens: int = 0, include_runtime_context: bool = True,
+        self, *, include_runtime_context: bool = True,
     ) -> list[dict[str, Any]]:
-        return self._history(max_tokens=max_tokens, view="text" if include_runtime_context else "public")
+        return self._history(view="text" if include_runtime_context else "public")
 
     def _history(
         self, max_messages: int = 0, *, max_tokens: int = 0, extend_to_user: bool = False,

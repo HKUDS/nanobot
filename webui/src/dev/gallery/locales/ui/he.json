@@ -1,7 +1,6 @@
 {
   "pageTitle": "גלריית הרכיבים של nanobot",
   "title": "גלריית רכיבים",
-  "subtitle": "התנסו ברכיבים ובמצבי התצוגה שלהם",
   "darkMode": "מצב כהה",
   "navigation": "ניווט רכיבים",
   "inventoryView": "רשימת רכיבים",
@@ -54,7 +53,6 @@
   "mobileWidth": "רוחב נייד",
   "previousComponent": "הקודם",
   "nextComponent": "הבא",
-  "channelsGroup": "ערוצים",
   "mitLicense": "קוד פתוח MIT",
   "collapseAll": "כווץ הכול",
   "expandAll": "הרחב הכול",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "הכול",
-    "shared": "תצוגות משותפות ומעטפת הממשק",
-    "icons": "סמלים",
-    "hosts": "מארחים",
-    "settings": "הגדרות",
-    "settingsShared": "הגדרות / רכיבים משותפים",
-    "conversation": "שיחה",
-    "foundations": "יסודות",
-    "workbench": "סביבת עבודה",
-    "channel": "ערוצים / {{channel}}"
+    "all": "הכול"
   }
 }

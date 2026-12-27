@@ -217,8 +217,6 @@ def _deepseek_error_detail(response: httpx.Response) -> str:
 
 
 def _normalize_volcengine_time_range(value: Any) -> str | None:
-    if value is None:
-        return None
     time_range = str(value).strip()
     if not time_range:
         return None
@@ -230,9 +228,7 @@ def _normalize_volcengine_time_range(value: Any) -> str | None:
     )
 
 
-def _normalize_volcengine_auth_level(value: Any) -> int | None:
-    if value is None:
-        return None
+def _normalize_volcengine_auth_level(value: Any) -> int:
     try:
         auth_level = int(value)
     except (TypeError, ValueError) as exc:
@@ -264,8 +260,8 @@ def _normalize_volcengine_auth_level(value: Any) -> int | None:
 class WebSearchTool(Tool):
     _scopes = {"core"}
 
-    name = "web_search"  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]
-    description = (  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]
+    name = "web_search"  # pyright: ignore[reportAssignmentType]
+    description = (  # pyright: ignore[reportAssignmentType]
         "Search the web for titles, URLs, and snippets. "
         "Use web_fetch to read a specific page."
     )
@@ -386,9 +382,8 @@ class WebSearchTool(Tool):
 
     async def _search_olostep(self, query: str, n: int) -> str:
         try:
-            from olostep import (  # pyright: ignore[reportMissingImports, reportMissingTypeStubs]
+            from olostep import (  # pyright: ignore[reportMissingImports]
                 AsyncOlostep,  # pyright: ignore[reportUnknownVariableType]
-                Olostep_BaseError,  # pyright: ignore[reportAttributeAccessIssue, reportUnknownVariableType]
             )
         except ImportError:
             return ToolResult.error(
@@ -396,7 +391,6 @@ class WebSearchTool(Tool):
                 "Run `nanobot plugins enable olostep`."
             )
         async_olostep = cast(Any, AsyncOlostep)
-        olostep_base_error = cast(type[Exception], Olostep_BaseError)
         api_key = self._api_key("olostep")
         if not api_key:
             logger.warning("OLOSTEP_API_KEY not set, falling back to DuckDuckGo")
@@ -438,8 +432,6 @@ class WebSearchTool(Tool):
             answer_text = getattr(result, "answer", "") or ""
             items = [{"title": answer_text or "Olostep answer", "url": "", "content": "\n".join(source_lines)}]
             return _format_results(query, items, n)
-        except olostep_base_error as e:
-            return ToolResult.error(f"Error: Olostep search error: {type(e).__name__}: {e}")
         except Exception as e:
             return ToolResult.error(f"Error: Olostep search error: {type(e).__name__}: {e}")
 
@@ -1040,8 +1032,8 @@ class WebSearchTool(Tool):
 class WebFetchTool(Tool):
     _scopes = {"core"}
 
-    name = "web_fetch"  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]
-    description = (  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]
+    name = "web_fetch"  # pyright: ignore[reportAssignmentType]
+    description = (  # pyright: ignore[reportAssignmentType]
         "Fetch a URL as readable markdown/text. "
         "May fail on login-walled or JavaScript-heavy pages."
     )

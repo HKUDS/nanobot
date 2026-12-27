@@ -1047,7 +1047,6 @@
       "configImport": "Importuj mcp.json",
       "importConfig": "Importuj",
       "openDocs": "Otwórz dokumentację",
-      "test": "Testuj",
       "remove": "Usuń",
       "enable": "Włącz",
       "setup": "Połącz",
@@ -1740,7 +1739,6 @@
       "next": {
         "paused": "Wyłączona",
         "pending": "Teraz działa",
-        "local": "Oczekuje na wyzwolenie",
         "none": "Brak następnego uruchomienia"
       },
       "message": {
@@ -2667,7 +2665,6 @@
   },
   "fileActions": {
     "menu": "Działania na pliku {{name}}",
-    "title": "Działania na pliku",
     "copyAbsolute": "Kopiuj ścieżkę bezwzględną",
     "copyRelative": "Kopiuj ścieżkę względną",
     "copyReference": "Kopiuj odwołanie",

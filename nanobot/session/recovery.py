@@ -427,13 +427,12 @@ def restore_runtime_checkpoint(session: Session) -> bool:
     return True
 
 
-def discard_runtime_checkpoint(session: Session) -> bool:
+def discard_runtime_checkpoint(session: Session) -> None:
     if RUNTIME_CHECKPOINT_KEY not in session.metadata:
-        return False
+        return
     session.metadata.pop(RUNTIME_CHECKPOINT_KEY, None)
     session.provider_state = None
     session.updated_at = datetime.now()
-    return True
 
 
 def restore_pending_interruption(session: Session, *, superseded: bool = False) -> bool:

@@ -73,7 +73,7 @@ export function destinationChanged(form: ProviderForm, provider?: ProviderRow, s
 }
 
 // Never reuse an optional stored key when testing or saving a different endpoint.
-export function connectionFields(form: ProviderForm, provider?: ProviderRow) {
+function connectionFields(form: ProviderForm, provider?: ProviderRow) {
   const clear = provider?.api_key_required === false && destinationChanged(form, provider);
   return {
     apiKey: form.apiKey.trim() || (clear ? "" : undefined),

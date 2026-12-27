@@ -16,13 +16,15 @@ export function readGraphPalette(element: HTMLElement): GraphPalette {
   return { background: parse(style.backgroundColor), muted: parse(style.color), foreground: getComputedStyle(element.parentElement!).color, font: `12px ${style.fontFamily}`, labels: new Map() };
 }
 
-export function fitGraphLabel(name: string, measure: (text: string) => number, maxWidth = 128): string {
-  if (measure(name) <= maxWidth) return name;
+const MAX_GRAPH_LABEL_WIDTH = 128;
+
+export function fitGraphLabel(name: string, measure: (text: string) => number): string {
+  if (measure(name) <= MAX_GRAPH_LABEL_WIDTH) return name;
   const characters = Array.from(name);
   let start = 0, end = characters.length;
   while (start < end) {
     const middle = Math.ceil((start + end) / 2);
-    if (measure(`${characters.slice(0, middle).join("")}…`) <= maxWidth) start = middle;
+    if (measure(`${characters.slice(0, middle).join("")}…`) <= MAX_GRAPH_LABEL_WIDTH) start = middle;
     else end = middle - 1;
   }
   return `${characters.slice(0, start).join("")}…`;

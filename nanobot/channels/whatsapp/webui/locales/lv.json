@@ -12,8 +12,7 @@
         "label": "Grupu noteikumi",
         "choices": {
           "mention": "Tikai ar pieminēšanu",
-          "open": "Visi ziņojumi",
-          "allowlist": "Atļauto saraksts"
+          "open": "Visi ziņojumi"
         }
       },
       "useProxy": {

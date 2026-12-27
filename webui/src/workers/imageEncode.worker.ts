@@ -19,7 +19,6 @@ export type EncodeFailure = {
   id: string;
   ok: false;
   reason:
-    | "invalid_mime"
     | "magic_mismatch"
     | "too_large_after_normalize"
     | "decode_failed"
@@ -35,14 +34,16 @@ const NORMALIZE_MAX_EDGE = 2048;
 
 const WEBP_QUALITY = 0.85;
 
-const NORMALIZE_AS = new Map([
-  ["image/png", "image/png"],
-  ["image/jpeg", "image/webp"],
-  ["image/webp", "image/webp"],
-  ["image/gif", "image/png"],
-]);
+type SniffedImageMime = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
 
-function sniffImageMime(buffer: ArrayBuffer): string | null {
+const NORMALIZE_AS: Record<SniffedImageMime, string> = {
+  "image/png": "image/png",
+  "image/jpeg": "image/webp",
+  "image/webp": "image/webp",
+  "image/gif": "image/png",
+};
+
+function sniffImageMime(buffer: ArrayBuffer): SniffedImageMime | null {
   // One code unit per byte, including non-ASCII magic and the RIFF length field.
   const head = String.fromCharCode(...new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 12)));
   if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
@@ -120,10 +121,8 @@ export async function encodeImageInWorker(
 
   const sniffed = sniffImageMime(buffer);
   if (!sniffed) return { id, ok: false, reason: "magic_mismatch" };
-  const targetMime = NORMALIZE_AS.get(sniffed);
-  if (!targetMime) return { id, ok: false, reason: "invalid_mime" };
   if (origBytes <= maxBytes) return encoded(id, buffer, sniffed, origBytes, false);
-  return await normalize(id, file, targetMime, maxBytes);
+  return await normalize(id, file, NORMALIZE_AS[sniffed], maxBytes);
 }
 
 declare const self: DedicatedWorkerGlobalScope;

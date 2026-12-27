@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 
 import type { FilePreviewPayload, FileReferenceMetadata } from "@/lib/types";
 
-export interface FileActionsContextValue {
+interface FileActionsContextValue {
   resolveMetadata: (path: string) => Promise<FileReferenceMetadata>;
   loadPreview?: (path: string) => Promise<FilePreviewPayload>;
 }

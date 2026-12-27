@@ -15,8 +15,7 @@
         "label": "Regras de grupo",
         "choices": {
           "mention": "Somente menções",
-          "open": "Todas as mensagens",
-          "allowlist": "Lista de permissão"
+          "open": "Todas as mensagens"
         }
       },
       "allowFrom": {

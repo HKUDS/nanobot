@@ -90,10 +90,10 @@ def parameter_value_alias(query: QueryParams, snake: str, camel: str) -> Any:
     return None if value is _MISSING else value
 
 
-def parameter_json(query: QueryParams, key: str, default: Any = None) -> Any:
+def parameter_json(query: QueryParams, key: str) -> Any:
     value = parameter_value(query, key)
     if value is None or value == "":
-        return default
+        return None
     return json.loads(value) if isinstance(value, str) else value
 
 
@@ -132,13 +132,11 @@ def parse_bool(value: object, field: str) -> bool:
 def boolean_param(
     query: QueryParams,
     key: str,
-    *,
-    field: str | None = None,
 ) -> bool | None:
     value = _lookup(query, key)
     if value is _MISSING:
         return None
-    return parse_bool(value, field or key)
+    return parse_bool(value, key)
 
 
 def boolean_param_alias(
@@ -194,13 +192,11 @@ def bounded_int_param(
     key: str,
     minimum: int,
     maximum: int,
-    *,
-    field: str | None = None,
 ) -> int | None:
     raw = _lookup(query, key)
     if raw is _MISSING:
         return None
-    return bounded_int(raw, field or key, minimum, maximum)
+    return bounded_int(raw, key, minimum, maximum)
 
 
 def bounded_int_param_alias(
@@ -209,29 +205,24 @@ def bounded_int_param_alias(
     camel: str,
     minimum: int,
     maximum: int,
-    *,
-    field: str | None = None,
 ) -> int | None:
     raw = _lookup_alias(query, snake, camel)
     if raw is _MISSING:
         return None
-    return bounded_int(raw, field or snake, minimum, maximum)
+    return bounded_int(raw, snake, minimum, maximum)
 
 
 def positive_int_param_alias(
     query: QueryParams,
     snake: str,
     camel: str,
-    *,
-    field: str | None = None,
 ) -> int | None:
     raw = _lookup_alias(query, snake, camel)
     if raw is _MISSING:
         return None
-    target_field = field or snake
-    value = parse_int(raw, target_field)
+    value = parse_int(raw, snake)
     if value <= 0:
-        raise WebUISettingsError(f"{target_field} must be greater than zero")
+        raise WebUISettingsError(f"{snake} must be greater than zero")
     return value
 
 
@@ -240,24 +231,21 @@ def bounded_float_param(
     key: str,
     minimum: float,
     maximum: float,
-    *,
-    field: str | None = None,
 ) -> float | None:
     raw = _lookup(query, key)
     if raw is _MISSING:
         return None
-    target_field = field or key
     if isinstance(raw, bool):
-        raise WebUISettingsError(f"{target_field} must be a number")
+        raise WebUISettingsError(f"{key} must be a number")
     if isinstance(raw, (int, float)):
         value = float(raw)
     elif isinstance(raw, str):
         try:
             value = float(raw)
         except ValueError:
-            raise WebUISettingsError(f"{target_field} must be a number") from None
+            raise WebUISettingsError(f"{key} must be a number") from None
     else:
-        raise WebUISettingsError(f"{target_field} must be a number")
+        raise WebUISettingsError(f"{key} must be a number")
     if not math.isfinite(value) or not minimum <= value <= maximum:
-        raise WebUISettingsError(f"{target_field} must be between {minimum:g} and {maximum:g}")
+        raise WebUISettingsError(f"{key} must be between {minimum:g} and {maximum:g}")
     return value

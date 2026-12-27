@@ -123,7 +123,7 @@ def read_webui_workspace_state() -> dict[str, Any]:
     return normalized
 
 
-def write_webui_workspace_state(raw: dict[str, Any]) -> dict[str, Any]:
+def write_webui_workspace_state(raw: dict[str, Any]) -> None:
     state = normalize_webui_workspace_state(raw)
     state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     encoded = json.dumps(
@@ -147,12 +147,11 @@ def write_webui_workspace_state(raw: dict[str, Any]) -> dict[str, Any]:
     try:
         dir_fd = os.open(path.parent, os.O_RDONLY)
     except OSError:
-        return state
+        return
     try:
         os.fsync(dir_fd)
     finally:
         os.close(dir_fd)
-    return state
 
 
 def read_webui_default_access_mode() -> str:

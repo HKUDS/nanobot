@@ -1,7 +1,6 @@
 {
   "pageTitle": "Галерея компонентов nanobot",
   "title": "Галерея компонентов",
-  "subtitle": "Попробуйте компоненты и их состояния",
   "darkMode": "Тёмный режим",
   "navigation": "Навигация по компонентам",
   "inventoryView": "Обзор каталога",
@@ -54,7 +53,6 @@
   "mobileWidth": "Мобильная ширина",
   "previousComponent": "Предыдущий",
   "nextComponent": "Следующий",
-  "channelsGroup": "Каналы",
   "mitLicense": "Открытый код MIT",
   "collapseAll": "Свернуть все",
   "expandAll": "Развернуть все",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "Все",
-    "shared": "Общие экраны и оболочка",
-    "icons": "Иконки",
-    "hosts": "Хосты",
-    "settings": "Настройки",
-    "settingsShared": "Настройки / общие",
-    "conversation": "Диалог",
-    "foundations": "Основы",
-    "workbench": "Рабочая среда",
-    "channel": "Каналы / {{channel}}"
+    "all": "Все"
   }
 }

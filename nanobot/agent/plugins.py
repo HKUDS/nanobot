@@ -38,13 +38,7 @@ class _PackageSnapshot:
     skill_dirs: tuple[Path, ...]
 
 
-@dataclass(frozen=True, slots=True)
-class _SkillCacheEntry:
-    skills: tuple[tuple[str, Path], ...]
-    packages: tuple[_PackageSnapshot, ...]
-
-
-_SKILL_CACHE: dict[tuple[Path, Path], _SkillCacheEntry] = {}
+_SKILL_CACHE: dict[tuple[Path, Path], tuple[_PackageSnapshot, ...]] = {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,10 +84,6 @@ def _installed_plugins(workspace: Path) -> list[AgentPlugin]:
     return [plugin for plugin in plugins.values() if plugin is not None]
 
 
-def enabled_agent_plugin_skills(workspace: Path) -> list[tuple[str, Path]]:
-    return [(skill.name, skill.path) for skill in enabled_agent_plugin_skill_documents(workspace)]
-
-
 def enabled_agent_plugin_skill_documents(workspace: Path) -> list[AgentPluginSkill]:
     skills: list[AgentPluginSkill] = []
     packages: list[_PackageSnapshot] = []
@@ -126,9 +116,7 @@ def enabled_agent_plugin_skill_documents(workspace: Path) -> list[AgentPluginSki
             )
 
     key = _skill_cache_key(workspace)
-    _SKILL_CACHE[key] = _SkillCacheEntry(
-        tuple((skill.name, skill.path) for skill in skills), tuple(packages)
-    )
+    _SKILL_CACHE[key] = tuple(packages)
     return skills
 
 
@@ -140,7 +128,7 @@ def enabled_agent_plugin_skill_dirs(
     key = _skill_cache_key(workspace)
     cached = _SKILL_CACHE.get(key)
     if cached is None:
-        enabled_agent_plugin_skills(workspace)
+        enabled_agent_plugin_skill_documents(workspace)
         cached = _SKILL_CACHE.get(key)
     if cached is None:
         return ()
@@ -152,13 +140,13 @@ def enabled_agent_plugin_skill_dirs(
     )
     packages = tuple(
         package
-        for package in cached.packages
+        for package in cached
         if target is None
         or any(target == root or target.is_relative_to(root) for root in package.skill_dirs)
     )
     if any(_package_fingerprint(package.root) != package.fingerprint for package in packages):
         _invalidate_skill_cache(workspace)
-        enabled_agent_plugin_skills(workspace)
+        enabled_agent_plugin_skill_documents(workspace)
         return ()
 
     if target is None:

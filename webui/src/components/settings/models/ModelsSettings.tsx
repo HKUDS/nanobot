@@ -45,7 +45,7 @@ import type { ModelSettingsState } from "./useModelSettingsState";
 import type { useModelSettingsActions } from "./useModelSettingsActions";
 import "./preset-name.css";
 
-export { agentDraftFromPayload, modelDraftDirty, type AgentSettingsDraft } from "./presetForm";
+export { agentDraftFromPayload, modelDraftDirty } from "./presetForm";
 
 const spinner = <LoadingRing className="mr-1.5 h-3.5 w-3.5" />;
 const outlineButton = { size: "sm", variant: "outline", className: "rounded-full" } as const;

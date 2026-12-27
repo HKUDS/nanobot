@@ -478,7 +478,6 @@ interface SandboxCheckResult {
   state: SandboxCheckState
   reason: string
   launcher: string | null
-  revision: string
   supportedBackend: SandboxBackend | null
 }
 
@@ -509,7 +508,6 @@ export function decodeSandboxCheck(payload: unknown): SandboxCheckResult | null 
     launcher: typeof sandbox.launcher === "string" && sandbox.launcher.trim()
       ? sandbox.launcher.trim()
       : null,
-    revision: typeof sandbox.revision === "string" ? sandbox.revision : "",
     supportedBackend,
   }
 }

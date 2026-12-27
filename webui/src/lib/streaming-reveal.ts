@@ -116,8 +116,8 @@ export function stepPaceState(
   streaming: boolean,
   unit: StreamRevealUnit,
   dtSec: number,
-  speedCps: number = STREAM_REVEAL_DEFAULTS.speedCps,
 ): { revealed: number; settled: boolean; hasPendingBacklog: boolean } {
+  const { speedCps } = STREAM_REVEAL_DEFAULTS;
   const total = source.length;
   if (state.revealed > total) {
     state.revealed = total;

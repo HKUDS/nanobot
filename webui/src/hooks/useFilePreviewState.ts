@@ -1,7 +1,7 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { FilePreviewStore } from "@/application/pane/file-previews";
 
-export { FilePreviewStore, type FilePreviewState, type PreviewTab } from "@/application/pane/file-previews";
+export { FilePreviewStore, type PreviewTab } from "@/application/pane/file-previews";
 
 export function useFilePreviewState(key: string | null, sharedStore?: FilePreviewStore) {
   const [localStore] = useState(() => new FilePreviewStore());

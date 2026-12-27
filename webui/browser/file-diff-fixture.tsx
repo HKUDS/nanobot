@@ -46,7 +46,7 @@ export function FileDiffFixture({ shiki = false }: { shiki?: boolean }) {
     {(shiki ? [hjsonSample] : samples).map(([path, text]) => {
       const edit: FileEditSummary = {
         key: path, path, absolute_path: `/fixture/${path}`, added: 1, deleted: 1,
-        approximate: false, binary: false, status: "done", pending: false,
+        binary: false, status: "done", pending: false,
         diff: { format: "unified", text: changed && path === "Status.tsx" ? text.replace(">ready<", ">updated<") : text, truncated: path === "truncated.ts" },
       };
       return <section key={path} aria-label={path}>

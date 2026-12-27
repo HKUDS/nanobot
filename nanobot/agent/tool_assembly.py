@@ -25,7 +25,7 @@ def register_default_tools(
     tools_config: ToolsConfig,
     network_config: NetworkConfig,
     provider_snapshot_loader: Callable[..., ProviderSnapshot] | None = None,
-) -> list[str]:
+) -> None:
     loop.register_runtime_context_provider(session_message_runtime_context)
     runtime_control = AgentRuntimeControl(
         loop,
@@ -53,4 +53,3 @@ def register_default_tools(
     )
     registered = ToolLoader().load(ctx, loop.tools)
     logger.info("Registered {} tools: {}", len(registered), registered)
-    return registered

@@ -188,7 +188,11 @@ async def run_cron_job(service: CronService, job_id: str, force: bool = False) -
                 service._enforce_agent_binding(job)
                 service._save_store()
                 return False
-            if not service._enabled(job, force=force):
+            suspended_system = (
+                job.payload.kind == "system_event"
+                and job.id in service._suspended_system_jobs
+            )
+            if suspended_system or not (service._enabled(job) or force):
                 return False
             await service._execute_job(job)
             service._save_store()

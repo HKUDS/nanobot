@@ -1047,7 +1047,6 @@
       "configImport": "Importēt mcp.json",
       "importConfig": "Importēt",
       "openDocs": "Atvērt dokumentāciju",
-      "test": "Pārbaudīt",
       "remove": "Noņemt",
       "enable": "Iespējot",
       "setup": "Savienot",
@@ -1740,7 +1739,6 @@
       "next": {
         "paused": "Atspējots",
         "pending": "Pašlaik darbojas",
-        "local": "Gaida trigeri",
         "none": "Nav nākamās izpildes"
       },
       "message": {
@@ -2658,7 +2656,6 @@
   },
   "fileActions": {
     "menu": "Faila darbības: {{name}}",
-    "title": "Faila darbības",
     "copyAbsolute": "Kopēt absolūto ceļu",
     "copyRelative": "Kopēt relatīvo ceļu",
     "copyReference": "Kopēt atsauci",

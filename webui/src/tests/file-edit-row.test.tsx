@@ -13,7 +13,7 @@ vi.mock("@/components/thread/activity/DiffSyntaxHighlight", async (importOrigina
 
 const patch = (before: string, after: string) => ({ format: "unified", text: `--- a/test.ts\n+++ b/test.ts\n@@ -1 +1 @@\n-${before}\n+${after}\n` });
 const first: UIFileEdit = { tool: "edit_file", call_id: "first", path: "test.ts", status: "done", added: 1, deleted: 1, diff: patch("original", "one") };
-const row: FileEditSummary = { ...first, key: "test.ts", approximate: false, pending: false, binary: false, history: [first], live: true };
+const row: FileEditSummary = { ...first, key: "test.ts", pending: false, binary: false, history: [first], live: true };
 const show = (edit: FileEditSummary) => <TrajectoryFileEditRow edit={edit} displayMode="collapsed_diff" onOpenFilePreview={() => {}} />;
 
 describe("file edit row", () => {

@@ -150,8 +150,6 @@ interface PendingSystemCommand {
   timer: ReturnType<typeof setTimeout>;
 }
 
-export { ChatCreationCancelledError } from "../../../packages/client-core/gateway-requests";
-
 function schedule(delay: number, run: () => void) {
   const timer = setTimeout(run, delay);
   return () => clearTimeout(timer);

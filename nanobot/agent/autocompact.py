@@ -120,10 +120,10 @@ class AutoCompact:
         self,
         session: Session,
         key: str,
-    ) -> tuple[Session, SessionSummary | None]:
+    ) -> SessionSummary | None:
         if is_dream_session(key):
-            return session, None
-        return session, session_summary_from_metadata(
+            return None
+        return session_summary_from_metadata(
             session.metadata,
             fallback_last_active=session.updated_at,
         )

@@ -1,7 +1,6 @@
 {
   "pageTitle": "nanobot komponentu galerija",
   "title": "Komponentu galerija",
-  "subtitle": "Izmēģiniet komponentus un to stāvokļus",
   "darkMode": "Tumšais režīms",
   "navigation": "Komponentu navigācija",
   "inventoryView": "Kataloga skats",
@@ -54,7 +53,6 @@
   "mobileWidth": "Mobilais platums",
   "previousComponent": "Iepriekšējais",
   "nextComponent": "Nākamais",
-  "channelsGroup": "Kanāli",
   "mitLicense": "MIT atvērtais pirmkods",
   "collapseAll": "Sakļaut visu",
   "expandAll": "Izvērst visu",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "Visi",
-    "shared": "Kopīgie skati un apvalks",
-    "icons": "Ikonas",
-    "hosts": "Resursdatori",
-    "settings": "Iestatījumi",
-    "settingsShared": "Iestatījumi / kopīgie",
-    "conversation": "Saruna",
-    "foundations": "Pamati",
-    "workbench": "Darbgalds",
-    "channel": "Kanāli / {{channel}}"
+    "all": "Visi"
   }
 }

@@ -11,7 +11,6 @@ import { DiffPair } from "./DiffPair";
 
 export interface FileEditSummary extends Pick<UIFileEdit, "path" | "absolute_path" | "added" | "deleted" | "status" | "operation" | "error" | "diff"> {
   key: string;
-  approximate: boolean;
   binary: boolean;
   pending: boolean;
   history?: UIFileEdit[];
@@ -19,7 +18,7 @@ export interface FileEditSummary extends Pick<UIFileEdit, "path" | "absolute_pat
   live?: boolean;
 }
 
-export function fileEditView(edit: FileEditSummary) {
+function fileEditView(edit: FileEditSummary) {
   const history = edit.history ?? [];
   const editing = edit.status === "editing";
   const success = edit.status === "done" || history.some((entry) => entry.status === "done");
@@ -38,7 +37,7 @@ export function isCancelledNoNetEdit(edit: FileEditSummary): boolean {
   return fileEditView(edit).noNet;
 }
 
-export function fileEditAction(edit: Pick<UIFileEdit, "operation" | "status">, t: ReturnType<typeof useTranslation>["t"]) {
+function fileEditAction(edit: Pick<UIFileEdit, "operation" | "status">, t: ReturnType<typeof useTranslation>["t"]) {
   const deleting = edit.operation === "delete";
   if (edit.status === "error") return t(`message.agentActivity.${deleting ? "deleteFileFailed" : "editFileFailedShort"}`);
   if (edit.status === "editing") return t(`message.agentActivity.${deleting ? "deletingFile" : "editingFileShort"}`);

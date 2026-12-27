@@ -23,8 +23,7 @@
         "label": "Reglas de grupo",
         "choices": {
           "mention": "Solo menciones",
-          "open": "Todos los mensajes",
-          "allowlist": "Lista de permitidos"
+          "open": "Todos los mensajes"
         }
       },
       "allowFrom": {

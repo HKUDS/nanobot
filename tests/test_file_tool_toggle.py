@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 from nanobot.agent.tools.context import ToolContext
-from nanobot.agent.tools.file_state import FileStates
 from nanobot.agent.tools.filesystem import FileToolsConfig, ReadFileTool
 from nanobot.agent.tools.loader import ToolLoader
 from nanobot.agent.tools.registry import ToolRegistry
@@ -35,7 +34,6 @@ def test_file_tool_loader_skips_all_builtin_file_tools_when_disabled(tmp_path):
     ctx = ToolContext(
         config=cfg,
         workspace=str(tmp_path),
-        file_state_store=FileStates(),
     )
     registry = ToolRegistry()
 

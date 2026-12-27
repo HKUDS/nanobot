@@ -12,8 +12,7 @@
         "label": "グループのルール",
         "choices": {
           "mention": "メンションのみ",
-          "open": "全メッセージ",
-          "allowlist": "許可リスト"
+          "open": "全メッセージ"
         }
       },
       "useProxy": {

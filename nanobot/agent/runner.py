@@ -562,11 +562,11 @@ class AgentRunner:
                         self._initial_transcript_and_compaction,
                         spec,
                     )
-                    context.messages = await self._run_context_snapshot(hook, messages) if has_run_hooks else []
+                    context.messages = await self._run_context_snapshot(messages) if has_run_hooks else []
                     await hook.before_run(context)
                     result = await self._run_core(spec, hook, messages, compaction)
                 except Exception as exc:
-                    context.messages = await self._run_context_snapshot(hook, messages) if has_run_hooks else []
+                    context.messages = await self._run_context_snapshot(messages) if has_run_hooks else []
                     context.stop_reason = "error"
                     context.error = f"Error: {type(exc).__name__}: {exc}"
                     context.exception = exc
@@ -581,7 +581,7 @@ class AgentRunner:
                     context.had_injections = result.had_injections
                     context.exception = None
                     if has_run_hooks:
-                        context.messages = await self._run_context_snapshot(hook, result.messages)
+                        context.messages = await self._run_context_snapshot(result.messages)
                         context.tools_used = list(result.tools_used)
                         context.tool_events = deepcopy(result.tool_events)
                     else:
@@ -596,10 +596,10 @@ class AgentRunner:
             finally:
                 if has_run_hooks:
                     try:
-                        context.messages = await self._run_context_snapshot(hook, messages)
+                        context.messages = await self._run_context_snapshot(messages)
                     except asyncio.CancelledError as exc:
                         mark_cancelled(exc)
-                        context.messages = await self._run_context_snapshot(hook, messages)
+                        context.messages = await self._run_context_snapshot(messages)
                         raise
         finally:
             try:
@@ -799,7 +799,6 @@ class AgentRunner:
                     error="empty_final_response",
                     failure_kind=_empty_final_kind(response),
                     can_make_followup_request=can_make_followup_request,
-                    clear_final_content=True,
                 ):
                     continue
                 return await session.build_result(response.finish_reason)
@@ -898,9 +897,9 @@ class AgentRunner:
         )
 
     async def _run_context_snapshot(
-        self, hook: AgentHook, messages: list[dict[str, Any]],
+        self, messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        if not messages or not hook.has_run_hooks():
+        if not messages:
             return []
         return await asyncio.to_thread(deepcopy, messages)
 
@@ -1612,11 +1611,7 @@ class AgentRunner:
         error: str,
         failure_kind: str,
         can_make_followup_request: bool,
-        clear_final_content: bool = False,
     ) -> bool:
-        if clear_final_content:
-            session.final_content = None
-            context.final_content = None
         session.stop_reason = stop_reason
         session.error = error
         context.error = error

@@ -62,7 +62,7 @@ function mergeTraceMessages(previous: UIMessage, incoming: UIMessage): UIMessage
   });
   return {
     ...previous,
-    content: traces.at(-1) ?? incoming.content ?? previous.content,
+    content: traces.at(-1) ?? incoming.content,
     traces,
     toolEvents: toolEvents?.length ? toolEvents : undefined,
     fileEdits: fileEdits.length ? fileEdits : undefined,

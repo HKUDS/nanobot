@@ -16,14 +16,13 @@ type Swap = Content & { contentKey: string | number };
 type BlurMorphProps = Swap & {
   variant?: "text" | "icon" | "block";
   inline?: boolean;
-  transition?: Transition;
 };
 
 const clear = { opacity: 1, filter: "blur(0px)" };
 const blurred = (pixels: number) => ({ opacity: 0, filter: `blur(${pixels}px)` });
 
 export function useBlurPresence({
-  contentKey, variant, inline = variant !== "block", transition = BLUR_MORPH_TRANSITION, ...props
+  contentKey, variant, inline = variant !== "block", ...props
 }: BlurMorphProps & { id?: string; role?: "alert" }, present = true) {
   const icon = variant === "icon";
   if (!useMotionAllowed()) {
@@ -35,7 +34,7 @@ export function useBlurPresence({
   return (
     <AnimatePresence mode="popLayout" initial={false}>
       {present && <Tag key={contentKey} {...props} className={inline ? props.className : cn(props.className)}
-        initial={hidden} animate={{ ...clear, scale: 1 }} exit={hidden} transition={transition} />}
+        initial={hidden} animate={{ ...clear, scale: 1 }} exit={hidden} transition={BLUR_MORPH_TRANSITION} />}
     </AnimatePresence>
   );
 }

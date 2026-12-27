@@ -42,7 +42,7 @@ interface AppPresentation {
   brand_color?: string | null;
 }
 
-export interface AppManifest extends AppPresentation {
+interface AppManifest extends AppPresentation {
   schema: "agent-app.v1" | string;
   id: string;
   version?: string;

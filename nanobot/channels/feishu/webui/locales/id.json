@@ -23,8 +23,7 @@
         "label": "Aturan grup",
         "choices": {
           "mention": "Hanya mention",
-          "open": "Semua pesan",
-          "allowlist": "Daftar izin"
+          "open": "Semua pesan"
         }
       },
       "allowFrom": {

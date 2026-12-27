@@ -671,7 +671,6 @@ def install_optional_feature_support(
     *,
     config_path: Path | None = None,
     allow_install: bool = True,
-    runner: Any = run_install_command,
 ) -> dict[str, Any]:
     from nanobot.config.loader import get_config_path, load_config
 
@@ -687,7 +686,7 @@ def install_optional_feature_support(
         name,
         dependencies,
         allow_install=allow_install,
-        runner=runner,
+        runner=run_install_command,
     )
     if dependencies and not extra_installed(name, dependencies):
         raise OptionalFeatureError(

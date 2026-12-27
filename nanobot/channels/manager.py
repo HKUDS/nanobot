@@ -668,7 +668,6 @@ class ChannelManager:
         notice: RestartNotice,
         *,
         timeout_s: float = _RESTART_NOTICE_START_TIMEOUT_S,
-        poll_s: float = _RESTART_NOTICE_START_POLL_S,
     ) -> None:
         await self.bus.admission.wait_until_open()
         loop = asyncio.get_running_loop()
@@ -689,7 +688,7 @@ class ChannelManager:
                     notice.chat_id,
                 )
                 return
-            await asyncio.sleep(min(poll_s, remaining))
+            await asyncio.sleep(min(_RESTART_NOTICE_START_POLL_S, remaining))
 
         await self._send_with_retry(
             target,

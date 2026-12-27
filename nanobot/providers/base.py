@@ -71,7 +71,6 @@ def resolve_stream_idle_timeout_s(
     *,
     env_value: str | None = None,
     default: float = DEFAULT_STREAM_IDLE_TIMEOUT_S,
-    maximum: float = MAX_STREAM_IDLE_TIMEOUT_S,
 ) -> float:
     raw = os.environ.get(STREAM_IDLE_TIMEOUT_ENV) if env_value is None else env_value
     if raw is None or not raw.strip():
@@ -84,9 +83,9 @@ def resolve_stream_idle_timeout_s(
     if value <= 0:
         logger.warning("Ignoring non-positive {}={!r}; using {}", STREAM_IDLE_TIMEOUT_ENV, raw, default)
         return default
-    if value > maximum:
-        logger.warning("Clamping {}={!r} to {}", STREAM_IDLE_TIMEOUT_ENV, raw, maximum)
-        return maximum
+    if value > MAX_STREAM_IDLE_TIMEOUT_S:
+        logger.warning("Clamping {}={!r} to {}", STREAM_IDLE_TIMEOUT_ENV, raw, MAX_STREAM_IDLE_TIMEOUT_S)
+        return MAX_STREAM_IDLE_TIMEOUT_S
     return value
 
 

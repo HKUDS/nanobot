@@ -350,9 +350,9 @@ class UpdatePlanReview(ReleaseRecord):
     guide: UpdateGuide | None = None
 
 
-def review_plan(plan: UpdatePlan, installation: InstallationSnapshot, *, now: int | None = None,
+def review_plan(plan: UpdatePlan, installation: InstallationSnapshot, *,
                 profiles: list[ObservedProfile] | None = None) -> UpdatePlanReview:
-    checked_at = int(time.time()) if now is None else now
+    checked_at = int(time.time())
     validity: Literal["current", "expired", "installation_changed", "profiles_changed", "channel_changed"] = "current"
     if (plan.channel_revision or 0) != read_update_channel(plan.installation.environment).revision:
         validity = "channel_changed"

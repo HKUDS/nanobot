@@ -121,7 +121,6 @@ def start_webui_dev_server(
     runner: str | None = None,
     environ: Mapping[str, str] | None = None,
     output: Callable[[str], None] | None = None,
-    timeout_s: float = 15.0,
     popen: Callable[..., subprocess.Popen[Any]] = subprocess.Popen,
     subprocess_run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run,
     endpoint_reachable: Callable[..., bool] = _endpoint_reachable,
@@ -159,6 +158,7 @@ def start_webui_dev_server(
         raise WebUIDevError(f"could not start the WebUI development server: {exc}") from exc
     server = WebUIDevServer(process=process)
 
+    timeout_s = 15.0
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         if process.poll() is not None:

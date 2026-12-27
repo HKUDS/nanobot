@@ -122,7 +122,6 @@ type CatalogProps = {
   onSaveCustomMcp: () => void;
   onImportMcpConfig: () => void;
   onMcpToolsChange: Management["onToolsChange"];
-  onRetryCatalog?: () => void;
   onRestart?: () => void;
   isRestarting?: boolean;
 };
@@ -212,7 +211,7 @@ export function AppsCatalogSettings(props: CatalogProps) {
   const needsCli = filter.kind !== "mcp" && !cliApps;
   const loading = (props.mcpPresetsLoading && !mcpPresets) || (props.cliAppsLoading && needsCli);
   const failed = !loading && (!mcpPresets || needsCli);
-  const retry = props.onRetryCatalog ?? retryActiveAppsCatalog;
+  const retry = retryActiveAppsCatalog;
   const status = props.cliMessage || props.mcpMessage;
   const error = props.mcpError || props.cliError;
   const showToast = useToast();

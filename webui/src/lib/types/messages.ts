@@ -41,7 +41,7 @@ export interface UIMediaAttachment extends UIImage {
   document?: string;
 }
 
-export interface UIMessageSource { kind: "cron" | "local_trigger" | "trigger" | string; label?: string; }
+interface UIMessageSource { kind: "cron" | "local_trigger" | "trigger" | string; label?: string; }
 
 export interface TurnUsage {
   prompt_tokens?: number;
@@ -58,8 +58,6 @@ export interface TurnUsage {
   timed_requests?: number;
 }
 
-export type RoundUsage = TurnUsage;
-
 export interface ResponseSource {
   provider: string;
   model: string;
@@ -67,7 +65,7 @@ export interface ResponseSource {
   fallback?: boolean;
 }
 
-export interface UITraceDetail {
+interface UITraceDetail {
   ref: string;
   bytes: number;
   traceCount: number;
@@ -115,7 +113,7 @@ export interface UIMessage {
   latencyMs?: number;
   completedAt?: number;
   usage?: TurnUsage;
-  roundUsages?: RoundUsage[];
+  roundUsages?: TurnUsage[];
   contextWindowTokens?: number;
   source?: UIMessageSource;
   sessionMessage?: UISessionMessage;
@@ -190,11 +188,6 @@ export interface SessionMention {
 export interface UISessionMessage {
   message_id: string;
   session: SessionHandle;
-}
-
-export interface AgentUIBlob {
-  kind: string;
-  data?: unknown;
 }
 
 export type GoalStateWsPayload = import("../../../../packages/client-core/client-run-ledger").GoalState;

@@ -8,12 +8,11 @@ import { isRecord, parseWebuiThreadPayload } from "./history";
 export async function fetchSubagentTasks(
   token: string,
   sessionKey: string,
-  signal?: AbortSignal,
 ): Promise<SubagentTasksPayload> {
   const payload = await request<unknown>(
     `${sessionPath(sessionKey)}/subagents`,
     token,
-    { signal, cache: "no-store" },
+    { cache: "no-store" },
   );
   if (
     !isRecord(payload)

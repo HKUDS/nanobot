@@ -284,7 +284,7 @@ export function findRepoFocusModalityViolations(repoRoot) {
   return violations;
 }
 
-export function findDistFocusModalityViolations(distDir) {
+function findDistFocusModalityViolations(distDir) {
   const files = collectCssFiles(distDir).sort();
   if (files.length === 0) {
     throw new Error(`No compiled CSS assets found under ${distDir}`);

@@ -84,9 +84,6 @@ class FileStates:
     def get(self, path: str | Path) -> ReadState | None:
         return self._state.get(str(Path(path).resolve()))
 
-    def clear(self) -> None:
-        self._state.clear()
-
 
 class FileStateStore:
     __slots__ = ("_max_sessions", "_states_by_key")
@@ -109,9 +106,6 @@ class FileStateStore:
 
     def discard(self, session_key: str | None) -> None:
         self._states_by_key.pop(session_key or "__default__", None)
-
-    def clear(self) -> None:
-        self._states_by_key.clear()
 
 
 _current_file_states: ContextVar[FileStates | None] = ContextVar(

@@ -1047,7 +1047,6 @@
       "configImport": "ייבוא mcp.json",
       "importConfig": "ייבוא",
       "openDocs": "פתיחת התיעוד",
-      "test": "בדיקה",
       "remove": "הסרה",
       "enable": "הפעלה",
       "setup": "התחברות",
@@ -1740,7 +1739,6 @@
       "next": {
         "paused": "כבוי",
         "pending": "מתבצע כעת",
-        "local": "בהמתנה לאירוע ההפעלה",
         "none": "לא מתוכננת הפעלה נוספת"
       },
       "message": {
@@ -2658,7 +2656,6 @@
   },
   "fileActions": {
     "menu": "פעולות עבור הקובץ {{name}}",
-    "title": "פעולות קובץ",
     "copyAbsolute": "העתקת נתיב מוחלט",
     "copyRelative": "העתקת נתיב יחסי",
     "copyReference": "העתקת הפניה",

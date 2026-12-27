@@ -1,7 +1,6 @@
 {
   "pageTitle": "nanobot 组件图鉴",
   "title": "组件图鉴",
-  "subtitle": "查看组件效果与交互状态",
   "darkMode": "深色模式",
   "navigation": "组件导航",
   "inventoryView": "目录视图",
@@ -54,7 +53,6 @@
   "mobileWidth": "移动宽度",
   "previousComponent": "上一个",
   "nextComponent": "下一个",
-  "channelsGroup": "频道",
   "mitLicense": "MIT 开源",
   "collapseAll": "全部折叠",
   "expandAll": "全部展开",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "全部",
-    "shared": "共享视图与外壳",
-    "icons": "图标",
-    "hosts": "主机",
-    "settings": "设置",
-    "settingsShared": "设置 / 共享组件",
-    "conversation": "会话",
-    "foundations": "基础组件",
-    "workbench": "工作台",
-    "channel": "频道 / {{channel}}"
+    "all": "全部"
   }
 }

@@ -1,7 +1,6 @@
 {
   "pageTitle": "Galeria komponentów aplikacji nanobot",
   "title": "Galeria komponentów",
-  "subtitle": "Wypróbuj komponenty w różnych stanach",
   "darkMode": "Tryb ciemny",
   "navigation": "Nawigacja po komponentach",
   "inventoryView": "Widok katalogu",
@@ -54,7 +53,6 @@
   "mobileWidth": "Szerokość mobilna",
   "previousComponent": "Poprzedni",
   "nextComponent": "Następny",
-  "channelsGroup": "Kanały",
   "mitLicense": "Open source MIT",
   "collapseAll": "Zwiń wszystko",
   "expandAll": "Rozwiń wszystko",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "Wszystkie",
-    "shared": "Wspólne widoki i szkielet aplikacji",
-    "icons": "Ikony",
-    "hosts": "Hosty",
-    "settings": "Ustawienia",
-    "settingsShared": "Ustawienia / wspólne",
-    "conversation": "Rozmowa",
-    "foundations": "Podstawowe komponenty",
-    "workbench": "Obszar roboczy",
-    "channel": "Kanały / {{channel}}"
+    "all": "Wszystkie"
   }
 }

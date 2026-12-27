@@ -1,13 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
-import { useContext } from "react";
+import { useContext, useState, type ComponentProps, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { DiffViewportContext } from "@/components/thread/activity/DiffViewportContext";
 import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
-import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
+import { SubagentTasksContext, type SubagentTasksContextValue } from "@/components/thread/subagent-tasks-context";
+import { SubagentTasksHost } from "@/components/thread/SubagentTasks";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ToastProvider, ThreadToastViewport } from "@/components/ui/toast";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
@@ -64,7 +65,20 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-describe("SubagentTaskDock and SubagentTasksProvider", () => {
+function SubagentTasksProvider({
+  children,
+  ...props
+}: Omit<ComponentProps<typeof SubagentTasksHost>, "onContextChange"> & { children: ReactNode }) {
+  const [value, setValue] = useState<SubagentTasksContextValue | null>(null);
+  return (
+    <SubagentTasksContext.Provider value={value}>
+      {children}
+      <SubagentTasksHost {...props} onContextChange={setValue} />
+    </SubagentTasksContext.Provider>
+  );
+}
+
+describe("SubagentTaskDock and SubagentTasksHost", () => {
   const sessionListeners = new Set<(chatId: string, scope: string) => void>();
   const statusListeners = new Set<(status: "connecting" | "open" | "closed") => void>();
   const requestMutation = vi.fn();

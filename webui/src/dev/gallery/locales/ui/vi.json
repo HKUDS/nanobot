@@ -1,7 +1,6 @@
 {
   "pageTitle": "Thư viện thành phần nanobot",
   "title": "Thư viện thành phần",
-  "subtitle": "Dùng thử các thành phần và trạng thái",
   "darkMode": "Chế độ tối",
   "navigation": "Điều hướng thành phần",
   "inventoryView": "Chế độ xem danh mục",
@@ -54,7 +53,6 @@
   "mobileWidth": "Chiều rộng di động",
   "previousComponent": "Trước",
   "nextComponent": "Tiếp",
-  "channelsGroup": "Kênh",
   "mitLicense": "Mã nguồn mở MIT",
   "collapseAll": "Thu gọn tất cả",
   "expandAll": "Mở rộng tất cả",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "Tất cả",
-    "shared": "Giao diện dùng chung và khung ứng dụng",
-    "icons": "Biểu tượng",
-    "hosts": "Máy chủ",
-    "settings": "Cài đặt",
-    "settingsShared": "Cài đặt / dùng chung",
-    "conversation": "Hội thoại",
-    "foundations": "Thành phần cơ bản",
-    "workbench": "Không gian làm việc",
-    "channel": "Kênh / {{channel}}"
+    "all": "Tất cả"
   }
 }

@@ -1,7 +1,6 @@
 {
   "pageTitle": "nanobot 컴포넌트 갤러리",
   "title": "컴포넌트 갤러리",
-  "subtitle": "컴포넌트와 각 상태를 체험하세요",
   "darkMode": "다크 모드",
   "navigation": "컴포넌트 탐색",
   "inventoryView": "목록 보기",
@@ -54,7 +53,6 @@
   "mobileWidth": "모바일 너비",
   "previousComponent": "이전",
   "nextComponent": "다음",
-  "channelsGroup": "채널",
   "mitLicense": "MIT 오픈소스",
   "collapseAll": "모두 접기",
   "expandAll": "모두 펼치기",
@@ -100,15 +98,6 @@
     }
   },
   "groups": {
-    "all": "전체",
-    "shared": "공유 뷰와 셸",
-    "icons": "아이콘",
-    "hosts": "호스트",
-    "settings": "설정",
-    "settingsShared": "설정 / 공유",
-    "conversation": "대화",
-    "foundations": "기본 컴포넌트",
-    "workbench": "작업 공간",
-    "channel": "채널 / {{channel}}"
+    "all": "전체"
   }
 }

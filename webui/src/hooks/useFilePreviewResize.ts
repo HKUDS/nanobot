@@ -123,5 +123,5 @@ export function useFilePreviewResize(
     };
   }, [previewOpen, shellRef]);
 
-  return { width: clamp(storedWidth, maxWidth), minWidth, maxWidth, panelRef, startResize, cancelResize, setWidth };
+  return { width: clamp(storedWidth, maxWidth), panelRef, startResize, cancelResize };
 }

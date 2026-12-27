@@ -73,7 +73,7 @@ def test_windows_launcher_pipe_handoff_and_store_python_prompt(monkeypatch, caps
 
     with _patch_launcher(monkeypatch, "win32") as (_, spawn, kernel):
         kernel.GetCurrentPackageFullName.return_value = 122
-        assert not webui_support._open_webui_browser("http://localhost/#/?bootstrapSecret=synthetic-only", wait=False)
+        assert not webui_support._open_webui_browser("http://localhost/#/?bootstrapSecret=synthetic-only")
         spawn.assert_not_called()
         output = capsys.readouterr()
         assert "Open the link above." in " ".join(output.out.split())
@@ -499,7 +499,7 @@ def test_linux_and_wsl_browser_launch_and_fallback(monkeypatch, capsys):
             mp.setattr(
                 webui_support.webbrowser, "get", lambda: pytest.fail("Linux browser selected in WSL"),
             )
-            assert webui_support._open_webui_browser(url, wait=False), url
+            assert webui_support._open_webui_browser(url), url
             args, options = spawn.call_args
             assert args[0][0] == "powershell.exe"
             assert "-NoProfile" in args[0] and "-NonInteractive" in args[0]
@@ -519,7 +519,7 @@ def test_linux_and_wsl_browser_launch_and_fallback(monkeypatch, capsys):
             webui_support, "_launch_unix_browser", lambda _: pytest.fail("unsafe raw URL fallback"),
         )
         assert not webui_support._open_webui_browser(
-            "http://localhost/#/?bootstrapSecret=synthetic-only", wait=False,
+            "http://localhost/#/?bootstrapSecret=synthetic-only",
         )
         output = capsys.readouterr()
         assert "Open the link above." in " ".join(output.out.split())

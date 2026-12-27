@@ -66,9 +66,7 @@ export type ChannelProviderPresetDefinition = Omit<ChannelProviderPreset, "label
 type ChannelSetupAction = {
   id: string;
   label: string;
-  url?: string;
   copyText?: string;
-  logoUrl?: string;
 };
 
 export type ChannelProviderPreset = {

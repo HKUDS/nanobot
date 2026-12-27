@@ -18,7 +18,7 @@ import {
 } from "./ChannelIdentity";
 import { useChannelDraft } from "./useChannelDraft";
 
-export type ChannelInstancesPanelCustomization = {
+type ChannelInstancesPanelCustomization = {
   toggleAriaLabel?: (instance: Instance) => string;
   configuredLabel?: string;
   needsSetupLabel?: string;

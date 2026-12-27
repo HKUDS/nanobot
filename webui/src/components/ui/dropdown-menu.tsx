@@ -16,24 +16,23 @@ export const DropdownMenuSeparator = layerPart(Menu.Separator, "-mx-1.5 my-1.5 h
 const item = `${floatingItemClassName} ${floatingItemFocusClassName} cursor-default data-[disabled]:pointer-events-none data-[disabled]:opacity-50`;
 const subTrigger = "group/subtrigger data-[state=open]:bg-foreground/[0.055] data-[state=open]:text-foreground dark:data-[state=open]:bg-white/[0.08]";
 const label = "px-2.5 pb-1.5 pt-1 text-[12px] font-semibold text-muted-foreground";
-type Inset = { inset?: boolean };
 
-export const DropdownMenuItem = forwardRef<HTMLDivElement, Menu.DropdownMenuItemProps & Inset & {
+export const DropdownMenuItem = forwardRef<HTMLDivElement, Menu.DropdownMenuItemProps & {
   tone?: "default" | "destructive";
-}>(({ className, inset, tone, ...props }, ref) => (
-  <Menu.Item ref={ref} {...props} className={cn(item, inset && "ps-8",
+}>(({ className, tone, ...props }, ref) => (
+  <Menu.Item ref={ref} {...props} className={cn(item,
     tone === "destructive" && "text-destructive focus:text-destructive", className)} />
 ));
 DropdownMenuItem.displayName = Menu.Item.displayName;
 
-export const DropdownMenuLabel = forwardRef<HTMLDivElement, Menu.DropdownMenuLabelProps & Inset>(
-  ({ className, inset, ...props }, ref) => <Menu.Label ref={ref} {...props} className={cn(label, inset && "ps-8", className)} />,
+export const DropdownMenuLabel = forwardRef<HTMLDivElement, Menu.DropdownMenuLabelProps>(
+  ({ className, ...props }, ref) => <Menu.Label ref={ref} {...props} className={cn(label, className)} />,
 );
 DropdownMenuLabel.displayName = Menu.Label.displayName;
 
-export const DropdownMenuSubTrigger = forwardRef<HTMLDivElement, Menu.DropdownMenuSubTriggerProps & Inset>(
-  ({ className, inset, children, ...props }, ref) => (
-    <Menu.SubTrigger ref={ref} {...props} className={cn(item, subTrigger, inset && "ps-8", className)}>
+export const DropdownMenuSubTrigger = forwardRef<HTMLDivElement, Menu.DropdownMenuSubTriggerProps>(
+  ({ className, children, ...props }, ref) => (
+    <Menu.SubTrigger ref={ref} {...props} className={cn(item, subTrigger, className)}>
       {children}
       <ChevronRight aria-hidden
         className="ms-auto h-3.5 w-3.5 text-muted-foreground transition-[color,transform] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none rtl:rotate-180 group-focus/subtrigger:text-foreground motion-safe:group-focus/subtrigger:translate-x-0.5 motion-safe:rtl:group-focus/subtrigger:-translate-x-0.5 group-data-[state=open]/subtrigger:text-foreground/75 motion-safe:group-data-[state=open]/subtrigger:translate-x-0.5 motion-safe:rtl:group-data-[state=open]/subtrigger:-translate-x-0.5" />

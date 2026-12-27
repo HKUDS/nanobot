@@ -30,7 +30,7 @@ export function useThreadHistory(
     messagesReady && !initialHistoryLoading ? searchTarget : undefined);
   const { window, expandTraceDetail } = promptNavigation;
   const sessionCommands = useMemo(
-    () => messagesReady ? execSessionCommands(execSourceMessages ?? [], window?.messages ?? []) : new Map<string, string>(),
+    () => messagesReady ? execSessionCommands(execSourceMessages, window?.messages ?? []) : new Map<string, string>(),
     [execSourceMessages, messagesReady, window?.messages],
   );
   useEffect(() => {

@@ -15,8 +15,7 @@
         "label": "Gruppregler",
         "choices": {
           "mention": "Endast omnämnanden",
-          "open": "Alla meddelanden",
-          "allowlist": "Tillåtelselista"
+          "open": "Alla meddelanden"
         }
       },
       "allowFrom": {

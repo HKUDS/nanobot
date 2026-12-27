@@ -1355,7 +1355,7 @@ class FeishuChannel(BaseChannel):
 
     @staticmethod
     def _split_elements_by_table_limit(
-        elements: list[dict[str, Any]], max_tables: int = 1
+        elements: list[dict[str, Any]],
     ) -> list[list[dict[str, Any]]]:
         if not elements:
             return [[]]
@@ -1365,7 +1365,7 @@ class FeishuChannel(BaseChannel):
         for el in elements:
             if el.get("tag") == "table":
                 # Feishu rejects the entire card if it contains a second table (error 11310).
-                if table_count >= max_tables:
+                if table_count >= 1:
                     if current:
                         groups.append(current)
                     current = []
@@ -1799,7 +1799,8 @@ class FeishuChannel(BaseChannel):
         return text or None
 
     @staticmethod
-    def _fallback_text_chunks(text: str, limit: int = 3500) -> list[str]:
+    def _fallback_text_chunks(text: str) -> list[str]:
+        limit = 3500
         text = text.strip()
         if not text:
             return []

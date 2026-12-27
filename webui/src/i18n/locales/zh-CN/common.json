@@ -1047,7 +1047,6 @@
       "configImport": "导入 mcp.json",
       "importConfig": "导入",
       "openDocs": "打开文档",
-      "test": "测试",
       "remove": "移除",
       "enable": "启用",
       "setup": "连接",
@@ -1740,7 +1739,6 @@
       "next": {
         "paused": "已停用",
         "pending": "正在运行",
-        "local": "等待触发",
         "none": "无后续运行计划"
       },
       "message": {
@@ -2649,7 +2647,6 @@
   },
   "fileActions": {
     "menu": "{{name}} 的文件操作",
-    "title": "文件操作",
     "copyAbsolute": "复制绝对路径",
     "copyRelative": "复制相对路径",
     "copyReference": "复制引用",

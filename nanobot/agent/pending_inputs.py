@@ -43,6 +43,3 @@ class PendingInputs:
                 later = [self.queue.get_nowait() for _ in range(self.queue.qsize())]
                 for message in [*unconsumed, *later]:
                     self.queue.put_nowait(message)
-
-    async def wait_at_terminal(self) -> list[dict[str, Any]]:
-        return await self.drain()

@@ -155,7 +155,7 @@ def test_unix_browser_launch_fallback_and_redacted_errors(monkeypatch, tmp_path,
         mp.setattr(webbrowser, "_tryorder", ["nanobot-test-browser"])
         mp.setattr(webui_support.webbrowser, "get", lambda _choice=None: browser)
         assert not webui_support._open_webui_browser(
-            "http://127.0.0.1:8765/#/?bootstrapSecret=private-test-credential", wait=False,
+            "http://127.0.0.1:8765/#/?bootstrapSecret=private-test-credential",
         )
 
     captured = capfd.readouterr()
@@ -242,10 +242,6 @@ def test_webui_bundle_build_mode_and_local_channel_config(monkeypatch) -> None:
     for mode in ("warn", "skip"):
         modes: list[str] = []
         with monkeypatch.context() as mp:
-            mp.setattr(
-                "nanobot.cli.webui_support.inspect_webui_bundle",
-                lambda: SimpleNamespace(source_available=True),
-            )
             mp.setattr("nanobot.cli.webui_support._webui_channel_enabled", lambda _config: True)
             mp.setattr(
                 "nanobot.cli.webui_support.ensure_webui_bundle",

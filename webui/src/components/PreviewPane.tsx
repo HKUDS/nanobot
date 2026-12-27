@@ -33,21 +33,18 @@ function horizontalKey(key: string, left: number, right: number, home: number, e
 }
 
 export function PreviewPane({
-  tabs, activeId, width, minWidth, maxWidth, isClosing, onSelect, onCloseTab, onClose,
-  panelRef, onResizeStart, onResizeWidth, children,
+  tabs, activeId, width, isClosing, onSelect, onCloseTab, onClose,
+  panelRef, onResizeStart, children,
 }: {
   tabs: PreviewTab[];
   activeId: string;
   width: number;
-  minWidth?: number;
-  maxWidth?: number;
   isClosing: boolean;
   onSelect: (id: string) => void;
   onCloseTab: (id: string) => void;
   onClose: () => void;
   panelRef?: Ref<HTMLElement>;
   onResizeStart: (event: PointerEvent<HTMLButtonElement>) => void;
-  onResizeWidth?: (width: number) => void;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -100,9 +97,9 @@ export function PreviewPane({
   }, [activeId, isClosing]);
 
   const resizeController = getFilePreviewResizeController(onResizeStart);
-  const resolvedMinWidth = minWidth ?? resizeController?.minWidth ?? FILE_PREVIEW_MIN_WIDTH;
-  const resolvedMaxWidth = maxWidth ?? resizeController?.getMaxWidth() ?? FILE_PREVIEW_MAX_WIDTH;
-  const applyResizeWidth = onResizeWidth ?? resizeController?.setWidth;
+  const resolvedMinWidth = resizeController?.minWidth ?? FILE_PREVIEW_MIN_WIDTH;
+  const resolvedMaxWidth = resizeController?.getMaxWidth() ?? FILE_PREVIEW_MAX_WIDTH;
+  const applyResizeWidth = resizeController?.setWidth;
   useEffect(() => {
     const revealActiveTab = () => buttons.current.get(activeId)?.parentElement?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     revealActiveTab();

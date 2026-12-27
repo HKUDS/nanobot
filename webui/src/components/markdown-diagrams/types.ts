@@ -22,7 +22,7 @@ export type DiagramReply = { kind: "started" }
 
 export const SOURCE_LIMIT = 50_000;
 export const OUTPUT_LIMIT = 1_048_576;
-export const MAX_DIMENSION = 8192;
+const MAX_DIMENSION = 8192;
 export const MAX_PIXELS = 8_000_000;
 
 export const PALETTE_KEYS = Object.freeze(["bg", "fg", "muted", "line", "surface", "surface-alt", "border", "accent", "critical",

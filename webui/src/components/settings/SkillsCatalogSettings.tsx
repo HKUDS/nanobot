@@ -62,11 +62,10 @@ function skillKey(skill: SkillSummary) {
   return `${skill.source}:${skill.name}`;
 }
 
-export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, error = false, searchState, searchPending = false, toolbarSearch, showSearch }: SkillsCatalogProps & {
+export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, error = false, searchState, searchPending = false, toolbarSearch }: SkillsCatalogProps & {
   searchState: ReturnType<typeof useSkillsCatalogSearch>;
   searchPending?: boolean;
   toolbarSearch?: ComponentProps<typeof CatalogToolbar>["search"];
-  showSearch?: boolean;
 }) {
   const { t } = useTranslation();
   const showToast = useToast();
@@ -114,7 +113,7 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
 
   return (
     <div className="catalog-section">
-      <CatalogToolbar search={toolbarSearch ?? (showSearch ? { ...search, onClear: searchState.clear } : undefined)}>
+      <CatalogToolbar search={toolbarSearch}>
         <CatalogControls>
           <CatalogFilter label={t("settings.skills.views")} value={view} onChange={setView}
             options={[

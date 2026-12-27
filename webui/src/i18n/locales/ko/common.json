@@ -1317,7 +1317,6 @@
       "configImport": "mcp.json 가져오기",
       "importConfig": "가져오기",
       "openDocs": "문서 열기",
-      "test": "테스트",
       "remove": "제거",
       "enable": "활성화",
       "setup": "연결",
@@ -1740,7 +1739,6 @@
       "next": {
         "paused": "비활성화",
         "pending": "실행 중",
-        "local": "트리거 대기 중",
         "none": "다음 실행 없음"
       },
       "message": {
@@ -2649,7 +2647,6 @@
   },
   "fileActions": {
     "menu": "{{name}} 파일 작업",
-    "title": "파일 작업",
     "copyAbsolute": "절대 경로 복사",
     "copyRelative": "상대 경로 복사",
     "copyReference": "참조 복사",

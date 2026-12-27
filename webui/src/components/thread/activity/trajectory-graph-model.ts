@@ -413,12 +413,11 @@ function extractRawSteps(
       // Only generic tools and plain trace lines inherit state from another call on the same line.
       const state = event ?? stateByLine.get(key);
       const traceStatus = !event && state ? visibleStatus(phaseStatus(state.phase)) : status;
-      const error = traceStatus === "error" ? toolProgressError(state?.error) : undefined;
       const trace = parseGenericToolTrace(line);
       if (trace) {
         const suffix = i + 1 === entries.length ? "tail" : i + 1;
         const details = genericDetails(trace, entry, rawArgs, suffix, subagentTasks);
-        const item: GenericToolRunItem = { trace, status: traceStatus, error };
+        const item: GenericToolRunItem = { trace, status: traceStatus };
         const unfold = batchId && batchSize <= 4;
         const previous = i > 0 && !unfold ? steps.at(-1) : undefined;
         if (
@@ -440,6 +439,8 @@ function extractRawSteps(
         }
         continue;
       }
+
+      const error = traceStatus === "error" ? toolProgressError(state?.error) : undefined;
 
       const shell = SHELL_TOOL_NAMES.has(name.toLowerCase());
       const sessionId = name === "exec" && event?.phase === "end" ? sessionIdFromExecResult(event.result) : undefined;

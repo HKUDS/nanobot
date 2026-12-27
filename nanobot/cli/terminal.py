@@ -25,7 +25,7 @@ from nanobot.bus.outbound_events import (
     ProgressEvent,
     RetryWaitEvent,
 )
-from nanobot.cli.stream import StreamRenderer, ThinkingSpinner
+from nanobot.cli.stream import StreamRenderer
 from nanobot.utils.helpers import sanitize_surrogates as _sanitize_surrogates
 from nanobot.utils.tool_hints import format_tool_event_hints
 
@@ -214,13 +214,12 @@ async def _print_interactive_response(
 
 def _print_cli_progress_line(
     text: str,
-    thinking: ThinkingSpinner | None,
     renderer: StreamRenderer | None = None,
 ) -> None:
     if not text.strip():
         return
     target = renderer.console if renderer else console
-    pause = renderer.pause_spinner() if renderer else (thinking.pause() if thinking else nullcontext())
+    pause = renderer.pause_spinner() if renderer else nullcontext()
     with pause:
         if renderer:
             renderer.ensure_header()
@@ -258,13 +257,12 @@ class _ReasoningBuffer:
 
 def _print_cli_reasoning(
     text: str,
-    thinking: ThinkingSpinner | None,
     renderer: StreamRenderer | None = None,
 ) -> None:
     if not text.strip():
         return
     target = renderer.console if renderer else console
-    pause = renderer.pause_spinner() if renderer else (thinking.pause() if thinking else nullcontext())
+    pause = renderer.pause_spinner() if renderer else nullcontext()
     with pause:
         if renderer:
             renderer.ensure_header()
@@ -273,17 +271,15 @@ def _print_cli_reasoning(
 
 def _flush_cli_reasoning(
     reasoning_buffer: _ReasoningBuffer,
-    thinking: ThinkingSpinner | None,
     renderer: StreamRenderer | None = None,
 ) -> None:
     text = reasoning_buffer.flush()
     if text:
-        _print_cli_reasoning(text, thinking, renderer)
+        _print_cli_reasoning(text, renderer)
 
 
 async def _print_interactive_progress_line(
     text: str,
-    thinking: ThinkingSpinner | None,
     renderer: StreamRenderer | None = None,
 ) -> None:
     if not text.strip():
@@ -293,13 +289,11 @@ async def _print_interactive_progress_line(
             renderer.ensure_header()
             renderer.console.print(Text(f"  ↳ {text}", style="dim"))
     else:
-        with thinking.pause() if thinking else nullcontext():
-            await _print_interactive_line(text)
+        await _print_interactive_line(text)
 
 
 async def _maybe_print_interactive_progress(
     msg: Any,
-    thinking: ThinkingSpinner | None,
     channels_config: Any,
     renderer: StreamRenderer | None = None,
     reasoning_buffer: _ReasoningBuffer | None = None,
@@ -308,10 +302,10 @@ async def _maybe_print_interactive_progress(
 ) -> bool:
     event = msg.event
     if isinstance(event, ContextCompactionEvent):
-        await _print_interactive_progress_line(msg.content, thinking, renderer)
+        await _print_interactive_progress_line(msg.content, renderer)
         return True
     if isinstance(event, RetryWaitEvent):
-        await _print_interactive_progress_line(msg.content, thinking, renderer)
+        await _print_interactive_progress_line(msg.content, renderer)
         return True
 
     if not isinstance(event, ProgressEvent):
@@ -323,7 +317,7 @@ async def _maybe_print_interactive_progress(
         if channels_config and not channels_config.show_reasoning:
             reasoning_buffer.clear()
         else:
-            _flush_cli_reasoning(reasoning_buffer, thinking, renderer)
+            _flush_cli_reasoning(reasoning_buffer, renderer)
         return True
 
     is_tool_hint = event.tool_hint
@@ -334,7 +328,7 @@ async def _maybe_print_interactive_progress(
             return True
         text = reasoning_buffer.add(msg.content)
         if text:
-            _print_cli_reasoning(text, thinking, renderer)
+            _print_cli_reasoning(text, renderer)
         return True
     if channels_config and is_tool_hint and not channels_config.send_tool_hints:
         return True
@@ -344,7 +338,7 @@ async def _maybe_print_interactive_progress(
     content = msg.content
     if is_tool_hint and event.tool_events:
         content = format_tool_event_hints(event.tool_events, max_length=tool_hint_max_length)
-    await _print_interactive_progress_line(content, thinking, renderer)
+    await _print_interactive_progress_line(content, renderer)
     return True
 
 

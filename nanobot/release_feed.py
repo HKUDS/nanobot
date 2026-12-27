@@ -49,13 +49,12 @@ class ReleaseFeedError(RuntimeError):
         self.code = code
 
 
-def _url(url: str, hosts: set[str]) -> str:
+def _url(url: str, hosts: set[str]) -> None:
     parsed = urlsplit(url)
     if (parsed.scheme != "https" or parsed.hostname not in hosts
             or parsed.username is not None or parsed.password is not None
             or parsed.port not in (None, 443) or parsed.fragment):
         raise ValueError("Release URL must use an approved HTTPS host")
-    return url
 
 
 class ReleaseTarget(ReleaseRecord):

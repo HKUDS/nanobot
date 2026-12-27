@@ -983,8 +983,8 @@ class TestProactiveAutoCompact:
         async with aclosing(_make_loop(tmp_path / "summary_persist")) as loop_sp:
             reloaded = await loop_sp.sessions.state.get("cli:test")
             assert len(reloaded.messages) == 13 and reloaded.get_history(max_messages=12) == []
-            _, recovered1 = await loop_sp.auto_compact.prepare_session(reloaded, reloaded.key)
-            _, recovered2 = await loop_sp.auto_compact.prepare_session(reloaded, reloaded.key)
+            recovered1 = await loop_sp.auto_compact.prepare_session(reloaded, reloaded.key)
+            recovered2 = await loop_sp.auto_compact.prepare_session(reloaded, reloaded.key)
             assert recovered1 is not None and recovered1["text"] == "First summary."
             assert recovered2 == recovered1
             assert "_last_summary" in reloaded.metadata
@@ -999,7 +999,7 @@ class TestProactiveAutoCompact:
                     fromisoformat=datetime.fromisoformat,
                 ))
                 await loop_sp.auto_compact._archive("cli:test", runtime=loop_sp.llm_runtime())
-            _, summary2 = await loop_sp.auto_compact.prepare_session(loop_sp.sessions.get_or_create("cli:test"), "cli:test")
+            summary2 = await loop_sp.auto_compact.prepare_session(loop_sp.sessions.get_or_create("cli:test"), "cli:test")
             assert summary2 is not None and summary2["text"] == "Second summary."
 
             await loop_sp.sessions.state.reset("cli:test")

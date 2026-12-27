@@ -409,7 +409,7 @@ def test_media_and_image_tools_enforce_workspace_scope(tmp_path: Path) -> None:
     img_tool = ImageGenerationTool(
         workspace=img_dir,
         config=ImageGenerationToolConfig(enabled=True),
-        provider_config=ProviderConfig(api_key="sk-test"),
+        provider_configs={"openrouter": ProviderConfig(api_key="sk-test")},
     )
 
     restricted = validate_workspace_scope_payload(

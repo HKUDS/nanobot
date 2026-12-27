@@ -1317,7 +1317,6 @@
       "configImport": "匯入 mcp.json",
       "importConfig": "匯入",
       "openDocs": "開啟說明文件",
-      "test": "測試",
       "remove": "移除",
       "enable": "啟用",
       "setup": "連線",
@@ -1740,7 +1739,6 @@
       "next": {
         "paused": "已停用",
         "pending": "正在執行",
-        "local": "等待觸發",
         "none": "沒有後續執行排程"
       },
       "message": {
@@ -2649,7 +2647,6 @@
   },
   "fileActions": {
     "menu": "{{name}} 的檔案操作",
-    "title": "檔案操作",
     "copyAbsolute": "複製絕對路徑",
     "copyRelative": "複製相對路徑",
     "copyReference": "複製引用",

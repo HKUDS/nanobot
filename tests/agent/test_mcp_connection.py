@@ -832,7 +832,7 @@ def _mcp_idle_server_url():
     mcp = FastMCP("IdleTimeoutDemo", json_response=True, port=port)
 
     @mcp.tool()
-    def greet(name: str = "World") -> str:  # noqa: N802
+    def greet(name: str = "World") -> str:
         return f"Hello, {name}!"
 
     mgr_kwargs: dict[str, object] = {

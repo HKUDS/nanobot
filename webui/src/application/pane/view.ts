@@ -30,7 +30,7 @@ interface ViewInput {
   failed: boolean;
 }
 
-export interface PaneIdentity {
+interface PaneIdentity {
   draftKey: string;
   form: number;
   coldStart: boolean;

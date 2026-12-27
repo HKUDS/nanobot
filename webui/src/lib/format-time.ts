@@ -46,9 +46,9 @@ function isSameLocalCalendarDay(left: Date, right: Date): boolean {
   );
 }
 
-export function relativeTime(value: string | Timestamp, locale?: string): string {
+export function relativeTime(value: string | Timestamp): string {
   const date = parseDate(value);
-  return date ? relativeDuration(date.getTime() - Date.now(), locale) : "";
+  return date ? relativeDuration(date.getTime() - Date.now()) : "";
 }
 
 export function relativeDuration(milliseconds: number, locale?: string): string {
@@ -66,11 +66,11 @@ export function fmtDateTime(value: string | Timestamp, locale?: string): string 
   return date ? dateTime(locale).format(date) : "";
 }
 
-export function formatMessageEndTime(value: Timestamp, locale?: string): string {
+export function formatMessageEndTime(value: Timestamp): string {
   const date = parseDate(value);
   if (!date) return "";
   const format = isSameLocalCalendarDay(date, new Date()) ? clock : dateTime;
-  return format(locale).format(date);
+  return format().format(date);
 }
 
 export function formatMessageHoverTime(value: Timestamp, locale?: string, now = new Date()): string {

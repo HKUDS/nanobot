@@ -312,8 +312,8 @@ def _ssrf_soft_payload(raw_text: str) -> str:
     return f"{text}\n\n{_SSRF_BOUNDARY_NOTE}"
 
 
-def _event_detail(prefix: str, text: str, limit: int = 160) -> str:
-    return (prefix + text.replace("\n", " ").strip())[:limit]
+def _event_detail(prefix: str, text: str) -> str:
+    return (prefix + text.replace("\n", " ").strip())[:160]
 
 
 def _partition_tool_batches(

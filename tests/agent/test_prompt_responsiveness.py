@@ -280,14 +280,14 @@ async def test_cancellation_during_run_cleanup_delivers_finally_once(
     original_snapshot = loop.runner._run_context_snapshot
     snapshot_paused = False
 
-    async def snapshot(hook, messages):
+    async def snapshot(messages):
         nonlocal snapshot_paused
         boundary = "after_iteration" if phase == "success_snapshot" else "after_run"
         if events and events[-1] == boundary and not snapshot_paused:
             snapshot_paused = True
             snapshot_entered.set()
             await asyncio.Event().wait()
-        return await original_snapshot(hook, messages)
+        return await original_snapshot(messages)
 
     monkeypatch.setattr(loop.runner, "_run_context_snapshot", snapshot)
     first = asyncio.create_task(loop.process_direct("First", session_key="cli:first", hooks=[Lifecycle()]))

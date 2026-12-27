@@ -138,7 +138,7 @@ class LLMUsageStore:
         self._writes_since_size_prune = 0
         self._write_version = 0
         self._cached_payloads: dict[
-            str, tuple[tuple[int, str, str, int, int], dict[str, Any]]
+            str, tuple[tuple[str, str, int, int], dict[str, Any]]
         ] = {}
 
     def _connect(self) -> sqlite3.Connection:
@@ -361,7 +361,6 @@ class LLMUsageStore:
     def usage_payload(
         self,
         *,
-        days: int = 371,
         view: Literal["history", "overview", "models"] = "history",
         timezone_name: str | None = None,
         now: datetime | None = None,
@@ -372,7 +371,6 @@ class LLMUsageStore:
             current = current.replace(tzinfo=timezone.utc)
         today = current.astimezone(zone).date()
         include_models = view in {"history", "models"}
-        safe_days = max(1, days)
         zone_name = getattr(zone, "key", "UTC")
 
         with self._lock:
@@ -380,7 +378,6 @@ class LLMUsageStore:
             data_version = int(data_version_row[0]) if data_version_row is not None else 0
             write_version = self._write_version
             cache_key = (
-                safe_days,
                 zone_name,
                 today.isoformat(),
                 write_version,
@@ -403,7 +400,7 @@ class LLMUsageStore:
                 timezone_name=zone_name,
             )
 
-            requested_start = today - timedelta(days=safe_days - 1)
+            requested_start = today - timedelta(days=370)
             visible_days = [row for row in daily if row["date"] >= requested_start.isoformat()]
             last_30_start_ms = self._midnight_ms(today - timedelta(days=29), zone)
 

@@ -206,12 +206,12 @@ _MAX_TOOL_NAME_LENGTH = 64
 _HASH_LENGTH = 8
 
 
-def _limit_tool_name(name: str, max_length: int = _MAX_TOOL_NAME_LENGTH) -> str:
-    if len(name) <= max_length:
+def _limit_tool_name(name: str) -> str:
+    if len(name) <= _MAX_TOOL_NAME_LENGTH:
         return name
 
     digest = hashlib.sha1(name.encode("utf-8")).hexdigest()[:_HASH_LENGTH]
-    prefix_length = max_length - _HASH_LENGTH - 1
+    prefix_length = _MAX_TOOL_NAME_LENGTH - _HASH_LENGTH - 1
     return f"{name[:prefix_length]}_{digest}"
 
 
@@ -288,7 +288,7 @@ def _is_session_terminated(exc: BaseException) -> bool:
     )
 
 
-async def _probe_http_url(url: str, timeout: float = 3.0, *, routes: ProxyRoutes | None = None) -> bool:
+async def _probe_http_url(url: str, *, routes: ProxyRoutes | None = None) -> bool:
     parsed = urllib.parse.urlparse(url)
     host = parsed.hostname or "127.0.0.1"
     port = parsed.port
@@ -304,7 +304,7 @@ async def _probe_http_url(url: str, timeout: float = 3.0, *, routes: ProxyRoutes
         try:
             _reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(target_host, port),
-                timeout=timeout,
+                timeout=3.0,
             )
             writer.close()
             with suppress(OSError, asyncio.TimeoutError):
@@ -375,7 +375,7 @@ def _normalize_windows_stdio_command(
     return comspec, ["/d", "/c", command, *normalized_args], env
 
 
-def _extract_nullable_branch(options: Any) -> tuple[dict[str, Any], bool] | None:
+def _extract_nullable_branch(options: Any) -> dict[str, Any] | None:
     if not isinstance(options, list):
         return None
 
@@ -391,7 +391,7 @@ def _extract_nullable_branch(options: Any) -> tuple[dict[str, Any], bool] | None
         non_null.append(option_schema)
 
     if saw_null and len(non_null) == 1:
-        return non_null[0], True
+        return non_null[0]
     return None
 
 
@@ -482,9 +482,8 @@ def _normalize_nullable_schema(schema: dict[str, Any]) -> dict[str, Any]:
             normalized["nullable"] = True
 
     for key in ("oneOf", "anyOf"):
-        nullable_branch = _extract_nullable_branch(normalized.get(key))
-        if nullable_branch is not None:
-            branch, _ = nullable_branch
+        branch = _extract_nullable_branch(normalized.get(key))
+        if branch is not None:
             merged = {k: v for k, v in normalized.items() if k != key}
             merged.update(branch)
             normalized = merged

@@ -12,8 +12,7 @@
         "label": "Règles des groupes",
         "choices": {
           "mention": "Mentions uniquement",
-          "open": "Tous les messages",
-          "allowlist": "Liste d’autorisation"
+          "open": "Tous les messages"
         }
       },
       "useProxy": {

@@ -1047,7 +1047,6 @@
       "configImport": "Import mcp.json",
       "importConfig": "Import",
       "openDocs": "Open docs",
-      "test": "Test",
       "remove": "Remove",
       "enable": "Enable",
       "setup": "Connect",
@@ -1740,7 +1739,6 @@
       "next": {
         "paused": "Disabled",
         "pending": "Running now",
-        "local": "Waiting for trigger",
         "none": "No next run"
       },
       "message": {
@@ -2649,7 +2647,6 @@
   },
   "fileActions": {
     "menu": "File actions for {{name}}",
-    "title": "File actions",
     "copyAbsolute": "Copy absolute path",
     "copyRelative": "Copy relative path",
     "copyReference": "Copy reference",

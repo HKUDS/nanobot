@@ -4,7 +4,7 @@ import { queueActions, restoreQueuedPrompt, type QueuedPrompt, type QueuedPrompt
 import type { AttachedImage, RestoredReadyImage } from "@/hooks/useAttachedImages";
 import { QueuedGuidanceContext, type QueuedGuidance } from "@/lib/queued-guidance-presence";
 
-export { queuedImagesToSendImages, queuedUploadBytes, type QueuedPromptContent } from "@/application/composer/queue";
+export type { QueuedPromptContent } from "@/application/composer/queue";
 
 let pageIds = new WeakMap<QueuedGuidance, string>();
 

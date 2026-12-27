@@ -17,7 +17,6 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Mapping
 from pathlib import Path
 
 _FLAGS_WITH_VALUE = {"-n", "--dist", "-o", "--maxfail"}
@@ -76,7 +75,6 @@ def build_full_pytest_invocation(
     pytest_args: list[str],
     *,
     cov_context: bool = False,
-    base_env: Mapping[str, str] | None = None,
 ) -> tuple[list[str], dict[str, str] | None]:
     cmd = [*pytest_cmd, *pytest_args]
     has_cov_context = any(a == "--cov-context" or a.startswith("--cov-context=") for a in pytest_args)
@@ -85,7 +83,7 @@ def build_full_pytest_invocation(
         return cmd, None
     if not has_cov_context:
         cmd.append("--cov-context=test")
-    env = dict(os.environ if base_env is None else base_env)
+    env = dict(os.environ)
     # On Python 3.14 coverage.py can default to sysmon, which lacks dynamic test contexts.
     env["COVERAGE_CORE"] = "ctrace"
     return cmd, env

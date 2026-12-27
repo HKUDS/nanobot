@@ -454,7 +454,6 @@ class NapcatChannel(BaseChannel):
         self,
         action: str,
         params: dict[str, Any],
-        timeout: float = _ACTION_TIMEOUT,
     ) -> dict[str, Any]:
         if self._ws is None:
             raise RuntimeError("napcat: not connected")
@@ -466,7 +465,7 @@ class NapcatChannel(BaseChannel):
             await self._ws.send(
                 json.dumps({"action": action, "params": params, "echo": echo}, ensure_ascii=False)
             )
-            resp = await asyncio.wait_for(fut, timeout=timeout)
+            resp = await asyncio.wait_for(fut, timeout=_ACTION_TIMEOUT)
             status = resp.get("status")
             retcode = resp.get("retcode")
             if (status and status != "ok") or (retcode not in (None, 0)):

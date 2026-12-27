@@ -31,7 +31,6 @@ from nanobot.command_copy import catalog
 from nanobot.config.schema import ModelPresetConfig
 from nanobot.events import ContextCompactionEvent
 from nanobot.goal.command import cmd_goal
-from nanobot.pairing import PAIRING_COMMAND_META_KEY
 from nanobot.pairing import store as pairing_store
 from nanobot.pairing.events import PairingChanged
 from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META, RuntimeContextBlock
@@ -251,7 +250,6 @@ class TestPairingCommandDispatch:
             list_res = await router.dispatch(list_ctx)
             assert list_res is not None
             assert "ABCD-EFGH" in message_text(list_res)
-            assert list_res.metadata.get("_pairing_command") is True
 
         with monkeypatch.context() as mp:
             mp.setattr(
@@ -271,7 +269,6 @@ class TestPairingCommandDispatch:
             assert approve_res is not None
             assert "Approved" in message_text(approve_res)
             assert message_text(approve_res) == "Approved pairing code `ABCD-EFGH` — 123 can now access telegram"
-            assert approve_res.metadata.get("_pairing_command") is True
 
         with monkeypatch.context() as mp:
             mp.setattr(
@@ -291,7 +288,6 @@ class TestPairingCommandDispatch:
             assert revoke_res is not None
             assert "Revoked" in message_text(revoke_res)
             assert message_text(revoke_res) == "Revoked 123 from telegram"
-            assert revoke_res.metadata.get("_pairing_command") is True
 
 
 def test_shipped_commands_have_complete_copy():
@@ -377,13 +373,13 @@ async def test_pairing_command_notifies_after_persistence_without_a_file_watcher
     result = await cmd_pairing(ctx)
     await bus.drain()
     assert "Approved" in message_text(result) and approved == [True]
-    assert result.metadata == {**msg.metadata, PAIRING_COMMAND_META_KEY: True}
+    assert result.metadata == msg.metadata
     ctx.args = "approve invalid"
     msg.metadata["locale"] = "zh-TW"
     invalid = await cmd_pairing(ctx)
     assert isinstance(invalid.event, CommandResultEvent) and invalid.event.command == "/pairing"
     assert message_text(invalid) == "配對碼無效或已過期：`invalid`"
-    assert invalid.metadata == {**msg.metadata, PAIRING_COMMAND_META_KEY: True}
+    assert invalid.metadata == msg.metadata
     ctx.args = "list"
     await cmd_pairing(ctx)
     await bus.drain()

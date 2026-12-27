@@ -761,7 +761,7 @@ class TestConsolidatorArchiveErrorHandling:
             {"role": "user", "content": "tail"},
         ]
         tools = [{"type": "function", "function": {"name": "x", "parameters": {"type": "object"}}}]
-        instruction = _archive_instruction(0)
+        instruction = _archive_instruction()
         budgets = range(
             estimate_prompt_tokens([instruction], tools),
             int(estimate_prompt_tokens([*rows, instruction], tools) * 1.25) + 2,

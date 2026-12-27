@@ -150,8 +150,6 @@ class AgentProgressHook(AgentHook):
         if self._reasoning_open and self._publish:
             self._reasoning_open = False
             await self._publish(ProgressEvent(reasoning_end=True))
-        else:
-            self._reasoning_open = False
 
     async def on_tool_execution_event(self, context: AgentHookContext) -> None:
         if self._publish:

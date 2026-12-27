@@ -965,7 +965,7 @@ class MatrixChannel(BaseChannel):
                 with suppress(Exception):
                     self.client.stop_sync_forever()
 
-    async def _join_room_safe(self, room_id: str) -> bool:
+    async def _join_room_safe(self, room_id: str) -> None:
         client = self._require_client()
         # Continuwuity rejects nio's empty join body with M_BAD_JSON but accepts {}.
         method, path = Api.join(client.access_token, room_id)
@@ -980,12 +980,11 @@ class MatrixChannel(BaseChannel):
             self.logger.opt(exception=True).error(
                 "Matrix join request exception for room={}", room_id
             )
-            return False
+            return
         if isinstance(resp, JoinError):
             self.logger.error("Matrix auto-join failed for room={}: {}", room_id, resp)
-            return False
+            return
         self.logger.info("Matrix auto-join succeeded: {}", room_id)
-        return True
 
     async def _on_sync_invite_fallback(self, response: SyncResponse) -> None:
         # Continuwuity can stop delivering an invite after sync advances, even if joining failed.

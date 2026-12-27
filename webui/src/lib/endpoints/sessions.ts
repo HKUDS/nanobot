@@ -74,9 +74,8 @@ export async function listSessions(token: string, archived?: boolean): Promise<C
 export async function deleteSession(
   transport: WebUIMutationTransport,
   key: string,
-  optionsOrBase?: { confirmedAutomationIds?: string[] } | string,
+  options?: { confirmedAutomationIds?: string[] },
 ): Promise<SessionDeleteResult> {
-  const options = typeof optionsOrBase === "string" ? undefined : optionsOrBase;
   const result = await mutation<SessionDeleteResult>(transport, "session.delete", {
     key,
     ...(options?.confirmedAutomationIds?.length ? { confirmed_automation_ids: options.confirmedAutomationIds } : {}),
@@ -88,8 +87,8 @@ export async function deleteSession(
   return result;
 }
 
-export const fetchWorkspaces = /*#__PURE__*/ resourceEndpoint<WorkspacesPayload, [options?: { base?: string; locations?: boolean }]>(
-  ({ base = "", locations = false } = {}) => `${base}/api/workspaces${locations ? "?locations=1" : ""}`,
+export const fetchWorkspaces = /*#__PURE__*/ resourceEndpoint<WorkspacesPayload, [options?: { locations?: boolean }]>(
+  ({ locations = false } = {}) => `/api/workspaces${locations ? "?locations=1" : ""}`,
 );
 
 export const fetchWorkspaceDirectories = /*#__PURE__*/ resourceEndpoint<WorkspaceDirectoriesPayload, [

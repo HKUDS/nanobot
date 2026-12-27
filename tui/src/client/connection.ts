@@ -58,10 +58,9 @@ export async function fetchGatewayConnection(
 
 export async function fetchGatewayHealth(
   healthUrl: string,
-  timeoutMs = 400,
 ): Promise<GatewayHealthStatus> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const timer = setTimeout(() => controller.abort(), 400)
   try {
     const response = await fetch(healthUrl, { signal: controller.signal })
     if (response.status !== 200 && response.status !== 503) return "unreachable"

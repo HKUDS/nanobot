@@ -13,7 +13,7 @@ import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
 import type { NanobotFeatureInfo, WebSearchSettingsUpdate } from "@/lib/types";
 import { CapabilityToggle, useCapabilityForm, type ProviderCapability } from "./CapabilityForm";
 
-export { webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid } from "@/application/settings/editors/capabilities";
+export { webSearchDraftState, webSearchFormFromPayload } from "@/application/settings/editors/capabilities";
 
 interface WebProps extends Omit<ProviderCapability<WebSearchSettingsUpdate>, "dirty"> {
   enabled?: boolean;

@@ -529,7 +529,7 @@ describe("App layout", () => {
 
     await resetAppScenario();
     {
-      Reflect.set(window, "nanobotHost", { getRuntimeInfo: vi.fn() });
+      Reflect.set(window, "nanobotHost", {});
       vi.mocked(fetchBootstrap).mockResolvedValue({
         token: "tok",
         api_token: "api-tok",

@@ -21,7 +21,6 @@ from nanobot.agent.dream import DreamResult
 from nanobot.bus.events import (
     INBOUND_META_RUNTIME_CONTROL,
     INBOUND_META_USER_SHELL,
-    OUTBOUND_META_AGENT_UI,
     RUNTIME_CONTROL_SESSION_DISCARD,
     InboundMessage,
     OutboundMessage,
@@ -2490,21 +2489,6 @@ async def test_outbound_progress_tool_events_binary_omission_file_edits_and_agen
     assert json.loads(edit_ws.send.await_args.args[0]) == {
         "event": "file_edit", "chat_id": "chat-edit", "edits": [edit],
     }
-
-    ui_ws = AsyncMock()
-    channel._attach(ui_ws, "chat-ui")
-    blob = {"kind": "panel", "data": {"version": 1, "event": "tick", "id": "r1"}}
-    await channel.send(OutboundMessage(
-        channel="websocket",
-        chat_id="chat-ui",
-        content="progress · panel",
-        event=ProgressEvent(content="progress · panel"),
-        metadata={OUTBOUND_META_AGENT_UI: blob},
-    ))
-    ui_payload = json.loads(ui_ws.send.await_args.args[0])
-    assert ui_payload["event"] == "message"
-    assert ui_payload["kind"] == "progress"
-    assert ui_payload["agent_ui"] == blob
 
 
 @pytest.mark.asyncio
