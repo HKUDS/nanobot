@@ -925,14 +925,14 @@ describe("shared-proxy-setup", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Manage Docs MCP" }));
       const parent = await screen.findByRole("dialog", { name: "Docs MCP" });
       fireEvent.click(within(parent).getByRole("tab", { name: "Tools" }));
-      fireEvent.click(within(parent).getByRole("checkbox", { name: "write_note" }));
-      expect(within(parent).getByRole("checkbox", { name: "write_note" })).not.toBeChecked();
+      fireEvent.click(within(parent).getByRole("switch", { name: "write_note" }));
+      expect(within(parent).getByRole("switch", { name: "write_note" })).not.toBeChecked();
       fireEvent.click(within(parent).getByRole("tab", { name: "Connection" }));
       fireEvent.click(within(parent).getByRole("button", { name: "Configure proxy" }));
       const setup = await screen.findByRole("dialog", { name: "Shared proxy" });
       fireEvent.click(within(setup).getByRole("button", { name: "Cancel" }));
       fireEvent.click(within(parent).getByRole("tab", { name: "Tools" }));
-      expect(within(parent).getByRole("checkbox", { name: "write_note" })).not.toBeChecked();
+      expect(within(parent).getByRole("switch", { name: "write_note" })).not.toBeChecked();
       expect(within(parent).getByRole("button", { name: "Save changes" })).toBeEnabled();
       expect(requestMutationMock).not.toHaveBeenCalled();
     });

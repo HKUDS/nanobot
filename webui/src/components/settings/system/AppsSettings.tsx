@@ -984,7 +984,10 @@ function AppLogo({ app, cli, compact, showBrandLogos, defer }: {
       onError={onLogoError}
     />
   ) : null;
-  const base = cn("grid shrink-0 place-items-center", compact ? "h-10 w-10 rounded-control" : "h-9 w-9 rounded-[10px]");
+  const base = cn("grid h-9 w-9 shrink-0 place-items-center", compact ? "rounded-control" : "rounded-[10px]");
+  if (compact && !image && app.source !== "agent-plugin") {
+    return <span className={cn(base, "bg-foreground/[0.06]")}><McpIcon className="size-6" aria-hidden /></span>;
+  }
   if (!cli) return image ? <span className={cn(base, "overflow-hidden")}>{image}</span> : (
     <span className={cn(base, "font-semibold text-[12px]", app.brand_color ? "text-white" : "text-muted-foreground")}
       style={{ backgroundColor: app.brand_color || "hsl(var(--muted))" }}>

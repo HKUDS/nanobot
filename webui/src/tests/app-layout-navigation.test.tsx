@@ -933,7 +933,8 @@ describe("App layout", () => {
       expect(await screen.findByRole("heading", { name: "custom-skill" })).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-      expect(screen.getByRole("heading", { name: "Delete custom-skill?" })).toBeInTheDocument();
+      const dialog = screen.getByRole("alertdialog", { name: "Delete custom-skill?" });
+      expect(within(dialog).getByRole("heading", { name: "Delete custom-skill?" })).toHaveTextContent("Delete skill");
       const confirmation = () => screen.getByRole("textbox", { name: "Type custom-skill to confirm deletion." });
       const submit = () => screen.getByRole("button", { name: "Delete skill" });
       expect(confirmation()).toHaveFocus();

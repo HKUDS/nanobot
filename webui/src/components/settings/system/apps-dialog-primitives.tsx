@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, ExternalLink, Search, type IconComponent } from "@/icons";
 import {
@@ -7,12 +7,15 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogCloseButton, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DisclosureContent } from "@/components/ui/disclosure";
+import { fadingPanelListClassName, useFloatingListEnd } from "@/components/ui/floating-surface";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph, RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
+import { ToggleButton } from "@/components/ui/toggle-button";
 import type { AgentPluginSkillInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -32,46 +35,28 @@ function AppsDialogHeader({
   icon, title, description, statusTone: tone, statusLabel, closeLabel, onClose, children,
 }: DialogHeading & { closeLabel: string; onClose: () => void }) {
   return (
-    <div className="shrink-0 border-b border-foreground/[0.07] px-5 pt-4 pb-3.5 dark:border-white/[0.08] sm:px-6">
+    <div className="shrink-0 px-4 pt-4 sm:px-6 sm:pt-5">
       <div className="flex items-center gap-3">
-        {icon ? <div className="shrink-0">{icon}</div> : null}
+        {icon && <div className="shrink-0" aria-hidden>{icon}</div>}
         <div className="min-w-0 flex-1">
-          <DialogTitle className="truncate text-[16.5px] font-semibold leading-6 tracking-[-0.015em]">
-            {title}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            {description}
-          </DialogDescription>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className={cn(
-            "inline-flex shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 py-1 text-[12px] font-medium ring-1 ring-inset transition-colors duration-200",
-            tone === "success" && "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-400/20",
-            tone === "warning" && "bg-destructive/10 text-destructive ring-destructive/20",
-            tone === "neutral" && "bg-foreground/[0.05] text-muted-foreground ring-foreground/[0.08] dark:bg-white/[0.07] dark:ring-white/[0.1]",
-          )}>
-            <span className={cn("h-1.5 w-1.5 rounded-full bg-current", tone === "neutral" && "opacity-55")} aria-hidden />
+          <DialogTitle className="truncate text-base leading-snug tracking-tight">{title}</DialogTitle>
+          <DialogDescription className="sr-only">{description}</DialogDescription>
+          <div className={cn("flex items-center gap-1.5 text-caption text-muted-foreground", tone === "warning" && "text-destructive")}>
+            <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full bg-current",
+              tone === "success" && "bg-emerald-600 dark:bg-emerald-400")} />
             <BlurMorph contentKey={`${tone}:${statusLabel}`} inline>{statusLabel}</BlurMorph>
-          </span>
-          <DialogCloseButton onClick={onClose} label={closeLabel} className="-me-2" />
+          </div>
         </div>
+        <DialogCloseButton onClick={onClose} label={closeLabel} className="-me-1" />
       </div>
-      {children ? <div className="mt-3.5">{children}</div> : null}
+      {children && <div className="mt-4">{children}</div>}
     </div>
   );
 }
 
 function AppsDialogTabBadge({ count, active }: { count: number; active: boolean }) {
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums transition-colors",
-        active
-          ? "bg-foreground/[0.08] text-foreground/80 dark:bg-white/[0.12] dark:text-foreground"
-          : "bg-foreground/[0.06] text-muted-foreground dark:bg-white/[0.08]",
-      )}
-    >
+    <span aria-hidden className={cn("text-ui-label tabular-nums", active && "text-muted-foreground")}>
       <RollingNumber value={count} />
     </span>
   );
@@ -112,6 +97,7 @@ export function AppsDialog<T extends string>(props: AppsDialogProps<T>) {
     <Dialog open={props.open} onOpenChange={onOpenChange}>
       <DialogContent showCloseButton={false} className={cn(
         "flex w-[calc(100vw-2rem)] max-w-[42rem] flex-col gap-0 overflow-hidden p-0",
+        pinned && "max-h-full",
         !plugin ? "h-[min(34rem,calc(100dvh-2rem))]" : hasTabs
           ? "h-[min(35rem,calc(100dvh-2rem))]" : "max-h-[min(35rem,calc(100dvh-2rem))]",
       )}>
@@ -125,7 +111,7 @@ export function AppsDialog<T extends string>(props: AppsDialogProps<T>) {
               mode="tabs"
               ariaLabel={props.tabsLabel}
               className="w-full"
-              itemClassName="flex-1 py-1.5 text-[13px] font-medium"
+              itemClassName="flex-1 px-1.5 py-1.5 text-ui font-medium sm:px-3"
             />
           )}
         </AppsDialogHeader>
@@ -133,7 +119,7 @@ export function AppsDialog<T extends string>(props: AppsDialogProps<T>) {
           role={hasTabs ? "tabpanel" : undefined}
           aria-label={hasTabs ? tabs[index].label : undefined}
           className={cn(
-            "min-h-0 flex-1 px-5 sm:px-6",
+            "min-h-0 flex-1 px-4 sm:px-6",
             pinned ? "flex flex-col overflow-hidden py-4 [&>div]:flex [&>div]:min-h-0 [&>div]:flex-1 [&>div]:flex-col"
               : cn("overflow-y-auto overscroll-contain", plugin ? "py-4" : "py-5"),
           )}
@@ -276,8 +262,47 @@ type InventoryProps = {
   actions: ReactNode;
   empty: ReactNode;
   displayName: (name: string) => string;
-  toggle: (name: string, label: string) => ReactNode;
+  toggle: (name: string) => void;
 });
+
+function ToolRow({ title, description, query, checked, disabled, onToggle }: {
+  title: string;
+  description: string;
+  query: string;
+  checked: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(() => Boolean(query && description.toLowerCase().includes(query)));
+  const name = (
+    <code className={cn("min-w-0 font-mono text-ui [overflow-wrap:anywhere]", !checked && "text-muted-foreground")}>
+      <SearchMark text={title} query={query} />
+    </code>
+  );
+  return (
+    <li className="border-b border-border/45 last:border-0">
+      <div className="flex min-h-[52px] items-center justify-between gap-3">
+        {description ? (
+          <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}
+            className="group flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-control py-2 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <ChevronRight aria-hidden className={cn(
+              "size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground motion-safe:transition-transform",
+              open ? "rotate-90" : "rtl:rotate-180",
+            )} />
+            {name}
+          </button>
+        ) : name}
+        <ToggleButton checked={checked} disabled={disabled} label={title} onChange={onToggle} />
+      </div>
+      {description && (
+        <DisclosureContent id={id} open={open} className="select-text pb-3 pe-2 ps-[22px] text-ui text-muted-foreground [overflow-wrap:anywhere]">
+          <SearchMark text={description} query={query} />
+        </DisclosureContent>
+      )}
+    </li>
+  );
+}
 
 export function AppsInventory(props: InventoryProps) {
   const { t } = useTranslation();
@@ -285,6 +310,7 @@ export function AppsInventory(props: InventoryProps) {
   const tools = props.kind === "tools";
   const search = useSettledSearch(query);
   const input = useRef<HTMLInputElement>(null);
+  const listEnd = useFloatingListEnd();
   const clear = () => {
     onQueryChange("");
     input.current?.focus();
@@ -304,10 +330,8 @@ export function AppsInventory(props: InventoryProps) {
   const dot = "h-1.5 w-1.5 shrink-0 rounded-full transition-colors";
   const active = "bg-emerald-500 dark:bg-emerald-400";
   const inactive = "bg-foreground/20 dark:bg-white/20";
-  const Description = tools ? "span" : "p";
-  const Text = tools ? "span" : "div";
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div className={cn("flex min-h-0 flex-1 flex-col", tools ? "gap-1.5" : "gap-3")}>
       <div className="flex shrink-0 items-center gap-2">
         <IconSearchField
           inputRef={input}
@@ -317,15 +341,16 @@ export function AppsInventory(props: InventoryProps) {
           onClear={clear}
           aria-label={label}
           placeholder={tools ? t("settings.mcp.searchToolsPlaceholder", "Search tools") : label}
-          className="h-9 rounded-control border-foreground/[0.09] bg-background/85 text-[13px] transition-colors hover:border-foreground/15 focus-visible:border-foreground/25 dark:border-white/[0.1] dark:bg-background/45 dark:hover:border-white/[0.18]"
+          className="h-9 text-ui"
         />
         {tools && props.refresh}
       </div>
-      <div className={cn(APPS_DIALOG_CARD_CLASS, "flex min-h-0 flex-1 flex-col overflow-hidden")}>
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2 dark:border-white/[0.07] dark:bg-white/[0.02]">
+      <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", !tools && APPS_DIALOG_CARD_CLASS)}>
+        <div className={cn("flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-border/55",
+          tools ? "min-h-10" : "bg-foreground/[0.02] px-3.5 py-2")}>
           <div className="flex min-w-0 items-center gap-2">
-            <span aria-hidden className={cn(dot, enabled ? active : inactive)} />
-            <span className="truncate text-[12.5px] font-medium tabular-nums text-muted-foreground">
+            {!tools && <span aria-hidden className={cn(dot, enabled ? active : inactive)} />}
+            <span className="truncate text-ui-label tabular-nums text-muted-foreground">
               <RollingNumber value={countLabel} numericValue={count} />
             </span>
             {term && (
@@ -337,51 +362,31 @@ export function AppsInventory(props: InventoryProps) {
           {tools && props.actions}
         </div>
         <SearchSummary query={search.query} pending={search.pending || (tools && props.refreshing)} count={matches.length} />
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className={cn("flex-1", tools ? [fadingPanelListClassName, "scroll-pb-4 space-y-0"] : "min-h-0 overflow-y-auto overscroll-contain")}>
           <Scrollbar compact />
-          {matches.length ? matches.map(entry => {
-            const { name } = entry;
-            const title = tools ? props.displayName(name) : name;
-            const description = tools ? entry.description.trim() : entry.description;
-            const selected = tools ? props.selected.has(name) : enabled;
-            const content = <>
-              <span aria-hidden className={cn(
-                dot, (!tools || description) && "mt-[7px]",
-                selected ? active : tools ? "bg-foreground/15 dark:bg-white/15" : inactive,
-              )} />
-              <Text className="min-w-0 flex-1">
-                <code title={title} className={cn(
-                  "block truncate font-mono text-[13px] leading-5 tracking-[-0.01em]",
-                  tools ? "transition-colors" : "select-text",
-                  selected ? "font-medium text-foreground" : "font-normal text-muted-foreground",
-                )}>
-                  <SearchMark text={title} query={search.query} />
-                </code>
-                {description && (
-                  <Description title={description} className={cn(
-                    "mt-0.5 line-clamp-2 text-[12px] leading-[1.4]",
-                    tools && "block transition-colors",
-                    selected ? "text-muted-foreground" : tools ? "text-muted-foreground/70" : "text-muted-foreground/75",
-                  )}>
-                    <SearchMark text={description} query={search.query} />
-                  </Description>
-                )}
-              </Text>
-            </>;
-            const row = "flex min-h-11 border-b border-foreground/[0.055] px-3.5 py-2.5 last:border-b-0 dark:border-white/[0.06]";
-            return tools ? (
-              <label key={name} className={cn(
-                row, "group cursor-pointer items-center justify-between gap-3 transition-colors",
-                "settings-hover has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring",
-                props.disabled && "cursor-not-allowed opacity-70",
-              )}>
-                <span className={cn("flex min-w-0 flex-1 gap-2.5", description ? "items-start" : "items-center")}>
-                  {content}
-                </span>
-                {props.toggle(name, title)}
-              </label>
-            ) : <div key={name} className={cn(row, "items-start gap-2.5")}>{content}</div>;
-          }) : (
+          {matches.length ? (
+            <ul>
+              {matches.map(({ name, description }) => tools ? (
+                <ToolRow key={`${term}:${name}`} title={props.displayName(name)} query={term}
+                  description={description.trim()} checked={props.selected.has(name)}
+                  disabled={props.disabled} onToggle={() => props.toggle(name)} />
+              ) : (
+                <li key={name} className="flex min-h-11 items-start gap-2.5 border-b border-border/45 px-3.5 py-2.5 last:border-0">
+                  <span aria-hidden className={cn(dot, "mt-[7px]", enabled ? active : inactive)} />
+                  <div className="min-w-0 flex-1">
+                    <code title={name} className={cn("block truncate select-text font-mono text-ui", enabled ? "font-medium" : "text-muted-foreground")}>
+                      <SearchMark text={name} query={search.query} />
+                    </code>
+                    {description && (
+                      <p title={description} className="mt-0.5 line-clamp-2 text-caption text-muted-foreground">
+                        <SearchMark text={description} query={search.query} />
+                      </p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
             <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-12 text-center">
               <div className="grid h-9 w-9 place-items-center rounded-full bg-foreground/[0.05] text-muted-foreground dark:bg-white/[0.07]">
                 <Search className="h-4 w-4" aria-hidden />
@@ -397,6 +402,7 @@ export function AppsInventory(props: InventoryProps) {
               )}
             </div>
           )}
+          {tools && <div aria-hidden ref={listEnd} />}
         </div>
       </div>
     </div>

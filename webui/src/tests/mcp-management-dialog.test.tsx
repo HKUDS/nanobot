@@ -62,7 +62,7 @@ describe("McpManagementDialog", () => {
     expect(within(dialog).getByText("3 enabled")).toBeInTheDocument();
     expect(within(dialog).queryByText("Close")).not.toBeInTheDocument();
 
-    const searchDocs = within(dialog).getByRole("checkbox", { name: /search_docs/ });
+    const searchDocs = within(dialog).getByRole("switch", { name: /search_docs/ });
     expect(searchDocs).toBeChecked();
     fireEvent.click(searchDocs);
 
@@ -81,8 +81,8 @@ describe("McpManagementDialog", () => {
     fireEvent.change(within(secondDialog).getByRole("textbox", { name: "Search tools" }), {
       target: { value: "write" },
     });
-    expect(within(secondDialog).getByRole("checkbox", { name: /write_note/ })).toBeInTheDocument();
-    await waitFor(() => expect(within(secondDialog).queryByRole("checkbox", { name: /search_docs/ })).not.toBeInTheDocument());
+    expect(within(secondDialog).getByRole("switch", { name: /write_note/ })).toBeInTheDocument();
+    await waitFor(() => expect(within(secondDialog).queryByRole("switch", { name: /search_docs/ })).not.toBeInTheDocument());
     expect(within(secondDialog).getByText("write", { selector: "mark" })).toBeVisible();
 
     fireEvent.click(within(secondDialog).getByRole("tab", { name: "Connection" }));
@@ -138,7 +138,7 @@ describe("McpManagementDialog", () => {
     expect(within(dialog).getByText("0 / 3")).toBeVisible();
 
     fireEvent.click(within(dialog).getByText("Clear search"));
-    await waitFor(() => expect(within(dialog).getByRole("checkbox", { name: /search_docs/ })).toBeVisible());
+    await waitFor(() => expect(within(dialog).getByRole("switch", { name: /search_docs/ })).toBeVisible());
     cleanup();
 
     renderDialog({
@@ -152,12 +152,20 @@ describe("McpManagementDialog", () => {
       },
     });
     const describedDialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    const details = within(describedDialog).getByRole("button", { name: "search_docs" });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(details);
+    expect(details).toHaveAttribute("aria-expanded", "true");
     expect(within(describedDialog).getByText("Full-text query across indexed knowledge articles.")).toBeVisible();
+    expect(within(describedDialog).getByRole("switch", { name: "search_docs" })).toBeChecked();
+    expect(within(describedDialog).queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(within(describedDialog).queryByRole("button", { name: "list_sources" })).not.toBeInTheDocument();
     fireEvent.change(within(describedDialog).getByRole("textbox", { name: "Search tools" }), {
       target: { value: "markdown" },
     });
-    await waitFor(() => expect(within(describedDialog).queryByRole("checkbox", { name: /search_docs/ })).not.toBeInTheDocument());
-    expect(within(describedDialog).getByRole("checkbox", { name: /write_note/ })).toBeInTheDocument();
+    await waitFor(() => expect(within(describedDialog).queryByRole("switch", { name: /search_docs/ })).not.toBeInTheDocument());
+    expect(within(describedDialog).getByRole("switch", { name: /write_note/ })).toBeInTheDocument();
+    expect(within(describedDialog).getByRole("button", { name: "write_note" })).toHaveAttribute("aria-expanded", "true");
     expect(within(describedDialog).getByText("markdown", { selector: "mark" })).toBeVisible();
   });
 
@@ -264,14 +272,14 @@ describe("McpManagementDialog", () => {
 
     updateDialog(connectedPreset);
     expect(within(skeletonDialog).queryByRole("status", { name: "Loading tools" })).not.toBeInTheDocument();
-    const searchDocs = within(skeletonDialog).getByRole("checkbox", { name: /search_docs/ });
+    const searchDocs = within(skeletonDialog).getByRole("switch", { name: /search_docs/ });
     fireEvent.click(searchDocs);
     expect(searchDocs).not.toBeChecked();
 
     updateDialog({ ...connectedPreset, tool_names: [] }, "test:docs");
     expect(within(skeletonDialog).queryByRole("status", { name: "Loading tools" })).not.toBeInTheDocument();
-    expect(within(skeletonDialog).getByRole("checkbox", { name: /search_docs/ })).not.toBeChecked();
-    expect(within(skeletonDialog).getByRole("checkbox", { name: /write_note/ })).toBeChecked();
+    expect(within(skeletonDialog).getByRole("switch", { name: /search_docs/ })).not.toBeChecked();
+    expect(within(skeletonDialog).getByRole("switch", { name: /write_note/ })).toBeChecked();
     expect(within(skeletonDialog).getByText("2 enabled")).toBeInTheDocument();
     expect(within(skeletonDialog).getByRole("button", { name: "Save changes" })).toBeEnabled();
     cleanup();
@@ -314,7 +322,7 @@ describe("McpManagementDialog", () => {
     renderDialog({ initialTab: "tools", onToolsChange, onAction, preset: secretPreset });
 
     const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: /search_docs/ }));
+    fireEvent.click(within(dialog).getByRole("switch", { name: /search_docs/ }));
     expect(within(dialog).getByText("2 enabled")).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("tab", { name: "Overview" }));
