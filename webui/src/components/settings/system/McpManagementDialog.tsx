@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { AppActionsIcon, Check, Eye, EyeOff, RotateCcw, Server, Trash2 } from "@/icons";
+import { AppActionsIcon, Check, Eye, EyeOff, RefreshCw, RotateCcw, Server, Trash2 } from "@/icons";
 import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
@@ -9,10 +9,11 @@ import { HoverHint } from "@/components/ui/hover-hint";
 import { Input } from "@/components/ui/input";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { AnimatedPresencePanel, RollingNumber } from "@/components/ui/motion-primitives";
+import { ToggleButtonSkeleton } from "@/components/ui/toggle-button";
 import type { McpPresetAction, McpPresetInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
-  APPS_DIALOG_CARD_CLASS, APPS_DIALOG_FOOTER_CLASS, ActionIcon,
+  APPS_DIALOG_FOOTER_CLASS, ActionIcon,
   AppConfirmation, AppsDialog, AppsInventory, ConfirmAppRemoval, DocsLink, InventoryPreview,
 } from "./apps-dialog-primitives";
 import { mcpActivity, mcpDescription } from "./systemSettingsHelpers";
@@ -270,37 +271,24 @@ function ToolsPanel({ scope, onConnect }: SetupPanelProps) {
   const all = t("settings.mcp.allTools", "Enable all");
   const none = t("settings.mcp.noTools", "Disable all");
   const empty = !entries.length && (activity.test ? (
-    <SkeletonStatus label={t("settings.mcp.loadingTools", "Loading tools…")} className="flex flex-col gap-3">
+    <SkeletonStatus label={t("settings.mcp.loadingTools", "Loading tools…")} className="flex flex-col gap-1.5">
       <div className="flex shrink-0 items-center gap-2">
-        <div className="h-9 min-w-0 flex-1 rounded-control bg-muted-foreground/20" />
-        {configured && <div className="h-9 w-9 shrink-0 rounded-control bg-muted-foreground/20" />}
+        <div className="h-9 min-w-0 flex-1 rounded-full bg-muted-foreground/20" />
+        {configured && <div className="size-9 shrink-0 rounded-full bg-muted-foreground/20" />}
       </div>
-      <div className={cn(APPS_DIALOG_CARD_CLASS, "overflow-hidden")}>
-        <div className="flex items-center justify-between gap-2 border-b border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2 dark:border-white/[0.07] dark:bg-white/[0.02]">
-          <div className="relative text-[12.5px] font-medium tabular-nums">
-            <span className="invisible">{t("settings.mcp.selectedCount", "{{count}} enabled").replace("{{count}}", String(count))}</span>
-            <div className="absolute inset-x-0 top-1/2 h-3 -translate-y-1/2 rounded bg-muted-foreground/20" />
-          </div>
-          <div className="flex items-center gap-1">
-            {[all, none].map(label => (
-              <div key={label} className="relative flex h-7 items-center px-2.5 text-[12px] font-medium">
-                <span className="invisible">{label}</span>
-                <div className="absolute inset-x-2.5 top-1/2 h-3 -translate-y-1/2 rounded bg-muted-foreground/20" />
-              </div>
-            ))}
-          </div>
+      <div className="overflow-hidden">
+        <div className="flex h-10 items-center justify-between border-b border-border/55">
+          <div className="h-3 w-16 rounded bg-muted-foreground/20" />
+          <div className="h-3 w-28 rounded bg-muted-foreground/20" />
         </div>
-        <div>
-          {Array.from({ length: 6 }, (_, index) => (
-            <div key={index} className="flex min-h-11 items-center justify-between gap-3 border-b border-foreground/[0.055] px-3.5 py-2.5 last:border-b-0 dark:border-white/[0.06]">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/20" />
-                <div className={cn("h-3.5 max-w-[68%] rounded bg-muted-foreground/20", index % 2 ? "w-40" : "w-52")} />
-              </div>
-              <div className="h-[18px] w-8 shrink-0 rounded-full bg-muted-foreground/20" />
+        {Array.from({ length: 6 }, (_, index) => (
+          <div key={index} className="border-b border-border/45 last:border-0">
+            <div className="flex min-h-[52px] items-center justify-between gap-3">
+              <div className={cn("h-3.5 max-w-[68%] rounded bg-muted-foreground/20", index % 2 ? "w-40" : "w-32")} />
+              <ToggleButtonSkeleton />
             </div>
-          ))}
-        </div>
+          </div>
+        ))}
       </div>
     </SkeletonStatus>
   ) : (
@@ -330,10 +318,7 @@ function ToolsPanel({ scope, onConnect }: SetupPanelProps) {
       type="button" size="sm" variant="ghost"
       disabled={activity.tools || (enable ? count >= entries.length : count === 0)}
       onClick={() => scope.selectAll(enable)}
-      className={cn(
-        "h-7 rounded-full px-2.5 text-[12px] font-medium hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-35 dark:hover:bg-white/[0.08]",
-        enable ? "text-foreground/80" : "text-muted-foreground",
-      )}
+      className="rounded-full px-2 text-ui-label text-foreground/85 disabled:text-muted-foreground"
     >
       {enable ? all : none}
     </Button>
@@ -346,48 +331,23 @@ function ToolsPanel({ scope, onConnect }: SetupPanelProps) {
       refresh={configured && (
         <HoverHint content={reload}>
           <Button
-            type="button" size="icon" variant="outline"
+            type="button" size="icon" variant="ghost"
             disabled={activity.tools || activity.test}
             aria-label={reload}
             onClick={inspect}
-            className="h-9 w-9 shrink-0 rounded-control border-foreground/[0.09] bg-background/85 text-muted-foreground hover:bg-background hover:text-foreground dark:border-white/[0.1] dark:bg-background/45 dark:hover:bg-background/70"
+            className="shrink-0 rounded-full text-muted-foreground"
           >
-            {activity.test ? <LoadingRing className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" aria-hidden />}
+            {activity.test ? <LoadingRing className="size-4" /> : <RefreshCw className="size-4" aria-hidden />}
           </Button>
         </HoverHint>
       )}
       actions={(
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ms-auto flex flex-wrap items-center justify-end">
           {selectButton(true)}
-          <span className="h-3 w-px bg-foreground/10 dark:bg-white/10" aria-hidden />
           {selectButton(false)}
         </div>
       )}
-      toggle={(name, label) => {
-        const selected = inventory.selected.has(name);
-        return (
-          <span className="relative inline-flex h-[18px] w-8 shrink-0 items-center">
-            <input
-              type="checkbox"
-              aria-label={label}
-              checked={selected}
-              disabled={activity.tools}
-              onChange={() => scope.toggle(name)}
-              className="peer sr-only"
-            />
-            <span aria-hidden className={cn(
-              "glass-tint pointer-events-none relative inline-flex h-[18px] w-8 items-center rounded-full p-0.5 peer-focus-visible:ring-2 peer-focus-visible:ring-ring transition-colors duration-200 ease-out motion-reduce:transition-none",
-              selected ? "bg-foreground/85 dark:bg-foreground/90"
-                : "bg-foreground/15 group-hover:bg-foreground/25 dark:bg-white/15 dark:group-hover:bg-white/25",
-            )}>
-              <span className={cn(
-                "glass-tint h-3.5 w-3.5 rounded-full bg-background transition-transform duration-200 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none",
-                selected ? "translate-x-3.5" : "translate-x-0",
-              )} />
-            </span>
-          </span>
-        );
-      }}
+      toggle={scope.toggle}
     />
   );
 }

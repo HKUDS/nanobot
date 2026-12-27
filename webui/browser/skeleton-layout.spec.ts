@@ -107,14 +107,14 @@ for (const width of [390, 1440]) {
 
       await page.goto(fixture("tools"));
       const loadedTools = page.getByRole("tabpanel");
-      await expect(loadedTools.getByRole("checkbox")).toHaveCount(6);
+      await expect(loadedTools.getByRole("switch")).toHaveCount(6);
       const toolsByLocale = {} as Record<Locale, { toolRow: Box; toolSearch: Box }>;
       for (const locale of locales) {
         await setLocale(page, locale);
         await settle(page);
         toolsByLocale[locale] = {
-          toolRow: await box(loadedTools.locator("label:has(input[type=checkbox])").first()),
-          toolSearch: await box(loadedTools.locator("input:not([type=checkbox])")),
+          toolRow: await box(loadedTools.getByRole("listitem").first()),
+          toolSearch: await box(loadedTools.getByRole("textbox")),
         };
       }
       await page.goto(fixture("tools", true));
@@ -122,7 +122,7 @@ for (const width of [390, 1440]) {
       for (const locale of locales) {
         await setLocale(page, locale);
         await settle(page);
-        sameBox(await box(status(page).locator(".min-h-11").first()), toolsByLocale[locale].toolRow);
+        sameBox(await box(status(page).locator("div:has(> div > [data-skeleton-switch])").first()), toolsByLocale[locale].toolRow);
         sameBox(await box(status(page).locator("[aria-hidden] > .flex > :first-child")), toolsByLocale[locale].toolSearch);
         await noOverflow(page);
       }
