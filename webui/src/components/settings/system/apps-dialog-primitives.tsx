@@ -31,7 +31,7 @@ type DialogHeading = {
   children?: ReactNode;
 };
 
-export function AppsDialogHeader({
+function AppsDialogHeader({
   icon, title, description, statusTone: tone, statusLabel, closeLabel, onClose, children,
 }: DialogHeading & { closeLabel: string; onClose: () => void }) {
   return (
@@ -51,6 +51,14 @@ export function AppsDialogHeader({
       </div>
       {children && <div className="mt-4">{children}</div>}
     </div>
+  );
+}
+
+function AppsDialogTabBadge({ count, active }: { count: number; active: boolean }) {
+  return (
+    <span aria-hidden className={cn("text-ui-label tabular-nums", active && "text-muted-foreground")}>
+      <RollingNumber value={count} />
+    </span>
   );
 }
 
@@ -81,9 +89,7 @@ export function AppsDialog<T extends string>(props: AppsDialogProps<T>) {
     label: count === undefined ? label : (
       <span className="inline-flex items-center justify-center gap-1.5">
         <span>{label}</span>
-        {count > 0 && <span aria-hidden className="text-ui-label tabular-nums text-muted-foreground">
-          <RollingNumber value={count} />
-        </span>}
+        {count > 0 && <AppsDialogTabBadge count={count} active={tab === value} />}
       </span>
     ),
   }));
