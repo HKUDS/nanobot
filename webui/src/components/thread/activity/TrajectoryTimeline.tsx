@@ -98,6 +98,7 @@ function useRailGeometry({ active, graph, onGeometryChange }: TrajectoryTimeline
   const [geometry, setGeometry] = useState(EMPTY_GEOMETRY);
   const previous = useRef(geometry);
   const populated = graph.rows.length > 0;
+  const responsive = graph.maxLane > 3;
   useLayoutEffect(() => {
     const rows = column.current;
     const container = rows?.parentElement;
@@ -114,11 +115,12 @@ function useRailGeometry({ active, graph, onGeometryChange }: TrajectoryTimeline
         if (Number.isFinite(idx) && idx >= 0) rowY[idx] = offsetTopWithin(anchor, container) + anchor.offsetHeight / 2;
       });
       const height = rows.offsetHeight;
+      const columnWidth = responsive ? rows.offsetWidth : undefined;
       const prev = previous.current;
       if (height <= 0 && prev.height <= 0) return null;
-      if (height === prev.height && rowY.length === prev.rowY.length
+      if (height === prev.height && columnWidth === prev.columnWidth && rowY.length === prev.rowY.length
         && prev.rowY.every((y, i) => Math.abs(y - (rowY[i] ?? 0)) < 0.5)) return null;
-      const next = { height, rowY };
+      const next = { height, rowY, columnWidth };
       return () => {
         previous.current = next;
         setGeometry(next);
@@ -128,8 +130,10 @@ function useRailGeometry({ active, graph, onGeometryChange }: TrajectoryTimeline
     const schedule = () => scheduleMeasure(read, active);
     measure.current = schedule;
     const stop = observeSize(rows, entry => {
-      const size = entry?.borderBoxSize?.[0]?.blockSize;
-      if (size !== undefined && previous.current.height > 0 && Math.abs(size - previous.current.height) < 0.5) return;
+      const size = entry?.borderBoxSize?.[0];
+      const prev = previous.current;
+      if (size && prev.height > 0 && Math.round(size.blockSize) === prev.height
+        && (!responsive || Math.round(size.inlineSize) === prev.columnWidth)) return;
       schedule();
     });
     return () => {
@@ -138,15 +142,29 @@ function useRailGeometry({ active, graph, onGeometryChange }: TrajectoryTimeline
       liveReads.delete(read);
       cancelLayout(read);
     };
-  }, [populated, active, onGeometryChange]);
+  }, [populated, active, onGeometryChange, responsive]);
   useLayoutEffect(onLayoutChange, [onLayoutChange, graph.rows, active, onGeometryChange]);
   return { column, geometry, onLayoutChange };
 }
 
-const TimelineRows = memo(function TimelineRows(context: TrajectoryTimelineProps & Layout & { delays: Map<string, number> }) {
+const TimelineRows = memo(function TimelineRows(context: TrajectoryTimelineProps & Layout & {
+  delays: Map<string, number>;
+  hoverFork: (id?: string) => void;
+  focusFork: (id?: string) => void;
+}) {
   const { t } = useTranslation();
   return context.graph.rows.map(row => (
-    <div key={row.id} className="trajectory-row-enter min-w-0" style={{ animationDelay: `${context.delays.get(row.id)}ms` }}>
+    <div
+      key={row.id}
+      className="trajectory-row-enter min-w-0"
+      style={{ animationDelay: `${context.delays.get(row.id)}ms` }}
+      {...(context.graph.maxLane > 3 && row.kind === "subagent-fork" && {
+        onPointerEnter: event => { if (event.pointerType === "mouse") context.hoverFork(row.id); },
+        onPointerLeave: () => context.hoverFork(),
+        onFocus: () => context.focusFork(row.id),
+        onBlur: () => context.focusFork(),
+      })}
+    >
       {renderRow(row, context, t)}
     </div>
   ));
@@ -155,6 +173,8 @@ const TimelineRows = memo(function TimelineRows(context: TrajectoryTimelineProps
 export const TrajectoryTimeline = memo(function TrajectoryTimeline(props: TrajectoryTimelineProps) {
   const { graph, active, stopped, hasBodyBelow } = props;
   const { column, geometry, onLayoutChange } = useRailGeometry(props);
+  const [hoveredFork, hoverFork] = useState<string>();
+  const [focusedFork, focusFork] = useState<string>();
   const entrance = useRef<Map<string, number>>();
   const delays = useMemo(() => {
     const previous = entrance.current;
@@ -170,18 +190,22 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline(props: Trajec
   }, [delays]);
 
   if (!graph.rows.length) return null;
-  const width = trajectoryRailWidth(graph.maxLane);
+  const width = trajectoryRailWidth(graph.maxLane, geometry.columnWidth);
   return (
     <div className="relative flex min-w-0 flex-col">
       <div aria-hidden="true" className="trajectory-rail-layer pointer-events-none absolute inset-y-0 start-0" style={{ width: `${width}px` }}>
-        <TrajectoryGraphRail rows={graph.rows} branches={graph.branches} maxLane={graph.maxLane} {...{ geometry, active, stopped, hasBodyBelow }} />
+        <TrajectoryGraphRail
+          rows={graph.rows} branches={graph.branches} maxLane={graph.maxLane}
+          focusedFork={graph.maxLane > 3 ? hoveredFork ?? focusedFork : undefined}
+          {...{ geometry, active, stopped, hasBodyBelow }}
+        />
       </div>
       <div
         ref={column}
         className={cn("trajectory-rows-column flex min-w-0 flex-col", graph.hasLeadingParallel && "pt-2.5", graph.hasTrailingParallel && "pb-3")}
         style={{ paddingInlineStart: `${width + 6}px` }}
       >
-        <TimelineRows {...props} delays={delays} onLayoutChange={onLayoutChange} />
+        <TimelineRows {...props} {...{ delays, onLayoutChange, hoverFork, focusFork }} />
       </div>
     </div>
   );

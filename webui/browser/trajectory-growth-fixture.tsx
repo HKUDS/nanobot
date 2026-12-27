@@ -12,7 +12,7 @@ const EXEC_COMMANDS = new Map([[SESSION_ID, "bun run test src/tests/trajectory-g
 const STAGE_DELAYS_MS = [420, 440, 520, 640, 520, 580, 540, 580, 600, 580, 620, 720, 680, 620];
 const TRAJECTORY_GROWTH_STAGE_COUNT = STAGE_DELAYS_MS.length + 1;
 
-function buildStage(stage: number): { messages: UIMessage[]; active: boolean } {
+function buildStage(stage: number, tasks: number): { messages: UIMessage[]; active: boolean } {
   const r1: UIMessage = {
     id: "r1", role: "assistant", content: "", createdAt: 1000,
     reasoning: "Inspecting the trajectory graph rail geometry, stroke choreography, and live branch merge timing before updating the motion rhythm.",
@@ -61,6 +61,12 @@ function buildStage(stage: number): { messages: UIMessage[]; active: boolean } {
     });
   }
 
+  for (let i = 0; i < tasks; i++) {
+    events.push({
+      call_id: `job-${i}`, name: "subagent", arguments: { action: "create", task: `Review section ${i + 1}` },
+      phase: "end", result: `Subagent started (id: job-${i}).`,
+    });
+  }
   const traces = events.map((event) => formatToolCallTrace(event)!).filter(Boolean);
   return {
     messages: [r1, { id: "t1", role: "tool", kind: "trace", content: traces.at(-1) ?? "", traces, toolEvents: events, createdAt: 2000 }],
@@ -86,7 +92,8 @@ export function TrajectoryGrowthFixture({ parameters }: { parameters: URLSearchP
     return () => window.clearTimeout(timer);
   }, [playing, stage, maxStage]);
 
-  const snapshot = useMemo(() => buildStage(stage), [stage]);
+  const tasks = parameters.has("tasks") ? 10 : 0;
+  const snapshot = useMemo(() => buildStage(stage, tasks), [stage, tasks]);
 
   return (
     <main className="mx-auto min-h-screen max-w-[600px] bg-background px-6 py-5 text-foreground">
