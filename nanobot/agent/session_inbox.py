@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import weakref
-from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager
 
@@ -10,27 +9,7 @@ from nanobot.bus.events import InboundMessage
 from nanobot.runtime_admission import RuntimeAdmission
 from nanobot.utils.cancellation import shield_and_drain
 
-
-class SessionInbox(asyncio.Queue[InboundMessage]):
-    def __init__(self, maxsize: int = 0) -> None:
-        super().__init__(maxsize)
-        self._deferred: deque[InboundMessage] = deque()
-
-    @property
-    def deferred(self) -> tuple[InboundMessage, ...]:
-        return tuple(self._deferred)
-
-    def defer(self, msg: InboundMessage) -> None:
-        self._deferred.append(msg)
-
-    def next_turn(self) -> InboundMessage | None:
-        if not self.empty():
-            return self.get_nowait()
-        return self._deferred.popleft() if self._deferred else None
-
-    def drain(self) -> Iterator[InboundMessage]:
-        while (msg := self.next_turn()) is not None:
-            yield msg
+SessionInbox = asyncio.Queue[InboundMessage]
 
 
 class SessionExecutionClosedError(RuntimeError):
@@ -41,7 +20,7 @@ class SessionInboxes(Mapping[str, SessionInbox]):
     def __init__(
         self, admission: RuntimeAdmission,
         session_lock: Callable[[str], asyncio.Lock], start_worker: Callable[[str, SessionInbox], None],
-        prepare_followup: Callable[[SessionInbox, InboundMessage], Awaitable[InboundMessage | None]],
+        prepare_followup: Callable[[InboundMessage], Awaitable[InboundMessage]],
     ) -> None:
         self._admission = admission
         self._session_lock = session_lock
@@ -72,11 +51,8 @@ class SessionInboxes(Mapping[str, SessionInbox]):
         async with self._admission_lock(key):
             self.check_admission()
             with self._admission.activity():
-                if (inbox := self.get(key)) is not None:
-                    followup = await self._prepare_followup(inbox, message)
-                    if followup is None:
-                        return
-                    message = followup
+                if key in self:
+                    message = await self._prepare_followup(message)
                 self._put(message)
 
     async def enqueue_if_idle(self, message: InboundMessage, prepare: Callable[[], Awaitable[bool]]) -> bool:

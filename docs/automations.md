@@ -54,7 +54,7 @@ Future replies go to the new chat. The task still runs from its instructions, no
 
 ## Local Triggers
 
-Local triggers let a shell script, CI job, or external webhook wake nanobot inside a specific chat.
+Local triggers let a shell script, CI job, or webhook start a background task and send results to a specific chat. Like a scheduled task, each run starts without the chat’s history. Include the instructions and any notification conditions in the message.
 
 1. In the target chat or WebUI topic, ask nanobot to create a local trigger and give you its delivery command. You can also list, pause, resume, or remove that chat's triggers by asking nanobot. To create one manually, send:
 
@@ -113,7 +113,7 @@ Keep these behaviors in mind when relying on automations:
 - **Missed schedules after downtime:** If the gateway was stopped during a scheduled time, nanobot does **not** replay missed runs when it restarts. Recurring schedules simply wait for their next future run; one-time tasks in the past will not run automatically.
 - **Exact clock times:** Use a cron expression (not an interval) when exact wall-clock timing matters, since intervals recalculate after a run finishes.
 - **Retry on channel failure:** If a chat app is temporarily unreachable before a scheduled reply is sent, the gateway automatically retries for up to one hour (without re-running the model). If a send times out mid-flight, nanobot will not auto-retry to avoid duplicate messages—check the destination first.
-- **Local triggers:** Trigger messages wait in a durable workspace queue if the gateway is offline or if the target chat is busy. Delivery is **at-least-once** (a restart mid-run can replay a trigger), so external scripts should tolerate duplicate messages safely.
+- **Local triggers:** Trigger messages wait in a durable workspace queue if the gateway is offline. A busy chat does not block the check. Delivery is **at-least-once** (a restart mid-run can replay a trigger), so external scripts should tolerate duplicate messages safely.
 
 ## Troubleshooting
 

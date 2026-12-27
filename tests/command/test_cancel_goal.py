@@ -131,12 +131,12 @@ async def test_cancel_stops_active_goal_work_but_not_unrelated_work_for_blocked_
 
 
 @pytest.mark.asyncio(loop_scope="module")
-@pytest.mark.parametrize("source", ["automation", "continuation", "stale"])
+@pytest.mark.parametrize("source", ["system", "continuation", "stale"])
 async def test_cancellation_requires_a_current_user_request(loop, source):
     msg = cancel_message()
     session = await loop.sessions.state.get(msg.session_key)
-    if source == "automation":
-        msg.metadata = {"_local_trigger": {"trigger_id": "trigger"}}
+    if source == "system":
+        msg.input_role = "system"
     elif source == "continuation":
         msg.metadata = {"_internal_continuation": True}
     else:

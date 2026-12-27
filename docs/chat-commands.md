@@ -63,7 +63,7 @@ Use `/goal <task>` to start a sustained goal. Only you can cancel a goal—eithe
 
 ## Local Triggers
 
-Create a local trigger inside the chat where future messages should appear:
+Create a local trigger in the chat where you want to receive results. Each run starts without the chat’s history.
 
 ```text
 /trigger PR review

@@ -20,7 +20,6 @@ from loguru import logger
 from nanobot.agent import context as agent_context
 from nanobot.agent import model_presets as preset_helpers
 from nanobot.agent.autocompact import AutoCompact
-from nanobot.agent.automation_turns import AutomationTurnCoordinator, AutomationTurnError
 from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver, TranscriptInput
 from nanobot.agent.context_governance import (
     ContextGovernanceConfig,
@@ -126,11 +125,6 @@ from nanobot.session.summary import (
     RecoveredToolBatch,
     SessionSummary,
     SessionSummaryCheckpoint,
-)
-from nanobot.triggers.local_session_turns import (
-    consume_no_notify,
-    local_trigger,
-    local_trigger_history,
 )
 from nanobot.utils.cancellation import shield_and_drain, task_is_cancelling
 from nanobot.utils.document import reference_non_image_attachments
@@ -300,7 +294,6 @@ class AgentLoop:
             bus.admission, self._get_session_lock, self._start_session_worker, self._prepare_followup,
         )
         self._preserve_inflight_turns_on_shutdown = False
-        self._automation_turns = AutomationTurnCoordinator(enqueue=self._enqueue_session_message)
         self.subagents = SubagentService(
             bus=bus,
             sessions=self.sessions,
@@ -519,7 +512,6 @@ class AgentLoop:
         return (
             msg.is_user_input
             and msg.channel != "system"
-            and not local_trigger(msg.metadata)
             and not turn_continuation.internal_continuation_inbound(msg.metadata)
         )
 
@@ -572,11 +564,7 @@ class AgentLoop:
         delivery: TurnDelivery,
         is_user_turn: bool,
     ) -> None:
-        if (
-            not is_user_turn
-            or msg.channel in {"cli", "system"}
-            or local_trigger(msg.metadata)
-        ):
+        if not is_user_turn or msg.channel in {"cli", "system"}:
             return
         delivery.remember_session_route(session.metadata)
 
@@ -726,15 +714,6 @@ class AgentLoop:
         finally:
             self._idle_compact_check_running = False
 
-    async def submit_automation_turn(self, msg: InboundMessage) -> OutboundMessage | None:
-        return await self._automation_turns.submit(msg)
-
-    def pending_automations_for_session(self, session_key: str) -> set[tuple[str, str]]:
-        inbox = self._pending_queues.get(session_key)
-        return self._automation_turns.pending_automations_for_session(
-            session_key, inbox.deferred if inbox is not None else (),
-        )
-
     def maintenance(self) -> AbstractContextManager[None]:
         return self.bus.admission.pause_if_idle(self._has_pending_work)
 
@@ -754,10 +733,7 @@ class AgentLoop:
         self._running = False
         logger.info("Agent loop stopping")
 
-    async def _prepare_followup(self, inbox: SessionInbox, msg: InboundMessage) -> InboundMessage | None:
-        if self._automation_turns.should_defer(msg):
-            inbox.defer(msg)
-            return None
+    async def _prepare_followup(self, msg: InboundMessage) -> InboundMessage:
         if not self._can_inject_message(msg):
             return msg
         followup_id = await self.sessions.state.queue_followup(msg.session_key, msg)
@@ -811,21 +787,17 @@ class AgentLoop:
     ) -> None:
         try:
             await self._pending_queues.wait_for_controls(session_key)
-            while self._pending_queues.get(session_key) is pending:
-                item = pending.next_turn()
-                if item is None:
-                    break
+            while self._pending_queues.get(session_key) is pending and not pending.empty():
+                item = pending.get_nowait()
                 log_content = True
                 try:
                     session = self.sessions.state.peek_header(session_key)
                     log_content = self._should_log_content(session)
                     await self._dispatch_one(item, pending)
                 except asyncio.CancelledError as exc:
-                    self._automation_turns.complete(item, error=exc)
                     self.subagents.complete_turn(item, error=exc)
                     raise
                 except Exception as exc:
-                    self._automation_turns.complete(item, error=exc)
                     self.subagents.complete_turn(item, error=exc)
                     logger.opt(exception=log_content).error(
                         "Session worker failed one message for {}; continuing FIFO",
@@ -844,16 +816,12 @@ class AgentLoop:
         error: asyncio.CancelledError,
     ) -> None:
         self._pending_queues.detach(session_key, pending)
-        for item in pending.drain():
-            self._automation_turns.complete(item, error=error)
+        while not pending.empty():
+            item = pending.get_nowait()
             self.subagents.complete_turn(item, error=error)
             if item.channel != "system" and self.commands.requires_session_queue(command_text(item)):
                 delivery = self.turn_delivery_factory.unrouted(item, session_key)
                 await delivery.complete(None, publish_completion=True)
-
-    def _notify_turn_rejected(self, msg: InboundMessage, reason: str) -> None:
-        self._automation_turns.complete(msg, error=AutomationTurnError(reason))
-        self.subagents.complete_turn(msg, error=reason)
 
     @staticmethod
     def _is_stale_generation(session: Session | None, delivery: TurnDelivery) -> bool:
@@ -946,7 +914,6 @@ class AgentLoop:
                 await delivery.fail(exc, publish_completion=True)
             return skip_idle
         finally:
-            self._automation_turns.complete(msg, error=exc)
             self.subagents.complete_turn(msg, error=exc)
 
     @staticmethod
@@ -989,7 +956,7 @@ class AgentLoop:
                         registered_task = self._register_recovery_task(recovery_admission, session_key, msg)
                         if not await recovery_admission.admit(msg):
                             logger.info("Skipped stale recovery for session {}", session_key)
-                            self._notify_turn_rejected(msg, "turn was rejected by recovery admission")
+                            self.subagents.complete_turn(msg, error="turn was rejected by recovery admission")
                             return
                     await execution.enter_async_context(lock)
                     await execution.enter_async_context(gate)
@@ -998,7 +965,7 @@ class AgentLoop:
                         session is None or session.generation != msg.session_generation
                     ):
                         skip_idle = True
-                        self._notify_turn_rejected(msg, "required session generation was replaced")
+                        self.subagents.complete_turn(msg, error="required session generation was replaced")
                         return
                     processing = True
                     delivery = self.turn_delivery_factory.create(
@@ -1010,12 +977,9 @@ class AgentLoop:
                     response = await self._process_message(
                         msg, pending_queue=pending, delivery=delivery, session=session,
                     )
-                    failure = await delivery.complete(response, publish_completion=not silent_route)
+                    await delivery.complete(response, publish_completion=not silent_route)
                     if response is not None and delivery.after_command_reply:
                         delivery.after_command_reply()
-                    self._automation_turns.complete(
-                        msg, response=response, error=AutomationTurnError(failure) if failure else None,
-                    )
                 except asyncio.CancelledError as exc:
                     skip_idle = await self._handle_cancelled_turn(
                         msg, session_key, delivery, exc,
@@ -1579,7 +1543,6 @@ class AgentLoop:
             return False
         session = ctx.session
         raw = command_text(ctx.msg)
-        is_user_turn = ctx.original_user_text is not None and not local_trigger(ctx.msg.metadata)
         cmd_ctx = CommandContext(
             msg=ctx.msg,
             session=session,
@@ -1587,7 +1550,7 @@ class AgentLoop:
             raw=raw,
             loop=self,
             runtime=ctx.runtime,
-            is_user_turn=is_user_turn,
+            is_user_turn=ctx.original_user_text is not None,
         )
         command_matched = self.commands.command_name(raw) is not None
         result = await self.commands.dispatch(cmd_ctx)
@@ -1716,9 +1679,7 @@ class AgentLoop:
         ctx.execution_failure = result.terminal_failure
         ctx.failure_error_kind = result.failure_error_kind
         ctx.failure_message = result.error
-        ctx.suppress_response = consume_no_notify(
-            ctx.msg.metadata, result.messages[ctx.transcript_input.message_count:], result.stop_reason,
-        ) or result.reply_delivered
+        ctx.suppress_response = result.reply_delivered
         ctx.usage = result.usage
         ctx.delivery.record_usage(result.round_usages)
 
@@ -2182,10 +2143,7 @@ class AgentLoop:
         return blocks
 
     def _can_inject_message(self, msg: InboundMessage) -> bool:
-        if (
-            turn_continuation.internal_continuation_inbound(msg.metadata)
-            or self._automation_turns.owns_turn(msg)
-        ):
+        if turn_continuation.internal_continuation_inbound(msg.metadata):
             return False
         return msg.channel == "system" or not self.commands.is_dispatchable_command(
             command_text(msg)
@@ -2334,13 +2292,9 @@ class AgentLoop:
         extra.update(kwargs)
         if HIDDEN_HISTORY_META in msg.metadata:
             extra[HIDDEN_HISTORY_META] = msg.metadata[HIDDEN_HISTORY_META]
-        text = msg.content
-        if trigger := local_trigger(msg.metadata):
-            text, trigger_extra = local_trigger_history(trigger)
-            extra.update(trigger_extra)
         user_content = await self.runner.prepare_prompt(
-            self.context.build_user_content, text, image_paths=media_paths,
-        ) if media_paths else text
+            self.context.build_user_content, msg.content, image_paths=media_paths,
+        ) if media_paths else msg.content
         if isinstance(user_content, list):
             user_content = await shield_and_drain(asyncio.to_thread(
                 persist_user_image_blocks, user_content, store_images=session.policy.persist,

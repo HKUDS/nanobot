@@ -92,15 +92,7 @@ class _GatewayAgentContractStub:
 
     enqueue_if_idle = AsyncMock()
 
-    @staticmethod
-    def pending_automations_for_session(_session_key: str) -> set[tuple[str, str]]:
-        return set()
-
-    async def submit_automation_turn(
-        self,
-        _msg: InboundMessage,
-    ) -> OutboundMessage | None:
-        return None
+    subagents = SimpleNamespace(recover_interrupted=AsyncMock())
 
     def preserve_inflight_turns_on_shutdown(self) -> None:
         return None
@@ -2513,8 +2505,9 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
             async def process_direct(self, *_args, **_kwargs):
                 raise AssertionError("unbound cron job must not use process_direct")
 
-            async def submit_automation_turn(self, _msg: InboundMessage):
-                raise AssertionError("unbound cron job must not run as a bound cron turn")
+            subagents = SimpleNamespace(run_scheduled_task=AsyncMock(side_effect=AssertionError(
+                "unbound cron job must not run as a bound cron turn",
+            )))
 
             async def aclose(self) -> None:
                 return None
@@ -2719,7 +2712,7 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
                 assert metadata[key] == value, (job.id, key)
 
 
-def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: Path) -> None:
+def test_gateway_local_trigger_queue_uses_subagents(monkeypatch, tmp_path: Path) -> None:
     for i, setup_error in enumerate((None, "No API key configured")):
         case_dir = tmp_path / f"case_{i}"
         case_dir.mkdir()
@@ -2779,7 +2772,6 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
                 self.tools = {}
                 self.context = _FakeContext()
                 self.sessions = kwargs["session_manager"]
-                self.submit_automation_turn = AsyncMock()
                 self.runtime_resolver = MagicMock()
                 seen["agent"] = self
 
@@ -2843,7 +2835,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             assert not isinstance(refreshed_snapshot.provider, UnconfiguredProvider)
             assert "local_trigger_store" in agent_kwargs
             assert kwargs["store"] is agent_kwargs["local_trigger_store"]
-            assert kwargs["submit_turn"] is agent.submit_automation_turn
+            assert kwargs["subagents"] is agent.subagents
             assert kwargs["is_channel_enabled"]("websocket") is True
             assert kwargs["is_channel_enabled"]("telegram") is False
             turn_delivery_factory = agent_kwargs["turn_delivery_factory"]

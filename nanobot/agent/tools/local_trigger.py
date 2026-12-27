@@ -19,7 +19,10 @@ class LocalTriggerTool(Tool):
 
     @property
     def description(self) -> str:
-        return "Manage triggers that let local scripts send messages to this chat. Create returns the delivery command."
+        return (
+            "Manage triggers that let local scripts start background tasks. Create returns the delivery command. "
+            "Each message must be self-contained. A fresh subagent runs it without chat history and reports back here."
+        )
 
     def __init__(self, store: LocalTriggerStore):
         self._store = store

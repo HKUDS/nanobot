@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from agent.session_helpers import make_agent_loop, mock_session_manager, run_session
-from nanobot.agent.automation_turns import AutomationTurnCoordinator
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.session_inbox import SessionInboxes
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
@@ -132,7 +131,6 @@ async def test_recovery_continuation_runs_without_a_sustained_goal(
     loop._recovery_admission = recovery
     loop._session_locks = {}
     loop._concurrency_gate = None
-    loop._automation_turns = AutomationTurnCoordinator(enqueue=bus.publish_inbound)
     loop._pending_queues = MagicMock(spec=SessionInboxes)
     loop._preserve_inflight_turns_on_shutdown = False
     loop.turn_delivery_factory = TurnDeliveryFactory(bus)

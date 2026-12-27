@@ -37,8 +37,6 @@ def source_from_request(
         return "cron"
     if values.get("injected_event") == "subagent_result" and values.get("_delivery_run_id"):
         return "cron"
-    if isinstance(values.get("_local_trigger"), Mapping):
-        return "cron"
     if channel == "api":
         return "api"
     if channel == "system":

@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent.session_helpers import run_cron_job, stop_loop
+from nanobot.agent.subagent import ScheduledTaskResult
 from nanobot.agent.tools.context import current_request_context
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import TurnFailureNotice
@@ -39,11 +40,8 @@ async def _make_agent(loop_factory):
         await loop.aclose()
 
 
-def message(content="hello", *, kind=None):
-    metadata = {}
-    if kind == "trigger":
-        metadata = {"_local_trigger": {"trigger_id": "trigger", "delivery_id": "delivery"}}
-    return InboundMessage("cli", "user", "direct", content, metadata=metadata)
+def message(content="hello"):
+    return InboundMessage("cli", "user", "direct", content)
 
 
 async def settle(agent):
@@ -64,7 +62,7 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
                 with pytest.raises(RuntimeMaintenanceError):
                     await agent.discard_session("cli:direct")
                 with pytest.raises(RuntimeMaintenanceError):
-                    await agent.submit_automation_turn(message(kind="trigger"))
+                    await agent._enqueue_session_message(message())
                 with pytest.raises(RuntimeMaintenanceError):
                     agent.schedule_background(background)
                 assert inspect.getcoroutinestate(background) == inspect.CORO_CLOSED
@@ -667,15 +665,17 @@ async def test_cron_and_local_trigger_maintenance_pause(loop_factory, tmp_path):
         delivery = store.enqueue(trigger.id, "work")
         entered, release = asyncio.Event(), asyncio.Event()
 
-        async def submit(msg):
+        async def run_check(prompt, **kwargs):
             entered.set()
             await release.wait()
+            return ScheduledTaskResult("subagent:check", "")
 
+        agent.subagents.run_scheduled_task = run_check
         worker = None
         try:
             with agent.maintenance():
                 worker = asyncio.create_task(run_local_trigger_queue(
-                    store=store, submit_turn=submit, is_channel_enabled=lambda name: True,
+                    store=store, subagents=agent.subagents, is_channel_enabled=lambda name: True,
                     poll_interval_s=0.01, admission=agent.bus.admission,
                 ))
                 await asyncio.sleep(0)
@@ -788,7 +788,8 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
         started, release = asyncio.Event(), asyncio.Event()
 
         async def chat_trigger(*args, **kwargs):
-            if current_request_context().session_key == dead_key:
+            if "first event" in str(kwargs["messages"][-1]):
+                assert current_request_context().session_key != dead_key
                 started.set()
                 await release.wait()
                 return LLMResponse(content="stale trigger reply")
@@ -806,7 +807,7 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
         healthy_delivery = store.enqueue(healthy_trigger.id, "second event")
         worker = asyncio.create_task(run_local_trigger_queue(
             store=store,
-            submit_turn=agent.submit_automation_turn,
+            subagents=agent.subagents,
             is_channel_enabled=lambda _name: True,
             poll_interval_s=0.01,
             admission=agent.bus.admission,
@@ -830,6 +831,9 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
                 ):
                     await asyncio.sleep(0.01)
 
+            notice = await asyncio.wait_for(agent.bus.consume_inbound(), 3)
+            assert notice.session_key == healthy_key
+            await agent._dispatch_inbound(notice)
             await settle(agent)
             with agent.maintenance():
                 assert agent.bus.admission.paused

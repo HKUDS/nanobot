@@ -344,12 +344,13 @@ class SubagentService:
     async def run_scheduled_task(
         self, prompt: str, *, name: str, instructions: str, parent_key: str,
         origin: tuple[str, str, Mapping[str, Any]], run_id: str,
+        kind: Literal["cron", "local_trigger"] = "cron",
     ) -> ScheduledTaskResult:
         channel, chat_id, source = origin
         metadata = notification_metadata(channel, source, scheduled=True)
         metadata[DELIVERY_RUN_META] = run_id
         if channel == _WEBUI_CHANNEL:
-            metadata[INBOUND_META_MESSAGE_SOURCE] = {"kind": "cron", "label": name}
+            metadata[INBOUND_META_MESSAGE_SOURCE] = {"kind": kind, "label": name}
         entry = await self._start(
             instructions, parent_key=parent_key, check_route=TurnRoute(channel, chat_id, metadata),
             prompt=prompt, title=name,
@@ -730,7 +731,7 @@ class SubagentService:
             return
         route = entry.check_route
         content = render_template(
-            "agent/cron_result.md" if route else "agent/subagent_announce.md",
+            "agent/automation_result.md" if route else "agent/subagent_announce.md",
             instructions=entry.task_text,
             session_key=entry.session_key,
             title=title,

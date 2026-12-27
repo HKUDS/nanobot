@@ -1,4 +1,4 @@
-Scheduled run started at {{ started_at }} (gateway time). Complete the task now. Do not guess the date, schedule the task again, or send messages directly.
+{{ 'Local trigger' if kind == 'local_trigger' else 'Scheduled run' }} started at {{ started_at }} (gateway time). Complete the task now. Do not guess the date, schedule the task again, or send messages directly.
 
 {{ message }}
 

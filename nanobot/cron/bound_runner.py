@@ -37,7 +37,7 @@ async def run_bound_cron_job(
     message = job.payload.message
     now = time.time()
     started_at = datetime.fromtimestamp(now).astimezone().isoformat(timespec="seconds")
-    prompt = render_template("agent/cron_check.md", strip=True, message=message, started_at=started_at)
+    prompt = render_template("agent/automation_check.md", strip=True, kind="cron", message=message, started_at=started_at)
     run_id = f"{job.id}:{int(now * 1000)}:{uuid.uuid4().hex[:8]}"
     record: dict[str, Any] = {
         "job_id": job.id,

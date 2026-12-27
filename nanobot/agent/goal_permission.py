@@ -7,7 +7,6 @@ from typing import Self
 
 from nanobot.bus.events import InboundMessage
 from nanobot.session.turn_continuation import internal_continuation_inbound
-from nanobot.triggers.local_session_turns import local_trigger
 
 _GOAL_MUTATION_ALLOWED: ContextVar[bool] = ContextVar(
     "nanobot_goal_mutation_allowed",
@@ -44,11 +43,9 @@ class GoalInputScope(ExitStack):
 
     @staticmethod
     def _authorizes(message: InboundMessage) -> bool:
-        if (
-            not message.is_user_input
-            or message.channel == "system"
-            or internal_continuation_inbound(message.metadata)
-            or message.metadata.get("goal_requested") is not True
-        ):
-            return False
-        return not local_trigger(message.metadata)
+        return (
+            message.is_user_input
+            and message.channel != "system"
+            and not internal_continuation_inbound(message.metadata)
+            and message.metadata.get("goal_requested") is True
+        )

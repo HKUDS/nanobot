@@ -630,7 +630,7 @@ def _run_claimed_gateway(
         webui_refresh_runtime_config=_webui_refresh_runtime_config,
         settings_store=agent.settings_store,
         webui_apply_state=apply_state,
-        webui_pending_automations_for_session=agent.pending_automations_for_session,
+        webui_pending_automations_for_session=trigger_store.pending_automations_for_session,
         webui_static_dist=webui_static_dist,
         webui_socket=webui_socket,
         webui_runtime_surface=webui_runtime_surface,
@@ -849,7 +849,7 @@ def _run_claimed_gateway(
                 asyncio.create_task(
                     run_local_trigger_queue(
                         store=trigger_store,
-                        submit_turn=agent.submit_automation_turn,
+                        subagents=agent.subagents,
                         is_channel_enabled=lambda name: channels.get_channel(name) is not None,
                         admission=bus.admission,
                     ),
