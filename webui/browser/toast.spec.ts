@@ -23,16 +23,14 @@ test("toasts honor top-layer alignment, timing tiers, narrow clipping, hover pau
       const centerX = async (loc: Locator) => { const b = (await loc.boundingBox())!; return b.x + b.width / 2; };
       const hitTop = (loc: Locator) => loc.evaluate((el) => {
         const r = el.getBoundingClientRect();
-        const h = el as HTMLElement, prev = h.style.pointerEvents;
-        h.style.pointerEvents = "auto";
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        h.style.pointerEvents = prev;
         return Boolean(hit && (el === hit || el.contains(hit)));
       });
       const leftToast = page.locator(".toast-card", { hasText: "Notice left" });
       const rightToast = page.locator(".toast-card", { hasText: "Notice right" });
       expect(Math.abs(await centerX(leftToast) - await centerX(page.getByTestId("pane-left")))).toBeLessThanOrEqual(2);
       expect(Math.abs(await centerX(rightToast) - await centerX(page.getByTestId("pane-right")))).toBeLessThanOrEqual(2);
+      await expect(leftToast).toHaveCSS("pointer-events", "auto");
       expect(await hitTop(leftToast)).toBe(true);
 
       await page.getByRole("button", { name: "Open menu" }).click();
@@ -91,7 +89,7 @@ test("toasts honor top-layer alignment, timing tiers, narrow clipping, hover pau
     }
   }
 
-  // 3. Long title clipped on one line without crowding keyboard undo on narrow screen
+  // 3. Long title wraps cleanly across lines without crowding keyboard undo on narrow screen
   {
     const page = await context.newPage();
     try {
@@ -111,10 +109,11 @@ test("toasts honor top-layer alignment, timing tiers, narrow clipping, hover pau
       const button = (await undo.boundingBox())!;
       expect(bounds.x).toBeGreaterThanOrEqual(12);
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(308);
-      expect(bounds.height).toBeLessThanOrEqual(44);
+      expect(bounds.height).toBeGreaterThan(44);
+      expect(bounds.height).toBeLessThanOrEqual(96);
       expect(button.x).toBeGreaterThan(content.x + content.width);
-      expect(content.y + content.height / 2).toBeCloseTo(button.y + button.height / 2);
-      expect(await status.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+      expect(Math.abs((content.y + content.height / 2) - (button.y + button.height / 2))).toBeLessThanOrEqual(1);
+      expect(await status.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 
       await undo.focus();
       await expect(undo).toBeFocused();
@@ -180,6 +179,48 @@ test("toasts honor top-layer alignment, timing tiers, narrow clipping, hover pau
       await context.clock.runFor(1_100);
       await expect(committed).toBeVisible();
       await expect(undo).toHaveCount(0);
+    } finally {
+      await page.close();
+    }
+  }
+
+  // 6. 3s timed details toast pauses while details popover is open, burst stack stays capped, and PersistentToast blocks click-through
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 640, height: 480 });
+      await page.goto(`${fixture}details`);
+      await page.getByRole("button", { name: "Show details toast" }).click();
+      const card = page.locator(".toast-card");
+      await page.getByRole("button", { name: "Details", exact: true }).click();
+      await expect(page.locator("[data-toast-popover]")).toBeVisible();
+      await page.mouse.move(10, 460);
+      await expect.poll(() => shadowStyle(card, "animation-play-state")).toBe("paused");
+      await context.clock.runFor(4_000);
+      await expect(card).toBeVisible();
+      await expect(page.locator("[data-toast-popover]")).toBeVisible();
+      await expect(page.getByText("Details toast expired")).toHaveCount(0);
+
+      await page.mouse.click(10, 460);
+      await expect(page.locator("[data-toast-popover]")).toHaveCount(0);
+      await expect.poll(() => shadowStyle(card, "animation-play-state")).toBe("running");
+      await context.clock.runFor(3_100);
+      await expect(card).toHaveCount(0);
+      await expect(page.getByText("Details toast expired")).toBeVisible();
+
+      await page.goto(`${fixture}burst`);
+      await page.getByRole("button", { name: "Burst toasts" }).click();
+      await expect(page.locator(".toast-card")).toHaveCount(3);
+      const viewportBox = (await page.locator("[data-toast-viewport]").boundingBox())!;
+      expect(viewportBox.height).toBeLessThanOrEqual(240);
+
+      await page.goto(`${fixture}clickthrough`);
+      const persistent = page.locator(".toast-card");
+      await expect(persistent).toHaveCSS("pointer-events", "auto");
+      const cardBox = (await persistent.boundingBox())!;
+      await page.mouse.click(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2);
+      await page.getByRole("button", { name: /Outside control/ }).click();
+      await expect(page.getByTestId("clickthrough-summary")).toHaveText("Underlying clicks: 0, Outside clicks: 1");
     } finally {
       await page.close();
     }
