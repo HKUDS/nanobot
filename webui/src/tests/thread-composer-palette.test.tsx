@@ -58,12 +58,27 @@ describe("ThreadComposer", () => {
     expect(input.previousElementSibling?.textContent).toBe("/inspect ");
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
+    const argHint = screen.getByTestId("composer-slash-arg-hint");
+    expect(argHint).toHaveTextContent("/inspect [n]");
+    expect(input).toHaveAttribute("aria-describedby", argHint.id);
+
+    fireEvent.change(input, { target: { value: "/inspect 42" } });
+    expect(screen.getByTestId("composer-slash-arg-hint")).toHaveTextContent("/inspect [n]");
+    const tabWhileEnteringArgs = createEvent.keyDown(input, { key: "Tab" });
+    fireEvent(input, tabWhileEnteringArgs);
+    expect(tabWhileEnteringArgs.defaultPrevented).toBe(false);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith("/inspect 42", undefined, { sideChannel: true });
+    expect(screen.queryByTestId("composer-slash-arg-hint")).not.toBeInTheDocument();
+    onSend.mockClear();
 
     fireEvent.change(input, { target: { value: "/sto" } });
     expect(screen.getByRole("option", { name: /\/stop/i })).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(input, { key: "Enter" });
     expect(input).toHaveValue("/stop");
     expect(onSend).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "/stop " } });
+    expect(screen.queryByTestId("composer-slash-arg-hint")).not.toBeInTheDocument();
 
     resetComposerTest();
     render(
@@ -84,6 +99,22 @@ describe("ThreadComposer", () => {
     const onStop = vi.fn();
     render(<ThreadComposer onSend={vi.fn()} onStop={onStop} isStreaming placeholder="Type your message..." slashCommands={COMMANDS} />);
     const streamInput = screen.getByLabelText("Message input");
+    fireEvent.change(streamInput, { target: { value: "/stop" } });
+    expect(screen.getByRole("listbox", { name: "Slash commands" })).toBeInTheDocument();
+    const tabOnExactNoArg = createEvent.keyDown(streamInput, { key: "Tab" });
+    fireEvent(streamInput, tabOnExactNoArg);
+    expect(tabOnExactNoArg.defaultPrevented).toBe(false);
+    expect(onStop).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
+
+    fireEvent.change(streamInput, { target: { value: "/" } });
+    expect(screen.getByRole("option", { name: /Stop task/i })).toHaveAttribute("aria-selected", "true");
+    const shiftTab = createEvent.keyDown(streamInput, { key: "Tab", shiftKey: true });
+    fireEvent(streamInput, shiftTab);
+    expect(shiftTab.defaultPrevented).toBe(false);
+    expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
+
+    fireEvent.change(streamInput, { target: { value: "" } });
     fireEvent.change(streamInput, { target: { value: "/" } });
     expect(screen.getByRole("option", { name: /Stop task/i })).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(streamInput, { key: "Enter" });
@@ -551,13 +582,13 @@ describe("ThreadComposer", () => {
       {(renderContextUsage) => <ThreadComposer onSend={vi.fn()} renderContextUsage={renderContextUsage} />}
     </ComposerUsagePopover>);
     fireEvent.click(screen.getByTestId("composer-context-usage"));
-    expect(await screen.findByRole("button", { name: "b.md" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /\/b\.md/ })).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "20");
     const replay = screen.getByRole("button", { name: "Play context history" });
     fireEvent.click(replay);
     expect(replay).toBeDisabled();
     expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "10");
-    expect(await screen.findByRole("button", { name: "a.md" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /\/a\.md/ })).toBeInTheDocument();
     await waitFor(() => expect(replay).toBeEnabled(), { timeout: 2500 });
     expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "20");
 

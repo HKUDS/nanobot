@@ -31,6 +31,8 @@ export function useComposerSearch(
   const commands = !disabled && dismissed !== "command" && dismissed !== "both";
   const mentions = !disabled && dismissed !== "mention" && dismissed !== "both";
   const slashQuery = commands && /^\/\S*$/.test(value) ? value.slice(1).toLowerCase() : null;
+  const slashArgMatch = !disabled && !shell ? /^\s*(\/\S+)\s/.exec(value) : null;
+  const slashArgCommand = slashArgMatch ? slashArgMatch[1].toLowerCase() : null;
   const end = Math.min(Math.max(cursor, 0), value.length);
   const token = useMemo(() => {
     if (shell || (!commands && !mentions)) return null;
@@ -44,7 +46,7 @@ export function useComposerSearch(
   const mentionActive = !!token?.mention;
   useEffect(() => { if (skillActive) requestSkillsRefresh(); }, [skillActive]);
   useEffect(() => { if (mentionActive) onMentionSearch?.(); }, [mentionActive, onMentionSearch]);
-  return { slashQuery, skillQuery: token?.skill, mention: token?.mention };
+  return { slashQuery, slashArgCommand, skillQuery: token?.skill, mention: token?.mention };
 }
 
 function nameRank(name: string, query: string) {
@@ -78,7 +80,7 @@ export interface CommandContext {
 }
 
 export function useComposerCommands(
-  { slashQuery, skillQuery }: ReturnType<typeof useComposerSearch>,
+  { slashQuery, slashArgCommand, skillQuery }: ReturnType<typeof useComposerSearch>,
   { slashCommands, skills, isStreaming, onStop, modelLabel, goalState, locale, t }: CommandContext,
 ) {
   const [recents, setRecents] = useState(readSlashRecents);
@@ -91,6 +93,23 @@ export function useComposerCommands(
       // Private browsing may disable storage. Command insertion still works.
     }
   }
+
+  const describeSlashCommand = useMemo(() => (command: SlashCommand) => {
+    const key = command.command;
+    const title = commandPaletteLabel(key, "title", locale) ?? command.title;
+    const description = commandPaletteLabel(key, "description", locale) ?? command.description;
+    let detail = description;
+    let badge: string | undefined;
+    if (key === "/model" && modelLabel) {
+      detail = modelLabel;
+      badge = t("thread.composer.slash.badges.current");
+    } else if (key === "/goal") {
+      detail = t(goalState?.active ? "thread.composer.slash.details.goalActive" : "thread.composer.slash.details.goalReady");
+    } else if (key === "/stop" && isStreaming) {
+      detail = t("thread.composer.slash.details.stopRunning");
+    }
+    return { ...command, title, description, detail, badge };
+  }, [goalState?.active, isStreaming, locale, modelLabel, t]);
 
   const filteredSkills = useMemo<SkillPaletteItem[]>(() => {
     if (!skillQuery) return [];
@@ -115,25 +134,21 @@ export function useComposerCommands(
       const key = command.command;
       if (key === "/stop" && stop && command !== stop) return [];
       if (!slashQuery && (key === "/restart" || (key === "/stop" && !stop))) return [];
-      const title = commandPaletteLabel(key, "title", locale) ?? command.title;
-      const description = commandPaletteLabel(key, "description", locale) ?? command.description;
+      const described = describeSlashCommand(command);
       const rank = nameRank(key.replace(/^\//, "").toLowerCase(), slashQuery)
-        ?? ([title, command.title].some(text => text.toLowerCase().includes(slashQuery)) ? 3 : null)
-        ?? ([key, command.description, command.argHint, description].join(" ").toLowerCase().includes(slashQuery) ? 4 : null);
+        ?? ([described.title, command.title].some(text => text.toLowerCase().includes(slashQuery)) ? 3 : null)
+        ?? ([key, command.description, command.argHint, described.description].join(" ").toLowerCase().includes(slashQuery) ? 4 : null);
       if (rank === null) return [];
-      let detail = description;
-      let badge: string | undefined;
-      if (key === "/model" && modelLabel) {
-        detail = modelLabel;
-        badge = t("thread.composer.slash.badges.current");
-      } else if (key === "/goal") {
-        detail = t(goalState?.active ? "thread.composer.slash.details.goalActive" : "thread.composer.slash.details.goalReady");
-      } else if (key === "/stop" && isStreaming) {
-        detail = t("thread.composer.slash.details.stopRunning");
-      }
-      return [{ item: { ...command, title, description, detail, badge }, rank: isStreaming && key === "/stop" ? -1 : rank }];
+      return [{ item: described, rank: isStreaming && key === "/stop" ? -1 : rank }];
     }));
-  }, [goalState?.active, isStreaming, locale, modelLabel, onStop, recents, skillQuery, slashQuery, t, slashCommands]);
+  }, [describeSlashCommand, isStreaming, onStop, recents, skillQuery, slashQuery, slashCommands]);
 
-  return { slashQuery, skillQuery, filteredSkills, filteredSlashCommands, recordSlashRecent };
+  const activeSlashArgHint = useMemo<SlashPaletteCommand | null>(() => {
+    if (!slashArgCommand) return null;
+    const match = slashCommands.find(item => item.command === slashArgCommand && item.acceptsArgs && Boolean(item.argHint?.trim()));
+    if (!match) return null;
+    return { ...describeSlashCommand(match), recent: recents.includes(match.command) };
+  }, [describeSlashCommand, recents, slashArgCommand, slashCommands]);
+
+  return { slashQuery, skillQuery, filteredSkills, filteredSlashCommands, activeSlashArgHint, recordSlashRecent };
 }

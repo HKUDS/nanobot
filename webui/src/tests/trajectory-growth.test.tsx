@@ -1086,22 +1086,57 @@ describe("context-inspector", () => {
   ];
 
   describe("Context inspector", () => {
-    it("exposes every graph node as a named keyboard control", async () => {
+    it("exposes graph nodes with roving tabIndex, arrow-key navigation, and path-qualified accessible labels", async () => {
       const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
-      render(<ContextInspector context={null} rounds={[]} snapshots={snapshots} />);
-      const node = await screen.findByRole("button", { name: "a.md" });
-      expect(screen.getByRole("button", { name: "b.md" })).toBeInTheDocument();
-      act(() => node.focus());
+      const richSnapshots: ContextSnapshot[] = [{
+        id: "rich",
+        contextWindowTokens: 10000,
+        usage: { prompt_tokens: 2000 },
+        graph: {
+          nodes: [
+            { path: "src/app/index.ts", name: "index.ts", state: "loaded", tokens: 100 },
+            { path: "src/lib/index.ts", name: "index.ts", state: "discovered", tokens: 0 },
+            { path: "README.md", name: "README.md", state: "loaded", tokens: 240 },
+          ],
+          edges: [{ source: "src/app/index.ts", target: "src/lib/index.ts" }],
+        },
+      }];
+      render(<ContextInspector context={null} rounds={[]} snapshots={richSnapshots} />);
+      const first = await screen.findByRole("button", { name: "src/app/index.ts, Loaded, About 100 tokens" });
+      const second = screen.getByRole("button", { name: "src/lib/index.ts, Not loaded" });
+      const third = screen.getByRole("button", { name: "README.md, Loaded, About 240 tokens" });
+
+      expect(first).toHaveAttribute("tabindex", "0");
+      expect(second).toHaveAttribute("tabindex", "-1");
+      expect(third).toHaveAttribute("tabindex", "-1");
+
+      act(() => first.focus());
+      await user.keyboard("{ArrowRight}");
+      expect(second).toHaveFocus();
+      expect(second).toHaveAttribute("tabindex", "0");
+      expect(first).toHaveAttribute("tabindex", "-1");
+
+      await user.keyboard("{End}");
+      expect(third).toHaveFocus();
+      expect(third).toHaveAttribute("tabindex", "0");
+
+      await user.keyboard("{Home}");
+      expect(first).toHaveFocus();
+
       await user.keyboard("{Enter}");
       expect(await screen.findByText("About 100 tokens")).toBeVisible();
-      expect(node).toHaveFocus();
+      expect(first).toHaveFocus();
+
+      await user.keyboard("{Escape}");
+      await user.tab();
+      expect(screen.getByRole("button", { name: "Zoom in" })).toHaveFocus();
     });
 
     it("opens the selected file through the supplied preview action without loading its context", async () => {
       const open = vi.fn();
       const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
       render(<ContextInspector context={null} rounds={[]} snapshots={snapshots} onOpenFile={open} />);
-      const node = await screen.findByRole("button", { name: "a.md" });
+      const node = await screen.findByRole("button", { name: "/a.md, Loaded, About 100 tokens" });
       await user.hover(node);
       expect(screen.queryByText("About 100 tokens")).not.toBeInTheDocument();
       await user.click(node);
@@ -1133,7 +1168,7 @@ describe("context-inspector", () => {
       expect(screen.getByRole("button", { name: "Zoom out" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Reset zoom" })).toBeInTheDocument();
 
-      const firstNode = await screen.findByRole("button", { name: "a.md" });
+      const firstNode = await screen.findByRole("button", { name: "/a.md, Loaded, About 100 tokens" });
       act(() => firstNode.focus());
       await user.keyboard("{Enter}");
       const openButton = await screen.findByRole("button", { name: "Open file" });
@@ -1142,6 +1177,10 @@ describe("context-inspector", () => {
       expect(openButton).toHaveFocus();
       await user.tab({ shift: true });
       expect(firstNode).toHaveFocus();
+      await user.tab();
+      expect(openButton).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole("button", { name: "Zoom in" })).toHaveFocus();
     });
   });
 
@@ -1154,8 +1193,8 @@ describe("context-inspector", () => {
     rerender(<ContextInspector context={null} rounds={[]} snapshots={[compacted]} />);
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "15");
     expect(screen.getByText("≈15%")).toBeVisible();
-    await waitFor(() => expect(screen.queryByRole("button", { name: "a.md" })).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "system.md" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /\/a\.md/ })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /\/system\.md/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Play context history" })).toBeDisabled();
     const pending: ContextSnapshot = { id: "after-compaction", graph: compacted.graph, contextWindowTokens: 10000 };
     rerender(<ContextInspector context={null} rounds={[]} snapshots={[compacted, pending]} />);
@@ -1180,7 +1219,7 @@ describe("context-inspector", () => {
     expect(screen.getByText("2k / 10k")).toBeVisible();
     expect(screen.getByText("40%")).toBeVisible();
     expect(screen.getByText("2s")).toBeVisible();
-    expect(await screen.findByRole("button", { name: "c.md" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /\/c\.md/ })).toBeInTheDocument();
     rerender(<ContextInspector context={null} rounds={[]} snapshots={[...history, {
       ...pending, usage: { context_tokens: 3000, prompt_tokens: 3000, cached_tokens: 1500, generation_ms: 4000 },
     }]} />);

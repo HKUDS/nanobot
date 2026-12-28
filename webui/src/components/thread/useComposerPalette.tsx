@@ -62,9 +62,20 @@ export function useComposerPalette(
       if (event.target instanceof Node && formRef.current?.contains(event.target)) return;
       setDismissed("both");
     };
+    const onFocusOut = (event: FocusEvent) => {
+      const next = event.relatedTarget;
+      if (!(next instanceof Node) || next === event.target) return;
+      if (document.getElementById(listboxId)?.contains(next)) return;
+      setDismissed("both");
+    };
+    const form = formRef.current;
     document.addEventListener("pointerdown", dismiss, true);
-    return () => document.removeEventListener("pointerdown", dismiss, true);
-  }, [open, formRef, setDismissed]);
+    form?.addEventListener("focusout", onFocusOut);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      form?.removeEventListener("focusout", onFocusOut);
+    };
+  }, [open, formRef, listboxId, setDismissed]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -117,7 +128,20 @@ export function useComposerPalette(
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       active.move(e.key === "ArrowDown" ? 1 : -1);
-    } else if ((e.key === "Tab" || e.key === "Enter") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    } else if (e.key === "Tab") {
+      if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) {
+        setDismissed(current => current ? "both" : candidates.length ? "mention" : "command");
+        return false;
+      }
+      const chosenCommand = !candidates.length && !skills.length ? commands[selectedIndex] : undefined;
+      if (chosenCommand && slashQuery === chosenCommand.command.slice(1).toLowerCase() && !chosenCommand.argHint) {
+        setDismissed(current => current ? "both" : "command");
+        return false;
+      }
+      e.preventDefault();
+      if (candidates.length) chooseMention(candidates[selectedIndex]);
+      else chooseCommand(skills[selectedIndex] ?? commands[selectedIndex]);
+    } else if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       if (candidates.length) chooseMention(candidates[selectedIndex]);
       else chooseCommand(skills[selectedIndex] ?? commands[selectedIndex]);

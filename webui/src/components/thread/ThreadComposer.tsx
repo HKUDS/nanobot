@@ -217,6 +217,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   connectionOfflineRef.current = connectionOffline;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const textareaId = useId();
+  const slashArgHintId = useId();
   const focusTextarea = useCallback(() => {
     requestAnimationFrame(() => textareaRef.current?.focus());
   }, []);
@@ -318,6 +319,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
 
   const search = useComposerSearch(value, cursorPosition, interactionDisabled, isUserShell, dismissed, props.onMentionSearch);
   const commands = useComposerCommands(search, { slashCommands, skills, isStreaming, onStop, modelLabel, goalState: props.goalState, locale, t });
+  const activeSlashArgHint = !onCancelSend ? commands.activeSlashArgHint : null;
   const mentions = useComposerMentions(draft, images, isUserShell, props, initialDraft?.sessionMentions, search.mention?.query);
   const { anchored, setBound: setBoundSessionMentions, payload } = mentions;
   const activeSessionMentions = payload.sessionMentions;
@@ -819,6 +821,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             disabled={interactionDisabled}
             aria-label={props.inputAriaLabel ?? t("thread.composer.inputAria")}
             aria-description={sessionDragPreview ? undefined : resolvedPlaceholder}
+            aria-describedby={activeSlashArgHint ? slashArgHintId : undefined}
             {...aria}
             className={cn(
               inputTextClasses,
@@ -830,6 +833,23 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
           />
           <Scrollbar viewport={textareaRef} compact />
         </div>
+        {activeSlashArgHint ? (
+          <div
+            id={slashArgHintId}
+            data-testid="composer-slash-arg-hint"
+            className={cn(
+              "flex min-w-0 items-center gap-2 pb-1.5 text-[12px] text-muted-foreground",
+              mobileInlineThread ? "px-[2.5rem]" : isHero ? "px-4 sm:px-5" : "px-3.5 sm:px-4",
+            )}
+          >
+            <code className="shrink-0 rounded-compact bg-foreground/[0.045] px-1.5 py-0.5 font-mono text-[11.5px] font-medium text-foreground/85 dark:bg-white/[0.065]">
+              {`${activeSlashArgHint.command} ${activeSlashArgHint.argHint}`}
+            </code>
+            {activeSlashArgHint.detail ? (
+              <span className="min-w-0 truncate">{activeSlashArgHint.detail}</span>
+            ) : null}
+          </div>
+        ) : null}
         {requiresModelSetup && (
           <p role="status" className="sr-only">
             {modelSetupAttempt ? t("thread.composer.setupBeforeSending") : null}

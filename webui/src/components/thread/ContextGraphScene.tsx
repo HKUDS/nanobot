@@ -3,6 +3,7 @@ import { useReducedMotion } from "motion/react";
 import { Maximize2, Minimize2, Minus, Plus, RotateCcw, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { BlurMorph } from "@/components/ui/motion-primitives";
+import { moveOption } from "@/components/ui/form-control";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { hasKeyboardFocusIntent } from "@/lib/focus-modality";
@@ -23,15 +24,16 @@ function pinchSpan(pointers: Map<number, GraphPosition>) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)) };
 }
 
-function GraphControls({ children }: { children: React.ReactElement[] }) {
+function GraphControls({ children, activeIndex, label }: { children: React.ReactElement[]; activeIndex: number; label: string }) {
   const [limit, setLimit] = useState(CONTROL_BATCH);
-  const next = Math.max(CONTROL_BATCH, Math.min(children.length, limit + CONTROL_BATCH));
+  const visible = Math.min(children.length, Math.max(limit, activeIndex + 1));
+  const next = Math.max(CONTROL_BATCH, Math.min(children.length, visible + CONTROL_BATCH));
   useEffect(() => {
-    if (limit === next) return;
+    if (visible >= children.length) return;
     const frame = requestAnimationFrame(() => setLimit(next));
     return () => cancelAnimationFrame(frame);
-  }, [limit, next]);
-  return <div className="sr-only" aria-busy={limit < children.length}>{children.slice(0, limit)}</div>;
+  }, [visible, next, children.length]);
+  return <div role="group" aria-label={label} className="sr-only" aria-busy={visible < children.length}>{children.slice(0, visible)}</div>;
 }
 
 // Camera, physics and gestures share a single frame clock, independent of React renders.
@@ -93,7 +95,9 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
   const container = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const paletteProbe = useRef<HTMLSpanElement>(null);
-  const selectedButton = useRef<HTMLButtonElement>(null);
+  const selectedButton = useRef<HTMLButtonElement | null>(null);
+  const nodeButtons = useRef(new Map<string, HTMLButtonElement>());
+  const pendingFocusPath = useRef<string | null>(null);
   const openFileButton = useRef<HTMLButtonElement>(null);
   const zoomInButton = useRef<HTMLButtonElement>(null);
   const [scene] = useState(() => new Scene(epoch));
@@ -102,7 +106,14 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
   const [size, setSize] = useState({ width: 550, height: 300 });
   const [active, setActive] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
+  const [rovingPath, setRovingPath] = useState<string | null>(null);
   const currentNodes = useMemo(() => new Map(graph.nodes.map(node => [node.path, node])), [graph]);
+  const rovingIndex = useMemo(() => {
+    if (!graph.nodes.length) return -1;
+    const preferred = active ?? rovingPath;
+    const index = preferred ? graph.nodes.findIndex(node => node.path === preferred) : -1;
+    return index >= 0 ? index : 0;
+  }, [graph.nodes, active, rovingPath]);
   const discovered = useMemo(() => new Set(graph.nodes.filter(node => node.state === "discovered").map(node => node.path)), [graph]);
   const selected = active ? currentNodes.get(active) : undefined;
   const retain = (path: string | null) => path && currentNodes.has(path) ? path : null;
@@ -286,17 +297,52 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     setHovered(path);
     schedule();
   };
-  const controls = useMemo(() => <GraphControls>
-    {graph.nodes.map(({ path, name }) => <button key={path} type="button" data-context-node={path} aria-label={name}
-      aria-expanded={active === path} aria-haspopup="dialog" ref={active === path ? selectedButton : undefined}
-      onFocus={() => focusNode(path)} onBlur={() => focusNode(null)} onClick={() => toggle(path)}
-      onKeyDown={event => {
-        if (event.key === "Tab" && !event.shiftKey && active === path && openFileButton.current) {
-          event.preventDefault();
-          openFileButton.current.focus();
-        }
-      }}>{name}</button>)}
-  </GraphControls>, [graph.nodes, active, scene]);
+  useLayoutEffect(() => {
+    const target = pendingFocusPath.current;
+    if (!target) return;
+    const button = nodeButtons.current.get(target);
+    if (!button) return;
+    pendingFocusPath.current = null;
+    button.focus();
+  }, [rovingIndex, graph.nodes]);
+  const controls = useMemo(() => <GraphControls activeIndex={rovingIndex} label={t("thread.composer.context.panelTitle")}>
+    {graph.nodes.map((node, index) => {
+      const { path, name, state, tokens } = node;
+      const location = path && path !== name
+        ? path.endsWith(`/${name}`) || path.endsWith(`\\${name}`) ? path : `${name}, ${path}`
+        : name;
+      const status = t(state === "loaded" ? "thread.composer.context.loaded" : "thread.composer.context.unloaded");
+      const tokenLabel = state === "loaded"
+        ? t("thread.composer.context.estimatedNodeTokens", { value: formatCompactTokenCount(tokens) })
+        : null;
+      const ariaLabel = [location, status, tokenLabel].filter(Boolean).join(", ");
+      return <button key={path} type="button" data-context-node={path} aria-label={ariaLabel}
+        tabIndex={index === rovingIndex ? 0 : -1}
+        aria-expanded={active === path} aria-haspopup="dialog"
+        ref={element => {
+          if (element) nodeButtons.current.set(path, element);
+          else nodeButtons.current.delete(path);
+          if (active === path) selectedButton.current = element;
+        }}
+        onFocus={() => { setRovingPath(path); focusNode(path); }} onBlur={() => focusNode(null)} onClick={() => toggle(path)}
+        onKeyDown={event => {
+          if (event.key === "Tab" && !event.shiftKey && active === path && openFileButton.current) {
+            event.preventDefault();
+            openFileButton.current.focus();
+            return;
+          }
+          if (event.ctrlKey || event.metaKey || event.altKey) return;
+          const next = moveOption(event, index, graph.nodes.length, "radio");
+          if (next === undefined || next === index) return;
+          const nextPath = graph.nodes[next].path;
+          setRovingPath(nextPath);
+          setActive(null);
+          const target = nodeButtons.current.get(nextPath);
+          if (target) target.focus();
+          else pendingFocusPath.current = nextPath;
+        }}>{name}</button>;
+    })}
+  </GraphControls>, [graph.nodes, active, rovingIndex, scene, t]);
   const releasePointer = ({ pointerId, type }: React.PointerEvent) => {
     pointers.delete(pointerId);
     if (pointers.size < 2) scene.pinch = undefined;
@@ -410,7 +456,7 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
             className="min-h-8 font-sans text-ui-label text-orange-600 dark:text-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onKeyDown={event => {
               if (event.key !== "Tab") return;
-              const next = event.shiftKey ? selectedButton.current : selected === graph.nodes.at(-1) ? zoomInButton.current : selectedButton.current?.nextElementSibling;
+              const next = event.shiftKey ? selectedButton.current : zoomInButton.current;
               if (!event.shiftKey && !(next instanceof HTMLElement)) return;
               event.preventDefault();
               if (!event.shiftKey) setActive(null);
