@@ -606,7 +606,7 @@ export function ModelsSettings(props: ModelProps) {
                                     primary ? "leading-5" : "leading-[18px]")}>
                                     <span>{t("settings.models.providerSetupRequired")}</span>
                                     {provider && provider !== "auto" && (
-                                      <span className={primary ? "sm:sr-only" : undefined}> · {findProvider(provider)?.label ?? provider}</span>
+                                      <span className={cn("ms-1", primary && "sm:sr-only")}> {findProvider(provider)?.label ?? provider}</span>
                                     )}
                                   </span>
                                 )}
