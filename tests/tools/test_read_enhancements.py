@@ -663,6 +663,46 @@ class TestBoundedTextReads:
             assert result == f"Error reading file: {exc.value}", f"case={idx}, encoding={encoding}"
 
     @pytest.mark.asyncio
+    async def test_jsonl_invalid_utf8_uses_replacement_and_preserves_utf8_lines(
+        self, tmp_path, monkeypatch,
+    ):
+        case_dir = tmp_path / "jsonl_invalid_utf8"
+        case_dir.mkdir()
+        raw = (
+            '{"cursor": 1, "content": "项目内容全部完成"}\n'.encode("utf-8")
+            + b'{"cursor": 2, "content": "caf\xe9"}\n'
+            + b'{"cursor": 3, "content": "truncated\xe5\x86\n'
+        )
+        jsonl_file = case_dir / "history.jsonl"
+        jsonl_file.write_bytes(raw)
+        tool = ReadFileTool(workspace=case_dir)
+        with monkeypatch.context() as mp:
+            mp.setattr(tool, "_READ_CHUNK_SIZE", 16)
+            result = await tool.execute(path=str(jsonl_file), limit=10)
+        assert isinstance(result, str)
+        assert result == (
+            '1| {"cursor": 1, "content": "项目内容全部完成"}\n'
+            '2| {"cursor": 2, "content": "caf\ufffd"}\n'
+            '3| {"cursor": 3, "content": "truncated\ufffd\n\n'
+            "(End of file — 3 lines total)"
+        )
+        assert tool._file_states.get(jsonl_file).content_hash == hashlib.sha256(raw).hexdigest()
+
+        bom_dir = tmp_path / "jsonl_bom_invalid_utf8"
+        bom_dir.mkdir()
+        bad_bom_raw = codecs.BOM_UTF8 + b'{"cursor": 1, "content": "caf\xe9"}\n'
+        bom_file = bom_dir / "history.jsonl"
+        bom_file.write_bytes(bad_bom_raw)
+        bom_tool = ReadFileTool(workspace=bom_dir)
+        with pytest.raises(UnicodeDecodeError) as exc:
+            bad_bom_raw.decode("utf-8-sig")
+        with monkeypatch.context() as mp:
+            mp.setattr(bom_tool, "_READ_CHUNK_SIZE", 16)
+            bom_result = await bom_tool.execute(path=str(bom_file), limit=10)
+        assert bom_result.is_error
+        assert bom_result == f"Error reading file: {exc.value}"
+
+    @pytest.mark.asyncio
     async def test_image_reads_magic_extension_and_growth_limit(self, tmp_path, monkeypatch):
         image_cases = [
             ("image.dat", b"\x89PNG\r\n\x1a\ncontents", "image/png"),

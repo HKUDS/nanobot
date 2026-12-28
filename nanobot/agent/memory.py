@@ -276,8 +276,16 @@ class MemoryStore:
             record = {"cursor": cursor, "timestamp": ts, "content": content}
             if session_key:
                 record["session_key"] = session_key
+            needs_newline = False
+            with suppress(FileNotFoundError):
+                with open(self.history_file, "rb") as rf:
+                    rf.seek(0, 2)
+                    if rf.tell() > 0:
+                        rf.seek(-1, 2)
+                        needs_newline = rf.read(1) not in (b"\n", b"\r")
+            prefix = "\n" if needs_newline else ""
             with open(self.history_file, "a", encoding="utf-8") as f:
-                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+                f.write(prefix + json.dumps(record, ensure_ascii=False) + "\n")
             self._cursor_file.write_text(str(cursor), encoding="utf-8")
         return cursor
 
@@ -384,7 +392,7 @@ class MemoryStore:
 
     def _iter_entries(self) -> Iterator[tuple[range, dict[str, Any]]]:
         with suppress(FileNotFoundError):
-            with open(self.history_file, "r", encoding="utf-8") as f:
+            with open(self.history_file, "r", encoding="utf-8", errors="replace") as f:
                 line_number = 1
                 for line in f:
                     lines = range(line_number, line_number + len(line.splitlines()))

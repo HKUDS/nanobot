@@ -410,6 +410,58 @@ class TestReadUnprocessedWithCorruption:
         assert entries[0]["cursor"] == 2
         assert entries[1]["cursor"] == 3
 
+    def test_invalid_utf8_bytes_do_not_block_reads_appends_or_compaction(self, tmp_path):
+        store = _store(tmp_path, "invalid_utf8_mid", max_history_entries=2)
+        store.history_file.write_bytes(
+            '{"cursor": 1, "timestamp": "2026-12-26 10:00", "content": "用户喜欢深色模式"}\n'.encode("utf-8")
+            + b'{"cursor": 2, "timestamp": "2026-12-26 10:01", "content": "caf\xe9"}\n'
+            + b'{"cursor": 3, "timestamp": "2026-12-26 10:02", "content": "\xe5\x86\x85\xe5\xae\xb9\xe5\x86\n'
+            + '{"cursor": 4, "timestamp": "2026-12-26 10:03", "content": "项目全部完成"}\n'.encode("utf-8")
+        )
+        store._cursor_file.unlink(missing_ok=True)
+
+        entries = store.read_unprocessed_history(since_cursor=0)
+        assert [e["cursor"] for e in entries] == [1, 2, 4]
+        assert entries[0]["content"] == "用户喜欢深色模式"
+        assert entries[1]["content"] == "caf\ufffd"
+        assert entries[2]["content"] == "项目全部完成"
+
+        assert store.append_history("after mid corruption") == 5
+
+        store.set_last_dream_cursor(5)
+        store.compact_history()
+        rewritten = store.history_file.read_text(encoding="utf-8")
+        assert [json.loads(line)["cursor"] for line in rewritten.splitlines()] == [4, 5]
+
+        tail_store = _store(tmp_path, "invalid_utf8_tail")
+        tail_store.history_file.write_bytes(
+            '{"cursor": 1, "timestamp": "2026-12-26 10:00", "content": "first"}\n'.encode("utf-8")
+            + b'{"cursor": 2, "timestamp": "2026-12-26 10:01", "content": "truncated\xe5\x86'
+        )
+        tail_store._cursor_file.unlink(missing_ok=True)
+        assert tail_store.append_history("recovered tail") == 2
+        assert [e["cursor"] for e in tail_store.read_unprocessed_history(since_cursor=0)] == [1, 2]
+
+        tail_valid_json = _store(tmp_path, "invalid_utf8_tail_valid_json")
+        tail_valid_json.history_file.write_bytes(
+            '{"cursor": 1, "timestamp": "2026-12-26 10:00", "content": "first"}\n'.encode("utf-8")
+            + b'{"cursor": 9, "timestamp": "2026-12-26 10:01", "content": "caf\xe9"}\n'
+        )
+        tail_valid_json._cursor_file.unlink(missing_ok=True)
+        assert tail_valid_json.append_history("after tail entry") == 10
+
+        out_of_order = _store(tmp_path, "out_of_order_invalid_tail")
+        out_of_order.history_file.write_bytes(
+            '{"cursor": 1, "timestamp": "2026-12-26 10:00", "content": "first"}\n'.encode("utf-8")
+            + '{"cursor": 3, "timestamp": "2026-12-26 10:01", "content": "third"}\n'.encode("utf-8")
+            + b'{"cursor": 2, "timestamp": "2026-12-26 10:02", "content": "caf\xe9"}\n'
+        )
+        out_of_order._cursor_file.unlink(missing_ok=True)
+        assert out_of_order.append_history("after out-of-order tail") == 4
+        assert [e["cursor"] for e in out_of_order.read_unprocessed_history(since_cursor=0)] == [
+            1, 3, 2, 4,
+        ]
+
 
 class TestCursorValidationInvariant:
     def test_cursor_validation_max_recovery_and_single_warning(self, tmp_path, caplog):

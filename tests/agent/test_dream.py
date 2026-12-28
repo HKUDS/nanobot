@@ -167,6 +167,28 @@ class TestBuildDreamPrompt:
         assert '"cursor": 2' in result
         assert '4| record"}' in result
 
+    async def test_history_range_and_read_file_align_with_invalid_utf8(self, store):
+        store.history_file.write_bytes(
+            '{"cursor": 1, "timestamp": "2026-12-26 10:00", "content": "用户喜欢深色模式"}\n'.encode("utf-8")
+            + b'{"cursor": 2, "content": "\xff\xe2\x80\xa8broken\n'
+            + '{"cursor": 3, "timestamp": "2026-12-26 10:02", "content": "项目内容全部完成"}\n'.encode("utf-8")
+            + b'{"cursor": 4, "timestamp": "2026-12-26 10:03", "content": "caf\xe9"}\n'
+        )
+        store.set_last_dream_cursor(1)
+
+        prompt_result = store.build_dream_prompt()
+        assert prompt_result is not None
+        prompt, cursor = prompt_result
+        assert cursor == 4
+        assert "Read lines 4-5 (inclusive): 2 pending records" in prompt
+
+        result = await store.build_dream_tools().execute("read_file", {
+            "path": str(store.history_file), "offset": 4, "limit": 2,
+        })
+        assert "Error" not in result
+        assert "4| " in result and "项目内容全部完成" in result
+        assert "5| " in result and "caf\ufffd" in result
+
 
 class TestDreamRunCompletion:
 

@@ -387,9 +387,13 @@ class ReadFileTool(_FsTool):
         selected_offset = max(1, offset)
         selected_limit = limit or self._DEFAULT_LIMIT
         text = _TextRange(selected_offset, selected_limit, self._MAX_CHARS)
-        allow_latin = not bom_length and fp.suffix.lower() in _TEXT_EXTENSIONS
+        suffix = fp.suffix.lower()
+        allow_utf8_replace = not bom_length and suffix == ".jsonl"
+        allow_latin = not bom_length and suffix in _TEXT_EXTENSIONS
         latin: _TextRange | None = None
-        decoder = codecs.getincrementaldecoder(encoding)(errors="strict")
+        decoder = codecs.getincrementaldecoder(encoding)(
+            errors="replace" if allow_utf8_replace else "strict",
+        )
         digest = hashlib.sha256()
         bytes_read = 0
         decoded_bytes = 0
