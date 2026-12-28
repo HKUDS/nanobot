@@ -1264,6 +1264,66 @@ describe("toast", () => {
     act(() => vi.advanceTimersByTime(TOAST_ACTION_MS + 1));
     expect(expire).toHaveBeenCalledTimes(1);
   });
+
+  it("pauses a timed Undo toast while held by a touch pointer and resumes on pointerup or pointercancel", () => {
+    vi.useFakeTimers();
+    const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => Date.now());
+    const undo = vi.fn();
+    const expire = vi.fn();
+    try {
+      render(
+        <Trigger
+          notice={{
+            tone: "pending",
+            message: "Deleting task",
+            detail: "PR watch",
+            action: { label: "Undo", run: undo },
+            onExpire: expire,
+          }}
+        />,
+        { wrapper: ToastProvider },
+      );
+
+      const show = () => fireEvent.click(screen.getByText("Show"));
+
+      // 1. Touch hold on toast card pauses countdown, lifting outside on window resumes with remaining time.
+      show();
+      const card = screen.getByRole("status").closest(".toast-card") as HTMLElement;
+      expect(card.style.getPropertyValue("--toast-play-state")).toBe("running");
+      act(() => vi.advanceTimersByTime(3_000));
+      fireEvent.pointerEnter(card, { pointerType: "touch", pointerId: 1 });
+      fireEvent.pointerDown(card, { pointerType: "touch", pointerId: 1 });
+      expect(card.style.getPropertyValue("--toast-play-state")).toBe("paused");
+      act(() => vi.advanceTimersByTime(TOAST_ACTION_MS + 1));
+      expect(expire).not.toHaveBeenCalled();
+      expect(card).toBeInTheDocument();
+
+      fireEvent.pointerUp(window, { pointerType: "touch", pointerId: 1 });
+      expect(card.style.getPropertyValue("--toast-play-state")).toBe("running");
+      act(() => vi.advanceTimersByTime(TOAST_ACTION_MS - 3_001));
+      expect(expire).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(2));
+      expect(expire).toHaveBeenCalledTimes(1);
+
+      // 2. Touch cancel resumes countdown, while mouse hover keeps the toast paused independently.
+      show();
+      const secondCard = screen.getByRole("status").closest(".toast-card") as HTMLElement;
+      fireEvent.pointerEnter(secondCard, { pointerType: "mouse", pointerId: 2 });
+      fireEvent.pointerDown(secondCard, { pointerType: "touch", pointerId: 3 });
+      fireEvent.pointerCancel(secondCard, { pointerType: "touch", pointerId: 3 });
+      fireEvent.pointerLeave(secondCard, { pointerType: "touch", pointerId: 3 });
+      expect(secondCard.style.getPropertyValue("--toast-play-state")).toBe("paused");
+      act(() => vi.advanceTimersByTime(TOAST_ACTION_MS + 1));
+      expect(expire).toHaveBeenCalledTimes(1);
+
+      fireEvent.pointerLeave(secondCard, { pointerType: "mouse", pointerId: 2 });
+      expect(secondCard.style.getPropertyValue("--toast-play-state")).toBe("running");
+      act(() => vi.advanceTimersByTime(TOAST_ACTION_MS + 1));
+      expect(expire).toHaveBeenCalledTimes(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });
 
 describe("toggle-button", () => {
