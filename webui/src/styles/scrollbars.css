@@ -42,6 +42,7 @@
     height: 0;
     flex: none;
     z-index: 2;
+    pointer-events: none;
   }
   [data-scrollbar] {
     position: absolute;
@@ -50,6 +51,7 @@
     cursor: default;
     overflow: clip;
     user-select: none;
+    pointer-events: auto;
     transition: opacity 180ms;
     --thumb-inset: 5px;
     --thumb-color: var(--scrollbar-thumb);
@@ -75,6 +77,7 @@
     position: absolute;
     inset-block-start: 0;
     inset-inline-start: 0;
+    touch-action: none;
   }
   [data-scrollbar="y"] > div { width: 100%; }
   [data-scrollbar="x"] > div { height: 100%; }
@@ -92,14 +95,20 @@
     --thumb-color: var(--scrollbar-thumb-hover);
     background: hsl(var(--muted) / 0.8);
   }
-  [data-scrollbar][data-dragging] { --thumb-color: hsl(var(--foreground) / 0.62); }
+  [data-scrollbar][data-dragging] {
+    --thumb-color: hsl(var(--foreground) / 0.62);
+    touch-action: none;
+  }
   [data-auto-hide-scrollbars] [data-scrollbar]:not([data-scrolling], [data-dragging], :hover) {
     opacity: 0;
-    pointer-events: none;
   }
   [data-scrollbar][data-scrolling] { transition: none; }
   @media (hover: none) {
-    [data-scrollbar] { pointer-events: none; }
+    [data-scrollbar]:not([data-dragging]) { pointer-events: none; }
+    [data-scrollbar] > div { pointer-events: auto; }
+    [data-auto-hide-scrollbars] [data-scrollbar]:not([data-scrolling], [data-dragging]) > div {
+      pointer-events: none;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     [data-scrollbar], [data-scrollbar] > div::before { transition: none; }

@@ -188,12 +188,8 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: none;
   overflow-wrap: anywhere;
   mask-image: linear-gradient(to bottom, transparent, #000 var(--goal-fade-top), #000 calc(100% - var(--goal-fade-bottom)), transparent);
-}
-.goal-island-body::-webkit-scrollbar {
-  display: none;
 }
 .goal-island-body[data-overflow-top] {
   --goal-fade-top: min(20px, 22%);

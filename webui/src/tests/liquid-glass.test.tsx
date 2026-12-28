@@ -19,7 +19,9 @@ import { MotionGlobalConfig } from "motion/react";
 import { Clipboard } from "@/icons";
 import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon, RollingNumber, SegmentedHighlight, ShakeBox, SlideSwap } from "@/components/ui/motion-primitives";
 import { Scrollbar } from "@/components/ui/scrollbar";
-import type { Document, Rule } from "postcss";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import postcss, { type Document, type Rule } from "postcss";
 import { execFileSync, spawnSync } from "node:child_process";
 
 describe("liquid-glass", () => {
@@ -1377,6 +1379,155 @@ describe("scrollbar", () => {
       await waitFor(() => expect(frames.pendingCount()).toBe(1));
       frames.flush();
       expect(rail.hidden).toBe(true);
+    });
+
+    it("supports touch thumb dragging with pointer capture while keeping mouse and pen dragging intact", () => {
+      const frames = controlFrames();
+      stubResizeObserver();
+      const onInteract = vi.fn();
+
+      const { container } = render(
+        <div data-testid="list" style={{ paddingTop: "4px", paddingBottom: "4px", paddingInlineEnd: "4px" }}>
+          <Scrollbar onInteract={onInteract} />
+          <div>content</div>
+        </div>,
+      );
+
+      const list = container.querySelector<HTMLElement>('[data-testid="list"]')!;
+      const rail = list.querySelector<HTMLDivElement>('[data-scrollbar="y"]')!;
+      const thumb = rail.firstElementChild as HTMLDivElement;
+
+      Object.defineProperty(list, "clientWidth", { configurable: true, value: 240 });
+      Object.defineProperty(list, "clientHeight", { configurable: true, value: 200 });
+      Object.defineProperty(list, "scrollHeight", { configurable: true, value: 800 });
+      Object.defineProperty(list, "scrollTop", { configurable: true, writable: true, value: 0 });
+
+      frames.flush();
+      expect(rail.hidden).toBe(false);
+
+      vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(new DOMRect(226, 4, 14, 184));
+      const captured = new Set<number>();
+      const setPointerCapture = vi.fn((id: number) => { captured.add(id); });
+      const hasPointerCapture = vi.fn((id: number) => captured.has(id));
+      const releasePointerCapture = vi.fn((id: number) => { captured.delete(id); });
+      Object.defineProperties(rail, {
+        setPointerCapture: { configurable: true, value: setPointerCapture },
+        hasPointerCapture: { configurable: true, value: hasPointerCapture },
+        releasePointerCapture: { configurable: true, value: releasePointerCapture },
+      });
+
+      const dispatchPointer = (target: Element, type: string, init: PointerEventInit) => {
+        const event = new PointerEvent(type, { bubbles: true, cancelable: true, ...init });
+        target.dispatchEvent(event);
+        return event;
+      };
+
+      // Touching empty track must not accidentally jump-scroll
+      dispatchPointer(rail, "pointerdown", { button: 0, pointerId: 5, pointerType: "touch", clientY: 120 });
+      expect(rail.hasAttribute("data-dragging")).toBe(false);
+      expect(list.scrollTop).toBe(0);
+
+      // Dragging the thumb with touch captures the pointer and scrolls proportionally
+      dispatchPointer(thumb, "pointerdown", { button: 0, pointerId: 7, pointerType: "touch", clientY: 20 });
+      expect(onInteract).toHaveBeenCalledTimes(1);
+      expect(rail.hasAttribute("data-dragging")).toBe(true);
+      expect(setPointerCapture).toHaveBeenCalledWith(7);
+
+      // A second touch finger must not hijack an active drag
+      dispatchPointer(rail, "pointermove", { pointerId: 8, pointerType: "touch", clientY: 160 });
+      expect(list.scrollTop).toBe(0);
+
+      dispatchPointer(rail, "pointermove", { pointerId: 7, pointerType: "touch", clientY: 89 });
+      expect(list.scrollTop).toBeCloseTo(300, 1);
+
+      dispatchPointer(rail, "pointerup", { pointerId: 7, pointerType: "touch", clientY: 89 });
+      expect(rail.hasAttribute("data-dragging")).toBe(false);
+      expect(releasePointerCapture).toHaveBeenCalledWith(7);
+      expect(rail.hasAttribute("data-scrolling")).toBe(true);
+
+      // Pointer cancellation also clears touch drag cleanly
+      dispatchPointer(thumb, "pointerdown", { button: 0, pointerId: 9, pointerType: "touch", clientY: 89 });
+      expect(rail.hasAttribute("data-dragging")).toBe(true);
+      dispatchPointer(rail, "pointercancel", { pointerId: 9, pointerType: "touch" });
+      expect(rail.hasAttribute("data-dragging")).toBe(false);
+
+      // Mouse track click still jumps and drags
+      dispatchPointer(rail, "pointerdown", { button: 0, pointerId: 1, pointerType: "mouse", clientY: 96 });
+      expect(rail.hasAttribute("data-dragging")).toBe(true);
+      expect(list.scrollTop).toBeGreaterThan(250);
+      const jumped = list.scrollTop;
+      dispatchPointer(rail, "pointermove", { pointerId: 1, pointerType: "mouse", clientY: 119 });
+      expect(list.scrollTop).toBeGreaterThan(jumped);
+      rail.dispatchEvent(new Event("lostpointercapture"));
+      expect(rail.hasAttribute("data-dragging")).toBe(false);
+
+      // Pen thumb drag also continues to work
+      const beforePen = list.scrollTop;
+      dispatchPointer(thumb, "pointerdown", { button: 0, pointerId: 2, pointerType: "pen", clientY: 119 });
+      expect(rail.hasAttribute("data-dragging")).toBe(true);
+      dispatchPointer(rail, "pointermove", { pointerId: 2, pointerType: "pen", clientY: 96 });
+      expect(list.scrollTop).toBeLessThan(beforePen);
+      dispatchPointer(rail, "pointerup", { pointerId: 2, pointerType: "pen", clientY: 96 });
+      expect(rail.hasAttribute("data-dragging")).toBe(false);
+    });
+
+    it("keeps auto-hidden scrollbars hoverable, enables touch thumb drag, and preserves native scrollbars without Scrollbar", async () => {
+      const css = await compiledGlobalCss("native-host");
+
+      let autoHideRule: Rule | undefined;
+      let thumbTouchAction = false;
+      let hoverNoneTrackRule: Rule | undefined;
+      let hoverNoneThumbRule: Rule | undefined;
+      const globalNativeHostHides: string[] = [];
+      const scopedNativeHostHides: Rule[] = [];
+
+      css.walkRules((rule) => {
+        if (rule.selector === "[data-auto-hide-scrollbars] [data-scrollbar]:not([data-scrolling], [data-dragging], :hover)") {
+          autoHideRule = rule;
+        }
+        if (rule.selector === "[data-scrollbar] > div"
+          && rule.nodes.some((n) => n.type === "decl" && n.prop === "touch-action" && n.value === "none")) {
+          thumbTouchAction = true;
+        }
+        if (rule.parent?.type === "atrule" && rule.parent.name === "media" && rule.parent.params === "(hover: none)") {
+          if (rule.selector === "[data-scrollbar]:not([data-dragging])") hoverNoneTrackRule = rule;
+          if (rule.selector === "[data-scrollbar] > div") hoverNoneThumbRule = rule;
+        }
+        if (/^html\.native-host \*(?:::-webkit-scrollbar)?$/.test(rule.selector)) {
+          globalNativeHostHides.push(rule.selector);
+        }
+        if (rule.selector.startsWith("html.native-host :is([data-scroll-x], [data-scroll-y])")) {
+          scopedNativeHostHides.push(rule);
+        }
+      });
+
+      expect(autoHideRule).toBeDefined();
+      expect(autoHideRule!.nodes).toContainEqual(expect.objectContaining({ prop: "opacity", value: "0" }));
+      expect(autoHideRule!.nodes.some((n) => n.type === "decl" && n.prop === "pointer-events")).toBe(false);
+
+      expect(thumbTouchAction).toBe(true);
+      expect(hoverNoneTrackRule?.nodes).toContainEqual(expect.objectContaining({ prop: "pointer-events", value: "none" }));
+      expect(hoverNoneThumbRule?.nodes).toContainEqual(expect.objectContaining({ prop: "pointer-events", value: "auto" }));
+
+      expect(globalNativeHostHides).toEqual([]);
+      expect(scopedNativeHostHides.length).toBeGreaterThanOrEqual(2);
+      for (const rule of scopedNativeHostHides) {
+        expect(rule.parent).toMatchObject({ type: "atrule", name: "media", params: "(forced-colors: none)" });
+      }
+
+      const goalCss = postcss.parse(await readFile(resolve(process.cwd(), "src/components/thread/goal-island.css"), "utf8"));
+      let hidesGoalBodyScrollbar = false;
+      goalCss.walkRules((rule) => {
+        if (rule.selector === ".goal-island-body"
+          && rule.nodes.some((n) => n.type === "decl" && n.prop === "scrollbar-width" && n.value === "none")) {
+          hidesGoalBodyScrollbar = true;
+        }
+        if (rule.selector === ".goal-island-body::-webkit-scrollbar"
+          && rule.nodes.some((n) => n.type === "decl" && n.prop === "display" && n.value === "none")) {
+          hidesGoalBodyScrollbar = true;
+        }
+      });
+      expect(hidesGoalBodyScrollbar).toBe(false);
     });
   });
 });

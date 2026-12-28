@@ -66,6 +66,7 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
     let travel = 0, range = 0;
     let hideTimer: number;
     let drag: number | null = null;
+    let pointerId: number | null = null;
 
     let resized = true, scrolled = false;
     const read = () => {
@@ -126,8 +127,20 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
     };
     const onScroll = () => { scrolled = true; scheduleLayout(read); };
     const coordinate = (event: PointerEvent) => horizontal ? event.clientX : event.clientY;
+    const endDrag = (event?: PointerEvent) => {
+      if (drag === null || (event && event.pointerId !== pointerId)) return;
+      const id = pointerId;
+      drag = null;
+      pointerId = null;
+      rail.removeAttribute("data-dragging");
+      if (id !== null && rail.hasPointerCapture?.(id)) {
+        try { rail.releasePointerCapture(id); } catch { /* pointer capture already released */ }
+      }
+      reveal();
+    };
     rail.onpointerdown = event => {
-      if (event.button !== 0 || event.pointerType === "touch" || !travel) return;
+      if (event.button !== 0 || !travel || drag !== null) return;
+      if (event.pointerType === "touch" && event.target !== thumb) return;
       event.preventDefault();
       event.stopPropagation();
       onInteract?.();
@@ -138,17 +151,17 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
         node[scroll] = (direction === 1 ? ratio : ratio - 1) * range;
       }
       drag = coordinate(event) - node[scroll] * travel / range;
-      rail.setPointerCapture(event.pointerId);
+      pointerId = event.pointerId;
       rail.setAttribute("data-dragging", "");
+      try { rail.setPointerCapture?.(event.pointerId); } catch { /* pointer capture unavailable */ }
     };
     rail.onpointermove = event => {
-      if (drag !== null && travel > 0) node[scroll] = (coordinate(event) - drag) * range / travel;
+      if (drag === null || event.pointerId !== pointerId || travel <= 0) return;
+      node[scroll] = (coordinate(event) - drag) * range / travel;
     };
-    rail.onlostpointercapture = () => {
-      drag = null;
-      rail.removeAttribute("data-dragging");
-      reveal();
-    };
+    rail.onpointerup = endDrag;
+    rail.onpointercancel = endDrag;
+    rail.onlostpointercapture = () => endDrag();
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey) return;
       const delta = horizontal ? event.deltaX || (event.shiftKey ? event.deltaY : 0) : event.deltaY;
@@ -181,8 +194,9 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
       node.removeAttribute(marker);
       node.removeEventListener("scroll", onScroll);
       node.removeEventListener("input", measure);
+      rail.removeAttribute("data-dragging");
       rail.removeEventListener("wheel", wheel);
-      rail.onpointerdown = rail.onpointermove = rail.onlostpointercapture = null;
+      rail.onpointerdown = rail.onpointermove = rail.onpointerup = rail.onpointercancel = rail.onlostpointercapture = null;
     };
   }, [horizontal, compact, inside, onInteract, viewport]);
 

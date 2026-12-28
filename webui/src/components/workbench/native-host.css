@@ -64,14 +64,16 @@
     --host-glass-end: hsl(var(--sidebar) / 0.3);
   }
 
-  html.native-host * {
-    scrollbar-width: none;
-    scrollbar-gutter: auto !important;
-  }
+  @media (forced-colors: none) {
+    html.native-host :is([data-scroll-x], [data-scroll-y]) {
+      scrollbar-width: none;
+      scrollbar-gutter: auto;
+    }
 
-  html.native-host *::-webkit-scrollbar {
-    display: none;
-    width: 0;
-    height: 0;
+    html.native-host :is([data-scroll-x], [data-scroll-y])::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
+    }
   }
 }
