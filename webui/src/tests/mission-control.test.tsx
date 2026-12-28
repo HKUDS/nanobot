@@ -367,9 +367,11 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     mounted.rerender(view({ runningChatIds: [], recoveryChatIds: ["alpha-run"] }));
     await expectProtected();
     mounted.rerender(view({ runningChatIds: [] }));
-    expect(screen.getByRole("button", archive)).toBeVisible();
+    expect(screen.queryByRole("button", archive)).not.toBeInTheDocument();
     await openOverflow();
-    await user.click(screen.getByRole("menuitem", archive));
+    const archiveItem = screen.getByRole("menuitem", archive);
+    expect(archiveItem).toBeVisible();
+    await user.click(archiveItem);
     expect(onArchiveSession).toHaveBeenCalledWith(key, true);
 
     await resetScenario();

@@ -156,11 +156,16 @@ test("desktop overview topics handle menus, keyboard nav, hover/archive actions,
       await page.getByRole("button", { name: "Review the outline", exact: true }).click();
       await expect(page).toHaveURL(/sample-0$/);
       const topicUrl = page.url();
-      await page.getByTestId("topbar-done-button").click();
+      const topBarMore = page.getByTestId("topbar-global-menu");
+      const archiveSession = menu.getByRole("menuitem", { name: "Archive session", exact: true });
+      await topBarMore.click();
+      await archiveSession.click();
       await expect(page).toHaveURL(/#\/overview$/);
       await page.getByRole("button", { name: "Undo", exact: true }).click();
       await expect(page).toHaveURL(topicUrl);
-      await expect(page.getByTestId("topbar-done-button")).toBeVisible();
+      await topBarMore.click();
+      await expect(archiveSession).toBeVisible();
+      await page.keyboard.press("Escape");
 
       // Full row height opens or selects the topic
       await page.getByTestId("topbar-overview-button").click();

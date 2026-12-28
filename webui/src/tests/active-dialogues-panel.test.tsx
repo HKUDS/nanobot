@@ -475,10 +475,10 @@ it("highlights only the focused pane in split view and omits View all when onOpe
   const backgroundRow = within(dialog).getByRole("button", { name: /Background/ });
   expect(activeRow).toHaveAttribute("aria-current", "page");
   expect(activeRow).toHaveAttribute("data-pane-state", "active");
-  expect(activeRow).toHaveClass("bg-foreground/[0.06]");
+  expect(activeRow.closest("li")).toHaveClass("bg-foreground/[0.06]");
   expect(visibleRow).not.toHaveAttribute("aria-current");
   expect(visibleRow).toHaveAttribute("data-pane-state", "visible");
-  expect(visibleRow).not.toHaveClass("bg-foreground/[0.06]");
+  expect(visibleRow.closest("li")).not.toHaveClass("bg-foreground/[0.06]");
   expect(backgroundRow).not.toHaveAttribute("aria-current");
   expect(backgroundRow).not.toHaveAttribute("data-pane-state");
   expect(within(dialog).queryByRole("button", { name: i18n.t("common.viewAll") })).toBeNull();
@@ -590,8 +590,14 @@ it("pins durable topics in flat, status-grouped, and split-pane views while omit
   await user.click(trigger());
   const sheet = screen.getByRole("dialog", { name: label("title") });
   await user.click(within(sheet).getByRole("button", { name: i18n.t("workbench.panesInTab", { title: "Split tab" }) }));
+  const more = (name: string) => within(within(sheet).getByRole("group", { name })).getByRole("button", { name: i18n.t("common.more") });
+  expect(within(sheet).queryByTestId("active-dialogue-pin-s2")).toBeNull();
+  await user.click(more("Right pane"));
   await user.click(within(sheet).getByTestId("active-dialogue-pin-s2"));
   expect(togglePinTopic).toHaveBeenLastCalledWith("s2", true);
+  await user.click(more("Right pane"));
+  await user.click(more("Left pane"));
+  expect(within(sheet).queryByTestId("active-dialogue-pin-s2")).toBeNull();
   expect(within(sheet).getByTestId("active-dialogue-pin-s1")).toHaveAttribute("aria-pressed", "true");
   expect(select).not.toHaveBeenCalled();
 });
