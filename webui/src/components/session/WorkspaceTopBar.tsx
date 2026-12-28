@@ -638,7 +638,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
               {activeSession ? (
                 <>
                   <button type="button" {...projectButton}
-                    className="host-no-drag inline-flex h-7 max-w-[8rem] shrink-0 items-center truncate rounded-sm px-0.5 text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:max-w-[11rem]"
+                    className="host-no-drag inline-flex h-7 max-w-[8rem] shrink-0 items-center truncate rounded-sm px-0.5 font-medium text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:max-w-[11rem]"
                   >
                     <span className="truncate">{activeSession.project.name}</span>
                   </button>
@@ -676,7 +676,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
             aria-label={surfaces.chat.label}
             className="group liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-ui font-medium leading-[1.25] text-foreground/85 transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-[0.97] motion-reduce:transition-none max-sm:w-9 max-sm:px-0 sm:ps-2.5 sm:pe-3.5"
           >
-            <ArrowLeft className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:-translate-x-0.5 motion-reduce:transition-none rtl:rotate-180 motion-safe:rtl:group-hover:translate-x-0.5" aria-hidden />
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none rtl:rotate-180 sm:motion-safe:group-hover:-translate-x-0.5 sm:motion-safe:rtl:group-hover:translate-x-0.5" aria-hidden />
             <span className="hidden sm:inline">{surfaces.chat.label}</span>
           </button>
         )}

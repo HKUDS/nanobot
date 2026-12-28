@@ -125,6 +125,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
       const switchProject = breadcrumb.getByRole("button", { name: "Switch project" });
       const capsule = breadcrumb.getByTestId("topbar-left-capsule");
+      await expect(capsule.getByText("Topics", { exact: true })).toHaveCSS("font-weight", "500");
       const [pill, mark, arrow] = await Promise.all(
         [capsule, capsule.locator("img"), switchProject.locator("svg path")].map(async el => (await el.boundingBox())!),
       );
@@ -308,6 +309,17 @@ test.describe("mobile overflow menu", () => {
         await page.keyboard.press("Tab");
         await expect(more).toBeFocused();
         await expect(page.getByRole("tooltip")).toHaveText("More");
+
+        const backToChat = page.getByTestId("topbar-back-to-chat");
+        await backToChat.hover();
+        const offset = await backToChat.evaluate(async button => {
+          const arrow = button.querySelector("svg")!;
+          await Promise.all(arrow.getAnimations().map(animation => animation.finished));
+          const icon = arrow.getBoundingClientRect();
+          const capsule = button.getBoundingClientRect();
+          return icon.x + icon.width / 2 - (capsule.x + capsule.width / 2);
+        });
+        expect(offset).toBe(0);
 
         await more.tap();
         const language = page.getByRole("menuitem", { name: /Language/ });
