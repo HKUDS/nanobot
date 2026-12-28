@@ -20,7 +20,7 @@ import { mockBrowserFocus } from "./browser-focus";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PersistentToast, ThreadToastViewport, TOAST_ACTION_MS, ToastProvider, useToast, type ToastNotice } from "@/components/ui/toast";
+import { MAX_VISIBLE_TOASTS, PersistentToast, ThreadToastViewport, TOAST_ACTION_MS, TOAST_NOTICE_MS, ToastProvider, useToast, type ToastNotice } from "@/components/ui/toast";
 import { ToggleButton } from "@/components/ui/toggle-button";
 
 describe("tooltip", () => {
@@ -1323,6 +1323,183 @@ describe("toast", () => {
     } finally {
       nowSpy.mockRestore();
     }
+  });
+
+  it("pauses a 3s timed toast with details on hover and while its details popover is open", () => {
+    vi.useFakeTimers();
+    const expire = vi.fn();
+    render(
+      <Trigger
+        notice={{
+          tone: "info",
+          message: "Sync completed with warnings",
+          details: { label: "Details", render: () => <div>Diagnostics body</div> },
+          onExpire: expire,
+        }}
+      />,
+      { wrapper: ToastProvider },
+    );
+
+    fireEvent.click(screen.getByText("Show"));
+    const card = screen.getByRole("status").closest(".toast-card") as HTMLElement;
+    expect(card).toHaveAttribute("data-toast-timed", "true");
+    expect(card.style.getPropertyValue("--toast-play-state")).toBe("running");
+
+    fireEvent.pointerEnter(card, { pointerType: "mouse" });
+    expect(card.style.getPropertyValue("--toast-play-state")).toBe("paused");
+    act(() => vi.advanceTimersByTime(TOAST_NOTICE_MS + 500));
+    expect(expire).not.toHaveBeenCalled();
+
+    fireEvent.pointerLeave(card);
+    expect(card.style.getPropertyValue("--toast-play-state")).toBe("running");
+
+    const detailsBtn = screen.getByRole("button", { name: "Details" });
+    fireEvent.click(detailsBtn);
+    fireEvent.blur(detailsBtn);
+    expect(screen.getByText("Diagnostics body")).toBeVisible();
+    expect(card.style.getPropertyValue("--toast-play-state")).toBe("paused");
+    act(() => vi.advanceTimersByTime(TOAST_NOTICE_MS * 2));
+    expect(expire).not.toHaveBeenCalled();
+    expect(screen.getByText("Diagnostics body")).toBeVisible();
+
+    fireEvent.click(detailsBtn);
+    fireEvent.blur(detailsBtn);
+    expect(screen.queryByText("Diagnostics body")).toBeNull();
+    expect(card.style.getPropertyValue("--toast-play-state")).toBe("running");
+    act(() => vi.advanceTimersByTime(TOAST_NOTICE_MS + 1));
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("wraps timed action toast messages across lines and keeps persistent toasts unclamped", () => {
+    function WrappingHarness() {
+      const show = useToast();
+      return <>
+        <button
+          type="button"
+          onClick={() => show?.({
+            tone: "pending",
+            message: "Topic will be deleted",
+            detail: "Research notes: cross-platform layout and keyboard accessibility verification",
+            action: { label: "Undo", run: vi.fn() },
+          })}
+        >
+          Show timed
+        </button>
+        <ThreadToastViewport>
+          <PersistentToast tone="error" message="Detailed persistent error message that wraps freely" />
+        </ThreadToastViewport>
+      </>;
+    }
+
+    render(<WrappingHarness />, { wrapper: ToastProvider });
+    fireEvent.click(screen.getByRole("button", { name: "Show timed" }));
+
+    const timedStatus = screen.getByRole("status");
+    expect(timedStatus).not.toHaveClass("truncate");
+    expect(timedStatus).toHaveClass("whitespace-normal", "break-words", "line-clamp-3");
+
+    const persistentAlert = screen.getByRole("alert");
+    expect(persistentAlert).not.toHaveClass("truncate");
+    expect(persistentAlert).not.toHaveClass("line-clamp-3");
+    expect(persistentAlert).toHaveClass("whitespace-normal", "break-words");
+  });
+
+  it("caps visible toasts during bursts while preserving queued persistent errors and expiry callbacks", () => {
+    vi.useFakeTimers();
+    const expiredIds: number[] = [];
+    function BurstHarness() {
+      const show = useToast();
+      return <>
+        <button
+          type="button"
+          onClick={() => {
+            for (let i = 1; i <= 6; i++) show?.({ tone: "info", message: `Notice ${i}` });
+          }}
+        >
+          Burst info
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            for (let i = 1; i <= 5; i++) show?.({ tone: "error", message: `Failure ${i}` });
+          }}
+        >
+          Burst errors
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            for (let i = 1; i <= 4; i++) {
+              show?.({
+                tone: "pending",
+                message: `Delete ${i}`,
+                action: { label: "Undo", run: vi.fn() },
+                onExpire: () => expiredIds.push(i),
+              });
+            }
+          }}
+        >
+          Burst undo
+        </button>
+      </>;
+    }
+
+    render(<BurstHarness />, { wrapper: ToastProvider });
+
+    fireEvent.click(screen.getByRole("button", { name: "Burst info" }));
+    expect(screen.getAllByRole("status")).toHaveLength(MAX_VISIBLE_TOASTS);
+    expect(screen.queryByText("Notice 1")).toBeNull();
+    expect(screen.getByText("Notice 4")).toBeVisible();
+    expect(screen.getByText("Notice 6")).toBeVisible();
+    act(() => vi.advanceTimersByTime(TOAST_NOTICE_MS + 1));
+    expect(screen.queryByRole("status")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Burst errors" }));
+    expect(screen.getAllByRole("alert")).toHaveLength(MAX_VISIBLE_TOASTS);
+    expect(screen.queryByText("Failure 2")).toBeNull();
+    expect(screen.getByText("Failure 5")).toBeVisible();
+    const dismissButtons = screen.getAllByRole("button", { name: "Dismiss" });
+    fireEvent.click(dismissButtons[dismissButtons.length - 1]);
+    expect(screen.getAllByRole("alert")).toHaveLength(MAX_VISIBLE_TOASTS);
+    expect(screen.getByText("Failure 2")).toBeVisible();
+    while (screen.queryAllByRole("button", { name: "Dismiss" }).length > 0) {
+      fireEvent.click(screen.getAllByRole("button", { name: "Dismiss" })[0]);
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Burst undo" }));
+    expect(screen.getAllByRole("status")).toHaveLength(MAX_VISIBLE_TOASTS);
+    expect(expiredIds).toEqual([]);
+    act(() => vi.advanceTimersByTime(TOAST_ACTION_MS + 1));
+    expect(expiredIds).toEqual([2, 3, 4]);
+    expect(screen.getByText("Delete 1")).toBeVisible();
+    act(() => vi.advanceTimersByTime(TOAST_ACTION_MS + 1));
+    expect(expiredIds).toEqual([2, 3, 4, 1]);
+  });
+
+  it("captures pointer events on non-interactive PersistentToast cards while keeping the viewport pass-through", () => {
+    function PointerHarness() {
+      const show = useToast();
+      return <>
+        <button type="button" onClick={() => show?.({ tone: "success", message: "Copied" })}>Show plain</button>
+        <ThreadToastViewport>
+          <PersistentToast tone="info" message="Reconnecting to local gateway..." />
+        </ThreadToastViewport>
+      </>;
+    }
+
+    render(<PointerHarness />, { wrapper: ToastProvider });
+    const persistentCard = screen.getByText("Reconnecting to local gateway...").closest(".toast-card") as HTMLElement;
+    const viewport = persistentCard.closest("[data-toast-viewport='thread']") as HTMLElement;
+    expect(viewport).toHaveClass("pointer-events-none");
+    expect(persistentCard).toHaveAttribute("data-toast-timed", "false");
+    expect(persistentCard).toHaveClass("pointer-events-auto");
+    expect(persistentCard).not.toHaveClass("toast-card-interactive");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show plain" }));
+    const plainCard = screen.getByText("Copied").closest(".toast-card") as HTMLElement;
+    expect(plainCard).toHaveAttribute("data-toast-timed", "true");
+    expect(plainCard).not.toHaveClass("pointer-events-auto");
   });
 });
 

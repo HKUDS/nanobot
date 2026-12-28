@@ -13,8 +13,9 @@ import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 import { markKeyboardFocus } from "@/lib/focus-modality";
 import "./toast.css";
 
-const TOAST_NOTICE_MS = 3_000;
+export const TOAST_NOTICE_MS = 3_000;
 export const TOAST_ACTION_MS = 8_000;
+export const MAX_VISIBLE_TOASTS = 3;
 
 export type ToastController = {
   update: (next: ToastNotice) => void;
@@ -272,8 +273,10 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
   const [touched, setTouched] = useState(false);
   const activeTouches = useRef(new Set<number>());
   const duration = action ? TOAST_ACTION_MS : TOAST_NOTICE_MS;
-  const pausable = !persistent && !!action;
-  const paused = persistent || unavailable || (!!action && modalTrapped) || hovered || focused || touched;
+  const detailsShowing = Boolean(details) && detailsOpen;
+  const pausable = !persistent && interactive;
+  const paused = persistent || unavailable || (pausable && modalTrapped) || detailsShowing || hovered || focused || touched;
+  const capturesPointer = interactive || persistent;
   const remaining = useRef(duration);
   const resetInteraction = () => {
     activeTouches.current.clear();
@@ -296,7 +299,7 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
   useLayoutEffect(() => {
     resetInteraction();
     remaining.current = duration;
-  }, [step]);
+  }, [step, duration]);
   useLayoutEffect(() => {
     if (unavailable) resetInteraction();
   }, [unavailable]);
@@ -348,7 +351,7 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
       <PopoverAnchor asChild>
         <div
           ref={cardRef}
-          className={`toast-card isolate relative flex min-h-10 max-w-full items-center gap-2${interactive ? " toast-card-interactive" : ""}`}
+          className={`toast-card isolate relative flex min-h-10 max-w-full items-center gap-2${capturesPointer ? " pointer-events-auto" : ""}${interactive ? " toast-card-interactive" : ""}`}
           style={{ "--toast-duration": `${duration}ms`, "--toast-play-state": paused ? "paused" : "running" } as CSSProperties}
           onPointerEnter={event => { if (pausable && event.pointerType !== "touch") setHovered(true); }}
           onPointerLeave={event => { if (pausable && event.pointerType !== "touch") setHovered(false); }}
@@ -367,7 +370,8 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
           <BlurMorph contentKey={`${tone}-${step}`} variant="icon" className="shrink-0">
             {isValidElement(icon) ? icon : <Icon aria-hidden="true" size={15} className={`shrink-0${iconClassName ? ` ${iconClassName}` : ""}`} />}
           </BlurMorph>
-          <div id={statusId} role={tone === "error" ? "alert" : "status"} className="min-w-0 truncate text-sm leading-5">
+          <div id={statusId} role={tone === "error" ? "alert" : "status"}
+            className={`my-1 min-w-0 whitespace-normal break-words text-sm leading-5${persistent ? "" : " line-clamp-3"}`}>
             <span key={step} className={step > 0 ? "toast-step-update" : undefined}>
               <span className={detail ? "text-muted-foreground" : "font-medium"}>{message}</span>
               {detail && <><span className="inline-block w-1.5"> </span><span className="font-medium">{detail}</span></>}
@@ -415,6 +419,10 @@ function canCoalesce(notice: ToastNotice) {
   return notice.tone === "error" && !notice.action && !notice.secondaryAction && !notice.details;
 }
 
+function isDispensable(entry: ToastEntry) {
+  return !entry.persistent && entry.tone !== "error" && !entry.onExpire && !entry.details && !entry.action && !entry.secondaryAction;
+}
+
 export function ToastProvider({ children, scopeKey }: { children: ReactNode; scopeKey?: string | null }) {
   const nextId = useRef(0);
   const live = useMemo(() => new Map<number, ToastEntry>(), [scopeKey]);
@@ -444,12 +452,19 @@ export function ToastProvider({ children, scopeKey }: { children: ReactNode; sco
       const controller = { update: finish, dismiss: () => finish("dismiss") };
       const entry = { ...value, id, step, controller, finish };
       live.set(id, entry);
+      if (live.size > MAX_VISIBLE_TOASTS) {
+        for (const [existingId, existing] of live) {
+          if (live.size <= MAX_VISIBLE_TOASTS) break;
+          if (existingId !== id && isDispensable(existing)) live.delete(existingId);
+        }
+      }
       publish();
       return controller;
     }
     return put(notice, 0);
   }, [live]);
-  const cards = [...live.values()].map(entry => (
+  const visible = [...live.values()].slice(-MAX_VISIBLE_TOASTS);
+  const cards = visible.map(entry => (
     <m.div key={entry.id} layout="position" transition={MOTION_SPRINGS.smooth} className="max-w-full">
       <ToastCard notice={entry} />
     </m.div>
