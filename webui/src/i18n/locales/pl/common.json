@@ -1298,6 +1298,9 @@
     },
     "providers": {
       "manageProviders": "Zarządzaj dostawcami",
+      "remove": "Usuń",
+      "removeConfirmTitle": "Usunąć {{provider}}?",
+      "removeConfirmDescription": "Zapisane połączenie i dane uwierzytelniające zostaną usunięte. Ustawienia wstępne pozostaną, ale ich użycie wymaga skonfigurowania dostawcy.",
       "configureProvider": "Skonfiguruj {{provider}}",
       "parameterCount": "Liczba wpisów: {{count}}",
       "useProviderSettings": "Użyj ustawień dostawcy",

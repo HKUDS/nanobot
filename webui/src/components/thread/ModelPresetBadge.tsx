@@ -1,7 +1,7 @@
 import { LayoutGroup } from "motion/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ModelsIcon } from "@/icons";
+import { Check, CircleAlert, ModelsIcon } from "@/icons";
 import { fadingPanelListClassName, floatingItemClassName, floatingItemFocusClassName, useFloatingListEnd } from "@/components/ui/floating-surface";
 import { MOTION_EASE } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
@@ -68,6 +68,7 @@ export interface ModelPresetOption {
   reasoningEffort?: string | null;
   model?: string | null;
   provider?: string | null;
+  providerMissing?: boolean;
 }
 
 interface PillIdentity {
@@ -411,8 +412,11 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
   selected: boolean;
   onSelect: () => void;
 }) {
+  const { t } = useTranslation();
+  const warning = preset.providerMissing ? t("settings.models.providerSetupRequired") : undefined;
   const model = preset.model?.trim();
   const detail = model?.split("/").at(-1) || model;
+  const subtitle = warning ?? (detail !== label ? detail : null);
   const summaryId = useId();
   const row = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -424,7 +428,7 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
     });
   }, [selected]);
   return (
-    <button ref={row} type="button" role="option" aria-label={label} aria-selected={selected}
+    <button ref={row} type="button" role="option" aria-label={label} aria-selected={selected} aria-description={warning}
       aria-busy={effort?.pending || undefined} aria-haspopup={effort?.editable ? "menu" : undefined}
       aria-describedby={effort ? summaryId : undefined} onClick={onSelect}
       onKeyDown={event => {
@@ -438,10 +442,11 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
         "group flex min-h-9 w-full cursor-pointer gap-2.5 px-2.5 py-1.5 text-left hover:bg-muted/55 max-sm:min-h-11",
         selected && "bg-muted/55 text-foreground",
       )}>
-      <PresetProviderIcon label={label} modelDetail={detail} provider={preset.provider} isHero={false} />
+      {warning ? <CircleAlert aria-hidden className="size-4 shrink-0 text-amber-700 dark:text-amber-300" />
+        : <PresetProviderIcon label={label} modelDetail={detail} provider={preset.provider} isHero={false} />}
       <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden whitespace-nowrap max-sm:flex-col max-sm:items-start max-sm:gap-0.5 max-sm:whitespace-normal">
         <span className="shrink-0 text-[13px] font-medium text-foreground max-sm:max-w-full max-sm:break-words">{label}</span>
-        {detail && detail !== label && <span className="truncate text-[12px] text-muted-foreground">{detail}</span>}
+        {subtitle && <span className={cn("max-w-full truncate text-[12px]", warning ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>{subtitle}</span>}
       </span>
       {effort ? <span id={summaryId} className="min-w-0"><ThinkingSummary options={effort} /></span>
         : selected && <Check className="h-4 w-4 shrink-0 text-foreground/80" aria-hidden />}

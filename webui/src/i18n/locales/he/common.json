@@ -1298,6 +1298,9 @@
     },
     "providers": {
       "manageProviders": "ניהול ספקים",
+      "remove": "הסרה",
+      "removeConfirmTitle": "להסיר את {{provider}}?",
+      "removeConfirmDescription": "החיבור ופרטי הגישה השמורים יימחקו. ההגדרות הקבועות יישמרו, אך כדי להשתמש בהן יהיה צורך להגדיר ספק.",
       "configureProvider": "הגדרת {{provider}}",
       "parameterCount": "ערכים: {{count}}",
       "useProviderSettings": "שימוש בהגדרות הספק",

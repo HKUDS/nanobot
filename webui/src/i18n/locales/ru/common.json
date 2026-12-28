@@ -1298,6 +1298,9 @@
     },
     "providers": {
       "manageProviders": "Управление провайдерами",
+      "remove": "Удалить",
+      "removeConfirmTitle": "Удалить {{provider}}?",
+      "removeConfirmDescription": "Сохранённое подключение и учётные данные будут удалены. Пресеты останутся, но для их использования потребуется настроить провайдера.",
       "configureProvider": "Настроить {{provider}}",
       "parameterCount": "Записей: {{count}}",
       "useProviderSettings": "Использовать настройки провайдера",

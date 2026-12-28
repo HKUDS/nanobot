@@ -856,6 +856,50 @@ async def test_delete_preset_keeps_dream_settings_in_sync(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
+async def test_remove_provider_keeps_presets_and_call_order(tmp_path: Path) -> None:
+    from nanobot.config.loader import load_config, save_config
+    from nanobot.config.schema import Config
+    from nanobot.providers.factory import load_provider_snapshot
+
+    path = tmp_path / "config.json"
+    config = Config.model_validate({
+        "providers": {
+            "openai": {"apiKey": "saved-key", "extraHeaders": {"X-Team": "private"}},
+            "custom-lab": {"apiBase": "https://lab.example/v1"},
+        },
+        "modelPresets": {
+            "main": {"provider": "custom-lab", "model": "lab-model"},
+            "backup": {"provider": "openai", "model": "gpt-4o"},
+        },
+        "agents": {"defaults": {"modelPreset": "main", "fallbackModels": ["backup"]}},
+    })
+    save_config(config, path)
+    router = _router(config_path=path)
+
+    async def remove(name: str):
+        return await _mutate(router, _mutation_request("/api/settings/provider/delete", {"provider": name}))
+
+    for invalid in ("", "unknown", "openai_codex"):
+        assert (await remove(invalid)).status_code == 400
+    assert (await remove("custom-lab")).status_code == 200
+    saved = load_config(path)
+    assert "custom-lab" not in (saved.providers.model_extra or {})
+    assert saved.providers.openai == config.providers.openai
+    with pytest.raises(ValueError, match="No provider"):
+        load_provider_snapshot(path, preset_name="main")
+
+    response = await remove("openai")
+    assert response.status_code == 200
+    assert response.result["model_call_order"] == ["main", "backup"]
+    saved = load_config(path)
+    assert saved.providers.openai == Config().providers.openai
+    assert saved.model_presets == config.model_presets
+    assert saved.agents == config.agents
+    with pytest.raises(ValueError, match="No API key"):
+        load_provider_snapshot(path, preset_name="backup")
+
+
+@pytest.mark.asyncio
 async def test_config_and_provider_mutations_refresh_live_runtime_and_guard_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -866,6 +910,7 @@ async def test_config_and_provider_mutations_refresh_live_runtime_and_guard_sche
         ("/api/settings/model-configurations/migrate", "migrate_model_configurations", {}),
         ("/api/settings/model-call-order/update", "update_model_call_order", {"order": ["backup"]}),
         ("/api/settings/provider/create", "create_provider_settings", {"name": "team", "api_base": "https://llm.example/v1"}),
+        ("/api/settings/provider/delete", "delete_provider_settings", {"provider": "team"}),
         ("/api/settings/provider/update", "update_provider_settings", {"provider": "team", "api_base": "https://llm.example/v2"}),
     )
     for route_path, function_name, payload in routes:

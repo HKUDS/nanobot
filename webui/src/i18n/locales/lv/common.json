@@ -1298,6 +1298,9 @@
     },
     "providers": {
       "manageProviders": "Pārvaldīt sniedzējus",
+      "remove": "Noņemt",
+      "removeConfirmTitle": "Noņemt {{provider}}?",
+      "removeConfirmDescription": "Saglabātais savienojums un piekļuves dati tiks dzēsti. Priekšiestatījumi paliks, bet to lietošanai būs jākonfigurē sniedzējs.",
       "configureProvider": "Konfigurēt {{provider}}",
       "parameterCount": "Ieraksti: {{count}}",
       "useProviderSettings": "Izmantot sniedzēja iestatījumus",

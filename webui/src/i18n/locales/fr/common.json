@@ -1089,6 +1089,9 @@
     },
     "providers": {
       "manageProviders": "Gérer les fournisseurs",
+      "remove": "Supprimer",
+      "removeConfirmTitle": "Supprimer {{provider}} ?",
+      "removeConfirmDescription": "La connexion et les identifiants enregistrés seront supprimés. Les préréglages seront conservés, mais nécessiteront un fournisseur configuré.",
       "configureProvider": "Configurer {{provider}}",
       "parameterCount": "{{count}} entrées",
       "useProviderSettings": "Utiliser les réglages du fournisseur",

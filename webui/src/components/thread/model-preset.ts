@@ -80,6 +80,7 @@ export function modelPresetOptionsFromSettings(
   const order = new Map(
     (settings.model_call_order ?? []).map((name, index) => [name.trim(), index]),
   );
+  const configured = new Set(settings.providers.filter(row => row.configured).map(row => row.name));
   return (settings.model_presets ?? [])
     .filter((preset) => !preset.is_default && preset.name.trim())
     .sort((a, b) => (
@@ -87,13 +88,14 @@ export function modelPresetOptionsFromSettings(
       - (order.get(b.name.trim()) ?? Number.POSITIVE_INFINITY)
     ))
     .map((preset) => {
-      const name = preset.name.trim();
+      const provider = preset.resolved_provider || preset.provider;
       return {
-        name,
+        name: preset.name.trim(),
         model: preset.model,
         contextWindowTokens: preset.context_window_tokens,
         reasoningEffort: preset.reasoning_effort,
-        provider: preset.resolved_provider || preset.provider,
+        provider,
+        providerMissing: !configured.has(provider),
       };
     });
 }

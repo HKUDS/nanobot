@@ -1089,6 +1089,9 @@
     },
     "providers": {
       "manageProviders": "管理提供商",
+      "remove": "移除",
+      "removeConfirmTitle": "移除 {{provider}}？",
+      "removeConfirmDescription": "將清除已儲存的連線和憑證。相關預設會保留，需重新設定提供商才能使用。",
       "configureProvider": "設定 {{provider}}",
       "parameterCount": "{{count}} 項",
       "useProviderSettings": "使用供應商設定",

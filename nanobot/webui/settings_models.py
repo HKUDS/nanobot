@@ -94,6 +94,7 @@ class ModelSettingsOperations:
     update_call_order: SettingsOperation
     update_provider: SettingsOperation
     create_provider: SettingsOperation
+    delete_provider: SettingsOperation
     test_provider: SettingsOperation
     provider_models: SettingsOperation
     model_api: SettingsOperation
@@ -1719,6 +1720,22 @@ def create_provider_settings(config: Config, query: QueryParams) -> str:
     return provider_key
 
 
+def delete_provider_settings(config: Config, query: QueryParams) -> None:
+    name = (query_first(query, "provider") or "").strip()
+    if not name:
+        raise WebUISettingsError("provider is required")
+    resolved = resolve_settings_provider(config, name)
+    if resolved is None:
+        raise WebUISettingsError("unknown provider")
+    spec, key, connection = resolved
+    if spec.is_oauth:
+        raise WebUISettingsError("sign out to remove an OAuth provider")
+    if key in type(config.providers).model_fields:
+        setattr(config.providers, key, type(connection)())
+    else:
+        delattr(config.providers, key)
+
+
 def update_provider_settings(
     config: Config,
     query: QueryParams,
@@ -1932,6 +1949,7 @@ class ModelSettingsHandler:
                 "models-migrate": operations.migrate_models,
                 "call-order-update": operations.update_call_order,
                 "provider-create": operations.create_provider,
+                "provider-delete": operations.delete_provider,
             }.get(action)
             if mutation is not None:
                 payload = await asyncio.to_thread(

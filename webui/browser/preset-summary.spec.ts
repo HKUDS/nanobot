@@ -61,6 +61,34 @@ test("preset summary keeps settings visible across widths and About layout reser
         await expect(imageInput).toBeChecked();
         await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await expect(dialog).not.toBeVisible();
+
+        await page.getByRole("button", { name: "Manage providers" }).click();
+        const manager = page.getByRole("dialog", { name: "Manage providers" });
+        const close = manager.getByRole("button", { name: "Close", exact: true });
+        const remove = manager.getByRole("button", { name: "Remove OpenAI", exact: true });
+        await expect(remove).toBeVisible();
+        const centers = await close.or(remove).locator("svg").evaluateAll(icons => icons.map(icon => {
+          const rect = icon.getBoundingClientRect();
+          return rect.x + rect.width / 2;
+        }));
+        expect(centers).toHaveLength(2);
+        expect(Math.abs(centers[0] - centers[1])).toBeLessThan(1);
+        await close.click();
+        await expect(manager).not.toBeVisible();
+      }
+
+      await page.goto("/browser/fixture.html?case=model-options&group=direct&missing=openai");
+      await page.getByRole("button", { name: "Default", exact: true }).click();
+      for (const surface of ["picker", "settings"]) {
+        if (surface === "settings") await page.getByRole("button", { name: "Manage presets" }).click();
+        const preset = (name: string) => surface === "picker"
+          ? page.getByRole("option", { name, exact: true }) : page.getByTestId(`model-call-order-row-${name}`);
+        await expect(preset("OpenAI").getByText("Provider setup required")).toBeVisible();
+        for (const width of [1280, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          const height = (name: string) => preset(name).evaluate(row => row.clientHeight);
+          expect.soft(await height("OpenAI"), `${surface} at ${width}px`).toBe(await height("Anthropic"));
+        }
       }
     } finally {
       await page.close();

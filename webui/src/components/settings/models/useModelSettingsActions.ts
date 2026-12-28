@@ -4,7 +4,7 @@ import type { ApplySettingsPayload } from "@/components/settings/contracts";
 import { normalizeContextWindowTokens } from "@/components/settings/shared/ModelControls";
 import { useToast } from "@/components/ui/toast";
 import {
-  ApiError, cancelProviderOAuth, completeProviderOAuth, createProviderSettings, deleteModelConfiguration,
+  ApiError, cancelProviderOAuth, completeProviderOAuth, createProviderSettings, deleteModelConfiguration, deleteProviderSettings,
   loginProviderOAuth, logoutProviderOAuth, migrateModelConfigurations, testProviderConnection,
   createModelConfiguration, updateModelCallOrder, updateModelConfiguration, updateProviderSettings,
 } from "@/lib/api";
@@ -254,7 +254,7 @@ function useProviderActions(options: ModelSettingsActionsOptions, settings: Sett
   function report(message: string, key: string) {
     if (!emitProviderToast({ tone: "error", message, dedupeKey: `settings:provider:${key}` }, showToast)) setError(message);
   }
-  async function persist(provider: string, request: () => Promise<SettingsPayload | null>, action: "save" | "create") {
+  async function persist(provider: string, request: () => Promise<SettingsPayload | null>, action: "save" | "create" | "delete") {
     if (providerSaving) return null;
     patchModel({ providerOperation: { provider, action } });
     try {
@@ -266,7 +266,7 @@ function useProviderActions(options: ModelSettingsActionsOptions, settings: Sett
       }
       return payload;
     } catch (err) {
-      report((err as Error).message, action === "create" ? action : `save:${provider}`);
+      report((err as Error).message, action === "create" ? action : `${action}:${provider}`);
       return null;
     } finally {
       patchModel({ providerOperation: null });
@@ -357,6 +357,7 @@ function useProviderActions(options: ModelSettingsActionsOptions, settings: Sett
     visibleProviderKeys: draft ? { [draft.name]: draft.visible } : {},
     editingProviderKeys: draft ? { [draft.name]: draft.editing } : {},
     providerSaving, providerOperation, onSaveProvider, onCreateCustomProvider,
+    onDeleteProvider: (name: string) => persist(name, () => deleteProviderSettings(client, name), "delete"),
     onResetProviderDraft: resetProviderDraft,
     onChangeProviderForm(name: string, values: Partial<ProviderForm>) {
       editProvider(name, ({ form }) => ({ form: { ...form, ...values } }));

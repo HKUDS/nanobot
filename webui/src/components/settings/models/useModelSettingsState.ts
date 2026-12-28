@@ -5,7 +5,7 @@ import type { ProviderForm } from "./providerForm";
 
 export interface ProviderOperation {
   provider: string;
-  action: "save" | "create" | "login" | "logout";
+  action: "save" | "create" | "delete" | "login" | "logout";
 }
 
 export interface ProviderDraft {
