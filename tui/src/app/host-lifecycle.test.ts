@@ -46,9 +46,13 @@ describe("NanobotTui host lifecycle and reporting", () => {
       await setup.mockInput.typeText("/")
       await setup.flush()
       const commandFrame = setup.captureCharFrame()
-      expect(commandFrame).toContain("/new-chat")
       expect(commandFrame).toContain("/branch")
-      await setup.mockInput.typeText("sessions")
+      expect(commandFrame).toContain("/edit")
+      await setup.mockInput.typeText("new")
+      await setup.flush()
+      expect(setup.captureCharFrame()).toContain("/new-chat")
+      ui.composer.setText("")
+      await setup.mockInput.typeText("/sessions")
       await setup.flush()
       expect(setup.captureCharFrame()).toContain("/sessions")
       setup.mockInput.pressEscape()
@@ -130,7 +134,7 @@ describe("NanobotTui host lifecycle and reporting", () => {
       }
     }
 
-    for (const command of ["exit", "/detach"] as const) {
+    for (const command of ["/exit", "/detach"] as const) {
       const setup = await createTestRenderer({ width: 72, height: 20 })
       const sessions: Array<string | null> = []
       const app = NanobotTui.mount(setup.renderer, options, client(), new MockTreeSitterClient(), {

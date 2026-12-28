@@ -87,7 +87,11 @@ describe("CommandMenu", () => {
         expect(menu.complete()).toBe("/diff")
         menu.update("/", 2)
         await setup.renderOnce()
-        expect(setup.captureCharFrame()).toContain("1–2 sur 13 ↓")
+        expect(setup.captureCharFrame()).toContain("1–2 sur 14 ↓")
+        menu.update("/modifier")
+        await setup.renderOnce()
+        expect(setup.captureCharFrame()).toContain("/edit")
+        expect(menu.complete()).toBe("/edit")
         menu.update("/introuvable")
         await setup.renderOnce()
         expect(setup.captureCharFrame()).toContain("Aucun résultat")
@@ -130,6 +134,27 @@ describe("CommandMenu", () => {
       expect(menu.visible).toBe(false)
       menu.update("/inspect 5")
       expect(menu.visible).toBe(false)
+    })
+
+    await withMenu(60, 12, (_setup, menu) => {
+      menu.setCommands([], LOCAL_COMMANDS)
+      expect(menu.resolve("/help")).toMatchObject({
+        source: "tui",
+        command: { action: "help" },
+      })
+      expect(menu.resolve("/edit")).toMatchObject({
+        source: "tui",
+        command: { action: "edit" },
+      })
+    })
+
+    await withMenu(60, 12, (_setup, menu) => {
+      menu.setCommands(commands, LOCAL_COMMANDS)
+      expect(menu.resolve("/help")?.source).toBe("gateway")
+      expect(menu.resolve("/edit")).toMatchObject({
+        source: "tui",
+        command: { action: "edit" },
+      })
     })
 
     await withMenu(60, 12, (_setup, menu) => {
