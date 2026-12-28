@@ -118,7 +118,7 @@ def smoke(executable: Path | None = None, *, cwd: Path = ROOT) -> float:
 
         os.write(master, b"\x03")
         output.extend(_read(master, 0.2))
-        os.write(master, b"exit\r")
+        os.write(master, b"/exit\r")
         output.extend(_wait_for(master, LEAVE_ALT_SCREEN, 5))
         exit_code = _wait_for_exit(pid, master, output, 5)
         output.extend(_read(master, 0.5))

@@ -85,6 +85,7 @@ export interface EditablePrompt {
   sourceId: string
   content: string
   hasMedia: boolean
+  downstreamTurns: number
 }
 
 interface UserRow {
@@ -352,7 +353,21 @@ export class Transcript {
     choice.item.renderable.attributes = TextAttributes.BOLD | TextAttributes.UNDERLINE
     this.root.scrollChildIntoView(choice.row.id)
     this.updateNavigation(false)
-    return { sourceId: choice.sourceId, content: choice.item.content, hasMedia: !!choice.item.media.length }
+    return {
+      sourceId: choice.sourceId,
+      content: choice.item.content,
+      hasMedia: !!choice.item.media.length,
+      downstreamTurns: choices.length - 1 - index,
+    }
+  }
+
+  downstreamTurns(sourceId: string): number {
+    const editable = this.root.getChildren().flatMap((row) => {
+      const item = this.userRows.get(row as BoxRenderable)
+      return item?.editSourceId ? [item.editSourceId] : []
+    })
+    const index = editable.lastIndexOf(sourceId)
+    return index >= 0 ? editable.length - 1 - index : 0
   }
 
   clearEditSelection(): void {

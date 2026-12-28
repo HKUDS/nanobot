@@ -347,6 +347,17 @@ export class ConfigEditor implements ConfigPageController {
     return this.root.visible
   }
 
+  get isWaitingForGateway(): boolean {
+    return this.waitingForGateway
+  }
+
+  cancelActiveInput(): boolean {
+    if (!this.activeInput) return false
+    this.closeTextInput(true)
+    this.rebuildAndRender()
+    return true
+  }
+
   setTheme(theme: ConfigEditorTheme): void {
     this.theme = theme
     this.header.fg = theme.text
@@ -858,7 +869,7 @@ export class ConfigEditor implements ConfigPageController {
         kind: "action",
         id: "waiting-cancel",
         label: "Exit",
-        value: "Esc / Ctrl+C",
+        value: "Esc / Ctrl+C×2",
         tone: "muted",
         description: "Waiting for the local gateway to become ready.",
         run: () => this.close(),
@@ -1996,7 +2007,7 @@ export class ConfigEditor implements ConfigPageController {
 
   private renderIntro(): void {
     if (this.waitingForGateway) {
-      this.intro.content = "Opening guided setup while the local gateway boots. Press Ctrl+C anytime to exit."
+      this.intro.content = "Opening guided setup while the local gateway boots. Press Ctrl+C twice to exit."
       return
     }
     const settings = this.settings
@@ -2131,7 +2142,7 @@ export class ConfigEditor implements ConfigPageController {
 
   private renderFooter(): void {
     if (this.waitingForGateway) {
-      this.footer.content = "ctrl+c exit   esc close"
+      this.footer.content = "ctrl+c×2 exit   esc close"
       return
     }
     if (this.activeInput) {
@@ -2143,18 +2154,18 @@ export class ConfigEditor implements ConfigPageController {
       return
     }
     if (this.page === "setup-provider" || this.page === "setup-model" || this.page === "search") {
-      this.footer.content = "type filter   ↑/↓ select   enter choose   esc back   ctrl+c exit"
+      this.footer.content = "type filter   ↑/↓ select   enter choose   esc back   ctrl+c close"
       return
     }
     if (this.page === "setup-connect" || this.page === "setup-custom-provider" || this.page === "setup-preset" || this.page === "channel-detail") {
-      this.footer.content = "↑/↓ move   enter edit   ←/→ toggle   ctrl+s save   esc back   ctrl+c exit"
+      this.footer.content = "↑/↓ move   enter edit   ←/→ toggle   ctrl+s save   esc back   ctrl+c close"
       return
     }
     if (this.page === "runtime" || this.page === "runtime-group" || this.page === "capabilities") {
-      this.footer.content = "↑/↓ move   enter edit   ←/→ toggle   / search   esc back   ctrl+c exit"
+      this.footer.content = "↑/↓ move   enter edit   ←/→ toggle   / search   esc back   ctrl+c close"
       return
     }
-    this.footer.content = "↑/↓ move   enter open   / search   esc back/close   ctrl+c exit"
+    this.footer.content = "↑/↓ move   enter open   / search   esc back/close   ctrl+c close"
   }
 
   setFeedback(text: string, tone: RowTone): void {

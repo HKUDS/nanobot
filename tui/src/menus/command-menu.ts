@@ -10,6 +10,8 @@ import { PickerMenu, type PickerMenuTheme } from "./picker-menu"
 export type CommandMenuTheme = PickerMenuTheme
 
 type TuiCommandAction =
+  | "help"
+  | "edit"
   | "config"
   | "sessions"
   | "new-chat"

@@ -107,7 +107,7 @@ def smoke(executable: Path | None = None, *, cwd: Path = ROOT) -> float:
 
         process.sendcontrol("c")
         output.append(_read(process, 0.2))
-        process.write("exit\r")
+        process.write("/exit\r")
         output.append(_wait_for(process, LEAVE_ALT_SCREEN, 8))
         exit_code = _wait_for_exit(process, 8)
         output.append(_read(process, 0.5))

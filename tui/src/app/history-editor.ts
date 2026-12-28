@@ -1,7 +1,9 @@
 import type { KeyEvent } from "@opentui/core"
 import type { EditablePrompt, Transcript } from "../rendering/transcript"
+import { historyEditorCopy, terminalLocale } from "../platform/locale"
 
 interface EditHost {
+  getText(): string
   setText(text: string): void
   status(text: string): void
   refresh(): void
@@ -11,7 +13,13 @@ interface EditHost {
 }
 
 type Selection = { phase: "select"; prompt: EditablePrompt }
-type Draft = { phase: "edit" | "sending"; prompt: EditablePrompt; turnId: string }
+type Draft = {
+  phase: "edit" | "confirm-replace" | "confirm-discard" | "sending"
+  prompt: EditablePrompt
+  turnId: string
+  pendingText?: string
+  pendingDownstreamTurns?: number
+}
 
 export class HistoryEditor {
   private state: Selection | Draft | null = null
@@ -20,11 +28,18 @@ export class HistoryEditor {
 
   get phase() { return this.state?.phase }
   get hint(): string {
+    const copy = historyEditorCopy(terminalLocale())
     switch (this.phase) {
-      case "select": return "↑↓ choose message  Enter edit  Esc cancel"
-      case "edit": return "Enter replace from here  Esc cancel"
-      case "sending": return "Replacing message…"
-      default: return this.armTimer ? "Esc again to edit a message" : ""
+      case "select": return copy.selectHint
+      case "edit": return copy.editHint
+      case "confirm-replace": {
+        const state = this.state as Draft
+        const count = state.pendingDownstreamTurns ?? state.prompt.downstreamTurns
+        return copy.confirmReplaceHint(Math.max(1, count))
+      }
+      case "confirm-discard": return copy.confirmDiscardHint
+      case "sending": return copy.sendingHint
+      default: return this.armTimer ? copy.armHint : ""
     }
   }
 
@@ -35,20 +50,25 @@ export class HistoryEditor {
     this.host.refresh()
   }
 
+  open(): boolean {
+    this.disarm()
+    const prompt = this.transcript.selectEditable("latest")
+    if (!prompt) {
+      this.host.status(historyEditorCopy(terminalLocale()).noEditable)
+      return false
+    }
+    this.state = { phase: "select", prompt }
+    this.host.refresh()
+    return true
+  }
+
   escape(paired: boolean): void {
     if (!paired && !this.armTimer) {
       this.armTimer = setTimeout(() => this.disarm(), 650)
       this.host.refresh()
       return
     }
-    this.disarm()
-    const prompt = this.transcript.selectEditable("latest")
-    if (!prompt) {
-      this.host.status("No editable messages in view · PageUp for earlier history")
-      return
-    }
-    this.state = { phase: "select", prompt }
-    this.host.refresh()
+    this.open()
   }
 
   close(): void {
@@ -63,36 +83,125 @@ export class HistoryEditor {
   handleKey(key: KeyEvent): boolean {
     const state = this.state
     if (!state) return false
-    if (state.phase !== "sending" && (key.name === "escape" || (key.ctrl && key.name === "c"))) {
-      this.close()
-    } else if (state.phase === "select" && !key.ctrl && !key.meta) {
-      if (key.name === "up" || key.name === "down") {
-        const prompt = this.transcript.selectEditable(key.name === "up" ? -1 : 1)
-        if (prompt) state.prompt = prompt
-        else if (key.name === "up") void this.host.older().then(() => {
-          if (this.state === state) state.prompt = this.transcript.selectEditable(-1) ?? state.prompt
-        })
-      } else if (key.name === "return" || key.name === "kpenter") {
-        this.state = { phase: "edit", prompt: state.prompt, turnId: crypto.randomUUID() }
-        this.host.setText(state.prompt.content)
-        this.host.refresh()
-      }
-    } else if (state.phase === "edit") {
+    const isCancel = key.name === "escape" || (key.ctrl && key.name === "c")
+    const isEnter = !key.ctrl && !key.meta && !key.shift && (key.name === "return" || key.name === "kpenter")
+
+    if (state.phase === "sending") {
+      key.preventDefault()
       return true
     }
-    key.preventDefault()
+    if (state.phase === "select") {
+      if (isCancel) {
+        this.close()
+      } else if (!key.ctrl && !key.meta) {
+        if (key.name === "up" || key.name === "down") {
+          const prompt = this.transcript.selectEditable(key.name === "up" ? -1 : 1)
+          if (prompt) state.prompt = prompt
+          else if (key.name === "up") void this.host.older().then(() => {
+            if (this.state === state) state.prompt = this.transcript.selectEditable(-1) ?? state.prompt
+          })
+        } else if (isEnter) {
+          this.state = { phase: "edit", prompt: state.prompt, turnId: crypto.randomUUID() }
+          this.host.setText(state.prompt.content)
+          this.host.refresh()
+        }
+      }
+      key.preventDefault()
+      return true
+    }
+    if (state.phase === "confirm-replace") {
+      if (isCancel) {
+        state.phase = "edit"
+        state.pendingText = undefined
+        state.pendingDownstreamTurns = undefined
+        this.host.refresh()
+        key.preventDefault()
+        return true
+      }
+      if (isEnter) {
+        key.preventDefault()
+        void this.executeReplace(state, state.pendingText ?? this.host.getText())
+        return true
+      }
+      state.phase = "edit"
+      state.pendingText = undefined
+      state.pendingDownstreamTurns = undefined
+      this.host.refresh()
+      return true
+    }
+    if (state.phase === "confirm-discard") {
+      if (isCancel) {
+        this.close()
+        key.preventDefault()
+        return true
+      }
+      if (isEnter) {
+        state.phase = "edit"
+        this.host.refresh()
+        key.preventDefault()
+        return true
+      }
+      state.phase = "edit"
+      this.host.refresh()
+      return true
+    }
+    if (isCancel) {
+      key.preventDefault()
+      if (this.host.getText() !== state.prompt.content) {
+        state.phase = "confirm-discard"
+        this.host.refresh()
+      } else {
+        this.close()
+      }
+      return true
+    }
     return true
   }
 
   async submit(text: string): Promise<void> {
     const state = this.state
-    if (state?.phase !== "edit") return
+    if (!state || state.phase === "select" || state.phase === "sending") return
+    if (state.phase === "confirm-discard") {
+      state.phase = "edit"
+      this.host.refresh()
+      return
+    }
     if (!this.host.available()) {
+      state.phase = "edit"
+      state.pendingText = undefined
+      state.pendingDownstreamTurns = undefined
+      this.host.refresh()
+      this.host.status("Wait until the chat is ready to edit")
+      return
+    }
+    if (!text.trim() && !state.prompt.hasMedia) return
+    const downstreamTurns = Math.max(
+      state.prompt.downstreamTurns,
+      this.transcript.downstreamTurns(state.prompt.sourceId),
+    )
+    if (state.phase === "edit" && downstreamTurns > 0) {
+      state.phase = "confirm-replace"
+      state.pendingText = text
+      state.pendingDownstreamTurns = downstreamTurns
+      this.host.refresh()
+      return
+    }
+    await this.executeReplace(state, text)
+  }
+
+  private async executeReplace(state: Draft, text: string): Promise<void> {
+    if (!this.host.available()) {
+      state.phase = "edit"
+      state.pendingText = undefined
+      state.pendingDownstreamTurns = undefined
+      this.host.refresh()
       this.host.status("Wait until the chat is ready to edit")
       return
     }
     if (!text.trim() && !state.prompt.hasMedia) return
     state.phase = "sending"
+    state.pendingText = undefined
+    state.pendingDownstreamTurns = undefined
     this.host.refresh()
     try {
       await this.host.replace(state.prompt.sourceId, text, state.turnId)

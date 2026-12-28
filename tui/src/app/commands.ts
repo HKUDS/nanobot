@@ -2,6 +2,18 @@ import type { TuiCommand } from "../menus/command-menu"
 
 export const LOCAL_COMMANDS: TuiCommand[] = [
   {
+    command: "/help",
+    title: "Help",
+    description: "Show available commands and keyboard shortcuts",
+    action: "help",
+  },
+  {
+    command: "/edit",
+    title: "Edit message",
+    description: "Select and edit an earlier message (Esc×2)",
+    action: "edit",
+  },
+  {
     command: "/config",
     title: "Configuration",
     description: "Configure models, providers, channels, and settings",

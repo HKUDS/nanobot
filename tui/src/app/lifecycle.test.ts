@@ -22,7 +22,7 @@ describe("NanobotTui lifecycle", () => {
 
   const createRenderer = async (rendererOptions: Parameters<typeof createTestRenderer>[0]) => {
     resetRenderer()
-    setup = await createTestRenderer(rendererOptions)
+    setup = await createTestRenderer({ exitOnCtrlC: false, ...rendererOptions })
     return setup
   }
 
@@ -431,7 +431,7 @@ describe("NanobotTui lifecycle", () => {
     }
   })
 
-  test("stops renderer and transport cleanly via stop(), Ctrl+C, exit, and /exit", async () => {
+  test("requires double Ctrl+C and slash commands to exit, closes overlays on Ctrl+C, and provides /help fallback", async () => {
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       let closed = false
@@ -465,25 +465,85 @@ describe("NanobotTui lifecycle", () => {
       let closed = false
       const transport = client()
       transport.close = () => { closed = true }
-      NanobotTui.mount(
+      const app = NanobotTui.mount(
         s.renderer,
         options,
         transport,
         new MockTreeSitterClient({ autoResolveTimeout: 0 }),
       )
+      const ui = app as unknown as {
+        ready: boolean
+        composer: TextareaRenderable
+        status: TextRenderable
+        diffViewer: { visible: boolean }
+        commandMenu: { visible: boolean }
+      }
+      app.accept({ event: "attached", chat_id: "chat" })
+      await waitUntil(() => ui.ready)
 
+      // 1st Ctrl+C on empty idle composer arms confirmation instead of instant-exiting.
       s.mockInput.pressCtrlC()
-
+      await Bun.sleep(20)
       expect(closed).toBe(false)
       expect(s.renderer.isDestroyed).toBe(false)
+      expect(ui.status.plainText).toBe("Press Ctrl+C again to exit")
+
+      // Typing a draft disarms exit confirmation; Ctrl+C clears draft without arming exit.
+      await s.mockInput.typeText("draft")
+      expect(ui.status.plainText).toBe("Ready")
+      s.mockInput.pressCtrlC()
+      await Bun.sleep(20)
+      expect(ui.composer.plainText).toBe("")
+      expect(closed).toBe(false)
+      expect(ui.status.plainText).toBe("Ready")
+
+      // Immediate second Ctrl+C after clearing draft only arms confirmation (no race exit).
+      s.mockInput.pressCtrlC()
+      await Bun.sleep(20)
+      expect(closed).toBe(false)
+      expect(ui.status.plainText).toBe("Press Ctrl+C again to exit")
+
+      // Active turn ending just before Ctrl+C also only arms confirmation.
+      app.accept({ event: "goal_status", chat_id: "chat", status: "running", turn_id: "race" })
+      app.accept({ event: "turn_end", chat_id: "chat", turn_id: "race" })
+      s.mockInput.pressKey("a")
+      s.mockInput.pressBackspace()
+      s.mockInput.pressCtrlC()
+      await Bun.sleep(20)
+      expect(closed).toBe(false)
+      expect(ui.status.plainText).toBe("Press Ctrl+C again to exit")
+
+      // Ctrl+C closes overlays (/diff and command menu) cleanly instead of exiting.
+      ui.composer.setText("/diff")
+      ui.composer.submit()
+      await waitUntil(() => ui.diffViewer.visible)
+      s.mockInput.pressCtrlC()
+      await Bun.sleep(20)
+      expect(ui.diffViewer.visible).toBe(false)
+      expect(closed).toBe(false)
+
+      await s.mockInput.typeText("/he")
+      await s.flush()
+      expect(ui.commandMenu.visible).toBe(true)
+      s.mockInput.pressCtrlC()
+      expect(ui.commandMenu.visible).toBe(false)
+      expect(ui.composer.plainText).toBe("/he")
+      expect(closed).toBe(false)
+      ui.composer.setText("")
+
+      // Two consecutive Ctrl+C presses on an empty idle prompt exit cleanly.
+      s.mockInput.pressCtrlC()
+      expect(closed).toBe(false)
+      s.mockInput.pressCtrlC()
       await waitUntil(() => closed)
       expect(s.renderer.isDestroyed).toBe(true)
     }
 
     {
-      const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
+      const s = await createRenderer({ width: 88, height: 34, screenMode: "alternate-screen" })
+      const sent: string[] = []
       let closed = false
-      const transport = client()
+      const transport = client(sent)
       transport.close = () => { closed = true }
       const app = NanobotTui.mount(
         s.renderer,
@@ -491,12 +551,37 @@ describe("NanobotTui lifecycle", () => {
         transport,
         new MockTreeSitterClient({ autoResolveTimeout: 0 }),
       )
-      const composer = (app as unknown as { composer: TextareaRenderable }).composer
+      const ui = app as unknown as { ready: boolean; composer: TextareaRenderable }
+      app.accept({ event: "attached", chat_id: "chat" })
+      await waitUntil(() => ui.ready)
 
-      composer.setText("exit")
-      composer.submit()
+      // Bare unprefixed chat words must send as normal messages, never kill the TUI.
+      for (const word of ["exit", "quit", ":q"]) {
+        ui.composer.setText(word)
+        ui.composer.submit()
+        await waitUntil(() => sent.includes(word))
+        app.accept({ event: "turn_end", chat_id: "chat" })
+      }
+      expect(closed).toBe(false)
+      expect(s.renderer.isDestroyed).toBe(false)
+      expect(sent).toEqual(["exit", "quit", ":q"])
+
+      // Local /help fallback renders commands & shortcuts without sending to gateway.
+      ui.composer.setText("/help")
+      ui.composer.submit()
+      await waitUntil(() => ui.composer.plainText === "")
+      await s.flush()
+      const helpFrame = s.captureCharFrame()
+      expect(helpFrame).toContain("Nanobot TUI commands:")
+      expect(helpFrame).toContain("/edit")
+      expect(helpFrame).toContain("Ctrl+C×2")
+      expect(sent).toEqual(["exit", "quit", ":q"])
+
+      // /quit exits cleanly.
+      ui.composer.setText("/quit")
+      ui.composer.submit()
       await waitUntil(() => closed)
-
+      expect(sent).toEqual(["exit", "quit", ":q"])
       expect(s.renderer.isDestroyed).toBe(true)
     }
 
