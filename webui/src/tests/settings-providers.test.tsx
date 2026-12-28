@@ -73,6 +73,35 @@ function resetProvidersView() {
 describe("Settings providers", () => {
   installSettingsViewTestHooks();
 
+  it("confirms removal, retains the preset and shows its missing provider instead of an empty picker", async () => {
+    const payload = settingsPayload();
+    payload.providers = [
+      { name: "custom-lab", label: "Lab", is_custom: true, configured: true },
+      { name: "openai", label: "OpenAI", configured: true },
+    ];
+    payload.model_presets[0].provider = payload.model_presets[0].resolved_provider = "custom-lab";
+    const saved = { ...payload, providers: payload.providers.slice(1) };
+    requestMutationMock.mockResolvedValue(saved);
+    renderProviderManager({ initialSection: "models", initialSettings: payload });
+    const remove = screen.getByRole("button", { name: /Remove .*Lab/ });
+    fireEvent.click(remove);
+    const confirm = await screen.findByRole("alertdialog", { name: "Remove Lab?" });
+    expect(confirm).toHaveTextContent("Presets will stay");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.click(remove);
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Lab" })).toBeNull());
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+    expect(requestMutationMock).toHaveBeenCalledWith("settings.provider.delete", { provider: "custom-lab" }, 20_000);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    expect(await screen.findByText("Provider setup required")).toBeVisible();
+    fireEvent.click(screen.getByText("primary"));
+    const picker = await screen.findByRole("combobox", { name: "custom-lab" });
+    expect(picker).toHaveTextContent("custom-lab");
+    expect(within(picker).getByTestId("provider-picker-unconfigured-icon")).toBeVisible();
+  });
+
   it("returns to the same scroll position, search and keyboard selection after looking at a provider", async () => {
     const payload = settingsPayload();
     payload.providers = Array.from({ length: 48 }, (_, i) => ({
@@ -1332,7 +1361,7 @@ describe("Settings providers", () => {
         thinkingStyle: "enable_thinking",
       });
     });
-    expect(await screen.findByRole("button", { name: /Company Gateway/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Company Gateway" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add provider" })).toBeInTheDocument();
 
     resetProvidersView();

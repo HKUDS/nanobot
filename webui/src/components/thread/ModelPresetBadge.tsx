@@ -1,7 +1,7 @@
 import { LayoutGroup } from "motion/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ModelsIcon } from "@/icons";
+import { Check, CircleAlert, ModelsIcon } from "@/icons";
 import { fadingPanelListClassName, floatingItemClassName, floatingItemFocusClassName, useFloatingListEnd } from "@/components/ui/floating-surface";
 import { MOTION_EASE } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
@@ -68,6 +68,7 @@ export interface ModelPresetOption {
   reasoningEffort?: string | null;
   model?: string | null;
   provider?: string | null;
+  providerMissing?: boolean;
 }
 
 interface PillIdentity {
@@ -132,7 +133,8 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
     active.contextWindowTokens ? formatModelContextWindow(active.contextWindowTokens) : null,
     effort?.selected ?? active.reasoningEffort,
   ].filter(Boolean).join("  ");
-  const tooltipParts = needsSetup ? [label] : [...new Set([label, modelDetail, providerLabel, details].filter(Boolean))];
+  const warning = active.providerMissing ? t("settings.models.providerSetupRequired") : undefined;
+  const tooltipParts = needsSetup ? [label] : [...new Set([label, modelDetail, providerLabel, warning ?? details].filter(Boolean))];
 
   function selectPreset(name: string, restoreFocus = true) {
     if (restoreFocus) {
@@ -238,9 +240,10 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
     if (selected && selected.name !== activeName) selectPreset(selected.name);
   }
 
-  const pill = <PresetPill key={needsSetup ? setupAttempt : undefined} {...props} />;
+  const pill = <PresetPill key={needsSetup ? setupAttempt : undefined} {...props} providerMissing={active.providerMissing} />;
   const trigger = {
     "aria-label": label,
+    "aria-description": warning,
     className: cn(
       "thread-composer-model-badge group inline-flex w-fit min-w-0 max-w-[min(18rem,44vw)] appearance-none border-0 bg-transparent p-0 shadow-none focus-visible:outline-none",
       compactMeta ? "touch-target h-7 max-w-[9rem]" : isHero ? "h-8" : "h-9",
@@ -306,8 +309,8 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
                     }}>
                     {PILL_OFFSETS.map(offset => {
                       const index = motion.index + offset;
-                      const { name, model, provider } = presetAt(index);
-                      return <PresetPill key={index} label={name} modelDetail={model} provider={provider}
+                      const { name, model, provider, providerMissing } = presetAt(index);
+                      return <PresetPill key={index} label={name} modelDetail={model} provider={provider} providerMissing={providerMissing}
                         isHero={isHero} compactMeta={compactMeta} offset={offset}
                         scale={motion.settling ? 1 : dockScale(offset - motion.remainder)} />;
                     })}
@@ -411,6 +414,8 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
   selected: boolean;
   onSelect: () => void;
 }) {
+  const { t } = useTranslation();
+  const warning = preset.providerMissing ? t("settings.models.providerSetupRequired") : undefined;
   const model = preset.model?.trim();
   const detail = model?.split("/").at(-1) || model;
   const summaryId = useId();
@@ -424,7 +429,7 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
     });
   }, [selected]);
   return (
-    <button ref={row} type="button" role="option" aria-label={label} aria-selected={selected}
+    <button ref={row} type="button" role="option" aria-label={label} aria-selected={selected} aria-description={warning}
       aria-busy={effort?.pending || undefined} aria-haspopup={effort?.editable ? "menu" : undefined}
       aria-describedby={effort ? summaryId : undefined} onClick={onSelect}
       onKeyDown={event => {
@@ -438,10 +443,12 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
         "group flex min-h-9 w-full cursor-pointer gap-2.5 px-2.5 py-1.5 text-left hover:bg-muted/55 max-sm:min-h-11",
         selected && "bg-muted/55 text-foreground",
       )}>
-      <PresetProviderIcon label={label} modelDetail={detail} provider={preset.provider} isHero={false} />
-      <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden whitespace-nowrap max-sm:flex-col max-sm:items-start max-sm:gap-0.5 max-sm:whitespace-normal">
-        <span className="shrink-0 text-[13px] font-medium text-foreground max-sm:max-w-full max-sm:break-words">{label}</span>
-        {detail && detail !== label && <span className="truncate text-[12px] text-muted-foreground">{detail}</span>}
+      {warning ? <ProviderWarningIcon /> : <PresetProviderIcon label={label} modelDetail={detail} provider={preset.provider} isHero={false} />}
+      <span className={cn("flex min-w-0 flex-1 overflow-hidden", warning
+        ? "flex-col gap-0.5" : "items-baseline gap-1.5 whitespace-nowrap max-sm:flex-col max-sm:items-start max-sm:gap-0.5 max-sm:whitespace-normal")}>
+        <span className="max-w-full shrink-0 break-words text-[13px] font-medium text-foreground">{label}</span>
+        {warning ? <span className="text-[12px] text-amber-700 dark:text-amber-300">{warning}</span>
+          : detail && detail !== label && <span className="truncate text-[12px] text-muted-foreground">{detail}</span>}
       </span>
       {effort ? <span id={summaryId} className="min-w-0"><ThinkingSummary options={effort} /></span>
         : selected && <Check className="h-4 w-4 shrink-0 text-foreground/80" aria-hidden />}
@@ -449,8 +456,12 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
   );
 }
 
-function PresetPill({ label, modelDetail, provider, needsSetup = false, compactMeta = false, iconOnly, isHero, offset, scale }:
-  ModelPresetBadgeProps & { offset?: number; scale?: number }) {
+function ProviderWarningIcon() {
+  return <CircleAlert aria-hidden className="size-4 shrink-0 text-amber-700 dark:text-amber-300" />;
+}
+
+function PresetPill({ label, modelDetail, provider, providerMissing, needsSetup = false, compactMeta = false, iconOnly, isHero, offset, scale }:
+  ModelPresetBadgeProps & { providerMissing?: boolean; offset?: number; scale?: number }) {
   const showLabel = !iconOnly || needsSetup;
   const providerName = needsSetup ? null : provider || inferProviderFromModelName(modelDetail || label);
   const labelRef = useRef<HTMLSpanElement>(null);
@@ -499,7 +510,7 @@ function PresetPill({ label, modelDetail, provider, needsSetup = false, compactM
         transform: `scale(${scale.toFixed(4)})`,
         zIndex: Math.round(scale * 100),
       }}>
-      {!needsSetup && (
+      {providerMissing ? <ProviderWarningIcon /> : !needsSetup && (
         <PresetProviderIcon label={label} modelDetail={modelDetail} provider={providerName} isHero={isHero || compactMeta}
           testId={`composer-model-logo${providerName ? `-${providerName}` : ""}`} />
       )}

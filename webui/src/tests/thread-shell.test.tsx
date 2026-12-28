@@ -1464,6 +1464,20 @@ describe("ThreadShell", () => {
     expect(screen.queryByRole("button", { name: "Set up model" })).not.toBeInTheDocument();
   });
 
+  it("keeps a named preset switchable and warns when its provider disappears", async () => {
+    const client = makeClient();
+    const settings = settingsWithFastPreset();
+    const preset = settings.model_presets.find(row => row.name === "fast")!;
+    preset.provider = preset.resolved_provider = "custom-lab";
+    render(wrap(client, <ThreadShell session={session("missing-provider", "fast")} title="Lab"
+      onToggleSidebar={() => {}} onOpenModelSettings={vi.fn()} settingsSnapshot={settings} />));
+    const badge = await screen.findByRole("button", { name: "fast" });
+    expect(badge).toHaveAttribute("aria-description", "Provider setup required");
+    fireEvent.click(badge);
+    expect(await screen.findByRole("option", { name: "fast" })).toHaveTextContent("Provider setup required");
+    expect(client.sendSystemCommand).not.toHaveBeenCalled();
+  });
+
   it("switches through every named preset while preserving call-order priority", async () => {
     const client = makeClient();
     const settings = settingsWithFastPreset();

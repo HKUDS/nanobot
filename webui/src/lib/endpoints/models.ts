@@ -76,6 +76,10 @@ export const updateProviderSettings = /*#__PURE__*/ mutationEndpoint<SettingsPay
   "settings.provider.update", update => ({ ...update }),
 );
 
+export const deleteProviderSettings = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [provider: string]>(
+  "settings.provider.delete", provider => ({ provider }),
+);
+
 export const createProviderSettings = /*#__PURE__*/ mutationEndpoint<SettingsPayload, [update: ProviderCreationUpdate]>(
   "settings.provider.create", update => ({ ...update }),
 );

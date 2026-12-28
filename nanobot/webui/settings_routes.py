@@ -49,6 +49,7 @@ from nanobot.webui.settings_api import (
     create_provider_settings,
     decorate_settings_payload,
     delete_model_configuration,
+    delete_provider_settings,
     login_oauth_provider,
     logout_oauth_provider,
     migrate_model_configurations,
@@ -116,6 +117,7 @@ _SETTINGS_ROUTES = {
     "/api/settings/model-call-order/update": _SettingsRoute("models", "call-order-update", "settings.model_call_order.update"),
     "/api/settings/provider/update": _SettingsRoute("models", "provider-update", "settings.provider.update"),
     "/api/settings/provider/create": _SettingsRoute("models", "provider-create", "settings.provider.create"),
+    "/api/settings/provider/delete": _SettingsRoute("models", "provider-delete", "settings.provider.delete"),
     "/api/settings/provider/test": _SettingsRoute("models", "provider-test", "settings.provider.test"),
     "/api/settings/model/probe": _SettingsRoute("probe", "model-probe", "settings.model.probe"),
     "/api/settings/provider-models": _SettingsRoute("models", "provider-models"),
@@ -325,7 +327,7 @@ class WebUISettingsRouter:
         domain, action = route.domain, route.action
         if action.startswith("update-") and self._runtime_surface == "native":
             return SettingsRouteResult.failure(409, "Update this installation through Nanobot Desktop.")
-        if action in {"runtime-config-update", "agent-update", "model-update", "model-delete", "image-update", "provider-update", "web-search-update", "network-update"}:
+        if action in {"runtime-config-update", "agent-update", "model-update", "model-delete", "image-update", "provider-update", "provider-delete", "web-search-update", "network-update"}:
             return await self._apply_state.save(
                 self.settings.config.load, partial(self._handle_domain, domain, action, domain_request),
                 self._reload_image_generation_runtime, retry_image=action == "image-update",
@@ -455,6 +457,7 @@ class WebUISettingsRouter:
             update_call_order=update_model_call_order,
             update_provider=update_provider_settings,
             create_provider=create_provider_settings,
+            delete_provider=delete_provider_settings,
             test_provider=provider_connection_test_payload,
             provider_models=provider_models_payload,
             model_api=model_api_resolution_payload,

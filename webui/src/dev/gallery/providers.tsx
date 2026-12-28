@@ -162,6 +162,11 @@ function ProvidersPreview() {
       onToggleProviderKeyEditing={(name) => setEditingKeys((current) => ({ ...current, [name]: !current[name] }))}
       onChangeProviderForm={(name, values) => setDrafts((current) => ({ ...current, [name]: { ...current[name], ...values } }))}
       onSaveProvider={saveProvider} onCreateCustomProvider={createCustomProvider}
+      onDeleteProvider={name => {
+        setPayload(current => ({ ...current, providers: current.providers.flatMap(row => row.name !== name
+          ? [row] : row.is_custom ? [] : [{ ...row, configured: false, api_base: null, api_key_hint: null }]) }));
+        setNotice(null);
+      }}
       onTestProvider={async (params) => ({
         ok: true,
         status: "ok",

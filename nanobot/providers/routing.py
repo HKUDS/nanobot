@@ -22,6 +22,10 @@ class ProviderRoute:
     model_api: ModelAPICapabilities | None
 
 
+class ProviderNotConfiguredError(ValueError):
+    """The selected model has no provider connection or required credentials."""
+
+
 def _provider_spec_for_config(
     provider_name: str,
     provider_config: ProviderConfig | None,
@@ -94,7 +98,7 @@ def resolve_provider_route(
     provider_name = config.get_provider_name(model, preset=preset)
     provider_config = config.get_provider(model, preset=preset)
     if not provider_name:
-        raise ValueError(f"No provider is configured for model '{model}'.")
+        raise ProviderNotConfiguredError(f"No provider is configured for model '{model}'.")
     spec = _provider_spec_for_config(provider_name, provider_config)
     if spec and spec.is_transcription_only:
         raise ValueError(f"Provider '{provider_name}' only supports transcription.")
@@ -123,7 +127,7 @@ def resolve_provider_route(
 
     if backend == "azure_openai":
         if not provider_config or not provider_config.api_base:
-            raise ValueError("Azure OpenAI requires api_base in config.")
+            raise ProviderNotConfiguredError("Azure OpenAI requires api_base in config.")
     elif (
         backend in {"openai_compat", "anthropic"}
         and spec
@@ -131,14 +135,14 @@ def resolve_provider_route(
         and not spec.default_api_base
         and not (provider_config and provider_config.api_base)
     ):
-        raise ValueError(f"Provider '{provider_name}' requires api_base in config.")
+        raise ProviderNotConfiguredError(f"Provider '{provider_name}' requires api_base in config.")
     elif backend in {"anthropic", "openai_compat"} and not (
         backend == "openai_compat" and model.startswith("bedrock/")
     ):
         needs_key = not (provider_config and provider_config.api_key)
         exempt = spec and (spec.is_oauth or spec.is_local or spec.is_direct)
         if needs_key and not exempt:
-            raise ValueError(f"No API key configured for provider '{provider_name}'.")
+            raise ProviderNotConfiguredError(f"No API key configured for provider '{provider_name}'.")
 
     return ProviderRoute(
         model=model,

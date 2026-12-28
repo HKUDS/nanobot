@@ -1298,6 +1298,9 @@
     },
     "providers": {
       "manageProviders": "管理提供商",
+      "remove": "移除",
+      "removeConfirmTitle": "移除 {{provider}}？",
+      "removeConfirmDescription": "将清除已保存的连接和凭据。关联预设会保留，需重新配置提供商才能使用。",
       "configureProvider": "配置 {{provider}}",
       "parameterCount": "{{count}} 项",
       "useProviderSettings": "使用提供商设置",

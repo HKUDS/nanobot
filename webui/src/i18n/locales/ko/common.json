@@ -1089,6 +1089,9 @@
     },
     "providers": {
       "manageProviders": "제공업체 관리",
+      "remove": "제거",
+      "removeConfirmTitle": "{{provider}} 제공업체를 제거할까요?",
+      "removeConfirmDescription": "저장된 연결과 인증 정보가 삭제됩니다. 프리셋은 유지되지만 사용하려면 제공업체를 다시 설정해야 합니다.",
       "configureProvider": "{{provider}} 설정",
       "parameterCount": "{{count}}개 항목",
       "useProviderSettings": "제공업체 설정 사용",

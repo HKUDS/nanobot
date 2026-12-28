@@ -1089,6 +1089,9 @@
     },
     "providers": {
       "manageProviders": "Kelola penyedia",
+      "remove": "Hapus",
+      "removeConfirmTitle": "Hapus {{provider}}?",
+      "removeConfirmDescription": "Koneksi dan kredensial tersimpan akan dihapus. Preset tetap ada, tetapi penyedia harus dikonfigurasi agar preset dapat digunakan.",
       "configureProvider": "Konfigurasi {{provider}}",
       "parameterCount": "{{count}} entri",
       "useProviderSettings": "Gunakan pengaturan penyedia",

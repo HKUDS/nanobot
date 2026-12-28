@@ -390,7 +390,8 @@ export function ModelsSettings(props: ModelProps) {
       </SettingsRow>
       <SettingsRow title={t("settings.rows.provider")}>
         <ProviderPicker providers={[...providers.values()]} value={providers.has(form.provider) ? form.provider : ""}
-          emptyLabel={t("settings.byok.noConfiguredProviders")} showProviderLogos={showBrandLogos}
+          unconfigured={!!form.provider && !configured}
+          emptyLabel={form.provider || t("settings.byok.noConfiguredProviders")} showProviderLogos={showBrandLogos}
           onAddProvider={trigger => props.onAddProvider(trigger, selectProvider)}
           onConfigureProvider={selectedProvider ? props.onConfigureProvider : undefined}
           onChange={selectProvider} />
@@ -645,8 +646,9 @@ export function ModelsSettings(props: ModelProps) {
                             }} />
                         </div>
                         {!presetConfigured && (
-                          <p className="col-[2/-1] mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                            {t("settings.models.providerSetupRequired")}
+                          <p className="col-[2/-1] mt-1 flex min-w-0 gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            <span>{t("settings.models.providerSetupRequired")}</span>
+                            {provider && provider !== "auto" && <span className="truncate">· {findProvider(provider)?.label ?? provider}</span>}
                           </p>
                         )}
                       </div>

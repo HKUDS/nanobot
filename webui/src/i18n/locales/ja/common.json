@@ -1089,6 +1089,9 @@
     },
     "providers": {
       "manageProviders": "プロバイダーを管理",
+      "remove": "削除",
+      "removeConfirmTitle": "{{provider}} を削除しますか？",
+      "removeConfirmDescription": "保存した接続設定と認証情報を削除します。プリセットは残りますが、使用するにはプロバイダーの設定が必要です。",
       "configureProvider": "{{provider}} を設定",
       "parameterCount": "{{count}} 項目",
       "useProviderSettings": "プロバイダー設定を使用",

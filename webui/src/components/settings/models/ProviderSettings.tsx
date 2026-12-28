@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, Clipboard, ExternalLink, Plus } from "@/icons";
+import { ChevronLeft, Clipboard, ExternalLink, Plus, Trash2 } from "@/icons";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { CapabilityInstallNotice } from "@/components/settings/shared/SettingsControls";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
@@ -11,6 +11,7 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FloatingPortalContext } from "@/components/ui/floating-portal";
+import { HoverHint } from "@/components/ui/hover-hint";
 import { Input } from "@/components/ui/input";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon, SlideSwap } from "@/components/ui/motion-primitives";
@@ -153,6 +154,7 @@ interface ProvidersSettingsProps {
   onToggleProviderKeyEditing: (provider: string) => void;
   onChangeProviderForm: (provider: string, value: Partial<ProviderForm>) => void;
   onSaveProvider: (provider: string) => Promise<boolean>;
+  onDeleteProvider: (provider: string) => void;
   onCreateCustomProvider: (draft: CustomProviderDraft) => Promise<SettingsPayload | null>;
   onTestProvider?: (params: ProviderConnectionTestRequest) => Promise<ProviderConnectionTestPayload | null>;
   providerOperation?: ProviderOperation | null;
@@ -200,8 +202,10 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
   useLayoutEffect(() => {
     if (showToast) return registerProviderModalToast(showToast);
   }, [showToast]);
-  const [signOut, confirmSignOut] = useState<ProviderRow | null>(null);
-  const signOutValues = { provider: signOut?.label ?? "" };
+  const [removing, confirmRemoval] = useState<ProviderRow | null>(null);
+  const signOut = removing?.auth_type === "oauth";
+  const values = { provider: removing?.label ?? "" };
+  const removeLabel = (row: ProviderRow | null) => t(row?.auth_type === "oauth" ? "settings.oauth.signOut" : "settings.providers.remove");
   const [{ view, direction }, navigate] = useState<{ view: View; direction: number }>(() => ({
     view: entry.kind === "edit" ? { kind: "provider", name: entry.provider, adding: false }
       : { kind: entry.kind === "manage" ? "list" : "picker" },
@@ -339,7 +343,7 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
       {support && props.capabilityError ? <p role="alert" className="text-[12px] text-destructive">{props.capabilityError}</p> : null}
       {oauth && provider ? (
         <OAuthActions provider={provider} busy={saving} dirty={oauthDirty} operation={operation}
-          remote={props.remoteBrowserAccess} signIn={() => props.onProviderOAuthLogin(name)} signOut={() => confirmSignOut(provider)} />
+          remote={props.remoteBrowserAccess} signIn={() => props.onProviderOAuthLogin(name)} signOut={() => confirmRemoval(provider)} />
       ) : <>
         {provider && <ProviderEndpoints provider={provider} variants={variants} apiBase={base} saving={saving}
           changeVariant={changeVariant} onSelect={changeEndpoint} />}
@@ -399,22 +403,29 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
           <Scrollbar compact />
           <div className="space-y-1">
             {configured.map((row) => (
-              <button key={row.name} type="button" aria-label={row.label}
-                data-provider-return-focus={lastProvider.current === row.name ? "" : undefined}
-                onClick={() => editProvider(row.name, false)}
-                className="flex min-h-14 w-full rounded-xl px-3 items-center justify-between gap-4 py-2.5 text-left transition-colors settings-hover">
-                <span className="flex min-w-0 items-center gap-3">
+              <div key={row.name} className="flex items-center rounded-xl transition-colors settings-hover">
+                <button type="button" aria-label={row.label} disabled={!!providerSaving}
+                  data-provider-return-focus={lastProvider.current === row.name ? "" : undefined}
+                  onClick={() => editProvider(row.name, false)}
+                  className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl py-2.5 ps-3 pe-2 text-start">
                   <ProviderIcon provider={row.name} showBrandLogos={showBrandLogos} />
-                  <span className="truncate text-[14px] font-medium leading-5 text-foreground">{row.label}</span>
-                </span>
-                <span className="shrink-0 px-2 py-1 text-[13px] text-muted-foreground">{t("settings.configure")}</span>
-              </button>
+                  <span className="flex-1 truncate text-[14px] font-medium leading-5 text-foreground">{row.label}</span>
+                  <span className="shrink-0 text-[13px] text-muted-foreground">{t("settings.configure")}</span>
+                </button>
+                <HoverHint content={removeLabel(row)}>
+                  <Button type="button" variant="ghost" size="icon" disabled={!!providerSaving}
+                    aria-label={`${removeLabel(row)} · ${row.label}`} onClick={() => confirmRemoval(row)}
+                    className="size-11 shrink-0 rounded-full text-muted-foreground hover:text-destructive sm:size-9">
+                    {providerSaving === row.name ? <LoadingRing className="size-4" /> : <Trash2 className="size-4" aria-hidden />}
+                  </Button>
+                </HoverHint>
+              </div>
             ))}
             {!configured.length && <p className="px-4 py-5 text-sm text-muted-foreground">{t("settings.byok.noConfiguredProviders")}</p>}
           </div>
           <div className="flex justify-end pt-4">
             <Button type="button" variant="outline" size="sm" className="h-11 gap-2 text-[13px] font-normal sm:h-9"
-              data-provider-add onClick={() => {
+              data-provider-add disabled={!!providerSaving} onClick={() => {
                 scrollTop.current.picker = 0;
                 lastChoice.current = undefined;
                 setQuery("");
@@ -443,19 +454,24 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
         </div>
       )}
     </ProviderSetupPanel>
-    <AlertDialog open={!!signOut} onOpenChange={(open) => { if (!open) confirmSignOut(null); }}>
+    <AlertDialog open={!!removing} onOpenChange={(open) => { if (!open) confirmRemoval(null); }}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{t("settings.oauth.signOutConfirmTitle", signOutValues)}</AlertDialogTitle>
-          <AlertDialogDescription>{t("settings.oauth.signOutConfirmDescription", signOutValues)}</AlertDialogDescription>
+          <AlertDialogTitle className="[overflow-wrap:anywhere]">
+            {t(signOut ? "settings.oauth.signOutConfirmTitle" : "settings.providers.removeConfirmTitle", values)}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {t(signOut ? "settings.oauth.signOutConfirmDescription" : "settings.providers.removeConfirmDescription", values)}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t("settings.actions.cancel")}</AlertDialogCancel>
           <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => {
-            confirmSignOut(null);
-            if (signOut) props.onProviderOAuthLogout(signOut.name);
+            if (!removing) return;
+            if (signOut) props.onProviderOAuthLogout(removing.name);
+            else props.onDeleteProvider(removing.name);
           }}>
-            {t("settings.oauth.signOut", "Sign out")}
+            {removeLabel(removing)}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -516,6 +532,7 @@ function ProviderSetupPanel({ view, viewKey, direction, onClose, onCloseAutoFocu
   const mobile = useMediaQuery("(max-width: 639px)");
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
+    if (busy) return;
     const scope = Array.from(container?.querySelectorAll<HTMLElement>("[data-provider-view]") ?? [])
       .find((element) => element.dataset.providerView === viewKey) ?? container;
     const target = view === "list"
@@ -525,7 +542,7 @@ function ProviderSetupPanel({ view, viewKey, direction, onClose, onCloseAutoFocu
         ? scope?.querySelector<HTMLInputElement>("input")
         : null;
     (target ?? container)?.focus({ preventScroll: true });
-  }, [view, viewKey, title, container, mobile]);
+  }, [view, viewKey, title, container, mobile, busy]);
   const content = <>
     <LocalToastViewport surface="catalog" />
     <div className="flex h-16 shrink-0 items-center gap-2 px-5 pe-14">

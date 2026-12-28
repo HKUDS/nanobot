@@ -1298,6 +1298,9 @@
     },
     "providers": {
       "manageProviders": "Hantera leverantörer",
+      "remove": "Ta bort",
+      "removeConfirmTitle": "Ta bort {{provider}}?",
+      "removeConfirmDescription": "Den sparade anslutningen och inloggningsuppgifterna tas bort. Förinställningarna finns kvar men behöver en konfigurerad leverantör för att fungera.",
       "configureProvider": "Konfigurera {{provider}}",
       "parameterCount": "Poster: {{count}}",
       "useProviderSettings": "Använd leverantörsinställningar",

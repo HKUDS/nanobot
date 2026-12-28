@@ -1298,6 +1298,9 @@
     },
     "providers": {
       "manageProviders": "Gerenciar provedores",
+      "remove": "Remover",
+      "removeConfirmTitle": "Remover {{provider}}?",
+      "removeConfirmDescription": "A conexão e as credenciais salvas serão excluídas. As predefinições serão mantidas, mas precisarão de um provedor configurado para funcionar.",
       "configureProvider": "Configurar {{provider}}",
       "parameterCount": "{{count}} entradas",
       "useProviderSettings": "Usar ajustes do provedor",

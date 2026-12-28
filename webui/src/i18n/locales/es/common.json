@@ -1089,6 +1089,9 @@
     },
     "providers": {
       "manageProviders": "Gestionar proveedores",
+      "remove": "Quitar",
+      "removeConfirmTitle": "¿Quitar {{provider}}?",
+      "removeConfirmDescription": "Se eliminarán la conexión y las credenciales guardadas. Los preajustes se conservarán, pero necesitarán un proveedor configurado para funcionar.",
       "configureProvider": "Configurar {{provider}}",
       "parameterCount": "{{count}} entradas",
       "useProviderSettings": "Usar ajustes del proveedor",

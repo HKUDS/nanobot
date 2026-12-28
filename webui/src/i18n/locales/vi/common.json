@@ -1089,6 +1089,9 @@
     },
     "providers": {
       "manageProviders": "Quản lý nhà cung cấp",
+      "remove": "Gỡ",
+      "removeConfirmTitle": "Gỡ {{provider}}?",
+      "removeConfirmDescription": "Kết nối và thông tin xác thực đã lưu sẽ bị xóa. Các cấu hình đặt trước vẫn được giữ lại nhưng cần thiết lập nhà cung cấp để sử dụng.",
       "configureProvider": "Cấu hình {{provider}}",
       "parameterCount": "{{count}} mục",
       "useProviderSettings": "Dùng thiết lập nhà cung cấp",

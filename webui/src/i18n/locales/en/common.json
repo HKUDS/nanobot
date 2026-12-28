@@ -1298,6 +1298,9 @@
     },
     "providers": {
       "manageProviders": "Manage providers",
+      "remove": "Remove",
+      "removeConfirmTitle": "Remove {{provider}}?",
+      "removeConfirmDescription": "This deletes the saved connection and credentials. Presets will stay, but need a configured provider to work.",
       "configureProvider": "Configure {{provider}}",
       "parameterCount": "Entries: {{count}}",
       "useProviderSettings": "Use provider settings",
