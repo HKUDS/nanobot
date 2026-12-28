@@ -72,6 +72,12 @@ test("toasts honor top-layer alignment, timing tiers, narrow clipping, hover pau
       await expectSolidToast(deletion);
       expect(await shadowStyle(copied, "animation-duration")).toBe("3s");
       expect(await shadowStyle(deletion, "animation-duration")).toBe("8s");
+      const { card, sweep } = await deletion.evaluate(element => {
+        const outer = getComputedStyle(element);
+        const fill = getComputedStyle(element, "::before");
+        return { card: [outer.width, outer.height], sweep: [fill.width, fill.height] };
+      });
+      expect(sweep).toEqual(card);
       await context.clock.runFor(2_000);
       await expect(copied).toBeVisible();
       await context.clock.runFor(1_001);

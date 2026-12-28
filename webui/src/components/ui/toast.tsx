@@ -312,7 +312,7 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
     <Popover open={Boolean(details) && detailsOpen} onOpenChange={setDetailsOpen}>
       <PopoverAnchor asChild>
         <div
-          className={`toast-card isolate relative flex min-h-10 max-w-full items-center gap-2 ${interactive ? "py-1 ps-3.5 pe-1.5 pointer-events-auto" : "py-1 ps-3 pe-4"}`}
+          className={`toast-card isolate relative flex min-h-10 max-w-full items-center gap-2${interactive ? " toast-card-interactive" : ""}`}
           style={{ "--toast-duration": `${duration}ms`, "--toast-play-state": paused ? "paused" : "running" } as CSSProperties}
           onPointerEnter={event => { if (pausable && event.pointerType !== "touch") setHovered(true); }}
           onPointerLeave={() => { if (pausable) setHovered(false); }}
