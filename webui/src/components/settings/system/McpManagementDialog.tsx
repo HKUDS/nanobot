@@ -271,7 +271,7 @@ function ToolsPanel({ scope, onConnect }: SetupPanelProps) {
     <SkeletonStatus label={t("settings.mcp.loadingTools", "Loading tools…")} className="flex flex-col gap-1.5">
       <div className="flex shrink-0 items-center gap-2">
         <div className="h-9 min-w-0 flex-1 rounded-full bg-muted-foreground/20" />
-        {configured && <div className="size-9 shrink-0 rounded-full bg-muted-foreground/20" />}
+        {configured && <div className="size-9 [@media(pointer:coarse)]:min-w-11 shrink-0 rounded-full bg-muted-foreground/20" />}
       </div>
       <div className="overflow-hidden">
         <div className="flex h-10 items-center justify-between border-b border-border/55">
