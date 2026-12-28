@@ -55,7 +55,9 @@ async def _run_delivery(
         if trigger is None:
             raise _TerminalDeliveryError("trigger not found")
         if not trigger.enabled:
-            raise _TerminalDeliveryError("trigger is disabled")
+            _write_delivery_run_record(store, delivery, trigger=trigger, status="skipped")
+            store.complete_delivery(delivery)
+            return
         if not is_channel_enabled(trigger.channel):
             raise _TerminalDeliveryError(f"target channel is not enabled: {trigger.channel}")
 

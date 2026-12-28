@@ -441,14 +441,30 @@ async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) ->
         assert stored is not None
         assert stored.last_status is None
 
-        release.set()
-        for _ in range(100):
-            stored = ack_store.get(ack_trigger.id)
-            if stored and stored.last_status == "ok":
-                break
-            await asyncio.sleep(0.01)
+        paused = []
+        for status, error in ((None, None), ("ok", None), ("error", "model failed")):
+            trigger = ack_store.create(
+                name="Follow-up", channel="websocket", chat_id="chat-1", session_key=ack_trigger.session_key,
+            )
+            if status:
+                ack_store.record_delivery(trigger.id, status=status, error=error, run_at_ms=1)
+            queued = ack_store.enqueue(trigger.id, "Waiting for CI review")
+            snapshot = ack_store.enable(trigger.id, enabled=False)
+            assert snapshot is not None
+            paused.append((snapshot, queued.id))
 
-        assert not list(ack_store.processing_dir.glob("*.json"))
+        release.set()
+        async with asyncio.timeout(3):
+            while any(ack_store.inbox_dir.iterdir()) or any(ack_store.processing_dir.iterdir()):
+                await asyncio.sleep(0.01)
+
+        subagents.run_scheduled_task.assert_awaited_once()
+        for snapshot, delivery_id in paused:
+            assert ack_store.get(snapshot.id) == snapshot
+            record = _read_run_record(ack_store, delivery_id)
+            assert record["status"] == "skipped"
+            assert record["attempts"] == 0
+        assert not list(ack_store.failed_dir.glob("*.json"))
         stored = ack_store.get(ack_trigger.id)
         assert stored is not None
         assert stored.last_status == "ok"
