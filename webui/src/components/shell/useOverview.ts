@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NEW_CHAT_DRAFT_KEY, NEW_TEMPORARY_DRAFT_KEY } from "@/application/composer/draft";
 import { channelPlatformLabel } from "@/channel-plugins/metadata";
-import { useToast } from "@/components/ui/toast";
 import { useActiveDialogues, type TemporaryDialogue, type useDialogueFeed } from "@/hooks/use-active-dialogues";
 import { useSessionAutomationCounts } from "@/hooks/useSessionAutomationCounts";
 import { buildSessionIntelligence, isChannelWorkspace, type OverviewScope } from "@/lib/session-intelligence";
@@ -20,15 +19,14 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
   overlay: SessionOverlay, feed: ReturnType<typeof useDialogueFeed>) {
   const { client, getToken } = useClient();
   const { t } = useTranslation();
-  const showToast = useToast()!;
   const { sidebar, source, archive, topicSessions, workbenchState, visiblePins, sessionsLoaded, setIncludeArchived,
     running, runningChatIds, recoveryChatIds } = catalog;
-  const { sessions, error, loading, createChat } = source;
+  const { sessions, error, loading } = source;
   const { title_overrides: titleOverrides, project_name_overrides: projectNameOverrides, view: preferences } = sidebar.state;
   const { route: { activeKey, view }, draft, navigate, setDraft, setWorkspaceError, setTemporaryEnabled, setSearchOpen } = nav;
   const { currentTemp, session, paneGroups, visibleSessionKeys } = panes;
   const { sessions: temps, get, caches: { draftStore } } = temporary;
-  const { fallback, unread, activeWorkspaceScope } = overlay;
+  const { fallback, unread } = overlay;
   const empty = !topicSessions.length && !temps.length;
   const emptyError = empty && error !== null && !loading && !sidebar.loading;
   const showHero = (view === "overview" || !overlay.temporaryRequested) && Boolean(sessions.length || temps.length || archive.archivedKeys.length
@@ -67,7 +65,6 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
 
   const [scope, setScope] = useState<OverviewScope>("all");
   const [request, setRequest] = useState({ id: 0, expand: false });
-  const [blankRevision, setBlankRevision] = useState(0);
   const onScopeChange = useCallback((next: OverviewScope) => {
     setScope(next);
     if (next === "all" || isChannelWorkspace(next.projectId)) return;
@@ -104,34 +101,8 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
     ? overlay.overrides[session.chatId] ?? session.workspaceScope : null;
   const onNewChat = useCallback(() => onNewChatInProject(inherited?.project_path, inherited?.project_name), [inherited, onNewChatInProject]);
 
-  function dismiss() {
-    const key = "new:chat";
-    const saved = draftStore.get(key, true);
-    draftStore.discard(key);
-    setBlankRevision(n => n + 1);
-    setDraft(null);
-    navigate(overviewShellRoute(), { animate: false });
-    function undo() {
-      if (draftStore.get(key, true)) {
-        void createChat(activeWorkspaceScope).then(id => {
-          if (saved) draftStore.set(`websocket:${id}`, saved, true);
-          showToast({ tone: "success", message: t("toast.unarchivedSingle") });
-        }).catch(() => showToast({ tone: "error", message: t("toast.archiveFailed"), action: { label: t("common.retry"), run: undo } }));
-        return;
-      }
-      if (saved) draftStore.set(key, saved, true);
-      setBlankRevision(n => n + 1);
-      setTemporaryEnabled(false);
-      setDraft(activeWorkspaceScope);
-      setWorkspaceError(null);
-      navigate(defaultShellRoute(), { animate: false });
-    }
-    showToast({ message: t("toast.archivedSingle"), tone: "success", action: { label: t("toast.undo"), run: undo } });
-  }
-  const canDismiss = view === "chat" && !nav.pendingLanding && !activeKey && !nav.temporaryEnabled && !nav.managing && draft !== null;
   return {
-    search, intelligence, activeDialogues, showHero, emptyError, blankRevision, onOpenOverview,
-    onDismissNewChat: canDismiss ? dismiss : undefined,
+    search, intelligence, activeDialogues, showHero, emptyError, onOpenOverview,
     shared: { intelligence, temporarySessions: sidebar.loading ? [] : temps, onNewChat, onNewChatInProject },
     overview: { request, scope, onScopeChange, refreshAutomationCounts, loading: sidebar.loading, activeKey: nav.chatKey },
   };

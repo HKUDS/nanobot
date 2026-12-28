@@ -356,7 +356,6 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
             onTogglePinActiveDialogue={feed.togglePin}
             onDetachPane={actions.workbench.onDetachPane}
             onArchiveSession={(key, archive) => deletion.onArchiveMany([key], archive)}
-            onDismissNewChat={overview.onDismissNewChat}
             onOverviewIntent={() => void MissionControlView.preload()}
             onToggleTheme={toggle}
             onThreadActionsHostChange={setActionsHost}
@@ -389,7 +388,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
                 aria-hidden={managing || undefined} {...(managing ? { inert: "" } : {})}>
                 {nav.pendingLanding && (loading || error === null) && localVisible ? <StartupShell embedded surface="overview" /> : null}
                 {nav.mounted && <div className={cn("absolute inset-0 flex flex-col", !nav.workspace && "hidden")}>
-                  <ThreadVisibilityContext.Provider key={overview.blankRevision} value={workspaceVisible}>
+                  <ThreadVisibilityContext.Provider value={workspaceVisible}>
                     <Suspense fallback={<StartupShell embedded surface={view === "overview" ? "overview" : "chat"} existingChat={Boolean(chatKey)} />}>
                       {showProgress && (
                         <ThreadToastViewport>

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { isUnsentDraftKey } from "@/application/composer/draft";
 import { AutomationDeleteToastDetails } from "@/components/AutomationDeleteToastDetails";
 import { useToast, type ToastNotice } from "@/components/ui/toast";
 import type { SessionDeleteItem, SessionAutomationJob } from "@/lib/types";
@@ -44,7 +45,8 @@ export function useSessionDeletion(catalog: ShellCatalog, nav: ShellNavigation, 
   }
   function onArchiveMany(keys: string[], archived: boolean) {
     if (sidebar.loading && !sidebar.loadError) return;
-    const candidates = new Set(keys);
+    const candidates = new Set(keys.filter(key => !isUnsentDraftKey(key)));
+    if (!candidates.size) return;
     const batch = archive.start(topicSessions.filter(row => candidates.has(row.key)), archived,
       (affected, value) => client.archiveSessions(affected, value), () => {
         showToast({ message: t("toast.archiveFailed"), tone: "error", dedupeKey: "archive-failed" });
