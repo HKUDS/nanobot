@@ -24,6 +24,7 @@ import {
   SkillsIcon,
   X,
 } from "@/icons";
+import { isUnsentDraftKey } from "@/application/composer/draft";
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
@@ -139,7 +140,6 @@ export interface WorkspaceTopBarProps {
   onNewChat: () => void;
   onNewChatInProject?: (projectPath?: string, projectName?: string) => void;
   onArchiveSession: (key: string, archive: boolean) => void;
-  onDismissNewChat?: () => void;
   onOpenSearch: () => void;
   onOpenApps: () => void;
   onOpenSkills?: () => void;
@@ -432,8 +432,9 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   };
   const closeTemporary = !activeSession && activeTemporaryKey && onCloseTemporaryChat
     ? () => onCloseTemporaryChat(activeTemporaryKey) : undefined;
-  const archiveActive = inChat && activeSession && (activeSession.archived || canArchive(activeSession))
-    ? () => props.onArchiveSession(activeSession.session.key, !activeSession.archived) : props.onDismissNewChat;
+  const archiveActive = inChat && activeSession && !isUnsentDraftKey(activeKey)
+    && (activeSession.archived || canArchive(activeSession))
+    ? () => props.onArchiveSession(activeSession.session.key, !activeSession.archived) : undefined;
   const closeLabel = t("temporaryChat.closeAction", { title: activeTemporaryTitle ?? t("temporaryChat.title") });
 
   function openThreadAction(name: string) {

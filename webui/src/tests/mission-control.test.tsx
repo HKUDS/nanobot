@@ -366,6 +366,17 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await expectProtected();
     mounted.rerender(view({ runningChatIds: [], recoveryChatIds: ["alpha-run"] }));
     await expectProtected();
+    mounted.rerender(topBar({ activeSession: null, visibleSessionKeys: new Set(), onArchiveSession }));
+    await expectProtected();
+    const baseSession = buildFixture([], { runningChatIds: [] }).byKey.get(key)!;
+    for (const draftKey of ["new:chat", "new:temporary"] as const) {
+      mounted.rerender(topBar({
+        activeSession: { ...baseSession, session: { ...baseSession.session, key: draftKey } },
+        visibleSessionKeys: new Set([draftKey]),
+        onArchiveSession,
+      }));
+      await expectProtected();
+    }
     mounted.rerender(view({ runningChatIds: [] }));
     expect(screen.queryByRole("button", archive)).not.toBeInTheDocument();
     await openOverflow();

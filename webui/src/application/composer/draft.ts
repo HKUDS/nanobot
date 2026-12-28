@@ -7,6 +7,10 @@ export function isNewChatDraftKey(key: string): boolean {
   return key === NEW_CHAT_DRAFT_KEY || key === NEW_TEMPORARY_DRAFT_KEY;
 }
 
+export function isUnsentDraftKey(key: string | null | undefined): boolean {
+  return !key || isNewChatDraftKey(key);
+}
+
 export function hasDraftContent(draft: ComposerDraft | undefined): draft is ComposerDraft {
   return Boolean(draft && (draft.text || draft.attachments.length || draft.sessionMentions.length || draft.quotedContext));
 }

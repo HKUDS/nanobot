@@ -1,4 +1,4 @@
-import { scenario, connectSpy, archiveSessionsSpy, createChatSpy, requestMutationSpy, discardTemporaryChatSpy, sendMessageSpy, setWorkspaceScopeSpy, errorHandlers, statusHandlers, sessionUpdateHandlers, getTopBar, getDrawerButton, findDrawerButton, mockFetchRoutes, resetAppScenario, archiveComposer, deleteChatSpy, clickDeleteAction, queryDrawerButton, clickTopBarMenuItem, baseSettingsPayload } from "./app-layout-fixture";
+import { scenario, connectSpy, archiveSessionsSpy, createChatSpy, requestMutationSpy, discardTemporaryChatSpy, sendMessageSpy, setWorkspaceScopeSpy, errorHandlers, statusHandlers, sessionUpdateHandlers, getTopBar, openTopBarGlobalMenu, getDrawerButton, findDrawerButton, mockFetchRoutes, resetAppScenario, deleteChatSpy, clickDeleteAction, queryDrawerButton, clickTopBarMenuItem, baseSettingsPayload } from "./app-layout-fixture";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -465,7 +465,7 @@ describe("App layout", () => {
     return projectScope;
   }
 
-  it("manages project topic creation, unsent draft dismissal, permission preview, and scope rejection", async () => {
+  it("manages project topic creation, unsent draft archive guard, permission preview, and scope rejection", async () => {
     for (const entry of ["project menu", "chat toolbar"] as const) {
       await resetAppScenario();
       const projectScope = await startProjectTopic(entry);
@@ -473,37 +473,29 @@ describe("App layout", () => {
       await waitFor(() => expect(createChatSpy).toHaveBeenCalledWith(projectScope));
     }
 
-    for (const outcome of ["Undo", "newer draft", "expiry"] as const) {
+    for (const entry of ["project menu", "chat toolbar"] as const) {
       await resetAppScenario();
-      const projectScope = await startProjectTopic();
+      await startProjectTopic(entry);
       const input = () => screen.getByRole("textbox", { name: /^Message / });
       const file = { name: "notes.txt" };
       fireEvent.change(input().closest("form")!.querySelector('input[type="file"]')!, {
         target: { files: [new File(["notes"], file.name, { type: "text/plain" })] },
       });
       await screen.findByRole("button", file);
-      await archiveComposer(outcome === "expiry");
-      expect(screen.queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
-      expect(input()).toHaveValue("");
-      expect(screen.queryByRole("button", file)).not.toBeInTheDocument();
+      expect(window.location.hash).toBe("#/new");
+      const topBar = getTopBar();
+      expect(within(topBar).queryByTestId("topbar-done-button")).not.toBeInTheDocument();
+      expect(within(topBar).queryByRole("button", { name: "Archive session" })).not.toBeInTheDocument();
+      const menu = await openTopBarGlobalMenu(topBar);
+      expect(within(menu).queryByRole("menuitem", { name: "Archive session" })).not.toBeInTheDocument();
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+      expect(screen.queryByText("Topic archived")).not.toBeInTheDocument();
       expect(archiveSessionsSpy).not.toHaveBeenCalled();
-      if (outcome === "expiry") {
-        expect(createChatSpy).not.toHaveBeenCalled();
-        continue;
-      }
-      if (outcome === "newer draft") fireEvent.change(input(), { target: { value: "Newer topic" } });
-      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-      if (outcome === "newer draft") {
-        await screen.findByText("Topic unarchived");
-        expect(createChatSpy).toHaveBeenCalledWith(projectScope);
-        expect(input()).toHaveValue("Newer topic");
-        fireEvent.click(await findDrawerButton(await openOverview(), "New topic"));
-      } else {
-        expect(createChatSpy).not.toHaveBeenCalled();
-        expect(screen.getByRole("button", { name: "Switch directory" })).toHaveTextContent("selected-project");
-      }
+      expect(createChatSpy).not.toHaveBeenCalled();
       expect(input()).toHaveValue("project topic");
-      expect(await screen.findByRole("button", file)).toBeVisible();
+      expect(screen.getByRole("button", file)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Switch directory" })).toHaveTextContent("selected-project");
     }
 
     await resetAppScenario();
