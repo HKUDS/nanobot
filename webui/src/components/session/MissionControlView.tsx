@@ -224,8 +224,19 @@ function useSelection(props: MissionControlViewProps, view: Overview, root: Reac
   }, [capture]);
   const archiveOne = useCallback((key: string) => {
     const item = latest.current.byKey.get(key);
-    if (item && canArchive(item)) archive([key]);
-  }, [archive]);
+    if (!item || !canArchive(item)) return;
+    const container = root.current;
+    if (container) {
+      const rows = Array.from(container.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]:not([disabled])"));
+      const index = rows.findIndex(button => button.dataset.missionSessionRow === key);
+      const rowItem = index >= 0 ? rows[index].closest("li") : null;
+      const active = document.activeElement;
+      if (rowItem && active instanceof Node && rowItem.contains(active)) {
+        (rows[index + 1] ?? rows[index - 1])?.focus({ preventScroll: true });
+      }
+    }
+    archive([key]);
+  }, [archive, root]);
 
   async function apply(action: BatchAction, retry?: ReturnType<typeof snapshot>) {
     if (busy.current) return;
