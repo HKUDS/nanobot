@@ -26,7 +26,9 @@ import { compactActivityPath, redactShellCommand, safeActivityDetail } from "./a
 import { ClockActivityIcon, useClockPresentation } from "./ClockActivityIcon";
 import { CliAppLogoMark } from "./CliAppLogoMark";
 import { ExecSessionCommandsContext } from "./exec-session-context";
-import { describeExecSession, extractTerminalOutput, toolEventArguments } from "./exec-session-model";
+import {
+  describeExecSession, execResultStatusChip, extractTerminalOutput, isExecSessionError, toolEventArguments,
+} from "./exec-session-model";
 import { FileDiffBody, useFileDiffDisclosure } from "./FileDiffDisclosure";
 import { FileEditTimelineRow, isCancelledNoNetEdit, useFileEditDisplay, type FileEditSummary } from "./FileEditRow";
 import { describeGenericToolRun, type GenericToolRunItem } from "./generic-tool-model";
@@ -351,9 +353,14 @@ function renderRow(row: TrajectoryRow, context: RowContext, t: TFunction): React
   const terminal = trace.icon === "terminal" && !!trace.detail;
   const sheen = running && trace.kind !== "done";
   const { detail: command, fullDetail: fullCommand, aside } = trace;
+  const statusChip = terminal
+    ? execResultStatusChip(payload.error, error, t) ?? execResultStatusChip(payload.result, error, t)
+    : undefined;
   if (terminal && onLayoutChange) {
-    const output = extractTerminalOutput(error ? payload.error ?? payload.result : payload.result);
-    return <TerminalRow {...line} anchorIndex={index} {...{ command, fullCommand, output, aside, onLayoutChange }} />;
+    const output = error
+      ? extractTerminalOutput(payload.error) ?? extractTerminalOutput(payload.result)
+      : extractTerminalOutput(payload.result);
+    return <TerminalRow {...line} anchorIndex={index} {...{ command, fullCommand, output, statusChip, aside, onLayoutChange }} />;
   }
   if (trace.url && (onLayoutChange || trace.host)) {
     const { action, linkText } = webFetchRowLabels(trace, running, error, t);
@@ -378,6 +385,7 @@ function renderRow(row: TrajectoryRow, context: RowContext, t: TFunction): React
     <ToolLine
       {...line}
       {...toolLabel(trace)}
+      aside={statusChip || trace.aside || undefined}
       active={sheen}
       label={terminal ? "$" : trace.label}
       targetMono={!onLayoutChange && trace.monoTarget}
@@ -464,17 +472,18 @@ function useRowMeasure<E extends HTMLElement, T>(ref: RefObject<E>, enabled: boo
 
 const clipped = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 1;
 
-function useRowDisclosure(onLayoutChange: () => void) {
+function useRowDisclosure(onLayoutChange: () => void, initialOpen = false) {
   const id = useId();
-  const [state, setState] = useState<"open" | "closing" | "closed">("closed");
+  const [state, setState] = useState<"open" | "closing" | "closed">(initialOpen ? "open" : "closed");
   const open = state === "open";
   const change = useCallback((next: typeof state) => {
     setState(next);
     requestAnimationFrame(onLayoutChange);
   }, [onLayoutChange]);
+  const openNow = useCallback(() => change("open"), [change]);
   const release = useCallback(() => change("closed"), [change]);
   return {
-    id, open, mounted: state !== "closed", toggle: () => change(open ? "closing" : "open"), release,
+    id, open, mounted: state !== "closed", toggle: () => change(open ? "closing" : "open"), openNow, release,
     trigger: { "aria-expanded": open, "aria-controls": id },
   };
 }
@@ -640,15 +649,24 @@ type TerminalProps = Anchor & Layout & Pick<ReturnType<typeof describeExecSessio
 
 function TerminalRow({ anchorIndex, command, fullCommand, output, prefixVerb, statusChip, aside, active, error, onLayoutChange }: TerminalProps) {
   const { t } = useTranslation();
-  const { id, open, mounted, toggle, release, trigger } = useRowDisclosure(onLayoutChange);
   const commandRef = useRef<HTMLSpanElement>(null);
+  const userToggled = useRef(false);
   const [copied, setCopied] = useState(false);
   const normalizedFull = (fullCommand || command).trim();
   const hasOutput = Boolean(output?.trim());
   const truncated = normalizedFull.length > 72 || normalizedFull.includes("\n") || normalizedFull !== command.trim();
+  const { id, open, mounted, toggle, openNow, release, trigger } = useRowDisclosure(
+    onLayoutChange,
+    error && (hasOutput || truncated),
+  );
   const [commandClipped, setCommandClipped] = useRowMeasure(commandRef, !hasOutput && !truncated, clipped, false, command);
   const expandable = hasOutput || truncated || commandClipped || open;
+  const autoOpen = error && (hasOutput || truncated || commandClipped);
+  useEffect(() => {
+    if (autoOpen && !open && !userToggled.current) openNow();
+  }, [autoOpen, open, openNow]);
   const handleToggle = () => {
+    userToggled.current = true;
     if (!open && commandRef.current) setCommandClipped(clipped(commandRef.current));
     toggle();
   };
@@ -726,7 +744,7 @@ function TerminalRow({ anchorIndex, command, fullCommand, output, prefixVerb, st
       {expandable && (
         <DisclosureContent id={id} open={open} onExitComplete={release}>
           {mounted && (
-            <div data-testid="trajectory-terminal-drawer" className="trajectory-terminal-drawer my-1.5">
+            <div data-testid="trajectory-terminal-drawer" className={cn("trajectory-terminal-drawer my-1.5", error && "border-destructive/30")}>
               {(truncated || commandClipped || !hasOutput) && (
                 <div className={cn("trajectory-terminal-head flex items-baseline gap-1.5 px-2.5 py-1.5 font-mono text-[11.5px] leading-relaxed", !hasOutput && "border-b-0")}>
                   <span className={cn("shrink-0 select-none font-normal", error ? "text-destructive/80" : "text-[var(--traj-active)]")}>$</span>
@@ -1057,6 +1075,30 @@ function subagentModel(row: TrajectoryRow, items: GenericToolRunItem[], tasks: r
 
 type SubagentRowModel = ReturnType<typeof subagentModel>;
 
+function isRowError(row: TrajectoryRow): boolean {
+  if (row.status === "error") return true;
+  const { payload } = row;
+  switch (payload.type) {
+    case "file-edit":
+      return payload.edit.status === "error";
+    case "generic-group":
+      return payload.items.some((item) => item.status === "error");
+    case "web-search":
+      return payload.run.status === "error";
+    case "exec-session":
+      return isExecSessionError(payload.event);
+    case "exec-session-checks":
+      return payload.events.some(isExecSessionError);
+    case "clock":
+    case "trace-line":
+    case "catalog-cli":
+    case "catalog-mcp":
+      return payload.status === "error";
+    default:
+      return false;
+  }
+}
+
 export function trajectoryOverview(graph: TrajectoryGraph, tasks: readonly ObservedSubagentTask[], turnIds: Set<string>, deferred: boolean, t: TFunction) {
   const subagentRows = new Map<TrajectoryRow, SubagentRowModel>();
   const attention = new Set<string>();
@@ -1064,6 +1106,7 @@ export function trajectoryOverview(graph: TrajectoryGraph, tasks: readonly Obser
   const turnTasks = new Set<string>();
   let unmatchedErrors = 0;
   let unmatchedCancelled = 0;
+  let toolErrorCount = 0;
   let mcpRuns = 0;
   function count(task: ObservedSubagentTask) {
     if (needsReview(task)) attention.add(task.task_id);
@@ -1072,12 +1115,15 @@ export function trajectoryOverview(graph: TrajectoryGraph, tasks: readonly Obser
   for (const row of graph.rows) {
     const { payload } = row;
     if (payload.type === "catalog-mcp") mcpRuns++;
-    if (payload.type !== "generic-group" || !isSubagentRow(row, payload.items)) continue;
-    const model = subagentModel(row, payload.items, tasks, t);
-    subagentRows.set(row, model);
-    if (model.task) count(model.task);
-    else if (model.presentation.status === "error" || row.status === "error") unmatchedErrors++;
-    else if (row.status === "stopped") unmatchedCancelled++;
+    if (payload.type === "generic-group" && isSubagentRow(row, payload.items)) {
+      const model = subagentModel(row, payload.items, tasks, t);
+      subagentRows.set(row, model);
+      if (model.task) count(model.task);
+      else if (model.presentation.status === "error" || row.status === "error") unmatchedErrors++;
+      else if (row.status === "stopped") unmatchedCancelled++;
+      continue;
+    }
+    if (isRowError(row)) toolErrorCount++;
   }
   if ((subagentRows.size || deferred) && turnIds.size) {
     for (const task of tasks) {
@@ -1086,14 +1132,15 @@ export function trajectoryOverview(graph: TrajectoryGraph, tasks: readonly Obser
       count(task);
     }
   }
-  const attentionCount = attention.size + unmatchedErrors;
+  const subagentAttentionCount = attention.size + unmatchedErrors;
+  const attentionCount = subagentAttentionCount + toolErrorCount;
   const cancelledCount = cancelled.size + unmatchedCancelled;
   const subagentCount = Math.max(
     graph.stats.subagents,
     deferred ? turnTasks.size : 0,
-    subagentRows.size && (attentionCount || cancelledCount) ? 1 : 0,
+    subagentRows.size && (subagentAttentionCount || cancelledCount) ? 1 : 0,
   );
-  return { subagentRows, mcpRuns, attentionCount, cancelledCount, subagentCount };
+  return { subagentRows, mcpRuns, attentionCount, subagentAttentionCount, toolErrorCount, cancelledCount, subagentCount };
 }
 
 type SubagentProps = GenericRow & { row: TrajectoryRow; model?: SubagentRowModel };

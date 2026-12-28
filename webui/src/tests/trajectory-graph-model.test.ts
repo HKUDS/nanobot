@@ -9,7 +9,7 @@ import { describeClockActivity, formatClockDuration, formatClockLocalTime } from
 import { parseGenericToolTrace, describeGenericToolRun, type GenericToolStatus } from "@/components/thread/activity/generic-tool-model";
 import enCommon from "@/i18n/locales/en/common.json";
 import { formatToolCallTrace, canonicalToolTrace, mergeToolProgress, mergeUniqueToolTraceLines } from "@/lib/tool-traces";
-import { describeExecSession, execSessionCommands, sessionIdFromExecResult } from "@/components/thread/activity/exec-session-model";
+import { describeExecSession, execResultStatusChip, execSessionCommands, sessionIdFromExecResult } from "@/components/thread/activity/exec-session-model";
 import { redactActivityText } from "@/components/thread/activity/activity-text";
 import { describeMcpActivity } from "@/components/thread/activity/mcp-activity-model";
 import { describeTraceLine } from "@/components/thread/activity/trace-activity-model";
@@ -1060,6 +1060,31 @@ describe("trajectory-graph-model", () => {
         expect(present(event({}, "end", "output\nExit code: 0")).label).toBe("Unknown");
         expect(present(event({}, "end", "Process running. session_id: deadbeefdead\nRuntime remaining: 2.0s\nElapsed: 1.0s")).label)
           .toBe("Unknown");
+      });
+
+      it("detects non-zero exec exit codes as error rows and formats status chips", () => {
+        const graph = buildTrajectoryGraph(
+          [{
+            id: "t-exec-codes",
+            role: "tool",
+            kind: "trace",
+            content: 'exec({"command":"pytest"})',
+            traces: ['exec({"command":"pytest"})', 'exec({"command":"echo ok"})'],
+            toolEvents: [
+              { call_id: "c1", name: "exec", arguments: { command: "pytest" }, phase: "end", result: "1 failed\nExit code: 1\nElapsed: 1.2s" },
+              { call_id: "c2", name: "exec", arguments: { command: "echo ok" }, phase: "end", result: "ok\nExit code: 0\nElapsed: 0.2s" },
+            ],
+            createdAt: 1,
+          }],
+          new Map(),
+          false,
+          undefined,
+          new Map(),
+        );
+        expect(graph.rows.map((r) => r.status)).toEqual(["error", "done"]);
+        expect(execResultStatusChip("1 failed\nExit code: 1\nElapsed: 1.2s", true, i18n.t)).toBe("exit 1");
+        expect(execResultStatusChip("ok\nExit code: 0\nElapsed: 0.2s", false, i18n.t)).toBeUndefined();
+        expect(execResultStatusChip("Error: Command timed out; session was terminated. Reason: max_runtime.\nExit code: -9\nElapsed: 30.0s", true, i18n.t)).toBe("Timed out");
       });
     });
   });

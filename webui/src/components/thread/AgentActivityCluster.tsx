@@ -92,8 +92,10 @@ export const AgentActivityCluster = memo(function AgentActivityCluster({
     const label = active ? liveVerb : stopped
       ? ms > 0 ? t("message.activityStoppedFor", { duration, defaultValue: "Stopped {{duration}}" }) : t("message.activityStopped", { defaultValue: "Stopped" })
       : ms > 0 ? t("message.activityWorkedFor", { duration, defaultValue: "Worked {{duration}}" }) : t("message.activityWorked", { defaultValue: "Worked" });
-    return { label, summary, elapsed: active && !mobile && ms > 0 ? { text: duration, ms } : undefined };
-  }, [active, activity, liveVerb, mobile, retryStatus, startedAtMs, stopped, summary, t, turnLatencyMs]);
+    const attentionLabel = !active && attentionCount ? t("thread.subagents.needsReview", { count: attentionCount }) : "";
+    const accessibleLabel = attentionLabel ? `${label}, ${attentionLabel}` : undefined;
+    return { label, accessibleLabel, summary, elapsed: active && !mobile && ms > 0 ? { text: duration, ms } : undefined };
+  }, [active, activity, attentionCount, liveVerb, mobile, retryStatus, startedAtMs, stopped, summary, t, turnLatencyMs]);
 
   const preview = useMemo(() => {
     if (!active || !hasDetails || open || retryStatus) return null;
@@ -106,7 +108,7 @@ export const AgentActivityCluster = memo(function AgentActivityCluster({
   const pinnedBelow = pinned ? <PinnedFileCommitsRail edits={edits} {...shared} /> : null;
   if (activity.filesOnly && pinned && !active && expanded === undefined) {
     return (
-      <div className={cn("activity-shell w-full", hasBodyBelow && "mb-1")}>
+      <div className={cn("activity-shell w-full", hasBodyBelow && "mb-1")} data-state={status === "error" ? "error" : undefined}>
         {pinnedBelow}
       </div>
     );
@@ -224,11 +226,28 @@ function retryHeader(retry: RetryStatus, now: number, t: TFunction): ThinkingRea
 
 function activitySummary(stats: TrajectoryGraph["stats"], pinned: boolean, overview: ReturnType<typeof trajectoryOverview>, t: TFunction) {
   const { commands, inspects, edits, totalAdded, totalDeleted, other } = stats;
-  const { subagentCount, attentionCount, cancelledCount } = overview;
-  const issue = attentionCount ? t("thread.subagents.needsReview", { count: attentionCount })
-    : cancelledCount ? t("thread.subagents.states.cancelled") : "";
+  const { subagentCount, attentionCount, subagentAttentionCount, toolErrorCount, cancelledCount } = overview;
+  const subagentIssue = subagentAttentionCount && !toolErrorCount
+    ? t("thread.subagents.needsReview", { count: subagentAttentionCount })
+    : !subagentAttentionCount && cancelledCount
+      ? t("thread.subagents.states.cancelled")
+      : "";
+  const attentionBadge = toolErrorCount > 0 ? (
+    <span
+      data-testid="activity-attention-status"
+      className="rounded-full bg-destructive/10 px-1.5 py-px text-[11px] font-medium leading-4 text-destructive"
+    >
+      {t("thread.subagents.needsReview", { count: attentionCount })}
+    </span>
+  ) : null;
   if (!commands && !inspects && !subagentCount && (!edits || pinned)) {
-    return other > 0 ? <span>{t("message.agentActivity.actions", { count: other })}</span> : null;
+    if (!other && !attentionBadge) return null;
+    return (
+      <>
+        {other > 0 && <span>{t("message.agentActivity.actions", { count: other })}</span>}
+        {attentionBadge}
+      </>
+    );
   }
   return (
     <>
@@ -237,16 +256,16 @@ function activitySummary(stats: TrajectoryGraph["stats"], pinned: boolean, overv
       {subagentCount > 0 && (
         <span className="inline-flex items-baseline gap-1 tabular-nums">
           <NanoSubagentIcon className={cn("h-3.5 w-3.5 self-center",
-            attentionCount ? "text-destructive/85" : cancelledCount ? "text-[var(--traj-stopped)]" : "text-muted-foreground/80")} />
+            subagentAttentionCount ? "text-destructive/85" : cancelledCount ? "text-[var(--traj-stopped)]" : "text-muted-foreground/80")} />
           <span aria-hidden="true">{subagentCount}</span>
           <span className="sr-only">{t("message.activitySummarySubagents", { count: subagentCount, defaultValue: "{{count}} subtasks" })}</span>
-          {issue && (
+          {subagentIssue && (
             <span
               data-testid="activity-subagent-status"
               className={cn("ms-0.5 rounded-full px-1.5 py-px text-[11px] font-medium leading-4",
-                attentionCount ? "bg-destructive/10 text-destructive" : "bg-foreground/[0.06] text-[var(--traj-stopped)]")}
+                subagentAttentionCount ? "bg-destructive/10 text-destructive" : "bg-foreground/[0.06] text-[var(--traj-stopped)]")}
             >
-              {issue}
+              {subagentIssue}
             </span>
           )}
         </span>
@@ -257,6 +276,7 @@ function activitySummary(stats: TrajectoryGraph["stats"], pinned: boolean, overv
           {(totalAdded > 0 || totalDeleted > 0) && <DiffPair added={totalAdded} deleted={totalDeleted} />}
         </span>
       )}
+      {attentionBadge}
     </>
   );
 }

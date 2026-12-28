@@ -1975,7 +1975,7 @@ describe("AgentActivityCluster", () => {
         />,
       );
 
-      fireEvent.click(screen.getByRole("button", { name: "Worked" }));
+      fireEvent.click(screen.getByRole("button", { name: "Worked, Review needed: 1" }));
 
       const row = within(screen.getByTestId("agent-activity-content")).getByTestId("activity-line");
       expect(row).toHaveTextContent("GitHub failed --json repo view");
@@ -3393,6 +3393,301 @@ describe("AgentActivityCluster", () => {
     expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
     expect(screen.getByTestId("activity-subagent-status")).toHaveTextContent("Review needed: 1");
     expect(screen.getByText("2 subtasks")).toBeInTheDocument();
+  });
+
+  it("surfaces non-subagent tool, shell, MCP, and file errors on collapsed headers and auto-expands failed TerminalRow output", () => {
+    {
+      const messages: UIMessage[] = [
+        {
+          id: "r-tool-err",
+          role: "assistant",
+          content: "",
+          reasoning: "Verify unit tests and update the issue.",
+          createdAt: 1000,
+        },
+        {
+          id: "t-tool-err",
+          role: "tool",
+          kind: "trace",
+          content: 'mcp_github_update_issue({"issue":1020})',
+          traces: [
+            'exec({"command":"pytest tests/test_activity.py"})',
+            'mcp_github_update_issue({"issue":1020})',
+          ],
+          toolEvents: [
+            {
+              call_id: "exec-fail-exit",
+              name: "exec",
+              arguments: { command: "pytest tests/test_activity.py" },
+              phase: "end",
+              result: "FAILED tests/test_activity.py::test_attention - AssertionError: expected 1, got 0\nExit code: 1\nElapsed: 1.4s",
+            },
+            {
+              call_id: "mcp-fail",
+              name: "mcp_github_update_issue",
+              arguments: { issue: 1020 },
+              phase: "error",
+              error: "403 Forbidden",
+            },
+          ],
+          createdAt: 9400,
+        },
+      ];
+      const { container, rerender } = render(
+        <AgentActivityCluster messages={messages} isTurnStreaming={false} hasBodyBelow turnLatencyMs={8400} />,
+      );
+
+      expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
+      expect(screen.getByTestId("activity-attention-status")).toHaveTextContent("Review needed: 2");
+      expect(screen.queryByText(/subtask/i)).not.toBeInTheDocument();
+      const disclosure = screen.getByRole("button", { name: "Worked 8s, Review needed: 2" });
+      expect(disclosure.querySelector('svg[data-icon="trajectory-mini-graph"] path')).toHaveAttribute("stroke", "var(--traj-error)");
+
+      fireEvent.click(disclosure);
+      const content = screen.getByTestId("agent-activity-content");
+      const cmdRow = content.querySelector<HTMLElement>("[data-trajectory-command]")!;
+      expect(cmdRow).toHaveTextContent("$pytest tests/test_activity.pyexit 1");
+      const drawer = screen.getByTestId("trajectory-terminal-drawer");
+      expect(drawer).toHaveTextContent("FAILED tests/test_activity.py::test_attention - AssertionError: expected 1, got 0");
+      expect(within(cmdRow).getByRole("button", { name: /pytest/ })).toHaveAttribute("aria-expanded", "true");
+
+      // Respect manual collapse by the user even across rerenders.
+      fireEvent.click(cmdRow);
+      expect(screen.queryByTestId("trajectory-terminal-drawer")).not.toBeInTheDocument();
+      rerender(<AgentActivityCluster messages={[...messages]} isTurnStreaming={false} hasBodyBelow turnLatencyMs={8400} />);
+      expect(screen.queryByTestId("trajectory-terminal-drawer")).not.toBeInTheDocument();
+    }
+
+    resetSubScenario();
+
+    {
+      // Live command transitions from running -> non-zero exit error: drawer opens automatically.
+      const baseMsg: UIMessage = {
+        id: "t-live-fail",
+        role: "tool",
+        kind: "trace",
+        content: 'exec({"command":"bun test"})',
+        traces: ['exec({"command":"bun test"})'],
+        toolEvents: [{
+          call_id: "exec-live",
+          name: "exec",
+          arguments: { command: "bun test" },
+          phase: "start",
+        }],
+        createdAt: 1,
+      };
+      const { container, rerender } = render(
+        <AgentActivityCluster messages={[baseMsg]} isTurnStreaming hasBodyBelow={false} expanded onExpandedChange={() => {}} />,
+      );
+      expect(screen.queryByTestId("trajectory-terminal-drawer")).not.toBeInTheDocument();
+
+      rerender(
+        <AgentActivityCluster
+          messages={[{
+            ...baseMsg,
+            toolEvents: [{
+              call_id: "exec-live",
+              name: "exec",
+              arguments: { command: "bun test" },
+              phase: "end",
+              result: "FAIL src/app.test.ts\nExit code: 1\nElapsed: 0.9s",
+            }],
+          }]}
+          isTurnStreaming={false}
+          hasBodyBelow={false}
+          expanded
+          onExpandedChange={() => {}}
+        />,
+      );
+      expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
+      expect(screen.getByTestId("trajectory-terminal-drawer")).toHaveTextContent("FAIL src/app.test.ts");
+      expect(screen.getByText("exit 1")).toBeInTheDocument();
+    }
+
+    resetSubScenario();
+
+    {
+      // Successful command with output still stays neutral and defaults its TerminalRow to closed.
+      const { container } = render(
+        <AgentActivityCluster
+          messages={[{
+            id: "t-exec-ok",
+            role: "tool",
+            kind: "trace",
+            content: 'exec({"command":"bun test"})',
+            traces: ['exec({"command":"bun test"})'],
+            toolEvents: [{
+              call_id: "exec-ok",
+              name: "exec",
+              arguments: { command: "bun test" },
+              phase: "end",
+              result: "12 passed\nExit code: 0\nElapsed: 0.7s",
+            }],
+            createdAt: 1,
+          }]}
+          isTurnStreaming={false}
+          hasBodyBelow={false}
+          turnLatencyMs={1000}
+        />,
+      );
+      expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "done");
+      expect(screen.queryByTestId("activity-attention-status")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Worked 1s" }));
+      expect(screen.queryByTestId("trajectory-terminal-drawer")).not.toBeInTheDocument();
+    }
+
+    resetSubScenario();
+
+    {
+      // Failed exec_session with stderr auto-expands TerminalRow and marks collapsed header as error.
+      const id = "abcdef012345";
+      const line = `exec_session(${JSON.stringify({ session_id: id })})`;
+      const { container } = render(
+        <ExecSessionCommandsContext.Provider value={new Map([[id, "npm run lint"]])}>
+          <AgentActivityCluster
+            messages={[{
+              id: "t-session-err",
+              role: "tool",
+              kind: "trace",
+              content: line,
+              traces: [line],
+              toolEvents: [{
+                call_id: "poll-err",
+                name: "exec_session",
+                arguments: { session_id: id },
+                phase: "end",
+                result: "src/index.ts: error no-unused-vars\nExit code: 2\nElapsed: 1.5s",
+              }],
+              createdAt: 1,
+            }]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+          />
+        </ExecSessionCommandsContext.Provider>,
+      );
+      expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
+      expect(screen.getByTestId("activity-attention-status")).toHaveTextContent("Review needed: 1");
+      fireEvent.click(screen.getByRole("button", { name: "Worked, Review needed: 1" }));
+      expect(screen.getByTestId("trajectory-terminal-drawer")).toHaveTextContent("src/index.ts: error no-unused-vars");
+      expect(screen.getByText("exit 2")).toBeInTheDocument();
+    }
+
+    resetSubScenario();
+
+    {
+      // Failed file edit (in summary mode) and failed grep both surface error state & attention badge on collapsed header.
+      const { container } = render(
+        <AgentActivityCluster
+          messages={[{
+            id: "t-file-and-grep-err",
+            role: "tool",
+            kind: "trace",
+            content: 'grep({"pattern":"needle"})',
+            traces: ['grep({"pattern":"needle"})', "edit_file()"],
+            toolEvents: [{
+              call_id: "grep-err",
+              name: "grep",
+              arguments: { pattern: "needle" },
+              phase: "error",
+              error: "Permission denied",
+            }],
+            fileEdits: [{
+              call_id: "edit-err",
+              tool: "edit_file",
+              path: "src/app.tsx",
+              phase: "error",
+              added: 0,
+              deleted: 0,
+              approximate: false,
+              status: "error",
+              error: "old_text not found",
+            }],
+            createdAt: 1,
+          }]}
+          isTurnStreaming={false}
+          hasBodyBelow={false}
+        />,
+      );
+      expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
+      expect(screen.getByTestId("activity-attention-status")).toHaveTextContent("Review needed: 2");
+    }
+
+    resetSubScenario();
+
+    {
+      // Combined failed subagent + failed shell command surfaces unified Review needed: 2 without duplicate pills.
+      const failedTask: ObservedSubagentTask = {
+        task_id: "sub-combo-err",
+        session_key: "websocket:sub-combo-err",
+        parent_session_key: "websocket:parent-1",
+        title: "Verify schema",
+        task_description: "Verify schema",
+        model_preset: null,
+        state: "error",
+        promoted: false,
+        revision: 1,
+        origin_turn_id: "turn-combo",
+        origin_message_id: null,
+        created_at: 100,
+        completed_at: 105,
+        elapsed_seconds: 5,
+        result: null,
+        stop_reason: null,
+        error: "Timeout",
+        observedAtMs: 105_000,
+      };
+      const ctxValue: SubagentTasksContextValue = {
+        sessionKey: "websocket:parent-1",
+        available: true,
+        detailOpen: false,
+        tasks: [failedTask],
+        stoppingId: null,
+        open: vi.fn(),
+        stop: vi.fn(async () => {}),
+        register: vi.fn(),
+      };
+      const { container } = render(
+        <TooltipProvider>
+          <SubagentTasksContext.Provider value={ctxValue}>
+            <AgentActivityCluster
+              messages={[{
+                id: "t-combo",
+                role: "tool",
+                kind: "trace",
+                turnId: "turn-combo",
+                content: 'exec({"command":"bun test"})',
+                traces: [
+                  `subagent(${JSON.stringify({ action: "create", label: failedTask.title, task: failedTask.task_description })})`,
+                  'exec({"command":"bun test"})',
+                ],
+                toolEvents: [
+                  {
+                    call_id: "call-sub-combo",
+                    name: "subagent",
+                    arguments: { action: "create", label: failedTask.title, task: failedTask.task_description },
+                    phase: "end",
+                    result: `Started subagent (id: ${failedTask.task_id})`,
+                  },
+                  {
+                    call_id: "call-exec-combo",
+                    name: "exec",
+                    arguments: { command: "bun test" },
+                    phase: "error",
+                    error: "Command timed out",
+                  },
+                ],
+                createdAt: 1,
+              }]}
+              isTurnStreaming={false}
+              hasBodyBelow={false}
+            />
+          </SubagentTasksContext.Provider>
+        </TooltipProvider>,
+      );
+      expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
+      expect(screen.getByTestId("activity-attention-status")).toHaveTextContent("Review needed: 2");
+      expect(screen.queryByTestId("activity-subagent-status")).not.toBeInTheDocument();
+    }
   });
 
   it("positions TrajectoryScrollRail pips from measured ratios, centers with left-1/2 for RTL, and notifies onUserScroll on interaction", () => {

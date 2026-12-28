@@ -440,17 +440,17 @@ function extractRawSteps(
         continue;
       }
 
-      const error = traceStatus === "error" ? toolProgressError(state?.error) : undefined;
-
       const shell = SHELL_TOOL_NAMES.has(name.toLowerCase());
+      const shellStatus = shell && state && isExecSessionError(state) ? "error" : traceStatus;
+      const error = shellStatus === "error" ? toolProgressError(state?.error) : undefined;
       const sessionId = name === "exec" && event?.phase === "end" ? sessionIdFromExecResult(event.result) : undefined;
       steps.push({
         ...base,
         id: id("trace"),
         kind: shell ? "command" : /fetch|read|open/i.test(name) ? "inspect" : "tool",
-        status: traceStatus,
+        status: shellStatus,
         spawn: sessionId && event ? { sessionId, command: execEventCommand(event) } : undefined,
-        payload: { type: "trace-line", line, status: traceStatus, error, result: state?.result },
+        payload: { type: "trace-line", line, status: shellStatus, error, result: state?.result },
       });
     }
 

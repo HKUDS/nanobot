@@ -76,6 +76,18 @@ export function isExecSessionError(event: ToolProgressEvent): boolean {
   return !!result?.timeout || (result?.code !== undefined && result.code !== 0 && !result.terminated);
 }
 
+export function execResultStatusChip(value: unknown, failed: boolean, t: TFunction): string | undefined {
+  const result = observe(value);
+  if (!result) return undefined;
+  const text = (key: string, options?: Record<string, unknown>) => t(`message.agentActivity.${key}`, options);
+  if (failed && result.timeout) return text(result.timeout);
+  if (result.code !== undefined) {
+    if (result.terminated) return text("commandExited", { code: result.code });
+    if (result.code !== 0) return text("commandExitFailed", { code: result.code });
+  }
+  return undefined;
+}
+
 export function passiveRunningCheckSessionId(event: ToolProgressEvent) {
   if (event.phase !== "end") return;
   const args = toolEventArguments(event);
