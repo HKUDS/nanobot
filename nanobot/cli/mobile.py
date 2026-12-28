@@ -1,26 +1,22 @@
-"""CLI commands for pairing and managing native mobile clients over LAN."""
+"""CLI commands for pairing and managing native mobile clients."""
 
 from __future__ import annotations
 
 import datetime
 import socket
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 
-from nanobot.config.loader import get_config_path, load_config, save_config
-from nanobot.webui.http_utils import is_loopback_host
-from nanobot.webui.mobile_pairing import (
-    MobileDeviceStore,
-    MobilePairingError,
-    render_terminal_qr,
-)
-
-app = typer.Typer(help="Pair and manage mobile clients connecting to this gateway over LAN.")
+app = typer.Typer(help="Pair and manage mobile clients connecting to this gateway.")
 
 
 def _resolve_config_path(config: str | None) -> Path:
+    from nanobot.config.loader import get_config_path
+
     if config:
         return Path(config).expanduser().resolve(strict=False)
     return get_config_path().expanduser().resolve(strict=False)
@@ -28,10 +24,22 @@ def _resolve_config_path(config: str | None) -> Path:
 
 def _load_ws_config(config_path: Path):
     from nanobot.channels.websocket.runtime import WebSocketConfig
+    from nanobot.config.loader import load_config
 
     cfg = load_config(config_path)
     raw: Any = getattr(cfg.channels, "websocket", None) or {}
     return cfg, WebSocketConfig.model_validate(raw)
+
+
+@contextmanager
+def _reporting_store_errors() -> Generator[None]:
+    from nanobot.webui.mobile_pairing import MobilePairingError
+
+    try:
+        yield
+    except (MobilePairingError, OSError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from None
 
 
 def _format_timestamp(epoch: int) -> str:
@@ -45,7 +53,7 @@ def _format_timestamp(epoch: int) -> str:
 def pair_mobile(
     host: Annotated[
         list[str] | None,
-        typer.Option("--host", help="Override or add LAN host/IP to embed in the QR code (repeatable)."),
+        typer.Option("--host", help="Host, IP or full https:// URL to put in the QR code (repeatable)."),
     ] = None,
     ttl: Annotated[int, typer.Option("--ttl", min=60, max=900, help="Pairing invitation lifetime in seconds.")] = 300,
     label: Annotated[str, typer.Option("--label", help="Optional label for this pairing invitation.")] = "",
@@ -56,35 +64,41 @@ def pair_mobile(
     no_qr: Annotated[bool, typer.Option("--no-qr", help="Skip printing the terminal QR code.")] = False,
     config: Annotated[str | None, typer.Option("-c", "--config", help="Path to nanobot config.json.")] = None,
 ) -> None:
-    """Create a one-time LAN QR pairing code for the nanobot mobile app."""
+    """Create a one-time QR pairing code for the nanobot mobile app."""
+    from nanobot.config.loader import save_config
+    from nanobot.webui.http_utils import is_loopback_host
+    from nanobot.webui.mobile_pairing import MobileDeviceStore, listen_on_lan, render_terminal_qr
+
     config_path = _resolve_config_path(config)
     cfg, ws_cfg = _load_ws_config(config_path)
-    lan_updated = False
+    lan_updated = password_added = False
     if enable_lan and is_loopback_host(ws_cfg.host):
-        dumped = ws_cfg.model_dump(by_alias=True, exclude_none=True)
-        dumped["host"] = "0.0.0.0"
-        dumped["enabled"] = True
-        setattr(cfg.channels, "websocket", dumped)
+        values = listen_on_lan(ws_cfg)
+        password_added = values.get("tokenIssueSecret", "") != ws_cfg.token_issue_secret
+        setattr(cfg.channels, "websocket", values)
         save_config(cfg, config_path)
         ws_cfg.host = "0.0.0.0"
         lan_updated = True
 
     store = MobileDeviceStore(config_path.parent / "webui")
     scheme = "https" if ws_cfg.ssl_certfile.strip() else "http"
-    result = store.start_pair(
-        label=label,
-        ttl_s=ttl,
-        listening_host=ws_cfg.host,
-        port=ws_cfg.port,
-        scheme=scheme,
-        public_ws_url=ws_cfg.public_ws_url,
-        override_hosts=host,
-        gateway_name=socket.gethostname() or "nanobot",
-    )
+    with _reporting_store_errors():
+        result = store.start_pair(
+            label=label,
+            ttl_s=ttl,
+            listening_host=ws_cfg.host,
+            port=ws_cfg.port,
+            scheme=scheme,
+            public_ws_url=ws_cfg.public_ws_url,
+            override_hosts=host,
+            gateway_name=socket.gethostname() or "nanobot",
+        )
 
     if lan_updated:
         typer.echo(f"Updated channels.websocket.host to 0.0.0.0 in {config_path}. Restart nanobot gateway to apply.")
-    elif not result["lan_reachable"]:
+        if password_added:
+            typer.echo("The WebUI now needs a password: channels.websocket.tokenIssueSecret in that file.")
+    elif not host and not result["lan_reachable"]:
         typer.echo(
             "Note: channels.websocket.host is currently loopback-only "
             f"({ws_cfg.host}). Run with --enable-lan (or set host to 0.0.0.0) and restart "
@@ -96,7 +110,7 @@ def pair_mobile(
         typer.echo(render_terminal_qr(result["pairing_uri"]))
         typer.echo("")
     typer.echo(f"Gateway:      {result['gateway_name']}")
-    typer.echo(f"LAN URLs:     {', '.join(result['urls']) if result['urls'] else '(none detected; pass --host <LAN_IP>)'}")
+    typer.echo(f"Addresses:    {', '.join(result['urls']) if result['urls'] else '(none detected; pass --host <address>)'}")
     typer.echo(f"Expires at:   {_format_timestamp(result['expires_at'])} (single-use)")
     typer.echo(f"Pairing code: {result['pairing_code']}")
     typer.echo(f"Deep link:    {result['pairing_uri']}")
@@ -107,9 +121,12 @@ def list_devices(
     config: Annotated[str | None, typer.Option("-c", "--config", help="Path to nanobot config.json.")] = None,
 ) -> None:
     """List paired mobile devices."""
+    from nanobot.webui.mobile_pairing import MobileDeviceStore
+
     config_path = _resolve_config_path(config)
     store = MobileDeviceStore(config_path.parent / "webui")
-    devices, pending = store.snapshot()
+    with _reporting_store_errors():
+        devices, pending = store.snapshot()
     if not devices and not pending:
         typer.echo("No paired mobile devices.")
         return
@@ -134,9 +151,11 @@ def revoke_device(
     config: Annotated[str | None, typer.Option("-c", "--config", help="Path to nanobot config.json.")] = None,
 ) -> None:
     """Revoke a paired mobile device immediately."""
+    from nanobot.webui.mobile_pairing import MobileDeviceStore
+
     config_path = _resolve_config_path(config)
     store = MobileDeviceStore(config_path.parent / "webui")
-    try:
+    with _reporting_store_errors():
         if delete:
             removed = store.delete_device(device_id)
             if not removed:
@@ -146,6 +165,3 @@ def revoke_device(
         else:
             dev = store.revoke_device(device_id)
             typer.echo(f"Revoked mobile device {dev['device_id']} ({dev['name']}).")
-    except MobilePairingError as exc:
-        typer.echo(f"Error: {exc.message}", err=True)
-        raise typer.Exit(1) from None

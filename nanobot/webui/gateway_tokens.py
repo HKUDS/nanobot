@@ -105,6 +105,9 @@ class GatewayTokenStore:
         grant = self.take_issued_token_grant(token_value)
         return grant[0] if grant is not None else None
 
+    def device_ids(self) -> set[str]:
+        return {*self.issued_token_devices.values(), *self.api_token_devices.values()}
+
     def revoke_device_tokens(self, device_id: str) -> int:
         if not device_id:
             return 0

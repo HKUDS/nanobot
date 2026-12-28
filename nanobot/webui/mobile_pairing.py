@@ -1,4 +1,4 @@
-"""LAN QR pairing and per-device authentication for native mobile clients.
+"""QR pairing and per-device authentication for native mobile clients.
 
 Pairing invitations are short-lived and single-use. Redeeming an invitation
 registers an independent device identity backed by a per-device secret whose
@@ -8,12 +8,12 @@ embedded in QR codes or handed to mobile devices.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import ipaddress
 import json
-import os
 import re
 import secrets
 import socket
@@ -26,13 +26,17 @@ from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 from urllib.parse import quote, urlsplit
 
 from aiohttp import web
+from filelock import FileLock
 
 from nanobot.utils.helpers import _write_text_atomic  # pyright: ignore[reportPrivateUsage]
 from nanobot.webui.http_utils import is_loopback_host, read_bounded_json_body
+
+if TYPE_CHECKING:
+    from nanobot.channels.websocket.runtime import WebSocketConfig
 
 MOBILE_PAIR_REDEEM_PATH = "/api/mobile/pair/redeem"
 MOBILE_DEVICES_PATH = "/api/mobile/devices"
@@ -158,6 +162,15 @@ def _usable_lan_ipv4(raw: str) -> ipaddress.IPv4Address | None:
     return addr
 
 
+def listen_on_lan(config: WebSocketConfig) -> dict[str, Any]:
+    """Settings that let the LAN in. The gateway won't start there without a password, so make one if needed."""
+    values = config.model_dump(by_alias=True, exclude_none=True)
+    values.update(host="0.0.0.0", enabled=True)
+    if not (config.token.strip() or config.token_issue_secret.strip() or config.trusted_proxy_auth):
+        values["tokenIssueSecret"] = secrets.token_urlsafe(32)
+    return type(config).model_validate(values).model_dump(by_alias=True, exclude_none=True)
+
+
 def discover_lan_ipv4_addresses() -> list[str]:
     """Return local non-loopback IPv4 addresses sorted with LAN ranges first."""
     found: dict[str, ipaddress.IPv4Address] = {}
@@ -213,7 +226,7 @@ def build_candidate_urls(
     public_ws_url: str = "",
     override_hosts: list[str] | None = None,
 ) -> list[str]:
-    """Build ordered candidate base URLs a LAN mobile client can dial."""
+    """Build ordered candidate base URLs a mobile client can dial."""
     urls: list[str] = []
 
     def add_url(url: str) -> None:
@@ -244,7 +257,8 @@ def build_candidate_urls(
     if host and host not in {"0.0.0.0", "::", "*"} and not is_loopback_host(host):
         authority = f"[{host}]" if ":" in host and not host.startswith("[") else host
         add_url(f"{scheme}://{authority}:{port}")
-    else:
+    elif not (urls and is_loopback_host(host)):
+        # A loopback gateway behind a proxy answers only at the proxy's address.
         for ip in discover_lan_ipv4_addresses():
             add_url(f"{scheme}://{ip}:{port}")
 
@@ -350,26 +364,14 @@ class MobileDeviceStore:
     def _locked(self) -> Any:
         with self._thread_lock:
             self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            lock_fd = os.open(self._lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-            try:
-                if sys.platform != "win32":
-                    import fcntl
-
-                    fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            with FileLock(str(self._lock_path), mode=0o600):
                 yield
-            finally:
-                if sys.platform != "win32":
-                    import fcntl
-
-                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
-                os.close(lock_fd)
 
     def _read_unlocked(self) -> _StoredState:
-        if not self.path.exists():
-            return _StoredState(pending_pairs={}, devices={})
+        # Any other read error must not pass for an empty store: the next write would erase every device.
         try:
             raw_obj: Any = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (FileNotFoundError, ValueError):
             return _StoredState(pending_pairs={}, devices={})
         if not isinstance(raw_obj, dict):
             return _StoredState(pending_pairs={}, devices={})
@@ -647,6 +649,12 @@ class MobileDeviceStore:
                 self._last_seen_written.pop(did, None)
             return removed
 
+    def removed_devices(self, device_ids: set[str]) -> set[str]:
+        """Which of these were revoked or deleted, possibly by another process."""
+        with self._locked():
+            devices = self._read_unlocked().devices
+        return {did for did in device_ids if did not in devices or devices[did].get("revoked_at") is not None}
+
     def rename_device(self, device_id: str, name: str) -> MobileDeviceSummary:
         did = device_id.strip()
         if not _DEVICE_ID_RE.fullmatch(did):
@@ -735,7 +743,8 @@ class MobilePairingHTTP:
                 if not isinstance(payload_obj, dict):
                     raise MobilePairingError("invalid_payload", "JSON object required")
                 payload = cast(dict[str, Any], payload_obj)
-                result = self.store.redeem_pair(
+                result = await asyncio.to_thread(
+                    self.store.redeem_pair,
                     pair_token=str(payload.get("pair_token", "")),
                     device_name=str(payload.get("device_name", "")),
                     platform=str(payload.get("platform", "android")),
@@ -752,6 +761,8 @@ class MobilePairingHTTP:
                 if exc.status == 401:
                     self._record_failure(peer)
                 response = web.json_response({"error": exc.code, "message": exc.message}, status=exc.status)
+            except OSError:
+                response = web.json_response({"error": "local_io_error"}, status=500)
 
         response.headers["Cache-Control"] = "no-store"
         response.force_close()

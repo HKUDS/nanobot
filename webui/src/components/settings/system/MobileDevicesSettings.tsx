@@ -287,11 +287,11 @@ export function MobileDevicesSettings({ onRestartNeeded }: { onRestartNeeded?: (
                     {t("mobileDevices.loopbackWarning", { host: pairing.listening_host })}
                   </p>
                 ) : null}
-                <div className="flex min-w-0 items-center justify-between gap-3">
+                <div className="flex min-w-0 items-start justify-between gap-3">
                   <span className="shrink-0">{t("mobileDevices.lanUrls")}</span>
-                  <span className="min-w-0 truncate font-mono text-foreground">
-                    {pairing.urls.join(", ") || "-"}
-                  </span>
+                  <ul dir="ltr" className="min-w-0 space-y-1 text-end font-mono text-foreground [overflow-wrap:anywhere]">
+                    {pairing.urls.length ? pairing.urls.map((url) => <li key={url}>{url}</li>) : <li>-</li>}
+                  </ul>
                 </div>
                 <div className="flex min-w-0 items-center justify-between gap-3">
                   <span className="shrink-0">{t("mobileDevices.expiresAt")}</span>

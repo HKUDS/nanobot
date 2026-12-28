@@ -102,6 +102,7 @@ from nanobot.webui.mobile_pairing import (
     MobileDeviceStore,
     MobilePairingError,
     build_candidate_urls,
+    listen_on_lan,
 )
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.recovery import RecoveryActionError
@@ -520,7 +521,7 @@ class GatewayHTTPHandler:
                 if kind == "remote" and operation in _REMOTE_MUTATION_ACTIONS:
                     return await self._mutate_remote_instances(connection, headers, operation, payload)
                 if kind == "mobile_devices" and operation in _MOBILE_DEVICE_MUTATION_ACTIONS:
-                    return await self._mutate_mobile_devices(operation, payload)
+                    return await self._mutate_mobile_devices(headers, operation, payload)
                 if kind == "automation" and operation in _AUTOMATION_MUTATION_ACTIONS:
                     return await self.automation_routes.mutate(params, operation.replace("_", "-"))
                 if kind == "recovery" and operation in _RECOVERY_MUTATION_ACTIONS:
@@ -715,7 +716,14 @@ class GatewayHTTPHandler:
     def _mobile_gateway_scheme(self) -> str:
         return "https" if self.config.ssl_certfile.strip() else "http"
 
-    def _mobile_devices_payload(self) -> dict[str, Any]:
+    def _mobile_public_url(self, headers: Any) -> str:
+        """Where this WebUI was opened, unless only this computer can open it there."""
+        url = self._bootstrap_ws_url(headers)
+        host = (urlsplit(url).hostname or "").rstrip(".")
+        only_here = _is_loopback_host(host) or host in {"0.0.0.0", "::"} or host.endswith(".localhost")
+        return "" if only_here else url
+
+    def _mobile_devices_payload(self, public_ws_url: str) -> dict[str, Any]:
         import socket
 
         devices, pending_pairs = self.mobile_devices.snapshot()
@@ -723,9 +731,9 @@ class GatewayHTTPHandler:
             listening_host=self.config.host,
             port=self.config.port,
             scheme=self._mobile_gateway_scheme(),
-            public_ws_url=self.config.public_ws_url,
+            public_ws_url=public_ws_url,
         )
-        lan_reachable = not _is_loopback_host(self.config.host) or bool(self.config.public_ws_url.strip())
+        lan_reachable = not _is_loopback_host(self.config.host) or bool(public_ws_url)
         return {
             "devices": devices,
             "pending_pairs": pending_pairs,
@@ -741,12 +749,12 @@ class GatewayHTTPHandler:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
         try:
-            payload = await asyncio.to_thread(self._mobile_devices_payload)
+            payload = await asyncio.to_thread(self._mobile_devices_payload, self._mobile_public_url(request.headers))
         except OSError:
             return _http_error(500, "local_io_error")
         return _http_json_response(payload, extra_headers=_NO_STORE_HEADERS)
 
-    async def _mutate_mobile_devices(self, action: str, payload: dict[str, Any]) -> MutationResult:
+    async def _mutate_mobile_devices(self, headers: Any, action: str, payload: dict[str, Any]) -> MutationResult:
         try:
             if action == "pair_start":
                 label = str(payload.get("label", "")) if payload.get("label") is not None else ""
@@ -765,7 +773,7 @@ class GatewayHTTPHandler:
                     listening_host=self.config.host,
                     port=self.config.port,
                     scheme=self._mobile_gateway_scheme(),
-                    public_ws_url=self.config.public_ws_url,
+                    public_ws_url=self._mobile_public_url(headers),
                     override_hosts=override_hosts,
                     gateway_id=self.tokens.instance_id,
                 )
@@ -801,7 +809,7 @@ class GatewayHTTPHandler:
                 return MutationResult.success({
                     "changed": changed,
                     "requires_restart": changed and _is_loopback_host(self.config.host),
-                    **await asyncio.to_thread(self._mobile_devices_payload),
+                    **await asyncio.to_thread(self._mobile_devices_payload, self._mobile_public_url(headers)),
                 })
         except MobilePairingError as exc:
             return MutationResult.failure(exc.status, exc.code)
@@ -817,10 +825,7 @@ class GatewayHTTPHandler:
             model = WebSocketConfig.model_validate(current)
             if not _is_loopback_host(model.host):
                 return False
-            dumped = model.model_dump(by_alias=True, exclude_none=True)
-            dumped["host"] = "0.0.0.0"
-            dumped["enabled"] = True
-            setattr(cfg.channels, "websocket", dumped)
+            setattr(cfg.channels, "websocket", listen_on_lan(model))
             return True
 
         return self.settings.config.update(_mutate)

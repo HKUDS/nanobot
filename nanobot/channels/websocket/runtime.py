@@ -688,7 +688,22 @@ class WebSocketChannel(BaseChannel):
                 except TimeoutError:
                     pass
 
-        prune_task = asyncio.create_task(prune_uploads())
+        async def end_removed_devices() -> None:
+            failing = False
+            while not stop_event.is_set():
+                try:
+                    await self.gateway.endpoint.end_removed_devices()
+                    failing = False
+                except Exception as exc:
+                    if not failing:
+                        self.logger.warning("Revoked phones stay connected, cannot check the device list: {}", exc)
+                    failing = True
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=1)
+                except TimeoutError:
+                    pass
+
+        upkeep = [asyncio.create_task(prune_uploads()), asyncio.create_task(end_removed_devices())]
 
         async def runner() -> None:
             socket_path = self.config.unix_socket_path
@@ -797,8 +812,9 @@ class WebSocketChannel(BaseChannel):
             await task
         finally:
             disconnect_pairing()
-            prune_task.cancel()
-            await asyncio.gather(prune_task, return_exceptions=True)
+            for upkeep_task in upkeep:
+                upkeep_task.cancel()
+            await asyncio.gather(*upkeep, return_exceptions=True)
             self._uploads.store.clear()
             self._running = False
             if self._server_task is task:

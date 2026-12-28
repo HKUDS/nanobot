@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hmac
 from collections.abc import Callable
 from http import HTTPStatus
@@ -20,6 +21,9 @@ from nanobot.webui.ws_http import GatewayHTTPHandler
 
 if TYPE_CHECKING:
     from nanobot.channels.websocket.runtime import WebSocketConfig
+
+
+_DEVICE_CLOSE_TIMEOUT_S = 2
 
 
 def is_websocket_upgrade(request: WsRequest) -> bool:
@@ -117,14 +121,30 @@ class WebUIGatewayEndpoint:
         return True
 
     async def close_device_connections(self, device_id: str) -> None:
-        connections = tuple(self._device_connections.pop(device_id, ()))
+        connections = self._device_connections.pop(device_id, set())
         for conn in connections:
             self._connection_device.pop(conn, None)
             self.webui_connections.discard(conn)
-            try:
-                await conn.close(code=4001, reason="device_revoked")
-            except Exception:
-                pass
+        await asyncio.gather(*(self._hang_up(conn) for conn in connections))
+
+    @staticmethod
+    async def _hang_up(connection: ServerConnection) -> None:
+        """A phone that has gone silent must neither keep its connection nor hold up the others."""
+        try:
+            async with asyncio.timeout(_DEVICE_CLOSE_TIMEOUT_S):
+                await connection.close(code=4001, reason="device_revoked")
+        except Exception:
+            connection.transport.abort()
+
+    async def end_removed_devices(self) -> None:
+        """Sign out devices that another process removed: `nanobot mobile revoke` only changes the store."""
+        device_ids = self._tokens.device_ids() | self._device_connections.keys()
+        if not device_ids:
+            return
+        removed = await asyncio.to_thread(self._http.mobile_devices.removed_devices, device_ids)
+        for device_id in removed:
+            self._tokens.revoke_device_tokens(device_id)
+        await asyncio.gather(*(self.close_device_connections(device_id) for device_id in removed))
 
     def discard_connection(self, connection: ServerConnection) -> None:
         self.webui_connections.discard(connection)

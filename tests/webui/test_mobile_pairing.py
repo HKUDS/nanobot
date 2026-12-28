@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import stat
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
+import websockets
 from aiohttp.test_utils import make_mocked_request
 from typer.testing import CliRunner
 from websockets.datastructures import Headers
 from websockets.http11 import Request as WsRequest
 
 from nanobot.bus.queue import MessageBus
-from nanobot.channels.websocket.runtime import WebSocketConfig
+from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
 from nanobot.cli.mobile import app as mobile_cli_app
 from nanobot.config.loader import load_config, save_config
 from nanobot.config.schema import Config
@@ -272,8 +276,10 @@ async def test_gateway_mobile_enable_lan_updates_loopback_config(tmp_path: Path)
     assert res.result["requires_restart"] is True
 
     reloaded = load_config(tmp_path / "config.json")
-    ws_raw = getattr(reloaded.channels, "websocket", {})
-    assert ws_raw["host"] == "0.0.0.0"
+    # Without a password the gateway would refuse this host and not start again.
+    saved = WebSocketConfig.model_validate(getattr(reloaded.channels, "websocket", {}))
+    assert saved.host == "0.0.0.0"
+    assert saved.token_issue_secret
 
 
 @pytest.mark.asyncio
@@ -319,3 +325,130 @@ def test_mobile_cli_pair_list_and_revoke(tmp_path: Path) -> None:
     assert rev_res.exit_code == 0
     assert "Revoked" in rev_res.output
     assert store.verify_device(redeemed["device_id"], redeemed["device_secret"]) == "revoked"
+
+
+@pytest.mark.asyncio
+async def test_pairing_code_carries_the_address_the_webui_was_opened_at(tmp_path: Path) -> None:
+    services = _make_services(tmp_path, host="127.0.0.1")
+
+    async def start(*headers: tuple[str, str]) -> dict[str, Any]:
+        connection = _mock_remote_connection("127.0.0.1")
+        connection.request.headers = Headers(headers)
+        res = await services.http.dispatch_webui_mutation(connection, "mobile_devices.pair_start", {})
+        assert res.status_code == 200 and res.result is not None
+        return res.result
+
+    proxied = await start(("Host", "mac.tailnet.ts.net"), ("X-Forwarded-Proto", "https"))
+    assert proxied["urls"] == ["https://mac.tailnet.ts.net"]
+    assert proxied["lan_reachable"] is True
+
+    for host in ("127.0.0.1:8765", "0.0.0.0:8765", "[::]:8765", "nanobot.localhost:8765"):
+        local = await start(("Host", host))
+        assert f"http://{host}" not in local["urls"]
+        assert local["lan_reachable"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("options", [[], ["--delete"]])
+async def test_cli_revoke_ends_the_device_connection_on_a_running_gateway(tmp_path: Path, options: list[str]) -> None:
+    services = _make_services(tmp_path, host="127.0.0.1")
+    config = services.http.config
+    config.port = 0
+    channel = WebSocketChannel(config.model_dump(by_alias=True), services.http.bus, gateway=services)
+    running = asyncio.create_task(channel.start())
+    try:
+        async with asyncio.timeout(30):
+            while channel._server is None:
+                await asyncio.sleep(0.01)
+            port = channel._server.sockets[0].getsockname()[1]
+            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as http:
+
+                async def connect(name: str):
+                    started = services.mobile_devices.start_pair(label=name)
+                    token = decode_pairing_code(started["pairing_code"])["t"]
+                    device = services.mobile_devices.redeem_pair(pair_token=token, device_name=name)
+                    boot = (await http.get("/webui/bootstrap", headers={
+                        DEVICE_ID_HEADER: device["device_id"], DEVICE_SECRET_HEADER: device["device_secret"],
+                    })).json()
+                    socket = await websockets.connect(
+                        f"ws://127.0.0.1:{port}{boot['ws_path']}?token={boot['token']}&client_id={name}")
+                    return device["device_id"], socket, {"Authorization": f"Bearer {boot['api_token']}"}
+
+                lost_id, lost, lost_auth = await connect("lost")
+                _, kept, kept_auth = await connect("kept")
+                assert (await http.get(MOBILE_DEVICES_PATH, headers=lost_auth)).status_code == 200
+
+                # Stands in for another process: it shares only the files with the gateway.
+                command = ["revoke", lost_id, *options, "-c", str(tmp_path / "config.json")]
+                result = await asyncio.to_thread(CliRunner().invoke, mobile_cli_app, command)
+                assert result.exit_code == 0, result.output
+
+                with suppress(websockets.ConnectionClosed):
+                    while True:
+                        await lost.recv()
+                assert (lost.close_code, lost.close_reason) == (4001, "device_revoked")
+                assert (await http.get(MOBILE_DEVICES_PATH, headers=lost_auth)).status_code == 401
+
+                await (await kept.ping())
+                assert (await http.get(MOBILE_DEVICES_PATH, headers=kept_auth)).status_code == 200
+                await kept.close()
+    finally:
+        await channel.stop()
+        await running
+
+
+def _pair(store: MobileDeviceStore) -> str:
+    token = decode_pairing_code(store.start_pair()["pairing_code"])["t"]
+    return store.redeem_pair(pair_token=token)["device_id"]
+
+
+@pytest.mark.asyncio
+async def test_a_silent_phone_does_not_hold_up_the_others(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("nanobot.webui.gateway_endpoint._DEVICE_CLOSE_TIMEOUT_S", 0.05)
+    services = _make_services(tmp_path)
+    connections: dict[str, MagicMock] = {}
+    signed_in_when_closing: list[set[str]] = []
+    all_closing = asyncio.Event()
+
+    async def never_answers(**_: Any) -> None:
+        signed_in_when_closing.append(services.tokens.device_ids())
+        if len(signed_in_when_closing) == 2:
+            all_closing.set()
+        await asyncio.Event().wait()
+
+    for _ in range(3):
+        device_id = _pair(services.mobile_devices)
+        connections[device_id] = connection = _mock_remote_connection()
+        connection.close.side_effect = never_answers
+        connection.transport.abort.side_effect = lambda: all_closing.is_set() or pytest.fail("closed one by one")
+        assert services.endpoint.consume_issued_token(connection, services.tokens.issue_token(60, device_id=device_id))
+        services.tokens.issue_api_token(60, device_id=device_id)
+    *removed, kept = connections
+    for device_id in removed:
+        services.mobile_devices.revoke_device(device_id)
+
+    async with asyncio.timeout(10):
+        await services.endpoint.end_removed_devices()
+
+    assert signed_in_when_closing == [{kept}, {kept}]
+    assert [connection.transport.abort.call_count for connection in connections.values()] == [1, 1, 0]
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_store_neither_loses_nor_signs_out_devices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    services = _make_services(tmp_path)
+    store = services.mobile_devices
+    device_id = _pair(store)
+    services.tokens.issue_api_token(60, device_id=device_id)
+    with monkeypatch.context() as broken:
+        broken.setattr(store, "path", MagicMock(read_text=MagicMock(side_effect=PermissionError)))
+        with pytest.raises(PermissionError):
+            store.start_pair()
+        with pytest.raises(PermissionError):
+            await services.endpoint.end_removed_devices()
+        redeem = await services.mobile_pairing.handle(_make_json_post(MOBILE_PAIR_REDEEM_PATH, {"pair_token": "x" * 32}))
+        assert (redeem.status, redeem.headers["Cache-Control"]) == (500, "no-store")
+    assert services.tokens.device_ids() == {device_id}
+    assert [device["device_id"] for device in store.snapshot()[0]] == [device_id]
