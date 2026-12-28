@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DialogSearchRow, SearchMark, SearchSummary } from "@/components/ui/search";
 import { useTranslation } from "react-i18next";
 import { channelPlatformLabel } from "@/channel-plugins/metadata";
@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { displayTitle, visibleSessionPreview } from "@/lib/format";
+import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
 import { findLoadedMessage } from "@/lib/loaded-message-search";
 import { HISTORY_SEARCH_LIMIT, type MessageLocation, type SearchMessageTarget } from "@/lib/history-search";
 import { useHistorySearch, useHistorySearchInput } from "@/hooks/useHistorySearch";
@@ -52,17 +53,59 @@ const PROJECT_PREFIXES = [
   "פרויקט:", "proyek:", "プロジェクト:", "프로젝트:", "projeto:", "проект:", "dự-án:", "projekt:", "projekts:",
 ];
 
+function isFilterPrefix(value: string): boolean {
+  const normalized = value.replace("：", ":");
+  return normalized === "is:" || PROJECT_PREFIXES.includes(normalized);
+}
+
+function tokenizeSessionSearchQuery(raw: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let closeQuote: string | null = null;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (closeQuote) {
+      if (ch === "\\" && i + 1 < raw.length && raw[i + 1] === closeQuote) {
+        current += raw[++i];
+      } else if (ch === closeQuote) {
+        closeQuote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    const isQuote = ch === '"' || ch === "'" || ch === "“";
+    if (isQuote && (current.length === 0 || isFilterPrefix(current))) {
+      closeQuote = ch === "“" ? "”" : ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (current) {
+        tokens.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += ch;
+  }
+  if (current) tokens.push(current);
+  return tokens;
+}
+
 function parseSessionSearchQuery(raw: string) {
   let status: Status | undefined;
   const projects: string[] = [];
   const terms: string[] = [];
-  for (const rawToken of raw.split(/\s+/).filter(Boolean)) {
+  for (const rawToken of tokenizeSessionSearchQuery(raw)) {
     const token = rawToken.replace("：", ":");
     const match = statuses.get(token);
     const prefix = PROJECT_PREFIXES.find(value => token.startsWith(value));
     if (match) status = match;
-    else if (prefix && token.length > prefix.length) projects.push(token.slice(prefix.length));
-    else terms.push(rawToken);
+    else if (prefix) {
+      const value = token.slice(prefix.length).trim();
+      if (value) projects.push(value);
+      else terms.push(rawToken);
+    } else terms.push(rawToken);
   }
   const matches = (text: string) => terms.every(term => text.includes(term));
   const textQuery = terms.join(" ");
@@ -77,6 +120,7 @@ function parseSessionSearchQuery(raw: string) {
 interface SessionSearchDialogProps {
   open: boolean;
   sessions: readonly ChatSummary[];
+  temporarySessions?: readonly ChatSummary[];
   activeKey: string | null;
   loading: boolean;
   titleOverrides?: Record<string, string>;
@@ -97,7 +141,7 @@ interface SessionSearchDialogProps {
 type SessionSearchResult = ReturnType<typeof useSessionIndex>[number] & { target?: MessageLocation };
 
 function useSessionIndex({
-  sessions, activeKey, titleOverrides, projectNameOverrides, defaultWorkspacePath,
+  sessions, temporarySessions, activeKey, titleOverrides, projectNameOverrides, defaultWorkspacePath,
   automationCountsByKey, archivedKeys, runningChatIds, updatedChatIds, recoveryChatIds,
 }: SessionSearchDialogProps) {
   const { t } = useTranslation();
@@ -108,21 +152,37 @@ function useSessionIndex({
     const updated = new Set(updatedChatIds);
     const general = t("chat.groups.all");
     const fallback = t("chat.newChat");
+    const temporaryFallback = t("temporaryChat.title");
     const titles = titleOverrides ?? {};
     const projects = projectNameOverrides ?? {};
-    return sessions.map(session => {
+    const entries: Array<{ session: ChatSummary; temporary: boolean }> = [];
+    const seen = new Set<string>();
+    for (const session of temporarySessions ?? []) {
+      if (seen.has(session.key)) continue;
+      seen.add(session.key);
+      entries.push({ session, temporary: true });
+    }
+    for (const session of sessions) {
+      if (seen.has(session.key)) continue;
+      seen.add(session.key);
+      entries.push({ session, temporary: false });
+    }
+    return entries.map(({ session, temporary }) => {
       const { key, chatId, handle } = session;
-      const title = displayTitle(session, titles, fallback);
+      const title = temporary
+        ? (session.title?.trim() || deriveTemporaryChatTitle(session.preview, temporaryFallback))
+        : displayTitle(session, titles, fallback);
       const { name, path } = resolveProjectIdentity(session, projects, defaultWorkspacePath,
         general, platform => channelPlatformLabel(t, platform));
       const attention: SessionAttentionState = recovery.has(chatId) ? "recovery"
         : running.has(chatId) ? "running" : updated.has(chatId) && key !== activeKey ? "updated" : "idle";
       const preview = visibleSessionPreview(session.preview);
-      const text = [title, name, path, handle && `@${handle.name}`].filter(Boolean).join(" ").toLowerCase();
+      const text = [title, name, path, handle && `@${handle.name}`, temporary ? temporaryFallback : undefined]
+        .filter(Boolean).join(" ").toLowerCase();
       return {
-        session, title, preview, attention,
-        archived: archived.has(key),
-        automationCount: automationCountsByKey?.get(key) ?? 0,
+        session, title, preview, attention, temporary,
+        archived: !temporary && archived.has(key),
+        automationCount: temporary ? 0 : (automationCountsByKey?.get(key) ?? 0),
         updatedMs: Date.parse(session.updatedAt ?? session.createdAt ?? "") || 0,
         projectName: name,
         projectText: `${name} ${path ?? ""}`.toLowerCase(),
@@ -131,7 +191,7 @@ function useSessionIndex({
       };
     });
   }, [activeKey, archivedKeys, automationCountsByKey, defaultWorkspacePath, projectNameOverrides,
-    recoveryChatIds, runningChatIds, sessions, t, titleOverrides, updatedChatIds]);
+    recoveryChatIds, runningChatIds, sessions, t, temporarySessions, titleOverrides, updatedChatIds]);
 }
 
 const noSubscription = () => () => {};
@@ -144,8 +204,9 @@ function isCoarsePointer(): boolean {
 }
 
 export function SessionSearchDialog(props: SessionSearchDialogProps) {
-  const { open, sessions, activeKey, loading, messageCache, getToken, onOpenChange, onPresenceChange, onSelect } = props;
+  const { open, activeKey, loading, messageCache, getToken, onOpenChange, onPresenceChange, onSelect } = props;
   const { t, i18n } = useTranslation();
+  const listboxId = useId();
   const enrichedSessions = useSessionIndex(props);
   const inputRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -182,7 +243,7 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
     return candidates.sort((a, b) => a.rank - b.rank || b.entry.updatedMs - a.entry.updatedMs);
   }, [effectiveStatus, enrichedSessions, parsed]);
 
-  const chatIds = useMemo(() => candidates.filter(c => c.rank === 3)
+  const chatIds = useMemo(() => candidates.filter(c => c.rank === 3 && !c.entry.temporary)
     .map(c => c.entry.session.chatId), [candidates]);
   const history = useHistorySearch(open && !search.pending ? getToken : undefined, parsed.textQuery, chatIds);
 
@@ -196,18 +257,33 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
       }
       const { key, chatId, kind } = entry.session;
       const hit = matches.get(chatId)
-        ?? (kind !== "channel" && messageCache ? findLoadedMessage(messageCache.readLoadedMessages(key), parsed.textQuery) : undefined);
+        ?? (kind !== "channel" && messageCache
+          ? findLoadedMessage(
+              entry.temporary
+                ? [...messageCache.readLoadedMessages(key), ...messageCache.readLoadedMessages(chatId)]
+                : messageCache.readLoadedMessages(key),
+              parsed.textQuery,
+            )
+          : undefined);
       if (hit) results.push({ ...entry, preview: hit.preview, target: hit });
-      else if (!history.pending && parsed.matches(entry.summaryText)) results.push(entry);
+      else if ((entry.temporary || !history.pending) && parsed.matches(entry.summaryText)) results.push(entry);
     }
     return results;
   }, [candidates, history.pending, history.matches, messageCache, parsed, searchRevision]);
 
-  const highlightedIndex = highlightedKey === null ? 0 : sessionResults.findIndex(row => row.session.key === highlightedKey);
   const itemCount = sessionResults.length;
+  const matchedHighlight = highlightedKey === null ? -1 : sessionResults.findIndex(row => row.session.key === highlightedKey);
+  const highlightedIndex = itemCount === 0 ? -1 : matchedHighlight >= 0 ? matchedHighlight : 0;
   const rowHeight = 62;
   const windowStart = Math.max(0, Math.min(itemCount - 1, Math.floor(scrollTop / rowHeight) - 4));
   const windowEnd = Math.min(itemCount, windowStart + 24);
+  const optionId = (index: number) => `${listboxId}-option-${index}`;
+  const activeOptionId = highlightedIndex >= windowStart && highlightedIndex < windowEnd
+    ? optionId(highlightedIndex)
+    : undefined;
+
+  const latestRef = useRef({ sessionResults, highlightedIndex, itemCount, textQuery: parsed.textQuery });
+  latestRef.current = { sessionResults, highlightedIndex, itemCount, textQuery: parsed.textQuery };
 
   useEffect(() => {
     if (!open) return;
@@ -235,13 +311,12 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
     visibleRows.current.get(highlightedIndex)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [highlightedIndex, open]);
 
-  const handleSelect = ({ session, target }: SessionSearchResult) => {
-    if (searchPending) return;
+  const handleSelect = ({ session, target }: SessionSearchResult, textQuery = latestRef.current.textQuery) => {
     returnFocus.current = null;
     onOpenChange(false);
     if (!target) return onSelect(session.key);
     const { messageId, cursor, generation } = target;
-    onSelect(session.key, { messageId, cursor, generation, query: parsed.textQuery });
+    onSelect(session.key, { messageId, cursor, generation, query: textQuery });
   };
 
   const clearSearch = (focusInput: boolean) => {
@@ -251,23 +326,24 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
   };
 
   const handleDialogKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    const { sessionResults: currentResults, highlightedIndex: currentIndex, itemCount: currentCount, textQuery } = latestRef.current;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const focused = [...visibleRows.current].find(([, button]) => button === event.target);
-      const index = focused?.[0] ?? highlightedIndex;
+      const index = focused?.[0] ?? currentIndex;
       const step = event.key === "ArrowDown" ? 1 : -1;
       inputRef.current?.focus({ preventScroll: true });
-      if (itemCount) {
-        const next = index < 0 ? (step > 0 ? 0 : itemCount - 1) : (index + step + itemCount) % itemCount;
-        setHighlightedKey(sessionResults[next].session.key);
+      if (currentCount) {
+        const next = index < 0 ? (step > 0 ? 0 : currentCount - 1) : (index + step + currentCount) % currentCount;
+        setHighlightedKey(currentResults[next].session.key);
       }
       return;
     }
     if (event.key === "Enter" && event.target === inputRef.current) {
       event.preventDefault();
-      const highlighted = sessionResults[highlightedIndex];
-      if (highlighted) handleSelect(highlighted);
+      const highlighted = currentResults[currentIndex];
+      if (highlighted) handleSelect(highlighted, textQuery);
     }
   };
 
@@ -313,6 +389,8 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
         </DialogDescription>
 
         <DialogSearchRow label={t("sidebar.searchAria")} inputRef={inputRef} placeholder={placeholderText} maxLength={256}
+          role="combobox" aria-expanded={itemCount > 0} aria-controls={listboxId}
+          aria-autocomplete="list" aria-activedescendant={activeOptionId}
           value={query} onChange={event => setQuery(event.target.value)} {...search.inputProps}
           hasResults={itemCount > 0} onClear={event => clearSearch(event.detail === 0 || !isCoarsePointer())} />
         <SearchSummary query={searchQuery} pending={searchPending || history.pending || history.error !== undefined || loading} count={itemCount} />
@@ -340,7 +418,7 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
         >
           <Scrollbar compact />
           <section>
-            {loading && sessions.length === 0 ? (
+            {loading && enrichedSessions.length === 0 ? (
               <div className="px-2 py-7 text-center text-ui text-muted-foreground">
                 {t("chat.loading")}
               </div>
@@ -362,87 +440,107 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
                   ) : null}
                 </div>
               )
-            ) : (
-              <ul className={cn(itemCount > 6 && "pb-3")}>
-                <li aria-hidden style={{ height: windowStart * rowHeight }} />
-                {sessionResults.slice(windowStart, windowEnd).map((result, offset) => {
-                  const index = windowStart + offset;
-                  const { session, title, preview } = result;
-                  const showPreview =
-                    preview.length > 0
-                    && preview.toLowerCase() !== title.trim().toLowerCase();
-                  const highlighted = index === highlightedIndex;
-                  const active = session.key === activeKey;
+            ) : null}
+            <ul
+              id={listboxId}
+              role="listbox"
+              aria-label={t("sidebar.searchAria")}
+              hidden={itemCount === 0}
+              className={cn(itemCount > 6 && "pb-3")}
+            >
+              {itemCount > 0 ? (
+                <>
+                  <li aria-hidden="true" role="presentation" style={{ height: windowStart * rowHeight }} />
+                  {sessionResults.slice(windowStart, windowEnd).map((result, offset) => {
+                    const index = windowStart + offset;
+                    const { session, title, preview } = result;
+                    const showPreview =
+                      preview.length > 0
+                      && preview.toLowerCase() !== title.trim().toLowerCase();
+                    const highlighted = index === highlightedIndex;
+                    const active = session.key === activeKey;
 
-                  return (
-                    <li key={session.key} style={{ height: rowHeight }}>
-                      <button
-                        ref={(node) => {
-                          if (node) visibleRows.current.set(index, node);
-                          else visibleRows.current.delete(index);
-                        }}
-                        type="button"
-                        disabled={searchPending}
-                        onFocus={() => setHighlightedKey(session.key)}
-                        onMouseEnter={() => setHighlightedKey(session.key)}
-                        onClick={() => handleSelect(result)}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          "group flex h-full w-full min-w-0 flex-col justify-center rounded-xl px-2 text-left transition-colors focus-visible:outline-none",
-                          highlighted
-                            ? "bg-foreground/[0.055] text-foreground dark:bg-white/[0.07]"
-                            : "text-foreground hover:bg-foreground/[0.035] dark:hover:bg-white/[0.04]",
-                        )}
-                      >
-                        <div className="flex w-full min-w-0 items-baseline justify-between gap-3">
-                          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-                            {result.attention !== "idle" ? (
-                              <SessionStatusDot state={result.attention} className="self-center" />
-                            ) : null}
-                            <span className={cn("min-w-0 truncate text-control-label", result.archived && "text-muted-foreground/75")}>
-                              <SearchMark text={title} query={highlightTerms} />
-                            </span>
-                            <span className="max-w-[7rem] shrink-0 truncate text-caption text-muted-foreground/60">
-                              <SearchMark text={result.projectName} query={highlightTerms} />
-                            </span>
-                            <MutedHandleBadge handle={session.handle} className="hidden sm:inline" />
-                            {result.automationCount > 0 ? (
-                              <span className="inline-flex shrink-0 self-center">
-                                <AutomationProtectedBadge count={result.automationCount} compact />
+                    return (
+                      <li key={session.key} role="presentation" style={{ height: rowHeight }}>
+                        <button
+                          ref={(node) => {
+                            if (node) visibleRows.current.set(index, node);
+                            else visibleRows.current.delete(index);
+                          }}
+                          id={optionId(index)}
+                          type="button"
+                          role="option"
+                          aria-selected={highlighted}
+                          aria-setsize={itemCount}
+                          aria-posinset={index + 1}
+                          onFocus={() => setHighlightedKey(session.key)}
+                          onMouseEnter={() => setHighlightedKey(session.key)}
+                          onClick={() => handleSelect(result, parsed.textQuery)}
+                          aria-current={active ? "page" : undefined}
+                          className={cn(
+                            "group flex h-full w-full min-w-0 flex-col justify-center rounded-xl px-2 text-left transition-colors focus-visible:outline-none",
+                            highlighted
+                              ? "bg-foreground/[0.055] text-foreground dark:bg-white/[0.07]"
+                              : "text-foreground hover:bg-foreground/[0.035] dark:hover:bg-white/[0.04]",
+                          )}
+                        >
+                          <div className="flex w-full min-w-0 items-baseline justify-between gap-3">
+                            <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                              {result.attention !== "idle" ? (
+                                <SessionStatusDot state={result.attention} className="self-center" />
+                              ) : result.temporary ? (
+                                <span className="h-1.5 w-1.5 shrink-0 self-center rounded-full bg-amber-500/75" aria-hidden />
+                              ) : null}
+                              <span className={cn("min-w-0 truncate text-control-label", result.archived && "text-muted-foreground/75")}>
+                                <SearchMark text={title} query={highlightTerms} />
                               </span>
-                            ) : null}
-                            {result.archived ? (
-                              <span className="shrink-0 text-caption text-muted-foreground/60">
-                                {t("chat.groups.archived")}
+                              <span className="max-w-[7rem] shrink-0 truncate text-caption text-muted-foreground/60">
+                                <SearchMark text={result.projectName} query={highlightTerms} />
                               </span>
-                            ) : null}
+                              <MutedHandleBadge handle={session.handle} className="hidden sm:inline" />
+                              {result.automationCount > 0 ? (
+                                <span className="inline-flex shrink-0 self-center">
+                                  <AutomationProtectedBadge count={result.automationCount} compact />
+                                </span>
+                              ) : null}
+                              {result.temporary && title !== t("temporaryChat.title") ? (
+                                <span className="shrink-0 text-caption text-muted-foreground/60">
+                                  {t("temporaryChat.title")}
+                                </span>
+                              ) : null}
+                              {result.archived ? (
+                                <span className="shrink-0 text-caption text-muted-foreground/60">
+                                  {t("chat.groups.archived")}
+                                </span>
+                              ) : null}
+                            </div>
+
+                            <div className="shrink-0">
+                              {active ? (
+                                <span className="rounded-full bg-foreground/[0.07] px-2.5 py-0.5 text-ui-label text-muted-foreground dark:bg-white/[0.10]">
+                                  {t("chat.activity.viewing")}
+                                </span>
+                              ) : (
+                                <span className="text-caption tabular-nums text-muted-foreground/70">
+                                  {formatCompactRelativeTime(result.updatedMs, i18n.resolvedLanguage)}
+                                </span>
+                              )}
+                            </div>
                           </div>
 
-                          <div className="shrink-0">
-                            {active ? (
-                              <span className="rounded-full bg-foreground/[0.07] px-2.5 py-0.5 text-ui-label text-muted-foreground dark:bg-white/[0.10]">
-                                {t("chat.activity.viewing")}
-                              </span>
-                            ) : (
-                              <span className="text-caption tabular-nums text-muted-foreground/70">
-                                {formatCompactRelativeTime(result.updatedMs, i18n.resolvedLanguage)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {showPreview ? (
-                          <span className="mt-0.5 block w-full truncate text-caption text-muted-foreground/75">
-                            <SearchMark text={preview} query={highlightTerms} />
-                          </span>
-                        ) : null}
-                      </button>
-                    </li>
-                  );
-                })}
-                <li aria-hidden style={{ height: (itemCount - windowEnd) * rowHeight }} />
-              </ul>
-            )}
+                          {showPreview ? (
+                            <span className="mt-0.5 block w-full truncate text-caption text-muted-foreground/75">
+                              <SearchMark text={preview} query={highlightTerms} />
+                            </span>
+                          ) : null}
+                        </button>
+                      </li>
+                    );
+                  })}
+                  <li aria-hidden="true" role="presentation" style={{ height: (itemCount - windowEnd) * rowHeight }} />
+                </>
+              ) : null}
+            </ul>
           </section>
         </div>
         {history.matches?.length === HISTORY_SEARCH_LIMIT && (
