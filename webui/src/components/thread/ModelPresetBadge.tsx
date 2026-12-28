@@ -416,6 +416,7 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
   const warning = preset.providerMissing ? t("settings.models.providerSetupRequired") : undefined;
   const model = preset.model?.trim();
   const detail = model?.split("/").at(-1) || model;
+  const subtitle = warning ?? (detail !== label ? detail : null);
   const summaryId = useId();
   const row = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -443,11 +444,9 @@ function PresetOption({ preset, label, selected, effort, onSelect }: {
       )}>
       {warning ? <CircleAlert aria-hidden className="size-4 shrink-0 text-amber-700 dark:text-amber-300" />
         : <PresetProviderIcon label={label} modelDetail={detail} provider={preset.provider} isHero={false} />}
-      <span className={cn("flex min-w-0 flex-1 overflow-hidden", warning
-        ? "flex-col gap-0.5 break-words" : "items-baseline gap-1.5 whitespace-nowrap max-sm:flex-col max-sm:items-start max-sm:gap-0.5 max-sm:whitespace-normal")}>
+      <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden whitespace-nowrap max-sm:flex-col max-sm:items-start max-sm:gap-0.5 max-sm:whitespace-normal">
         <span className="shrink-0 text-[13px] font-medium text-foreground max-sm:max-w-full max-sm:break-words">{label}</span>
-        {warning ? <span className="text-[12px] text-amber-700 dark:text-amber-300">{warning}</span>
-          : detail && detail !== label && <span className="truncate text-[12px] text-muted-foreground">{detail}</span>}
+        {subtitle && <span className={cn("max-w-full truncate text-[12px]", warning ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>{subtitle}</span>}
       </span>
       {effort ? <span id={summaryId} className="min-w-0"><ThinkingSummary options={effort} /></span>
         : selected && <Check className="h-4 w-4 shrink-0 text-foreground/80" aria-hidden />}

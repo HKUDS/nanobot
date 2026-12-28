@@ -76,6 +76,20 @@ test("preset summary keeps settings visible across widths and About layout reser
         await close.click();
         await expect(manager).not.toBeVisible();
       }
+
+      await page.goto("/browser/fixture.html?case=model-options&group=direct&missing=openai");
+      await page.getByRole("button", { name: "Default", exact: true }).click();
+      for (const surface of ["picker", "settings"]) {
+        if (surface === "settings") await page.getByRole("button", { name: "Manage presets" }).click();
+        const preset = (name: string) => surface === "picker"
+          ? page.getByRole("option", { name, exact: true }) : page.getByTestId(`model-call-order-row-${name}`);
+        await expect(preset("OpenAI").getByText("Provider setup required")).toBeVisible();
+        for (const width of [1280, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          const height = (name: string) => preset(name).evaluate(row => row.clientHeight);
+          expect.soft(await height("OpenAI"), `${surface} at ${width}px`).toBe(await height("Anthropic"));
+        }
+      }
     } finally {
       await page.close();
     }

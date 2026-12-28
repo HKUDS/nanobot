@@ -83,7 +83,7 @@ const settings: SettingsPayload = {
   agent: { ...baseSettings.agent, model: base.model, provider: base.provider, resolved_provider: base.provider,
     reasoning_effort: base.reasoning_effort },
   providers: Object.entries(providers).map(([name, provider]) => ({
-    name, configured: true, model_catalog: loadCodexCatalog && name === "openai_codex" ? "hybrid" : "unsupported", ...provider,
+    name, configured: name !== params.get("missing"), model_catalog: loadCodexCatalog && name === "openai_codex" ? "hybrid" : "unsupported", ...provider,
   })),
   model_presets: [{ ...base, name: "default", active: true, is_default: true }, ...group.presets, ...extraPresets],
   model_call_order: [...group.presets, ...extraPresets].map(({ name }) => name),
