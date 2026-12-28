@@ -362,7 +362,7 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
         assert child_call["model"] == "fast-model"
         assert child_call["temperature"] == pytest.approx(0.15)
         child_tool_names = {t["function"]["name"] for t in (child_call["tools"] or [])}
-        assert "subagent" in child_tool_names
+        assert "subagent" not in child_tool_names
         child_tasks = await loop.subagents.alist_for_parent("websocket:parent-wait")
         assert child_tasks[0]["model_preset"] == "fast"
         assert child_tasks[0]["state"] == state

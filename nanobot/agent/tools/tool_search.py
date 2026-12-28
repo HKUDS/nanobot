@@ -20,10 +20,12 @@ _PAGE = 5
 DISCOVERY_TOOLS = frozenset({"tool_search", "call_tool"})
 
 
-def tool_view(registry: ToolRegistry, *, disabled: frozenset[str] = frozenset()) -> ToolRegistry:
+def tool_view(
+    registry: ToolRegistry, *, disabled: frozenset[str] = frozenset(), hidden: frozenset[str] = frozenset(),
+) -> ToolRegistry:
     source = registry.excluding(disabled) if disabled else registry
-    if any(isinstance(source.get(name), MCPTool) for name in source.tool_names):
-        return _RunTools(source)
+    if hidden or any(isinstance(source.get(name), MCPTool) for name in source.tool_names):
+        return _RunTools(source, hidden)
     return source
 
 
@@ -95,8 +97,9 @@ class _CallTool(Tool):
 
 
 class _RunTools(ToolRegistry):
-    def __init__(self, source: ToolRegistry) -> None:
+    def __init__(self, source: ToolRegistry, hidden: frozenset[str]) -> None:
         super().__init__()
+        self._hidden = hidden
         self._source = source
         self._snapshot: list[dict[str, Any]] | None = None
         self.disabled_names = source.disabled_names
@@ -122,7 +125,9 @@ class _RunTools(ToolRegistry):
                     deferred[name] = tool
             elif tool is not None:
                 direct[name] = tool
-        visible = [schema for schema in snapshot if self._schema_name(schema) in direct]
+        # A session can be promoted mid-turn. Keep dispatch subject to the live service check.
+        advertised = direct.keys() - self._hidden
+        visible = [schema for schema in snapshot if self._schema_name(schema) in advertised]
         if deferred and self.bridge_allowed():
             for gateway in self._gateways:
                 direct[gateway.name] = gateway
@@ -164,7 +169,7 @@ class _RunTools(ToolRegistry):
         return providers
 
     def excluding(self, disabled: frozenset[str]) -> ToolRegistry:
-        return tool_view(self._source, disabled=disabled) if disabled - self.disabled_names else self
+        return tool_view(self._source, disabled=disabled, hidden=self._hidden) if disabled - self.disabled_names else self
 
     def server_directory(self) -> tuple[MCPServerInfo, ...]:
         self._refresh()

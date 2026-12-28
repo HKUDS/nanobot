@@ -1945,6 +1945,7 @@ class AgentLoop:
             effective_tools=tool_view(
                 self._session_tools(tools, session),
                 disabled=frozenset() if foreground else frozenset({"clock"}),
+                hidden=frozenset({"subagent"}) if session and not self._is_public_session(session) else frozenset(),
             ),
             include_memory=session is None or session.policy.persist,
             retain_session_state=self._should_retain_session_state(
