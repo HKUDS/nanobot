@@ -374,6 +374,41 @@ describe("McpManagementDialog", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Remove Docs MCP?" })).getByRole("button", { name: "Remove" }));
     expect(onAction).toHaveBeenCalledWith("remove", "docs");
   });
+
+  it("guards dirty MCP tool and connection drafts against accidental Escape and backdrop dismissal", async () => {
+    const secretPreset: McpPresetInfo = {
+      ...connectedPreset,
+      required_fields: [
+        { name: "api_key", label: "API Key", secret: true, required: true, configured: true },
+      ],
+    };
+    renderDialog({ initialTab: "tools", preset: secretPreset });
+    const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    fireEvent.click(within(dialog).getByRole("switch", { name: /search_docs/ }));
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    const toolsConfirm = await screen.findByRole("alertdialog", { name: "Unsaved tool changes" });
+    fireEvent.click(within(toolsConfirm).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("dialog", { name: "Docs MCP" })).toBeVisible();
+    cleanup();
+
+    renderDialog({ initialTab: "connection", preset: secretPreset });
+    const connDialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    const apiKeyInput = within(connDialog).getByLabelText("API Key");
+    fireEvent.change(apiKeyInput, { target: { value: "sk-draft-secret" } });
+
+    fireEvent.keyDown(connDialog, { key: "Escape" });
+    let confirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("dialog", { name: "Docs MCP" })).toBeVisible();
+    expect(apiKeyInput).toHaveValue("sk-draft-secret");
+
+    fireEvent.pointerDown(connDialog.closest("[data-dialog-backdrop]")!);
+    confirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Docs MCP" })).not.toBeInTheDocument());
+  });
 });
 
 function renderDialog({

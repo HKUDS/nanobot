@@ -5,6 +5,7 @@ import { ChevronRight, GripVertical, ListOrdered, Pencil, Plus } from "@/icons";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { RemoveActionButton } from "@/components/settings/shared/RemoveActionButton";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
+import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDialogGuard";
 import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import {
   ModelIdPicker, ProviderPicker, ProviderPickerIcon, formatContextWindow, formatContextWindowInput,
@@ -156,6 +157,16 @@ export function ModelsSettings(props: ModelProps) {
   const focusImageInput = useRef(false);
   const activeRow = editorRowKey ?? rows.find(row => row.name === selectedPreset?.name)?.key;
   const creation = useRef<{ suggestion?: string; contextInitialized?: boolean; outputEdited?: boolean }>({});
+  const createBaseline = useRef<AgentSettingsDraft | null>(null);
+  if (creating && !createBaseline.current) createBaseline.current = form;
+  else if (!creating && createBaseline.current) createBaseline.current = null;
+  const createDirty = editorOpen && creating && !!createBaseline.current && draftDirty(form, createBaseline.current);
+  const discardCreation = useCallback(() => {
+    setAttemptedSave(false);
+    setEditorOpen(false);
+    modelActions.cancelModelPresetCreation();
+  }, [modelActions]);
+  const createGuard = useUnsavedDialogGuard({ dirty: createDirty, busy: creatingSaving, onDiscard: discardCreation });
   useEffect(() => {
     if (!creating) creation.current = {};
   }, [creating]);
@@ -284,10 +295,13 @@ export function ModelsSettings(props: ModelProps) {
   }
   function changeDialog(open: boolean, nested = false) {
     const setOpen = nested ? setAdvancedOpen : setEditorOpen;
+    if (!nested && !open && creating) {
+      createGuard.requestDismiss();
+      return;
+    }
     if (open || creating || !edits.needsCompletion()) {
       if (!nested) setAttemptedSave(false);
       setOpen(open);
-      if (!nested && !open && creating) modelActions.cancelModelPresetCreation();
       return;
     }
     void edits.commit().then(saved => {
@@ -705,6 +719,8 @@ export function ModelsSettings(props: ModelProps) {
       <Dialog open={editorOpen && (creating || !!selectedPreset)} onOpenChange={open => changeDialog(open)}>
         <DialogContent aria-describedby={undefined}
           onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}
+          onEscapeKeyDown={event => { if (creating) createGuard.guardEvent(event); }}
+          onPointerDownOutside={event => { if (creating) createGuard.guardEvent(event); }}
           className="relative max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none gap-0 overflow-y-auto p-0"
           onOpenAutoFocus={focusImageInput.current ? event => {
             focusImageInput.current = false;
@@ -727,6 +743,7 @@ export function ModelsSettings(props: ModelProps) {
           {presetError(advancedOpen ? null : error, "settings-list-inset pb-4 text-[13px]")}
         </DialogContent>
       </Dialog>
+      {createGuard.confirmation}
     </div>
   );
 }

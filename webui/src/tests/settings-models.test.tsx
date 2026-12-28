@@ -2032,4 +2032,32 @@ describe("Model preset image input", () => {
     expect(headersBtn).toHaveClass("disabled:opacity-50");
     expect(screen.getByText("Save pending preset changes before editing request parameters.")).toBeVisible();
   });
+
+  it("guards dirty new-preset creation dialogs against accidental Escape and backdrop dismissal", async () => {
+    const { payload } = settingsPayloadWithBackup();
+    renderSettingsView({ initialSection: "models", initialSettings: payload });
+
+    fireEvent.click(screen.getByRole("button", { name: "New preset" }));
+    let dialog = screen.getByRole("dialog", { name: "New preset" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New preset" })).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "New preset" }));
+    dialog = screen.getByRole("dialog", { name: "New preset" });
+    const nameInput = within(dialog).getByRole("textbox", { name: "Preset name" });
+    fireEvent.change(nameInput, { target: { value: "Unsaved Draft" } });
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    let confirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("dialog", { name: "New preset" })).toBeVisible();
+    expect(nameInput).toHaveValue("Unsaved Draft");
+
+    fireEvent.pointerDown(dialog.closest("[data-dialog-backdrop]")!);
+    confirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New preset" })).not.toBeInTheDocument());
+    expect(requestMutationMock).not.toHaveBeenCalled();
+  });
 });

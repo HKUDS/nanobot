@@ -304,6 +304,30 @@ it("tracks live sidebar titles, disambiguates duplicate names by handle, and res
   expect(duplicateSave).not.toHaveBeenCalled();
 });
 
+it("guards dirty chat binding review against accidental Escape and backdrop dismissal", async () => {
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+  const onOpenChange = vi.fn();
+  render(<AutomationDetailDialog {...props} onOpenChange={onOpenChange} job={job} onChangeChat={vi.fn()} />);
+  await choose();
+  await user.click(screen.getByRole("button", { name: "Edit instructions" }));
+  const instructions = screen.getByRole("textbox", { name: "Task instructions" });
+  await user.type(instructions, " Keep me safe");
+
+  const dialog = screen.getByRole("dialog", { name: "Change chat" });
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+  expect(onOpenChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getAllByRole("button", { name: "Cancel" }).at(-1)!);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(instructions).toHaveValue("Summarize the work. Keep me safe");
+
+  fireEvent.pointerDown(dialog.closest("[data-dialog-backdrop]")!);
+  const confirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+  fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(confirm).not.toBeInTheDocument();
+});
+
 describe("Automation run response", () => {
   const fetchResult = vi.mocked(fetchAutomationRunResult);
   const runJob: SessionAutomationJob = {

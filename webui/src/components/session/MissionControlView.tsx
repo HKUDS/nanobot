@@ -224,8 +224,19 @@ function useSelection(props: MissionControlViewProps, view: Overview, root: Reac
   }, [capture]);
   const archiveOne = useCallback((key: string) => {
     const item = latest.current.byKey.get(key);
-    if (item && canArchive(item)) archive([key]);
-  }, [archive]);
+    if (!item || !canArchive(item)) return;
+    const container = root.current;
+    if (container) {
+      const rows = Array.from(container.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]:not([disabled])"));
+      const index = rows.findIndex(button => button.dataset.missionSessionRow === key);
+      const rowItem = index >= 0 ? rows[index].closest("li") : null;
+      const active = document.activeElement;
+      if (rowItem && active instanceof Node && rowItem.contains(active)) {
+        (rows[index + 1] ?? rows[index - 1])?.focus({ preventScroll: true });
+      }
+    }
+    archive([key]);
+  }, [archive, root]);
 
   async function apply(action: BatchAction, retry?: ReturnType<typeof snapshot>) {
     if (busy.current) return;
@@ -263,7 +274,7 @@ function useSelection(props: MissionControlViewProps, view: Overview, root: Reac
 function useRowNavigation(
   { request, scope, intelligence }: MissionControlViewProps, archived: boolean,
   { root, panel, scrollport, expanded, changeExpansion }: ReturnType<typeof useExpansion>,
-  { clear, selection, archiveOne }: ReturnType<typeof useSelection>,
+  { clear, selection }: ReturnType<typeof useSelection>,
 ) {
   const [renaming, rename] = useState<string | null>(null);
   const refocus = useRef<string | null>(null);
@@ -319,22 +330,17 @@ function useRowNavigation(
       }
       const down = key === "j" || key === "ArrowDown";
       const up = key === "k" || key === "ArrowUp";
-      if (!up && !down && !(key === "e" && item && canArchive(item))) return;
+      if (!up && !down) return;
       const rows = Array.from(container.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]:not([disabled])"));
       if (!rows.length) return;
       const index = row ? rows.indexOf(row) : -1;
-      if (up || down) {
-        const next = down ? index + 1 : Math.max(index, 0) - 1;
-        rows[(next + rows.length) % rows.length].focus();
-      } else if (item) {
-        (rows[index + 1] ?? rows[index - 1])?.focus();
-        archiveOne(sessionKey(item));
-      }
+      const next = down ? index + 1 : Math.max(index, 0) - 1;
+      rows[(next + rows.length) % rows.length].focus();
       event.preventDefault();
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, [renaming, archived, expanded, selecting, changeExpansion, clear, archiveOne, root, panel, scrollport, byKey]);
+  }, [renaming, archived, expanded, selecting, changeExpansion, clear, root, panel, scrollport, byKey]);
   return { renaming, rename, closeRename };
 }
 

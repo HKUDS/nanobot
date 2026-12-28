@@ -1586,4 +1586,29 @@ describe("Settings providers", () => {
     });
     await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
   });
+
+  it("guards dirty provider edits against accidental Escape and backdrop dismissal", async () => {
+    const user = setupUser();
+    const payload = settingsPayload();
+    payload.providers = [{ name: "deepseek", label: "DeepSeek", configured: true, api_base: "https://api.deepseek.com" }];
+    renderProviderManager({ initialSection: "models", initialSettings: payload });
+
+    await user.click(screen.getByRole("button", { name: "DeepSeek" }));
+    const dialog = screen.getByRole("dialog", { name: "DeepSeek" });
+    const urlInput = within(dialog).getByLabelText("API URL");
+    fireEvent.change(urlInput, { target: { value: "https://proxy.example/v1" } });
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    let confirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("dialog", { name: "DeepSeek" })).toBeVisible();
+    expect(urlInput).toHaveValue("https://proxy.example/v1");
+
+    fireEvent.pointerDown(dialog.closest("[data-dialog-backdrop]")!);
+    confirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(requestMutationMock).not.toHaveBeenCalled();
+  });
 });

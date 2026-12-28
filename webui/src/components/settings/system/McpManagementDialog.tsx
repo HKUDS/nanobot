@@ -4,6 +4,7 @@ import { AppActionsIcon, Check, Eye, EyeOff, RefreshCw, RotateCcw, Server, Trash
 import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
+import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDialogGuard";
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { Input } from "@/components/ui/input";
@@ -122,10 +123,40 @@ export function McpManagementDialog(props: McpManagementDialogProps) {
     else if (configured) onAction("reconnect", preset.name, fields);
     else onAction("enable", preset.name, connectionValues);
   };
+  const connectionDirty = preset.required_fields.some(field => Boolean(values[field.name]?.trim()))
+    || (!configured && preset.transport !== "stdio" && values.use_proxy !== undefined && values.use_proxy !== String(savedProxy));
+  const discardConnection = () => {
+    for (const field of preset.required_fields) {
+      if (values[field.name]) props.onFieldChange(preset.name, field.name, "");
+    }
+    if (!configured && preset.transport !== "stdio" && values.use_proxy !== undefined && values.use_proxy !== String(savedProxy)) {
+      props.onFieldChange(preset.name, "use_proxy", String(savedProxy));
+    }
+    complete("close");
+  };
+  const connectionGuard = useUnsavedDialogGuard({
+    dirty: connectionDirty && !scope.dirty,
+    busy: activity.busy,
+    onDiscard: discardConnection,
+  });
   const request = (action: PendingAction) => {
+    if (action === "close" && activity.tools) return;
     if (action === "connect" && (activity.busy || !preset.install_supported || (!configured && missing.length))) return;
     if (scope.dirty && !activity.tools) setPending(action);
+    else if (action === "close" && connectionDirty) connectionGuard.requestDismiss();
     else complete(action);
+  };
+  const guardDismiss = (event: { preventDefault: () => void }) => {
+    if (activity.tools || pending !== null || removing) {
+      event.preventDefault();
+      return;
+    }
+    if (scope.dirty) {
+      event.preventDefault();
+      setPending("close");
+      return;
+    }
+    connectionGuard.guardEvent(event);
   };
   const resume = (proceed: boolean) => {
     setPending(null);
@@ -177,6 +208,8 @@ export function McpManagementDialog(props: McpManagementDialogProps) {
       tab={tab}
       onTabChange={onTabChange}
       onOpenChange={open => open ? onOpenChange(true) : request("close")}
+      onEscapeKeyDown={guardDismiss}
+      onPointerDownOutside={guardDismiss}
       title={preset.display_name}
       description={description}
       tabs={[
@@ -220,6 +253,7 @@ export function McpManagementDialog(props: McpManagementDialogProps) {
         onAction("remove", preset.name);
       }}
     />
+    {connectionGuard.confirmation}
   </>;
 }
 

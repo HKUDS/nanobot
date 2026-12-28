@@ -260,8 +260,17 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await user.keyboard("ej{Enter}");
     expect(props.onSelectSession).toHaveBeenCalledWith("websocket:alpha-ready");
     expect(props.onArchiveMany).not.toHaveBeenCalled();
+    const archivableTitle = screen.getByRole("button", { name: /^Fix arm64 cache/ });
+    expect(archivableTitle).toHaveFocus();
     await user.keyboard("e");
-    await waitFor(() => expect(props.onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-ready"], true));
+    expect(props.onArchiveMany).not.toHaveBeenCalled();
+    expect(archivableTitle).toHaveFocus();
+
+    const archiveButton = screen.getByRole("button", { name: "Archive: Fix arm64 cache" });
+    act(() => archiveButton.focus());
+    await user.keyboard("{Enter}");
+    expect(props.onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-ready"], true);
+    expect(screen.getByRole("button", { name: /^One-off DNS lookup/ })).toHaveFocus();
 
     const select = screen.getByRole("button", { name: "Select: One-off DNS lookup" });
     act(() => select.focus());

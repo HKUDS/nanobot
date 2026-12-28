@@ -79,7 +79,7 @@ function useSettingsNavigation({ controller, registerExitGuard, onBackToChat }: 
   latest.current = controller;
   const navigate = useCallback((leave: () => void, scope?: SettingsSectionKey, promptRestart = false) => {
     latest.current.edits.complete(failed => {
-      if (failed || (promptRestart && latest.current.runtimeConfigState.hasManualDrafts())) {
+      if (failed || (promptRestart && latest.current.runtimeConfigState.hasManualDrafts(scope))) {
         setPending({ leave, failed, scope });
       } else leave();
     }, scope);
@@ -97,7 +97,7 @@ function useSettingsNavigation({ controller, registerExitGuard, onBackToChat }: 
     navigate(() => {
       selectSection(section);
       onSelected?.();
-    }, sectionGroup(activeSection));
+    }, sectionGroup(activeSection), true);
   }, [activeSection, navigate, selectSection]);
 
   function cancel() {
@@ -113,14 +113,14 @@ function useSettingsNavigation({ controller, registerExitGuard, onBackToChat }: 
 
   function discard() {
     if (pending?.failed) edits.discard(pending.scope);
-    if (!pending?.scope) runtimeConfigState.discardManual();
+    runtimeConfigState.discardManual(pending?.scope);
     setPending(null);
     pending?.leave();
   }
 
   async function save() {
     setSaving(true);
-    const { ok, failedSection } = await runtimeConfigState.saveManual();
+    const { ok, failedSection } = await runtimeConfigState.saveManual(pending?.scope);
     setSaving(false);
     setPending(null);
     if (ok) pending?.leave();

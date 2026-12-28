@@ -298,6 +298,11 @@ test("desktop overview topics handle menus, keyboard nav, hover/archive actions,
           return result;
         });
         await page.keyboard.press("e");
+        await expect(row(1)).toHaveCount(1);
+        await expect(row(1)).toBeFocused();
+        const archiveButton = page.getByRole("button", { name: "Archive: Check the illustrations" });
+        await archiveButton.focus();
+        await page.keyboard.press("Enter");
         await expect(row(1)).toHaveCount(0);
         await expect.poll(() => sample.evaluate(result => result.moving)).toEqual(reduced ? [] : ["websocket:sample-2", "websocket:sample-3"]);
         await sample.dispose();

@@ -19,6 +19,24 @@ export function preloadRemoteConnectionsPage(): Promise<void> {
 }
 
 const hiddenSurface = "[hidden], [inert], [aria-hidden='true']";
+const editableControl = 'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="textbox"], [role="combobox"], [role="spinbutton"]';
+const openPopupSelector = '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]';
+
+function isEditableControl(node: EventTarget | null): boolean {
+  return node instanceof HTMLElement && (node.isContentEditable || Boolean(node.closest(editableControl)));
+}
+
+function hasOpenPopupOrMenu(target: EventTarget | null, active: Element | null): boolean {
+  for (const node of [target, active]) {
+    if (!(node instanceof Element)) continue;
+    if (node.closest(openPopupSelector)
+      || node.closest('[aria-expanded="true"][aria-haspopup]:not([aria-haspopup="false"])')) return true;
+  }
+  for (const node of document.querySelectorAll(openPopupSelector)) {
+    if (node.getAttribute("data-state") !== "closed" && !node.closest(hiddenSurface)) return true;
+  }
+  return false;
+}
 
 export function LazyRemoteConnectionsPage(props: RemotePageProps & { onBackToChat: () => void }) {
   const { hostChromeInset, onBackToChat } = props;
@@ -34,6 +52,8 @@ export function LazyRemoteConnectionsPage(props: RemotePageProps & { onBackToCha
     const leave = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat
         || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || hasAnyOverlayMounted()
+        || isEditableControl(event.target) || isEditableControl(document.activeElement)
+        || hasOpenPopupOrMenu(event.target, document.activeElement)
         || surface.current?.closest(hiddenSurface)) return;
       event.preventDefault();
       onBackToChat();

@@ -9,6 +9,7 @@ import { LocalToastViewport, PersistentToast, useToast } from "@/components/ui/t
 import type { ThemeArtwork } from "@/hooks/useThemeArtwork";
 import { CustomStyle } from "./CustomStyle";
 import { AnimatedPresencePanel, BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
+import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDialogGuard";
 import { useBackground } from "@/providers/BackgroundProvider";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 
@@ -38,27 +39,20 @@ export function BackgroundSettings({ active, onApply }: {
   const removed = wallpaper === "removed";
   const preview = useObjectUrl(removed ? null : file ?? background?.image ?? null);
 
-  if (!background) return null;
-  const hasPreview = !!file || (background.hasBackground && !removed);
-  const imageLabel = t(hasPreview ? "settings.appearance.backgroundReplace" : "settings.appearance.backgroundChoose");
-  const lowFadeWarning = hasPreview && selectedVeil < LOW_FADE_WARNING_THRESHOLD;
-  const styleDirty = selectedBlur !== background.blur || selectedVeil !== background.veil;
-  const busy = background.busy || artBusy;
-  const sample = active ?? (background.artwork ? "texture" : background.hasBackground ? "wallpaper" : null);
-  const SampleIcon = active ? Check : EditIcon;
-  const texture = mode === "texture";
-  const artwork = background.artwork ?? EMPTY_ART;
+  const hasPreview = !!file || (Boolean(background?.hasBackground) && !removed);
+  const styleDirty = Boolean(background) && (selectedBlur !== background!.blur || selectedVeil !== background!.veil);
+  const busy = Boolean(background?.busy) || artBusy;
+  const sample = active ?? (background?.artwork ? "texture" : background?.hasBackground ? "wallpaper" : null);
+  const artwork = background?.artwork ?? EMPTY_ART;
   const artChanged = draft.light !== artwork.light || draft.dark !== artwork.dark;
-  const canSave = texture
-    ? artChanged || (active !== mode && !!background.artwork)
-    : background.ready && (hasPreview ? !!preview && (!!file || styleDirty || active !== mode) : removed && background.hasBackground);
+  const dirty = open && (artChanged || !!file || removed || (hasPreview && styleDirty));
   const changeImage = (next: File | "removed" | null) => {
     setWallpaper(next);
     setFileError(false);
-    background.clearError();
+    background?.clearError();
   };
   const setDialogOpen = (next: boolean) => {
-    if (busy) return;
+    if (!background || busy) return;
     setOpen(next);
     if (next) setMode(sample ?? "texture");
     setDraft(next ? artwork : EMPTY_ART);
@@ -66,6 +60,16 @@ export function BackgroundSettings({ active, onApply }: {
     setSelectedVeil(background.veil);
     changeImage(null);
   };
+  const dismissGuard = useUnsavedDialogGuard({ dirty, busy, onDiscard: () => setDialogOpen(false) });
+
+  if (!background) return null;
+  const imageLabel = t(hasPreview ? "settings.appearance.backgroundReplace" : "settings.appearance.backgroundChoose");
+  const lowFadeWarning = hasPreview && selectedVeil < LOW_FADE_WARNING_THRESHOLD;
+  const SampleIcon = active ? Check : EditIcon;
+  const texture = mode === "texture";
+  const canSave = texture
+    ? artChanged || (active !== mode && !!background.artwork)
+    : background.ready && (hasPreview ? !!preview && (!!file || styleDirty || active !== mode) : removed && background.hasBackground);
   const save = async () => {
     if (texture) {
       setArtBusy(true);
@@ -98,7 +102,8 @@ export function BackgroundSettings({ active, onApply }: {
     { id: blurId, label: "settings.appearance.backgroundBlur", value: selectedBlur, set: setSelectedBlur, max: 20, unit: " px" },
     { id: veilId, label: "settings.appearance.backgroundFade", value: selectedVeil, set: setSelectedVeil, max: 100, unit: "%", warn: lowFadeWarning },
   ];
-  return <Dialog open={open} onOpenChange={setDialogOpen}>
+  return <>
+  <Dialog open={open} onOpenChange={(next) => { if (next) setDialogOpen(true); else dismissGuard.requestDismiss(); }}>
     <DialogTrigger className="appearance-theme-card glass-control min-w-0 text-left" aria-pressed={!!active}>
       <span className="appearance-style-sample text-muted-foreground" data-style={sample ?? undefined} aria-hidden>
         {!sample && <Plus className="h-5 w-5" />}
@@ -112,7 +117,9 @@ export function BackgroundSettings({ active, onApply }: {
       message: t("settings.status.loadError"),
       action: { label: t("common.retry"), run: background.retry },
     }) : null}
-    <DialogContent className="background-settings-dialog" showCloseButton={false}>
+    <DialogContent className="background-settings-dialog" showCloseButton={false}
+      onEscapeKeyDown={event => { dismissGuard.guardEvent(event); }}
+      onPointerDownOutside={event => { dismissGuard.guardEvent(event); }}>
         <DialogTitle>{t("settings.appearance.customStyle")}</DialogTitle>
         <fieldset className="grid min-w-0 gap-4" disabled={busy}>
           <SegmentedControl<Mode> mode="radio" ariaLabel={t("settings.appearance.style")} value={mode} onChange={setMode}
@@ -203,5 +210,7 @@ export function BackgroundSettings({ active, onApply }: {
           <Button type="button" size="sm" disabled={!canSave || busy} onClick={() => void save()}>{t(busy ? "settings.actions.saving" : "settings.actions.save")}</Button>
         </DialogFooter>
     </DialogContent>
-  </Dialog>;
+  </Dialog>
+  {dismissGuard.confirmation}
+  </>;
 }

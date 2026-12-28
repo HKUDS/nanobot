@@ -4,6 +4,7 @@ import { ChevronLeft, Clipboard, ExternalLink, Plus, Trash2 } from "@/icons";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { CapabilityInstallNotice } from "@/components/settings/shared/SettingsControls";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
+import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDialogGuard";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -72,8 +73,16 @@ export function ProviderOAuthLoginDialog(props: {
   const help = device ? "settings.oauth.deviceCodeHelp" : callback
     ? remote ? "settings.oauth.remoteCallbackHelp" : "settings.oauth.localCallbackHelp"
     : remote ? "settings.oauth.remoteCodeHelp" : "settings.oauth.localCodeHelp";
-  return <Dialog open={Boolean(flow)} onOpenChange={(open) => { if (!open) props.onClose(); }}>
-    <DialogContent className="w-[min(calc(100vw-2rem),28rem)]">
+  const oauthGuard = useUnsavedDialogGuard({
+    dirty: Boolean(flow && !device && authorizationResponse.trim()),
+    busy: completing,
+    onDiscard: props.onClose,
+  });
+  return <>
+  <Dialog open={Boolean(flow)} onOpenChange={(open) => { if (!open) oauthGuard.requestDismiss(); }}>
+    <DialogContent className="w-[min(calc(100vw-2rem),28rem)]"
+      onEscapeKeyDown={(event) => { oauthGuard.guardEvent(event); }}
+      onPointerDownOutside={(event) => { oauthGuard.guardEvent(event); }}>
       <form className="space-y-4" onSubmit={(event) => {
         event.preventDefault();
         if (completing || device || !flow) return;
@@ -127,7 +136,9 @@ export function ProviderOAuthLoginDialog(props: {
         </DialogFooter>
       </form>
     </DialogContent>
-  </Dialog>;
+  </Dialog>
+  {oauthGuard.confirmation}
+  </>;
 }
 
 export type ProviderSettingsEntry = { kind: "manage" | "add" } | { kind: "edit"; provider: string };
@@ -250,6 +261,26 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
     else onClose();
   }
   const goBack = () => leave(previous);
+  const providerDirty = (() => {
+    if (provider) {
+      const saved = providerFormFromRow(provider);
+      const form = props.providerForms[provider.name] ?? saved;
+      const changes = providerEdits(saved, form);
+      return provider.auth_type === "oauth"
+        ? changes.useProxy !== undefined || form.extraBody.trim() !== saved.extraBody.trim()
+        : Object.keys(changes).length > 0;
+    }
+    if (creating) {
+      const empty = emptyCustomProviderDraft();
+      return custom.name !== empty.name || Object.keys(providerEdits(empty, custom)).length > 0;
+    }
+    return false;
+  })();
+  const dismissGuard = useUnsavedDialogGuard({
+    dirty: providerDirty,
+    busy: Boolean(providerSaving),
+    onDiscard: () => leave(),
+  });
   function editProvider(name: string, adding: boolean) {
     test.clear();
     lastProvider.current = name;
@@ -396,7 +427,10 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
   return <>
     <ProviderSetupPanel view={view.kind} direction={direction} title={title} busy={Boolean(providerSaving)}
       viewKey={view.kind === "provider" ? `provider:${choice?.name ?? view.name}` : view.kind}
-      onClose={() => leave()} onCloseAutoFocus={props.onCloseAutoFocus} onBack={previous ? goBack : undefined}>
+      onClose={() => dismissGuard.requestDismiss(() => leave())}
+      onEscapeDismiss={(event) => dismissGuard.guardEvent(event, previous ? goBack : () => leave())}
+      onPointerDownOutside={(event) => { dismissGuard.guardEvent(event, () => leave()); }}
+      onCloseAutoFocus={props.onCloseAutoFocus} onBack={previous ? goBack : undefined}>
       {view.kind === "list" ? (
         <div key="list" ref={listRef} onScroll={(event) => { scrollTop.current.list = event.currentTarget.scrollTop; }}
           className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
@@ -478,6 +512,7 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+    {dismissGuard.confirmation}
   </>;
 }
 
@@ -519,11 +554,13 @@ function OAuthActions({ provider, busy, dirty, remote, operation, signIn, signOu
   </div>;
 }
 
-function ProviderSetupPanel({ view, viewKey, direction, onClose, onCloseAutoFocus, title, busy, onBack, children }: {
+function ProviderSetupPanel({ view, viewKey, direction, onClose, onEscapeDismiss, onPointerDownOutside, onCloseAutoFocus, title, busy, onBack, children }: {
   view: View["kind"];
   viewKey: string;
   direction: number;
   onClose: () => void;
+  onEscapeDismiss: (event: KeyboardEvent) => boolean;
+  onPointerDownOutside: (event: Event) => void;
   onCloseAutoFocus: (event: Event) => void;
   title: string;
   busy: boolean;
@@ -570,7 +607,9 @@ function ProviderSetupPanel({ view, viewKey, direction, onClose, onCloseAutoFocu
     "aria-describedby": undefined,
     onOpenAutoFocus: (event: Event) => event.preventDefault(),
     onCloseAutoFocus,
+    onPointerDownOutside,
     onEscapeKeyDown(event: KeyboardEvent) {
+      if (onEscapeDismiss(event)) return;
       if (!onBack) return;
       event.preventDefault();
       if (!busy) onBack();

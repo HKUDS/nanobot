@@ -7,9 +7,10 @@ import type { AutomationChatsPayload, SessionAutomationJob } from "@/lib/types";
 
 export type { AutomationChatNames, ChangeAutomationChat } from "./AutomationChatBindingView";
 
-export function AutomationChatBinding({ job, token, chatNames, onSave, children }: {
+export function AutomationChatBinding({ job, token, chatNames, onSave, onDraftStateChange, children }: {
   job: SessionAutomationJob; token: string; onSave: ChangeAutomationChat;
   chatNames?: AutomationChatNames;
+  onDraftStateChange?: (state: { dirty: boolean; saving: boolean }) => void;
   children: (picker: ReactNode) => ReactNode;
 }) {
   const [data, setData] = useState<AutomationChatsPayload | null>(null);
@@ -25,6 +26,7 @@ export function AutomationChatBinding({ job, token, chatNames, onSave, children 
   }, [token, job.id, job.chat_binding_revision, reload]);
   return <AutomationChatBindingView job={job} data={data} loadError={loadError}
     chatNames={chatNames} showBrandLogos={readLocalPreferences().brandLogos} onSave={onSave}
+    onDraftStateChange={onDraftStateChange}
     onReload={() => setReload(value => value + 1)} onSaved={target => {
       setData(previous => previous ? { ...previous, current: target } : previous);
       setReload(value => value + 1);

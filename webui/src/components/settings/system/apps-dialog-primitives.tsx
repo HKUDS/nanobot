@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, ExternalLink, Search, type IconComponent } from "@/icons";
 import {
@@ -68,6 +68,8 @@ export const APPS_DIALOG_FOOTER_CLASS =
 type AppsDialogProps<T extends string> = DialogHeading & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onEscapeKeyDown?: ComponentPropsWithoutRef<typeof DialogContent>["onEscapeKeyDown"];
+  onPointerDownOutside?: ComponentPropsWithoutRef<typeof DialogContent>["onPointerDownOutside"];
   tab: T;
   tabs: { value: T; label: string; count?: number }[];
   tabsLabel: string;
@@ -95,7 +97,7 @@ export function AppsDialog<T extends string>(props: AppsDialogProps<T>) {
   }));
   return (
     <Dialog open={props.open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className={cn(
+      <DialogContent showCloseButton={false} onEscapeKeyDown={props.onEscapeKeyDown} onPointerDownOutside={props.onPointerDownOutside} className={cn(
         "flex w-[calc(100vw-2rem)] max-w-[42rem] flex-col gap-0 overflow-hidden p-0",
         pinned && "max-h-full",
         !plugin ? "h-[min(34rem,calc(100dvh-2rem))]" : hasTabs
