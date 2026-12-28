@@ -856,10 +856,7 @@ async def test_delete_preset_keeps_dream_settings_in_sync(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
-async def test_remove_provider_keeps_presets_and_refreshes_a_configured_gateway(tmp_path: Path) -> None:
-    from functools import partial
-
-    from nanobot.agent.model_runtime import ModelRuntimeResolver
+async def test_remove_provider_keeps_presets_and_call_order(tmp_path: Path) -> None:
     from nanobot.config.loader import load_config, save_config
     from nanobot.config.schema import Config
     from nanobot.providers.factory import load_provider_snapshot
@@ -877,44 +874,29 @@ async def test_remove_provider_keeps_presets_and_refreshes_a_configured_gateway(
         "agents": {"defaults": {"modelPreset": "main", "fallbackModels": ["backup"]}},
     })
     save_config(config, path)
-    resolver = ModelRuntimeResolver.from_config(config, provider_snapshot_loader=partial(load_provider_snapshot, path))
-    original = resolver.admit()
-    backup = resolver.resolve_preset("backup")
+    router = _router(config_path=path)
 
-    def refresh() -> None:
-        resolver.invalidate()
-        resolver.admit()
+    async def remove(name: str):
+        return await _mutate(router, _mutation_request("/api/settings/provider/delete", {"provider": name}))
 
-    router = _router(config_path=path, refresh_runtime_config=refresh)
-    route = "/api/settings/provider/delete"
     for invalid in ("", "unknown", "openai_codex"):
-        response = await _mutate(router, _mutation_request(route, {"provider": invalid}))
-        assert response.status_code == 400
-        assert resolver.admit() is original
-    for name, preset in (("custom-lab", "main"), ("openai", "backup")):
-        response = await _mutate(router, _mutation_request(route, {"provider": name}))
-        assert response.status_code == 200
-        assert response.result["model_call_order"] == ["main", "backup"]
-        saved = load_config(path)
-        assert saved.model_presets == config.model_presets
-        assert saved.agents == config.agents
-        assert "custom-lab" not in (saved.providers.model_extra or {})
-        assert resolver.admit().model_preset == "main"
-        current = resolver.resolve_preset(preset)
-        assert current.model == config.model_presets[preset].model
-        failure = await current.provider.chat(messages=[])
-        assert failure.error_kind == "configuration" and failure.error_should_retry is False
-        if name == "custom-lab":
-            assert resolver.resolve_preset("backup").provider.provider_name == backup.provider.provider_name
-        else:
-            assert saved.providers.openai == Config().providers.openai
-            assert "saved-key" not in path.read_text(encoding="utf-8")
-    restored = await _mutate(router, _mutation_request("/api/settings/provider/create", {
-        "name": "Lab", "apiBase": "https://lab.example/v1",
-    }))
-    assert restored.status_code == 200
-    assert resolver.admit().provider.provider_name == original.provider.provider_name
-    await resolver.aclose()
+        assert (await remove(invalid)).status_code == 400
+    assert (await remove("custom-lab")).status_code == 200
+    saved = load_config(path)
+    assert "custom-lab" not in (saved.providers.model_extra or {})
+    assert saved.providers.openai == config.providers.openai
+    with pytest.raises(ValueError, match="No provider"):
+        load_provider_snapshot(path, preset_name="main")
+
+    response = await remove("openai")
+    assert response.status_code == 200
+    assert response.result["model_call_order"] == ["main", "backup"]
+    saved = load_config(path)
+    assert saved.providers.openai == Config().providers.openai
+    assert saved.model_presets == config.model_presets
+    assert saved.agents == config.agents
+    with pytest.raises(ValueError, match="No API key"):
+        load_provider_snapshot(path, preset_name="backup")
 
 
 @pytest.mark.asyncio

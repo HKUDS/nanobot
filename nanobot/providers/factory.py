@@ -14,7 +14,7 @@ from nanobot.providers.base import GenerationSettings, LLMProvider
 from nanobot.providers.fallback_provider import FallbackProvider
 from nanobot.providers.registry import ProviderSpec, find_by_name
 from nanobot.providers.request_overrides import apply_request_overrides
-from nanobot.providers.routing import ProviderNotConfiguredError, resolve_provider_route
+from nanobot.providers.routing import resolve_provider_route
 from nanobot.providers.routing import validate_provider_setup as validate_provider_setup
 
 
@@ -187,20 +187,17 @@ def make_provider(
     return provider
 
 
-def build_unconfigured_provider_snapshot(
-    config: Config, setup_error: str, *, preset_name: str | None = None,
-) -> ProviderSnapshot:
+def build_unconfigured_provider_snapshot(config: Config, setup_error: str) -> ProviderSnapshot:
     from nanobot.providers.unconfigured_provider import UnconfiguredProvider
 
-    preset = config.resolve_preset(preset_name)
+    preset = config.resolve_preset()
     provider = UnconfiguredProvider(preset.model)
     provider.generation = preset.to_generation_settings()
     return ProviderSnapshot(
         provider=provider,
         model=preset.model,
         context_window_tokens=preset.context_window_tokens,
-        signature=("unconfigured", setup_error, preset.model, preset.context_window_tokens),
-        model_preset=preset_name or config.agents.defaults.model_preset,
+        signature=("unconfigured", setup_error, preset.model),
         generation=provider.generation,
     )
 
@@ -305,10 +302,10 @@ def load_provider_snapshot(
 ) -> ProviderSnapshot:
     from nanobot.config.loader import load_config, resolve_config_env_vars
 
-    config = resolve_config_env_vars(load_config(config_path), config_path=config_path)
-    try:
-        return build_provider_snapshot(config, preset_name=preset_name)
-    except ProviderNotConfiguredError as exc:
-        # A live gateway can lose a connection after startup. Fail the next request,
-        # not the settings save, and never reuse the previous credentials.
-        return build_unconfigured_provider_snapshot(config, str(exc), preset_name=preset_name)
+    return build_provider_snapshot(
+        resolve_config_env_vars(
+            load_config(config_path),
+            config_path=config_path,
+        ),
+        preset_name=preset_name,
+    )

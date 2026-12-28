@@ -389,6 +389,7 @@ def _run_claimed_gateway(
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.manager import ChannelManager
     from nanobot.cli.legacy_heartbeat import try_import_heartbeat_task
+    from nanobot.config.loader import load_config
     from nanobot.config.watcher import watch_config_file
     from nanobot.cron.bound_runner import run_bound_cron_job
     from nanobot.cron.service import CronJobSkippedError, CronService
@@ -482,11 +483,20 @@ def _run_claimed_gateway(
         **kwargs: Any,
     ) -> ProviderSnapshot:
         try:
-            return _observe_provider(load_provider_snapshot(*args, **kwargs))
+            snapshot = load_provider_snapshot(*args, **kwargs)
         except ValueError as exc:
-            if unconfigured_provider_error is None:
+            if unconfigured_provider_error is not None:
+                return _observe_provider(build_unconfigured_provider_snapshot(config, str(exc)))
+            # WebUI can remove the default connection while the gateway is running.
+            # Keep explicit preset requests strict, just as before removal.
+            if kwargs.get("preset_name") is not None or not _webui_channel_enabled(config):
                 raise
-            return _observe_provider(build_unconfigured_provider_snapshot(config, str(exc)))
+            saved = load_config(Path(config_path))
+            connection = saved.get_provider()
+            if connection is not None and connection != type(connection)():
+                raise
+            snapshot = build_unconfigured_provider_snapshot(saved, str(exc))
+        return _observe_provider(snapshot)
 
     if unconfigured_provider_error is not None:
         provider_snapshot = _observe_provider(
@@ -611,7 +621,6 @@ def _run_claimed_gateway(
         )
 
     from nanobot.agent.web_runtime import apply_web_fields
-    from nanobot.config.loader import load_config
     from nanobot.webui.settings_apply import SettingsApplyState
 
     load_saved_config = partial(load_config, Path(config_path))

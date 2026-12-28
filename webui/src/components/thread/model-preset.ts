@@ -62,7 +62,7 @@ export function toModelBadgeInfo(
     ? settings?.providers?.find((item) => item.name === provider)
     : null;
   const needsSetup = Boolean(
-    settings && (!model || !provider || ((!preset || preset.is_default) && !providerRow?.configured)),
+    settings && (!model || !provider || !providerRow || !providerRow.configured),
   );
   return {
     label,
@@ -88,14 +88,14 @@ export function modelPresetOptionsFromSettings(
       - (order.get(b.name.trim()) ?? Number.POSITIVE_INFINITY)
     ))
     .map((preset) => {
-      const name = preset.name.trim();
+      const provider = preset.resolved_provider || preset.provider;
       return {
-        name,
+        name: preset.name.trim(),
         model: preset.model,
         contextWindowTokens: preset.context_window_tokens,
         reasoningEffort: preset.reasoning_effort,
-        provider: preset.resolved_provider || preset.provider,
-        providerMissing: !configured.has(preset.resolved_provider || preset.provider),
+        provider,
+        providerMissing: !configured.has(provider),
       };
     });
 }

@@ -261,12 +261,12 @@ function useProviderActions(options: ModelSettingsActionsOptions, settings: Sett
       const payload = await request();
       if (payload) {
         applyPayload(payload);
-        if (action !== "create") patchModel({ providerDraft: null });
+        if (action === "save") patchModel({ providerDraft: null });
         setError(null);
       }
       return payload;
     } catch (err) {
-      report((err as Error).message, `${action}:${provider}`);
+      report((err as Error).message, action === "create" ? action : `${action}:${provider}`);
       return null;
     } finally {
       patchModel({ providerOperation: null });

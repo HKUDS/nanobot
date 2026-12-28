@@ -64,11 +64,10 @@ type Model = ProviderModelsPayload["models"][number];
 const modelOption = "flex cursor-default items-center gap-2 rounded-control px-2 py-1.5 text-[12px]";
 
 export function ProviderPicker({
-  providers, value, triggerProps, emptyLabel, showProviderLogos, unconfigured, onChange, onAddProvider, onConfigureProvider,
+  providers, value, triggerProps, emptyLabel, showProviderLogos, onChange, onAddProvider, onConfigureProvider,
 }: ValueField & {
   providers: ProviderOption[];
   triggerProps?: PickerTriggerProps;
-  unconfigured?: boolean;
   emptyLabel: string;
   showProviderLogos?: boolean;
   onAddProvider?: (trigger: HTMLButtonElement | null) => void;
@@ -87,8 +86,7 @@ export function ProviderPicker({
   }
   const label = (row?: ProviderOption, current = false) => (
     <span className="flex min-w-0 items-center gap-2">
-      {current && unconfigured ? <ProviderPickerIcon provider={value} showBrandLogos={false} unconfigured />
-        : row && showProviderLogos && <ProviderPickerIcon provider={row.name} showBrandLogos />}
+      {row && showProviderLogos && <ProviderPickerIcon provider={row.name} showBrandLogos />}
       <span className={current ? "relative top-px truncate" : "truncate"}>{row?.label ?? emptyLabel}</span>
     </span>
   );
@@ -105,7 +103,7 @@ export function ProviderPicker({
       <SelectTrigger ref={trigger} {...triggerProps} type="button" disabled={disabled}
         aria-label={triggerProps?.["aria-label"] ?? selected?.label ?? emptyLabel}
         className={cn("w-full rounded-full font-normal", disabled && "text-muted-foreground")}>
-        <SelectValue placeholder={label(selected, true)}>{label(selected, true)}</SelectValue>
+        <SelectValue placeholder={emptyLabel}>{label(selected, true)}</SelectValue>
       </SelectTrigger>
       <SelectContent onCloseAutoFocus={event => {
         if (openingSetup.current) event.preventDefault();

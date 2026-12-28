@@ -75,14 +75,10 @@ describe("Settings providers", () => {
 
   it("confirms removal, retains the preset and shows its missing provider instead of an empty picker", async () => {
     const payload = settingsPayload();
-    payload.providers = [
-      { name: "custom-lab", label: "Lab", is_custom: true, configured: true },
-      { name: "openai", label: "OpenAI", configured: true },
-    ];
     payload.model_presets[0].provider = payload.model_presets[0].resolved_provider = "custom-lab";
-    const saved = { ...payload, providers: payload.providers.slice(1) };
-    requestMutationMock.mockResolvedValue(saved);
-    renderProviderManager({ initialSection: "models", initialSettings: payload });
+    requestMutationMock.mockResolvedValue(payload);
+    const lab = { name: "custom-lab", label: "Lab", is_custom: true, configured: true };
+    renderProviderManager({ initialSection: "models", initialSettings: { ...payload, providers: [...payload.providers, lab] } });
     const remove = screen.getByRole("button", { name: "Remove Lab" });
     fireEvent.click(remove);
     const confirm = await screen.findByRole("alertdialog", { name: "Remove Lab?" });
@@ -97,9 +93,8 @@ describe("Settings providers", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
     expect(await screen.findByText("Provider setup required")).toBeVisible();
     fireEvent.click(screen.getByText("primary"));
-    const picker = await screen.findByRole("combobox", { name: "custom-lab" });
-    expect(picker).toHaveTextContent("custom-lab");
-    expect(within(picker).getByTestId("provider-picker-unconfigured-icon")).toBeVisible();
+    expect(await screen.findByRole("combobox", { name: "custom-lab" })).toHaveTextContent("custom-lab");
+    expect(within(screen.getByRole("dialog", { name: "primary" })).getByTestId("provider-picker-unconfigured-icon")).toBeVisible();
   });
 
   it("returns to the same scroll position, search and keyboard selection after looking at a provider", async () => {
@@ -1579,6 +1574,7 @@ describe("Settings providers", () => {
     const oauthPayload: SettingsPayload = { ...settingsPayload(), providers: [oauthProvider] };
     requestMutationMock.mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { resolveLogout = resolve; }));
     renderProviderManager({ initialSection: "models", initialSettings: oauthPayload });
+    expect(screen.queryByRole("button", { name: /^(Remove|Sign out) OpenAI Codex/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "OpenAI Codex" }));
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Sign out" }));

@@ -390,7 +390,6 @@ export function ModelsSettings(props: ModelProps) {
       </SettingsRow>
       <SettingsRow title={t("settings.rows.provider")}>
         <ProviderPicker providers={[...providers.values()]} value={providers.has(form.provider) ? form.provider : ""}
-          unconfigured={!!form.provider && !configured}
           emptyLabel={form.provider || t("settings.byok.noConfiguredProviders")} showProviderLogos={showBrandLogos}
           onAddProvider={trigger => props.onAddProvider(trigger, selectProvider)}
           onConfigureProvider={selectedProvider ? props.onConfigureProvider : undefined}

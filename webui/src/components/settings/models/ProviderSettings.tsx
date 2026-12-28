@@ -205,7 +205,7 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
   const [removing, confirmRemoval] = useState<ProviderRow | null>(null);
   const signOut = removing?.auth_type === "oauth";
   const values = { provider: removing?.label ?? "" };
-  const removeLabel = (row: ProviderRow | null) => t(row?.auth_type === "oauth" ? "settings.oauth.signOut" : "settings.providers.remove");
+  const removeLabel = t("settings.providers.remove");
   const [{ view, direction }, navigate] = useState<{ view: View; direction: number }>(() => ({
     view: entry.kind === "edit" ? { kind: "provider", name: entry.provider, adding: false }
       : { kind: entry.kind === "manage" ? "list" : "picker" },
@@ -412,13 +412,15 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
                   <span className="flex-1 truncate text-[14px] font-medium text-foreground">{row.label}</span>
                   <span className="shrink-0 text-[13px] text-muted-foreground">{t("settings.configure")}</span>
                 </button>
-                <HoverHint content={removeLabel(row)}>
-                  <Button type="button" variant="ghost" size="icon" disabled={!!providerSaving}
-                    aria-label={`${removeLabel(row)} ${row.label}`} onClick={() => confirmRemoval(row)}
-                    className="mx-auto size-11 rounded-full text-muted-foreground hover:text-destructive sm:size-9">
-                    {providerSaving === row.name ? <LoadingRing className="size-4" /> : <Trash2 className="size-4" aria-hidden />}
-                  </Button>
-                </HoverHint>
+                {row.auth_type !== "oauth" && (
+                  <HoverHint content={removeLabel}>
+                    <Button type="button" variant="ghost" size="icon" disabled={!!providerSaving}
+                      aria-label={`${removeLabel} ${row.label}`} onClick={() => confirmRemoval(row)}
+                      className="mx-auto size-11 rounded-full text-muted-foreground hover:text-destructive sm:size-9">
+                      {providerSaving === row.name ? <LoadingRing className="size-4" /> : <Trash2 className="size-4" aria-hidden />}
+                    </Button>
+                  </HoverHint>
+                )}
               </div>
             ))}
             {!configured.length && <p className="px-4 py-5 text-sm text-muted-foreground">{t("settings.byok.noConfiguredProviders")}</p>}
@@ -471,7 +473,7 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
             if (signOut) props.onProviderOAuthLogout(removing.name);
             else props.onDeleteProvider(removing.name);
           }}>
-            {removeLabel(removing)}
+            {signOut ? t("settings.oauth.signOut") : removeLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
