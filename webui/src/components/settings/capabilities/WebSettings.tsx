@@ -39,7 +39,7 @@ export function WebSettings(props: WebProps) {
   const credentialKind = credential === "optional_api_key" ? "api_key" : credential ?? "other";
   const valid = webSearchNumbersValid(settings, form);
   const autoSave = form.provider !== "olostep" || olostepFeature?.installed === true;
-  const { events, hold, complete, change, footer } = useCapabilityForm(
+  const { events, hold, release, complete, change, footer } = useCapabilityForm(
     { ...props, dirty }, !missingCredential && valid, autoSave, [form, keyEditing],
   );
   const hidden = !embedded && !enabled;
@@ -89,7 +89,8 @@ export function WebSettings(props: WebProps) {
                   hint={hasExistingSecret && (!keyEditing || credential !== "optional_api_key") ? search.api_key_hint : undefined}
                   onChange={(apiKey) => change({ apiKey })}
                   onToggle={props.onToggleKey}
-                  onEdit={hasExistingSecret && !keyEditing ? () => { hold(); props.onToggleKeyEditing(); } : undefined} />
+                  onEdit={hasExistingSecret && !keyEditing ? () => { hold(); props.onToggleKeyEditing(); } : undefined}
+                  onCancel={hasExistingSecret && keyEditing ? () => { release(); props.onToggleKeyEditing(); } : undefined} />
               </SettingsRow>
             ) : credentialKind === "base_url" ? (
               <SettingsRow targetId="web:credentials" title={t("settings.byok.webSearch.baseUrl")} description={t("settings.byok.webSearch.baseUrlHelp")}>

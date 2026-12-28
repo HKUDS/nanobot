@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowRight, CircleHelp, Eye, EyeOff } from "@/icons";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Trans, useTranslation } from "react-i18next";
@@ -30,8 +30,15 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
   const messages = { required: t("app.auth.required"), invalid: t("app.auth.invalid") };
   const error = status === "required" || status === "invalid" ? messages[status] : null;
 
+  useEffect(() => {
+    if (status === "invalid") {
+      input.current?.focus();
+      input.current?.select();
+    }
+  }, [status]);
+
   function reject(reason: keyof typeof messages) {
-    setValue("");
+    if (reason === "required") setValue("");
     if (reason === "invalid") setVisible(false);
     setStatus(reason);
     input.current?.focus();

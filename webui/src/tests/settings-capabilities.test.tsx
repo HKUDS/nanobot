@@ -804,6 +804,76 @@ describe("Settings capabilities", () => {
     );
   });
 
+  it("cancels web search API key edits with Keep existing or Escape without erasing saved secrets", async () => {
+    const user = userEvent.setup();
+    const requiredSavedPayload = {
+      ...settingsPayload(),
+      web_search: {
+        ...settingsPayload().web_search,
+        provider: "deepseek",
+        api_key_hint: "sk-d...key",
+        providers: [
+          { name: "duckduckgo", label: "DuckDuckGo", credential: "none" as const },
+          { name: "deepseek", label: "DeepSeek", credential: "api_key" as const },
+          { name: "keenable", label: "Keenable", credential: "optional_api_key" as const },
+        ],
+      },
+    };
+    requestMutationMock.mockResolvedValue({
+      ...requiredSavedPayload,
+      web: { ...requiredSavedPayload.web, fetch: { use_jina_reader: false } },
+    });
+    renderSettingsView({ initialSection: "browser", initialSettings: requiredSavedPayload });
+
+    const editButton = () => within(screen.getByText("sk-d...key").parentElement!).getByRole("button", { name: "Edit" });
+    await user.click(editButton());
+    const keyInput = screen.getByLabelText("API key");
+    expect(keyInput).toHaveFocus();
+    await user.type(keyInput, "sk-partial-typo");
+    await user.click(screen.getByRole("button", { name: "Keep existing" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(screen.getByText("sk-d...key")).toBeVisible();
+    expect(editButton()).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Keep existing" })).not.toBeInTheDocument();
+
+    await user.click(editButton());
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+    await user.keyboard("{Escape}");
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(screen.getByText("sk-d...key")).toBeVisible();
+    expect(editButton()).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Advanced options" }));
+    await user.click(screen.getByRole("switch", { name: "Jina reader" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.web_search.update",
+      expect.objectContaining({ provider: "deepseek", use_jina_reader: false }),
+      20_000,
+    ));
+
+    await resetScenario();
+    const optionalSavedPayload = {
+      ...settingsPayload(),
+      web_search: {
+        ...settingsPayload().web_search,
+        provider: "keenable",
+        api_key_hint: "kn-1...99",
+        providers: [
+          { name: "duckduckgo", label: "DuckDuckGo", credential: "none" as const },
+          { name: "keenable", label: "Keenable", credential: "optional_api_key" as const },
+        ],
+      },
+    };
+    renderSettingsView({ initialSection: "browser", initialSettings: optionalSavedPayload });
+
+    await user.click(within(screen.getByText("kn-1...99").parentElement!).getByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("API key")).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Keep existing" }));
+    await act(async () => {});
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(screen.getByText("kn-1...99")).toBeVisible();
+  });
+
   it("validates capability numbers inline without stuck saving, unblocks navigation via Unsaved changes dialog, and clears stale errors on section switch", async () => {
     const invalidPayload = settingsPayload();
     invalidPayload.image_generation.enabled = true;

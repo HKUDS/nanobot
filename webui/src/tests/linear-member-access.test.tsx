@@ -314,22 +314,24 @@ describe("Linear member access", () => {
     expect(yongru()).toBeEnabled();
   });
 
-  it("contains uncertain or mismatched save errors and preserves known members on load or refresh failures", async () => {
+  it("keeps toggles retryable on save errors and preserves known members on load or refresh failures", async () => {
     await openMembers();
     requestMutation.mockRejectedValueOnce(new Error("Could not confirm save"));
     fireEvent.click(yongru());
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not confirm save");
     expect(yongru()).not.toBeChecked();
-    expect(yongru()).toBeDisabled();
+    expect(yongru()).toBeEnabled();
+    expect(yongru()).toHaveAttribute("aria-invalid", "true");
     expect(yongru()).toHaveAccessibleDescription(/Refresh members/);
     expect(xubin()).toBeEnabled();
     expect(screen.queryByText("Saved")).not.toBeInTheDocument();
     requestMutation.mockResolvedValueOnce({
-      ...roster, members: roster.members.map((member) => ({ ...member, allowed: true })),
+      ...roster, status: "member_access_saved", members: [{ ...roster.members[1], allowed: true }],
     });
-    refresh();
-    await waitFor(() => expect(yongru()).toBeEnabled());
-    expect(yongru()).toBeChecked();
+    fireEvent.click(yongru());
+    await waitFor(() => expect(yongru()).toBeChecked());
+    expect(yongru()).toBeEnabled();
+    expect(screen.getByText("Saved")).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     resetScenario();
 
@@ -338,7 +340,13 @@ describe("Linear member access", () => {
     fireEvent.click(yongru());
     expect(await screen.findByRole("alert")).toHaveTextContent("Access was not confirmed");
     expect(yongru()).not.toBeChecked();
-    expect(yongru()).toBeDisabled();
+    expect(yongru()).toBeEnabled();
+    requestMutation.mockResolvedValueOnce({
+      ...roster, members: roster.members.map((member) => ({ ...member, allowed: true })),
+    });
+    refresh();
+    await waitFor(() => expect(yongru()).toBeChecked());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     resetScenario();
 
     requestMutation.mockRejectedValueOnce(new Error("Linear unavailable"));

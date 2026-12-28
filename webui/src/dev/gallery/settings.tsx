@@ -314,7 +314,12 @@ function WebPreview() {
   const { dirty } = webSearchDraftState(savedSettings, form);
   return <><WebSettings settings={savedSettings} form={form} saving={false} keyVisible={keyVisible} keyEditing={keyEditing}
     onChangeForm={setForm} onChangeProvider={(provider) => setForm((current) => ({ ...current, provider, apiKey: "", baseUrl: "" }))}
-    onToggleKey={() => setKeyVisible((value) => !value)} onToggleKeyEditing={() => setKeyEditing((value) => !value)}
+    onToggleKey={() => setKeyVisible((value) => !value)}
+    onToggleKeyEditing={() => {
+      setKeyEditing((value) => !value);
+      setKeyVisible(false);
+      setForm((current) => ({ ...current, apiKey: "" }));
+    }}
     onReset={() => setForm(webSearchFormFromPayload(savedSettings))}
     onSave={() => {
       setSavedSettings((current) => ({ ...current,

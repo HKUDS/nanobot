@@ -68,7 +68,7 @@ class LinearMemberAccessStore {
 
   setAllowed = async (userId: string, allowed: boolean, unconfirmedMessage: string) => {
     const previous = this.snapshot.saves[userId];
-    if (previous?.status === "saving" || previous?.status === "error") return;
+    if (previous?.status === "saving") return;
     if (!this.snapshot.payload?.members.some((member) => member.id === userId)) return;
     const generation = this.generation;
     this.readVersion += 1;
