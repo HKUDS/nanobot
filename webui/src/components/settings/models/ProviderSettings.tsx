@@ -403,19 +403,19 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
           <Scrollbar compact />
           <div className="space-y-1">
             {configured.map((row) => (
-              <div key={row.name} className="flex items-center rounded-xl transition-colors settings-hover">
+              <div key={row.name} className="-mx-3 grid grid-cols-[minmax(0,1fr)_3rem] items-center rounded-xl transition-colors settings-hover">
                 <button type="button" aria-label={row.label} disabled={!!providerSaving}
                   data-provider-return-focus={lastProvider.current === row.name ? "" : undefined}
                   onClick={() => editProvider(row.name, false)}
-                  className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl py-2.5 ps-3 pe-2 text-start">
+                  className="flex min-h-14 min-w-0 items-center gap-3 rounded-xl py-2.5 ps-3 pe-1 text-start leading-5">
                   <ProviderIcon provider={row.name} showBrandLogos={showBrandLogos} />
-                  <span className="flex-1 truncate text-[14px] font-medium leading-5 text-foreground">{row.label}</span>
+                  <span className="flex-1 truncate text-[14px] font-medium text-foreground">{row.label}</span>
                   <span className="shrink-0 text-[13px] text-muted-foreground">{t("settings.configure")}</span>
                 </button>
                 <HoverHint content={removeLabel(row)}>
                   <Button type="button" variant="ghost" size="icon" disabled={!!providerSaving}
                     aria-label={`${removeLabel(row)} ${row.label}`} onClick={() => confirmRemoval(row)}
-                    className="size-11 shrink-0 rounded-full text-muted-foreground hover:text-destructive sm:size-9">
+                    className="mx-auto size-11 rounded-full text-muted-foreground hover:text-destructive sm:size-9">
                     {providerSaving === row.name ? <LoadingRing className="size-4" /> : <Trash2 className="size-4" aria-hidden />}
                   </Button>
                 </HoverHint>

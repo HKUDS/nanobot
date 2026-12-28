@@ -61,6 +61,20 @@ test("preset summary keeps settings visible across widths and About layout reser
         await expect(imageInput).toBeChecked();
         await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await expect(dialog).not.toBeVisible();
+
+        await page.getByRole("button", { name: "Manage providers" }).click();
+        const manager = page.getByRole("dialog", { name: "Manage providers" });
+        const close = manager.getByRole("button", { name: "Close", exact: true });
+        const remove = manager.getByRole("button", { name: "Remove OpenAI", exact: true });
+        await expect(remove).toBeVisible();
+        const centers = await close.or(remove).locator("svg").evaluateAll(icons => icons.map(icon => {
+          const rect = icon.getBoundingClientRect();
+          return rect.x + rect.width / 2;
+        }));
+        expect(centers).toHaveLength(2);
+        expect(Math.abs(centers[0] - centers[1])).toBeLessThan(1);
+        await close.click();
+        await expect(manager).not.toBeVisible();
       }
     } finally {
       await page.close();
