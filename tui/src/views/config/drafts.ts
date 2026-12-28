@@ -495,3 +495,79 @@ export function formatApiLabel(api: string | null): string {
   if (api === "anthropic_messages") return "Messages"
   return api
 }
+
+function sameModelApi(a: ModelAPIConfig | null, b: ModelAPIConfig | null): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.preferred_api === b.preferred_api
+    && a.supported_apis.length === b.supported_apis.length
+    && a.supported_apis.every((api, idx) => api === b.supported_apis[idx])
+}
+
+export function isProviderDraftDirty(
+  provider: SettingsProvider | null,
+  draft: ProviderDraft,
+): boolean {
+  const baseline = provider ? providerDraftFromRow(provider) : emptyCustomProviderDraft()
+  const keyChanged = provider
+    ? draft.apiKeyEdited && (Boolean(draft.apiKey.trim()) || Boolean(provider.apiKeyHint))
+    : draft.apiKey.trim() !== baseline.apiKey.trim()
+  return keyChanged
+    || draft.displayName !== baseline.displayName
+    || draft.apiBase !== baseline.apiBase
+    || draft.thinkingStyle !== baseline.thinkingStyle
+    || draft.region !== baseline.region
+    || draft.profile !== baseline.profile
+    || draft.useProxy !== baseline.useProxy
+    || !sameModelApi(draft.api, baseline.api)
+    || draft.extraHeaders !== baseline.extraHeaders
+    || draft.extraQuery !== baseline.extraQuery
+    || draft.extraBody !== baseline.extraBody
+}
+
+export function isPresetDraftDirty(
+  settings: SettingsPayloadSnapshot,
+  draft: PresetDraft,
+  initialProvider: string,
+  defaultMakePrimary: boolean,
+): boolean {
+  let baseline: PresetDraft
+  if (!draft.creating && draft.originalName) {
+    const existing = settings.modelPresets.find((p) => !p.isDefault && p.name === draft.originalName)
+    if (!existing) return true
+    baseline = presetDraftFromExisting(settings, existing)
+  } else {
+    baseline = createNewPresetDraft(settings, initialProvider, { makePrimary: defaultMakePrimary })
+  }
+  return draft.name !== baseline.name
+    || draft.provider !== baseline.provider
+    || draft.model !== baseline.model
+    || draft.maxTokens !== baseline.maxTokens
+    || draft.contextWindowTokens !== baseline.contextWindowTokens
+    || draft.temperature !== baseline.temperature
+    || draft.supportsImages !== baseline.supportsImages
+    || draft.reasoningEffort !== baseline.reasoningEffort
+    || draft.codexFastMode !== baseline.codexFastMode
+    || !sameModelApi(draft.api, baseline.api)
+    || draft.extraHeaders !== baseline.extraHeaders
+    || draft.extraQuery !== baseline.extraQuery
+    || draft.extraBody !== baseline.extraBody
+    || draft.makePrimary !== baseline.makePrimary
+}
+
+export function isChannelDraftDirty(
+  channel: ChannelFeatureInfo,
+  draft: ChannelDraft,
+): boolean {
+  if (draft.clearedSecrets.size > 0) return true
+  const baseline = channelDraftFromFeature(channel)
+  for (const field of channel.setupFields) {
+    const val = draft.values[field.key] ?? ""
+    if (field.kind === "secret") {
+      if (draft.touched.has(field.key) && val.trim() !== "") return true
+    } else if (val !== (baseline.values[field.key] ?? "")) {
+      return true
+    }
+  }
+  return false
+}

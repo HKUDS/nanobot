@@ -12,6 +12,7 @@ import {
   type WorkspaceScopePayload,
 } from "../client"
 import { PickerMenu, type PickerMenuTheme } from "../menus/picker-menu"
+import { menuCopy, terminalLocale } from "../platform/locale"
 
 interface RuntimeControlsTheme extends PickerMenuTheme {
   accent: ColorInput
@@ -73,9 +74,12 @@ export class RuntimeControls {
       access_mode: options.access.toLocaleLowerCase().includes("full") ? "full" : "restricted",
     }
     this.canUseFullAccess = this.scope.access_mode === "full"
+    const copy = menuCopy(terminalLocale())
     this.menu = new PickerMenu<Choice>(renderer, theme, {
       id: "nanobot-tui-runtime-menu",
       maxWidth: 64,
+      emptyText: copy.noMatches,
+      pageText: copy.page,
       searchText: (choice) => `${choice.label} ${choice.detail}`,
       render: (choice) => `${choice.label}${choice.detail ? `  ${choice.detail}` : ""}`,
       onSelect: (choice) => this.apply(choice),
@@ -130,9 +134,7 @@ export class RuntimeControls {
   }
 
   resize(width: number): void {
-    this.terminalWidth = width
-    this.accessText.visible = width >= 58
-    this.contextText.visible = width >= 96
+    this.terminalWidth = Math.max(1, width)
     this.render()
   }
 
@@ -325,10 +327,43 @@ export class RuntimeControls {
   }
 
   private render(): void {
-    this.modelText.content = `${this.modelPreset} ▾`
-    const access = this.scope.access_mode === "full" ? "full access" : "workspace access"
+    const isFullAccess = this.scope.access_mode === "full"
+    const narrow = this.terminalWidth < 58
+    const available = Math.max(1, this.terminalWidth - 5)
+    this.contextText.visible = this.terminalWidth >= 96
+    this.accessText.visible = !narrow || isFullAccess
+
+    if (isFullAccess && narrow) {
+      const accessLabel = available >= 15 ? "full access ▾" : "full access"
+      const gap = available >= 20 ? "  " : available >= 15 ? " " : ""
+      const accessWithGap = `${gap}${accessLabel}`
+      const modelBudget = available - Bun.stringWidth(accessWithGap)
+      if (modelBudget >= 5) {
+        this.modelText.visible = true
+        this.modelText.content = formatModelLabel(this.modelPreset, modelBudget)
+        this.accessText.content = accessWithGap
+      } else {
+        this.modelText.visible = false
+        this.modelText.content = ""
+        this.accessText.content = accessLabel
+      }
+      this.renderColors()
+      return
+    }
+
+    this.modelText.visible = true
+    const access = isFullAccess ? "full access" : "workspace access"
     const shortcut = this.terminalWidth >= 82 ? " (Shift+Tab)" : ""
-    this.accessText.content = `     ${access} ▾${shortcut}`
+    const accessContent = `     ${access} ▾${shortcut}`
+    this.accessText.content = accessContent
+    if (this.accessText.visible) {
+      const modelBudget = available - Bun.stringWidth(accessContent)
+      this.modelText.content = modelBudget >= 5
+        ? formatModelLabel(this.modelPreset, modelBudget)
+        : `${this.modelPreset} ▾`
+    } else {
+      this.modelText.content = formatModelLabel(this.modelPreset, available)
+    }
     this.renderColors()
   }
 
@@ -344,4 +379,20 @@ export class RuntimeControls {
 
 function rendererLimit(height: number): number {
   return height >= 20 ? 8 : 4
+}
+
+function formatModelLabel(preset: string, maxWidth: number): string {
+  const full = `${preset} ▾`
+  if (Bun.stringWidth(full) <= maxWidth) return full
+  const suffix = "… ▾"
+  const budget = Math.max(1, maxWidth - Bun.stringWidth(suffix))
+  let out = ""
+  let used = 0
+  for (const ch of preset) {
+    const w = Bun.stringWidth(ch)
+    if (used + w > budget) break
+    out += ch
+    used += w
+  }
+  return `${out || preset.slice(0, 1)}${suffix}`
 }

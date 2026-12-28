@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { RGBA, type TextRenderable } from "@opentui/core"
+import { RGBA, TextAttributes, type TextRenderable } from "@opentui/core"
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
 
 import { UsagePanel, type UsagePanelTheme } from "./usage-panel"
@@ -224,6 +224,56 @@ describe("UsagePanel", () => {
       panel.hide()
       await setup.renderOnce()
       expect(setup.captureCharFrame()).not.toContain("Context")
+    })
+  })
+
+  test("windows >66 rounds without chart overflow and highlights the selected bar unmistakably", async () => {
+    const manyRounds = Array.from({ length: 80 }, (_, idx) => ({
+      prompt_tokens: 1_000 + (idx + 1) * 100,
+      completion_tokens: 100 + idx,
+      cached_tokens: idx % 2 === 0 ? 500 + idx * 50 : 0,
+    }))
+
+    await withPanel(80, 30, { ...theme, selectedBackground: "#2B2C2E" }, async (setup, panel) => {
+      panel.resize(80, 30)
+      panel.show({ context: { tokens: 12_000, windowTokens: 200_000 }, rounds: manyRounds })
+      await setup.renderOnce()
+
+      const frame = setup.captureCharFrame()
+      expect(frame).toContain("Round 80/80")
+      expect(frame).toContain("13–80")
+      expect(frame).toContain("▼")
+      for (const line of frame.split("\n")) {
+        expect(line.trimEnd().length).toBeLessThanOrEqual(80)
+      }
+      const chartSpans = setup.captureSpans().lines
+        .flatMap((line) => line.spans)
+        .filter((span) => /[▁▂▃▄▅▆▇█]/u.test(span.text))
+      expect(chartSpans.some((span) => (span.attributes & TextAttributes.BOLD) !== 0)).toBe(true)
+      expect(chartSpans.some((span) => (span.attributes & TextAttributes.UNDERLINE) !== 0)).toBe(true)
+      expect(chartSpans.some((span) => (span.attributes & TextAttributes.DIM) !== 0)).toBe(true)
+      const pointerRow = () => frame.split("\n").find((line) => line.includes("▼"))!
+      const initialPointerCol = pointerRow().indexOf("▼")
+
+      // Navigate all the way back to round 1 across the window boundary
+      for (let i = 0; i < 79; i += 1) panel.move(-1)
+      await setup.renderOnce()
+      const leftFrame = setup.captureCharFrame()
+      expect(leftFrame).toContain("Round 1/80")
+      expect(leftFrame).toContain("1–68 ›")
+      const leftPointerCol = leftFrame.split("\n").find((line) => line.includes("▼"))!.indexOf("▼")
+      expect(leftPointerCol).toBeLessThan(initialPointerCol)
+
+      // Narrow width shrinks window further without overflow
+      setup.resize(48, 24)
+      panel.resize(48, 24)
+      await setup.renderOnce()
+      const narrowFrame = setup.captureCharFrame()
+      expect(narrowFrame).toContain("1/80")
+      expect(narrowFrame).toContain("1–42 ›")
+      for (const line of narrowFrame.split("\n")) {
+        expect(line.trimEnd().length).toBeLessThanOrEqual(48)
+      }
     })
   })
 })

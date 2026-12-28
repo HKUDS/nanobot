@@ -1,6 +1,7 @@
 import { parseColor, type ColorInput, type BoxRenderable, type CliRenderer, type TextChunk } from "@opentui/core"
 
 import { PickerMenu, type PickerMenuTheme } from "./picker-menu"
+import { menuCopy, terminalLocale } from "../platform/locale"
 import type { SessionSummary } from "../client"
 
 type SessionMenuRow = SessionSummary & { active: boolean; unread: boolean }
@@ -43,6 +44,7 @@ export class SessionMenu {
     private theme: PickerMenuTheme,
     onSelect?: (session: SessionSummary) => void,
   ) {
+    const copy = menuCopy(terminalLocale())
     this.picker = new PickerMenu<SessionMenuRow>(renderer, theme, {
       id: "nanobot-tui-session-menu",
       key: (session) => session.chatId,
@@ -77,7 +79,8 @@ export class SessionMenu {
           ...(age ? [chunk(`  ${age}`, this.theme.muted)] : []),
         ]
       },
-      emptyText: "No matching sessions",
+      emptyText: copy.noMatchingSessions,
+      pageText: copy.page,
       onSelect,
     })
     this.root = this.picker.root
