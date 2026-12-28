@@ -33,7 +33,7 @@ function ProcessRow<T extends string>({ targetId, title, value, options, onChang
           <button
             type="button"
             onClick={(event) => { event.preventDefault(); setOpen(true); }}
-            className="touch-target-48 inline-flex max-w-full cursor-help items-center justify-center rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="touch-target-48 inline-flex max-w-full cursor-help items-center justify-center rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {title}
           </button>

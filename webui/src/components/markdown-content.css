@@ -105,7 +105,7 @@
 
   .markdown-content .contains-task-list,
   .markdown-content .task-list-item {
-    @apply list-none pl-0;
+    @apply list-none ps-0;
   }
 
   /* A single unbroken URL can widen the whole thread and push the composer offscreen (#4693). */

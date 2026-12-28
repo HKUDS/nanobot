@@ -1,12 +1,17 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { useDirection } from "@radix-ui/react-direction";
 import { act, cleanup, fireEvent, render, screen, createEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi, describe, beforeEach } from "vitest";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
+import { NumberInput, ReadOnlyRow } from "@/components/settings/shared/SettingsControls";
+import { moveOption } from "@/components/ui/form-control";
+import { SidebarPanel } from "@/components/ui/sidebar-panel";
 import { HoverHint, TooltipProvider } from "@/components/ui/tooltip";
 import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
 import { setAppLanguage } from "@/i18n";
 import { focusWithTab } from "./focus-with-tab";
-import { useState, useRef } from "react";
+import { type KeyboardEvent, useState, useRef } from "react";
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
@@ -1044,6 +1049,115 @@ describe("segmented-control", () => {
         expect(label?.tagName).toBe("SPAN");
         expect(label).toHaveClass("overflow-x-clip", "text-ellipsis");
       }
+    });
+
+    it("reverses horizontal ArrowLeft/ArrowRight navigation in RTL while preserving Home/End, vertical radio keys, and combobox caret keys", () => {
+      const previousDir = document.documentElement.dir;
+      try {
+        document.documentElement.dir = "rtl";
+        const onTabChange = vi.fn();
+        render(
+          <SegmentedControl
+            value="summary"
+            mode="tabs"
+            ariaLabel="RTL Views"
+            options={[
+              { value: "summary", label: "Summary" },
+              { value: "diff", label: "Diff" },
+              { value: "collapsed", label: "Collapsed" },
+            ]}
+            onChange={onTabChange}
+          />,
+        );
+        const summary = screen.getByRole("tab", { name: "Summary" });
+        const diff = screen.getByRole("tab", { name: "Diff" });
+        const collapsed = screen.getByRole("tab", { name: "Collapsed" });
+
+        summary.focus();
+        fireEvent.keyDown(summary, { key: "ArrowLeft" });
+        expect(onTabChange).toHaveBeenLastCalledWith("diff");
+        expect(diff).toHaveFocus();
+
+        fireEvent.keyDown(summary, { key: "ArrowRight" });
+        expect(onTabChange).toHaveBeenLastCalledWith("collapsed");
+        expect(collapsed).toHaveFocus();
+        cleanup();
+
+        render(<Example mode="radio" />);
+        const rSummary = screen.getByRole("radio", { name: "Summary" });
+        const rDiff = screen.getByRole("radio", { name: "Diff" });
+        const rCollapsed = screen.getByRole("radio", { name: "Collapsed diff" });
+        rSummary.focus();
+        fireEvent.keyDown(rSummary, { key: "ArrowLeft" });
+        expect(rDiff).toBeChecked();
+        expect(rDiff).toHaveFocus();
+        fireEvent.keyDown(rDiff, { key: "ArrowRight" });
+        expect(rSummary).toBeChecked();
+        expect(rSummary).toHaveFocus();
+        fireEvent.keyDown(rSummary, { key: "ArrowDown" });
+        expect(rDiff).toBeChecked();
+        fireEvent.keyDown(rDiff, { key: "End" });
+        expect(rCollapsed).toBeChecked();
+        fireEvent.keyDown(rCollapsed, { key: "Home" });
+        expect(rSummary).toBeChecked();
+        cleanup();
+
+        render(<div dir="ltr"><Example mode="radio" /></div>);
+        const ltrSummary = screen.getByRole("radio", { name: "Summary" });
+        const ltrDiff = screen.getByRole("radio", { name: "Diff" });
+        ltrSummary.focus();
+        fireEvent.keyDown(ltrSummary, { key: "ArrowRight" });
+        expect(ltrDiff).toBeChecked();
+
+        const preventDefault = vi.fn();
+        expect(moveOption({ key: "ArrowLeft", preventDefault } as unknown as KeyboardEvent, 0, 3, "combobox")).toBeUndefined();
+        expect(moveOption({ key: "ArrowRight", preventDefault } as unknown as KeyboardEvent, 0, 3, "combobox")).toBeUndefined();
+        expect(preventDefault).not.toHaveBeenCalled();
+        expect(moveOption({ key: "ArrowDown", preventDefault } as unknown as KeyboardEvent, 0, 3, "combobox")).toBe(1);
+        expect(preventDefault).toHaveBeenCalledOnce();
+      } finally {
+        document.documentElement.dir = previousDir;
+      }
+    });
+
+    it("uses logical RTL positioning for NumberInput, ReadOnlyRow, SidebarPanel, and range slider track fill", () => {
+      const { container } = render(
+        <>
+          <NumberInput value={120} min={0} max={500} suffix="ms" onChange={vi.fn()} />
+          <ReadOnlyRow title="Host" value="127.0.0.1" />
+          <SidebarPanel open width={320} floating aria-label="Details">
+            <span>Body</span>
+          </SidebarPanel>
+        </>,
+      );
+
+      const spinbutton = screen.getByRole("spinbutton");
+      expect(spinbutton).toHaveClass("pe-12");
+      expect(spinbutton).not.toHaveClass("pr-12");
+      const suffix = screen.getByText("ms");
+      expect(suffix).toHaveClass("end-3");
+      expect(suffix).not.toHaveClass("right-3");
+
+      const readOnlyVal = screen.getByText("127.0.0.1");
+      expect(readOnlyVal).toHaveClass("text-start", "sm:text-end");
+      expect(readOnlyVal).not.toHaveClass("text-left", "sm:text-right");
+
+      const panel = screen.getByRole("complementary", { name: "Details" });
+      expect(panel).toHaveClass("end-2");
+      expect(panel).not.toHaveClass("right-2");
+      expect(panel.firstElementChild).toHaveClass("end-2", "rtl:-translate-x-3");
+      expect(panel.firstElementChild).not.toHaveClass("right-2");
+      expect(container).toBeTruthy();
+
+      const appearanceSettingsCss = readFileSync(resolve(process.cwd(), "src/components/settings/overview/appearance-settings.css"), "utf8");
+      const workbenchLayoutCss = readFileSync(resolve(process.cwd(), "src/components/workbench/workbench-layout.css"), "utf8");
+      expect(appearanceSettingsCss).toContain("--slider-track-direction: to right");
+      expect(appearanceSettingsCss).toContain('[dir="rtl"] .background-blur-control');
+      expect(appearanceSettingsCss).toContain("--slider-track-direction: to left");
+      expect(appearanceSettingsCss).toContain("linear-gradient(var(--slider-track-direction)");
+      expect(appearanceSettingsCss).toContain("inset-inline-end: 10px");
+      expect(appearanceSettingsCss).toContain("margin-inline-end: auto");
+      expect(workbenchLayoutCss).toMatch(/\.file-preview-content\s*\{[^}]*inset-inline-start:\s*0\.5rem;[^}]*inset-inline-end:\s*auto;/s);
     });
   });
 });

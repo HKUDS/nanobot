@@ -26,12 +26,12 @@
 }
 
 .message-side-actions[data-side="right"] {
-  left: calc(100% + 0.25rem);
+  inset-inline-start: calc(100% + 0.25rem);
   transform: translateX(4px);
 }
 
 .message-side-actions[data-side="left"] {
-  right: calc(100% + 0.25rem);
+  inset-inline-end: calc(100% + 0.25rem);
   width: max-content;
   max-width: calc(var(--message-actions-width) + 0.5rem);
   transform: translateX(-4px);

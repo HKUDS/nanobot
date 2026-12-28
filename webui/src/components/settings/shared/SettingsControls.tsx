@@ -84,7 +84,7 @@ export function NanobotFeatureInstallDialog({ feature, installOnly, installing, 
           </Button>
           <Button type="button" onClick={() => feature && void onConfirm(feature)} disabled={!feature || installing}
             className="h-11 w-full min-w-0 !whitespace-normal px-5 text-center text-[15px] font-semibold">
-            {installing && <LoadingRing className="mr-2 h-4 w-4" />}
+            {installing && <LoadingRing className="me-2 h-4 w-4" />}
             {installOnly
               ? t("settings.nanobotFeatures.installOnlyConfirmAction", "Install support")
               : t("settings.nanobotFeatures.installConfirmAction", "Install and enable")}
@@ -177,7 +177,7 @@ export function SettingsRow({ title, description, targetId, children }: RowProps
 export function ReadOnlyRow({ value, ...row }: RowProps & { title: string; value: string }) {
   return (
     <SettingsRow {...row}>
-      <span className="block max-w-full truncate text-left text-ui text-muted-foreground sm:max-w-[320px] sm:text-right">
+      <span className="block max-w-full truncate text-start text-ui text-muted-foreground sm:max-w-[320px] sm:text-end">
         {value}
       </span>
     </SettingsRow>
@@ -223,7 +223,7 @@ export function RestartSettingsFooter({
       <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
         {canRestart && onRestart && (
           <Button {...footerButton} onClick={onRestart} disabled={isRestarting}>
-            <Restart className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            <Restart className="me-1.5 h-3.5 w-3.5" aria-hidden />
             {restartLabel}
           </Button>
         )}
@@ -312,9 +312,9 @@ export function NumberInput({ value, min, max, onChange, suffix }: ValueField<nu
             setDraft({ text, value: parsed });
             onChange(parsed);
           }}
-          className={cn("h-9 w-full rounded-full text-ui", suffix && "pr-12")}
+          className={cn("h-9 w-full rounded-full text-ui", suffix && "pe-12")}
         />
-        {suffix ? <span className="pointer-events-none absolute inset-y-0 right-3 flex select-none items-center text-caption text-muted-foreground">{suffix}</span> : null}
+        {suffix ? <span className="pointer-events-none absolute inset-y-0 end-3 flex select-none items-center text-caption text-muted-foreground">{suffix}</span> : null}
       </div>
       {invalid && (
         <p id={errorId} role="alert" className="mt-1 text-caption leading-4 text-destructive">

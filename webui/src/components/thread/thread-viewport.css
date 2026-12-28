@@ -194,7 +194,7 @@
 
   .thread-prompt-rail {
     display: none;
-    left: clamp(0.25rem, calc((100% - var(--content-column-width)) / 2 - 8rem), 1.75rem);
+    inset-inline-start: clamp(0.25rem, calc((100% - var(--content-column-width)) / 2 - 8rem), 1.75rem);
   }
 
   .thread-prompt-rail-scroll {

@@ -11,7 +11,7 @@ vi.mock("@/components/remote/LazyHostSwitcher", () => ({
 vi.mock("@/components/thread/lazy-thread-shell", () => ({ preloadThreadShellOnIntent: vi.fn() }));
 import { preloadThreadShellOnIntent } from "@/components/thread/lazy-thread-shell";
 import { MissionControlView, type MissionControlViewProps } from "@/components/session/MissionControlView";
-import { WorkspaceTopBar, type WorkspaceTopBarProps } from "@/components/session/WorkspaceTopBar";
+import { breadcrumbMenuAlignOffset, WorkspaceTopBar, type WorkspaceTopBarProps } from "@/components/session/WorkspaceTopBar";
 import { ToastProvider } from "@/components/ui/toast";
 import i18n from "@/i18n";
 import { buildSessionIntelligence, type SessionIntelligenceOptions } from "@/lib/session-intelligence";
@@ -759,6 +759,67 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       expect(globalMenu.querySelector("span"), `view=${view}`).toBeNull();
       expect(globalMenu.className, `view=${view}`).toMatch(/(^|\s)text-muted-foreground(\s|$)/);
       cleanup();
+    }
+  });
+
+  it("mirrors WorkspaceTopBar directional icons and computes RTL alignOffset for capsule-aligned breadcrumb menus", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const previousDir = document.documentElement.dir;
+    try {
+      expect(breadcrumbMenuAlignOffset({ left: 20, right: 280 }, { left: 250, right: 270 }, false)).toBe(-230);
+      expect(breadcrumbMenuAlignOffset({ left: 800, right: 1060 }, { left: 810, right: 830 }, true)).toBe(-230);
+
+      document.documentElement.dir = "rtl";
+      const childSession: ChatSummary = {
+        key: "websocket:child-1",
+        channel: "websocket",
+        chatId: "child-1",
+        createdAt: minsAgo(10),
+        updatedAt: minsAgo(2),
+        title: "Subagent task",
+        preview: "",
+        parentSessionKey: "websocket:alpha-ready",
+        workspaceScope: { project_path: "/code/infra", project_name: "infra", access_mode: "restricted" },
+        projectLocked: true,
+      };
+      const intelligence = buildFixture([childSession]);
+      const activeSession = intelligence.byKey.get("websocket:child-1")!;
+      render(topBar({ intelligence, activeSession, visibleSessionKeys: new Set([activeSession.session.key]) }));
+
+      const projectTrigger = screen.getByRole("button", { name: "Switch project" });
+      const switcherTrigger = screen.getByTestId("topbar-session-switcher");
+      expect(projectTrigger.querySelector("svg")).toHaveClass("rtl:rotate-180");
+      expect(switcherTrigger.querySelector("svg")).toHaveClass("rtl:rotate-180");
+
+      const parentButton = screen.getByTestId("topbar-subagent-parent");
+      expect(parentButton.querySelector("svg")).toHaveClass("rtl:-scale-x-100");
+
+      await user.click(switcherTrigger);
+      expect(switcherTrigger.querySelector("svg")).toHaveClass("rotate-90");
+      expect(switcherTrigger.querySelector("svg")).not.toHaveClass("rtl:rotate-180");
+      expect(screen.getByTestId("topbar-session-switcher-popover")).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      cleanup();
+
+      render(topBar({ intelligence, activeSession, mobile: true, visibleSessionKeys: new Set([activeSession.session.key]) }));
+      const mobileBreadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+      const mobileChevron = mobileBreadcrumb.querySelector("svg");
+      expect(mobileChevron).toHaveClass("rtl:rotate-180");
+
+      await user.click(screen.getByTestId("topbar-global-menu"));
+      const languageRow = screen.getByRole("menuitem", { name: /Language/i });
+      expect(languageRow.querySelectorAll("svg").item(1)).toHaveClass("rtl:rotate-180");
+      await user.click(languageRow);
+      const backRow = screen.getByRole("menuitem", { name: "Back" });
+      expect(backRow.querySelector("svg")).toHaveClass("rtl:rotate-180");
+      cleanup();
+
+      render(topBar({ view: "settings" }));
+      const dot = screen.getByTestId("topbar-global-menu").querySelector("span");
+      expect(dot).toHaveClass("end-1.5");
+      expect(dot).not.toHaveClass("right-1.5");
+    } finally {
+      document.documentElement.dir = previousDir;
     }
   });
 });

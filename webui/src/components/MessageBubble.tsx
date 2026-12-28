@@ -121,7 +121,7 @@ export function MessageBlockMenuActions({
                 {sheet && editLabel}
               </button>
               {sheet && editDisabledReason && (
-                <span className="block px-2 pb-2 text-left text-xs text-muted-foreground">{editDisabledReason}</span>
+                <span className="block px-2 pb-2 text-start text-xs text-muted-foreground">{editDisabledReason}</span>
               )}
             </span>
           </HoverHint>
@@ -208,7 +208,7 @@ function UserDeliveryFailure({ message }: { message: UIMessage }) {
   </>;
   return <>
     <MessageDetailsButton label={`${label}: ${title}`} title={title} details={details} align="end"
-      hintClassName="max-w-72 px-3 py-2.5 text-left" panelClassName="max-w-72 py-2.5 text-left"
+      hintClassName="max-w-72 px-3 py-2.5 text-start" panelClassName="max-w-72 py-2.5 text-start"
       className={cn(
         "gap-1 rounded-sm text-[12px] leading-none text-destructive/80 transition-colors hover:text-destructive",
         "dark:text-red-400/80 dark:hover:text-red-400",
@@ -254,7 +254,7 @@ function UserMessage({
   if (message.sessionMessage) {
     const { session } = message.sessionMessage;
     return (
-      <div data-session-message className="group relative mr-auto w-fit min-w-0 max-w-[min(85%,36rem)] text-reading">
+      <div data-session-message className="group relative me-auto w-fit min-w-0 max-w-[min(85%,36rem)] text-reading">
         <div className="mb-1.5 flex items-center px-4 text-[12px] text-muted-foreground">
           <SessionHandleLabel id={session.id}>{`@${session.name}`}</SessionHandleLabel>
         </div>
@@ -292,8 +292,8 @@ function UserMessage({
       : media.length > 0 && <MessageMedia media={media} align="right" pending={sending} {...edge} />}
     {quotedContext && (
       <blockquote data-theme-surface data-theme-ink aria-label={t("thread.composer.quotedContext")} className={cn(
-        "ml-auto flex w-fit max-w-full min-w-0 items-start gap-2 rounded-floating",
-        "border border-border/60 bg-muted/35 px-3 py-2 text-left text-muted-foreground",
+        "ms-auto flex w-fit max-w-full min-w-0 items-start gap-2 rounded-floating",
+        "border border-border/60 bg-muted/35 px-3 py-2 text-start text-muted-foreground",
       )}>
         <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
         <p className="min-w-0 line-clamp-3 whitespace-pre-wrap text-reading-small [overflow-wrap:anywhere]">{quotedContext}</p>
@@ -302,7 +302,7 @@ function UserMessage({
     {showText && (
       <UserTextBubble messageId={id} contentKey={text} searchHitSequence={searchHitSequence} textEditor={editor?.input} temporary={temporary}
         controls={controls} {...edge} bodyClassName={cn(
-          "ml-auto w-fit text-left text-reading whitespace-pre-wrap [overflow-wrap:anywhere]",
+          "ms-auto w-fit text-start text-reading whitespace-pre-wrap [overflow-wrap:anywhere]",
           temporary ? "border border-dashed border-muted-foreground/40 bg-transparent" : "user-message-surface bg-secondary/70",
           edgeState === "pending" && "user-message-surface-dashed",
         )}>
@@ -323,8 +323,8 @@ function UserMessage({
     )}
   </>;
   const className = cn(
-    "group relative ml-auto flex w-fit max-w-[min(85%,36rem)] flex-col items-end gap-1.5",
-    animate && "origin-bottom-right",
+    "group relative ms-auto flex w-fit max-w-[min(85%,36rem)] flex-col items-end gap-1.5",
+    animate && "origin-bottom-right rtl:origin-bottom-left",
   );
   if (!animate) return <div className={className}>{children}</div>;
   return (
@@ -637,12 +637,13 @@ function TraceGroup({ message }: { message: UIMessage }) {
           {lines.length === 1 ? t("message.toolSingle") : t("message.toolMany", { count: lines.length })}
         </span>
         <ChevronRight aria-hidden className={cn(
-          "ml-auto h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90",
+          "ms-auto h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none",
+          open ? "rotate-90" : "rtl:rotate-180",
         )} />
       </button>
       <DisclosureContent id={contentId} open={open} onExitComplete={releaseContent}>
         {state !== "closed" && (
-          <ul className="mt-1 space-y-0.5 border-l border-muted-foreground/20 pl-3">
+          <ul className="mt-1 space-y-0.5 border-s border-muted-foreground/20 ps-3">
             {lines.map((line, i) => (
               <li key={i} className="whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed text-muted-foreground/90">
                 {line}

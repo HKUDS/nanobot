@@ -336,7 +336,7 @@ html[data-custom-background] .user-message-toggle:not([data-temporary="true"]) {
     var(--message-text-inset, 0px) +
     (var(--text-reading-size, 0.9375rem) * var(--reading-line-height, 1.65) - var(--message-block-control-size, 1.75rem)) / 2
   );
-  right: calc(100% + 0.25rem);
+  inset-inline-end: calc(100% + 0.25rem);
   display: inline-flex;
   width: var(--message-block-action-width, 1.75rem);
   height: var(--message-block-control-size, 1.75rem);
