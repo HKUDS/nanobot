@@ -56,12 +56,15 @@ export class RuntimeControls {
   private controlsLoadedAt = 0
   private controlsPromise: Promise<void> | null = null
   private scope: WorkspaceScopePayload
+  private terminalWidth: number
+  private openId = 0
 
   constructor(
     private readonly renderer: CliRenderer,
     private theme: RuntimeControlsTheme,
     private readonly options: RuntimeControlsOptions,
   ) {
+    this.terminalWidth = renderer.width
     this.model = options.model
     this.modelPreset = options.modelPreset
     this.modelPresets = [{ name: options.modelPreset, model: options.model }]
@@ -127,8 +130,10 @@ export class RuntimeControls {
   }
 
   resize(width: number): void {
+    this.terminalWidth = width
     this.accessText.visible = width >= 58
     this.contextText.visible = width >= 96
+    this.render()
   }
 
   choose(): boolean {
@@ -140,8 +145,13 @@ export class RuntimeControls {
 
   handleKey(key: KeyEvent): boolean {
     if (!this.visible) return false
-    if (!key.ctrl && !key.meta && (key.name === "up" || key.name === "down")) {
+    if (!key.ctrl && !key.meta && !key.shift && (key.name === "up" || key.name === "down")) {
       this.menu.move(key.name === "up" ? -1 : 1)
+    } else if (!key.ctrl && !key.meta && !key.shift && (key.name === "left" || key.name === "right")) {
+      void (this.kind === "model" ? this.openAccess() : this.openModel())
+    } else if (!key.ctrl && !key.meta && key.shift && key.name === "tab") {
+      if (this.kind === "access") this.menu.move(1)
+      else void this.openAccess()
     } else if (key.name === "escape") {
       this.hide()
     } else {
@@ -152,6 +162,7 @@ export class RuntimeControls {
   }
 
   hide(): void {
+    this.openId += 1
     if (!this.visible) return
     this.kind = null
     this.menu.hide()
@@ -226,14 +237,17 @@ export class RuntimeControls {
     return this.controlsPromise
   }
 
-  private async openModel(): Promise<void> {
+  async openModel(): Promise<void> {
     if (!this.canOpen()) return
+    const openId = ++this.openId
     try {
       await this.load(true)
     } catch (error) {
+      if (openId !== this.openId) return
       this.options.onStatus(error instanceof Error ? error.message : String(error))
       return
     }
+    if (openId !== this.openId) return
     this.options.beforeOpen()
     this.kind = "model"
     const choices: Choice[] = this.modelPresets
@@ -249,14 +263,17 @@ export class RuntimeControls {
     this.opened()
   }
 
-  private async openAccess(): Promise<void> {
+  async openAccess(): Promise<void> {
     if (!this.canOpen()) return
+    const openId = ++this.openId
     try {
       await Promise.all([this.load(true), this.options.refreshScope()])
     } catch (error) {
+      if (openId !== this.openId) return
       this.options.onStatus(error instanceof Error ? error.message : String(error))
       return
     }
+    if (openId !== this.openId) return
     this.options.beforeOpen()
     this.kind = "access"
     const choices: Choice[] = [{
@@ -310,7 +327,8 @@ export class RuntimeControls {
   private render(): void {
     this.modelText.content = `${this.modelPreset} ▾`
     const access = this.scope.access_mode === "full" ? "full access" : "workspace access"
-    this.accessText.content = `     ${access} ▾`
+    const shortcut = this.terminalWidth >= 82 ? " (Shift+Tab)" : ""
+    this.accessText.content = `     ${access} ▾${shortcut}`
     this.renderColors()
   }
 

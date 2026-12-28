@@ -158,7 +158,7 @@ export class DiffViewer {
     hideScrollbars(this.scroll)
     this.footer = new TextRenderable(renderer, {
       id: "nanobot-tui-diff-footer",
-      content: "←/→ file   pgup/pgdn scroll   esc close",
+      content: "←/→ file   ↑/↓ pgup/pgdn scroll   esc close",
       width: "100%",
       height: 1,
       flexShrink: 0,
@@ -198,6 +198,11 @@ export class DiffViewer {
       this.hide()
       return true
     }
+    if (!key.ctrl && !key.meta && (key.name === "up" || key.name === "down" || key.name === "k" || key.name === "j")) {
+      const direction = key.name === "up" || key.name === "k" ? -1 : 1
+      this.scroll.scrollBy(direction)
+      return true
+    }
     if (key.name === "pageup" || key.name === "pagedown") {
       const direction = key.name === "pageup" ? -1 : 1
       this.scroll.scrollBy(direction * Math.max(3, Math.floor(this.scroll.height * 0.75)))
@@ -219,9 +224,11 @@ export class DiffViewer {
   }
 
   resize(width: number): void {
-    this.footer.content = width >= 58
-      ? "←/→ file   pgup/pgdn scroll   home/end   esc close"
-      : "←/→ file   pgup/pgdn   esc"
+    this.footer.content = width >= 66
+      ? "←/→ file   ↑/↓ j/k pgup/pgdn scroll   home/end   esc close"
+      : width >= 58
+        ? "←/→ file   ↑/↓ pgup/pgdn scroll   esc close"
+        : "←/→ file   pgup/pgdn   esc"
   }
 
   setTheme(theme: DiffViewerTheme): void {
@@ -241,6 +248,7 @@ export class DiffViewer {
   private select(direction: -1 | 1): void {
     if (this.items.length < 2) return
     this.selected = (this.selected + direction + this.items.length) % this.items.length
+    this.scroll.scrollTo(0)
     this.render()
   }
 

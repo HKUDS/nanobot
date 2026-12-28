@@ -189,8 +189,10 @@ export class PickerMenu<T> {
           event.preventDefault()
           event.stopPropagation()
           this.renderer.clearSelection()
+          const changed = this.selected !== index
           this.selected = index
           this.options.onSelect?.(item)
+          if (changed && this.visible) this.render()
         },
       }))
     }

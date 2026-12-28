@@ -315,16 +315,46 @@ export class NanobotTui {
       },
       older: () => this.loadOlderHistory(),
     })
-    this.commandMenu = new CommandMenu(renderer, commandMenuTheme(this.palette))
+    this.commandMenu = new CommandMenu(
+      renderer,
+      commandMenuTheme(this.palette),
+      (completion) => {
+        this.setComposer(completion)
+        this.commandMenu.hide(completion)
+        this.updateMeta()
+        this.composer.focus()
+      },
+    )
     this.commandMenu.setCommands([], LOCAL_COMMANDS)
     this.sessionMenu = new SessionMenu(
       renderer,
       commandMenuTheme(this.palette),
       (session) => this.switchSession(session),
     )
-    this.mentionMenu = new MentionMenu(renderer, commandMenuTheme(this.palette))
-    this.skillMenu = new SkillMenu(renderer, commandMenuTheme(this.palette))
-    this.branchMenu = new BranchMenu(renderer, commandMenuTheme(this.palette))
+    this.mentionMenu = new MentionMenu(
+      renderer,
+      commandMenuTheme(this.palette),
+      (candidate) => {
+        if (this.activeMentionQuery) this.chooseMention(candidate, this.activeMentionQuery)
+        this.composer.focus()
+      },
+    )
+    this.skillMenu = new SkillMenu(
+      renderer,
+      commandMenuTheme(this.palette),
+      (candidate) => {
+        if (this.activeSkillQuery) this.chooseSkill(candidate, this.activeSkillQuery)
+        this.composer.focus()
+      },
+    )
+    this.branchMenu = new BranchMenu(
+      renderer,
+      commandMenuTheme(this.palette),
+      (point) => {
+        this.createBranch(point.beforeUserIndex, point.preview)
+        this.composer.focus()
+      },
+    )
     this.contextPanel = new ContextPanel(renderer, contextPanelTheme(this.palette))
     this.usagePanel = new UsagePanel(renderer, usagePanelTheme(this.palette))
     this.diffViewer = new DiffViewer(
@@ -661,7 +691,7 @@ export class NanobotTui {
     const completion = this.commandMenu.completion(visibleContent)
     if (completion) {
       this.setComposer(completion)
-      this.commandMenu.hide()
+      this.commandMenu.hide(completion)
       this.updateMeta()
       return
     }
@@ -673,7 +703,11 @@ export class NanobotTui {
     if (command?.source === "tui") {
       if (command.command.action === "help") this.showLocalHelp()
       else if (command.command.action === "edit") this.openHistoryEditor()
-      else if (command.command.action === "config") void this.openConfig(false)
+      else if (command.command.action === "access") {
+        this.clearComposer()
+        this.commandMenu.hide()
+        void this.runtimeControls.openAccess()
+      } else if (command.command.action === "config") void this.openConfig(false)
       else if (command.command.action === "sessions") void this.openSessions()
       else if (command.command.action === "context") void this.openContext()
       else if (command.command.action === "usage") this.openUsage()
@@ -1152,6 +1186,7 @@ export class NanobotTui {
     this.recoveryState = null
     this.recoveryPending = false
     this.recoveryNotice.hide()
+    this.updateMeta()
   }
 
   private applyRecoveryState(state: RecoveryState | null): void {
@@ -1169,6 +1204,7 @@ export class NanobotTui {
       this.recoveryNotice.hide()
       this.activeLabel = "Continuing"
       this.setTurnStatus("working")
+      this.updateMeta()
       return
     }
     if (state.status === "awaiting_user" || state.status === "failed") {
@@ -1178,6 +1214,7 @@ export class NanobotTui {
       this.status.content = state.can_continue === false
         ? "Interrupted. Dismiss to start a new message."
         : "Interrupted. Continue or dismiss."
+      this.updateMeta()
       this.composer.focus()
       return
     }
@@ -1684,7 +1721,7 @@ export class NanobotTui {
         key.preventDefault()
         return
       }
-      if (!key.ctrl && !key.meta && key.name === "tab" && this.activeMentionQuery) {
+      if (!key.ctrl && !key.meta && !key.shift && key.name === "tab" && this.activeMentionQuery) {
         const candidate = this.mentionMenu.choose()
         if (candidate) this.chooseMention(candidate, this.activeMentionQuery)
         key.preventDefault()
@@ -1704,7 +1741,7 @@ export class NanobotTui {
         key.preventDefault()
         return
       }
-      if (!key.ctrl && !key.meta && key.name === "tab" && this.activeSkillQuery) {
+      if (!key.ctrl && !key.meta && !key.shift && key.name === "tab" && this.activeSkillQuery) {
         const candidate = this.skillMenu.choose()
         if (candidate) {
           this.chooseSkill(candidate, this.activeSkillQuery)
@@ -1731,11 +1768,11 @@ export class NanobotTui {
         key.preventDefault()
         return
       }
-      if (!key.ctrl && !key.meta && key.name === "tab") {
+      if (!key.ctrl && !key.meta && !key.shift && key.name === "tab") {
         const completion = this.commandMenu.complete()
         if (completion) {
           this.setComposer(completion)
-          this.commandMenu.hide()
+          this.commandMenu.hide(completion)
         }
         this.updateMeta()
         key.preventDefault()
@@ -1747,6 +1784,12 @@ export class NanobotTui {
         key.preventDefault()
         return
       }
+    }
+    if (this.recoveryNotice.handleKey(key)) return
+    if (!key.ctrl && !key.meta && key.shift && key.name === "tab" && !this.sessionLoading) {
+      key.preventDefault()
+      void this.runtimeControls.openAccess()
+      return
     }
     // Legacy terminals can deliver two fast Esc presses as one Meta+Esc event.
     const pairedEscape = key.sequence === "\x1b\x1b"
@@ -1769,7 +1812,7 @@ export class NanobotTui {
       void this.pasteClipboard()
       return
     }
-    if (this.activeTurn && !key.ctrl && !key.meta && key.name === "tab") {
+    if (this.activeTurn && !key.ctrl && !key.meta && !key.shift && key.name === "tab") {
       this.queueFollowUp()
       key.preventDefault()
       return
@@ -1920,6 +1963,7 @@ export class NanobotTui {
     this.usagePanel.resize(this.renderer.width, this.renderer.height)
     this.diffViewer.resize(this.renderer.width)
     this.configEditor.resize(this.renderer.width)
+    this.recoveryNotice.resize(this.renderer.width)
     this.title.visible = this.renderer.height >= 14
     this.runtimeControls.resize(this.renderer.width)
     this.updateTitle()
@@ -1940,6 +1984,8 @@ export class NanobotTui {
       : this.commandMenu.visible ? "command"
       : this.sessionMenu.visible ? "session"
       : this.contextPanel.visible ? "context"
+      : this.recoveryNotice.visible
+        ? (this.recoveryNotice.canContinue ? "recovery" : "recovery-dismiss")
       : this.transcriptNavigation.awayFromBottom ? "history"
       : "ready"
     if (mode === "ready") {
@@ -2155,7 +2201,7 @@ export class NanobotTui {
     this.syncComposerImageHighlights(value)
     const clearedUnsent = this.unsentSubmit && !value.trim()
     if (clearedUnsent) this.unsentSubmit = false
-    this.runtimeControls.hide()
+    if (value) this.runtimeControls.hide()
     if (this.contextPanel.visible && value) this.contextPanel.hide()
     if (this.usagePanel.visible && value) this.closeUsage()
     this.syncComposerPlaceholder()

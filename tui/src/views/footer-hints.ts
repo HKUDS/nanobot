@@ -23,6 +23,8 @@ export type FooterMode =
   | "session"
   | "context"
   | "usage"
+  | "recovery"
+  | "recovery-dismiss"
   | "history"
   | "ready"
 
@@ -121,9 +123,11 @@ function hintsFor(
   mode: FooterMode,
   width: number,
 ): FooterHint[] {
-  if (mode === "runtime") return width >= 64
-    ? [hint("↑↓/click", "choose"), hint("enter", "apply"), hint("esc", "close")]
-    : [hint("enter", "apply"), hint("esc", "close")]
+  if (mode === "runtime") return width >= 76
+    ? [hint("←→", "control"), hint("↑↓/click", "choose"), hint("enter", "apply"), hint("esc", "close")]
+    : width >= 64
+      ? [hint("↑↓/click", "choose"), hint("enter", "apply"), hint("esc", "close")]
+      : [hint("enter", "apply"), hint("esc", "close")]
   if (mode === "mention" || mode === "skill") return width >= 64
     ? [hint("↑↓", "choose"), hint("tab/enter", "insert"), hint("esc", "close")]
     : [hint("enter", "insert"), hint("esc", "close")]
@@ -147,7 +151,9 @@ function hintsFor(
     ? [hint("type", "filter"), hint("↑↓", "choose"), hint("enter", "open"), hint("esc", "close")]
     : [hint("enter", "open"), hint("esc", "close")]
   if (mode === "usage") return [hint("←→", "round"), hint("esc", "close")]
-  if (mode === "context") return [hint("esc", "close"), hint("pgup/pgdn", "scroll")]
+  if (mode === "context") return [hint("esc", "close")]
+  if (mode === "recovery") return [hint("ctrl+r", "continue"), hint("ctrl+x", "dismiss")]
+  if (mode === "recovery-dismiss") return [hint("ctrl+x", "dismiss")]
   if (mode === "history") return width >= 72
     ? [hint("ctrl+end", "latest"), hint("pgup/pgdn", "scroll")]
     : width >= 48 ? [hint("ctrl+end", "latest")] : []
