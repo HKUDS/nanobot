@@ -41,7 +41,7 @@ from nanobot.channels.markdown_images import incomplete_image_target
 from nanobot.command.results import message_text
 from nanobot.context_graph import ContextGraph, ContextGraphParts, ContextSnapshot, graph_from_parts
 from nanobot.context_sources import PromptSourcesEvent
-from nanobot.events import ModelRequestEvent
+from nanobot.events import AgentEvent, ModelRequestEvent
 from nanobot.pairing.events import PairingChanged
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
 from nanobot.session.webui_turns import (
@@ -75,6 +75,7 @@ from nanobot.webui.outbound_wire import (
     WebUIWirePersistence,
     encode_turn_end,
     project_notification,
+    project_tool_activity,
     project_tool_events,
 )
 from nanobot.webui.session_identity import (
@@ -439,6 +440,13 @@ class WebUIOutboundDelivery:
                     await self._dialogues.changed([webui_display_session_key(msg.chat_id)])
             else:
                 await self._send_batch(messages)
+
+    @staticmethod
+    def tool_activity(event: AgentEvent) -> ToolActivityEvent | None:
+        if not isinstance(event, ProgressEvent):
+            return None
+        tools = project_tool_activity(event.tool_events or [])
+        return ToolActivityEvent(tools) if tools else None
 
     async def reasoning(self, chat_id: str, text: str, metadata: dict[str, Any] | None, *,
                         stream_id: str | None, end: bool = False) -> None:
