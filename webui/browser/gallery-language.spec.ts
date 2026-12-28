@@ -223,8 +223,10 @@ test("language picker handles entry motion, keyboard reselection, typing space, 
       await page.evaluate(() => window.getSelection()?.removeAllRanges());
       const kpiHeading = dialog.getByText("30-day volume");
       const modelRow = dialog.getByRole("list", { name: "Favorite models" }).getByRole("listitem").first();
-      await kpiHeading.dragTo(modelRow, { sourcePosition: { x: 4, y: 6 } });
-      expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toContain("30-day volume");
+      await kpiHeading.dragTo(modelRow, { sourcePosition: { x: 0, y: 6 } });
+      const studioSelection = await page.evaluate(() => window.getSelection()?.toString() ?? "");
+      expect(studioSelection).toContain("Cache hit rate");
+      expect(studioSelection).toContain("Favorite models");
       await page.evaluate(() => window.getSelection()?.removeAllRanges());
       await dialog.locator('[role="img"][tabindex="0"]').first().focus();
       await expect(page.getByRole("tooltip")).toContainText("TTFT");
