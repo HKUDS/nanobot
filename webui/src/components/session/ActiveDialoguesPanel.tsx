@@ -55,7 +55,6 @@ export interface ActiveDialoguesPanelProps {
   onTogglePinTopic?(key: string, pinned: boolean): void;
   getArchiveAction?(item: ActiveDialogue): (() => void) | undefined;
   onOpenOverview?: () => void;
-  onPinnedChange?: (pinned: boolean) => void;
   mobile: boolean;
 }
 
@@ -862,7 +861,7 @@ export function ActiveDialoguesPanel(props: ActiveDialoguesPanelProps) {
   </ProjectFolderFill.Provider>;
 }
 
-function usePanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onTogglePinTopic, getArchiveAction, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
+function usePanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onTogglePinTopic, getArchiveAction, onOpenOverview, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
   const [filter, setFilter] = useState<ActiveDialogueFilter>(EMPTY_ACTIVE_DIALOGUE_FILTER);
@@ -912,9 +911,6 @@ function usePanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelect
     const rect = popoverRef.current?.getBoundingClientRect();
     save({ ...prefs, pinned: !pinned, position: prefs.position ?? (rect ? { x: rect.left, y: rect.top } : null) });
   }
-  useLayoutEffect(() => {
-    onPinnedChange?.(pinned);
-  }, [onPinnedChange, pinned]);
 
   useLayoutEffect(() => {
     if (pinned || (mobile && preview)) setOpen(false);

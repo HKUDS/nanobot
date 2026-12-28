@@ -169,7 +169,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
     }
   }
 
-  // Project submenu selection, pinned Active topics title hiding, and starting new topics from menus (merged from project-submenu.spec.ts)
+  // Project submenu selection, pinned Active topics title visibility, and starting new topics from menus (merged from project-submenu.spec.ts)
   {
     const page = await context.newPage();
     try {
@@ -198,8 +198,9 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       const project = page.getByRole("button", { name: "Switch project" });
       const detail = page.locator(".session-crumb-detail");
       await page.mouse.move(720, 400);
-      await expect(detail).toHaveCSS("opacity", "0");
-      await expect(detail).toHaveCSS("pointer-events", "none");
+      await expect(detail).toHaveCSS("opacity", "1");
+      await expect(detail).toHaveCSS("pointer-events", "auto");
+      await expect(detail).toBeVisible();
 
       await project.hover();
       await expect(detail).toHaveCSS("opacity", "1");

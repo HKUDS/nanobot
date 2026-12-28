@@ -183,7 +183,6 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const hostSheet = useMenuState();
   const [globalMenuOpen, setGlobalMenuOpen] = useState(false);
   const [threadActions, setThreadActions] = useState({ promptNavigator: false, sessionInfo: false });
-  const [activeDialoguesPinned, setActiveDialoguesPinned] = useState(false);
   const threadActionsHostRef = useRef<HTMLDivElement | null>(null);
   const setThreadActionsHost = useCallback((element: HTMLDivElement | null) => {
     threadActionsHostRef.current = element;
@@ -215,8 +214,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const isSplitChat = inChat && !mobile && visiblePanes.length > 1;
   const isCompactSplitChat = inChat && mobile && activeGroupPanes.length > 1;
   const paneNumber = Math.max(0, activeGroupPanes.findIndex(pane => pane.session.key === activeKey)) + 1;
-  const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat);
-  const hideSessionDetailAtRest = showHoverSessionDetail && activeDialoguesPinned;
+  const showSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat);
   const parentProvenance = useMemo(() => {
     const key = activeSession?.session.parentSessionKey;
     const parent = key ? intelligence.byKey.get(key) : null;
@@ -489,14 +487,14 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const rightCapsuleRef = useRef<HTMLDivElement>(null);
   useLiquidGlass(leftCapsuleRef, { rim: "along", refract: true });
   useLiquidGlass(backCapsuleRef, { rim: "along", refract: true, enabled: showBackToChat });
-  useLiquidGlass(detailCapsuleRef, { rim: "along", refract: true, enabled: showHoverSessionDetail });
+  useLiquidGlass(detailCapsuleRef, { rim: "along", refract: true, enabled: showSessionDetail });
   useLiquidGlass(rightCapsuleRef, { rim: "along", refract: true });
   const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
 
   function capsuleEndPadding() {
     if (!hasChatBreadcrumb) return "pe-3.5";
     if (mobile) return isCompactSplitChat || closeTemporary ? "pe-1" : "pe-3.5";
-    if (showHoverSessionDetail) return "pe-0";
+    if (showSessionDetail) return "pe-0";
     if (activeSession) return hasSwitchTarget ? "pe-2" : "pe-1";
     return closeTemporary || hasSwitchTarget ? "pe-2" : "pe-3.5";
   }
@@ -530,9 +528,8 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
         aria-label={hasChatBreadcrumb ? t("workspace.navigation.breadcrumb") : undefined}
         className={cn(
           "relative z-20 flex min-w-0 items-center gap-1.5",
-          hideSessionDetailAtRest ? "session-crumb-region" : !showHoverSessionDetail && "flex-1",
+          !showSessionDetail && "flex-1",
         )}
-        data-menu-open={hideSessionDetailAtRest && (rootMenu.open || switcherMenu.open || editing) ? true : undefined}
         onMouseDown={dragWindowFromBackground}
       >
         <div
@@ -633,7 +630,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                     <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden pl-0.5">
                       {visiblePanes.map(sessionTitle)}
                     </div>
-                  ) : !showHoverSessionDetail && (
+                  ) : !showSessionDetail && (
                     <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
                       <MutedHandleBadge handle={activeSession.session.handle} />
                       <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
@@ -667,7 +664,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           </button>
         )}
 
-        {showHoverSessionDetail && activeSession && (
+        {showSessionDetail && activeSession && (
           <div
             ref={detailCapsuleRef}
             data-edit-title={editing ? activeSession.title : undefined}
@@ -719,7 +716,6 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
             if (!topic || !canArchive(topic) || reason === "running" || reason === "recovery") return;
             return () => props.onArchiveSession(key, true);
           }}
-          onPinnedChange={setActiveDialoguesPinned}
           onOpenOverview={view === "overview" ? undefined : surfaces.overview.onSelect} />
 
         <div

@@ -473,7 +473,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     }
   });
 
-  it("hides session detail at rest only while the Active topics panel is pinned and starts new topics in the chosen workspace", async () => {
+  it("keeps the active conversation title visible when the Active topics panel is pinned and starts new topics in the chosen workspace", async () => {
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     vi.stubGlobal("innerWidth", 1440);
     const onNewChat = vi.fn();
@@ -518,8 +518,11 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       }));
 
       const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+      const titleButton = () => within(breadcrumb).getByRole("button", { name: `Rename: ${activeSession.title}` });
       expect(breadcrumb).not.toHaveClass("session-crumb-region");
       expect(breadcrumb).not.toHaveAttribute("data-menu-open");
+      expect(titleButton()).toBeVisible();
+      expect(titleButton().closest(".session-crumb-detail")).toBeVisible();
 
       mounted.rerender(topBar({
         intelligence,
@@ -529,17 +532,17 @@ describe("MissionControlView & WorkspaceTopBar", () => {
         onNewChatInProject,
       }));
       expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
-      expect(breadcrumb).toHaveClass("session-crumb-region");
+      expect(breadcrumb).not.toHaveClass("session-crumb-region");
       expect(breadcrumb).not.toHaveAttribute("data-menu-open");
+      expect(titleButton()).toBeVisible();
+      expect(titleButton().closest(".session-crumb-detail")).toBeVisible();
 
       await user.click(within(breadcrumb).getByRole("button", { name: "Switch session" }));
-      expect(breadcrumb).toHaveAttribute("data-menu-open", "true");
       const switcherMenu = within(screen.getByTestId("topbar-session-switcher-popover"));
       await user.click(switcherMenu.getByRole("menuitem", { name: "New topic" }));
       expect(onNewChatInProject).toHaveBeenLastCalledWith("/code/infra", "infra");
 
       await user.click(within(breadcrumb).getByRole("button", { name: "Switch project" }));
-      expect(breadcrumb).toHaveAttribute("data-menu-open", "true");
       screen.getByRole("menuitem", { name: "web" }).focus();
       await user.keyboard("{ArrowRight}");
       const webNewTopic = await screen.findByRole("menuitem", { name: "New topic" });
@@ -559,6 +562,13 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       await user.click(screen.getByRole("button", { name: "Unpin panel" }));
       expect(screen.queryByRole("region", { name: "Active topics" })).toBeNull();
       expect(breadcrumb).not.toHaveClass("session-crumb-region");
+      expect(titleButton()).toBeVisible();
+
+      await user.click(screen.getByTestId("live-pulse-trigger"));
+      await user.click(screen.getByRole("button", { name: "Pin panel" }));
+      expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
+      expect(breadcrumb).not.toHaveClass("session-crumb-region");
+      expect(titleButton()).toBeVisible();
     } finally {
       localStorage.removeItem("nanobot-webui.active-dialogues-panel");
       vi.unstubAllGlobals();
