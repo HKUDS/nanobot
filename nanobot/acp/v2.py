@@ -95,7 +95,8 @@ class V2Agent:
             if replay_from is not None:
                 for update in rec.history:
                     await self.client.session_update(session_id, update)
-                await self.client.session_update(session_id, s.OtherSessionUpdate(session_update="replay_complete"))
+                # SDK 1.1 treats replay_complete as an extension, but 1.2 reserves it for a typed update.
+                await self.notify("session/update", {"sessionId": session_id, "update": {"sessionUpdate": "replay_complete"}})
             state = s.RunningSessionStateUpdate() if rec.turn else s.IdleSessionStateUpdate()
             await self.client.session_update(session_id, state)
             rec.active = True
