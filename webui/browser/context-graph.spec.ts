@@ -44,9 +44,10 @@ test("desktop reduced-motion graph controls, drawer escape/close, panned keyboar
       await page.mouse.move(box.x + cx, box.y + cy);
       await page.mouse.up();
       await expect(page.getByText("About 100 tokens")).toHaveCount(0);
-      await page.keyboard.press("Escape");
       await page.keyboard.press("Shift");
       await expect.poll(focusEdge).toBe(0);
+      await page.keyboard.press("Escape");
+      await expect.poll(focusEdge).toBeGreaterThan(0);
       await page.keyboard.press("Enter");
       await expect(page.getByText("About 100 tokens")).toBeVisible();
       await page.getByRole("button", { name: "Open file" }).click();
