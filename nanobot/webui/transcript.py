@@ -24,6 +24,7 @@ from nanobot.channels.markdown_images import (
 )
 from nanobot.command.builtin import USER_SHELL_COMMAND
 from nanobot.runtime_context import public_history_message
+from nanobot.security.workspace_policy import is_path_allowed
 from nanobot.session.automation_turns import is_automation_kind
 from nanobot.session.display_history import (
     HISTORY_GENERATION_METADATA_KEY,
@@ -148,8 +149,11 @@ def rewrite_local_markdown_images(
             if target.startswith("//") or not Path(target).is_absolute():
                 return None
             raw_url = target
-        resolved = local_media_path(raw_url, workspace_path, media_dir, video=True)
+        resolved = local_media_path(raw_url, workspace_path, video=True)
         if resolved is None:
+            return None
+        roots = (workspace_path, media_dir) if media_dir else (workspace_path,)
+        if (media_dir is None or resolved.suffix.lower() in VIDEO_EXTENSIONS) and not is_path_allowed(resolved, roots):
             return None
         signed = sign_path(resolved)
         return str(signed.get("url")) if signed and signed.get("url") else None
