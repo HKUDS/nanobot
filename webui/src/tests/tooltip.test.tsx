@@ -1170,6 +1170,7 @@ describe("toast", () => {
 
     rerender(<Harness dialogOpen={false} />);
     const threadViewport = screen.getByText("Pane notice").closest("body > [data-toast-viewport='thread']") as HTMLElement;
+    expect(threadViewport).toHaveClass("z-[89]");
     await waitFor(() => expect(threadViewport).toBeVisible());
     const threadAnchor = document.querySelector("[data-toast-anchor='thread']") as HTMLElement;
     const threadHost = threadAnchor.parentElement as HTMLElement;
