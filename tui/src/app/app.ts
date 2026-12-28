@@ -194,6 +194,7 @@ export class NanobotTui {
   private readonly shimmer = new StatusShimmer()
   private shimmerFrame = 0
   private shimmerTimer: ReturnType<typeof setInterval> | null = null
+  private activeStatusNotice: { message: string; expiresAt: number } | null = null
   private attachmentSendPending = false
   private submitPending = false
   private submitGeneration = 0
@@ -732,6 +733,7 @@ export class NanobotTui {
     if (acceptedTurnId) this.transcript.acceptUser(acceptedTurnId)
     this.host.reportTitle(prompt.content)
     if (steering) {
+      this.activeStatusNotice = null
       this.renderActiveStatus()
       this.updateMeta()
       return
@@ -1391,11 +1393,26 @@ export class NanobotTui {
     if (this.shimmerTimer) clearInterval(this.shimmerTimer)
     this.shimmerTimer = null
     this.retryStatus = null
+    this.activeStatusNotice = null
     this.status.content = this.readyStatus()
+  }
+
+  private showTransientStatus(message: string, durationMs = 2_500): void {
+    this.status.content = message
+    this.activeStatusNotice = this.activeTurn
+      ? { message, expiresAt: Date.now() + durationMs }
+      : null
   }
 
   private renderActiveStatus(): void {
     if (this.sessionLoading || this.sessionMenu.visible) return
+    if (this.activeStatusNotice) {
+      if (Date.now() < this.activeStatusNotice.expiresAt) {
+        this.status.content = this.activeStatusNotice.message
+        return
+      }
+      this.activeStatusNotice = null
+    }
     if (this.retryStatus) {
       const navigation = this.transcriptNavigation.awayFromBottom ? "  Ctrl+End latest" : ""
       const queued = this.promptQueue.length ? `  ${this.promptQueue.length} queued` : ""
@@ -1469,8 +1486,11 @@ export class NanobotTui {
     const queued = this.promptQueue.restore()
     if (!queued.length) return
     this.syncQueuePreview()
-    const current = this.draft.project(this.composer.plainText).content.trim()
-    this.setComposer([current, ...queued.map((prompt) => prompt.content)].filter(Boolean).join("\n\n"))
+    const current = this.composer.plainText.trim()
+    this.setComposer(
+      [current, ...queued.map((prompt) => prompt.content)].filter(Boolean).join("\n\n"),
+      true,
+    )
   }
 
   private queueFollowUp(): void {
@@ -1478,11 +1498,11 @@ export class NanobotTui {
     const visibleContent = this.composer.plainText.trim()
     const { content: caption, media } = this.draft.project(visibleContent)
     if (media.length) {
-      this.status.content = "Attachments cannot be queued. Press Enter to send now."
+      this.showTransientStatus("Attachments cannot be queued. Press Enter to send now.")
       return
     }
     if (this.commandMenu.resolve(visibleContent)?.source === "tui") {
-      this.status.content = "Local commands cannot be queued. Press Enter to run."
+      this.showTransientStatus("Local commands cannot be queued. Press Enter to run.")
       return
     }
     const content = caption.trim()
@@ -1497,6 +1517,7 @@ export class NanobotTui {
     this.skillMenu.hide()
     this.recordPrompt(content)
     this.syncQueuePreview()
+    this.activeStatusNotice = null
     this.renderActiveStatus()
     this.updateMeta()
   }
@@ -1504,9 +1525,13 @@ export class NanobotTui {
   private editLastFollowUp(): boolean {
     const prompt = this.promptQueue.takeLast()
     if (!prompt) return false
-    const current = this.draft.project(this.composer.plainText).content.trim()
-    this.setComposer([prompt.content, current].filter(Boolean).join("\n\n"))
+    const current = this.composer.plainText.trim()
+    this.setComposer(
+      [prompt.content, current].filter(Boolean).join("\n\n"),
+      true,
+    )
     this.syncQueuePreview()
+    this.activeStatusNotice = null
     this.renderActiveStatus()
     this.updateMeta()
     return true
@@ -1712,7 +1737,7 @@ export class NanobotTui {
       && !this.contextPanel.visible
     ) {
       key.preventDefault()
-      void this.pasteClipboardImage()
+      void this.pasteClipboard()
       return
     }
     if (this.activeTurn && !key.ctrl && !key.meta && key.name === "tab") {
@@ -2170,12 +2195,36 @@ export class NanobotTui {
     }
   }
 
-  private setComposer(content: string): void {
+  private setComposer(content: string, preserveDraft = false): void {
     this.clipboardPasteGeneration += 1
     this.pathInspection = null
-    this.draft.clear()
-    this.composer.setText(content)
-    this.composer.cursorOffset = content.length
+    if (!preserveDraft) {
+      this.draft.clear()
+      this.composer.setText(content)
+      this.composer.cursorOffset = content.length
+      return
+    }
+    this.reconcilingComposer = true
+    try {
+      this.composer.setText(content)
+      this.composer.clearSelection()
+      this.setComposerStringCursor(content, content.length)
+    } finally {
+      this.reconcilingComposer = false
+    }
+    this.draft.prune(content)
+    this.composerValue = content
+    this.composerCursor = content.length
+    this.syncComposerImageHighlights(content)
+    if (this.unsentSubmit && !content.trim()) this.unsentSubmit = false
+    this.runtimeControls.hide()
+    if (this.contextPanel.visible && content) this.contextPanel.hide()
+    if (this.usagePanel.visible && content) this.closeUsage()
+    this.syncComposerPlaceholder()
+    if (this.sessionMenu.visible) this.syncSessionMenu()
+    else if (this.branchMenu.visible) this.syncBranchMenu()
+    else this.syncComposerMenus()
+    this.resizeComposer()
   }
 
   private clearComposer(): void {
@@ -2183,21 +2232,32 @@ export class NanobotTui {
     this.setComposer("")
   }
 
-  private async pasteClipboardImage(): Promise<void> {
+  private async pasteClipboard(): Promise<void> {
     if (this.clipboardImagePending) return
     const generation = this.clipboardPasteGeneration
     this.clipboardImagePending = true
-    this.status.content = "Reading clipboard image…"
+    this.activeStatusNotice = null
+    this.status.content = "Reading clipboard…"
     try {
-      const image = await this.clipboardImageReader.read()
-      if (this.quitting || generation !== this.clipboardPasteGeneration) return
-      const insertion = this.draft.image(image, this.composer.plainText)
+      const content = await this.clipboardImageReader.read()
+      if (
+        this.quitting
+        || this.composer.isDestroyed
+        || generation !== this.clipboardPasteGeneration
+      ) return
+      if (content.kind === "text") {
+        if (this.activeTurn) this.renderActiveStatus()
+        else this.status.content = this.ready ? this.readyStatus() : this.connectionMessage
+        this.pasteText(stripAnsiSequences(content.text))
+        return
+      }
+      const insertion = this.draft.image(content, this.composer.plainText)
       if (!insertion) {
-        this.status.content = `A message can include up to ${MAX_DRAFT_IMAGES} images or files`
+        this.showTransientStatus(`A message can include up to ${MAX_DRAFT_IMAGES} images or files`)
         return
       }
       this.composer.insertText(insertion.text)
-      this.status.content = `Pasted ${insertion.description}. Review before sending.`
+      this.showTransientStatus(`Pasted ${insertion.description}. Review before sending.`)
     } catch (error) {
       if (
         this.quitting
@@ -2206,9 +2266,8 @@ export class NanobotTui {
       ) return
       const message = error instanceof Error
         ? error.message
-        : "Clipboard image paste is unavailable"
-      this.status.content = message
-      this.transcript.notice(message, true)
+        : "Clipboard paste is unavailable"
+      this.showTransientStatus(message)
     } finally {
       this.clipboardImagePending = false
     }
@@ -2216,7 +2275,10 @@ export class NanobotTui {
 
   private handlePaste(event: PasteEvent): void {
     event.preventDefault()
-    const value = stripAnsiSequences(decodePasteBytes(event.bytes))
+    this.pasteText(stripAnsiSequences(decodePasteBytes(event.bytes)))
+  }
+
+  private pasteText(value: string): void {
     this.historyEditor.disarm()
     if (this.historyEditor.phase) {
       if (this.historyEditor.phase === "edit") this.composer.insertText(value)
@@ -2244,11 +2306,11 @@ export class NanobotTui {
         this.pathInspection = null
         this.composer.setText(edited.value)
         this.setComposerStringCursor(edited.value, edited.cursor)
-        this.status.content = `Attached ${file.name}. Review before sending.`
+        this.showTransientStatus(`Attached ${file.name}. Review before sending.`)
       }).catch((error: unknown) => {
         if (generation !== this.clipboardPasteGeneration || this.quitting || this.pathInspection !== range) return
         this.pathInspection = null
-        this.status.content = error instanceof Error ? error.message : "Attachment unavailable; path retained"
+        this.showTransientStatus(error instanceof Error ? error.message : "Attachment unavailable; path retained")
       }).finally(() => {
         if (this.pathInspection !== range) return
         this.pathInspection = null
@@ -2263,7 +2325,7 @@ export class NanobotTui {
     if (!insertion.text) return
     this.composer.insertText(insertion.text)
     if (insertion.compacted) {
-      this.status.content = `Pasted ${insertion.description}. Review before sending.`
+      this.showTransientStatus(`Pasted ${insertion.description}. Review before sending.`)
     }
   }
 
