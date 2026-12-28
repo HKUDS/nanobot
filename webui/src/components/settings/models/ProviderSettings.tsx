@@ -414,7 +414,7 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
                 </button>
                 <HoverHint content={removeLabel(row)}>
                   <Button type="button" variant="ghost" size="icon" disabled={!!providerSaving}
-                    aria-label={`${removeLabel(row)} · ${row.label}`} onClick={() => confirmRemoval(row)}
+                    aria-label={`${removeLabel(row)} ${row.label}`} onClick={() => confirmRemoval(row)}
                     className="size-11 shrink-0 rounded-full text-muted-foreground hover:text-destructive sm:size-9">
                     {providerSaving === row.name ? <LoadingRing className="size-4" /> : <Trash2 className="size-4" aria-hidden />}
                   </Button>

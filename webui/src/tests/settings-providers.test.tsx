@@ -83,7 +83,7 @@ describe("Settings providers", () => {
     const saved = { ...payload, providers: payload.providers.slice(1) };
     requestMutationMock.mockResolvedValue(saved);
     renderProviderManager({ initialSection: "models", initialSettings: payload });
-    const remove = screen.getByRole("button", { name: /Remove .*Lab/ });
+    const remove = screen.getByRole("button", { name: "Remove Lab" });
     fireEvent.click(remove);
     const confirm = await screen.findByRole("alertdialog", { name: "Remove Lab?" });
     expect(confirm).toHaveTextContent("Presets will stay");
