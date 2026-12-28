@@ -11,7 +11,7 @@ import { ClientProvider } from "@/providers/ClientProvider";
 import type { ConnectionStatus } from "@/lib/types";
 import { createStreamClient } from "./stream-client";
 
-export async function findSideActions(text: string): Promise<HTMLElement> {
+export async function findSideActions(text: string | RegExp): Promise<HTMLElement> {
   const message = await screen.findByText(text);
   const block = message.closest<HTMLElement>("[data-thread-display-unit]")!;
   const actions = block.querySelector<HTMLElement>("[data-message-side-actions]");
