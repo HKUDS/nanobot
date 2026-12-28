@@ -22,7 +22,7 @@ export function useUsageFormat() {
 }
 
 export const usageLayout = {
-  card: "token-glass-surface select-none p-5 sm:p-6",
+  card: "token-glass-surface p-5 sm:p-6",
   plot: "relative h-[clamp(144px,22vh,200px)]",
   columns: "relative grid h-full grid-cols-[repeat(30,minmax(0,1fr))] gap-[3px]",
   legend: "mt-3.5 flex flex-wrap gap-1.5",

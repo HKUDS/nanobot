@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "@/icons";
 import { ConnectionDetails } from "./ConnectionDetails";
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
@@ -33,6 +33,15 @@ type PopupProps = {
 function formatCode(raw: string) {
   const code = raw.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toUpperCase();
   return code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+}
+
+function compactIndexFromRaw(raw: string, rawPos: number) {
+  return Math.min(8, raw.slice(0, Math.max(0, rawPos)).replace(/[^a-zA-Z0-9]/g, "").length);
+}
+
+function rawIndexFromCompact(formatted: string, compactPos: number) {
+  const clamped = Math.min(Math.max(0, compactPos), 8);
+  return Math.min(clamped <= 4 ? clamped : clamped + 1, formatted.length);
 }
 
 export function PairingCodePopup({
@@ -87,6 +96,7 @@ export function PairingCodePopup({
   const codeLabel = t("app.pairing.code", "Pairing code");
   const snoozeLabel = t("app.pairing.snooze", "Handle later");
   const matching = match && busyCode === match.code;
+  const expired = request.expires_in_seconds != null && request.expires_in_seconds <= 0;
   const expires = formatPairingExpiryLabel(request.expires_in_seconds, t);
   const retry = onRetry ?? (match ? () => onApprove(match.code) : undefined);
   const index = requests.findIndex((item) => item.code === request.code);
@@ -124,7 +134,7 @@ export function PairingCodePopup({
       ariaDescribedBy={[showNoMatch && noMatchId, error && errorId].filter(Boolean).join(" ") || undefined} />
   );
   return (
-    <div ref={surfaceRef} role="dialog" aria-live="polite" aria-label={title}
+    <div ref={surfaceRef} role="dialog" aria-label={title}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
@@ -150,7 +160,7 @@ export function PairingCodePopup({
                 </p>
               )}
               <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground"
-                role={delivery === "failed" ? "alert" : undefined}>
+                role={delivery === "failed" ? "alert" : delivery === "sending" ? "status" : undefined}>
                 {delivery === "failed" ? t("app.pairing.deliveryFailed", {
                   defaultValue: "Couldn't send the pairing code. Check this bot's send-message permissions and gateway logs, then send it another private message to retry.",
                 }) : delivery === "sending" ? t("app.pairing.deliverySending", {
@@ -179,9 +189,15 @@ export function PairingCodePopup({
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                 {(matching || !blocked) && (
                   <BlurMorph contentKey={matching ? `matched:${request.code}` : `expires:${expires}`} className="justify-start">
-                    {matching ? t("app.pairing.matched", {
-                      defaultValue: "Matched {{channel}}. Connecting...", channel: channelName,
-                    }) : expires}
+                    {matching ? (
+                      <span role="status" aria-live="polite">
+                        {t("app.pairing.matched", {
+                          defaultValue: "Matched {{channel}}. Connecting...", channel: channelName,
+                        })}
+                      </span>
+                    ) : expired ? (
+                      <span role="status" aria-live="polite">{expires}</span>
+                    ) : expires}
                   </BlurMorph>
                 )}
                 {total > 1 && (
@@ -275,14 +291,53 @@ function PairingCodeSlots({ value, disabled, matched, invalid, ariaLabel, ariaDe
   const allowed = useMotionAllowed();
   const layoutGroupId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const slotRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const pendingCaretRef = useRef<number | null>(null);
   const [focused, setFocused] = useState(false);
   const compact = value.replace("-", "");
-  const activeIndex = focused && !disabled && !matched && !invalid ? Math.min(compact.length, 7) : -1;
-  const celebrating = disabled && matched;
-  const caret = "pointer-events-none h-4 w-[1.5px] rounded-full bg-foreground/75";
+  const [selection, setSelection] = useState<{ start: number; end: number }>({
+    start: compact.length,
+    end: compact.length,
+  });
 
-  function character(char: string, highlighted: boolean) {
-    if (!allowed) return char || (highlighted ? <span aria-hidden className={caret} /> : " ");
+  const syncSelection = useCallback((node: HTMLInputElement | null = inputRef.current) => {
+    if (!node) return;
+    const rawStart = node.selectionStart ?? node.value.length;
+    const rawEnd = node.selectionEnd ?? rawStart;
+    const start = compactIndexFromRaw(node.value, rawStart);
+    const end = compactIndexFromRaw(node.value, rawEnd);
+    setSelection((prev) => prev.start === start && prev.end === end ? prev : { start, end });
+  }, []);
+
+  useLayoutEffect(() => {
+    const node = inputRef.current;
+    if (!node) return;
+    if (pendingCaretRef.current !== null) {
+      const targetCompact = Math.min(pendingCaretRef.current, compact.length);
+      pendingCaretRef.current = null;
+      const targetRaw = rawIndexFromCompact(value, targetCompact);
+      if (focused) node.setSelectionRange(targetRaw, targetRaw);
+      setSelection((prev) => prev.start === targetCompact && prev.end === targetCompact
+        ? prev : { start: targetCompact, end: targetCompact });
+      return;
+    }
+    if (focused) {
+      syncSelection(node);
+    } else {
+      const end = compact.length;
+      setSelection((prev) => prev.start === end && prev.end === end ? prev : { start: end, end });
+    }
+  }, [value, compact.length, focused, syncSelection]);
+
+  const editable = focused && !disabled && !matched;
+  const hasRange = editable && selection.end > selection.start;
+  const caretPos = Math.min(Math.max(selection.start, 0), compact.length);
+  const activeIndex = editable && !hasRange ? Math.min(caretPos, 7) : -1;
+  const celebrating = disabled && matched;
+  const caretTone = invalid ? "bg-destructive/80" : "bg-foreground/75";
+
+  function renderCharacter(char: string) {
+    if (!allowed) return char || " ";
     return (
       <AnimatePresence mode="popLayout" initial={false}>
         {char ? (
@@ -293,24 +348,41 @@ function PairingCodeSlots({ value, disabled, matched, invalid, ariaLabel, ariaDe
             transition={MOTION_SPRINGS.snappy}>
             {char}
           </m.span>
-        ) : highlighted ? (
-          <m.span key="caret" aria-hidden className={caret}
-            initial={{ opacity: 0 }} animate={{ opacity: [1, 1, 0, 0] }} exit={{ opacity: 0 }}
-            transition={{ duration: 1.05, repeat: Infinity, times: [0, 0.45, 0.5, 0.95], ease: "linear" }} />
         ) : <m.span key="empty" className="select-none">{" "}</m.span>}
       </AnimatePresence>
+    );
+  }
+
+  function renderCaret(placement: "center" | "start" | "end") {
+    const className = cn(
+      "pointer-events-none w-[1.5px] rounded-full",
+      caretTone,
+      placement === "center" ? "absolute h-4" : "absolute inset-y-2",
+      placement === "start" && "start-1",
+      placement === "end" && "end-1",
+    );
+    if (!allowed) return <span aria-hidden data-pairing-caret={placement} className={className} />;
+    return (
+      <m.span aria-hidden data-pairing-caret={placement} className={className}
+        initial={{ opacity: 1 }} animate={{ opacity: [1, 1, 0, 0] }}
+        transition={{ duration: 1.05, repeat: Infinity, times: [0, 0.45, 0.5, 0.95], ease: "linear" }} />
     );
   }
 
   const slots = Array.from({ length: 8 }, (_, index) => {
     const char = compact[index] ?? "";
     const highlighted = index === activeIndex;
+    const selected = hasRange && index >= selection.start && index < selection.end;
+    const caretPlacement: "center" | "start" | "end" | null = !highlighted ? null
+      : !char ? "center"
+      : caretPos > index ? "end" : "start";
     const className = cn(
       "relative grid h-10 w-7 place-items-center rounded-xl border",
       "bg-background/80 font-mono text-[16px] font-semibold uppercase",
       "text-foreground transition-colors duration-150",
       matched ? "border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
         : invalid ? "border-destructive/55 bg-destructive/5 text-destructive"
+        : selected ? "border-foreground/40 bg-primary/15 text-foreground"
         : highlighted ? "border-foreground/30 bg-background text-foreground"
         : char ? "border-border/80 bg-background text-foreground"
         : "border-border/55 bg-muted/35 text-muted-foreground",
@@ -318,13 +390,24 @@ function PairingCodeSlots({ value, disabled, matched, invalid, ariaLabel, ariaDe
     const content = <>
       {highlighted && (
         <SegmentedHighlight layoutId="pairing-otp-focus" transition={MOTION_SPRINGS.snappy}
-          className="pointer-events-none absolute -inset-px rounded-xl border-[1.5px] border-foreground/75 ring-2 ring-foreground/10" />
+          className={cn(
+            "pointer-events-none absolute -inset-px rounded-xl border-[1.5px] ring-2",
+            invalid ? "border-destructive/80 ring-destructive/15" : "border-foreground/75 ring-foreground/10",
+          )} />
       )}
-      {character(char, highlighted)}
+      {renderCharacter(char)}
+      {caretPlacement && renderCaret(caretPlacement)}
     </>;
-    if (!allowed) return <div key={index} className={className}>{content}</div>;
+    const slotProps = {
+      ref: (node: HTMLDivElement | null) => { slotRefs.current[index] = node; },
+      "data-slot-index": index,
+      "data-slot-active": highlighted ? "true" : undefined,
+      "data-slot-selected": selected ? "true" : undefined,
+      className,
+    };
+    if (!allowed) return <div key={index} {...slotProps}>{content}</div>;
     return (
-      <m.div key={index} className={className}
+      <m.div key={index} {...slotProps}
         animate={celebrating ? { scale: [1, 1.07, 1], opacity: [1, 0.78, 1] } : { scale: 1, opacity: 1 }}
         transition={celebrating ? {
           duration: 0.55, delay: index * 0.035, ease: MOTION_EASE, repeat: Infinity, repeatDelay: 0.45,
@@ -341,8 +424,65 @@ function PairingCodeSlots({ value, disabled, matched, invalid, ariaLabel, ariaDe
       <input ref={inputRef} value={value} disabled={disabled}
         aria-label={ariaLabel} aria-invalid={invalid || undefined} aria-describedby={ariaDescribedBy}
         inputMode="text" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={9}
-        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-        onChange={(event) => onChange(event.target.value)}
+        onFocus={(event) => {
+          setFocused(true);
+          syncSelection(event.currentTarget);
+        }}
+        onBlur={() => setFocused(false)}
+        onSelect={(event) => syncSelection(event.currentTarget)}
+        onKeyUp={(event) => syncSelection(event.currentTarget)}
+        onMouseUp={(event) => syncSelection(event.currentTarget)}
+        onKeyDown={(event) => {
+          const node = event.currentTarget;
+          const start = node.selectionStart;
+          const end = node.selectionEnd;
+          if (start === null || end === null || start !== end || value[4] !== "-") return;
+          if (!event.shiftKey && event.key === "ArrowLeft" && start === 5) {
+            event.preventDefault();
+            node.setSelectionRange(3, 3);
+            syncSelection(node);
+          } else if (!event.shiftKey && event.key === "ArrowRight" && start === 4) {
+            event.preventDefault();
+            node.setSelectionRange(6, 6);
+            syncSelection(node);
+          } else if (event.key === "Backspace" && start === 5) {
+            event.preventDefault();
+            pendingCaretRef.current = 3;
+            onChange(value.slice(0, 3) + value.slice(5));
+          }
+        }}
+        onClick={(event) => {
+          const node = event.currentTarget;
+          if (node.selectionStart !== node.selectionEnd) {
+            syncSelection(node);
+            return;
+          }
+          const rects = slotRefs.current.map((slot) => slot?.getBoundingClientRect());
+          if (rects.some((rect) => rect && rect.width > 0)) {
+            let target = compact.length;
+            for (let index = 0; index < rects.length; index++) {
+              const rect = rects[index];
+              if (!rect || rect.width <= 0) continue;
+              if (event.clientX < rect.left + rect.width / 2) {
+                target = Math.min(index, compact.length);
+                break;
+              }
+              if (event.clientX <= rect.right) {
+                target = Math.min(index + 1, compact.length);
+                break;
+              }
+            }
+            const rawTarget = rawIndexFromCompact(value, target);
+            node.setSelectionRange(rawTarget, rawTarget);
+          }
+          syncSelection(node);
+        }}
+        onChange={(event) => {
+          const rawValue = event.target.value;
+          const rawCaret = event.target.selectionStart;
+          pendingCaretRef.current = rawCaret !== null ? compactIndexFromRaw(rawValue, rawCaret) : null;
+          onChange(rawValue);
+        }}
         className="absolute inset-0 z-10 h-full w-full cursor-text opacity-0 disabled:cursor-default" />
       <LayoutGroup id={layoutGroupId}>
         <ShakeBox trigger={invalid ? `invalid-${value}` : false}>

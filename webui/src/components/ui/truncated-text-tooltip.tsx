@@ -47,7 +47,7 @@ export function TruncatedLabelsHint({ children }: { children: React.ReactElement
   }, [suppressed]);
   const shouldOpen = React.useCallback(() => !!clippedText(ref.current), []);
   return (
-    <HoverHint triggerRef={ref} enabled={!suppressed} shouldOpen={shouldOpen}
+    <HoverHint triggerRef={ref} enabled={!suppressed} shouldOpen={shouldOpen} showOnFocus
       content={<TruncatedLabelsContent triggerRef={ref} source={children} suppress={setSuppressed} />}>
       {children}
     </HoverHint>

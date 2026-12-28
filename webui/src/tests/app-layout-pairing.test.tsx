@@ -2,6 +2,7 @@ import { requestMutationSpy, pairingChangeHandlers, readyHandlers, jsonResponse,
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
+import { PairingCodePopup } from "@/components/pairing/PairingCodePopup";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { fetchBootstrap } from "@/lib/bootstrap";
 import i18n from "@/i18n";
@@ -945,4 +946,82 @@ describe("App layout", () => {
       expect(document.title).toBe("任务");
     }
   }, 25_000);
+});
+
+describe("PairingCodePopup", () => {
+  it("scopes live-region announcements away from the dialog container and renders a selectionStart-aware caret", () => {
+    const onApprove = vi.fn();
+    const baseRequest = {
+      code: "WXYZ-1234",
+      channel: "feishu",
+      sender_id: "alice",
+      expires_in_seconds: 55,
+      delivery_status: "sent" as const,
+    };
+    const { rerender } = render(
+      <PairingCodePopup
+        requests={[baseRequest]}
+        total={1}
+        busyCode={null}
+        error={null}
+        onApprove={onApprove}
+        onDismiss={vi.fn()}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Pair account" });
+    expect(dialog).not.toHaveAttribute("aria-live");
+    // Countdown ticks should not be inside a live region.
+    expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
+
+    const input = within(dialog).getByRole("textbox", { name: "Pairing code" }) as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "ABCDEF", selectionStart: 6, selectionEnd: 6 } });
+    expect(input.value).toBe("ABCD-EF");
+
+    const slot = (index: number) => dialog.querySelector<HTMLElement>(`[data-slot-index="${index}"]`)!;
+    // At end of partially filled code, caret is centered in empty slot 6.
+    expect(slot(6)).toHaveAttribute("data-slot-active", "true");
+    expect(slot(6).querySelector('[data-pairing-caret="center"]')).not.toBeNull();
+
+    // Moving selectionStart to index 2 (before 'C') moves focus ring & leading caret to slot 2.
+    act(() => {
+      input.setSelectionRange(2, 2);
+      fireEvent.select(input);
+    });
+    expect(slot(2)).toHaveAttribute("data-slot-active", "true");
+    expect(slot(2).querySelector('[data-pairing-caret="start"]')).not.toBeNull();
+    expect(slot(6)).not.toHaveAttribute("data-slot-active");
+    expect(slot(6).querySelector("[data-pairing-caret]")).toBeNull();
+
+    // Selecting a range highlights covered slots without showing a collapsed caret.
+    act(() => {
+      input.setSelectionRange(1, 4);
+      fireEvent.select(input);
+    });
+    expect(slot(1)).toHaveAttribute("data-slot-selected", "true");
+    expect(slot(2)).toHaveAttribute("data-slot-selected", "true");
+    expect(slot(3)).toHaveAttribute("data-slot-selected", "true");
+    expect(dialog.querySelector("[data-pairing-caret]")).toBeNull();
+
+    // Entering an invalid 8-char code still shows trailing caret at slot 7 when at end.
+    fireEvent.change(input, { target: { value: "AAAA-BBBB", selectionStart: 9, selectionEnd: 9 } });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("No pending request matches this code.");
+    expect(slot(7)).toHaveAttribute("data-slot-active", "true");
+    expect(slot(7).querySelector('[data-pairing-caret="end"]')).not.toBeNull();
+
+    // Status announcements are scoped to the changing status element (expired / matching).
+    rerender(
+      <PairingCodePopup
+        requests={[{ ...baseRequest, expires_in_seconds: 0 }]}
+        total={1}
+        busyCode={null}
+        error={null}
+        onApprove={onApprove}
+        onDismiss={vi.fn()}
+      />,
+    );
+    expect(dialog).not.toHaveAttribute("aria-live");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Pairing code expired.");
+  });
 });

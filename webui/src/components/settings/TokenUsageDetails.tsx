@@ -34,7 +34,7 @@ export function TokenUsageDetails({ onOpenChange, ...studio }: {
         <DialogTrigger asChild>{detailsButton(t)}</DialogTrigger>
         <DialogContent
           showCloseButton={false}
-          className="max-h-[min(86vh,900px)] w-[min(1060px,calc(100vw-32px))] max-w-none select-none gap-5 overflow-y-auto p-5 sm:p-7"
+          className="max-h-[min(86vh,900px)] w-[min(1060px,calc(100vw-32px))] max-w-none gap-5 overflow-y-auto p-5 sm:p-7"
           aria-describedby={undefined}
         >
           <div className="flex items-center justify-between gap-4">

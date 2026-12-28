@@ -223,7 +223,7 @@ export function ReadingSettings({ preferences, onChange }: {
                 if (open || document.activeElement !== inputRef.current) setHintOpen(open);
               }}>
                 <TooltipTrigger asChild>
-                  <label className="appearance-custom-option glass-control" htmlFor={`${id}-custom`} data-selected={custom} data-invalid={showError}>
+                  <label className="appearance-custom-option glass-control select-none" htmlFor={`${id}-custom`} data-selected={custom} data-invalid={showError}>
                     <span className="appearance-custom-label">{t("settings.appearance.custom")}</span>
                     <span className="appearance-custom-value">
                       <input ref={inputRef} id={`${id}-custom`} type="number" inputMode="numeric" min={MIN_READING_SIZE} max={MAX_READING_SIZE} step={1}

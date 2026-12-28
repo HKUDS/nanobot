@@ -220,7 +220,7 @@ export function ToastViewport({ children, surface = "global" }: { children: Reac
   return <ToastHostContext.Provider value={host}>
     <span ref={setAnchor} data-toast-anchor={surface} hidden aria-hidden="true" />
     {body && createPortal(
-      <div ref={setViewport} data-toast-viewport={surface} aria-live="polite" aria-keyshortcuts={active ? "F8" : undefined} onPointerDown={stopOutsideDismiss} onFocus={stopOutsideDismiss}
+      <div ref={setViewport} data-toast-viewport={surface} aria-keyshortcuts={active ? "F8" : undefined} onPointerDown={stopOutsideDismiss} onFocus={stopOutsideDismiss}
         className={`pointer-events-none fixed inset-x-3 ${local ? "z-[89]" : "z-[90]"} mx-auto flex max-w-[min(calc(100vw-1.5rem),36rem)] flex-col items-center gap-2`}
         style={unavailable ? { ...frame, visibility: "hidden" } : frame}>
         {children}

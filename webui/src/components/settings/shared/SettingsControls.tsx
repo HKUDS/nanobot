@@ -127,7 +127,7 @@ export function RestartRequiredNotice({ message, onRestart, isRestarting, onLate
 
 export function SettingsSectionTitle({ children }: { children: ReactNode }) {
   return (
-    <h2 className="settings-section-title select-none text-ui-heading tracking-[-0.01em] text-foreground/85">
+    <h2 className="settings-section-title text-ui-heading tracking-[-0.01em] text-foreground/85">
       {children}
     </h2>
   );
@@ -163,7 +163,7 @@ export function SettingsRow({ title, description, targetId, children }: RowProps
   return (
     <div className="settings-row" data-settings-target={targetId}>
       <div className="min-w-0">
-        <div id={titleId} className="select-none text-control-label text-foreground">
+        <div id={titleId} className="text-control-label text-foreground">
           {description ? <SettingsHint description={description}>{title}</SettingsHint> : title}
         </div>
       </div>
