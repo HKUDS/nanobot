@@ -92,6 +92,10 @@
   --message-block-action-width: 2.75rem;
 }
 
+@media (forced-colors: none) and (not (prefers-contrast: more)) {
+  [data-search-hit-id] > [tabindex="-1"]:focus-visible { outline: none; }
+}
+
 @media (forced-colors: none) {
   [data-assistant-selectable] { --draft-quote-color: rgb(255 136 32 / 24%); }
   ::highlight(draft-quote) { background-color: var(--draft-quote-color); }
