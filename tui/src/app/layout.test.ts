@@ -2,7 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { BoxRenderable, CliRenderEvents, StyledText, TextareaRenderable, TextAttributes, TextRenderable, rgbToHex } from "@opentui/core"
 import { MockTreeSitterClient, TestRecorder, setRendererCapabilities, createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
 import { NanobotTui } from "./app"
+import { TERMINAL } from "./theme"
 import type { Transcript } from "../rendering/transcript"
+import { footerHintCopy, terminalLocale } from "../platform/locale"
 import { options, client, mount, waitUntil, occurrences, contrastRatio, HiddenScrollBox } from "./test-support"
 
 describe("NanobotTui layout and themes", () => {
@@ -113,7 +115,7 @@ describe("NanobotTui layout and themes", () => {
 
     {
       const s = await createRenderer({ width: 100, height: 24, screenMode: "alternate-screen" })
-      NanobotTui.mount(
+      const app = NanobotTui.mount(
         s.renderer,
         {
           ...options,
@@ -131,6 +133,30 @@ describe("NanobotTui layout and themes", () => {
       expect(frame).toContain("selected-preset ▾")
       expect(occurrences(frame, "full access")).toBe(1)
       expect(frame).toContain(options.workspace)
+
+      // Narrow widths (<58 cols) must keep the high-risk full access indicator visible
+      for (const narrowWidth of [54, 42, 30]) {
+        s.resize(narrowWidth, 24)
+        await s.renderOnce()
+        const narrowFrame = s.captureCharFrame()
+        expect(occurrences(narrowFrame, "full access")).toBe(1)
+      }
+
+      // Switching from restricted to full access while already narrow reveals full access immediately
+      app.accept({
+        event: "session_updated",
+        chat_id: "chat",
+        workspace_scope: { project_path: options.workspace, access_mode: "restricted" },
+      })
+      await s.flush()
+      expect(occurrences(s.captureCharFrame(), "workspace access")).toBe(0)
+      app.accept({
+        event: "session_updated",
+        chat_id: "chat",
+        workspace_scope: { project_path: options.workspace, access_mode: "full" },
+      })
+      await s.flush()
+      expect(occurrences(s.captureCharFrame(), "full access")).toBe(1)
     }
 
     {
@@ -398,7 +424,7 @@ describe("NanobotTui layout and themes", () => {
       expect(frame).toContain("feat:")
       expect(frame).toMatch(/│\s+feat:/u)
       expect(code?.fg.toInts().slice(0, 3)).toEqual([24, 24, 27])
-      expect(rail?.fg.toInts().slice(0, 3)).toEqual([212, 212, 216])
+      expect(rail?.fg.toInts().slice(0, 3)).toEqual([113, 113, 122])
     }
 
     {
@@ -477,22 +503,22 @@ describe("NanobotTui layout and themes", () => {
       expect(internals.palette).toMatchObject({
         referenceBackground: "#FAFAFA",
         text: "#18181B",
-        border: "#D4D4D8",
+        border: "#71717A",
       })
       expect(internals.shell.backgroundColor.intent).toBe("default")
-      expect(internals.composerFrame.backgroundColor.toInts().slice(0, 3)).toEqual([240, 240, 240])
-      expect(internals.composer.backgroundColor.toInts().slice(0, 3)).toEqual([240, 240, 240])
+      expect(internals.composerFrame.backgroundColor.toInts().slice(0, 3)).toEqual([236, 236, 239])
+      expect(internals.composer.backgroundColor.toInts().slice(0, 3)).toEqual([236, 236, 239])
       expect(internals.composer.textColor.toInts().slice(0, 3)).toEqual([24, 24, 27])
-      expect(sessionFrame?.borderColor.toInts().slice(0, 3)).toEqual([212, 212, 216])
-      expect(userRow?.backgroundColor.toInts().slice(0, 3)).toEqual([240, 240, 240])
+      expect(sessionFrame?.borderColor.toInts().slice(0, 3)).toEqual([113, 113, 122])
+      expect(userRow?.backgroundColor.toInts().slice(0, 3)).toEqual([236, 236, 239])
       expect(markdown?.fg?.toInts().slice(0, 3)).toEqual([24, 24, 27])
       expect(markdown?.syntaxStyle).not.toBe(darkSyntax)
       expect(internals.composer.syntaxStyle).not.toBe(darkComposerSyntax)
       expect(internals.composer.syntaxStyle?.getStyle("image.placeholder")?.fg?.toInts().slice(0, 3))
-        .toEqual([185, 77, 11])
+        .toEqual([163, 65, 7])
       const recolored = userMessage?.renderable.content as StyledText
       expect(recolored.chunks.find(({ text }) => text === "[Image #1]")?.fg?.toInts().slice(0, 3))
-        .toEqual([185, 77, 11])
+        .toEqual([163, 65, 7])
     }
 
     {
@@ -517,10 +543,10 @@ describe("NanobotTui layout and themes", () => {
       }
 
       expect(internals.composerFrame.border).toEqual(["left"])
-      expect(internals.composerFrame.borderColor.toInts().slice(0, 3)).toEqual([185, 77, 11])
-      expect(internals.composerFrame.backgroundColor.toInts().slice(0, 3)).toEqual([240, 240, 240])
-      expect(internals.composer.backgroundColor.toInts().slice(0, 3)).toEqual([240, 240, 240])
-      expect(internals.composer.placeholderColor.toInts().slice(0, 3)).toEqual([98, 98, 107])
+      expect(internals.composerFrame.borderColor.toInts().slice(0, 3)).toEqual([163, 65, 7])
+      expect(internals.composerFrame.backgroundColor.toInts().slice(0, 3)).toEqual([236, 236, 239])
+      expect(internals.composer.backgroundColor.toInts().slice(0, 3)).toEqual([236, 236, 239])
+      expect(internals.composer.placeholderColor.toInts().slice(0, 3)).toEqual([82, 82, 91])
 
       app.accept({ event: "attached", chat_id: "chat" })
       await waitUntil(() => internals.ready)
@@ -623,7 +649,7 @@ describe("NanobotTui layout and themes", () => {
 
       const footer = s.captureCharFrame().split("\n").find((line) => line.includes("Ready  1.7s")) || ""
       expect(footer).toContain("Ready  1.7s")
-      expect(footer).toContain("11% context")
+      expect(footer).toContain(footerHintCopy(terminalLocale()).contextUsage(11))
     }
   })
 
@@ -825,7 +851,7 @@ describe("NanobotTui layout and themes", () => {
       expect(s.captureCharFrame()).toContain("Readable answer")
       for (const line of s.captureSpans().lines) {
         for (const span of line.spans) {
-          if (span.text.trim()) expect(span.fg.intent).toBe("default")
+          if (span.text.trim()) expect(["default", "indexed"]).toContain(span.fg.intent)
         }
       }
       app.accept({ event: "reasoning_delta", chat_id: "chat", text: "thinking" })
@@ -864,10 +890,13 @@ describe("NanobotTui layout and themes", () => {
       const internals = app as unknown as {
         palette: Record<string, string> & { referenceBackground: string; faint: string }
       }
-      const assertContrast = (backgrounds: string[]) => {
+      const assertContrast = (backgrounds: string[], checkBorder = false) => {
         for (const background of backgrounds) {
-          for (const tone of ["text", "muted", "faint", "accent", "link", "success", "error", "user", "warm", "cool"]) {
+          for (const tone of ["text", "muted", "faint", "accent", "link", "success", "warning", "error", "user", "warm", "cool"]) {
             expect(contrastRatio(internals.palette[tone] ?? "", background)).toBeGreaterThanOrEqual(4.5)
+          }
+          if (checkBorder) {
+            expect(contrastRatio(internals.palette.border ?? "", background)).toBeGreaterThanOrEqual(3)
           }
         }
         const turnContrast = contrastRatio(
@@ -883,9 +912,27 @@ describe("NanobotTui layout and themes", () => {
       expect(internals.palette.accent).toBe("#EF8E30")
       expect(internals.palette.user).toBe("#EF8E30")
       s.renderer.emit(CliRenderEvents.THEME_MODE, "light")
-      assertContrast([internals.palette.referenceBackground, "#FDF6E3"])
-      expect(internals.palette.accent).toBe("#B94D0B")
-      expect(internals.palette.user).toBe("#B94D0B")
+      assertContrast([internals.palette.referenceBackground, "#FFFFFF", "#FDF6E3", internals.palette.userBackground ?? "#ECECEF"], true)
+      expect(internals.palette.accent).toBe("#A34107")
+      expect(internals.palette.user).toBe("#A34107")
+
+      // TERMINAL fallback preserves semantic color distinction via native ANSI indices without hardcoding RGB
+      const semanticTokens = [
+        TERMINAL.text,
+        TERMINAL.muted,
+        TERMINAL.accent,
+        TERMINAL.link,
+        TERMINAL.success,
+        TERMINAL.warning,
+        TERMINAL.error,
+        TERMINAL.cool,
+      ]
+      for (const token of semanticTokens) {
+        expect(typeof token === "string" ? "rgb" : token.intent).not.toBe("rgb")
+      }
+      const signatures = semanticTokens.map((token) =>
+        typeof token === "string" ? token : `${token.intent}:${token.slot}`)
+      expect(new Set(signatures).size).toBe(semanticTokens.length)
     }
   })
 })

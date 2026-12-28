@@ -156,6 +156,23 @@ describe("NanobotTui /config and onboarding integration", () => {
       expect(setup.captureCharFrame()).toContain("Configuration   Overview")
       expect(setup.captureCharFrame()).toContain("Models & presets")
 
+      // Editing a provider draft requires confirmation before discarding via Esc
+      const editor = (app as unknown as {
+        configEditor: {
+          openProviderConnect(name: string, ctx: { fromQuickStart: boolean; returnPage: "home" }): void
+          providerDraft: { apiKey: string; apiKeyEdited: boolean } | null
+        }
+      }).configEditor
+      editor.openProviderConnect("openai", { fromQuickStart: false, returnPage: "home" })
+      editor.providerDraft!.apiKey = "sk-dirty-integration"
+      editor.providerDraft!.apiKeyEdited = true
+      setup.mockInput.pressEscape()
+      await waitUntil(() => setup.captureCharFrame().includes("Unsaved changes. Press Esc again to discard"))
+      expect(editor.providerDraft?.apiKey).toBe("sk-dirty-integration")
+
+      setup.mockInput.pressEscape()
+      await waitUntil(() => setup.captureCharFrame().includes("Configuration   Overview"))
+
       setup.mockInput.pressKey("c", { ctrl: true })
       const deadline = Date.now() + 1_000
       while (Date.now() < deadline) {

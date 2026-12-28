@@ -38,6 +38,9 @@ import {
   createNewPresetDraft,
   decodeChannelValidationResult,
   emptyCustomProviderDraft,
+  isChannelDraftDirty,
+  isPresetDraftDirty,
+  isProviderDraftDirty,
   presetDraftFromExisting,
   providerDraftFromRow,
 } from "./drafts"
@@ -136,6 +139,7 @@ export class ConfigEditor implements ConfigPageController {
   private onboarding = false
   private destroyed = false
   private terminalWidth = 80
+  private terminalHeight = 24
   private generation = 0
   private probeGeneration = 0
   private modelsGeneration = 0
@@ -155,6 +159,7 @@ export class ConfigEditor implements ConfigPageController {
   providerTestNotice: ProviderTestNotice | null = null
 
   presetDraft: PresetDraft | null = null
+  private presetInitialMakePrimary = false
   savedPresetName = ""
   savedPresetIsPrimary = true
   modelQuery = ""
@@ -377,8 +382,9 @@ export class ConfigEditor implements ConfigPageController {
     if (this.visible) this.renderAll()
   }
 
-  resize(width: number): void {
+  resize(width: number, height?: number): void {
     this.terminalWidth = Math.max(24, width)
+    if (typeof height === "number" && height > 0) this.terminalHeight = height
     if (this.visible) this.renderAll()
   }
 
@@ -431,6 +437,7 @@ export class ConfigEditor implements ConfigPageController {
     this.modelsGeneration += 1
     this.cancelOAuthFlow()
     this.closeTextInput(false)
+    if (!this.scroll.isDestroyed) this.clearRows()
     this.root.visible = false
   }
 
@@ -482,12 +489,12 @@ export class ConfigEditor implements ConfigPageController {
     }
     if (key.name === "pageup") {
       key.preventDefault()
-      this.moveSelection(-PAGE_SIZE)
+      this.moveSelection(-this.visibleScrollHeight())
       return true
     }
     if (key.name === "pagedown") {
       key.preventDefault()
-      this.moveSelection(PAGE_SIZE)
+      this.moveSelection(this.visibleScrollHeight())
       return true
     }
     if (key.name === "home" && !filterFocused) {
@@ -754,6 +761,37 @@ export class ConfigEditor implements ConfigPageController {
     this.rebuildAndRender()
   }
 
+  private dirtyDraftConfirmKey(): string | null {
+    if (this.page === "channel-detail") {
+      const channel = this.channels.find((c) => c.name === this.activeChannelName)
+      return channel && this.channelDraft && isChannelDraftDirty(channel, this.channelDraft)
+        ? `discard-draft:${this.page}:${channel.name}`
+        : null
+    }
+    if (this.page === "setup-custom-provider") {
+      return this.providerDraft && isProviderDraftDirty(null, this.providerDraft)
+        ? `discard-draft:${this.page}`
+        : null
+    }
+    if (this.page === "setup-connect") {
+      const provider = this.findProvider(this.activeProviderName)
+      return provider && this.providerDraft && isProviderDraftDirty(provider, this.providerDraft)
+        ? `discard-draft:${this.page}:${provider.name}`
+        : null
+    }
+    if (this.page === "setup-preset") {
+      return this.settings && this.presetDraft && isPresetDraftDirty(
+        this.settings,
+        this.presetDraft,
+        this.activeProviderName,
+        this.presetInitialMakePrimary,
+      )
+        ? `discard-draft:${this.page}:${this.presetDraft.originalName ?? "new"}`
+        : null
+    }
+    return null
+  }
+
   handleEscape(): void {
     if (this.busyLabel && (this.busyLabel.includes("Testing") || this.busyLabel.includes("Checking"))) {
       this.probeGeneration += 1
@@ -769,6 +807,14 @@ export class ConfigEditor implements ConfigPageController {
       this.rebuildAndRender()
       return
     }
+    const discardKey = this.dirtyDraftConfirmKey()
+    if (discardKey && this.confirmActionKey !== discardKey) {
+      this.confirmActionKey = discardKey
+      this.setFeedback("Unsaved changes. Press Esc again to discard, or Ctrl+S to save.", "warning")
+      this.renderAll()
+      return
+    }
+    this.confirmActionKey = null
     switch (this.page) {
       case "home":
         this.close()
@@ -825,6 +871,7 @@ export class ConfigEditor implements ConfigPageController {
 
   private async handleSaveShortcut(): Promise<void> {
     if (this.busyLabel) return
+    this.confirmActionKey = null
     if (this.page === "setup-connect") {
       await this.saveCurrentProvider()
     } else if (this.page === "setup-custom-provider") {
@@ -983,8 +1030,10 @@ export class ConfigEditor implements ConfigPageController {
     }
     this.setupContext = { fromQuickStart, returnPage }
     this.activeProviderName = providerName
+    const makePrimary = fromQuickStart || settings.modelPresets.filter((p) => !p.isDefault).length === 0
+    this.presetInitialMakePrimary = makePrimary
     this.presetDraft = createNewPresetDraft(settings, providerName, {
-      makePrimary: fromQuickStart || settings.modelPresets.filter((p) => !p.isDefault).length === 0,
+      makePrimary,
     })
     this.selectedModelInfo = null
     this.modelCatalog = null
@@ -1430,8 +1479,8 @@ export class ConfigEditor implements ConfigPageController {
     const expectsUrl = flow.completionInput === "callback_url"
     this.openTextInput({
       label: expectsUrl ? "Paste callback URL" : "Paste authorization code",
-      hint: "Masked input   Enter submit   Esc cancel",
-      secret: true,
+      hint: expectsUrl ? "Enter submit   Esc cancel" : "Masked input   Enter submit   Esc cancel",
+      secret: !expectsUrl,
       initialValue: "",
       onSubmit: (val) => {
         const trimmed = val.trim()
@@ -1777,6 +1826,7 @@ export class ConfigEditor implements ConfigPageController {
   }
 
   openTextInput(session: InputSession): void {
+    this.confirmActionKey = null
     this.activeInput = session
     this.inputSubmitting = false
     this.filterInput.blur()
@@ -2077,10 +2127,24 @@ export class ConfigEditor implements ConfigPageController {
     }
   }
 
+  private visibleScrollHeight(): number {
+    const measured = this.scroll.viewport.height || this.scroll.height
+    if (measured > 0) return measured
+    const chrome = 9 + (this.filterInput.visible ? 1 : 0) + (this.editorFrame.visible ? 3 : 0)
+    return Math.max(1, this.terminalHeight > chrome ? this.terminalHeight - chrome : PAGE_SIZE)
+  }
+
+  private clearRows(): void {
+    const children = [...this.scroll.getChildren()]
+    for (const child of children) {
+      this.scroll.remove(child)
+      child.destroyRecursively()
+    }
+  }
+
   private renderRows(): void {
     const contentWidth = Math.max(24, this.terminalWidth - 4)
-    const children = [...this.scroll.getChildren()]
-    for (const child of children) this.scroll.remove(child)
+    this.clearRows()
 
     let cursorY = 0
     let selectedY = 0
@@ -2128,10 +2192,14 @@ export class ConfigEditor implements ConfigPageController {
       cursorY += 1
     })
 
-    if (selectedY < this.scroll.scrollTop) {
-      this.scroll.scrollTo(selectedY)
-    } else if (selectedY > this.scroll.scrollTop + Math.max(6, PAGE_SIZE)) {
-      this.scroll.scrollTo(Math.max(0, selectedY - 3))
+    const viewportHeight = this.visibleScrollHeight()
+    const contentTop = selectedY + 1
+    if (selectedY === 0) {
+      this.scroll.scrollTo(0)
+    } else if (contentTop < this.scroll.scrollTop) {
+      this.scroll.scrollTo(contentTop)
+    } else if (contentTop >= this.scroll.scrollTop + viewportHeight) {
+      this.scroll.scrollTo(Math.max(0, contentTop - viewportHeight + 1))
     }
   }
 
