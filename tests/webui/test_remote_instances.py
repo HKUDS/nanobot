@@ -1202,7 +1202,7 @@ def test_ssh_probe_config_parsing_utf8_and_gateway_requirements(tmp_path, monkey
         path.write_text(json.dumps({"channels": {"websocket": {
             "enabled": True, "token": "synthetic-root", "port": 8865, "tokenIssuePath": "/测试",
             field: "wss://public.test/edge/ws",
-        }}}, ensure_ascii=False), encoding="utf-8")
+        }}}, ensure_ascii=False), encoding="utf-8-sig" if i else "utf-8")
         utf8_paths.append((field, path))
     with monkeypatch.context() as mp:
         mp.setenv("PYTHONUTF8", "0")
