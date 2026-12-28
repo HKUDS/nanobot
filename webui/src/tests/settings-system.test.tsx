@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { describe, expect, it, vi } from "vitest";
 import { installedMcpPresetsFromPayload } from "@/lib/mcp-preset-events";
 import { SkillsCatalogSettings } from "@/components/settings/SkillsCatalogSettings";
+import { ProfileImport } from "@/components/settings/system/ProfileImport";
+import { ToastProvider } from "@/components/ui/toast";
 import { ClientProvider } from "@/providers/ClientProvider";
 import type { McpPresetInfo } from "@/lib/types";
 import { NanobotClient } from "@/lib/nanobot-client";
@@ -874,5 +876,76 @@ describe("Settings system domains", () => {
     await waitFor(() =>
       expect(screen.getByRole("switch", { name: "Matrix channel" })).toHaveAttribute("aria-checked", "false"),
     );
+  });
+
+  it("preserves loaded profiles for retry on import or refresh errors and hides the empty state on load errors", async () => {
+    const profiles = [
+      { id: "work", name: "work", path: "/profiles/work", workspace: "", other: false, chats: 138, existing: 0, models: true },
+      { id: "personal", name: "personal", path: "/profiles/personal", workspace: "", other: false, chats: 14, existing: 0, models: true },
+    ];
+    const client = {
+      requestMutation: requestMutationMock,
+      status: "open",
+      onStatus: (handler: (status: "open") => void) => { handler("open"); return () => {}; },
+    } as unknown as NanobotClient;
+    const onModelsImported = vi.fn();
+
+    requestMutationMock
+      .mockResolvedValueOnce({ profiles })
+      .mockRejectedValueOnce(new Error("Disk busy"))
+      .mockRejectedValueOnce(new Error("Refresh failed"))
+      .mockResolvedValueOnce({ chats: 138, models: true });
+
+    render(
+      <ToastProvider>
+        <ClientProvider client={client} token="tok" webuiCapabilities={["webui.profile-import.v1"]}>
+          <ProfileImport onModelsImported={onModelsImported} />
+        </ClientProvider>
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose source" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import nanobot data" });
+    const chatsSwitch = await within(dialog).findByRole("switch", { name: "Chats: 138" });
+    const modelsSwitch = within(dialog).getByRole("switch", { name: "Model settings and API keys" });
+    expect(chatsSwitch).toBeChecked();
+    expect(modelsSwitch).not.toBeChecked();
+    fireEvent.click(modelsSwitch);
+    expect(modelsSwitch).toBeChecked();
+
+    const importButton = within(dialog).getByRole("button", { name: "Import" });
+    fireEvent.click(importButton);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t finish importing. Refresh and try again.");
+    expect(within(dialog).queryByText(/No data to import/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("combobox", { name: "Data source" })).toHaveTextContent("work");
+    expect(within(dialog).getByRole("switch", { name: "Chats: 138" })).toBeChecked();
+    expect(within(dialog).getByRole("switch", { name: "Model settings and API keys" })).toBeChecked();
+    expect(importButton).toBeEnabled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t finish importing. Refresh and try again.");
+    expect(within(dialog).queryByText(/No data to import/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("combobox", { name: "Data source" })).toHaveTextContent("work");
+    expect(importButton).toBeEnabled();
+
+    fireEvent.click(importButton);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "profile_import.apply", { id: "work", parts: ["chats", "models"] }, 300_000,
+    ));
+    expect(onModelsImported).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    resetScenario();
+    requestMutationMock.mockRejectedValueOnce(new Error("Preview unavailable"));
+    render(
+      <ClientProvider client={client} token="tok" webuiCapabilities={["webui.profile-import.v1"]}>
+        <ProfileImport onModelsImported={vi.fn()} />
+      </ClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Choose source" }));
+    const failedDialog = await screen.findByRole("dialog", { name: "Import nanobot data" });
+    expect(await within(failedDialog).findByRole("alert")).toHaveTextContent("Couldn’t finish importing. Refresh and try again.");
+    expect(within(failedDialog).queryByText(/No data to import/)).not.toBeInTheDocument();
   });
 });

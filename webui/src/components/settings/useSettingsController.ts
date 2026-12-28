@@ -184,6 +184,7 @@ export function useSettingsController({
       setWebSearchKeyEditing(editing => !editing);
       setWebSearchKeyVisible(false);
       setWebSearchForm(prev => ({ ...prev, apiKey: "" }));
+      setCapabilityErrors(prev => prev.web ? { ...prev, web: undefined } : prev);
     },
   };
   // Compare each editor against the previous snapshot. Keeping a clean sibling's

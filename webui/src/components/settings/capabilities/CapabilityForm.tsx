@@ -31,14 +31,14 @@ export function useCapabilityForm<T>(props: CapabilityForm<T> & { embedded?: boo
   autoSave = true, signature: unknown = props.form) {
   const { dirty, saving, error, onSave, onRestart, isRestarting, editCompletion } = props;
   const local = useEditCompletion(signature, dirty, onSave, !editCompletion && valid && autoSave);
-  const { complete, hold, onChangeCapture, onFocusCapture, onBlurCapture } = editCompletion ?? local;
+  const { complete, hold, release, onChangeCapture, onFocusCapture, onBlurCapture } = editCompletion ?? local;
   const change = (patch: Partial<T>) => props.onChangeForm((prev) => ({ ...prev, ...patch }));
   function select(patch: Partial<T>) {
     complete();
     change(patch);
   }
   return {
-    hold, complete, change, select,
+    hold, release, complete, change, select,
     events: { onChangeCapture, onFocusCapture, onBlurCapture },
     footer: {
       dirty, saving, onSave, onRestart, isRestarting, autoSave,
