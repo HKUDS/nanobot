@@ -1,4 +1,4 @@
-import { scenario, connectSpy, attachSpy, statusHandlers, activeDialogueHandlers, updateActiveDialogueSpy, setRunning, sessionUpdateHandlers, clickTopBarMenuItem, queryDrawerButton, getDrawerButton, findDrawerButton, resetAppScenario, archiveSessionsSpy, deleteChatSpy, setSidebarStateSpy, requestMutationSpy, sessionsChangedHandlers, getTopBar, mockFetchRoutes, archiveComposer, topicKey, archiveTopics, openArchiveTarget } from "./app-layout-fixture";
+import { scenario, connectSpy, attachSpy, statusHandlers, activeDialogueHandlers, updateActiveDialogueSpy, setRunning, sessionUpdateHandlers, openTopBarGlobalMenu, clickTopBarMenuItem, queryDrawerButton, getDrawerButton, findDrawerButton, resetAppScenario, archiveSessionsSpy, deleteChatSpy, setSidebarStateSpy, requestMutationSpy, sessionsChangedHandlers, getTopBar, mockFetchRoutes, archiveComposer, topicKey, archiveTopics, openArchiveTarget } from "./app-layout-fixture";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
@@ -160,6 +160,8 @@ describe("App layout", () => {
       expect(within(activeRow).queryByRole("img")).toBeNull();
       fireEvent.click(within(activePanel).getByTestId("active-dialogue-pin-websocket:chat-b"));
       expect(updateActiveDialogueSpy).toHaveBeenLastCalledWith("websocket:chat-b", { pinned: true });
+      fireEvent.click(within(activePanel).getByTestId("active-dialogue-archive-websocket:chat-b"));
+      await waitFor(() => expect(archiveSessionsSpy).toHaveBeenCalledWith(["websocket:chat-b"], true));
     }
 
     await resetAppScenario();
@@ -346,10 +348,10 @@ describe("App layout", () => {
       const key = topicKey("a");
       scenario.mockArchivedKeys = [key];
       await openArchiveTarget(key, {});
-      const topBar = within(getTopBar());
-      fireEvent.click(await topBar.findByRole("button", { name: "Unarchive" }));
+      await clickTopBarMenuItem("Unarchive");
       expect(archiveSessionsSpy).toHaveBeenCalledWith([key], false);
-      expect(await topBar.findByRole("button", { name: "Archive session" })).toBeVisible();
+      const menu = await openTopBarGlobalMenu();
+      expect(await within(menu).findByRole("menuitem", { name: "Archive session" })).toBeVisible();
       expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(key)}`);
     }
 
@@ -363,7 +365,7 @@ describe("App layout", () => {
         running: false, recovery: false, queued: false, pinned: false }));
       act(() => activeDialogueHandlers.forEach(handler => handler(rows)));
       for (const expected of [topicKey("c"), topicKey("b"), topicKey("viewed"), topicKey("other"), null]) {
-        fireEvent.click(await within(getTopBar()).findByRole("button", { name: "Archive session" }));
+        await clickTopBarMenuItem("Archive session");
         await waitFor(() => expect(window.location.hash).toBe(expected ? `#/chat/${encodeURIComponent(expected)}` : "#/overview"));
       }
     }
@@ -371,13 +373,12 @@ describe("App layout", () => {
     await resetAppScenario();
     {
       await openArchiveTarget(topicKey("a"), { pinned_keys: [topicKey("a"), topicKey("b")] });
-      const archiveButton = await within(getTopBar()).findByTestId("topbar-done-button");
       let accept!: () => void;
       archiveSessionsSpy.mockImplementationOnce(() => new Promise(resolve => { accept = () => {
         scenario.mockArchivedKeys = [topicKey("a")];
         resolve({ ok: true });
       }; }));
-      fireEvent.click(archiveButton);
+      await clickTopBarMenuItem("Archive session");
 
       const undo = await screen.findByRole("button", { name: "Undo" });
       expect(archiveSessionsSpy.mock.calls).toEqual([[[topicKey("a")], true]]);
@@ -410,7 +411,7 @@ describe("App layout", () => {
         acknowledge = () => outcome === "detach rejection" ? reject(new Error("Write failed")) : resolve(state);
       }));
       if (outcome === "archive rejection") archiveSessionsSpy.mockRejectedValueOnce(new Error("Disk full"));
-      fireEvent.click(within(getTopBar()).getByRole("button", { name: "Archive session" }));
+      await clickTopBarMenuItem("Archive session");
       await waitFor(() => expect(lastGroup()).toMatchObject({ paneKeys: [sibling], layoutPaneKeys: [sibling] }));
       expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(sibling)}`);
       const undo = screen.getByRole("button", { name: "Undo" });

@@ -4,8 +4,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  Check, ChevronLeft, ChevronRight, Columns2, ConversationIcon, ErrorTaskIcon, Eye,
-  GripVertical, GroupByIcon, ListFilter, Pin, PinOff, QueuedTaskIcon, WorkspaceIcon,
+  ArchiveIcon, Check, ChevronLeft, ChevronRight, Columns2, ConversationIcon, ErrorTaskIcon, Eye,
+  GripVertical, GroupByIcon, ListFilter, MoreHorizontal, Pin, PinOff, QueuedTaskIcon, WorkspaceIcon,
 } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -53,6 +53,7 @@ export interface ActiveDialoguesPanelProps {
   allowAutoPin?: boolean;
   onSelectSession(key: string): void;
   onTogglePinTopic?(key: string, pinned: boolean): void;
+  getArchiveAction?(item: ActiveDialogue): (() => void) | undefined;
   onOpenOverview?: () => void;
   onPinnedChange?: (pinned: boolean) => void;
   mobile: boolean;
@@ -93,7 +94,7 @@ function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
   if (reason === "pinned" || reason === "recent" || reason === "viewed") return null;
   const label = t(`chat.activePanel.${reason}`);
   return (
-    <HoverHint content={label} side="left">
+    <HoverHint content={label} side="top" align="end">
       <span role="img" aria-label={label} className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
         <StatusSymbol reason={reason} />
       </span>
@@ -101,33 +102,57 @@ function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
   );
 }
 
-function TopicPinButton({ topicKey, pinned, mobile, tabIndex, onToggle }: {
-  topicKey: string; pinned: boolean; mobile: boolean; tabIndex?: 0; onToggle(): void;
-}) {
+function TopicActions({ item, list }: { item: ActiveDialogue; list: Entries }) {
   const { t } = useTranslation();
-  const label = t(pinned ? "chat.activePanel.unpinTopic" : "chat.activePanel.pinTopic");
+  const { touch, tabIndex, onTogglePinTopic, getArchiveAction, adoptPreview } = list;
+  const [expanded, setExpanded] = useState(false);
+  const group = useRef<HTMLDivElement>(null);
+  const archive = getArchiveAction?.(item);
+  const pinLabel = t(item.pinned ? "chat.activePanel.unpinTopic" : "chat.activePanel.pinTopic");
+  const archiveLabel = t("workspace.navigation.archiveSession");
+  const button = cn(control, "focus-visible:ring-inset", touch ? "h-11 w-11" : "h-7 w-7");
+
+  useLayoutEffect(() => {
+    if (!expanded) return;
+    // More was replaced. Keep focus in the row instead of letting the sheet reset it.
+    group.current?.querySelector("button")?.focus({ preventScroll: true });
+    function outside(event: Event) {
+      if (!group.current?.contains(event.target as Node)) setExpanded(false);
+    }
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+    };
+  }, [expanded]);
+
+  if (!onTogglePinTopic && !archive) return null;
   return (
-    <HoverHint content={label} side="left" enabled={!mobile}>
-      <button
-        type="button"
-        tabIndex={tabIndex}
-        data-testid={`active-dialogue-pin-${topicKey}`}
-        aria-label={label}
-        aria-pressed={pinned}
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => { e.stopPropagation(); onToggle(); }}
-        className={cn(
-          "host-no-drag absolute end-1 top-1/2 inline-flex -translate-y-1/2 shrink-0 items-center justify-center rounded-control transition-[opacity,color,background-color] duration-150 motion-reduce:transition-none focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          mobile ? "h-7 w-7" : "h-6 w-6",
-          pinned
-            ? "text-foreground/60 hover:bg-foreground/[0.08] hover:text-foreground"
-            : cn("text-muted-foreground/55 hover:bg-foreground/[0.08] hover:text-foreground",
-              !mobile && "media-hover:opacity-0 media-hover:group-hover/row:opacity-100 media-hover:group-focus-within/row:opacity-100"),
-        )}
-      >
-        <Pin size={12.5} fill={pinned ? "currentColor" : "none"} aria-hidden />
-      </button>
-    </HoverHint>
+    <div ref={group} role="group" aria-label={item.title} className="shrink-0" onClick={adoptPreview}>
+      {touch && !expanded ? (
+        <button type="button" aria-label={t("common.more")} className={cn(button, "text-muted-foreground/70")} onClick={() => setExpanded(true)}>
+          <MoreHorizontal size={16} aria-hidden />
+        </button>
+      ) : (
+        <div className={touch ? "topic-touch-actions motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150" : "topic-actions"}>
+          <div className="flex min-w-0 items-center">
+            {onTogglePinTopic && <HoverHint content={pinLabel} enabled={!touch}>
+              <button type="button" tabIndex={tabIndex} className={button} aria-pressed={!!item.pinned} aria-label={pinLabel}
+                data-testid={`active-dialogue-pin-${item.key}`} onClick={() => { setExpanded(false); onTogglePinTopic(item.key, !item.pinned); }}>
+                <Pin size={16} fill={item.pinned ? "currentColor" : "none"} aria-hidden />
+              </button>
+            </HoverHint>}
+            {archive && <HoverHint content={archiveLabel} enabled={!touch}>
+              <button type="button" tabIndex={tabIndex} className={button} aria-label={archiveLabel}
+                data-testid={`active-dialogue-archive-${item.key}`} onClick={() => { setExpanded(false); archive(); }}>
+                <ArchiveIcon size={16} aria-hidden />
+              </button>
+            </HoverHint>}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -318,22 +343,19 @@ function RowTitle({ active, title, children }: { active: boolean; title: string;
 
 function DialogueRow({ item, list, close }: { item: ActiveDialogue; list: Entries; close?: () => void }) {
   const { key, title, handle, workbenchTabKey } = item;
-  const { tabIndex, mobile = false, dimension, onTogglePinTopic } = list;
+  const { tabIndex, dimension, touch } = list;
   const state = paneState([item], list, !close);
   const active = state === "active";
-  const canPin = onTogglePinTopic && item.pinnable !== false;
   const project = dimension !== "project" && item.projectName;
   const split = !!(dimension && workbenchTabKey && list.splits.has(workbenchTabKey));
   const Wrapper = close ? "div" : "li";
-  const styles = close ? cn(
-    "host-no-drag flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] leading-[1.35] transition-colors focus-visible:bg-foreground/[0.06] focus-visible:outline-none",
-    active ? "bg-foreground/[0.06] font-medium text-foreground" : "text-foreground/80 group-hover/row:bg-foreground/[0.055] group-hover/row:text-foreground",
-  ) : cn(panelRow, active ? "bg-foreground/[0.06] text-foreground" : "text-foreground/85 group-hover/row:bg-foreground/[0.045] group-hover/row:text-foreground");
   return (
-    <Wrapper className="group/row relative">
+    <Wrapper className={cn("topic-row group/row flex items-center rounded-control transition-colors",
+      active ? "bg-foreground/[0.06] text-foreground" : "text-foreground/85 hover:bg-foreground/[0.045] hover:text-foreground")}>
       <button type="button" data-active-dialogue-item="" tabIndex={close ? undefined : tabIndex}
         aria-current={active ? "page" : undefined} data-pane-state={state}
-        className={cn(styles, canPin && (mobile ? "pe-9" : "pe-8"))}
+        className={cn("host-no-drag flex min-w-0 flex-1 items-center gap-2.5 rounded-control px-2.5 py-1.5 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          close && "min-h-8 gap-2 text-[13px] leading-[1.35]", close && active && "font-medium", touch && "min-h-11")}
         onClick={() => {
           close?.();
           list.onSelectSession(key);
@@ -352,11 +374,11 @@ function DialogueRow({ item, list, close }: { item: ActiveDialogue; list: Entrie
             )}
           </RowTitle>
         )}
+        {item.pinned && <Pin size={12} fill="currentColor" className="topic-pin-mark shrink-0 text-foreground/55" aria-hidden />}
         {dimension !== "status" && <StatusGlyph reason={item.reason} />}
         {close && active && <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden />}
       </button>
-      {canPin && <TopicPinButton topicKey={key} pinned={!!item.pinned} mobile={mobile} tabIndex={tabIndex}
-        onToggle={() => onTogglePinTopic?.(key, !item.pinned)} />}
+      {item.pinnable !== false && <TopicActions item={item} list={list} />}
     </Wrapper>
   );
 }
@@ -401,8 +423,7 @@ function useCascade(open: boolean, close: () => void, focusFirst = false) {
 
 function SplitRow({ items, list }: { items: ActiveDialogue[]; list: Entries }) {
   const { t } = useTranslation();
-  const { mobile, suspendSubmenus } = list;
-  const coarse = useMediaQuery("(pointer: coarse)");
+  const { mobile, suspendSubmenus, touch } = list;
   const [open, setOpen] = useState(false);
   const row = useRef<HTMLDivElement>(null);
   const timer = useRef<number>();
@@ -444,7 +465,7 @@ function SplitRow({ items, list }: { items: ActiveDialogue[]; list: Entries }) {
       aria-current={active ? "page" : undefined} data-pane-state={state}
       className={mobile
         ? "host-no-drag flex min-w-0 flex-1 items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-start focus-visible:outline-none"
-        : cn(panelRow, coarse ? "min-w-0 flex-1 hover:bg-transparent" : active ? "bg-transparent text-foreground" : "text-foreground/85 hover:text-foreground")}
+        : cn(panelRow, touch ? "min-w-0 flex-1 hover:bg-transparent" : active ? "bg-transparent text-foreground" : "text-foreground/85 hover:text-foreground")}
       onClick={() => {
         if (!mobile) close();
         list.onSelectSession(active ? list.activeKey! : anchor.key);
@@ -459,10 +480,10 @@ function SplitRow({ items, list }: { items: ActiveDialogue[]; list: Entries }) {
       <span className={cn("flex shrink-0 items-center", mobile ? "gap-1.5" : "gap-1")}>
         {items.some(item => item.pinned) && <Pin size={12} fill="currentColor" className="shrink-0 text-foreground/55" aria-hidden />}
         <StatusGlyph reason={splitStatus(items)} />
-        {!mobile && !coarse && <CascadeChevron />}
+        {!touch && <CascadeChevron />}
       </span>
     </button>
-    {(mobile || coarse) && (
+    {touch && (
       <button type="button" aria-expanded={open} aria-label={expandLabel}
         onClick={event => {
           if (!mobile) {
@@ -841,13 +862,14 @@ export function ActiveDialoguesPanel(props: ActiveDialoguesPanelProps) {
   </ProjectFolderFill.Provider>;
 }
 
-function usePanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onTogglePinTopic, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
+function usePanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onTogglePinTopic, getArchiveAction, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
   const [filter, setFilter] = useState<ActiveDialogueFilter>(EMPTY_ACTIVE_DIALOGUE_FILTER);
   const [activeToolbarMenu, setActiveToolbarMenu] = useState<ToolbarMenuKind>(null);
   const [mobileGroupId, setMobileGroupId] = useState<string | null>(null);
   const [{ open, preview }, setPanel] = useState({ open: false, preview: false });
+  const coarse = useMediaQuery("(pointer: coarse)");
   const fitsViewport = useCanFloatPanel();
   const hasRightDrawer = useHasOpenSidebarPanel();
   const canAutoPin = allowAutoPin && fitsViewport && !hasRightDrawer;
@@ -924,16 +946,13 @@ function usePanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelect
     onOpenOverview: pinned || !onOpenOverview ? onOpenOverview : () => { dismiss(); onOpenOverview(); },
     list: {
       activeKey, visibleKeys, mobile, splits, suspendSubmenus: activeToolbarMenu !== null,
+      touch: mobile || coarse, onTogglePinTopic, getArchiveAction, adoptPreview,
       // WebKit can skip the desktop popover's actions without explicit tab stops.
       tabIndex: mobile || pinned ? undefined : 0 as const,
       onSelectSession(key: string) {
         dismiss();
         onSelectSession(key);
       },
-      onTogglePinTopic: onTogglePinTopic && ((key: string, value: boolean) => {
-        adoptPreview();
-        onTogglePinTopic(key, value);
-      }),
     },
   };
 }

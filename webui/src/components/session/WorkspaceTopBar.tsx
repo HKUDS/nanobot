@@ -31,6 +31,7 @@ import { UpdateNotice } from "@/components/UpdateNotice";
 import { HostNavigationContext } from "@/components/remote/host-navigation";
 import { LazyHostSwitcher, LazyHostSwitcherMenuItem, LazyHostSwitcherSheet } from "@/components/remote/LazyHostSwitcher";
 import { MutedHandleBadge, SessionStatusDot } from "@/components/session/SessionVisuals";
+import { canArchive } from "@/application/topics/overview";
 import { ActiveDialoguesPanel } from "@/components/session/ActiveDialoguesPanel";
 import { PaneMenuRow } from "@/components/workbench/PaneWorkbench";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
@@ -431,8 +432,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   };
   const closeTemporary = !activeSession && activeTemporaryKey && onCloseTemporaryChat
     ? () => onCloseTemporaryChat(activeTemporaryKey) : undefined;
-  const archiveActive = inChat && activeSession && (activeSession.archived
-    || (activeSession.attention !== "running" && activeSession.attention !== "recovery"))
+  const archiveActive = inChat && activeSession && (activeSession.archived || canArchive(activeSession))
     ? () => props.onArchiveSession(activeSession.session.key, !activeSession.archived) : props.onDismissNewChat;
   const closeLabel = t("temporaryChat.closeAction", { title: activeTemporaryTitle ?? t("temporaryChat.title") });
 
@@ -457,18 +457,17 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     );
   }
 
-  function toolbarAction(id: "newChat" | "search" | "archive", testId: string, Icon: IconComponent, label: string, run?: () => void) {
+  function toolbarAction(id: "newChat" | "search", testId: string, Icon: IconComponent, label: string, run?: () => void) {
     if (!run) return {};
     const button = (
-      <HoverHint side="bottom" content={id === "archive" ? label : shortcutHint(id, label)}>
+      <HoverHint side="bottom" content={shortcutHint(id, label)}>
         <Button type="button" variant="ghost" size="icon" data-testid={testId} aria-label={label}
-          aria-keyshortcuts={id === "archive" ? undefined : sidebarShortcutAria(id)}
+          aria-keyshortcuts={sidebarShortcutAria(id)}
           {...(id === "newChat" && overviewIntent)} onClick={run}
           className={cn(
             "host-no-drag",
             id === "newChat" ? "h-8 w-8" : "hidden h-7 w-7",
-            "rounded-full p-0",
-            id === "archive" ? "text-muted-foreground/80 transition-colors" : "text-muted-foreground",
+            "rounded-full p-0 text-muted-foreground",
             "hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09]",
             id === "newChat" ? "md:h-7 md:w-7" : "md:inline-flex",
             id === "newChat" && inChat && "hidden md:inline-flex",
@@ -483,8 +482,6 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
 
   const newChat = toolbarAction("newChat", "topbar-new-chat-button", ComposeIcon, t("sidebar.newChat"), showNewChatButton ? props.onNewChat : undefined);
   const search = toolbarAction("search", "topbar-search-button", SearchIcon, t("sidebar.searchAria"), props.onOpenSearch);
-  const archive = toolbarAction("archive", "topbar-done-button", activeSession?.archived ? ArchiveRestore : ArchiveIcon,
-    t(activeSession?.archived ? "chat.unarchive" : "workspace.navigation.archiveSession"), archiveActive);
   const showBackToChat = hasSurfaceBreadcrumb && Boolean(props.onBackToChat);
   const leftCapsuleRef = useRef<HTMLDivElement>(null);
   const backCapsuleRef = useRef<HTMLButtonElement>(null);
@@ -716,6 +713,12 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           visibleKeys={inChat ? visibleSessionKeys : undefined}
           onSelectSession={onSelectSession}
           onTogglePinTopic={props.onTogglePinActiveDialogue}
+          getArchiveAction={({ key, reason }) => {
+            // The activity feed can report a running turn before the catalog catches up.
+            const topic = intelligence.byKey.get(key);
+            if (!topic || !canArchive(topic) || reason === "running" || reason === "recovery") return;
+            return () => props.onArchiveSession(key, true);
+          }}
           onPinnedChange={setActiveDialoguesPinned}
           onOpenOverview={view === "overview" ? undefined : surfaces.overview.onSelect} />
 
@@ -730,7 +733,6 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
               data-testid="topbar-thread-actions"
               className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-full [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-foreground/[0.06] [&_button:hover]:text-foreground dark:[&_button:hover]:bg-white/[0.09] [&_svg]:h-4 [&_svg]:w-4 max-md:[&_[data-prompt-navigator-trigger]]:hidden max-md:[&_[data-session-info-trigger]]:hidden"
             />}
-            {archive.button}
             <span aria-hidden className="mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 md:inline-block" />
           </div>
 
@@ -787,7 +789,8 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                   {renameKey && menuAction(Pencil, t("chat.rename"), () => { pendingMenuRename.current = renameKey; })}
                   {closeTemporary && menuAction(X, closeLabel, closeTemporary)}
                 </>}
-                {inChat && archive.item}
+                {inChat && archiveActive && menuAction(activeSession?.archived ? ArchiveRestore : ArchiveIcon,
+                  t(activeSession?.archived ? "chat.unarchive" : "workspace.navigation.archiveSession"), archiveActive)}
                 {inChat && (mobile || archiveActive) && <DropdownMenuSeparator />}
                 {mobile && <>
                   {search.item}

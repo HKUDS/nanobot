@@ -8,3 +8,28 @@
     animation: project-folder-breathe 4s ease-in-out infinite;
   }
 }
+
+.topic-actions {
+  display: grid;
+  grid-template-columns: 0fr;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.topic-row:is(:hover, :has(:focus-visible)) .topic-actions {
+  grid-template-columns: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.topic-row:is(:hover, :has(:focus-visible)):has(.topic-actions) .topic-pin-mark,
+.topic-row:has(.topic-touch-actions) .topic-pin-mark {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .topic-actions {
+    transition: grid-template-columns 150ms ease-out, opacity 120ms ease-out;
+  }
+}

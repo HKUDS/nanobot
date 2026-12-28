@@ -292,6 +292,12 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
       }).toBeCloseTo(800, 0);
       await expect(row).toBeVisible();
       await expect(page.getByRole("button", { name: "Pin panel" })).toHaveCount(0);
+      const more = mobileSheet.getByRole("button", { name: "More", exact: true }).first();
+      await expect(more).toHaveCSS("width", "44px");
+      await expect(more).toHaveCSS("height", "44px");
+      await more.click();
+      await expect(mobileSheet.getByRole("button", { name: "Pin topic" })).toBeVisible();
+      await expect(mobileSheet.getByRole("button", { name: "Archive session" })).toHaveCount(0);
       await page.keyboard.press("Escape");
       await page.setViewportSize({ width: 1440, height: 800 });
       await expect(grip).toBeVisible();
@@ -888,8 +894,17 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
       await expect(topicRows.nth(0)).toContainText("Quick scratch");
       await expect(topicRows.nth(1)).toContainText("Overnight bug fix");
 
-      await topicRows.nth(1).hover();
+      const actions = panel.getByRole("group", { name: "Overnight bug fix" });
       const pinBug = panel.getByTestId("active-dialogue-pin-websocket:topic-1");
+      await expect(actions).toHaveCSS("width", "0px");
+      await topicRows.nth(1).focus();
+      await page.keyboard.press("Tab");
+      await expect(pinBug).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(actions.getByRole("button", { name: "Archive session" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(actions).toHaveCSS("width", "0px");
+      await topicRows.nth(1).hover();
       await pinBug.hover();
       await expect(page.getByRole("tooltip", { name: "Pin topic" })).toBeVisible();
       await pinBug.click();
@@ -917,6 +932,7 @@ test("liquid glass layering, overnight pinning TTL, and cross-tab recently viewe
       await expect(topicRows.first()).toContainText("Overnight bug fix");
       await expect(panel.locator('li[role="separator"]')).toHaveCount(0);
 
+      await topicRows.first().hover();
       await pinBug.click();
       await expect.poll(() => commands).toContainEqual({ type: "update_active_dialogue", key: "websocket:topic-1", pinned: false });
       await expect(panel).toHaveCount(0);
