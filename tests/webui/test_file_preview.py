@@ -5,6 +5,7 @@ import pytest
 
 from nanobot.security.workspace_access import default_workspace_scope
 from nanobot.webui.file_preview import (
+    MAX_FILE_PREVIEW_BYTES,
     WebUIFilePreviewError,
     file_preview_availability_payload,
     file_preview_payload,
@@ -123,7 +124,9 @@ def test_raster_preview_signatures_and_size_limit(
             assert error.value.status == 413
 
 
-def test_text_active_content_truncation_and_binary_rejection(tmp_path: Path) -> None:
+def test_text_active_content_truncation_and_binary_rejection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     active_dir = tmp_path / "active"
     active_dir.mkdir()
     active_scope = default_workspace_scope(active_dir, restrict_to_workspace=True)
@@ -133,6 +136,21 @@ def test_text_active_content_truncation_and_binary_rejection(tmp_path: Path) -> 
         result = file_preview_payload(filename, scope=active_scope)
         assert result["kind"] == "text", f"filename={filename}"
         assert result["content"] == script
+
+    page = "<!doctype html>" + " " * MAX_FILE_PREVIEW_BYTES + script
+    monkeypatch.setattr("nanobot.webui.file_preview.MAX_HTML_PREVIEW_BYTES", len(page))
+    for filename in ("page.html", "report.HTM"):
+        (active_dir / filename).write_text(page, encoding="utf-8")
+        result = file_preview_payload(filename, scope=active_scope)
+        assert result["language"] == "html"
+        assert not result["truncated"]
+        assert result["content"] == page
+
+    for filename in ("page.html", "notes.txt"):
+        (active_dir / filename).write_text(page + "x", encoding="utf-8")
+        result = file_preview_payload(filename, scope=active_scope)
+        assert result["truncated"]
+        assert result["content"] == page[:MAX_FILE_PREVIEW_BYTES]
 
     (active_dir / "notes.txt").write_text("abcdefghijklm", encoding="utf-8")
     truncated = file_preview_payload("notes.txt", scope=active_scope, max_bytes=5)

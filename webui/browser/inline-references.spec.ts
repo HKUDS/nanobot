@@ -466,3 +466,46 @@ test("inferred file references wrap cleanly and narrow preview copies tab paths"
     }
   }
 });
+
+test("HTML files open as interactive, isolated documents and can switch back to source", async ({ page }) => {
+  const content = `<!doctype html><style>button { color: green }</style>
+    <button onclick="this.textContent = window.origin">Show origin &amp; scope</button>
+    <img src="https://preview.invalid/image"><iframe srcdoc="<p>Embedded</p>"></iframe>`;
+  const requests: string[] = [];
+  await page.route("https://preview.invalid/**", route => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await page.route("**/api/commands", route => route.fulfill({ json: { commands: [] } }));
+  await page.route("**/api/sessions/*/webui-thread?*", route => route.fulfill({ json: {
+    schemaVersion: 3, projection: "events", events: [{ event: "message", projection_id: "file", chat_id: "loading-preview",
+      text: "[report.html](report.html) [partial.html](partial.html)" }],
+  } }));
+  await page.route("**/file-preview?*", route => {
+    const query = new URL(route.request().url()).searchParams;
+    const path = query.get("path")!;
+    return route.fulfill({ json: query.has("probe") ? { available: true } : {
+      path, display_path: path, project_path: "/workspace", kind: "text", language: "html", content,
+      size: content.length, truncated: path.endsWith("partial.html"),
+    } });
+  });
+  await page.goto("/browser/fixture.html?case=thread-loading");
+  await page.getByRole("button", { name: "report.html" }).click();
+  const preview = page.getByTestId("preview-pane");
+  const document = preview.frameLocator('iframe[title="report.html"]').frameLocator("iframe");
+  const button = document.getByRole("button");
+  await expect(button).toHaveText("Show origin & scope");
+  await expect(button).toHaveCSS("color", "rgb(0, 128, 0)");
+  await button.click();
+  await expect(button).toHaveText("null");
+  await expect(document.frameLocator("iframe").getByText("Embedded")).toBeVisible();
+  expect(requests).toEqual([]);
+  await preview.getByRole("button", { name: "Source" }).click();
+  await expect(preview.locator("code")).toContainText("<!doctype html>");
+  await expect(preview.locator("iframe")).toHaveCount(0);
+  await preview.getByRole("button", { name: "Preview" }).click();
+  await expect(button).toHaveText("Show origin & scope");
+  await page.getByRole("button", { name: "partial.html" }).click();
+  await expect(preview.getByText("Preview is truncated because this file is large.")).toBeVisible();
+  await expect(preview.locator("iframe")).toHaveCount(0);
+});

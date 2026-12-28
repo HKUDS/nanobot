@@ -11,6 +11,7 @@ from nanobot.security.workspace_access import WorkspaceScope
 from nanobot.security.workspace_policy import WorkspaceBoundaryError, resolve_allowed_path
 
 MAX_FILE_PREVIEW_BYTES = 384 * 1024
+MAX_HTML_PREVIEW_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
 _BINARY_CONTROL_RE = re.compile(rb"[\x00-\x08\x0e-\x1a\x1c-\x1f\x7f]")
 
@@ -51,17 +52,22 @@ def file_preview_payload(
     raw_path: str | None,
     *,
     scope: WorkspaceScope,
-    max_bytes: int = MAX_FILE_PREVIEW_BYTES,
+    max_bytes: int | None = None,
 ) -> dict[str, Any]:
     resolved = resolve_file_path(raw_path, scope=scope)
+    language = _language_for_path(resolved)
 
     try:
+        size = resolved.stat().st_size
+        if max_bytes is None:
+            # Only complete HTML documents can render. Otherwise use the regular source budget.
+            render_html = language == "html" and size <= MAX_HTML_PREVIEW_BYTES
+            max_bytes = MAX_HTML_PREVIEW_BYTES if render_html else MAX_FILE_PREVIEW_BYTES
         with open(resolved, "rb") as f:
             prefix = f.read(12)
             mime = _image_mime(prefix)
             limit = MAX_IMAGE_PREVIEW_BYTES if mime else max_bytes
             raw = prefix + f.read(max(0, limit + 1 - len(prefix)))
-        size = resolved.stat().st_size
     except OSError as e:
         raise WebUIFilePreviewError(500, "failed to read file") from e
 
@@ -94,7 +100,7 @@ def file_preview_payload(
     return {
         **metadata,
         "kind": "text",
-        "language": _language_for_path(resolved),
+        "language": language,
         "content": content,
         "truncated": truncated,
     }
@@ -187,7 +193,7 @@ def _language_for_path(path: Path) -> str:
         "cjs": "javascript",
         "css": "css",
         "cts": "typescript",
-        "html": "html",
+        "htm": "html",
         "js": "javascript",
         "json": "json",
         "jsonl": "json",

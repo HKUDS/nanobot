@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { memo, useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { BlurMorph } from "@/components/ui/motion-primitives";
@@ -12,6 +12,18 @@ import { ImageLightbox } from "@/components/ImageLightbox";
 import { fileKindForPath, splitFilePath } from "@/components/FileReferenceChip";
 import type { FilePreviewPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+// The outer frame's policy also blocks navigation of the inner frame itself.
+// Never grant same-origin access to a scripted preview.
+const HtmlPreview = memo(function HtmlPreview({ name, html }: { name: string; html: string }) {
+  const source = html.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+  const srcDoc = `<!doctype html><base href="about:blank">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none';
+      script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:">
+    <iframe title="HTML" style="position:fixed;inset:0;width:100%;height:100%;border:0" srcdoc="${source}"></iframe>`;
+  return <iframe title={name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={srcDoc}
+    className="min-h-0 w-full flex-1 border-0 bg-white" />;
+});
 
 export type FilePreviewPanelState =
   | { status: "loading" }
@@ -36,7 +48,7 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
   }, [mode]);
   const modeLabel = t(mode === "preview" ? "filePreview.source" : "filePreview.preview");
   const contentKey = state.status === "ready" ? `ready:${mode}` : state.status;
-  const fillViewport = state.status !== "ready" || state.payload.kind === "image";
+  let fillViewport = true;
   let actions;
   let content;
   if (state.status === "loading") {
@@ -92,14 +104,18 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
   } else {
     const { language, truncated, content: text } = state.payload;
     const markdown = language === "markdown";
-    if (markdown) {
+    const html = language === "html" && !truncated;
+    if (markdown || html) {
       const toggle = <button type="button" onClick={() => setMode(value => value === "preview" ? "source" : "preview")}
         className="touch-target inline-flex h-8 items-center justify-center rounded-control px-3 text-xs text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-muted/60 hover:text-foreground motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <BlurMorph contentKey={mode}>{modeLabel}</BlurMorph>
       </button>;
       actions = actionsHost ? createPortal(toggle, actionsHost) : <div className="flex shrink-0 justify-end px-4 py-2">{toggle}</div>;
     }
-    content = <div className="min-h-full flex-1">
+    fillViewport = html && mode === "preview";
+    content = fillViewport ? (
+      <HtmlPreview name={splitFilePath(state.payload.display_path).name} html={text} />
+    ) : <div className="min-h-full flex-1">
       {truncated && <p className="px-5 pt-3 text-xs text-muted-foreground sm:px-6">
         {t("filePreview.truncated", { defaultValue: "Preview is truncated because this file is large." })}
       </p>}
