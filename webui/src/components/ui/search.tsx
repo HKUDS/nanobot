@@ -21,7 +21,7 @@ export function IconSearchField({ inputRef, containerClassName, className, place
   const { t } = useTranslation();
   const motionAllowed = useMotionAllowed();
   const showClear = Boolean(onClear && props.value);
-  const clearButtonClass = "icon-action pointer-events-auto relative inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:size-12 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 [@media(pointer:coarse)]:after:content-['']";
+  const clearButtonClass = "icon-action pointer-events-auto relative inline-flex h-8 w-8 min-w-8 items-center justify-center rounded-full text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:size-12 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 [@media(pointer:coarse)]:after:content-['']";
   const clear = {
     type: "button" as const,
     "aria-label": clearLabel ?? t("common.clearSearch"),

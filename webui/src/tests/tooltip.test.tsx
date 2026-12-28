@@ -1034,6 +1034,17 @@ describe("segmented-control", () => {
       expect(summary).toBeChecked();
       expect(summary).toHaveFocus();
     });
+
+    it("keeps label clipping inside an inner span so option buttons do not clip coarse touch targets", () => {
+      render(<Example mode="tabs" />);
+      for (const tab of screen.getAllByRole("tab")) {
+        expect(tab).toHaveClass("segmented-control-option");
+        expect(tab).not.toHaveClass("truncate", "overflow-hidden", "overflow-x-clip");
+        const label = tab.firstElementChild;
+        expect(label?.tagName).toBe("SPAN");
+        expect(label).toHaveClass("overflow-x-clip", "text-ellipsis");
+      }
+    });
   });
 });
 

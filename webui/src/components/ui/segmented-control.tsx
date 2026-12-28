@@ -91,11 +91,11 @@ export function SegmentedControl<T extends string>({
               items.current[next]?.focus();
             }}
             className={cn(
-              "relative z-[1] min-w-0 truncate whitespace-nowrap rounded-full px-3 py-1 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "segmented-control-option relative z-[1] inline-flex min-w-0 items-center justify-center whitespace-nowrap rounded-full px-3 py-1 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               selected ? "text-foreground" : "glass-item hover:text-foreground",
               itemClassName,
             )}>
-            {option.label}
+            <span className="block min-w-0 max-w-full overflow-x-clip text-ellipsis">{option.label}</span>
           </button>
         );
         return option.tooltip

@@ -16,12 +16,12 @@
 
   @media (pointer: coarse) {
     .segmented-control > button {
-      overflow-x: clip;
-      overflow-y: visible;
+      min-width: 2.75rem;
+      overflow: visible;
     }
 
     .segmented-control > button::before {
-      width: max(100%, 2.5rem);
+      width: 100%;
     }
   }
 

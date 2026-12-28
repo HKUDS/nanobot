@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ControlChevron } from "@/components/ui/control-chevron";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { floatingItemClassName, floatingPanelRowClassName } from "@/components/ui/floating-surface";
 import { Input } from "@/components/ui/input";
 import { DialogSearchRow } from "@/components/ui/search";
 import { Textarea } from "@/components/ui/textarea";
@@ -1456,6 +1457,61 @@ describe("touch-input", () => {
       expect(hasKeyboardGatedGlassFieldRing).toBe(true);
       expect(hasReducedTransparencyCustomBg).toBe(true);
       expect(hasWebkitBackdrop).toBe(true);
+    });
+
+    it("prevents coarse-pointer touch hit-box overlaps and SegmentedControl clipping", async () => {
+      const css = await compiledGlobalCss(
+        'class="touch-target-hit icon-action segmented-control segmented-control-option absolute [@media(pointer:coarse)]:min-h-11"',
+      );
+      const coarseRules: Rule[] = [];
+      css.walkRules((rule) => {
+        if (rule.parent?.type === "atrule" && rule.parent.name === "media" && rule.parent.params === "(pointer: coarse)") {
+          coarseRules.push(rule);
+        }
+      });
+      const declsFor = (needle: string) =>
+        coarseRules
+          .filter((rule) => rule.selector.split(",").map((part) => part.trim()).includes(needle))
+          .flatMap((rule) => rule.nodes.filter((node) => node.type === "decl"));
+
+      // In-flow coarse touch controls reserve real horizontal layout width and keep ::before within 100% width.
+      for (const selector of [
+        ".touch-target-hit",
+        ':where(.icon-action:not(.thread-composer-round-action):not(.absolute))',
+        '[role="tab"]',
+        ".settings-control > button.settings-hover",
+        ".segmented-control > button",
+      ]) {
+        expect(declsFor(selector), selector).toContainEqual(expect.objectContaining({ prop: "min-width", value: "2.75rem" }));
+      }
+      for (const selector of [
+        ".touch-target-hit::before",
+        ".icon-action:not(.thread-composer-round-action)::before",
+        '[role="tab"]::before',
+        ".settings-control > button.settings-hover::before",
+        ".segmented-control > button::before",
+      ]) {
+        const widths = declsFor(selector).filter((decl) => decl.prop === "width").map((decl) => decl.value);
+        expect(widths, selector).toContain("100%");
+        expect(widths, selector).not.toContain("max(100%, 2.75rem)");
+        expect(widths, selector).not.toContain("max(100%, 2.5rem)");
+      }
+
+      // Stacked file-edit diff toggles reserve real 44px row height so adjacent rows do not overlap vertically.
+      expect(declsFor('[data-testid="file-edit-diff-toggle"]')).toContainEqual(
+        expect.objectContaining({ prop: "min-height", value: "2.75rem" }),
+      );
+
+      // SegmentedControl options must not clip their own ::before touch targets.
+      const segmentedDecls = declsFor(".segmented-control > button");
+      expect(segmentedDecls).toContainEqual(expect.objectContaining({ prop: "overflow", value: "visible" }));
+      expect(segmentedDecls).not.toContainEqual(expect.objectContaining({ prop: "overflow-x", value: "clip" }));
+
+      // Stacked floating menu items and panel rows use real 44px coarse row height instead of overhanging ::before.
+      for (const classList of [floatingItemClassName, floatingPanelRowClassName]) {
+        expect(classList.split(/\s+/)).not.toContain("touch-target-hit");
+        expect(classList.split(/\s+/)).toContain("[@media(pointer:coarse)]:min-h-11");
+      }
     });
   });
 });

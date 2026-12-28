@@ -48,7 +48,7 @@ export function CatalogSkeleton({ label, layout, appActionLabel }: {
             {appActionLabel ? <div className={cn(block, "flex h-8 items-center gap-1.5 rounded-full ps-3 pe-3.5 text-[12px] font-semibold")}>
               <span className="h-4 w-4 shrink-0" />
               <span className="invisible">{appActionLabel}</span>
-            </div> : channels ? <ToggleButtonSkeleton /> : bar(skills ? "h-3 w-20" : "h-9 w-9 rounded-full")}
+            </div> : channels ? <ToggleButtonSkeleton /> : bar(skills ? "h-3 w-20" : "h-9 w-9 [@media(pointer:coarse)]:min-w-11 rounded-full")}
           </div>
         </div>;
       })}

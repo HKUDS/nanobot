@@ -33,7 +33,7 @@ export const floatingSurfaceMotionClassName =
   `transition-none data-[state=open]:duration-150 data-[state=closed]:duration-100 ease-out ${layerReducedMotion}`;
 
 export const floatingItemClassName =
-  "glass-item touch-target-hit relative flex min-h-8 select-none items-center gap-2 rounded-control px-2.5 py-1.5 text-ui text-foreground/75 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&>svg:not([class*='h-'])]:h-4 [&>svg:not([class*='w-'])]:w-4 [&>svg]:shrink-0";
+  "glass-item relative flex min-h-8 [@media(pointer:coarse)]:min-h-11 select-none items-center gap-2 rounded-control px-2.5 py-1.5 text-ui text-foreground/75 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&>svg:not([class*='h-'])]:h-4 [&>svg:not([class*='w-'])]:w-4 [&>svg]:shrink-0";
 
 export const floatingItemFocusClassName =
   "focus:bg-foreground/[0.055] focus:text-foreground dark:focus:bg-white/[0.08]";
@@ -69,7 +69,7 @@ export function useFloatingListEnd() {
 }
 
 export const floatingPanelRowClassName =
-  "glass-item host-no-drag touch-target-hit flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-ui text-foreground/80 outline-none transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:bg-foreground/[0.07] focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  "glass-item host-no-drag flex min-h-8 [@media(pointer:coarse)]:min-h-11 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-ui text-foreground/80 outline-none transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:bg-foreground/[0.07] focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 export const floatingPanelEmptyClassName =
   "px-2.5 py-3 text-ui text-muted-foreground";

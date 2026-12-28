@@ -72,7 +72,7 @@
 
   .thread-message-row {
     --message-block-control-size: 2.75rem;
-    --message-block-action-width: 2rem;
+    --message-block-action-width: 2.75rem;
   }
 }
 

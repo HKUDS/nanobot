@@ -391,7 +391,7 @@ function MarketplaceRowSkeleton({ ranked, provider }: { ranked: boolean; provide
         </div>
       </div>
       {provider === "skills_sh" ? <div className="hidden h-[30px] w-24 shrink-0 rounded bg-muted-foreground/10 sm:block" /> : null}
-      <div className="h-9 w-9 shrink-0 rounded-full bg-muted-foreground/20" />
+      <div className="h-9 w-9 [@media(pointer:coarse)]:min-w-11 shrink-0 rounded-full bg-muted-foreground/20" />
     </div>
   );
 }
