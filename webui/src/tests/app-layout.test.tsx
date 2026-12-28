@@ -703,4 +703,45 @@ describe("App layout", () => {
       expect(within(drawer).getByText("Existing chat")).toBeInTheDocument();
     }
   }, 30_000);
+
+  it("suppresses the CLI WebUI update notice inside managed desktop windows", async () => {
+    const originalUserAgent = Object.getOwnPropertyDescriptor(window.navigator, "userAgent");
+    const setUserAgent = (value: string) => {
+      Object.defineProperty(window.navigator, "userAgent", { configurable: true, value });
+    };
+    const updateRoutes = {
+      "/api/settings": baseSettingsPayload(),
+      "/api/settings/version-check": {
+        updateAvailable: { currentVersion: "0.3.5", latestVersion: "0.3.6" },
+        installation_method: "uv",
+      },
+    };
+
+    try {
+      setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/135.0.0.0 Safari/537.36");
+      mockFetchRoutes(updateRoutes);
+      window.history.replaceState(null, "", "/#/settings?section=about");
+      render(<App />);
+      await act(async () => { await import("@/components/settings/SettingsView"); });
+      expect(await screen.findByText("v0.3.6")).toBeInTheDocument();
+      expect(within(getTopBar()).getByRole("button", { name: /Update available v0\.3\.6/ })).toBeVisible();
+
+      for (const ua of [
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 nanobot-window/overlay",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 nanobot-window/overlay-left",
+      ]) {
+        await resetAppScenario();
+        setUserAgent(ua);
+        mockFetchRoutes(updateRoutes);
+        window.history.replaceState(null, "", "/#/settings?section=about");
+        render(<App />);
+        await act(async () => { await import("@/components/settings/SettingsView"); });
+        expect(await screen.findByText("v0.3.6")).toBeInTheDocument();
+        expect(within(getTopBar()).queryByRole("button", { name: /Update available/ })).not.toBeInTheDocument();
+      }
+    } finally {
+      if (originalUserAgent) Object.defineProperty(window.navigator, "userAgent", originalUserAgent);
+      else Reflect.deleteProperty(window.navigator, "userAgent");
+    }
+  }, 20_000);
 });

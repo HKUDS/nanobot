@@ -8,6 +8,62 @@ struct MainStatus: Decodable {
     var lines: [String] { ["Current: \(current)", "Latest main: \(latest)", status] }
 }
 
+struct DesktopStatusTracker: Equatable {
+    private(set) var status = "Starting..."
+    private(set) var isRunning = false
+    private(set) var activeError: String?
+    private var runningAtError = false
+
+    mutating func beginOperation(_ pendingStatus: String) {
+        activeError = nil
+        status = pendingStatus
+    }
+
+    mutating func updateProgress(_ message: String) {
+        status = message
+    }
+
+    mutating func finishOperation(running: Bool, error: String?, idleStatus: String = "Ready") {
+        isRunning = running
+        if let error, !error.isEmpty {
+            activeError = error
+            runningAtError = running
+            status = error
+        } else {
+            activeError = nil
+            status = running ? "nanobot is running" : idleStatus
+        }
+    }
+
+    mutating func recordError(_ message: String, running: Bool) {
+        isRunning = running
+        activeError = message
+        runningAtError = running
+        status = message
+    }
+
+    mutating func clearError() {
+        activeError = nil
+    }
+
+    mutating func applyPoll(running: Bool, installationComplete: Bool = true) {
+        isRunning = running
+        if let activeError {
+            if !runningAtError && running && installationComplete {
+                self.activeError = nil
+            } else {
+                status = activeError
+                return
+            }
+        }
+        if !installationComplete && !running {
+            status = "Nanobot installation is incomplete"
+        } else {
+            status = running ? "nanobot is running" : "nanobot is stopped"
+        }
+    }
+}
+
 @MainActor
 final class DesktopController: ObservableObject {
     private enum Activity {
@@ -28,6 +84,7 @@ final class DesktopController: ObservableObject {
     private let terminalAccess = TerminalAccess()
     private let runtime = RuntimeManager()
     private let desktopWindow = DesktopWindowController()
+    private var statusTracker = DesktopStatusTracker()
     private var monitor: Task<Void, Never>?
     private var quitObserver: NSObjectProtocol?
     private var operationGeneration = 0
@@ -35,6 +92,8 @@ final class DesktopController: ObservableObject {
 
     init() {
         guard CommandMode.current == nil, AppInstallation.current == .ready else { return }
+        desktopWindow.onRetry = { [weak self] in self?.openDesktop() }
+        desktopWindow.onViewLogs = { [weak self] in self?.openLogs() }
         do {
             try AppPaths.validateProfile()
             hasLegacyTerminalCommand = TerminalRegistration().hasLegacyReceipt
@@ -83,7 +142,8 @@ final class DesktopController: ObservableObject {
                 activity = .operating
                 do { _ = try await runtime.localMain("recover") }
                 catch {
-                    status = error.localizedDescription
+                    statusTracker.recordError(error.localizedDescription, running: isRunning)
+                    syncStatus()
                     AppLog.error("Local beta recovery", error)
                     activity = .idle
                     return
@@ -107,10 +167,21 @@ final class DesktopController: ObservableObject {
     }
 
     func openDesktop() {
+        let showWindowFeedback = desktopWindow.isShowingError
         perform("Opening Nanobot...") { [gateway, desktopWindow] progress in
-            let connection = try await gateway.start(progress: progress)
-            try gateway.confirmRunning(connection)
-            try desktopWindow.open(connection.browserURL(), allowedOrigin: connection.endpoints.webUIOrigin)
+            if showWindowFeedback {
+                desktopWindow.showLoading("Opening Nanobot…")
+            }
+            do {
+                let connection = try await gateway.start(progress: progress)
+                try gateway.confirmRunning(connection)
+                try desktopWindow.open(connection.browserURL(), allowedOrigin: connection.endpoints.webUIOrigin)
+            } catch {
+                if (showWindowFeedback || desktopWindow.isShowingError) && desktopWindow.isVisible {
+                    desktopWindow.showError(error.localizedDescription)
+                }
+                throw error
+            }
         }
     }
 
@@ -194,8 +265,14 @@ final class DesktopController: ObservableObject {
                 try SMAppService.mainApp.register()
             }
             startAtLogin = SMAppService.mainApp.status == .enabled
+            if statusTracker.activeError?.hasPrefix("Login item failed:") == true {
+                statusTracker.clearError()
+                statusTracker.applyPoll(running: isRunning, installationComplete: AppPaths.activeLayout() != nil)
+                syncStatus()
+            }
         } catch {
-            status = "Login item failed: \(error.localizedDescription)"
+            statusTracker.recordError("Login item failed: \(error.localizedDescription)", running: isRunning)
+            syncStatus()
         }
     }
 
@@ -236,14 +313,17 @@ final class DesktopController: ObservableObject {
         case .idle: activity = .quitting
         }
         operationGeneration += 1
-        status = "Stopping nanobot..."
+        statusTracker.beginOperation("Stopping nanobot...")
+        syncStatus()
         Task {
             do {
                 try await gateway.stop()
             } catch {
                 AppLog.error("Gateway stop during quit failed", error)
                 activity = .idle
-                status = "Could not quit nanobot. Please try again."
+                let running = await gateway.isHealthy()
+                statusTracker.recordError("Could not quit nanobot. Please try again.", running: running)
+                syncStatus()
                 // Keep the host and its window alive while shutdown is unconfirmed.
                 NSApplication.shared.reply(toApplicationShouldTerminate: false)
                 return
@@ -258,8 +338,6 @@ final class DesktopController: ObservableObject {
         await refreshStatus()
         if DesktopState.load().gatewayWasRunning {
             start()
-        } else if AppPaths.activeLayout() == nil {
-            status = "Nanobot installation is incomplete"
         }
     }
 
@@ -268,9 +346,14 @@ final class DesktopController: ObservableObject {
         let generation = operationGeneration
         let running = await gateway.isHealthy()
         guard !isBusy, generation == operationGeneration else { return }
-        isRunning = running
-        status = isRunning ? "nanobot is running" : "nanobot is stopped"
+        statusTracker.applyPoll(running: running, installationComplete: AppPaths.activeLayout() != nil)
+        syncStatus()
         startAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    private func syncStatus() {
+        status = statusTracker.status
+        isRunning = statusTracker.isRunning
     }
 
     private func perform(
@@ -279,7 +362,8 @@ final class DesktopController: ObservableObject {
     ) {
         guard !isBusy else { return }
         activity = .operating
-        status = pendingStatus
+        statusTracker.beginOperation(pendingStatus)
+        syncStatus()
         operationGeneration += 1
         let generation = operationGeneration
         Task { [self] in
@@ -288,15 +372,17 @@ final class DesktopController: ObservableObject {
                 try await operation { [weak self] message in
                     Task { @MainActor in
                         guard let self, self.isBusy, generation == self.operationGeneration else { return }
-                        self.status = message
+                        self.statusTracker.updateProgress(message)
+                        self.syncStatus()
                     }
                 }
             } catch {
                 AppLog.error("Operation failed", error)
                 failure = error.localizedDescription
             }
-            isRunning = await gateway.isHealthy()
-            status = failure ?? (isRunning ? "nanobot is running" : "Ready")
+            let running = await gateway.isHealthy()
+            statusTracker.finishOperation(running: running, error: failure)
+            syncStatus()
             let shouldQuit = activity == .quitPending
             activity = .idle
             if shouldQuit { prepareToQuit() }

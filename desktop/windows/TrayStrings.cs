@@ -52,6 +52,7 @@ internal sealed class TrayStrings
     public required string WebViewMissingMessage { get; init; }
     public required string OpenInBrowserPrompt { get; init; }
     public required string WindowOpening { get; init; }
+    public required string Retry { get; init; }
     public required string WindowOpenRetry { get; init; }
     public required string WindowViewStopped { get; init; }
     public required string WindowLoadFailedFormat { get; init; }
