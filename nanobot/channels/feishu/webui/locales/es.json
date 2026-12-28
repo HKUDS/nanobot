@@ -82,6 +82,8 @@
     "waiting": "Esperando autorización...",
     "connected": "Feishu está conectado.",
     "stopped": "Conexión detenida.",
+    "expired": "Esta conexión de Feishu ha caducado. Inténtalo de nuevo.",
+    "failed": "No se pudo conectar Feishu. Inténtalo de nuevo.",
     "connecting": "Conectando...",
     "reauthorize": "Volver a autorizar",
     "removeAssistant": "Eliminar",

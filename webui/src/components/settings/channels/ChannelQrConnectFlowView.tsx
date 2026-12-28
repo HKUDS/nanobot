@@ -18,6 +18,8 @@ export type ChannelQrConnectLabels = {
   waiting: string;
   connected: string;
   stopped: string;
+  expired?: string;
+  failed?: string;
   connecting: string;
   scanAgain: string;
   connect: string;
@@ -91,10 +93,20 @@ export function ChannelQrConnectFlowView({
     ? resolveMessage?.(connect) ?? (connect.message ? channelValidationMessage(connect.message, t) : undefined)
     : undefined;
   const TerminalIcon = connect?.status === "expired" ? Clock : connect?.status === "failed" ? CircleAlert : X;
+  const terminalTone = connect?.status === "failed"
+    ? "text-destructive"
+    : connect?.status === "expired"
+      ? "text-amber-700 dark:text-amber-300"
+      : "text-muted-foreground";
+  const terminalFallback = connect?.status === "expired"
+    ? (labels.expired ?? labels.stopped)
+    : connect?.status === "failed"
+      ? (labels.failed ?? labels.stopped)
+      : labels.stopped;
   const stopped = terminal && (
-    <div role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
-      <TerminalIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-      {message || labels.stopped}
+    <div role="status" className={cn("flex items-start gap-2 text-caption", terminalTone)}>
+      <TerminalIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0 break-words">{message || terminalFallback}</span>
     </div>
   );
   const button = { type: "button", size: "sm", disabled: busy } as const;
@@ -188,9 +200,9 @@ export function ChannelQrConnectFlowView({
       <AnimatedPresencePanel open={terminal && success}>{success && stopped}</AnimatedPresencePanel>
       <AnimatedPresencePanel open={Boolean(error)}>
         {error && (
-          <div role="alert" className="flex items-center gap-2 text-caption text-destructive">
-            <CircleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            {error}
+          <div role="alert" className="flex items-start gap-2 text-caption text-destructive">
+            <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 break-words">{error}</span>
           </div>
         )}
       </AnimatedPresencePanel>

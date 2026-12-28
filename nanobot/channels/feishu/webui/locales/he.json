@@ -82,6 +82,8 @@
     "waiting": "בהמתנה לאישור…",
     "connected": "החיבור ל־Feishu פעיל.",
     "stopped": "החיבור הופסק.",
+    "expired": "תוקף החיבור ל-Feishu פג. התחל מחדש.",
+    "failed": "החיבור ל-Feishu נכשל. אפשר לנסות שוב.",
     "connecting": "החיבור מתבצע…",
     "reauthorize": "אשר מחדש",
     "removeAssistant": "הסר",

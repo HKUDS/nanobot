@@ -27,6 +27,8 @@
     "waiting": "Väntar på WhatsApp…",
     "connected": "WhatsApp har anslutits.",
     "stopped": "Anslutningsförsöket till WhatsApp stoppades. Starta igen för att få en ny kod.",
+    "expired": "Den här inloggningen till WhatsApp har gått ut. Börja om.",
+    "failed": "Det gick inte att ansluta WhatsApp. Försök igen.",
     "connecting": "Ansluter…",
     "scanAgain": "Länka ett annat konto",
     "connect": "Länka WhatsApp"

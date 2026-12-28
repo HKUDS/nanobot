@@ -82,6 +82,8 @@
     "waiting": "認可を待っています...",
     "connected": "Feishu に接続しました。",
     "stopped": "接続を停止しました。",
+    "expired": "この Feishu 接続は期限切れです。もう一度開始してください。",
+    "failed": "Feishu に接続できません。もう一度お試しください。",
     "connecting": "接続中...",
     "reauthorize": "再認証",
     "removeAssistant": "削除",

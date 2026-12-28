@@ -82,6 +82,8 @@
     "waiting": "Đang chờ cấp quyền...",
     "connected": "Feishu đã kết nối.",
     "stopped": "Kết nối đã dừng.",
+    "expired": "Kết nối Feishu này đã hết hạn. Hãy bắt đầu lại.",
+    "failed": "Không thể kết nối Feishu. Hãy thử lại.",
     "connecting": "Đang kết nối...",
     "reauthorize": "Ủy quyền lại",
     "removeAssistant": "Xóa",

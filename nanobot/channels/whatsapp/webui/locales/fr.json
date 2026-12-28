@@ -27,6 +27,8 @@
     "waiting": "En attente de WhatsApp…",
     "connected": "WhatsApp est connecté.",
     "stopped": "La tentative de connexion s’est arrêtée. Recommencez pour obtenir un nouveau code.",
+    "expired": "Cette connexion WhatsApp a expiré. Recommencez.",
+    "failed": "Impossible de connecter WhatsApp. Réessayez.",
     "connecting": "Connexion…",
     "scanAgain": "Associer un autre compte",
     "connect": "Associer WhatsApp"

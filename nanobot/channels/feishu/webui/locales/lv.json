@@ -82,6 +82,8 @@
     "waiting": "Gaida autorizāciju...",
     "connected": "Feishu ir savienots.",
     "stopped": "Savienojums apturēts.",
+    "expired": "Šī Feishu savienojuma derīguma termiņš ir beidzies. Sāciet no jauna.",
+    "failed": "Neizdevās savienot Feishu. Mēģiniet vēlreiz.",
     "connecting": "Savienojas...",
     "reauthorize": "Autorizēt vēlreiz",
     "removeAssistant": "Noņemt",

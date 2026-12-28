@@ -22,6 +22,8 @@ export function useWhatsAppConnectLabels(): ChannelQrConnectLabels {
       "custom.stopped",
       "The WhatsApp connection attempt stopped. Start again to get a new code.",
     ),
+    expired: tx("custom.expired", "This WhatsApp login has expired. Start again."),
+    failed: tx("custom.failed", "Unable to connect WhatsApp. Try again."),
     connecting: tx("custom.connecting", "Connecting…"),
     scanAgain: tx("custom.scanAgain", "Link another account"),
     connect: tx("custom.connect", "Link WhatsApp"),
@@ -40,7 +42,8 @@ export function WhatsAppConnectFlowView(props: WhatsAppConnectFlowViewProps) {
         if (payload.status === "succeeded") return labels.connected;
         if (payload.status === "cancelled") return labels.stopped;
         if (payload.message) return channelValidationMessage(payload.message, t);
-        if (payload.status === "expired" || payload.status === "failed") return labels.stopped;
+        if (payload.status === "expired") return labels.expired;
+        if (payload.status === "failed") return labels.failed;
         return labels.waiting;
       }}
     />

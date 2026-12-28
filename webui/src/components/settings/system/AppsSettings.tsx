@@ -174,22 +174,28 @@ function catalogRows({ cliApps, mcpPresets, filter }: CatalogProps, term: string
   return { rows, hidden };
 }
 
-export function AppsCatalogPage(props: Omit<CatalogProps, "filter" | "onFilterChange">) {
-  const [selection, setSelection] = useState<AppsCatalogFilter | null>(() => props.setupName ? { kind: "mcp", status: "all" } : null);
-  const hasReady = Boolean(
-    props.cliApps?.apps.some(app => app.installed) || props.mcpPresets?.presets.some(mcpPresetReady),
+export function AppsCatalogPage(props: Omit<CatalogProps, "filter" | "onFilterChange"> & { mcpFilterSignal?: number }) {
+  const { mcpFilterSignal, ...catalogProps } = props;
+  const [selection, setSelection] = useState<AppsCatalogFilter | null>(() =>
+    catalogProps.setupName || mcpFilterSignal ? { kind: "mcp", status: "all" } : null,
   );
-  const waiting = (props.cliAppsLoading && !props.cliApps) || (props.mcpPresetsLoading && !props.mcpPresets);
+  const hasReady = Boolean(
+    catalogProps.cliApps?.apps.some(app => app.installed) || catalogProps.mcpPresets?.presets.some(mcpPresetReady),
+  );
+  const waiting = (catalogProps.cliAppsLoading && !catalogProps.cliApps) || (catalogProps.mcpPresetsLoading && !catalogProps.mcpPresets);
   const filter: AppsCatalogFilter = selection ?? { kind: "all", status: hasReady || waiting ? "ready" : "all" };
   useEffect(() => {
-    if (selection === null && (hasReady || (props.cliApps && props.mcpPresets))) {
+    if (mcpFilterSignal) setSelection({ kind: "mcp", status: "all" });
+  }, [mcpFilterSignal]);
+  useEffect(() => {
+    if (selection === null && (hasReady || (catalogProps.cliApps && catalogProps.mcpPresets))) {
       setSelection({ kind: "all", status: hasReady ? "ready" : "all" });
     }
-  }, [selection, hasReady, props.cliApps, props.mcpPresets]);
+  }, [selection, hasReady, catalogProps.cliApps, catalogProps.mcpPresets]);
 
   return (
     <ToastProvider scopeKey="apps">
-      <AppsCatalogSettings {...props} filter={filter} onFilterChange={setSelection} showSearch={false} />
+      <AppsCatalogSettings {...catalogProps} filter={filter} onFilterChange={setSelection} showSearch={false} />
     </ToastProvider>
   );
 }
@@ -260,7 +266,7 @@ export function AppsCatalogSettings(props: CatalogProps) {
               { value: "all", label: t("settings.apps.allTypes") },
               { value: "cli", label: t("settings.apps.filterCli", "CLI Apps") },
               { value: "plugins", label: pluginLabel },
-              { value: "mcp", label: t("settings.apps.filterMcp", "MCP") },
+              { value: "mcp", label: t("settings.apps.filterMcp", "MCP"), targetId: "apps:mcp" },
             ]}
             onChange={kind => onFilterChange({ ...filter, kind })}
           />

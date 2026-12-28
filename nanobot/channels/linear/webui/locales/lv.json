@@ -59,6 +59,8 @@
     "waiting": "Gaida Linear autorizāciju...",
     "connected": "Linear ir savienots.",
     "stopped": "Autorizācija apturēta.",
+    "expired": "Šīs Linear autorizācijas derīguma termiņš ir beidzies. Sāciet no jauna.",
+    "failed": "Neizdevās autorizēt Linear. Mēģiniet vēlreiz.",
     "connecting": "Savienojas...",
     "connect": "Savienot Linear",
     "openLinear": "Turpināt pakalpojumā Linear",

@@ -59,6 +59,8 @@
     "waiting": "בהמתנה לאישור מ־Linear…",
     "connected": "החיבור ל־Linear פעיל.",
     "stopped": "תהליך מתן ההרשאה הופסק.",
+    "expired": "פג תוקף ההרשאה ל-Linear. התחל מחדש.",
+    "failed": "לא ניתן להשלים את ההרשאה ל-Linear. אפשר לנסות שוב.",
     "connecting": "החיבור מתבצע…",
     "connect": "חיבור ל־Linear",
     "openLinear": "המשך ב־Linear",

@@ -82,6 +82,8 @@
     "waiting": "Väntar på auktorisering...",
     "connected": "Feishu har anslutits.",
     "stopped": "Anslutningen stoppades.",
+    "expired": "Den här anslutningen till Feishu har gått ut. Börja om.",
+    "failed": "Det gick inte att ansluta Feishu. Försök igen.",
     "connecting": "Ansluter...",
     "reauthorize": "Auktorisera igen",
     "removeAssistant": "Ta bort",

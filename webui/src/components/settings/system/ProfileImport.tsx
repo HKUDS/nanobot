@@ -89,7 +89,7 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
   const label = t("profileImport.source");
   return (
     <SettingsGroup>
-      <SettingsRow title={<>
+      <SettingsRow targetId="runtime:profile-import" title={<>
         {title}
         <span id={summaryId} className="mt-1 block text-caption text-muted-foreground">{t("profileImport.summary")}</span>
       </>}>

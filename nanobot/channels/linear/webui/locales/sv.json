@@ -59,6 +59,8 @@
     "waiting": "Väntar på auktorisering i Linear...",
     "connected": "Linear har anslutits.",
     "stopped": "Auktoriseringen stoppades.",
+    "expired": "Den här auktoriseringen för Linear har gått ut. Börja om.",
+    "failed": "Det gick inte att auktorisera Linear. Försök igen.",
     "connecting": "Ansluter...",
     "connect": "Anslut Linear",
     "openLinear": "Fortsätt i Linear",

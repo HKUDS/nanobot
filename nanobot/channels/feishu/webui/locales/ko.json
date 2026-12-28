@@ -82,6 +82,8 @@
     "waiting": "승인을 기다리는 중...",
     "connected": "Feishu가 연결되었습니다.",
     "stopped": "연결이 중지되었습니다.",
+    "expired": "이 Feishu 연결이 만료되었습니다. 다시 시작하세요.",
+    "failed": "Feishu에 연결할 수 없습니다. 다시 시도하세요.",
     "connecting": "연결 중...",
     "reauthorize": "다시 인증",
     "removeAssistant": "제거",

@@ -27,6 +27,8 @@
     "waiting": "Đang chờ WhatsApp…",
     "connected": "WhatsApp đã kết nối.",
     "stopped": "Kết nối đã dừng. Hãy bắt đầu lại để nhận mã mới.",
+    "expired": "Phiên đăng nhập WhatsApp này đã hết hạn. Hãy bắt đầu lại.",
+    "failed": "Không thể kết nối WhatsApp. Hãy thử lại.",
     "connecting": "Đang kết nối…",
     "scanAgain": "Liên kết tài khoản khác",
     "connect": "Liên kết WhatsApp"

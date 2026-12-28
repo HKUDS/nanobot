@@ -82,6 +82,8 @@
     "waiting": "Oczekiwanie na autoryzację…",
     "connected": "Połączono z Feishu.",
     "stopped": "Zatrzymano połączenie.",
+    "expired": "Połączenie z Feishu wygasło. Zacznij od nowa.",
+    "failed": "Nie można połączyć z Feishu. Spróbuj ponownie.",
     "connecting": "Łączenie…",
     "reauthorize": "Autoryzuj ponownie",
     "removeAssistant": "Usuń",

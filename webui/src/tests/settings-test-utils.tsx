@@ -7,7 +7,7 @@ import { ClientProvider } from "@/providers/ClientProvider";
 import type { SettingsPayload } from "@/lib/types";
 import type { NanobotClient } from "@/lib/nanobot-client";
 
-export { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+export { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 export const requestMutationMock = vi.fn();
 

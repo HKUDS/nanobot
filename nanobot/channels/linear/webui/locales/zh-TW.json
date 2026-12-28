@@ -54,6 +54,8 @@
     "waiting": "正在等待 Linear 授權……",
     "connected": "Linear 已連接。",
     "stopped": "授權已停止。",
+    "expired": "此次 Linear 授權已過期，請重新開始。",
+    "failed": "Linear 授權失敗，請重試。",
     "connecting": "正在連接……",
     "connect": "連接 Linear",
     "openLinear": "前往 Linear",

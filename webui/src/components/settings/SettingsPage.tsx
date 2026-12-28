@@ -27,7 +27,7 @@ import { NotificationSettings } from "./notifications/NotificationSettings";
 import { standaloneSectionTitle } from "./SettingsSidebar";
 import { GatewaySettingsSidebar } from "./GatewaySettingsSidebar";
 import { buildSettingsSearchItems, type SettingsSearchDestination } from "./settings-search-index";
-import { revealSettingsSearchTarget } from "./settings-search-reveal";
+import { clearSettingsSearchHighlight, revealSettingsSearchTarget } from "./settings-search-reveal";
 import { NanobotFeatureInstallDialog, SettingsGroup, SettingsRow, SettingsSectionTitle, RestartRequiredNotice } from "./shared/SettingsControls";
 import { AppsCatalogPage } from "./system/AppsSettings";
 import { AutomationEditDialog, AutomationsSettings } from "./system/AutomationsSettings";
@@ -135,7 +135,8 @@ function useSettingsNavigation({ controller, registerExitGuard, onBackToChat }: 
 }
 
 function useSettingsSearch({ settings, runtimeConfigState, t }: SettingsController,
-  select: ReturnType<typeof useSettingsNavigation>["select"], showSidebar: boolean, sandboxSupported: boolean) {
+  select: ReturnType<typeof useSettingsNavigation>["select"], showSidebar: boolean,
+  sandboxSupported: boolean, profileImportSupported: boolean) {
   const scrollportRef = useRef<HTMLDivElement | null>(null);
   const [englishReady, setEnglishReady] = useState(0);
   const [reveal, setReveal] = useState<(SettingsSearchDestination & { nonce: number }) | null>(null);
@@ -144,12 +145,13 @@ function useSettingsSearch({ settings, runtimeConfigState, t }: SettingsControll
   const hasEnglish = i18n.hasResourceBundle("en", "common");
   const runtimeValue = runtimeConfigState.value;
   const searchItems = useMemo(() => showSidebar ? buildSettingsSearchItems({
-    t, settings, runtimeValue, sandboxSupported,
+    t, settings, runtimeValue, sandboxSupported, profileImportSupported,
     englishT: locale !== "en" && hasEnglish ? i18n.getFixedT("en", "common") : null,
-  }) : undefined, [locale, runtimeValue, hasEnglish, sandboxSupported, englishReady, settings, showSidebar, t]);
+  }) : undefined, [locale, runtimeValue, hasEnglish, sandboxSupported, profileImportSupported, englishReady, settings, showSidebar, t]);
   const onSelectSearchDestination = useCallback((destination: SettingsSearchDestination) => {
     select(destination.section, () => setReveal({ ...destination, nonce: ++nonce.current }));
   }, [select]);
+  useEffect(() => clearSettingsSearchHighlight, []);
   useEffect(() => {
     if (!reveal) return;
     if (!reveal.targetId) {
@@ -227,9 +229,10 @@ export function SettingsPage(props: SettingsPageProps) {
   const { update, updateApps, automationPendingEdit, nanobotFeatureConfirm } = systemState;
   const { client, webuiCapabilities } = useClient();
   const sandboxSupported = webuiCapabilities.includes("webui.sandbox-settings.v1");
+  const profileImportSupported = isManagedDesktopWindow() && webuiCapabilities.includes("webui.profile-import.v1");
   const navigation = useSettingsNavigation(props);
   const { select, requestExit, backToChat, pending, saving } = navigation;
-  const { scrollportRef, reveal, sidebar } = useSettingsSearch(controller, select, showSidebar, sandboxSupported);
+  const { scrollportRef, reveal, sidebar } = useSettingsSearch(controller, select, showSidebar, sandboxSupported, profileImportSupported);
   const catalog = useCatalogSearch(controller);
   const deletion = useAutomationDeletion();
   const [dialogLayoutAnchor, setDialogLayoutAnchor] = useState<HTMLDivElement | null>(null);
@@ -319,6 +322,7 @@ export function SettingsPage(props: SettingsPageProps) {
             {...catalog.apps}
             {...restart}
             onConfigureProxy={configureProxy}
+            mcpFilterSignal={reveal?.section === "apps" && reveal.targetId === "apps:mcp" ? reveal.nonce : undefined}
             setupName={mcpSetupName}
             onSetupOpened={() => setMcpSetupName(null)}
             cliApps={systemState.cliApps}
@@ -561,7 +565,7 @@ export function SettingsPage(props: SettingsPageProps) {
       case "runtime":
         return (
           <div className="settings-stack">
-            {isManagedDesktopWindow() && webuiCapabilities.includes("webui.profile-import.v1") && (
+            {profileImportSupported && (
               <section aria-label={t("profileImport.section")}>
                 <SettingsSectionTitle>{t("profileImport.section")}</SettingsSectionTitle>
                 <ProfileImport onModelsImported={retryLoadSettings} />

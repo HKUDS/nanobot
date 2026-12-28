@@ -186,7 +186,7 @@ export function ReadingSettings({ preferences, onChange }: {
 
   function control(target: string | undefined, label: string, help: string, children: ReactNode) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3"
+      <div className={`flex flex-wrap items-center justify-between gap-3${target ? " -mx-2.5 -my-1.5 rounded-control px-2.5 py-1.5" : ""}`}
         data-settings-target={target} data-settings-highlight-host={target && ""}>
         <span className="text-control-label" id={target ? undefined : `${id}-label`}>
           <SettingsHint description={help}>{label}</SettingsHint>

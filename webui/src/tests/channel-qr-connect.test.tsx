@@ -317,10 +317,11 @@ describe("qq-connect-flow", () => {
     expect(props.onStart).toHaveBeenCalledOnce();
   });
 
-  it("offers retry after QR preparation fails without showing a successful binding", () => {
+  it("offers retry after QR preparation fails without showing a successful binding", async () => {
+    await i18n.changeLanguage("en");
     const props = { ...actions(), error: "Unable to start QQ QR login: portal error" };
     render(<QQConnectFlowView {...props} connect={null} autoStart />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Binding failed");
+    expect(screen.getByRole("alert")).toHaveTextContent("Binding failed: Unable to start QQ QR login: portal error");
     expect(screen.queryByText("Configured")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(props.onStart).toHaveBeenCalledOnce();
@@ -370,11 +371,11 @@ describe("qq-connect-flow", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(900); });
     expect(screen.getByRole("status")).toHaveTextContent("Retrying…");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Cancel" })); });
-    expect(screen.getByRole("alert")).toHaveTextContent("Could not cancel");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not cancel: cancel request failed");
     await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
-    expect(screen.getByRole("alert")).toHaveTextContent("Could not cancel");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not cancel: cancel request failed");
     await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
-    expect(screen.getByRole("alert")).toHaveTextContent("Could not cancel");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not cancel: cancel request failed");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Cancel" })); });
     expect(screen.getByRole("status")).toHaveTextContent("Cancelled");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

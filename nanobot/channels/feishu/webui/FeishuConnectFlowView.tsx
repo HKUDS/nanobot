@@ -21,6 +21,8 @@ export function useFeishuConnectLabels(): ChannelQrConnectLabels {
     waiting: tx("custom.waiting", "Waiting for authorization..."),
     connected: tx("custom.connected", "Feishu is connected."),
     stopped: tx("custom.stopped", "Connection stopped."),
+    expired: tx("custom.expired", "This Feishu connection has expired. Start again."),
+    failed: tx("custom.failed", "Unable to connect Feishu. Try again."),
     connecting: tx("custom.connecting", "Connecting..."),
     scanAgain: t("settings.channels.scanAgain", { defaultValue: "Scan again" }),
     connect: t("settings.channels.connect", { defaultValue: "Connect" }),
@@ -39,7 +41,8 @@ export function FeishuConnectFlowView({ scanAgainLabel, ...props }: FeishuConnec
         if (payload.status === "succeeded") return resolvedLabels.connected;
         if (payload.status === "cancelled") return resolvedLabels.stopped;
         if (payload.message) return channelValidationMessage(payload.message, t);
-        if (payload.status === "expired" || payload.status === "failed") return resolvedLabels.stopped;
+        if (payload.status === "expired") return resolvedLabels.expired;
+        if (payload.status === "failed") return resolvedLabels.failed;
         return resolvedLabels.waiting;
       }}
     />

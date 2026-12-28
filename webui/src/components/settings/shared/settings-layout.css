@@ -7,9 +7,40 @@
   50% { opacity: 0.55; }
 }
 
+@keyframes settings-search-target-pulse {
+  0% {
+    background-color: color-mix(in srgb, var(--inline-reference-highlight) 18%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--inline-reference-highlight) 70%, transparent);
+  }
+  55% {
+    background-color: color-mix(in srgb, var(--inline-reference-highlight) 12%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--inline-reference-highlight) 48%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1.5px transparent;
+  }
+}
+
+[data-settings-search-highlight="true"] {
+  background-color: color-mix(in srgb, var(--inline-reference-highlight) 14%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--inline-reference-highlight) 60%, transparent);
+}
+[data-settings-search-highlight="true"]:not(.settings-row) {
+  border-radius: var(--radius-control);
+}
+.settings-group > [data-settings-search-highlight="true"]:only-child {
+  border-radius: var(--radius-panel);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .settings-restart-pending { animation: settings-restart-breathe 3s ease-in-out infinite; }
   .settings-restart-pending:hover, .settings-restart-pending:focus-visible { animation: none; }
+  [data-settings-search-highlight="true"] {
+    background-color: transparent;
+    box-shadow: none;
+    animation: settings-search-target-pulse 2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
 }
 
 @layer components {

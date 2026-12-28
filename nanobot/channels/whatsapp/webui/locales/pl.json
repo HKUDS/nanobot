@@ -27,6 +27,8 @@
     "waiting": "Oczekiwanie na WhatsApp…",
     "connected": "Połączono z WhatsApp.",
     "stopped": "Próba połączenia z WhatsApp została zatrzymana. Zacznij ponownie, aby uzyskać nowy kod.",
+    "expired": "Sesja logowania do WhatsApp wygasła. Zacznij od nowa.",
+    "failed": "Nie można połączyć z WhatsApp. Spróbuj ponownie.",
     "connecting": "Łączenie…",
     "scanAgain": "Połącz inne konto",
     "connect": "Połącz WhatsApp"

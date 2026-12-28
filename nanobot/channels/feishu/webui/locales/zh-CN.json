@@ -83,6 +83,8 @@
     "waiting": "正在等待授权...",
     "connected": "飞书已连接。",
     "stopped": "连接已停止。",
+    "expired": "此次飞书连接已过期，请重新开始。",
+    "failed": "无法连接飞书，请重试。",
     "connecting": "正在连接...",
     "reauthorize": "重新授权",
     "removeAssistant": "移除",

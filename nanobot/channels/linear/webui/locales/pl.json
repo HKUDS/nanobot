@@ -59,6 +59,8 @@
     "waiting": "Oczekiwanie na autoryzację w Linear…",
     "connected": "Połączono z Linear.",
     "stopped": "Przerwano autoryzację.",
+    "expired": "Autoryzacja Linear wygasła. Zacznij od nowa.",
+    "failed": "Nie można autoryzować Linear. Spróbuj ponownie.",
     "connecting": "Łączenie…",
     "connect": "Połącz z Linear",
     "openLinear": "Kontynuuj w Linear",

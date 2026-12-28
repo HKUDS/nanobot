@@ -40,6 +40,8 @@ export function useQQConnectLabels(): ChannelQrConnectLabels {
     waiting: tx("custom.waiting", "Waiting for scan…"),
     connected: tx("custom.connected", "Binding complete"),
     stopped: tx("custom.stopped", "Cancelled"),
+    expired: tx("custom.expired", "QR code expired"),
+    failed: tx("custom.failed", "Binding failed"),
     connecting: tx("custom.connecting", "Preparing QR code…"),
     scanAgain: tx("custom.rebind", "Rebind bot"),
     connect: tx("custom.bind", "Bind QQ bot"),
@@ -55,9 +57,18 @@ export function QQConnectFlowView({
   const [rebindOpen, setRebindOpen] = useState(false);
   const rebindTrigger = useRef<HTMLElement | null>(null);
   const pending = props.connect?.status === "pending";
-  const pollFailed = pending && props.errorAction === "poll" && Boolean(props.error);
+  const errorDetail = props.error?.trim() ?? "";
+  const pollFailed = pending && props.errorAction === "poll" && Boolean(errorDetail);
   const retrying = props.connect?.retrying || pollFailed;
-  const needsRetry = props.connect?.status === "failed" || Boolean(props.error);
+  const needsRetry = props.connect?.status === "failed" || Boolean(errorDetail);
+  const errorSummary = props.errorAction === "cancel"
+    ? tx("custom.cancelFailed", "Could not cancel")
+    : tx("custom.failed", "Binding failed");
+  const resolvedError = pollFailed || !errorDetail
+    ? null
+    : errorDetail === errorSummary
+      ? errorSummary
+      : `${errorSummary}: ${errorDetail}`;
   const idleLabel = needsRetry ? tx("custom.retry", "Retry")
     : props.connect?.status === "expired" ? tx("custom.refresh", "Refresh QR code")
       : configured ? labels.scanAgain : labels.connect;
@@ -101,8 +112,7 @@ export function QQConnectFlowView({
       labels={{ ...labels, waiting: retrying
         ? tx("custom.retrying", "Retrying…") : labels.waiting }}
       idleLabel={idleLabel}
-      error={pollFailed || !props.error ? null : props.errorAction === "cancel"
-        ? tx("custom.cancelFailed", "Could not cancel") : tx("custom.failed", "Binding failed")}
+      error={resolvedError}
       suppressSucceeded={configured}
       resolveMessage={(payload) => {
         switch (payload.status) {

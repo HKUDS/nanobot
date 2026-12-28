@@ -27,6 +27,8 @@
     "waiting": "正在等待 WhatsApp 扫码…",
     "connected": "WhatsApp 已连接。",
     "stopped": "WhatsApp 连接已停止。请重新开始以获取新二维码。",
+    "expired": "此次 WhatsApp 登录已过期，请重新开始。",
+    "failed": "无法连接 WhatsApp，请重试。",
     "connecting": "正在连接…",
     "scanAgain": "关联其他账户",
     "connect": "关联 WhatsApp"

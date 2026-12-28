@@ -59,6 +59,8 @@
     "waiting": "Esperando la autorización de Linear...",
     "connected": "Linear está conectado.",
     "stopped": "La autorización se detuvo.",
+    "expired": "Esta autorización de Linear ha caducado. Inténtalo de nuevo.",
+    "failed": "No se pudo autorizar Linear. Inténtalo de nuevo.",
     "connecting": "Conectando...",
     "connect": "Conectar Linear",
     "openLinear": "Continuar en Linear",
