@@ -21,10 +21,12 @@
   --liquid-glass-rim-shine: 0.48;
   --liquid-glass-capsule-shine: 0.62;
 
-  --liquid-glass-capsule-drop:
-    inset 0 0 0 1px hsl(var(--border) / 0.75),
+  --liquid-glass-capsule-outer-shadow:
     0 2px 8px -2px rgb(15 23 42 / 0.08),
     0 1px 2px rgb(15 23 42 / 0.04);
+  --liquid-glass-capsule-drop:
+    inset 0 0 0 1px hsl(var(--border) / 0.75),
+    var(--liquid-glass-capsule-outer-shadow);
   --liquid-glass-panel-shadow:
     inset 0 0 0 1px hsl(var(--border) / 0.78),
     0 12px 28px -8px rgb(15 23 42 / 0.14),
@@ -51,10 +53,12 @@
   --liquid-glass-rim-shine: 0.12;
   --liquid-glass-capsule-shine: 0.22;
 
-  --liquid-glass-capsule-drop:
-    inset 0 0 0 1px hsl(var(--border) / 0.82),
+  --liquid-glass-capsule-outer-shadow:
     0 4px 12px -3px rgb(0 0 0 / 0.34),
     0 1px 2px rgb(0 0 0 / 0.2);
+  --liquid-glass-capsule-drop:
+    inset 0 0 0 1px hsl(var(--border) / 0.82),
+    var(--liquid-glass-capsule-outer-shadow);
   --liquid-glass-panel-shadow:
     inset 0 0 0 1px hsl(var(--border) / 0.85),
     0 14px 32px -8px rgb(0 0 0 / 0.46),

@@ -6,6 +6,13 @@ const shadowStyle = (card: Locator, property: string) => card.evaluate(
   property,
 );
 
+async function expectSolidToast(card: Locator) {
+  const shadow = await card.evaluate(element => getComputedStyle(element).boxShadow);
+  expect(shadow).not.toBe("none");
+  expect(shadow).not.toContain("inset");
+  await expect(card).toHaveCSS("backdrop-filter", "none");
+}
+
 test("toasts honor top-layer alignment, timing tiers, narrow clipping, hover pause, and modal pause", async ({ context }) => {
   // 1. Top-layer layering & pane/dialog horizontal alignment (runs before installing fake clock)
   {
@@ -62,8 +69,15 @@ test("toasts honor top-layer alignment, timing tiers, narrow clipping, hover pau
       const deletion = page.locator('[data-toast-tone="pending"]');
       await expect(copied.getByRole("status")).toHaveText("Copied");
       await expect(deletion.getByText("Research notes")).toBeVisible();
+      await expectSolidToast(deletion);
       expect(await shadowStyle(copied, "animation-duration")).toBe("3s");
       expect(await shadowStyle(deletion, "animation-duration")).toBe("8s");
+      const { card, sweep } = await deletion.evaluate(element => {
+        const outer = getComputedStyle(element);
+        const fill = getComputedStyle(element, "::before");
+        return { card: [outer.width, outer.height], sweep: [fill.width, fill.height] };
+      });
+      expect(sweep).toEqual(card);
       await context.clock.runFor(2_000);
       await expect(copied).toBeVisible();
       await context.clock.runFor(1_001);
@@ -91,6 +105,7 @@ test("toasts honor top-layer alignment, timing tiers, narrow clipping, hover pau
       const undo = card.getByRole("button", { name: "Undo" });
       await expect(status).toContainText("Research notes: cross-platform layout and keyboard accessibility verification");
       await expect(undo).toBeInViewport();
+      await expectSolidToast(card);
       const bounds = (await card.boundingBox())!;
       const content = (await status.boundingBox())!;
       const button = (await undo.boundingBox())!;
