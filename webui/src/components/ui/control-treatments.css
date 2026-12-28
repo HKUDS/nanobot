@@ -138,17 +138,22 @@
       position: relative;
     }
 
+    :where(.icon-action:not(.thread-composer-round-action):not(.absolute)) {
+      min-width: 2.75rem;
+    }
+
     .segmented-control > button::before,
     .icon-action:not(.thread-composer-round-action)::before {
       content: "";
       position: absolute;
       top: 50%;
       left: 50%;
+      width: 100%;
       height: max(100%, 2.75rem);
       transform: translate(-50%, -50%);
     }
 
-    .icon-action:not(.thread-composer-round-action)::before {
+    .icon-action.absolute:not(.thread-composer-round-action)::before {
       width: max(100%, 2.75rem);
     }
   }

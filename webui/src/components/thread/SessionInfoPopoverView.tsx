@@ -140,7 +140,7 @@ export function SessionInfoPopoverView({ jobs: allJobs, loading, loadFailed, now
       {status === "loading" ? (
         <SkeletonStatus label={loadingLabel} className={floatingPanelListClassName}>
           {[0, 1, 2].map(index => (
-            <div key={index} data-session-job-skeleton className="flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5">
+            <div key={index} data-session-job-skeleton className="flex min-h-8 [@media(pointer:coarse)]:min-h-11 w-full items-center gap-2 rounded-control px-2.5 py-1.5">
               <div className="h-3.5 min-w-0 flex-1 rounded bg-muted-foreground/20" />
               <div className="flex shrink-0 items-center gap-1.5">
                 <div className="h-1.5 w-1.5 rounded-full bg-muted-foreground/20" />

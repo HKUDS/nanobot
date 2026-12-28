@@ -300,10 +300,22 @@
   }
 
   .touch-target-hit,
-  [data-testid="file-edit-diff-toggle"],
   [role="tab"],
   .settings-control > button.settings-hover {
     position: relative;
+    min-width: 2.75rem;
+  }
+
+  [data-testid="file-edit-diff-toggle"],
+  :where([role="tab"]:not(.segmented-control-option)) {
+    position: relative;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  [data-testid="file-edit-diff-toggle"] {
+    display: inline-flex;
+    align-items: center;
   }
 
   .touch-target-hit::before,
@@ -314,7 +326,7 @@
     position: absolute;
     top: 50%;
     left: 50%;
-    width: max(100%, 2.75rem);
+    width: 100%;
     height: max(100%, 2.75rem);
     transform: translate(-50%, -50%);
   }

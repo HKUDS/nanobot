@@ -66,7 +66,7 @@ import type { ShellView } from "@/shell-route";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 
-const breadcrumbArrowClass = "host-no-drag touch-target-hit group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const breadcrumbArrowClass = "host-no-drag touch-target-hit group/crumb inline-flex h-6 w-5 [@media(pointer:coarse)]:h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const sessionMenuClass = "w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]";
 
 function useMenuState() {
@@ -88,7 +88,7 @@ function BreadcrumbMenu({ label, open, onOpenChange, className, testId, children
   }}>
     <DropdownMenuTrigger asChild>
       <button type="button" ref={trigger} aria-label={label} data-testid={testId}
-        className={alignToCapsule ? "host-no-drag touch-target-hit group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" : breadcrumbArrowClass}>
+        className={alignToCapsule ? "host-no-drag touch-target-hit group/crumb inline-flex h-6 w-5 [@media(pointer:coarse)]:h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" : breadcrumbArrowClass}>
         <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none ease-out group-data-[state=open]/crumb:rotate-90" />
       </button>
     </DropdownMenuTrigger>
@@ -594,7 +594,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
               </DropdownMenu>}
               {closeTemporary && <button type="button" data-testid="topbar-mobile-close-temporary"
                 aria-label={closeLabel} onClick={closeTemporary}
-                className="host-no-drag inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+                className="host-no-drag touch-target-hit inline-flex h-7 w-7 [@media(pointer:coarse)]:h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
               >
                 <X className="h-3.5 w-3.5" aria-hidden />
               </button>}
@@ -620,7 +620,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           </nav>}
 
           {hasChatBreadcrumb && (
-            <div className={cn("hidden min-w-0 flex-1 items-center gap-0.5 text-ui leading-normal md:flex", !editing && "overflow-hidden")}>
+            <div className={cn("hidden min-w-0 flex-1 items-center gap-0.5 text-ui leading-normal md:flex", !editing && "overflow-x-clip overflow-y-visible")}>
               {activeSession ? (
                 <>
                   <button type="button" {...projectButton}
@@ -630,7 +630,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                   </button>
                   {projectsMenu}
                   {isSplitChat ? editor || (
-                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden pl-0.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-clip overflow-y-visible pl-0.5">
                       {visiblePanes.map(sessionTitle)}
                     </div>
                   ) : !showHoverSessionDetail && (
@@ -748,7 +748,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
             <LazyHostSwitcher
               collapsed
               menuSide="bottom"
-              className="!min-h-0 !min-w-0 hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
+              className="!min-h-0 !min-w-0 [@media(pointer:coarse)]:md:!min-w-11 hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
             />
             <DropdownMenu open={globalMenuOpen} onOpenChange={changeGlobalMenu}>
               <HoverHint content={t("common.more")} side="bottom" enabled={!globalMenuOpen}>
