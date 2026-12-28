@@ -41,19 +41,7 @@ export default {
         composer: ["max(16px, var(--text-reading-size))", { lineHeight: "1.5", fontWeight: "400" }],
       },
       fontFamily: {
-        sans: [
-          '"Open Sans"',
-          '"Open Sans Fallback"',
-          '"PingFang SC"',
-          '"Hiragino Sans GB"',
-          '"Noto Sans CJK SC"',
-          '"Noto Sans SC"',
-          '"Microsoft YaHei UI"',
-          '"Microsoft YaHei"',
-          "sans-serif",
-          '"Apple Color Emoji"',
-          '"Segoe UI Emoji"',
-        ],
+        sans: ['var(--font-sans, "Open Sans", "Open Sans Fallback", sans-serif)'],
         mono: [
           '"JetBrains Mono"',
           '"SFMono-Regular"',
