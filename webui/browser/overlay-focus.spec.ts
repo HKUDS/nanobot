@@ -172,6 +172,8 @@ test("model picker, composer overlays, shared overlays, feature dialog, and prom
     await featureDialog.evaluate(async (node) => { await Promise.all(node.getAnimations().map((animation) => animation.finished)); });
     await settleClose(page, () => page.keyboard.press("Escape"));
     await expect(featureTrigger).toBeFocused();
+    await expect(page.locator("html")).toHaveAttribute("data-focus-modality", "keyboard");
+    expect(await featureTrigger.evaluate((node) => node.matches(":focus-visible"))).toBe(true);
 
     // Example feature switch disable transfers visible keyboard focus to Configure button (mutates featureSaving=true, run last)
     const toggle = page.getByRole("switch", { name: "Example feature", includeHidden: true });

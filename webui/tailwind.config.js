@@ -145,11 +145,13 @@ export default {
     animate,
     typography,
     plugin(({ addVariant, matchVariant, addUtilities }) => {
+      const textEntrySelector =
+        'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="image"])';
       addUtilities({ ".rounded-full": { cornerShape: "round" } });
       addVariant("media-hover", "@media (hover: hover)");
       addVariant(
         "focus-visible",
-        ':where(:root:not([data-focus-modality="pointer"])) &:focus-visible',
+        `&:focus-visible:where(:root:not([data-focus-modality="pointer"]) *, ${textEntrySelector})`,
       );
       matchVariant(
         "group-focus-visible",

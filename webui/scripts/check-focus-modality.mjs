@@ -7,7 +7,33 @@ const TOP_LEVEL_KEYBOARD_GATE_RE =
   /(?:(?::root|html)\s*:not\(\s*\[data-focus-modality\s*=\s*(?:["']?pointer["']?)\s*\]\s*\)|\[data-focus-modality\s*=\s*(?:["']?keyboard["']?)\s*\])/i;
 const EXPLICIT_A11Y_MEDIA_RE = /(?:forced-colors\s*:\s*active|prefers-contrast\s*:\s*more)/i;
 const FOCUS_PSEUDO_RE = /:focus(?:-visible|-within)?\b/i;
+const DIRECT_FOCUS_PSEUDO_RE = /:focus(?:-visible)?(?![a-z0-9_-])/i;
 const APPLY_FOCUS_RING_TOKEN_RE = /^(?:outline(?:$|-(?!none\b|0\b|offset\b))|ring(?:$|-(?!0\b|none\b)))/;
+const REQUIRED_EXCLUDED_NON_TEXT_INPUT_TYPES = [
+  "button",
+  "submit",
+  "reset",
+  "checkbox",
+  "radio",
+  "range",
+  "file",
+  "color",
+  "image",
+];
+const EXPLICIT_TEXT_INPUT_TYPES = new Set([
+  "text",
+  "search",
+  "url",
+  "tel",
+  "email",
+  "password",
+  "number",
+  "date",
+  "month",
+  "week",
+  "time",
+  "datetime-local",
+]);
 
 function stripEscapesAndQuotes(text) {
   return text
@@ -150,6 +176,194 @@ export function isSelectorGatedOnKeyboardModality(selector) {
   return false;
 }
 
+function extractSubjectCompound(selector) {
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let quote = null;
+  let lastSplit = -1;
+  for (let i = 0; i < selector.length; i += 1) {
+    const ch = selector[i];
+    if (quote) {
+      if (ch === "\\") {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "(") parenDepth += 1;
+    else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
+    else if (ch === "[") bracketDepth += 1;
+    else if (ch === "]") bracketDepth = Math.max(0, bracketDepth - 1);
+    else if (parenDepth === 0 && bracketDepth === 0 && /[\s>+~]/.test(ch)) {
+      lastSplit = i;
+    }
+  }
+  return selector.slice(lastSplit + 1).trim();
+}
+
+function parseCompoundParts(compound) {
+  let typeName = "";
+  let pos = 0;
+  const typeMatch = /^[a-z][a-z0-9-]*/i.exec(compound);
+  if (typeMatch) {
+    typeName = typeMatch[0].toLowerCase();
+    pos = typeMatch[0].length;
+  }
+
+  const attrs = [];
+  const pseudos = [];
+  let topLevelText = compound.slice(0, pos);
+  let quote = null;
+
+  for (let i = pos; i < compound.length; i += 1) {
+    const ch = compound[i];
+    if (quote) {
+      topLevelText += ch;
+      if (ch === "\\" && i + 1 < compound.length) {
+        i += 1;
+        topLevelText += compound[i];
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < compound.length) {
+      topLevelText += ch + compound[i + 1];
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      topLevelText += ch;
+      continue;
+    }
+    if (ch === "[") {
+      let end = i + 1;
+      let attrQuote = null;
+      for (; end < compound.length; end += 1) {
+        const ach = compound[end];
+        if (attrQuote) {
+          if (ach === "\\") {
+            end += 1;
+            continue;
+          }
+          if (ach === attrQuote) attrQuote = null;
+          continue;
+        }
+        if (ach === "\\") {
+          end += 1;
+          continue;
+        }
+        if (ach === '"' || ach === "'") {
+          attrQuote = ach;
+          continue;
+        }
+        if (ach === "]") break;
+      }
+      attrs.push(compound.slice(i, end + 1));
+      topLevelText += "[]";
+      i = end;
+      continue;
+    }
+    if (ch === "(") {
+      const closeIndex = findMatchingParen(compound, i);
+      const pseudoMatch = /:([a-z-]+)$/i.exec(topLevelText);
+      if (pseudoMatch) {
+        pseudos.push({
+          name: pseudoMatch[1].toLowerCase(),
+          arg: compound.slice(i + 1, closeIndex),
+        });
+      }
+      topLevelText += "()";
+      i = closeIndex;
+      continue;
+    }
+    topLevelText += ch;
+  }
+
+  const hasDirectFocusPseudo = DIRECT_FOCUS_PSEUDO_RE.test(stripEscapesAndQuotes(topLevelText));
+  return { typeName, attrs, pseudos, hasDirectFocusPseudo };
+}
+
+function isStrictTextEntryCompound(compound, allowKeyboardBranch) {
+  if (!compound) return false;
+  const { typeName, attrs, pseudos } = parseCompoundParts(compound);
+
+  if (typeName === "textarea") return true;
+
+  const hasContentEditable = attrs.some((attr) =>
+    /^\[\s*contenteditable(?:\s*=\s*(?:["']?(?:true|plaintext-only|)["']?))?(?:\s+[is])?\s*\]$/i.test(attr),
+  );
+  const hasContentEditableFalse = attrs.some((attr) =>
+    /^\[\s*contenteditable\s*=\s*["']?false["']?(?:\s+[is])?\s*\]$/i.test(attr),
+  );
+  if (hasContentEditable && !hasContentEditableFalse) return true;
+
+  if (typeName === "input") {
+    const hasExplicitTextType = attrs.some((attr) => {
+      const match = /^\[\s*type\s*=\s*["']?([a-z-]+)["']?(?:\s+[is])?\s*\]$/i.exec(attr);
+      return Boolean(match && EXPLICIT_TEXT_INPUT_TYPES.has(match[1].toLowerCase()));
+    });
+    if (hasExplicitTextType) return true;
+
+    const excludedTypes = new Set();
+    for (const pseudo of pseudos) {
+      if (pseudo.name !== "not") continue;
+      for (const item of splitTopLevelCommas(pseudo.arg)) {
+        const match = /^\[\s*type\s*=\s*["']?([a-z-]+)["']?(?:\s+[is])?\s*\]$/i.exec(item);
+        if (match) excludedTypes.add(match[1].toLowerCase());
+      }
+    }
+    if (REQUIRED_EXCLUDED_NON_TEXT_INPUT_TYPES.every((type) => excludedTypes.has(type))) {
+      return true;
+    }
+  }
+
+  for (const pseudo of pseudos) {
+    if (pseudo.name === "where" || pseudo.name === "is") {
+      const branches = splitTopLevelCommas(pseudo.arg);
+      if (
+        branches.length > 0
+        && branches.every((branch) =>
+          (allowKeyboardBranch && isSelectorGatedOnKeyboardModality(branch))
+          || isStrictTextEntryFocusSelector(branch, allowKeyboardBranch),
+        )
+      ) {
+        return true;
+      }
+    }
+    if (pseudo.name === "has") {
+      const branches = splitTopLevelCommas(pseudo.arg);
+      if (
+        branches.length > 0
+        && branches.every((branch) => {
+          const innerSubject = extractSubjectCompound(branch);
+          const innerParts = parseCompoundParts(innerSubject);
+          return innerParts.hasDirectFocusPseudo && isStrictTextEntryCompound(innerSubject, false);
+        })
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+export function isStrictTextEntryFocusSelector(selector, allowKeyboardBranch = true) {
+  const subject = extractSubjectCompound(selector);
+  return isStrictTextEntryCompound(subject, allowKeyboardBranch);
+}
+
 function isInsideExplicitA11yMedia(node) {
   let current = node.parent;
   while (current) {
@@ -227,7 +441,7 @@ export function findCssFocusModalityViolations(cssText, filePath = "<css>") {
 
     for (const selector of splitTopLevelCommas(rule.selector)) {
       if (!FOCUS_PSEUDO_RE.test(stripEscapesAndQuotes(selector))) continue;
-      if (isSelectorGatedOnKeyboardModality(selector)) continue;
+      if (isSelectorGatedOnKeyboardModality(selector) || isStrictTextEntryFocusSelector(selector)) continue;
       violations.push({
         file: filePath,
         line: rule.source?.start?.line ?? 1,

@@ -239,15 +239,17 @@ test("large and windowed diffs retain bounded expansion, coordinates, truncated-
       await expect(section.getByTestId("file-edit-diff")).toHaveCount(0);
     }
 
-    // Diff toggle stays quiet on Shift+click and Escape, then shows ring on keyboard Tab
+    // Diff toggle stays quiet on Shift+click, then shows ring on Escape and keyboard Tab
     await scroller.evaluate(node => { node.scrollTop = 0; });
     await page.keyboard.down("Shift");
     await toggle.click();
-    await page.keyboard.press("Escape");
     await page.keyboard.up("Shift");
     await expect(toggle).toBeFocused();
     await expect(toggle).toHaveCSS("outline-style", "none");
     await expect(toggle).toHaveCSS("box-shadow", "none");
+    await page.keyboard.press("Escape");
+    await expect(toggle).toBeFocused();
+    expect(await toggle.evaluate((node) => getComputedStyle(node).boxShadow)).not.toBe("none");
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
     await expect(toggle).toBeFocused();

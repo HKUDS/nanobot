@@ -221,7 +221,12 @@
     outline: none;
   }
 
-  :where(:root:not([data-focus-modality="pointer"])) :focus-visible {
+  :where(:root:not([data-focus-modality="pointer"])) :focus-visible,
+  :where(
+    textarea,
+    [contenteditable]:not([contenteditable="false"]),
+    input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="image"])
+  ):focus-visible {
     outline: 2px solid hsl(var(--ring) / 0.85);
     outline-offset: 2px;
   }
@@ -325,11 +330,17 @@
   outline-offset: -2px;
 }
 
-:where(:root:not([data-focus-modality="pointer"])) :where(div:focus-within):has(> input.touch-text-input:not(.glass-field, .appearance-size-input):focus-visible) {
+:where(:root:not([data-focus-modality="pointer"])) :where(div:focus-within):has(> input.touch-text-input:not(.glass-field, .appearance-size-input):focus-visible),
+:where(div:focus-within):not(.session-search-input):has(> input.touch-text-input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="image"], .glass-field, .appearance-size-input):focus-visible) {
   box-shadow: inset 0 0 0 2px hsl(var(--ring) / 0.75);
 }
 
-:where(:root:not([data-focus-modality="pointer"])) .focus-visible\:ring-border\/80:focus-visible {
+.focus-visible\:ring-border\/80:focus-visible:where(
+  :root:not([data-focus-modality="pointer"]) *,
+  textarea,
+  [contenteditable]:not([contenteditable="false"]),
+  input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="image"])
+) {
   --tw-ring-color: hsl(var(--ring));
 }
 

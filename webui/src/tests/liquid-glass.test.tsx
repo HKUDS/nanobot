@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { DialogSearchRow } from "@/components/ui/search";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { hasTouchFocusIntent, installFocusModality } from "@/lib/focus-modality";
+import { hasTouchFocusIntent, installFocusModality, isFocusNavigationKey } from "@/lib/focus-modality";
 import { findCssFocusModalityViolations } from "../../scripts/check-focus-modality.mjs";
 import { compiledGlobalCss } from "./compiled-global-css";
 import { MotionGlobalConfig } from "motion/react";
@@ -861,7 +861,7 @@ describe("focus-modality", () => {
       return cleanup;
     }
 
-    it("keeps pointer modality across Shift+click, modifier keys, Escape, and shortcuts", () => {
+    it("keeps pointer modality across Shift+click, standalone modifiers, and clipboard shortcuts while switching to keyboard on Escape and navigation shortcuts", () => {
       setupModality();
       const button = document.createElement("button");
       button.textContent = "View diff";
@@ -873,12 +873,39 @@ describe("focus-modality", () => {
       button.dispatchEvent(new MouseEvent("mousedown", { shiftKey: true, bubbles: true }));
       button.focus();
       button.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", shiftKey: true, repeat: true, bubbles: true }));
-      button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "Control", ctrlKey: true, bubbles: true }));
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "Meta", metaKey: true, bubbles: true }));
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true, bubbles: true }));
       button.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }));
-      button.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }));
-      button.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", altKey: true, bubbles: true }));
-
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "v", metaKey: true, bubbles: true }));
       expect(document.documentElement.dataset.focusModality).toBe("pointer");
+
+      const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+      expect(isFocusNavigationKey(escape)).toBe(false);
+      button.dispatchEvent(escape);
+      expect(document.documentElement.dataset.focusModality).toBe("keyboard");
+
+      button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      expect(document.documentElement.dataset.focusModality).toBe("pointer");
+      const searchShortcut = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true });
+      expect(isFocusNavigationKey(searchShortcut)).toBe(false);
+      button.dispatchEvent(searchShortcut);
+      expect(document.documentElement.dataset.focusModality).toBe("keyboard");
+
+      button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      expect(document.documentElement.dataset.focusModality).toBe("pointer");
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }));
+      expect(document.documentElement.dataset.focusModality).toBe("keyboard");
+
+      button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      expect(document.documentElement.dataset.focusModality).toBe("pointer");
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, bubbles: true }));
+      expect(document.documentElement.dataset.focusModality).toBe("keyboard");
+
+      button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      expect(document.documentElement.dataset.focusModality).toBe("pointer");
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", altKey: true, bubbles: true }));
+      expect(document.documentElement.dataset.focusModality).toBe("keyboard");
     });
 
     it("enters keyboard modality on keyboard navigation and keeps it across Escape until pointer input", () => {
@@ -920,7 +947,7 @@ describe("focus-modality", () => {
       expect(hasTouchFocusIntent(document)).toBe(false);
     });
 
-    it("distinguishes text-entry editing from keyboard focus navigation", () => {
+    it("distinguishes text-entry editing from keyboard focus navigation, Escape, and shortcuts", () => {
       setupModality();
       const input = document.createElement("input");
       const textarea = document.createElement("textarea");
@@ -929,9 +956,17 @@ describe("focus-modality", () => {
       input.focus();
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
       input.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, shiftKey: true, bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", altKey: true, bubbles: true }));
       expect(document.documentElement.dataset.focusModality).toBe("pointer");
 
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.documentElement.dataset.focusModality).toBe("keyboard");
+
+      input.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      expect(document.documentElement.dataset.focusModality).toBe("pointer");
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       expect(document.documentElement.dataset.focusModality).toBe("keyboard");
 
@@ -940,19 +975,26 @@ describe("focus-modality", () => {
       textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       expect(document.documentElement.dataset.focusModality).toBe("pointer");
 
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
+      expect(document.documentElement.dataset.focusModality).toBe("keyboard");
+
+      textarea.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      expect(document.documentElement.dataset.focusModality).toBe("pointer");
       textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
       expect(document.documentElement.dataset.focusModality).toBe("keyboard");
     });
 
-    it("gates Tailwind focus-visible variants, base outlines, and composite inputs on keyboard modality while preserving explicit accessibility modes", async () => {
+    it("gates non-text focus-visible variants, base outlines, and composite inputs on keyboard modality while keeping text-entry controls visibly focused", async () => {
       const css = await compiledGlobalCss(
         'class="focus-visible:ring-2 group-focus-visible:ring-2 peer-focus-visible:ring-2 has-focus-visible:ring-2 forced-colors:focus:[outline:auto]"',
       );
       const selectors: string[] = [];
       let hasBaseReset = false;
       let hasKeyboardBaseOutline = false;
+      let hasTextEntryBaseOutline = false;
       let hasExplicitA11yBaseOutline = false;
       let hasKeyboardCompositeInputRing = false;
+      let hasPointerCompositeTextInputRing = false;
 
       css.walkRules((rule) => {
         if (rule.selector.includes("focus-visible")) selectors.push(rule.selector);
@@ -967,8 +1009,19 @@ describe("focus-modality", () => {
             hasBaseReset = true;
           }
         }
-        if (rule.selector === ':where(:root:not([data-focus-modality="pointer"])) :focus-visible') {
-          hasKeyboardBaseOutline = rule.nodes.some((node) => node.type === "decl" && node.prop === "outline" && node.value.includes("solid"));
+        if (
+          rule.selector.includes(':where(:root:not([data-focus-modality="pointer"])) :focus-visible')
+          && rule.nodes.some((node) => node.type === "decl" && node.prop === "outline" && node.value.includes("solid"))
+        ) {
+          hasKeyboardBaseOutline = true;
+        }
+        if (
+          rule.selector.includes("textarea")
+          && rule.selector.includes('input:not([type="button"]')
+          && rule.selector.includes("):focus-visible")
+          && rule.nodes.some((node) => node.type === "decl" && node.prop === "outline" && node.value.includes("solid"))
+        ) {
+          hasTextEntryBaseOutline = true;
         }
         if (
           rule.selector.includes(':where(:root:not([data-focus-modality="pointer"]))')
@@ -976,10 +1029,19 @@ describe("focus-modality", () => {
         ) {
           hasKeyboardCompositeInputRing = rule.nodes.some((node) => node.type === "decl" && node.prop === "box-shadow");
         }
+        if (
+          rule.selector.includes(":not(.session-search-input)")
+          && rule.selector.includes('input.touch-text-input:not([type="button"]')
+          && rule.nodes.some((node) => node.type === "decl" && node.prop === "box-shadow")
+        ) {
+          hasPointerCompositeTextInputRing = true;
+        }
       });
 
       expect(selectors.some((selector) =>
-        selector === ':where(:root:not([data-focus-modality="pointer"])) .focus-visible\\:ring-2:focus-visible',
+        selector.includes('.focus-visible\\:ring-2:focus-visible:where(:root:not([data-focus-modality="pointer"]) *')
+        && selector.includes("textarea")
+        && selector.includes('input:not([type="button"]'),
       )).toBe(true);
       expect(selectors.some((selector) =>
         selector.includes(':where(:root:not([data-focus-modality="pointer"])) .group:focus-visible .group-focus-visible\\:ring-2'),
@@ -992,8 +1054,10 @@ describe("focus-modality", () => {
       )).toBe(true);
       expect(hasBaseReset).toBe(true);
       expect(hasKeyboardBaseOutline).toBe(true);
+      expect(hasTextEntryBaseOutline).toBe(true);
       expect(hasExplicitA11yBaseOutline).toBe(true);
       expect(hasKeyboardCompositeInputRing).toBe(true);
+      expect(hasPointerCompositeTextInputRing).toBe(true);
       expect(findCssFocusModalityViolations(css.toString(), "globals.css")).toEqual([]);
     });
   });
@@ -1414,23 +1478,28 @@ describe("touch-input", () => {
       expect(baseline).toBeGreaterThan(Math.max(...compact));
     });
 
-    it("emits coarse-pointer touch target expansions, keyboard-gated glass-field focus rings, and custom-background accessibility overrides", async () => {
+    it("emits coarse-pointer touch target expansions, text-entry and keyboard-gated glass-field focus rings, and custom-background accessibility overrides", async () => {
       const css = await compiledGlobalCss('class="touch-target-hit icon-action glass-field segmented-control text-muted-foreground/60"');
       const selectors: string[] = [];
       let hasReducedTransparencyCustomBg = false;
       let hasWebkitBackdrop = false;
-      let hasPointerGlassFieldRing = false;
-      let hasKeyboardGatedGlassFieldRing = false;
+      let hasUngatedGlassFieldRing = false;
+      let hasScopedGlassFieldRing = false;
 
       css.walkRules((rule) => {
         selectors.push(rule.selector);
         if (rule.selector === ".glass-field:focus-visible") {
           const hasShadow = rule.nodes.some((node) => node.type === "decl" && node.prop === "box-shadow");
-          if (hasShadow) hasPointerGlassFieldRing = true;
+          if (hasShadow) hasUngatedGlassFieldRing = true;
         }
-        if (rule.selector === ':where(:root:not([data-focus-modality="pointer"])) .glass-field:focus-visible') {
+        if (
+          rule.selector.startsWith(".glass-field:focus-visible:where(")
+          && rule.selector.includes(':root:not([data-focus-modality="pointer"]) *')
+          && rule.selector.includes("textarea")
+          && rule.selector.includes('input:not([type="button"]')
+        ) {
           const hasShadow = rule.nodes.some((node) => node.type === "decl" && node.prop === "box-shadow");
-          if (hasShadow) hasKeyboardGatedGlassFieldRing = true;
+          if (hasShadow) hasScopedGlassFieldRing = true;
         }
         if (
           rule.parent?.type === "atrule"
@@ -1452,8 +1521,8 @@ describe("touch-input", () => {
       expect(selectors.some((s) => s.includes('[role="tab"]::before'))).toBe(true);
       expect(selectors.some((s) => s.includes(".settings-control > button.settings-hover::before"))).toBe(true);
       expect(selectors.some((s) => s.includes(".segmented-control > button::before"))).toBe(true);
-      expect(hasPointerGlassFieldRing).toBe(false);
-      expect(hasKeyboardGatedGlassFieldRing).toBe(true);
+      expect(hasUngatedGlassFieldRing).toBe(false);
+      expect(hasScopedGlassFieldRing).toBe(true);
       expect(hasReducedTransparencyCustomBg).toBe(true);
       expect(hasWebkitBackdrop).toBe(true);
     });

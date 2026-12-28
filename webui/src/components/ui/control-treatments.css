@@ -22,7 +22,12 @@
     --tw-ring-color: hsl(var(--ring) / 0.8);
   }
 
-  :where(:root:not([data-focus-modality="pointer"])) .glass-field:focus-visible {
+  .glass-field:focus-visible:where(
+    :root:not([data-focus-modality="pointer"]) *,
+    textarea,
+    [contenteditable]:not([contenteditable="false"]),
+    input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="image"])
+  ) {
     @apply ring-2 ring-inset;
   }
 

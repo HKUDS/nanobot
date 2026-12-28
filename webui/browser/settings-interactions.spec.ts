@@ -195,7 +195,7 @@ test("timezone picker policies, tooltips, form highlights, dialog alignment, she
       await presetNameInput.click();
       await expect(presetNameInput).toBeFocused();
       await expect(presetNameInput).not.toHaveCSS("background-color", idleFill);
-      await expect(presetNameInput).toHaveCSS("box-shadow", "none");
+      await expect(presetNameInput).toHaveCSS("box-shadow", /0px 0px 0px 2px inset/);
       await expect(presetNameRow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await page.keyboard.press("Tab");
       await page.keyboard.press("Shift+Tab");
