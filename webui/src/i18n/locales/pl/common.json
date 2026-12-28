@@ -2855,5 +2855,37 @@
       "cancel": "Anuluj",
       "switchDirectory": "Zmień katalog"
     }
+  },
+  "mobileDevices": {
+    "section": "Urządzenia mobilne",
+    "pairTitle": "Sparuj urządzenie mobilne",
+    "pairDescription": "Aktywne sparowane urządzenia mobilne: {{count}}.",
+    "pairButton": "Pokaż kod QR",
+    "enableLan": "Włącz dostęp z sieci LAN",
+    "lanEnabledRestart": "Zapisano nasłuchiwanie w sieci LAN (0.0.0.0). Uruchom bramę ponownie, aby telefony w Twojej sieci mogły się połączyć.",
+    "lanAlreadyEnabled": "Dostęp z sieci LAN jest już włączony.",
+    "lanEnableFailed": "Nie udało się zaktualizować ustawień sieci LAN.",
+    "loopbackWarning": "Telefony nie mają dostępu do {{host}}. Otwórz WebUI pod adresem, który jest dla nich dostępny, lub włącz dostęp z sieci LAN i uruchom bramę ponownie.",
+    "refresh": "Odśwież urządzenia mobilne",
+    "deviceMeta": "{{platform}}, {{status}}, ostatnia aktywność {{lastSeen}}",
+    "statusActive": "Aktywne",
+    "statusRevoked": "Dostęp cofnięty",
+    "revoke": "Cofnij dostęp",
+    "revoked": "Cofnięto dostęp urządzenia {{name}}.",
+    "revokeFailed": "Nie udało się cofnąć dostępu urządzenia.",
+    "delete": "Usuń urządzenie",
+    "deleted": "Usunięto urządzenie {{name}}.",
+    "deleteFailed": "Nie udało się usunąć urządzenia.",
+    "loadFailed": "Nie udało się wczytać urządzeń mobilnych.",
+    "pairFailed": "Nie udało się utworzyć kodu parowania.",
+    "dialogTitle": "Sparuj aplikację mobilną nanobot",
+    "dialogDescription": "Zeskanuj ten jednorazowy kod QR telefonem, który ma dostęp do poniższego adresu, lub skopiuj kod parowania do aplikacji.",
+    "qrAlt": "Kod QR do parowania telefonu",
+    "lanUrls": "Adres",
+    "expiresAt": "Wygasa",
+    "copyCode": "Kopiuj kod",
+    "copied": "Skopiowano kod parowania.",
+    "regenerate": "Nowy kod",
+    "done": "Gotowe"
   }
 }

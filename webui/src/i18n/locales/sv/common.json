@@ -2835,5 +2835,37 @@
       "cancel": "Avbryt",
       "switchDirectory": "Byt katalog"
     }
+  },
+  "mobileDevices": {
+    "section": "Mobila enheter",
+    "pairTitle": "Parkoppla en mobil enhet",
+    "pairDescription": "Parkopplade aktiva mobila enheter: {{count}}.",
+    "pairButton": "Visa QR-kod",
+    "enableLan": "Aktivera LAN-åtkomst",
+    "lanEnabledRestart": "LAN-lyssning har sparats (0.0.0.0). Starta om gatewayen så att telefoner i ditt nätverk kan ansluta.",
+    "lanAlreadyEnabled": "LAN-åtkomst är redan aktiverad.",
+    "lanEnableFailed": "Kunde inte uppdatera LAN-inställningarna.",
+    "loopbackWarning": "Telefoner kan inte nå {{host}}. Öppna WebUI på en adress som de når, eller aktivera LAN-åtkomst och starta om gatewayen.",
+    "refresh": "Uppdatera mobila enheter",
+    "deviceMeta": "{{platform}}, {{status}}, senast sedd {{lastSeen}}",
+    "statusActive": "Aktiv",
+    "statusRevoked": "Återkallad",
+    "revoke": "Återkalla",
+    "revoked": "Åtkomsten för {{name}} har återkallats.",
+    "revokeFailed": "Kunde inte återkalla enhetens åtkomst.",
+    "delete": "Ta bort enhet",
+    "deleted": "Tog bort {{name}}.",
+    "deleteFailed": "Kunde inte ta bort den mobila enheten.",
+    "loadFailed": "Kunde inte läsa in mobila enheter.",
+    "pairFailed": "Kunde inte skapa en parkopplingskod.",
+    "dialogTitle": "Parkoppla nanobots mobilapp",
+    "dialogDescription": "Skanna den här QR-koden för engångsbruk med en telefon som når adressen nedan, eller kopiera parkopplingskoden till appen.",
+    "qrAlt": "QR-kod för mobil parkoppling",
+    "lanUrls": "Adress",
+    "expiresAt": "Går ut",
+    "copyCode": "Kopiera kod",
+    "copied": "Parkopplingskoden har kopierats.",
+    "regenerate": "Ny kod",
+    "done": "Klar"
   }
 }

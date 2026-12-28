@@ -2845,5 +2845,37 @@
       "cancel": "Atcelt",
       "switchDirectory": "Mainīt mapi"
     }
+  },
+  "mobileDevices": {
+    "section": "Mobilās ierīces",
+    "pairTitle": "Savienot mobilo ierīci pārī",
+    "pairDescription": "Pārī savienotas aktīvas mobilās ierīces: {{count}}.",
+    "pairButton": "Rādīt QR kodu",
+    "enableLan": "Atļaut LAN piekļuvi",
+    "lanEnabledRestart": "LAN klausīšanās saglabāta (0.0.0.0). Restartējiet vārteju, lai jūsu tīkla tālruņi varētu pievienoties.",
+    "lanAlreadyEnabled": "LAN piekļuve jau ir ieslēgta.",
+    "lanEnableFailed": "Neizdevās atjaunināt LAN iestatījumus.",
+    "loopbackWarning": "Tālruņi nevar sasniegt {{host}}. Atveriet WebUI adresē, ko tie var sasniegt, vai atļaujiet LAN piekļuvi un restartējiet vārteju.",
+    "refresh": "Atsvaidzināt mobilās ierīces",
+    "deviceMeta": "{{platform}}, {{status}}, pēdējoreiz redzēta {{lastSeen}}",
+    "statusActive": "Aktīva",
+    "statusRevoked": "Atsaukta",
+    "revoke": "Atsaukt",
+    "revoked": "Piekļuve atsaukta: {{name}}.",
+    "revokeFailed": "Neizdevās atsaukt mobilās ierīces piekļuvi.",
+    "delete": "Noņemt ierīci",
+    "deleted": "Noņemta ierīce {{name}}.",
+    "deleteFailed": "Neizdevās noņemt mobilo ierīci.",
+    "loadFailed": "Neizdevās ielādēt mobilās ierīces.",
+    "pairFailed": "Neizdevās izveidot savienošanas pārī kodu.",
+    "dialogTitle": "Savienot pārī nanobot mobilo lietotni",
+    "dialogDescription": "Skenējiet šo vienreizējo QR kodu ar tālruni, kas var sasniegt tālāk norādīto adresi, vai iekopējiet kodu lietotnē.",
+    "qrAlt": "QR kods mobilās ierīces savienošanai pārī",
+    "lanUrls": "Adrese",
+    "expiresAt": "Derīgs līdz",
+    "copyCode": "Kopēt kodu",
+    "copied": "Savienošanas pārī kods nokopēts.",
+    "regenerate": "Jauns kods",
+    "done": "Gatavs"
   }
 }
