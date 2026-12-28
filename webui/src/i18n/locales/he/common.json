@@ -2548,6 +2548,8 @@
     "editMessage": "עריכת הודעה",
     "confirmEditResend": "שליחה מחדש",
     "editReplaceHint": "השיחה תוחלף מנקודה זו ואילך.",
+    "editConfirmTitle": "להחליף את ההודעות הבאות?",
+    "editConfirmDescription": "שליחה מחדש של הודעה ערוכה זו תמחק את כל התשובות שאחריה ולא ניתן לבטל זאת.",
     "editFailed": "השליחה מחדש לא אושרה. יש לבדוק את החיבור ולנסות שוב.",
     "editFinishCurrent": "יש לסיים או לבטל את העריכה הנוכחית תחילה.",
     "editErrors": {

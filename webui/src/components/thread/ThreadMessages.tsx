@@ -22,6 +22,7 @@ import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, UIMessage } 
 interface ThreadMessagesProps {
   editScope?: string | null;
   historyComplete?: boolean;
+  hasMoreAfter?: boolean;
   historyRows?: WeakMap<HTMLElement, HistoryRowIdentity>;
   searchHit?: PromptHistoryNavigation["target"];
   messages: UIMessage[];
@@ -233,7 +234,7 @@ export function ThreadMessages(props: ThreadMessagesProps) {
 type ThreadListProps = ThreadMessagesProps & { units: DisplayUnit[] };
 
 const ThreadList = memo(function ThreadList({
-  units, messages, editScope, historyComplete = false, searchHit,
+  units, messages, editScope, historyComplete = false, hasMoreAfter = false, searchHit,
   beforeUnit, topInset, quotedUnits, onQuoteSelection, hiddenUserMessageCount = 0,
   isStreaming = false, activeTurnId = null, runStartedAt, retryStatus = null, forkBoundaryMessageCount,
   ...rowOptions
@@ -320,6 +321,10 @@ const ThreadList = memo(function ThreadList({
         const hit = searchHit && !suppressUnit && unit.type === "message"
           && (unit.message.id === searchHit.id || unit.answerIds?.includes(searchHit.id));
         const isEditing = !!selected && !!user?.id && editSourceId(user) === editSourceId(selected);
+        const hasDownstream = isEditing && (
+          hasMoreAfter
+          || units.slice(index + 1).some((later) => later.type === "activity" || later.message.kind !== "turn_stopped")
+        );
         if (isEditing) editSourceVisible = true;
         const forkIndex = assistant && forkFlags[index] ? nextUserIndex : undefined;
         if (user && user.deliveryStatus !== "failed") nextUserIndex += 1;
@@ -344,6 +349,7 @@ const ThreadList = memo(function ThreadList({
             searchHit={hit ? searchHit : undefined}
             editing={editing}
             isEditing={isEditing}
+            hasDownstream={hasDownstream}
             hasBodyBelow={following?.role === "assistant"}
             activityOutcome={following?.kind === "turn_stopped" ? "stopped" : undefined}
             suppressUnit={suppressUnit}
@@ -363,7 +369,10 @@ const ThreadList = memo(function ThreadList({
         ];
       })]}
       {selected && !editSourceVisible ? <div className={cn("thread-message-row", units.length > 0 && "mt-5")}>
-        <MessageBubble message={selected} editor={messageEditorSlots(historyComplete)} />
+        <MessageBubble message={selected} editor={messageEditorSlots(
+          historyComplete,
+          hasMoreAfter || units.some((u) => u.type === "activity" || u.message.kind !== "turn_stopped"),
+        )} />
       </div> : null}
       {pendingActivity ? (
         <div className={cn("thread-message-row", units.length > 0 && "mt-5")}>
@@ -475,6 +484,7 @@ interface ThreadDisplayUnitProps extends Pick<ThreadMessagesProps,
   userPromptId?: string;
   editing: ReturnType<typeof useMessageEditing>;
   isEditing: boolean;
+  hasDownstream: boolean;
   hasBodyBelow: boolean;
   activityOutcome?: "stopped";
   suppressUnit: boolean;
@@ -560,7 +570,7 @@ function MessageBlockMenu({
 
 const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   unit: row, unitKey, tail, scrollAnchor, historyRows, marginTop, userPromptId,
-  searchHit, editing, isEditing, suppressUnit, deferOffscreenRender, layout,
+  searchHit, editing, isEditing, hasDownstream, suppressUnit, deferOffscreenRender, layout,
   mobileActions, contextBlockKey, contextBlockMenuOpen, actions, forkIndex, onForkFromMessage,
   hasBodyBelow, activityOutcome, isTurnStreaming, runStartedAtMs, retryStatus,
   temporary = false, traceDetailScope = null, onLoadTraceDetails, onOpenFilePreview,
@@ -691,7 +701,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
             <MessageBubble
               message={unit.message}
               searchHitSequence={searchHit?.sequence}
-              editor={isEditing ? messageEditorSlots() : undefined}
+              editor={isEditing ? messageEditorSlots(false, hasDownstream) : undefined}
               temporary={temporary}
               cliApps={cliApps}
               mcpPresets={mcpPresets}

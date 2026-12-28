@@ -2578,6 +2578,8 @@
     "editMessage": "Rediģēt ziņojumu",
     "confirmEditResend": "Nosūtīt vēlreiz",
     "editReplaceHint": "Aizstāj sarunu no šīs vietas.",
+    "editConfirmTitle": "Aizstāt turpmākos ziņojumus?",
+    "editConfirmDescription": "Nosūtot šo rediģēto ziņojumu vēlreiz, tiks dzēstas visas turpmākās atbildes, un to nevarēs atsaukt.",
     "editFailed": "Atkārtota nosūtīšana nav apstiprināta. Pārbaudiet savienojumu un mēģiniet vēlreiz.",
     "editFinishCurrent": "Vispirms pabeidziet vai atceliet pašreizējo rediģēšanu.",
     "editErrors": {

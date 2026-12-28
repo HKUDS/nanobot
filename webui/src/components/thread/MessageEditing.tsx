@@ -3,10 +3,15 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { Check, X } from "@/icons";
 import { useTranslation } from "react-i18next";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { useClient } from "@/providers/ClientProvider";
+import { hasUnsupportedEditMention } from "@/lib/mention-syntax";
 import { parseQuotedUserMessage } from "@/lib/user-message-quote";
 import { isApplePlatform } from "@/lib/keyboard-platform";
 import type { UIMessage } from "@/lib/types";
@@ -33,7 +38,7 @@ interface EditorContext {
   feedbackId: string;
   change: (text: string) => void;
   cancel: () => void;
-  confirm?: (sourceMissing: boolean) => void;
+  confirm?: (sourceMissing: boolean, hasDownstream?: boolean) => void;
 }
 
 const Actions = createContext<EditActions | null>(null);
@@ -49,15 +54,30 @@ function hasEditContent(message: UIMessage, text = message.content): boolean {
 
 function textRestriction(text: string): string | null {
   if (/^\s*[/!]/.test(text)) return "edit_commands_unsupported";
-  if (/(^|\s)@[\p{L}\p{N}_-]+/u.test(text)) return "edit_mentions_unsupported";
+  if (hasUnsupportedEditMention(text)) return "edit_mentions_unsupported";
   if (parseQuotedUserMessage(text).quotedContext) return "edit_context_unsupported";
   return null;
 }
 
-export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, lastMessage, refreshHistory, onBegin, children }: {
+function hasDownstreamMessages(messages: readonly UIMessage[] | undefined, target: UIMessage): boolean {
+  if (!messages?.length) return false;
+  const targetId = editSourceId(target);
+  let index = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].id === target.id || editSourceId(messages[i]) === targetId) {
+      index = i;
+      break;
+    }
+  }
+  if (index === -1) return messages.some((row) => row.kind !== "turn_stopped");
+  return messages.slice(index + 1).some((row) => row.kind !== "turn_stopped");
+}
+
+export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, lastMessage, messages, refreshHistory, onBegin, children }: {
   chatId: string | null;
   historyVersion: number;
   lastMessage?: UIMessage;
+  messages?: readonly UIMessage[];
   refreshHistory: () => void;
   busy: boolean;
   enabled: boolean;
@@ -68,10 +88,12 @@ export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, 
   const beginAttempt = useToastAttempt(chatId);
   const { t } = useTranslation();
   const [draft, setDraft] = useState<EditDraft | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{ turnId: string; sourceMissing: boolean } | null>(null);
   const selected = draft?.message ?? null;
   const submitting = useRef<string | null>(null);
   useLayoutEffect(() => {
     setDraft(null);
+    setConfirmDialog(null);
     return () => { submitting.current = null; };
   }, [chatId, client, enabled]);
   const actions = useMemo<EditActions | null>(() => {
@@ -91,6 +113,7 @@ export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, 
       beginAttempt();
       const turnId = crypto.randomUUID();
       onBegin?.(message.id);
+      setConfirmDialog(null);
       setDraft({ message, text: message.content, turnId, submitting: false, fieldError: null, sourceChanged: false });
       return true;
     } };
@@ -98,6 +121,7 @@ export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, 
   const cancel = () => {
     if (submitting.current) return;
     beginAttempt();
+    setConfirmDialog(null);
     setDraft(null);
   };
   const review = draft?.reviewAfter;
@@ -111,7 +135,7 @@ export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, 
     setDraft((current) => current?.reviewAfter === review ? { ...current, reviewAfter: undefined } : current);
   }, [beginAttempt, historyVersion, lastMessage, review, t]);
   const canConfirm = enabled && !busy && draft && !draft.submitting && !review && hasEditContent(draft.message, draft.text);
-  const confirm = (sourceMissing: boolean) => {
+  const submitEdit = (sourceMissing: boolean) => {
     if (!chatId || !draft || submitting.current) return;
     const { text, turnId, message } = draft;
     const attempt = beginAttempt();
@@ -145,26 +169,70 @@ export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, 
       } : value);
     }).finally(() => { if (current()) submitting.current = null; });
   };
+  const confirm = (sourceMissing: boolean, hasDownstream = false) => {
+    if (!chatId || !draft || submitting.current) return;
+    const { text, turnId, message } = draft;
+    if (sourceMissing || draft.sourceChanged) {
+      beginAttempt().show?.({ tone: "error", message: t("message.editErrors.edit_source_changed") });
+      return;
+    }
+    const restriction = textRestriction(text);
+    if (restriction) return setDraft({ ...draft, fieldError: restriction });
+    if (hasDownstream || hasDownstreamMessages(messages, message)) {
+      setConfirmDialog({ turnId, sourceMissing });
+      return;
+    }
+    submitEdit(sourceMissing);
+  };
+  const confirmOpen = Boolean(confirmDialog && canConfirm && draft?.turnId === confirmDialog.turnId);
   const editor: EditorContext | null = draft && {
     draft, cancel, feedbackId: `edit-feedback-${draft.turnId}`,
     confirm: canConfirm ? confirm : undefined,
-    change: text => setDraft(value => value && !submitting.current ? { ...value, text, fieldError: null } : value),
+    change: text => {
+      setConfirmDialog(null);
+      setDraft(value => value && !submitting.current ? { ...value, text, fieldError: null } : value);
+    },
   };
-  return <Actions.Provider value={actions}><Editor.Provider value={editor}>{children}</Editor.Provider></Actions.Provider>;
+  return <Actions.Provider value={actions}>
+    <Editor.Provider value={editor}>
+      {children}
+      <AlertDialog open={confirmOpen} onOpenChange={(open) => { if (!open) setConfirmDialog(null); }}>
+        <AlertDialogContent className={compactAlert.content}>
+          <AlertDialogHeader className={compactAlert.header}>
+            <AlertDialogTitle className={compactAlert.title}>{t("message.editConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription className="text-ui">{t("message.editConfirmDescription")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className={compactAlert.footer}>
+            <AlertDialogCancel className={compactAlert.cancel}>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className={compactAlert.destructive}
+              onClick={() => {
+                const pending = confirmDialog;
+                setConfirmDialog(null);
+                if (pending) submitEdit(pending.sourceMissing);
+              }}
+            >
+              {t("message.confirmEditResend")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Editor.Provider>
+  </Actions.Provider>;
 }
 
 export function editSourceId(message: UIMessage): string {
   return message.inputId || (message.turnId ? `user:${message.turnId}` : message.id);
 }
 
-export function messageEditorSlots(sourceMissing = false) {
+export function messageEditorSlots(sourceMissing = false, hasDownstream = false) {
   return {
-    input: <EditInput sourceMissing={sourceMissing} />,
-    actions: <EditActionsRow sourceMissing={sourceMissing} />,
+    input: <EditInput sourceMissing={sourceMissing} hasDownstream={hasDownstream} />,
+    actions: <EditActionsRow sourceMissing={sourceMissing} hasDownstream={hasDownstream} />,
   };
 }
 
-function EditInput({ sourceMissing }: { sourceMissing: boolean }) {
+function EditInput({ sourceMissing, hasDownstream }: { sourceMissing: boolean; hasDownstream: boolean }) {
   const editing = useContext(Editor);
   const { t } = useTranslation();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -189,7 +257,7 @@ function EditInput({ sourceMissing }: { sourceMissing: boolean }) {
           if (event.nativeEvent.isComposing || (!resend && event.key !== "Escape")) return;
           event.preventDefault();
           event.stopPropagation();
-          if (resend) confirm?.(sourceMissing);
+          if (resend) confirm?.(sourceMissing, hasDownstream);
           else cancel();
         }}
         className="absolute inset-0 block h-full w-full resize-none overflow-hidden whitespace-pre-wrap border-0 bg-transparent p-0 [font:inherit] text-inherit outline-none [overflow-wrap:anywhere]" />
@@ -202,7 +270,7 @@ function actionWithShortcut(label: string, shortcut: string) {
   </span>;
 }
 
-function EditActionsRow({ sourceMissing }: { sourceMissing: boolean }) {
+function EditActionsRow({ sourceMissing, hasDownstream }: { sourceMissing: boolean; hasDownstream: boolean }) {
   const editing = useContext(Editor);
   const { t } = useTranslation();
   if (!editing) return null;
@@ -215,13 +283,13 @@ function EditActionsRow({ sourceMissing }: { sourceMissing: boolean }) {
     <AnimatedPresencePanel open={Boolean(error)}>
       {error ? <p id={feedbackId} role="alert" className="text-right text-xs text-destructive">{error}</p> : null}
     </AnimatedPresencePanel>
-    <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
       <p id={error ? undefined : feedbackId} className="select-none text-right text-caption leading-snug text-muted-foreground">
         {t("message.editReplaceHint")}
       </p>
-      <div className="flex shrink-0 items-center justify-end gap-1">
+      <div className="flex shrink-0 items-center justify-end gap-3">
         <HoverHint align="end" content={actionWithShortcut(resend, isApplePlatform() ? "⌘ Enter" : "Ctrl+Enter")}>
-          <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7" onClick={() => confirm?.(sourceMissing)}
+          <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7" onClick={() => confirm?.(sourceMissing, hasDownstream)}
             aria-label={resend} aria-describedby={feedbackId} aria-busy={pending || undefined} aria-keyshortcuts="Control+Enter Meta+Enter"
             disabled={!confirm}>
             <BlurMorph contentKey={pending ? "pending" : "idle"} variant="icon">

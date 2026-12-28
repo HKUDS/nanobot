@@ -2587,6 +2587,8 @@
     "editMessage": "Edytuj wiadomość",
     "confirmEditResend": "Wyślij ponownie",
     "editReplaceHint": "Zastąpi rozmowę od tego miejsca.",
+    "editConfirmTitle": "Zastąpić późniejsze wiadomości?",
+    "editConfirmDescription": "Ponowne wysłanie tej edytowanej wiadomości usunie wszystkie późniejsze odpowiedzi i nie można tego cofnąć.",
     "editFailed": "Brak potwierdzenia ponownego wysłania. Sprawdź połączenie i spróbuj ponownie.",
     "editFinishCurrent": "Najpierw zakończ lub anuluj bieżącą edycję.",
     "editErrors": {

@@ -2569,6 +2569,8 @@
     "editMessage": "Edit message",
     "confirmEditResend": "Resend",
     "editReplaceHint": "Replaces the conversation from here.",
+    "editConfirmTitle": "Replace later messages?",
+    "editConfirmDescription": "Resending this edited message discards all subsequent replies and cannot be undone.",
     "editFailed": "Resend not confirmed. Check the connection and retry.",
     "editFinishCurrent": "Finish or cancel the current edit first.",
     "editErrors": {

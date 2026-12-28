@@ -106,15 +106,116 @@ describe("ThreadShell", () => {
     finish("second");
     fireEvent.change(editor, { target: { value: "/command" } });
     fireEvent.click(resend);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(editor).toHaveAttribute("aria-invalid", "true");
     expect(editor).toHaveAccessibleDescription("Commands cannot be edited or resent here.");
     expect(requestMutation).not.toHaveBeenCalled();
     fireEvent.change(editor, { target: { value: "Edited text" } });
     expect(editor).not.toHaveAttribute("aria-invalid", "true");
     fireEvent.click(resend);
+    expect(requestMutation).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Resend" }));
     await waitFor(() => expect(editor).toHaveAccessibleDescription("The edited message exceeds the text limit."));
     expect(editor).toHaveValue("Edited text");
     expect(editor).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("confirms edits that discard downstream turns, spaces edit actions, and ignores code or decorator @ tokens", async () => {
+    {
+      const requestMutation = vi.fn().mockResolvedValue({ accepted: true });
+      const client = Object.assign(makeClient(), { requestMutation });
+      const chat_id = "confirm-truncate";
+      render(wrap(client, <ThreadShell session={session(chat_id)} title="Confirm truncation" onToggleSidebar={() => {}} />));
+      act(() => {
+        client._emitChat(chat_id, { event: "user_message", chat_id, turn_id: "t1", starts_turn: true, turn_seq: 1, text: "First question" });
+        client._emitChat(chat_id, { event: "message", chat_id, turn_id: "t1", turn_seq: 2, text: "First reply" });
+        client._emitChat(chat_id, { event: "turn_end", chat_id, turn_id: "t1", turn_seq: 3 });
+        client._emitChat(chat_id, { event: "user_message", chat_id, turn_id: "t2", starts_turn: true, turn_seq: 1, text: "Follow-up question" });
+        client._emitChat(chat_id, { event: "message", chat_id, turn_id: "t2", turn_seq: 2, text: "Follow-up reply" });
+        client._emitChat(chat_id, { event: "turn_end", chat_id, turn_id: "t2", turn_seq: 3 });
+      });
+
+      const actions = await findSideActions("First question");
+      fireEvent.click(within(actions).getByRole("button", { name: "Edit message" }));
+      const editor = screen.getByRole("textbox", { name: "Edit message" });
+      const resend = screen.getByRole("button", { name: "Resend" });
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      const actionsGroup = resend.closest("div");
+      expect(actionsGroup).toBe(cancel.closest("div"));
+      expect(actionsGroup).toHaveClass("gap-3");
+      expect(actionsGroup).not.toHaveClass("gap-1");
+
+      fireEvent.change(editor, { target: { value: "Revised first question" } });
+      fireEvent.click(resend);
+      expect(requestMutation).not.toHaveBeenCalled();
+      const dialog = screen.getByRole("alertdialog", { name: "Replace later messages?" });
+      expect(within(dialog).getByText("Resending this edited message discards all subsequent replies and cannot be undone.")).toBeVisible();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      expect(requestMutation).not.toHaveBeenCalled();
+      expect(editor).toHaveValue("Revised first question");
+
+      fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
+      const confirmDialog = screen.getByRole("alertdialog", { name: "Replace later messages?" });
+      fireEvent.click(within(confirmDialog).getByRole("button", { name: "Resend" }));
+      await waitFor(() => expect(editor).not.toBeInTheDocument());
+      expect(requestMutation).toHaveBeenCalledTimes(1);
+      expect(requestMutation).toHaveBeenCalledWith("chat.edit", {
+        chat_id, turn_id: expect.any(String), text: "Revised first question", source_id: "user:t1",
+      });
+      await resetThreadSubtest();
+    }
+
+    const requestMutation = vi.fn().mockResolvedValue({ accepted: true });
+    const client = Object.assign(makeClient(), { requestMutation });
+    const chat_id = "edit-decorators";
+    render(wrap(client, <ThreadShell session={session(chat_id)} title="Decorator edits" onToggleSidebar={() => {}} />));
+    const initialCode = "Fix this model:\n@dataclass\nclass User:\n    name: str";
+    act(() => {
+      client._emitChat(chat_id, { event: "user_message", chat_id, turn_id: "d1", starts_turn: true, turn_seq: 1, text: initialCode });
+      client._emitChat(chat_id, { event: "turn_end", chat_id, turn_id: "d1", turn_seq: 2 });
+    });
+
+    const actions = await findSideActions(/Fix this model/);
+    const editBtn = within(actions).getByRole("button", { name: "Edit message" });
+    expect(editBtn).toBeEnabled();
+    fireEvent.click(editBtn);
+    const editor = screen.getByRole("textbox", { name: "Edit message" });
+    const resend = screen.getByRole("button", { name: "Resend" });
+
+    for (const blocked of [
+      "Ask @agent to review",
+      "```python\n@dataclass\n```\nAsk @agent",
+      "@agent\nget the latest logs",
+    ]) {
+      fireEvent.change(editor, { target: { value: blocked } });
+      fireEvent.click(resend);
+      expect(editor, blocked).toHaveAttribute("aria-invalid", "true");
+      expect(editor, blocked).toHaveAccessibleDescription("Editing session, App or MCP mentions is not supported yet.");
+      expect(requestMutation, blocked).not.toHaveBeenCalled();
+    }
+
+    const validEdit = [
+      "Please review `@Component` and:",
+      "```python",
+      "@dataclass",
+      "class User:",
+      "    name: str",
+      "```",
+      "@Component({ selector: 'app-root' })",
+      "export class AppComponent {}",
+      "@Override",
+      "public String toString() { return \"\"; }",
+    ].join("\n");
+    fireEvent.change(editor, { target: { value: validEdit } });
+    fireEvent.click(resend);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(editor).not.toBeInTheDocument());
+    expect(requestMutation).toHaveBeenCalledWith("chat.edit", {
+      chat_id, turn_id: expect.any(String), text: validEdit, source_id: "user:d1",
+    });
   });
 
   it("resends edited attachment captions by source identity when attachments are available or unavailable", async () => {

@@ -2314,6 +2314,8 @@
     "editMessage": "Chỉnh sửa tin nhắn",
     "confirmEditResend": "Gửi lại",
     "editReplaceHint": "Thay thế cuộc trò chuyện từ đây.",
+    "editConfirmTitle": "Thay thế các tin nhắn sau đó?",
+    "editConfirmDescription": "Gửi lại tin nhắn đã chỉnh sửa này sẽ xóa mọi phản hồi phía sau và không thể hoàn tác.",
     "editFailed": "Chưa xác nhận được việc gửi lại. Kiểm tra kết nối rồi thử lại.",
     "editFinishCurrent": "Hãy hoàn tất hoặc hủy bản chỉnh sửa hiện tại trước.",
     "editErrors": {

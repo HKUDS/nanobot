@@ -2314,6 +2314,8 @@
     "editMessage": "メッセージを編集",
     "confirmEditResend": "再送信",
     "editReplaceHint": "ここからの会話を置き換えます",
+    "editConfirmTitle": "以降のメッセージを置き換えますか？",
+    "editConfirmDescription": "編集したメッセージを再送信すると、以降の返信がすべて削除され、元に戻せません。",
     "editFailed": "再送信を確認できませんでした。接続を確認して再試行してください。",
     "editFinishCurrent": "先に現在の編集を完了またはキャンセルしてください。",
     "editErrors": {

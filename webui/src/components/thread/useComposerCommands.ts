@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 
 import { commandPaletteLabel } from "@/i18n/command-palette";
 import { isCapabilityMentionStart } from "@/lib/composer-mention-text";
+import { isInsideCodeAt } from "@/lib/mention-syntax";
 import { requestSkillsRefresh } from "@/lib/skill-events";
 import type { GoalStateWsPayload, SlashCommand, SkillSummary } from "@/lib/types";
 import { skillSourceBucket, type SkillPaletteItem, type SlashPaletteCommand } from "./ComposerPalette";
@@ -37,7 +38,11 @@ export function useComposerSearch(
     const match = /(?:\$[A-Za-z0-9_-]*|@[\p{L}\p{N}_-]*)$/u.exec(value.slice(0, end));
     if (!match) return null;
     const range = { start: match.index, end, query: match[0].slice(1).toLowerCase() };
-    if (match[0][0] === "@") return mentions && isCapabilityMentionStart(value, match.index) ? { mention: range } : null;
+    if (match[0][0] === "@") {
+      return mentions && isCapabilityMentionStart(value, match.index) && !isInsideCodeAt(value, match.index)
+        ? { mention: range }
+        : null;
+    }
     return commands ? { skill: range } : null;
   }, [commands, mentions, value, end, shell]);
   const skillActive = !!token?.skill;

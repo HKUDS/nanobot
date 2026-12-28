@@ -2310,6 +2310,8 @@
     "editMessage": "編輯訊息",
     "confirmEditResend": "重新傳送",
     "editReplaceHint": "取代本則訊息及後續對話",
+    "editConfirmTitle": "取代後續對話？",
+    "editConfirmDescription": "重新傳送會刪除此則後的對話，無法復原。",
     "editFailed": "尚未收到重新傳送確認，請檢查連線後重試。",
     "editFinishCurrent": "請先完成或取消目前的編輯。",
     "editErrors": {

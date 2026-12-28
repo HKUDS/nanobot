@@ -57,6 +57,9 @@ test("message edits handle moved/replaced sources, offline reconnects, and rejec
       await expect(attachment).toBeVisible();
       if (paged) {
         await page.getByRole("button", { name: "Resend" }).click();
+        const confirmDialog = page.getByRole("alertdialog");
+        await expect(confirmDialog).toBeVisible();
+        await confirmDialog.getByRole("button", { name: "Resend" }).click();
         await expect(editor).toHaveCount(0);
         expect(edits).toEqual([{ chat_id, turn_id: expect.any(String), text: "My edit", source_id: "input-original" }]);
       } else {
@@ -178,6 +181,11 @@ test("message edits handle moved/replaced sources, offline reconnects, and rejec
       await expect(editor).not.toHaveAttribute("aria-invalid", "true");
       await expect(editor).toHaveValue("Summarize the decisions and list the next steps.");
       await editor.press("Control+Enter");
+      if (changed) {
+        const confirmDialog = page.getByRole("alertdialog");
+        await expect(confirmDialog).toBeVisible();
+        await confirmDialog.getByRole("button", { name: "Resend" }).click();
+      }
       await expect(editor).toHaveCount(0);
       await expect(notice).toHaveCount(0);
       expect(edits).toHaveLength(2);

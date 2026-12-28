@@ -2569,6 +2569,8 @@
     "editMessage": "Redigera meddelande",
     "confirmEditResend": "Skicka igen",
     "editReplaceHint": "Ersätter konversationen härifrån.",
+    "editConfirmTitle": "Ersätta senare meddelanden?",
+    "editConfirmDescription": "Om du skickar det redigerade meddelandet igen tas alla efterföljande svar bort och det går inte att ångra.",
     "editFailed": "Omsändningen kunde inte bekräftas. Kontrollera anslutningen och försök igen.",
     "editFinishCurrent": "Slutför eller avbryt den pågående redigeringen först.",
     "editErrors": {

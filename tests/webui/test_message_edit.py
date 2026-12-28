@@ -378,10 +378,28 @@ async def test_edit_rejects_unsupported_metadata_control_syntax_and_mismatches(t
 
     async with _editing(_case_dir(tmp_path, "syntax")) as (manager, host):
         before = await manager.state.read(KEY)
-        for text in ("", "/new", "! rm anything", "use @editable", "> [!QUOTE]\n> quote\n\nreply"):
+        for text in (
+            "", "/new", "! rm anything", "use @editable", "> [!QUOTE]\n> quote\n\nreply",
+            "```python\n@dataclass\n```\nAsk @editable",
+            "@editable\nget the latest logs",
+            "single ` @editable",
+        ):
             with pytest.raises(EditError):
                 await edit_webui_message(host, payload("user:old-1", text))
             assert (await manager.state.read(KEY)).messages == before.messages, text
+
+    for idx, text in enumerate((
+        "Please review:\n```python\n@dataclass\nclass User:\n    name: str\n```",
+        "Check:\n~~~ts\n@agent\n@Component({ selector: 'app' })\nexport class App {}\n~~~",
+        "Use `@dataclass` and ``@Component`` instead.",
+        "Fix this class:\n@dataclass\nclass User:\n    name: str",
+        "@Component({\n  selector: 'app-root',\n})\nexport class AppComponent {}",
+        "@Override\npublic String toString() { return \"\"; }",
+        "@pytest.mark.asyncio\nasync def test_example():\n    pass",
+        "@dataclass\n@final\nclass Point:\n    x: int",
+    )):
+        async with _editing(_case_dir(tmp_path, f"decorator_{idx}")) as (_manager, host):
+            assert (await edit_webui_message(host, payload("user:old-1", text)))["accepted"], text
 
     async with _editing(_case_dir(tmp_path, "mismatch")) as (manager, host):
         session = await manager.state.get(KEY)

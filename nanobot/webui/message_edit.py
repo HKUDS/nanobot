@@ -61,12 +61,139 @@ def _check_metadata(message: Mapping[str, Any]) -> None:
         raise EditError("edit_special_message")
 
 
+_FENCE_LINE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})([^\r\n]*)", re.MULTILINE)
+_BACKTICK_RUN_RE = re.compile(r"`+")
+_EDIT_MENTION_RE = re.compile(r"(^|\s)@([\w-]+)")
+_DECORATOR_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_DECORATOR_CALL_OR_DOT_RE = re.compile(r"^(?:\(|\.[A-Za-z_][A-Za-z0-9_]*)")
+_STANDALONE_DECORATOR_LINE_RE = re.compile(r"^[ \t]*@[A-Za-z_][A-Za-z0-9_]*[ \t]*(?:(?:#|//).*)?$")
+_CALL_OR_DOT_DECORATOR_LINE_RE = re.compile(
+    r"^[ \t]*@[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:\(|\.[A-Za-z_][A-Za-z0-9_]*)"
+)
+_CODE_DECLARATION_RE = re.compile(
+    r"^(?:"
+    r"(?:async\s+)?def\s+[A-Za-z_]"
+    r"|(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?"
+    r"(?:class|interface|enum|record|struct|actor|trait|fun|func|function|@interface)\b(?:\s*\*?\s*[A-Za-z_$]|\s*\()"
+    r"|export\s+(?:default\s+)?(?:const|let|var|type)\s+[A-Za-z_$]"
+    r"|(?:declare\s+)?(?:const|let|var|val)\s+[A-Za-z_$][A-Za-z0-9_$]*\s*(?:[?!]?\s*:|=)"
+    r"|(?:public|private|protected|internal|final|static|abstract|sealed|open|data|inline|suspend|override|"
+    r"virtual|readonly|accessor|synchronized|strictfp)\s+"
+    r"(?:(?:public|private|protected|internal|final|static|abstract|sealed|open|data|inline|suspend|override|"
+    r"virtual|readonly|accessor|synchronized|strictfp|async|const|val|var|fun|func|void|get|set|class|interface|"
+    r"enum|record|struct|object|actor|trait|extension|mixin|@interface)\s+)*"
+    r"[A-Za-z_$#][A-Za-z0-9_$.<>\[\]?]*\s*(?:[A-Za-z_$#][A-Za-z0-9_$]*\s*)?[({=;:]"
+    r"|(?:async\s+)?(?:get|set|constructor|init)\s*(?:[A-Za-z_$#][A-Za-z0-9_$]*\s*)?\("
+    r"|[A-Za-z_$#][A-Za-z0-9_$]*\s*(?:<[^>\n]+>)?\s*\("
+    r"|[A-Za-z_$#][A-Za-z0-9_$]*\s*[?!]?\s*:\s*[A-Za-z0-9_$<>\[\]|&?.,()'\"]+\s*(?:=.*|;)?$"
+    r"|[A-Za-z_][A-Za-z0-9_.]*(?:<[^>\n]+>)?(?:\[\])*\s+[A-Za-z_][A-Za-z0-9_]*\s*[(=;]"
+    r")"
+)
+
+
+def _outside_fence_ranges(text: str) -> list[tuple[int, int]]:
+    ranges: list[tuple[int, int]] = []
+    start = 0
+    fence = ""
+    for match in _FENCE_LINE_RE.finditer(text):
+        marker, info = match.group(1), match.group(2)
+        index = match.start()
+        if not fence:
+            if marker.startswith("`") and "`" in info:
+                continue
+            if index > start:
+                ranges.append((start, index))
+            fence = marker
+        elif marker[0] == fence[0] and len(marker) >= len(fence) and not info.strip():
+            fence = ""
+            start = match.end()
+    if not fence and start < len(text):
+        ranges.append((start, len(text)))
+    return ranges
+
+
+def _prose_ranges(text: str) -> list[tuple[int, int]]:
+    result: list[tuple[int, int]] = []
+    for offset, end in _outside_fence_ranges(text):
+        part = text[offset:end]
+        if "`" not in part:
+            result.append((offset, end))
+            continue
+        ticks = [(m.start(), m.end() - m.start()) for m in _BACKTICK_RUN_RE.finditer(part)]
+        cursor = 0
+        i = 0
+        while i < len(ticks):
+            open_idx, open_len = ticks[i]
+            close_i = -1
+            for j in range(i + 1, len(ticks)):
+                if ticks[j][1] == open_len:
+                    close_i = j
+                    break
+            if close_i == -1:
+                i += 1
+                continue
+            if open_idx > cursor:
+                result.append((offset + cursor, offset + open_idx))
+            close_idx, close_len = ticks[close_i]
+            cursor = close_idx + close_len
+            i = close_i + 1
+        if cursor < len(part):
+            result.append((offset + cursor, end))
+    return result
+
+
+def _is_decorator_mention(text: str, at_index: int, name: str) -> bool:
+    if not _DECORATOR_IDENT_RE.match(name):
+        return False
+    after_start = at_index + 1 + len(name)
+    if _DECORATOR_CALL_OR_DOT_RE.match(text[after_start:]):
+        return True
+
+    line_start = text.rfind("\n", 0, at_index) + 1
+    raw_line_end = text.find("\n", at_index)
+    line_end = len(text) if raw_line_end == -1 else raw_line_end
+    line = text[line_start:line_end].rstrip("\r")
+    if not _STANDALONE_DECORATOR_LINE_RE.match(line):
+        return False
+
+    cursor = len(text) if raw_line_end == -1 else raw_line_end + 1
+    while cursor < len(text):
+        next_break = text.find("\n", cursor)
+        next_end = len(text) if next_break == -1 else next_break
+        next_line = text[cursor:next_end].rstrip("\r")
+        trimmed = next_line.strip()
+        cursor = len(text) if next_break == -1 else next_break + 1
+
+        if not trimmed or trimmed.startswith("#") or trimmed.startswith("//"):
+            continue
+        if _CALL_OR_DOT_DECORATOR_LINE_RE.match(next_line):
+            return True
+        if _STANDALONE_DECORATOR_LINE_RE.match(next_line):
+            continue
+        return _CODE_DECLARATION_RE.match(trimmed) is not None
+    return False
+
+
+def _has_unsupported_mention(text: str) -> bool:
+    if "@" not in text:
+        return False
+    for start, end in _prose_ranges(text):
+        part = text[start:end]
+        if "@" not in part:
+            continue
+        for match in _EDIT_MENTION_RE.finditer(part):
+            at_index = start + match.start() + len(match.group(1))
+            if not _is_decorator_mention(text, at_index, match.group(2)):
+                return True
+    return False
+
+
 def _check_text(text: str) -> None:
     if text.startswith("> [!QUOTE]"):
         raise EditError("edit_context_unsupported")
     if text.lstrip().startswith(("/", "!")):
         raise EditError("edit_commands_unsupported")
-    if re.search(r"(^|\s)@[\w-]+", text):
+    if _has_unsupported_mention(text):
         raise EditError("edit_mentions_unsupported")
 
 

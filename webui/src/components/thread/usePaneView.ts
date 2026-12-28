@@ -28,7 +28,7 @@ export function usePaneView(
   // Editing and older-page controls always belong to the attached transcript,
   // not to a first prompt that is still being handed off from the welcome view.
   const editing = {
-    chatId, busy: turnActive, historyVersion: history.version, lastMessage: displayMessages.at(-1), refreshHistory,
+    chatId, busy: turnActive, historyVersion: history.version, lastMessage: displayMessages.at(-1), messages: displayMessages, refreshHistory,
     enabled: !!chatId && !temporary && messagesReady && historyKey === `websocket:${chatId}`,
   };
   const conversation = {

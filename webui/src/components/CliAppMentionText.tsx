@@ -8,6 +8,7 @@ import { sessionHandleColor } from "@/lib/session-handle";
 import type { CliAppInfo, McpPresetInfo, SessionMention } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { composerMentionLabel, isCapabilityMentionStart, type CapabilityMentionSegment } from "@/lib/composer-mention-text";
+import { isDecoratorMention, proseRanges } from "@/lib/mention-syntax";
 
 export function capabilityInitials(app: Pick<CliAppInfo, "name" | "display_name">): string {
   const words = (app.display_name || app.name).match(/\S+/g);
@@ -36,10 +37,30 @@ export function splitCapabilityMentionSegments(
   }
   if (!targets.size) return [{ kind: "text", text: value }];
 
-  return splitInlineText<CapabilityMentionSegment>(value, /@([\p{L}\p{N}_-]+)/giu, match => {
-    if (!isCapabilityMentionStart(value, match.index)) return;
-    return targets.get(match[1].toLowerCase())?.(match[0]);
-  });
+  const segments: CapabilityMentionSegment[] = [];
+  const pushText = (text: string) => {
+    if (!text) return;
+    const prev = segments.at(-1);
+    if (prev?.kind === "text") prev.text += text;
+    else segments.push({ kind: "text", text });
+  };
+  let cursor = 0;
+  for (const range of proseRanges(value)) {
+    if (range.start > cursor) pushText(value.slice(cursor, range.start));
+    const part = value.slice(range.start, range.end);
+    for (const segment of splitInlineText<CapabilityMentionSegment>(part, /@([\p{L}\p{N}_-]+)/giu, match => {
+      const absIndex = range.start + match.index;
+      if (!isCapabilityMentionStart(value, absIndex)) return;
+      if (isDecoratorMention(value, absIndex, match[1])) return;
+      return targets.get(match[1].toLowerCase())?.(match[0]);
+    })) {
+      if (segment.kind === "text") pushText(segment.text);
+      else segments.push(segment);
+    }
+    cursor = range.end;
+  }
+  if (cursor < value.length) pushText(value.slice(cursor));
+  return segments;
 }
 
 type TokenProps<T> = {

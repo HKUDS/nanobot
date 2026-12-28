@@ -2569,6 +2569,8 @@
     "editMessage": "编辑消息",
     "confirmEditResend": "重新发送",
     "editReplaceHint": "替换本条及后续对话",
+    "editConfirmTitle": "替换后续对话？",
+    "editConfirmDescription": "重发将删除此条之后的对话，无法撤销。",
     "editFailed": "未收到重发确认，请检查连接后重试。",
     "editFinishCurrent": "请先完成或取消当前编辑。",
     "editErrors": {

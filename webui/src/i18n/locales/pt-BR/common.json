@@ -2543,6 +2543,8 @@
     "editMessage": "Editar mensagem",
     "confirmEditResend": "Reenviar",
     "editReplaceHint": "Substitui a conversa a partir daqui.",
+    "editConfirmTitle": "Substituir mensagens posteriores?",
+    "editConfirmDescription": "Reenviar esta mensagem editada descartará todas as respostas posteriores e não poderá ser desfeito.",
     "editFailed": "O reenvio não foi confirmado. Verifique a conexão e tente novamente.",
     "editFinishCurrent": "Conclua ou cancele a edição atual primeiro.",
     "editErrors": {

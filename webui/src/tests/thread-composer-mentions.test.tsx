@@ -403,6 +403,42 @@ describe("ThreadComposer", () => {
         id: target.handle?.id, name: target.handle?.name, session_key: target.key, title: target.title,
       })),
     });
+    resetComposerTest();
+    const onCodeSend = vi.fn();
+    render(<ThreadComposer onSend={onCodeSend} cliApps={CLI_APPS} sessions={[session("pricing", "Pricing", "", "gimp")]} />);
+    const codeInput = screen.getByLabelText("Message input");
+
+    const fencedTyping = "```python\n@gi";
+    fireEvent.change(codeInput, { target: { value: fencedTyping, selectionStart: fencedTyping.length } });
+    expect(screen.queryByRole("listbox", { name: "Mentions" })).not.toBeInTheDocument();
+
+    const inlineTyping = "check `@gi";
+    fireEvent.change(codeInput, { target: { value: inlineTyping, selectionStart: inlineTyping.length } });
+    expect(screen.queryByRole("listbox", { name: "Mentions" })).not.toBeInTheDocument();
+
+    const codeOnly = [
+      "Use `@gimp` and:",
+      "```python",
+      "@gimp",
+      "class Demo:",
+      "    pass",
+      "```",
+      "@gimp(arg=1)",
+      "def run(): pass",
+    ].join("\n");
+    fireEvent.change(codeInput, { target: { value: codeOnly, selectionStart: codeOnly.length } });
+    expect(screen.queryByTestId("composer-session-mention-gimp")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("composer-cli-mention-gimp")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onCodeSend).toHaveBeenCalledWith(codeOnly, undefined, undefined);
+
+    const mixedText = "```python\n@dataclass\n```\nAsk @gimp to review";
+    fireEvent.change(codeInput, { target: { value: mixedText, selectionStart: mixedText.length } });
+    expect(screen.getByTestId("composer-session-mention-gimp")).toHaveTextContent("@gimp");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onCodeSend).toHaveBeenLastCalledWith(mixedText, undefined, {
+      sessionMentions: [expect.objectContaining({ name: "gimp", session_key: "websocket:pricing" })],
+    });
   });
 
   it("handles persisted session mentions, drag/drop previews, self-drop rejection, nine mentions, and handle reuse stability", () => {

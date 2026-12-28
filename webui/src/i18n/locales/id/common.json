@@ -2314,6 +2314,8 @@
     "editMessage": "Edit pesan",
     "confirmEditResend": "Kirim ulang",
     "editReplaceHint": "Mengganti percakapan mulai dari sini.",
+    "editConfirmTitle": "Ganti pesan berikutnya?",
+    "editConfirmDescription": "Mengirim ulang pesan yang diedit ini akan menghapus semua balasan berikutnya dan tidak dapat dibatalkan.",
     "editFailed": "Pengiriman ulang belum dikonfirmasi. Periksa koneksi lalu coba lagi.",
     "editFinishCurrent": "Selesaikan atau batalkan edit saat ini terlebih dahulu.",
     "editErrors": {
