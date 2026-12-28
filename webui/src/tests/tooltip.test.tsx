@@ -471,11 +471,16 @@ describe("tooltip", () => {
     vi.useFakeTimers();
     const onAction = vi.fn();
     const onPreset = vi.fn();
+    const onToggle = vi.fn();
     render(
       <TooltipProvider>
         <HoverHint content="Connected to gateway">
           <span role="status" tabIndex={0}>Online</span>
         </HoverHint>
+        <HoverHint content="Toggle preview">
+          <label htmlFor="preview-checkbox">Preview label</label>
+        </HoverHint>
+        <input id="preview-checkbox" type="checkbox" onChange={onToggle} />
         <HoverHint content="Run action">
           <button type="button" onClick={onAction}>Action</button>
         </HoverHint>
@@ -493,6 +498,11 @@ describe("tooltip", () => {
     const preset = screen.getByRole("button", { name: "Long preset" });
     const outside = screen.getByRole("button", { name: "Outside" });
     setOverflowMetrics(screen.getByTestId("clipped-label"), 240, 80);
+
+    // Interactive label[for] forwards clicks natively to its associated enabled control.
+    fireEvent.click(screen.getByText("Preview label"));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 
     // Passive HoverHint and TruncatedLabelsHint open on non-Tab programmatic focus.
     fireEvent.focus(status);

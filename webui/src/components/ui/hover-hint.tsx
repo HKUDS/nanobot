@@ -156,13 +156,20 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, showOnF
     if (control.getAttribute("data-state") !== dataState) control.setAttribute("data-state", dataState);
   }, [wrap, dataState, disabled]);
 
+  function isInteractiveLabel(node: Element) {
+    const label = node.closest<HTMLLabelElement>("label[for]");
+    if (!label?.htmlFor) return false;
+    const control = node.ownerDocument.getElementById(label.htmlFor);
+    return !control || !control.matches(':disabled, [aria-disabled="true"]');
+  }
+
   function isTapToggleTarget(target: EventTarget | null) {
     if (disabled) return true;
     if (typeof child?.onClick === "function") return false;
     const node = trigger.current;
     if (!node || node.hasAttribute("aria-haspopup")) return false;
-    if (node.closest(INTERACTIVE_TRIGGER_SELECTOR) || node.querySelector(INTERACTIVE_TRIGGER_SELECTOR)) return false;
-    return !(target instanceof Element && target.closest(INTERACTIVE_TRIGGER_SELECTOR));
+    if (node.closest(INTERACTIVE_TRIGGER_SELECTOR) || node.querySelector(INTERACTIVE_TRIGGER_SELECTOR) || isInteractiveLabel(node)) return false;
+    return !(target instanceof Element && (target.closest(INTERACTIVE_TRIGGER_SELECTOR) || isInteractiveLabel(target)));
   }
 
   React.useEffect(() => {
