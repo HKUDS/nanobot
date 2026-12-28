@@ -59,6 +59,8 @@
     "waiting": "Menunggu otorisasi Linear...",
     "connected": "Linear telah terhubung.",
     "stopped": "Otorisasi dihentikan.",
+    "expired": "Otorisasi Linear ini telah kedaluwarsa. Mulai lagi.",
+    "failed": "Tidak dapat mengotorisasi Linear. Coba lagi.",
     "connecting": "Menghubungkan...",
     "connect": "Hubungkan Linear",
     "openLinear": "Lanjutkan di Linear",

@@ -82,6 +82,8 @@
     "waiting": "Menunggu otorisasi...",
     "connected": "Feishu sudah terhubung.",
     "stopped": "Koneksi dihentikan.",
+    "expired": "Koneksi Feishu ini telah kedaluwarsa. Mulai lagi.",
+    "failed": "Tidak dapat menghubungkan Feishu. Coba lagi.",
     "connecting": "Menghubungkan...",
     "reauthorize": "Otorisasi ulang",
     "removeAssistant": "Hapus",

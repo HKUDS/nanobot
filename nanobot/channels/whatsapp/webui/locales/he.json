@@ -27,6 +27,8 @@
     "waiting": "בהמתנה ל־WhatsApp…",
     "connected": "החיבור ל־WhatsApp פעיל.",
     "stopped": "ניסיון החיבור ל־WhatsApp הופסק. כדי לקבל קוד חדש, יש להתחיל שוב.",
+    "expired": "תוקף ההתחברות ל-WhatsApp פג. התחל מחדש.",
+    "failed": "החיבור ל-WhatsApp נכשל. אפשר לנסות שוב.",
     "connecting": "החיבור מתבצע…",
     "scanAgain": "קישור חשבון נוסף",
     "connect": "קישור WhatsApp"

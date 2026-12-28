@@ -59,6 +59,8 @@
     "waiting": "Linear の認証を待っています...",
     "connected": "Linear に接続しました。",
     "stopped": "認証を中止しました。",
+    "expired": "この Linear 認証は期限切れです。もう一度開始してください。",
+    "failed": "Linear を認証できません。もう一度お試しください。",
     "connecting": "接続しています...",
     "connect": "Linear に接続",
     "openLinear": "Linear で続行",

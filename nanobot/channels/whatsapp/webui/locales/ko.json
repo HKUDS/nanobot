@@ -27,6 +27,8 @@
     "waiting": "WhatsApp 대기 중…",
     "connected": "WhatsApp이 연결되었습니다.",
     "stopped": "연결 시도가 중지되었습니다. 새 코드를 받으려면 다시 시작하세요.",
+    "expired": "이 WhatsApp 로그인이 만료되었습니다. 다시 시작하세요.",
+    "failed": "WhatsApp에 연결할 수 없습니다. 다시 시도하세요.",
     "connecting": "연결 중…",
     "scanAgain": "다른 계정 연결",
     "connect": "WhatsApp 연결"

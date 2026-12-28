@@ -83,6 +83,8 @@
     "waiting": "正在等待授權…",
     "connected": "飛書已連線。",
     "stopped": "連線已停止。",
+    "expired": "此次飛書連線已過期，請重新開始。",
+    "failed": "無法連線飛書，請重試。",
     "connecting": "正在連線…",
     "reauthorize": "重新授權",
     "removeAssistant": "移除",

@@ -59,6 +59,8 @@
     "waiting": "Đang chờ cấp quyền Linear...",
     "connected": "Linear đã được kết nối.",
     "stopped": "Đã dừng cấp quyền.",
+    "expired": "Phiên cấp quyền Linear này đã hết hạn. Hãy bắt đầu lại.",
+    "failed": "Không thể cấp quyền Linear. Hãy thử lại.",
     "connecting": "Đang kết nối...",
     "connect": "Kết nối Linear",
     "openLinear": "Tiếp tục trong Linear",

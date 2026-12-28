@@ -32,6 +32,7 @@ interface BuildSettingsSearchOptions {
   settings: SettingsPayload | null;
   runtimeValue?: (path: string) => string | boolean;
   sandboxSupported?: boolean;
+  profileImportSupported?: boolean;
 }
 
 const DIALOG_LABELS = {
@@ -52,6 +53,7 @@ export function buildSettingsSearchItems({
   settings,
   runtimeValue,
   sandboxSupported = false,
+  profileImportSupported = false,
 }: BuildSettingsSearchOptions): SettingsSearchItem[] {
   const items: SettingsSearchItem[] = [];
 
@@ -112,6 +114,23 @@ export function buildSettingsSearchItems({
   });
   row("notifications", "sound", "settings.rows.notificationSound", { help: ["settings.help.notificationSound"] });
   add({ section: "usage" }, t("settings.nav.usage"), ["settings.nav.usage"]);
+  add({ section: "channels" }, t("settings.nav.channels"), ["settings.nav.channels"], {
+    help: ["settings.channels.search"],
+  });
+  add({ section: "apps" }, t("settings.nav.apps"), ["settings.nav.apps"], {
+    help: ["settings.apps.featured", "settings.apps.filterCli", "settings.apps.filterPlugins"],
+  });
+  add({ section: "apps", targetId: "apps:mcp" }, t("settings.nav.mcp"), [
+    "settings.nav.mcp", "settings.apps.mcpTools",
+  ], {
+    help: ["settings.apps.filterMcp", "settings.mcp.saveCustom", "settings.mcp.configImport"],
+  });
+  add({ section: "skills" }, t("settings.nav.skills"), ["settings.nav.skills"], {
+    help: ["settings.skills.installedTab", "settings.skills.discoverTab", "settings.skills.searchInstalled"],
+  });
+  add({ section: "automations" }, t("settings.nav.automations"), ["settings.nav.automations"], {
+    help: ["sidebar.automations", "settings.automations.labels.schedule"],
+  });
   if (!settings) return items;
 
   row("models", "presets", "settings.models.presets", {
@@ -127,6 +146,21 @@ export function buildSettingsSearchItems({
     help: ["settings.nav.providers", "settings.byok.apiKey"], fallbackTargetId: "models:presets",
     providers: settings.providers,
   });
+  const providerLabels = new Map(settings.providers.map(provider => [provider.name, provider.label]));
+  const seenPresets = new Set<string>();
+  for (const preset of settings.model_presets ?? []) {
+    const name = preset.name.trim();
+    if (!name || seenPresets.has(name)) continue;
+    seenPresets.add(name);
+    const providerName = preset.resolved_provider || preset.provider;
+    const providerLabel = providerName ? providerLabels.get(providerName) : undefined;
+    add(
+      { section: "models", targetId: `models:preset:${preset.name}`, fallbackTargetId: "models:presets" },
+      preset.name,
+      ["settings.models.presets"],
+      { extra: [preset.model, preset.provider, preset.resolved_provider ?? "", providerLabel ?? ""].filter(Boolean) },
+    );
+  }
 
   row("capabilities", "image", DIALOG_LABELS.image);
   row("image", "model", "settings.rows.imageModel");
@@ -135,6 +169,10 @@ export function buildSettingsSearchItems({
   row("image", "max-images", "settings.rows.maxImagesPerTurn", { openAdvanced: true });
 
   row("capabilities", "voice", DIALOG_LABELS.voice, { help: ["settings.help.transcription"] });
+  row("voice", "model", "settings.rows.transcriptionModel", {
+    help: ["settings.help.transcriptionModel"],
+    providers: settings.transcription?.providers,
+  });
   row("voice", "language", "settings.rows.transcriptionLanguage", { help: ["settings.help.transcriptionLanguage"] });
   row("voice", "duration", "settings.rows.voiceDuration", { openAdvanced: true });
   row("voice", "upload", "settings.rows.voiceUpload", { openAdvanced: true });
@@ -152,6 +190,11 @@ export function buildSettingsSearchItems({
     help: ["settings.help.webuiDefaultAccess", "settings.values.defaultPermission", "settings.values.fullAccess"],
   });
   row("runtime", "config-path", "settings.rows.configPath");
+  if (profileImportSupported) {
+    row("runtime", "profile-import", "profileImport.title", {
+      help: ["profileImport.section", "profileImport.summary", "profileImport.chooseSource"],
+    });
+  }
   row("about", "version", "settings.about.version", {
     help: ["settings.about.checkForUpdates", "updates.channel.receivePreview"],
   });

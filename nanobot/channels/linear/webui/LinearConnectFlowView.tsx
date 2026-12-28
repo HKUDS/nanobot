@@ -14,6 +14,8 @@ export function linearConnectLabels(tx: ReturnType<typeof channelTranslator>): C
     waiting: tx("custom.waiting", "Waiting for Linear authorization..."),
     connected: tx("custom.connected", "Linear is connected."),
     stopped: tx("custom.stopped", "Authorization stopped."),
+    expired: tx("custom.expired", "This Linear authorization has expired. Start again."),
+    failed: tx("custom.failed", "Unable to authorize Linear. Try again."),
     connecting: tx("custom.connecting", "Connecting..."),
     scanAgain: tx("custom.reauthorize", "Reauthorize"),
     connect: tx("custom.connect", "Connect Linear"),
@@ -36,8 +38,15 @@ export function LinearConnectFlowView(props: ChannelQrConnectFlowViewProps) {
         resolveMessage={(payload) => {
           if (payload.status === "succeeded") return props.labels.connected;
           if (payload.status === "cancelled") return props.labels.stopped;
+          if (payload.status === "expired") {
+            return payload.message && payload.message !== "This Linear authorization has expired."
+              ? channelValidationMessage(payload.message, t)
+              : props.labels.expired ?? tx("custom.expired", "This Linear authorization has expired. Start again.");
+          }
           if (payload.message) return channelValidationMessage(payload.message, t);
-          if (payload.status === "expired" || payload.status === "failed") return props.labels.stopped;
+          if (payload.status === "failed") {
+            return props.labels.failed ?? tx("custom.failed", "Unable to authorize Linear. Try again.");
+          }
           return props.labels.waiting;
         }}
         renderPending={({ connect }) => (

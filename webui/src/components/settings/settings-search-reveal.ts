@@ -26,6 +26,29 @@ function findVisibleTarget(id: string | undefined): HTMLElement | null {
   return null;
 }
 
+const HIGHLIGHT_ATTR = "data-settings-search-highlight";
+const HIGHLIGHT_DURATION_MS = 2000;
+
+let activeHighlight: { element: HTMLElement; timer: number } | null = null;
+
+export function clearSettingsSearchHighlight(): void {
+  if (!activeHighlight) return;
+  window.clearTimeout(activeHighlight.timer);
+  activeHighlight.element.removeAttribute(HIGHLIGHT_ATTR);
+  activeHighlight = null;
+}
+
+function highlightSearchTarget(host: HTMLElement): void {
+  clearSettingsSearchHighlight();
+  void host.offsetWidth;
+  host.setAttribute(HIGHLIGHT_ATTR, "true");
+  const timer = window.setTimeout(() => {
+    host.removeAttribute(HIGHLIGHT_ATTR);
+    if (activeHighlight?.element === host) activeHighlight = null;
+  }, HIGHLIGHT_DURATION_MS);
+  activeHighlight = { element: host, timer };
+}
+
 export function revealSettingsSearchTarget(
   targetId: string | undefined,
   fallbackTargetId?: string,
@@ -42,6 +65,7 @@ export function revealSettingsSearchTarget(
     ) ?? element;
 
   rowHost.scrollIntoView?.({ block: "center" });
+  highlightSearchTarget(rowHost);
 
   const control = element.matches(FOCUSABLE_SELECTOR)
     ? element

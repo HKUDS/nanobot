@@ -27,6 +27,8 @@
     "waiting": "Gaida WhatsApp…",
     "connected": "WhatsApp ir savienots.",
     "stopped": "WhatsApp savienojuma mēģinājums apturēts. Sāciet vēlreiz, lai iegūtu jaunu kodu.",
+    "expired": "Šīs WhatsApp pierakstīšanās derīguma termiņš ir beidzies. Sāciet no jauna.",
+    "failed": "Neizdevās savienot WhatsApp. Mēģiniet vēlreiz.",
     "connecting": "Savienojas…",
     "scanAgain": "Piesaistīt citu kontu",
     "connect": "Piesaistīt WhatsApp"

@@ -60,7 +60,7 @@ type Pill = { x: number; y: number; width: number; height: number };
 
 export function CatalogFilter<T extends string>({ label, value, options, onChange }: ValueField<T> & {
   label: string;
-  options: ReadonlyArray<{ value: T; label: ReactNode }>;
+  options: ReadonlyArray<{ value: T; label: ReactNode; targetId?: string }>;
 }) {
   const groupId = useId();
   const motionAllowed = useMotionAllowed();
@@ -94,7 +94,13 @@ export function CatalogFilter<T extends string>({ label, value, options, onChang
       {options.map((option, index) => {
         const active = value === option.value;
         return (
-          <label key={option.value} ref={node => { labels.current[index] = node; }} className="relative z-10 cursor-pointer">
+          <label
+            key={option.value}
+            ref={node => { labels.current[index] = node; }}
+            data-settings-target={option.targetId}
+            data-settings-highlight-host={option.targetId ? "" : undefined}
+            className="relative z-10 cursor-pointer"
+          >
             <input className="peer sr-only" type="radio" name={groupId} value={option.value}
               checked={active} onChange={() => onChange(option.value)} />
             <span className={cn(
