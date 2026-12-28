@@ -147,7 +147,7 @@ export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeo
       const kind = transitionFor(from, next, mobile, workbenchState);
       transitionSession(() => commit(next, options, history), options.animate !== false && kind !== null, kind ?? "session");
     };
-    if (guard) guard(leave, { promptRestart: from.view !== next.view });
+    if (guard) guard(leave, { promptRestart: true });
     else leave();
   }, [commit, get, mobile, preload, workbenchState]);
   useEffect(() => {

@@ -153,6 +153,30 @@ it("returns keyboard focus to the background setting after Escape", async () => 
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
+it("guards dirty background drafts against accidental Escape and backdrop dismissal", async () => {
+  render(<BackgroundSettings active="wallpaper" />);
+  fireEvent.click(custom());
+  const dialog = screen.getByRole("dialog");
+  const slider = screen.getByRole("slider", { name: "Blur" });
+  fireEvent.change(slider, { target: { value: "12" } });
+
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  const escapeConfirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+  fireEvent.click(escapeConfirm.querySelectorAll("button")[0]);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(screen.getByRole("slider", { name: "Blur" })).toHaveProperty("value", "12");
+
+  fireEvent.pointerDown(dialog.closest("[data-dialog-backdrop]")!);
+  await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+  fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(background.setStyle).not.toHaveBeenCalled();
+
+  fireEvent.click(custom());
+  expect(screen.getByRole("slider", { name: "Blur" })).toHaveProperty("value", "5");
+});
+
 it("renders sample readability text, warns on low background fade, and surfaces load errors via retry toast", () => {
   background.loadError = true;
   background.ready = false;

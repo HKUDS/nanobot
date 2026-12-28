@@ -1049,4 +1049,24 @@ describe("Automation task list and detail sheet", () => {
     expect(document.getElementById(nameErrorId!)).toHaveAttribute("role", "alert");
     expect(within(dialog).getByRole("textbox", { name: "Run date" })).not.toHaveAttribute("aria-describedby");
   });
+
+  it("guards dirty AutomationEditDialog drafts against accidental Escape and backdrop dismissal", async () => {
+    const onOpenChange = vi.fn();
+    render(<AutomationEditDialog job={task} saving={false} onOpenChange={onOpenChange} onSave={vi.fn()} />);
+    const dialog = screen.getByRole("dialog", { name: "Edit task" });
+    const nameInput = within(dialog).getByRole("textbox", { name: "Name" });
+    fireEvent.change(nameInput, { target: { value: "Edited PR watch" } });
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    let confirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(nameInput).toHaveValue("Edited PR watch");
+
+    fireEvent.pointerDown(dialog.closest("[data-dialog-backdrop]")!);
+    confirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
 });

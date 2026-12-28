@@ -331,7 +331,9 @@ describe("Runtime configuration settings", () => {
     expect(proxy).toHaveValue("http://localhost:8080");
     fireEvent.change(proxy, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "System" }));
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    const unsavedTabDialog = screen.getByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(unsavedTabDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).not.toBeInTheDocument());
     expect(screen.getByLabelText("Shared proxy", { selector: "input" })).toHaveValue("");
     fireEvent.click(within(screen.getByRole("region", { name: "Shared proxy" })).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
@@ -516,6 +518,15 @@ describe("Runtime configuration settings", () => {
     renderSettingsView({ initialSection: "advanced", initialSettings: discardPayload, onBackToChat: leaveDiscard });
     fireEvent.change(screen.getByRole("textbox", { name: "Shared proxy" }), { target: { value: "http://proxy:9000" } });
     fireEvent.click(screen.getByRole("button", { name: "System" }));
+    const tabDiscardDialog = screen.getByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(tabDiscardDialog).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).not.toBeInTheDocument());
+    expect(document.getElementById("runtime-tools.exec.enable")).toBeInTheDocument();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(screen.getByRole("textbox", { name: "Shared proxy" })).toHaveValue("http://localhost:8080");
+    fireEvent.change(screen.getByRole("textbox", { name: "Shared proxy" }), { target: { value: "http://proxy:9001" } });
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
     const discardDialog = screen.getByRole("dialog", { name: "Unsaved changes" });
     expect(leaveDiscard).not.toHaveBeenCalled();
@@ -591,5 +602,84 @@ describe("Runtime configuration settings", () => {
     expect(await screen.findByRole("alert", {}, { timeout: 2000 })).toHaveTextContent("Enter a whole number from 20 to 500.");
     expect(summaryLen).toHaveAttribute("aria-invalid", "true");
     expect(toolRounds).toHaveFocus();
+  });
+
+  it("auto-saves sibling controls in a manual group, guards beforeunload, and protects dirty SettingsTextEditor dialogs", async () => {
+    const payload = runtimeSettings();
+    payload.runtime_config!["gateway.host"] = "127.0.0.1";
+    payload.runtime_config!["gateway.port"] = 18790;
+    payload.runtime_config!["gateway.restart_mode"] = "auto";
+    requestMutationMock.mockImplementation(async (_method, { values }) => ({
+      ...payload,
+      runtime_config: { ...payload.runtime_config, ...values },
+    }));
+    const view = renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+
+    const cleanUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
+
+    const port = screen.getByRole("spinbutton", { name: "Gateway port" });
+    fireEvent.change(port, { target: { value: "18799" } });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    const dirtyUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirtyUnload);
+    expect(dirtyUnload.defaultPrevented).toBe(true);
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Restart mode" }));
+    fireEvent.click(screen.getByRole("option", { name: "exec" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "gateway.restart_mode": "exec" } }, 20_000,
+    ));
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+    expect(port).toHaveValue(18799);
+
+    fireEvent.click(screen.getByRole("button", { name: "System" }));
+    const tabDialog = screen.getByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(tabDialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.runtime_config.update", { values: { "gateway.port": 18799 } }, 20_000,
+    ));
+    await waitFor(() => expect(document.getElementById("runtime-tools.exec.enable")).toBeInTheDocument());
+
+    const savedUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(savedUnload);
+    expect(savedUnload.defaultPrevented).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Gateway port" }), { target: { value: "18800" } });
+    const unmountCheck = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unmountCheck);
+    expect(unmountCheck.defaultPrevented).toBe(true);
+    view.unmount();
+    const afterUnmount = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(afterUnmount);
+    expect(afterUnmount.defaultPrevented).toBe(false);
+    resetSubtest();
+
+    renderSettingsView({ initialSection: "advanced", initialSettings: runtimeSettings() });
+    const trigger = screen.getByRole("button", { name: "Environment variables", expanded: false });
+    fireEvent.click(trigger);
+    let dialog = screen.getByRole("dialog", { name: "Environment variables" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Environment variables" })).not.toBeInTheDocument());
+
+    fireEvent.click(trigger);
+    dialog = screen.getByRole("dialog", { name: "Environment variables" });
+    const editor = within(dialog).getByRole("textbox");
+    fireEvent.change(editor, { target: { value: "TERM\nCUSTOM_VAR" } });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    let confirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("dialog", { name: "Environment variables" })).toBeVisible();
+    expect(editor).toHaveValue("TERM\nCUSTOM_VAR");
+
+    fireEvent.pointerDown(dialog.closest("[data-dialog-backdrop]")!);
+    confirm = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Environment variables" })).not.toBeInTheDocument());
+    expect(requestMutationMock).not.toHaveBeenCalled();
   });
 });

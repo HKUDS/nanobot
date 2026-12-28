@@ -11,12 +11,12 @@ export function SharedProxySetupDialog({ onClose, onSave, busy }: {
 }) {
   const addressId = useId();
   const origin = useRef(document.activeElement?.closest("[data-proxy-control]") ?? null);
-  const { t, input, field, content, invalid, save, alert, footer } = useEditor<HTMLInputElement>(
+  const { t, input, field, content, invalid, save, alert, footer, requestClose, confirmation } = useEditor<HTMLInputElement>(
     { value: "", disabled: busy, onSave, saveUnchanged: true }, onClose, "shared-proxy-setup-error",
     (address, t) => address.trim() ? undefined : t("settings.network.addressRequired", "Enter a proxy address."),
   );
-  return (
-    <Dialog open onOpenChange={open => { if (!open && !field.disabled) onClose(); }}>
+  return <>
+    <Dialog open onOpenChange={open => { if (!open && !field.disabled) requestClose(); }}>
       <DialogContent className="max-w-[26rem] grid-cols-1 p-5 sm:p-6" {...content} onCloseAutoFocus={event => {
         event.preventDefault();
         const row = origin.current;
@@ -41,5 +41,6 @@ export function SharedProxySetupDialog({ onClose, onSave, busy }: {
         </form>
       </DialogContent>
     </Dialog>
-  );
+    {confirmation}
+  </>;
 }

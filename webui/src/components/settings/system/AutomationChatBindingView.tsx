@@ -32,7 +32,7 @@ function ChatIdentity({ chat, title, showBrandLogos }: { chat: AutomationChat; t
   </span>;
 }
 
-export function AutomationChatBindingView({ job, data, loadError, chatNames, showBrandLogos, onSave, onSaved, onReload, children }: {
+export function AutomationChatBindingView({ job, data, loadError, chatNames, showBrandLogos, onSave, onSaved, onReload, onDraftStateChange, children }: {
   job: SessionAutomationJob;
   data: AutomationChatsPayload | null;
   loadError: boolean;
@@ -41,6 +41,7 @@ export function AutomationChatBindingView({ job, data, loadError, chatNames, sho
   onSave: ChangeAutomationChat;
   onSaved: (target: AutomationChat) => void;
   onReload: () => void;
+  onDraftStateChange?: (state: { dirty: boolean; saving: boolean }) => void;
   children: (picker: ReactNode) => ReactNode;
 }) {
   const { t } = useTranslation();
@@ -57,6 +58,12 @@ export function AutomationChatBindingView({ job, data, loadError, chatNames, sho
     if (data) setSaved(previous => previous?.target.id === data.current?.id ? previous : null);
   }, [data]);
   const reviewing = draft !== null;
+  useEffect(() => {
+    onDraftStateChange?.({ dirty: reviewing, saving });
+  }, [reviewing, saving, onDraftStateChange]);
+  useEffect(() => () => {
+    onDraftStateChange?.({ dirty: false, saving: false });
+  }, [onDraftStateChange]);
   const locked = saving || Boolean(job.state.pending);
   const stale = !data || data.revision !== job.chat_binding_revision;
   const pickerDisabled = locked || !data?.chats.length || loadError || (!reviewing && stale);

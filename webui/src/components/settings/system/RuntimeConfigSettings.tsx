@@ -75,19 +75,34 @@ export function useRuntimeConfigSettings(
     : value(field.when.path) === field.when.value);
   const dirty = ({ path }: RuntimeConfigField) =>
     live.current.drafts[path] !== undefined && live.current.drafts[path] !== stored(path);
-  const discard = (group: string, submitted?: Record<string, Draft>) => {
+  const hasManualErrorInGroup = (group: string) => Boolean(
+    live.current.errors[group]
+    && live.current.invalidField
+    && RUNTIME_CONFIG_FIELDS.some(field => field.group === group && field.path === live.current.invalidField && field.manual),
+  );
+  const discard = (group: string, submitted?: Record<string, Draft>, manualOnly = false) => {
     const next = { ...live.current.drafts };
-    for (const { path, group: owner } of RUNTIME_CONFIG_FIELDS) {
-      if (owner === group && (!submitted || next[path] === submitted[path])) delete next[path];
+    for (const { path, group: owner, manual } of RUNTIME_CONFIG_FIELDS) {
+      if (owner === group && (!manualOnly || manual) && (!submitted || (path in submitted && next[path] === submitted[path]))) {
+        delete next[path];
+      }
     }
     live.current.drafts = next;
-    setGroup(group);
+    if (submitted && hasManualErrorInGroup(group) && !Object.keys(submitted).includes(live.current.invalidField!)) {
+      setGroup(group, live.current.errors[group], live.current.invalidField, false);
+    } else {
+      setGroup(group);
+    }
   };
   const change = (field: RuntimeConfigField, next: Draft) => {
     delay.current = ["boolean", "toggle", "select"].includes(field.kind) ? 0 : 600;
     live.current.drafts = { ...live.current.drafts, [field.path]: next };
     setSaved(prev => ({ ...prev, [field.group]: false }));
-    setGroup(field.group);
+    if (!field.manual && hasManualErrorInGroup(field.group)) {
+      setGroup(field.group, live.current.errors[field.group], live.current.invalidField, false);
+    } else {
+      setGroup(field.group);
+    }
   };
   const reject = (field: RuntimeConfigField, message: string, focus = true) => {
     setSaved((prev) => ({ ...prev, [field.group]: false }));
@@ -105,7 +120,7 @@ export function useRuntimeConfigSettings(
   const runSave = async (
     group: string,
     edits: Record<string, Draft> = {},
-    { focusOnError = true }: { focusOnError?: boolean } = {},
+    { focusOnError = true, scope = "all" }: { focusOnError?: boolean; scope?: "all" | "auto" | "manual" } = {},
   ): Promise<boolean> => {
     const current = live.current.settings;
     if (!current?.runtime_config) return true;
@@ -113,6 +128,8 @@ export function useRuntimeConfigSettings(
     const submitted: Record<string, Draft> = {};
     for (const field of RUNTIME_CONFIG_FIELDS) {
       if (field.group !== group || !visible(field)) continue;
+      if (scope === "auto" && field.manual) continue;
+      if (scope === "manual" && !field.manual) continue;
       const { path, kind, min } = field;
       const raw = edits[path] ?? value(path);
       if (raw === stored(path)) continue;
@@ -142,7 +159,8 @@ export function useRuntimeConfigSettings(
     const changed = Object.keys(submitted);
     if (!changed.length) return true;
     setSaving(group);
-    setGroup(group, "", live.current.invalidField, focusInvalid.current);
+    const keepManualError = scope === "auto" && hasManualErrorInGroup(group);
+    setGroup(group, keepManualError ? live.current.errors[group] : "", live.current.invalidField, focusInvalid.current);
     try {
       await submit(group, values);
       discard(group, submitted);
@@ -168,27 +186,33 @@ export function useRuntimeConfigSettings(
     void queue.tail.finally(() => queue.inFlight.shift());
     return queue.tail;
   };
-  const manualDirtyGroups = () => new Set(
-    RUNTIME_CONFIG_FIELDS.filter(field => field.manual && visible(field) && dirty(field)).map(field => field.group),
+  const manualDirtyGroups = (section?: SettingsSectionKey) => new Set(
+    RUNTIME_CONFIG_FIELDS
+      .filter(field => field.manual && visible(field) && dirty(field)
+        && (!section || sectionForGroup(field.group) === section))
+      .map(field => field.group),
   );
   const nextAutoGroup = (section?: SettingsSectionKey, skipErrored = false) => {
-    const manual = manualDirtyGroups();
-    return RUNTIME_CONFIG_FIELDS.find(field => dirty(field) && visible(field) && !manual.has(field.group)
-      && (!skipErrored || !live.current.errors[field.group])
+    return RUNTIME_CONFIG_FIELDS.find(field => !field.manual && dirty(field) && visible(field)
+      && (!skipErrored || !live.current.errors[field.group] || hasManualErrorInGroup(field.group))
       && (!section || sectionForGroup(field.group) === section))?.group;
   };
-  const saveGroups = async (next: () => string | undefined, focusOnError = true): Promise<string | null> => {
+  const saveGroups = async (
+    next: () => string | undefined,
+    focusOnError = true,
+    scope: "all" | "auto" | "manual" = "all",
+  ): Promise<string | null> => {
     if (queue.inFlight.length && !(await queue.tail)) return "";
     while (live.current.settings?.runtime_config) {
       const group = next();
       if (!group) break;
-      if (!(await save(group, {}, { focusOnError }))) return group;
+      if (!(await save(group, {}, { focusOnError, scope }))) return group;
     }
     return null;
   };
   const flushAuto = async (section?: SettingsSectionKey, background = false) => {
     clearTimer();
-    return (await saveGroups(() => nextAutoGroup(section, background), !background)) === null;
+    return (await saveGroups(() => nextAutoGroup(section, background), !background, "auto")) === null;
   };
   const editOwner = (section: SettingsSectionKey) => ({
     needsCompletion: () => queue.inFlight.some((group) => sectionForGroup(group) === section)
@@ -199,23 +223,36 @@ export function useRuntimeConfigSettings(
       if (section === "runtime") discard("observability");
     },
   });
-  const hasManualDrafts = () => manualDirtyGroups().size > 0;
-  const discardManual = () => { for (const group of manualDirtyGroups()) discard(group); };
-  const saveManual = async () => {
-    const failed = await saveGroups(() => manualDirtyGroups().values().next().value);
+  const hasManualDrafts = (section?: SettingsSectionKey) => manualDirtyGroups(section).size > 0;
+  const discardManual = (section?: SettingsSectionKey) => {
+    for (const group of manualDirtyGroups(section)) discard(group, undefined, true);
+  };
+  const saveManual = async (section?: SettingsSectionKey) => {
+    const failed = await saveGroups(() => manualDirtyGroups(section).values().next().value, true, "manual");
     return failed === null ? { ok: true } : { ok: false, failedSection: failed ? sectionForGroup(failed) : undefined };
   };
-  const auto = { save, flushAuto, pending: nextAutoGroup(undefined, true) };
+  const manualDirty = hasManualDrafts();
+  const auto = { save, flushAuto, hasManualDrafts, pending: nextAutoGroup(undefined, true) };
   const latest = useRef(auto);
   latest.current = auto;
   useEffect(() => {
     if (saving || !latest.current.pending) return;
     timer.current = window.setTimeout(() => {
       const { pending, save } = latest.current;
-      if (pending) void save(pending, {}, { focusOnError: false });
+      if (pending) void save(pending, {}, { focusOnError: false, scope: "auto" });
     }, delay.current);
     return clearTimer;
   }, [state.drafts, saving]);
+  useEffect(() => {
+    if (!manualDirty) return;
+    function warn(event: BeforeUnloadEvent) {
+      if (!latest.current.hasManualDrafts()) return;
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [manualDirty]);
   useEffect(() => () => { void latest.current.flushAuto(undefined, true); }, []);
   const saveList = (field: RuntimeConfigField, next: string) => submit(field.group, {
     [field.path]: listValues(next),
@@ -227,7 +264,7 @@ export function useRuntimeConfigSettings(
   const commit = (field: RuntimeConfigField, next: Draft) => {
     if (next === value(field.path) && !dirty(field)) return;
     change(field, next);
-    void save(field.group, { [field.path]: next });
+    void save(field.group, { [field.path]: next }, { scope: field.manual ? "all" : "auto" });
   };
   const saveProxy = async (next: string) => {
     setSaving("proxy");
