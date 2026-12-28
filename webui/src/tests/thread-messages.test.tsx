@@ -1287,7 +1287,7 @@ describe("ThreadMessages", () => {
         { id: "answer", role: "assistant", content: "Finished checking", latencyMs: 2_000, createdAt: 2 },
       ]} />);
 
-      fireEvent.click(screen.getByRole("button", { name: "Worked 2s" }));
+      fireEvent.click(screen.getByRole("button", { name: "Worked 2s, Review needed: 1" }));
       const lines = within(screen.getByTestId("agent-activity-content")).getAllByTestId("activity-line");
       expect(lines.map((line) => line.textContent?.replace(/\s+/g, " ").trim())).toEqual([
         "Opened example.com Browser", "GitHub failed repo view",

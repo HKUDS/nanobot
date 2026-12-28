@@ -317,9 +317,11 @@ test("activity wheel, logos, trajectory growth, and exec session behaviors", asy
 
       await page.getByRole("button", { name: "Final", exact: true }).click();
       await expect.poll(() => settled("[data-trajectory-stroke]")).toBe(true);
+      await expect(stage.getByTestId("trajectory-terminal-drawer")).toHaveCount(1);
+      await expect(stage.getByTestId("trajectory-terminal-drawer")).toContainText("TS2345");
       const heightBefore = Number(await svg.getAttribute("height"));
-      await stage.locator("[data-trajectory-command]").filter({ hasText: "bun run typecheck" }).first().click();
-      await expect(stage.getByTestId("trajectory-terminal-drawer")).toBeVisible();
+      await stage.locator("[data-trajectory-command]").filter({ hasText: "bun run typecheck" }).last().click();
+      await expect(stage.getByTestId("trajectory-terminal-drawer")).toHaveCount(2);
       await expect.poll(async () => Number(await svg.getAttribute("height"))).toBeGreaterThan(heightBefore + 20);
       expect(await settled("[data-trajectory-stroke]")).toBe(true);
 
