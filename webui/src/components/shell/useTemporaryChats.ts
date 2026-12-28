@@ -9,7 +9,6 @@ import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import type { ChatSummary, WorkspaceScopePayload } from "@/lib/types";
 import { normalizeWorkspaceScope, scopeWithAccessMode } from "@/lib/workspace";
 import { useClient } from "@/providers/ClientProvider";
-import { readShellRoute } from "@/shell-route";
 
 interface TemporaryChat {
   session: ChatSummary;
@@ -54,6 +53,14 @@ export function useTemporaryChats(draftStore: ComposerDraftStore) {
     draftStore.delete(key);
   }, [client, draftStore, filePreviewStore, messageCache, retained]);
 
+  const notifyDisconnected = useCallback(() => {
+    disconnectNotice.current?.dismiss();
+    disconnectNotice.current = showToast({
+      message: t("temporaryChat.disconnectedToast"), tone: "info", persistent: true,
+      dedupeKey: "temporary-chat-disconnected", secondaryAction: { label: t("common.dismiss") },
+    });
+  }, [showToast, t]);
+
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
       if (!retained.size && !hasDraft("new:temporary")) return;
@@ -64,7 +71,9 @@ export function useTemporaryChats(draftStore: ComposerDraftStore) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [hasDraft, retained]);
   useEffect(() => () => {
-    for (const { session } of retained.values()) client.discardTemporaryChat(session.chatId);
+    for (const { session, disconnected } of retained.values()) {
+      if (!disconnected) client.discardTemporaryChat(session.chatId);
+    }
     retained.clear();
   }, [client, retained]);
   useEffect(() => {
@@ -75,23 +84,22 @@ export function useTemporaryChats(draftStore: ComposerDraftStore) {
       if (!lost) return;
       filePreviewStore.clear();
       if (!retained.size) return;
-      const route = readShellRoute();
+      let disconnectedAny = false;
       for (const [key, chat] of retained) {
-        if (chat.closing) continue;
-        if (!route.temporary || route.activeKey !== key) {
-          release(chat.session, false);
+        if (chat.closing) {
+          chat.disconnected = true;
           continue;
         }
+        if (chat.disconnected) continue;
         retained.set(key, { ...chat, disconnected: true });
-        disconnectNotice.current?.dismiss();
-        disconnectNotice.current = showToast({
-          message: t("temporaryChat.disconnectedToast"), tone: "info", persistent: true,
-          dedupeKey: "temporary-chat-disconnected", secondaryAction: { label: t("common.dismiss") },
-        });
+        disconnectedAny = true;
       }
-      publish();
+      if (disconnectedAny) {
+        notifyDisconnected();
+        publish();
+      }
     });
-  }, [client, filePreviewStore, publish, release, retained, showToast, t]);
+  }, [client, filePreviewStore, notifyDisconnected, publish, retained]);
 
   const create = useCallback(async (scope?: WorkspaceScopePayload | null, preview = "", preset?: string | null) => {
     const chatId = await client.newTemporaryChat();
@@ -117,9 +125,9 @@ export function useTemporaryChats(draftStore: ComposerDraftStore) {
     const { session } = chat;
     const undoable = hasDraft(key) || session.preview.trim() || client.runStore.getActiveSnapshot().includes(session.chatId)
       || [key, session.chatId].some(id => messageCache.readLoadedMessages(id).some(group => group.length));
-    const closing = { ...chat, closing: true };
+    const closing: TemporaryChat = { ...chat, closing: true };
     if (undoable) retained.set(key, closing);
-    else release(session, true);
+    else release(session, !chat.disconnected);
     const remaining = publish();
     if (chat.disconnected && !remaining.some(row => row.disconnected)) disconnectNotice.current?.dismiss();
     const restore = fallback?.(remaining[0]?.session.key ?? null);
@@ -131,12 +139,14 @@ export function useTemporaryChats(draftStore: ComposerDraftStore) {
         label: t("toast.undo"),
         run: () => {
           if (retained.get(key) !== closing) return;
-          retained.set(key, chat);
+          const restored = closing.disconnected ? { ...chat, disconnected: true } : chat;
+          retained.set(key, restored);
           publish();
+          if (restored.disconnected) notifyDisconnected();
           restore?.();
         },
       },
-      onExpire: () => { if (retained.get(key) === closing) release(session, true); },
+      onExpire: () => { if (retained.get(key) === closing) release(session, !closing.disconnected); },
     });
   }
 

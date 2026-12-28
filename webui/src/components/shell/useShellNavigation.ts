@@ -96,8 +96,8 @@ export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeo
     if (renderWorkspace) setVisited(true);
   }, [renderWorkspace]);
   useEffect(() => {
-    if (view !== "chat" || activeKey) setTemporaryEnabled(false);
-  }, [activeKey, view]);
+    if (activeKey) setTemporaryEnabled(false);
+  }, [activeKey]);
   useEffect(() => {
     if (new URLSearchParams(window.location.hash.split("?")[1]).has("chat")) writeShellRoute(initial, true);
   }, [initial]);
@@ -190,9 +190,9 @@ export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeo
   }, [activeKey, commit, go]);
   const onBackToChat = useCallback(() => {
     const key = activeKey && (get(activeKey) || sessionsByKey.has(activeKey)) ? activeKey : null;
-    if (!key && sessionsByKey.size) go(overviewShellRoute());
+    if (!key && sessionsByKey.size && !temporaryEnabled) go(overviewShellRoute());
     else go(chatRoute(key), { viewed: true });
-  }, [activeKey, get, go, sessionsByKey]);
+  }, [activeKey, get, go, sessionsByKey, temporaryEnabled]);
   const replaceChat = useCallback((key: string | null, animate = false) => {
     const previous = readShellRoute();
     go(chatRoute(key), { replace: true, animate });

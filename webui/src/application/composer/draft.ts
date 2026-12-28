@@ -1,10 +1,35 @@
 import type { ComposerDraft, ComposerDraftStore, DraftQuotes } from "@/lib/composer-draft";
 
+export const NEW_CHAT_DRAFT_KEY = "new:chat";
+export const NEW_TEMPORARY_DRAFT_KEY = "new:temporary";
+
+export function isNewChatDraftKey(key: string): boolean {
+  return key === NEW_CHAT_DRAFT_KEY || key === NEW_TEMPORARY_DRAFT_KEY;
+}
+
+export function hasDraftContent(draft: ComposerDraft | undefined): draft is ComposerDraft {
+  return Boolean(draft && (draft.text || draft.attachments.length || draft.sessionMentions.length || draft.quotedContext));
+}
+
 export function draftScope(sessionKey: string | undefined, temporary: boolean, shared: boolean) {
   return {
-    draftKey: sessionKey ?? (temporary ? "new:temporary" : "new:chat"),
+    draftKey: sessionKey ?? (temporary ? NEW_TEMPORARY_DRAFT_KEY : NEW_CHAT_DRAFT_KEY),
     persistDraft: shared && !temporary,
   };
+}
+
+export function migrateNewChatDraft(
+  store: ComposerDraftStore,
+  fromKey: string,
+  toKey: string,
+  shared: boolean,
+): boolean {
+  if (fromKey === toKey || !isNewChatDraftKey(fromKey) || !isNewChatDraftKey(toKey)) return false;
+  const source = store.get(fromKey, shared && fromKey === NEW_CHAT_DRAFT_KEY);
+  if (!hasDraftContent(source)) return false;
+  store.set(toKey, source, shared && toKey === NEW_CHAT_DRAFT_KEY);
+  store.delete(fromKey);
+  return true;
 }
 
 // An unchanged draft retains object identity in ComposerDraftStore, including across remounts.

@@ -157,7 +157,7 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
 
   const thread = useThreadSession(target, {
     turns: pane.turns, temporaryChatIds: props.temporaryChatIds ?? EMPTY_TEMPORARY_CHAT_IDS,
-    messageCache: props.messageCache, searchTarget, onTurnEnd: props.onTurnEnd, onForkChat: props.onForkChat,
+    temporaryReadOnly, messageCache: props.messageCache, searchTarget, onTurnEnd: props.onTurnEnd, onForkChat: props.onForkChat,
   });
   const { stream, turnActive } = thread;
   const { displayMessages, initialHistoryLoading, promptNavigation, sessionCommands } = thread.history;
