@@ -200,9 +200,10 @@ async function verifyTopbarClearance(page: Page, viewport: { width: number; heig
   const clearOfControls = { capsuleOverlaps: true, belowBar: true, topHitInsideBubble: true };
   if (!hasTouch) {
     const detail = page.locator(".session-crumb-detail");
-    await expect(detail).toHaveCSS("opacity", "0");
-    await expect.poll(promptInset).toBe(desktopPromptInset);
-    await expect.poll(readHit).toEqual({ capsuleOverlaps: true, belowBar: false, topHitInsideBubble: true });
+    await expect(detail).toHaveCSS("opacity", "1");
+    await expect(detail).toHaveCSS("pointer-events", "auto");
+    await expect.poll(promptInset).toBe(48);
+    await expect.poll(readHit).toEqual(clearOfControls);
     await page.getByRole("button", { name: "Unpin panel" }).click();
     await expect(detail).toHaveCSS("opacity", "1");
     await expect.poll(promptInset).toBe(48);

@@ -84,13 +84,10 @@ function ThreadPromptInset() {
         return bounds.bottom > top && bounds.width > 0 && bounds.left < right && left < bounds.right;
       };
       const controls = capsules();
-      const title = controls.find((control) => control.classList.contains("session-crumb-detail"));
       const overlay = bar.getBoundingClientRect().bottom > top;
-      const titleOverlap = overlay && !!title && overlaps(title);
       const obstructed = overlay && (
-        getComputedStyle(bar).pointerEvents !== "none" || controls.some((control) => control !== title && overlaps(control))
+        getComputedStyle(bar).pointerEvents !== "none" || controls.some(overlaps)
       );
-      viewport.toggleAttribute("data-topbar-title-overlap", titleOverlap);
       viewport.toggleAttribute("data-topbar-overlap", obstructed);
     };
     update();
@@ -102,7 +99,6 @@ function ThreadPromptInset() {
     }
     return () => {
       observer.disconnect();
-      viewport.removeAttribute("data-topbar-title-overlap");
       viewport.removeAttribute("data-topbar-overlap");
     };
   }, []);
