@@ -165,8 +165,8 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     "aria-hidden": true,
     "data-testid": "prompt-rail-preview",
     ref: (node: HTMLDivElement | null) => { if (node) node.inert = true; },
-    className: cn("pointer-events-none absolute left-10 z-30 w-[34rem] max-w-[calc(100vw-4rem)] rounded-panel px-4 py-3 text-left",
-      motionAllowed ? "origin-left transition-[top] duration-150 ease-out" : "-translate-y-1/2", floatingSurfaceElevationClassName),
+    className: cn("pointer-events-none absolute start-10 z-30 w-[34rem] max-w-[calc(100vw-4rem)] rounded-panel px-4 py-3 text-start",
+      motionAllowed ? "origin-left rtl:origin-right transition-[top] duration-150 ease-out" : "-translate-y-1/2", floatingSurfaceElevationClassName),
     style: { top: Math.max(60, Math.min(height - 60, markerTop(focused) - scrollTop)) },
     children: <>
       <div className="line-clamp-2 whitespace-pre-wrap break-words text-[15px] font-semibold leading-6">{preview.preview || preview.label}</div>
@@ -214,10 +214,10 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
               const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: prompts.length - 1 }[event.key];
               if (next !== undefined) { event.preventDefault(); moveFocus(next); }
             }}
-            className="absolute left-0 h-4 w-9 -translate-y-1/2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="absolute start-0 h-4 w-9 -translate-y-1/2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
             style={{ top: markerTop(index) }}>
             <span aria-hidden data-testid="prompt-rail-marker"
-              className={cn("absolute left-0 top-1/2 -translate-y-1/2 rounded-full transition-[width,height,background-color] duration-150 ease-out motion-reduce:transition-none",
+              className={cn("absolute start-0 top-1/2 -translate-y-1/2 rounded-full transition-[width,height,background-color] duration-150 ease-out motion-reduce:transition-none",
                 distance === 0 ? "bg-foreground" : active ? "bg-foreground/60" : "bg-foreground/20")}
               style={{ width: distance === null ? 9 : WIDTHS[distance] ?? 9, height: distance === 0 ? 3 : 2 }} />
           </button>;

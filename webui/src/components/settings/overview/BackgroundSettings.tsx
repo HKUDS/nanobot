@@ -104,7 +104,7 @@ export function BackgroundSettings({ active, onApply }: {
   ];
   return <>
   <Dialog open={open} onOpenChange={(next) => { if (next) setDialogOpen(true); else dismissGuard.requestDismiss(); }}>
-    <DialogTrigger className="appearance-theme-card glass-control min-w-0 text-left" aria-pressed={!!active}>
+    <DialogTrigger className="appearance-theme-card glass-control min-w-0 text-start" aria-pressed={!!active}>
       <span className="appearance-style-sample text-muted-foreground" data-style={sample ?? undefined} aria-hidden>
         {!sample && <Plus className="h-5 w-5" />}
       </span>
@@ -142,7 +142,7 @@ export function BackgroundSettings({ active, onApply }: {
           <BlurMorph contentKey={hasPreview ? "has-image" : "empty"} variant="block" className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center">
             {hasPreview ? (
               <>
-                <span aria-hidden="true" className="pointer-events-none flex max-w-[85%] flex-col gap-1 px-4 pb-8 text-left">
+                <span aria-hidden="true" className="pointer-events-none flex max-w-[85%] flex-col gap-1 px-4 pb-8 text-start">
                   <span className="text-[13px] font-medium leading-snug text-foreground">
                     {t("settings.appearance.backgroundSampleTitle", { defaultValue: "Sample conversation text" })}
                   </span>

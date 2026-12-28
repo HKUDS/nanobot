@@ -22,17 +22,32 @@ export function fieldClasses(kind: "input" | "search" | "textarea", className?: 
 export const formControlFocusClassName =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50";
 
+function isRtlDirection(event: KeyboardEvent): boolean {
+  const element = event.currentTarget instanceof Element
+    ? event.currentTarget
+    : event.target instanceof Element ? event.target : null;
+  if (element) {
+    if (typeof getComputedStyle === "function" && getComputedStyle(element).direction === "rtl") return true;
+    const dir = element.closest<HTMLElement>("[dir]")?.dir;
+    if (dir === "rtl" || dir === "ltr") return dir === "rtl";
+  }
+  return typeof document !== "undefined" && document.documentElement.dir === "rtl";
+}
+
 // Text inputs keep their native caret keys. Only radios navigate on both axes.
 export function moveOption(event: KeyboardEvent, index: number, count: number, mode: "combobox" | "tabs" | "radio") {
   if (!count) return;
   const { key } = event;
   const horizontal = mode !== "combobox";
   const vertical = mode !== "tabs";
+  const rtl = horizontal && isRtlDirection(event);
+  const nextKey = rtl ? "ArrowLeft" : "ArrowRight";
+  const prevKey = rtl ? "ArrowRight" : "ArrowLeft";
   let next: number;
   if (horizontal && key === "Home") next = 0;
   else if (horizontal && key === "End") next = count - 1;
-  else if ((horizontal && key === "ArrowRight") || (vertical && key === "ArrowDown")) next = (index + 1) % count;
-  else if ((horizontal && key === "ArrowLeft") || (vertical && key === "ArrowUp")) next = index <= 0 ? count - 1 : index - 1;
+  else if ((horizontal && key === nextKey) || (vertical && key === "ArrowDown")) next = (index + 1) % count;
+  else if ((horizontal && key === prevKey) || (vertical && key === "ArrowUp")) next = index <= 0 ? count - 1 : index - 1;
   else return;
   event.preventDefault();
   return next;

@@ -70,8 +70,8 @@
       flex-shrink: 0;
     }
     .file-preview-content {
-      left: 0.5rem;
-      right: auto;
+      inset-inline-start: 0.5rem;
+      inset-inline-end: auto;
       width: calc(var(--file-preview-width) - 1rem);
       bottom: var(--sidebar-bottom-inset, calc(1.125rem + env(safe-area-inset-bottom)));
       padding-bottom: 0;

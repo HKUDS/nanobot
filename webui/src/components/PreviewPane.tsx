@@ -146,7 +146,7 @@ export function PreviewPane({
                   onSelect(tabs[next].id);
                   buttons.current.get(tabs[next].id)?.focus();
                 }}
-                className="touch-target flex h-8 min-w-0 items-center gap-1.5 rounded-t-2xl pl-2.5 pr-1.5 text-[12.5px] font-medium leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                className="touch-target flex h-8 min-w-0 items-center gap-1.5 rounded-t-2xl ps-2.5 pe-1.5 text-[12.5px] font-medium leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                 <span aria-hidden className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground">
                   <FileReferenceIcon kind={fileKindForPath(tab.value)} className="size-3.5" />
                 </span>
@@ -154,7 +154,7 @@ export function PreviewPane({
               </button>
               <button type="button" tabIndex={selected ? 0 : -1} aria-label={t("previewTabs.closeTab", { name })} title={t("previewTabs.closeTab", { name })}
                 onClick={() => closeTab(tab, index)}
-                className={cn("touch-target preview-tab-close mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded-compact text-muted-foreground transition-[color,opacity,transform] duration-150 hover:text-foreground motion-safe:active:scale-90 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", !selected && "sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100")}>
+                className={cn("touch-target preview-tab-close me-1 inline-flex size-6 shrink-0 items-center justify-center rounded-compact text-muted-foreground transition-[color,opacity,transform] duration-150 hover:text-foreground motion-safe:active:scale-90 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", !selected && "sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100")}>
                 <X className="size-3" aria-hidden />
               </button>
             </div>;
@@ -163,7 +163,7 @@ export function PreviewPane({
           </SidebarSelectionHighlight>
         </div>
         {tabs.length > 1 ? <button type="button" className={iconButton} onClick={onClose} aria-label={t("previewTabs.closeAll")} title={t("previewTabs.closeAll")}>
-          <PanelRightClose className="size-4" aria-hidden />
+          <PanelRightClose className="size-4 rtl:-scale-x-100" aria-hidden />
         </button> : null}
     </>}>
       <button
@@ -184,7 +184,7 @@ export function PreviewPane({
           event.preventDefault();
           applyResizeWidth(Math.min(Math.max(nextWidth, resolvedMinWidth), resolvedMaxWidth));
         }}
-        className="file-preview-resize group absolute inset-y-0 left-0 z-20 hidden w-2 cursor-col-resize touch-none justify-start focus-visible:outline-none [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-y-0 [@media(pointer:coarse)]:before:-left-5 [@media(pointer:coarse)]:before:w-11 [@media(pointer:coarse)]:before:content-['']"
+        className="file-preview-resize group absolute inset-y-0 start-0 z-20 hidden w-2 cursor-col-resize touch-none justify-start focus-visible:outline-none [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-y-0 [@media(pointer:coarse)]:before:-start-5 [@media(pointer:coarse)]:before:w-11 [@media(pointer:coarse)]:before:content-['']"
       >
         <span aria-hidden className="h-full w-px bg-foreground/25 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
       </button>

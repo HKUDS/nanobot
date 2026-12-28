@@ -75,6 +75,14 @@ function useMenuState() {
   return { open, onOpenChange };
 }
 
+export function breadcrumbMenuAlignOffset(
+  capsuleRect: Pick<DOMRect, "left" | "right">,
+  buttonRect: Pick<DOMRect, "left" | "right">,
+  rtl: boolean,
+): number {
+  return rtl ? buttonRect.right - capsuleRect.right : capsuleRect.left - buttonRect.left;
+}
+
 function BreadcrumbMenu({ label, open, onOpenChange, className, testId, children, alignToCapsule = true }: {
   label: string; open: boolean; onOpenChange: (open: boolean) => void;
   className: string; testId?: string; children: ReactNode; alignToCapsule?: boolean;
@@ -84,13 +92,21 @@ function BreadcrumbMenu({ label, open, onOpenChange, className, testId, children
   return <DropdownMenu modal={false} open={open} onOpenChange={next => {
     const button = trigger.current;
     const capsule = alignToCapsule && button?.closest(".liquid-glass-capsule");
-    if (next && button && capsule) setOffset(capsule.getBoundingClientRect().left - button.getBoundingClientRect().left);
+    if (next && button && capsule) {
+      const dir = button.closest<HTMLElement>("[dir]")?.dir;
+      const rtl = getComputedStyle(button).direction === "rtl"
+        || (dir === "rtl" || dir === "ltr" ? dir === "rtl" : document.documentElement.dir === "rtl");
+      setOffset(breadcrumbMenuAlignOffset(capsule.getBoundingClientRect(), button.getBoundingClientRect(), rtl));
+    }
     onOpenChange(next);
   }}>
     <DropdownMenuTrigger asChild>
       <button type="button" ref={trigger} aria-label={label} data-testid={testId}
         className={alignToCapsule ? "host-no-drag touch-target-hit group/crumb inline-flex h-6 w-5 [@media(pointer:coarse)]:h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" : breadcrumbArrowClass}>
-        <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none ease-out group-data-[state=open]/crumb:rotate-90" />
+        <ChevronRight className={cn(
+          "h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none ease-out",
+          open ? "rotate-90" : "rtl:rotate-180",
+        )} />
       </button>
     </DropdownMenuTrigger>
     {(alignToCapsule || open) && <DropdownMenuContent align="start" alignOffset={alignToCapsule ? offset : undefined}
@@ -418,7 +434,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
         {Icon && <Icon className="h-4 w-4" />}
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
         {current ? <Check className={global ? "h-3.5 w-3.5 shrink-0" : "h-3.5 w-3.5 shrink-0 text-foreground/85"} aria-hidden />
-          : shortcut && <kbd className="ml-auto font-sans text-ui-micro text-muted-foreground/75">{sidebarShortcutLabel(shortcut, apple)}</kbd>}
+          : shortcut && <kbd className="ms-auto font-sans text-ui-micro text-muted-foreground/75">{sidebarShortcutLabel(shortcut, apple)}</kbd>}
       </DropdownMenuItem>
     );
   }
@@ -565,7 +581,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
 
           {mobile && hasChatBreadcrumb && (
             <div className="flex min-w-0 flex-1 items-center gap-1 text-ui md:hidden">
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/45" />
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/45 rtl:rotate-180" />
               {editor || <button type="button" {...projectButton}
                 className="host-no-drag inline-flex min-w-0 items-baseline gap-1.5 py-1 font-medium text-foreground/85 transition-colors hover:text-foreground"
               >
@@ -628,11 +644,11 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                   </button>
                   {projectsMenu}
                   {isSplitChat ? editor || (
-                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-clip overflow-y-visible pl-0.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-clip overflow-y-visible ps-0.5">
                       {visiblePanes.map(sessionTitle)}
                     </div>
                   ) : !showSessionDetail && (
-                    <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-2 ps-0.5">
                       <MutedHandleBadge handle={activeSession.session.handle} />
                       <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
                     </div>
@@ -641,7 +657,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                 </>
               ) : (
                 <>
-                  <span className="min-w-0 truncate pl-0.5 font-medium text-foreground/90">{activeTemporaryTitle}</span>
+                  <span className="min-w-0 truncate ps-0.5 font-medium text-foreground/90">{activeTemporaryTitle}</span>
                   {switcher}
                   {closeTemporary && <button type="button" className={breadcrumbArrowClass}
                     aria-label={closeLabel} onClick={closeTemporary}><X className="h-3.5 w-3.5" /></button>}
@@ -693,7 +709,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                         : "cursor-default bg-foreground/[0.035] text-muted-foreground/75 dark:bg-white/[0.04]",
                     )}
                   >
-                    <CornerDownRight className="h-3 w-3 shrink-0" aria-hidden />
+                    <CornerDownRight className="h-3 w-3 shrink-0 rtl:-scale-x-100" aria-hidden />
                     <span className="truncate">{parentProvenance.label}</span>
                   </button>
                 </HoverHint>
@@ -763,7 +779,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                     )}
                   >
                     <MoreHorizontal className="h-4 w-4" aria-hidden />
-                    {hasGlobalMenuSurface && <span aria-hidden className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-foreground/75" />}
+                    {hasGlobalMenuSurface && <span aria-hidden className="absolute end-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-foreground/75" />}
                   </button>
                 </DropdownMenuTrigger>
               </HoverHint>
@@ -869,9 +885,9 @@ function GlobalMenuContent({ mobile, children, onCloseAutoFocus }: {
             setShowLanguages(!showLanguages);
           }}>
             {showLanguages ? (
-              <><ArrowLeft aria-hidden />{t("common.back")}</>
+              <><ArrowLeft className="rtl:rotate-180" aria-hidden />{t("common.back")}</>
             ) : (
-              <>{languageLabel}<ChevronRight className="text-muted-foreground/50" aria-hidden /></>
+              <>{languageLabel}<ChevronRight className="text-muted-foreground/50 rtl:rotate-180" aria-hidden /></>
             )}
           </DropdownMenuItem>
           {showLanguages && <><DropdownMenuSeparator />{languages}</>}

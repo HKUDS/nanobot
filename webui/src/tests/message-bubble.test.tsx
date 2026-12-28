@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { MessageBlockMenuActions, MessageBubble } from "@/components/MessageBubble";
 import { preloadMarkdownText } from "@/components/MarkdownText";
+import MarkdownTextRenderer from "@/components/MarkdownTextRenderer";
+import { PromptRail } from "@/components/thread/PromptRail";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { ToastProvider } from "@/components/ui/toast";
 import { setAppLanguage } from "@/i18n";
@@ -337,9 +341,9 @@ describe("MessageBubble", () => {
 
     const pillView = render(<MessageBubble message={{ id: "u1", role: "user", content: "hello", createdAt: Date.now() }} />);
     const pill = screen.getByText("hello");
-    expect(pillView.container.firstElementChild).toHaveClass("ml-auto", "flex");
+    expect(pillView.container.firstElementChild).toHaveClass("ms-auto", "flex");
     expect(pill.parentElement).toHaveAttribute("data-user-text-bubble", "true");
-    expect(pill).toHaveClass("ml-auto", "w-fit", "rounded-floating");
+    expect(pill).toHaveClass("ms-auto", "w-fit", "text-start", "rounded-floating");
     expect(pill).toHaveTextContent("hello");
     cleanup();
 
@@ -353,7 +357,7 @@ describe("MessageBubble", () => {
     const row = sessionView.container.querySelector("[data-session-message]")!;
     const handle = screen.getByText("@mira-0123456789");
     const sessionBubble = row.querySelector("[data-assistant-selectable]")!.parentElement!;
-    expect(row).toHaveClass("mr-auto", "w-fit", "max-w-[min(85%,36rem)]");
+    expect(row).toHaveClass("me-auto", "w-fit", "max-w-[min(85%,36rem)]");
     expect(handle.parentElement!.parentElement).toBe(row);
     expect(sessionBubble).toHaveClass("relative", "rounded-floating", "bg-secondary/70", "px-4", "py-2");
     expect(sessionBubble).toContainElement(screen.getByText("Please review this."));
@@ -1201,5 +1205,90 @@ describe("MessageBubble", () => {
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
     }
+  });
+
+  it("uses logical RTL classes and stylesheets for message bubbles, markdown blockquotes/tables, and prompt rail", () => {
+    const quoteView = render(<MessageBubble message={{
+      id: "u-rtl",
+      role: "user",
+      content: "> [!QUOTE]\n> quoted excerpt\n\nRTL reply",
+      createdAt: Date.now(),
+    }} />);
+    const quote = screen.getByLabelText("Quoted context");
+    expect(quote).toHaveClass("ms-auto", "text-start");
+    expect(quote).not.toHaveClass("ml-auto", "text-left");
+    const userBody = quoteView.container.querySelector("[data-user-message-body]");
+    expect(userBody).toHaveClass("ms-auto", "text-start");
+    expect(userBody).not.toHaveClass("ml-auto", "text-left");
+    cleanup();
+
+    const traceView = render(<MessageBubble message={{
+      id: "trace-rtl",
+      role: "assistant",
+      kind: "trace",
+      content: "read_file",
+      traces: ["read_file"],
+      createdAt: Date.now(),
+    }} />);
+    const traceButton = screen.getByRole("button");
+    const traceChevron = traceButton.querySelectorAll("svg")[1];
+    expect(traceChevron).toHaveClass("ms-auto", "rtl:rotate-180");
+    expect(traceChevron).not.toHaveClass("ml-auto", "rotate-90");
+    fireEvent.click(traceButton);
+    expect(traceChevron).toHaveClass("rotate-90");
+    expect(traceChevron).not.toHaveClass("rtl:rotate-180");
+    expect(traceView.container.querySelector("ul")).toHaveClass("border-s", "ps-3");
+    cleanup();
+
+    const mdView = render(
+      <MarkdownTextRenderer>
+        {"> RTL quote\n\n| Col A | Col B |\n| --- | --- |\n| 1 | 2 |"}
+      </MarkdownTextRenderer>,
+    );
+    const prose = mdView.container.querySelector(".markdown-content");
+    expect(prose).toHaveClass("prose-blockquote:border-s-2");
+    expect(prose).not.toHaveClass("prose-blockquote:border-l-2");
+    const table = mdView.container.querySelector("table");
+    expect(table).toHaveClass(
+      "[&_th]:text-start",
+      "[&_th:not(:last-child)]:border-e",
+      "[&_td:not(:last-child)]:border-e",
+    );
+    expect(table).not.toHaveClass(
+      "[&_th]:text-left",
+      "[&_th:not(:last-child)]:border-r",
+      "[&_td:not(:last-child)]:border-r",
+    );
+    cleanup();
+
+    const scrollRef = { current: document.createElement("div") };
+    render(
+      <PromptRail
+        prompts={[
+          { id: "p1", label: "First", preview: "First prompt", answerPreview: "First answer", createdAt: 1 },
+          { id: "p2", label: "Second", preview: "Second prompt", answerPreview: "Second answer", createdAt: 2 },
+        ]}
+        userIds="p1,p2"
+        onJumpToPrompt={vi.fn()}
+        scrollRef={scrollRef}
+      />,
+    );
+    const firstBtn = screen.getByRole("button", { name: /First/ });
+    expect(firstBtn).toHaveClass("start-0");
+    expect(firstBtn).not.toHaveClass("left-0");
+    expect(firstBtn.querySelector('[data-testid="prompt-rail-marker"]')).toHaveClass("start-0");
+    fireEvent.focus(firstBtn);
+    const preview = screen.getByTestId("prompt-rail-preview");
+    expect(preview).toHaveClass("start-10", "text-start");
+    expect(preview).not.toHaveClass("left-10", "text-left");
+
+    const threadViewportCss = readFileSync(resolve(process.cwd(), "src/components/thread/thread-viewport.css"), "utf8");
+    const messageBubbleCss = readFileSync(resolve(process.cwd(), "src/components/message-bubble.css"), "utf8");
+    const messageActionsCss = readFileSync(resolve(process.cwd(), "src/components/thread/message-actions.css"), "utf8");
+    expect(threadViewportCss).toMatch(/\.thread-prompt-rail\s*\{[^}]*inset-inline-start:/s);
+    expect(threadViewportCss).not.toMatch(/\.thread-prompt-rail\s*\{[^}]*\bleft:/s);
+    expect(messageBubbleCss).toMatch(/\.user-message-sending-indicator\s*\{[^}]*inset-inline-end:/s);
+    expect(messageActionsCss).toMatch(/\.message-side-actions\[data-side="right"\]\s*\{[^}]*inset-inline-start:/s);
+    expect(messageActionsCss).toMatch(/\.message-side-actions\[data-side="left"\]\s*\{[^}]*inset-inline-end:/s);
   });
 });
