@@ -83,6 +83,73 @@
     --activity-animation: 2.8s ease-in-out infinite;
   }
 
+  :is(:root, [lang]):lang(zh-CN),
+  :is(:root, [lang]):lang(zh-Hans),
+  :is(:root, [lang]):lang(zh-SG) {
+    --font-sans:
+      "Open Sans",
+      "Open Sans Fallback",
+      "PingFang SC",
+      "Hiragino Sans GB",
+      "Noto Sans CJK SC",
+      "Noto Sans SC",
+      "Microsoft YaHei UI",
+      "Microsoft YaHei",
+      sans-serif,
+      "Apple Color Emoji",
+      "Segoe UI Emoji";
+    --font-reading: var(--font-sans);
+  }
+
+  :is(:root, [lang]):lang(zh-TW),
+  :is(:root, [lang]):lang(zh-HK),
+  :is(:root, [lang]):lang(zh-MO),
+  :is(:root, [lang]):lang(zh-Hant) {
+    --font-sans:
+      "Open Sans",
+      "Open Sans Fallback",
+      "PingFang TC",
+      "Noto Sans CJK TC",
+      "Noto Sans TC",
+      "Microsoft JhengHei UI",
+      "Microsoft JhengHei",
+      sans-serif,
+      "Apple Color Emoji",
+      "Segoe UI Emoji";
+    --font-reading: var(--font-sans);
+  }
+
+  :is(:root, [lang]):lang(ja) {
+    --font-sans:
+      "Open Sans",
+      "Open Sans Fallback",
+      "Hiragino Sans",
+      "Hiragino Kaku Gothic ProN",
+      "Noto Sans CJK JP",
+      "Noto Sans JP",
+      "Yu Gothic UI",
+      "Yu Gothic",
+      "Meiryo",
+      sans-serif,
+      "Apple Color Emoji",
+      "Segoe UI Emoji";
+    --font-reading: var(--font-sans);
+  }
+
+  :is(:root, [lang]):lang(ko) {
+    --font-sans:
+      "Open Sans",
+      "Open Sans Fallback",
+      "Apple SD Gothic Neo",
+      "Noto Sans CJK KR",
+      "Noto Sans KR",
+      "Malgun Gothic",
+      sans-serif,
+      "Apple Color Emoji",
+      "Segoe UI Emoji";
+    --font-reading: var(--font-sans);
+  }
+
   :root, .reading-typography {
     --text-reading-size: 16px;
     --reading-line-height: 1.6;

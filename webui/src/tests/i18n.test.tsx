@@ -396,6 +396,30 @@ describe("i18n", () => {
         });
       }
 
+      const zhTwExpected = resources["zh-TW"].common.app;
+      for (const locale of ["zh-Hant", "zh-Hant-TW", "zh-HK", "zh-MO"]) {
+        expect(await runPrebootLocale(locale), `locale=${locale}`).toEqual({
+          lang: "zh-TW",
+          dir: "ltr",
+          boot: zhTwExpected.loading.boot,
+          description: zhTwExpected.meta.description,
+        });
+      }
+
+      for (const [input, normalized] of [["ja-JP", "ja"], ["ko-KR", "ko"]] as const) {
+        const expected = resources[normalized].common.app;
+        expect(await runPrebootLocale(input), `locale=${input}`).toEqual({
+          lang: normalized,
+          dir: "ltr",
+          boot: expected.loading.boot,
+          description: expected.meta.description,
+        });
+      }
+
+      const prebootBodyFont = INDEX_HTML.match(/body\s*{[^}]*font-family:\s*([^;]+);/s)?.[1] ?? "";
+      expect(prebootBodyFont).toMatch(/var\(\s*--font-sans\b/);
+      expect(prebootBodyFont).not.toMatch(/PingFang SC|Hiragino Sans GB|Noto Sans(?: CJK)? SC|Microsoft YaHei/);
+
       const heExpected = resources.he.common.app;
       for (const locale of ["iw", "iw-IL"]) {
         expect(await runPrebootLocale(locale), `locale=${locale}`).toEqual({
@@ -411,6 +435,12 @@ describe("i18n", () => {
       expect(normalizeLocale("zh-Hans")).toBe("zh-CN");
       expect(normalizeLocale("zh-Hans-CN")).toBe("zh-CN");
       expect(normalizeLocale("zh-Hans-SG")).toBe("zh-CN");
+      expect(normalizeLocale("zh-Hant")).toBe("zh-TW");
+      expect(normalizeLocale("zh-Hant-TW")).toBe("zh-TW");
+      expect(normalizeLocale("zh-HK")).toBe("zh-TW");
+      expect(normalizeLocale("zh-MO")).toBe("zh-TW");
+      expect(normalizeLocale("ja-JP")).toBe("ja");
+      expect(normalizeLocale("ko-KR")).toBe("ko");
       expect(normalizeLocale("iw")).toBe("he");
       expect(normalizeLocale("iw-IL")).toBe("he");
       expect(normalizeLocale("sv-SE")).toBe("sv");
@@ -438,6 +468,12 @@ describe("i18n", () => {
       await setAppLanguage("he");
       expect(document.documentElement.lang).toBe("he");
       expect(document.documentElement.dir).toBe("rtl");
+
+      for (const locale of ["zh-TW", "ja", "ko", "zh-CN"] as const) {
+        await setAppLanguage(locale);
+        expect(document.documentElement.lang, locale).toBe(locale);
+        expect(document.documentElement.dir, locale).toBe("ltr");
+      }
 
       localStorage.removeItem(LOCALE_STORAGE_KEY);
       await setAppLanguage("en");
@@ -488,6 +524,18 @@ describe("i18n", () => {
       });
       expect(localStorage.getItem("nanobot.locale")).toBe("zh-CN");
       expect(screen.getByPlaceholderText("输入 / 查看命令，@ 引用会话或应用，$ 选择技能")).toBeInTheDocument();
+
+      for (const [label, expectedLang] of [
+        [/繁體中文/i, "zh-TW"],
+        [/日本語/i, "ja"],
+        [/한국어/i, "ko"],
+      ] as const) {
+        await user.click(screen.getByRole("combobox"));
+        await user.click(screen.getByRole("option", { name: label }));
+        await waitFor(() => {
+          expect(document.documentElement.lang, expectedLang).toBe(expectedLang);
+        });
+      }
     });
 
     it("updates composer aria label on language changes and localizes backend-provided slash commands", async () => {

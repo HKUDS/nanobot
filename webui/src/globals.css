@@ -199,6 +199,7 @@
   ascent-override: 102.38%;
   descent-override: 28.06%;
   line-gap-override: 0%;
+  unicode-range: U+0000-024F, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+1E00-1EFF, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
@@ -210,6 +211,7 @@
   ascent-override: 102.38%;
   descent-override: 28.06%;
   line-gap-override: 0%;
+  unicode-range: U+0000-024F, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+1E00-1EFF, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @layer base {

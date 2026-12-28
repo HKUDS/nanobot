@@ -1460,6 +1460,143 @@ describe("touch-input", () => {
   });
 });
 
+describe("locale-typography", () => {
+  it("routes font-sans through --font-sans, defines locale-aware CJK stacks, and scopes Open Sans Fallback to Latin", async () => {
+    const css = await compiledGlobalCss('class="font-sans"');
+    const splitTopLevelSelectors = (selector: string): string[] => {
+      const parts: string[] = [];
+      let depth = 0;
+      let start = 0;
+      for (let i = 0; i < selector.length; i += 1) {
+        if (selector[i] === "(") depth += 1;
+        else if (selector[i] === ")") depth = Math.max(0, depth - 1);
+        else if (selector[i] === "," && depth === 0) {
+          parts.push(selector.slice(start, i).trim());
+          start = i + 1;
+        }
+      }
+      parts.push(selector.slice(start).trim());
+      return parts.filter(Boolean);
+    };
+
+    const rulesBySelector = new Map<string, Record<string, string>>();
+    const fallbackFaces: Array<{ style: string; unicodeRange: string }> = [];
+
+    css.walkRules((rule) => {
+      const decls: Record<string, string> = {};
+      rule.walkDecls((decl) => {
+        decls[decl.prop] = decl.value.trim();
+      });
+      for (const selector of splitTopLevelSelectors(rule.selector)) {
+        rulesBySelector.set(selector, { ...rulesBySelector.get(selector), ...decls });
+      }
+    });
+
+    css.walkAtRules("font-face", (atRule) => {
+      const decls: Record<string, string> = {};
+      atRule.walkDecls((decl) => {
+        decls[decl.prop] = decl.value.trim();
+      });
+      if (decls["font-family"]?.replaceAll('"', "") === "Open Sans Fallback") {
+        fallbackFaces.push({
+          style: decls["font-style"] ?? "",
+          unicodeRange: decls["unicode-range"] ?? "",
+        });
+      }
+    });
+
+    const simplifiedFonts = ["PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei"];
+
+    for (const selector of [".font-sans", "body"]) {
+      const family = rulesBySelector.get(selector)?.["font-family"] ?? "";
+      expect(family, selector).toContain("var(--font-sans");
+      for (const scFont of simplifiedFonts) {
+        expect(family, `${selector} should not hardcode ${scFont}`).not.toContain(scFont);
+      }
+    }
+
+    for (const selector of [":root", ":is(:root, [lang]):lang(zh-CN)"]) {
+      const stack = rulesBySelector.get(selector)?.["--font-sans"] ?? "";
+      expect(stack, selector).toContain("Open Sans");
+      expect(stack, selector).toContain("Open Sans Fallback");
+      expect(stack, selector).toContain("PingFang SC");
+      expect(stack, selector).toContain("Noto Sans SC");
+      expect(stack, selector).toContain("Microsoft YaHei");
+    }
+
+    const localeExpectations: Array<{ selector: string; expected: string[] }> = [
+      {
+        selector: ":is(:root, [lang]):lang(zh-TW)",
+        expected: [
+          "Open Sans",
+          "Open Sans Fallback",
+          "PingFang TC",
+          "Noto Sans CJK TC",
+          "Noto Sans TC",
+          "Microsoft JhengHei UI",
+          "Microsoft JhengHei",
+        ],
+      },
+      {
+        selector: ":is(:root, [lang]):lang(zh-Hant)",
+        expected: ["PingFang TC", "Noto Sans TC", "Microsoft JhengHei"],
+      },
+      {
+        selector: ":is(:root, [lang]):lang(ja)",
+        expected: [
+          "Open Sans",
+          "Open Sans Fallback",
+          "Hiragino Sans",
+          "Hiragino Kaku Gothic ProN",
+          "Noto Sans CJK JP",
+          "Noto Sans JP",
+          "Yu Gothic UI",
+          "Yu Gothic",
+          "Meiryo",
+        ],
+      },
+      {
+        selector: ":is(:root, [lang]):lang(ko)",
+        expected: [
+          "Open Sans",
+          "Open Sans Fallback",
+          "Apple SD Gothic Neo",
+          "Noto Sans CJK KR",
+          "Noto Sans KR",
+          "Malgun Gothic",
+        ],
+      },
+    ];
+
+    for (const { selector, expected } of localeExpectations) {
+      const decls = rulesBySelector.get(selector);
+      const stack = decls?.["--font-sans"] ?? "";
+      expect(decls?.["--font-reading"], selector).toBe("var(--font-sans)");
+      for (const font of expected) {
+        expect(stack, `${selector} missing ${font}`).toContain(font);
+      }
+      for (const scFont of simplifiedFonts) {
+        expect(stack, `${selector} leaked ${scFont}`).not.toContain(scFont);
+      }
+    }
+
+    expect(fallbackFaces).toHaveLength(2);
+    expect(fallbackFaces.map((face) => face.style).sort()).toEqual(["italic", "normal"]);
+    for (const face of fallbackFaces) {
+      expect(face.unicodeRange, face.style).toContain("U+0000-024F");
+      const ranges = face.unicodeRange.split(",").map((part) => part.trim());
+      for (const range of ranges) {
+        const match = range.match(/^U\+([0-9A-Fa-f]+)(?:-([0-9A-Fa-f]+))?$/);
+        expect(match, `valid unicode-range token ${range}`).not.toBeNull();
+        const start = Number.parseInt(match![1], 16);
+        const end = match![2] ? Number.parseInt(match![2], 16) : start;
+        expect(end < 0x0400 || start >= 0x1E00, `${range} overlaps non-Latin script`).toBe(true);
+        expect(end < 0x3000 || start >= 0xFEFF, `${range} overlaps CJK/Hangul range`).toBe(true);
+      }
+    }
+  });
+});
+
 describe("sidebar-hover-css", () => {
   describe("touch and hover isolation", () => {
     it("keeps touch targets roomy for coarse pointers", async () => {
