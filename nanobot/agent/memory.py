@@ -353,33 +353,36 @@ class MemoryStore:
         return [e for _, e, c in self._iter_valid_entries() if c > since_cursor]
 
     def compact_history(self) -> None:
-        if self.max_history_entries <= 0:
-            return
-        entries = self._read_entries()
-        if len(entries) <= self.max_history_entries:
-            return
-        last_dream_cursor = self.get_last_dream_cursor()
-        first_unprocessed = next(
-            (
-                index
-                for index, entry in enumerate(entries)
-                if (
-                    (cursor := self._valid_cursor(entry.get("cursor"))) is not None
-                    and cursor > last_dream_cursor
-                )
-            ),
-            len(entries),
-        )
-        keep_from = min(len(entries) - self.max_history_entries, first_unprocessed)
-        kept = entries[keep_from:]
-        if len(kept) > self.max_history_entries:
-            logger.warning(
-                "History compaction retained {} unprocessed entries beyond the configured "
-                "limit of {}",
-                len(kept),
-                self.max_history_entries,
+        # Hold the append lock across the read-modify-write so an append
+        # landing mid-compaction is not overwritten by the rewrite.
+        with self._append_lock:
+            if self.max_history_entries <= 0:
+                return
+            entries = self._read_entries()
+            if len(entries) <= self.max_history_entries:
+                return
+            last_dream_cursor = self.get_last_dream_cursor()
+            first_unprocessed = next(
+                (
+                    index
+                    for index, entry in enumerate(entries)
+                    if (
+                        (cursor := self._valid_cursor(entry.get("cursor"))) is not None
+                        and cursor > last_dream_cursor
+                    )
+                ),
+                len(entries),
             )
-        self._write_entries(kept)
+            keep_from = min(len(entries) - self.max_history_entries, first_unprocessed)
+            kept = entries[keep_from:]
+            if len(kept) > self.max_history_entries:
+                logger.warning(
+                    "History compaction retained {} unprocessed entries beyond the configured "
+                    "limit of {}",
+                    len(kept),
+                    self.max_history_entries,
+                )
+            self._write_entries(kept)
 
 
     def _iter_entries(self) -> Iterator[tuple[range, dict[str, Any]]]:
