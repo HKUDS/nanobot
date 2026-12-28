@@ -266,16 +266,33 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
     if (!details || unavailable) setDetailsOpen(false);
   }, [details, unavailable]);
 
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const activeTouches = useRef(new Set<number>());
   const duration = action ? TOAST_ACTION_MS : TOAST_NOTICE_MS;
   const pausable = !persistent && !!action;
-  const paused = persistent || unavailable || (!!action && modalTrapped) || hovered || focused;
+  const paused = persistent || unavailable || (!!action && modalTrapped) || hovered || focused || touched;
   const remaining = useRef(duration);
   const resetInteraction = () => {
+    activeTouches.current.clear();
     setHovered(false);
     setFocused(false);
+    setTouched(false);
   };
+  const releaseTouch = useCallback((pointerId?: number) => {
+    if (pointerId === undefined) {
+      activeTouches.current.clear();
+    } else if (activeTouches.current.has(pointerId)) {
+      activeTouches.current.delete(pointerId);
+    } else if (pointerId === 0) {
+      activeTouches.current.clear();
+    } else {
+      return;
+    }
+    if (activeTouches.current.size === 0) setTouched(false);
+  }, []);
   useLayoutEffect(() => {
     resetInteraction();
     remaining.current = duration;
@@ -283,6 +300,24 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
   useLayoutEffect(() => {
     if (unavailable) resetInteraction();
   }, [unavailable]);
+  useEffect(() => {
+    if (!touched) return;
+    const ownerWindow = cardRef.current?.ownerDocument.defaultView ?? window;
+    const finishTouch = (event: PointerEvent) => {
+      if (event.pointerType === "touch" || activeTouches.current.has(event.pointerId ?? 0)) {
+        releaseTouch(event.pointerId ?? 0);
+      }
+    };
+    const clearTouch = () => releaseTouch();
+    ownerWindow.addEventListener("pointerup", finishTouch, true);
+    ownerWindow.addEventListener("pointercancel", finishTouch, true);
+    ownerWindow.addEventListener("blur", clearTouch);
+    return () => {
+      ownerWindow.removeEventListener("pointerup", finishTouch, true);
+      ownerWindow.removeEventListener("pointercancel", finishTouch, true);
+      ownerWindow.removeEventListener("blur", clearTouch);
+    };
+  }, [releaseTouch, touched]);
   useLayoutEffect(() => {
     if (paused || !entry) return;
     const start = performance.now();
@@ -312,10 +347,18 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
     <Popover open={Boolean(details) && detailsOpen} onOpenChange={setDetailsOpen}>
       <PopoverAnchor asChild>
         <div
+          ref={cardRef}
           className={`toast-card isolate relative flex min-h-10 max-w-full items-center gap-2${interactive ? " toast-card-interactive" : ""}`}
           style={{ "--toast-duration": `${duration}ms`, "--toast-play-state": paused ? "paused" : "running" } as CSSProperties}
           onPointerEnter={event => { if (pausable && event.pointerType !== "touch") setHovered(true); }}
-          onPointerLeave={() => { if (pausable) setHovered(false); }}
+          onPointerLeave={event => { if (pausable && event.pointerType !== "touch") setHovered(false); }}
+          onPointerDown={event => {
+            if (!pausable || event.pointerType !== "touch") return;
+            activeTouches.current.add(event.pointerId ?? 0);
+            setTouched(true);
+          }}
+          onPointerUp={event => { if (pausable && event.pointerType === "touch") releaseTouch(event.pointerId ?? 0); }}
+          onPointerCancel={event => { if (pausable && event.pointerType === "touch") releaseTouch(event.pointerId ?? 0); }}
           onFocus={() => { if (pausable) setFocused(true); }}
           onBlur={event => { if (pausable && !event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
           data-toast-tone={tone}

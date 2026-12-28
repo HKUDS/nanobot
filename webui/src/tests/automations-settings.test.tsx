@@ -741,6 +741,44 @@ describe("Automation task list and detail sheet", () => {
       expect(screen.queryByRole("button", { name: /PR watch/ }) !== null).toBe(operation === "Undo");
     }
 
+    for (const trigger of ["beforeunload", "pagehide", "unmount"] as const) {
+      resetAutomationsView();
+      const removeFlushed = vi.fn().mockResolvedValue(undefined);
+      const removeUndone = vi.fn().mockResolvedValue(undefined);
+      const secondTask: SessionAutomationJob = { ...task, id: "second-job-id", name: "Daily digest" };
+      function FlushHarness() {
+        const { stage } = useAutomationDeletion();
+        return <>
+          <button type="button" onClick={() => stage(task, removeFlushed)}>Stage first</button>
+          <button type="button" onClick={() => stage(secondTask, removeUndone)}>Stage second</button>
+        </>;
+      }
+      const view = render(
+        <ToastProvider><AutomationDeletionProvider><FlushHarness /></AutomationDeletionProvider></ToastProvider>,
+      );
+      vi.useFakeTimers();
+      fireEvent.click(screen.getByRole("button", { name: "Stage first" }));
+      fireEvent.click(screen.getByRole("button", { name: "Stage second" }));
+      const undoButtons = screen.getAllByRole("button", { name: "Undo" });
+      expect(undoButtons).toHaveLength(2);
+      fireEvent.click(undoButtons[1]);
+      expect(removeFlushed).not.toHaveBeenCalled();
+      expect(removeUndone).not.toHaveBeenCalled();
+
+      if (trigger === "unmount") {
+        view.unmount();
+      } else {
+        act(() => { window.dispatchEvent(new Event(trigger)); });
+        expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+        // Subsequent lifecycle events or timer ticks must not invoke remove() a second time.
+        act(() => { window.dispatchEvent(new Event(trigger === "beforeunload" ? "pagehide" : "beforeunload")); });
+        view.unmount();
+      }
+      await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+      expect(removeFlushed, trigger).toHaveBeenCalledTimes(1);
+      expect(removeUndone, trigger).not.toHaveBeenCalled();
+    }
+
     resetAutomationsView();
     const save = vi.fn();
     function EditorHarness() {

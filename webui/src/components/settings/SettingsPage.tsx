@@ -684,7 +684,7 @@ export function SettingsPage(props: SettingsPageProps) {
           activeSection={activeSection}
           onSelectSection={select}
           onBackToChat={backToChat}
-          onLogout={onLogout ? () => requestExit(onLogout) : undefined}
+          onLogout={onLogout ? () => requestExit(() => { deletion.flush(); onLogout(); }) : undefined}
           hostChromeInset={hostChromeInset}
           onRestart={settings ? restartViaSettingsSurface : undefined}
           isRestarting={isRestarting}
