@@ -20,6 +20,7 @@ interface ThreadScope {
   history?: HistorySource;
   cache?: ThreadMessageCache;
   temporary?: boolean;
+  readOnly?: boolean;
   initialMessages?: UIMessage[];
   clock: StreamClock;
 }
@@ -150,19 +151,19 @@ export class ThreadSession {
       listener(published = next);
     };
     const unsubscribe: Array<() => void> = [];
-    if (chatId) {
+    if (chatId && !this.scope.readOnly) {
       unsubscribe.push(client.onError((error) => {
         if (error.chatId && error.chatId !== chatId) return;
         this.current.reject(error);
         this.publish();
       }));
-    } else if (history?.key.startsWith("websocket:")) {
+    } else if (!chatId && history?.key.startsWith("websocket:")) {
       unsubscribe.push(client.onChat(history.key.slice("websocket:".length), (ev) => {
         if (ev.event === "history_invalidated") this.history?.invalidate();
       }));
     }
     this.history?.refresh();
-    if (chatId) {
+    if (chatId && !this.scope.readOnly) {
       unsubscribe.push(client.onStatus((status) => {
         if (status !== "open") {
           this.current.disconnect();
@@ -178,6 +179,8 @@ export class ThreadSession {
         this.current.settle();
         this.publish();
       }));
+    } else if (chatId) {
+      this.current.disconnect();
     }
     this.publish();
     return () => {

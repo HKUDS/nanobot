@@ -22,6 +22,7 @@ function latestActiveTurnId(messages: UIMessage[], runStartedAt: number | null):
 interface ThreadSessionOptions {
   turns: Pick<Pane, "recordSubmittedTurn" | "forgetPendingTurn" | "pendingTurn">;
   temporaryChatIds: readonly string[];
+  temporaryReadOnly?: boolean;
   messageCache?: ThreadMessageCache;
   searchTarget?: SearchMessageTarget;
   onTurnEnd?: () => void;
@@ -30,7 +31,7 @@ interface ThreadSessionOptions {
 
 export function useThreadSession(
   { chatId, streamChatId, historyKey, waitingForSession, temporary }: PaneTarget,
-  { turns, temporaryChatIds, messageCache, searchTarget, onTurnEnd, onForkChat }: ThreadSessionOptions,
+  { turns, temporaryChatIds, temporaryReadOnly = false, messageCache, searchTarget, onTurnEnd, onForkChat }: ThreadSessionOptions,
 ) {
   const { client } = useClient();
   const knownTemporaryChatIdsRef = useRef(new Set<string>());
@@ -46,7 +47,7 @@ export function useThreadSession(
   }, [chatId, onTurnEnd, turns]);
   const stream = useNanobotStream(
     streamChatId, undefined, false, handleTurnEnd, undefined, undefined,
-    { key: historyKey, cache: messageCacheRef.current, temporary },
+    { key: historyKey, cache: messageCacheRef.current, temporary, readOnly: temporary && temporaryReadOnly },
   );
   const { messagesReady, runStartedAt, isStreaming, history: { activeTurnId: historyActiveTurnId } } = stream;
   const history = useThreadHistory({ historyKey, waitingForSession, searchTarget, messageCacheRef }, stream);

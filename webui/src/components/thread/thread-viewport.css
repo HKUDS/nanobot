@@ -40,7 +40,7 @@
     grid-row: 3;
     padding-top: 0.5rem;
   }
-  .thread-overview-layout:has([data-expanded-topics]) > [data-theme-surface] {
+  .thread-overview-layout:has([data-expanded-topics]) > :is([data-theme-surface], .thread-empty-region) {
     visibility: hidden;
     opacity: 0;
     pointer-events: none;
@@ -74,6 +74,10 @@
     .thread-layout.thread-overview-layout {
       grid-template-rows: minmax(0, 1fr) auto 0;
       padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
+    .thread-overview-layout > .thread-empty-region {
+      visibility: hidden;
+      pointer-events: none;
     }
     .thread-overview {
       --overview-offset: -8px;

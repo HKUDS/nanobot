@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { NEW_CHAT_DRAFT_KEY, NEW_TEMPORARY_DRAFT_KEY } from "@/application/composer/draft";
 import { channelPlatformLabel } from "@/channel-plugins/metadata";
 import { useToast } from "@/components/ui/toast";
 import { useActiveDialogues, type TemporaryDialogue, type useDialogueFeed } from "@/hooks/use-active-dialogues";
@@ -30,7 +31,7 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
   const { fallback, unread, activeWorkspaceScope } = overlay;
   const empty = !topicSessions.length && !temps.length;
   const emptyError = empty && error !== null && !loading && !sidebar.loading;
-  const showHero = !overlay.temporaryRequested && Boolean(sessions.length || temps.length || archive.archivedKeys.length
+  const showHero = (view === "overview" || !overlay.temporaryRequested) && Boolean(sessions.length || temps.length || archive.archivedKeys.length
     || (view === "overview" && (loading || sidebar.loading || error !== null)));
   const browsing = nav.searchOpen || view === "overview" || (view === "chat" && activeKey === null && showHero);
   const { counts: automationCountsByKey, refresh: refreshAutomationCounts } = useSessionAutomationCounts(
@@ -80,24 +81,25 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
   }, [draft, fallback, intelligence.projects, setDraft, setWorkspaceError]);
   const prepareHero = useCallback((expand: boolean) => {
     setSearchOpen(false);
-    setTemporaryEnabled(false);
     setRequest(({ id }) => ({ id: id + 1, expand }));
-  }, [setSearchOpen, setTemporaryEnabled]);
+  }, [setSearchOpen]);
   const onOpenOverview = useCallback((next?: OverviewScope) => {
-    prepareHero(Boolean(draftStore.get("new:chat", true)?.text.trim()));
+    const draftKey = nav.temporaryEnabled ? NEW_TEMPORARY_DRAFT_KEY : NEW_CHAT_DRAFT_KEY;
+    prepareHero(Boolean(draftStore.get(draftKey, !nav.temporaryEnabled)?.text.trim()));
     if (next !== undefined) onScopeChange(next);
     const newChat = (!next || next === "all") && empty && !sidebar.loading && error === null;
     navigate(newChat ? defaultShellRoute() : overviewShellRoute());
-  }, [draftStore, empty, error, navigate, onScopeChange, prepareHero, sidebar.loading]);
+  }, [draftStore, empty, error, nav.temporaryEnabled, navigate, onScopeChange, prepareHero, sidebar.loading]);
   const onNewChatInProject = useCallback((projectPath?: string, projectName?: string) => {
     const path = projectPath?.trim();
     prepareHero(false);
+    setTemporaryEnabled(false);
     setDraft(path ? normalizeWorkspaceScope({
       project_path: path, project_name: projectName, access_mode: fallback?.access_mode ?? "restricted",
     }) : null);
     setWorkspaceError(null);
     navigate(defaultShellRoute(), { focusComposer: true });
-  }, [fallback?.access_mode, navigate, prepareHero, setDraft, setWorkspaceError]);
+  }, [fallback?.access_mode, navigate, prepareHero, setDraft, setTemporaryEnabled, setWorkspaceError]);
   const inherited = view === "chat" && session && !currentTemp && session.kind !== "channel"
     ? overlay.overrides[session.chatId] ?? session.workspaceScope : null;
   const onNewChat = useCallback(() => onNewChatInProject(inherited?.project_path, inherited?.project_name), [inherited, onNewChatInProject]);

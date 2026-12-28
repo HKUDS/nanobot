@@ -49,7 +49,7 @@ import { BackgroundProvider } from "@/providers/BackgroundProvider";
 import { ClientProvider, useClient } from "@/providers/ClientProvider";
 import { useUpdateFlow } from "@/providers/UpdateFlowProvider";
 import { useVersionCheck } from "@/providers/VersionCheckProvider";
-import { readShellRoute, type ShellRoute } from "@/shell-route";
+import { defaultShellRoute, readShellRoute, type ShellRoute } from "@/shell-route";
 
 const AuthForm = lazyNamed(() => import("@/components/shell/AuthForm"), m => m.AuthForm);
 export const preloadAuthForm = () => AuthForm.preload();
@@ -285,6 +285,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
         if (!nav.workspace) return;
         nav.setTemporaryEnabled(enabled);
         nav.setWorkspaceError(null);
+        if (enabled && nav.route.view === "overview") nav.navigate(defaultShellRoute());
       },
       heroScrollToTopSignal: overview.overview.request.id,
       heroBelowComposer: hero,

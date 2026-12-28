@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
-import { draftScope, watchUpload } from "@/application/composer/draft";
+import { draftScope, migrateNewChatDraft, watchUpload } from "@/application/composer/draft";
 import { recordNewTurn, type WatchAttachmentDelivery } from "@/application/composer/delivery";
 import type { useThreadSession } from "./useThreadSession";
 import { ComposerDraftStore, mergeDraftQuotes, type DraftQuotes } from "@/lib/composer-draft";
@@ -26,6 +26,11 @@ export function useThreadDraft(
   const [localDraftStore] = useState(() => new ComposerDraftStore());
   const activeDraftStore = draftStore ?? localDraftStore;
   const { draftKey, persistDraft } = draftScope(session?.key, session ? temporary : temporaryChatEnabled, !!draftStore);
+  const previousDraft = useRef({ store: activeDraftStore, draftKey });
+  if (previousDraft.current.store === activeDraftStore && previousDraft.current.draftKey !== draftKey) {
+    migrateNewChatDraft(activeDraftStore, previousDraft.current.draftKey, draftKey, !!draftStore);
+  }
+  previousDraft.current = { store: activeDraftStore, draftKey };
   const scope = useMemo(() => ({
     chatId, draftKey, store: activeDraftStore, persistDraft,
     initialQuotes: activeDraftStore.get(draftKey, persistDraft)?.quotedContext ?? null,

@@ -740,13 +740,37 @@ describe("temporary chat navigation", { timeout: 15_000 }, () => {
     act(() => TestSocket.current.open());
     const chatId = await startTemporaryChat("Count from one to three");
     await selectTopic("Regular topic");
+    disconnectDelete.mockClear();
     vi.useFakeTimers();
-    await act(async () => TestSocket.current.close());
-    expect(disconnectDelete).toHaveBeenCalledWith(chatId);
-    for (const cache of disconnectDelete.mock.contexts) {
-      if (!(cache instanceof ThreadMessageCache)) throw new Error("Expected thread message cache");
-      expect(cache.get(chatId)).toBeUndefined();
+    try {
+      await act(async () => TestSocket.current.close());
+      expect(disconnectDelete).not.toHaveBeenCalledWith(chatId);
+      expect(screen.getByText(
+        "Connection interrupted. Temporary chat kept read-only so you can copy content.",
+      )).toBeVisible();
+    } finally {
+      vi.useRealTimers();
     }
-    expect(screen.queryByRole("button", { name: "Count from one to three" })).not.toBeInTheDocument();
+    const reconnected = TestSocket.current;
+    act(() => reconnected.open());
+    await selectTopic("Count from one to three");
+    await waitFor(() => expect(window.location.hash).toBe(`#/temporary/${chatId}`));
+    expect(within(screen.getByTestId("thread-message-region")).getByText("Count from one to three")).toBeInTheDocument();
+    expect(screen.getByLabelText("Message input")).toBeDisabled();
+    expect(reconnected.sent).not.toContainEqual(expect.objectContaining({ type: "attach", chat_id: chatId }));
+
+    disconnectDelete.mockClear();
+    vi.useFakeTimers();
+    try {
+      await selectTopic("Close temporary chat: Count from one to three");
+      await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+      expect(disconnectDelete).toHaveBeenCalledWith(chatId);
+      for (const cache of disconnectDelete.mock.contexts) {
+        if (!(cache instanceof ThreadMessageCache)) throw new Error("Expected thread message cache");
+        expect(cache.get(chatId)).toBeUndefined();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
