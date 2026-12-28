@@ -112,7 +112,7 @@ def test_status_provider_readiness_and_setup_guidance(tmp_path, monkeypatch) -> 
     empty_dir = tmp_path / "empty"
     empty_dir.mkdir()
     empty_config = empty_dir / "config.json"
-    empty_config.write_text("{}", encoding="utf-8")
+    empty_config.write_text("{}", encoding="utf-8-sig")
 
     result = runner.invoke(app, ["status", "--config", str(empty_config)])
 

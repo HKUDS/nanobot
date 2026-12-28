@@ -159,7 +159,7 @@ async def test_disabled_source_is_an_ordinary_paused_job(workspace, opt_out, mon
     config, path, sessions = workspace
     cron = service(config)
     if opt_out == "config":
-        path.write_text(json.dumps({"gateway": {"heartbeat": {"enabled": False, "intervalS": 5}}}), encoding="utf-8")
+        path.write_text(json.dumps({"gateway": {"heartbeat": {"enabled": False, "intervalS": 5}}}), encoding="utf-8-sig")
         profile, _ = load_config_for_setup(path)
         assert "heartbeat" not in profile.gateway.model_dump()
         save_config(profile, path)

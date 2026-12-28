@@ -69,7 +69,7 @@ def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, 
             clone.bind_source_path(path)
             _apply_ssrf_whitelist(clone)
             return clone, False
-        with path.open(encoding="utf-8") as handle:
+        with path.open(encoding="utf-8-sig") as handle:
             data = json.load(handle)
     except FileNotFoundError:
         try:
@@ -160,7 +160,7 @@ def _apply_ssrf_whitelist(config: Config) -> None:
 def read_legacy_heartbeat_enabled(path: Path) -> object:
     if not path.is_file():
         return None
-    data = _as_config_object(json.loads(path.read_text(encoding="utf-8"))) or {}
+    data = _as_config_object(json.loads(path.read_text(encoding="utf-8-sig"))) or {}
     gateway = _as_config_object(data.get("gateway")) or {}
     heartbeat = _as_config_object(gateway.get("heartbeat")) or {}
     return heartbeat.get("enabled")

@@ -59,7 +59,7 @@ def emit(value):
     print("\n\x1eNANOBOT_REMOTE:" + json.dumps(value))
 try:
     path = pathlib.Path(sys.argv[1]).expanduser()
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
     ws = data.get("channels", {}).get("websocket", {})
     secret = ws.get("tokenIssueSecret") or ws.get("token_issue_secret") or ws.get("token")
     if not ws.get("enabled"):
