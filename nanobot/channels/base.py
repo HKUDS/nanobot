@@ -18,6 +18,7 @@ from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import as_text_message
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
+from nanobot.events import AgentEvent
 from nanobot.pairing import (
     PAIRING_CODE_META_KEY,
     format_pairing_reply,
@@ -114,6 +115,10 @@ class BaseChannel(ABC):
         return False
 
     def progress_transport_defaults(self) -> tuple[bool, bool] | None:
+        return None
+
+    def tool_activity(self, event: ProgressEvent) -> AgentEvent | None:
+        """Optional status-only event when the progress message is hidden."""
         return None
 
     def should_retry_send_error(self, error: Exception) -> bool:

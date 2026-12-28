@@ -886,7 +886,7 @@ function RowSelection({ item, model }: RowProps) {
     <div className="relative flex h-4 w-4 shrink-0 items-center justify-center">
       {showStatus && (
         <span className="pointer-events-none absolute inset-0 inline-flex items-center justify-center transition-[opacity,transform] duration-150 motion-reduce:transition-none group-hover:opacity-0 motion-safe:group-hover:scale-75 group-focus-within:opacity-0 group-focus-within:transition-none">
-          <SessionStatusDot state={item.attention} size="md" />
+          <SessionStatusDot state={item.attention} chatId={item.session.chatId} size="md" />
         </span>
       )}
       <div className={cn("flex items-center justify-center", showStatus && (canHover

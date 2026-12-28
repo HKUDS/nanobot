@@ -66,6 +66,8 @@ from nanobot.webui.outbound_wire import (
     RuntimeModelWirePayload,
     SessionUpdatedWirePayload,
     StreamWirePayload,
+    ToolActivityEvent,
+    ToolEventWirePayload,
     TurnFailureNoticeWirePayload,
     TurnModelWirePayload,
     UserInputWirePayload,
@@ -132,6 +134,12 @@ class _StreamBuffer:
         return {"text_from_seq": self.from_seq} if self.from_seq is not None else {}
 
 
+@dataclass(slots=True)
+class _RunningTools:
+    turn_id: str | None = None
+    calls: dict[str, ToolEventWirePayload] = field(default_factory=dict)
+
+
 class WebUIOutboundDelivery:
     def __init__(
         self,
@@ -153,6 +161,7 @@ class WebUIOutboundDelivery:
         self._context_graph = ContextGraphObserver(transcripts.sessions)
         self._stream_text_buffers: dict[tuple[str, str], _StreamBuffer] = {}
         self._reasoning_text_buffers: dict[tuple[str, str], _StreamBuffer] = {}
+        self._running_tools: dict[str, _RunningTools] = {}
 
     async def _project_notification(self, msg: OutboundMessage) -> NotificationProjection | None:
         event = msg.event
@@ -204,6 +213,7 @@ class WebUIOutboundDelivery:
         return channel_session_key(chat_id) is None and self._temporary_chats.should_persist_transcript(chat_id)
 
     def discard(self, chat_id: str, *, complete: bool = False) -> None:
+        self._running_tools.pop(chat_id, None)
         if not complete or channel_session_key(chat_id) is not None or self._persists_transcript(chat_id):
             self._context_graph.discard(chat_id)
         if not complete:
@@ -212,6 +222,55 @@ class WebUIOutboundDelivery:
             for key in tuple(buffers):
                 if key[0] == chat_id:
                     buffers.pop(key, None)
+
+    @staticmethod
+    def _tool_event_key(event: ToolEventWirePayload) -> str | None:
+        for field_name in ("call_id", "name"):
+            value = event.get(field_name)
+            if isinstance(value, str) and value:
+                return value
+        fn = event.get("function")
+        if isinstance(fn, dict):
+            fn_name = fn.get("name")
+            if isinstance(fn_name, str) and fn_name:
+                return fn_name
+        return None
+
+    def _observe_running_tools(
+        self, chat_id: str, turn_id: str | None, events: Sequence[ToolEventWirePayload],
+    ) -> None:
+        entry = self._running_tools.get(chat_id)
+        if entry is not None and turn_id is not None and entry.turn_id is not None and entry.turn_id != turn_id:
+            entry = None
+        for event in events:
+            phase = event.get("phase")
+            key = self._tool_event_key(event)
+            if not key:
+                continue
+            if phase == "start":
+                if entry is None:
+                    entry = _RunningTools(turn_id=turn_id)
+                elif entry.turn_id is None and turn_id is not None:
+                    entry.turn_id = turn_id
+                slim: ToolEventWirePayload = {
+                    k: event[k] for k in ("phase", "call_id", "name", "arguments", "function") if k in event
+                }
+                entry.calls.pop(key, None)
+                entry.calls[key] = slim
+            elif phase in ("end", "error") and entry is not None:
+                entry.calls.pop(key, None)
+        if entry is not None and entry.calls:
+            self._running_tools[chat_id] = entry
+        else:
+            self._running_tools.pop(chat_id, None)
+
+    def _active_tool_events(self, chat_id: str, *, turn_id: str | None = None) -> list[ToolEventWirePayload]:
+        entry = self._running_tools.get(chat_id)
+        if entry is None or not entry.calls:
+            return []
+        if turn_id is not None and entry.turn_id is not None and entry.turn_id != turn_id:
+            return []
+        return list(entry.calls.values())
 
     async def resume_streams(self, connection: ServerConnection, chat_id: str) -> None:
         async with self.history_lock(chat_id):
@@ -237,8 +296,11 @@ class WebUIOutboundDelivery:
             if event["event"] == "goal_state":
                 await self._send_goal_state(chat_id, event["goal_state"])
             else:
+                turn_id = event.get("turn_id")
+                normalized_turn = turn_id if isinstance(turn_id, str) and turn_id else None
                 await self._send_goal_status(
-                    chat_id, "running", started_at=event["started_at"], turn_id=event.get("turn_id"),
+                    chat_id, "running", started_at=event["started_at"], turn_id=normalized_turn,
+                    tool_events=self._active_tool_events(chat_id, turn_id=normalized_turn),
                 )
 
     async def _fanout(
@@ -396,6 +458,19 @@ class WebUIOutboundDelivery:
 
     async def _send_event(self, msg: OutboundMessage) -> None:
         event = msg.event
+        if isinstance(event, ToolActivityEvent):
+            turn_id = msg.metadata.get(WEBUI_TURN_METADATA_KEY)
+            turn_id = turn_id if isinstance(turn_id, str) and turn_id else None
+            self._observe_running_tools(msg.chat_id, turn_id, event.tool_events)
+            authorized = self._transport.webui_recipients("authenticated_webui")
+            subscribers = self._transport.webui_recipients(ChatAudience(msg.chat_id))
+            await self._fanout(
+                tuple(client for client in subscribers if client in authorized),
+                {"event": "tool_activity", "chat_id": msg.chat_id, "tool_events": event.tool_events,
+                 **({"turn_id": turn_id} if turn_id else {})},
+                label=" tool_activity ",
+            )
+            return
         if isinstance(event, CommandResultEvent):
             if event.outcome == "stopped" and msg.metadata.get("webui") is True:
                 return
@@ -474,10 +549,17 @@ class WebUIOutboundDelivery:
             return
         if isinstance(event, GoalStatusEvent):
             turn_id = msg.metadata.get(WEBUI_TURN_METADATA_KEY)
+            normalized_turn = turn_id if isinstance(turn_id, str) and turn_id else None
+            if event.status == "idle":
+                self._running_tools.pop(msg.chat_id, None)
+            elif event.status == "running" and normalized_turn is not None:
+                existing = self._running_tools.get(msg.chat_id)
+                if existing is not None and existing.turn_id is not None and existing.turn_id != normalized_turn:
+                    self._running_tools.pop(msg.chat_id, None)
             if recipients and event.status in ("running", "idle"):
                 await self._send_goal_status(
                     msg.chat_id, event.status, started_at=event.started_at,
-                    turn_id=turn_id if isinstance(turn_id, str) else None,
+                    turn_id=normalized_turn,
                 )
             return
         if isinstance(event, TurnEndEvent):
@@ -621,9 +703,13 @@ class WebUIOutboundDelivery:
         if isinstance(latency, (int, float)):
             payload["latency_ms"] = int(latency)
         if progress and progress.tool_events:
-            payload["tool_events"] = project_tool_events(progress.tool_events)
+            projected_tools = project_tool_events(progress.tool_events)
+            payload["tool_events"] = projected_tools
+            self._observe_running_tools(
+                msg.chat_id, turn_id if isinstance(turn_id, str) and turn_id else None, projected_tools,
+            )
             await self._context_graph.observe_tools(
-                msg.chat_id, payload["tool_events"], msg.metadata,
+                msg.chat_id, projected_tools, msg.metadata,
                 persistent=self._persists_transcript(msg.chat_id),
             )
         if progress:
@@ -780,7 +866,13 @@ class WebUIOutboundDelivery:
             await self._fanout(recipients, payload, label=" goal_state ")
 
     async def _send_goal_status(
-        self, chat_id: str, status: str, *, started_at: float | None = None, turn_id: str | None = None,
+        self,
+        chat_id: str,
+        status: str,
+        *,
+        started_at: float | None = None,
+        turn_id: str | None = None,
+        tool_events: Sequence[ToolEventWirePayload] = (),
     ) -> None:
         recipients = self._transport.webui_recipients(ChatAudience(chat_id))
         if not recipients:
@@ -790,6 +882,11 @@ class WebUIOutboundDelivery:
             payload["started_at"] = started_at
         if turn_id:
             payload["turn_id"] = turn_id
+        if status == "running" and tool_events:
+            authorized = self._transport.webui_recipients("authenticated_webui")
+            await self._fanout(tuple(c for c in recipients if c not in authorized), payload, label=" goal_status ")
+            recipients = tuple(c for c in recipients if c in authorized)
+            payload["tool_events"] = list(tool_events)
         await self._fanout(recipients, payload, label=" goal_status ")
 
     async def _is_private_chat(self, chat_id: str) -> bool:

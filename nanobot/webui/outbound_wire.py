@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -18,8 +20,54 @@ from nanobot.webui.metadata import WEBUI_TURN_METADATA_KEY
 _JSONValue: TypeAlias = (
     str | int | float | bool | None | list["_JSONValue"] | dict[str, "_JSONValue"]
 )
+ToolEventWirePayload: TypeAlias = dict[str, _JSONValue]
 
 _TOOL_EVENT_BINARY_OMISSION = "[binary content omitted from WebUI]"
+
+
+@dataclass(frozen=True)
+class ToolActivityEvent(AgentEvent):
+    tool_events: list[ToolEventWirePayload]
+
+
+_PYTHON_COMMAND = re.compile(
+    r"""^(?:uv\s+run\s+)?(?:(?:"[^"]*[/\\]|'[^']*[/\\]|\S*[/\\])|["'])?"""
+    r"""(?:python(?:\d+(?:\.\d+)?)?|py)(?:\.exe)?["']?(?:\s|$)""", re.IGNORECASE,
+)
+
+
+def _tool_arguments(value: object) -> Mapping[str, object]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            return {}
+    return cast(Mapping[str, object], value) if isinstance(value, dict) else {}
+
+
+def project_tool_activity(events: list[dict[str, Any]]) -> list[ToolEventWirePayload]:
+    """Allow only lifecycle and tool identity through when hints or progress are off."""
+    tools: list[ToolEventWirePayload] = []
+    for event in events:
+        call = _tool_arguments(event.get("function")) or event
+        phase, name = event.get("phase"), call.get("name")
+        if phase not in ("start", "end", "error") or not isinstance(name, str) or not name:
+            continue
+        call_id = event.get("call_id")
+        key = call_id if isinstance(call_id, str) and call_id else name
+        args = _tool_arguments(call.get("arguments"))
+        if name == "call_tool":
+            nested = args.get("name")
+            if isinstance(nested, str) and re.fullmatch(r"[\w.-]{1,128}", nested):
+                name, args = nested, _tool_arguments(args.get("arguments"))
+        if name in ("exec", "exec_session"):
+            command = args.get("command") or args.get("cmd")
+            if isinstance(command, list) and command:
+                command = cast(list[object], command)[0]
+            if isinstance(command, str) and _PYTHON_COMMAND.match(command.strip()):
+                name = "python"
+        tools.append({"phase": phase, "name": name, "call_id": key})
+    return tools
 
 
 def _is_base64_data_url(value: str) -> bool:
@@ -47,8 +95,8 @@ def _project_tool_event_value(value: object) -> _JSONValue:
     return str(value)
 
 
-def project_tool_events(events: list[dict[str, Any]]) -> list[dict[str, _JSONValue]]:
-    projected_events: list[dict[str, _JSONValue]] = []
+def project_tool_events(events: list[dict[str, Any]]) -> list[ToolEventWirePayload]:
+    projected_events: list[ToolEventWirePayload] = []
     for event in events:
         projected = _project_tool_event_value(cast(object, event))
         if not isinstance(projected, dict):
@@ -138,7 +186,7 @@ class MessageWirePayload(_ChatWirePayload):
     media_urls: NotRequired[list[dict[str, str]]]
     reply_to: NotRequired[str]
     latency_ms: NotRequired[int]
-    tool_events: NotRequired[list[dict[str, _JSONValue]]]
+    tool_events: NotRequired[list[ToolEventWirePayload]]
     kind: NotRequired[Literal["tool_hint", "progress"]]
 
 
@@ -165,6 +213,7 @@ class GoalStatusWirePayload(_ChatWirePayload):
     event: Literal["goal_status"]
     status: str
     started_at: NotRequired[float]
+    tool_events: NotRequired[list[ToolEventWirePayload]]
 
 
 class SessionUpdatedWirePayload(_ChatWirePayload):

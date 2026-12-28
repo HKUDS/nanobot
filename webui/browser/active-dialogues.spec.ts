@@ -129,8 +129,65 @@ async function openActiveTopics(
     Object.assign(rows.find(r => r.key === sessions[i].key)!, fields);
     socket.send(snapshot());
   };
-  return { start, update, commands };
+  return { start, update, commands, send: (event: object) => socket.send(JSON.stringify(event)) };
 }
+
+test("running topics swap tool icons inside a continuous loading ring", async ({ page }) => {
+  const { send } = await openActiveTopics(page);
+  const panel = page.getByRole("region", { name: "Active topics" });
+  const row = panel.getByRole("button", { name: /Review release notes/ });
+  const ring = row.locator(".loading-ring-arc");
+  await expect(ring).toBeVisible();
+  const arc = await ring.elementHandle();
+  const turn = { chat_id: "topic-0", turn_id: "turn-2" };
+  send({
+    ...turn, event: "goal_status", status: "running", started_at: Date.now() / 1000,
+    tool_events: [{ call_id: "init", name: "local_trigger", arguments: {}, phase: "start" }],
+  });
+  await expect(row.locator('[data-icon="trigger"]')).toBeVisible();
+  await expect(row.getByRole("img", { name: "Calling Local trigger" })).toBeVisible();
+  function tool(call_id: string, name: string, command: string, phase = "start") {
+    send({ ...turn, event: "message", kind: "tool_hint", text: "",
+      tool_events: [{ call_id, name, arguments: { command }, phase }] });
+  }
+  tool("a", "exec", "git status");
+  const prompt = row.locator('[data-icon="command-prompt"]');
+  await expect(prompt).toBeVisible();
+  await expect(row.getByRole("img", { name: "Calling Exec" })).toBeVisible();
+  // Check the first render of the new icon, before a delayed exit could finish.
+  const firstSwap = await row.evaluateHandle(element => {
+    const result: { previousIconVisible?: boolean } = {};
+    const observer = new MutationObserver(() => {
+      if (!element.querySelector('[data-icon="python"]')) return;
+      result.previousIconVisible = !!element.querySelector('[data-icon="command-prompt"]');
+      observer.disconnect();
+    });
+    observer.observe(element, { childList: true, subtree: true });
+    return result;
+  });
+  tool("b", "exec_session", "python3 script.py");
+  await expect(row.locator('[data-icon="python"]')).toBeVisible();
+  expect(await firstSwap.jsonValue()).toEqual({ previousIconVisible: false });
+  await expect(row.getByRole("img", { name: "Calling Python" })).toBeVisible();
+  await expect(prompt).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: /Check browser layout/ }).locator('[data-icon="python"]')).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  tool("b", "exec_session", "python3 script.py", "end");
+  await expect(prompt).toBeVisible();
+  await expect(row.locator('[data-icon="python"]')).toHaveCount(0);
+  tool("a", "exec", "git status", "error");
+  await expect(row.locator('[data-icon="trigger"]')).toBeVisible();
+  send({ ...turn, event: "message", kind: "tool_hint", text: "",
+    tool_events: [{ call_id: "init", name: "local_trigger", phase: "end" }] });
+  await expect(row.locator('[data-icon="trigger"]')).toHaveCount(0);
+  // With hints disabled only the status frame arrives, without a command or chat message.
+  send({ ...turn, event: "tool_activity", tool_events: [{ call_id: "c", name: "python", phase: "start" }] });
+  await expect(row.locator('[data-icon="python"]')).toBeVisible();
+  await expect(row.getByRole("img", { name: "Calling Python" })).toBeVisible();
+  send({ ...turn, event: "tool_activity", tool_events: [{ call_id: "c", name: "exec", phase: "end" }] });
+  await expect(row.locator('[data-icon="python"]')).toHaveCount(0);
+  expect(await ring.evaluate((node, previous) => node === previous, arc)).toBe(true);
+});
 
 async function minPatchLuma(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<number> {
   const png = await page.screenshot({ clip });

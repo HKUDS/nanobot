@@ -14,7 +14,12 @@ from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
 from nanobot.bus.events import OutboundMessage
-from nanobot.bus.outbound_events import ProgressEvent, StreamDeltaEvent, StreamEndEvent
+from nanobot.bus.outbound_events import (
+    GoalStatusEvent,
+    ProgressEvent,
+    StreamDeltaEvent,
+    StreamEndEvent,
+)
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket import runtime as ws_runtime
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig, _parse_envelope
@@ -513,3 +518,68 @@ async def test_subscribe_hydration_pushes_running_when_turn_active(history, tmp_
         "started_at": started_at,
         "turn_id": "turn-active",
     }]
+
+
+@pytest.mark.asyncio
+async def test_subscribe_hydration_includes_in_flight_tools_and_clears_when_finished(history, tmp_path):
+    outbound, transport = _delivery(history, tmp_path)
+
+    chat_id = "hydrate-tools-chat"
+    assert register_queued_websocket_turn_if_idle(chat_id, "turn-active") is not None
+    try:
+        started_at = websocket_turn_wall_started_at(chat_id)
+        assert started_at is not None
+        meta = {"webui_turn_id": "turn-active"}
+        await outbound.deliver((OutboundMessage(
+            "websocket", chat_id, "", metadata=meta,
+            event=ProgressEvent(tool_hint=True, tool_events=[
+                {"call_id": "t1", "name": "exec", "arguments": {"command": "python3 app.py"}, "phase": "start", "working_directory": "/tmp"},
+                {"call_id": "t2", "name": "read_file", "arguments": {"path": "a.py"}, "phase": "start"},
+            ]),
+        ),))
+        transport.frames.clear()
+        await outbound.hydrate(chat_id)
+        assert transport.frames == [{
+            "event": "goal_status",
+            "chat_id": chat_id,
+            "status": "running",
+            "started_at": started_at,
+            "turn_id": "turn-active",
+            "tool_events": [
+                {"phase": "start", "call_id": "t1", "name": "exec", "arguments": {"command": "python3 app.py"}},
+                {"phase": "start", "call_id": "t2", "name": "read_file", "arguments": {"path": "a.py"}},
+            ],
+        }]
+
+        await outbound.deliver((OutboundMessage(
+            "websocket", chat_id, "", metadata=meta,
+            event=ProgressEvent(tool_events=[{"call_id": "t2", "name": "read_file", "phase": "end"}]),
+        ),))
+        transport.frames.clear()
+        await outbound.hydrate(chat_id)
+        assert transport.frames == [{
+            "event": "goal_status",
+            "chat_id": chat_id,
+            "status": "running",
+            "started_at": started_at,
+            "turn_id": "turn-active",
+            "tool_events": [
+                {"phase": "start", "call_id": "t1", "name": "exec", "arguments": {"command": "python3 app.py"}},
+            ],
+        }]
+
+        await outbound.deliver((OutboundMessage(
+            "websocket", chat_id, "", metadata=meta,
+            event=GoalStatusEvent(status="idle"),
+        ),))
+        transport.frames.clear()
+        await outbound.hydrate(chat_id)
+        assert transport.frames == [{
+            "event": "goal_status",
+            "chat_id": chat_id,
+            "status": "running",
+            "started_at": started_at,
+            "turn_id": "turn-active",
+        }]
+    finally:
+        clear_websocket_turns(chat_id)

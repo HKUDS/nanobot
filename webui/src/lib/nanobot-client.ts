@@ -11,12 +11,14 @@ import type {
   InboundEvent,
   Outbound,
   OutboundMedia,
+  ToolProgressEvent,
   UIMessage,
   SidebarStatePayload,
   GoalStateWsPayload,
   WorkspaceScopePayload,
 } from "./types";
 import { WebuiThreadCache } from "./webui-thread-cache";
+import { normalizeToolProgressEvents, toolProgressId } from "./tool-traces";
 import { gatewayScope, type ReloadCache } from "./reload-cache";
 import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
 import { GatewayConnection } from "../../../packages/client-core/gateway-connection";
@@ -232,6 +234,8 @@ export class NanobotClient {
   private readonly sessionUpdate = new Listeners<[chatId: string, scope?: SessionUpdateScope, workspaceScope?: WorkspaceScopePayload]>();
   private readonly sidebarUpdate = new Listeners<[state: SidebarStatePayload]>();
   private readonly activeDialogues = new Listeners<[rows: ActiveDialogueRow[]]>();
+  private readonly toolChanges = new Listeners();
+  private readonly runningTools = new Map<string, { turnId: string | null; calls: Map<string, ToolProgressEvent>; latest?: ToolProgressEvent }>();
   private readonly runStatus = new Listeners<[chatId: string, state: RunState]>();
   private readonly runCompletion = new Listeners<[chatId: string]>();
   private readonly errors = new Listeners<[error: StreamError]>();
@@ -244,6 +248,7 @@ export class NanobotClient {
   onSessionUpdate = this.sessionUpdate.subscribe;
   onSidebarStateUpdate = this.sidebarUpdate.subscribe;
   onActiveDialogues = this.activeDialogues.subscribe;
+  onToolChange = this.toolChanges.subscribe;
   onError = this.errors.subscribe;
   onTaskNotice = this.taskNotices.subscribe;
   onPairingChange = this.pairingChange.subscribe;
@@ -380,6 +385,36 @@ export class NanobotClient {
     return this.runs.getSnapshot(chatId);
   }
 
+  getRunningTool(chatId: string): ToolProgressEvent | undefined {
+    return this.runningTools.get(chatId)?.latest;
+  }
+
+  private observeTools(
+    chatId: string, turnId: string | null, events: ToolProgressEvent[], { hydrate = false } = {},
+  ): void {
+    const run = this.getRunState(chatId);
+    if (!run.active || (turnId && run.latestTurnId && turnId !== run.latestTurnId)
+      || (turnId && this.isRunCompleted(chatId, turnId))) return;
+    const previous = this.getRunningTool(chatId);
+    const calls = this.runningTools.get(chatId)?.calls ?? new Map<string, ToolProgressEvent>();
+    for (const tool of normalizeToolProgressEvents(events)) {
+      const id = toolProgressId(tool);
+      if (!id) continue;
+      if (tool.phase === "start") {
+        if (hydrate && calls.has(id)) continue;
+        calls.delete(id);
+        calls.set(id, tool);
+      } else {
+        calls.delete(id);
+      }
+    }
+    let latest: ToolProgressEvent | undefined;
+    for (const call of calls.values()) latest = call;
+    if (latest) this.runningTools.set(chatId, { turnId: turnId ?? run.latestTurnId, calls, latest });
+    else this.runningTools.delete(chatId);
+    if (previous !== latest) this.toolChanges.emit();
+  }
+
   restorePendingRun(chatId: string, generation: number, turnId: string | null): void {
     this.applyRunEffects(this.runs.transition({ kind: "restore-pending", chatId, generation, turnId }));
   }
@@ -465,6 +500,16 @@ export class NanobotClient {
 
   private applyRunEffects(effects: readonly RunEffect[]): void {
     for (const effect of effects) {
+      if (effect.kind === "run-status" || effect.kind === "completion") {
+        const { chatId } = effect;
+        const tools = this.runningTools.get(chatId);
+        const run = this.getRunState(chatId);
+        if (tools && (!run.active || tools.turnId !== run.latestTurnId
+          || (tools.turnId && this.isRunCompleted(chatId, tools.turnId)))) {
+          this.runningTools.delete(chatId);
+          this.toolChanges.emit();
+        }
+      }
       switch (effect.kind) {
         case "run-status":
           this.runStatus.emit(effect.chatId, effect.state);
@@ -745,6 +790,11 @@ export class NanobotClient {
       console.log("[nanobot ws inbound]", summarizeInboundWsPayload(parsed));
     }
 
+    if (parsed.event === "tool_activity") {
+      this.observeTools(parsed.chat_id, parsed.turn_id ?? null, parsed.tool_events);
+      return;
+    }
+
     if (parsed.event === "active_dialogues") {
       if (Array.isArray(parsed.rows) && parsed.rows.every(validDialogueRow)) {
         this.activeDialogues.emit(parsed.rows);
@@ -858,6 +908,11 @@ export class NanobotClient {
     }
 
     if (correlatedChatId) {
+      if (parsed.event === "goal_status" && parsed.status === "running" && parsed.tool_events?.length) {
+        this.observeTools(correlatedChatId, turnId, parsed.tool_events, { hydrate: true });
+      } else if (parsed.event === "message" && parsed.tool_events?.length) {
+        this.observeTools(correlatedChatId, turnId, parsed.tool_events);
+      }
       if (parsed.event === "user_message" && !parsed.provenance?.session_message) {
         const promptTurnId = parsed.active_turn_id ?? parsed.turn_id;
         if (promptTurnId && !isSystemCommandTurnId(promptTurnId) && parsed.text.trim()) {
@@ -898,6 +953,10 @@ export class NanobotClient {
 
   private handleClose(willReconnect: boolean, code?: number): void {
     this.upload = null;
+    if (this.runningTools.size) {
+      this.runningTools.clear();
+      this.toolChanges.emit();
+    }
     this.receipts.close();
     for (const chatId of [...this.temporaryChatIds]) this.forgetTemporaryChat(chatId);
     this.taintPendingDisconnectedStreams();

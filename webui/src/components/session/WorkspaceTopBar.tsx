@@ -325,7 +325,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     if (row.kind === "session") return (
       <DropdownMenuItem key={key} textValue={title} onSelect={onSelect} className={cn(current && "font-medium text-foreground")}>
         {label}
-        {row.pane.attention !== "idle" && <SessionStatusDot state={row.pane.attention} size="sm" />}
+        {row.pane.attention !== "idle" && <SessionStatusDot state={row.pane.attention} chatId={row.pane.session.chatId} />}
         {current && <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden />}
       </DropdownMenuItem>
     );

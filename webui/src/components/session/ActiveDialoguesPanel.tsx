@@ -34,6 +34,7 @@ import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
+import { RunningSessionStatus } from "./RunningSessionStatus";
 import {
   buildActiveDialogueGroups, countActiveFilters, createSubmenuGraceArea, EMPTY_ACTIVE_DIALOGUE_FILTER,
   filterActiveDialogues, getActiveDialogueFilterFacets, isPointInPolygon, splitGroups, splitStatus, toggleFilterValue,
@@ -88,10 +89,15 @@ function StatusSymbol({ reason }: { reason: ActiveDialogueStatus }) {
   return <Eye className="h-3.5 w-3.5 text-muted-foreground/65" aria-hidden />;
 }
 
-function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
+function StatusGlyph({ items }: { items: readonly ActiveDialogue[] }) {
   const { t } = useTranslation();
+  const reason = splitStatus(items);
   if (reason === "pinned" || reason === "recent" || reason === "viewed") return null;
   const label = t(`chat.activePanel.${reason}`);
+  if (reason === "running") {
+    const chatIds = items.flatMap(item => item.reason === "running" && item.chatId ? [item.chatId] : []);
+    return <RunningSessionStatus chatIds={chatIds} label={label} side="left" />;
+  }
   return (
     <HoverHint content={label} side="left">
       <span role="img" aria-label={label} className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
@@ -352,7 +358,7 @@ function DialogueRow({ item, list, close }: { item: ActiveDialogue; list: Entrie
             )}
           </RowTitle>
         )}
-        {dimension !== "status" && <StatusGlyph reason={item.reason} />}
+        {(dimension !== "status" || item.reason === "running") && <StatusGlyph items={[item]} />}
         {close && active && <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden />}
       </button>
       {canPin && <TopicPinButton topicKey={key} pinned={!!item.pinned} mobile={mobile} tabIndex={tabIndex}
@@ -458,7 +464,7 @@ function SplitRow({ items, list }: { items: ActiveDialogue[]; list: Entries }) {
       </RowTitle>
       <span className={cn("flex shrink-0 items-center", mobile ? "gap-1.5" : "gap-1")}>
         {items.some(item => item.pinned) && <Pin size={12} fill="currentColor" className="shrink-0 text-foreground/55" aria-hidden />}
-        <StatusGlyph reason={splitStatus(items)} />
+        <StatusGlyph items={items} />
         {!mobile && !coarse && <CascadeChevron />}
       </span>
     </button>

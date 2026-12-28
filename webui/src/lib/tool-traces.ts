@@ -56,6 +56,12 @@ export function normalizeToolProgressEvents(events: unknown): ToolProgressEvent[
   return Array.isArray(events) ? events.filter(isToolProgress) : [];
 }
 
+export function toolProgressId(event: ToolProgressEvent): string {
+  if (event.call_id) return event.call_id;
+  const item: ToolCall = event;
+  return typeof item.function?.name === "string" ? item.function.name : typeof event.name === "string" ? event.name : "";
+}
+
 function toolEventKey(event: ToolProgressEvent): string {
   if (event.call_id) return `call:${event.call_id}`;
   return formatToolCallTrace(event) ?? JSON.stringify(event);

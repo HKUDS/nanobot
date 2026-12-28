@@ -24,6 +24,7 @@ from websockets.http11 import Response as WsResponse
 from websockets.protocol import CONNECTING
 
 from nanobot.bus.events import OutboundMessage
+from nanobot.bus.outbound_events import ProgressEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
 from nanobot.channels.websocket.binary_http import BinaryHTTPBridge
@@ -43,6 +44,7 @@ from nanobot.webui.http_utils import (
 )
 from nanobot.webui.inbound_commands import WebUICommandRouter
 from nanobot.webui.outbound_delivery import ChatAudience, WebUIAudience, WebUIOutboundDelivery
+from nanobot.webui.outbound_wire import ToolActivityEvent, project_tool_activity
 from nanobot.webui.websocket_logging import websockets_server_logger
 
 _WEBUI_HTTP_OPEN_TIMEOUT_S = 360.0
@@ -1126,6 +1128,10 @@ class WebSocketChannel(BaseChannel):
 
     def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:
         return msg
+
+    def tool_activity(self, event: ProgressEvent) -> ToolActivityEvent | None:
+        tools = project_tool_activity(event.tool_events or [])
+        return ToolActivityEvent(tools) if tools else None
 
     async def send_reasoning_delta(
         self,

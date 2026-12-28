@@ -109,6 +109,91 @@ async def _wait_for_retire_tasks(channel: WebSocketChannel) -> None:
         await asyncio.sleep(0)
 
 
+def test_tool_activity_projects_only_identity_for_wrapped_and_parallel_calls():
+    from nanobot.webui.outbound_wire import project_tool_activity
+
+    assert project_tool_activity([
+        {"phase": "start", "call_id": "a", "name": "call_tool",
+         "arguments": {"name": "exec", "arguments": '{"command":["python3", "private.py"]}'}},
+        {"phase": "start", "call_id": "b", "function": {"name": "read_file", "arguments": {"path": "/private"}}},
+        {"phase": "error", "call_id": "a", "name": "call_tool", "error": "private"},
+        {"phase": "unknown", "call_id": "c", "name": "unknown"},
+    ]) == [
+        {"phase": "start", "call_id": "a", "name": "python"},
+        {"phase": "start", "call_id": "b", "name": "read_file"},
+        {"phase": "error", "call_id": "a", "name": "call_tool"},
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("send_progress", [True, False])
+async def test_hidden_tool_hints_still_update_session_icons(history, tmp_path, send_progress):
+    from nanobot.bus.outbound_events import ProgressEvent
+    from nanobot.session.webui_turns import (
+        clear_websocket_turns,
+        register_queued_websocket_turn_if_idle,
+    )
+
+    config = Config.model_validate({"channels": {"sendToolHints": False, "sendProgress": send_progress}})
+    manager = ChannelManager(config, MessageBus(), session_manager=history.sessions, config_path=tmp_path / "config.json")
+    channel = manager.channels["websocket"]
+    assert isinstance(channel, WebSocketChannel)
+    chat = "silent-tools"
+    meta = await history.metadata(chat, {"webui_turn_id": "turn"})
+    assert register_queued_websocket_turn_if_idle(chat, "turn") is not None
+    client, other = _RecordingConnection(), _RecordingConnection()
+    channel._webui_connections.add(cast(Any, client))
+    for connection in (client, other):
+        channel._attach(cast(Any, connection), chat)
+    dispatcher = asyncio.create_task(manager._dispatch_outbound())
+
+    async def running_status(connection):
+        async with asyncio.timeout(2):
+            while True:
+                frame = json.loads(await connection.sent.get())
+                if frame["event"] == "goal_status":
+                    return frame
+                assert frame["event"] == "goal_state"
+
+    async def publish(phase):
+        event = ProgressEvent(tool_hint=phase == "start", tool_events=[{
+            "phase": phase, "name": "exec", "call_id": "c1",
+            "arguments": {"command": "python3 private.py"}, "working_directory": "/private",
+        }])
+        await manager.bus.publish_outbound(OutboundMessage("websocket", chat, "", metadata=meta, event=event))
+        async with asyncio.timeout(5):
+            while manager.has_pending_delivery:
+                await asyncio.sleep(0)
+
+    try:
+        await publish("start")
+        start = {"phase": "start", "name": "python", "call_id": "c1"}
+        assert not client.sent.empty()
+        assert json.loads(client.sent.get_nowait()) == {
+            "event": "tool_activity", "chat_id": chat, "turn_id": "turn", "tool_events": [start],
+        }
+        assert other.sent.empty()
+        assert not history.read(f"websocket:{chat}")
+        await channel._outbound.hydrate(chat)
+        assert (await running_status(client))["tool_events"] == [start]
+        assert "tool_events" not in await running_status(other)
+        await publish("end")
+        frame = json.loads(client.sent.get_nowait())
+        assert frame["event"] == ("message" if send_progress else "tool_activity")
+        assert frame["tool_events"][0]["phase"] == "end"
+        assert client.sent.empty()
+        if not send_progress:
+            assert "private" not in json.dumps(frame)
+            assert not history.read(f"websocket:{chat}")
+        await channel._outbound.hydrate(chat)
+        assert "tool_events" not in await running_status(client)
+    finally:
+        clear_websocket_turns(chat)
+        dispatcher.cancel()
+        await asyncio.gather(dispatcher, return_exceptions=True)
+        await manager.stop_all()
+
+
 @pytest.mark.asyncio
 async def test_bus_outbound_delivery_turn_failure_notice_and_fanout_isolation() -> None:
     channel = _channel()

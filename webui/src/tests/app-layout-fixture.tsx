@@ -378,6 +378,8 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
     get stops() { return this.identities.stops; }
     runStore = runs;
     onRunStatus = () => () => {};
+    onToolChange = () => () => {};
+    getRunningTool = () => undefined;
     onRunCompletion = () => () => {};
     getRunState = (chatId: string) => this.runStore.getSnapshot(chatId);
     restorePendingRun = vi.fn();

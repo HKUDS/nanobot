@@ -106,7 +106,8 @@ export type InboundEvent =
   | GatewayReply
   | ProjectedTurn
   | (Turn & Exclude<NotificationEvent, Compaction>)
-  | (Turn & { event: "goal_status"; status: "running" | "idle"; started_at?: number })
+  | (Turn & Pick<ReplyFields, "tool_events"> & { event: "goal_status"; status: "running" | "idle"; started_at?: number })
+  | (Turn & Required<Pick<ReplyFields, "tool_events">> & { event: "tool_activity" })
   | { event: "goal_state"; chat_id: string; goal_state: GoalStateWsPayload }
   | { event: "history_invalidated"; chat_id: string }
   | { event: "ready"; chat_id: string; client_id: string; upload?: unknown }

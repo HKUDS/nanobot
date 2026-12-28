@@ -397,7 +397,7 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
                         <div className="flex w-full min-w-0 items-baseline justify-between gap-3">
                           <div className="flex min-w-0 flex-1 items-baseline gap-2">
                             {result.attention !== "idle" ? (
-                              <SessionStatusDot state={result.attention} className="self-center" />
+                              <SessionStatusDot state={result.attention} chatId={session.chatId} className="self-center" />
                             ) : null}
                             <span className={cn("min-w-0 truncate text-control-label", result.archived && "text-muted-foreground/75")}>
                               <SearchMark text={title} query={highlightTerms} />

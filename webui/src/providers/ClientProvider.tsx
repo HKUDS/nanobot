@@ -4,6 +4,7 @@ import {
   useContext,
   useMemo,
   useRef,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -22,6 +23,19 @@ interface ClientContextValue {
 }
 
 const ClientContext = createContext<ClientContextValue | null>(null);
+
+const noSubscription = () => () => {};
+
+export function useRunningTool(chatIds: readonly string[]) {
+  const client = useContext(ClientContext)?.client;
+  return useSyncExternalStore(client?.onToolChange ?? noSubscription, () => {
+    if (!client) return;
+    for (const id of chatIds) {
+      const tool = client.getRunningTool(id);
+      if (tool) return tool;
+    }
+  });
+}
 
 export function ClientProvider({
   client,

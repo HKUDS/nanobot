@@ -609,6 +609,8 @@ describe("use-active-dialogues", () => {
     expect(b.socket.sent).toContainEqual({ type: "get_active_dialogues" });
     const first = row("a", 1, { running: true });
     broadcast(first);
+    expect(a.socket.sent).toContainEqual({ type: "attach", chat_id: "a" });
+    expect(b.socket.sent).toContainEqual({ type: "attach", chat_id: "a" });
     act(() => left.result.current.recordView(key("private"), true));
     act(() => right.result.current.recordView(key("b"), false));
     expect(b.socket.intents).toEqual([{ type: "update_active_dialogue", key: key("b"), viewed: true, unread: false }]);

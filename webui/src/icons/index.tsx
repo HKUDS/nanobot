@@ -1,6 +1,13 @@
 import { createIcon } from "./factory";
 export type { IconComponent } from "./factory";
 
+export const CommandPromptIcon = /*#__PURE__*/ createIcon("command-prompt", <path d="M3 4.25 6.75 8 3 11.75M8.75 11.75H13" fill="none" />);
+
+const pythonHalf = <path fillRule="evenodd" d="M5 4V3.5C5 2 5.9 1.5 8 1.5S11 2 11 3.5V5.5C11 6.8 10.4 7.4 9 7.4H7C4.9 7.4 3.8 8.5 3.8 10.6H3.5C2 10.6 1.5 9.9 1.5 8S2 5.25 3.5 5.25H8V4ZM6 2.9a.7.7 0 1 0 1.4 0a.7.7 0 1 0-1.4 0Z"/>;
+export const PythonIcon = /*#__PURE__*/ createIcon("python", (
+  <g fill="currentColor" stroke="none">{pythonHalf}<g transform="rotate(180 8 8)">{pythonHalf}</g></g>
+));
+
 export const HardDrive = /*#__PURE__*/ createIcon("hard-drive", <><path d="m2.25 9.5 1.9-5.1c.16-.46.6-.77 1.09-.77h5.52c.49 0 .93.31 1.1.77l1.89 5.1" fill="none"/><rect x="2.25" y="9" width="11.5" height="3.75" rx="1.25"/><path d="M4.4 10.88h2.05" fill="none"/></>);
 
 export const House = /*#__PURE__*/ createIcon("house", <path d="M2 7.1L7.35 2.6a1 1 0 0 1 1.3 0L14 7.1M3.5 6v6.05c0 .8.55 1.45 1.4 1.45H6.5V9h3v4.5h1.6c.85 0 1.4-.65 1.4-1.45V6" fill="none"/>);

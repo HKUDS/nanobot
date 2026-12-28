@@ -3,7 +3,6 @@ import { AutomationsIcon, Columns2, Pin } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { HoverHint } from "@/components/ui/hover-hint";
-import { LoadingRing } from "@/components/ui/loading-ring";
 import {
   formatCompactRelativeTime,
   formatElapsedDuration,
@@ -11,6 +10,7 @@ import {
 } from "@/lib/session-intelligence";
 import type { SessionHandle } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { RunningSessionStatus } from "./RunningSessionStatus";
 import "./session-zen.css";
 
 function clock(interval: number) {
@@ -52,25 +52,24 @@ function badge(label: string, className: string, children: ReactNode, role?: "im
   );
 }
 
-export function SessionStatusDot({ state, size = "sm", className }: {
+export function SessionStatusDot({ state, chatId, size = "sm", className }: {
   state: SessionAttentionState;
+  chatId: string;
   size?: "sm" | "md";
   className?: string;
 }) {
   const { t } = useTranslation();
   if (state === "idle") return null;
   const label = t(`chat.activity.${state}`);
+  if (state === "running") return <RunningSessionStatus chatIds={[chatId]} label={label} size={size} className={className} />;
   const medium = size === "md";
   const classes = cn(
     "justify-center",
     state === "recovery" && "relative",
-    state === "running" && "text-foreground/70",
     medium ? "h-4 w-4" : "h-3.5 w-3.5",
     className,
   );
-  const dot = state === "running" ? (
-    <LoadingRing className={medium ? "h-3.5 w-3.5" : "h-3 w-3"} />
-  ) : state === "recovery" ? <>
+  const dot = state === "recovery" ? <>
     <span aria-hidden className="absolute h-3 w-3 rounded-full bg-amber-500/25 dark:bg-amber-400/25 motion-safe:animate-[zen-recovery-breathe_2.6s_ease-in-out_infinite]" />
     <span aria-hidden className={cn("relative rounded-full bg-amber-500 dark:bg-amber-400",
       medium ? "h-2 w-2" : "h-[7px] w-[7px]")} />

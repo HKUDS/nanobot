@@ -945,15 +945,13 @@ class ChannelManager:
                         await self._queue_outbound(channel, msg)
                     continue
 
-                if progress_event:
-                    if progress_event.tool_hint and not self._should_send_progress(
-                        msg.channel, tool_hint=True,
-                    ):
-                        continue
-                    if not progress_event.tool_hint and not self._should_send_progress(
-                        msg.channel, tool_hint=False,
-                    ):
-                        continue
+                if progress_event and not self._should_send_progress(msg.channel, tool_hint=progress_event.tool_hint):
+                    channel = self.channels.get(msg.channel)
+                    if channel is not None and progress_event.tool_events:
+                        activity = channel.tool_activity(progress_event)
+                        if activity is not None:
+                            await self._queue_outbound(channel, replace_outbound_event(msg, activity))
+                    continue
 
                 if isinstance(event, RetryWaitEvent):
                     continue

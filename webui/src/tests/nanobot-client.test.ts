@@ -1562,6 +1562,87 @@ describe("NanobotClient", () => {
     client.close();
   });
 
+  it("updates the spinner without publishing hidden tool activity to chat or changing the run", () => {
+    const client = createClient();
+    client.connect();
+    const socket = lastSocket();
+    socket.fakeOpen();
+    const turn = { chat_id: "chat", turn_id: "turn" };
+    socket.fakeMessage({ ...turn, event: "goal_status", status: "running", started_at: 123 });
+    const before = client.getRunState("chat");
+    const chat = vi.fn();
+    client.onChat("chat", chat);
+    const activity = (phase: string, turn_id = "turn") => socket.fakeMessage({
+      ...turn, turn_id, event: "tool_activity", tool_events: [{ name: "python", call_id: "c1", phase }],
+    });
+    activity("start");
+    expect(client.getRunningTool("chat")?.name).toBe("python");
+    activity("end", "old");
+    expect(client.getRunningTool("chat")?.name).toBe("python");
+    activity("error");
+    expect(client.getRunningTool("chat")).toBeUndefined();
+    expect(client.getRunState("chat")).toBe(before);
+    expect(chat).not.toHaveBeenCalled();
+    client.close();
+  });
+
+  it("keeps tool activity scoped to the live turn, including while its transcript is unmounted", () => {
+    const client = createClient();
+    client.connect();
+    const socket = lastSocket();
+    socket.fakeOpen();
+    const start = (turn_id: string) => socket.fakeMessage({
+      event: "goal_status", chat_id: "chat", status: "running", turn_id, started_at: 123,
+    });
+    const tool = (turn_id: string, name: string, phase = "start") => socket.fakeMessage({
+      event: "message", chat_id: "chat", turn_id, kind: "tool_hint", text: "",
+      tool_events: [{ name, call_id: name, phase }],
+    });
+    start("first");
+    tool("first", "exec");
+    tool("first", "read_file");
+    tool("first", "exec", "end");
+    expect(client.getRunningTool("chat")?.name).toBe("read_file");
+    start("second");
+    expect(client.getRunningTool("chat")).toBeUndefined();
+    tool("second", "web_search");
+    tool("first", "exec");
+    expect(client.getRunningTool("chat")?.name).toBe("web_search");
+    socket.fakeMessage({ event: "turn_end", chat_id: "chat", turn_id: "second" });
+    tool("second", "exec");
+    expect(client.getRunningTool("chat")).toBeUndefined();
+    start("third");
+    tool("third", "exec");
+    expect(client.getRunningTool("chat")?.name).toBe("exec");
+    const onToolChange = vi.fn();
+    client.onToolChange(onToolChange);
+    // Re-hydrating the same running call does not spuriously emit.
+    socket.fakeMessage({
+      event: "goal_status", chat_id: "chat", status: "running", turn_id: "third", started_at: 123,
+      tool_events: [{ name: "exec", call_id: "exec", phase: "start" }],
+    });
+    expect(onToolChange).not.toHaveBeenCalled();
+    socket.close();
+    expect(client.getRunningTool("chat")).toBeUndefined();
+    expect(onToolChange).toHaveBeenCalledTimes(1);
+    // Reconnecting and closing again while empty does not emit.
+    client.reconnectNow();
+    const secondSocket = lastSocket();
+    secondSocket.fakeOpen();
+    secondSocket.close();
+    expect(onToolChange).toHaveBeenCalledTimes(1);
+    // Hydrating a newly attached chat seeds active tool state immediately.
+    client.reconnectNow();
+    const thirdSocket = lastSocket();
+    thirdSocket.fakeOpen();
+    thirdSocket.fakeMessage({
+      event: "goal_status", chat_id: "late", status: "running", turn_id: "t4", started_at: 456,
+      tool_events: [{ name: "web_search", call_id: "ws-1", phase: "start" }],
+    });
+    expect(client.getRunningTool("late")?.name).toBe("web_search");
+    client.close();
+  });
+
   it("tracks run status, subscribers, local stop, turn_end, and reconnect persistence", async () => {
     {
       const client = createClient();

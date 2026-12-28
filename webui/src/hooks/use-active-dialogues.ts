@@ -8,6 +8,7 @@ type WorkbenchTab = Partial<Pick<EnrichedSession, "workbenchTabKey" | "workbench
 
 export interface ActiveDialogue extends WorkbenchTab, Partial<Pick<ActiveDialogueRow, "running" | "unread" | "pinned">> {
   key: string;
+  chatId?: string;
   title: string;
   handle?: EnrichedSession["session"]["handle"];
   projectKey?: string;
@@ -19,7 +20,11 @@ export interface ActiveDialogue extends WorkbenchTab, Partial<Pick<ActiveDialogu
 export const RECENT_CONVERSATION_MS = 30 * 60_000;
 export const RECENT_VIEW_MS = 8 * 60 * 60_000;
 
-type DialogueClient = Pick<NanobotClient, "onTaskNotice" | "onStatus" | "onActiveDialogues" | "requestActiveDialogues" | "updateActiveDialogue" | "sessionKeyForChat">;
+type DialogueClient = Pick<NanobotClient, "attach" | "onTaskNotice" | "onStatus" | "onActiveDialogues" | "requestActiveDialogues" | "updateActiveDialogue" | "sessionKeyForChat">;
+
+function rowChatId(key: string, info?: { session: { chatId: string } }): string | undefined {
+  return info?.session.chatId ?? (key.startsWith("websocket:") ? key.slice(10) : undefined);
+}
 
 function renew(previous: ReadonlyMap<string, number>, key: string, duration: number) {
   const now = Date.now();
@@ -87,6 +92,21 @@ export function useActiveDialogues(client: DialogueClient, {
   const { sharedRows, online, views, clearVisible } = feed;
   useEffect(() => { if (online) clearVisible(visible); }, [clearVisible, online, sharedRows, visible]);
 
+  const attachedRunning = useRef(new Set<string>());
+  useEffect(() => {
+    if (!online) {
+      attachedRunning.current.clear();
+      return;
+    }
+    for (const row of sharedRows) {
+      if (!row.running || deleting.has(row.key) || archived.has(row.key)) continue;
+      const chatId = rowChatId(row.key, catalog.get(row.key));
+      if (!chatId || attachedRunning.current.has(chatId)) continue;
+      attachedRunning.current.add(chatId);
+      client.attach(chatId);
+    }
+  }, [archived, catalog, client, deleting, online, sharedRows]);
+
   const previousUpdates = useRef(updatedChatIds);
   const pendingUpdates = useRef(new Set<string>());
   useEffect(() => {
@@ -145,7 +165,7 @@ export function useActiveDialogues(client: DialogueClient, {
     for (const { session, title, attention } of temporary) {
       const reason = attention === "running" ? "running" : queued.has(session.chatId) ? "queued"
         : timedReason(completions.get(session.chatId), views.get(session.key));
-      if (reason) local.set(session.key, { key: session.key, title, reason, pinned: false, pinnable: false });
+      if (reason) local.set(session.key, { key: session.key, chatId: session.chatId, title, reason, pinned: false, pinnable: false });
     }
     const anchors = new Map<string, number>();
     if (local.size) {
@@ -176,6 +196,7 @@ export function useActiveDialogues(client: DialogueClient, {
       const info = catalog.get(row.key);
       rows.push({
         key: row.key,
+        chatId: rowChatId(row.key, info),
         title: info?.title ?? fallbackTitle,
         handle: info?.session.handle,
         projectKey: info?.project.key ?? undefined,
