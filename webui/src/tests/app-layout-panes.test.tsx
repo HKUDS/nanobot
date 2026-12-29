@@ -151,10 +151,22 @@ describe("App layout", () => {
       expect(screen.queryByRole("button", { name: "Add pane" })).not.toBeInTheDocument();
 
       const drawer = await openOverview();
+      const groupsRegion = within(drawer).getByRole("region", { name: "Groups" });
+      expect(groupsRegion).not.toHaveClass("hidden");
+      const mobileUser = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      await mobileUser.click(within(groupsRegion).getByRole("button", {
+        name: "Topic actions for Alpha tab",
+      }));
+      expect(await screen.findByRole("menuitem", { name: "Dissolve group" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
+      await mobileUser.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
       fireEvent.pointerDown(within(drawer).getByRole("button", {
         name: "Topic actions for Alpha child",
       }), { button: 0, ctrlKey: false });
       expect(await screen.findByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "Remove from group" })).toBeInTheDocument();
       expect(screen.queryByRole("menuitem", { name: "Create group" })).not.toBeInTheDocument();
     }
 

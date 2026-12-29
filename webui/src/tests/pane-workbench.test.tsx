@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within, render as ren
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PaneWorkbench } from "@/components/workbench/PaneWorkbench";
+import { createWorkbenchLayoutGeometry, MIN_PANE_EXTENT_PX, splitRatioBounds } from "@/components/workbench/workbench-layout";
 import { EMPTY_WORKBENCH_STATE, addWorkbenchPane, setWorkbenchLayout, setWorkbenchPaneLayoutOrder, workbenchTab, workbenchTabForPane } from "@/application/shell/workbench-model";
 import { SidebarPanel, useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
 import { SidebarSelectionHighlight } from "@/components/SidebarSelectionHighlight";
@@ -462,6 +463,67 @@ describe("pane-workbench", () => {
         await user.keyboard("{Enter}");
         expect(onDetachPane).toHaveBeenCalledWith("p2");
         expect(onActivatePane).not.toHaveBeenCalled();
+      } finally {
+        vi.stubGlobal("ResizeObserver", originalResizeObserver);
+        if (originalClientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", originalClientWidth);
+        else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+      }
+    });
+
+    it("enforces readable minimum split pane bounds and falls back 4-pane BSP to Grid when narrow", async () => {
+      expect(MIN_PANE_EXTENT_PX).toBe(280);
+
+      const onPointerSplit = vi.fn();
+      render(<WorkbenchHarness onSplitRatiosChange={onPointerSplit} />);
+      const separator = screen.getByRole("separator", { name: "Resize pane boundary 1" });
+      fireEvent.pointerDown(separator, { button: 0, pointerId: 9, clientX: 500, clientY: 400 });
+      fireEvent.pointerMove(window, { buttons: 1, pointerId: 9, clientX: 100, clientY: 400 });
+      fireEvent.pointerUp(window, { pointerId: 9, clientX: 100, clientY: 400 });
+      expect(onPointerSplit).toHaveBeenCalledWith([0.28]);
+      cleanup();
+
+      const clampedGeometry = createWorkbenchLayoutGeometry("columns", 2, [0.16], { width: 800 });
+      expect(clampedGeometry.splitRatios[0]).toBeCloseTo(0.35, 3);
+      const mediumBounds = splitRatioBounds(clampedGeometry.resizeHandles[0], 640);
+      expect(mediumBounds.min).toBeCloseTo(0.4, 3);
+      expect(mediumBounds.max).toBeCloseTo(0.6, 3);
+
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+      const originalResizeObserver = globalThis.ResizeObserver;
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 900 });
+      vi.stubGlobal("ResizeObserver", class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      });
+      try {
+        render(
+          <PaneWorkbench
+            panes={["alpha", "beta", "gamma", "delta"].map((key) => ({ key, title: key }))}
+            activePaneKey="alpha"
+            layout="bsp"
+            showLayoutControl
+            onActivatePane={vi.fn()}
+            onAddPane={vi.fn()}
+            onLayoutChange={vi.fn()}
+            onPaneOrderChange={vi.fn()}
+            renderPane={(pane, ctx) => (
+              <>
+                {ctx.active ? ctx.headerActions : null}
+                <span>{pane.title}</span>
+              </>
+            )}
+          />,
+        );
+
+        expect(screen.getByTestId("pane-grid")).toHaveAttribute("data-effective-layout", "grid");
+        await user.click(screen.getByRole("button", { name: "Layout" }));
+        expect(screen.getByRole("menuitemradio", { name: "Grid" })).toHaveAttribute("aria-checked", "true");
+        const bspItem = screen.getByRole("menuitemradio", { name: /BSP/ });
+        expect(bspItem).toHaveAttribute("aria-disabled", "true");
+        expect(bspItem).toHaveTextContent("Needs wider window");
+        await user.keyboard("{Escape}");
       } finally {
         vi.stubGlobal("ResizeObserver", originalResizeObserver);
         if (originalClientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", originalClientWidth);
@@ -1223,6 +1285,28 @@ describe("goal-island", () => {
       await user.keyboard("{Escape}");
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(trigger).toHaveFocus();
+    });
+
+    it("preserves Full access safety marker and model label alongside footerGoal on narrow mobile layouts", () => {
+      render(
+        <ThreadComposer
+          narrow
+          variant="thread"
+          modelLabel="Local multilingual reasoning model"
+          footerGoal={<button type="button">Finish goal</button>}
+          workspaceScope={{ project_path: "/code/demo", project_name: "demo", access_mode: "full" }}
+          onWorkspaceScopeChange={vi.fn()}
+          onSend={vi.fn()}
+        />,
+      );
+
+      const accessButton = screen.getByRole("button", { name: "Workspace access mode: Full access" });
+      expect(accessButton).toHaveAttribute("data-access-mode", "full");
+      expect(accessButton).toHaveTextContent("Full access");
+
+      const modelLabel = document.querySelector(".thread-composer-model-label");
+      expect(modelLabel).toHaveTextContent("Local multilingual reasoning model");
+      expect(screen.getByRole("button", { name: "Finish goal" })).toBeVisible();
     });
 
     it("updates the active goal to blocked with the gateway recap while keeping the expanded view", async () => {

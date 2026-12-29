@@ -688,7 +688,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       setupAttempt={modelSetupAttempt}
       isHero={isHero && !compactControls}
       compactMeta={mobileInlineThread}
-      iconOnly={mobileInlineThread && Boolean(footerGoal)}
+      compactLabel={mobileInlineThread && Boolean(footerGoal)}
       onClick={modelNeedsSetup ? onModelBadgeClick : undefined}
     />
   ) : null;

@@ -41,6 +41,7 @@ import { HoverHint } from "@/components/ui/tooltip";
 import { BlurMorph } from "@/components/ui/motion-primitives";
 import {
   createWorkbenchLayoutGeometry,
+  MIN_PANE_EXTENT_PX,
   resizeHandleRatio,
   resizeHandleStyle,
   splitRatioBounds,
@@ -332,13 +333,17 @@ export function PaneWorkbench({
   const [targetMenuOpen, setTargetMenuOpen] = useState(false);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const footerRef = useRef<HTMLElement>(null);
-  const [gridWidth, setGridWidth] = useState(0);
+  const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const grid = gridRef.current;
     if (!grid || typeof ResizeObserver === "undefined") return;
-    const syncWidth = () => setGridWidth(grid.clientWidth);
-    syncWidth();
-    const observer = new ResizeObserver(syncWidth);
+    const syncSize = () => setGridSize(prev => (
+      prev.width === grid.clientWidth && prev.height === grid.clientHeight
+        ? prev
+        : { width: grid.clientWidth, height: grid.clientHeight }
+    ));
+    syncSize();
+    const observer = new ResizeObserver(syncSize);
     observer.observe(grid);
     return () => observer.disconnect();
   }, []);
@@ -520,16 +525,27 @@ export function PaneWorkbench({
   const MIN_COLUMN_WIDTH_PX = 360;
   const columnsConstrained = !compact
     && displayedPanes.length >= 3
-    && gridWidth > 0
-    && gridWidth < displayedPanes.length * MIN_COLUMN_WIDTH_PX;
-  const effectiveLayout: WorkbenchLayout = layout === "columns" && columnsConstrained
+    && gridSize.width > 0
+    && gridSize.width < displayedPanes.length * MIN_COLUMN_WIDTH_PX;
+  const bspColumns = Math.floor(displayedPanes.length / 2) + 1;
+  const bspMinWidthPx = Math.max(
+    bspColumns * MIN_COLUMN_WIDTH_PX,
+    2 ** (bspColumns - 1) * MIN_PANE_EXTENT_PX,
+  );
+  const bspConstrained = !compact
+    && bspColumns >= 3
+    && gridSize.width > 0
+    && gridSize.width < bspMinWidthPx;
+  const effectiveLayout: WorkbenchLayout = (layout === "columns" && columnsConstrained)
+    || (layout === "bsp" && bspConstrained)
     ? "grid"
     : layout;
   const layoutGeometry = useMemo(() => createWorkbenchLayoutGeometry(
     effectiveLayout,
     displayedPanes.length,
     previewSplitRatios,
-  ), [displayedPanes.length, effectiveLayout, previewSplitRatios]);
+    gridSize,
+  ), [displayedPanes.length, effectiveLayout, gridSize, previewSplitRatios]);
 
   function handleResizePointerDown(handle: WorkbenchResizeHandle, event: ReactPointerEvent<HTMLButtonElement>) {
     if (event.button !== 0) return;
@@ -614,7 +630,8 @@ export function PaneWorkbench({
               layoutMenu.select(value === layout ? undefined : () => onLayoutChange(value as WorkbenchLayout));
             }}>
               {LAYOUT_CONTROLS.map(({ layout: value, icon: Icon, label }) => {
-                const constrained = value === "columns" && columnsConstrained;
+                const constrained = (value === "columns" && columnsConstrained)
+                  || (value === "bsp" && bspConstrained);
                 return (
                   <DropdownMenuRadioItem key={value} value={value} disabled={constrained} className="gap-2">
                     <Icon aria-hidden />
@@ -855,7 +872,8 @@ export function PaneWorkbench({
               const lineSize = resizing
                 ? (vertical ? "w-0.5" : "h-0.5")
                 : (vertical ? "w-px group-hover:w-0.5 group-focus-visible:w-0.5" : "h-px group-hover:h-0.5 group-focus-visible:h-0.5");
-              const bounds = splitRatioBounds(handle, 1000);
+              const axisExtent = vertical ? gridSize.width : gridSize.height;
+              const bounds = splitRatioBounds(handle, axisExtent > 0 ? axisExtent : 1000);
               return (
                 <button
                   key={`${handle.axis}-${handle.ratioIndex}`}

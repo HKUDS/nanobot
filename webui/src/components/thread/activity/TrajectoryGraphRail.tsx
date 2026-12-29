@@ -8,8 +8,9 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const GROWTH_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 export function trajectoryRailWidth(maxLane: number, columnWidth = 0): number {
-  // Keep three full-size lanes even in a narrow pane. Wider graphs get up to a sixth of the row.
-  const limit = clamp(Math.round(columnWidth / 6), 60, 96);
+  // Keep three full-size lanes down to 280px rows; compact further inside tight split panes or sidebars.
+  const minLimit = columnWidth > 0 && columnWidth < 280 ? 36 : 60;
+  const limit = clamp(Math.round(columnWidth / 6), minLimit, 96);
   return clamp(2 * x0 + maxLane * 14, 20, limit);
 }
 

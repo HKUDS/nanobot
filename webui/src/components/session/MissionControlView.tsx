@@ -728,16 +728,15 @@ function GroupRow({ group, model }: { group: DecoupledWorkbenchGroup; model: Con
   );
 }
 
-function Section({ title, project, actions, children, groups }: {
+function Section({ title, project, actions, children }: {
   title: string;
   project?: Project;
   actions?: ReactNode;
   children: ReactNode;
-  groups?: boolean;
 }) {
   const heading = <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">{title}</h2>;
   return (
-    <section aria-label={title} className={groups ? "hidden space-y-1 md:block" : project ? "group/section space-y-1" : "space-y-1"}>
+    <section aria-label={title} className={project ? "group/section space-y-1" : "space-y-1"}>
       {(!project || actions) && (
         <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-foreground/[0.08] pb-1.5 dark:border-white/[0.08]">
           {project ? (
@@ -1032,7 +1031,7 @@ function OpenTopics({ model }: { model: Controller }) {
         </Section>
       )}
       {view.groups.length > 0 && (
-        <Section title={t("missionControl.groups")} groups>
+        <Section title={t("missionControl.groups")}>
           <ul>{view.groups.map(group => <GroupRow key={group.tabKey} group={group} model={model} />)}</ul>
         </Section>
       )}

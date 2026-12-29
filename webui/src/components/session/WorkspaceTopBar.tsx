@@ -9,6 +9,8 @@ import {
   AutomationsIcon,
   CalendarClock,
   Check,
+  ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CircleHelp,
   Columns2,
@@ -45,6 +47,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -72,6 +75,7 @@ import { cn } from "@/lib/utils";
 
 const breadcrumbArrowClass = "host-no-drag touch-target-hit group/crumb inline-flex h-6 w-5 [@media(pointer:coarse)]:h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const sessionMenuClass = "w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]";
+const menuSectionLabelClass = "px-2.5 pb-0.5 pt-1 text-[11px] font-medium tracking-[0.02em] text-muted-foreground/75";
 
 function useMenuState() {
   const [open, onOpenChange] = useState(false);
@@ -201,6 +205,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const rootMenu = useMenuState();
   const switcherMenu = useMenuState();
   const compactMenu = useMenuState();
+  const mobileTopicMenu = useMenuState();
   const hostSheet = useMenuState();
   const [globalMenuOpen, setGlobalMenuOpen] = useState(false);
   const [threadActions, setThreadActions] = useState({ promptNavigator: false, sessionInfo: false });
@@ -210,16 +215,25 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     onThreadActionsHostChange?.(element);
   }, [onThreadActionsHostChange]);
 
+  function refreshThreadActions() {
+    const host = threadActionsHostRef.current;
+    setThreadActions({
+      promptNavigator: Boolean(host?.querySelector("[data-prompt-navigator-available]")),
+      sessionInfo: Boolean(host?.querySelector("[data-session-info-trigger]")),
+    });
+  }
+
   function changeGlobalMenu(open: boolean) {
     if (open) {
-      const host = threadActionsHostRef.current;
-      setThreadActions({
-        promptNavigator: Boolean(host?.querySelector("[data-prompt-navigator-available]")),
-        sessionInfo: Boolean(host?.querySelector("[data-session-info-trigger]")),
-      });
+      refreshThreadActions();
       props.onSettingsIntent?.();
     }
     setGlobalMenuOpen(open);
+  }
+
+  function changeMobileTopicMenu(open: boolean) {
+    if (open) refreshThreadActions();
+    mobileTopicMenu.onOpenChange(open);
   }
 
   const inChat = view === "chat";
@@ -245,7 +259,10 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const renameKey = channelChat ? null : activeKey;
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
+  const mobileTitleButton = useRef<HTMLButtonElement>(null);
   const pendingMenuRename = useRef<string | null>(null);
+  const pendingMobileRename = useRef<string | null>(null);
+  const renameReturnFocusRef = useRef<"globalMenu" | "mobileTitle" | null>(null);
   const pendingPromptNavigator = useRef(false);
   const pendingShortcuts = useRef(false);
   const globalMenuButton = useRef<HTMLButtonElement>(null);
@@ -257,8 +274,13 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
         onSave={title => props.onRequestRename(editingKey, title)}
         onClose={reason => {
           setEditingKey(current => current === editingKey ? null : current);
+          const returnTarget = renameReturnFocusRef.current;
+          renameReturnFocusRef.current = null;
           if ((mobile && reason !== "outside") || reason === "cancel") {
-            requestAnimationFrame(() => (mobile ? globalMenuButton : renameButton).current?.focus());
+            const target = mobile
+              ? (returnTarget === "mobileTitle" ? mobileTitleButton : globalMenuButton)
+              : renameButton;
+            requestAnimationFrame(() => target.current?.focus());
           }
         }} />
     </div>
@@ -355,7 +377,11 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
       <PaneMenuRow key={key} current={current} onSelect={onSelect}
         removeLabel={saved ? detachLabel(title) : t("temporaryChat.closeAction", { title })}
         onRemove={onRemove && (() => {
-          (saved ? compactMenu : switcherMenu).onOpenChange(false);
+          if (saved) compactMenu.onOpenChange(false);
+          else {
+            switcherMenu.onOpenChange(false);
+            mobileTopicMenu.onOpenChange(false);
+          }
           onRemove(key);
         })}>
         {label}
@@ -537,11 +563,18 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
 
   function capsuleEndPadding() {
     if (!hasChatBreadcrumb) return "pe-3.5";
-    if (mobile) return isCompactSplitChat || closeTemporary ? "pe-1" : "pe-3.5";
+    if (mobile) return isCompactSplitChat || closeTemporary ? "pe-1" : "pe-2.5";
     if (showSessionDetail) return "pe-0";
     if (activeSession) return hasSwitchTarget ? "pe-2" : "pe-1";
     return closeTemporary || hasSwitchTarget ? "pe-2" : "pe-3.5";
   }
+
+  const mobileNewTopicItem = newTopicMenuItem(activeSession?.project);
+  const hasMobileTopicActions = Boolean(renameKey || threadActions.sessionInfo || archiveActive || closeTemporary);
+  const hasMobileTopicTargets = Boolean(mobileNewTopicItem || hasSwitchTarget);
+  const hasMobileOverflowTopicItems = Boolean(
+    inChat && (newChat.item || threadActions.promptNavigator || threadActions.sessionInfo || renameKey || closeTemporary || archiveActive),
+  );
 
   return (
     <header
@@ -607,14 +640,76 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           </HoverHint>
 
           {mobile && hasChatBreadcrumb && (
-            <div className="flex min-w-0 flex-1 items-center gap-1 text-ui md:hidden">
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/45 rtl:rotate-180" />
-              {editor || <button type="button" {...projectButton}
-                className="host-no-drag inline-flex min-w-0 items-baseline gap-1.5 py-1 font-medium text-foreground/85 transition-colors hover:text-foreground"
+            <div className="flex min-w-0 flex-1 items-center gap-0.5 text-ui md:hidden">
+              <button
+                type="button"
+                data-testid="topbar-mobile-back"
+                aria-label={activeSession ? `${t("common.back")}: ${activeSession.project.name}` : t("common.back")}
+                {...projectButton}
+                className="host-no-drag touch-target-hit inline-flex h-7 w-7 [@media(pointer:coarse)]:h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <MutedHandleBadge handle={activeSession?.session.handle} />
-                <span className="truncate">{activeSession ? activeSession.title : activeTemporaryTitle}</span>
-              </button>}
+                <ChevronLeft className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden />
+              </button>
+              <span aria-hidden className="h-3.5 w-px shrink-0 bg-border/60" />
+              {editor || (
+                <DropdownMenu open={mobileTopicMenu.open} onOpenChange={changeMobileTopicMenu} modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      ref={mobileTitleButton}
+                      data-testid="topbar-mobile-topic-trigger"
+                      className="host-no-drag inline-flex min-w-0 items-center gap-1 rounded-sm px-1 py-1 font-medium text-foreground/85 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <MutedHandleBadge handle={activeSession?.session.handle} />
+                      <span className="truncate">{activeSession ? activeSession.title : activeTemporaryTitle}</span>
+                      <ChevronDown className={cn(
+                        "h-3 w-3 shrink-0 text-muted-foreground/65 transition-transform duration-150 motion-reduce:transition-none",
+                        mobileTopicMenu.open && "rotate-180",
+                      )} aria-hidden />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="start"
+                    sideOffset={8}
+                    data-testid="topbar-mobile-topic-popover"
+                    className={sessionMenuClass}
+                    onCloseAutoFocus={event => {
+                      if (pendingMobileRename.current) {
+                        event.preventDefault();
+                        renameReturnFocusRef.current = "mobileTitle";
+                        setEditingKey(pendingMobileRename.current);
+                        pendingMobileRename.current = null;
+                      }
+                    }}
+                  >
+                    {mobileTopicMenu.open && <>
+                      {renameKey && menuAction(Pencil, t("chat.rename"), () => { pendingMobileRename.current = renameKey; })}
+                      {threadActions.sessionInfo && menuAction(CalendarClock, t("thread.header.sessionInfo"), openThreadAction("nanobot:open-session-info"))}
+                      {archiveActive && menuAction(activeSession?.archived ? ArchiveRestore : ArchiveIcon,
+                        t(activeSession?.archived ? "chat.unarchive" : "workspace.navigation.archiveSession"), archiveActive)}
+                      {closeTemporary && menuAction(X, closeLabel, closeTemporary)}
+                      {hasMobileTopicActions && hasMobileTopicTargets && <DropdownMenuSeparator />}
+                      {mobileNewTopicItem}
+                      {hasSwitchTarget && <>
+                        <DropdownMenuLabel className={menuSectionLabelClass}>
+                          {t("workspace.navigation.switchSession")}
+                        </DropdownMenuLabel>
+                        {otherTemporarySessions.map(chat => sessionMenuItem({ kind: "temporary", chat }))}
+                        {otherTemporarySessions.length > 0 && otherSessions.length > 0 && <DropdownMenuSeparator />}
+                        {otherSessions.map(pane => sessionMenuItem({ kind: "session", pane }))}
+                      </>}
+                      {!hasMobileTopicActions && !hasMobileTopicTargets && (
+                        <DropdownMenuItem onSelect={projectButton.onClick}>
+                          <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden />
+                          <span className="min-w-0 flex-1 truncate">
+                            {activeSession ? activeSession.project.name : surfaces.overview.label}
+                          </span>
+                        </DropdownMenuItem>
+                      )}
+                    </>}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
               {isCompactSplitChat && <DropdownMenu {...compactMenu} modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button type="button" data-testid="topbar-compact-pane-switcher"
@@ -822,41 +917,74 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                 }
                 if (pendingMenuRename.current) {
                   event.preventDefault();
+                  renameReturnFocusRef.current = "globalMenu";
                   setEditingKey(pendingMenuRename.current);
                   pendingMenuRename.current = null;
                 }
               }}>
-                {mobile && inChat && <>
-                  {newChat.item}
-                  {threadActions.promptNavigator && menuAction(PromptNavigationIcon, t("thread.promptNavigator.open"), () => { pendingPromptNavigator.current = true; })}
-                  {threadActions.sessionInfo && menuAction(CalendarClock, t("thread.header.sessionInfo"), openThreadAction("nanobot:open-session-info"))}
-                  {renameKey && menuAction(Pencil, t("chat.rename"), () => { pendingMenuRename.current = renameKey; })}
-                  {closeTemporary && menuAction(X, closeLabel, closeTemporary)}
-                </>}
-                {inChat && archiveActive && menuAction(activeSession?.archived ? ArchiveRestore : ArchiveIcon,
-                  t(activeSession?.archived ? "chat.unarchive" : "workspace.navigation.archiveSession"), archiveActive,
-                  activeSession?.archived ? undefined : "archive")}
-                {inChat && (mobile || archiveActive) && <DropdownMenuSeparator />}
-                {mobile && <>
-                  {search.item}
-                  {shortcutsItem}
-                  <DropdownMenuSeparator />
-                </>}
-                {surfaceItem("channels", "global")}
-                {surfaceItem("apps", "global")}
-                {surfaceItem("skills", "global")}
-                {surfaceItem("automations", "global")}
-                <DropdownMenuSeparator />
-                {!mobile && shortcutsItem}
-                {surfaceItem("settings", "global")}
-                <LazyHostSwitcherMenuItem onOpenSheet={() => hostSheet.onOpenChange(true)} />
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={props.onToggleTheme}>
-                  <ThemeToggleIcon theme={props.theme} className="h-4 w-4" />
-                  <span className="min-w-0 flex-1 truncate">
-                    {t(props.theme === "dark" ? "workspace.navigation.lightMode" : "workspace.navigation.darkMode")}
-                  </span>
-                </DropdownMenuItem>
+                {mobile ? (
+                  <>
+                    {hasMobileOverflowTopicItems && (
+                      <>
+                        <DropdownMenuLabel className={menuSectionLabelClass}>
+                          {t("shortcuts.topic")}
+                        </DropdownMenuLabel>
+                        {newChat.item}
+                        {threadActions.promptNavigator && menuAction(PromptNavigationIcon, t("thread.promptNavigator.open"), () => { pendingPromptNavigator.current = true; })}
+                        {threadActions.sessionInfo && menuAction(CalendarClock, t("thread.header.sessionInfo"), openThreadAction("nanobot:open-session-info"))}
+                        {renameKey && menuAction(Pencil, t("chat.rename"), () => { pendingMenuRename.current = renameKey; })}
+                        {closeTemporary && menuAction(X, closeLabel, closeTemporary)}
+                        {archiveActive && menuAction(activeSession?.archived ? ArchiveRestore : ArchiveIcon,
+                          t(activeSession?.archived ? "chat.unarchive" : "workspace.navigation.archiveSession"), archiveActive)}
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
+                    <DropdownMenuLabel className={menuSectionLabelClass}>
+                      {t("shortcuts.navigation")}
+                    </DropdownMenuLabel>
+                    {search.item}
+                    {surfaceItem("channels", "global")}
+                    {surfaceItem("apps", "global")}
+                    {surfaceItem("skills", "global")}
+                    {surfaceItem("automations", "global")}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className={menuSectionLabelClass}>
+                      {t("settings.nav.runtime")}
+                    </DropdownMenuLabel>
+                    {surfaceItem("settings", "global")}
+                    {shortcutsItem}
+                    <LazyHostSwitcherMenuItem onOpenSheet={() => hostSheet.onOpenChange(true)} />
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={props.onToggleTheme}>
+                      <ThemeToggleIcon theme={props.theme} className="h-4 w-4" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {t(props.theme === "dark" ? "workspace.navigation.lightMode" : "workspace.navigation.darkMode")}
+                      </span>
+                    </DropdownMenuItem>
+                  </>
+                ) : (
+                  <>
+                    {inChat && archiveActive && menuAction(activeSession?.archived ? ArchiveRestore : ArchiveIcon,
+                      t(activeSession?.archived ? "chat.unarchive" : "workspace.navigation.archiveSession"), archiveActive,
+                      activeSession?.archived ? undefined : "archive")}
+                    {inChat && archiveActive && <DropdownMenuSeparator />}
+                    {surfaceItem("channels", "global")}
+                    {surfaceItem("apps", "global")}
+                    {surfaceItem("skills", "global")}
+                    {surfaceItem("automations", "global")}
+                    <DropdownMenuSeparator />
+                    {shortcutsItem}
+                    {surfaceItem("settings", "global")}
+                    <LazyHostSwitcherMenuItem onOpenSheet={() => hostSheet.onOpenChange(true)} />
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={props.onToggleTheme}>
+                      <ThemeToggleIcon theme={props.theme} className="h-4 w-4" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {t(props.theme === "dark" ? "workspace.navigation.lightMode" : "workspace.navigation.darkMode")}
+                      </span>
+                    </DropdownMenuItem>
+                  </>
+                )}
               </GlobalMenuContent>
             </DropdownMenu>
             <LazyHostSwitcherSheet {...hostSheet} />

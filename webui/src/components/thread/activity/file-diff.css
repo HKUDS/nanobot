@@ -1,3 +1,9 @@
+.file-edit-diff-surface,
+.plain-diff-hunk {
+  container-name: file-diff;
+  container-type: inline-size;
+}
+
 .nanobot-file-diff {
   --code-foreground: hsl(var(--foreground));
   --code-background: hsl(var(--background));
@@ -32,6 +38,42 @@ html[data-custom-background] .file-edit-diff-surface {
 
 html[data-custom-background] .nanobot-file-diff {
   --code-background: transparent;
+}
+
+.plain-diff-hunk .diff-gutter-compact {
+  display: none;
+}
+
+.plain-diff-hunk .diff-code-cell {
+  min-width: 16rem;
+}
+
+@container file-diff (max-width: 440px) {
+  .nanobot-file-diff {
+    --diffs-gap-inline: 4px;
+    --diffs-min-number-column-width: 2ch;
+  }
+
+  .plain-diff-hunk .diff-gutter-old,
+  .plain-diff-hunk .diff-gutter-new {
+    display: none;
+  }
+
+  .plain-diff-hunk .diff-gutter-compact {
+    display: table-cell;
+    width: 2.25rem;
+    padding-inline: 0.25rem;
+  }
+
+  .plain-diff-hunk .diff-gutter-marker {
+    width: 1rem;
+    padding-inline: 0.125rem;
+  }
+
+  .plain-diff-hunk .diff-code-cell {
+    min-width: 0;
+    padding-inline: 0.375rem;
+  }
 }
 
 .file-edit-counter {

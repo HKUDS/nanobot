@@ -1,6 +1,6 @@
 import {
   Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
-  type ReactElement, type RefObject,
+  type CSSProperties, type ReactElement, type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -98,7 +98,7 @@ function useRailGeometry({ active, graph, onGeometryChange }: TrajectoryTimeline
   const [geometry, setGeometry] = useState(EMPTY_GEOMETRY);
   const previous = useRef(geometry);
   const populated = graph.rows.length > 0;
-  const responsive = graph.maxLane > 3;
+  const responsive = graph.maxLane > 1;
   useLayoutEffect(() => {
     const rows = column.current;
     const container = rows?.parentElement;
@@ -191,8 +191,12 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline(props: Trajec
 
   if (!graph.rows.length) return null;
   const width = trajectoryRailWidth(graph.maxLane, geometry.columnWidth);
+  const railOffset = width + 6;
   return (
-    <div className="relative flex min-w-0 flex-col">
+    <div
+      className="trajectory-timeline relative flex min-w-0 flex-col"
+      style={{ "--trajectory-rail-offset": `${railOffset}px` } as CSSProperties}
+    >
       <div aria-hidden="true" className="trajectory-rail-layer pointer-events-none absolute inset-y-0 start-0" style={{ width: `${width}px` }}>
         <TrajectoryGraphRail
           rows={graph.rows} branches={graph.branches} maxLane={graph.maxLane}
@@ -203,7 +207,7 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline(props: Trajec
       <div
         ref={column}
         className={cn("trajectory-rows-column flex min-w-0 flex-col", graph.hasLeadingParallel && "pt-2.5", graph.hasTrailingParallel && "pb-3")}
-        style={{ paddingInlineStart: `${width + 6}px` }}
+        style={{ paddingInlineStart: `${railOffset}px` }}
       >
         <TimelineRows {...props} {...{ delays, onLayoutChange, hoverFork, focusFork }} />
       </div>

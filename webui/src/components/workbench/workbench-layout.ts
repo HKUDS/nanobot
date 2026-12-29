@@ -23,7 +23,7 @@ interface WorkbenchLayoutGeometry {
 
 const MIN_RATIO = 0.05;
 const MAX_RATIO = 0.95;
-const MIN_PANE_EXTENT_PX = 160;
+export const MIN_PANE_EXTENT_PX = 280;
 const MAIN_PANE_RATIO = 1.65 / 2.65;
 const SINGLE_TRACK = "minmax(0, 1fr)";
 
@@ -58,6 +58,7 @@ export function createWorkbenchLayoutGeometry(
   layout: WorkbenchLayout,
   paneCount: number,
   ratios: readonly number[],
+  containerExtent?: { width?: number; height?: number },
 ): WorkbenchLayoutGeometry {
   const resizeHandles: WorkbenchResizeHandle[] = [];
   const splitRatios: number[] = [];
@@ -95,20 +96,39 @@ export function createWorkbenchLayoutGeometry(
     const crossStart = vertical ? rowStarts[row - 1] : columnStarts[column - 1];
     const fallback = layout === "bsp" ? 0.5
       : layout === "main-stack" && vertical ? MAIN_PANE_RATIO : 1 / (remaining + 1);
+    const axis = vertical ? "vertical" : "horizontal";
+    const beforeUnitCount = layout === "grid" ? starts.length : 1;
+    const afterUnitCount = remaining;
+    const axisExtentPx = vertical ? containerExtent?.width : containerExtent?.height;
+    const bounds = axisExtentPx && axisExtentPx > 0
+      ? splitRatioBounds({
+          axis,
+          ratioIndex,
+          position: 0,
+          crossStart: layout === "grid" ? 0 : crossStart,
+          crossEnd: 1,
+          localStart,
+          localEnd: 1,
+          beforeUnitCount,
+          afterUnitCount,
+        }, axisExtentPx)
+      : { min: MIN_RATIO, max: MAX_RATIO };
     const value = ratios[ratioIndex];
-    const ratio = Number.isFinite(value) ? clamp(value, MIN_RATIO, MAX_RATIO) : fallback;
+    const ratio = Number.isFinite(value)
+      ? clamp(value, bounds.min, bounds.max)
+      : clamp(fallback, bounds.min, bounds.max);
     const position = localStart + (1 - localStart) * ratio;
     splitRatios.push(ratio);
     resizeHandles.push({
-      axis: vertical ? "vertical" : "horizontal",
+      axis,
       ratioIndex,
       position,
       crossStart: layout === "grid" ? 0 : crossStart,
       crossEnd: 1,
       localStart,
       localEnd: 1,
-      beforeUnitCount: layout === "grid" ? starts.length : 1,
-      afterUnitCount: remaining,
+      beforeUnitCount,
+      afterUnitCount,
     });
     starts.push(position);
     if (layout !== "grid") {
