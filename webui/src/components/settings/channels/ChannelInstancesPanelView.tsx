@@ -130,11 +130,8 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
   }
 
   const form = selected && (
-    <form noValidate onSubmit={event => {
-      event.preventDefault();
-      void saveSelected();
-    }}>
-      <CredentialForm compact fields={fields} values={draft.values}
+    <form noValidate onSubmit={event => event.preventDefault()}>
+      <CredentialForm compact fields={fields} values={draft.values} disabled={pending === "save"}
         configuredFields={new Set(selected.configured_fields)} visibleSecrets={draft.visibleSecrets}
         onChange={(key, value) => draft.change({ [key]: value })} onToggleSecret={draft.toggleSecret} />
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
@@ -145,7 +142,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
             {t("settings.actions.discardChanges")}
           </Button>
         )}
-        <Button type="submit" size="sm" variant="secondary" disabled={!!pending}
+        <Button type="button" size="sm" variant="secondary" disabled={!!pending} onClick={() => void saveSelected()}
           className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover">
           {pending === "save" && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}
           {t("settings.channels.saveSettings")}

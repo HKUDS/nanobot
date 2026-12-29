@@ -2537,7 +2537,10 @@ describe("Settings channels", () => {
         ...catalogFeature("multiplugin", true),
         display_name: "Multi Plugin",
         setup: {
-          fields: [channelSetupField("multiplugin", "label", "string")],
+          fields: [
+            channelSetupField("multiplugin", "label", "string"),
+            channelSetupField("multiplugin", "token", "secret"),
+          ],
         },
         instances: [
           {
@@ -2578,6 +2581,9 @@ describe("Settings channels", () => {
       expect(firstAdvanced).toHaveAttribute("aria-controls");
       fireEvent.click(firstAdvanced);
       const labelInput = firstCard.getByLabelText("Label");
+      const tokenInput = firstCard.getByLabelText("Token");
+      fireEvent.change(tokenInput, { target: { value: "discard-me" } });
+      fireEvent.click(firstCard.getByRole("button", { name: "Show secret" }));
       fireEvent.focus(labelInput);
       fireEvent.change(labelInput, { target: { value: "one-discarded" } });
       const discardButton = firstCard.getByRole("button", { name: "Discard changes" });
@@ -2585,6 +2591,8 @@ describe("Settings channels", () => {
       fireEvent.blur(labelInput, { relatedTarget: discardButton });
       fireEvent.click(discardButton);
       expect(labelInput).toHaveValue("one");
+      expect(tokenInput).toHaveValue("");
+      expect.soft(tokenInput).toHaveAttribute("type", "password");
       expect(requestMutationMock).not.toHaveBeenCalled();
 
       fireEvent.change(labelInput, { target: { value: "one-edited" } });
@@ -2595,7 +2603,9 @@ describe("Settings channels", () => {
       fireEvent.click(within(switchGuard).getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
       expect(labelInput).toHaveValue("one-edited");
-      expect(requestMutationMock).not.toHaveBeenCalled();
+      fireEvent.change(tokenInput, { target: { value: "new-draft" } });
+      fireEvent.submit(tokenInput.closest("form")!);
+      expect.soft(requestMutationMock).not.toHaveBeenCalled();
       fireEvent.click(firstCard.getByRole("button", { name: "Save settings" }));
 
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
@@ -2603,13 +2613,18 @@ describe("Settings channels", () => {
         expect.objectContaining({
           name: "multiplugin",
           instance_id: "first",
-          values: expect.objectContaining({ "channels.multiplugin.label": "one-edited" }),
+          values: { "channels.multiplugin.label": "one-edited", "channels.multiplugin.token": "new-draft" },
         }),
         150_000,
       ));
       const savedToast = await screen.findByText("Settings saved.");
       expect(savedToast.closest("[data-toast-tone]")).toHaveAttribute("data-toast-tone", "success");
       expect(savedToast.closest(".text-destructive")).toBeNull();
+      expect.soft(tokenInput).toHaveValue("");
+      fireEvent.change(labelInput, { target: { value: "another-label" } });
+      fireEvent.click(firstCard.getByRole("button", { name: "Save settings" }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
+      expect(requestMutationMock.mock.calls[1][1].values).toEqual({ "channels.multiplugin.label": "another-label" });
       resetSubScenario();
     }
 

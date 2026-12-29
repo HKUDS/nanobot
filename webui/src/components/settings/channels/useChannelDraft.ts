@@ -39,7 +39,15 @@ export function useChannelDraft(
     }));
   }
   function acknowledge() {
-    setDraft((current) => current.touched === touched ? { ...current, touched: new Set() } : current);
+    setDraft((current) => {
+      if (current.touched !== touched) return current;
+      const values = { ...current.values };
+      if (!autoSave) {
+        for (const field of fields) if (field.secret) values[field.key] = "";
+      }
+      return { ...current, values, touched: new Set() };
+    });
+    if (!autoSave) setVisibleSecrets({});
   }
   function toggleSecret(key: string) {
     setVisibleSecrets((current) => ({ ...current, [key]: !current[key] }));
@@ -49,6 +57,7 @@ export function useChannelDraft(
   const edits = useEditCompletion({ values, touched: [...touched] }, dirty, save, autoSave && enabled, identity);
   function reset() {
     setDraft({ identity, signature, values: defaultChannelFieldValues(fields, config), touched: new Set() });
+    setVisibleSecrets({});
     edits.reset();
   }
   const commit = useRef(edits.commit);
