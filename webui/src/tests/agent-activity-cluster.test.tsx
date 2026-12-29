@@ -1243,6 +1243,9 @@ describe("AgentActivityCluster", () => {
         const visibleFileRefs = () => screen.getAllByTestId("activity-file-reference").filter(
           (node) => !node.closest('[aria-hidden="true"], [inert]'),
         );
+        const visibleEditStatuses = () => screen.getAllByTestId("file-edit-status").filter(
+          (node) => !node.closest('[aria-hidden="true"], [inert]'),
+        );
         const visibleDiffToggles = () => screen.getAllByTestId("file-edit-diff-toggle")
           .map((icon) => icon.closest<HTMLElement>('button, [role="button"]'))
           .filter((row): row is HTMLElement => row !== null && !row.closest('[aria-hidden="true"], [inert]'));
@@ -1256,7 +1259,9 @@ describe("AgentActivityCluster", () => {
           expect(diffs[0]).toBeVisible();
           expect(diffs[0].closest('[data-testid="agent-activity-content"]')).toBeNull();
           expect(visibleFileRefs()).toHaveLength(1);
-          expect(screen.getByTestId("file-edit-status")).toHaveTextContent("Edited");
+          const editStatuses = visibleEditStatuses();
+          expect(editStatuses).toHaveLength(1);
+          expect(editStatuses[0]).toHaveTextContent("Edited");
         };
         assertPinnedDiff();
 

@@ -48,7 +48,7 @@ export function ReasoningRow({ text, streaming, className, onOpenFilePreview }: 
     />
   );
   return (
-    <div className={cn("min-w-0", className)}>
+    <div data-testid="reasoning-row" className={cn("min-w-0", className)}>
       <div
         onClick={expandable ? (event) => {
           if ((event.target as Element | null)?.closest("button, a") || window.getSelection()?.toString()) return;

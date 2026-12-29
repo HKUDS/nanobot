@@ -1089,7 +1089,10 @@ describe("MessageBubble", () => {
     expect(streamingPreview).toHaveClass("streaming-text-sheen");
     expect(streamingPreview).toHaveAttribute("data-sheen-text", "Step 1: parse intent. Step 2: compute.");
     expect(screen.queryByText("Thinking…")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /thinking/i })).not.toBeInTheDocument();
+    const streamingToggle = screen.getByTestId("reasoning-row-toggle");
+    expect(streamingToggle).toHaveAttribute("aria-expanded", "false");
+    expect(streamingToggle).toHaveAccessibleName("Expand thinking");
+    expect(screen.queryByTestId("reasoning-row-content")).not.toBeInTheDocument();
     cleanup();
 
     render(<MessageBubble message={{
@@ -1099,9 +1102,12 @@ describe("MessageBubble", () => {
     const donePreview = screen.getByText("hidden until expanded");
     expect(donePreview).toBeInTheDocument();
     expect(screen.getByText("The answer is 42.")).toBeInTheDocument();
-    expect(donePreview.closest('[data-testid="activity-step"]')).toHaveClass("mb-2");
+    expect(donePreview.closest('[data-testid="reasoning-row"]')).toHaveClass("mb-2");
     expect(screen.queryByText("Thinking")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /thinking/i })).not.toBeInTheDocument();
+    const doneToggle = screen.getByTestId("reasoning-row-toggle");
+    expect(doneToggle).toHaveAttribute("aria-expanded", "false");
+    expect(doneToggle).toHaveAccessibleName("Expand thinking");
+    expect(screen.queryByTestId("reasoning-row-content")).not.toBeInTheDocument();
     cleanup();
 
     const mdReasoning = render(<MessageBubble message={{
@@ -1111,6 +1117,20 @@ describe("MessageBubble", () => {
     expect(screen.getByText("Section title Body line.")).toBeInTheDocument();
     expect(mdReasoning.container.textContent).not.toContain("###");
     expect(mdReasoning.container.querySelector("h3")).not.toBeInTheDocument();
+    const mdToggle = screen.getByTestId("reasoning-row-toggle");
+    expect(mdToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(mdToggle);
+    expect(mdToggle).toHaveAttribute("aria-expanded", "true");
+    expect(mdToggle).toHaveAccessibleName("Collapse thinking");
+    const expandedReasoning = screen.getByTestId("reasoning-row-content");
+    await waitFor(() => {
+      expect(expandedReasoning.querySelector("h3")?.textContent).toBe("Section title");
+    });
+    expect(within(expandedReasoning).getByText("Body line.")).toBeInTheDocument();
+    expect(mdReasoning.container.textContent).not.toContain("###");
+    fireEvent.click(mdToggle);
+    expect(mdToggle).toHaveAttribute("aria-expanded", "false");
+    expect(mdToggle).toHaveAccessibleName("Expand thinking");
     cleanup();
 
     await import("@/components/MarkdownTextRenderer");
