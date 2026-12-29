@@ -937,7 +937,7 @@ describe("ConfigEditor WebUI-parity flows", () => {
       setup.mockInput.pressEscape()
       const warnFrame = await waitForFrame(
         setup,
-        (frame) => frame.includes("Unsaved changes. Press Esc again to discard"),
+        (frame) => frame.includes("Unsaved · Esc discard  Ctrl+S save"),
         "dirty provider Esc confirmation",
       )
       expect(warnFrame).toContain("Provider   OpenAI")

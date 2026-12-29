@@ -53,8 +53,8 @@ describe("NanobotTui /config and onboarding integration", () => {
     }
   })
 
-  test("opens /config from slash command and syncs updated model to chat header", async () => {
-    const setup = await createTestRenderer({ width: 92, height: 24, exitOnCtrlC: false })
+  test("opens /config and shows both draft actions on a narrow terminal", async () => {
+    const setup = await createTestRenderer({ width: 52, height: 24, exitOnCtrlC: false })
     const originalFetch = globalThis.fetch
     let mockSettings = {
       agent: {
@@ -167,7 +167,8 @@ describe("NanobotTui /config and onboarding integration", () => {
       editor.providerDraft!.apiKey = "sk-dirty-integration"
       editor.providerDraft!.apiKeyEdited = true
       setup.mockInput.pressEscape()
-      await waitUntil(() => setup.captureCharFrame().includes("Unsaved changes. Press Esc again to discard"))
+      await waitUntil(() => setup.captureCharFrame().includes("Unsaved"))
+      expect(setup.captureCharFrame()).toContain("Unsaved · Esc discard  Ctrl+S save")
       expect(editor.providerDraft?.apiKey).toBe("sk-dirty-integration")
 
       setup.mockInput.pressEscape()
