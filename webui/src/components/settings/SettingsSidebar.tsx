@@ -49,7 +49,14 @@ const MENU_ROW = "min-h-11 gap-3 text-sm font-normal";
 const DESTRUCTIVE_HOVER = "text-sidebar-content hover:bg-destructive/10 hover:text-destructive";
 const DESTRUCTIVE_FOCUS = "focus:bg-destructive/10 focus:text-destructive";
 
-const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; fallback: string }> = [
+const WORKSPACE_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; fallback: string }> = [
+  { key: "channels", icon: MessageCircleMore, fallback: "Channels" },
+  { key: "apps", icon: AppsIcon, fallback: "Apps" },
+  { key: "skills", icon: SkillsIcon, fallback: "Skills" },
+  { key: "automations", icon: AutomationsIcon, fallback: "Automations" },
+];
+
+const SETTINGS_NAV_ITEMS: typeof WORKSPACE_NAV_ITEMS = [
   { key: "overview", icon: OverviewIcon, fallback: "Overview" },
   { key: "usage", icon: Activity, fallback: "Usage" },
   { key: "appearance", icon: AppearanceIcon, fallback: "Appearance" },
@@ -59,19 +66,11 @@ const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; 
   { key: "runtime", icon: SystemIcon, fallback: "System" },
   { key: "advanced", icon: AdvancedIcon, fallback: "Advanced" },
   { key: "about", icon: AboutIcon, fallback: "About" },
-];
-
-const WORKSPACE_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; fallback: string }> = [
-  { key: "channels", icon: MessageCircleMore, fallback: "Channels" },
-  { key: "apps", icon: AppsIcon, fallback: "Apps" },
-  { key: "skills", icon: SkillsIcon, fallback: "Skills" },
-  { key: "automations", icon: AutomationsIcon, fallback: "Automations" },
+  ...WORKSPACE_NAV_ITEMS,
 ];
 
 export function standaloneSectionTitle(section: SettingsSectionKey): string {
-  return WORKSPACE_NAV_ITEMS.find((item) => item.key === section)?.fallback
-    ?? SETTINGS_NAV_ITEMS.find((item) => item.key === section)?.fallback
-    ?? "Settings";
+  return SETTINGS_NAV_ITEMS.find((item) => item.key === section)?.fallback ?? "Settings";
 }
 
 interface SettingsSidebarProps extends Partial<SidebarSearchProps> {
@@ -104,13 +103,10 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
   const activeNavItemRef = useRef<HTMLButtonElement>(null);
   const navSection = sectionGroup(props.activeSection);
   const navLabel = t("settings.sidebar.ariaLabel");
-  const mapSections = (list: typeof SETTINGS_NAV_ITEMS) => list.map(({ key, icon, fallback }) => ({
+  const sections = SETTINGS_NAV_ITEMS.map(({ key, icon, fallback }) => ({
     key, icon, active: key === navSection, label: t(`settings.nav.${key}`, { defaultValue: fallback }),
   }));
-  const settingsSections = mapSections(SETTINGS_NAV_ITEMS);
-  const workspaceSections = mapSections(WORKSPACE_NAV_ITEMS);
-  const sections = [...settingsSections, ...workspaceSections];
-  const renderNavItem = ({ key, icon: Icon, active, label }: typeof settingsSections[number]) => {
+  const items = sections.map(({ key, icon: Icon, active, label }) => {
     const select = () => props.onSelectSection(key);
     const current = active ? "page" : undefined;
     if (mobile) {
@@ -135,9 +131,9 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
         <HoverChevron className="ms-auto" />
       </button>
     );
-  };
-  const settingsItems = settingsSections.map(renderNavItem);
-  const workspaceItems = workspaceSections.map(renderNavItem);
+  });
+  const settingsItems = items.slice(0, -WORKSPACE_NAV_ITEMS.length);
+  const workspaceItems = items.slice(-WORKSPACE_NAV_ITEMS.length);
 
   const { searchItems, onSelectSearchDestination, onSearchEnglishLoaded } = props;
   const search = searchItems && onSelectSearchDestination && (
