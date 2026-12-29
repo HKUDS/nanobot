@@ -631,18 +631,18 @@ describe("App layout", () => {
         requestMutationSpy.mockRejectedValueOnce(new Error("Approval unavailable"));
         render(<App />);
         const popup = await screen.findByRole("dialog", { name: "账号配对" });
-        expect(popup).toHaveTextContent("4 分钟后");
+        expect(popup).toHaveTextContent("4:00 后过期");
         expect(within(popup).getByText("1 / 2")).toBeVisible();
         fireEvent.click(within(popup).getByRole("button", { name: "下一条配对请求" }));
         expect(within(popup).getByText("2 / 2")).toBeVisible();
-        expect(popup).toHaveTextContent("30 秒后");
+        expect(popup).toHaveTextContent("0:30 后过期");
         fireEvent.click(within(popup).getByRole("button", { name: "上一条配对请求" }));
         expect(within(popup).getByText("1 / 2")).toBeVisible();
         fireEvent.change(within(popup).getByRole("textbox", { name: "配对码" }), { target: { value: "ABCD-EFGH" } });
         expect(await within(popup).findByRole("alert")).toHaveTextContent("Approval unavailable");
         fireEvent.click(within(popup).getByRole("button", { name: "稍后处理" }));
         expect(within(popup).queryByRole("alert")).not.toBeInTheDocument();
-        expect(popup).toHaveTextContent("30 秒后");
+        expect(popup).toHaveTextContent("0:30 后过期");
         fireEvent.click(within(popup).getByRole("button", { name: "稍后处理" }));
         expect(screen.queryByRole("dialog", { name: "账号配对" })).not.toBeInTheDocument();
       } finally {
