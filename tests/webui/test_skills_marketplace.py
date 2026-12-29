@@ -274,6 +274,28 @@ async def test_search_trending_and_error_handling(
             raise httpx.ConnectError("private network detail")
 
     with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.skills_marketplace._skills_client", SearchClient)
+        mp.setattr("nanobot.webui.skills_marketplace._skillhub_client", SkillhubClient)
+        mp.setattr("nanobot.webui.skills_marketplace.skills_install_supported", lambda: False)
+        combined = await search_marketplace_skills("  react   testing  ", tmp_path)
+        assert combined["query"] == "react testing"
+        assert combined["provider"] == "all"
+        assert combined["install_supported"] is True
+        assert [skill["provider"] for skill in combined["skills"]] == ["skills_sh", "skillhub"]
+
+        mp.setattr("nanobot.webui.skills_marketplace._skills_client", TrendingClient)
+        mp.setattr("nanobot.webui.skills_marketplace._skillhub_client", FailingClient)
+        partial = await trending_marketplace_skills(tmp_path)
+        assert partial["period"] == "mixed"
+        assert partial["install_supported"] is False
+        assert [skill["name"] for skill in partial["skills"]] == ["First", "Another"]
+
+        mp.setattr("nanobot.webui.skills_marketplace._skills_client", FailingClient)
+        with pytest.raises(SkillsMarketplaceError, match="skill marketplaces are temporarily unavailable") as both:
+            await search_marketplace_skills("react", tmp_path)
+        assert both.value.status == 502
+
+    with monkeypatch.context() as mp:
         mp.setattr("nanobot.webui.skills_marketplace.httpx.AsyncClient", lambda **_kwargs: FailingClient())
         with pytest.raises(SkillsMarketplaceError) as exc_info:
             await search_marketplace_skills("react", tmp_path, provider="skills_sh")
