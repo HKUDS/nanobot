@@ -2584,6 +2584,8 @@
     "quoteCount": "已引用 {{count}} 处",
     "quoteUnavailable": "暂时找不到原文",
     "askAboutSelection": "询问选文",
+    "copySelection": "复制选文",
+    "quoteTruncated": "引用已截断至前 {{limit}} 字",
     "forkFromHere": "另开对话",
     "fallbackResponse": "本条回复已切换至备用模型，由 {{preset}} 回答。",
     "editMessage": "编辑消息",

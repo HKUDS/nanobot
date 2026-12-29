@@ -538,6 +538,9 @@ function MessageBlockMenu({
   if (mobileActions) {
     return <div data-message-mobile-actions className={cn("mt-1 flex items-center", message.role === "user" ? "me-2 justify-end" : "-ms-2")}>
       <MessageCopyButton message={message} className="h-11 w-8 [&_svg]:h-4 [&_svg]:w-4" />
+      {isTurnStreaming && message.role === "assistant" && message.kind !== "compaction" && (
+        <FallbackResponseSources sources={message.responseSources} className="text-muted-foreground" />
+      )}
       {!isTurnStreaming && <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogTrigger asChild>
           <button type="button" data-message-block-menu-trigger aria-label={label}
@@ -630,6 +633,13 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
     return () => { layout.placeholders.delete(resize); };
   }, [retainContent, layout, suppressUnit]);
   const beginEdit = unit.type === "message" && unit.message.role === "user" ? editing?.begin : undefined;
+  const hasStreamingFallback = unit.type === "message"
+    && unit.message.role === "assistant"
+    && unit.message.kind !== "compaction"
+    && isTurnStreaming
+    && Boolean(unit.message.responseSources?.some((source) => source.fallback === true));
+  const hasVisibleBlockMenu = unit.type === "message" && contextBlockKey !== undefined && !isEditing
+    && !(isTurnStreaming && (!unit.message.content.trim() || !isAnswerClosed(unit.message)));
   const blockMenu = unit.type === "message" && contextBlockKey !== undefined && !isEditing ? (
     <MessageBlockMenu
       mobileActions={mobileActions}
@@ -694,7 +704,8 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
             onOpenFilePreview={onOpenFilePreview}
           />
         ) : (
-          <div ref={contentRef} tabIndex={searchHit ? -1 : undefined} className={searchHit ? "relative isolate rounded-control" : undefined}>
+          <div ref={contentRef} tabIndex={searchHit ? -1 : undefined}
+            className={cn(searchHit ? "relative isolate rounded-control" : hasStreamingFallback && !mobileActions ? "relative" : undefined)}>
             <MessageBubble
               message={unit.message}
               searchHitSequence={searchHit?.sequence}
@@ -707,12 +718,19 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
               contextMenu={!mobileActions ? blockMenu : undefined}
             />
             {mobileActions ? blockMenu : null}
-            {unit.message.role === "assistant"
-            && unit.message.kind !== "compaction"
-            && isTurnStreaming ? (
+            {hasStreamingFallback && !mobileActions ? (
               <FallbackResponseSources
                 sources={unit.message.responseSources}
-                className="relative mt-0.5 text-muted-foreground"
+                className={cn(
+                  "absolute top-[calc((var(--text-reading-size)*var(--reading-line-height)-var(--message-block-control-size))/2)] z-20 w-max max-w-[calc(var(--message-actions-width)+0.5rem)] flex-nowrap gap-0 text-muted-foreground",
+                  hasVisibleBlockMenu ? "end-[calc(100%+0.25rem+var(--message-block-action-width))]" : "end-[calc(100%+0.25rem)]",
+                )}
+                badgeClassName="h-[var(--message-block-control-size)] min-h-[var(--message-block-control-size)] w-[var(--message-block-action-width)]"
+              />
+            ) : hasStreamingFallback && mobileActions && !hasVisibleBlockMenu ? (
+              <FallbackResponseSources
+                sources={unit.message.responseSources}
+                className="relative -ms-1 mt-1 min-h-11 text-muted-foreground"
               />
             ) : null}
           </div>

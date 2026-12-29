@@ -135,10 +135,11 @@ function scrolling() {
     beforePrepend: vi.fn(), expand: vi.fn(), returnToLive: vi.fn(), updateVisibility: vi.fn(),
   };
   const motion = {
-    takeUserControl: vi.fn(), handleUserScrollIntent: vi.fn(), observeScroll: () => "user" as const, isBrowsingHistory: () => true,
+    takeUserControl: vi.fn(), handleUserScrollIntent: vi.fn(), observeScroll: () => "user" as const,
+    isBrowsingHistory: () => true, setAutoFollowSuppressed: vi.fn(),
   };
   const spring = { wheel: () => false, leaveBoundary: vi.fn(), startTouch: vi.fn(), moveTouch: vi.fn(), endTouch: () => true };
-  return { port, state, view, spring, scroll: new ViewportScroll(view, motion, spring) };
+  return { port, state, view, motion, spring, scroll: new ViewportScroll(view, motion, spring) };
 }
 
 describe("viewport scroll ownership", () => {
@@ -172,6 +173,26 @@ describe("viewport scroll ownership", () => {
     expect(view.returnToLive).not.toHaveBeenCalled();
     view.destinations.jumping = false;
     port.scrollTop = 590;
+    scroll.scroll(port);
+    expect(view.returnToLive).toHaveBeenCalledOnce();
+  });
+
+  it("suppresses passive return-to-live and forwards interaction holds to motion", () => {
+    const { port, state, view, motion, scroll } = scrolling();
+    state.navigation = { window: { hasMoreAfter: false }, newer: vi.fn(), loading: false, error: null, target: null };
+    scroll.setAutoFollowSuppressed(true);
+    expect(motion.setAutoFollowSuppressed).toHaveBeenCalledWith(true);
+    port.scrollTop = 570;
+    scroll.scroll(port);
+    port.scrollTop = 590;
+    scroll.scroll(port);
+    expect(view.returnToLive).not.toHaveBeenCalled();
+    scroll.intent(port, 1, "keyboard");
+    expect(view.returnToLive).not.toHaveBeenCalled();
+
+    scroll.setAutoFollowSuppressed(false);
+    expect(motion.setAutoFollowSuppressed).toHaveBeenLastCalledWith(false);
+    port.scrollTop = 595;
     scroll.scroll(port);
     expect(view.returnToLive).toHaveBeenCalledOnce();
   });

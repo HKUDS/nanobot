@@ -106,6 +106,9 @@
   /* Inherit the ink override. A universal descendant after :has() invalidates
      unrelated threads whenever streaming Markdown inserts a node. */
   [data-assistant-selectable] :has(> [data-ink="selection"]) { --assistant-selection-bg: transparent; }
+  /* Restore native tint inside un-inked regions nested within an inked block (e.g. nested lists/code/math inside a list item). */
+  [data-assistant-selectable] li :is(ul, ol, blockquote),
+  [data-assistant-selectable] :is(pre, table, .katex) { --assistant-selection-bg: initial; }
 }
 
 @media (forced-colors: active) {

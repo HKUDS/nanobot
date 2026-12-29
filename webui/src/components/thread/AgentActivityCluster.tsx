@@ -106,7 +106,7 @@ export const AgentActivityCluster = memo(function AgentActivityCluster({
   if (!hasDetails && !active) return null;
   const shared = { active, hasBodyBelow, fileEditDisplayMode, onOpenFilePreview };
   const pinnedBelow = pinned ? <PinnedFileCommitsRail edits={edits} {...shared} /> : null;
-  if (activity.filesOnly && pinned && !active && expanded === undefined) {
+  if (activity.filesOnly && pinned && !retryStatus && !deferred && expanded === undefined) {
     return (
       <div className={cn("activity-shell w-full", hasBodyBelow && "mb-1")}>
         {pinnedBelow}

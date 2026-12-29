@@ -2329,6 +2329,8 @@
     "quoteCount": "Kutipan ({{count}})",
     "quoteUnavailable": "Teks asli tidak tersedia",
     "askAboutSelection": "Tanya tentang pilihan",
+    "copySelection": "Salin pilihan",
+    "quoteTruncated": "Kutipan dipotong hingga {{limit}} karakter",
     "forkFromHere": "Chat baru dari sini",
     "fallbackResponse": "Balasan ini beralih ke model cadangan dan dijawab oleh {{preset}}.",
     "editMessage": "Edit pesan",

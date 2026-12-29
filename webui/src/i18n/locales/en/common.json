@@ -2584,6 +2584,8 @@
     "quoteCount": "Quotes ({{count}})",
     "quoteUnavailable": "Original passage unavailable",
     "askAboutSelection": "Ask about selection",
+    "copySelection": "Copy selection",
+    "quoteTruncated": "Quote trimmed to {{limit}} characters",
     "forkFromHere": "New chat from here",
     "fallbackResponse": "This reply switched to a fallback model, answered by {{preset}}.",
     "editMessage": "Edit message",

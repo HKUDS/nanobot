@@ -2584,6 +2584,8 @@
     "quoteCount": "Citat ({{count}})",
     "quoteUnavailable": "Ursprungligt avsnitt är otillgängligt",
     "askAboutSelection": "Fråga om markering",
+    "copySelection": "Kopiera markering",
+    "quoteTruncated": "Citatet kortades till {{limit}} tecken",
     "forkFromHere": "Ny chatt härifrån",
     "fallbackResponse": "Det här svaret växlade till en reservmodell och besvarades av {{preset}}.",
     "editMessage": "Redigera meddelande",

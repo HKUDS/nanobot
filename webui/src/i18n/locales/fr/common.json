@@ -2329,6 +2329,8 @@
     "quoteCount": "Citations ({{count}})",
     "quoteUnavailable": "Passage d’origine indisponible",
     "askAboutSelection": "Questionner la sélection",
+    "copySelection": "Copier la sélection",
+    "quoteTruncated": "Citation tronquée à {{limit}} caractères",
     "forkFromHere": "Nouvelle discussion ici",
     "fallbackResponse": "Cette réponse utilise un modèle de secours : {{preset}}.",
     "editMessage": "Modifier le message",

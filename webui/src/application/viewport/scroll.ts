@@ -46,6 +46,7 @@ interface ScrollMotion {
   handleUserScrollIntent(canScroll: boolean, towardLatest: boolean): void;
   observeScroll(near: boolean): "user" | "navigation" | "automatic";
   isBrowsingHistory(): boolean;
+  setAutoFollowSuppressed?(suppressed: boolean): void;
 }
 
 interface PullSpring {
@@ -59,6 +60,7 @@ interface PullSpring {
 export class ViewportScroll {
   private touch = false;
   private pulling = false;
+  private suppressAutoFollow = false;
   private lastTop = 0;
 
   constructor(
@@ -68,12 +70,20 @@ export class ViewportScroll {
   ) {}
 
   reset() {
-    this.pulling = this.touch = false;
+    this.pulling = this.touch = this.suppressAutoFollow = false;
   }
 
   readonly yieldToUser = () => {
     this.motion.takeUserControl();
     this.view.updateVisibility();
+  };
+
+  readonly setAutoFollowSuppressed = (suppressed: boolean) => {
+    const changed = this.suppressAutoFollow !== suppressed;
+    const wasBrowsing = this.motion.isBrowsingHistory();
+    this.suppressAutoFollow = suppressed;
+    this.motion.setAutoFollowSuppressed?.(suppressed);
+    if (suppressed && (changed || !wasBrowsing)) this.view.updateVisibility();
   };
 
   readonly loadEarlier = () => {
@@ -106,7 +116,7 @@ export class ViewportScroll {
       nav.newer();
       return false;
     }
-    if (!(atTail ?? this.view.endTop() - port.scrollTop < NEAR_BOTTOM) || nav.error || this.view.destinations.jumping) return false;
+    if (this.suppressAutoFollow || !(atTail ?? this.view.endTop() - port.scrollTop < NEAR_BOTTOM) || nav.error || this.view.destinations.jumping) return false;
     this.view.returnToLive();
     return true;
   }

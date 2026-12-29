@@ -2602,6 +2602,8 @@
     "quoteCount": "Цитаты ({{count}})",
     "quoteUnavailable": "Исходный фрагмент недоступен",
     "askAboutSelection": "Задать вопрос о выделенном тексте",
+    "copySelection": "Копировать выделенный текст",
+    "quoteTruncated": "Цитата сокращена до {{limit}} символов",
     "forkFromHere": "Новый чат отсюда",
     "fallbackResponse": "Этот ответ обработан резервной моделью из пресета {{preset}}.",
     "editMessage": "Изменить сообщение",

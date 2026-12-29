@@ -2593,6 +2593,8 @@
     "quoteCount": "Citāti ({{count}})",
     "quoteUnavailable": "Sākotnējais fragments nav pieejams",
     "askAboutSelection": "Jautāt par atlasīto",
+    "copySelection": "Kopēt atlasīto",
+    "quoteTruncated": "Citāts saīsināts līdz {{limit}} rakstzīmēm",
     "forkFromHere": "Jauna tērzēšana no šejienes",
     "fallbackResponse": "Šai atbildei tika izmantots rezerves modelis; atbildēja {{preset}}.",
     "editMessage": "Rediģēt ziņojumu",

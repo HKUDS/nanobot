@@ -176,7 +176,7 @@ function ScrollToBottomGlassButton({ bottom, label, showLabel, onClick }: {
   const motionAllowed = useMotionAllowed();
   useLiquidGlass(buttonRef, { rim: "along", refract: true });
   const button = (
-    <Button ref={buttonRef} variant="ghost" size={showLabel ? "sm" : "icon"} onClick={onClick}
+    <Button ref={buttonRef} data-scroll-to-bottom="" variant="ghost" size={showLabel ? "sm" : "icon"} onClick={onClick}
       aria-label={showLabel ? undefined : label}
       className={cn(
         "liquid-glass-capsule h-9 rounded-full text-foreground/80",

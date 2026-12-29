@@ -514,6 +514,43 @@ describe("thread-motion", () => {
       expect(coordinator.snapshot().mode).toBe("navigating-latest");
       expect(camera.navigateTo).toHaveBeenCalledWith(1_700);
     });
+
+    it("yields immediately when auto-follow is suppressed and blocks near-bottom recapture until released or explicitly navigated", () => {
+      const { camera, coordinator, onAutoFollow, setGeometry } = motionHarness();
+      coordinator.updateTurn("turn-1", true);
+      coordinator.navigateLatestTo(1_400);
+      expect(coordinator.snapshot().mode).toBe("follow-stream");
+      camera.cancel.mockClear();
+
+      coordinator.setAutoFollowSuppressed(true);
+      expect(coordinator.snapshot().mode).toBe("browsing-history");
+      expect(camera.cancel).toHaveBeenCalledTimes(1);
+
+      coordinator.handleUserScrollIntent(true, true);
+      expect(coordinator.observeScroll(true)).toBe("user");
+      expect(coordinator.snapshot().mode).toBe("browsing-history");
+      expect(onAutoFollow).not.toHaveBeenCalled();
+
+      coordinator.handleUserScrollIntent(false, true);
+      expect(coordinator.snapshot().mode).toBe("browsing-history");
+      expect(onAutoFollow).not.toHaveBeenCalled();
+
+      camera.followTo.mockClear();
+      setGeometry({ scrollTop: 1_380, scrollHeight: 2_100, contentEndTop: 1_600 });
+      coordinator.reconcileObservedGeometry();
+      expect(camera.followTo).not.toHaveBeenCalled();
+
+      coordinator.setAutoFollowSuppressed(false);
+      expect(coordinator.snapshot().mode).toBe("browsing-history");
+      coordinator.handleUserScrollIntent(true, true);
+      expect(coordinator.observeScroll(true)).toBe("automatic");
+      expect(onAutoFollow).toHaveBeenCalledTimes(1);
+
+      coordinator.setAutoFollowSuppressed(true);
+      expect(coordinator.snapshot().mode).toBe("browsing-history");
+      coordinator.navigateLatestTo(1_600);
+      expect(coordinator.snapshot().mode).toBe("follow-stream");
+    });
   });
 });
 
