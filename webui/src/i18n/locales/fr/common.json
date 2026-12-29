@@ -884,7 +884,6 @@
       "workspacePath": "Dossier de travail",
       "localServiceAccess": "Services locaux",
       "webuiDefaultAccess": "Accès par défaut",
-      "brandLogos": "Logos de marque",
       "browserNotifications": "Notifications du navigateur",
       "notificationReplyPreview": "Afficher un aperçu des réponses",
       "notificationSound": "Son de fin",
@@ -1405,9 +1404,6 @@
       "environment": "Définissez LANGFUSE_SECRET_KEY et LANGFUSE_PUBLIC_KEY, puis redémarrez nanobot.",
       "allow": "Autoriser les traces Langfuse",
       "install": "Installer le module de traçage"
-    },
-    "legal": {
-      "thirdPartyBrands": "Les noms, logos et marques de produits appartiennent à leurs propriétaires respectifs. Leur utilisation sert uniquement à l'identification et n'implique aucune approbation."
     },
     "apps": {
       "allTypes": "Tous",

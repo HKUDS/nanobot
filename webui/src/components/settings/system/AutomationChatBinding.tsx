@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { AutomationChatBindingView, type AutomationChatNames, type ChangeAutomationChat } from "./AutomationChatBindingView";
 import { fetchAutomationChats } from "@/lib/api";
-import { readLocalPreferences } from "@/lib/local-preferences";
 import type { AutomationChatsPayload, SessionAutomationJob } from "@/lib/types";
 
 export type { AutomationChatNames, ChangeAutomationChat } from "./AutomationChatBindingView";
@@ -25,7 +24,7 @@ export function AutomationChatBinding({ job, token, chatNames, onSave, onDraftSt
     return () => controller.abort();
   }, [token, job.id, job.chat_binding_revision, reload]);
   return <AutomationChatBindingView job={job} data={data} loadError={loadError}
-    chatNames={chatNames} showBrandLogos={readLocalPreferences().brandLogos} onSave={onSave}
+    chatNames={chatNames} onSave={onSave}
     onDraftStateChange={onDraftStateChange}
     onReload={() => setReload(value => value + 1)} onSaved={target => {
       setData(previous => previous ? { ...previous, current: target } : previous);

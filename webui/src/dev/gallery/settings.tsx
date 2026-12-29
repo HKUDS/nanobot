@@ -98,7 +98,7 @@ function ModelPickerPreview() {
         onAddProvider={() => setAction({ kind: "add" })}
         onConfigureProvider={(next) => setAction({ kind: "configure", provider: next })} /></SettingsRow>
       <SettingsRow title={t("settings.rows.model", { ns: "common" })}><ModelIdPicker token="" settings={settings} provider={provider} models={models}
-        value={model} showProviderLogos={false} onChange={setModel} /></SettingsRow>
+        value={model} onChange={setModel} /></SettingsRow>
       <SettingsRow title={t("settings.models.reasoningEffort", { ns: "common" })}><ReasoningEffortPicker token="" provider={undefined} model={model}
         savedValues={["low", "medium", "high"]} value={effort} onChange={setEffort} /></SettingsRow>
     </SettingsGroup>
@@ -112,9 +112,9 @@ function ProviderIconsPreview() {
   return <><StatePicker label={t("controls.providerIcons.size")} value={size} options={["regular", "compact", "fill"]} onChange={setSize} />
     <div className="flex flex-wrap gap-8">{providers.map((provider) => <Sample key={provider.name} label={provider.label}>
       <div className="flex items-center gap-3"><span className={size === "fill" ? "block h-12 w-12" : ""}>
-        <ProviderIcon provider={provider.name} compact={size === "compact"} fill={size === "fill"} showBrandLogos={false} />
-      </span><ProviderPickerIcon provider={provider.name} showBrandLogos={false} />
-        <ProviderPickerIcon provider={provider.name} showBrandLogos={false} unconfigured /></div>
+        <ProviderIcon provider={provider.name} compact={size === "compact"} fill={size === "fill"} />
+      </span><ProviderPickerIcon provider={provider.name} />
+        <ProviderPickerIcon provider={provider.name} unconfigured /></div>
     </Sample>)}</div></>;
 }
 
@@ -189,7 +189,7 @@ function ProviderSearchPreview() {
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{ kind: "selected"; provider: string } | { kind: "custom" | "closed" } | null>(null);
   return <><div className="flex h-[400px] flex-col overflow-hidden rounded-panel border pt-4">
-    <ProviderSearchList providers={providers} showBrandLogos={false} query={query} onQueryChange={setQuery}
+    <ProviderSearchList providers={providers} query={query} onQueryChange={setQuery}
       onSelect={(provider) => setResult({ kind: "selected", provider })} onCustom={() => setResult({ kind: "custom" })} onClose={() => { setQuery(""); setResult({ kind: "closed" }); }} />
   </div><p role="status" className="mt-4 text-sm text-muted-foreground">{result?.kind === "selected" ? t("controls.common.selected", { value: result.provider }) : t(result ? `controls.providerSearch.${result.kind}` : "controls.providerSearch.hint")}</p></>;
 }
@@ -301,7 +301,7 @@ function UsagePreview() {
 function OverviewPreview() {
   const { t } = useGalleryTranslation();
   const [section, setSection] = useState<SettingsSectionKey>("overview");
-  return <><OverviewSettings settings={{ ...settings, usage }} showBrandLogos={false} onSelectSection={setSection} />
+  return <><OverviewSettings settings={{ ...settings, usage }} onSelectSection={setSection} />
     <p role="status" className="mt-4 text-xs text-muted-foreground">{t("controls.overview.selected", { section: t(`settings.nav.${section}`, { ns: "common" }) })}</p></>;
 }
 
@@ -323,7 +323,7 @@ function WebPreview() {
           base_url: form.baseUrl, max_results: form.maxResults ?? current.web_search.max_results, timeout: form.timeout ?? current.web_search.timeout },
         web: { ...current.web, fetch: { use_jina_reader: form.useJinaReader ?? current.web.fetch.use_jina_reader } },
       })); setForm((current) => ({ ...current, apiKey: "" })); setKeyEditing(false);
-    }} showBrandLogos={false} requiresRestartPending={false} olostepInstalling={false} capabilityError={null} />
+    }} requiresRestartPending={false} olostepInstalling={false} capabilityError={null} />
     <p role="status" className="mt-4 text-xs text-muted-foreground">{t(dirty ? "controls.web.unsaved" : "controls.common.savedPreview")}</p></>;
 }
 
@@ -332,7 +332,7 @@ function ImagePreview() {
   const { form, setForm, dirty, save } = usePreviewForm(imageGenerationFormFromPayload(settings));
   const [providerAction, setProviderAction] = useState(false);
   return <><ImageGenerationSettings token="" settings={settings} form={form} dirty={dirty} saving={false}
-    onChangeForm={setForm} onSave={save} showBrandLogos={false} requiresRestartPending={false}
+    onChangeForm={setForm} onSave={save} requiresRestartPending={false}
     onSaveRequestSettings={async (next) => setForm((current) => ({ ...current, ...next }))}
     onOpenProviders={() => setProviderAction(true)} />
     <FormStatus dirty={dirty} />{providerAction ? <p className="mt-2 text-xs text-muted-foreground">{t("controls.common.providerAction")}</p> : null}</>;
@@ -343,7 +343,7 @@ function VoicePreview() {
   const { form, setForm, dirty, save } = usePreviewForm(transcriptionFormFromPayload(settings));
   const [providerAction, setProviderAction] = useState(false);
   return <><TranscriptionSettings settings={settings} form={form} dirty={dirty} saving={false} onChangeForm={setForm}
-    onSave={save} showBrandLogos={false} requiresRestartPending={false} onOpenProviders={() => setProviderAction(true)} />
+    onSave={save} requiresRestartPending={false} onOpenProviders={() => setProviderAction(true)} />
     <FormStatus dirty={dirty} />{providerAction ? <p className="mt-2 text-xs text-muted-foreground">{t("controls.common.providerAction")}</p> : null}</>;
 }
 
@@ -366,9 +366,9 @@ function ChannelCatalogPreview() {
   const feature = { ...channel, display_name: t("controls.channelCatalog.exampleChannel"), enabled: mode === "running" || mode === "starting", installed: mode !== "uninstalled",
     runtime_status: mode === "uninstalled" ? "stopped" : mode, runtime_error: mode === "failed" ? t("controls.channelCatalog.error") : undefined };
   return <><StatePicker label={t("controls.channelCatalog.state")} value={mode} options={["stopped", "running", "starting", "failed", "uninstalled"]} onChange={setMode} />
-    <div className="settings-grid"><SettingsGroup><ChannelCatalogRow feature={feature} showBrandLogos={false} actionKey={null}
+    <div className="settings-grid"><SettingsGroup><ChannelCatalogRow feature={feature} actionKey={null}
       onSelect={() => setSelected(true)} onAction={(action, _name, options) => setMode(options?.installOnly ? "stopped" : action === "enable" ? "running" : "stopped")} /></SettingsGroup></div>
-    <div className="mt-4 flex items-center gap-3"><ChannelLogo feature={feature} showBrandLogos={false} />
+    <div className="mt-4 flex items-center gap-3"><ChannelLogo feature={feature} />
       <ChannelStatusBadge status={feature.runtime_status}>{t(`controls.channelCatalog.${feature.runtime_status}`)}</ChannelStatusBadge>
       <ChannelHelpMenu feature={feature} /></div>
     <ChannelRuntimeError message={feature.runtime_error} />
@@ -451,10 +451,10 @@ export const settingsExamples: ComponentExample[] = [
   { title: "controls.modelPickers.title", files: ["shared/ModelControls", "models/ReasoningEffortPicker"], Preview: ModelPickerPreview,
     description: "controls.modelPickers.description",
     options: "controls.modelPickers.options",
-    code: '<ProviderPicker providers={providers} value={provider} onChange={setProvider} emptyLabel="选择服务商" />\n<ModelIdPicker token="" settings={settings} provider={provider} models={modelIds} value={model} showProviderLogos={false} onChange={setModel} />' },
+    code: '<ProviderPicker providers={providers} value={provider} onChange={setProvider} emptyLabel="选择服务商" />\n<ModelIdPicker token="" settings={settings} provider={provider} models={modelIds} value={model} onChange={setModel} />' },
   { title: "controls.providerIcons.title", files: ["shared/ProviderIcon"], Preview: ProviderIconsPreview,
     description: "controls.providerIcons.description", options: "controls.providerIcons.options",
-    code: '<ProviderIcon provider="openai" showBrandLogos={false} compact />\n<ProviderPickerIcon provider="openai" showBrandLogos={false} unconfigured />' },
+    code: '<ProviderIcon provider="openai" compact />\n<ProviderPickerIcon provider="openai" unconfigured />' },
   { title: "controls.timezone.title", files: ["shared/TimezonePicker"], Preview: TimezonePreview,
     description: "controls.timezone.description", options: "controls.timezone.options",
     code: '<TimezonePicker value={timezone} onChange={setTimezone} aria-label="选择时区" />' },
@@ -472,7 +472,7 @@ export const settingsExamples: ComponentExample[] = [
     code: '<SettingsSidebar activeSection={section} onSelectSection={setSection} searchItems={searchItems} onSelectSearchDestination={reveal} onBackToChat={back} onRestart={restart} restartPending />' },
   { title: "controls.providerSearch.title", files: ["models/ProviderSearchList"], Preview: ProviderSearchPreview,
     description: "controls.providerSearch.description", options: "controls.providerSearch.options",
-    code: '<ProviderSearchList providers={providers} query={query} onQueryChange={setQuery} showBrandLogos={false} onSelect={select} onCustom={custom} onClose={close} />' },
+    code: '<ProviderSearchList providers={providers} query={query} onQueryChange={setQuery} onSelect={select} onCustom={custom} onClose={close} />' },
   { title: "controls.requestParameters.title", files: ["models/ProviderParameterFields"], Preview: RequestParametersPreview,
     description: "controls.requestParameters.description", options: "controls.requestParameters.options",
     code: '<ProviderParameterFields fields={["extra_headers", "extra_query", "extra_body"]} form={draft} onChange={updateDraft} />' },
@@ -484,7 +484,7 @@ export const settingsExamples: ComponentExample[] = [
     code: '<TokenUsageCard usage={usage} timeZone="UTC" />' },
   { title: "controls.overview.title", files: ["overview/OverviewSettings"], Preview: OverviewPreview,
     description: "controls.overview.description", options: "controls.overview.options",
-    code: '<OverviewSettings settings={settings} showBrandLogos={false} onSelectSection={setSection} />' },
+    code: '<OverviewSettings settings={settings} onSelectSection={setSection} />' },
   { title: "controls.web.title", files: ["capabilities/WebSettings"], Preview: WebPreview,
     description: "controls.web.description", options: "controls.web.options",
     code: '<WebSettings settings={settings} form={form} onChangeForm={setForm} onSave={save} {...actions} />' },
@@ -499,7 +499,7 @@ export const settingsExamples: ComponentExample[] = [
     code: '<AdvancedSettings form={form} dirty={dirty} saving={false} requiresRestartPending={false} isNativeHostSurface={false} onChangeForm={setForm} onSave={save} />' },
   { title: "controls.channelCatalog.title", files: ["channels/ChannelCatalogRow", "channels/ChannelIdentity", "channels/ChannelHelpMenu"], Preview: ChannelCatalogPreview,
     description: "controls.channelCatalog.description", options: "controls.channelCatalog.options",
-    code: '<ChannelCatalogRow feature={feature} showBrandLogos={false} actionKey={null} onSelect={select} onAction={act} />' },
+    code: '<ChannelCatalogRow feature={feature} actionKey={null} onSelect={select} onAction={act} />' },
   { title: "controls.credentials.title", files: ["channels/CredentialForm", "channels/ChannelCredentialFields", "channels/ChannelSetupParts"], Preview: CredentialsPreview,
     description: "controls.credentials.description", options: "controls.credentials.options",
     code: '<ChannelFieldGroups fields={fields} requirements={requirements} values={values} visibleSecrets={visible} onChange={change} onToggleSecret={toggle} />' },

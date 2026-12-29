@@ -315,7 +315,7 @@ describe("channel-logo", () => {
 
       for (const channel of channelsWithBrandMarks) {
         resetScenario();
-        const { container } = render(<ChannelLogo feature={feature(channel)} showBrandLogos />);
+        const { container } = render(<ChannelLogo feature={feature(channel)} />);
         const icon = container.firstElementChild!;
         const image = icon.querySelector("img")!;
         const fallback = icon.querySelector("span")!;
@@ -352,15 +352,15 @@ describe("channel-logo", () => {
       ["slack", "message-more"],
       ["wecom", "building"],
     ])("renders an inline icon for %s without loading an image", (channel, glyph) => {
-      const { container } = render(<ChannelLogo feature={feature(channel)} showBrandLogos />);
+      const { container } = render(<ChannelLogo feature={feature(channel)} />);
       const tile = container.firstElementChild!;
       expectFootprint(tile);
       expect(tile.querySelector("svg")).toHaveAttribute("data-icon", glyph);
       expect(tile.querySelector("img")).toBeNull();
     });
 
-    it("falls back cleanly when a bundled SVG fails and respects the brand logo toggle for cached images", () => {
-      const qq = render(<ChannelLogo feature={feature("qq")} showBrandLogos />);
+    it("falls back cleanly when a bundled SVG fails and reuses cached images", () => {
+      const qq = render(<ChannelLogo feature={feature("qq")} />);
       const qqIcon = qq.container.firstElementChild!;
       const qqImage = qqIcon.querySelector("img")!;
       expect(qqImage).toHaveAttribute("src", "/brand/channels/qq.svg");
@@ -374,23 +374,23 @@ describe("channel-logo", () => {
 
       resetScenario();
 
-      const { container, rerender } = render(<ChannelLogo feature={feature("linear")} showBrandLogos />);
+      const { container, rerender } = render(<ChannelLogo feature={feature("linear")} />);
       const icon = container.firstElementChild!;
       fireEvent.load(icon.querySelector("img")!);
 
-      rerender(<ChannelLogo feature={feature("linear")} showBrandLogos={false} />);
+      rerender(<ChannelLogo feature={feature("email")} />);
       expectFootprint(icon);
       expect(icon.querySelector("img")).toBeNull();
       expect(icon).toHaveClass("bg-muted");
       expect(icon.querySelector("span")).toHaveClass("opacity-100");
 
-      rerender(<ChannelLogo feature={feature("linear")} showBrandLogos />);
+      rerender(<ChannelLogo feature={feature("linear")} />);
       expect(icon.querySelector("img")).toHaveClass("opacity-100");
       expect(icon).toHaveClass("bg-white");
     });
 
     it("renders the generic Email envelope, local nanobot mark, and unknown channel initials", () => {
-      const email = render(<ChannelLogo feature={feature("email")} showBrandLogos />);
+      const email = render(<ChannelLogo feature={feature("email")} />);
       expectFootprint(email.container.firstElementChild!);
       expect(email.container.querySelector('svg[data-icon="mail"]')).not.toBeNull();
       expect(email.container.querySelector("img")).toBeNull();
@@ -398,11 +398,11 @@ describe("channel-logo", () => {
 
       resetScenario();
 
-      const { container, rerender } = render(<ChannelLogo feature={feature("websocket")} showBrandLogos />);
+      const { container, rerender } = render(<ChannelLogo feature={feature("websocket")} />);
       expectFootprint(container.firstElementChild!);
       expect(container.querySelector("img")).toHaveAttribute("src", "/brand/nanobot_mark.svg");
 
-      rerender(<ChannelLogo feature={feature("custom-channel")} showBrandLogos />);
+      rerender(<ChannelLogo feature={feature("custom-channel")} />);
       expectFootprint(container.firstElementChild!);
       expect(container.firstElementChild).toHaveTextContent("CU");
       expect(container.querySelector("img")).toBeNull();

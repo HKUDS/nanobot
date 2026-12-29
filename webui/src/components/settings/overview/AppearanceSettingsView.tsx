@@ -8,7 +8,6 @@ import { SettingsGroup, SettingsRow, SettingsSectionTitle, type ValueField } fro
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { BlurMorph, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
-import { ToggleButton } from "@/components/ui/toggle-button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { BackgroundSettings } from "./BackgroundSettings";
 import { useBackground } from "@/providers/BackgroundProvider";
@@ -144,12 +143,6 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
       <SettingsSectionTitle>{t("settings.sections.interface")}</SettingsSectionTitle>
       <SettingsGroup>
         <SettingsRow targetId="appearance:language" title={t("settings.rows.language")}><LanguageSwitcher /></SettingsRow>
-        <SettingsRow targetId="appearance:brand-logos" title={t("settings.rows.brandLogos")} description={t("settings.legal.thirdPartyBrands")}>
-          <ToggleButton checked={localPrefs.brandLogos}
-            onChange={brandLogos => update({ brandLogos })}
-            ariaLabel={t("settings.rows.brandLogos")}
-            label={t(localPrefs.brandLogos ? "settings.values.on" : "settings.values.off")} />
-        </SettingsRow>
       </SettingsGroup>
     </section>
 

@@ -13,7 +13,6 @@ import { FeishuConnectFlow } from "./FeishuConnectFlow";
 export function FeishuAssistantsPanel({
   token,
   feature,
-  showBrandLogos,
   connectRequestId = 0,
   onFeaturesUpdate,
   onBeforeCloseChange,
@@ -33,7 +32,6 @@ export function FeishuAssistantsPanel({
 
   return <ChannelInstancesPanel
     feature={feature}
-    showBrandLogos={showBrandLogos}
     onFeaturesUpdate={onFeaturesUpdate}
     onBeforeCloseChange={onBeforeCloseChange}
     renderView={(props) => <FeishuAssistantsPanelView

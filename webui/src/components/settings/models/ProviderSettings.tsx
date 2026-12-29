@@ -158,7 +158,6 @@ interface ProvidersSettingsProps {
   visibleProviderKeys: Record<string, boolean>;
   editingProviderKeys: Record<string, boolean>;
   providerSaving: string | null;
-  showBrandLogos: boolean;
   remoteBrowserAccess: boolean;
   onResetProviderDraft: (provider: string) => void;
   onToggleProviderKey: (provider: string) => void;
@@ -208,7 +207,7 @@ function useConnectionTest({ providerSaving, onTestProvider }: ProvidersSettings
 
 function ProvidersSettingsContent(props: ProvidersSettingsProps) {
   const { t } = useTranslation();
-  const { settings, entry, providerSaving, onProviderAdded, onResetProviderDraft, onClose, showBrandLogos } = props;
+  const { settings, entry, providerSaving, onProviderAdded, onResetProviderDraft, onClose } = props;
   const showToast = useToast();
   useLayoutEffect(() => {
     if (showToast) return registerProviderModalToast(showToast);
@@ -442,7 +441,7 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
                   data-provider-return-focus={lastProvider.current === row.name ? "" : undefined}
                   onClick={() => editProvider(row.name, false)}
                   className="flex min-h-14 min-w-0 items-center gap-3 rounded-xl py-2.5 ps-3 pe-1 text-start leading-5">
-                  <ProviderIcon provider={row.name} showBrandLogos={showBrandLogos} />
+                  <ProviderIcon provider={row.name} />
                   <span className="flex-1 truncate text-[14px] font-medium text-foreground">{row.label}</span>
                   <span className="shrink-0 text-[13px] text-muted-foreground">{t("settings.configure")}</span>
                 </button>
@@ -473,7 +472,7 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
           </div>
         </div>
       ) : view.kind === "picker" ? (
-        <ProviderSearchList providers={choices} showBrandLogos={showBrandLogos}
+        <ProviderSearchList providers={choices}
           listRef={listRef} onScroll={(top) => { scrollTop.current.picker = top; }} selectedValue={lastChoice.current}
           query={query} onQueryChange={setQuery} onClose={goBack}
           onSelect={(name) => { lastChoice.current = name; editProvider(name, true); }}

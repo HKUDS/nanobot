@@ -158,19 +158,13 @@ describe("local-preferences", () => {
   describe("local preferences", () => {
     beforeEach(() => localStorage.clear());
 
-    it("enables brand logos by default, migrates the legacy default, and preserves explicit opt-outs", () => {
-      expect(DEFAULT_LOCAL_PREFS.brandLogos).toBe(true);
-      expect(readLocalPreferences().brandLogos).toBe(true);
-
-      localStorage.setItem(
-        LOCAL_PREFS_STORAGE_KEY,
-        JSON.stringify({ brandLogos: false }),
-      );
-      expect(readLocalPreferences().brandLogos).toBe(true);
-
-      localStorage.clear();
-      writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, brandLogos: false });
-      expect(readLocalPreferences().brandLogos).toBe(false);
+    it("ignores the retired brand logo preference without resetting other choices", () => {
+      localStorage.setItem(LOCAL_PREFS_STORAGE_KEY, JSON.stringify({
+        schemaVersion: 1, brandLogos: false, codeWrap: false,
+      }));
+      const preferences = readLocalPreferences();
+      expect(preferences).not.toHaveProperty("brandLogos");
+      expect(preferences.codeWrap).toBe(false);
     });
 
     it("keeps the default style for older or unknown preferences and remembers built-in styles", () => {
@@ -192,7 +186,6 @@ describe("local-preferences", () => {
           readingTextSize,
           activityMode: "expanded",
           codeWrap: false,
-          brandLogos: false,
           notificationSound: true,
           fileEditDisplayMode: "diff",
         }));
@@ -201,7 +194,6 @@ describe("local-preferences", () => {
           readingTextSize: "standard",
           activityMode: "expanded",
           codeWrap: false,
-          brandLogos: false,
           notificationSound: true,
           fileEditDisplayMode: "diff",
         });

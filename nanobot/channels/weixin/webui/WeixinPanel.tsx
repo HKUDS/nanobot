@@ -30,7 +30,6 @@ export function WeixinPanel({
   token,
   feature,
   actionKey,
-  showBrandLogos,
   onAction,
   onFeaturesUpdate,
   onBeforeCloseChange,
@@ -242,7 +241,6 @@ export function WeixinPanel({
       <WeixinPanelView
         feature={feature}
         actionKey={actionKey}
-        showBrandLogos={showBrandLogos}
         primaryFields={primaryFields}
         advancedFields={advancedFields}
         fieldValues={fieldValues}

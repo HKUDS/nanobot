@@ -609,7 +609,7 @@ describe("model-catalog-feedback", () => {
         const onChange = vi.fn();
         const login = vi.fn();
         render(<ModelIdPicker token="tok" settings={settings()} provider="openai_codex"
-          value="openai-codex/saved-model" showProviderLogos onChange={onChange} onProviderOAuthLogin={login} />);
+          value="openai-codex/saved-model" onChange={onChange} onProviderOAuthLogin={login} />);
         await openModelPicker();
         const notice = await screen.findByRole("status");
         expect(notice, source).toHaveTextContent("Authorization expired. Please sign in again.");
@@ -633,7 +633,7 @@ describe("model-catalog-feedback", () => {
       vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
       const onChange = vi.fn();
       render(<ModelIdPicker token="tok" settings={settings()} provider="openai_codex"
-        value="" showProviderLogos onChange={onChange} onProviderOAuthLogin={vi.fn()} />);
+        value="" onChange={onChange} onProviderOAuthLogin={vi.fn()} />);
       await openModelPicker();
       fireEvent.change(screen.getByRole("combobox"), { target: { value: "openai-codex/custom-model" } });
       expect(screen.getByRole("option", { name: /Use.*custom-model/ })).toBeVisible();
@@ -651,7 +651,7 @@ describe("model-catalog-feedback", () => {
         vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(catalog(source, kind))));
         const onChange = vi.fn();
         render(<ModelIdPicker token="tok" settings={settings()} provider="openai_codex"
-          value="" showProviderLogos onChange={onChange} onProviderOAuthLogin={vi.fn()} />);
+          value="" onChange={onChange} onProviderOAuthLogin={vi.fn()} />);
         await openModelPicker();
         const notice = await screen.findByRole("status");
         expect(notice, `${source}:${kind}`).toHaveTextContent("Refresh failed. Click to retry");
@@ -677,7 +677,7 @@ describe("model-catalog-feedback", () => {
         vi.stubGlobal("fetch", fetchMock);
         const onChange = vi.fn();
         render(<ModelIdPicker token="tok" settings={settings()} provider="openai_codex"
-          value="" showProviderLogos onChange={onChange} onProviderOAuthLogin={vi.fn()} />);
+          value="" onChange={onChange} onProviderOAuthLogin={vi.fn()} />);
         const trigger = screen.getByRole("combobox", { name: "Select model" });
         await openModelPicker(trigger);
         if (errorKind) await screen.findByRole("button", { name: "Sign in again" });
@@ -712,7 +712,7 @@ describe("model-catalog-feedback", () => {
       vi.stubGlobal("fetch", switchFetch);
       const payload = settings();
       payload.providers.push({ ...payload.providers[0], name: "xai_grok", label: "xAI Grok" });
-      const switchProps = { token: "tok", settings: payload, value: "", showProviderLogos: true, onChange: vi.fn() };
+      const switchProps = { token: "tok", settings: payload, value: "", onChange: vi.fn() };
       const switchView = render(<ModelIdPicker {...switchProps} provider="openai_codex" />);
       await openModelPicker();
       expect(await screen.findByRole("status")).toHaveTextContent("Authorization expired");
@@ -729,7 +729,7 @@ describe("model-catalog-feedback", () => {
           models: [{ id: "openai-codex/new-model", label: "New model" }],
         }));
       vi.stubGlobal("fetch", reloadFetch);
-      const reloadProps = { token: "tok", provider: "openai_codex", value: "", showProviderLogos: true, onChange: vi.fn() };
+      const reloadProps = { token: "tok", provider: "openai_codex", value: "", onChange: vi.fn() };
       const reloadView = render(<ModelIdPicker {...reloadProps} settings={settings()} />);
       await openModelPicker();
       expect(await screen.findByRole("status")).toHaveTextContent("Authorization expired");
@@ -747,7 +747,7 @@ describe("model-catalog-feedback", () => {
         .mockImplementationOnce(() => new Promise<Response>((resolve) => { finishOld = resolve; }))
         .mockResolvedValueOnce(jsonResponse(catalog("remote", null)));
       vi.stubGlobal("fetch", raceFetch);
-      const raceProps = { token: "tok", provider: "openai_codex", value: "", showProviderLogos: true, onChange: vi.fn() };
+      const raceProps = { token: "tok", provider: "openai_codex", value: "", onChange: vi.fn() };
       const raceView = render(<ModelIdPicker {...raceProps} settings={settings()} />);
       await openModelPicker();
       await waitFor(() => expect(raceFetch).toHaveBeenCalledTimes(1));
@@ -776,7 +776,7 @@ describe("model-catalog-feedback", () => {
         models: [], model_count: 0, message: "The provider rejected the configured credential (HTTP 401).",
       };
       vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(authPayload)));
-      render(<ModelIdPicker token="tok" provider="deepseek" value="" showProviderLogos onChange={vi.fn()} settings={{
+      render(<ModelIdPicker token="tok" provider="deepseek" value="" onChange={vi.fn()} settings={{
         ...settingsPayload(),
         providers: [{ name: "deepseek", label: "DeepSeek", configured: true, auth_type: "api_key", model_catalog: "official" }],
       }} />);
@@ -791,7 +791,7 @@ describe("model-catalog-feedback", () => {
         models: [], model_count: 0, message: "Model list request failed with HTTP 502.",
       };
       vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(errorPayload)));
-      render(<ModelIdPicker token="tok" provider="custom_proxy" value="" showProviderLogos onChange={vi.fn()} settings={{
+      render(<ModelIdPicker token="tok" provider="custom_proxy" value="" onChange={vi.fn()} settings={{
         ...settingsPayload(),
         providers: [{ name: "custom_proxy", label: "My Proxy", configured: true, auth_type: "api_key", model_catalog: "custom" }],
       }} />);
@@ -812,7 +812,7 @@ describe("model-catalog-feedback", () => {
           models: [{ id: "qwen2.5:7b" }], model_count: 1,
         }));
         vi.stubGlobal("fetch", fetchMock);
-        render(<ModelIdPicker token="tok" provider={name} value="" showProviderLogos onChange={vi.fn()} settings={{
+        render(<ModelIdPicker token="tok" provider={name} value="" onChange={vi.fn()} settings={{
           ...settingsPayload(),
           providers: [{
             name, label, configured: true, auth_type: "api_key",
@@ -830,7 +830,7 @@ describe("model-catalog-feedback", () => {
         models: [{ id: "deepseek-reasoner" }], model_count: 1,
       })));
       const onChange = vi.fn();
-      render(<ModelIdPicker token="tok" provider="deepseek" value="" showProviderLogos onChange={onChange} settings={{
+      render(<ModelIdPicker token="tok" provider="deepseek" value="" onChange={onChange} settings={{
         ...settingsPayload(),
         providers: [{ name: "deepseek", label: "DeepSeek", configured: true, auth_type: "api_key", model_catalog: "official" }],
       }} />);

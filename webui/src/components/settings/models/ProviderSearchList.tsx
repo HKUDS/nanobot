@@ -26,10 +26,9 @@ const PROVIDER_GROUPS = [
   { id: "local", labelKey: "settings.providers.providerGroupLocal", label: "Local" },
 ] as const;
 
-export function ProviderSearchList({ providers, showBrandLogos, query, onQueryChange, onSelect, onCustom, onClose,
+export function ProviderSearchList({ providers, query, onQueryChange, onSelect, onCustom, onClose,
   listRef, onScroll, selectedValue }: {
   providers: ProviderChoice[];
-  showBrandLogos: boolean;
   query: string;
   onQueryChange: (query: string) => void;
   onSelect: (name: string) => void;
@@ -99,7 +98,7 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
               {group.providers.map((provider) => <ComboboxOption key={provider.name} {...getOptionProps(provider.name)}
                 aria-label={provider.label}
                 className="min-h-11 min-w-0 gap-2 rounded-xl px-2 py-2 text-[13px] font-normal sm:gap-3 sm:px-3 sm:text-sm">
-                <ProviderIcon provider={provider.name} showBrandLogos={showBrandLogos} compact />
+                <ProviderIcon provider={provider.name} compact />
                 <TruncatedLabelsHint><span className="min-w-0 flex-1 truncate"><SearchMark text={provider.label} query={search.query} /></span></TruncatedLabelsHint>
               </ComboboxOption>)}
             </div>

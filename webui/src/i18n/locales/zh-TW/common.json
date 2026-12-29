@@ -884,7 +884,6 @@
       "workspacePath": "工作目錄",
       "localServiceAccess": "本機服務",
       "webuiDefaultAccess": "預設存取權",
-      "brandLogos": "品牌圖示",
       "browserNotifications": "瀏覽器通知",
       "notificationReplyPreview": "顯示回覆預覽",
       "notificationSound": "完成音效",
@@ -1405,9 +1404,6 @@
       "environment": "設定 LANGFUSE_SECRET_KEY 和 LANGFUSE_PUBLIC_KEY 後重新啟動 nanobot。",
       "allow": "允許 Langfuse 追蹤",
       "install": "安裝追蹤套件"
-    },
-    "legal": {
-      "thirdPartyBrands": "產品名稱、Logo 與品牌均為各自擁有者的財產。僅供識別之用，不代表任何形式的背書。"
     },
     "apps": {
       "allTypes": "全部",

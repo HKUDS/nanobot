@@ -884,7 +884,6 @@
       "workspacePath": "작업 디렉터리",
       "localServiceAccess": "로컬 서비스",
       "webuiDefaultAccess": "기본 권한",
-      "brandLogos": "브랜드 로고",
       "browserNotifications": "브라우저 알림",
       "notificationReplyPreview": "응답 미리보기 표시",
       "notificationSound": "완료 알림음",
@@ -1405,9 +1404,6 @@
       "environment": "LANGFUSE_SECRET_KEY와 LANGFUSE_PUBLIC_KEY를 설정한 뒤 nanobot을 다시 시작하세요.",
       "allow": "Langfuse 추적 허용",
       "install": "추적 패키지 설치"
-    },
-    "legal": {
-      "thirdPartyBrands": "제품 이름, 로고 및 브랜드는 각 소유자의 자산입니다. 사용은 식별 목적일 뿐 보증이나 제휴를 의미하지 않습니다."
     },
     "apps": {
       "allTypes": "전체",

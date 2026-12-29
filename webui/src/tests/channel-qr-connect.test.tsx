@@ -52,7 +52,7 @@ describe("channel QR connect parameters", () => {
     };
     const onFeaturesUpdate = vi.fn<ChannelPluginPanelProps["onFeaturesUpdate"]>();
     const props = {
-      token: "tok", feature, actionKey: null, showBrandLogos: false,
+      token: "tok", feature, actionKey: null,
       onAction: vi.fn<ChannelPluginPanelProps["onAction"]>(), onFeaturesUpdate,
     } satisfies ChannelPluginPanelProps;
     const view = render(<FeishuAssistantsPanel {...props} />);
