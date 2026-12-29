@@ -610,7 +610,11 @@ describe("ConfigEditor WebUI-parity flows", () => {
       setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await flush(setup)
+      setup.resize(80, 24)
+      editor.resize(80, 24)
+      await flush(setup)
       const modelsFrame = setup.captureCharFrame()
+      expect(modelsFrame).toContain("esc back")
       expect(modelsFrame).toContain("1. Primary   sonnet")
       expect(modelsFrame).toContain("2. Fallback   backup")
 

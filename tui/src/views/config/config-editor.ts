@@ -421,7 +421,7 @@ export class ConfigEditor implements ConfigPageController {
   }
 
   close(): void {
-    if (!this.root.visible) return
+    if (!this.root.visible || !this.confirmDiscard()) return
     this.closeTextInput(false)
     this.cancelOAuthFlow()
     this.confirmActionKey = null
@@ -499,12 +499,12 @@ export class ConfigEditor implements ConfigPageController {
     }
     if (key.name === "home" && !filterFocused) {
       key.preventDefault()
-      this.selectFirstInteractive()
+      this.selectRow(this.rows.findIndex((row) => this.isSelectable(row)))
       return true
     }
     if (key.name === "end" && !filterFocused) {
       key.preventDefault()
-      this.selectLastInteractive()
+      this.selectRow(this.lastSelectableIndex())
       return true
     }
     if (key.name === "return" || key.name === "kpenter") {
@@ -792,6 +792,18 @@ export class ConfigEditor implements ConfigPageController {
     return null
   }
 
+  private confirmDiscard(): boolean {
+    const key = this.dirtyDraftConfirmKey()
+    if (!key || key === this.confirmActionKey) return true
+    this.setFeedback("Unsaved · Esc discard  Ctrl+S save", "warning")
+    this.confirmActionKey = key
+    return false
+  }
+
+  private dismissDiscardPrompt(): void {
+    if (this.confirmActionKey?.startsWith("discard-draft:")) this.setFeedback("", "muted")
+  }
+
   handleEscape(): void {
     if (this.busyLabel && (this.busyLabel.includes("Testing") || this.busyLabel.includes("Checking"))) {
       this.probeGeneration += 1
@@ -807,13 +819,7 @@ export class ConfigEditor implements ConfigPageController {
       this.rebuildAndRender()
       return
     }
-    const discardKey = this.dirtyDraftConfirmKey()
-    if (discardKey && this.confirmActionKey !== discardKey) {
-      this.confirmActionKey = discardKey
-      this.setFeedback("Unsaved · Esc discard  Ctrl+S save", "warning")
-      this.renderAll()
-      return
-    }
+    if (!this.confirmDiscard()) return
     this.confirmActionKey = null
     switch (this.page) {
       case "home":
@@ -1826,6 +1832,7 @@ export class ConfigEditor implements ConfigPageController {
   }
 
   openTextInput(session: InputSession): void {
+    this.dismissDiscardPrompt()
     this.confirmActionKey = null
     this.activeInput = session
     this.inputSubmitting = false
@@ -1967,30 +1974,16 @@ export class ConfigEditor implements ConfigPageController {
       cursor = next
       remaining -= 1
     }
-    if (cursor !== this.selected) {
-      this.selected = cursor
-      this.confirmActionKey = null
-      this.renderRows()
-      this.renderDetail()
-    }
+    this.selectRow(cursor)
   }
 
-  private selectFirstInteractive(): void {
-    const idx = this.rows.findIndex((r) => this.isSelectable(r))
-    if (idx >= 0) {
-      this.selected = idx
-      this.renderRows()
-      this.renderDetail()
-    }
-  }
-
-  private selectLastInteractive(): void {
-    const idx = this.lastSelectableIndex()
-    if (idx >= 0) {
-      this.selected = idx
-      this.renderRows()
-      this.renderDetail()
-    }
+  private selectRow(index: number): void {
+    if (index < 0 || index === this.selected) return
+    this.dismissDiscardPrompt()
+    this.confirmActionKey = null
+    this.selected = index
+    this.renderRows()
+    this.renderDetail()
   }
 
   private activateSelected(): void {
@@ -1999,6 +1992,7 @@ export class ConfigEditor implements ConfigPageController {
   }
 
   rebuildAndRender(): void {
+    this.dismissDiscardPrompt()
     this.rows = this.buildRows()
     this.clampSelection()
     this.renderAll()
@@ -2182,9 +2176,7 @@ export class ConfigEditor implements ConfigPageController {
           if (event.button !== 0) return
           event.preventDefault()
           event.stopPropagation()
-          this.selected = index
-          this.renderRows()
-          this.renderDetail()
+          this.selectRow(index)
           this.activateSelected()
         },
       })
@@ -2217,26 +2209,28 @@ export class ConfigEditor implements ConfigPageController {
       this.footer.content = this.activeInput.hint
       return
     }
+    const hints = (...actions: string[]) => {
+      const visible: string[] = []
+      for (const action of actions) {
+        if (Bun.stringWidth([...visible, action].join("   ")) <= this.terminalWidth - 4) visible.push(action)
+      }
+      this.footer.content = visible.join("   ")
+    }
     if (this.page === "models") {
-      this.footer.content = "↑/↓ move   enter edit   p primary   [ / ] reorder   f fallback   t test   d delete   / search   esc back"
-      return
+      hints("enter edit", "esc back", "↑/↓ move", "p primary", "[ / ] reorder", "f fallback", "t test", "d delete", "/ search")
+    } else if (this.page === "setup-provider" || this.page === "setup-model" || this.page === "search") {
+      hints("type filter", "esc back", "enter choose", "↑/↓ select", "ctrl+c close")
+    } else if (this.page === "setup-connect" || this.page === "setup-custom-provider" || this.page === "setup-preset" || this.page === "channel-detail") {
+      hints("ctrl+s save", "esc back", "enter edit", "↑/↓ move", "←/→ toggle", "ctrl+c close")
+    } else if (this.page === "runtime" || this.page === "runtime-group" || this.page === "capabilities") {
+      hints("enter edit", "esc back", "↑/↓ move", "←/→ toggle", "/ search", "ctrl+c close")
+    } else {
+      hints("enter open", "esc back/close", "↑/↓ move", "/ search", "ctrl+c close")
     }
-    if (this.page === "setup-provider" || this.page === "setup-model" || this.page === "search") {
-      this.footer.content = "type filter   ↑/↓ select   enter choose   esc back   ctrl+c close"
-      return
-    }
-    if (this.page === "setup-connect" || this.page === "setup-custom-provider" || this.page === "setup-preset" || this.page === "channel-detail") {
-      this.footer.content = "↑/↓ move   enter edit   ←/→ toggle   ctrl+s save   esc back   ctrl+c close"
-      return
-    }
-    if (this.page === "runtime" || this.page === "runtime-group" || this.page === "capabilities") {
-      this.footer.content = "↑/↓ move   enter edit   ←/→ toggle   / search   esc back   ctrl+c close"
-      return
-    }
-    this.footer.content = "↑/↓ move   enter open   / search   esc back/close   ctrl+c close"
   }
 
   setFeedback(text: string, tone: RowTone): void {
+    if (this.confirmActionKey?.startsWith("discard-draft:")) this.confirmActionKey = null
     this.feedbackTone = tone
     this.feedback.content = text
     this.applyFeedbackColor()

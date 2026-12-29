@@ -171,6 +171,15 @@ describe("NanobotTui /config and onboarding integration", () => {
       expect(setup.captureCharFrame()).toContain("Unsaved · Esc discard  Ctrl+S save")
       expect(editor.providerDraft?.apiKey).toBe("sk-dirty-integration")
 
+      setup.mockInput.pressArrow("down")
+      await setup.flush()
+      const afterMove = setup.captureCharFrame()
+      setup.mockInput.pressKey("c", { ctrl: true })
+      await setup.flush()
+      expect(setup.captureCharFrame()).toContain("Unsaved")
+      expect(afterMove).not.toContain("Unsaved")
+      expect(editor.providerDraft?.apiKey).toBe("sk-dirty-integration")
+
       setup.mockInput.pressEscape()
       await waitUntil(() => setup.captureCharFrame().includes("Configuration   Overview"))
 
