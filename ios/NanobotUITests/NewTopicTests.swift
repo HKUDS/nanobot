@@ -34,6 +34,8 @@ final class NewTopicTests: XCTestCase {
         XCTAssertTrue(app.buttons["Stop"].waitForNonExistence(timeout: 30))
         let transcript = app.scrollViews["transcript"]
         XCTAssertEqual(transcript.staticTexts.matching(NSPredicate(format: "label == %@", "What's new today?")).count, 1)
+        XCTAssertTrue(app.buttons["Topic actions for What's new today?"].waitForExistence(timeout: 5) || !isBesideTheList)
+        guard !isBesideTheList else { return }
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["Topic actions for What's new today?"].waitForExistence(timeout: 5))
@@ -42,9 +44,14 @@ final class NewTopicTests: XCTestCase {
         XCTAssertEqual(app.buttons["model"].value as? String, "sonnet", "the next one follows the gateway")
     }
 
+    /// On an iPad a topic opens beside the list, in this composer's place, so there's nothing to go back to.
+    @MainActor
+    private var isBesideTheList: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     /// Covering the home screen while its keyboard is up must not leave the composer under the next one.
     @MainActor
-    func testTheComposerStaysAboveTheKeyboardAfterATopic() {
+    func testTheComposerStaysAboveTheKeyboardAfterATopic() throws {
+        try XCTSkipIf(isBesideTheList, "No topic covers the list on an iPad")
         launch()
         composer.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -82,7 +89,8 @@ final class NewTopicTests: XCTestCase {
     }
 
     @MainActor
-    func testTheComposerMakesWayForSelectingSearchingAndTheArchive() {
+    func testTheComposerMakesWayForSelectingSearchingAndTheArchive() throws {
+        try XCTSkipIf(isBesideTheList, "The composer isn't in the list on an iPad")
         launch()
         composer.tap()
         composer.typeText("Later")

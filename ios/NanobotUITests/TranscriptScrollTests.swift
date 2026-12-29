@@ -15,6 +15,16 @@ final class TranscriptScrollTests: XCTestCase {
         XCTAssertTrue(app.buttons["Topic actions for Morning briefing"].waitForExistence(timeout: 10))
     }
 
+    override func tearDown() async throws {
+        await MainActor.run { XCUIDevice.shared.orientation = .portrait }
+    }
+
+    /// The sample topic fits on an iPad held upright, with nothing to scroll.
+    @MainActor
+    private func makeTopicsScroll() {
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+    }
+
     /// A short topic starts at the top, so its thought opens downward.
     @MainActor
     func testAThoughtOpensInPlaceInAShortTopic() {
@@ -42,10 +52,11 @@ final class TranscriptScrollTests: XCTestCase {
     /// Scrolled back, a folded tool trace opens in place, and the jump button returns to the end.
     @MainActor
     func testAFoldedTraceOpensInPlaceAndJumpReturnsToTheEnd() {
+        makeTopicsScroll()
         app.staticTexts["Speed up the WebUI test suite"].tap()
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
         sleep(1)
-        let from = app.scrollViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let from = app.scrollViews["transcript"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
         from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.4)
         assertStaysInPlace(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ran 3 commands'")).firstMatch)
 
@@ -72,9 +83,9 @@ final class TranscriptScrollTests: XCTestCase {
         sleep(1)
         XCTAssertGreaterThan(gapBelow(last(answers)), gap + 10, "the fold leaves room below")
 
-        let back = app.scrollViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let back = app.scrollViews["transcript"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
         back.press(forDuration: 0.1, thenDragTo: back.withOffset(CGVector(dx: 0, dy: 200)), withVelocity: .slow, thenHoldForDuration: 0.4)
-        let ahead = app.scrollViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        let ahead = app.scrollViews["transcript"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
         ahead.press(forDuration: 0.1, thenDragTo: ahead.withOffset(CGVector(dx: 0, dy: -400)), withVelocity: .slow, thenHoldForDuration: 0.4)
         sleep(1)
         XCTAssertEqual(gapBelow(last(answers)), gap, accuracy: 2, "the end sits where it did, with no room below")
@@ -100,13 +111,15 @@ final class TranscriptScrollTests: XCTestCase {
     /// Sending from further back brings the prompt into view, and its answer is followed.
     @MainActor
     func testSendingFromFurtherBackShowsThePrompt() {
+        makeTopicsScroll()
         app.staticTexts["Speed up the WebUI test suite"].tap()
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
         sleep(1)
-        for _ in 0..<3 { app.scrollViews.firstMatch.swipeDown() }
+        for _ in 0..<3 { app.scrollViews["transcript"].swipeDown() }
         XCTAssertTrue(app.buttons["Jump to latest"].waitForExistence(timeout: 3))
         send("Is it safe to merge")
-        XCTAssertTrue(app.staticTexts["Is it safe to merge"].isHittable)
+        // Above the keyboard on an iPad held sideways, the answer alone fills what's left.
+        if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertTrue(app.staticTexts["Is it safe to merge"].isHittable) }
         XCTAssertLessThan(last(answers).frame.maxY, composer.frame.minY, "the end of the answer shows above the composer")
         XCTAssertFalse(app.buttons["Jump to latest"].exists)
     }
