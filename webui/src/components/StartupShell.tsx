@@ -8,8 +8,8 @@ export function StartupShell({ embedded = false, surface, existingChat }: {
   surface?: StartupSurface;
   existingChat?: boolean;
 }) {
-  const { t } = useTranslation();
-  const layout = readStartupLayout(SETTINGS_SECTION_KEYS);
+  const { t, i18n } = useTranslation();
+  const layout = readStartupLayout(SETTINGS_SECTION_KEYS, i18n.resolvedLanguage ?? i18n.language);
   return <StartupSkeleton {...layout} embedded={embedded} surface={surface ?? layout.surface}
     existingChat={existingChat ?? layout.existingChat} label={t("app.loading.boot")} />;
 }
