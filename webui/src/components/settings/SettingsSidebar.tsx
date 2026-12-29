@@ -94,16 +94,18 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
   const [open, setOpen] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const activeNavItemRef = useRef<HTMLButtonElement>(null);
-  const navSection = sectionGroup(props.activeSection);
-  const navLabel = t("settings.sidebar.ariaLabel");
-  const pendingSectionSet = new Set(props.pendingRestartSections ?? []);
+  const pendingSectionSet = new Set(props.pendingRestartSections);
   const pendingRestartLabel = t("settings.status.pendingRestart", "Pending restart");
   const pendingDescriptionId = useId();
+  const pendingDot = <span data-restart-pending-dot="" aria-hidden="true"
+    className="settings-restart-dot size-2 shrink-0 rounded-full" />;
+  const navSection = sectionGroup(props.activeSection);
+  const navLabel = t("settings.sidebar.ariaLabel");
   const sections = SETTINGS_NAV_ITEMS.map(({ key, icon, fallback }) => ({
-    key, icon, active: key === navSection, pendingRestart: pendingSectionSet.has(key),
-    label: t(`settings.nav.${key}`, { defaultValue: fallback }),
+    key, icon, active: key === navSection, label: t(`settings.nav.${key}`, { defaultValue: fallback }),
   }));
-  const items = sections.map(({ key, icon: Icon, active, pendingRestart: sectionPending, label }) => {
+  const items = sections.map(({ key, icon: Icon, active, label }) => {
+    const sectionPending = pendingSectionSet.has(key);
     const select = () => props.onSelectSection(key);
     const current = active ? "page" : undefined;
     const describedBy = sectionPending ? pendingDescriptionId : undefined;
@@ -115,14 +117,7 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
         >
           <Icon aria-hidden />
           <span className="min-w-0 flex-1 truncate">{label}</span>
-          {sectionPending && (
-            <span
-              data-restart-pending-dot=""
-              title={pendingRestartLabel}
-              className="settings-restart-dot h-2 w-2 shrink-0 rounded-full"
-              aria-hidden="true"
-            />
-          )}
+          {sectionPending && pendingDot}
           {active && <Check aria-hidden />}
         </DropdownMenuItem>
       );
@@ -135,16 +130,9 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
           active ? "text-sidebar-accent-foreground" : "hover-action text-sidebar-content")}
       >
         <Icon className="h-4 w-4 shrink-0" aria-hidden />
-        <span className="truncate">{label}</span>
-        {sectionPending && (
-          <span
-            data-restart-pending-dot=""
-            title={pendingRestartLabel}
-            className="settings-restart-dot ms-auto h-2 w-2 shrink-0 rounded-full"
-            aria-hidden="true"
-          />
-        )}
-        <HoverChevron className={sectionPending ? "ms-0" : "ms-auto"} />
+        <span className="me-auto truncate">{label}</span>
+        {sectionPending && pendingDot}
+        <HoverChevron />
       </button>
     );
   });
@@ -244,8 +232,8 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
     );
   }
 
-  const activeSectionItem = sections.find(item => item.active) ?? sections[0];
-  const activeLabel = activeSectionItem.label;
+  const activeLabel = (sections.find(item => item.active) ?? sections[0]).label;
+  const activePending = pendingSectionSet.has(navSection);
   return (
     <aside className={cn("shrink-0 bg-settings-canvas",
       props.hostChromeInset ? "pt-10" : "pt-[env(safe-area-inset-top)]")}
@@ -263,19 +251,12 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
           <DropdownMenuTrigger asChild>
             <Button ref={menuTrigger} type="button" variant="ghost"
               aria-label={`${t("settings.sidebar.title")}: ${activeLabel}`}
-              aria-describedby={activeSectionItem.pendingRestart ? pendingDescriptionId : undefined}
-              data-restart-pending={activeSectionItem.pendingRestart ? "true" : undefined}
+              aria-describedby={activePending ? pendingDescriptionId : undefined}
+              data-restart-pending={activePending ? "true" : undefined}
               className="h-9 min-w-0 max-w-full justify-self-center gap-1.5 px-2.5 text-control-label"
             >
               <span className="truncate">{activeLabel}</span>
-              {activeSectionItem.pendingRestart && (
-                <span
-                  data-restart-pending-dot=""
-                  title={pendingRestartLabel}
-                  className="settings-restart-dot h-2 w-2 shrink-0 rounded-full"
-                  aria-hidden="true"
-                />
-              )}
+              {activePending && pendingDot}
               <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
             </Button>
           </DropdownMenuTrigger>
