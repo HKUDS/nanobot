@@ -146,7 +146,9 @@ export function paintGraph(context: CanvasRenderingContext2D, frame: GraphPresen
     context.globalAlpha = alpha * labelOpacity;
     context.strokeStyle = halo;
     context.lineWidth = 3;
-    context.strokeText(entry.text, x, labelY);
+    if (typeof context.strokeText === "function") {
+      context.strokeText(entry.text, x, labelY);
+    }
     context.fillStyle = palette.foreground;
     context.fillText(entry.text, x, labelY);
     placed.push(box);

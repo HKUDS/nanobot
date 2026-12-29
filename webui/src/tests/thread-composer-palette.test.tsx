@@ -570,7 +570,7 @@ describe("ThreadComposer", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       setTransform: vi.fn(), clearRect: vi.fn(), setLineDash: vi.fn(), beginPath: vi.fn(),
       moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), arc: vi.fn(), fill: vi.fn(),
-      roundRect: vi.fn(), fillText: vi.fn(), measureText: (text: string) => ({ width: text.length * 6 }),
+      roundRect: vi.fn(), strokeText: vi.fn(), fillText: vi.fn(), measureText: (text: string) => ({ width: text.length * 6 }),
     } as unknown as CanvasRenderingContext2D);
     render(<ComposerUsagePopover context={{ contextTokens: 200, contextWindowTokens: 1000 }} rounds={[]}
       snapshots={[
@@ -584,10 +584,12 @@ describe("ThreadComposer", () => {
     expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "20");
     const replay = screen.getByRole("button", { name: "Play context history" });
     fireEvent.click(replay);
-    expect(replay).toBeDisabled();
+    expect(replay).toHaveAccessibleName("Pause context history");
+    expect(replay).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "10");
     expect(await screen.findByRole("button", { name: /\/a\.md/ })).toBeInTheDocument();
-    await waitFor(() => expect(replay).toBeEnabled(), { timeout: 2500 });
+    await waitFor(() => expect(replay).toHaveAccessibleName("Play context history"), { timeout: 2500 });
+    expect(replay).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "20");
 
     resetComposerTest();
