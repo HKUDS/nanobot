@@ -118,17 +118,22 @@ function panelFeature(story: PanelStory): NanobotFeatureInfo {
   };
 }
 
+const PUBLIC_BASE_URL_KEY = "channels.linear.publicBaseUrl";
+
 function PanelComposition({ story }: { story: PanelStory }) {
   const { t, i18n } = useTranslation();
   const { t: g } = useGalleryTranslation();
+  const tx = channelTranslator(t, "linear");
   const [feature, setFeature] = useState(() => panelFeature(story));
   const setup = channelSetup(feature, i18n.resolvedLanguage ?? i18n.language);
   const fields = setup.fields ?? [];
   const advancedFields = setup.manualFields ?? [];
-  const [values, setValues] = useState(() => defaultChannelFieldValues([...fields, ...advancedFields], feature.config_values));
+  const editableFields = [...fields, ...advancedFields];
+  const [values, setValues] = useState(() => defaultChannelFieldValues(editableFields, feature.config_values));
   const [configuredFields, setConfiguredFields] = useState(() => new Set(feature.configured_fields ?? []));
   const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>({});
-  const [dirty, setDirty] = useState(false);
+  const [editingSecrets, setEditingSecrets] = useState<Set<string>>(() => new Set());
+  const [secretErrors, setSecretErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const [notice, setNotice] = useState<string | null>(story === "save-error" ? "previews.linearPanel.saveError" : null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
@@ -137,46 +142,134 @@ function PanelComposition({ story }: { story: PanelStory }) {
   const [installations, setInstallations] = useState<LinearInstallationSummary[]>(story === "connected" || story === "missing-scopes"
     ? [story === "missing-scopes" ? { ...workspace, authorization_status: "missing_scopes", missing_scopes: ["app:mentionable"] } : workspace] : []);
   const [connectStory, setConnectStory] = useState<ConnectStory>("idle");
-  const [dirtySecrets, setDirtySecrets] = useState<Set<string>>(() => new Set());
   const [discardPromptOpen, setDiscardPromptOpen] = useState(false);
   const [connectionGeneration, setConnectionGeneration] = useState(0);
   const [feedback, setFeedback] = useState<{ key: string; name?: string } | null>(null);
   const connecting = connectStory === "pending";
+  const savedValues = defaultChannelFieldValues(editableFields, feature.config_values);
+  const ordinaryDirty = editableFields.some(
+    field => !field.secret && (values[field.key] ?? "") !== (savedValues[field.key] ?? ""),
+  );
+  const hasUnsavedSecretDraft = editableFields.some(
+    field => field.secret && Boolean(values[field.key]?.trim()),
+  );
+  const hasWhitespaceSecretDraft = editableFields.some(
+    field => field.secret && Boolean(values[field.key]) && !values[field.key].trim(),
+  );
+  const dirty = ordinaryDirty || hasUnsavedSecretDraft || hasWhitespaceSecretDraft;
   const credentialsSaved = fields.filter(field => !field.optional).every(field =>
     configuredFields.has(field.key) || Boolean(feature.config_values?.[field.key]?.trim()));
-  const save = async () => {
+  const orderedRequiredFields = [
+    ...fields.filter(field => !field.optional && field.key === PUBLIC_BASE_URL_KEY),
+    ...fields.filter(field => !field.optional && field.key !== PUBLIC_BASE_URL_KEY),
+  ];
+  const missingRequiredLabels = orderedRequiredFields
+    .filter(field => field.secret
+      ? !configuredFields.has(field.key) && !values[field.key]?.trim()
+      : !values[field.key]?.trim())
+    .map(field => field.label);
+  const canConnect = missingRequiredLabels.length === 0;
+  const updateValue = (key: string, value: string) => {
+    setValues(current => ({ ...current, [key]: value }));
+    setSecretErrors(current => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setSaved(false);
+    setNotice(null);
+  };
+  const handleSecretEditingChange = (key: string, editing: boolean) => {
+    setEditingSecrets(current => {
+      if (editing === current.has(key)) return current;
+      const next = new Set(current);
+      if (editing) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+    setSecretErrors(current => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    if (!editing) {
+      setValues(current => (current[key] === "" ? current : { ...current, [key]: "" }));
+    }
+    setNotice(null);
+  };
+  const save = async (): Promise<boolean> => {
+    const nextSecretErrors: Record<string, string> = {};
+    for (const field of editableFields) {
+      if (!field.secret) continue;
+      const raw = values[field.key] ?? "";
+      if (raw.length > 0 && !raw.trim()) {
+        nextSecretErrors[field.key] = tx("custom.enterSecret", "Enter secret");
+      }
+    }
+    if (Object.keys(nextSecretErrors).length > 0) {
+      setSecretErrors(nextSecretErrors);
+      return false;
+    }
     if (story === "save-error") { setNotice("previews.linearPanel.saveError"); return false; }
-    setFeature(current => ({ ...current, config_values: { ...current.config_values, ...values } }));
-    setDirty(false); setSaved(true); setNotice(null); return true;
+    const nextConfigValues: Record<string, string> = { ...feature.config_values };
+    const nextConfigured = new Set(configuredFields);
+    for (const field of editableFields) {
+      const raw = values[field.key] ?? "";
+      if (field.secret) {
+        if (raw.trim()) nextConfigured.add(field.key);
+      } else {
+        nextConfigValues[field.key] = raw;
+      }
+    }
+    setFeature(current => ({ ...current, config_values: nextConfigValues, configured_fields: [...nextConfigured] }));
+    setConfiguredFields(nextConfigured);
+    setValues(current => Object.fromEntries(
+      editableFields.map(field => [field.key, field.secret ? "" : current[field.key] ?? ""] as const),
+    ));
+    setEditingSecrets(new Set());
+    setSecretErrors({});
+    setVisibleSecrets({});
+    setSaved(true);
+    setNotice(null);
+    return true;
+  };
+  const discardChanges = () => {
+    setValues(defaultChannelFieldValues(editableFields, feature.config_values));
+    setEditingSecrets(new Set());
+    setSecretErrors({});
+    setVisibleSecrets({});
+    setNotice(null);
   };
   const connect = connection(connectStory);
   return <><LinearPanelView feature={{ ...feature, runtime_error: feature.runtime_error ? g(feature.runtime_error) : undefined }} fields={fields} advancedFields={advancedFields}
     formProps={{ values, configuredFields, visibleSecrets, compact: true,
       disabled: connecting, onToggleSecret: (key) => setVisibleSecrets(current => ({ ...current, [key]: !current[key] })),
-      onChange: (key, value) => { setValues(current => ({ ...current, [key]: value })); setDirty(true); setSaved(false); setNotice(null); },
-      onFieldBlur: () => { void save(); },
+      onChange: updateValue,
     }}
-    state={{ busy: false, dirty, saving: false, saved, connecting, credentialsSaved, connectionGeneration, notice: notice ? g(notice) : null }}
+    state={{ busy: false, dirty, saving: false, saved, connecting, credentialsSaved, canConnect, missingRequiredLabels, connectionGeneration, notice: notice ? g(notice) : null }}
     workspaces={{ installations: loading || inspectionError ? null : installations,
       logos: {},
       webhookUrl: credentialsSaved ? "https://nanobot.example/linear/webhook" : undefined,
       redirectUri: credentialsSaved ? "https://nanobot.example/linear/oauth/callback" : undefined,
       loading, inspectionError: inspectionError ? g(inspectionError) : null,
       disconnectingId: null, notice: null, error: workspaceError }}
+    editingSecrets={editingSecrets}
+    secretErrors={secretErrors}
+    onSecretChange={updateValue}
+    onSecretEditingChange={handleSecretEditingChange}
     onSave={save}
-    onSaveSecret={async (key) => { setConfiguredFields(current => new Set(current).add(key)); setSaved(true); }}
-    onSecretDraftChange={(key, hasDraft) => setDirtySecrets(current => {
-      if (hasDraft === current.has(key)) return current;
-      const next = new Set(current);
-      if (hasDraft) next.add(key);
-      else next.delete(key);
-      return next;
-    })}
+    onDiscardChanges={discardChanges}
     discardSecretPromptOpen={discardPromptOpen}
     onResolveDiscardSecretPrompt={(discard) => {
       setDiscardPromptOpen(false);
       if (discard) {
-        setDirtySecrets(new Set());
+        setValues(current => Object.fromEntries(
+          editableFields.map(field => [field.key, field.secret ? "" : current[field.key] ?? ""] as const),
+        ));
+        setEditingSecrets(new Set());
+        setSecretErrors({});
         setConnectionGeneration(value => value + 1);
         setFeedback({ key: "previews.linearPanel.mcp" });
       }
@@ -188,18 +281,22 @@ function PanelComposition({ story }: { story: PanelStory }) {
       onRemoved(); setFeedback({ key: "previews.linearPanel.removed", name: item.organization_name });
     }} onClearWorkspaceError={() => setWorkspaceError(null)} onRequestConnection={() => setConnectStory("pending")}
     onConfigureMcp={() => {
-      if (dirtySecrets.size > 0) setDiscardPromptOpen(true);
+      if (hasUnsavedSecretDraft) setDiscardPromptOpen(true);
       else setFeedback({ key: "previews.linearPanel.mcp" });
     }}
     renderMemberAccess={(organizationId, disabled) => <MemberList key={organizationId} disabled={disabled} />}
     renderResetConnection={({ disabled, onComplete }) => <ResetAction disabled={disabled} onComplete={() => {
       setInstallations([]); setConfiguredFields(new Set()); setFeature(panelFeature("setup"));
-      setValues(defaultChannelFieldValues([...fields, ...advancedFields])); onComplete();
+      setValues(defaultChannelFieldValues(editableFields));
+      setEditingSecrets(new Set()); setSecretErrors({}); setVisibleSecrets({});
+      setNotice(null); setSaved(false); setConnectionGeneration(value => value + 1);
+      onComplete();
     }} />}
     renderConnectFlow={(renderActions) => <LinearConnectFlowView connect={connect} busy={false} error={null}
-      labels={linearConnectLabels(channelTranslator(t, "linear"))} connected={feature.runtime_status === "running" && installations.length > 0}
+      labels={linearConnectLabels(tx)} connected={feature.runtime_status === "running" && installations.length > 0}
       suppressSucceeded={feature.runtime_status === "running" || feature.runtime_status === "failed"}
-      renderActions={renderActions} onStart={() => setConnectStory("pending")} onCancel={() => setConnectStory("cancelled")}
+      renderActions={renderActions} onBeforeStart={() => (dirty ? save() : true)}
+      onStart={() => setConnectStory("pending")} onCancel={() => setConnectStory("cancelled")}
       onPoll={async () => connect} />} />
     <p role="status" className="mt-4 text-xs text-muted-foreground">{feedback ? g(feedback.key, { name: feedback.name }) : ""}</p></>;
 }
