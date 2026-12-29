@@ -199,7 +199,7 @@ test("language picker handles entry motion, keyboard reselection, typing space, 
         }
       }
 
-      // TokenUsageCard flat tabs and selectable usage metrics (merged from token-usage-selection.spec.ts)
+      // TokenUsageCard flat selection and non-selectable drag (merged from token-usage-selection.spec.ts)
       await page.locator(".gallery-header").getByRole("combobox").click();
       await page.getByRole("option", { name: "English", exact: true }).click();
       await page.evaluate(() => { location.hash = "#component=webui%2Fsrc%2Fcomponents%2Fsettings%2FTokenUsageCard.tsx"; });
@@ -213,21 +213,16 @@ test("language picker handles entry motion, keyboard reselection, typing space, 
       const heading = usagePreview.getByRole("heading", { name: /Token usage/i });
       const share = usagePreview.getByLabel("Usage by source").locator("dd").first();
       await heading.dragTo(share, { sourcePosition: { x: 3, y: 8 } });
-      expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toContain("Token usage");
-      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
 
       await usagePreview.getByRole("button", { name: "View details" }).click();
       const dialog = page.getByRole("dialog", { name: /Token usage/i });
       await dialog.getByText("Last 30 days").dblclick();
-      expect((await page.evaluate(() => window.getSelection()?.toString() ?? "")).trim()).toMatch(/Last|30|days/);
-      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
       const kpiHeading = dialog.getByText("30-day volume");
       const modelRow = dialog.getByRole("list", { name: "Favorite models" }).getByRole("listitem").first();
-      await kpiHeading.dragTo(modelRow, { sourcePosition: { x: 0, y: 6 } });
-      const studioSelection = await page.evaluate(() => window.getSelection()?.toString() ?? "");
-      expect(studioSelection).toContain("Cache hit rate");
-      expect(studioSelection).toContain("Favorite models");
-      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      await kpiHeading.dragTo(modelRow, { sourcePosition: { x: 4, y: 6 } });
+      expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
       await dialog.locator('[role="img"][tabindex="0"]').first().focus();
       await expect(page.getByRole("tooltip")).toContainText("TTFT");
     } finally {

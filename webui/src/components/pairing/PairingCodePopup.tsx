@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "@/icons";
 import { ConnectionDetails } from "./ConnectionDetails";
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
@@ -35,15 +35,6 @@ function formatCode(raw: string) {
   return code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
 }
 
-function compactIndexFromRaw(raw: string, rawPos: number) {
-  return Math.min(8, raw.slice(0, Math.max(0, rawPos)).replace(/[^a-zA-Z0-9]/g, "").length);
-}
-
-function rawIndexFromCompact(formatted: string, compactPos: number) {
-  const clamped = Math.min(Math.max(0, compactPos), 8);
-  return Math.min(clamped <= 4 ? clamped : clamped + 1, formatted.length);
-}
-
 export function PairingCodePopup({
   requests, total, busyCode, error, onRetry, onClearError, onApprove, onDeny, onDismiss,
 }: PopupProps) {
@@ -63,9 +54,9 @@ export function PairingCodePopup({
   const busy = Boolean(busyCode);
   const showNoMatch = value.length === 9 && !match && !busy;
 
-  function change(raw: string) {
+  function change(code: string) {
     attemptedCode.current = null;
-    setValue(formatCode(raw));
+    setValue(code);
   }
   function reset() {
     change("");
@@ -189,15 +180,11 @@ export function PairingCodePopup({
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                 {(matching || !blocked) && (
                   <BlurMorph contentKey={matching ? `matched:${request.code}` : `expires:${expires}`} className="justify-start">
-                    {matching ? (
-                      <span role="status" aria-live="polite">
-                        {t("app.pairing.matched", {
-                          defaultValue: "Matched {{channel}}. Connecting...", channel: channelName,
-                        })}
-                      </span>
-                    ) : expired ? (
-                      <span role="status" aria-live="polite">{expires}</span>
-                    ) : expires}
+                    <span role={matching || expired ? "status" : undefined}>
+                      {matching ? t("app.pairing.matched", {
+                        defaultValue: "Matched {{channel}}. Connecting...", channel: channelName,
+                      }) : expires}
+                    </span>
                   </BlurMorph>
                 )}
                 {total > 1 && (
@@ -291,48 +278,17 @@ function PairingCodeSlots({ value, disabled, matched, invalid, ariaLabel, ariaDe
   const allowed = useMotionAllowed();
   const layoutGroupId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const slotRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const pendingCaretRef = useRef<number | null>(null);
-  const [focused, setFocused] = useState(false);
+  const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
   const compact = value.replace("-", "");
-  const [selection, setSelection] = useState<{ start: number; end: number }>({
-    start: compact.length,
-    end: compact.length,
-  });
+  const focused = selection !== null && !disabled;
+  const caretPos = focused && selection.start === selection.end ? selection.start : -1;
+  const activeIndex = Math.min(caretPos, 7);
 
-  const syncSelection = useCallback((node: HTMLInputElement | null = inputRef.current) => {
-    if (!node) return;
-    const rawStart = node.selectionStart ?? node.value.length;
-    const rawEnd = node.selectionEnd ?? rawStart;
-    const start = compactIndexFromRaw(node.value, rawStart);
-    const end = compactIndexFromRaw(node.value, rawEnd);
-    setSelection((prev) => prev.start === start && prev.end === end ? prev : { start, end });
-  }, []);
+  function syncSelection(input: HTMLInputElement) {
+    const slot = (offset: number | null) => input.value.slice(0, offset ?? undefined).replace("-", "").length;
+    setSelection({ start: slot(input.selectionStart), end: slot(input.selectionEnd) });
+  }
 
-  useLayoutEffect(() => {
-    const node = inputRef.current;
-    if (!node) return;
-    if (pendingCaretRef.current !== null) {
-      const targetCompact = Math.min(pendingCaretRef.current, compact.length);
-      pendingCaretRef.current = null;
-      const targetRaw = rawIndexFromCompact(value, targetCompact);
-      if (focused) node.setSelectionRange(targetRaw, targetRaw);
-      setSelection((prev) => prev.start === targetCompact && prev.end === targetCompact
-        ? prev : { start: targetCompact, end: targetCompact });
-      return;
-    }
-    if (focused) {
-      syncSelection(node);
-    } else {
-      const end = compact.length;
-      setSelection((prev) => prev.start === end && prev.end === end ? prev : { start: end, end });
-    }
-  }, [value, compact.length, focused, syncSelection]);
-
-  const editable = focused && !disabled && !matched;
-  const hasRange = editable && selection.end > selection.start;
-  const caretPos = Math.min(Math.max(selection.start, 0), compact.length);
-  const activeIndex = editable && !hasRange ? Math.min(caretPos, 7) : -1;
   const celebrating = disabled && matched;
   const caretTone = invalid ? "bg-destructive/80" : "bg-foreground/75";
 
@@ -372,17 +328,14 @@ function PairingCodeSlots({ value, disabled, matched, invalid, ariaLabel, ariaDe
   const slots = Array.from({ length: 8 }, (_, index) => {
     const char = compact[index] ?? "";
     const highlighted = index === activeIndex;
-    const selected = hasRange && index >= selection.start && index < selection.end;
-    const caretPlacement: "center" | "start" | "end" | null = !highlighted ? null
-      : !char ? "center"
-      : caretPos > index ? "end" : "start";
+    const selected = focused && index >= selection.start && index < selection.end;
     const className = cn(
       "relative grid h-10 w-7 place-items-center rounded-xl border",
       "bg-background/80 font-mono text-[16px] font-semibold uppercase",
       "text-foreground transition-colors duration-150",
-      matched ? "border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+      selected ? "border-foreground/40 bg-primary/15 text-foreground"
+        : matched ? "border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
         : invalid ? "border-destructive/55 bg-destructive/5 text-destructive"
-        : selected ? "border-foreground/40 bg-primary/15 text-foreground"
         : highlighted ? "border-foreground/30 bg-background text-foreground"
         : char ? "border-border/80 bg-background text-foreground"
         : "border-border/55 bg-muted/35 text-muted-foreground",
@@ -396,18 +349,11 @@ function PairingCodeSlots({ value, disabled, matched, invalid, ariaLabel, ariaDe
           )} />
       )}
       {renderCharacter(char)}
-      {caretPlacement && renderCaret(caretPlacement)}
+      {highlighted && renderCaret(!char ? "center" : caretPos > index ? "end" : "start")}
     </>;
-    const slotProps = {
-      ref: (node: HTMLDivElement | null) => { slotRefs.current[index] = node; },
-      "data-slot-index": index,
-      "data-slot-active": highlighted ? "true" : undefined,
-      "data-slot-selected": selected ? "true" : undefined,
-      className,
-    };
-    if (!allowed) return <div key={index} {...slotProps}>{content}</div>;
+    if (!allowed) return <div key={index} data-slot-index={index} className={className}>{content}</div>;
     return (
-      <m.div key={index} {...slotProps}
+      <m.div key={index} data-slot-index={index} className={className}
         animate={celebrating ? { scale: [1, 1.07, 1], opacity: [1, 0.78, 1] } : { scale: 1, opacity: 1 }}
         transition={celebrating ? {
           duration: 0.55, delay: index * 0.035, ease: MOTION_EASE, repeat: Infinity, repeatDelay: 0.45,
@@ -417,71 +363,46 @@ function PairingCodeSlots({ value, disabled, matched, invalid, ariaLabel, ariaDe
     );
   });
   return (
-    <div className={cn(
+    <div dir="ltr" className={cn(
       "relative mt-2 rounded-2xl border border-transparent p-1 transition duration-150",
-      focused && !disabled ? "border-ring/20 bg-muted/35" : "bg-transparent",
+      focused ? "border-ring/20 bg-muted/35" : "bg-transparent",
     )} onClick={() => inputRef.current?.focus()}>
       <input ref={inputRef} value={value} disabled={disabled}
         aria-label={ariaLabel} aria-invalid={invalid || undefined} aria-describedby={ariaDescribedBy}
         inputMode="text" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={9}
-        onFocus={(event) => {
-          setFocused(true);
-          syncSelection(event.currentTarget);
-        }}
-        onBlur={() => setFocused(false)}
+        onFocus={(event) => syncSelection(event.currentTarget)}
+        onBlur={() => setSelection(null)}
         onSelect={(event) => syncSelection(event.currentTarget)}
-        onKeyUp={(event) => syncSelection(event.currentTarget)}
-        onMouseUp={(event) => syncSelection(event.currentTarget)}
         onKeyDown={(event) => {
-          const node = event.currentTarget;
-          const start = node.selectionStart;
-          const end = node.selectionEnd;
-          if (start === null || end === null || start !== end || value[4] !== "-") return;
-          if (!event.shiftKey && event.key === "ArrowLeft" && start === 5) {
-            event.preventDefault();
-            node.setSelectionRange(3, 3);
-            syncSelection(node);
-          } else if (!event.shiftKey && event.key === "ArrowRight" && start === 4) {
-            event.preventDefault();
-            node.setSelectionRange(6, 6);
-            syncSelection(node);
-          } else if (event.key === "Backspace" && start === 5) {
-            event.preventDefault();
-            pendingCaretRef.current = 3;
-            onChange(value.slice(0, 3) + value.slice(5));
-          }
+          const input = event.currentTarget;
+          const pos = input.selectionStart;
+          if (pos !== input.selectionEnd || value[4] !== "-" || event.ctrlKey || event.metaKey || event.altKey) return;
+          // Skip the separator, then let the browser move or delete one real character.
+          if (pos === 4 && (event.key === "ArrowRight" || event.key === "Delete")) input.setSelectionRange(5, 5);
+          if (pos === 5 && (event.key === "ArrowLeft" || event.key === "Backspace")) input.setSelectionRange(4, 4);
         }}
         onClick={(event) => {
-          const node = event.currentTarget;
-          if (node.selectionStart !== node.selectionEnd) {
-            syncSelection(node);
-            return;
-          }
-          const rects = slotRefs.current.map((slot) => slot?.getBoundingClientRect());
-          if (rects.some((rect) => rect && rect.width > 0)) {
-            let target = compact.length;
-            for (let index = 0; index < rects.length; index++) {
-              const rect = rects[index];
-              if (!rect || rect.width <= 0) continue;
-              if (event.clientX < rect.left + rect.width / 2) {
-                target = Math.min(index, compact.length);
-                break;
-              }
-              if (event.clientX <= rect.right) {
-                target = Math.min(index + 1, compact.length);
-                break;
-              }
-            }
-            const rawTarget = rawIndexFromCompact(value, target);
-            node.setSelectionRange(rawTarget, rawTarget);
-          }
-          syncSelection(node);
+          const input = event.currentTarget;
+          if (input.selectionStart !== input.selectionEnd) return;
+          const slots = input.parentElement!.querySelectorAll("[data-slot-index]");
+          const index = Array.from(slots).findIndex((slot) => {
+            const rect = slot.getBoundingClientRect();
+            return event.clientX < rect.left + rect.width / 2;
+          });
+          const pos = index < 0 ? value.length : index > 4 ? index + 1 : index;
+          input.setSelectionRange(pos, pos);
+          syncSelection(input);
         }}
         onChange={(event) => {
-          const rawValue = event.target.value;
-          const rawCaret = event.target.selectionStart;
-          pendingCaretRef.current = rawCaret !== null ? compactIndexFromRaw(rawValue, rawCaret) : null;
-          onChange(rawValue);
+          const input = event.currentTarget;
+          const formatted = formatCode(input.value);
+          if (formatted !== input.value) {
+            const caret = formatCode(input.value.slice(0, input.selectionStart ?? undefined)).length;
+            input.value = formatted;
+            input.setSelectionRange(caret, caret);
+          }
+          syncSelection(input);
+          onChange(formatted);
         }}
         className="absolute inset-0 z-10 h-full w-full cursor-text opacity-0 disabled:cursor-default" />
       <LayoutGroup id={layoutGroupId}>

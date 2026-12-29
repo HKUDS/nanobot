@@ -53,7 +53,7 @@ function KpiCard({ label, title, meta, accentBar, ...number }: {
   const ref = useRef<HTMLDivElement>(null);
   useLiquidGlass(ref, { rim: "diagonal" });
   return (
-    <div ref={ref} className="token-glass-surface flex min-w-0 flex-col justify-between gap-2.5 p-4 sm:p-5">
+    <div ref={ref} className="token-glass-surface flex min-w-0 select-none flex-col justify-between gap-2.5 p-4 sm:p-5">
       <span className="text-[11.5px] font-medium text-muted-foreground">{label}</span>
       <div className="space-y-1.5">
         <p className="text-[22px] font-semibold leading-none tracking-tight tabular-nums text-foreground" title={title}>
@@ -236,7 +236,7 @@ export function TokenUsageStudio(props: {
   const { total30d, requests30d, cacheRead30d, cacheHitRate, peakDay, successRate } = metrics;
   const peak = compact(peakDay);
   return (
-    <div className="token-studio-root space-y-4">
+    <div className="token-studio-root select-none space-y-4">
       {error && !loading && !dismissed && <LocalToastViewport surface="catalog">{notice("details")}</LocalToastViewport>}
       <div className="token-kpi-grid">
         <KpiCard

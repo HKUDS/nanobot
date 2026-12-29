@@ -165,7 +165,7 @@ describe("App layout", () => {
       const popup = await screen.findByRole("dialog", { name: "Pair account" });
       expect(within(popup).getByText("Already received a code?").closest("details")).not.toHaveAttribute("open");
       expect(within(popup).getByText(/another private message to retry/)).toBeVisible();
-      if (delivery_status === "failed") expect(within(popup).getByRole("alert")).toBeVisible();
+      expect(within(popup).getByRole(delivery_status === "failed" ? "alert" : "status")).toBeVisible();
       fireEvent.click(within(popup).getByText("Already received a code?"));
       expect(within(popup).getByRole("textbox", { name: "Pairing code" })).toBeEnabled();
       expect(requestMutationSpy).not.toHaveBeenCalledWith("settings.pairing.approve", expect.anything(), expect.anything());
@@ -949,78 +949,51 @@ describe("App layout", () => {
 });
 
 describe("PairingCodePopup", () => {
-  it("scopes live-region announcements away from the dialog container and renders a selectionStart-aware caret", () => {
-    const onApprove = vi.fn();
-    const baseRequest = {
-      code: "WXYZ-1234",
-      channel: "feishu",
-      sender_id: "alice",
-      expires_in_seconds: 55,
-      delivery_status: "sent" as const,
-    };
-    const { rerender } = render(
-      <PairingCodePopup
-        requests={[baseRequest]}
-        total={1}
-        busyCode={null}
-        error={null}
-        onApprove={onApprove}
-        onDismiss={vi.fn()}
-      />,
-    );
+  it("shows the editing position even for invalid codes and announces status changes but not countdown ticks", async () => {
+    const request = { code: "WXYZ-1234", channel: "feishu", sender_id: "alice", expires_in_seconds: 55 };
+    const props = { requests: [request], total: 1, busyCode: null, error: null, onApprove: vi.fn(), onDismiss: vi.fn() };
+    const { rerender } = render(<PairingCodePopup {...props} />);
 
     const dialog = screen.getByRole("dialog", { name: "Pair account" });
     expect(dialog).not.toHaveAttribute("aria-live");
-    // Countdown ticks should not be inside a live region.
     expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
 
     const input = within(dialog).getByRole("textbox", { name: "Pairing code" }) as HTMLInputElement;
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "ABCDEF", selectionStart: 6, selectionEnd: 6 } });
-    expect(input.value).toBe("ABCD-EF");
+    const user = userEvent.setup();
+    await user.click(input);
+    await user.paste("abcdef");
+    expect(input).toHaveValue("ABCD-EF");
 
     const slot = (index: number) => dialog.querySelector<HTMLElement>(`[data-slot-index="${index}"]`)!;
-    // At end of partially filled code, caret is centered in empty slot 6.
-    expect(slot(6)).toHaveAttribute("data-slot-active", "true");
     expect(slot(6).querySelector('[data-pairing-caret="center"]')).not.toBeNull();
-
-    // Moving selectionStart to index 2 (before 'C') moves focus ring & leading caret to slot 2.
-    act(() => {
-      input.setSelectionRange(2, 2);
-      fireEvent.select(input);
-    });
-    expect(slot(2)).toHaveAttribute("data-slot-active", "true");
+    input.setSelectionRange(2, 2);
+    fireEvent.select(input);
     expect(slot(2).querySelector('[data-pairing-caret="start"]')).not.toBeNull();
-    expect(slot(6)).not.toHaveAttribute("data-slot-active");
     expect(slot(6).querySelector("[data-pairing-caret]")).toBeNull();
 
-    // Selecting a range highlights covered slots without showing a collapsed caret.
-    act(() => {
-      input.setSelectionRange(1, 4);
-      fireEvent.select(input);
-    });
-    expect(slot(1)).toHaveAttribute("data-slot-selected", "true");
-    expect(slot(2)).toHaveAttribute("data-slot-selected", "true");
-    expect(slot(3)).toHaveAttribute("data-slot-selected", "true");
+    input.setSelectionRange(1, 4);
+    fireEvent.select(input);
+    for (const index of [1, 2, 3]) expect(slot(index)).toHaveClass("bg-primary/15");
     expect(dialog.querySelector("[data-pairing-caret]")).toBeNull();
 
-    // Entering an invalid 8-char code still shows trailing caret at slot 7 when at end.
-    fireEvent.change(input, { target: { value: "AAAA-BBBB", selectionStart: 9, selectionEnd: 9 } });
+    await user.clear(input);
+    await user.paste("AAAA-BBBB");
     expect(within(dialog).getByRole("alert")).toHaveTextContent("No pending request matches this code.");
-    expect(slot(7)).toHaveAttribute("data-slot-active", "true");
     expect(slot(7).querySelector('[data-pairing-caret="end"]')).not.toBeNull();
 
-    // Status announcements are scoped to the changing status element (expired / matching).
-    rerender(
-      <PairingCodePopup
-        requests={[{ ...baseRequest, expires_in_seconds: 0 }]}
-        total={1}
-        busyCode={null}
-        error={null}
-        onApprove={onApprove}
-        onDismiss={vi.fn()}
-      />,
-    );
+    input.setSelectionRange(2, 4);
+    fireEvent.select(input);
+    expect(slot(2)).toHaveClass("bg-primary/15");
+    expect(slot(3)).toHaveClass("bg-primary/15");
+    expect(slot(4)).toHaveClass("text-destructive");
+
+    await user.clear(input);
+    await user.paste("wxyz1234");
+    expect(props.onApprove).toHaveBeenCalledWith(request.code);
+    expect(props.onApprove).toHaveBeenCalledTimes(1);
+    rerender(<PairingCodePopup {...props} busyCode={request.code} />);
+    expect(within(dialog).getByRole("status")).toHaveTextContent(/Feishu/);
+    rerender(<PairingCodePopup {...props} requests={[{ ...request, expires_in_seconds: 0 }]} />);
     expect(dialog).not.toHaveAttribute("aria-live");
     expect(within(dialog).getByRole("status")).toHaveTextContent("Pairing code expired.");
   });

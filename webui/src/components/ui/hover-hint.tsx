@@ -17,11 +17,6 @@ type HoverHintProps = Pick<React.ComponentPropsWithoutRef<typeof TooltipContent>
 
 type Point = { x: number; y: number };
 
-const TOUCH_LONG_PRESS_MS = 450;
-const TOUCH_MOVE_TOLERANCE_PX = 8;
-const INTERACTIVE_TRIGGER_SELECTOR =
-  'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [role="button"]:not([aria-disabled="true"]), [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="tab"], [role="link"], [role="switch"], [role="checkbox"], [role="radio"]';
-
 // Hull of a 10px exit strip just inside the source edge and the destination rect.
 function graceArea({ clientX: x, clientY: y }: React.PointerEvent, source: HTMLElement, target: HTMLElement) {
   const rect = source.getBoundingClientRect();
@@ -72,38 +67,26 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, showOnF
   const setTrigger = useComposedRef<HTMLElement>(trigger, triggerRef);
   const [id] = React.useState(() => Symbol("hover-hint"));
   const tracking = React.useRef({
-    open: false, dismissed: false, touch: false, wasOpen: null as boolean | null,
-    longPressed: false, pressTimer: 0, pressPointerId: null as number | null, pressOrigin: null as Point | null,
+    open: false, dismissed: false, touch: false, wasOpen: false,
     eligible: null as boolean | null, grace: undefined as AbortController | undefined,
   }).current;
 
-  const cancelLongPress = React.useCallback(() => {
-    if (tracking.pressTimer) {
-      window.clearTimeout(tracking.pressTimer);
-      tracking.pressTimer = 0;
-    }
-    tracking.pressPointerId = null;
-    tracking.pressOrigin = null;
-  }, [tracking]);
-
   const close = React.useCallback((quickSwitch = false) => {
-    cancelLongPress();
     hints.release(id, quickSwitch);
     tracking.grace?.abort();
     tracking.eligible = null;
     if (tracking.open) setState(null);
     tracking.open = false;
     if (shouldOpen) trigger.current?.removeAttribute("data-hover-hint-trigger");
-  }, [cancelLongPress, hints, id, shouldOpen, tracking]);
+  }, [hints, id, shouldOpen, tracking]);
 
   React.useLayoutEffect(() => {
     if (!enabled) close();
   }, [enabled, close]);
   React.useLayoutEffect(() => () => {
-    cancelLongPress();
     tracking.grace?.abort();
     hints.release(id);
-  }, [cancelLongPress, hints, id, tracking]);
+  }, [hints, id, tracking]);
 
   function eligible(refresh = false) {
     if (!shouldOpen) return enabled;
@@ -156,87 +139,31 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, showOnF
     if (control.getAttribute("data-state") !== dataState) control.setAttribute("data-state", dataState);
   }, [wrap, dataState, disabled]);
 
-  function isInteractiveLabel(node: Element) {
-    const label = node.closest<HTMLLabelElement>("label[for]");
-    if (!label?.htmlFor) return false;
-    const control = node.ownerDocument.getElementById(label.htmlFor);
-    return !control || !control.matches(':disabled, [aria-disabled="true"]');
-  }
-
-  function isTapToggleTarget(target: EventTarget | null) {
-    if (disabled) return true;
-    if (typeof child?.onClick === "function") return false;
-    const node = trigger.current;
-    if (!node || node.hasAttribute("aria-haspopup")) return false;
-    if (node.closest(INTERACTIVE_TRIGGER_SELECTOR) || node.querySelector(INTERACTIVE_TRIGGER_SELECTOR) || isInteractiveLabel(node)) return false;
-    return !(target instanceof Element && (target.closest(INTERACTIVE_TRIGGER_SELECTOR) || isInteractiveLabel(target)));
-  }
-
   React.useEffect(() => {
-    if (!visible) return;
+    if (!visible || !disabled) return;
     const outside = (event: PointerEvent) => { if (!contains(event.target)) close(); };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
-  }, [visible, close]);
+  }, [visible, disabled, close]);
 
   return (
     <Tooltip open={visible} onOpenChange={open => open ? request() : close()} disableHoverableContent>
       <TooltipTrigger asChild ref={setTrigger} data-state={dataState}
         data-hover-hint-trigger={enabled && (!shouldOpen || visible) ? "" : undefined}
         onFocus={event => {
-          const allowFocus = showOnFocus || hints.isNavigating() || isTapToggleTarget(event.currentTarget);
-          if (hasTouchFocusIntent(event.currentTarget.ownerDocument) || !allowFocus || !eligible(true)) event.preventDefault();
+          if (hasTouchFocusIntent(event.currentTarget.ownerDocument) || (!showOnFocus && !hints.isNavigating()) || !eligible(true)) event.preventDefault();
         }}
         onBlur={() => close()}
-        onKeyDown={() => { tracking.longPressed = false; }}
         onPointerDown={event => {
           tracking.touch = event.pointerType === "touch";
-          tracking.longPressed = false;
-          if (tracking.pressTimer) {
-            cancelLongPress();
-            return;
-          }
-          if (isTapToggleTarget(event.target)) {
-            tracking.wasOpen = tracking.open;
-          } else {
-            tracking.wasOpen = null;
-            if (tracking.touch) {
-              tracking.pressPointerId = event.pointerId;
-              tracking.pressOrigin = { x: event.clientX, y: event.clientY };
-              tracking.pressTimer = window.setTimeout(() => {
-                tracking.pressTimer = 0;
-                tracking.pressPointerId = null;
-                tracking.pressOrigin = null;
-                if (!eligible(true)) return;
-                tracking.longPressed = true;
-                request();
-              }, TOUCH_LONG_PRESS_MS);
-            }
-          }
-        }}
-        onPointerUp={event => {
-          if (tracking.pressPointerId === null || tracking.pressPointerId === event.pointerId) cancelLongPress();
-        }}
-        onPointerCancel={event => {
-          if (tracking.pressPointerId === null || tracking.pressPointerId === event.pointerId) cancelLongPress();
-          tracking.longPressed = false;
-        }}
-        onContextMenu={event => {
-          if (tracking.longPressed) event.preventDefault();
-        }}
-        onClickCapture={event => {
-          if (!tracking.longPressed) return;
-          tracking.longPressed = false;
-          event.preventDefault();
-          event.stopPropagation();
+          if (disabled && tracking.touch) tracking.wasOpen = tracking.open;
         }}
         onClick={event => {
-          if (!isTapToggleTarget(event.target)) return;
+          if (!disabled || !tracking.touch) return;
           event.preventDefault();
-          const wasOpen = tracking.wasOpen ?? tracking.open;
-          tracking.wasOpen = null;
-          if (wasOpen) close();
-          else if (eligible(true)) request();
+          if (tracking.wasOpen) close();
+          else request();
+          tracking.wasOpen = false;
         }}
         onPointerEnter={event => {
           if (event.pointerType === "touch") return;
@@ -246,15 +173,7 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, showOnF
         onPointerMove={event => {
           // Only the group can cancel pending hover when navigation keeps the trigger mounted.
           event.preventDefault();
-          if (event.pointerType === "touch") {
-            const origin = tracking.pressOrigin;
-            if (origin && tracking.pressPointerId === event.pointerId
-              && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > TOUCH_MOVE_TOLERANCE_PX) {
-              cancelLongPress();
-            }
-            return;
-          }
-          if (event.buttons || tracking.dismissed) return;
+          if (event.pointerType === "touch" || event.buttons || tracking.dismissed) return;
           if (tracking.open) tracking.grace?.abort();
           else if (eligible()) request(delayDuration);
         }}

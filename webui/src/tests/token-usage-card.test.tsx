@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadAllLocaleResources, setAppLanguage } from "@/i18n";
@@ -342,16 +340,6 @@ describe("Token usage card", () => {
     expect(within(modelList).getByText("Most used")).toBeInTheDocument();
     expect(within(modelList).getByText("60 tok/s")).toBeInTheDocument();
     expect(within(modelList).getByText("TTFT 1.5s")).toBeInTheDocument();
-
-    // Usage metrics, KPI values, and model leaderboard rows must remain user-selectable.
-    expect(screen.getByText("30-day volume").closest(".select-none")).toBeNull();
-    expect(within(modelList).getByText("gpt-5.4").closest(".select-none")).toBeNull();
-    expect(within(modelList).getByText("60 tok/s").closest(".select-none")).toBeNull();
-
-    const globalsCss = readFileSync(resolve(process.cwd(), "src/globals.css"), "utf8");
-    const selectNoneMatch = globalsCss.match(/:where\(([^)]+)\)\s*\{\s*@apply select-none;/);
-    expect(selectNoneMatch?.[1]).toContain("button");
-    expect(selectNoneMatch?.[1]).not.toMatch(/\b(?:label|legend|summary|nav)\b/);
   });
 
   it("renders model trend plot layout and merges provider-prefixed and bare model ids", () => {

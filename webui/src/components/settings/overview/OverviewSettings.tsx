@@ -83,7 +83,7 @@ export function OverviewSettings({
   }
 
   return (
-    <div className="settings-stack">
+    <div className="settings-stack select-none">
       <section className="rounded-panel">
         {usageCard ?? (
           <TokenUsageCard

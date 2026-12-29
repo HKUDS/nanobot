@@ -15,7 +15,7 @@ export const compactModalFooter = "flex-row flex-wrap items-center justify-end "
   + "[&>button]:h-auto [&>button]:min-h-10 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:[overflow-wrap:anywhere] "
   + "[&>button]:rounded-full [&>button]:px-3 [&>button]:text-ui sm:[&>button]:min-h-9 sm:[&>button]:px-4";
 export const modalDescription = "text-pretty text-sm text-muted-foreground";
-export const modalTitle = "text-balance text-lg font-semibold";
+export const modalTitle = "select-none text-balance text-lg font-semibold";
 
 // Presence on the portal needs the animated content's ref, not the positioning div.
 export const ModalViewport = forwardRef<HTMLDivElement, {

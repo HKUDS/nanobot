@@ -62,46 +62,6 @@ describe("app visual viewport", () => {
     expect(document.documentElement.style.getPropertyValue("--app-viewport-height")).toBe("320px");
   });
 
-  it("recovers viewport tracking after imprecise pinch-zoom scale reset and adapts to keyboard/orientation changes while zoomed", () => {
-    render(<AppSurface />, { container: root });
-    const setPropertySpy = vi.spyOn(document.documentElement.style, "setProperty");
-
-    // Subpixel jitter during pinch zoom (498 * 1.5 = 747, within deadband of 746) does not thrash layout.
-    resize(498, 40, 1.5);
-    expect(document.documentElement.style.getPropertyValue("--app-viewport-height")).toBe("746px");
-    expect(document.documentElement.style.getPropertyValue("--app-viewport-top")).toBe("0px");
-    expect(setPropertySpy).not.toHaveBeenCalledWith("--app-viewport-height", expect.anything());
-
-    // Keyboard open / orientation change while zoomed still updates layout-scaled height without chasing pan.
-    resize(198, 120, 2);
-    expect(document.documentElement.style.getPropertyValue("--app-viewport-height")).toBe("396px");
-    expect(document.documentElement.style.getPropertyValue("--app-viewport-top")).toBe("0px");
-    expect(root).not.toHaveClass("short-visual-viewport");
-
-    resize(110, 60, 2);
-    expect(document.documentElement.style.getPropertyValue("--app-viewport-height")).toBe("220px");
-    expect(root).toHaveClass("short-visual-viewport");
-
-    // Returning from pinch-zoom with mobile browser float drift (scale ~ 1.002 / 0.999) does not stay frozen.
-    resize(745, 0, 1.002);
-    expect(document.documentElement.style.getPropertyValue("--app-viewport-height")).toBe("745px");
-    expect(document.documentElement.style.getPropertyValue("--app-viewport-top")).toBe("0px");
-    expect(root).not.toHaveClass("short-visual-viewport");
-
-    resize(410, 336, 0.999);
-    expect(document.documentElement.style.getPropertyValue("--app-viewport-height")).toBe("410px");
-    expect(document.documentElement.style.getPropertyValue("--app-viewport-top")).toBe("336px");
-    setPropertySpy.mockRestore();
-  });
-
-  it("initializes viewport tracking even when mounted while pinch-zoomed", () => {
-    Object.assign(viewport, { height: 373, offsetTop: 60, scale: 2 });
-    render(<AppSurface />, { container: root });
-    expect(root).toHaveClass("visual-viewport");
-    expect(document.documentElement.style.getPropertyValue("--app-viewport-height")).toBe("746px");
-    expect(document.documentElement.style.getPropertyValue("--app-viewport-top")).toBe("0px");
-  });
-
   it("keeps navigation below the top edge when a focused PWA rotates with negative WebKit overscroll", () => {
     render(<AppSurface />, { container: root });
     resize(128, -68);

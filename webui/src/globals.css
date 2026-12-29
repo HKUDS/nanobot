@@ -258,8 +258,8 @@
     font-family: var(--font-reading);
   }
 
-  :where(button, select, [role="button"], [role="switch"], [role="tab"],
-    [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]) {
+  :where(button, select, label, legend, summary, nav, [role="button"], [role="menu"],
+    [role="listbox"], [role="option"], [role="tablist"], [role="switch"]) {
     @apply select-none;
   }
 

@@ -302,7 +302,7 @@ export function TokenUsageCard(props: {
     <div
       ref={cardRef}
       data-testid="token-usage-card"
-      className={cn("token-glass-surface min-w-0", studio ? "p-5 sm:p-6" : "p-6")}
+      className={cn("token-glass-surface min-w-0 select-none", studio ? "p-5 sm:p-6" : "p-6")}
     >
       {skeleton ? <TokenUsageCardSkeleton title={title} animated={Boolean(loading)} studio={studio} /> : (
         <div className="space-y-5">

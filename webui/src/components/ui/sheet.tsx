@@ -10,7 +10,7 @@ import { layerPart, ModalViewport } from "./layer-parts";
 
 export const Sheet = Dialog.Root;
 export const SheetTrigger = Dialog.Trigger;
-export const SheetTitle = layerPart(Dialog.Title, "text-lg font-semibold text-foreground");
+export const SheetTitle = layerPart(Dialog.Title, "select-none text-lg font-semibold text-foreground");
 export const SheetDescription = layerPart(Dialog.Description, "text-sm text-muted-foreground");
 
 const sheetSides = {

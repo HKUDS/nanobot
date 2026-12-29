@@ -467,100 +467,6 @@ describe("tooltip", () => {
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
-  it("makes HoverHint and TruncatedLabelsHint reachable via touch tap, touch long-press, and non-Tab focus without hijacking taps", () => {
-    vi.useFakeTimers();
-    const onAction = vi.fn();
-    const onPreset = vi.fn();
-    const onToggle = vi.fn();
-    render(
-      <TooltipProvider>
-        <HoverHint content="Connected to gateway">
-          <span role="status" tabIndex={0}>Online</span>
-        </HoverHint>
-        <HoverHint content="Toggle preview">
-          <label htmlFor="preview-checkbox">Preview label</label>
-        </HoverHint>
-        <input id="preview-checkbox" type="checkbox" onChange={onToggle} />
-        <HoverHint content="Run action">
-          <button type="button" onClick={onAction}>Action</button>
-        </HoverHint>
-        <TruncatedLabelsHint>
-          <button type="button" aria-label="Long preset" onClick={onPreset}>
-            <span data-testid="clipped-label" className="truncate">openai-codex/gpt-6.1-sol-long</span>
-          </button>
-        </TruncatedLabelsHint>
-        <button type="button">Outside</button>
-      </TooltipProvider>,
-    );
-
-    const status = screen.getByRole("status");
-    const action = screen.getByRole("button", { name: "Action" });
-    const preset = screen.getByRole("button", { name: "Long preset" });
-    const outside = screen.getByRole("button", { name: "Outside" });
-    setOverflowMetrics(screen.getByTestId("clipped-label"), 240, 80);
-
-    // Interactive label[for] forwards clicks natively to its associated enabled control.
-    fireEvent.click(screen.getByText("Preview label"));
-    expect(onToggle).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-
-    // Passive HoverHint and TruncatedLabelsHint open on non-Tab programmatic focus.
-    fireEvent.focus(status);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Connected to gateway");
-    fireEvent.blur(status);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-
-    fireEvent.focus(preset);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("openai-codex/gpt-6.1-sol-long");
-    fireEvent.blur(preset);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-
-    // Passive HoverHint opens on touch tap and closes on outside tap.
-    fireEvent.pointerDown(status, { pointerType: "touch" });
-    fireEvent.pointerUp(status, { pointerType: "touch" });
-    fireEvent.click(status);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Connected to gateway");
-    fireEvent.pointerDown(outside, { pointerType: "touch" });
-    fireEvent.pointerUp(outside, { pointerType: "touch" });
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-
-    // Interactive HoverHint: short touch tap runs action without opening tooltip; touch long-press opens hint and suppresses click.
-    fireEvent.pointerDown(action, { pointerType: "touch", clientX: 10, clientY: 10 });
-    act(() => vi.advanceTimersByTime(100));
-    fireEvent.pointerUp(action, { pointerType: "touch", clientX: 10, clientY: 10 });
-    fireEvent.click(action);
-    expect(onAction).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-
-    fireEvent.pointerDown(action, { pointerType: "touch", clientX: 10, clientY: 10 });
-    fireEvent.pointerMove(action, { pointerType: "touch", clientX: 30, clientY: 10 });
-    act(() => vi.advanceTimersByTime(500));
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-    fireEvent.pointerUp(action, { pointerType: "touch", clientX: 30, clientY: 10 });
-
-    fireEvent.pointerDown(action, { pointerType: "touch", clientX: 10, clientY: 10 });
-    act(() => vi.advanceTimersByTime(450));
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Run action");
-    fireEvent.pointerUp(action, { pointerType: "touch", clientX: 10, clientY: 10 });
-    fireEvent.click(action);
-    expect(onAction).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Run action");
-    fireEvent.pointerDown(outside, { pointerType: "touch" });
-    fireEvent.pointerUp(outside, { pointerType: "touch" });
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-
-    // TruncatedLabelsHint: touch long-press opens truncated label without triggering button click.
-    fireEvent.pointerDown(preset, { pointerType: "touch", clientX: 12, clientY: 12 });
-    act(() => vi.advanceTimersByTime(450));
-    expect(screen.getByRole("tooltip")).toHaveTextContent("openai-codex/gpt-6.1-sol-long");
-    fireEvent.pointerUp(preset, { pointerType: "touch", clientX: 12, clientY: 12 });
-    fireEvent.click(preset);
-    expect(onPreset).not.toHaveBeenCalled();
-    fireEvent.pointerDown(outside, { pointerType: "touch" });
-    fireEvent.pointerUp(outside, { pointerType: "touch" });
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-  });
-
   it("preserves HoverHint button DOM identity when disabled toggles", () => {
     const renderHint = (disabled: boolean) => (
       <TooltipProvider>
@@ -1146,7 +1052,6 @@ describe("sheet", () => {
       const trigger = screen.getByRole("button", { name: "Open details" });
       await user.click(trigger);
       const dialog = screen.getByRole("dialog", { name: "Task details" });
-      expect(within(dialog).getByRole("heading", { name: "Task details" })).not.toHaveClass("select-none");
       const close = within(dialog).getByRole("button", { name: "Close" });
       expect(close).toHaveClass("end-2", "focus-visible:ring-2", "focus-visible:ring-ring", "focus-visible:ring-offset-2");
       expect(close).not.toHaveClass("focus:ring-2", "right-2");
@@ -1262,14 +1167,13 @@ describe("toast", () => {
     expect(globalViewport).not.toHaveAttribute("aria-live");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(retry).toHaveBeenCalledTimes(1);
-    const settingsDialog = screen.getByRole("dialog", { name: "Settings" });
-    expect(settingsDialog).toBeVisible();
-    expect(within(settingsDialog).getByRole("heading", { name: "Settings" })).not.toHaveClass("select-none");
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeVisible();
 
     rerender(<Harness dialogOpen={false} />);
     const threadViewport = screen.getByText("Pane notice").closest("body > [data-toast-viewport='thread']") as HTMLElement;
     expect(threadViewport).toHaveClass("z-[89]");
     expect(threadViewport).not.toHaveAttribute("aria-live");
+    expect(within(threadViewport).getByRole("status", { hidden: true })).toHaveTextContent("Pane notice");
     await waitFor(() => expect(threadViewport).toBeVisible());
     const threadAnchor = document.querySelector("[data-toast-anchor='thread']") as HTMLElement;
     const threadHost = threadAnchor.parentElement as HTMLElement;
