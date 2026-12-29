@@ -79,7 +79,7 @@ async function verifyTitlebar(page: Page, { layout, left, right, top = 0, narrow
   await cat.click();
   await expect(page.getByTestId("mission-control-view")).toBeVisible();
   await page.getByTestId("topbar-search-button").click();
-  await expect(page.getByRole("dialog").getByRole("textbox")).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("combobox")).toBeVisible();
   if (layout) await expect(page.locator("html")).toHaveAttribute("data-drags", "1");
 }
 

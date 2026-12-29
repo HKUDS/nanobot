@@ -394,13 +394,13 @@ describe("App layout", () => {
       expect(within(dialog).queryByText("websocket")).not.toBeInTheDocument();
       expect(within(dialog).queryByText("#1")).not.toBeInTheDocument();
 
-      fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
+      fireEvent.change(within(dialog).getByRole("combobox", { name: "Search" }), {
         target: { value: "is:archived" },
       });
       expect(await within(dialog).findByText("Travel ideas")).toBeInTheDocument();
       expect(within(dialog).queryByText("Q2 roadmap")).not.toBeInTheDocument();
 
-      fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
+      fireEvent.change(within(dialog).getByRole("combobox", { name: "Search" }), {
         target: { value: "planning" },
       });
 
@@ -408,7 +408,7 @@ describe("App layout", () => {
       expect(within(dialog).queryByText("Travel ideas")).not.toBeInTheDocument();
       expect(within(drawer).queryByText("Travel ideas")).not.toBeInTheDocument();
 
-      fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
+      fireEvent.change(within(dialog).getByRole("combobox", { name: "Search" }), {
         target: { value: "road q2" },
       });
 
@@ -444,12 +444,12 @@ describe("App layout", () => {
       const dialog = await screen.findByRole("dialog", { name: "Search" });
       expect(within(dialog).getByText("Existing chat")).toBeInTheDocument();
 
-      const textbox = within(dialog).getByRole("textbox", { name: "Search" });
+      const textbox = within(dialog).getByRole("combobox", { name: "Search" });
       fireEvent.change(textbox, { target: { value: "missing" } });
       await waitFor(() => expect(within(dialog).queryByText("Existing chat")).not.toBeInTheDocument());
 
       fireEvent.change(textbox, { target: { value: "existing" } });
-      expect(await within(dialog).findByRole("button", { name: /Existing chat/ })).toBeVisible();
+      expect(await within(dialog).findByRole("option", { name: /Existing chat/ })).toBeVisible();
 
       fireEvent.keyDown(textbox, { key: "Enter" });
       await waitFor(() =>
@@ -646,10 +646,10 @@ describe("App layout", () => {
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
       fireEvent.click(within(getTopBar()).getByTestId("topbar-search-button"));
       const dialog = await screen.findByRole("dialog", { name: "Search" });
-      fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
+      fireEvent.change(within(dialog).getByRole("combobox", { name: "Search" }), {
         target: { value: "hidden" },
       });
-      expect(await within(dialog).findByRole("button", { name: /Hidden target/ })).toBeVisible();
+      expect(await within(dialog).findByRole("option", { name: /Hidden target/ })).toBeVisible();
     }
 
     await resetAppScenario();

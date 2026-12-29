@@ -372,6 +372,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
                   onPresenceChange={setSearchPresent}
                   onOpenChange={nav.setSearchOpen}
                   sessions={topicSessions}
+                  temporarySessions={temporary.sessions}
                   loading={loading}
                   messageCache={temporary.caches.messageCache}
                   onSelect={(key, target) => {

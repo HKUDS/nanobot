@@ -39,12 +39,23 @@ describe("session-search-dialog", () => {
       const onSelect = vi.fn();
       render(<SessionSearchDialog open sessions={Array.from({ length: 1000 }, (_, i) => session(i))}
         activeKey={null} loading={false} onOpenChange={() => {}} onSelect={onSelect} />);
-      expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button").length).toBeLessThanOrEqual(24);
-      const input = screen.getByRole("textbox", { name: "Search" });
+      const input = screen.getByRole("combobox", { name: "Search", expanded: true });
+      const list = screen.getByRole("listbox", { name: "Search" });
+      expect(input).toHaveAttribute("aria-controls", list.id);
+      expect(input).toHaveAttribute("aria-autocomplete", "list");
+      function expectSelection(index: number) {
+        expect(within(list).getAllByRole("option").length).toBeLessThanOrEqual(24);
+        const selected = within(list).getByRole("option", { selected: true });
+        expect(selected).toHaveTextContent(`Chat ${index}`);
+        expect(selected).toHaveAttribute("aria-setsize", "1000");
+        expect(selected).toHaveAttribute("aria-posinset", String(index + 1));
+        expect(input).toHaveAttribute("aria-activedescendant", selected.id);
+      }
+      expectSelection(0);
       for (let i = 0; i < 40; i++) fireEvent.keyDown(input, { key: "ArrowDown" });
+      expectSelection(40);
       fireEvent.keyDown(input, { key: "Enter" });
       expect(onSelect).toHaveBeenCalledWith("websocket:chat-40");
-      expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button").length).toBeLessThanOrEqual(24);
       cleanup();
 
       render(
@@ -68,7 +79,7 @@ describe("session-search-dialog", () => {
       expect(dialog).toHaveClass("mb-auto", "mt-[min(11vh,5.5rem)]", "max-h-[min(36rem,calc(100dvh-min(11vh,5.5rem)-2rem))]");
       expect(screen.getByTestId("session-search-scroll")).toHaveClass("overflow-y-auto");
       expect(screen.getByText("/model fast")).toBeInTheDocument();
-      fireEvent.change(screen.getByRole("textbox", { name: "Search" }), {
+      fireEvent.change(screen.getByRole("combobox", { name: "Search" }), {
         target: { value: "model fast" },
       });
       expect(screen.getByText("Model chat")).toBeInTheDocument();
@@ -89,7 +100,7 @@ describe("session-search-dialog", () => {
           onSelect={() => {}}
         />,
       );
-      const scrollInput = screen.getByRole("textbox", { name: "Search" });
+      const scrollInput = screen.getByRole("combobox", { name: "Search" });
       fireEvent.keyDown(scrollInput, { key: "ArrowDown" });
       fireEvent.keyDown(scrollInput, { key: "ArrowDown" });
       expect(scrollIntoView).toHaveBeenCalledWith({
@@ -134,10 +145,10 @@ describe("session-search-dialog", () => {
           viewport.dispatchEvent(new Event("resize"));
         });
         expect(root).not.toHaveClass("short-visual-viewport");
-        fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "Chat 2" } });
+        fireEvent.change(screen.getByRole("combobox", { name: "Search" }), { target: { value: "Chat 2" } });
         await waitForSearch();
-        expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button")).toHaveLength(1);
-        fireEvent.click(screen.getByRole("button", { name: /Chat 2/ }));
+        expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("option")).toHaveLength(1);
+        fireEvent.click(screen.getByRole("option", { name: /Chat 2/ }));
         expect(onSelect).toHaveBeenCalledOnce();
         expect(onSelect).toHaveBeenCalledWith("websocket:chat-2");
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -162,12 +173,12 @@ describe("session-search-dialog", () => {
       render(<FocusSearchApp />);
       const trigger = screen.getByRole("button", { name: "Find sessions" });
       await user.click(trigger);
-      expect(screen.getByRole("textbox")).toHaveFocus();
+      expect(screen.getByRole("combobox")).toHaveFocus();
       await user.keyboard("{Escape}");
       expect(trigger).toHaveFocus();
       await user.click(trigger);
       await user.tab();
-      expect(screen.getByRole("button", { name: /Chat 1/ })).toHaveFocus();
+      expect(screen.getByRole("option", { name: /Chat 1/ })).toHaveFocus();
       await user.keyboard("{ArrowDown}{Enter}");
       expect(onTabSelect).toHaveBeenCalledWith("websocket:chat-2");
     });
@@ -181,16 +192,16 @@ describe("session-search-dialog", () => {
         { ...session(2), handle: { id: "handle_00000000000000000000000000000002", name: "mira" } },
         session(3),
       ]} activeKey={null} loading={false} onOpenChange={() => {}} onSelect={onSelect} />);
-      const handleInput = screen.getByRole("textbox", { name: "Search" });
+      const handleInput = screen.getByRole("combobox", { name: "Search" });
       for (const query of ["@betu", "betu", "@BETU", "@be", "etu"]) {
         fireEvent.change(handleInput, { target: { value: query } });
         await waitForSearch();
-        expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button"), query).toHaveLength(1);
+        expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("option"), query).toHaveLength(1);
         expect(screen.getByText("Chat 1"), query).toBeInTheDocument();
       }
       fireEvent.change(handleInput, { target: { value: "@mira" } });
       await waitForSearch();
-      expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button")).toHaveLength(1);
+      expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("option")).toHaveLength(1);
       expect(screen.getByText("Chat 2")).toBeInTheDocument();
       fireEvent.keyDown(handleInput, { key: "Enter" });
       expect(onSelect).toHaveBeenCalledWith("websocket:chat-2");
@@ -209,7 +220,7 @@ describe("session-search-dialog", () => {
         activeKey={null} loading={false} messageCache={cache}
         onOpenChange={() => {}} onSelect={onBodySelect} />);
       expect(screen.getByPlaceholderText(/in:project/i)).toBeInTheDocument();
-      const input = screen.getByRole("textbox", { name: "Search" });
+      const input = screen.getByRole("combobox", { name: "Search" });
       for (const query of ["权限", "full access", "25%", "session_history.py"]) {
         fireEvent.change(input, { target: { value: query } });
         await waitForSearch();
@@ -220,8 +231,12 @@ describe("session-search-dialog", () => {
       fireEvent.change(input, { target: { value: "uncached server content" } });
       await waitForSearch();
       expect(screen.getByText("No matching topics")).toBeInTheDocument();
+      expect(input).toHaveAttribute("aria-expanded", "false");
+      expect(input).not.toHaveAttribute("aria-activedescendant");
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(screen.getByRole("listbox", { hidden: true }).id).toBe(input.getAttribute("aria-controls"));
       const clear = screen.getByRole("button", { name: "Clear search" });
-      expect(within(screen.getByTestId("session-search-scroll")).queryByRole("button")).toBeNull();
+      expect(within(screen.getByTestId("session-search-scroll")).queryByRole("option")).toBeNull();
       await user.tab();
       expect(clear).toHaveFocus();
       await user.keyboard("{Enter}");
@@ -249,16 +264,16 @@ describe("session-search-dialog", () => {
       render(<SessionSearchDialog open getToken={() => "test"} activeKey={null} loading={false}
         archivedKeys={[session(3).key]} onSelect={select} onOpenChange={() => {}}
         sessions={[session(2), session(3), { ...session(4), title: "权限设置" }, { ...session(1), title: "权限" }, channel]} />);
-      const input = screen.getByRole("textbox");
+      const input = screen.getByRole("combobox");
       fireEvent.change(input, { target: { value: "权限" } });
       await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
       const [, req] = api.mock.calls[0];
       expect(JSON.parse(String(req?.body))).toEqual({ query: "权限", chatIds: ["chat-2"] });
       const rows = within(screen.getByTestId("session-search-scroll"));
-      const [exact, partial] = rows.getAllByRole("button");
+      const [exact, partial] = rows.getAllByRole("option");
       expect(within(exact).getByText("权限", { exact: true })).toBeVisible();
       expect(partial).toHaveTextContent("权限设置");
-      expect(rows.getAllByRole("button")[0]).toBeEnabled();
+      expect(rows.getAllByRole("option")[0]).toBeEnabled();
       fireEvent.change(input, { target: { value: "审批" } });
       await waitFor(() => expect(rows.getByText("审批")).toBeVisible());
       expect(req?.signal?.aborted).toBe(true);
@@ -286,17 +301,17 @@ describe("session-search-dialog", () => {
       cache.setLoadedMessages(stale.key, [[{ id: "stale", role: "assistant", content: hit.preview, createdAt: 1 }]]);
       render(<SessionSearchDialog open getToken={() => "test"} sessions={[channel, stale, session(2)]} messageCache={cache} activeKey={null}
         loading={false} onSelect={select} onOpenChange={() => {}} />);
-      fireEvent.change(screen.getByRole("textbox"), { target: { value: "蓝鲸灯塔" } });
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: "蓝鲸灯塔" } });
       await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
       expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).chatIds).toEqual([channel.chatId, stale.chatId]);
       expect(screen.getByTestId("session-search-scroll")).toHaveAttribute("aria-busy", "true");
-      expect(screen.getByRole("button", { name: /Chat 2/ })).toBeEnabled();
+      expect(screen.getByRole("option", { name: /Chat 2/ })).toBeEnabled();
       await act(async () => finish(Response.json({ error: "Channel read failed" }, { status: 503 })));
       await waitForSearch();
       expect(screen.getByText("Channel read failed")).toBeVisible();
-      expect(screen.getByRole("button", { name: /Chat 2/ })).toBeEnabled();
+      expect(screen.getByRole("option", { name: /Chat 2/ })).toBeEnabled();
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-      const row = await screen.findByRole("button", { name: /Chat 1/ });
+      const row = await screen.findByRole("option", { name: /Chat 1/ });
       expect(screen.queryByText(stale.title)).not.toBeInTheDocument();
       fireEvent.click(row);
       expect(select).toHaveBeenCalledWith(channel.key, { messageId: "middle", cursor: "at-middle", generation: "g", query: "蓝鲸灯塔" });
@@ -308,7 +323,7 @@ describe("session-search-dialog", () => {
       vi.stubGlobal("fetch", fetch);
       const props = { open: true, getToken: () => "test", activeKey: null, loading: false, onSelect: vi.fn(), onOpenChange: vi.fn() };
       const view = render(<SessionSearchDialog {...props} sessions={[session(1), session(2)]} />);
-      fireEvent.change(screen.getByRole("textbox"), { target: { value: "needle" } });
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: "needle" } });
       await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
       view.rerender(<SessionSearchDialog {...props} sessions={[session(1), { ...session(2), updatedAt: "2026-01-01" }]} />);
       expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(false);
@@ -327,7 +342,7 @@ describe("session-search-dialog", () => {
       render(<SessionSearchDialog open getToken={() => "test"} sessions={[
         { ...session(1), title: "needle" }, session(2), session(3),
       ]} activeKey={null} loading={false} messageCache={cache} onSelect={select} onOpenChange={() => {}} />);
-      const input = screen.getByRole("textbox");
+      const input = screen.getByRole("combobox");
       fireEvent.change(input, { target: { value: "needle" } });
       await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
       fireEvent.keyDown(input, { key: "ArrowDown" });
@@ -344,7 +359,7 @@ describe("session-search-dialog", () => {
       const select = vi.fn();
       render(<SessionSearchDialog open getToken={() => "test"} sessions={[{ ...session(1), preview: "found here" }]}
         activeKey={null} loading={false} onSelect={select} onOpenChange={() => {}} />);
-      const input = screen.getByRole("textbox");
+      const input = screen.getByRole("combobox");
       fireEvent.change(input, { target: { value: "found" } });
       await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
       fireEvent.keyDown(input, { key: "Enter" });
@@ -361,7 +376,7 @@ describe("session-search-dialog", () => {
       vi.stubGlobal("fetch", fetch);
       render(<SessionSearchDialog open getToken={() => "test"} activeKey={null} loading={false}
         sessions={[session(1)]} onSelect={() => {}} onOpenChange={() => {}} />);
-      fireEvent.change(screen.getByRole("textbox"), { target: { value: "cold" } });
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: "cold" } });
       fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
       await waitFor(() => expect(screen.getByText("Chat 1")).toBeVisible());
       expect(fetch).toHaveBeenCalledTimes(2);
@@ -375,7 +390,7 @@ describe("session-search-dialog", () => {
       }]]);
       render(<SessionSearchDialog open sessions={[session(1)]} activeKey={null} loading={false}
         messageCache={receiptCache} onOpenChange={() => {}} onSelect={() => {}} />);
-      const receiptInput = screen.getByRole("textbox");
+      const receiptInput = screen.getByRole("combobox");
       fireEvent.change(receiptInput, { target: { value: "typo" } });
       await waitForSearch();
       expect(screen.getByText((_, node) => node?.tagName === "SPAN" && node.textContent === "Model preset `typo` not found.")).toBeVisible();
@@ -396,7 +411,7 @@ describe("session-search-dialog", () => {
       render(<SessionSearchDialog open sessions={[session(1), session(2)]}
         activeKey={null} loading={false} messageCache={liveCache}
         onOpenChange={() => {}} onSelect={() => {}} />);
-      fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "needle" } });
+      fireEvent.change(screen.getByRole("combobox", { name: "Search" }), { target: { value: "needle" } });
       await waitForSearch();
       expect(screen.getByText("Chat 1")).toBeInTheDocument();
       act(() => liveCache.setLoadedMessages("websocket:chat-2", [[body("Streaming needle"), body("Another needle")]]));
@@ -438,7 +453,7 @@ describe("session-search-dialog", () => {
           onSelect={onSelect}
         />,
       );
-      const input = screen.getByRole("textbox", { name: "Search" });
+      const input = screen.getByRole("combobox", { name: "Search" });
       expect(screen.getByText("Chat 1")).toBeInTheDocument();
       expect(screen.getByText("Chat 2")).toBeInTheDocument();
       expect(screen.queryByText("Chat 3")).not.toBeInTheDocument();
@@ -499,7 +514,7 @@ describe("session-search-dialog", () => {
           onSelect={() => {}}
         />,
       );
-      const input = screen.getByRole("textbox", { name: "Search" });
+      const input = screen.getByRole("combobox", { name: "Search" });
       fireEvent.change(input, { target: { value: "quarterly" } });
       const alert = await screen.findByRole("alert");
       expect(alert).toHaveTextContent("Search backend unavailable");
@@ -520,17 +535,80 @@ describe("session-search-dialog", () => {
             onSelect={() => {}}
           />,
         );
-        const zhInput = screen.getByRole("textbox", { name: "搜索" });
+        const zhInput = screen.getByRole("combobox", { name: "搜索" });
         expect(zhInput).toHaveAttribute("placeholder", expect.stringContaining("is:已归档"));
         fireEvent.change(zhInput, { target: { value: "quarterly" } });
         await waitForSearch();
         expect(screen.queryByText("Archived quarterly report")).not.toBeInTheDocument();
         const includeButton = screen.getByRole("button", { name: "包含已归档会话" });
         fireEvent.click(includeButton);
-        expect(await screen.findByRole("button", { name: /Archived quarterly report/ })).toBeVisible();
+        expect(await screen.findByRole("option", { name: /Archived quarterly report/ })).toBeVisible();
       } finally {
         await act(async () => { await setAppLanguage("en"); });
       }
+    });
+
+    it("ignores stale clicks during debounce but applies Enter to the new query", () => {
+      const onSelect = vi.fn();
+      const onOpenChange = vi.fn();
+      render(<SessionSearchDialog open sessions={[
+        { ...session(1), title: "Alpha" }, { ...session(2), title: "Beta" },
+      ]} activeKey={null} loading={false} onOpenChange={onOpenChange} onSelect={onSelect} />);
+      const input = screen.getByRole("combobox");
+      fireEvent.change(input, { target: { value: "beta" } });
+      expect(screen.getByTestId("session-search-scroll")).toHaveAttribute("aria-busy", "true");
+      fireEvent.click(screen.getByRole("option", { name: /Alpha/ }));
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(onOpenChange).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+      expect(onSelect).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSelect).toHaveBeenCalledOnce();
+      expect(onSelect).toHaveBeenCalledWith(session(2).key);
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      fireEvent.change(input, { target: { value: "nonexistent-topic" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSelect).toHaveBeenCalledOnce();
+    });
+
+    it("parses quoted project filters with spaces and includes active temporary chats without remote search requests", async () => {
+      const api = vi.fn<typeof fetch>(() => Promise.resolve(Response.json({ matches: [] })));
+      vi.stubGlobal("fetch", api);
+      const cache = new ThreadMessageCache(() => false);
+      const project = (name: string) => ({ project_path: `/code/${name}`, project_name: name, access_mode: "restricted" as const });
+      const web = project("Web Platform");
+      const temp = { ...session(3), title: undefined, preview: "Scratchpad", workspaceScope: web };
+      cache.set(temp.chatId, new ThreadTranscript([
+        { id: "m1", role: "assistant", createdAt: 1, content: "Verified Alice's deploy." },
+      ]).save());
+      const onSelect = vi.fn();
+      render(<SessionSearchDialog open getToken={() => "test"} sessions={[
+        { ...session(1), title: "Release checklist", workspaceScope: web },
+        { ...session(2), title: "中文发布清单", workspaceScope: project("研发 平台") },
+      ]} temporarySessions={[temp]} messageCache={cache} activeKey={null} loading={false}
+        onOpenChange={() => {}} onSelect={onSelect} />);
+      const input = screen.getByRole("combobox");
+      async function search(value: string) {
+        fireEvent.change(input, { target: { value } });
+        await waitForSearch();
+        return screen.getAllByRole("option");
+      }
+      for (const query of ['in:"Web Platform"', 'in:"Web Plat']) {
+        expect(await search(query)).toHaveLength(2);
+        expect(screen.getByRole("option", { name: /Scratchpad.*Temporary chat/ })).toBeVisible();
+        expect(screen.getByRole("option", { name: /Release checklist/ })).toBeVisible();
+      }
+      expect(await search("in:'Web Platform' checklist")).toHaveLength(1);
+      expect(screen.getByRole("option")).toHaveTextContent("Release checklist");
+      expect(await search('项目："研发 平台"')).toHaveLength(1);
+      expect(screen.getByRole("option")).toHaveTextContent("中文发布清单");
+      expect(api).not.toHaveBeenCalled();
+      expect(await search("Alice's deploy")).toHaveLength(1);
+      expect(screen.getByRole("option")).toHaveTextContent("Scratchpad");
+      expect(api).toHaveBeenCalledOnce();
+      expect(JSON.parse(String(api.mock.calls[0][1]?.body))).toEqual({ query: "alice's deploy", chatIds: ["chat-1", "chat-2"] });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSelect).toHaveBeenCalledWith(temp.key, { messageId: "m1", query: "alice's deploy" });
     });
   });
 });
