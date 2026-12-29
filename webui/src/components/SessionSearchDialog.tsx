@@ -202,9 +202,14 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
         {...(mode === "shortcuts" ? { "aria-describedby": undefined } : {})}
         {...(!open ? { inert: "" } : {})}
         onKeyDown={event => {
-          if (mode !== "shortcuts" || event.key !== ">" || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-          event.preventDefault();
-          onModeChange?.("commands");
+          if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onOpenChange(false);
+          } else if (mode === "shortcuts" && event.key === ">") {
+            event.preventDefault();
+            onModeChange?.("commands");
+          }
         }}
         onEscapeKeyDown={event => { if (event.isComposing || event.keyCode === 229) event.preventDefault(); }}
         overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
