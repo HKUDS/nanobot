@@ -621,6 +621,43 @@ async def test_pause_resume_preserves_job_and_history(tmp_path: Path) -> None:
     assert (resumed.id, asdict(resumed.schedule), asdict(resumed.payload), resumed.state.run_history) == original
 
 
+async def test_pause_during_run_keeps_next_run_empty(tmp_path: Path) -> None:
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def run_report(_job: CronJob) -> None:
+        entered.set()
+        await release.wait()
+
+    service = CronService(tmp_path / "jobs.json", on_job=run_report)
+    await service.start()
+    try:
+        job = service.add_job(
+            name="Report", schedule=CronSchedule(kind="every", every_ms=60_000),
+            message="Check open pull requests", **_bound_chat(),
+        )
+        tools = _registry(service)
+        assert service.run_now(job.id)
+        await asyncio.wait_for(entered.wait(), 3)
+        check = service._checks[job.id]
+        await tools.execute("cron", {"action": "disable", "job_id": job.id})
+        paused = service.get_job(job.id)
+        assert paused is not None and not paused.enabled and paused.state.next_run_at_ms is None
+        release.set()
+        await asyncio.wait_for(check, 3)
+
+        listing = await tools.execute("cron", {"action": "list", "include_disabled": True})
+        assert job.name in listing and "Status: disabled" in listing
+        assert "Next run:" not in listing
+        saved = CronService(service.store_path).get_job(job.id)
+        assert saved is not None and not saved.enabled
+        assert len(saved.state.run_history) == 1
+        assert saved.state.next_run_at_ms is None
+    finally:
+        release.set()
+        await service.aclose()
+
+
 async def test_legacy_delivery_job_can_pause_and_resume_after_reload(tmp_path: Path) -> None:
     path = tmp_path / "jobs.json"
     path.write_text(json.dumps({"version": 1, "jobs": [{
