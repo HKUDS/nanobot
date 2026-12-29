@@ -16,6 +16,7 @@ from nanobot.webui.http_utils import (
     normalize_config_path,
     parse_request_path,
     query_first,
+    secure_mobile_transport,
 )
 from nanobot.webui.ws_http import GatewayHTTPHandler
 
@@ -94,22 +95,29 @@ class WebUIGatewayEndpoint:
         if static_token:
             if supplied and hmac.compare_digest(supplied, static_token):
                 return None
-            if supplied and self.consume_issued_token(connection, supplied):
+            if supplied and self.consume_issued_token(connection, supplied, headers):
                 return None
             return connection.respond(401, "Unauthorized")
 
         if self._config.websocket_requires_token:
-            if supplied and self.consume_issued_token(connection, supplied):
+            if supplied and self.consume_issued_token(connection, supplied, headers):
                 return None
             return connection.respond(401, "Unauthorized")
 
         if supplied:
-            self.consume_issued_token(connection, supplied)
+            self.consume_issued_token(connection, supplied, headers)
         return None
 
-    def consume_issued_token(self, connection: ServerConnection, token: str) -> bool:
+    def is_device(self, connection: ServerConnection) -> bool:
+        return connection in self._connection_device
+
+    def consume_issued_token(self, connection: ServerConnection, token: str, headers: Any = None) -> bool:
         grant = self._tokens.take_issued_token_grant(token)
         if grant is None:
+            return False
+        if grant.device_id and not secure_mobile_transport(
+            connection.remote_address, headers, tls=bool(self._config.ssl_certfile),
+        ):
             return False
         if grant.audience == "webui":
             self.webui_connections.add(connection)

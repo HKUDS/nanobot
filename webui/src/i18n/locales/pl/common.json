@@ -2880,12 +2880,10 @@
     "copiedHint": "Po zamknięciu okna kod działa aż do wygaśnięcia",
     "invalidate": "Unieważnij kod",
     "cancelFailed": "Nie udało się unieważnić kodu",
-    "lanConfirmTitle": "Zezwolić na dostęp z sieci LAN?",
-    "lanConfirmDescription": "Po ponownym uruchomieniu inne urządzenia w tej sieci uzyskają dostęp do aplikacji nanobot. Zezwalaj na dostęp tylko w zaufanej sieci.",
-    "enableLan": "Włącz i uruchom ponownie",
-    "lanEnableFailed": "Nie udało się zaktualizować ustawień sieci LAN",
-    "restartPending": "Uruchom ponownie, aby kontynuować parowanie",
-    "restarting": "Ponowne uruchamianie aplikacji nanobot",
-    "resume": "Parowanie zostanie wznowione automatycznie"
+    "httpsRequired": "Otwórz interfejs WWW pod adresem HTTPS dostępnym z telefonu i spróbuj ponownie. Ustawienia sieci nie zmienią się.",
+    "confirm": "Zezwolić na połączenie z urządzeniem {{name}}?",
+    "access": "Zatwierdź tylko telefon, którym właśnie zeskanowano kod. Do czasu usunięcia będzie miał dostęp do rozmów, ustawień i narzędzi.",
+    "allow": "Zezwól",
+    "decisionFailed": "Parowanie nie powiodło się. Zeskanuj nowy kod."
   }
 }

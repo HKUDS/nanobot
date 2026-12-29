@@ -13,18 +13,15 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { useToast } from "@/components/ui/toast";
 import { Check, Copy, PhoneLargeIcon, Plus, Trash2 } from "@/icons";
 import {
-  cancelMobilePairing, deleteMobileDevice, enableMobileLanAccess, fetchMobileDevices,
+  approveMobilePairing, cancelMobilePairing, deleteMobileDevice, fetchMobileDevices, type PendingMobilePairSummary,
   startMobilePairing, type MobileDeviceSummary, type MobileDevicesSnapshot, type MobilePairStartResult,
 } from "@/lib/api";
-import { saveSecret } from "@/lib/bootstrap";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { useClient } from "@/providers/ClientProvider";
 
 const platforms: Record<string, string> = { ios: "iOS", android: "Android", macos: "macOS", windows: "Windows", linux: "Linux" };
-const resumeKey = "nanobot-webui.resume-mobile-pairing";
 type Invite = MobilePairStartResult & { image: string };
-type DialogState = "pair" | "expired" | "restart" | "lan" | null;
-type Props = { onRestart: () => void; isRestarting?: boolean };
+type DialogState = "pair" | "expired" | "https" | null;
 
 function formatEpoch(seconds: number) {
   const date = new Date(seconds * 1000);
@@ -32,7 +29,7 @@ function formatEpoch(seconds: number) {
   return date.toLocaleString(undefined, { dateStyle: today ? undefined : "medium", timeStyle: "short" });
 }
 
-export function MobileDevicesSettings({ onRestart, isRestarting }: Props) {
+export function MobileDevicesSettings() {
   const { client, getToken } = useClient();
   const { t } = useTranslation();
   const toast = useToast();
@@ -43,7 +40,7 @@ export function MobileDevicesSettings({ onRestart, isRestarting }: Props) {
   const [copied, setCopied] = useState(false);
   const [paired, setPaired] = useState("");
   const [busy, setBusy] = useState(false);
-  const request = useRef<{ id?: string; copied?: boolean } | null>(null);
+  const request = useRef<{ id?: string; keepOnClose?: boolean } | null>(null);
   const generation = useRef(0);
   const [initialIds, setInitialIds] = useState<Set<string>>();
 
@@ -81,7 +78,7 @@ export function MobileDevicesSettings({ onRestart, isRestarting }: Props) {
   const discard = useCallback(() => {
     const current = request.current;
     request.current = null;
-    if (current?.id && !current.copied) void cancelMobilePairing(client, current.id).catch(() => {});
+    if (current?.id && !current.keepOnClose) void cancelMobilePairing(client, current.id).catch(() => {});
   }, [client]);
   useEffect(() => discard, [discard]);
 
@@ -116,36 +113,23 @@ export function MobileDevicesSettings({ onRestart, isRestarting }: Props) {
     }
   }, [client, discard, t, toast]);
 
-  useEffect(() => {
-    if (!snapshot) return;
-    // Only the initiating tab should open a new invitation after the gateway reconnects.
-    const saved = sessionStorage.getItem(resumeKey);
-    if (!saved) return;
-    const [deadline, gateway] = saved.split(":");
-    if (Date.now() > Number(deadline)) sessionStorage.removeItem(resumeKey);
-    else if (snapshot.lan_reachable && snapshot.gateway_id !== gateway) {
-      sessionStorage.removeItem(resumeKey);
-      void start();
-    }
-  }, [snapshot, start]);
-
-  async function enableLan() {
-    if (!snapshot) return;
+  async function decide(pairId: string, allow: boolean) {
     setBusy(true);
+    if (request.current?.id === pairId) request.current.keepOnClose = true;
     try {
-      if (!snapshot.requires_restart) {
-        const { new_webui_password, ...updated } = await enableMobileLanAccess(client);
-        if (new_webui_password) saveSecret(new_webui_password);
-        setSnapshot(updated);
-        if (updated.lan_reachable) return void start();
+      if (allow) await approveMobilePairing(client, pairId);
+      else await cancelMobilePairing(client, pairId);
+      if (request.current?.id === pairId) {
+        if (!allow) request.current = null;
+        setInvite(undefined);
+        setDialog(null);
       }
-      sessionStorage.setItem(resumeKey, `${Date.now() + 120000}:${snapshot.gateway_id}`);
-      setDialog("restart");
-      onRestart();
     } catch {
-      setDialog(null);
-      toast?.({ tone: "error", message: t("mobileDevices.lanEnableFailed") });
-    } finally { setBusy(false); }
+      toast?.({ tone: "error", message: t("mobileDevices.decisionFailed") });
+    } finally {
+      await load();
+      setBusy(false);
+    }
   }
 
   async function remove(device: MobileDeviceSummary) {
@@ -159,35 +143,58 @@ export function MobileDevicesSettings({ onRestart, isRestarting }: Props) {
   }
 
   function close() {
-    if (!request.current?.copied) { discard(); setInvite(undefined); }
-    if (dialog === "restart") sessionStorage.removeItem(resumeKey);
+    if (!request.current?.keepOnClose) { discard(); setInvite(undefined); }
     setDialog(null);
   }
 
   if (!snapshot) return <LoadingRing className="mx-auto my-12 size-5" />;
   const devices = snapshot.devices.filter(d => d.revoked_at === null);
   const empty = devices.length === 0;
-  const pairing = dialog === "pair" || dialog === "expired" || (dialog === "restart" && isRestarting);
+  const scanned = dialog === "pair" ? snapshot.pending_pairs.find(p => p.phone && p.pair_id === invite?.pair_id) : undefined;
+  const requests = snapshot.pending_pairs.filter(p => p.phone && p !== scanned);
+  const actions = (pair: PendingMobilePairSummary) => (
+    <div className="flex flex-wrap justify-center gap-2">
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => void decide(pair.pair_id, false)}>
+        {t("app.pairing.deny")}
+      </Button>
+      <Button size="sm" disabled={busy} onClick={() => void decide(pair.pair_id, true)}>
+        {t("mobileDevices.allow")}
+      </Button>
+    </div>
+  );
   const add = (
-    <Button type="button" size="sm" variant={empty ? "default" : "outline"} className="gap-1.5 rounded-full" disabled={busy || isRestarting}
-      onClick={() => snapshot.lan_reachable ? void start() : setDialog("lan")}>
+    <Button type="button" size="sm" variant={empty ? "default" : "outline"} className="gap-1.5 rounded-full" disabled={busy}
+      onClick={() => snapshot.pairing_origin ? void start() : setDialog("https")}>
       <Plus className="size-4" />{t(empty ? "mobileDevices.connect" : "mobileDevices.add")}
     </Button>
   );
   return (
     <>
       <span role="status" className="sr-only">{paired && t("mobileDevices.paired", { name: paired })}</span>
-      {empty ? (
+      {requests.length > 0 && (
+        <SettingsGroup>
+          {requests.map(pair => (
+            <div className="settings-list-row flex flex-wrap items-center justify-between gap-3 py-3" key={pair.pair_id}>
+              <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+                <p className="text-control-label">{t("mobileDevices.confirm", { name: pair.phone?.name })}</p>
+                <p className="text-caption text-muted-foreground">{t("mobileDevices.access")}</p>
+              </div>
+              {actions(pair)}
+            </div>
+          ))}
+        </SettingsGroup>
+      )}
+      {empty && !requests.length ? (
         <div className="flex flex-col items-center gap-3 py-16 text-center">
           <PhoneLargeIcon className="size-7 text-muted-foreground" />
           <p className="text-control-label">{t("mobileDevices.emptyTitle")}</p>
           {add}
         </div>
-      ) : (
+      ) : !empty && (
         <div>
           <div className="settings-section-heading mb-2">
             <SettingsSectionTitle>{t("mobileDevices.section")}</SettingsSectionTitle>
-            {add}
+            {snapshot.can_manage && add}
           </div>
           <SettingsGroup>
             {devices.map(device => (
@@ -199,51 +206,53 @@ export function MobileDevicesSettings({ onRestart, isRestarting }: Props) {
                     {t("mobileDevices.deviceMeta", { platform: platforms[device.platform] ?? device.platform, lastSeen: formatEpoch(device.last_seen_at) })}
                   </div>
                 </div>
-                <HoverHint content={t("mobileDevices.remove")}>
+                {snapshot.can_manage && <HoverHint content={t("mobileDevices.remove")}>
                   <Button type="button" variant="ghost" size="icon" className="-me-2 shrink-0 text-muted-foreground after:absolute hover:text-destructive"
                     disabled={busy} onClick={() => setRemoving(device)} aria-label={t("mobileDevices.removeTitle", { name: device.name })}>
                     <Trash2 className="size-4 shrink-0" />
                   </Button>
-                </HoverHint>
+                </HoverHint>}
               </div>
             ))}
           </SettingsGroup>
         </div>
       )}
-      {(dialog === "lan" || removing) && <AlertDialog open onOpenChange={open => {
+      {removing && <AlertDialog open onOpenChange={open => {
         if (!open) { setRemoving(undefined); setDialog(null); }
       }}>
         <AlertDialogContent className={compactAlert.content}>
           <AlertDialogHeader className={compactAlert.header}>
             <AlertDialogTitle className={compactAlert.title}>
-              {removing ? t("mobileDevices.removeTitle", { name: removing.name }) : t("mobileDevices.lanConfirmTitle")}
+              {t("mobileDevices.removeTitle", { name: removing.name })}
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-ui">
-              {removing ? t("mobileDevices.removeDescription") : t(snapshot?.requires_restart ? "mobileDevices.restartPending" : "mobileDevices.lanConfirmDescription")}
-            </AlertDialogDescription>
+            <AlertDialogDescription className="text-ui">{t("mobileDevices.removeDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className={compactAlert.footer}>
             <AlertDialogCancel className={compactAlert.cancel}>{t("settings.actions.cancel")}</AlertDialogCancel>
-            <AlertDialogAction className={removing ? compactAlert.destructive : undefined}
-              onClick={() => removing ? void remove(removing) : void enableLan()}>
-              {removing ? t("mobileDevices.remove") : t(snapshot?.requires_restart ? "settings.rows.restart" : "mobileDevices.enableLan")}
+            <AlertDialogAction className={compactAlert.destructive} onClick={() => void remove(removing)}>
+              {t("mobileDevices.remove")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>}
-      {pairing && <Dialog open onOpenChange={open => { if (!open) close(); }}>
+      {dialog && <Dialog open onOpenChange={open => { if (!open) close(); }}>
         <DialogContent className="max-h-[90dvh] max-w-[22rem] grid-cols-[minmax(0,1fr)] justify-items-center overflow-auto text-center">
-          <DialogHeader className="items-center pe-0 text-center">
-            <DialogTitle className="px-9">{t(dialog === "restart" ? "mobileDevices.restarting" : "mobileDevices.add")}</DialogTitle>
-            <DialogDescription>{t(dialog === "restart" ? "mobileDevices.resume" : dialog === "expired" ? "mobileDevices.expired" : "mobileDevices.scan")}</DialogDescription>
+          <DialogHeader className="min-w-0 items-center pe-0 text-center [overflow-wrap:anywhere]">
+            <DialogTitle className="px-9">
+              {scanned ? t("mobileDevices.confirm", { name: scanned.phone?.name }) : t("mobileDevices.add")}
+            </DialogTitle>
+            <DialogDescription>
+              {dialog === "https" ? t("mobileDevices.httpsRequired") : dialog === "expired" ? t("mobileDevices.expired")
+                : scanned ? t("mobileDevices.access") : t("mobileDevices.scan")}
+            </DialogDescription>
           </DialogHeader>
-          {dialog === "expired" ? (
+          {dialog === "https" ? null : dialog === "expired" ? (
             <Button type="button" size="sm" className="rounded-full" onClick={() => void start()}>{t("mobileDevices.regenerate")}</Button>
-          ) : invite && dialog === "pair" ? (
+          ) : scanned ? actions(scanned) : invite ? (
             <>
               <img src={invite.image} alt={t("mobileDevices.qrAlt")} className="size-52 rounded-control bg-white" />
               <CopyPairingCode key={invite.pair_id} invite={invite} onCopy={() => {
-                if (request.current?.id === invite.pair_id) { request.current.copied = true; setCopied(true); }
+                if (request.current?.id === invite.pair_id) { request.current.keepOnClose = true; setCopied(true); }
               }} />
               {copied && (
                 <div className="text-caption text-muted-foreground">

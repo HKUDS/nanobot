@@ -34,6 +34,7 @@ from nanobot.webui.ws_http import GatewayHTTPHandler
 
 if TYPE_CHECKING:
     from aiohttp import web
+    from websockets.asyncio.server import ServerConnection
 
     from nanobot.agent.subagent import SubagentService
     from nanobot.bus.queue import MessageBus
@@ -166,6 +167,9 @@ def build_gateway_services(
     async def sign_out_devices(ids: set[str]) -> None:
         await endpoint.sign_out_devices(ids)
 
+    def is_device(connection: ServerConnection) -> bool:
+        return endpoint.is_device(connection)
+
     http = GatewayHTTPHandler(
         config=config,
         session_manager=session_manager,
@@ -203,6 +207,7 @@ def build_gateway_services(
         subagent_service=subagent_service,
         mobile_devices=mobile_devices,
         sign_out_devices=sign_out_devices,
+        is_device=is_device,
         log=logger,
     )
     endpoint = WebUIGatewayEndpoint(config=config, http=http, tokens=tokens)

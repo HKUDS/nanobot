@@ -2860,12 +2860,10 @@
     "copiedHint": "關閉後仍可使用，到期自動失效",
     "invalidate": "作廢配對碼",
     "cancelFailed": "無法作廢配對碼",
-    "lanConfirmTitle": "允許區網存取？",
-    "lanConfirmDescription": "重新啟動後，同一網路上的其他裝置就能連線到 nanobot。請只在信任的網路中開啟。",
-    "enableLan": "開啟並重新啟動",
-    "lanEnableFailed": "無法更新區網設定",
-    "restartPending": "重新啟動後繼續配對",
-    "restarting": "正在重新啟動 nanobot",
-    "resume": "稍後會自動繼續配對"
+    "httpsRequired": "請透過手機能存取的 HTTPS 網址開啟 WebUI 後再試一次。配對不會變更網路設定。",
+    "confirm": "允許「{{name}}」連線嗎？",
+    "access": "僅允許剛才掃碼的手機。移除前，手機可以存取對話、設定和工具。",
+    "allow": "允許",
+    "decisionFailed": "配對未完成，請重新掃碼。"
   }
 }

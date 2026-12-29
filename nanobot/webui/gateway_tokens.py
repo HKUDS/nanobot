@@ -6,9 +6,10 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from aiohttp import web
 from websockets.http11 import Request as WsRequest
 
-from nanobot.webui.http_utils import bearer_token, parse_query, query_first
+from nanobot.webui.http_utils import bearer_token, parse_query, query_first, secure_mobile_transport
 
 IssuedTokenAudience = Literal["client", "webui"]
 
@@ -28,13 +29,17 @@ class GatewayTokenStore:
     api_tokens: dict[str, TokenGrant] = field(default_factory=dict)
     _last_purge: float = field(default=0.0, init=False, repr=False)
 
-    def check_api_token(self, request: WsRequest) -> bool:
-        token = bearer_token(request.headers) or query_first(
-            parse_query(request.path), "token"
-        )
-        return self.valid_api_token(token)
+    def check_api_token(self, request: WsRequest, *, allow_device: bool = True) -> bool:
+        token = bearer_token(request.headers) or query_first(parse_query(request.path), "token")
+        return self.valid_api_token(token, allow_device=allow_device and getattr(request, "_nanobot_secure", False))
 
-    def valid_api_token(self, token: str | None) -> bool:
+    def check_body_token(self, request: web.BaseRequest) -> bool:
+        return self.valid_api_token(
+            bearer_token(request.headers),
+            allow_device=secure_mobile_transport(request.remote, request.headers, tls=request.secure),
+        )
+
+    def valid_api_token(self, token: str | None, *, allow_device: bool = False) -> bool:
         now = time.monotonic()
         if now - self._last_purge >= 30.0:
             self._purge_expired(now)
@@ -44,7 +49,7 @@ class GatewayTokenStore:
         if grant is None or now > grant.expiry:
             self.api_tokens.pop(token, None)
             return False
-        return True
+        return not grant.device_id or allow_device
 
     def can_issue(self, *, include_api_token: bool = False) -> bool:
         self._purge_expired(time.monotonic())

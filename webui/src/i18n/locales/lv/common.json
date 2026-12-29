@@ -2870,12 +2870,10 @@
     "copiedHint": "Arī pēc loga aizvēršanas kods der līdz termiņa beigām",
     "invalidate": "Anulēt kodu",
     "cancelFailed": "Neizdevās anulēt kodu",
-    "lanConfirmTitle": "Atļaut piekļuvi no lokālā tīkla?",
-    "lanConfirmDescription": "Pēc restartēšanas citas šī tīkla ierīces varēs piekļūt nanobot. Atļaujiet piekļuvi tikai uzticamā tīklā.",
-    "enableLan": "Iespējot un restartēt",
-    "lanEnableFailed": "Neizdevās atjaunināt LAN iestatījumus",
-    "restartPending": "Restartējiet, lai turpinātu savienošanu pārī",
-    "restarting": "Notiek nanobot restartēšana",
-    "resume": "Savienošana pārī atsāksies automātiski"
+    "httpsRequired": "Atveriet tīmekļa saskarni tālrunim pieejamā HTTPS adresē un mēģiniet vēlreiz. Tīkla iestatījumi nemainīsies.",
+    "confirm": "Vai atļaut ierīcei {{name}} izveidot savienojumu?",
+    "access": "Atļaujiet piekļuvi tikai tālrunim, ar kuru tikko skenējāt kodu. Līdz noņemšanai tas varēs piekļūt sarunām, iestatījumiem un rīkiem.",
+    "allow": "Atļaut",
+    "decisionFailed": "Neizdevās savienot pārī. Skenējiet jaunu kodu."
   }
 }

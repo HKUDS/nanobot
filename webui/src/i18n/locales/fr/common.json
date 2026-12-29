@@ -2860,12 +2860,10 @@
     "copiedHint": "Après la fermeture, le code reste valide jusqu’à son expiration",
     "invalidate": "Invalider le code",
     "cancelFailed": "Impossible d’invalider le code",
-    "lanConfirmTitle": "Autoriser l’accès via le réseau local ?",
-    "lanConfirmDescription": "Après le redémarrage, les autres appareils de ce réseau pourront accéder à nanobot. Autorisez cet accès uniquement sur un réseau de confiance.",
-    "enableLan": "Activer et redémarrer",
-    "lanEnableFailed": "Impossible de mettre à jour la configuration LAN",
-    "restartPending": "Redémarrez pour poursuivre l’association",
-    "restarting": "Redémarrage de nanobot",
-    "resume": "L’association reprendra automatiquement"
+    "httpsRequired": "Ouvrez l’interface Web à une adresse HTTPS accessible depuis votre téléphone, puis réessayez. Les paramètres réseau ne changeront pas.",
+    "confirm": "Autoriser la connexion de {{name}} ?",
+    "access": "N’autorisez que le téléphone qui vient de scanner le code. Il aura accès aux discussions, aux réglages et aux outils jusqu’à son retrait.",
+    "allow": "Autoriser",
+    "decisionFailed": "Échec de l’association. Scannez un nouveau code."
   }
 }

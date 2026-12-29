@@ -2860,12 +2860,10 @@
     "copiedHint": "Still valid after closing, until it expires",
     "invalidate": "Invalidate code",
     "cancelFailed": "Could not invalidate the code",
-    "lanConfirmTitle": "Allow LAN access?",
-    "lanConfirmDescription": "After restart, other devices on this network can reach nanobot. Only allow this on a trusted network.",
-    "enableLan": "Enable and restart",
-    "lanEnableFailed": "Could not update LAN listener settings",
-    "restartPending": "Restart to continue pairing",
-    "restarting": "Restarting nanobot",
-    "resume": "Pairing will resume automatically"
+    "httpsRequired": "Open the WebUI through an HTTPS address your phone can reach, then try again. The gateway’s network settings won’t change.",
+    "confirm": "Allow {{name}} to connect?",
+    "access": "Only approve a phone you just scanned with. It can access chats, settings and tools until you remove it.",
+    "allow": "Allow",
+    "decisionFailed": "Could not confirm pairing. Scan a new code."
   }
 }

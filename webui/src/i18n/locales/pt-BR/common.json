@@ -2860,12 +2860,10 @@
     "copiedHint": "Mesmo após fechar a janela, o código vale até expirar",
     "invalidate": "Invalidar código",
     "cancelFailed": "Não foi possível invalidar o código",
-    "lanConfirmTitle": "Permitir acesso pela rede local?",
-    "lanConfirmDescription": "Após a reinicialização, outros dispositivos desta rede poderão acessar o nanobot. Permita o acesso apenas em redes confiáveis.",
-    "enableLan": "Ativar e reiniciar",
-    "lanEnableFailed": "Não foi possível atualizar a configuração LAN",
-    "restartPending": "Reinicie para continuar o pareamento",
-    "restarting": "Reiniciando o nanobot",
-    "resume": "O pareamento será retomado automaticamente"
+    "httpsRequired": "Abra a interface web em um endereço HTTPS acessível pelo celular e tente novamente. As configurações de rede não serão alteradas.",
+    "confirm": "Permitir que {{name}} se conecte?",
+    "access": "Autorize somente o celular que acabou de ler o código. Ele terá acesso às conversas, configurações e ferramentas até ser removido.",
+    "allow": "Permitir",
+    "decisionFailed": "Não foi possível parear. Leia um novo código."
   }
 }

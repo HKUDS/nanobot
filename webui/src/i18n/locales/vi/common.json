@@ -2860,12 +2860,10 @@
     "copiedHint": "Sau khi đóng, mã vẫn dùng được đến khi hết hạn",
     "invalidate": "Hủy mã",
     "cancelFailed": "Không thể hủy mã",
-    "lanConfirmTitle": "Cho phép truy cập qua mạng LAN?",
-    "lanConfirmDescription": "Sau khi khởi động lại, các thiết bị khác cùng mạng có thể truy cập nanobot. Chỉ bật trên mạng đáng tin cậy.",
-    "enableLan": "Bật và khởi động lại",
-    "lanEnableFailed": "Không thể cập nhật cấu hình LAN",
-    "restartPending": "Khởi động lại để tiếp tục ghép nối",
-    "restarting": "Đang khởi động lại nanobot",
-    "resume": "Quá trình ghép nối sẽ tự động tiếp tục"
+    "httpsRequired": "Mở WebUI bằng địa chỉ HTTPS mà điện thoại có thể truy cập rồi thử lại. Cài đặt mạng sẽ không thay đổi.",
+    "confirm": "Cho phép {{name}} kết nối?",
+    "access": "Chỉ cho phép điện thoại bạn vừa dùng để quét mã. Điện thoại có thể truy cập cuộc trò chuyện, cài đặt và công cụ cho đến khi bạn xóa thiết bị.",
+    "allow": "Cho phép",
+    "decisionFailed": "Không thể ghép nối. Hãy quét mã mới."
   }
 }

@@ -1,13 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { MobileDevicesSettings } from "@/components/settings/MobileDevicesSettings";
-import { clearSavedSecret, loadSavedSecret } from "@/lib/bootstrap";
 
-const { loadQr, start, cancel, read, remove, enable, copy, client } = vi.hoisted(() => ({
+const { loadQr, start, cancel, read, remove, approve, copy, client } = vi.hoisted(() => ({
   loadQr: vi.fn(() => ({ default: { toDataURL: async (uri: string) => `data:${uri}` } })),
   start: vi.fn(), cancel: vi.fn(async () => ({ cancelled: true })), read: vi.fn(), remove: vi.fn(),
-  enable: vi.fn(), copy: vi.fn(async () => true),
+  approve: vi.fn(), copy: vi.fn(async () => true),
   client: {
     onMobileDevicesChanged: vi.fn<(listener: () => void) => () => void>(() => () => {}),
     onStatus: vi.fn((listener: (state: string) => void) => { listener("open"); return () => {}; }),
@@ -21,14 +20,14 @@ vi.mock("@/providers/ClientProvider", () => {
 vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: copy }));
 vi.mock("@/lib/api", () => ({
   fetchMobileDevices: read, startMobilePairing: start, cancelMobilePairing: cancel,
-  deleteMobileDevice: remove, enableMobileLanAccess: enable,
+  deleteMobileDevice: remove, approveMobilePairing: approve,
 }));
 vi.mock("react-i18next", () => {
   const t = (key: string) => key;
   return { useTranslation: () => ({ t }) };
 });
 
-const empty = { devices: [], pending_pairs: [], gateway_id: "current", lan_reachable: true };
+const empty = { devices: [], pending_pairs: [], can_manage: true, pairing_origin: "https://phone.example.test" };
 const phone = { device_id: "phone", pair_id: "first", name: "Pixel", platform: "android", last_seen_at: 10, revoked_at: null };
 const invite = (id: string) => ({ pair_id: id, pairing_uri: id, pairing_code: id, created_at: 10, expires_at: 310 });
 const add = async () => {
@@ -45,10 +44,10 @@ beforeEach(() => {
   read.mockResolvedValue(empty);
   start.mockResolvedValue(invite("first"));
 });
-afterEach(() => { cleanup(); sessionStorage.clear(); clearSavedSecret(); });
+afterEach(() => { cleanup(); });
 
 it("loads the encoder only on demand, replaces an expired code and cancels the open one on close", async () => {
-  render(<MobileDevicesSettings onRestart={vi.fn()} />);
+  render(<MobileDevicesSettings />);
   expect(await screen.findByText("mobileDevices.connect")).toBeEnabled();
   expect(loadQr).not.toHaveBeenCalled();
   await add();
@@ -65,7 +64,7 @@ it("loads the encoder only on demand, replaces an expired code and cancels the o
 it("cancels an invitation that arrives after dismissal", async () => {
   let resolve!: (value: object) => void;
   start.mockReturnValueOnce(new Promise(done => { resolve = done; }));
-  render(<MobileDevicesSettings onRestart={vi.fn()} />);
+  render(<MobileDevicesSettings />);
   await add();
   close();
   resolve({ pair_id: "late" });
@@ -73,7 +72,7 @@ it("cancels an invitation that arrives after dismissal", async () => {
 });
 
 it("keeps a copied code usable and syncs devices without refreshing or dismissing an unrelated invitation", async () => {
-  render(<MobileDevicesSettings onRestart={vi.fn()} />);
+  render(<MobileDevicesSettings />);
   await add();
   fireEvent.click(await screen.findByText("mobileDevices.copyCode"));
   await screen.findByText("mobileDevices.copied");
@@ -98,21 +97,56 @@ it("keeps a copied code usable and syncs devices without refreshing or dismissin
   expect(screen.getByText("mobileDevices.connect")).toBeEnabled();
 });
 
-it("asks for LAN access only after Add and resumes once after the gateway restarts", async () => {
-  const local = { ...empty, lan_reachable: false };
-  read.mockResolvedValue(local);
-  enable.mockResolvedValue({ ...local, requires_restart: true, new_webui_password: "generated" });
-  const restart = vi.fn();
-  const page = render(<MobileDevicesSettings onRestart={restart} />);
+it("explains HTTPS setup instead of changing the gateway or issuing a code", async () => {
+  read.mockResolvedValue({ ...empty, pairing_origin: "" });
+  render(<MobileDevicesSettings />);
   await add();
-  expect(enable).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("mobileDevices.enableLan"));
-  await waitFor(() => expect(restart).toHaveBeenCalledTimes(1));
-  expect(loadSavedSecret()).toBe("generated");
+  await screen.findByText("mobileDevices.httpsRequired");
   expect(start).not.toHaveBeenCalled();
-  page.unmount();
-  read.mockResolvedValue({ ...empty, gateway_id: "next" });
-  render(<MobileDevicesSettings onRestart={restart} />);
+  close();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("asks before granting access and keeps approval tied to the scanned invitation", async () => {
+  render(<MobileDevicesSettings />);
+  await add();
   await screen.findByAltText("mobileDevices.qrAlt");
-  expect(start).toHaveBeenCalledTimes(1);
+  read.mockResolvedValue({ ...empty, pending_pairs: [
+    { pair_id: "other", phone }, { pair_id: "first", phone },
+  ] });
+  notify();
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() => expect(dialog).toHaveTextContent("mobileDevices.access"));
+  expect(approve).not.toHaveBeenCalled();
+  expect(screen.queryByAltText("mobileDevices.qrAlt")).toBeNull();
+  read.mockResolvedValue({ ...empty, devices: [phone] });
+  fireEvent.click(within(dialog).getByText("mobileDevices.allow"));
+  await waitFor(() => expect(approve).toHaveBeenCalledWith(client, "first"));
+  await screen.findByText("Pixel");
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+it("does not cancel a scan when settings close immediately after approval", async () => {
+  const { unmount } = render(<MobileDevicesSettings />);
+  await add();
+  await screen.findByAltText("mobileDevices.qrAlt");
+  read.mockResolvedValue({ ...empty, pending_pairs: [{ pair_id: "first", phone }] });
+  notify();
+  const dialog = await screen.findByRole("dialog");
+  approve.mockReturnValueOnce(new Promise(() => {}));
+  fireEvent.click(await within(dialog).findByText("mobileDevices.allow"));
+  unmount();
+  expect(approve).toHaveBeenCalledWith(client, "first");
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+it("can decline a request from a copied code or another terminal", async () => {
+  read.mockResolvedValue({ ...empty, pending_pairs: [{ pair_id: "terminal", phone }] });
+  render(<MobileDevicesSettings />);
+  const reject = await screen.findByText("app.pairing.deny");
+  read.mockResolvedValue(empty);
+  fireEvent.click(reject);
+  await waitFor(() => expect(cancel).toHaveBeenCalledWith(client, "terminal"));
+  await screen.findByText("mobileDevices.connect");
+  expect(approve).not.toHaveBeenCalled();
 });

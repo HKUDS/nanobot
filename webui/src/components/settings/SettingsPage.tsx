@@ -289,7 +289,7 @@ export function SettingsPage(props: SettingsPageProps) {
   function renderSection() {
     switch (activeSection) {
       case "devices":
-        return <section aria-label={t("settings.nav.devices")}><MobileDevicesSettings {...restart} /></section>;
+        return <section aria-label={t("settings.nav.devices")}><MobileDevicesSettings /></section>;
       case "appearance":
         return <AppearanceSettings {...preferences} themePreference={props.themePreference} onChangeTheme={props.onChangeTheme} />;
       case "notifications":

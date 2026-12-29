@@ -12,20 +12,17 @@ import asyncio
 import base64
 import hashlib
 import hmac
-import ipaddress
 import json
 import re
 import secrets
 import socket
-import subprocess
-import sys
 import threading
 import time
 import uuid
 from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import Any, Literal, cast
 from urllib.parse import quote, urlsplit
 
 from aiohttp import web
@@ -34,10 +31,12 @@ from pydantic import BaseModel
 from typing_extensions import NotRequired, TypedDict
 
 from nanobot.utils.helpers import _write_text_atomic  # pyright: ignore[reportPrivateUsage]
-from nanobot.webui.http_utils import is_loopback_host, read_bounded_json_body
-
-if TYPE_CHECKING:
-    from nanobot.channels.websocket.runtime import WebSocketConfig
+from nanobot.webui.http_utils import (
+    is_loopback_host,
+    read_bounded_json_body,
+    safe_host_header,
+    secure_mobile_transport,
+)
 
 MOBILE_PAIR_REDEEM_PATH = "/api/mobile/pair/redeem"
 MOBILE_DEVICES_PATH = "/api/mobile/devices"
@@ -81,7 +80,14 @@ class MobileDeviceSummary(TypedDict):
     revoked_at: int | None
 
 
+class PairingPhone(TypedDict):
+    name: str
+    platform: str
+    model: str
+
+
 class PendingPairSummary(TypedDict):
+    phone: NotRequired[PairingPhone]
     pair_id: str
     label: str
     created_at: int
@@ -96,9 +102,6 @@ class PairingStartResult(TypedDict):
     urls: list[str]
     pairing_code: str
     pairing_uri: str
-    listening_host: str
-    listening_port: int
-    lan_reachable: bool
     gateway_id: str
     gateway_name: str
 
@@ -138,128 +141,18 @@ def _normalize_platform(raw: object) -> str:
     return value if value in _ALLOWED_PLATFORMS else "other"
 
 
-def _ip_priority(addr: ipaddress.IPv4Address) -> tuple[int, str]:
-    text = str(addr)
-    if text.startswith("192.168."):
-        return (0, text)
-    if text.startswith("10."):
-        return (1, text)
-    if addr.is_private:
-        return (2, text)
-    return (3, text)
-
-
-def _usable_lan_ipv4(raw: str) -> ipaddress.IPv4Address | None:
+def mobile_origin(url: str) -> str:
+    """Use one explicit HTTPS origin, never a fallback on a different network."""
     try:
-        addr = ipaddress.IPv4Address(raw.strip())
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").rstrip(".")
+        if (parsed.scheme in {"https", "wss"} and host and safe_host_header(parsed.netloc)
+                and not is_loopback_host(host) and not host.endswith(".localhost")
+                and host not in {"0.0.0.0", "::"} and parsed.port != 0):
+            return f"https://{parsed.netloc}"
     except ValueError:
-        return None
-    if addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_unspecified:
-        return None
-    return addr
-
-
-def listen_on_lan(config: WebSocketConfig) -> dict[str, Any]:
-    """Settings that let the LAN in. The gateway won't start there without a password, so make one if needed."""
-    values = config.model_dump(by_alias=True, exclude_none=True)
-    values.update(host="0.0.0.0", enabled=True)
-    if not (config.token.strip() or config.token_issue_secret.strip() or config.trusted_proxy_auth):
-        values["tokenIssueSecret"] = secrets.token_urlsafe(32)
-    return type(config).model_validate(values).model_dump(by_alias=True, exclude_none=True)
-
-
-def discover_lan_ipv4_addresses() -> list[str]:
-    """Return local non-loopback IPv4 addresses sorted with LAN ranges first."""
-    found: dict[str, ipaddress.IPv4Address] = {}
-
-    def record(candidate: str) -> None:
-        addr = _usable_lan_ipv4(candidate)
-        if addr is not None:
-            found[str(addr)] = addr
-
-    # Probe preferred outbound interface without transmitting packets.
-    for target in ("192.0.2.1", "10.255.255.254"):
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            sock.connect((target, 80))
-            record(sock.getsockname()[0])
-        except OSError:
-            pass
-        finally:
-            sock.close()
-
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            if info[4]:
-                record(str(info[4][0]))
-    except OSError:
         pass
-
-    if sys.platform.startswith("linux"):
-        try:
-            proc = subprocess.run(
-                ["ip", "-4", "-o", "addr", "show", "scope", "global"],
-                capture_output=True,
-                text=True,
-                timeout=1.5,
-                check=False,
-            )
-            if proc.returncode == 0:
-                for line in proc.stdout.splitlines():
-                    match = re.search(r"\binet\s+(\d+\.\d+\.\d+\.\d+)/", line)
-                    if match:
-                        record(match.group(1))
-        except (OSError, subprocess.SubprocessError):
-            pass
-
-    return [str(addr) for addr in sorted(found.values(), key=_ip_priority)]
-
-
-def build_candidate_urls(
-    *,
-    listening_host: str,
-    port: int,
-    scheme: str = "http",
-    public_ws_url: str = "",
-    override_hosts: list[str] | None = None,
-) -> list[str]:
-    """Build ordered candidate base URLs a mobile client can dial."""
-    urls: list[str] = []
-
-    def add_url(url: str) -> None:
-        cleaned = url.rstrip("/")
-        if cleaned and cleaned not in urls:
-            urls.append(cleaned)
-
-    if public_ws_url.strip():
-        parsed = urlsplit(public_ws_url.strip())
-        if parsed.scheme in {"ws", "wss", "http", "https"} and parsed.netloc:
-            http_scheme = "https" if parsed.scheme in {"wss", "https"} else "http"
-            add_url(f"{http_scheme}://{parsed.netloc}")
-
-    if override_hosts:
-        for raw_host in override_hosts:
-            host = raw_host.strip()
-            if not host:
-                continue
-            if "://" in host:
-                parsed = urlsplit(host)
-                if parsed.scheme in {"http", "https"} and parsed.netloc:
-                    add_url(f"{parsed.scheme}://{parsed.netloc}")
-            else:
-                authority = f"[{host}]" if ":" in host and not host.startswith("[") else host
-                add_url(f"{scheme}://{authority}:{port}")
-
-    host = listening_host.strip()
-    if host and host not in {"0.0.0.0", "::", "*"} and not is_loopback_host(host):
-        authority = f"[{host}]" if ":" in host and not host.startswith("[") else host
-        add_url(f"{scheme}://{authority}:{port}")
-    elif not (urls and is_loopback_host(host)):
-        # A loopback gateway behind a proxy answers only at the proxy's address.
-        for ip in discover_lan_ipv4_addresses():
-            add_url(f"{scheme}://{ip}:{port}")
-
-    return urls
+    return ""
 
 
 def encode_pairing_code(
@@ -318,6 +211,7 @@ def render_terminal_qr(data: str) -> str:
 
 class _StoredPair(PendingPairSummary):
     token_hash: str
+    approved: NotRequired[bool]
 
 
 class _StoredDevice(MobileDeviceSummary):
@@ -388,38 +282,33 @@ class MobileDeviceStore:
 
     @staticmethod
     def _pending_summary(entry: _StoredPair) -> PendingPairSummary:
-        return {
+        summary: PendingPairSummary = {
             "pair_id": entry["pair_id"],
             "label": entry["label"],
             "created_at": entry["created_at"],
             "expires_at": entry["expires_at"],
         }
+        if "phone" in entry and not entry.get("approved"):
+            summary["phone"] = entry["phone"]
+        return summary
 
     def start_pair(
         self,
         *,
+        public_ws_url: str,
         label: str = "",
         ttl_s: int = _DEFAULT_PAIR_TTL_S,
         replace_pair_id: str = "",
-        listening_host: str = "127.0.0.1",
-        port: int = 8765,
-        scheme: str = "http",
-        public_ws_url: str = "",
-        override_hosts: list[str] | None = None,
         gateway_id: str = "",
         gateway_name: str = "",
     ) -> PairingStartResult:
         clamped_ttl = max(_MIN_PAIR_TTL_S, min(_MAX_PAIR_TTL_S, int(ttl_s)))
         clean_label = _sanitize_label(label, default="Mobile device")
         host_name = _sanitize_label(gateway_name, default=socket.gethostname() or "nanobot")
-        urls = build_candidate_urls(
-            listening_host=listening_host,
-            port=port,
-            scheme=scheme,
-            public_ws_url=public_ws_url,
-            override_hosts=override_hosts,
-        )
-        lan_reachable = not is_loopback_host(listening_host) or bool(public_ws_url.strip())
+        origin = mobile_origin(public_ws_url)
+        if not origin:
+            raise MobilePairingError("https_required", "Use an HTTPS gateway address reachable from your phone.")
+        urls = [origin]
 
         now = int(time.time())
         expires_at = now + clamped_ttl
@@ -461,9 +350,6 @@ class MobileDeviceStore:
             "urls": urls,
             "pairing_code": code,
             "pairing_uri": uri,
-            "listening_host": listening_host,
-            "listening_port": port,
-            "lan_reachable": lan_reachable,
             "gateway_id": gateway_id,
             "gateway_name": host_name,
         }
@@ -479,82 +365,70 @@ class MobileDeviceStore:
                 self._write_unlocked(state)
             return removed
 
-    def redeem_pair(
-        self,
-        *,
-        pair_token: str,
-        device_name: str = "",
-        platform: str = "android",
-        model: str = "",
-        gateway_id: str = "",
-        gateway_name: str = "",
-    ) -> PairingRedeemResult:
-        token = pair_token.strip()
-        if len(token) < 16 or len(token) > 256:
-            raise MobilePairingError("pair_invalid_or_expired", "Invalid or expired pairing code", status=401)
-        token_hash = _sha256_hex(token)
-        clean_platform = _normalize_platform(platform)
-        clean_model = _sanitize_label(model, default="", max_len=64)
-        fallback_name = clean_model or f"{clean_platform.title()} device"
-        clean_name = _sanitize_label(device_name, default=fallback_name, max_len=64)
-        host_name = _sanitize_label(gateway_name, default=socket.gethostname() or "nanobot")
-        now = int(time.time())
-
+    def request_pair(
+        self, *, pair_token: str, device_name: str = "", platform: str = "android", model: str = "",
+    ) -> str:
+        """Reserve a code for one scan. No device or credential exists yet."""
+        token_hash = _sha256_hex(pair_token.strip())
+        platform = _normalize_platform(platform)
+        model = _sanitize_label(model, default="")
+        name = _sanitize_label(device_name, default=model or f"{platform.title()} device")
         with self._locked():
             state = self._read_unlocked()
-            pruned = self._prune_expired(state, now)
-
-            matched_pair_id: str | None = None
-            for pid, entry in state.pending_pairs.items():
-                if hmac.compare_digest(entry["token_hash"], token_hash):
-                    matched_pair_id = pid
-                    break
-
-            if matched_pair_id is None:
-                if pruned:
+            now = int(time.time())
+            self._prune_expired(state, now)
+            for pair in state.pending_pairs.values():
+                if hmac.compare_digest(pair["token_hash"], token_hash):
+                    pair["token_hash"] = ""
+                    pair["phone"] = {"name": name, "platform": platform, "model": model}
+                    pair["expires_at"] = min(pair["expires_at"], now + 45)
                     self._write_unlocked(state)
-                raise MobilePairingError(
-                    "pair_invalid_or_expired",
-                    "Pairing code is invalid, already used, or expired",
-                    status=401,
-                )
+                    return pair["pair_id"]
+        raise MobilePairingError("pair_invalid_or_expired", status=401)
 
-            active_devices = sum(
-                1 for d in state.devices.values() if d.get("revoked_at") is None
-            )
-            if active_devices >= _MAX_DEVICES:
-                raise MobilePairingError(
-                    "device_limit_reached",
-                    f"Maximum paired mobile devices ({_MAX_DEVICES}) reached",
-                    status=409,
-                )
+    @staticmethod
+    def _requested_pair(state: _StoredState, pair_id: str) -> tuple[_StoredPair, PairingPhone]:
+        pair = state.pending_pairs.get(pair_id)
+        if not pair or "phone" not in pair or pair["expires_at"] <= time.time():
+            raise MobilePairingError("pair_invalid_or_expired", status=401)
+        return pair, pair["phone"]
 
-            # Single-use: consume the pending pair before issuing credentials.
-            state.pending_pairs.pop(matched_pair_id, None)
+    def approve_pair(self, pair_id: str) -> None:
+        with self._locked():
+            state = self._read_unlocked()
+            pair, _ = self._requested_pair(state, pair_id)
+            pair["approved"] = True
+            self._write_unlocked(state)
+
+    def finish_pair(self, pair_id: str, *, gateway_id: str, gateway_name: str) -> PairingRedeemResult | None:
+        with self._locked():
+            state = self._read_unlocked()
+            pair, phone = self._requested_pair(state, pair_id)
+            if not pair.get("approved"):
+                return None
+            if sum(d["revoked_at"] is None for d in state.devices.values()) >= _MAX_DEVICES:
+                raise MobilePairingError("device_limit_reached", status=409)
+            del state.pending_pairs[pair_id]
             device_id = f"dev_{uuid.uuid4().hex[:16]}"
             device_secret = f"nbmd_{secrets.token_urlsafe(32)}"
+            now = int(time.time())
             state.devices[device_id] = {
+                **phone,
                 "device_id": device_id,
-                "pair_id": matched_pair_id,
-                "name": clean_name,
-                "platform": clean_platform,
-                "model": clean_model,
+                "pair_id": pair_id,
                 "secret_hash": _sha256_hex(device_secret),
                 "created_at": now,
                 "last_seen_at": now,
                 "revoked_at": None,
             }
             self._write_unlocked(state)
-
         return {
+            **phone,
             "device_id": device_id,
             "device_secret": device_secret,
-            "name": clean_name,
-            "platform": clean_platform,
-            "model": clean_model,
             "created_at": now,
             "gateway_id": gateway_id,
-            "gateway_name": host_name,
+            "gateway_name": gateway_name,
         }
 
     def verify_device(self, device_id: str, device_secret: str) -> VerifyDeviceResult:
@@ -678,35 +552,52 @@ class MobilePairingHTTP:
                 bucket.popleft()
             bucket.append(now)
 
+    async def _wait_for_approval(self, request: web.BaseRequest, pair_id: str) -> PairingRedeemResult:
+        # Keep the original redemption request open. Only that request receives the secret.
+        try:
+            while request.transport is not None and not request.transport.is_closing():
+                result = await asyncio.to_thread(
+                    self.store.finish_pair, pair_id, gateway_id=self.gateway_id, gateway_name=self.gateway_name,
+                )
+                if result is not None:
+                    return result
+                await asyncio.sleep(0.4)
+            raise MobilePairingError("pair_cancelled", status=401)
+        except BaseException:
+            await asyncio.to_thread(self.store.cancel_pair, pair_id)
+            raise
+
     async def handle(self, request: web.BaseRequest) -> web.StreamResponse:
         peer = request.remote or "unknown"
         if request.path != MOBILE_PAIR_REDEEM_PATH or request.method != "POST":
             response = web.json_response({"error": "not_found"}, status=404)
+        elif not secure_mobile_transport(peer, request.headers, tls=request.secure):
+            response = web.json_response({"error": "https_required"}, status=403)
         elif self._is_rate_limited(peer):
             response = web.json_response({"error": "rate_limited"}, status=429)
         else:
+            pair_id = ""
             try:
                 raw_body = await read_bounded_json_body(request, _REDEEM_BODY_MAX_BYTES)
                 payload_obj: Any = json.loads(raw_body.decode("utf-8"))
                 if not isinstance(payload_obj, dict):
                     raise MobilePairingError("invalid_payload", "JSON object required")
                 payload = cast(dict[str, Any], payload_obj)
-                result = await asyncio.to_thread(
-                    self.store.redeem_pair,
+                pair_id = await asyncio.to_thread(
+                    self.store.request_pair,
                     pair_token=str(payload.get("pair_token", "")),
                     device_name=str(payload.get("device_name", "")),
                     platform=str(payload.get("platform", "android")),
                     model=str(payload.get("model", "")),
-                    gateway_id=self.gateway_id,
-                    gateway_name=self.gateway_name,
                 )
+                result = await self._wait_for_approval(request, pair_id)
                 response = web.json_response(result, status=201)
             except web.HTTPException as exc:
                 response = web.json_response({"error": exc.reason.lower().replace(" ", "_")}, status=exc.status)
             except (ValueError, UnicodeError):
                 response = web.json_response({"error": "invalid_json"}, status=400)
             except MobilePairingError as exc:
-                if exc.status == 401:
+                if exc.status == 401 and not pair_id:
                     self._record_failure(peer)
                 response = web.json_response({"error": exc.code, "message": exc.message}, status=exc.status)
             except OSError:

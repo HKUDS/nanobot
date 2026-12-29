@@ -4,18 +4,16 @@ from __future__ import annotations
 
 import datetime
 import shutil
-import socket
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from time import sleep, time
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
 if TYPE_CHECKING:
-    from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.webui.mobile_pairing import (
         MobileDeviceStore,
         MobileDeviceSummary,
@@ -31,15 +29,6 @@ def _resolve_config_path(config: str | None) -> Path:
     if config:
         return Path(config).expanduser().resolve(strict=False)
     return get_config_path().expanduser().resolve(strict=False)
-
-
-def _load_ws_config(config_path: Path):
-    from nanobot.channels.websocket.runtime import WebSocketConfig
-    from nanobot.config.loader import load_config
-
-    cfg = load_config(config_path)
-    raw: Any = getattr(cfg.channels, "websocket", None) or {}
-    return cfg, WebSocketConfig.model_validate(raw)
 
 
 @contextmanager
@@ -74,45 +63,12 @@ def _platform(device: MobileDeviceSummary) -> str:
     return {"ios": "iOS", "macos": "macOS"}.get(name, _display(name).capitalize())
 
 
-def _apply_lan(config_path: Path, ws: WebSocketConfig) -> None:
-    from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime
-    from nanobot.webui.http_utils import is_loopback_host
-
-    instance = GatewayInstance.resolve(config_path=config_path)
-    runtime = GatewayRuntime(paths=instance.paths)
-    status = runtime.status()
-    if status.running and status.launch_mode == "background" and status.port:
-        typer.echo("Restarting the background gateway…")
-        options = instance.start_options(
-            port=status.port, webui_port=status.webui_port, verbose="--verbose" in status.command,
-        )
-        result = runtime.restart(options)
-        if not result.ok:
-            typer.echo(f"Could not restart the gateway: {result.message}", err=True)
-            raise typer.Exit(1)
-        for _ in range(80):
-            status = runtime.status()
-            if not status.running or status.ready:
-                break
-            sleep(0.25)
-    else:
-        input("Start or restart this gateway in another terminal, then press Enter to pair.")
-        status = runtime.status()
-    if not status.running or not status.ready or not status.webui_host or is_loopback_host(status.webui_host):
-        typer.echo("LAN access is not ready. Check the gateway and run 'nanobot mobile pair' again.", err=True)
-        raise typer.Exit(1)
-    ws.port = status.webui_port or ws.port
-
-
 def _wait_for_phone(store: MobileDeviceStore, pair: PairingStartResult, no_qr: bool) -> bool:
     """Wait for this invitation only. Return True to issue another after expiry."""
     from nanobot.webui.mobile_pairing import render_terminal_qr
 
     pair_id = pair["pair_id"]
     try:
-        if not pair["urls"]:
-            typer.echo("No phone address found. Use --host with a reachable address.", err=True)
-            raise typer.Exit(1)
         qr = "" if no_qr else render_terminal_qr(pair["pairing_uri"])
         size = shutil.get_terminal_size()
         if qr and (len(qr.partition("\n")[0]) > size.columns or qr.count("\n") + 3 > size.lines):
@@ -126,12 +82,23 @@ def _wait_for_phone(store: MobileDeviceStore, pair: PairingStartResult, no_qr: b
         expires = _format_timestamp(pair["expires_at"]).split()[-1]
         typer.echo(f"Waiting for phone · Expires at {expires} · Ctrl+C to cancel")
         version = None
+        confirmed = False
         while True:
             current = store.file_version()
             if current != version or time() >= pair["expires_at"]:
                 devices, pending = store.snapshot()
-                if not any(p["pair_id"] == pair_id for p in pending):
+                item = next((p for p in pending if p["pair_id"] == pair_id), None)
+                if not item:
                     break
+                phone = item.get("phone")
+                if phone and not confirmed:
+                    name = _display(phone["name"])
+                    if not typer.confirm(f"Allow {name} ({phone['platform']}) to access nanobot?", default=False):
+                        store.cancel_pair(pair_id)
+                        typer.echo("Pairing cancelled.")
+                        return False
+                    store.approve_pair(pair_id)
+                    confirmed = True
                 version = current
             sleep(0.5)
     except KeyboardInterrupt:
@@ -155,82 +122,47 @@ def _wait_for_phone(store: MobileDeviceStore, pair: PairingStartResult, no_qr: b
 
 @app.command("pair")
 def pair_mobile(
-    host: Annotated[
-        list[str] | None,
-        typer.Option("--host", help="Host, IP or full https:// URL to put in the QR code (repeatable)."),
-    ] = None,
+    host: Annotated[str, typer.Option("--host", help="HTTPS address reachable from the phone.")] = "",
     ttl: Annotated[int, typer.Option("--ttl", min=60, max=900, help="Pairing invitation lifetime in seconds.")] = 300,
     label: Annotated[str, typer.Option("--label", help="Optional label for this pairing invitation.")] = "",
-    enable_lan: Annotated[
-        bool,
-        typer.Option("--enable-lan", help="Allow LAN access. In interactive mode this restarts a background gateway."),
-    ] = False,
     no_qr: Annotated[bool, typer.Option("--no-qr", help="Print a pairing code instead of a QR code.")] = False,
     no_wait: Annotated[bool, typer.Option("--no-wait", help="Print the invitation and exit, as when piping output.")] = False,
     config: Annotated[str | None, typer.Option("-c", "--config", help="Path to nanobot config.json.")] = None,
 ) -> None:
     """Pair a phone and wait for it to connect. Ctrl+C cancels the invitation."""
-    from nanobot.config.loader import save_config
-    from nanobot.webui.http_utils import is_loopback_host
-    from nanobot.webui.mobile_pairing import MobileDeviceStore, listen_on_lan, render_terminal_qr
+    from nanobot.channels.websocket.runtime import WebSocketConfig
+    from nanobot.config.loader import load_config
+    from nanobot.webui.mobile_pairing import MobileDeviceStore, mobile_origin, render_terminal_qr
 
     config_path = _resolve_config_path(config)
-    cfg, ws_cfg = _load_ws_config(config_path)
+    cfg = load_config(config_path)
+    ws = WebSocketConfig.model_validate(getattr(cfg.channels, "websocket", None) or {})
+    address = host or ws.public_ws_url
+    if not address and ws.ssl_certfile.strip():
+        authority = f"[{ws.host}]" if ":" in ws.host else ws.host
+        address = f"https://{authority}:{ws.port}"
+    if not mobile_origin(address) or (ws.public_ws_url and not mobile_origin(ws.public_ws_url)):
+        raise typer.BadParameter("Use --host https://your-host or configure publicWsUrl with wss://.")
     interactive = not no_wait and _interactive_terminal()
-    if interactive and is_loopback_host(ws_cfg.host) and not (host or ws_cfg.public_ws_url.strip() or enable_lan):
-        typer.echo("Only this computer can reach nanobot. For a reverse proxy, use --host https://your-host.")
-        enable_lan = typer.confirm("Allow LAN access and restart the gateway on this trusted network?", default=False)
-        if not enable_lan:
-            return
-        # The operator may have changed the config while we were waiting for input.
-        cfg, ws_cfg = _load_ws_config(config_path)
-    lan_updated = enable_lan and is_loopback_host(ws_cfg.host)
-    if lan_updated:
-        values = listen_on_lan(ws_cfg)
-        password_added = values.get("tokenIssueSecret", "") != ws_cfg.token_issue_secret
-        setattr(cfg.channels, "websocket", values)
-        save_config(cfg, config_path)
-        ws_cfg.host = "0.0.0.0"
-        typer.echo(f"Updated channels.websocket.host to 0.0.0.0 in {config_path}.")
-        if password_added:
-            typer.echo("The WebUI now needs a password: channels.websocket.tokenIssueSecret in that file.")
-        if interactive:
-            _apply_lan(config_path, ws_cfg)
-        else:
-            typer.echo("Restart nanobot gateway to apply.")
-
     store = MobileDeviceStore(config_path.parent / "webui")
-    scheme = "https" if ws_cfg.ssl_certfile.strip() else "http"
     with _reporting_store_errors():
         while True:
             result = store.start_pair(
                 label=label,
                 ttl_s=ttl,
-                listening_host=ws_cfg.host,
-                port=ws_cfg.port,
-                scheme=scheme,
-                public_ws_url=ws_cfg.public_ws_url,
-                override_hosts=host,
-                gateway_name=socket.gethostname() or "nanobot",
+                public_ws_url=address,
             )
             if not interactive:
                 break
             if not _wait_for_phone(store, result, no_qr):
                 return
 
-    if not lan_updated and not host and not result["lan_reachable"]:
-        typer.echo(
-            "Note: channels.websocket.host is currently loopback-only "
-            f"({ws_cfg.host}). Run with --enable-lan (or set host to 0.0.0.0) and restart "
-            "nanobot gateway so phones on your LAN can reach it."
-        )
-
-    typer.echo("")
+    typer.echo("After scanning, approve the phone in Settings → Devices.")
     if not no_qr:
         typer.echo(render_terminal_qr(result["pairing_uri"]))
         typer.echo("")
     typer.echo(f"Gateway:      {result['gateway_name']}")
-    typer.echo(f"Addresses:    {', '.join(result['urls']) if result['urls'] else '(none detected; pass --host <address>)'}")
+    typer.echo(f"Address:      {result['urls'][0]}")
     typer.echo(f"Expires at:   {_format_timestamp(result['expires_at'])} (single-use)")
     typer.echo(f"Pairing code: {result['pairing_code']}")
     typer.echo(f"Deep link:    {result['pairing_uri']}")

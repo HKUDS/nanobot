@@ -2860,12 +2860,10 @@
     "copiedHint": "閉じた後も有効期限まで使えます",
     "invalidate": "コードを無効にする",
     "cancelFailed": "コードを無効にできませんでした",
-    "lanConfirmTitle": "LANからの接続を許可しますか？",
-    "lanConfirmDescription": "再起動後、同じネットワーク上の他の端末から nanobot に接続できます。信頼できるネットワークでのみ許可してください。",
-    "enableLan": "有効にして再起動",
-    "lanEnableFailed": "LAN待受設定を更新できませんでした",
-    "restartPending": "再起動してペアリングを続けてください",
-    "restarting": "nanobot を再起動中",
-    "resume": "ペアリングは自動で再開されます"
+    "httpsRequired": "スマートフォンからアクセスできる HTTPS アドレスで WebUI を開き、もう一度お試しください。ネットワーク設定は変更されません。",
+    "confirm": "「{{name}}」の接続を許可しますか？",
+    "access": "今スキャンした端末だけを許可してください。削除するまで、チャット、設定、ツールにアクセスできます。",
+    "allow": "許可",
+    "decisionFailed": "ペアリングできませんでした。新しいコードをスキャンしてください。"
   }
 }

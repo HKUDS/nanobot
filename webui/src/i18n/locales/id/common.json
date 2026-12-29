@@ -2860,12 +2860,10 @@
     "copiedHint": "Setelah jendela ditutup, kode tetap berlaku hingga kedaluwarsa",
     "invalidate": "Batalkan kode",
     "cancelFailed": "Tidak dapat membatalkan kode",
-    "lanConfirmTitle": "Izinkan akses LAN?",
-    "lanConfirmDescription": "Setelah mulai ulang, perangkat lain di jaringan ini dapat mengakses nanobot. Izinkan hanya di jaringan tepercaya.",
-    "enableLan": "Aktifkan dan mulai ulang",
-    "lanEnableFailed": "Tidak dapat memperbarui pengaturan LAN",
-    "restartPending": "Mulai ulang untuk melanjutkan penyandingan",
-    "restarting": "Memulai ulang nanobot",
-    "resume": "Penyandingan akan dilanjutkan otomatis"
+    "httpsRequired": "Buka WebUI melalui alamat HTTPS yang bisa diakses ponsel Anda, lalu coba lagi. Pengaturan jaringan tidak akan berubah.",
+    "confirm": "Izinkan {{name}} terhubung?",
+    "access": "Hanya izinkan ponsel yang baru saja memindai kode. Ponsel ini dapat mengakses obrolan, pengaturan, dan alat hingga Anda menghapusnya.",
+    "allow": "Izinkan",
+    "decisionFailed": "Penyandingan gagal. Pindai kode baru."
   }
 }

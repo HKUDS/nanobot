@@ -2860,12 +2860,10 @@
     "copiedHint": "Koden gäller tills den går ut, även om du stänger fönstret",
     "invalidate": "Ogiltigförklara kod",
     "cancelFailed": "Kunde inte ogiltigförklara koden",
-    "lanConfirmTitle": "Tillåt LAN-åtkomst?",
-    "lanConfirmDescription": "Efter omstarten kan andra enheter i det här nätverket nå nanobot. Tillåt bara åtkomst i nätverk du litar på.",
-    "enableLan": "Aktivera och starta om",
-    "lanEnableFailed": "Kunde inte uppdatera LAN-inställningarna",
-    "restartPending": "Starta om för att fortsätta parkopplingen",
-    "restarting": "Startar om nanobot",
-    "resume": "Parkopplingen återupptas automatiskt"
+    "httpsRequired": "Öppna webbgränssnittet via en HTTPS-adress som telefonen kan nå och försök igen. Nätverksinställningarna ändras inte.",
+    "confirm": "Tillåt att {{name}} ansluter?",
+    "access": "Godkänn bara telefonen du nyss skannade med. Den har åtkomst till chattar, inställningar och verktyg tills du tar bort den.",
+    "allow": "Tillåt",
+    "decisionFailed": "Det gick inte att parkoppla. Skanna en ny kod."
   }
 }

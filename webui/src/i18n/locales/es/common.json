@@ -2860,12 +2860,10 @@
     "copiedHint": "Aunque cierres la ventana, el código sigue siendo válido hasta que caduque",
     "invalidate": "Invalidar código",
     "cancelFailed": "No se pudo invalidar el código",
-    "lanConfirmTitle": "¿Permitir el acceso por LAN?",
-    "lanConfirmDescription": "Tras el reinicio, otros dispositivos de esta red podrán acceder a nanobot. Permite el acceso solo en redes de confianza.",
-    "enableLan": "Activar y reiniciar",
-    "lanEnableFailed": "No se pudo actualizar la configuración LAN",
-    "restartPending": "Reinicia para continuar la vinculación",
-    "restarting": "Reiniciando nanobot",
-    "resume": "La vinculación se reanudará automáticamente"
+    "httpsRequired": "Abre la interfaz web con una dirección HTTPS accesible desde tu teléfono y vuelve a intentarlo. No se cambiará la configuración de red.",
+    "confirm": "¿Permitir que se conecte {{name}}?",
+    "access": "Autoriza solo el teléfono con el que acabas de escanear el código. Tendrá acceso a los chats, los ajustes y las herramientas hasta que lo elimines.",
+    "allow": "Permitir",
+    "decisionFailed": "No se pudo vincular el dispositivo. Escanea un código nuevo."
   }
 }

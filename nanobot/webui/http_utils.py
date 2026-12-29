@@ -208,6 +208,15 @@ def _peer_ip(addr: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
         return None
 
 
+def secure_mobile_transport(peer: Any, headers: Any, *, tls: bool) -> bool:
+    """Trust the forwarded scheme only on the hop from a local TLS terminator."""
+    if tls:
+        return True
+    address = _peer_ip(peer)
+    return bool(address and address.is_loopback
+                and case_insensitive_header(headers, "X-Forwarded-Proto").lower() in {"https", "wss"})
+
+
 def _address_matches_network(
     address: ipaddress.IPv4Address | ipaddress.IPv6Address,
     network: ipaddress.IPv4Network | ipaddress.IPv6Network,

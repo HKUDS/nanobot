@@ -12,6 +12,7 @@ export interface MobileDeviceSummary {
 }
 
 export interface PendingMobilePairSummary {
+  phone?: Pick<MobileDeviceSummary, "name" | "platform" | "model">;
   pair_id: string;
   label: string;
   created_at: number;
@@ -19,14 +20,10 @@ export interface PendingMobilePairSummary {
 }
 
 export interface MobileDevicesSnapshot {
-  requires_restart: boolean;
   devices: MobileDeviceSummary[];
   pending_pairs: PendingMobilePairSummary[];
-  listening_host: string;
-  listening_port: number;
-  lan_reachable: boolean;
-  gateway_id: string;
-  gateway_name: string;
+  can_manage: boolean;
+  pairing_origin: string;
 }
 
 export interface MobilePairStartResult {
@@ -37,9 +34,6 @@ export interface MobilePairStartResult {
   urls: string[];
   pairing_code: string;
   pairing_uri: string;
-  listening_host: string;
-  listening_port: number;
-  lan_reachable: boolean;
   gateway_id: string;
   gateway_name: string;
 }
@@ -58,10 +52,6 @@ export function deleteMobileDevice(transport: WebUIMutationTransport, deviceId: 
   return mutation<{ deleted: boolean }>(transport, "mobile_devices.delete", { device_id: deviceId });
 }
 
-export function enableMobileLanAccess(transport: WebUIMutationTransport) {
-  return mutation<MobileDevicesSnapshot & { new_webui_password?: string }>(
-    transport,
-    "mobile_devices.enable_lan",
-    {},
-  );
+export function approveMobilePairing(transport: WebUIMutationTransport, pairId: string) {
+  return mutation<{ approved: boolean }>(transport, "mobile_devices.pair_approve", { pair_id: pairId });
 }

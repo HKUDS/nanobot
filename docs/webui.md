@@ -234,6 +234,16 @@ Saving settings does not restart the gateway or disconnect your chat. Run limits
 - **Notifications:** Open **Settings → Notifications** to turn on **Browser notifications** (alerts you when a background task finishes or needs attention; click **Test notification** to verify) and **Completion sound**. Works on localhost or HTTPS (on iPhone/iPad, open from the Home Screen).
 - **Check for updates:** Open **Settings → About** to check for updates. nanobot does not run automatic background version checks or auto-install updates without your confirmation. See [Updating nanobot](./updating.md).
 
+## Pair a phone
+
+Open the WebUI at an HTTPS address your phone can reach. Use [gateway TLS](./websocket.md#tlsssl) or a local HTTPS reverse proxy that preserves the public host and sets `X-Forwarded-Proto: https` for HTTP and WebSocket requests. If needed, configure `channels.websocket.publicWsUrl` with the public `wss://` address. Pairing never changes the gateway’s listening address or restarts it.
+
+1. In **Settings → Devices**, choose **Connect phone** and scan the single-use code within five minutes.
+2. Choose **Allow** only if you just scanned the code yourself. The phone gets access to the WebUI, including chats and settings. Approval expires after 45 seconds or when the code expires, whichever comes first.
+3. To disconnect a phone, remove it from **Devices**. It must pair again to reconnect.
+
+You can also run `nanobot mobile pair --host https://your-host` and approve in the terminal. With `--no-wait` or piped output, approve in **Settings → Devices** instead.
+
 ## Sharing Access
 
 The WebUI is an admin workbench for one nanobot instance. Everyone signed in to the WebUI shares all topics and administrative controls—there are no per-user accounts or private topics.

@@ -348,8 +348,11 @@ async def test_bootstrap_localhost_tokens_model_name_and_token_pool(
     assert tokens.device_ids() == {"ws", "api", "live"}
     now += 6
     assert tokens.device_ids() == {"live"}
-    assert tokens.check_api_token(_FakeReq({"Authorization": f"Bearer {expired}"}, path="/api/sessions")) is False
-    assert tokens.check_api_token(_FakeReq({"Authorization": f"Bearer {live}"}, path="/api/sessions")) is True
+    for token, valid in ((expired, False), (live, True)):
+        req = _FakeReq({"Authorization": f"Bearer {token}"}, path="/api/sessions")
+        assert not tokens.check_api_token(req)
+        setattr(req, "_nanobot_secure", True)
+        assert tokens.check_api_token(req) is valid
 
 
 @pytest.mark.asyncio

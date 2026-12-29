@@ -2860,12 +2860,10 @@
     "copiedHint": "창을 닫아도 만료 전까지 사용할 수 있습니다",
     "invalidate": "코드 무효화",
     "cancelFailed": "코드를 무효화할 수 없습니다",
-    "lanConfirmTitle": "LAN 접근을 허용할까요?",
-    "lanConfirmDescription": "재시작 후 같은 네트워크의 다른 기기도 nanobot에 접속할 수 있습니다. 신뢰할 수 있는 네트워크에서만 허용하세요.",
-    "enableLan": "허용 및 재시작",
-    "lanEnableFailed": "LAN 리스너 설정을 업데이트할 수 없습니다",
-    "restartPending": "페어링을 계속하려면 재시작하세요",
-    "restarting": "nanobot 재시작 중",
-    "resume": "페어링이 자동으로 재개됩니다"
+    "httpsRequired": "휴대폰에서 접속할 수 있는 HTTPS 주소로 WebUI를 연 후 다시 시도하세요. 네트워크 설정은 변경되지 않습니다.",
+    "confirm": "{{name}}의 연결을 허용할까요?",
+    "access": "방금 코드를 스캔한 휴대폰만 허용하세요. 기기를 삭제할 때까지 채팅, 설정 및 도구에 접근할 수 있습니다.",
+    "allow": "허용",
+    "decisionFailed": "페어링하지 못했습니다. 새 코드를 스캔하세요."
   }
 }

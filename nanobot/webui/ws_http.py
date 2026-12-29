@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, TypeGuard, T
 from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 
 from loguru import logger
+from websockets.asyncio.server import ServerConnection
 from websockets.datastructures import Headers, MultipleValuesError
 from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
@@ -50,7 +51,7 @@ from nanobot.webui.file_preview import (
     file_reference_payload,
 )
 from nanobot.webui.gateway_tokens import GatewayTokenStore, token_response_payload
-from nanobot.webui.http_utils import JSONResponseMetrics
+from nanobot.webui.http_utils import JSONResponseMetrics, secure_mobile_transport
 from nanobot.webui.http_utils import accepts_gzip as _accepts_gzip
 from nanobot.webui.http_utils import (
     case_insensitive_header as _case_insensitive_header,
@@ -101,7 +102,7 @@ from nanobot.webui.mobile_pairing import (
     MOBILE_DEVICES_PATH,
     MobileDeviceStore,
     MobilePairingError,
-    listen_on_lan,
+    mobile_origin,
 )
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.recovery import RecoveryActionError
@@ -179,7 +180,7 @@ _AUTOMATION_MUTATION_ACTIONS = frozenset({
 _RECOVERY_MUTATION_ACTIONS = frozenset({"continue", "dismiss"})
 _STAR_PROMPT_MUTATION_ACTIONS: frozenset[Literal["claim", "dismiss"]] = frozenset({"claim", "dismiss"})
 _MOBILE_DEVICE_MUTATION_ACTIONS = frozenset({
-    "pair_start", "pair_cancel", "revoke", "delete", "enable_lan",
+    "pair_start", "pair_approve", "pair_cancel", "revoke", "delete",
 })
 
 
@@ -403,6 +404,7 @@ class GatewayHTTPHandler:
         subagent_service: SubagentService | None = None,
         mobile_devices: MobileDeviceStore,
         sign_out_devices: Callable[[set[str]], Awaitable[None]],
+        is_device: Callable[[ServerConnection], bool],
         log: Any = logger,
     ) -> None:
         self.config = config
@@ -424,6 +426,7 @@ class GatewayHTTPHandler:
         )
         self.mobile_devices = mobile_devices
         self.sign_out_devices = sign_out_devices
+        self.is_device = is_device
         self.skills_workspace_path = skills_workspace_path
         self.disabled_skills: set[str] = (
             disabled_skills if disabled_skills is not None else set()
@@ -480,6 +483,7 @@ class GatewayHTTPHandler:
         got, _ = _parse_request_path(request.path)
         started = time.perf_counter()
         response: Any | None = None
+        setattr(request, "_nanobot_secure", self._secure_transport(connection, request.headers))
         setattr(
             request,
             "_nanobot_trusted_proxy_authenticated",
@@ -598,7 +602,7 @@ class GatewayHTTPHandler:
         if got == "/api/remote-instances":
             return await self._read_remote_instances(connection, request)
         if got == MOBILE_DEVICES_PATH:
-            return await self._read_mobile_devices(request)
+            return await self._read_mobile_devices(connection, request)
         if got == "/api/webui/local-document":
             if not self._allow_local_access(connection, request.headers):
                 return _http_error(403, "Local access required")
@@ -712,117 +716,68 @@ class GatewayHTTPHandler:
         except OSError:
             return MutationResult.failure(500, "local_io_error")
 
-    def _mobile_gateway_scheme(self) -> str:
-        return "https" if self.config.ssl_certfile.strip() else "http"
+    def _secure_transport(self, connection: Any, headers: Any) -> bool:
+        return secure_mobile_transport(
+            getattr(connection, "remote_address", None), headers, tls=bool(self.config.ssl_certfile.strip()),
+        )
 
-    def _mobile_public_url(self, headers: Any) -> str:
-        """Where this WebUI was opened, unless only this computer can open it there."""
-        url = self._bootstrap_ws_url(headers)
-        host = (urlsplit(url).hostname or "").rstrip(".")
-        only_here = _is_loopback_host(host) or host in {"0.0.0.0", "::"} or host.endswith(".localhost")
-        return "" if only_here else url
-
-    def _mobile_devices_payload(self, public_ws_url: str) -> dict[str, Any]:
-        import socket
-
-        devices, pending_pairs = self.mobile_devices.snapshot()
-        lan_reachable = not _is_loopback_host(self.config.host) or bool(public_ws_url)
-        requires_restart = False
-        if not lan_reachable:
-            from nanobot.channels.websocket.runtime import WebSocketConfig
-
-            saved = WebSocketConfig.model_validate(getattr(self.settings.config.load().channels, "websocket", None) or {})
-            requires_restart = not _is_loopback_host(saved.host)
-        return {
-            "requires_restart": requires_restart,
-            "devices": devices,
-            "pending_pairs": pending_pairs,
-            "listening_host": self.config.host,
-            "listening_port": self.config.port,
-            "lan_reachable": lan_reachable,
-            "gateway_id": self.tokens.instance_id,
-            "gateway_name": socket.gethostname() or "nanobot",
-        }
-
-    async def _read_mobile_devices(self, request: WsRequest) -> Response:
+    async def _read_mobile_devices(self, connection: Any, request: WsRequest) -> Response:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
         try:
-            payload = await asyncio.to_thread(self._mobile_devices_payload, self._mobile_public_url(request.headers))
+            devices, pending = await asyncio.to_thread(self.mobile_devices.snapshot)
         except OSError:
             return _http_error(500, "local_io_error")
-        return _http_json_response(payload, extra_headers=_NO_STORE_HEADERS)
+        owner = (getattr(request, "_nanobot_trusted_proxy_authenticated", False)
+                 or self.tokens.check_api_token(request, allow_device=False))
+        can_manage = owner and (self._secure_transport(connection, request.headers)
+                                or _is_local_browser_request(connection, request.headers))
+        return _http_json_response({
+            "devices": devices,
+            "pending_pairs": pending if can_manage else [],
+            "can_manage": can_manage,
+            "pairing_origin": mobile_origin(self._bootstrap_ws_url(request.headers)) if can_manage else "",
+        }, extra_headers=_NO_STORE_HEADERS)
 
     async def _mutate_mobile_devices(
         self, connection: Any, headers: Any, action: str, payload: dict[str, Any],
     ) -> MutationResult:
+        if self.is_device(connection) or not (
+            self._secure_transport(connection, headers) or _is_local_browser_request(connection, headers)
+        ):
+            return MutationResult.failure(403, "owner_required")
         try:
+            pair_id = str(payload.get("pair_id", ""))
             if action == "pair_start":
-                label = str(payload.get("label", "")) if payload.get("label") is not None else ""
                 raw_ttl = payload.get("ttl_s", 300)
-                ttl_s = int(raw_ttl) if isinstance(raw_ttl, (int, float)) else 300
-                raw_hosts = payload.get("override_hosts")
-                override_hosts = (
-                    [h for h in cast(list[object], raw_hosts) if isinstance(h, str) and h.strip()]
-                    if isinstance(raw_hosts, list)
-                    else None
-                )
-                result = await asyncio.to_thread(
+                invitation = await asyncio.to_thread(
                     self.mobile_devices.start_pair,
-                    label=label,
-                    ttl_s=ttl_s,
+                    label=str(payload.get("label") or ""),
+                    ttl_s=int(raw_ttl) if isinstance(raw_ttl, (int, float)) else 300,
                     replace_pair_id=str(payload.get("replace_pair_id", "")),
-                    listening_host=self.config.host,
-                    port=self.config.port,
-                    scheme=self._mobile_gateway_scheme(),
-                    public_ws_url=self._mobile_public_url(headers),
-                    override_hosts=override_hosts,
+                    public_ws_url=self._bootstrap_ws_url(headers),
                     gateway_id=self.tokens.instance_id,
                 )
-                return MutationResult.success(dict(result))
+                return MutationResult.success(dict(invitation))
+            if action == "pair_approve":
+                await asyncio.to_thread(self.mobile_devices.approve_pair, pair_id)
+                return MutationResult.success({"approved": True})
             if action == "pair_cancel":
-                removed = await asyncio.to_thread(
-                    self.mobile_devices.cancel_pair, str(payload.get("pair_id", "")),
-                )
+                removed = await asyncio.to_thread(self.mobile_devices.cancel_pair, pair_id)
                 return MutationResult.success({"cancelled": removed})
-            if action in {"revoke", "delete"}:
-                device_id = str(payload.get("device_id", "")).strip()
-                if action == "revoke":
-                    result = {"device": await asyncio.to_thread(self.mobile_devices.revoke_device, device_id)}
-                else:
-                    result = {"deleted": await asyncio.to_thread(self.mobile_devices.delete_device, device_id)}
-                await self.sign_out_devices({device_id})
-                return MutationResult.success(result)
-            if action == "enable_lan":
-                if not self._allow_local_access(connection, headers):
-                    return MutationResult.failure(403, "local_access_required")
-                changed, password = await asyncio.to_thread(self._enable_lan_listener)
-                if changed and self.settings.apply_state is not None:
-                    self.settings.apply_state.component("channels.websocket.host", pending=True)
-                snapshot = await asyncio.to_thread(self._mobile_devices_payload, self._mobile_public_url(headers))
-                # A passwordless local browser needs its first credential to reconnect after restart.
-                if password:
-                    snapshot["new_webui_password"] = password
-                return MutationResult.success({"changed": changed, **snapshot})
+            device_id = str(payload.get("device_id", "")).strip()
+            if action == "revoke":
+                result = {"device": await asyncio.to_thread(self.mobile_devices.revoke_device, device_id)}
+            elif action == "delete":
+                result = {"deleted": await asyncio.to_thread(self.mobile_devices.delete_device, device_id)}
+            else:
+                return MutationResult.failure(404, "unknown_mobile_action")
+            await self.sign_out_devices({device_id})
+            return MutationResult.success(result)
         except MobilePairingError as exc:
             return MutationResult.failure(exc.status, exc.code)
         except OSError:
             return MutationResult.failure(500, "local_io_error")
-        return MutationResult.failure(404, "unknown_mobile_action")
-
-    def _enable_lan_listener(self) -> tuple[bool, str]:
-        from nanobot.channels.websocket.runtime import WebSocketConfig
-
-        def _mutate(cfg: Any) -> tuple[bool, str]:
-            current: Any = getattr(cfg.channels, "websocket", None) or {}
-            model = WebSocketConfig.model_validate(current)
-            if not _is_loopback_host(model.host):
-                return False, ""
-            settings = listen_on_lan(model)
-            setattr(cfg.channels, "websocket", settings)
-            return True, "" if model.token_issue_secret.strip() else settings.get("tokenIssueSecret", "")
-
-        return self.settings.config.update(_mutate)
 
     def _log_slow_http(self, path: str, response: Any | None, started: float) -> None:
         elapsed_ms = int((time.perf_counter() - started) * 1000)
@@ -883,6 +838,10 @@ class GatewayHTTPHandler:
             device_id = _case_insensitive_header(request.headers, DEVICE_ID_HEADER)
             device_secret = _case_insensitive_header(request.headers, DEVICE_SECRET_HEADER)
             if device_id or device_secret:
+                if not self._secure_transport(connection, request.headers) or not mobile_origin(
+                    self._bootstrap_ws_url(request.headers),
+                ):
+                    return _http_error(403, "HTTPS required for phone access")
                 verdict = await asyncio.to_thread(
                     self.mobile_devices.verify_device, device_id, device_secret,
                 )
