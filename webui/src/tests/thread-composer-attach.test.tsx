@@ -279,8 +279,14 @@ describe("ThreadComposer — attachments", () => {
     render(<ThreadComposer onSend={onTextSend} ingressLimits={ingressLimits({ maxTextBytes: 4 })} />, { wrapper: ToastProvider });
     const textarea = screen.getByLabelText(/message input/i);
     fireEvent.change(textarea, { target: { value: "你好" } });
+    const byteAlert = screen.getByRole("alert");
+    expect(byteAlert).toHaveTextContent("6 / 4 B, shorten text or attach as a file");
+    expect(byteAlert.closest("[data-toast-tone]")).toBeNull();
+    expect(textarea).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send message" })).toHaveAccessibleDescription("Message exceeds 4 B limit");
     fireEvent.keyDown(textarea, { key: "Enter" });
-    expect(screen.getByRole("alert")).toHaveTextContent("Message text is too large (max 4 B)");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(onTextSend).not.toHaveBeenCalled();
   });
 
@@ -346,6 +352,114 @@ describe("ThreadComposer — attachments", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove attachment" }));
     fireEvent.keyDown(badTextarea, { key: "Enter" });
     expect(onBadSend).toHaveBeenCalledWith("hi", undefined, undefined);
+  });
+
+  it("shows an inline 64 KB byte counter near the limit, alerts over limit, and recovers live when trimmed", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} />, { wrapper: ToastProvider });
+    const textarea = screen.getByLabelText(/message input/i);
+    const sendButton = () => screen.getByRole("button", { name: "Send message" });
+
+    fireEvent.change(textarea, { target: { value: "a".repeat(50_000) } });
+    expect(screen.queryByTestId("composer-byte-counter")).not.toBeInTheDocument();
+    expect(textarea).not.toHaveAttribute("aria-invalid");
+    expect(sendButton()).toBeEnabled();
+
+    fireEvent.change(textarea, { target: { value: "a".repeat(55_500) } });
+    const nearCounter = screen.getByTestId("composer-byte-counter");
+    expect(nearCounter).toHaveTextContent("54.2 / 64 KB");
+    expect(nearCounter).not.toHaveAttribute("role", "alert");
+    expect(textarea).toHaveAttribute("aria-describedby", nearCounter.id);
+    expect(textarea).not.toHaveAttribute("aria-invalid");
+    expect(sendButton()).toBeEnabled();
+
+    fireEvent.change(textarea, { target: { value: "a".repeat(65_536) } });
+    expect(screen.getByTestId("composer-byte-counter")).toHaveTextContent("64.0 / 64 KB");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(sendButton()).toBeEnabled();
+
+    fireEvent.change(textarea, { target: { value: "a".repeat(65_537) } });
+    const edgeAlert = screen.getByRole("alert");
+    expect(edgeAlert).toHaveTextContent("64.1 / 64 KB, shorten text or attach as a file");
+    expect(edgeAlert.closest("[data-toast-tone]")).toBeNull();
+    expect(textarea).toHaveAttribute("aria-invalid", "true");
+    expect(textarea).toHaveAttribute("aria-describedby", edgeAlert.id);
+    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAccessibleDescription("Message exceeds 64 KB limit");
+
+    fireEvent.change(textarea, { target: { value: "a".repeat(80_282) } });
+    expect(screen.getByRole("alert")).toHaveTextContent("78.4 / 64 KB, shorten text or attach as a file");
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+    fireEvent.change(textarea, { target: { value: "你".repeat(21_846) } });
+    expect(screen.getByRole("alert")).toHaveTextContent("64.1 / 64 KB, shorten text or attach as a file");
+    expect(sendButton()).toBeDisabled();
+
+    fireEvent.change(textarea, { target: { value: "a".repeat(55_500) } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByTestId("composer-byte-counter")).toHaveTextContent("54.2 / 64 KB");
+    expect(textarea).not.toHaveAttribute("aria-invalid");
+    expect(sendButton()).toBeEnabled();
+
+    fireEvent.change(textarea, { target: { value: "trimmed draft" } });
+    expect(screen.queryByTestId("composer-byte-counter")).not.toBeInTheDocument();
+    expect(textarea).not.toHaveAttribute("aria-describedby");
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith("trimmed draft", undefined, undefined);
+  });
+
+  it("explains disabled Send states for encoding attachments, failed attachments, and oversized messages on hover and focus", async () => {
+    const user = userEvent.setup();
+    const slowFile = pngFile("slow.png");
+    let resolveEncode: (r: EncodeResponse) => void = () => {};
+    encodeImage.mockReturnValueOnce(new Promise((r) => { resolveEncode = r; }));
+    render(<ThreadComposer onSend={vi.fn()} />);
+    const fileInput = screen.getByLabelText(/message input/i).closest("form")!.querySelector('input[type="file"]') as HTMLInputElement;
+    await act(async () => { fireEvent.change(fileInput, { target: { files: [slowFile] } }); });
+
+    const encodingSend = screen.getByRole("button", { name: "Send message" });
+    expect(encodingSend).toBeDisabled();
+    expect(encodingSend).toHaveAccessibleDescription("Processing attachments...");
+    const encodingTrigger = screen.getByTestId("composer-send-disabled-trigger");
+    expect(encodingTrigger).toHaveAttribute("tabindex", "0");
+    expect(encodingTrigger).toHaveAccessibleDescription("Processing attachments...");
+    fireEvent.focus(encodingTrigger);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Processing attachments...");
+    fireEvent.blur(encodingTrigger);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+
+    await act(async () => { resolveEncode(resolveReady(slowFile)); await Promise.resolve(); });
+    expect(screen.queryByTestId("composer-send-disabled-trigger")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+
+    resetAttachTest();
+    const badFile = pngFile("bad.png");
+    encodeImage.mockResolvedValueOnce({ id: "stub", ok: false, reason: "decode_failed" } as EncodeResponse);
+    render(<ThreadComposer onSend={vi.fn()} />);
+    const badInput = screen.getByLabelText(/message input/i).closest("form")!.querySelector('input[type="file"]') as HTMLInputElement;
+    await act(async () => { fireEvent.change(badInput, { target: { files: [badFile] } }); });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Send message" })).toHaveAccessibleDescription("Remove failed attachment before sending"),
+    );
+
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    const failedTrigger = screen.getByTestId("composer-send-disabled-trigger");
+    await user.hover(failedTrigger);
+    expect(await screen.findByRole("tooltip", {}, { timeout: 2500 })).toHaveTextContent("Remove failed attachment before sending");
+    await user.keyboard("{Escape}");
+
+    resetAttachTest();
+    render(<ThreadComposer onSend={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/message input/i), { target: { value: "a".repeat(65_537) } });
+    const overLimitSend = screen.getByRole("button", { name: "Send message" });
+    expect(overLimitSend).toBeDisabled();
+    expect(overLimitSend).toHaveAccessibleDescription("Message exceeds 64 KB limit");
+    const overLimitTrigger = screen.getByTestId("composer-send-disabled-trigger");
+    fireEvent.focus(overLimitTrigger);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Message exceeds 64 KB limit");
+    fireEvent.blur(overLimitTrigger);
   });
 });
 

@@ -20,6 +20,27 @@ export function formatBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
+export const TEXT_LIMIT_WARN_RATIO = 0.8;
+
+export function formatTextLimitBudget(bytes: number, maxBytes: number): { used: string; max: string } {
+  const safeBytes = Math.max(0, bytes);
+  const safeMax = Math.max(1, maxBytes);
+  if (safeMax < 1024) {
+    return { used: String(safeBytes), max: `${safeMax} B` };
+  }
+  const isMb = safeMax >= 1024 * 1024;
+  const divisor = isMb ? 1024 * 1024 : 1024;
+  const unit = isMb ? "MB" : "KB";
+  const maxScaled = safeMax / divisor;
+  const maxLabel = Number.isInteger(maxScaled) ? String(maxScaled) : maxScaled.toFixed(1);
+  const rawUsed = safeBytes / divisor;
+  const rounded = Number(rawUsed.toFixed(1));
+  const displayUsed = safeBytes > safeMax && rounded <= Number(maxLabel)
+    ? (Math.round(Number(maxLabel) * 10) + 1) / 10
+    : rounded;
+  return { used: displayUsed.toFixed(1), max: `${maxLabel} ${unit}` };
+}
+
 export interface ComposerValidationProps {
   draftKey?: string;
   ingressLimits?: WebUIIngressLimits | null;

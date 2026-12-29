@@ -2236,6 +2236,12 @@
       "remove": "Quitar adjunto",
       "normalizedSizeHint": "{{orig}} → {{current}} (automático)",
       "textTooLarge": "El texto del mensaje es demasiado grande (máximo {{max}})",
+      "textLimitExceeded": "{{used}} / {{max}}, acorta el texto o adjúntalo como archivo",
+      "sendBlocked": {
+        "processingAttachments": "Procesando adjuntos…",
+        "failedAttachment": "Quita el adjunto con error antes de enviar",
+        "textTooLarge": "El mensaje supera el límite de {{max}}"
+      },
       "imageRejected": {
         "unsupported_type": "Tipo de archivo no compatible",
         "empty_file": "No se pueden adjuntar archivos vacíos",

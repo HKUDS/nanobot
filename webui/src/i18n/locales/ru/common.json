@@ -2252,6 +2252,12 @@
       "remove": "Удалить вложение",
       "normalizedSizeHint": "{{orig}} → {{current}} (авто)",
       "textTooLarge": "Текст сообщения слишком большой (макс. {{max}})",
+      "textLimitExceeded": "{{used}} / {{max}}, сократите текст или прикрепите файлом",
+      "sendBlocked": {
+        "processingAttachments": "Обработка вложений…",
+        "failedAttachment": "Удалите вложение с ошибкой перед отправкой",
+        "textTooLarge": "Сообщение превышает лимит {{max}}"
+      },
       "imageRejected": {
         "unsupported_type": "Неподдерживаемый тип файла",
         "empty_file": "Пустые файлы нельзя прикреплять",

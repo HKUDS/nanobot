@@ -2251,6 +2251,12 @@
       "remove": "הסרת הקובץ המצורף",
       "normalizedSizeHint": "{{orig}} ← {{current}} (אוטומטי)",
       "textTooLarge": "טקסט ההודעה ארוך מדי (המגבלה היא {{max}})",
+      "textLimitExceeded": "{{used}} / {{max}}, קצרו את הטקסט או צרפו כקובץ",
+      "sendBlocked": {
+        "processingAttachments": "מעבד קבצים מצורפים…",
+        "failedAttachment": "יש להסיר את הקובץ שנכשל לפני השליחה",
+        "textTooLarge": "ההודעה חורגת ממגבלת {{max}}"
+      },
       "imageRejected": {
         "unsupported_type": "סוג קובץ לא נתמך",
         "empty_file": "לא ניתן לצרף קבצים ריקים",

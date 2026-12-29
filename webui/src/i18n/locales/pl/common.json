@@ -2252,6 +2252,12 @@
       "remove": "Usuń załącznik",
       "normalizedSizeHint": "{{orig}} → {{current}} (automatycznie)",
       "textTooLarge": "Treść wiadomości jest za duża (maks. {{max}})",
+      "textLimitExceeded": "{{used}} / {{max}}, skróć tekst lub dodaj jako załącznik",
+      "sendBlocked": {
+        "processingAttachments": "Przetwarzanie załączników…",
+        "failedAttachment": "Usuń nieudany załącznik przed wysłaniem",
+        "textTooLarge": "Wiadomość przekracza limit {{max}}"
+      },
       "imageRejected": {
         "unsupported_type": "Nieobsługiwany typ pliku",
         "empty_file": "Nie można dołączać pustych plików",

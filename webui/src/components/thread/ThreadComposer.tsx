@@ -32,8 +32,13 @@ import { useComposerCommands, useComposerSearch, type CommandContext, type Dismi
 import { mentionInsertion, useComposerMentions, useComposerSessionDrop, type MentionSources } from "./useComposerMentions";
 import { useComposerPalette } from "./useComposerPalette";
 import { onNextFrame, useComposerSizing } from "./useComposerSizing";
-import { useComposerValidation, type ComposerValidationProps } from "./useComposerValidation";
-import { planSubmission, sendDraft } from "@/application/composer/submission";
+import {
+  formatTextLimitBudget,
+  TEXT_LIMIT_WARN_RATIO,
+  useComposerValidation,
+  type ComposerValidationProps,
+} from "./useComposerValidation";
+import { planSubmission, promptTextBytes, sendDraft } from "@/application/composer/submission";
 import { saveDraft } from "@/application/composer/draft";
 import {
   Tooltip,
@@ -219,6 +224,8 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   connectionOfflineRef.current = connectionOffline;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const textareaId = useId();
+  const textLimitId = useId();
+  const sendHintId = useId();
   const focusTextarea = useCallback(() => {
     requestAnimationFrame(() => textareaRef.current?.focus());
   }, []);
@@ -315,7 +322,9 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const readyImages = useMemo(() => readyImagesToQueuedImages(images.filter(img =>
     img.status === "ready" && (typeof img.dataUrl === "string" || !!img.local),
   )), [images]);
-  const attachmentsBlocked = encodingFiles || images.some(img => img.status === "error");
+  const hasAttachmentEncoding = encodingFiles;
+  const hasAttachmentError = images.some(img => img.status === "error");
+  const attachmentsBlocked = hasAttachmentEncoding || hasAttachmentError;
 
   const search = useComposerSearch(value, cursorPosition, interactionDisabled, isUserShell, dismissed, props.onMentionSearch);
   const commands = useComposerCommands(search, { slashCommands, skills, isStreaming, onStop, modelLabel, goalState: props.goalState, locale, t });
@@ -334,8 +343,19 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     onEdit: editMentionInput,
     resetKey: queueScope,
   });
+  // Only IME composition can have uncommitted text. The normal draft is already raw.
+  const draftText = mentionInput.isComposing ? mentionInput.segments.map(segment => segment.text).join("") : value;
+  const cancelSendActive = Boolean(onCancelSend);
+  const textBytes = useMemo(() => (
+    cancelSendActive || (!draftText && !normalizedQuotedContext)
+      ? 0
+      : promptTextBytes({ text: draftText, ...(anchors.length ? { anchors } : {}), images: readyImages }, normalizedQuotedContext)
+  ), [anchors, cancelSendActive, draftText, normalizedQuotedContext, readyImages]);
+  const textTooLarge = !cancelSendActive && textBytes > maxTextBytes;
+  const textNearLimit = !cancelSendActive && !textTooLarge && maxTextBytes > 0 && textBytes >= maxTextBytes * TEXT_LIMIT_WARN_RATIO;
+  const textLimit = useMemo(() => formatTextLimitBudget(textBytes, maxTextBytes), [maxTextBytes, textBytes]);
   const hasComposerContent = mentionInput.value.trim().length > 0 || readyImages.length > 0;
-  const ready = hasComposerContent && !sendDisabled && !requiresModelSetup && !attachmentsBlocked;
+  const ready = hasComposerContent && !sendDisabled && !requiresModelSetup && !attachmentsBlocked && !textTooLarge;
   const canSend = ready && !offlineBlocked;
   const canQueueGuidance = ready && isStreaming && !isUserShell
     && (slashCommands.length > 0
@@ -386,8 +406,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     cancelPathInspection();
   }, [addLocal, cancelPathInspection, draft, images, isUserShell, mentionInput.isComposing, pathInspection, rawSelection, replaceMentionInput, scopeIdentity]);
 
-  // Only IME composition can have uncommitted text. The normal draft is already raw.
-  const draftText = mentionInput.isComposing ? mentionInput.segments.map(segment => segment.text).join("") : value;
   useLayoutEffect(() => {
     // The hero keeps its editor while a chat ID is assigned. Reset instead of
     // persisting the old editor's contents under the new key.
@@ -575,6 +593,17 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   useWorkspaceCommand("stop", canStop ? handleStop : undefined);
   useWorkspaceCommand("focus", !interactionDisabled ? () => textareaRef.current?.focus() : undefined);
   const blocked = !showVoiceButton && !showStopButton && !!blockedAction;
+  const sendDisabledReason = !showVoiceButton && !showStopButton && !canSend
+    ? (
+        requiresModelSetup ? t("thread.composer.setupBeforeSending")
+        : offlineBlocked ? t("thread.composer.offlineBeforeSending")
+        : hasAttachmentError ? t("thread.composer.sendBlocked.failedAttachment")
+        : hasAttachmentEncoding ? t("thread.composer.sendBlocked.processingAttachments")
+        : textTooLarge ? t("thread.composer.sendBlocked.textTooLarge", { max: textLimit.max })
+        : null
+      )
+    : null;
+  const wrapPrimary = blocked || Boolean(sendDisabledReason);
   const actionState: ComposerActionState = showVoiceButton
     ? voiceState === "transcribing" ? "busy" : isRecording ? "recording" : "voice"
     : showStopButton ? stopPending ? "busy" : "stop" : canSend || !isStreaming ? "send" : "busy";
@@ -590,6 +619,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       aria-busy={(!blocked && stopPending) || undefined}
       disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showStopButton ? !onCancelSend && (interactionDisabled || stopPending) : !canSend}
       aria-label={actionLabel}
+      aria-describedby={sendDisabledReason ? sendHintId : undefined}
       aria-keyshortcuts={showVoiceButton ? voiceShortcutAria : canStop ? shortcutAria("stop") : undefined}
       onPointerDown={showVoiceButton ? voiceRecorder.beginPress : undefined}
       onPointerUp={endPress}
@@ -607,7 +637,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       data-offline-degraded={!blocked && connectionOffline && actionState === "send" ? "true" : undefined}
       className={cn(
         "composer-primary-action rounded-full bg-clip-padding border", actionClass, actionSize,
-        blocked && "pointer-events-none",
+        wrapPrimary && "pointer-events-none",
         actionState === "stop"
           ? "border-transparent bg-foreground/[0.045] text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50"
           : actionState === "voice"
@@ -615,7 +645,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             : connectionOffline && !blocked
               ? "border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
               : "border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-foreground disabled:bg-foreground disabled:text-background",
-        (blocked || actionState === "send") && "disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
+        (wrapPrimary || actionState === "send") && "disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
         showVoiceButton && isRecording && "border-transparent bg-red-500 text-white hover:bg-red-500 hover:text-white",
       )}
     >
@@ -637,13 +667,14 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
         </kbd>}
       </TooltipContent>;
     }
-    if (showStopButton && stopHint) return stopHint;
+    if (showStopButton) return stopHint ?? null;
+    if (sendDisabledReason) return sendDisabledReason;
     if (isUserShell) return t("thread.composer.shell.run");
-    if (showStopButton) return null;
-    if (requiresModelSetup) return t("thread.composer.setupBeforeSending");
     if (connectionOffline) return t("thread.composer.offlineBeforeSending");
     return inspectingPath ? t("fileActions.loading") : null;
   }
+  const textLimitVisible = textNearLimit || textTooLarge;
+  const inlineCounterInFooter = textNearLimit && !compactControls && !mobileInlineThread;
   const relaxedHeroInput = isHero && images.length === 0 && !isStreaming;
   const handleWorkspaceScopeChange = useMemo(() => onWorkspaceScopeChange && ((next: WorkspaceScopePayload) => {
     if (connectionOffline && workspaceError) setWorkspaceErrorAttempt(attempt => attempt + 1);
@@ -826,6 +857,8 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             aria-label={props.inputAriaLabel ?? t("thread.composer.inputAria")}
             aria-keyshortcuts={shortcutAria("focus")}
             aria-description={sessionDragPreview ? undefined : resolvedPlaceholder}
+            aria-describedby={textLimitVisible ? textLimitId : undefined}
+            aria-invalid={textTooLarge || undefined}
             {...aria}
             className={cn(
               inputTextClasses,
@@ -845,6 +878,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             {modelSetupAttempt ? t("thread.composer.setupBeforeSending") : null}
           </p>
         )}
+        {sendDisabledReason ? <span id={sendHintId} className="sr-only">{sendDisabledReason}</span> : null}
         <div
           className={cn(
             "thread-composer-footer flex flex-nowrap items-center px-[var(--composer-footer-inset)]",
@@ -901,14 +935,25 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                 </Button>
               </ActionHint>
             )}
+            {inlineCounterInFooter ? (
+              <span
+                id={textLimitId}
+                data-testid="composer-byte-counter"
+                className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+              >
+                {textLimit.used} / {textLimit.max}
+              </span>
+            ) : null}
             {!mobileInlineThread ? modelControl : null}
             {!usageInMeta ? usageControl : null}
             <ActionHint content={primaryHint()}>
-              {blocked ? (
+              {wrapPrimary ? (
                 <span
-                  data-testid={requiresModelSetup ? "composer-send-disabled-trigger" : "composer-send-offline-trigger"}
-                  className="inline-flex cursor-not-allowed rounded-full"
-                  onClick={blockedAction}
+                  tabIndex={0}
+                  data-testid={blocked && !requiresModelSetup ? "composer-send-offline-trigger" : "composer-send-disabled-trigger"}
+                  aria-describedby={sendDisabledReason ? sendHintId : undefined}
+                  className="inline-flex cursor-not-allowed rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/85 focus-visible:ring-offset-2"
+                  onClick={blocked ? blockedAction : undefined}
                 >
                   {primary}
                 </span>
@@ -916,6 +961,30 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             </ActionHint>
           </div>
         </div>
+        {textTooLarge ? (
+          <p
+            id={textLimitId}
+            role="alert"
+            data-testid="composer-byte-counter"
+            className={cn(
+              "break-words px-[var(--composer-footer-inset)] pb-2 text-end text-xs leading-4 tabular-nums text-destructive",
+              mobileInlineThread && "px-3 pt-0.5",
+            )}
+          >
+            {t("thread.composer.textLimitExceeded", { used: textLimit.used, max: textLimit.max })}
+          </p>
+        ) : textNearLimit && !inlineCounterInFooter ? (
+          <p
+            id={textLimitId}
+            data-testid="composer-byte-counter"
+            className={cn(
+              "px-[var(--composer-footer-inset)] pb-2 text-end text-xs leading-4 tabular-nums text-muted-foreground",
+              mobileInlineThread && "px-3 pt-0.5",
+            )}
+          >
+            {textLimit.used} / {textLimit.max}
+          </p>
+        ) : null}
       </div>
       {metaWorkspace || metaAccess || footerGoal || (mobileInlineThread && modelControl) || (usageInMeta && usageControl) ? (
         <div ref={mobileInlineThread ? props.selectionToolbarRef : undefined} className={cn(

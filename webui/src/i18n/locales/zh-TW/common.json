@@ -2236,6 +2236,12 @@
       "remove": "移除附件",
       "normalizedSizeHint": "{{orig}} → {{current}}（已自動壓縮）",
       "textTooLarge": "訊息文字過大（最大 {{max}}）",
+      "textLimitExceeded": "{{used}} / {{max}}，請精簡文字或改以附件傳送",
+      "sendBlocked": {
+        "processingAttachments": "正在處理附件…",
+        "failedAttachment": "請先移除失敗的附件再傳送",
+        "textTooLarge": "訊息超出 {{max}} 限制"
+      },
       "imageRejected": {
         "unsupported_type": "不支援的檔案類型",
         "empty_file": "無法附加空白檔案",

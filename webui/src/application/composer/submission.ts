@@ -14,8 +14,14 @@ interface ComposerMode {
   maxTextBytes: number;
 }
 
-function utf8Bytes(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
+const utf8Encoder = new TextEncoder();
+
+export function utf8Bytes(value: string): number {
+  return utf8Encoder.encode(value).byteLength;
+}
+
+export function promptTextBytes(prompt: QueuedPromptContent, quote = quoteText(prompt.quotedContext ?? null)): number {
+  return utf8Bytes(formatQuotedUserMessage(promptCaption(prompt), quote));
 }
 
 export function checkedCaption(prompt: QueuedPromptContent, maxTextBytes: number, quote = quoteText(prompt.quotedContext ?? null)) {

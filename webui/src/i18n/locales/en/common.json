@@ -2250,6 +2250,12 @@
       "remove": "Remove attachment",
       "normalizedSizeHint": "{{orig}} → {{current}} (auto)",
       "textTooLarge": "Message text is too large (max {{max}})",
+      "textLimitExceeded": "{{used}} / {{max}}, shorten text or attach as a file",
+      "sendBlocked": {
+        "processingAttachments": "Processing attachments...",
+        "failedAttachment": "Remove failed attachment before sending",
+        "textTooLarge": "Message exceeds {{max}} limit"
+      },
       "imageRejected": {
         "unsupported_type": "Unsupported file type",
         "empty_file": "Empty files cannot be attached",

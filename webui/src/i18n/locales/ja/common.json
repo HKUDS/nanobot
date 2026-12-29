@@ -2236,6 +2236,12 @@
       "remove": "添付を削除",
       "normalizedSizeHint": "{{orig}} → {{current}}（自動圧縮）",
       "textTooLarge": "メッセージ本文が大きすぎます（最大 {{max}}）",
+      "textLimitExceeded": "{{used}} / {{max}}、本文を短くするかファイルとして添付してください",
+      "sendBlocked": {
+        "processingAttachments": "添付ファイルを処理中…",
+        "failedAttachment": "送信する前に失敗した添付を削除してください",
+        "textTooLarge": "メッセージが {{max}} の上限を超えています"
+      },
       "imageRejected": {
         "unsupported_type": "対応していないファイル形式です",
         "empty_file": "空のファイルは添付できません",

@@ -2250,6 +2250,12 @@
       "remove": "Remover anexo",
       "normalizedSizeHint": "{{orig}} → {{current}} (automático)",
       "textTooLarge": "O texto da mensagem é grande demais (máximo de {{max}})",
+      "textLimitExceeded": "{{used}} / {{max}}, encurte o texto ou anexe como arquivo",
+      "sendBlocked": {
+        "processingAttachments": "Processando anexos…",
+        "failedAttachment": "Remova o anexo com erro antes de enviar",
+        "textTooLarge": "A mensagem excede o limite de {{max}}"
+      },
       "imageRejected": {
         "unsupported_type": "Tipo de arquivo não compatível",
         "empty_file": "Arquivos vazios não podem ser anexados",

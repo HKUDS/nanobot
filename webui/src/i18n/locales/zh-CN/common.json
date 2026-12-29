@@ -2250,6 +2250,12 @@
       "remove": "移除附件",
       "normalizedSizeHint": "{{orig}} → {{current}}（已自动压缩）",
       "textTooLarge": "消息文本过大（最大 {{max}}）",
+      "textLimitExceeded": "{{used}} / {{max}}，请精简文本或改为附件发送",
+      "sendBlocked": {
+        "processingAttachments": "正在处理附件…",
+        "failedAttachment": "请先移除失败的附件再发送",
+        "textTooLarge": "消息超出 {{max}} 限制"
+      },
       "imageRejected": {
         "unsupported_type": "不支持的文件类型",
         "empty_file": "不能附加空文件",

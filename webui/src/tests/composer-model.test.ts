@@ -3,7 +3,8 @@ import { WaitingPromptStore } from "../../../packages/client-core/waiting-prompt
 import { FirstMessageDelivery, trackSubmission } from "@/application/composer/delivery";
 import { draftScope, watchUpload } from "@/application/composer/draft";
 import { queueActions, restoreQueuedPrompt, type QueuedPrompt } from "@/application/composer/queue";
-import { planSubmission, sendDraft } from "@/application/composer/submission";
+import { planSubmission, promptTextBytes, sendDraft, utf8Bytes } from "@/application/composer/submission";
+import { formatTextLimitBudget } from "@/components/thread/useComposerValidation";
 import { ComposerDraftStore } from "@/lib/composer-draft";
 
 function deferred<T>() {
@@ -114,6 +115,22 @@ describe("draft handoff", () => {
     expect(planSubmission({ text: "!cmd", quotedContext: "quote" }, {
       isStreaming: false, isUserShell: true, canStop: false, slashCommands: [], maxTextBytes: 256,
     }).kind).toBe("shellContext");
+  });
+
+  it("measures UTF-8 prompt bytes and formats inline text-limit budgets across B, KB, and MB limits", () => {
+    expect(utf8Bytes("abc")).toBe(3);
+    expect(utf8Bytes("你好")).toBe(6);
+    expect(utf8Bytes("🚀")).toBe(4);
+    expect(promptTextBytes({ text: "  hello  " })).toBe(5);
+    expect(promptTextBytes({ text: "hello", quotedContext: "quote" })).toBeGreaterThan(5);
+
+    expect(formatTextLimitBudget(6, 4)).toEqual({ used: "6", max: "4 B" });
+    expect(formatTextLimitBudget(55_500, 64 * 1024)).toEqual({ used: "54.2", max: "64 KB" });
+    expect(formatTextLimitBudget(64 * 1024, 64 * 1024)).toEqual({ used: "64.0", max: "64 KB" });
+    expect(formatTextLimitBudget(64 * 1024 + 1, 64 * 1024)).toEqual({ used: "64.1", max: "64 KB" });
+    expect(formatTextLimitBudget(80_282, 64 * 1024)).toEqual({ used: "78.4", max: "64 KB" });
+    expect(formatTextLimitBudget(1537, 1536)).toEqual({ used: "1.6", max: "1.5 KB" });
+    expect(formatTextLimitBudget(1024 * 1024 + 1, 1024 * 1024)).toEqual({ used: "1.1", max: "1 MB" });
   });
 });
 

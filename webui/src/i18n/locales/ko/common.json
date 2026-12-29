@@ -2236,6 +2236,12 @@
       "remove": "첨부 제거",
       "normalizedSizeHint": "{{orig}} → {{current}} (자동 압축)",
       "textTooLarge": "메시지 텍스트가 너무 큽니다(최대 {{max}})",
+      "textLimitExceeded": "{{used}} / {{max}}, 텍스트를 줄이거나 파일로 첨부하세요",
+      "sendBlocked": {
+        "processingAttachments": "첨부 파일 처리 중…",
+        "failedAttachment": "보내기 전에 실패한 첨부 파일을 제거하세요",
+        "textTooLarge": "메시지가 {{max}} 제한을 초과했습니다"
+      },
       "imageRejected": {
         "unsupported_type": "지원하지 않는 파일 형식입니다",
         "empty_file": "빈 파일은 첨부할 수 없습니다",

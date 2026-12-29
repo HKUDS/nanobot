@@ -2251,6 +2251,12 @@
       "remove": "Noņemt pielikumu",
       "normalizedSizeHint": "{{orig}} → {{current}} (autom.)",
       "textTooLarge": "Ziņojuma teksts ir pārāk garš (maks. {{max}})",
+      "textLimitExceeded": "{{used}} / {{max}}, saīsiniet tekstu vai pievienojiet kā failu",
+      "sendBlocked": {
+        "processingAttachments": "Apstrādā pielikumus…",
+        "failedAttachment": "Pirms sūtīšanas noņemiet neizdevušos pielikumu",
+        "textTooLarge": "Ziņojums pārsniedz {{max}} ierobežojumu"
+      },
       "imageRejected": {
         "unsupported_type": "Neatbalstīts faila tips",
         "empty_file": "Tukšus failus nevar pievienot",

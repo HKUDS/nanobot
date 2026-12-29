@@ -2250,6 +2250,12 @@
       "remove": "Ta bort bilaga",
       "normalizedSizeHint": "{{orig}} → {{current}} (automatiskt)",
       "textTooLarge": "Meddelandetexten är för stor (max {{max}})",
+      "textLimitExceeded": "{{used}} / {{max}}, korta ner texten eller bifoga som fil",
+      "sendBlocked": {
+        "processingAttachments": "Bearbetar bilagor…",
+        "failedAttachment": "Ta bort misslyckad bilaga innan du skickar",
+        "textTooLarge": "Meddelandet överskrider gränsen på {{max}}"
+      },
       "imageRejected": {
         "unsupported_type": "Filtypen stöds inte",
         "empty_file": "Tomma filer kan inte bifogas",

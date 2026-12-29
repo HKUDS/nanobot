@@ -2236,6 +2236,12 @@
       "remove": "Retirer la pièce jointe",
       "normalizedSizeHint": "{{orig}} → {{current}} (automatique)",
       "textTooLarge": "Le texte du message est trop volumineux (maximum {{max}})",
+      "textLimitExceeded": "{{used}} / {{max}}, raccourcissez le texte ou joignez un fichier",
+      "sendBlocked": {
+        "processingAttachments": "Traitement des pièces jointes…",
+        "failedAttachment": "Retirez la pièce jointe en échec avant d’envoyer",
+        "textTooLarge": "Le message dépasse la limite de {{max}}"
+      },
       "imageRejected": {
         "unsupported_type": "Type de fichier non pris en charge",
         "empty_file": "Impossible de joindre des fichiers vides",

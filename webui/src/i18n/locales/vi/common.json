@@ -2236,6 +2236,12 @@
       "remove": "Xóa tệp đính kèm",
       "normalizedSizeHint": "{{orig}} → {{current}} (tự động)",
       "textTooLarge": "Nội dung tin nhắn quá lớn (tối đa {{max}})",
+      "textLimitExceeded": "{{used}} / {{max}}, hãy rút gọn văn bản hoặc đính kèm thành tệp",
+      "sendBlocked": {
+        "processingAttachments": "Đang xử lý tệp đính kèm…",
+        "failedAttachment": "Xóa tệp đính kèm lỗi trước khi gửi",
+        "textTooLarge": "Tin nhắn vượt quá giới hạn {{max}}"
+      },
       "imageRejected": {
         "unsupported_type": "Loại tệp không được hỗ trợ",
         "empty_file": "Không thể đính kèm tệp trống",
