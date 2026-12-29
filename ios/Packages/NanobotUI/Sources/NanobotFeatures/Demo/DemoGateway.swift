@@ -53,13 +53,23 @@ public final class DemoGateway: GatewayService {
                            preview: "Sunset Peak from Pak Kung Au: 3.5 hours with a ferry back from Mui Wo.", lastActivity: ago(60 * 24 * 3),
                            archived: true),
             SessionSummary(key: "websocket:notes", chatId: "notes", title: "Draft release notes for 0.5.1",
-                           preview: "Model provider request failed.", lastActivity: ago(60 * 24 * 12), needsAttention: true),
+                           preview: "Model provider request failed.", lastActivity: ago(60 * 24 * 12),
+                           recovery: RecoveryState(
+                               status: "awaiting_user", recoveryId: "r1", reason: "model_request_failed", failureErrorKind: "server",
+                               failureProvider: "anthropic", failureModel: "claude-sonnet-5-5",
+                               failureDetail: "529 Overloaded. Please try again in a few minutes.")),
         ]
         histories = [
             "tests": Self.testsHistory,
             "flaky": Self.flakyHistory,
             "poster": Self.posterHistory,
             "long": DemoLongTopic.history,
+            "notes": [
+                .userMessage(UserMessage(chatId: "notes", text: "Draft the release notes for 0.5.1 from the merged pull requests.", turnId: "n1")),
+                Self.call("notes", "n-c1", "exec", ["command": "gh pr list --state merged --search 'milestone:0.5.1'"],
+                          result: ["output": "38 pull requests"], turnId: "n1"),
+                .turnEnd(TurnEnd(chatId: "notes", turnId: "n1", outcome: "failed", failureKind: "model", failureErrorKind: "server")),
+            ],
             "brief": [
                 .userMessage(UserMessage(chatId: "brief", text: "Morning! What's my day look like?", turnId: "b1")),
                 .message(AgentMessage(chatId: "brief", text: """
@@ -130,6 +140,17 @@ public final class DemoGateway: GatewayService {
             session.modelOptions = ModelOptions()
         }
         return name
+    }
+
+    public func recover(_ recoveryId: String, chatId: String, by action: RecoveryAction) async throws -> RecoveryState {
+        try await Task.sleep(for: .milliseconds(300))
+        let state = action == .continue
+            ? RecoveryState(status: "resuming", recoveryId: recoveryId, reason: "user_confirmed")
+            : RecoveryState(status: "recovered", recoveryId: recoveryId, reason: "dismissed")
+        update(chatId) { $0.recovery = state }
+        emit(.recoveryState(chatId: chatId, state))
+        if action == .continue { play(Self.reply(to: "go on", chatId: chatId, turnId: state.turnId), in: chatId) }
+        return state
     }
 
     public func setScope(_ scope: WorkspaceScope, chatId: String) async throws {

@@ -128,6 +128,8 @@ public protocol GatewayService: AnyObject, Sendable {
     func selectPreset(_ name: String, chatId: String) async throws -> String
     /// Only between turns: the gateway refuses while one runs.
     func setScope(_ scope: WorkspaceScope, chatId: String) async throws
+    /// Carries on a turn that broke off, or leaves it at that. Returns where that brought it.
+    func recover(_ recoveryId: String, chatId: String, by action: RecoveryAction) async throws -> RecoveryState
     /// Throws if the gateway refuses or keeps the chat, e.g. because automations run in it.
     func deleteChat(_ session: SessionSummary) async throws
 }

@@ -26,7 +26,7 @@ import Testing
         let topics = TopicListing(
             sessions: [SessionSummary(
                 key: "websocket:a", chatId: "a", title: "Plan", preview: "First", lastActivity: Date(timeIntervalSince1970: 1_798_000_000.25),
-                isRunning: true, runStartedAt: .distantPast, needsAttention: true, archived: true, projectPath: "/code/x",
+                isRunning: true, runStartedAt: .distantPast, recovery: RecoveryState(status: "awaiting_user", recoveryId: "r"), archived: true, projectPath: "/code/x",
                 projectName: "x", handle: "tavi", access: .restricted, modelPreset: "fast",
                 modelOptions: ModelOptions(reasoningEffort: "high", codexFastMode: true))],
             // Fields this app doesn't use go back to the gateway, so they have to come back unchanged.

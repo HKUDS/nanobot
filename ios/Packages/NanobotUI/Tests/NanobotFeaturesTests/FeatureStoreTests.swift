@@ -138,6 +138,21 @@ final class FakeGateway: GatewayService {
         heldSwitch?.resume()
         heldSwitch = nil
     }
+    var recoverError: GatewayError?
+    private(set) var recovered: [(id: String, action: RecoveryAction)] = []
+    /// Answers wait for `releaseAnswer()`.
+    var holdsAnswers = false
+    private var heldAnswer: CheckedContinuation<Void, Never>?
+    func recover(_ recoveryId: String, chatId: String, by action: RecoveryAction) async throws -> RecoveryState {
+        recovered.append((recoveryId, action))
+        if holdsAnswers { await withCheckedContinuation { heldAnswer = $0 } }
+        if let recoverError { throw recoverError }
+        return RecoveryState(status: action == .continue ? "resuming" : "recovered", recoveryId: recoveryId)
+    }
+    func releaseAnswer() {
+        heldAnswer?.resume()
+        heldAnswer = nil
+    }
     var scopeError: GatewayError?
     private(set) var scopes: [WorkspaceScope] = []
     func setScope(_ scope: WorkspaceScope, chatId: String) async throws {

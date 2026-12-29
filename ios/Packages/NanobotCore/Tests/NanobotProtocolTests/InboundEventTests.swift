@@ -21,12 +21,24 @@ private func frame(_ envelope: OutboundEnvelope) throws -> [String: Any] {
         #expect(!events.isEmpty)
         for decoded in events {
             switch decoded {
-            case .contextCompaction(let chatId, _, _, _), .recoveryState(let chatId, _, _), .retryStatus(let chatId, _, _):
+            case .contextCompaction(let chatId, _, _, _), .recoveryState(let chatId, _), .retryStatus(let chatId, _, _):
                 #expect(chatId == "chat")
             default:
                 Issue.record("unexpected decoding \(decoded)")
             }
         }
+        let recoveries = events.compactMap { if case .recoveryState(_, let state) = $0 { state } else { nil } }
+        #expect(recoveries.map(\.needsDecision) == [false, true, true, false, true])
+        #expect(recoveries[1].canContinue == false)
+        #expect(recoveries[2] == RecoveryState(
+            status: "awaiting_user", recoveryId: "r2", reason: "model_request_failed", failureErrorKind: "connection",
+            replyPreserved: true))
+        #expect(recoveries[0].isResuming)
+    }
+
+    @Test func readsARecoveryStateFromAReply() throws {
+        let reply = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"status":"resuming","recovery_id":"r","attempts":1}"#.utf8))
+        #expect(try RecoveryState(document: reply) == RecoveryState(status: "resuming", recoveryId: "r"))
     }
 
     @Test func decodesSharedListChanges() throws {

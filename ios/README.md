@@ -56,6 +56,8 @@ The gateway doesn't name what changed in the list, only that something did, and 
 
 While nanobot is working, sending a message adds it to the running conversation, as `Enter` does in the TUI. With an empty composer, the stop button sends the gateway's `/stop` command. Tool calls of one uninterrupted run appear as one activity card, which folds into a summary once a finished run has more than four calls; reasoning appears in a collapsed row (**Thinking**, then **Thought**). A failed turn ends with the same notice the TUI shows.
 
+A turn that breaks off, because its model request failed or the gateway stopped in the middle of it, waits for an answer: a notice above the composer offers **Continue** and **Dismiss**, in the WebUI's words, with what the provider said under **Details**. The gateway keeps this state with the topic, so an answer in either client settles it for both, and any new message settles it too. That includes the hidden command that switches models: the notice goes away then, and the task has to be asked for again.
+
 The row under the message field holds the topic's settings, the same ones the WebUI has: what tools may access, how full the model's context is, the model preset, and how much it thinks. The gateway's topic list says what holds, so a change in another client shows here too. Each setting reaches the gateway in its own way:
 
 - **Model** switches at once, with a `/model` command that stays out of the transcript and starts the topic's thinking over from the preset's. Messages wait for the switch.

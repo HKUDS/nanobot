@@ -28,7 +28,7 @@ public enum InboundEvent: Sendable, Equatable {
     case turnFailureNotice(TurnFailure)
     case contextCompaction(chatId: String, compactionId: String, phase: String, snapshot: ContextSnapshot? = nil)
     case retryStatus(chatId: String, state: String, errorKind: String)
-    case recoveryState(chatId: String, status: String, recoveryId: String)
+    case recoveryState(chatId: String, RecoveryState)
     case response(WebUIResponse)
     /// Another client changed the shared list preferences; carries the whole saved document.
     case sidebarStateUpdated(JSONValue)
@@ -41,7 +41,7 @@ public enum InboundEvent: Sendable, Equatable {
         switch self {
         case .ready(let chatId, _), .attached(let chatId, _), .goalStatus(let chatId, _, _),
              .historyInvalidated(let chatId), .sessionUpdated(let chatId, _), .turnModelUpdated(let chatId, _),
-             .contextCompaction(let chatId, _, _, _), .retryStatus(let chatId, _, _), .recoveryState(let chatId, _, _):
+             .contextCompaction(let chatId, _, _, _), .retryStatus(let chatId, _, _), .recoveryState(let chatId, _):
             chatId
         case .messageAccepted(let accepted): accepted.chatId
         case .userMessage(let message): message.chatId
@@ -457,12 +457,6 @@ extension InboundEvent: Decodable {
         var errorKind: String
     }
 
-    private struct Recovery: Decodable {
-        var chatId: String
-        var status: String
-        var recoveryId: String
-    }
-
     private struct SidebarUpdate: Decodable {
         var state: JSONValue
     }
@@ -532,8 +526,7 @@ extension InboundEvent: Decodable {
             let retry = try Retry(from: decoder)
             self = .retryStatus(chatId: retry.chatId, state: retry.state, errorKind: retry.errorKind)
         case "recovery_state":
-            let recovery = try Recovery(from: decoder)
-            self = .recoveryState(chatId: recovery.chatId, status: recovery.status, recoveryId: recovery.recoveryId)
+            self = .recoveryState(chatId: try Chat(from: decoder).chatId, try RecoveryState(from: decoder))
         case "webui_response":
             self = .response(try WebUIResponse(from: decoder))
         case "sidebar_state_updated":

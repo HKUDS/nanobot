@@ -195,6 +195,8 @@ public struct Transcript: Sendable, Equatable {
                 return turnId.map(endedTurns.contains) ?? false
             case .contextCompaction(_, let id, let phase, _):
                 return compactions.contains("\(id)\u{0}\(phase)")
+            case .recoveryState(_, let state):
+                return endedTurns.contains(state.turnId)
             default:
                 return event.position.map(positions.contains) ?? false
             }
@@ -420,10 +422,13 @@ public struct Transcript: Sendable, Equatable {
                 contextSource = ContextSource(turnId: nil)
                 append(.notice("Earlier messages were summarized to free up context", isFailure: false), turnId: nil)
             }
+        case .recoveryState(_, let state):
+            // As in the WebUI. A new message supersedes the interrupted turn, and runs by itself.
+            if state.isResuming { isWorking = true } else if state.reason != "superseded" { isWorking = false }
         case .error(_, let detail, let turnId, _):
             append(.notice(detail ?? "The gateway rejected the request", isFailure: true), turnId: turnId)
         case .ready, .attached, .historyInvalidated, .sessionUpdated, .turnModelUpdated, .runtimeModelUpdated,
-             .retryStatus, .recoveryState, .response, .sidebarStateUpdated, .sessionsChanged, .unknown:
+             .retryStatus, .response, .sidebarStateUpdated, .sessionsChanged, .unknown:
             break
         }
     }

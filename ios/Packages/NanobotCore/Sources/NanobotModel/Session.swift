@@ -11,8 +11,8 @@ public struct SessionSummary: Sendable, Equatable, Identifiable, Hashable, Codab
     public var isRunning: Bool
     /// When the running turn started, for the list's elapsed time.
     public var runStartedAt: Date?
-    /// The last turn ended waiting on the user, e.g. after a failed model request.
-    public var needsAttention: Bool
+    /// The last turn that broke off, and whether it has been carried on since; nil if none did.
+    public var recovery: RecoveryState?
     public var archived: Bool
     /// The chat's project folder; empty or the gateway's default workspace means the general project.
     public var projectPath: String
@@ -27,7 +27,7 @@ public struct SessionSummary: Sendable, Equatable, Identifiable, Hashable, Codab
 
     public init(
         key: String, chatId: String, title: String = "", preview: String = "", lastActivity: Date? = nil,
-        isRunning: Bool = false, runStartedAt: Date? = nil, needsAttention: Bool = false, archived: Bool = false,
+        isRunning: Bool = false, runStartedAt: Date? = nil, recovery: RecoveryState? = nil, archived: Bool = false,
         projectPath: String = "", projectName: String = "", handle: String = "",
         access: AccessMode? = nil, modelPreset: String? = nil, modelOptions: ModelOptions = ModelOptions()
     ) {
@@ -38,7 +38,7 @@ public struct SessionSummary: Sendable, Equatable, Identifiable, Hashable, Codab
         self.lastActivity = lastActivity
         self.isRunning = isRunning
         self.runStartedAt = runStartedAt
-        self.needsAttention = needsAttention
+        self.recovery = recovery
         self.archived = archived
         self.projectPath = projectPath
         self.projectName = projectName
@@ -49,6 +49,8 @@ public struct SessionSummary: Sendable, Equatable, Identifiable, Hashable, Codab
     }
 
     public var id: String { chatId }
+    /// It waits on the user, e.g. after a failed model request.
+    public var needsAttention: Bool { recovery?.needsDecision == true }
 }
 
 /// Everything the list of topics shows, read together: no partial lists, as in the WebUI.

@@ -25,7 +25,7 @@ import Testing
             {"sessions":[
               {"key":"websocket:a","title":"","preview":"hello","created_at":"2026-12-17T20:08:12.844402",
                "updated_at":"2026-12-17T20:24:08.557000","run_started_at":null,"archived":false,
-               "recovery_state":{"status":"awaiting_user"},
+               "recovery_state":{"status":"awaiting_user","recovery_id":"r","reason":"loop_guard","attempts":1},
                "workspace_scope":{"project_path":"/code/app","project_name":"app"},"handle":{"id":"h1","name":"peti"}},
               {"key":"websocket:b","title":"Old","created_at":"2026-12-13T15:17:53Z","archived":true},
               {"key":"telegram:42","title":"Elsewhere"},
@@ -36,6 +36,8 @@ import Testing
         #expect(sessions.map(\.chatId) == ["a", "b", "c"])
         #expect(sessions[0].preview == "hello")
         #expect(sessions[0].needsAttention)
+        #expect(sessions[0].recovery == RecoveryState(status: "awaiting_user", recoveryId: "r", reason: "loop_guard"))
+        #expect(sessions[1].recovery == nil)
         #expect(sessions[0].projectPath == "/code/app")
         #expect(sessions[0].handle == "peti")
         #expect(sessions.map(\.archived) == [false, true, false])

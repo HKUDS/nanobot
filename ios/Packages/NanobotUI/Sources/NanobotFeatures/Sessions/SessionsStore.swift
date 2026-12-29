@@ -47,6 +47,10 @@ public final class SessionsStore {
     /// Run state from the gateway's events, with the number of listings started before each event:
     /// those listings predate it and must not undo it.
     @ObservationIgnored private var runAfter: [String: (running: Bool, startedAt: Date?, listing: Int)] = [:]
+    /// The same for turns that broke off.
+    @ObservationIgnored private var recoveryAfter: [String: (state: RecoveryState, listing: Int)] = [:]
+    /// Answered here, by recovery id: nothing more to ask while the gateway acts on it.
+    private var answered: Set<String> = []
     @ObservationIgnored private var listingsStarted = 0
     @ObservationIgnored private var listingShown = 0
     @ObservationIgnored private var refresh: Task<Void, Never>?
@@ -111,6 +115,7 @@ public final class SessionsStore {
             deletedAfter = deletedAfter.filter { $0.value >= listing }
             archivedAfter = archivedAfter.filter { $0.value.listing >= listing }
             runAfter = runAfter.filter { $0.value.listing >= listing }
+            recoveryAfter = recoveryAfter.filter { $0.value.listing >= listing }
             let known = Set(listed.map(\.chatId))
             created = created.filter { !known.contains($0.key) }
             // One deleted here left the list at once, so it isn't among these.
@@ -124,6 +129,7 @@ public final class SessionsStore {
                     session.isRunning = run.running
                     session.runStartedAt = run.startedAt
                 }
+                if let recovery = recoveryAfter[session.chatId] { session.recovery = recovery.state }
                 return session
             }
             selection.formIntersection(sessions.map(\.key))
@@ -217,6 +223,9 @@ public final class SessionsStore {
             }
             noteRun(end.chatId)
             refreshSoon()
+        case .recoveryState(let chatId, let state):
+            noteRecovery(chatId, state)
+            refreshSoon()
         case .sessionUpdated, .userMessage, .sessionsChanged:
             refreshSoon()
         case .sidebarStateUpdated(let document):
@@ -224,6 +233,31 @@ public final class SessionsStore {
         default:
             break
         }
+    }
+
+    /// The topic's turn that broke off, while someone has to say how it goes on.
+    func interruption(in chatId: String) -> RecoveryState? {
+        guard let recovery = session(for: chatId)?.recovery, recovery.needsDecision, !answered.contains(recovery.recoveryId) else { return nil }
+        return recovery
+    }
+
+    /// Asks no more at once; asks again if the gateway refuses, unless it was answered elsewhere meanwhile.
+    func answer(_ recovery: RecoveryState, in chatId: String, by action: RecoveryAction) async throws {
+        guard answered.insert(recovery.recoveryId).inserted else { return }
+        defer { answered.remove(recovery.recoveryId) }
+        do {
+            let state = try await gateway.recover(recovery.recoveryId, chatId: chatId, by: action)
+            // Its events may have said so already, and more since.
+            if session(for: chatId)?.recovery == recovery { noteRecovery(chatId, state) }
+        } catch {
+            await load()
+            if session(for: chatId)?.recovery == recovery { throw error }
+        }
+    }
+
+    private func noteRecovery(_ chatId: String, _ state: RecoveryState) {
+        update(chatId) { $0.recovery = state }
+        recoveryAfter[chatId] = (state, listingsStarted)
     }
 
     /// Shows the edit at once and keeps it unless the gateway refuses; the gateway's saved

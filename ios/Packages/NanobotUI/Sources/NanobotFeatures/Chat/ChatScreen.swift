@@ -124,6 +124,7 @@ struct ChatScreen: View {
             VStack(spacing: 10) {
                 if workspace.status != .connecting { ConnectionBanner(status: workspace.status) }
                 if store.deletedTitle == nil {
+                    InterruptionNotice(workspace: workspace, chatId: store.chatId)
                     TopicComposer(store: store, isConnected: workspace.isConnected, defaultModelName: workspace.defaultModelName)
                 } else {
                     DeletedNotice(hasDraft: !store.composing.isEmpty, canStart: workspace.isConnected && !workspace.isCreatingChat) {

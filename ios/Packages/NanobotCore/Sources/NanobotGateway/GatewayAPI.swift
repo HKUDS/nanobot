@@ -294,7 +294,6 @@ extension GatewayAPI {
 
     static func sessions(from data: Data) throws -> [SessionSummary] {
         struct Payload: Decodable {
-            struct Recovery: Decodable { var status: String? }
             struct Handle: Decodable { var name: String? }
             struct Session: Decodable {
                 var key: String
@@ -304,7 +303,7 @@ extension GatewayAPI {
                 var updatedAt: String?
                 var runStartedAt: Double?
                 var archived: Bool?
-                var recoveryState: Recovery?
+                var recoveryState: RecoveryState?
                 var workspaceScope: WorkspaceScope?
                 var handle: Handle?
                 var modelPreset: String?
@@ -324,7 +323,7 @@ extension GatewayAPI {
                 lastActivity: timestamp(session.updatedAt) ?? timestamp(session.createdAt),
                 isRunning: session.runStartedAt != nil,
                 runStartedAt: session.runStartedAt.map { Date(timeIntervalSince1970: $0) },
-                needsAttention: session.recoveryState?.status == "awaiting_user",
+                recovery: session.recoveryState,
                 archived: session.archived == true,
                 projectPath: session.workspaceScope?.projectPath ?? "",
                 projectName: session.workspaceScope?.projectName ?? "",

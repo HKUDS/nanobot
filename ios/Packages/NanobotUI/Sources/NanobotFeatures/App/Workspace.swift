@@ -205,6 +205,14 @@ public final class Workspace {
         }
     }
 
+    func answer(_ recovery: RecoveryState, in chatId: String, by action: RecoveryAction) async {
+        do {
+            try await sessions.answer(recovery, in: chatId, by: action)
+        } catch {
+            toast = ToastMessage("Couldn't \(action.rawValue) the task. \(error.localizedDescription)")
+        }
+    }
+
     /// Going to the background: drop the socket rather than find it dead on return, but not under a
     /// message that's still going out. Returns once iOS may suspend the app.
     public func suspend() async {

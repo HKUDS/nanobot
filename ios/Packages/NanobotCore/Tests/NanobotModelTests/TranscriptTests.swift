@@ -371,7 +371,7 @@ private func contents(_ transcript: Transcript) -> [TranscriptRow.Content] {
     ) -> SessionSummary {
         SessionSummary(
             key: "websocket:\(id)", chatId: id, title: title, preview: "about \(id)", lastActivity: now - minutesAgo * 60,
-            isRunning: running, needsAttention: waiting, archived: archived, projectPath: project)
+            isRunning: running, recovery: waiting ? RecoveryState(status: "awaiting_user", recoveryId: "r") : nil, archived: archived, projectPath: project)
     }
 
     @Test func arrangesTopicsLikeTheWebUIOverview() {

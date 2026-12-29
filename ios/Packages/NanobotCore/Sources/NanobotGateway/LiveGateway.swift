@@ -186,6 +186,15 @@ public final class LiveGateway: GatewayService {
         return preset
     }
 
+    public func recover(_ recoveryId: String, chatId: String, by action: RecoveryAction) async throws -> RecoveryState {
+        let state = try await request(
+            "recovery.\(action.rawValue)", payload: ["chat_id": .string(chatId), "recovery_id": .string(recoveryId)])
+        guard let state, let recovery = try? RecoveryState(document: state) else {
+            throw GatewayError.invalidResponse("recovery state")
+        }
+        return recovery
+    }
+
     public func setScope(_ scope: WorkspaceScope, chatId: String) async throws {
         guard pendingScopes[chatId] == nil else { throw GatewayError.rejected("Its access is already being changed") }
         let id = UUID()
