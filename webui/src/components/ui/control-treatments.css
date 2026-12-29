@@ -23,7 +23,7 @@
     --tw-ring-color: hsl(var(--ring) / 0.8);
   }
 
-  :where(.glass-field[aria-invalid="true"]) {
+  .glass-field:where([aria-invalid="true"]) {
     border-color: hsl(var(--destructive));
   }
 
@@ -56,7 +56,7 @@
   }
 
   :where(.glass-field:not([aria-invalid="true"])):focus-visible,
-  :where(.glass-control:where(button:enabled):is(:active, [aria-expanded="true"], [data-state="open"]):not([aria-invalid="true"])) {
+  .glass-control:where(button:enabled:is(:active, [aria-expanded="true"], [data-state="open"]):not([aria-invalid="true"])) {
     border-color: hsl(var(--control-border-focus));
   }
 

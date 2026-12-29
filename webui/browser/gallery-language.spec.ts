@@ -27,6 +27,8 @@ test("gallery switches across all supported locales without replacing preview st
 
   const input = page.getByRole("region", { name: "Component preview", exact: true }).getByRole("textbox").first();
   await input.fill("Keep this draft 中文");
+  const invalid = page.getByRole("region", { name: "Component preview", exact: true }).locator('input[aria-invalid="true"]');
+  await expect(invalid).toHaveCSS("border-color", await page.locator("#gallery-input-error").evaluate(node => getComputedStyle(node).color));
   const originalInput = await input.elementHandle();
   const code = await page.locator(".gallery-code").first().innerText();
   const originalHash = new URL(page.url()).hash;
@@ -70,7 +72,12 @@ test("language picker handles entry motion, keyboard reselection, typing space, 
   {
     const page = await context.newPage();
     try {
-      await page.goto("/gallery.html");
+      await page.goto("/gallery.html#component=webui%2Fsrc%2Fcomponents%2Fui%2Fselect.tsx");
+      const select = page.locator('button.glass-control[role="combobox"]:enabled:not(.gallery-lang-trigger)').first();
+      const border = await select.evaluate(node => getComputedStyle(node).borderColor);
+      await select.press("Enter");
+      await expect(select).not.toHaveCSS("border-color", border);
+      await page.keyboard.press("Escape");
       const trigger = page.locator(".gallery-header").getByRole("combobox");
       const list = page.getByRole("listbox");
       for (const reducedMotion of ["no-preference", "reduce"] as const) {
