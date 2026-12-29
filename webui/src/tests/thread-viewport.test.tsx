@@ -1867,7 +1867,10 @@ describe("ThreadViewport", () => {
       const promptMarkers = screen.getAllByRole("button", { name: /Jump to message:/ });
       expect(promptMarkers.length).toBeGreaterThan(3);
       expect(promptMarkers.length).toBeLessThan(100);
-      fireEvent.scroll(screen.getByTestId("prompt-rail-scroll"), { target: { scrollTop: 2200 } });
+      const rail = screen.getByTestId("prompt-rail-scroll");
+      const contentHeight = Number.parseFloat(promptMarkers[0].parentElement!.style.height);
+      mockScrollGeometry(rail, contentHeight, 300);
+      fireEvent.scroll(rail, { target: { scrollTop: rail.scrollHeight - rail.clientHeight } });
       fireEvent.click(screen.getByRole("button", { name: "Jump to message: message 99" }));
 
       expect(navigateTo).toHaveBeenCalledWith(99 * 90);
