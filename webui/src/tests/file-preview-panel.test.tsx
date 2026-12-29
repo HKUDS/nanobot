@@ -300,6 +300,12 @@ describe("FilePreviewPanel", () => {
     }
     render(<View />);
     await screen.findByRole("heading", { name: "Report" });
+    const resizeDivider = screen.getByRole("separator", { name: "Resize file preview" });
+    const dividerIndicators = Array.from(resizeDivider.querySelectorAll("span"));
+    expect(dividerIndicators).toHaveLength(2);
+    for (const indicator of dividerIndicators) {
+      expect(indicator.className).not.toContain("opacity-0");
+    }
     fireEvent.click(screen.getByRole("button", { name: "/workspace/reports/./details.md" }));
     await screen.findByRole("heading", { name: "Details" });
     fireEvent.click(screen.getByRole("button", { name: "/workspace/reports/./REPORT.md" }));

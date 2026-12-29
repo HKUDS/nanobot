@@ -565,6 +565,61 @@ describe("model-options-control", () => {
     expect(onRetryEfforts).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
+
+  it("renders visible Fast/Ultrafast pill labels and lets users configure reasoning effort for non-active models in one menu", () => {
+    const onPresetChange = vi.fn();
+    const onChange = vi.fn();
+    const baseValue: SessionModelOptions = { reasoning_effort: null, codex_fast_mode: null };
+    render(
+      <ModelPresetBadge
+        label="primary"
+        modelPreset="primary"
+        modelPresets={[
+          { name: "primary", model: "openai/gpt-5.4", provider: "openai" },
+          { name: "codex", model: "openai-codex/gpt-6.2-sol", provider: "openai_codex" },
+        ]}
+        onPresetChange={onPresetChange}
+        isHero
+        modelOptionsControl={{
+          data: {
+            value: baseValue,
+            efforts: ["low", "medium", "high"],
+            effortsPending: false,
+            capability: {
+              reasoning_effort: { default: "medium", values: ["low", "medium", "high"] },
+              codex_fast_mode: { default: false, ultrafast_supported: true },
+            },
+          },
+          getPresetData: (name) => name === "codex" ? {
+            value: baseValue,
+            efforts: ["low", "medium", "high", "xhigh"],
+            effortsPending: false,
+            capability: {
+              reasoning_effort: { default: "low", values: ["low", "medium", "high", "xhigh"] },
+            },
+          } : null,
+          onChange,
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "primary" }));
+    const fastBtn = screen.getByRole("button", { name: "Fast" });
+    const ultrafastBtn = screen.getByRole("button", { name: "Ultrafast" });
+    expect(fastBtn).toHaveClass("h-7", "min-w-7");
+    expect(fastBtn).toHaveTextContent("Fast");
+    expect(ultrafastBtn).toHaveClass("h-7", "min-w-7");
+    expect(ultrafastBtn).toHaveTextContent("Ultrafast");
+
+    const codexThinkingBtn = screen.getByTestId("preset-thinking-trigger-codex");
+    expect(codexThinkingBtn).toHaveAccessibleName("Thinking mode for codex");
+    expect(codexThinkingBtn).toHaveTextContent("Light");
+    fireEvent.click(codexThinkingBtn);
+    expect(screen.getByText("codex")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "High (Deep)" }));
+    expect(onPresetChange).toHaveBeenCalledWith("codex", { reasoning_effort: "high", codex_fast_mode: null });
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
 
 describe("model-preset-badge", () => {
@@ -786,7 +841,7 @@ describe("model-preset-badge", () => {
       expect(onSelectFocus).toHaveBeenCalledTimes(1);
     });
 
-    it("does not swallow the next click after a drag-out switch and keeps badge focus on closed ArrowDown cycling", () => {
+    it("ignores long-press vertical motion without accidental scrubbing and keeps badge focus on closed ArrowDown cycling", () => {
       vi.useFakeTimers();
       const onPresetChange = vi.fn();
       render(
@@ -799,12 +854,13 @@ describe("model-preset-badge", () => {
         />,
       );
       const trigger = screen.getByRole("button", { name: "zhipu" });
+      expect(trigger).not.toHaveClass("cursor-grab");
       fireEvent.pointerDown(trigger, { pointerId: 1, pointerType: "mouse", button: 0, clientY: 100 });
-      act(() => vi.advanceTimersByTime(400));
+      act(() => vi.advanceTimersByTime(450));
       fireEvent.pointerMove(trigger, { pointerId: 1, pointerType: "mouse", clientY: 56 });
       fireEvent.pointerUp(trigger, { pointerId: 1, pointerType: "mouse", clientY: 56 });
-      expect(onPresetChange).toHaveBeenCalledWith("codex");
-      act(() => vi.advanceTimersByTime(0));
+      expect(onPresetChange).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("composer-model-pill-viewport")).not.toBeInTheDocument();
       fireEvent.click(trigger);
       expect(screen.getByRole("dialog", { name: "Switch model" })).toBeInTheDocument();
 

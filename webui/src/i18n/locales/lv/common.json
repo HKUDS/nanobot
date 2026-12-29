@@ -873,6 +873,8 @@
       "presetNameTooLong": "Sagataves nosaukumā drīkst būt ne vairāk par 48 rakstzīmēm.",
       "presetNameUnsupported": "Sagataves nosaukumā ir neatbalstītas rakstzīmes.",
       "reorderPreset": "Lai pārvietotu sagatavi “{{name}}”, izmantojiet augšupvērsto vai lejupvērsto bulttaustiņu.",
+      "moveUp": "Pārvietot augšup",
+      "moveDown": "Pārvietot lejup",
       "reorderedAnnouncement": "Sagatave “{{name}}” pārvietota uz {{position}}. vietu no {{total}}.",
       "savePresetBeforeParameters": "Pirms pieprasījuma parametru rediģēšanas saglabājiet sagataves izmaiņas.",
       "temperatureError": "Ievadiet temperatūru no {{min}} līdz {{max}}.",
@@ -2131,6 +2133,7 @@
       "modelOptions": {
         "thinking": {
           "title": "Domāšanas režīms",
+          "configureFor": "Domāšanas režīms modelim {{model}}",
           "short": {
             "none": "Izsl.",
             "minimal": "Min.",

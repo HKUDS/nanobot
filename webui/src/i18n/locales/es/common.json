@@ -1274,6 +1274,8 @@
       "presetNameTooLong": "El nombre del preajuste debe tener 48 caracteres o menos.",
       "presetNameUnsupported": "El nombre del preajuste contiene caracteres no admitidos.",
       "reorderPreset": "Reordenar {{name}}. Usa las teclas de flecha arriba o abajo.",
+      "moveUp": "Subir",
+      "moveDown": "Bajar",
       "reorderedAnnouncement": "Se movió {{name}} a la posición {{position}} de {{total}}.",
       "savePresetBeforeParameters": "Guarda los cambios pendientes del preajuste antes de editar los parámetros de solicitud.",
       "temperatureError": "Introduce una temperatura entre {{min}} y {{max}}.",
@@ -2130,6 +2132,7 @@
       "modelOptions": {
         "thinking": {
           "title": "Modo de razonamiento",
+          "configureFor": "Modo de razonamiento para {{model}}",
           "short": {
             "none": "No",
             "minimal": "Mín",

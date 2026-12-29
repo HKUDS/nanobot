@@ -650,3 +650,64 @@ it("opens split-group submenu via ArrowRight/Escape on desktop and via explicit 
     vi.stubGlobal("matchMedia", originalMatchMedia);
   }
 });
+
+it("waits for hover intent before opening preview, cancels on early leave, opens immediately on click, and tolerates pauses in submenu grace corridor", () => {
+  vi.useFakeTimers();
+  try {
+    const p = props();
+    preferPopover();
+    render(<ActiveDialoguesPanel {...p} />);
+
+    fireEvent.pointerEnter(trigger(), { pointerType: "mouse" });
+    expect(screen.queryByRole("dialog", { name: label("title") })).toBeNull();
+    act(() => { vi.advanceTimersByTime(150); });
+    expect(screen.queryByRole("dialog", { name: label("title") })).toBeNull();
+    fireEvent.pointerLeave(trigger(), { pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(screen.queryByRole("dialog", { name: label("title") })).toBeNull();
+
+    fireEvent.pointerEnter(trigger(), { pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(screen.getByRole("dialog", { name: label("title") })).toBeVisible();
+    fireEvent.pointerLeave(trigger().parentElement!, { pointerType: "mouse", relatedTarget: document.body });
+    expect(screen.queryByRole("dialog", { name: label("title") })).toBeNull();
+
+    fireEvent.pointerEnter(trigger(), { pointerType: "mouse" });
+    fireEvent.pointerDown(trigger(), { pointerType: "mouse" });
+    fireEvent.click(trigger());
+    expect(screen.getByRole("dialog", { name: label("title") })).toBeVisible();
+
+    cleanup();
+    localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: true, groupBy: "project" }));
+    setViewport(1440);
+    const items: readonly ActiveDialogue[] = [
+      { key: "a", title: "Alpha task", projectKey: "/alpha", projectName: "Alpha", reason: "running" },
+      { key: "b", title: "Beta task", projectKey: "/beta", projectName: "Beta", reason: "updated" },
+    ];
+    render(<ActiveDialoguesPanel items={items} mobile={false} onSelectSession={vi.fn()} />);
+
+    const alphaRow = screen.getByTestId("active-dialogue-dimension-group-project:/alpha");
+    const betaRow = screen.getByTestId("active-dialogue-dimension-group-project:/beta");
+    fireEvent.pointerEnter(alphaRow, { pointerType: "mouse", clientX: 100, clientY: 100 });
+    const alphaMenu = screen.getByTestId("active-dialogue-dimension-menu-project:/alpha");
+    alphaMenu.dataset.side = "right";
+    vi.spyOn(alphaMenu, "getBoundingClientRect").mockReturnValue(new DOMRect(240, 80, 220, 200));
+
+    fireEvent.pointerLeave(alphaRow, { pointerType: "mouse", clientX: 140, clientY: 115, relatedTarget: betaRow });
+    fireEvent.pointerEnter(betaRow, { pointerType: "mouse", clientX: 145, clientY: 120 });
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(screen.getByTestId("active-dialogue-dimension-menu-project:/alpha")).toBeVisible();
+    expect(screen.queryByTestId("active-dialogue-dimension-menu-project:/beta")).toBeNull();
+
+    // Advance inside safe triangle, then jitter backward 2px (within tolerance): submenu stays open.
+    fireEvent.pointerMove(betaRow, { pointerType: "mouse", clientX: 150, clientY: 120 });
+    fireEvent.pointerMove(betaRow, { pointerType: "mouse", clientX: 148, clientY: 120 });
+    expect(screen.getByTestId("active-dialogue-dimension-menu-project:/alpha")).toBeVisible();
+
+    // Settling on a sibling group for the full grace dwell switches cleanly to that sibling.
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.getByTestId("active-dialogue-dimension-menu-project:/beta")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -569,11 +569,11 @@ describe("Automation task list and detail sheet", () => {
     render(<Harness payload={{ jobs: [] }} onStartChat={vi.fn().mockResolvedValue(true)} settingsSnapshot={modelSettings} />);
     const badge = screen.getByRole("button", { name: "fast" });
     fireEvent.pointerDown(badge, { pointerId: 1, pointerType: "touch", clientY: 100 });
-    act(() => vi.advanceTimersByTime(400));
-    expect(screen.getByTestId("composer-model-pill-viewport")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(450));
+    expect(screen.queryByTestId("composer-model-pill-viewport")).not.toBeInTheDocument();
     fireEvent.pointerMove(badge, { pointerId: 1, pointerType: "touch", clientY: 56 });
     fireEvent.pointerUp(badge, { pointerId: 1, pointerType: "touch", clientY: 56 });
-    expect(screen.getByRole("button", { name: "deep" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "fast" })).toBeVisible();
 
     for (const [locale, label, placeholder] of [
       ["en", "Describe an automation", "What should nanobot automate?"],

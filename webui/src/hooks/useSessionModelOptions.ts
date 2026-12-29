@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 
 import { useProviderModelCatalog } from "@/hooks/useProviderModelCatalog";
-import { codexUltrafastSupported, isCatalogAvailable, reasoningEffortValues } from "@/lib/provider-model-catalog";
+import {
+  codexUltrafastSupported,
+  getProviderModelCatalog,
+  isCatalogAvailable,
+  reasoningEffortValues,
+} from "@/lib/provider-model-catalog";
 import type { SessionModelOptions, SettingsPayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 
@@ -29,9 +34,10 @@ function storePreference(key: string, value: Preference | null) {
   } catch { /* Browser preferences must not block sending. */ }
 }
 
-export function useSessionModelOptions({ sessionKey, preset, settings, open, disabled, storedValue }: {
+export function useSessionModelOptions({ sessionKey, preset, inspectedPreset = null, settings, open, disabled, storedValue }: {
   sessionKey: string | null;
   preset: string;
+  inspectedPreset?: string | null;
   settings: SettingsPayload | null;
   open: boolean;
   disabled: boolean;
@@ -102,11 +108,33 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
   const canLoadEfforts = canLoadCatalog && allowsEffortOverride;
   const effortsPending = canLoadEfforts && (loading || (!payload && !failed));
   const effortsFailed = canLoadEfforts && failed && !loading && !isCatalogAvailable(payload);
+
+  const inspectedEntry = inspectedPreset && inspectedPreset !== preset
+    ? settings?.model_presets.find((entry) => entry.name === inspectedPreset)
+    : undefined;
+  const inspectedCapability = inspectedEntry?.model_options;
+  const inspectedProviderName = inspectedEntry?.resolved_provider ?? inspectedEntry?.provider;
+  const inspectedProvider = settings?.providers.find((entry) => entry.name === inspectedProviderName);
+  const inspectedModel = inspectedEntry?.model ?? "";
+  const inspectedSavedEfforts = inspectedCapability?.reasoning_effort.values;
+  const inspectedAllowsEffort = inspectedSavedEfforts?.length !== 0;
+  const canLoadInspectedCatalog = enabled && open && !!inspectedCapability && !!inspectedModel
+    && !!inspectedProvider?.configured && inspectedAllowsEffort && inspectedProvider.model_catalog !== "unsupported";
+  const inspectedCatalog = useProviderModelCatalog({
+    revision: inspectedProvider ?? NO_PROVIDER,
+    token,
+    provider: inspectedProvider?.name ?? "",
+    enabled: canLoadInspectedCatalog,
+  });
+  const retryInspectedRef = useRef(inspectedCatalog.retry);
+  retryInspectedRef.current = inspectedCatalog.retry;
+  const onRetryInspectedEfforts = useCallback(() => { void retryInspectedRef.current(); }, []);
+
   const select = useCallback((options: SessionModelOptions) => {
     if (enabled) remember(key, { preset, options });
   }, [enabled, key, preset, remember]);
-  const reset = useCallback((nextPreset: string) => {
-    if (enabled) remember(key, { preset: nextPreset, options: INHERIT });
+  const reset = useCallback((nextPreset: string, initialOptions?: SessionModelOptions) => {
+    if (enabled) remember(key, { preset: nextPreset, options: initialOptions ?? INHERIT });
   }, [enabled, key, remember]);
   const moveToSession = useCallback((target: string, sentValue: SessionModelOptions | undefined) => {
     if (!enabled || sessionKey || !sentValue) return;
@@ -130,5 +158,46 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
       : null,
     [currentCapability, efforts, effortsFailed, effortsPending, enabled, onRetryEfforts, value],
   );
-  return { data, select, reset, moveToSession, sendValue };
+  const getPresetData = useCallback((name: string) => {
+    if (!enabled) return null;
+    if (name === preset) return data;
+    const entry = settings?.model_presets.find((item) => item.name === name);
+    const entryCapability = entry?.model_options;
+    if (!entry || !entryCapability) return null;
+    const entrySavedEfforts = entryCapability.reasoning_effort.values;
+    const entryAllowsEffort = entrySavedEfforts?.length !== 0;
+    if (name === inspectedPreset) {
+      const entryEfforts = entryAllowsEffort
+        ? reasoningEffortValues(inspectedCatalog.payload, entry.model, entrySavedEfforts)
+        : [];
+      const pending = canLoadInspectedCatalog && (inspectedCatalog.loading || (!inspectedCatalog.payload && !inspectedCatalog.failed));
+      const entryFailed = canLoadInspectedCatalog && inspectedCatalog.failed && !inspectedCatalog.loading
+        && !isCatalogAvailable(inspectedCatalog.payload);
+      return {
+        value: INHERIT,
+        capability: entryCapability,
+        efforts: entryEfforts,
+        effortsPending: pending,
+        ...(entryFailed ? { effortsFailed: true, onRetryEfforts: onRetryInspectedEfforts } : {}),
+      };
+    }
+    const entryProviderName = entry.resolved_provider ?? entry.provider;
+    const entryProvider = settings?.providers.find((item) => item.name === entryProviderName);
+    const cachedPayload = entryProvider
+      ? getProviderModelCatalog(entryProvider, token, entryProvider.name).getSnapshot().payload
+      : null;
+    const entryEfforts = entryAllowsEffort
+      ? reasoningEffortValues(cachedPayload, entry.model, entrySavedEfforts)
+      : [];
+    return {
+      value: INHERIT,
+      capability: entryCapability,
+      efforts: entryEfforts,
+      effortsPending: false,
+    };
+  }, [
+    canLoadInspectedCatalog, data, enabled, inspectedCatalog.failed, inspectedCatalog.loading,
+    inspectedCatalog.payload, inspectedPreset, onRetryInspectedEfforts, preset, settings, token,
+  ]);
+  return { data, getPresetData, select, reset, moveToSession, sendValue };
 }

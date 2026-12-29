@@ -223,3 +223,29 @@ it("exposes effortsFailed and onRetryEfforts when the catalog request fails and 
   expect(view.result.current.data?.effortsFailed).toBeUndefined();
   expect(api.fetchProviderModels).toHaveBeenLastCalledWith("old", "custom", "", { refresh: true });
 });
+
+it("resolves non-active preset reasoning options and preserves explicit effort when switching via reset", () => {
+  const initial = props();
+  initial.settings.providers.push({ name: "openai", label: "OpenAI", configured: true, model_catalog: "unsupported" });
+  initial.settings.model_presets.push({
+    ...initial.settings.model_presets[0],
+    name: "secondary",
+    active: false,
+    provider: "openai",
+    resolved_provider: "openai",
+    model: "openai/gpt-5.4",
+    model_options: { reasoning_effort: { default: "medium", values: ["low", "medium", "high"] } },
+  });
+  const view = renderHook(useSessionModelOptions, { wrapper: wrapper(), initialProps: { ...initial, open: true } });
+  const secondary = view.result.current.getPresetData("secondary");
+  expect(secondary?.efforts).toEqual(["low", "medium", "high"]);
+  expect(secondary?.capability.reasoning_effort.default).toBe("medium");
+  expect(secondary?.effortsPending).toBe(false);
+
+  act(() => {
+    view.result.current.reset("secondary", { reasoning_effort: "high", codex_fast_mode: null });
+    view.rerender({ ...initial, preset: "secondary", open: true });
+  });
+  expect(view.result.current.sendValue()).toEqual({ reasoning_effort: "high", codex_fast_mode: null });
+  expect(view.result.current.data?.value).toEqual({ reasoning_effort: "high", codex_fast_mode: null });
+});

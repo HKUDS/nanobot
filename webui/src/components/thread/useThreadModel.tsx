@@ -7,7 +7,7 @@ import { modelPresetOptionsFromSettings, toModelBadgeInfo } from "@/components/t
 import { isImageRequestFailure, resolveModelRequestFailureCopy } from "@/lib/model-request-failure";
 import type { useNanobotStream } from "@/hooks/useNanobotStream";
 import { fetchSettings } from "@/lib/api";
-import type { ChatSummary, SettingsPayload } from "@/lib/types";
+import type { ChatSummary, SessionModelOptions, SettingsPayload } from "@/lib/types";
 import { switchModelPreset } from "@/lib/switch-model-preset";
 import { providerDisplayLabel } from "@/lib/provider-brand";
 import { useClient } from "@/providers/ClientProvider";
@@ -92,16 +92,21 @@ export function useThreadModel({
     });
   }, [activeModelPreset, chatId, client]);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
-  const { data, select: onChange, reset, sendValue, moveToSession } = useSessionModelOptions({
-    sessionKey: session?.key ?? null, preset: activeModelPreset, settings,
+  const [inspectedModelPreset, setInspectedModelPreset] = useState<string | null>(null);
+  const handleModelMenuOpenChange = useCallback((open: boolean) => {
+    setModelMenuOpen(open);
+    if (!open) setInspectedModelPreset(null);
+  }, []);
+  const { data, getPresetData, select: onChange, reset, sendValue, moveToSession } = useSessionModelOptions({
+    sessionKey: session?.key ?? null, preset: activeModelPreset, inspectedPreset: inspectedModelPreset, settings,
     open: modelMenuOpen, disabled: temporary, storedValue: session?.modelOptions,
   });
   const modelScope = useRef(0);
   const [requestedModel, setRequestedModel] = useState<{ scope: number; name: string } | null>(null);
   useLayoutEffect(() => () => { modelScope.current++; }, [client, chatId]);
-  const handleModelPresetChange = useCallback((name: string) => {
+  const handleModelPresetChange = useCallback((name: string, nextOptions?: SessionModelOptions) => {
     const select = (preset: string) => {
-      reset(preset);
+      reset(preset, nextOptions);
       setLocalModelPreset(preset);
     };
     if (!chatId) return select(name);
@@ -112,7 +117,10 @@ export function useThreadModel({
     }).finally(() => setRequestedModel(current => current === request ? null : current));
   }, [chatId, client, reset]);
   const modelPresets = useMemo(() => modelPresetOptionsFromSettings(settings), [settings]);
-  const modelOptionsControl = useMemo(() => ({ data, onChange }), [data, onChange]);
+  const modelOptionsControl = useMemo(
+    () => ({ data, onChange, getPresetData, onInspectPresetChange: setInspectedModelPreset }),
+    [data, getPresetData, onChange],
+  );
   const displayedModelPreset = requestedModel?.scope === modelScope.current ? requestedModel.name : activeModelPreset;
   const controls = useMemo(() => composerModel(activeModelPreset, displayedModelPreset),
     [activeModelPreset, composerModel, displayedModelPreset]);
@@ -150,7 +158,7 @@ export function useThreadModel({
     modelControls: {
       ...controls, modelPresets, modelOptionsControl,
       onInspectImagePreset: inspectImagePreset,
-      onModelMenuOpenChange: setModelMenuOpen,
+      onModelMenuOpenChange: handleModelMenuOpenChange,
       onModelPresetChange: handleModelPresetChange,
       onManageModels: onOpenModelSettings,
     },

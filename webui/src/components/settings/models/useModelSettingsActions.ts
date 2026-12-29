@@ -35,6 +35,9 @@ interface ModelSettingsActionsOptions {
   configuredModelProviderOptions: Array<{ name: string; label: string }>;
 }
 
+const sameOrder = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((name, i) => name === b[i]);
+
 export function useModelSettingsActions(options: ModelSettingsActionsOptions) {
   const { state, client, getSettings, applyPayload, t, setError, onModelNameChange, onBackToChat } = options;
   const { form, modelPresetCreating: creating, modelPresetEditingName: editing, modelCallOrder, patchModel } = state;
@@ -42,6 +45,24 @@ export function useModelSettingsActions(options: ModelSettingsActionsOptions) {
   const settings = getSettings();
   const providerActions = useProviderActions(options, settings);
   const busy = state.saving || state.modelCallOrderSaving || state.modelConfigurationSaving;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  const latestOrderRef = useRef(modelCallOrder);
+  const confirmedOrderRef = useRef(settings?.model_call_order ?? modelCallOrder);
+  const orderInFlightRef = useRef(false);
+  const orderQueuedRef = useRef<string[] | null>(null);
+  if (!orderInFlightRef.current) {
+    latestOrderRef.current = modelCallOrder;
+    confirmedOrderRef.current = settings?.model_call_order ?? modelCallOrder;
+  }
+  const takeQueuedOrder = (): string[] | null => {
+    const queued = orderQueuedRef.current;
+    orderQueuedRef.current = null;
+    return queued;
+  };
   // Keep the same edit identity when a save renames the target. A queued edit must
   // follow that rename, but must never follow a selection change.
   const target = useRef({ name: editing, identity: 0 });
@@ -172,23 +193,61 @@ export function useModelSettingsActions(options: ModelSettingsActionsOptions) {
     onModelNameChange(payload.agent.model || null);
     setError(null);
   }
-  async function changeModelCallOrder(order: string[]) {
-    if (!settings || busy || !order.length || (order.length === modelCallOrder.length && order.every((name, i) => name === modelCallOrder[i]))) return;
-    patchModel({ modelCallOrder: order, modelCallOrderSaving: true });
+  async function flushModelCallOrder(initialOrder: string[]) {
+    orderInFlightRef.current = true;
+    let nextOrder: string[] | null = initialOrder;
     try {
-      applyModelSetup(await updateModelCallOrder(client, order));
-    } catch (err) {
-      patchModel({ modelCallOrder });
-      if (showToast && err instanceof ApiError && (err.status === 503 || err.status === 504)) {
-        showToast({
-          tone: "error",
-          message: t("message.agentActivity.updateAgentSettingsFailed"),
-          dedupeKey: "settings:models:call-order",
-        });
-      } else setError((err as Error).message);
+      while (nextOrder && mountedRef.current) {
+        const order = nextOrder;
+        orderQueuedRef.current = null;
+        try {
+          const payload = await updateModelCallOrder(client, order);
+          confirmedOrderRef.current = payload.model_call_order ?? order;
+          const queued = takeQueuedOrder();
+          if (queued && !sameOrder(queued, confirmedOrderRef.current)) {
+            nextOrder = queued;
+            continue;
+          }
+          nextOrder = null;
+          if (mountedRef.current) {
+            latestOrderRef.current = confirmedOrderRef.current;
+            applyModelSetup(payload);
+          }
+        } catch (err) {
+          const queued = takeQueuedOrder();
+          if (queued && mountedRef.current && !sameOrder(queued, confirmedOrderRef.current)) {
+            nextOrder = queued;
+            continue;
+          }
+          nextOrder = null;
+          if (mountedRef.current) {
+            latestOrderRef.current = confirmedOrderRef.current;
+            patchModel({ modelCallOrder: confirmedOrderRef.current });
+            if (showToast && err instanceof ApiError && (err.status === 503 || err.status === 504)) {
+              showToast({
+                tone: "error",
+                message: t("message.agentActivity.updateAgentSettingsFailed"),
+                dedupeKey: "settings:models:call-order",
+              });
+            } else setError((err as Error).message);
+          }
+        }
+      }
     } finally {
-      patchModel({ modelCallOrderSaving: false });
+      orderInFlightRef.current = false;
+      if (mountedRef.current) patchModel({ modelCallOrderSaving: false });
     }
+  }
+  async function changeModelCallOrder(order: string[]) {
+    if (!settings || state.saving || state.modelConfigurationSaving || !order.length
+      || sameOrder(order, latestOrderRef.current)) return;
+    latestOrderRef.current = order;
+    patchModel({ modelCallOrder: order, modelCallOrderSaving: true });
+    if (orderInFlightRef.current) {
+      orderQueuedRef.current = order;
+      return;
+    }
+    await flushModelCallOrder(order);
   }
   async function handleMigrateModelConfigurations() {
     if (state.modelMigrationSaving) return;

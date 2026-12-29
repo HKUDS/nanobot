@@ -873,6 +873,8 @@
       "presetNameTooLong": "שם ההגדרה המוכנה יכול להכיל עד 48 תווים.",
       "presetNameUnsupported": "שם ההגדרה המוכנה מכיל תווים שאינם נתמכים.",
       "reorderPreset": "שנה את סדר {{name}}. השתמש במקשי החצים למעלה או למטה.",
+      "moveUp": "הזז למעלה",
+      "moveDown": "הזז למטה",
       "reorderedAnnouncement": "{{name}} הועבר למיקום {{position}} מתוך {{total}}.",
       "savePresetBeforeParameters": "שמור את השינויים הממתינים בהגדרה המוכנה לפני עריכת פרמטרי הבקשה.",
       "temperatureError": "הזן ערך טמפרטורה בין {{min}} ל-{{max}}.",
@@ -2131,6 +2133,7 @@
       "modelOptions": {
         "thinking": {
           "title": "מצב חשיבה",
+          "configureFor": "מצב חשיבה עבור {{model}}",
           "short": {
             "none": "כבוי",
             "minimal": "מזערי",

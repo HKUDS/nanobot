@@ -873,6 +873,8 @@
       "presetNameTooLong": "Nazwa profilu może mieć najwyżej 48 znaków.",
       "presetNameUnsupported": "Nazwa profilu zawiera nieobsługiwane znaki.",
       "reorderPreset": "Zmień pozycję profilu „{{name}}” za pomocą strzałek w górę lub w dół.",
+      "moveUp": "Przenieś w górę",
+      "moveDown": "Przenieś w dół",
       "reorderedAnnouncement": "Przeniesiono profil „{{name}}” na pozycję {{position}} z {{total}}.",
       "savePresetBeforeParameters": "Zanim zmienisz parametry żądania, zapisz zmiany w profilu.",
       "temperatureError": "Podaj temperaturę od {{min}} do {{max}}.",
@@ -2132,6 +2134,7 @@
       "modelOptions": {
         "thinking": {
           "title": "Tryb rozumowania",
+          "configureFor": "Tryb rozumowania dla {{model}}",
           "short": {
             "none": "Wył.",
             "minimal": "Min.",

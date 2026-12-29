@@ -983,12 +983,13 @@ describe("Settings models", () => {
       requestMutationMock.mockClear();
       const centers = mockPresetRowLayout();
       const draggedRow = screen.getByTestId(`model-call-order-row-${name}`);
-      fireEvent.pointerDown(draggedRow, { button: 0, clientY: centers[from], pointerId: 1 });
-      fireEvent.pointerMove(draggedRow, { clientY: centers[to] + (to > from ? 1 : -1), pointerId: 1, buttons: 1 });
+      const draggedHandle = within(draggedRow).getByRole("button", { name: new RegExp(`Reorder ${name}`) });
+      fireEvent.pointerDown(draggedHandle, { button: 0, clientY: centers[from], pointerId: 1 });
+      fireEvent.pointerMove(draggedHandle, { clientY: centers[to] + (to > from ? 1 : -1), pointerId: 1, buttons: 1 });
       expect(within(screen.getByTestId("model-call-order-row-backup")).getByText("Primary"), name).toBeInTheDocument();
       expect(requestMutationMock, name).not.toHaveBeenCalled();
-      fireEvent.pointerUp(draggedRow, { pointerId: 1 });
-      fireEvent.click(draggedRow);
+      fireEvent.pointerUp(draggedHandle, { pointerId: 1 });
+      fireEvent.click(draggedHandle);
 
       await waitFor(() => {
         expect(requestMutationMock, name).toHaveBeenCalledWith(
@@ -1019,9 +1020,10 @@ describe("Settings models", () => {
       renderSettingsView({ initialSection: "models", initialSettings: payload });
       const centers = mockPresetRowLayout();
       const backupRow = screen.getByTestId("model-call-order-row-backup");
-      fireEvent.pointerDown(backupRow, { button: 0, clientY: centers[1], pointerId: 1 });
-      fireEvent.pointerMove(backupRow, { clientY: centers[0], pointerId: 1, buttons: 1 });
-      fireEvent.pointerUp(backupRow, { pointerId: 1 });
+      const backupHandle = within(backupRow).getByRole("button", { name: /Reorder backup/ });
+      fireEvent.pointerDown(backupHandle, { button: 0, clientY: centers[1], pointerId: 1 });
+      fireEvent.pointerMove(backupHandle, { clientY: centers[0], pointerId: 1, buttons: 1 });
+      fireEvent.pointerUp(backupHandle, { pointerId: 1 });
       await waitFor(() => expect(within(backupRow).getByText("Primary")).toBeInTheDocument());
 
       const toggle = within(screen.getByTestId("model-call-order-row-primary")).getByRole("switch");
@@ -1040,10 +1042,11 @@ describe("Settings models", () => {
       renderSettingsView({ initialSection: "models", initialSettings: payload });
       const centers = mockPresetRowLayout();
       const backupRow = screen.getByTestId("model-call-order-row-backup");
-      fireEvent.pointerDown(backupRow, { button: 0, clientY: centers[1], pointerId: 1 });
-      fireEvent.pointerMove(backupRow, { clientY: centers[0] - 1, pointerId: 1, buttons: 1 });
+      const backupHandle = within(backupRow).getByRole("button", { name: /Reorder backup/ });
+      fireEvent.pointerDown(backupHandle, { button: 0, clientY: centers[1], pointerId: 1 });
+      fireEvent.pointerMove(backupHandle, { clientY: centers[0] - 1, pointerId: 1, buttons: 1 });
       expect(within(backupRow).getByText("Primary")).toBeInTheDocument();
-      fireEvent.pointerCancel(backupRow, { pointerId: 1 });
+      fireEvent.pointerCancel(backupHandle, { pointerId: 1 });
       expect(within(screen.getByTestId("model-call-order-row-primary")).getByText("Primary")).toBeInTheDocument();
       expect(requestMutationMock).not.toHaveBeenCalled();
       await resetSubtest();
@@ -1084,9 +1087,10 @@ describe("Settings models", () => {
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
       const centers = mockPresetRowLayout();
-      fireEvent.pointerDown(primaryRow, { button: 0, clientY: centers[1], pointerId: 1 });
-      fireEvent.pointerMove(primaryRow, { clientY: centers[0], pointerId: 1, buttons: 1 });
-      fireEvent.pointerUp(primaryRow, { pointerId: 1 });
+      const primaryHandle = within(primaryRow).getByRole("button", { name: /Reorder primary/ });
+      fireEvent.pointerDown(primaryHandle, { button: 0, clientY: centers[1], pointerId: 1 });
+      fireEvent.pointerMove(primaryHandle, { clientY: centers[0], pointerId: 1, buttons: 1 });
+      fireEvent.pointerUp(primaryHandle, { pointerId: 1 });
       await waitFor(() =>
         expect(
           screen.getAllByTestId(/^model-call-order-row-/).map((row) => row.getAttribute("data-testid")),
@@ -2059,5 +2063,93 @@ describe("Model preset image input", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "New preset" })).not.toBeInTheDocument());
     expect(requestMutationMock).not.toHaveBeenCalled();
+  });
+
+  it("restricts preset drag to the handle with an 8px threshold, provides single-click Move up/down, and coalesces rapid optimistic keyboard reorders", async () => {
+    {
+      const { payload } = settingsPayloadWithBackup();
+      renderSettingsView({ initialSection: "models", initialSettings: payload });
+      const centers = mockPresetRowLayout();
+      const backupRow = screen.getByTestId("model-call-order-row-backup");
+      const configureBtn = within(backupRow).getByRole("button", { name: "Configure" });
+
+      // Dragging the row body or Configure button must never initiate reordering.
+      for (const nonHandle of [backupRow, configureBtn]) {
+        fireEvent.pointerDown(nonHandle, { button: 0, clientY: centers[1], pointerId: 1 });
+        fireEvent.pointerMove(nonHandle, { clientY: centers[0] - 10, pointerId: 1, buttons: 1 });
+        fireEvent.pointerUp(nonHandle, { pointerId: 1 });
+        expect(within(screen.getByTestId("model-call-order-row-primary")).getByText("Primary")).toBeInTheDocument();
+        expect(requestMutationMock).not.toHaveBeenCalled();
+      }
+
+      // Movements under 8px on the handle must not activate a drag.
+      const handle = within(backupRow).getByRole("button", { name: /Reorder backup/ });
+      fireEvent.pointerDown(handle, { button: 0, clientY: centers[1], pointerId: 2 });
+      fireEvent.pointerMove(handle, { clientY: centers[1] - 7, pointerId: 2, buttons: 1 });
+      fireEvent.pointerUp(handle, { pointerId: 2 });
+      expect(requestMutationMock).not.toHaveBeenCalled();
+
+      // Single-pointer Move up / Move down actions satisfy WCAG 2.5.7.
+      requestMutationMock
+        .mockResolvedValueOnce({ ...payload, model_call_order: ["backup", "primary"] })
+        .mockResolvedValueOnce({ ...payload, model_call_order: ["primary", "backup"] });
+      fireEvent.click(handle);
+      const menu = await screen.findByRole("menu", { name: /Reorder backup/ });
+      expect(within(menu).getByRole("menuitem", { name: "Move down" })).toBeDisabled();
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Move up" }));
+      await waitFor(() => expect(within(screen.getByTestId("model-call-order-row-backup")).getByText("Primary")).toBeInTheDocument());
+      expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.model_call_order.update", { order: ["backup", "primary"] }, 20_000,
+      );
+
+      const promotedHandle = within(screen.getByTestId("model-call-order-row-backup")).getByRole("button", { name: /Reorder backup/ });
+      fireEvent.click(promotedHandle);
+      const promotedMenu = await screen.findByRole("menu", { name: /Reorder backup/ });
+      expect(within(promotedMenu).getByRole("menuitem", { name: "Move up" })).toBeDisabled();
+      fireEvent.click(within(promotedMenu).getByRole("menuitem", { name: "Move down" }));
+      await waitFor(() => expect(within(screen.getByTestId("model-call-order-row-primary")).getByText("Primary")).toBeInTheDocument());
+      expect(requestMutationMock).toHaveBeenLastCalledWith(
+        "settings.model_call_order.update", { order: ["primary", "backup"] }, 20_000,
+      );
+      await resetSubtest();
+    }
+
+    // Rapid ArrowUp keypresses update local order optimistically without blocking on in-flight saves and coalesce persistence.
+    const { payload, backupPreset } = settingsPayloadWithBackup();
+    const extraPreset = { ...backupPreset, name: "extra", model: "openai/gpt-4o-mini" };
+    const threePayload: SettingsPayload = {
+      ...payload,
+      model_presets: [...payload.model_presets, extraPreset],
+      model_call_order: ["primary", "backup", "extra"],
+    };
+    let resolveFirst!: (value: SettingsPayload) => void;
+    let resolveSecond!: (value: SettingsPayload) => void;
+    requestMutationMock
+      .mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { resolveSecond = resolve; }));
+
+    renderSettingsView({ initialSection: "models", initialSettings: threePayload });
+    const extraHandle = () => within(screen.getByTestId("model-call-order-row-extra")).getByRole("button", { name: /Reorder extra/ });
+    extraHandle().focus();
+    fireEvent.keyDown(extraHandle(), { key: "ArrowUp" });
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+    expect(requestMutationMock).toHaveBeenNthCalledWith(
+      1, "settings.model_call_order.update", { order: ["primary", "extra", "backup"] }, 20_000,
+    );
+
+    // Second ArrowUp while first request is still pending must NOT be blocked and must update visual order immediately.
+    fireEvent.keyDown(extraHandle(), { key: "ArrowUp" });
+    expect(within(screen.getByTestId("model-call-order-row-extra")).getByText("Primary")).toBeInTheDocument();
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => { resolveFirst({ ...threePayload, model_call_order: ["primary", "extra", "backup"] }); });
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
+    expect(requestMutationMock).toHaveBeenNthCalledWith(
+      2, "settings.model_call_order.update", { order: ["extra", "primary", "backup"] }, 20_000,
+    );
+    expect(within(screen.getByTestId("model-call-order-row-extra")).getByText("Primary")).toBeInTheDocument();
+
+    await act(async () => { resolveSecond({ ...threePayload, model_call_order: ["extra", "primary", "backup"] }); });
+    await waitFor(() => expect(within(screen.getByTestId("model-call-order-row-extra")).getByText("Primary")).toBeInTheDocument());
   });
 });
