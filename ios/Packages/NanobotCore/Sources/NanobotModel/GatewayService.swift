@@ -1,0 +1,149 @@
+import Foundation
+import NanobotProtocol
+import Synchronization
+
+/// Where the gateway lives and the WebUI password (`channels.websocket.tokenIssueSecret`).
+public struct GatewayEndpoint: Sendable, Equatable {
+    public var baseURL: URL
+    public var secret: String
+    public var clientId: String
+
+    public init(baseURL: URL, secret: String, clientId: String) {
+        self.baseURL = baseURL
+        self.secret = secret
+        self.clientId = clientId
+    }
+
+    /// Accepts `host`, `host:port` or a full URL; a bare host means HTTPS, as `tailscale serve` provides.
+    public static func baseURL(from input: String) -> URL? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let text = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
+        guard var components = URLComponents(string: text), let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https", components.host?.isEmpty == false else { return nil }
+        components.scheme = scheme
+        components.path = ""
+        components.query = nil
+        components.fragment = nil
+        return components.url
+    }
+}
+
+public enum ConnectionStatus: Sendable, Equatable {
+    case connecting
+    case connected
+    case reconnecting(String)
+    /// Retrying cannot help, e.g. the password changed on the gateway.
+    case failed(String)
+}
+
+public enum GatewayError: Error, Equatable, LocalizedError {
+    case unauthorized
+    case http(Int)
+    case invalidResponse(String)
+    case notConnected
+    case timedOut
+    case rejected(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unauthorized: "The gateway rejected the password"
+        case .http(let status): "Gateway request failed (HTTP \(status))"
+        case .invalidResponse(let detail): "The gateway sent an unexpected response (\(detail))"
+        case .notConnected: "Not connected to the gateway"
+        case .timedOut: "The gateway did not answer in time"
+        case .rejected(let message): message
+        }
+    }
+
+    /// A wrong password stays wrong; everything else may succeed on retry.
+    public var isRetryable: Bool {
+        switch self {
+        case .unauthorized, .invalidResponse, .rejected: false
+        case .http(let status): status == 408 || status == 429 || status >= 500
+        case .notConnected, .timedOut: true
+        }
+    }
+}
+
+/// The port features use to talk to one gateway; `NanobotGateway` provides the live adapter.
+///
+/// Intent-level on purpose: features never build wire frames or correlate replies themselves.
+@MainActor
+public protocol GatewayService: AnyObject, Sendable {
+    var host: String { get }
+    var status: ConnectionStatus { get }
+    /// The gateway's default model, until a chat reports the one its turn used.
+    var defaultModelName: String? { get }
+
+    func connect()
+    /// Going to the background: close the socket, which iOS would otherwise let die unnoticed.
+    func suspend()
+    /// Back in the foreground, or tired of waiting: reconnect now unless a socket is up or opening.
+    func resume()
+    func disconnect()
+
+    /// Each call is an independent subscription; the current status is delivered first.
+    func statusUpdates() -> AsyncStream<ConnectionStatus>
+    /// Each call is an independent subscription to every event on the shared socket.
+    func events() -> AsyncStream<InboundEvent>
+
+    /// Every WebSocket chat, archived ones included.
+    func sessions() async throws -> [SessionSummary]
+    func history(chatId: String) async throws -> HistoryPage
+    func commands() async throws -> [SlashCommand]
+    /// Pins, renames and project names, shared with the WebUI.
+    func sidebarState() async throws -> SidebarState
+    /// Replaces the shared document; returns it as the gateway saved it.
+    func updateSidebarState(_ state: SidebarState) async throws -> SidebarState
+    /// Automations per chat key.
+    func automationCounts() async throws -> [String: Int]
+    /// The gateway's default workspace, whose chats form the general project.
+    func defaultProjectPath() async throws -> String?
+    func setArchived(_ keys: [String], archived: Bool) async throws
+
+    func newChat() async throws -> String
+    /// Returns once the gateway has subscribed this socket to the chat, so a history page read
+    /// afterwards misses nothing the socket does not deliver.
+    func attach(chatId: String) async throws
+    func send(_ text: String, chatId: String, turnId: String) async throws
+    /// Throws if the gateway refuses or keeps the chat, e.g. because automations run in it.
+    func deleteChat(_ session: SessionSummary) async throws
+}
+
+/// What sign-in remembers between launches.
+public struct SavedGateway: Sendable, Equatable {
+    public var baseURL: URL
+    public var password: String
+
+    public init(baseURL: URL, password: String) {
+        self.baseURL = baseURL
+        self.password = password
+    }
+}
+
+public protocol CredentialStore: Sendable {
+    func load() -> SavedGateway?
+    func save(_ gateway: SavedGateway)
+    func clear()
+    /// The last address, kept after sign-out so the form can prefill it.
+    var lastAddress: String? { get }
+    /// Stable per install; the gateway's `allowFrom` and logs see this, never the device name.
+    var clientId: String { get }
+}
+
+/// Keeps credentials for this launch only: previews, demo mode, and test runs.
+public final class InMemoryCredentialStore: CredentialStore {
+    private let state: Mutex<SavedGateway?>
+    public let clientId: String
+
+    public init(saved: SavedGateway? = nil, clientId: String = "ios-preview") {
+        state = Mutex(saved)
+        self.clientId = clientId
+    }
+
+    public var lastAddress: String? { state.withLock { $0?.baseURL.absoluteString } }
+    public func load() -> SavedGateway? { state.withLock { $0 } }
+    public func save(_ gateway: SavedGateway) { state.withLock { $0 = gateway } }
+    public func clear() { state.withLock { $0 = nil } }
+}

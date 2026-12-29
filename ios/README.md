@@ -1,0 +1,70 @@
+# nanobot iOS app
+
+The iOS app is a native SwiftUI client for nanobot's existing WebSocket gateway. Like the [terminal UI](../tui/README.md), it owns presentation and input only; the Python gateway remains the single implementation of sessions, the agent loop, tools, memory, and security policy.
+
+```bash
+brew install xcodegen              # once; Nanobot.xcodeproj is generated, not committed
+cd ios && xcodegen
+swift test --package-path Packages/NanobotCore
+open Nanobot.xcodeproj
+```
+
+The app needs iOS 26 or later. To run on an iPhone, add your Apple account under **Xcode › Settings › Accounts**, then put your team ID in `Config/Local.xcconfig`, which git ignores and `xcodegen` keeps:
+
+```
+DEVELOPMENT_TEAM = ABCDE12345
+NANOBOT_BUNDLE_ID = com.example.nanobot   // only if wiki.nanobot.ios is taken by another team
+```
+
+A team picked under **Signing & Capabilities** instead lasts only until the next `xcodegen`.
+
+Xcode installs only on a phone that shares the Mac's network or cable. To install where the phone reaches the Mac only over Tailscale, run `python3 scripts/tailnet_install.py`: it builds a development-signed app and serves an install page at `https://<this-mac>.<tailnet>.ts.net:8443/` until the phone has downloaded it. Open the page in Safari on the phone and tap **Install**. The phone must already be in your team's development profile, which any earlier Xcode install takes care of.
+
+## Source layout
+
+Each layer is a module, and dependencies only point down the list:
+
+| Module | Package | Owns |
+| --- | --- | --- |
+| `NanobotFeatures` | `Packages/NanobotUI` | Screens and their `@Observable` stores: sign-in, topic list, chat, settings. Talks to a gateway only through the `GatewayService` port, and reads its events as `NanobotProtocol` decodes them. |
+| `NanobotDesign` | `Packages/NanobotUI` | Palette, brand mark, Markdown, code blocks, the graph rail, toasts. Knows nothing about nanobot. |
+| `NanobotGateway` | `Packages/NanobotCore` | Adapters: `GatewayAPI` (bootstrap, REST), `GatewaySocket` (reconnection), `LiveGateway` (the port, correlating `attached` and `webui_response` replies), `KeychainCredentialStore`. |
+| `NanobotModel` | `Packages/NanobotCore` | The `GatewayService` and `CredentialStore` ports, sessions, and `Transcript`, which groups events into rows for history and live updates alike. `ActivityGraph` lays out tool calls the gateway ran in one batch (`batch_id`) as parallel lanes. |
+| `NanobotProtocol` | `Packages/NanobotCore` | The wire frames: `InboundEvent`, `OutboundEnvelope`, `JSONValue`. |
+
+`NanobotCore` has no UI, so its tests run on macOS with `swift test`. `Nanobot/NanobotApp.swift` is the composition root, the only code that picks the live adapters. `NanobotUITests/` drives the app: `TopicListTests` against the built-in demo gateway, `GatewaySmokeTests` against a real one.
+
+## Connecting
+
+Sign in with the address you open the WebUI at and its password (`channels.websocket.tokenIssueSecret`). A bare host name such as `my-mac.tailnet.ts.net` means HTTPS, which suits `tailscale serve`; plain HTTP works only where App Transport Security allows it, such as loopback and local-network addresses. The app checks the password by bootstrapping once before saving it, and follows no redirect to another host with it; the password stays in the Keychain on this device only, and Sign out removes it.
+
+Every connection bootstraps fresh credentials from `/webui/bootstrap`: a single-use WebSocket token and a short-lived REST token. The app reconnects with capped backoff when the socket drops and immediately when it returns to the foreground. It then re-attaches the topic on screen and reloads its history, so events missed while suspended are not lost; other topics reload when they open again. A prompt the gateway never acknowledged goes back to the composer.
+
+## Topics
+
+The topic list shows the gateway's WebSocket chats, including those started in the WebUI or TUI, arranged as the WebUI's overview arranges them: running and waiting topics first, then one section per project. Pins, renames and archives are the WebUI's shared ones, so a change in either shows in both. Chats from other channels are not listed because this client cannot attach to them. Sessions are live across clients: a topic open on the phone and in the WebUI shows the same messages and activity, while the gateway runs each input once.
+
+While nanobot is working, sending a message adds it to the running conversation, as `Enter` does in the TUI. With an empty composer, the stop button sends the gateway's `/stop` command. Tool calls of one uninterrupted run appear as one activity card, which folds into a summary once a finished run has more than four calls; reasoning appears in a collapsed row (**Thinking**, then **Thought**). A failed turn ends with the same notice the TUI shows.
+
+## Tests
+
+`NanobotCore` tests decode the shared `packages/client-events/fixtures.json`, which `tests/webui/test_notification_contract.py` proves against the gateway's real projections. That file covers only a few notices (context compaction, recovery, retries); turn and history frames are written out in the Swift tests, modeled on a live gateway trace. No CI job builds the app or runs these tests yet.
+
+The topic list UI tests need no gateway. The smoke test is skipped unless one is configured; it starts one topic on that gateway and sends one short prompt to its model:
+
+```bash
+TEST_RUNNER_NANOBOT_GATEWAY_URL=http://127.0.0.1:8765 \
+TEST_RUNNER_NANOBOT_GATEWAY_PASSWORD=<tokenIssueSecret> \
+xcodebuild test -project Nanobot.xcodeproj -scheme Nanobot -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+```
+
+`NanobotFeatures` tests run its stores against a fake gateway on a simulator:
+
+```bash
+cd Packages/NanobotUI && xcodebuild test -scheme NanobotUI-Package -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+```
+
+Debug builds also accept launch environment variables (`SIMCTL_CHILD_…` with `xcrun simctl launch`); none of them save anything:
+
+- `NANOBOT_GATEWAY_URL` and `NANOBOT_GATEWAY_PASSWORD` sign in without the form.
+- `NANOBOT_DEMO=1` runs against a scripted demo gateway with sample topics, including a running one, for reviewing screens without a model. `NANOBOT_DEMO_CHAT=<id>` opens one of them (`tests`, `flaky`, `brief`).

@@ -1,6 +1,6 @@
 # Code and test map
 
-[Gateway and agent](#gateway-and-agent) · [WebUI](#webui) · [TUI](#tui)
+[Gateway and agent](#gateway-and-agent) · [WebUI](#webui) · [TUI](#tui) · [iOS](#ios)
 
 ## Gateway and agent
 
@@ -68,3 +68,12 @@
 | Transcript, tools, math and diagrams | [Transcript](../tui/src/rendering/transcript.ts), [tools](../tui/src/rendering/tool-renderers.ts), [math](../tui/src/rendering/latex.ts), [diagrams](../tui/src/rendering/mermaid/) | [Transcript](../tui/src/app/transcript.test.ts), [tools](../tui/src/rendering/tool-renderers.test.ts), [math](../tui/src/rendering/latex.test.ts), [diagrams](../tui/src/app/diagrams.test.ts) |
 | Setup and settings | [Editor](../tui/src/views/config/config-editor.ts), [pages](../tui/src/views/config/pages/), [providers](../tui/src/views/config/provider-catalog.ts) | [Editor](../tui/src/views/config/config-editor.test.ts), [config](../tui/src/app/config.test.ts) |
 | Context, usage and diffs | [Context](../tui/src/views/context-panel.ts), [usage](../tui/src/views/usage-panel.ts), [diff](../tui/src/views/diff-viewer.ts), [footer](../tui/src/views/footer-hints.ts) | [Context](../tui/src/views/context-panel.test.ts), [usage](../tui/src/views/usage-panel.test.ts), [diff](../tui/src/views/diff-viewer.test.ts), [footer](../tui/src/views/footer-hints.test.ts) |
+
+## iOS
+
+| Behavior | Source | Tests |
+| --- | --- | --- |
+| Gateway connection and payloads | [Protocol](../ios/Packages/NanobotCore/Sources/NanobotProtocol/), [gateway](../ios/Packages/NanobotCore/Sources/NanobotGateway/) | [Protocol](../ios/Packages/NanobotCore/Tests/NanobotProtocolTests/), [gateway](../ios/Packages/NanobotCore/Tests/NanobotGatewayTests/) |
+| Topics, transcript and sending | [Model](../ios/Packages/NanobotCore/Sources/NanobotModel/), [stores](../ios/Packages/NanobotUI/Sources/NanobotFeatures/) | [Model](../ios/Packages/NanobotCore/Tests/NanobotModelTests/), [stores](../ios/Packages/NanobotUI/Tests/NanobotFeaturesTests/) |
+| Screens and styling | [Screens](../ios/Packages/NanobotUI/Sources/NanobotFeatures/), [design](../ios/Packages/NanobotUI/Sources/NanobotDesign/) | [UI tests](../ios/NanobotUITests/) |
+| Build, signing and install | [Project](../ios/project.yml), [setup](../ios/README.md#connecting), [tailnet install](../ios/scripts/tailnet_install.py) | [Gateway smoke test](../ios/NanobotUITests/GatewaySmokeTests.swift) |

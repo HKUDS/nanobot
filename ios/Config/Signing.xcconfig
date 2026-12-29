@@ -1,0 +1,10 @@
+// Signing defaults for every target. Put your own team (and, if the default is
+// taken by another team, a bundle identifier) in Config/Local.xcconfig, which
+// git ignores and `xcodegen` never overwrites:
+//
+//   DEVELOPMENT_TEAM = ABCDE12345
+//   NANOBOT_BUNDLE_ID = com.example.nanobot
+
+NANOBOT_BUNDLE_ID = wiki.nanobot.ios
+
+#include? "Local.xcconfig"

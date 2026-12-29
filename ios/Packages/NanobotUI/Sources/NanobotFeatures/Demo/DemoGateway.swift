@@ -1,0 +1,241 @@
+#if DEBUG
+import Foundation
+import NanobotModel
+import NanobotProtocol
+
+/// A scripted gateway for previews and `NANOBOT_DEMO=1` runs: realistic chats and turns with
+/// no server, so screens can be reviewed in every state.
+@MainActor
+public final class DemoGateway: GatewayService {
+    public let host = "studio.tailnet.ts.net"
+    public private(set) var status: ConnectionStatus = .connected
+    public let defaultModelName: String? = "anthropic/claude-sonnet-5-5"
+
+    private var list: [SessionSummary]
+    private var sidebar = SidebarState(document: .object([
+        "pinned_keys": .array([.string("websocket:brief")]),
+    ]))
+    private var histories: [String: [InboundEvent]]
+    private var active: [String: String] = [:]
+    private var subscribers: [UUID: AsyncStream<InboundEvent>.Continuation] = [:]
+    private var played: Set<String> = []
+
+    public init() {
+        let now = Date.now
+        func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
+        list = [
+            SessionSummary(key: "websocket:tests", chatId: "tests", title: "Speed up the WebUI test suite",
+                           preview: "Found it: thread-view tests were waiting on real timers.", lastActivity: ago(12),
+                           projectPath: "/Users/demo/code/nanobot", projectName: "nanobot", handle: "tavi"),
+            SessionSummary(key: "websocket:flaky", chatId: "flaky", title: "Flaky websocket reconnect test",
+                           preview: "Running the test 50 times to catch the failure", lastActivity: ago(1), isRunning: true,
+                           runStartedAt: ago(2.5), projectPath: "/Users/demo/code/nanobot", projectName: "nanobot", handle: "rook"),
+            SessionSummary(key: "websocket:brief", chatId: "brief", title: "Morning briefing",
+                           preview: "Three meetings today; the design review moved to 3 PM.", lastActivity: ago(190)),
+            SessionSummary(key: "websocket:duck", chatId: "duck", title: "SQLite or DuckDB for gateway logs?",
+                           preview: "For append-heavy logs with ad-hoc analytics, DuckDB wins on scans.", lastActivity: ago(60 * 26)),
+            SessionSummary(key: "websocket:hike", chatId: "hike", title: "Weekend hike on Lantau",
+                           preview: "Sunset Peak from Pak Kung Au: 3.5 hours with a ferry back from Mui Wo.", lastActivity: ago(60 * 24 * 3),
+                           archived: true),
+            SessionSummary(key: "websocket:notes", chatId: "notes", title: "Draft release notes for 0.5.1",
+                           preview: "Model provider request failed.", lastActivity: ago(60 * 24 * 12), needsAttention: true),
+        ]
+        histories = [
+            "tests": Self.testsHistory,
+            "flaky": Self.flakyHistory,
+            "brief": [
+                .userMessage(UserMessage(chatId: "brief", text: "Morning! What's my day look like?", turnId: "b1")),
+                .message(AgentMessage(chatId: "brief", text: """
+                    Good morning. Three meetings today:
+
+                    1. **Standup** at 9:30
+                    2. **Design review** moved to **3 PM** (was 11)
+                    3. **1:1 with Priya** at 4:30
+
+                    Your flight to Tokyo on Friday is confirmed; check-in opens tomorrow at 8 AM.
+                    """, turnId: "b1")),
+                .turnEnd(TurnEnd(chatId: "brief", turnId: "b1", outcome: "completed")),
+            ],
+        ]
+        active["flaky"] = "f1"
+    }
+
+    public func connect() {}
+    public func suspend() {}
+    public func resume() {}
+    public func disconnect() {}
+
+    public func statusUpdates() -> AsyncStream<ConnectionStatus> {
+        AsyncStream { $0.yield(.connected) }
+    }
+
+    public func events() -> AsyncStream<InboundEvent> {
+        let (stream, continuation) = AsyncStream.makeStream(of: InboundEvent.self)
+        let id = UUID()
+        subscribers[id] = continuation
+        continuation.onTermination = { [weak self] _ in Task { @MainActor in self?.subscribers[id] = nil } }
+        return stream
+    }
+
+    public func sessions() async throws -> [SessionSummary] { list }
+    public func sidebarState() async throws -> SidebarState { sidebar }
+    public func automationCounts() async throws -> [String: Int] { ["websocket:brief": 1] }
+    public func defaultProjectPath() async throws -> String? { "/Users/demo/.nanobot/workspace" }
+
+    public func updateSidebarState(_ state: SidebarState) async throws -> SidebarState {
+        sidebar = state
+        return state
+    }
+
+    public func setArchived(_ keys: [String], archived: Bool) async throws {
+        for index in list.indices where keys.contains(list[index].key) { list[index].archived = archived }
+    }
+
+    public func history(chatId: String) async throws -> HistoryPage {
+        try await Task.sleep(for: .milliseconds(250))
+        return HistoryPage(events: histories[chatId] ?? [], activeTurnId: active[chatId])
+    }
+
+    public func commands() async throws -> [SlashCommand] {
+        [
+            SlashCommand(command: "/new", title: "New chat", description: "Start a new conversation."),
+            SlashCommand(command: "/stop", title: "Stop task", description: "Stop the active task in this chat.",
+                         lifecycle: "stop_active_turn"),
+            SlashCommand(command: "/status", title: "Status", description: "Show model, context, and running tasks."),
+            SlashCommand(command: "/goal", title: "Goal", description: "Work toward a goal until it is done.",
+                         argumentHint: "<task>", acceptsArguments: true),
+            SlashCommand(command: "/model", title: "Model", description: "Switch the model preset for this chat.",
+                         argumentHint: "<preset>", acceptsArguments: true),
+            SlashCommand(command: "/compact", title: "Compact", description: "Summarize earlier messages to free context."),
+            SlashCommand(command: "/help", title: "Help", description: "List available commands."),
+        ]
+    }
+
+    public func newChat() async throws -> String {
+        let chatId = "demo-\(UUID().uuidString.prefix(6).lowercased())"
+        emit(.attached(chatId: chatId, requestId: nil))
+        return chatId
+    }
+
+    public func attach(chatId: String) async throws {
+        // The running demo chat keeps working once someone is watching.
+        if chatId == "flaky", played.insert(chatId).inserted { play(Self.flakyContinuation, in: chatId) }
+    }
+
+    public func send(_ text: String, chatId: String, turnId: String) async throws {
+        if text == "/stop" {
+            active[chatId] = nil
+            emit(.turnEnd(TurnEnd(chatId: chatId, turnId: turnId, outcome: "cancelled")))
+            return
+        }
+        play(Self.reply(to: text, chatId: chatId, turnId: turnId), in: chatId)
+    }
+
+    public func deleteChat(_ session: SessionSummary) async throws {
+        list.removeAll { $0.chatId == session.chatId }
+    }
+
+    private func emit(_ event: InboundEvent) {
+        for continuation in subscribers.values { continuation.yield(event) }
+    }
+
+    private func play(_ script: [(Double, InboundEvent)], in chatId: String) {
+        Task {
+            for (delay, event) in script {
+                try? await Task.sleep(for: .seconds(delay))
+                histories[chatId, default: []].append(event)
+                if case .turnEnd = event { active[chatId] = nil }
+                emit(event)
+            }
+        }
+    }
+}
+
+extension DemoGateway {
+    private static func call(
+        _ chatId: String, _ id: String, _ name: String, _ arguments: JSONValue, phase: String = "end",
+        result: JSONValue? = nil, batch: String? = nil, turnId: String = "t1"
+    ) -> InboundEvent {
+        .message(AgentMessage(
+            chatId: chatId, text: "", kind: "tool_hint",
+            toolEvents: [ToolEvent(phase: phase, callId: id, batchId: batch, name: name, arguments: arguments, result: result)],
+            turnId: turnId))
+    }
+
+    static let testsHistory: [InboundEvent] = [
+        .userMessage(UserMessage(chatId: "tests", text: "The WebUI tests take four minutes locally. Find what's slow and fix the worst offender.", turnId: "t1")),
+        // Pages hold a stream's saved end, never its chunks.
+        .reasoningEnd(StreamEnd(chatId: "tests", text: "Profile first, so the fix targets the real bottleneck. Bun can report per-file timings; then I'll read the slowest files side by side and look for real timers or repeated renders.", turnId: "t1")),
+        call("tests", "c1", "exec", ["command": "bun test --reporter=junit --reporter-outfile=/tmp/webui.xml"],
+             result: ["output": "412 pass\n0 fail\nRan 412 tests across 58 files. [243.18s]"]),
+        call("tests", "c2", "read_file", ["path": "webui/src/tests/thread-view.test.tsx"], batch: "i2:b0"),
+        call("tests", "c3", "read_file", ["path": "webui/src/tests/test-utils.tsx"], batch: "i2:b0"),
+        call("tests", "c4", "rg", ["args": ["-n", "setTimeout", "webui/src/tests"]],
+             result: ["output": "thread-view.test.tsx:88:  await new Promise(r => setTimeout(r, 5000))\nthread-view.test.tsx:141:  await new Promise(r => setTimeout(r, 5000))"],
+             batch: "i2:b0"),
+        call("tests", "c5", "exec", ["command": "bun test src/tests/thread-view.test.tsx"],
+             result: ["output": "38 pass\n0 fail [142.07s]"]),
+        call("tests", "c6", "edit_file", ["path": "webui/src/tests/thread-view.test.tsx"]),
+        call("tests", "c7", "write_file", ["path": "webui/src/tests/test-utils/clock.ts"]),
+        call("tests", "c8", "exec", ["command": "bun test"], result: ["output": "412 pass\n0 fail\nRan 412 tests across 58 files. [98.41s]"]),
+        .fileEdit(FileEdits(chatId: "tests", edits: [
+            FileEdit(callId: "c6", path: "webui/src/tests/thread-view.test.tsx", added: 18, deleted: 41, status: "done"),
+            FileEdit(callId: "c7", path: "webui/src/tests/test-utils/clock.ts", added: 27, deleted: 0, status: "done", operation: "create"),
+        ], turnId: "t1")),
+        .message(AgentMessage(chatId: "tests", text: """
+            Found it: **`thread-view.test.tsx`** was sleeping on real timers, 5 seconds at a time.
+
+            ### What changed
+            - Replaced the `setTimeout` waits with a fake clock in `test-utils/clock.ts`
+            - Shared one rendered thread across the read-only cases
+
+            | Suite | Before | After |
+            |---|---|---|
+            | thread-view | 142 s | 9 s |
+            | Full run | 4 m 03 s | 1 m 38 s |
+
+            ```ts
+            const clock = installFakeClock()
+            await clock.advance(5_000)
+            ```
+
+            Most of what's left is Vite startup. Want me to look at that next?
+            """, turnId: "t1")),
+        .turnEnd(TurnEnd(chatId: "tests", turnId: "t1", outcome: "completed", latencyMs: 96_000)),
+    ]
+
+    static let flakyHistory: [InboundEvent] = [
+        .userMessage(UserMessage(chatId: "flaky", text: "The websocket reconnect test fails about 1 in 10 runs on CI. Can you find out why?", turnId: "f1")),
+        call("flaky", "f-c1", "exec", ["command": "pytest tests/channels/test_websocket_reconnect.py --count 50 -x"],
+             phase: "start", turnId: "f1"),
+    ]
+
+    static let flakyContinuation: [(Double, InboundEvent)] = [
+        (2.5, call("flaky", "f-c1", "exec", ["command": "pytest tests/channels/test_websocket_reconnect.py --count 50 -x"],
+                   result: ["output": "FAILED test_reconnect_resumes_stream[37] - AssertionError: missed delta"], turnId: "f1")),
+        (0.8, call("flaky", "f-c2", "read_file", ["path": "nanobot/channels/websocket.py"], phase: "start", batch: "i2:b0", turnId: "f1")),
+        (0.1, call("flaky", "f-c3", "read_file", ["path": "tests/channels/test_websocket_reconnect.py"], phase: "start", batch: "i2:b0", turnId: "f1")),
+        (1.4, call("flaky", "f-c2", "read_file", ["path": "nanobot/channels/websocket.py"], batch: "i2:b0", turnId: "f1")),
+        (0.3, call("flaky", "f-c3", "read_file", ["path": "tests/channels/test_websocket_reconnect.py"], batch: "i2:b0", turnId: "f1")),
+    ]
+
+    static func reply(to text: String, chatId: String, turnId: String) -> [(Double, InboundEvent)] {
+        var script: [(Double, InboundEvent)] = [
+            (0.2, .messageAccepted(MessageAccepted(chatId: chatId, turnId: turnId, startsTurn: true))),
+            (0.6, .reasoningDelta(TextChunk(chatId: chatId, text: "The user asked: \(text). ", turnId: turnId))),
+            (0.5, .reasoningDelta(TextChunk(chatId: chatId, text: "A quick look at the workspace first, then a short answer.", turnId: turnId))),
+            (0.4, .reasoningEnd(StreamEnd(chatId: chatId, turnId: turnId))),
+            (0.2, call(chatId, "\(turnId)-1", "exec", ["command": "ls ~/.nanobot/workspace"], phase: "start", turnId: turnId)),
+            (0.9, call(chatId, "\(turnId)-1", "exec", ["command": "ls ~/.nanobot/workspace"],
+                       result: ["output": "AGENTS.md\nmemory\nskills\nsessions"], turnId: turnId)),
+        ]
+        let answer = "This is the **demo gateway**, so nothing ran for real. Connected to your own gateway, this is where nanobot streams its answer, with tools and file changes shown above as they happen."
+        for word in answer.split(separator: " ", omittingEmptySubsequences: false) {
+            script.append((0.05, .delta(TextChunk(chatId: chatId, text: word + " ", turnId: turnId))))
+        }
+        script.append((0.2, .streamEnd(StreamEnd(chatId: chatId, turnId: turnId))))
+        script.append((0.1, .turnEnd(TurnEnd(chatId: chatId, turnId: turnId, outcome: "completed"))))
+        return script
+    }
+}
+#endif
