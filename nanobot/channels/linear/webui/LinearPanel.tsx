@@ -25,7 +25,6 @@ export function LinearPanel({
   token,
   feature,
   actionKey,
-  showBrandLogos,
   onFeaturesUpdate,
   onBeforeCloseChange,
   onConfigureMcp,
@@ -316,7 +315,7 @@ export function LinearPanel({
     compact: true,
   };
 
-  return <div onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}><LinearPanelView feature={feature} showBrandLogos={showBrandLogos} fields={fields}
+  return <div onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}><LinearPanelView feature={feature} fields={fields}
     advancedFields={advancedFields} formProps={formProps}
     state={{ busy, dirty, saving, saved, connecting, credentialsSaved, connectionGeneration, notice }}
     workspaces={{

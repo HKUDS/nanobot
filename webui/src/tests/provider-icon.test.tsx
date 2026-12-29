@@ -33,7 +33,7 @@ describe("provider-icon", () => {
       ];
       for (const provider of providers) {
         __clearLogoFallbackCacheForTests();
-        const { container } = render(<ProviderIcon provider={provider} showBrandLogos />);
+        const { container } = render(<ProviderIcon provider={provider} />);
         const icon = container.firstElementChild!;
         const image = icon.querySelector("img")!;
         const fallback = icon.querySelector("span")!;
@@ -68,7 +68,7 @@ describe("provider-icon", () => {
       ];
       for (const provider of providers) {
         __clearLogoFallbackCacheForTests();
-        const { container } = render(<ProviderIcon provider={provider} showBrandLogos />);
+        const { container } = render(<ProviderIcon provider={provider} />);
         const icon = container.firstElementChild!;
         const image = icon.querySelector("img")!;
         expectFootprint(icon);
@@ -96,7 +96,7 @@ describe("provider-icon", () => {
     });
 
     it.each(["aimlapi_gateway", "opencode", "xai_grok"])("fills the compact provider picker icon for %s", (provider) => {
-      const { getByTestId } = render(<ProviderIcon provider={provider} showBrandLogos compact />);
+      const { getByTestId } = render(<ProviderIcon provider={provider} compact />);
       const icon = getByTestId(`provider-logo-${provider}`);
       const image = icon.querySelector("img")!;
       fireEvent.load(image);
@@ -104,9 +104,9 @@ describe("provider-icon", () => {
       expect(image).toHaveClass("h-6", "w-6", "object-contain");
     });
 
-    it("handles image failures, disabled logos, and unknown or custom providers without changing footprint", () => {
+    it("handles image failures and unknown or custom providers without changing footprint", () => {
       {
-        const { container } = render(<ProviderIcon provider="openai_codex" showBrandLogos />);
+        const { container } = render(<ProviderIcon provider="openai_codex" />);
         const icon = container.firstElementChild!;
         const fallback = icon.querySelector("span")!;
 
@@ -129,35 +129,14 @@ describe("provider-icon", () => {
 
       {
         __clearLogoFallbackCacheForTests();
-        const { container, rerender } = render(<ProviderIcon provider="openai_codex" showBrandLogos />);
-        const icon = container.firstElementChild!;
-        fireEvent.load(icon.querySelector("img")!);
-
-        rerender(<ProviderIcon provider="openai_codex" showBrandLogos={false} />);
-        expect(container.firstElementChild).toBe(icon);
-        expectFootprint(icon);
-        expect(icon).toHaveClass("bg-muted");
-        expect(icon.querySelector("img")).toBeNull();
-        expect(icon.querySelector("svg")).not.toBeNull();
-        expect(icon).not.toHaveTextContent("AI");
-
-        rerender(<ProviderIcon provider="openai_codex" showBrandLogos />);
-        expectFootprint(icon);
-        expect(icon).toHaveClass("bg-white");
-        expect(icon.querySelector("img")).toHaveClass("opacity-100");
-        cleanup();
-      }
-
-      {
-        __clearLogoFallbackCacheForTests();
-        const { container, rerender } = render(<ProviderIcon provider="custom" showBrandLogos />);
+        const { container, rerender } = render(<ProviderIcon provider="custom" />);
         expectFootprint(container.firstElementChild!);
         expect(container.firstElementChild).toHaveClass("bg-muted");
         expect(container.firstElementChild).not.toHaveClass("bg-white");
         expect(container.querySelector("img")).toBeNull();
         expect(container.querySelector("svg")).not.toBeNull();
 
-        rerender(<ProviderIcon provider="my-provider" showBrandLogos />);
+        rerender(<ProviderIcon provider="my-provider" />);
         expectFootprint(container.firstElementChild!);
         expect(container.querySelector("img")).toBeNull();
         expect(container.querySelector("svg")).not.toBeNull();
@@ -174,13 +153,13 @@ describe("provider-icon-surfaces", () => {
     beforeEach(__clearLogoFallbackCacheForTests);
     afterEach(cleanup);
 
-    function renderIcon(surface: Surface, provider: string, showBrandLogos = true) {
+    function renderIcon(surface: Surface, provider: string) {
       const settings = settingsPayload();
       settings.agent.resolved_provider = provider;
       const view = render(surface === "picker"
-        ? <ProviderPickerIcon provider={provider} showBrandLogos={showBrandLogos} />
+        ? <ProviderPickerIcon provider={provider} />
         : surface === "overview"
-          ? <OverviewSettings settings={settings} showBrandLogos={showBrandLogos} onSelectSection={() => {}} />
+          ? <OverviewSettings settings={settings} onSelectSection={() => {}} />
           : <ModelPresetBadge provider={provider} label={provider} isHero={surface === "hero"} />);
       const prefix = surface === "picker" ? "provider-picker" : surface === "overview" ? "overview" : "composer-model";
       return { ...view, icon: () => view.getByTestId(`${prefix}-logo-${provider}`) };
@@ -198,7 +177,7 @@ describe("provider-icon-surfaces", () => {
       __clearLogoFallbackCacheForTests();
     }
 
-    it("renders surface-appropriate logos, Moonshot fallback handling, initials exhaustion, and disabled mode", () => {
+    it("renders surface-appropriate logos and falls back to initials after exhausting Moonshot URLs", () => {
       for (const surface of SURFACES) {
         const isInlinePill = surface === "composer" || surface === "hero";
 
@@ -265,17 +244,11 @@ describe("provider-icon-surfaces", () => {
           expect(view.container).toHaveTextContent("MS");
           expect(view.container.querySelector(`img[src="${providerBrand("moonshot")!.logoUrl}"]`)).toBeNull();
         }
-
-        if (surface === "picker" || surface === "overview") {
-          resetScenario();
-          const view = renderIcon(surface, "moonshot", false);
-          expect(view.container.querySelector("img")).toBeNull();
-        }
       }
     });
 
     it("preserves the unconfigured-provider warning", () => {
-      const view = render(<ProviderPickerIcon provider="moonshot" showBrandLogos unconfigured />);
+      const view = render(<ProviderPickerIcon provider="moonshot" unconfigured />);
       expect(view.getByTestId("provider-picker-unconfigured-icon")).toHaveClass("text-amber-700");
       expect(view.container.querySelector("img")).toBeNull();
     });

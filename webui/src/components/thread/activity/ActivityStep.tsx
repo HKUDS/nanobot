@@ -92,9 +92,11 @@ function ActivityLine({
   const accessible = commit
     ? (typeof hint === "string" && hint ? hint.replace(/\n+/g, ", ") : undefined)
     : focusable && (targetText || detail) ? parts.join(", ") : undefined;
+  const wrapAside = commit && typeof aside === "string";
   const suffix = aside != null && aside !== "" ? (
     <>{" "}<span className={cn(
       "shrink-0 text-[11px] font-normal tabular-nums",
+      wrapAside && "max-w-full whitespace-normal [overflow-wrap:anywhere]",
       commit ? ["leading-4", error ? "text-destructive/85" : "text-muted-foreground/70"]
         : error ? "text-destructive/[0.82]" : "text-muted-foreground/75",
     )}>{aside}</span></>
@@ -112,7 +114,8 @@ function ActivityLine({
       )}
     >
       {commit && marker ? <span data-activity-marker="" className="inline-flex h-5 shrink-0 items-center">{marker}</span> : null}
-      <span className={cn("flex min-w-0 flex-1 items-baseline", commit ? "gap-1.5 overflow-hidden whitespace-nowrap" : secondary && "gap-1.5")}>
+      <span className={cn("flex min-w-0 flex-1 items-baseline", commit ? "gap-1.5 overflow-hidden whitespace-nowrap" : secondary && "gap-1.5",
+        wrapAside && "flex-wrap gap-y-0")}>
         {commit ? (
           <span
             data-sheen-text={active && typeof label === "string" ? label : undefined}

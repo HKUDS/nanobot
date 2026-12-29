@@ -22,7 +22,7 @@ describe("App layout", () => {
         expect(within(nav).getByRole("button", { name })).toBeInTheDocument();
       }
       fireEvent.click(within(nav).getByRole("button", { name: "Appearance" }));
-      expect(await screen.findByRole("switch", { name: "Brand logos" })).toBeInTheDocument();
+      expect(await screen.findByRole("spinbutton", { name: "Custom text size" })).toBeInTheDocument();
       fireEvent.click(within(nav).getByRole("button", { name: "Models" }));
       expect(await screen.findByText("Model presets")).toBeInTheDocument();
       fireEvent.click(within(nav).getByRole("button", { name: "Capabilities" }));

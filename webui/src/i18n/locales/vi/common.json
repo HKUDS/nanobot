@@ -884,7 +884,6 @@
       "workspacePath": "Thư mục làm việc",
       "localServiceAccess": "Dịch vụ cục bộ",
       "webuiDefaultAccess": "Quyền mặc định",
-      "brandLogos": "Logo thương hiệu",
       "browserNotifications": "Thông báo trình duyệt",
       "notificationReplyPreview": "Hiển thị bản xem trước phản hồi",
       "notificationSound": "Âm báo hoàn thành",
@@ -1405,9 +1404,6 @@
       "environment": "Đặt LANGFUSE_SECRET_KEY và LANGFUSE_PUBLIC_KEY rồi khởi động lại nanobot.",
       "allow": "Cho phép theo dõi bằng Langfuse",
       "install": "Cài gói hỗ trợ theo dõi"
-    },
-    "legal": {
-      "thirdPartyBrands": "Tên sản phẩm, logo và thương hiệu thuộc về chủ sở hữu tương ứng. Việc sử dụng chỉ nhằm nhận diện và không ngụ ý được xác nhận."
     },
     "apps": {
       "allTypes": "Tất cả",

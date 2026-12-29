@@ -937,7 +937,6 @@
       "activityMode": "处理过程",
       "fileEditDisplay": "修改预览",
       "codeWrap": "代码换行",
-      "brandLogos": "品牌图标",
       "browserNotifications": "浏览器通知",
       "notificationReplyPreview": "显示回复预览",
       "notificationSound": "完成音效",
@@ -1379,9 +1378,6 @@
       "connectionSucceeded": "连接成功",
       "connectionSucceededModels": "连接成功（发现 {{count}} 个模型）",
       "connectionFailed": "连接失败"
-    },
-    "legal": {
-      "thirdPartyBrands": "产品名称、Logo 和品牌归各自所有者所有；此处仅用于识别，不代表背书或合作。"
     },
     "image": {
       "imagesApiHint": "通过此连接的地址调用 OpenAI Images API。请确认该接口支持生图。",

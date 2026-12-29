@@ -937,7 +937,6 @@
       "activityMode": "פרטי פעילות",
       "fileEditDisplay": "תצוגה מקדימה של עריכות",
       "codeWrap": "גלישת שורות קוד",
-      "brandLogos": "סמלי מותגים",
       "browserNotifications": "התראות דפדפן",
       "notificationReplyPreview": "הצגת תצוגה מקדימה של התשובה",
       "notificationSound": "צליל בסיום",
@@ -1379,9 +1378,6 @@
       "connectionSucceeded": "מחובר",
       "connectionSucceededModels": "מחובר ({{count}} מודלים זמינים)",
       "connectionFailed": "החיבור נכשל"
-    },
-    "legal": {
-      "thirdPartyBrands": "שמות מוצרים, לוגו ומותגים הם רכוש של בעליהם בהתאמה. השימוש הוא לשם זיהוי בלבד ואינו מרמז על אישור."
     },
     "image": {
       "imagesApiHint": "משתמש בתמונות OpenAI API ב־URL של חיבור זה. בדוק שנקודת הקצה תומכת ביצירת תמונה.",

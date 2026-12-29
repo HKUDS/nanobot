@@ -566,23 +566,27 @@ describe("mcp-activity-icon", () => {
     const neutral = "https://docs.example/neutral.png";
     const dark = "https://docs.example/dark.png";
     const view = (scope: typeof first) => <McpCatalogContext.Provider value={scope}><ThemeProvider theme="dark">
-      <McpActivityIcon name="docs" icons={[{ src: neutral }, { src: dark, theme: "dark" }]} />
+      <McpActivityIcon name="docs" icons={[{ src: neutral }, { src: dark, theme: "dark" }]}
+        toolIcons={[{ src: "https://docs.example/light.png", theme: "light" }, { src: "https://docs.example/tool.png" }]} />
     </ThemeProvider></McpCatalogContext.Provider>;
     const row = render(view(first));
     const img = () => row.container.querySelector("img")!;
+    const tool = "https://docs.example/tool.png";
+    expect(img()).toHaveAttribute("src", tool);
+    fireEvent.error(img());
     expect(img()).toHaveAttribute("src", dark);
     fireEvent.error(img());
     expect(img()).toHaveAttribute("src", neutral);
     fireEvent.error(img());
     expect(row.container.querySelector('[data-product-icon="mcp"]')).toBeInTheDocument();
     row.rerender(view(second));
-    expect(img()).toHaveAttribute("src", dark);
+    expect(img()).toHaveAttribute("src", tool);
     row.rerender(view(first));
     expect(row.container.querySelector('[data-product-icon="mcp"]')).toBeInTheDocument();
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_001);
     try {
       row.rerender(view(first));
-      expect(img()).toHaveAttribute("src", dark);
+      expect(img()).toHaveAttribute("src", tool);
     } finally {
       clock.mockRestore();
     }

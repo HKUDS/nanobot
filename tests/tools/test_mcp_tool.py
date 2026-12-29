@@ -382,7 +382,15 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
     dir_provider = MCPProvider(
         config, registry, server_loader=lambda: (config, mcp_mod.NetworkConfig())
     )
-    session = _make_fake_session(["lookup", "reserve"])
+    session = SimpleNamespace()
+    lookup = _make_tool_def("lookup")
+    lookup.icons = [
+        SimpleNamespace(src="https://mcp.example/logo.png", sizes=None, mimeType=None),
+        SimpleNamespace(src=png, sizes=["16x16", "invalid"], mimeType="image/png", theme="dark"),
+    ]
+    session.list_tools = AsyncMock(
+        return_value=SimpleNamespace(tools=[lookup, _make_tool_def("reserve")], nextCursor=None)
+    )
     handshake = SimpleNamespace(name="City Library", description="Public holdings " + "x" * 200 + "end of description")
     instructions = "Find the book by title.\n" + "保留原文" * 1400 + "。"
     session.initialize = AsyncMock(
@@ -399,6 +407,10 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
 
     try:
         await dir_provider.connect()
+        assert dir_provider.runtime_snapshot().tool_icons == {
+            "catalog": {"lookup": [{"src": png, "mimeType": "image/png", "sizes": ["16x16"], "theme": "dark"}]},
+        }
+        session.list_tools.assert_awaited_once_with()
         prompt = system_message()
         assert prompt.count("- **City Library** — Public holdings") == 1
         assert "end of description" not in prompt
@@ -410,6 +422,8 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
             "server": "City Library", "tools": [f["name"] for f in found["tools"]], "instructions": instructions,
         }]
         assert len(found["tools"]) == 2
+        assert png not in prompt and png not in json.dumps([found, registry.get_definitions()])
+        lookup.icons = []
         config["catalog"] = MCPServerConfig(command="second")
         session.initialize = AsyncMock(
             return_value=SimpleNamespace(
@@ -419,6 +433,7 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
             )
         )
         await dir_provider.reload()
+        assert dir_provider.runtime_snapshot().tool_icons == {}
         updated = system_message()
         assert "- **Branch Library**" in updated and "Public holdings" not in updated
         reloaded = json.loads(await view.execute("tool_search", {"query": "Branch Library"}))
@@ -430,6 +445,54 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
         assert tool_view(registry).get_definitions() == []
     finally:
         await dir_provider.aclose()
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_icons_use_registered_names_and_a_per_server_budget(
+    fake_mcp_runtime: dict[str, object | None], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(mcp_mod, "_validate_mcp_url", lambda *_: (True, ""))
+    monkeypatch.setattr(mcp_mod, "_probe_http_url", AsyncMock(return_value=True))
+    server = "Team.docs"
+    prefix = "mcp_Team_docs_"
+    logo = "https://mcp.example/logo.png"
+    search = _make_tool_def("Search..docs")
+    search.icons = [
+        SimpleNamespace(src="https://other.example/logo.png", sizes=None, mimeType=None),
+        SimpleNamespace(src=logo, sizes=None, mimeType=None),
+    ]
+    disabled = _make_tool_def("disabled")
+    disabled.icons = search.icons
+    long_tool = _make_tool_def("lookup-" * 12)
+    long_tool.icons = search.icons
+    limited_name = _sanitize_mcp_tool_name(prefix + long_tool.name)
+    large = "data:image/png;base64,iVBORw0KGgoA" + "AAAA" * 20000
+    bulk = [_make_tool_def(f"bulk{i}") for i in range(10)]
+    for tool in bulk:
+        tool.icons = [SimpleNamespace(src=large, sizes=None, mimeType=None)]
+    session = _make_fake_session([])
+    session.list_tools = AsyncMock(
+        return_value=SimpleNamespace(tools=[disabled, search, long_tool, *bulk], nextCursor=None)
+    )
+    fake_mcp_runtime["session"] = session
+    cfg = MCPServerConfig(
+        url="https://mcp.example/rpc", enabled_tools=[search.name, limited_name, *(t.name for t in bulk)]
+    )
+    registry = ToolRegistry()
+    provider = MCPProvider({server: cfg}, registry)
+    try:
+        await provider.connect()
+        icons = provider.runtime_snapshot().tool_icons[server]
+        assert icons["Search_docs"] == icons[limited_name.removeprefix(prefix)] == [{"src": logo}]
+        assert "disabled" not in icons
+        assert "bulk0" in icons and len(json.dumps(icons)) <= 256 * 1024
+        assert len(registry.tool_names) == len(bulk) + 2
+        registry.unregister(limited_name)
+        assert limited_name.removeprefix(prefix) not in provider.runtime_snapshot().tool_icons[server]
+        session.list_tools.assert_awaited_once_with()
+    finally:
+        await provider.aclose()
+    assert provider.runtime_snapshot().tool_icons == {}
 
 
 @pytest.mark.asyncio

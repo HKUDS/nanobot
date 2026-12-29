@@ -75,7 +75,7 @@ export function WebSettings(props: WebProps) {
         <div hidden={hidden} className="space-y-1">
           <SettingsRow targetId="web:provider" title={t("settings.byok.webSearch.provider")}>
             <ProviderPicker providers={search.providers} value={form.provider}
-              emptyLabel={t("settings.byok.webSearch.selectProvider")} showProviderLogos={props.showBrandLogos}
+              emptyLabel={t("settings.byok.webSearch.selectProvider")} showProviderLogos
               onChange={(provider) => { complete(); props.onChangeProvider(provider); }} />
           </SettingsRow>
           <BlurMorph contentKey={credentialKind} variant="block">

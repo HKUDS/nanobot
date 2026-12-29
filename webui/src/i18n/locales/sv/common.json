@@ -937,7 +937,6 @@
       "activityMode": "Aktivitetsdetaljer",
       "fileEditDisplay": "Ändringsvisning",
       "codeWrap": "Radbrytning i kod",
-      "brandLogos": "Varumärkeslogotyper",
       "browserNotifications": "Webbläsaraviseringar",
       "notificationReplyPreview": "Visa förhandsvisning av svar",
       "notificationSound": "Ljud vid slutförande",
@@ -1379,9 +1378,6 @@
       "connectionSucceeded": "Ansluten",
       "connectionSucceededModels": "Ansluten (tillgängliga modeller: {{count}})",
       "connectionFailed": "Anslutningen misslyckades"
-    },
-    "legal": {
-      "thirdPartyBrands": "Produktnamn, logotyper och varumärken tillhör respektive ägare. De används enbart för identifiering och innebär inget godkännande."
     },
     "image": {
       "imagesApiHint": "Använder OpenAI Images API via den här anslutningens URL. Kontrollera att slutpunkten stöder bildgenerering.",

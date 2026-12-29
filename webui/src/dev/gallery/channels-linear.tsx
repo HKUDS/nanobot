@@ -150,7 +150,7 @@ function PanelComposition({ story }: { story: PanelStory }) {
     setDirty(false); setSaved(true); setNotice(null); return true;
   };
   const connect = connection(connectStory);
-  return <><LinearPanelView feature={{ ...feature, runtime_error: feature.runtime_error ? g(feature.runtime_error) : undefined }} showBrandLogos={false} fields={fields} advancedFields={advancedFields}
+  return <><LinearPanelView feature={{ ...feature, runtime_error: feature.runtime_error ? g(feature.runtime_error) : undefined }} fields={fields} advancedFields={advancedFields}
     formProps={{ values, configuredFields, visibleSecrets, compact: true,
       disabled: connecting, onToggleSecret: (key) => setVisibleSecrets(current => ({ ...current, [key]: !current[key] })),
       onChange: (key, value) => { setValues(current => ({ ...current, [key]: value })); setDirty(true); setSaved(false); setNotice(null); },

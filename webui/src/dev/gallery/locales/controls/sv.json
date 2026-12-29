@@ -287,7 +287,7 @@
   "providerIcons": {
     "title": "Leverantörsikoner",
     "description": "Jämför normal, kompakt och utfyllande storlek samt väljarens okonfigurerade tillstånd.",
-    "options": "provider väljer en befintlig ikon; compact och fill styr storleken. showBrandLogos=false använder inbyggda ikoner.",
+    "options": "provider väljer en befintlig ikon; compact och fill styr storleken.",
     "size": "Ikonstorlek"
   },
   "timezone": {
@@ -462,8 +462,6 @@
     "added": "Lade till {{name}}",
     "signedIn": "Förhandsvisningsauktorisering satt till inloggad",
     "signedOut": "Förhandsvisningsauktorisering satt till utloggad",
-    "builtInIcons": "Använd inbyggda ikoner",
-    "brandIcons": "Använd varumärkesikoner",
     "configured": "Konfigurerade leverantörer: {{count}}",
     "providerAdded": "Leverantör tillagd"
   },

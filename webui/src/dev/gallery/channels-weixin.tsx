@@ -96,7 +96,7 @@ function WeixinPanelPreview() {
         setReconnecting(false);
         setConnect(scan);
       }} />
-    <WeixinPanelView feature={feature} actionKey={null} showBrandLogos={false}
+    <WeixinPanelView feature={feature} actionKey={null}
       primaryFields={primaryFields} advancedFields={advancedFields} fieldValues={values}
       configuredFields={new Set()} secretVisibilityKey="gallery-weixin" runtimeError={runtimeError}
       saving={mode === "saving" && !edited} saveState={mode === "saved" || edited ? "saved" : "idle"}

@@ -21,12 +21,13 @@ const actions: [RegExp, [string, string, string], string[]?][] = [
 ];
 
 export function describeMcpActivity(
-  toolName: string, args: unknown, status: GenericToolStatus, t: TFunction,
+  toolName: string, args: unknown, status: GenericToolStatus, t: TFunction, preview = false,
 ): { action: string; target?: string } {
   const lower = toolName.toLowerCase();
   const match = actions.find(([pattern]) => pattern.test(lower));
   if (!match) {
     const name = humanToolName(toolName.replace(/^(?:browser|page|playwright)[_.-]+/i, "")) || t("message.agentActivity.toolCall");
+    if (preview && status === "running") return { action: name };
     const key = status === "running" ? "runningTool" : status === "error" ? "toolFailed" : "toolCompleted";
     return { action: t(`message.agentActivity.${key}`, { name }) };
   }

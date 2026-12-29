@@ -937,7 +937,6 @@
       "activityMode": "Activity details",
       "fileEditDisplay": "Edit preview",
       "codeWrap": "Code wrapping",
-      "brandLogos": "Brand logos",
       "browserNotifications": "Browser notifications",
       "notificationReplyPreview": "Show reply preview",
       "notificationSound": "Completion sound",
@@ -1379,9 +1378,6 @@
       "connectionSucceeded": "Connected",
       "connectionSucceededModels": "Connected ({{count}} models available)",
       "connectionFailed": "Connection failed"
-    },
-    "legal": {
-      "thirdPartyBrands": "Product names, logos, and brands are property of their respective owners. Use is for identification only and does not imply endorsement."
     },
     "image": {
       "imagesApiHint": "Uses the OpenAI Images API at this connection's URL. Check that the endpoint supports image generation.",

@@ -884,7 +884,6 @@
       "workspacePath": "作業ディレクトリ",
       "localServiceAccess": "本機のサービス",
       "webuiDefaultAccess": "既定の権限",
-      "brandLogos": "ブランドロゴ",
       "browserNotifications": "ブラウザー通知",
       "notificationReplyPreview": "返信のプレビューを表示",
       "notificationSound": "完了時の音",
@@ -1405,9 +1404,6 @@
       "environment": "LANGFUSE_SECRET_KEY と LANGFUSE_PUBLIC_KEY を設定して nanobot を再起動してください。",
       "allow": "Langfuse による追跡を許可",
       "install": "追跡用パッケージをインストール"
-    },
-    "legal": {
-      "thirdPartyBrands": "製品名、ロゴ、ブランドはそれぞれの所有者に帰属します。使用は識別のみを目的とし、承認を意味するものではありません。"
     },
     "apps": {
       "allTypes": "すべて",

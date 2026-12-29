@@ -287,7 +287,7 @@
   "providerIcons": {
     "title": "Pakalpojumu sniedzēju ikonas",
     "description": "Salīdziniet parasto, kompakto un pilnā aizpildījuma izmēru, kā arī atlasītāja nekonfigurēto stāvokli.",
-    "options": "provider izvēlas esošu ikonu; compact un fill kontrolē izmēru. showBrandLogos=false izmanto iebūvētās ikonas.",
+    "options": "provider izvēlas esošu ikonu; compact un fill kontrolē izmēru.",
     "size": "Ikonas izmērs"
   },
   "timezone": {
@@ -462,8 +462,6 @@
     "added": "Pievienots {{name}}",
     "signedIn": "Priekšskatījuma autorizācija iestatīta uz pierakstītu",
     "signedOut": "Priekšskatījuma autorizācija iestatīta uz izrakstītu",
-    "builtInIcons": "Izmantot iebūvētās ikonas",
-    "brandIcons": "Izmantot zīmolu ikonas",
     "configured": "Konfigurētie pakalpojumu sniedzēji: {{count}}",
     "providerAdded": "Pakalpojumu sniedzējs pievienots"
   },

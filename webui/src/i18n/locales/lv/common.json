@@ -937,7 +937,6 @@
       "activityMode": "Darbību detaļas",
       "fileEditDisplay": "Rediģējumu priekšskatījums",
       "codeWrap": "Koda aplaušana",
-      "brandLogos": "Zīmolu logotipi",
       "browserNotifications": "Pārlūkprogrammas paziņojumi",
       "notificationReplyPreview": "Rādīt atbildes priekšskatījumu",
       "notificationSound": "Pabeigšanas skaņa",
@@ -1379,9 +1378,6 @@
       "connectionSucceeded": "Savienots",
       "connectionSucceededModels": "Savienots (pieejami {{count}} modeļi)",
       "connectionFailed": "Savienojums neizdevās"
-    },
-    "legal": {
-      "thirdPartyBrands": "Produktu nosaukumi, logotipi un zīmoli pieder to attiecīgajiem īpašniekiem. Tie tiek izmantoti tikai identifikācijai un nenozīmē apstiprinājumu."
     },
     "image": {
       "imagesApiHint": "Izmanto OpenAI Images API šī savienojuma URL adresē. Pārbaudiet, vai galapunkts atbalsta attēlu ģenerēšanu.",

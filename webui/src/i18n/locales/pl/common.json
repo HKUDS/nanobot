@@ -937,7 +937,6 @@
       "activityMode": "Szczegóły aktywności",
       "fileEditDisplay": "Podgląd zmian",
       "codeWrap": "Zawijanie kodu",
-      "brandLogos": "Logotypy marek",
       "browserNotifications": "Powiadomienia przeglądarki",
       "notificationReplyPreview": "Pokazuj podgląd odpowiedzi",
       "notificationSound": "Dźwięk zakończenia",
@@ -1379,9 +1378,6 @@
       "connectionSucceeded": "Połączono",
       "connectionSucceededModels": "Połączono (dostępne modele: {{count}})",
       "connectionFailed": "Połączenie nie powiodło się"
-    },
-    "legal": {
-      "thirdPartyBrands": "Nazwy produktów, logotypy i marki należą do odpowiednich właścicieli. Służą wyłącznie identyfikacji i nie oznaczają poparcia projektu."
     },
     "image": {
       "imagesApiHint": "Korzysta z OpenAI Images API pod adresem URL tego połączenia. Sprawdź, czy punkt końcowy obsługuje generowanie obrazów.",

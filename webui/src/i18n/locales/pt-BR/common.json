@@ -937,7 +937,6 @@
       "activityMode": "Detalhes da atividade",
       "fileEditDisplay": "Prévia de alterações",
       "codeWrap": "Quebra de linha no código",
-      "brandLogos": "Logos de marca",
       "browserNotifications": "Notificações do navegador",
       "notificationReplyPreview": "Mostrar prévia das respostas",
       "notificationSound": "Som de conclusão",
@@ -1379,9 +1378,6 @@
       "connectionSucceeded": "Conectado",
       "connectionSucceededModels": "Conectado ({{count}} modelos disponíveis)",
       "connectionFailed": "Falha na conexão"
-    },
-    "legal": {
-      "thirdPartyBrands": "Nomes de produtos, logotipos e marcas são propriedades de seus respectivos donos. O uso é apenas para identificação e não implica endosso."
     },
     "image": {
       "imagesApiHint": "Usa a OpenAI Images API na URL desta conexão. Verifique se o endpoint gera imagens.",

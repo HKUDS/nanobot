@@ -157,7 +157,7 @@ test("appearance covers theme sync, translucency, tooltips, streaming/code-wrap 
         if (!sessionStorage.getItem("__seeded_reading")) {
           sessionStorage.setItem("__seeded_reading", "1");
           localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({
-            schemaVersion: 1, notificationSound: true, browserNotifications: true, brandLogos: false,
+            schemaVersion: 1, notificationSound: true, browserNotifications: true,
           }));
         }
       });
@@ -183,7 +183,7 @@ test("appearance covers theme sync, translucency, tooltips, streaming/code-wrap 
       await expect(paragraph).toHaveCSS("font-size", "24px");
       await expect(title).toHaveCSS("font-size", titleSize);
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem("nanobot-webui.settings-preferences")!))).toMatchObject({
-        readingTextSize: "custom", customReadingTextSize: 24, notificationSound: true, browserNotifications: true, brandLogos: false,
+        readingTextSize: "custom", customReadingTextSize: 24, notificationSound: true, browserNotifications: true,
       });
       await page.evaluate(() => localStorage.clear());
     } finally {
@@ -331,9 +331,7 @@ test("appearance covers theme sync, translucency, tooltips, streaming/code-wrap 
       const picker = (await page.getByRole("combobox").boundingBox())!;
       expect(picker.x).toBeGreaterThan(label.x + label.width);
       expect(Math.abs(picker.y + picker.height / 2 - (label.y + label.height / 2))).toBeLessThan(1);
-      const checkbox = page.getByRole("switch", { name: "品牌图标" });
-      await checkbox.click();
-      await expect(checkbox).toHaveAttribute("aria-checked", "false");
+      await expect(page.getByRole("switch", { name: "品牌图标" })).toHaveCount(0);
       await page.getByRole("button", { name: "折叠修改", exact: true }).click();
       await page.getByRole("button", { name: "修改预览", exact: true }).click();
       await expect(page.getByRole("tooltip")).toHaveText("默认收起代码差异，需要时点开。");

@@ -287,7 +287,7 @@
   "providerIcons": {
     "title": "Ikon penyedia",
     "description": "Bandingkan ukuran biasa, ringkas, dan penuh serta status pemilih yang belum dikonfigurasi.",
-    "options": "provider memilih ikon yang tersedia; compact dan fill mengontrol ukuran. showBrandLogos=false menggunakan ikon bawaan.",
+    "options": "provider memilih ikon yang tersedia; compact dan fill mengontrol ukuran.",
     "size": "Ukuran ikon"
   },
   "timezone": {
@@ -462,8 +462,6 @@
     "added": "{{name}} ditambahkan",
     "signedIn": "Otorisasi pratinjau diatur ke sudah masuk",
     "signedOut": "Otorisasi pratinjau diatur ke belum masuk",
-    "builtInIcons": "Gunakan ikon bawaan",
-    "brandIcons": "Gunakan ikon merek",
     "configured": "Jumlah penyedia terkonfigurasi: {{count}}",
     "providerAdded": "Penyedia ditambahkan"
   },
