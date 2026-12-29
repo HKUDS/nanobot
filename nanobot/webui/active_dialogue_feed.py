@@ -201,12 +201,18 @@ class ActiveDialogueFeed:
             if rows:
                 self._sequence = max(self._sequence, max(row.sequence for row in rows))
             if cold and self._sidebar_state is not None and pinned_override is None:
+                imported = None
                 for row in rows:
                     if row.pinned and row.key not in cold_pins:
                         try:
-                            await self._sidebar_state.set_pinned(row.key, True)
+                            state, changed = await self._sidebar_state.set_pinned(row.key, True)
+                            if changed:
+                                imported = state
                         except (OSError, ValueError):
                             logger.warning("Could not sync pinned topic {} to sidebar state", row.key)
+                if imported is not None:
+                    for client in tuple(self._authorized):
+                        await self._send(client, "sidebar_state_updated", state=imported)
             recipients: set[ServerConnection] = set()
             if rows != previous:
                 saved = _SLOTS.dump_json(rows)

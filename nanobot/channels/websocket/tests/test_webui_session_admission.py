@@ -658,6 +658,19 @@ async def test_active_dialogues_and_sidebar_pins_stay_synchronized(
                 )
                 await fresh.command(first, {"type": "get_active_dialogues"})
                 assert [(row["key"], row["pinned"]) for row in (await take(first, "active_dialogues"))["rows"]] == [(a, True)]
+
+                # A client may have loaded Overview before the first feed snapshot imports panel-only pins.
+                await fresh.command(first, {"type": "update_active_dialogue", "key": b, "pinned": True})
+                await take(first, "active_dialogues")
+                assert (await channel.gateway.http.sidebar_state.read())["pinned_keys"] == [a]
+                restored = panel.ActiveDialogueFeed(
+                    runtime.sessions, root / "webui" / "fresh-active-dialogues.json", {first, second},
+                    channel.webui_send_event, sidebar_state=channel.gateway.http.sidebar_state,
+                )
+                await restored.command(first, {"type": "get_active_dialogues"})
+                assert [row["key"] for row in (await take(first, "active_dialogues"))["rows"]] == [a, b]
+                for client in (first, second):
+                    assert (await take(client, "sidebar_state_updated"))["state"]["pinned_keys"] == [a, b]
             finally:
                 await channel._cleanup_connection(second)
 
