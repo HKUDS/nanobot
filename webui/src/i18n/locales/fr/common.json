@@ -979,6 +979,7 @@
     },
     "actions": {
       "save": "Enregistrer",
+      "apply": "Appliquer",
       "saving": "Enregistrement",
       "savePreset": "Enregistrer",
       "delete": "Supprimer",

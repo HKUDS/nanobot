@@ -55,7 +55,7 @@ export function ProviderParameterFields({ fields, form, onChange, onSave, inheri
           <SettingsTextEditor key={item.field} title={title}
             disabled={disabled}
             saveUnchanged={!!onSave && item.field !== "extra_body" && Object.values(parsedValue ?? {}).includes(SECRET_MASK)}
-            saveLabel={draft ? t("settings.providers.applyToDraft") : undefined}
+            saveLabel={draft ? t("settings.providers.applyToDraft") : !onSave ? t("settings.actions.apply") : undefined}
             description={draft ? t("settings.providers.draftHint") : undefined}
             value={form[item.formKey]} placeholder={item.placeholder}
             onSave={async (value) => {

@@ -1188,6 +1188,7 @@
     },
     "actions": {
       "save": "Salvar",
+      "apply": "Aplicar",
       "saving": "Salvando",
       "savePreset": "Salvar",
       "delete": "Excluir",

@@ -1188,6 +1188,7 @@
     },
     "actions": {
       "save": "Save",
+      "apply": "Apply",
       "saving": "Saving",
       "savePreset": "Save",
       "edit": "Edit",

@@ -8,6 +8,7 @@ import { TimezonePicker } from "@/components/settings/shared/TimezonePicker";
 import { SettingsTextEditor } from "@/components/settings/shared/SettingsTextEditor";
 import { SharedProxyEditor } from "@/components/settings/shared/SharedProxyEditor";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
+import { isDiscardControl } from "@/components/settings/shared/useEditCompletion";
 import { ShellRuntimeControl } from "@/components/settings/system/ShellRuntimeControl";
 import { IdleCompactionControl } from "@/components/settings/system/IdleCompactionControl";
 import { SandboxSettings } from "@/components/settings/system/SandboxSettings";
@@ -21,6 +22,11 @@ import type { ApplySettingsPayload, SettingsFocusTarget, SettingsSectionKey } fr
 
 type Draft = string | boolean;
 const listValues = (raw: string) => raw.split("\n").map(line => line.trim()).filter(Boolean);
+
+function isDiscreteField(field: RuntimeConfigField) {
+  return field.kind === "boolean" || field.kind === "toggle" || field.kind === "select"
+    || field.path === "agents.defaults.timezone";
+}
 
 function displayValue(value: RuntimeConfigValue | undefined): Draft {
   if (typeof value === "boolean") return value;
@@ -55,7 +61,7 @@ export function useRuntimeConfigSettings(
   }, [state, saving]);
   const live = useRef({ settings, ...state });
   live.current.settings = settings;
-  const delay = useRef(600);
+  const immediatePaths = useRef(new Set<string>());
   const timer = useRef<number>();
   const clearTimer = () => window.clearTimeout(timer.current);
   const queue = useRef<{ tail: Promise<boolean>; inFlight: string[] }>({ tail: Promise.resolve(true), inFlight: [] }).current;
@@ -85,6 +91,7 @@ export function useRuntimeConfigSettings(
     for (const { path, group: owner, manual } of RUNTIME_CONFIG_FIELDS) {
       if (owner === group && (!manualOnly || manual) && (!submitted || (path in submitted && next[path] === submitted[path]))) {
         delete next[path];
+        immediatePaths.current.delete(path);
       }
     }
     live.current.drafts = next;
@@ -94,8 +101,9 @@ export function useRuntimeConfigSettings(
       setGroup(group);
     }
   };
-  const change = (field: RuntimeConfigField, next: Draft) => {
-    delay.current = ["boolean", "toggle", "select"].includes(field.kind) ? 0 : 600;
+  const change = (field: RuntimeConfigField, next: Draft, immediate = isDiscreteField(field)) => {
+    if (immediate && !field.manual) immediatePaths.current.add(field.path);
+    else immediatePaths.current.delete(field.path);
     live.current.drafts = { ...live.current.drafts, [field.path]: next };
     setSaved(prev => ({ ...prev, [field.group]: false }));
     if (!field.manual && hasManualErrorInGroup(field.group)) {
@@ -231,16 +239,20 @@ export function useRuntimeConfigSettings(
     const failed = await saveGroups(() => manualDirtyGroups(section).values().next().value, true, "manual");
     return failed === null ? { ok: true } : { ok: false, failedSection: failed ? sectionForGroup(failed) : undefined };
   };
+  const nextImmediateGroup = () => RUNTIME_CONFIG_FIELDS.find(field =>
+    !field.manual && immediatePaths.current.has(field.path) && dirty(field) && visible(field)
+    && (!live.current.errors[field.group] || hasManualErrorInGroup(field.group)),
+  )?.group;
   const manualDirty = hasManualDrafts();
-  const auto = { save, flushAuto, hasManualDrafts, pending: nextAutoGroup(undefined, true) };
+  const auto = { save, flushAuto, hasManualDrafts, pendingImmediate: nextImmediateGroup() };
   const latest = useRef(auto);
   latest.current = auto;
   useEffect(() => {
-    if (saving || !latest.current.pending) return;
+    if (saving || !latest.current.pendingImmediate) return;
     timer.current = window.setTimeout(() => {
-      const { pending, save } = latest.current;
-      if (pending) void save(pending, {}, { focusOnError: false, scope: "auto" });
-    }, delay.current);
+      const { pendingImmediate, save } = latest.current;
+      if (pendingImmediate) void save(pendingImmediate, {}, { focusOnError: false, scope: "auto" });
+    }, 0);
     return clearTimer;
   }, [state.drafts, saving]);
   useEffect(() => {
@@ -275,9 +287,10 @@ export function useRuntimeConfigSettings(
       setSaving(null);
     }
   };
+  const inFlight = (group: string) => queue.inFlight.includes(group);
   return {
     value, visible, dirty, discard, change, commit, reject, save, saveList, saveProxy,
-    editOwner, hasManualDrafts, discardManual, saveManual,
+    editOwner, hasManualDrafts, discardManual, saveManual, inFlight,
     toggle, saving, errors: state.errors, invalidField: state.invalidField, saved,
   };
 }
@@ -327,6 +340,16 @@ export function RuntimeConfigSettings({
         const title = tr(`groups.${group.id}.title`);
         const errorId = `runtime-error-${group.id}`;
         const save = () => void state.save(group.id);
+        const saveAutoOnBlur = (field: RuntimeConfigField, relatedTarget: EventTarget | null) => {
+          if (field.manual || isDiscardControl(relatedTarget)) return;
+          if (!state.dirty(field) && !state.inFlight(group.id)) return;
+          void state.save(group.id, {}, { focusOnError: false, scope: "auto" });
+        };
+        const saveAutoOnEnter = (field: RuntimeConfigField) => {
+          if (field.manual) return;
+          if (!state.dirty(field) && !state.inFlight(group.id)) return;
+          void state.save(group.id, {}, { focusOnError: true, scope: "auto" });
+        };
         const invalidField = visibleFields.find(field => state.invalidField === field.path);
         const inlineError = invalidField && invalidField.path !== "network.proxy"
           && !["idle-compaction", "boolean", "toggle", "list"].includes(invalidField.kind);
@@ -390,7 +413,11 @@ export function RuntimeConfigSettings({
                               <TimezonePicker {...common} value={value} onChange={change} />
                             ) : field.kind === "duration" ? (
                               <ShellRuntimeControl value={value} maximum={settings.advanced.exec_max_runtime_limit}
-                                controlProps={common} error={feedback} onChange={change}
+                                controlProps={common} error={feedback}
+                                onChange={next => state.change(field, next, false)}
+                                onCommit={next => state.change(field, next, true)}
+                                onBlur={relatedTarget => saveAutoOnBlur(field, relatedTarget)}
+                                onEnter={() => saveAutoOnEnter(field)}
                                 onReject={message => state.reject(field, message)} />
                             ) : field.kind === "select" ? (
                               <ProviderPicker triggerProps={common}
@@ -403,7 +430,14 @@ export function RuntimeConfigSettings({
                               <Input {...common} disabled={locked || (saving && field.manual)} type={field.kind === "number" ? "number" : "text"}
                                 min={field.min} max={field.max} step={1}
                                 value={value} className="h-9 rounded-full text-[13px] aria-[invalid=true]:border-destructive" autoComplete="off"
-                                onChange={event => change(event.target.value)} />
+                                onChange={event => change(event.target.value)}
+                                onKeyDown={event => {
+                                  if (!field.manual && event.key === "Enter" && !event.nativeEvent.isComposing) {
+                                    event.preventDefault();
+                                    saveAutoOnEnter(field);
+                                  }
+                                }}
+                                onBlur={event => saveAutoOnBlur(field, event.relatedTarget)} />
                             )}
                             {field.kind !== "duration" && feedback ? (
                               <p id={feedback.id} role="alert" className="mt-1.5 break-words text-[12px] leading-4 text-destructive">

@@ -14,6 +14,7 @@ export function useChannelDraft(
   onBeforeCloseChange: ChannelPluginPanelProps["onBeforeCloseChange"],
   save: () => Promise<boolean>,
   enabled = true,
+  autoSave = true,
 ) {
   const saved = defaultChannelFieldValues(fields, config);
   const signature = JSON.stringify(saved);
@@ -45,17 +46,21 @@ export function useChannelDraft(
   }
 
   const dirty = touched.size > 0;
-  const edits = useEditCompletion({ values, touched: [...touched] }, dirty, save, enabled, identity);
+  const edits = useEditCompletion({ values, touched: [...touched] }, dirty, save, autoSave && enabled, identity);
+  function reset() {
+    setDraft({ identity, signature, values: defaultChannelFieldValues(fields, config), touched: new Set() });
+    edits.reset();
+  }
   const commit = useRef(edits.commit);
   commit.current = edits.commit;
   useEffect(() => {
-    onBeforeCloseChange?.(dirty ? () => commit.current() : null);
+    onBeforeCloseChange?.(autoSave && dirty ? () => commit.current() : null);
     return () => onBeforeCloseChange?.(null);
-  }, [dirty, onBeforeCloseChange]);
+  }, [autoSave, dirty, onBeforeCloseChange]);
 
   const { onChangeCapture, onFocusCapture, onBlurCapture } = edits;
   return {
-    values, touched, dirty, change, acknowledge, visibleSecrets, toggleSecret, edits,
-    capture: { onChangeCapture, onFocusCapture, onBlurCapture },
+    values, touched, dirty, change, acknowledge, reset, visibleSecrets, toggleSecret, edits,
+    capture: autoSave ? { onChangeCapture, onFocusCapture, onBlurCapture } : {},
   };
 }

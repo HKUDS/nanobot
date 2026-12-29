@@ -112,26 +112,36 @@ export function McpManagementDialog(props: McpManagementDialogProps) {
   const description = mcpDescription(preset, t);
   const saveLabel = t("settings.mcp.applyChanges", "Save changes");
 
+  const remote = preset.transport !== "stdio";
+  const fieldEdits = preset.required_fields.some(field => Boolean(values[field.name]?.trim()));
+  const proxyDirty = remote && values.use_proxy !== undefined && values.use_proxy !== String(savedProxy);
+  const connectionDirty = fieldEdits || proxyDirty;
+  const resetConnection = () => {
+    for (const field of preset.required_fields) {
+      if (values[field.name]) props.onFieldChange(preset.name, field.name, "");
+    }
+    if (proxyDirty) {
+      props.onFieldChange(preset.name, "use_proxy", String(savedProxy));
+    }
+  };
   const complete = (action: PendingAction) => {
     onOpenChange(false);
     if (action === "close") return;
     const { use_proxy, ...fields } = values;
-    const connectionValues = preset.transport === "stdio" ? fields : {
-      ...fields, use_proxy: configured ? String(savedProxy) : use_proxy ?? String(savedProxy),
-    };
-    if (preset.auth === "oauth") props.onOAuthConnect(preset.name, configured, connectionValues);
-    else if (configured) onAction("reconnect", preset.name, fields);
-    else onAction("enable", preset.name, connectionValues);
+    const nextProxy = remote ? (use_proxy ?? String(savedProxy)) : undefined;
+    const connectionValues = remote ? { ...fields, use_proxy: nextProxy! } : fields;
+    if (configured && proxyDirty && !fieldEdits) {
+      onAction("proxy", preset.name, { use_proxy: nextProxy! });
+    } else if (preset.auth === "oauth") {
+      props.onOAuthConnect(preset.name, configured, connectionValues);
+    } else if (configured) {
+      onAction("reconnect", preset.name, proxyDirty ? connectionValues : fields);
+    } else {
+      onAction("enable", preset.name, connectionValues);
+    }
   };
-  const connectionDirty = preset.required_fields.some(field => Boolean(values[field.name]?.trim()))
-    || (!configured && preset.transport !== "stdio" && values.use_proxy !== undefined && values.use_proxy !== String(savedProxy));
   const discardConnection = () => {
-    for (const field of preset.required_fields) {
-      if (values[field.name]) props.onFieldChange(preset.name, field.name, "");
-    }
-    if (!configured && preset.transport !== "stdio" && values.use_proxy !== undefined && values.use_proxy !== String(savedProxy)) {
-      props.onFieldChange(preset.name, "use_proxy", String(savedProxy));
-    }
+    resetConnection();
     complete("close");
   };
   const connectionGuard = useUnsavedDialogGuard({
@@ -180,6 +190,7 @@ export function McpManagementDialog(props: McpManagementDialogProps) {
         <div className="flex shrink-0 items-center gap-1.5">
           <Button
             type="button" size="sm" variant="ghost"
+            data-discard-edit=""
             disabled={activity.tools}
             onClick={scope.reset}
             className="h-8 rounded-full px-3 text-[12.5px] font-medium text-muted-foreground hover:text-foreground"
@@ -226,7 +237,8 @@ export function McpManagementDialog(props: McpManagementDialogProps) {
       ) : tab === "tools" ? (
         <ToolsPanel scope={scope} onConnect={() => onTabChange("connection")} />
       ) : (
-        <ConnectionPanel dialog={props} scope={scope} onConnect={() => request("connect")} onRemove={() => setRemoving(true)} />
+        <ConnectionPanel dialog={props} scope={scope} connectionDirty={connectionDirty}
+          onDiscardConnection={resetConnection} onConnect={() => request("connect")} onRemove={() => setRemoving(true)} />
       )}
     </AppsDialog>
     <AppConfirmation open={pending !== null} saving={saving} onCancel={() => setPending(null)}
@@ -383,8 +395,10 @@ function ToolsPanel({ scope, onConnect }: SetupPanelProps) {
   );
 }
 
-function ConnectionPanel({ dialog, scope, onConnect, onRemove }: SetupPanelProps & {
+function ConnectionPanel({ dialog, scope, connectionDirty, onDiscardConnection, onConnect, onRemove }: SetupPanelProps & {
   dialog: McpManagementDialogProps;
+  connectionDirty: boolean;
+  onDiscardConnection: () => void;
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
@@ -396,13 +410,12 @@ function ConnectionPanel({ dialog, scope, onConnect, onRemove }: SetupPanelProps
   const credentialsLabel = t("settings.mcp.credentials", "Credentials");
   const oauth = preset.auth === "oauth";
   const remote = preset.transport !== "stdio";
-  const checkedProxy = (!configured || activity.proxy) && values.use_proxy !== undefined
+  const checkedProxy = remote && values.use_proxy !== undefined
     ? values.use_proxy === "true" : savedProxy;
   const changeProxy = (checked: boolean) => {
     onFieldChange(preset.name, "use_proxy", String(checked));
-    if (configured) onAction("proxy", preset.name, { use_proxy: String(checked) });
   };
-  const hasEdits = fields.some(field => values[field.name]?.trim());
+  const hasEdits = connectionDirty;
   const removable = preset.installed && preset.enabled === undefined;
   return (
     <div className="space-y-3">
@@ -448,7 +461,8 @@ function ConnectionPanel({ dialog, scope, onConnect, onRemove }: SetupPanelProps
           <ProxySettingsControl className="min-w-0 flex-1" checked={checkedProxy} disabled={busy}
             onChange={changeProxy} onConfigure={onConfigureProxy} />
           {configured && preset.proxy_apply_status === "failed" && !onConfigureProxy && (
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => changeProxy(savedProxy)}>
+            <Button type="button" size="sm" variant="outline" disabled={busy}
+              onClick={() => onAction("proxy", preset.name, { use_proxy: String(savedProxy) })}>
               {t("common.retry")}
             </Button>
           )}
@@ -503,6 +517,12 @@ function ConnectionPanel({ dialog, scope, onConnect, onRemove }: SetupPanelProps
               className="me-auto h-9 rounded-full px-2 text-ui-label font-semibold text-destructive hover:bg-destructive/10 hover:text-destructive">
               <ActionIcon busy={activity.remove} icon={Trash2} />
               {t("settings.mcp.dangerZone", "Remove connection")}
+            </Button>
+          )}
+          {connectionDirty && (
+            <Button type="button" size="sm" variant="ghost" data-discard-edit="" disabled={busy} onClick={onDiscardConnection}
+              className="h-9 rounded-full px-3 text-ui-label font-medium text-muted-foreground hover:text-foreground">
+              {t("settings.actions.discardChanges")}
             </Button>
           )}
           {preset.install_supported && (configured ? (

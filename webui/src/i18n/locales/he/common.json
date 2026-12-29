@@ -1188,6 +1188,7 @@
     },
     "actions": {
       "save": "שמירה",
+      "apply": "החלה",
       "saving": "שומר…",
       "savePreset": "שמירה",
       "edit": "עריכה",

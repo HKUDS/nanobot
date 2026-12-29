@@ -20,33 +20,45 @@ export function useUnsavedDialogGuard({ dirty, busy = false, onDiscard }: {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
   const pendingAction = useRef<(() => void) | null>(null);
+  const pendingCancel = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!dirty && confirming) {
+      const onCancel = pendingCancel.current;
       pendingAction.current = null;
+      pendingCancel.current = null;
       setConfirming(false);
+      onCancel?.();
     }
   }, [dirty, confirming]);
 
   const cancel = useCallback(() => {
+    const onCancel = pendingCancel.current;
     pendingAction.current = null;
+    pendingCancel.current = null;
     setConfirming(false);
+    onCancel?.();
   }, []);
 
   const confirm = useCallback(() => {
     const action = pendingAction.current ?? onDiscard;
     pendingAction.current = null;
+    pendingCancel.current = null;
     setConfirming(false);
     action();
   }, [onDiscard]);
 
-  const requestDismiss = useCallback((action?: () => void) => {
-    if (busy || confirming) return;
+  const requestDismiss = useCallback((action?: () => void, onCancel?: () => void) => {
+    if (busy || confirming) {
+      onCancel?.();
+      return;
+    }
     if (!dirty) {
       (action ?? onDiscard)();
       return;
     }
     pendingAction.current = action ?? onDiscard;
+    pendingCancel.current = onCancel ?? null;
     setConfirming(true);
   }, [busy, confirming, dirty, onDiscard]);
 
@@ -58,6 +70,7 @@ export function useUnsavedDialogGuard({ dirty, busy = false, onDiscard }: {
     if (!dirty) return false;
     event.preventDefault();
     pendingAction.current = action ?? onDiscard;
+    pendingCancel.current = null;
     setConfirming(true);
     return true;
   }, [busy, confirming, dirty, onDiscard]);

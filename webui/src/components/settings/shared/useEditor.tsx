@@ -62,7 +62,7 @@ export function useEditor<T extends HTMLInputElement | HTMLTextAreaElement>(
   const alert = error && <p id={errorId} role="alert" className="break-words text-[13px] text-destructive">{error}</p>;
   const footer = (submit = false) => (
     <DialogFooter className={compactModalFooter}>
-      <Button type="button" variant="ghost" disabled={saving} onClick={close}>{t("settings.actions.cancel")}</Button>
+      <Button type="button" variant="ghost" data-discard-edit="" disabled={saving} onClick={close}>{t("settings.actions.cancel")}</Button>
       <Button type={submit ? "submit" : "button"} disabled={saving || (submit && options.disabled)}
         onClick={submit ? undefined : () => void save()}>
         {saving ? t("settings.actions.saving") : options.saveLabel ?? t("settings.actions.save")}

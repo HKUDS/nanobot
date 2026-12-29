@@ -979,6 +979,7 @@
     },
     "actions": {
       "save": "儲存",
+      "apply": "套用",
       "saving": "正在儲存",
       "savePreset": "儲存",
       "delete": "刪除",

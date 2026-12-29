@@ -92,7 +92,7 @@ export function ProviderKey(props: ProviderKeyProps) {
     <div className="flex items-center justify-between gap-2 px-3 text-[12px] font-medium text-muted-foreground">
       <label htmlFor={id}>{t("settings.byok.apiKey")}</label>
       <div className="flex items-center gap-2">
-        {onCancel && <button type="button" onClick={onCancel}
+        {onCancel && <button type="button" data-discard-edit="" onClick={onCancel}
           className="font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm">
           {t("settings.byok.keepExistingKey", "Keep existing")}
         </button>}

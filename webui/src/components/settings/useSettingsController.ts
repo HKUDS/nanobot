@@ -152,8 +152,6 @@ export function useSettingsController({
     remoteBrowserAccess, closeProviderOAuthFlow, configuredModelProviderOptions,
   });
   const modelDirty = useMemo(() => modelDraftDirty(settings, form, modelPresetEditingName), [settings, form, modelPresetEditingName]);
-  const modelEdits = useEditCompletion(form, modelDirty, modelActions.saveModelSettings,
-    !modelState.modelPresetCreating && !!form.model.trim(), modelActions.modelEditIdentity);
 
   const actions = useCapabilitySettingsActions({ ...shared, state: capabilities, settings });
   const missingImageKey = imageGenerationForm.enabled && !settings?.image_generation.providers.find(
@@ -210,16 +208,6 @@ export function useSettingsController({
   const registerChannelCompletion = useCallback((handler: typeof channel.current) => { channel.current = handler; }, []);
   const { editOwner } = runtimeConfigState;
   const edits = visitEdits([
-    {
-      section: "models", editors: [modelEdits],
-      restore() {
-        const current = getSettings();
-        patchModel({ modelPresetNameError: null, ...(current && {
-          form: agentDraftFromPayload(current, modelPresetEditingName), modelPresetCreating: false,
-        }) });
-        clearError();
-      },
-    },
     { section: "runtime", editors: [editOwner("runtime")] },
     {
       section: "advanced", editors: [safety.editCompletion, editOwner("advanced")],
@@ -245,7 +233,7 @@ export function useSettingsController({
 
   return {
     ...snapshot, preferences, activeSection, selectSection, t, token, error, clearError,
-    modelState, modelActions, modelDirty, modelEdits, closeProviderOAuthFlow,
+    modelState, modelActions, modelDirty, closeProviderOAuthFlow,
     safety, image, voice, web, featureErrors, onSaveImageRequest: actions.saveImageRequestSettings,
     systemState, systemActions, featureCatalog, runtimeConfigState, edits, registerChannelCompletion,
     remoteBrowserAccess, restartViaSettingsSurface, retryLoadSettings,

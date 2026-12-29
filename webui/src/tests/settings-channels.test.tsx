@@ -2577,8 +2577,26 @@ describe("Settings channels", () => {
       const firstAdvanced = firstCard.getByRole("button", { name: "Advanced" });
       expect(firstAdvanced).toHaveAttribute("aria-controls");
       fireEvent.click(firstAdvanced);
-      fireEvent.change(firstCard.getByLabelText("Label"), { target: { value: "one-edited" } });
+      const labelInput = firstCard.getByLabelText("Label");
+      fireEvent.focus(labelInput);
+      fireEvent.change(labelInput, { target: { value: "one-discarded" } });
+      const discardButton = firstCard.getByRole("button", { name: "Discard changes" });
+      expect(discardButton).toHaveAttribute("data-discard-edit");
+      fireEvent.blur(labelInput, { relatedTarget: discardButton });
+      fireEvent.click(discardButton);
+      expect(labelInput).toHaveValue("one");
+      expect(requestMutationMock).not.toHaveBeenCalled();
+
+      fireEvent.change(labelInput, { target: { value: "one-edited" } });
+      fireEvent.blur(labelInput);
+      expect(requestMutationMock).not.toHaveBeenCalled();
       fireEvent.click(secondCard.getByRole("button", { name: "Advanced" }));
+      const switchGuard = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+      fireEvent.click(within(switchGuard).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      expect(labelInput).toHaveValue("one-edited");
+      expect(requestMutationMock).not.toHaveBeenCalled();
+      fireEvent.click(firstCard.getByRole("button", { name: "Save settings" }));
 
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
         "settings.channel.configure",

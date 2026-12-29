@@ -1188,6 +1188,7 @@
     },
     "actions": {
       "save": "Saglabāt",
+      "apply": "Lietot",
       "saving": "Saglabā",
       "savePreset": "Saglabāt",
       "edit": "Rediģēt",

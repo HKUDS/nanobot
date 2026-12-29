@@ -1188,6 +1188,7 @@
     },
     "actions": {
       "save": "Spara",
+      "apply": "Tillämpa",
       "saving": "Sparar",
       "savePreset": "Spara",
       "edit": "Redigera",

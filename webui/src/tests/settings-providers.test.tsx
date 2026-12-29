@@ -1333,7 +1333,7 @@ describe("Settings providers", () => {
       fireEvent.click(screen.getByRole("button", { name: `${title} Not configured Edit` }));
       const editor = screen.getByRole("dialog", { name: title });
       fireEvent.change(within(editor).getByRole("textbox", { name: title }), { target: { value } });
-      fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
+      fireEvent.click(within(editor).getByRole("button", { name: "Apply" }));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: title })).not.toBeInTheDocument());
     }
     fireEvent.click(screen.getByRole("switch", { name: "Use proxy" }));

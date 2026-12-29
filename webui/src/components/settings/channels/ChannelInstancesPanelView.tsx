@@ -1,6 +1,7 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { channelUiPresentation } from "@/channel-plugins/registry";
+import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDialogGuard";
 import { Button } from "@/components/ui/button";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -40,7 +41,7 @@ export type ChannelInstancesPanelViewProps = {
 };
 
 export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps) {
-  const { feature, instances = feature.instances ?? [], customization = {} } = props;
+  const { feature, instances = feature.instances ?? [], customization = {}, onBeforeCloseChange } = props;
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const panelIdPrefix = useId();
@@ -61,8 +62,27 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
   }, [feature, setup]);
   const draft = useChannelDraft(
     `${feature.name}:${selected?.id ?? ""}`, fields, selected?.config_values,
-    props.onBeforeCloseChange, saveSelected, Boolean(selected && !pendingToggle),
+    undefined, saveSelected, Boolean(selected && !pendingToggle), false,
   );
+  const unsavedGuard = useUnsavedDialogGuard({
+    dirty: draft.dirty,
+    busy: pending === "save",
+    onDiscard: draft.reset,
+  });
+  const beforeClose = useRef<(() => Promise<boolean>) | null>(null);
+  beforeClose.current = () => new Promise<boolean>((resolve) => {
+    unsavedGuard.requestDismiss(
+      () => {
+        draft.reset();
+        resolve(true);
+      },
+      () => resolve(false),
+    );
+  });
+  useEffect(() => {
+    onBeforeCloseChange?.(draft.dirty ? () => beforeClose.current!() : null);
+    return () => onBeforeCloseChange?.(null);
+  }, [draft.dirty, onBeforeCloseChange]);
   useEffect(() => {
     if (editor?.expanded) setVisiblePanelId(editor.id);
     if (editor?.id && !selected) setEditor(null);
@@ -98,21 +118,33 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
     return selected ? apply(selected) : Promise.resolve(false);
   }
 
-  async function toggleAdvanced(id: string) {
-    if (editor?.id !== id && draft.dirty && !await draft.edits.commit()) return;
+  function toggleAdvanced(id: string) {
+    if (editor?.id !== id && draft.dirty) {
+      unsavedGuard.requestDismiss(() => {
+        draft.reset();
+        setEditor({ id, expanded: true });
+      });
+      return;
+    }
     setEditor({ id, expanded: editor?.id !== id || !editor.expanded });
   }
 
   const form = selected && (
     <form noValidate onSubmit={event => {
       event.preventDefault();
-      if (draft.dirty) void draft.edits.commit();
-      else void saveSelected();
+      void saveSelected();
     }}>
       <CredentialForm compact fields={fields} values={draft.values}
         configuredFields={new Set(selected.configured_fields)} visibleSecrets={draft.visibleSecrets}
         onChange={(key, value) => draft.change({ [key]: value })} onToggleSecret={draft.toggleSecret} />
-      <div className="mt-3 flex justify-end">
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+        {draft.dirty && (
+          <Button type="button" size="sm" variant="ghost" data-discard-edit="" disabled={!!pending}
+            onClick={draft.reset}
+            className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground">
+            {t("settings.actions.discardChanges")}
+          </Button>
+        )}
         <Button type="submit" size="sm" variant="secondary" disabled={!!pending}
           className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover">
           {pending === "save" && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}
@@ -160,7 +192,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
                 </div>
                 <div className="ms-auto flex shrink-0 items-center gap-3">
                   {fields.length > 0 && <ChannelAdvancedButton open={expanded} panelId={panelId}
-                    onClick={() => void toggleAdvanced(id)} />}
+                    onClick={() => toggleAdvanced(id)} />}
                   {toggling && <LoadingRing className="h-3.5 w-3.5 text-muted-foreground" />}
                   <ToggleButton checked={checked} disabled={!!pending || (!instance.enabled && !instance.configured)}
                     ariaLabel={customization.toggleAriaLabel?.(instance) ?? t("settings.channels.toggleInstance", { name })}
@@ -182,7 +214,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
                     onExitComplete={() => setVisiblePanelId(current => current === id ? null : current)}
                     className="text-[12px] leading-5 text-muted-foreground">
                     {selected?.id === id && (
-                      <div hidden={!visible} className={cn(overview && "mt-3 border-t border-border/50 pt-3")} {...draft.capture}>
+                      <div hidden={!visible} className={cn(overview && "mt-3 border-t border-border/50 pt-3")}>
                         {form}
                       </div>
                     )}
@@ -194,6 +226,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
         })}
       </div>
       {customization.footer}
+      {unsavedGuard.confirmation}
     </aside>
   );
 }

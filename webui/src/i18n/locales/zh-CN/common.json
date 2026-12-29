@@ -1188,6 +1188,7 @@
     },
     "actions": {
       "save": "保存",
+      "apply": "应用",
       "saving": "正在保存",
       "savePreset": "保存",
       "edit": "编辑",

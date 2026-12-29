@@ -410,7 +410,7 @@ function ProvidersSettingsContent(props: ProvidersSettingsProps) {
             {test.testing ? t("settings.providers.testingConnection", "Testing...") : t("settings.providers.testConnection", "Test connection")}
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={() => leave(origin)} disabled={saving} className="rounded-full">
+        <Button size="sm" variant="ghost" data-discard-edit="" onClick={() => leave(origin)} disabled={saving} className="rounded-full">
           {t("settings.actions.cancel")}
         </Button>
         {advanced && <SettingsSaveButton size="sm" variant="outline" className="rounded-full"

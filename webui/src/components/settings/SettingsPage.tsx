@@ -425,7 +425,6 @@ export function SettingsPage(props: SettingsPageProps) {
             <ModelsSettings
               modelState={modelState}
               modelActions={modelActions}
-              editCompletion={controller.modelEdits}
               token={token}
               imageInputPreset={imageInputPresetFromFocus(focusTarget)}
               error={error}
@@ -478,7 +477,10 @@ export function SettingsPage(props: SettingsPageProps) {
           openSignal: reveal?.featureDialog === id ? reveal.nonce : undefined,
           initialOpen: activeSection === id,
           error: featureErrors[id],
-          onClose: () => { void editor.editCompletion.commit(); },
+          onClose: () => {
+            void editor.editCompletion.commit();
+            if (id === "image" || id === "browser") void runtime.editOwner("capabilities").commit();
+          },
         });
         const embedded = (id: keyof typeof featureErrors) => ({
           ...restart, settings, embedded: true,

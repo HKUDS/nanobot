@@ -979,6 +979,7 @@
     },
     "actions": {
       "save": "저장",
+      "apply": "적용",
       "saving": "저장 중",
       "savePreset": "저장",
       "delete": "삭제",

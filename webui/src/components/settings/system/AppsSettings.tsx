@@ -821,6 +821,7 @@ function McpCustomServerPanel({
       <SettingsTextEditor
         title={title}
         value={key === "import" ? configImport : form[key]}
+        saveLabel={t("settings.actions.apply")}
         onSave={key === "import" ? onMcpConfigImportChange : value => update(key, value)}
         placeholder={placeholder}
       />
@@ -909,6 +910,7 @@ function McpCustomServerPanel({
             <div className="mt-3 min-w-0">
               <label htmlFor={headersInputId} className={advancedLabel}>{headers}</label>
               <SettingsTextEditor id={headersInputId} title={headers} value={form.headers}
+                saveLabel={t("settings.actions.apply")}
                 onSave={value => update("headers", value)} placeholder={'{"Authorization":"Bearer ..."}'} />
               <p id={headersHelpId} className="mt-1 text-[11.5px] leading-5 text-muted-foreground">
                 {t("settings.mcp.headersHelp", "Add the request headers used by this server.")}

@@ -979,6 +979,7 @@
     },
     "actions": {
       "save": "Simpan",
+      "apply": "Terapkan",
       "saving": "Menyimpan",
       "savePreset": "Simpan",
       "delete": "Hapus",

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS } from "@/components/settings/system/runtime-config-fields";
@@ -132,12 +132,14 @@ describe("Runtime configuration settings", () => {
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     await user.click(field);
     await user.keyboard("{Control>}a{/Control}201");
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { [path]: 201 } }, 20_000,
     ));
     expect(field).toHaveFocus();
     expect(field).toBeEnabled();
-    await user.keyboard("{Control>}a{/Control}200");
+    await user.keyboard("{Control>}a{/Control}200{Enter}");
     acknowledge(persisted(201));
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
       "settings.runtime_config.update", { values: { [path]: 200 } }, 20_000,
@@ -187,7 +189,10 @@ describe("Runtime configuration settings", () => {
     requestMutationMock.mockResolvedValue({ ...savePayload, requires_restart: true,
       runtime_config: { ...savePayload.runtime_config, "tools.exec.timeout": 90 } });
     renderSettingsView({ initialSection: "advanced", initialSettings: savePayload });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" }), { target: { value: "90" } });
+    const customRuntime = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
+    fireEvent.change(customRuntime, { target: { value: "90" } });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.blur(customRuntime);
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "tools.exec.timeout": 90 } }, 20_000,
     ));
@@ -205,9 +210,12 @@ describe("Runtime configuration settings", () => {
     await user.type(typingField, "900");
     expect(typingField).toHaveFocus();
     expect(typingField).toHaveValue(900);
+    expect(requestMutationMock).not.toHaveBeenCalled();
     await user.type(typingField, "0");
     expect(typingField).toHaveFocus();
     expect(typingField).toHaveValue(9000);
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.blur(typingField);
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "tools.exec.timeout": 9000 } }, 20_000,
     ));
@@ -221,6 +229,7 @@ describe("Runtime configuration settings", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("1 to 86,400");
     expect(requestMutationMock).not.toHaveBeenCalled();
     fireEvent.change(invalidField, { target: { value: "17" } });
+    fireEvent.blur(invalidField);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save settings");
     expect(invalidField).toHaveValue(17);
   });
@@ -264,6 +273,7 @@ describe("Runtime configuration settings", () => {
     expect(requestMutationMock).not.toHaveBeenCalled();
 
     fireEvent.change(field, { target: { value: "86400" } });
+    fireEvent.blur(field);
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "tools.exec.timeout": 86400 } }, 20_000,
     ));
@@ -291,6 +301,7 @@ describe("Runtime configuration settings", () => {
     expect(emptyField).toHaveValue(null);
     expect(requestMutationMock).not.toHaveBeenCalled();
     fireEvent.change(emptyField, { target: { value: "120" } });
+    fireEvent.blur(emptyField);
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "tools.exec.timeout": 120 } }, 20_000,
     ));
@@ -313,7 +324,9 @@ describe("Runtime configuration settings", () => {
     renderSettingsView({ initialSection: "advanced", initialSettings: {
       ...noMetaPayload, advanced: settingsPayload().advanced,
     } });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" }), { target: { value: "90" } });
+    const noMetaInput = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
+    fireEvent.change(noMetaInput, { target: { value: "90" } });
+    fireEvent.blur(noMetaInput);
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "tools.exec.timeout": 90 } }, 20_000,
     ));
@@ -588,7 +601,10 @@ describe("Runtime configuration settings", () => {
     const sandbox = within(screen.getByRole("region", { name: "Command sandbox" }));
     fireEvent.click(sandbox.getByRole("button", { name: "Advanced options" }));
     fireEvent.change(sandbox.getByRole("textbox", { name: "Trusted launcher path" }), { target: { value: "/usr/bin/bwrap" } });
-    fireEvent.change(sandbox.getByRole("textbox", { name: "PATH priority" }), { target: { value: "/opt/bin" } });
+    const pathPrepend = sandbox.getByRole("textbox", { name: "PATH priority" });
+    fireEvent.change(pathPrepend, { target: { value: "/opt/bin" } });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.blur(pathPrepend);
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "tools.exec.path_prepend": "/opt/bin" } }, 20_000,
     ), { timeout: 2000 });
@@ -596,6 +612,7 @@ describe("Runtime configuration settings", () => {
 
     const summaryLen = screen.getByRole("spinbutton", { name: "Summary length" });
     const toolRounds = screen.getByRole("spinbutton", { name: "Tool rounds" });
+    summaryLen.focus();
     fireEvent.change(summaryLen, { target: { value: "5" } });
     toolRounds.focus();
     expect(toolRounds).toHaveFocus();
@@ -681,5 +698,42 @@ describe("Runtime configuration settings", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Environment variables" })).not.toBeInTheDocument());
     expect(requestMutationMock).not.toHaveBeenCalled();
+  });
+
+  it("saves image save_dir on blur or dialog close instead of mid-typing 600ms debounce", async () => {
+    const payload = runtimeSettings();
+    payload.image_generation.enabled = true;
+    payload.image_generation.providers = [{ name: "openrouter", label: "OpenRouter", configured: true }];
+    payload.runtime_config["tools.image_generation.save_dir"] = "media";
+    requestMutationMock.mockImplementation(async (_method, { values }) => ({
+      ...payload,
+      runtime_config: { ...payload.runtime_config, ...values },
+    }));
+    renderSettingsView({ initialSection: "capabilities", initialSettings: payload });
+    fireEvent.click(within(screen.getByRole("region", { name: "Image generation" })).getByRole("button", { name: "Configure" }));
+    const dialog = screen.getByRole("dialog", { name: "Image generation" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Advanced options" }));
+    const saveDir = document.getElementById("runtime-tools.image_generation.save_dir") as HTMLInputElement;
+    expect(saveDir).toHaveValue("media");
+
+    vi.useFakeTimers();
+    fireEvent.focus(saveDir);
+    fireEvent.change(saveDir, { target: { value: "media/2026/" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_200); });
+    vi.useRealTimers();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    fireEvent.change(saveDir, { target: { value: "media/2026/photos" } });
+    fireEvent.blur(saveDir);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "tools.image_generation.save_dir": "media/2026/photos" } }, 20_000,
+    ));
+
+    fireEvent.focus(saveDir);
+    fireEvent.change(saveDir, { target: { value: "media/2026/final" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.runtime_config.update", { values: { "tools.image_generation.save_dir": "media/2026/final" } }, 20_000,
+    ));
   });
 });
