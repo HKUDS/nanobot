@@ -608,7 +608,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const hasStopAction = !!onCancelSend || (isStreaming && !!onStop);
   const showStreamingDraftActions = isStreaming && !onCancelSend && !showVoiceButton && hasComposerContent;
   const showPrimaryAsStop = hasStopAction && !showVoiceButton && !showStreamingDraftActions;
-  const showIndependentStop = hasStopAction && (showVoiceButton || showStreamingDraftActions);
+  const showIndependentStop = isStreaming && !!onStop && !onCancelSend && (showVoiceButton || showStreamingDraftActions);
   const showSteerButton = showStreamingDraftActions && isQueueableContent;
   const hasMultiAction = showIndependentStop || showSteerButton;
   const actionSize = isHero ? "h-8 w-8" : "h-9 w-9";
@@ -627,7 +627,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     : showPrimaryAsStop ? t(onCancelSend ? "common.cancel" : "thread.composer.stop")
     : showSteerButton ? t("thread.composer.queue")
     : t(isUserShell ? "thread.composer.shell.run" : "thread.composer.send");
-  const stopLabel = t(onCancelSend ? "common.cancel" : "thread.composer.stop");
+  const stopLabel = t("thread.composer.stop");
   const steerLabel = t("thread.composer.sendNow");
   const stopButtonClass = "border-destructive/30 bg-destructive/[0.12] text-destructive hover:border-destructive/50 hover:bg-destructive/20 hover:text-destructive disabled:border-transparent disabled:bg-foreground/[0.06] disabled:text-muted-foreground/50";
   const endPress = onTranscribeAudio && !blocked ? voiceRecorder.endPress : undefined;
@@ -697,13 +697,10 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
         type="button"
         size="icon"
         aria-busy={stopPending || undefined}
-        disabled={!onCancelSend && (interactionDisabled || stopPending)}
+        disabled={interactionDisabled || stopPending}
         aria-label={stopLabel}
         aria-keyshortcuts={canStop ? shortcutAria("stop") : undefined}
-        onClick={onCancelSend ? event => {
-          event.preventDefault();
-          onCancelSend();
-        } : handleStop}
+        onClick={handleStop}
         className={cn(
           "composer-stop-action rounded-full bg-clip-padding border", actionClass, actionSize,
           stopButtonClass,
