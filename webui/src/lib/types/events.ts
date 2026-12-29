@@ -121,6 +121,7 @@ export type InboundEvent =
     }
   | (InputOwner & { event: "message_accepted"; chat_id: string; turn_id: string; starts_turn?: boolean })
   | { event: "pairing_changed" }
+  | { event: "mobile_devices_changed" }
   | (ModelSelection & { event: "runtime_model_updated" })
   | (ModelSelection & {
       event: "turn_model_updated";

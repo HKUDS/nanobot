@@ -237,6 +237,7 @@ export class NanobotClient {
   private readonly errors = new Listeners<[error: StreamError]>();
   private readonly taskNotices = new Listeners<[notice: TaskNotice]>();
   private readonly pairingChange = new Listeners();
+  private readonly mobileDevicesChanged = new Listeners();
   private readonly ready = new Listeners();
 
   onRuntimeModelUpdate = this.runtimeModel.subscribe;
@@ -247,6 +248,7 @@ export class NanobotClient {
   onError = this.errors.subscribe;
   onTaskNotice = this.taskNotices.subscribe;
   onPairingChange = this.pairingChange.subscribe;
+  onMobileDevicesChanged = this.mobileDevicesChanged.subscribe;
   onReady = this.ready.subscribe;
 
   private readonly chatHandlers = new ChatMap(() => new Set<EventHandler>());
@@ -818,6 +820,8 @@ export class NanobotClient {
         return this.ready.emitSafely();
       case "pairing_changed":
         return this.pairingChange.emitSafely();
+      case "mobile_devices_changed":
+        return this.mobileDevicesChanged.emitSafely();
       case "runtime_model_updated":
         return this.runtimeModel.emit(parsed.model_name || null, parsed.model_preset ?? null);
       case "sessions_changed":

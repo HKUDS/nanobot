@@ -605,6 +605,14 @@ class MobileDeviceStore:
                 self._write_unlocked(state)
             return removed
 
+    def file_version(self) -> tuple[int, ...]:
+        """Detect atomic replacements and in-place edits without opening the store."""
+        try:
+            stat = self.path.stat()
+        except FileNotFoundError:
+            return ()
+        return stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size
+
     def removed_devices(self, device_ids: set[str]) -> set[str]:
         """Which of these were revoked or deleted, possibly by another process."""
         with self._locked():

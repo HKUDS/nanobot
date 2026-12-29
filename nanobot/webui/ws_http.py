@@ -520,7 +520,7 @@ class GatewayHTTPHandler:
                 if kind == "remote" and operation in _REMOTE_MUTATION_ACTIONS:
                     return await self._mutate_remote_instances(connection, headers, operation, payload)
                 if kind == "mobile_devices" and operation in _MOBILE_DEVICE_MUTATION_ACTIONS:
-                    return await self._mutate_mobile_devices(headers, operation, payload)
+                    return await self._mutate_mobile_devices(connection, headers, operation, payload)
                 if kind == "automation" and operation in _AUTOMATION_MUTATION_ACTIONS:
                     return await self.automation_routes.mutate(params, operation.replace("_", "-"))
                 if kind == "recovery" and operation in _RECOVERY_MUTATION_ACTIONS:
@@ -753,7 +753,9 @@ class GatewayHTTPHandler:
             return _http_error(500, "local_io_error")
         return _http_json_response(payload, extra_headers=_NO_STORE_HEADERS)
 
-    async def _mutate_mobile_devices(self, headers: Any, action: str, payload: dict[str, Any]) -> MutationResult:
+    async def _mutate_mobile_devices(
+        self, connection: Any, headers: Any, action: str, payload: dict[str, Any],
+    ) -> MutationResult:
         try:
             if action == "pair_start":
                 label = str(payload.get("label", "")) if payload.get("label") is not None else ""
@@ -792,29 +794,33 @@ class GatewayHTTPHandler:
                 await self.sign_out_devices({device_id})
                 return MutationResult.success(result)
             if action == "enable_lan":
-                changed = await asyncio.to_thread(self._enable_lan_listener)
+                if not self._allow_local_access(connection, headers):
+                    return MutationResult.failure(403, "local_access_required")
+                changed, password = await asyncio.to_thread(self._enable_lan_listener)
                 if changed and self.settings.apply_state is not None:
                     self.settings.apply_state.component("channels.websocket.host", pending=True)
-                return MutationResult.success({
-                    "changed": changed,
-                    **await asyncio.to_thread(self._mobile_devices_payload, self._mobile_public_url(headers)),
-                })
+                snapshot = await asyncio.to_thread(self._mobile_devices_payload, self._mobile_public_url(headers))
+                # A passwordless local browser needs its first credential to reconnect after restart.
+                if password:
+                    snapshot["new_webui_password"] = password
+                return MutationResult.success({"changed": changed, **snapshot})
         except MobilePairingError as exc:
             return MutationResult.failure(exc.status, exc.code)
         except OSError:
             return MutationResult.failure(500, "local_io_error")
         return MutationResult.failure(404, "unknown_mobile_action")
 
-    def _enable_lan_listener(self) -> bool:
+    def _enable_lan_listener(self) -> tuple[bool, str]:
         from nanobot.channels.websocket.runtime import WebSocketConfig
 
-        def _mutate(cfg: Any) -> bool:
+        def _mutate(cfg: Any) -> tuple[bool, str]:
             current: Any = getattr(cfg.channels, "websocket", None) or {}
             model = WebSocketConfig.model_validate(current)
             if not _is_loopback_host(model.host):
-                return False
-            setattr(cfg.channels, "websocket", listen_on_lan(model))
-            return True
+                return False, ""
+            settings = listen_on_lan(model)
+            setattr(cfg.channels, "websocket", settings)
+            return True, "" if model.token_issue_secret.strip() else settings.get("tokenIssueSecret", "")
 
         return self.settings.config.update(_mutate)
 

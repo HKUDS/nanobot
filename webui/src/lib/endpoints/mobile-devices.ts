@@ -46,19 +46,12 @@ export interface MobilePairStartResult {
 
 export const fetchMobileDevices = readEndpoint<MobileDevicesSnapshot>("/api/mobile/devices");
 
-export function startMobilePairing(
-  transport: WebUIMutationTransport,
-  payload: { replace_pair_id?: string } = {},
-) {
-  return mutation<MobilePairStartResult>(transport, "mobile_devices.pair_start", payload);
+export function startMobilePairing(transport: WebUIMutationTransport) {
+  return mutation<MobilePairStartResult>(transport, "mobile_devices.pair_start", {});
 }
 
 export function cancelMobilePairing(transport: WebUIMutationTransport, pairId: string) {
   return mutation<{ cancelled: boolean }>(transport, "mobile_devices.pair_cancel", { pair_id: pairId });
-}
-
-export function revokeMobileDevice(transport: WebUIMutationTransport, deviceId: string) {
-  return mutation<{ device: MobileDeviceSummary }>(transport, "mobile_devices.revoke", { device_id: deviceId });
 }
 
 export function deleteMobileDevice(transport: WebUIMutationTransport, deviceId: string) {
@@ -66,7 +59,7 @@ export function deleteMobileDevice(transport: WebUIMutationTransport, deviceId: 
 }
 
 export function enableMobileLanAccess(transport: WebUIMutationTransport) {
-  return mutation<MobileDevicesSnapshot>(
+  return mutation<MobileDevicesSnapshot & { new_webui_password?: string }>(
     transport,
     "mobile_devices.enable_lan",
     {},

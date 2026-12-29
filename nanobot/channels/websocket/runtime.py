@@ -46,6 +46,7 @@ from nanobot.webui.outbound_delivery import ChatAudience, WebUIAudience, WebUIOu
 from nanobot.webui.websocket_logging import websockets_server_logger
 
 _WEBUI_HTTP_OPEN_TIMEOUT_S = 360.0
+_DEVICE_CHECK_INTERVAL_S = 1.0
 _LISTENER_CHECK_INTERVAL_S = 0.5
 _LISTENER_STABLE_AFTER_S = 30.0
 _LISTENER_RESTART_BACKOFF_S = (1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
@@ -688,22 +689,29 @@ class WebSocketChannel(BaseChannel):
                 except TimeoutError:
                     pass
 
-        async def end_removed_devices() -> None:
+        async def sync_mobile_devices() -> None:
             failing = False
+            version = None
             while not stop_event.is_set():
                 try:
                     await self.gateway.endpoint.end_removed_devices()
+                    # Take a startup baseline, then watch only while a WebUI can receive changes.
+                    if version is None or self._webui_connections:
+                        current = await asyncio.to_thread(self.gateway.mobile_devices.file_version)
+                        if self._webui_connections and current != version:
+                            await self._outbound.pairing_changed("mobile_devices_changed")
+                        version = current
                     failing = False
                 except Exception as exc:
                     if not failing:
-                        self.logger.warning("Revoked phones stay connected, cannot check the device list: {}", exc)
+                        self.logger.warning("Cannot sync mobile devices; revoked phones may stay connected: {}", exc)
                     failing = True
                 try:
-                    await asyncio.wait_for(stop_event.wait(), timeout=1)
+                    await asyncio.wait_for(stop_event.wait(), timeout=_DEVICE_CHECK_INTERVAL_S)
                 except TimeoutError:
                     pass
 
-        upkeep = [asyncio.create_task(prune_uploads()), asyncio.create_task(end_removed_devices())]
+        upkeep = [asyncio.create_task(prune_uploads()), asyncio.create_task(sync_mobile_devices())]
 
         async def runner() -> None:
             socket_path = self.config.unix_socket_path

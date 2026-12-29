@@ -181,8 +181,11 @@ class UserInputWirePayload(_ChatWirePayload):
     input_id: NotRequired[str]
 
 
+PairingChange: TypeAlias = Literal["pairing_changed", "mobile_devices_changed"]
+
+
 class PairingChangedWirePayload(TypedDict):
-    event: Literal["pairing_changed"]
+    event: PairingChange
 
 
 class RuntimeModelWirePayload(TypedDict):
