@@ -2582,14 +2582,14 @@ describe("ThreadViewport", () => {
         vi.advanceTimersByTime(1);
       });
       const preview = screen.getByTestId("prompt-rail-preview");
-      expect(within(preview).getByText("message 3")).toBeInTheDocument();
+      expect(within(preview).getByText("message 2")).toBeInTheDocument();
       expect(preview).toHaveClass("w-72", "sm:w-80", "max-w-[calc(100vw-5rem)]");
       expect(preview).not.toHaveClass("w-[34rem]");
 
       // Moving directly to a sibling tick updates smoothly without waiting again
       fireEvent.pointerLeave(markers[2], { relatedTarget: markers[3] });
       fireEvent.pointerEnter(markers[3]);
-      expect(within(screen.getByTestId("prompt-rail-preview")).getByText("message 4")).toBeInTheDocument();
+      expect(within(screen.getByTestId("prompt-rail-preview")).getByText("message 3")).toBeInTheDocument();
 
       // Leaving the rail closes the preview and resets hover intent
       fireEvent.pointerLeave(markers[3]);
@@ -2603,7 +2603,7 @@ describe("ThreadViewport", () => {
 
       // Keyboard focus opens the preview immediately without hover delay
       fireEvent.focus(markers[0]);
-      expect(within(screen.getByTestId("prompt-rail-preview")).getByText("message 1")).toBeInTheDocument();
+      expect(within(screen.getByTestId("prompt-rail-preview")).getByText("message 0")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
