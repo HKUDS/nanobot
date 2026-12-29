@@ -6,6 +6,7 @@ import SwiftUI
 struct TopicSectionHeader<Actions: View>: View {
     let title: String
     @ViewBuilder let actions: () -> Actions
+    @Environment(\.theme) private var theme
 
     init(title: String, @ViewBuilder actions: @escaping () -> Actions = { EmptyView() }) {
         self.title = title
@@ -20,6 +21,8 @@ struct TopicSectionHeader<Actions: View>: View {
                     .tracking(0.2)
                     .foregroundStyle(Palette.muted.opacity(0.8))
                     .lineLimit(1)
+                    // Inside a card the header is a plain row, which VoiceOver wouldn't call a heading.
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 HStack(spacing: 2) { actions() }
                     .labelStyle(.iconOnly)
@@ -30,11 +33,36 @@ struct TopicSectionHeader<Actions: View>: View {
             .frame(height: 30)
             Rectangle().fill(Palette.hairline.opacity(0.6)).frame(height: 0.5)
         }
-        .padding(.top, 14)
+        .padding(.top, frosted ? 6 : 14)
         .padding(.horizontal, 20)
         .padding(.bottom, 2)
         .listRowInsets(EdgeInsets())
-        .background(Palette.canvas)
+        .background(frosted ? Color.clear : theme.colors.canvas)
+    }
+
+    private var frosted: Bool { theme.surfaces == .frosted }
+}
+
+/// A list of topics under its header. On frosted surfaces the header moves into the card,
+/// where it stays legible, as the WebUI's overview keeps its headers inside the panel.
+struct TopicSection<Header: View, Rows: View>: View {
+    @ViewBuilder let header: () -> Header
+    @ViewBuilder let rows: () -> Rows
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if theme.surfaces == .frosted {
+            Section {
+                header().listRowBackground(SurfaceBackground())
+                rows()
+            }
+        } else {
+            Section {
+                rows()
+            } header: {
+                header()
+            }
+        }
     }
 }
 

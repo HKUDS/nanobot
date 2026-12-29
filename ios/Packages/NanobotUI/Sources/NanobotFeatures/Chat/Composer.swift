@@ -7,6 +7,7 @@ struct Composer: View {
     @Bindable var store: ChatStore
     let isConnected: Bool
     @FocusState private var focused: Bool
+    @Environment(\.theme) private var theme
 
     private var showsStop: Bool { store.transcript.isWorking && !store.hasDraft }
 
@@ -32,14 +33,14 @@ struct Composer: View {
                     Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                         .font(.system(size: showsStop ? 13 : 16, weight: .bold))
                         // Stop is tinted with the text colour, so its glyph takes the background's.
-                        .foregroundStyle(showsStop ? Color(uiColor: .systemBackground) : .white)
+                        .foregroundStyle(showsStop ? Color(uiColor: .systemBackground) : theme.colors.onAccent)
                         .frame(width: 18, height: 18)
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .accessibilityLabel(showsStop ? "Stop" : "Send")
                 .buttonStyle(.glassProminent)
                 .buttonBorderShape(.circle)
-                .tint(showsStop ? Color.primary : Palette.brand)
+                .tint(showsStop ? Color.primary : theme.colors.accent)
                 .disabled(!isConnected || (!showsStop && !store.hasDraft))
                 // As tall as one line of the field, so it centres there and stays at the bottom as text grows.
                 .frame(width: 44, height: 44)

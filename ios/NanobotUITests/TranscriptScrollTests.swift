@@ -10,6 +10,7 @@ final class TranscriptScrollTests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchEnvironment = ["NANOBOT_DEMO": "1"]
+        app.launchArguments = ["-nanobot.themeStyle", "default"]
         app.launch()
         XCTAssertTrue(app.buttons["Topic actions for Morning briefing"].waitForExistence(timeout: 10))
     }

@@ -13,6 +13,8 @@ struct SessionsView: View {
     @State private var renaming: Topic?
     @State private var pendingDelete: [Topic] = []
     @FocusState private var searchFocused: Bool
+    @State private var screen = ScreenMetrics()
+    @Environment(\.theme) private var theme
 
     private var store: SessionsStore { workspace.sessions }
     private var catalog: TopicCatalog { store.catalog }
@@ -26,10 +28,17 @@ struct SessionsView: View {
                 openSections(catalog)
             }
         }
-        .listStyle(.plain)
+        .modifier(TopicListStyle(surfaces: theme.surfaces))
         .environment(\.defaultMinListRowHeight, 44)
         .scrollContentBackground(.hidden)
-        .background(Palette.canvas)
+        .contentMargins(.top, heroInset, for: .scrollContent)
+        .onGeometryChange(for: ScreenMetrics.self) { proxy in
+            ScreenMetrics(
+                height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom,
+                top: proxy.safeAreaInsets.top
+            )
+        } action: { screen = $0 }
+        .sceneLens(.open)
         .overlay { emptyState(catalog) }
         .refreshable { await store.load() }
         .safeAreaBar(edge: .top) { header(catalog) }
@@ -73,16 +82,14 @@ struct SessionsView: View {
     private func openSections(_ catalog: TopicCatalog) -> some View {
         let live = store.scope == .all ? catalog.live(matching: store.query) : []
         if !live.isEmpty {
-            Section {
-                rows(live)
-            } header: {
+            TopicSection {
                 TopicSectionHeader(title: "Active")
+            } rows: {
+                rows(live)
             }
         }
         ForEach(catalog.sections(in: store.scope, matching: store.query)) { section in
-            Section {
-                rows(section.topics)
-            } header: {
+            TopicSection {
                 TopicSectionHeader(title: section.project.name) {
                     if section.project.isGeneral {
                         Button("New topic in \(section.project.name)", systemImage: "square.and.pencil") {
@@ -97,8 +104,18 @@ struct SessionsView: View {
                         }
                     }
                 }
+            } rows: {
+                rows(section.topics)
             }
         }
+    }
+
+    /// Over a style's scene the first card starts lower, leaving the scene's horizon in view, as the
+    /// WebUI's overview does on a phone. Searching gives the space back to the list. Selecting doesn't:
+    /// the rows would move between one tap and the next.
+    private var heroInset: CGFloat {
+        guard let scene = theme.scene, !isSearching, !store.showsArchive else { return 0 }
+        return max(0, screen.height * scene.horizon - screen.top)
     }
 
     private func rows(_ topics: [Topic]) -> some View {
@@ -116,7 +133,7 @@ struct SessionsView: View {
             .tag(store.selection.isEmpty ? Optional(topic.id) : nil)
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 10))
-            .listRowBackground(store.selection.contains(topic.key) ? Palette.ink.opacity(0.04) : Palette.canvas)
+            .listRowBackground(SurfaceBackground(highlighted: store.selection.contains(topic.key)))
             // Delete acts at once, so it needs its button: a full swipe never deletes by accident.
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button("Delete", systemImage: "trash", role: .destructive) {
@@ -256,6 +273,23 @@ struct SessionsView: View {
             QuietEmpty(text: "No matches")
         default:
             EmptyView()
+        }
+    }
+}
+
+private struct ScreenMetrics: Equatable {
+    var height: CGFloat = 0
+    var top: CGFloat = 0
+}
+
+/// Plain rows on the canvas; frosted cards over a scene.
+struct TopicListStyle: ViewModifier {
+    let surfaces: ThemeSurfaces
+
+    func body(content: Content) -> some View {
+        switch surfaces {
+        case .frosted: content.listStyle(.insetGrouped).listSectionSpacing(14)
+        case .plain: content.listStyle(.plain)
         }
     }
 }

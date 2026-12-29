@@ -29,6 +29,16 @@ targets:
       - path: Nanobot
         excludes:
           - Info.plist
+      # The WebUI's theme artwork, bundled from its source so both clients paint from the same files.
+      - path: ../webui/src/assets
+        buildPhase: resources
+        includes:
+          - "paper-*.webp"
+          - "sunset-*.webp"
+        # The WebUI's dusk cloud banks stand in for its shader where WebGL is missing; the app's
+        # shader runs on Metal, which every supported device has.
+        excludes:
+          - "sunset-clouds-*.webp"
     dependencies:
       - package: NanobotUI
         product: NanobotFeatures

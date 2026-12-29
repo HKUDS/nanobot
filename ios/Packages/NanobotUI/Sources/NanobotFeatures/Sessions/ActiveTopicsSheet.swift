@@ -6,6 +6,7 @@ import SwiftUI
 struct ActiveTopicsSheet: View {
     let topics: [Topic]
     let open: (Topic) -> Void
+    @Environment(\.theme) private var theme
 
     var body: some View {
         NavigationStack {
@@ -21,12 +22,15 @@ struct ActiveTopicsSheet: View {
                         }
                     }
                 }
-                .listRowBackground(Palette.canvas)
+                .listRowBackground(SurfaceBackground())
             }
-            .listStyle(.plain)
+            .modifier(TopicListStyle(surfaces: theme.surfaces))
+            .scrollContentBackground(.hidden)
+            .sceneLens(.page)
             .navigationTitle("Active topics")
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground { SceneBackdrop(still: true, upright: true) }
     }
 }

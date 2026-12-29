@@ -63,7 +63,7 @@ struct ChatScreen: View {
                 position.scrollTo(edge: .bottom)
             }
         }
-        .background(Palette.canvas)
+        .sceneLens(.reading)
         // Floats over the transcript, just above the bar. Inside the bar it would make the bar taller
         // as it came and went, shifting the transcript and hiding the end it points to.
         .overlay(alignment: .bottom) {

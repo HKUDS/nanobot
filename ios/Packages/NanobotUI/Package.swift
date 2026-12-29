@@ -26,6 +26,6 @@ let package = Package(
                 .product(name: "NanobotProtocol", package: "NanobotCore"),
             ]
         ),
-        .testTarget(name: "NanobotFeaturesTests", dependencies: ["NanobotFeatures"]),
+        .testTarget(name: "NanobotFeaturesTests", dependencies: ["NanobotDesign", "NanobotFeatures"]),
     ]
 )

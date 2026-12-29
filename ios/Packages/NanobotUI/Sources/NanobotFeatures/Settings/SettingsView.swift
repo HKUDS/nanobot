@@ -7,6 +7,7 @@ struct SettingsView: View {
     let signOut: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var confirmsSignOut = false
+    @AppStorage(ThemePreset.storageKey) private var preset: ThemePreset = .default
 
     var body: some View {
         NavigationStack {
@@ -28,12 +29,23 @@ struct SettingsView: View {
                     }
                     .padding(.vertical, 4)
                 }
+                .listRowBackground(surface)
+
+                Section {
+                    StylePicker(selection: $preset)
+                } header: {
+                    Text("Style")
+                } footer: {
+                    Text("Applies to this device.")
+                }
+                .listRowBackground(surface)
 
                 Section("Gateway") {
                     LabeledContent("Status") { StatusLabel(status: workspace.status) }
                     LabeledContent("Default model", value: workspace.defaultModelName ?? "Not reported")
                     LabeledContent("Slash commands", value: "\(workspace.commands.count)")
                 }
+                .listRowBackground(surface)
 
                 Section {
                     LabeledContent("Version", value: Self.version)
@@ -42,6 +54,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Agent settings, tools, and model presets are managed on the gateway, from the WebUI or the config file.")
                 }
+                .listRowBackground(surface)
 
                 Section {
                     Button("Sign Out", role: .destructive) { confirmsSignOut = true }
@@ -49,9 +62,10 @@ struct SettingsView: View {
                 } footer: {
                     Text("Signing out forgets the password on this device. Your topics stay on the gateway.")
                 }
+                .listRowBackground(surface)
             }
             .scrollContentBackground(.hidden)
-            .background(Palette.canvas)
+            .sceneLens(.page)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -67,7 +81,13 @@ struct SettingsView: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .presentationBackground(Palette.canvas)
+        // A sheet is its own layer, so it holds its own still of the scene.
+        .presentationBackground { SceneBackdrop(still: true, upright: true) }
+    }
+
+    /// Frosted rows over a scene; the system's rows on a plain canvas.
+    private var surface: SurfaceBackground? {
+        preset.theme.surfaces == .frosted ? SurfaceBackground() : nil
     }
 
     private static var version: String {

@@ -12,7 +12,15 @@ struct ArchiveRows: View {
 
     var body: some View {
         let topics = catalog.archived(in: store.scope, matching: store.query)
-        Section {
+        TopicSection {
+            TopicSectionHeader(title: "Archived") {
+                if topics.count > 1 {
+                    Button("Restore all", systemImage: "arrow.uturn.backward") {
+                        Task { await workspace.setArchived(topics, archived: false) }
+                    }
+                }
+            }
+        } rows: {
             ForEach(topics) { topic in
                 HStack(spacing: 12) {
                     Text(topic.title)
@@ -46,7 +54,7 @@ struct ArchiveRows: View {
                 .tag(topic.id)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 14))
-                .listRowBackground(Palette.canvas)
+                .listRowBackground(SurfaceBackground())
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button("Delete", systemImage: "trash", role: .destructive) {
                         Task { await workspace.delete(topic.session) }
@@ -55,14 +63,6 @@ struct ArchiveRows: View {
                         Task { await workspace.setArchived([topic], archived: false) }
                     }
                     .tint(Palette.brand)
-                }
-            }
-        } header: {
-            TopicSectionHeader(title: "Archived") {
-                if topics.count > 1 {
-                    Button("Restore all", systemImage: "arrow.uturn.backward") {
-                        Task { await workspace.setArchived(topics, archived: false) }
-                    }
                 }
             }
         }

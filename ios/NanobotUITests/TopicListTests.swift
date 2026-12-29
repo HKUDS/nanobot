@@ -9,6 +9,8 @@ final class TopicListTests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchEnvironment = ["NANOBOT_DEMO": "1"]
+        // Whatever style was chosen on this device, tests start in the default one.
+        app.launchArguments = ["-nanobot.themeStyle", "default"]
         app.launch()
         XCTAssertTrue(app.buttons["Topic actions for Morning briefing"].waitForExistence(timeout: 10))
     }
@@ -83,6 +85,60 @@ final class TopicListTests: XCTestCase {
         app.buttons["Archive"].tap()
         XCTAssertTrue(app.staticTexts["Speed up the WebUI test suite"].waitForNonExistence(timeout: 3))
         XCTAssertFalse(app.staticTexts["1 selected"].exists)
+    }
+
+    @MainActor
+    func testSelectingOverASceneKeepsTheRowsInPlace() {
+        app.launchArguments = ["-nanobot.themeStyle", "sunset"]
+        app.launch()
+        let row = app.staticTexts["SQLite or DuckDB for gateway logs?"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let top = row.frame.minY
+        app.buttons["Select: SQLite or DuckDB for gateway logs?"].tap()
+        XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 2))
+        XCTAssertEqual(row.frame.minY, top, accuracy: 1, "the next tap lands on the row it aimed at")
+    }
+
+    @MainActor
+    func testChosenStylePaintsTheAppAndStaysAfterRelaunch() {
+        // The launch argument would hide the choice this test saves.
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.buttons["Topic actions for Morning briefing"].waitForExistence(timeout: 10))
+        for style in ["Paper", "Sunset"] {
+            choose(style)
+            attach("\(style) topics")
+            app.staticTexts["Speed up the WebUI test suite"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["composer"].waitForExistence(timeout: 5))
+            attach("\(style) topic")
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(app.buttons["Topic actions for Morning briefing"].waitForExistence(timeout: 3))
+        }
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Topic actions for Morning briefing"].waitForExistence(timeout: 10))
+        openSettings()
+        XCTAssertTrue(app.buttons["Sunset"].isSelected, "the style is kept on the device")
+        app.buttons["Default"].tap()
+        XCTAssertTrue(app.buttons["Default"].isSelected)
+    }
+
+    @MainActor
+    private func choose(_ style: String) {
+        openSettings()
+        app.buttons[style].tap()
+        XCTAssertTrue(app.buttons[style].isSelected, "\(style) is chosen")
+        attach("\(style) settings")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["Default"].waitForNonExistence(timeout: 3))
+    }
+
+    @MainActor
+    private func openSettings() {
+        app.buttons["More"].tap()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Default"].waitForExistence(timeout: 3))
     }
 
     @MainActor

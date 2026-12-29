@@ -28,6 +28,7 @@ struct TranscriptRowView: View {
 
 struct UserBubble: View {
     let text: String
+    @Environment(\.theme) private var theme
 
     var body: some View {
         HStack {
@@ -35,7 +36,7 @@ struct UserBubble: View {
             Text(verbatim: text)
                 .padding(.horizontal, 15)
                 .padding(.vertical, 10)
-                .background(Palette.userBubble, in: .rect(cornerRadius: 21, style: .continuous))
+                .background(theme.colors.userBubble, in: .rect(cornerRadius: 21, style: .continuous))
                 .contextMenu {
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
                     ShareLink(item: text)
