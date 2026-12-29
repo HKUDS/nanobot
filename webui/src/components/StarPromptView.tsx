@@ -46,11 +46,12 @@ function SaveError() {
   return <p role="alert" className="text-sm text-destructive">{t("starPrompt.saveError")}</p>;
 }
 
-export function StarPromptView({ open, saving, error, onOpenChange, onDismissForever, onStar, onCloseAutoFocus }: {
+export function StarPromptView({ open, saving, error, onOpenChange, onLater, onDismissForever, onStar, onCloseAutoFocus }: {
   open: boolean;
   saving: boolean;
   error: boolean;
   onOpenChange: (open: boolean) => void;
+  onLater?: () => void;
   onDismissForever: () => void;
   onStar: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -90,7 +91,7 @@ export function StarPromptView({ open, saving, error, onOpenChange, onDismissFor
         </div>
         <div className="mt-[27px] grid shrink-0 grid-cols-2 items-stretch gap-3 px-2 max-[480px]:mt-[23px] max-[480px]:gap-2.5 max-[480px]:px-1">
           <Button variant="outline" className={actionClassName}
-            onClick={() => onOpenChange(false)}>{t("starPrompt.later")}</Button>
+            onClick={() => (onLater ? onLater() : onOpenChange(false))}>{t("starPrompt.later")}</Button>
           <div className="flex min-w-0 flex-col gap-2">
             <StarLinkView fullWidth onActivate={onStar} />
           </div>

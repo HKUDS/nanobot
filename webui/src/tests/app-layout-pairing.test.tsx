@@ -188,21 +188,44 @@ describe("App layout", () => {
     {
       vi.useFakeTimers();
       try {
-        mockFetchRoutes({ "/api/settings/pairing": { requests: [{
+        let requests = [{
           code: "ABCD-EFGH", channel: "feishu", sender_id: "alice", delivery_status: "sent",
-        }] } });
+        }];
+        mockFetchRoutes({ "/api/settings/pairing": () => ({ requests }) });
         render(<App />);
         await act(async () => {});
+        const topBar = getTopBar();
+        expect(within(topBar).queryByTestId("topbar-pairing-badge")).not.toBeInTheDocument();
+
         fireEvent.click(within(screen.getByRole("dialog", { name: "Pair account" }))
           .getByRole("button", { name: "Handle later" }));
         expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
+        const badge = within(topBar).getByRole("button", { name: "Pending pairing (1)" });
+        expect(badge).toBeVisible();
 
-        await act(async () => { await vi.advanceTimersByTimeAsync(29_999); });
+        // Dismissed requests stay tucked in the top-bar badge well past the old 30s timer.
+        await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
         expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
-        await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-        const popup = screen.getByRole("dialog", { name: "Pair account" });
-        expect(popup).toBeVisible();
-        expect(within(popup).getByRole("textbox", { name: "Pairing code" })).toBeEnabled();
+        expect(within(topBar).getByRole("button", { name: "Pending pairing (1)" })).toBeVisible();
+
+        // Clicking the top-bar badge immediately reopens the popup.
+        fireEvent.click(within(topBar).getByRole("button", { name: "Pending pairing (1)" }));
+        const reopened = screen.getByRole("dialog", { name: "Pair account" });
+        expect(reopened).toBeVisible();
+        expect(within(reopened).getByRole("textbox", { name: "Pairing code" })).toBeEnabled();
+        expect(within(topBar).queryByTestId("topbar-pairing-badge")).not.toBeInTheDocument();
+
+        // Dismiss again; only a brand-new unseen pairing request ID auto-opens the popup.
+        fireEvent.click(within(reopened).getByRole("button", { name: "Handle later" }));
+        expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
+        requests = [
+          ...requests,
+          { code: "IJKL-MNOP", channel: "feishu", sender_id: "bob", delivery_status: "sent" },
+        ];
+        await act(async () => { for (const handler of pairingChangeHandlers) handler(); });
+        const fresh = screen.getByRole("dialog", { name: "Pair account" });
+        expect(fresh).toBeVisible();
+        expect(within(fresh).getByText("bob")).toBeVisible();
       } finally {
         vi.useRealTimers();
       }

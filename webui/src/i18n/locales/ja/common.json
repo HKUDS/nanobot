@@ -2302,7 +2302,13 @@
       "noResults": "一致するメッセージはありません",
       "jumpTo": "メッセージへ移動：{{label}}",
       "railAria": "自分のメッセージのナビゲーション",
-      "promptFallback": "メッセージ {{index}}"
+      "promptFallback": "メッセージ {{index}}",
+      "scopeAria": "検索対象",
+      "scopeAll": "すべてのメッセージ",
+      "scopeUser": "自分の質問",
+      "previousMatch": "前の一致",
+      "nextMatch": "次の一致",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

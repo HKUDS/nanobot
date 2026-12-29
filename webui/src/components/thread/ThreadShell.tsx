@@ -310,7 +310,8 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
       <PromptNavigator hideTrigger={!showPromptNavigatorTrigger} shortcutEnabled={composerActive}
         messages={displayMessages} chatId={session.chatId} getToken={getToken} prompts={promptNavigation.prompts}
         messageCache={thread.messageCache} historyKey={historyKey} conversationElement={conversationElement}
-        onJumpToPrompt={jumpToPrompt} onJumpToMessage={promptNavigation.openSearch} />
+        onJumpToPrompt={jumpToPrompt} onJumpToMessage={promptNavigation.openSearch}
+        onPreviewMatch={promptNavigation.previewSearch} />
     ) : undefined,
     actions: props.headerActions, temporaryChatEnabled,
     temporaryChatDisabled: booting || turnActive,

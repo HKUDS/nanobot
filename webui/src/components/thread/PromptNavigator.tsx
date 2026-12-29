@@ -1,14 +1,14 @@
 import { DialogSearchRow, SearchMark, SearchSummary } from "@/components/ui/search";
-import { PromptNavigationIcon } from "@/icons";
+import { ChevronDown, ChevronUp, PromptNavigationIcon } from "@/icons";
 import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { findPromptElement, type PromptAnchor, userPromptAnchors } from "@/components/thread/promptNavigation";
+import { findMessageElement, type PromptAnchor, userPromptAnchors } from "@/components/thread/promptNavigation";
 import { fmtDateTime } from "@/lib/format-time";
-import { loadedMessageMatches } from "@/lib/loaded-message-search";
+import { countSubstringMatches, loadedMessageMatches, visibleConversationMessages } from "@/lib/loaded-message-search";
 import type { SearchMessageTarget } from "@/lib/api";
 import { useHistorySearch, useHistorySearchInput } from "@/hooks/useHistorySearch";
 import { PersistentToast, ToastViewport } from "@/components/ui/toast";
@@ -29,11 +29,16 @@ interface PromptNavigatorProps {
   chatId?: string;
   getToken?: () => string;
   onJumpToMessage?: (target: SearchMessageTarget) => void;
+  onPreviewMatch?: (target: SearchMessageTarget | null, allowColdLoad?: boolean) => void;
   shortcutEnabled?: boolean;
   hideTrigger?: boolean;
 }
 
-type NavigationRow = Pick<PromptAnchor, "id" | "label" | "preview" | "createdAt"> & { target?: SearchMessageTarget };
+type NavigationRow = Pick<PromptAnchor, "id" | "label" | "preview" | "createdAt"> & {
+  target?: SearchMessageTarget;
+  occurrences?: number;
+};
+type NavigatorScope = "all" | "user";
 
 const noSubscription = () => () => {};
 const ROW_HEIGHT = 64;
@@ -41,30 +46,65 @@ const EMPTY_PROMPTS: PromptAnchor[] = [];
 
 export const PromptNavigator = memo(function PromptNavigator({
   messages, prompts: suppliedPrompts, conversationElement, onJumpToPrompt, chatId, getToken, onJumpToMessage,
-  shortcutEnabled = true, hideTrigger = false, messageCache, historyKey,
+  onPreviewMatch, shortcutEnabled = true, hideTrigger = false, messageCache, historyKey,
 }: PromptNavigatorProps) {
   const { i18n, t } = useTranslation();
   const listboxId = useId();
   const [open, setOpen] = useState(false);
+  const [scope, setScope] = useState<NavigatorScope>("all");
   const prompts = useMemo(
     () => suppliedPrompts ?? (open ? userPromptAnchors(messages) : EMPTY_PROMPTS),
     [open, suppliedPrompts, messages],
   );
+  const allConversationRows = useMemo<NavigationRow[]>(() => {
+    if (!open) return EMPTY_PROMPTS;
+    const loaded = visibleConversationMessages(messages);
+    const promptById = new Map(prompts.map(prompt => [prompt.id, prompt]));
+    const loadedIds = new Set(loaded.map(message => message.id));
+    const rows: NavigationRow[] = [];
+    for (const prompt of prompts) {
+      if (!loadedIds.has(prompt.id)) rows.push(prompt);
+    }
+    for (const message of loaded) {
+      const existing = promptById.get(message.id);
+      if (existing) {
+        rows.push(existing);
+        continue;
+      }
+      const text = message.content.replace(/\n{3,}/g, "\n\n").trim();
+      const fallback = text ? "" : t("thread.promptNavigator.promptFallback", { index: rows.length + 1 });
+      const compact = text.replace(/\s+/g, " ");
+      const label = compact.length > 80 ? `${compact.slice(0, 77)}...` : compact || fallback;
+      const preview = text.length > 320 ? `${text.slice(0, 317)}...` : text || fallback;
+      rows.push({ id: message.id, label, preview, createdAt: message.createdAt });
+    }
+    return rows;
+  }, [open, messages, prompts, t]);
   const [query, setQuery] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const [listTop, setListTop] = useState(0);
   const [highlighted, setHighlighted] = useState(0);
+  const [activeOccurrence, setActiveOccurrence] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const destinationRef = useRef<string | null>(null);
+  const closingForNativeFindRef = useRef(false);
+  const committedJumpRef = useRef(false);
+  const previewRef = useRef<{ id: string; query: string; occurrenceIndex: number } | null>(null);
   const available = !!suppliedPrompts?.length || messages.length > 0;
   const bound = useWorkspaceCommand("find", shortcutEnabled && available ? () => setOpen(true) : undefined);
 
   useEffect(() => {
     if (!shortcutEnabled || !available) return;
     const openNavigator = (event?: KeyboardEvent) => {
+      if (event && open && document.activeElement === inputRef.current) {
+        // Second Ctrl/Cmd+F while search input is already focused: let native browser Find open.
+        closingForNativeFindRef.current = true;
+        setOpen(false);
+        return;
+      }
       const host = triggerRef.current ?? anchorRef.current?.parentElement;
       const hidden = event ? "[hidden], [aria-hidden=true]" : "[hidden]";
       if (!open && (host?.closest(hidden) || hasOpenDialogSurface())) return;
@@ -86,7 +126,18 @@ export const PromptNavigator = memo(function PromptNavigator({
       window.removeEventListener("nanobot:open-prompt-navigator", onOpenAction);
     };
   }, [shortcutEnabled, available, open, bound]);
-  useEffect(() => { if (!open) { setQuery(""); setHighlighted(0); setListTop(0); } }, [open]);
+  useEffect(() => {
+    if (!open) {
+      if (!committedJumpRef.current && previewRef.current) onPreviewMatch?.(null);
+      committedJumpRef.current = false;
+      previewRef.current = null;
+      setQuery("");
+      setScope("all");
+      setHighlighted(0);
+      setActiveOccurrence(0);
+      setListTop(0);
+    }
+  }, [open, onPreviewMatch]);
 
   const search = useHistorySearchInput(query);
   const needle = open ? search.query : "";
@@ -98,15 +149,81 @@ export const PromptNavigator = memo(function PromptNavigator({
   const searchable = useSyncExternalStore(cache?.subscribe ?? noSubscription,
     () => (historyKey && cache?.readLoadedMessages(historyKey)[0]) || messages);
   const filteredPrompts = useMemo<NavigationRow[]>(() => {
-    if (!needle) return prompts;
+    if (!needle) return scope === "user" ? prompts : allConversationRows;
+    const loaded = visibleConversationMessages(searchable);
+    const loadedById = new Map(loaded.map(message => [message.id, message]));
+    const userIds = new Set<string>(prompts.map(prompt => prompt.id));
+    for (const message of loaded) {
+      if (message.role === "user") userIds.add(message.id);
+    }
     const hits = new Map<string, NavigationRow>();
     const local = loadedMessageMatches([searchable], needle, { lead: 12, liveOnly: scoped });
     for (const hit of [...local, ...(history.matches ?? [])]) {
-      hits.set(hit.messageId, { id: hit.messageId, label: hit.preview, preview: hit.preview,
-        createdAt: hit.createdAt ?? 0, target: { ...hit, query: needle } });
+      if (scope === "user" && !userIds.has(hit.messageId)) continue;
+      const loadedMsg = loadedById.get(hit.messageId);
+      const occurrences = loadedMsg ? Math.max(1, countSubstringMatches(loadedMsg.content, needle)) : 1;
+      hits.set(hit.messageId, {
+        id: hit.messageId,
+        label: hit.preview,
+        preview: hit.preview,
+        createdAt: hit.createdAt ?? 0,
+        occurrences,
+        target: { ...hit, query: needle },
+      });
     }
     return [...hits.values()];
-  }, [needle, prompts, scoped, history.matches, searchable]);
+  }, [needle, scope, prompts, allConversationRows, scoped, history.matches, searchable]);
+
+  const matchSteps = useMemo(() => {
+    if (!needle) return [];
+    const steps: Array<{ rowIndex: number; row: NavigationRow; occurrenceIndex: number }> = [];
+    filteredPrompts.forEach((row, rowIndex) => {
+      const total = Math.max(1, row.occurrences ?? 1);
+      for (let occurrenceIndex = 0; occurrenceIndex < total; occurrenceIndex += 1) {
+        steps.push({ rowIndex, row, occurrenceIndex });
+      }
+    });
+    return steps;
+  }, [needle, filteredPrompts]);
+
+  const currentStepIndex = useMemo(() => {
+    if (!matchSteps.length) return -1;
+    const exact = matchSteps.findIndex(
+      step => step.rowIndex === highlighted && step.occurrenceIndex === activeOccurrence,
+    );
+    if (exact >= 0) return exact;
+    const firstForRow = matchSteps.findIndex(step => step.rowIndex === highlighted);
+    return firstForRow >= 0 ? firstForRow : 0;
+  }, [matchSteps, highlighted, activeOccurrence]);
+
+  const activeStep = currentStepIndex >= 0 ? matchSteps[currentStepIndex] : undefined;
+
+  useEffect(() => {
+    if (!open) return;
+    if (!needle || search.pending || !activeStep?.row.target) {
+      if (!needle && previewRef.current) {
+        previewRef.current = null;
+        onPreviewMatch?.(null);
+      }
+      return;
+    }
+    const nextPreview = {
+      id: activeStep.row.target.messageId,
+      query: needle,
+      occurrenceIndex: activeStep.occurrenceIndex,
+    };
+    const prev = previewRef.current;
+    if (prev && prev.id === nextPreview.id && prev.query === nextPreview.query
+      && prev.occurrenceIndex === nextPreview.occurrenceIndex) {
+      return;
+    }
+    previewRef.current = nextPreview;
+    const target = activeStep.occurrenceIndex > 0
+      ? { ...activeStep.row.target, occurrenceIndex: activeStep.occurrenceIndex }
+      : activeStep.row.target;
+    onPreviewMatch?.(target, false);
+  }, [open, needle, search.pending, activeStep, onPreviewMatch]);
+
   const firstRow = Math.max(0, Math.floor(listTop / ROW_HEIGHT) - 2);
   const lastRow = firstRow + Math.ceil(window.innerHeight / ROW_HEIGHT) + 5;
   const count = filteredPrompts.length;
@@ -131,16 +248,47 @@ export const PromptNavigator = memo(function PromptNavigator({
     if (focus) requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>(`[data-prompt-row="${index}"]`)?.focus());
   };
 
+  const stepMatch = (delta: -1 | 1) => {
+    if (!matchSteps.length) return;
+    const nextIdx = (currentStepIndex + delta + matchSteps.length) % matchSteps.length;
+    const next = matchSteps[nextIdx];
+    setActiveOccurrence(next.occurrenceIndex);
+    highlight(next.rowIndex);
+    if (next.row.target) {
+      previewRef.current = {
+        id: next.row.target.messageId,
+        query: needle,
+        occurrenceIndex: next.occurrenceIndex,
+      };
+      const target = next.occurrenceIndex > 0
+        ? { ...next.row.target, occurrenceIndex: next.occurrenceIndex }
+        : next.row.target;
+      onPreviewMatch?.(target, true);
+    }
+  };
+
   const changeQuery = (value: string) => {
-    setQuery(value); setListTop(0); setHighlighted(0);
+    setQuery(value); setListTop(0); setHighlighted(0); setActiveOccurrence(0);
     if (listRef.current) listRef.current.scrollTop = 0;
     if (!value) inputRef.current?.focus({ preventScroll: true });
   };
 
-  const jump = (row: NavigationRow) => {
+  const changeScope = (nextScope: NavigatorScope) => {
+    setScope(nextScope);
+    setHighlighted(0);
+    setActiveOccurrence(0);
+    setListTop(0);
+    if (listRef.current) listRef.current.scrollTop = 0;
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
+  const jump = (row: NavigationRow, occurrenceIndex = 0) => {
+    committedJumpRef.current = true;
     setOpen(false);
-    if (row.target && onJumpToMessage) onJumpToMessage(row.target);
-    else {
+    if (row.target && onJumpToMessage) {
+      const target = occurrenceIndex > 0 ? { ...row.target, occurrenceIndex } : row.target;
+      onJumpToMessage(target);
+    } else {
       destinationRef.current = row.id;
       onJumpToPrompt(row.id);
     }
@@ -150,7 +298,8 @@ export const PromptNavigator = memo(function PromptNavigator({
     const index = firstRow + offset;
     const selected = highlighted === index;
     const timestamp = fmtDateTime(prompt.createdAt, i18n.resolvedLanguage || i18n.language);
-    const select = () => setHighlighted(index);
+    const select = () => { setHighlighted(index); setActiveOccurrence(0); };
+    const clickOccurrence = selected && activeStep?.rowIndex === index ? activeStep.occurrenceIndex : 0;
     return <button key={prompt.id} id={optionId(index)} type="button" role="option" data-prompt-row={index}
       aria-selected={selected} aria-label={t("thread.promptNavigator.jumpTo", { label: prompt.label })}
       className={cn(
@@ -158,7 +307,7 @@ export const PromptNavigator = memo(function PromptNavigator({
         "hover:bg-foreground/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.04]",
         selected && "bg-foreground/[0.055] dark:bg-white/[0.07]",
       )}
-      onClick={() => jump(prompt)} onFocus={select} onMouseEnter={select}>
+      onClick={() => jump(prompt, clickOccurrence)} onFocus={select} onMouseEnter={select}>
       <div className="truncate text-control-label text-foreground">
         <SearchMark text={prompt.preview || prompt.label} query={search.query} />
       </div>
@@ -196,7 +345,7 @@ export const PromptNavigator = memo(function PromptNavigator({
           showCloseButton={false}
           {...(!open ? { inert: "" } : {})}
           onEscapeKeyDown={event => { if (event.isComposing || event.keyCode === 229) event.preventDefault(); }}
-          overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
+          overlayClassName={needle ? "bg-black/10 dark:bg-black/25" : "bg-black/20 backdrop-blur-[2px] dark:bg-black/45"}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
@@ -204,11 +353,16 @@ export const PromptNavigator = memo(function PromptNavigator({
             inputRef.current?.focus();
           }}
           onCloseAutoFocus={(event) => {
+            if (closingForNativeFindRef.current) {
+              closingForNativeFindRef.current = false;
+              event.preventDefault();
+              return;
+            }
             if (document.activeElement?.closest("[data-search-hit-id]")) return event.preventDefault();
             event.preventDefault();
             const id = destinationRef.current;
             destinationRef.current = null;
-            const row = id && conversationElement ? findPromptElement(conversationElement, id) : null;
+            const row = id && conversationElement ? findMessageElement(conversationElement, id) : null;
             const destination = row?.querySelector<HTMLElement>("[data-user-text-bubble]") ?? row;
             // Make only the chosen message focusable, and only until the user moves on.
             if (destination) {
@@ -236,9 +390,25 @@ export const PromptNavigator = memo(function PromptNavigator({
                   // The field can accept keys before the dialog has registered its dismiss layer.
                   if (event.key === "Escape") { event.preventDefault(); setOpen(false); return; }
                   if (search.pending) return;
-                  if (event.key === "Enter" && filteredPrompts[highlighted]) { event.preventDefault(); jump(filteredPrompts[highlighted]); }
+                  if (needle && matchSteps.length && (event.key === "F3"
+                    || ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "g"))) {
+                    event.preventDefault();
+                    stepMatch(event.shiftKey ? -1 : 1);
+                    return;
+                  }
+                  if (event.key === "Enter" && event.shiftKey && needle && matchSteps.length) {
+                    event.preventDefault();
+                    stepMatch(-1);
+                    return;
+                  }
+                  if (event.key === "Enter" && filteredPrompts[highlighted]) {
+                    event.preventDefault();
+                    jump(filteredPrompts[highlighted], activeStep?.rowIndex === highlighted ? activeStep.occurrenceIndex : 0);
+                    return;
+                  }
                   if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count) {
                     event.preventDefault();
+                    setActiveOccurrence(0);
                     highlight((highlighted + (event.key === "ArrowDown" ? 1 : -1) + count) % count);
                   }
                 }}
@@ -288,6 +458,62 @@ export const PromptNavigator = memo(function PromptNavigator({
             inputRef.current?.focus({ preventScroll: true });
             history.more?.();
           }}>{t("common.more")}</Button>}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/50 px-3 py-1.5 text-caption text-muted-foreground">
+            <div role="group" aria-label={t("thread.promptNavigator.scopeAria")} className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                aria-pressed={scope === "all"}
+                onClick={() => changeScope("all")}
+                className={cn(
+                  "inline-flex min-h-7 items-center rounded-md px-2 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  scope === "all"
+                    ? "bg-foreground/[0.08] text-foreground dark:bg-white/[0.11]"
+                    : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
+                )}
+              >
+                {t("thread.promptNavigator.scopeAll")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={scope === "user"}
+                onClick={() => changeScope("user")}
+                className={cn(
+                  "inline-flex min-h-7 items-center rounded-md px-2 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  scope === "user"
+                    ? "bg-foreground/[0.08] text-foreground dark:bg-white/[0.11]"
+                    : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
+                )}
+              >
+                {t("thread.promptNavigator.scopeUser")}
+              </button>
+            </div>
+            {needle && matchSteps.length > 0 && (
+              <div className="inline-flex items-center gap-1">
+                <span data-testid="prompt-navigator-match-count" className="px-1.5 tabular-nums text-caption text-muted-foreground">
+                  {t("thread.promptNavigator.matchPosition", {
+                    current: currentStepIndex + 1,
+                    total: matchSteps.length,
+                  })}
+                </span>
+                <button
+                  type="button"
+                  aria-label={t("thread.promptNavigator.previousMatch")}
+                  onClick={() => stepMatch(-1)}
+                  className="icon-action inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.09]"
+                >
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  aria-label={t("thread.promptNavigator.nextMatch")}
+                  onClick={() => stepMatch(1)}
+                  className="icon-action inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.09]"
+                >
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </>

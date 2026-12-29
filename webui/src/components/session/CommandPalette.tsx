@@ -104,7 +104,7 @@ export function ShortcutGuide({ buttonRef, onCommands }: { buttonRef: RefObject<
         </section>
         <section>
           <h3>{t("shortcuts.navigation")}</h3>
-          <dl>{shortcut("newChat")}{shortcut("search")}{shortcut("overview")}{shortcut("apps")}{shortcut("automations")}{shortcut("settings")}</dl>
+          <dl>{shortcut("search")}{shortcut("apps")}{shortcut("automations")}{shortcut("settings")}</dl>
         </section>
         <section>
           <h3>{t("shortcuts.keyboard")}</h3>

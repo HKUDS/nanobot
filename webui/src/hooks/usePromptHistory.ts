@@ -114,10 +114,13 @@ type Load = {
   error?: Error;
   retry?: () => void;
 };
-type Destination = { id: string; search?: SearchMessageTarget };
+type Destination = { id: string; search?: SearchMessageTarget; persistent?: boolean };
 
 export function usePromptHistory(key: string | null, version: number, messages: UIMessage[], generation?: string | null,
-  selection?: SearchMessageTarget): PromptHistoryNavigation & { openSearch: (hit: SearchMessageTarget) => void } {
+  selection?: SearchMessageTarget): PromptHistoryNavigation & {
+    openSearch: (hit: SearchMessageTarget) => void;
+    previewSearch: (hit: SearchMessageTarget | null, allowColdLoad?: boolean) => void;
+  } {
   const { t, i18n } = useTranslation();
   const { client, getToken, webuiCapabilities } = useClient();
   const enabled = !!key && webuiCapabilities.includes("webui.prompt-navigation.v1");
@@ -157,7 +160,13 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       setPages(next);
     }
     const refreshIndex = () => setRefresh(value => value + 1);
-    const select = ({ id, search }: Destination) => setTarget({ id, sequence: ++sequence, query: search?.query });
+    const select = ({ id, search, persistent }: Destination) => setTarget({
+      id,
+      sequence: ++sequence,
+      query: search?.query,
+      ...(search?.occurrenceIndex !== undefined ? { occurrenceIndex: search.occurrenceIndex } : {}),
+      ...(persistent ? { persistent: true } : {}),
+    });
     function cancel() {
       searchTarget = null;
       request?.abort();
@@ -274,8 +283,31 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       else setLoad({ operation: "search", error: new HistoryError("changed") });
     }
 
+    function previewSearch(hit: SearchMessageTarget | null, allowColdLoad = false) {
+      if (!hit) {
+        setTarget(current => current?.persistent ? null : current);
+        return;
+      }
+      const { key, generation, messages } = live.current;
+      const { messageId: id, cursor, generation: hitGeneration } = hit;
+      const stale = !!hitGeneration && !!generation && hitGeneration !== generation;
+      const valid = (version?: string | null) => !stale && (!cursor || (!!hitGeneration && hitGeneration === version));
+      const matches = (row: UIMessage) => row.id === id;
+      const inWindow = published.length && valid(published[0].body.page?.history_generation)
+        && projectHistoryWindow(published).messages.some(matches);
+      const destination: Destination = { id, search: hit, persistent: true };
+      if (inWindow || (valid(generation) && messages.some(matches))) {
+        if (!inWindow) publish([]);
+        select(destination);
+      } else if (allowColdLoad && !stale && key && cursor) {
+        cancel();
+        searchTarget = hit;
+        void read(cursor, "after", destination);
+      }
+    }
+
     const actions = {
-      cancel, latest, openSearch,
+      cancel, latest, openSearch, previewSearch,
       older: () => page(true), newer: () => page(false),
       retry() {
         const { load } = live.current;

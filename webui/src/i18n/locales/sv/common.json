@@ -2302,7 +2302,13 @@
       "noResults": "Inga matchande meddelanden",
       "jumpTo": "Hoppa till meddelande: {{label}}",
       "railAria": "Navigering för mina meddelanden",
-      "promptFallback": "Meddelande {{index}}"
+      "promptFallback": "Meddelande {{index}}",
+      "scopeAria": "Meddelandeomfång",
+      "scopeAll": "Alla meddelanden",
+      "scopeUser": "Mina frågor",
+      "previousMatch": "Föregående träff",
+      "nextMatch": "Nästa träff",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

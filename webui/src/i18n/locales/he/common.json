@@ -2303,7 +2303,13 @@
       "noResults": "אין הודעות תואמות",
       "jumpTo": "מעבר להודעה: {{label}}",
       "railAria": "ניווט בין ההודעות שלי",
-      "promptFallback": "הודעה {{index}}"
+      "promptFallback": "הודעה {{index}}",
+      "scopeAria": "טווח הודעות",
+      "scopeAll": "כל ההודעות",
+      "scopeUser": "הבקשות שלי",
+      "previousMatch": "התאמה קודמת",
+      "nextMatch": "התאמה הבאה",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

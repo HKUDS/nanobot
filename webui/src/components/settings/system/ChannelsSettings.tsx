@@ -1,10 +1,9 @@
 import { ClearSearch, SearchSummary } from "@/components/ui/search";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { RotateCcw, ShieldCheck } from "@/icons";
+import { RotateCcw } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Scrollbar } from "@/components/ui/scrollbar";
 
-import { useChannelPairing } from "@/components/pairing/ChannelPairing";
 import { CatalogAnimatedBody, CatalogControls, CatalogToggle, CatalogToolbar } from "@/components/settings/shared/CatalogToolbar";
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
 import type { ChannelFeatureAction } from "@/channel-plugins/types";
@@ -13,8 +12,6 @@ import { localizedChannelDisplayName } from "@/components/settings/channels/Chan
 import { ChannelHelpMenu } from "@/components/settings/channels/ChannelHelpMenu";
 import { ChannelSetupPanel } from "@/components/settings/channels/ChannelSetupPanel";
 import { SettingsGroup } from "@/components/settings/shared/SettingsControls";
-import { Button } from "@/components/ui/button";
-import { BlurMorph } from "@/components/ui/motion-primitives";
 import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
 import type { NanobotFeatureInfo, NanobotFeaturesPayload } from "@/lib/types";
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -44,7 +41,6 @@ export function ChannelsSettings({
   isRestarting?: boolean;
 }) {
   const { t } = useTranslation();
-  const { snoozedPendingCount: snoozedPairingCount, reopenPairing: openPairing } = useChannelPairing();
   const [selectedChannelName, setSelectedChannelName] = useState<string | null>(null);
   const [filter, setFilter] = useState<ChannelFilter>("enabled");
   const [connectRequestId, setConnectRequestId] = useState(0);
@@ -142,20 +138,6 @@ export function ChannelsSettings({
         <CatalogControls>
           <CatalogToggle label={t("settings.channels.enabledOnly")} checked={filter === "enabled"}
             onChange={changeFilter} />
-          {snoozedPairingCount > 0 ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={openPairing}
-              className="h-7 shrink-0 gap-1.5 rounded-full border-border/70 bg-background ps-2.5 pe-3 text-[12px] font-medium text-foreground"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
-              <BlurMorph contentKey={snoozedPairingCount} inline>
-                <span>{t("app.pairing.pendingBadge", { count: snoozedPairingCount, defaultValue: "Pending pairing ({{count}})" })}</span>
-              </BlurMorph>
-            </Button>
-          ) : null}
         </CatalogControls>
       </CatalogToolbar>
       <LocalToastViewport surface="catalog">

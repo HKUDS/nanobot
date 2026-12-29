@@ -660,6 +660,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
         data-thread-display-unit={unitKey}
         data-thread-editing={isEditing || undefined}
         data-user-prompt-id={userPromptId}
+        data-message-id={unit.type === "message" ? unit.message.id : undefined}
         data-search-hit-id={searchHit?.id}
         data-message-context-block={contextBlockKey}
         onPointerEnter={(event) => {
@@ -717,7 +718,15 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
             ) : null}
           </div>
         ) : null}
-        {searchHit?.query && <TextHighlights key={searchHit.sequence} root={contentRef} marks={searchHit.query} />}
+        {searchHit?.query && (
+          <TextHighlights
+            key={searchHit.sequence}
+            root={contentRef}
+            marks={searchHit.query}
+            persistent={searchHit.persistent}
+            activeIndex={searchHit.occurrenceIndex}
+          />
+        )}
       </div>
     </>
   );

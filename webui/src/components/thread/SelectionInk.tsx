@@ -37,7 +37,13 @@ export function selectionInk(range: Range, kind: InkKind, key = 0) {
   return ink.length ? ink : null;
 }
 
-export function blockInk(block: Element, range: Range, kind: InkKind, key = 0) {
+export function blockInk(
+  block: Element,
+  range: Range,
+  kind: InkKind,
+  key = 0,
+  options?: { active?: boolean; persistent?: boolean },
+) {
   const bounds = block.getBoundingClientRect();
   const fragments = Array.from(range.getClientRects()).filter(r => r.width && r.height)
     .sort((a, b) => a.top - b.top || a.left - b.left);
@@ -56,7 +62,10 @@ export function blockInk(block: Element, range: Range, kind: InkKind, key = 0) {
   }
   if (!lines.length) return null;
   const overlay = createPortal(
-    <svg aria-hidden="true" data-ink={kind} className={cn("selection-ink pointer-events-none absolute inset-0 h-full w-full select-none",
+    <svg aria-hidden="true" data-ink={kind}
+      data-ink-active={options?.active ? "true" : undefined}
+      data-ink-persistent={options?.persistent ? "true" : undefined}
+      className={cn("selection-ink pointer-events-none absolute inset-0 h-full w-full select-none",
       kind === "selection" && "fill-primary opacity-[0.15]", kind === "search" && "z-[3]")}>
       {lines.map((r, i) => <rect key={i} x={r.left - bounds.left} y={r.top - bounds.top}
         width={r.width} height={r.height} rx={4} />)}

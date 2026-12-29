@@ -2302,7 +2302,13 @@
       "noResults": "Tidak ada pesan yang cocok",
       "jumpTo": "Ke pesan: {{label}}",
       "railAria": "Navigasi pesan saya",
-      "promptFallback": "Pesan {{index}}"
+      "promptFallback": "Pesan {{index}}",
+      "scopeAria": "Cakupan pesan",
+      "scopeAll": "Semua pesan",
+      "scopeUser": "Pertanyaan saya",
+      "previousMatch": "Kecocokan sebelumnya",
+      "nextMatch": "Kecocokan berikutnya",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

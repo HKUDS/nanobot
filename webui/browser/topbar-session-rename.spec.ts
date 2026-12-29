@@ -192,7 +192,7 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       if (!newTopicBox || !searchBox) throw new Error("Top-bar tooltip triggers are not visible");
       const lowerEdgeY = newTopicBox.y + newTopicBox.height - 3;
       await page.mouse.move(newTopicBox.x + newTopicBox.width / 2, lowerEdgeY);
-      await expect(page.getByRole("tooltip")).toHaveText(/New topic\s*(Ctrl\+Shift\+O|⌘⇧O)/);
+      await expect(page.getByRole("tooltip")).toHaveText("New topic");
       await page.mouse.move(searchBox.x + searchBox.width / 2, lowerEdgeY, { steps: 12 });
       await expect(newTopic).toHaveAttribute("data-state", "closed");
       await expect(search).toHaveAttribute("data-state", "instant-open");
@@ -505,6 +505,7 @@ test.describe("mobile overflow menu", () => {
         await page.keyboard.press("End");
         await navigate.tap();
         await expect(page.getByRole("combobox", { name: "Search messages" })).toBeFocused();
+        await page.keyboard.press("ArrowDown");
         await page.keyboard.press("ArrowDown");
         await page.keyboard.press("Enter");
         await expect(page.getByRole("dialog", { name: "My messages" })).toBeHidden();

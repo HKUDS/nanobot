@@ -5,6 +5,36 @@ import type { UIMessage } from "./types";
 const visibleMessages = new WeakMap<UIMessage[], UIMessage[]>();
 const foldedContent = new WeakMap<UIMessage, string>();
 
+function isSearchableConversationMessage(message: UIMessage): boolean {
+  return (message.role === "user" || message.role === "assistant")
+    && (!message.kind || message.kind === "message")
+    && !message.activityKind;
+}
+
+export function visibleConversationMessages(group: UIMessage[]): UIMessage[] {
+  let visible = visibleMessages.get(group);
+  if (!visible) {
+    visible = projectWebuiThreadMessages(group);
+    visibleMessages.set(group, visible);
+  }
+  return visible.filter(isSearchableConversationMessage);
+}
+
+export function countSubstringMatches(text: string, query: string): number {
+  const needle = query.toLowerCase();
+  if (!needle) return 0;
+  const folded = text.toLowerCase();
+  let count = 0;
+  let from = 0;
+  while (true) {
+    const at = folded.indexOf(needle, from);
+    if (at < 0) break;
+    count += 1;
+    from = at + needle.length;
+  }
+  return count;
+}
+
 function excerpt(text: string, folded: string, index: number, lead: number, length: number): string {
   if (text.length !== folded.length) {
     let offset = 0;

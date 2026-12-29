@@ -33,7 +33,7 @@ function quoteRange(root: HTMLElement, { source, text }: DraftQuote) {
   if (range?.toString().replace(/\s/g, "") === text.replace(/\s/g, "")) return range;
 }
 
-function searchHitRange(root: Element, query: string) {
+function searchHitRanges(root: Element, query: string): Range[] {
   // Inline markup may split the phrase, but a paragraph boundary ends it.
   const blocks: Text[][] = [];
   let previous: Element | null = null;
@@ -50,25 +50,37 @@ function searchHitRange(root: Element, query: string) {
     .replace(/(^|\s)__|__(?=\s|$)/g, "$1");
   for (const text of new Set([query.trim(), plain.trim()])) {
     if (!text) continue;
-    const pattern = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"), "iu");
+    const pattern = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"), "giu");
+    const found: Range[] = [];
     for (const nodes of blocks) {
-      const match = pattern.exec(nodes.map(node => node.data).join(""));
-      if (match) return textRange(nodes, match.index, match.index + match[0].length);
+      const content = nodes.map(node => node.data).join("");
+      pattern.lastIndex = 0;
+      for (let match = pattern.exec(content); match; match = pattern.exec(content)) {
+        if (!match[0].length) break;
+        const range = textRange(nodes, match.index, match.index + match[0].length);
+        if (range) found.push(range);
+      }
     }
+    if (found.length) return found;
   }
-  return null;
+  return [];
 }
 
-type Highlights = { root: HTMLElement; marks: DraftQuote[] } | { root: RefObject<HTMLElement>; marks: string };
+type Highlights =
+  | { root: HTMLElement; marks: DraftQuote[] }
+  | { root: RefObject<HTMLElement>; marks: string; persistent?: boolean; activeIndex?: number };
 
-export function TextHighlights({ root, marks }: Highlights) {
+export function TextHighlights(props: Highlights) {
+  const { root, marks } = props;
+  const persistent = typeof marks === "string" && Boolean("persistent" in props && props.persistent);
+  const activeIndex = typeof marks === "string" && "activeIndex" in props ? props.activeIndex : undefined;
   const [overlays, setOverlays] = useState<ReactPortal[]>([]);
   useLayoutEffect(() => {
     const host = root instanceof HTMLElement ? root : root.current!;
     const search = typeof marks === "string";
     const body = search ? host.firstElementChild! : host;
-    if (search && hasKeyboardFocusIntent(host.ownerDocument)) host.focus({ preventScroll: true });
-    const resolve = () => search ? [searchHitRange(body, marks)] : marks.map(item => quoteRange(host, item));
+    if (search && !persistent && hasKeyboardFocusIntent(host.ownerDocument)) host.focus({ preventScroll: true });
+    const resolve = () => search ? searchHitRanges(body, marks) : marks.map(item => quoteRange(host, item));
     let ranges = resolve();
     const clearQuotes = () => {
       if (search) return;
@@ -77,9 +89,18 @@ export function TextHighlights({ root, marks }: Highlights) {
     };
     const draw = () => {
       const next: ReactPortal[] = [];
+      const validSearchCount = search ? ranges.filter(Boolean).length : 0;
+      const activeIdx = validSearchCount > 0 ? Math.min(Math.max(0, activeIndex ?? 0), validSearchCount - 1) : 0;
+      let searchHitIdx = 0;
       for (const range of ranges) {
         if (!range) continue;
-        const layers = search ? [blockInk(host, range, "search")] : selectionInk(range, "quote", next.length);
+        const layers = search
+          ? [blockInk(host, range, "search", next.length, {
+              active: validSearchCount > 1 ? searchHitIdx === activeIdx : undefined,
+              persistent: persistent || undefined,
+            })]
+          : selectionInk(range, "quote", next.length);
+        if (search) searchHitIdx += 1;
         if (!layers && CSS.highlights) {
           const highlight = CSS.highlights.get(HIGHLIGHT) ?? new Highlight();
           CSS.highlights.set(HIGHLIGHT, highlight.add(range));
@@ -111,9 +132,9 @@ export function TextHighlights({ root, marks }: Highlights) {
       resize.disconnect();
       clearQuotes();
     };
-    const timer = search ? window.setTimeout(() => { stop(); setOverlays([]); }, 3000) : undefined;
+    const timer = search && !persistent ? window.setTimeout(() => { stop(); setOverlays([]); }, 3000) : undefined;
     return () => { clearTimeout(timer); stop(); };
-  }, [root, marks]);
+  }, [root, marks, persistent, activeIndex]);
   return overlays;
 }
 

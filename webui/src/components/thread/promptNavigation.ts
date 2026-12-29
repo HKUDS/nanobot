@@ -112,6 +112,13 @@ export function findPromptElement(scrollEl: HTMLElement, promptId: string): HTML
   return null;
 }
 
+export function findMessageElement(scrollEl: HTMLElement, messageId: string): HTMLElement | null {
+  for (const el of scrollEl.querySelectorAll<HTMLElement>("[data-user-prompt-id], [data-message-id]")) {
+    if (el.dataset.userPromptId === messageId || el.dataset.messageId === messageId) return el;
+  }
+  return null;
+}
+
 export function promptTop(scrollEl: HTMLElement, target: Element): number {
   const scrollTop = scrollEl.getBoundingClientRect().top;
   const targetTop = target.getBoundingClientRect().top;

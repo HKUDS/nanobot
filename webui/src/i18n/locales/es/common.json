@@ -2302,7 +2302,13 @@
       "noResults": "No hay mensajes coincidentes",
       "jumpTo": "Ir al mensaje: {{label}}",
       "railAria": "Navegación de mis mensajes",
-      "promptFallback": "Mensaje {{index}}"
+      "promptFallback": "Mensaje {{index}}",
+      "scopeAria": "Alcance de mensajes",
+      "scopeAll": "Todos los mensajes",
+      "scopeUser": "Mis preguntas",
+      "previousMatch": "Coincidencia anterior",
+      "nextMatch": "Siguiente coincidencia",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

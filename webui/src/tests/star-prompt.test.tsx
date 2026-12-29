@@ -4,7 +4,13 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { StarLink, StarPrompt } from "@/components/StarPrompt";
+import {
+  STAR_PROMPT_COOLDOWN_MS,
+  STAR_PROMPT_DEFER_MS,
+  STAR_PROMPT_STORAGE_KEY,
+  StarLink,
+  StarPrompt,
+} from "@/components/StarPrompt";
 import { StarPromptView } from "@/components/StarPromptView";
 import { starPromptAction } from "@/lib/api";
 import i18n from "@/i18n";
@@ -20,24 +26,31 @@ const starPromptStyles = readFileSync(resolve(process.cwd(), "src/components/Sta
 
 async function resetSubtest() {
   cleanup();
+  localStorage.removeItem(STAR_PROMPT_STORAGE_KEY);
   action.mockReset().mockResolvedValue({ show: true });
   await i18n.changeLanguage("en");
 }
 
 beforeEach(async () => {
+  vi.useFakeTimers();
   vi.clearAllMocks();
+  localStorage.removeItem(STAR_PROMPT_STORAGE_KEY);
   await i18n.changeLanguage("en");
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   action.mockResolvedValue({ show: true });
 });
 afterEach(() => {
   cleanup();
+  localStorage.removeItem(STAR_PROMPT_STORAGE_KEY);
+  vi.useRealTimers();
   vi.restoreAllMocks();
   Reflect.deleteProperty(document, "visibilityState");
 });
 
 async function enter() {
-  await act(async () => { await Promise.resolve(); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(STAR_PROMPT_DEFER_MS);
+  });
 }
 
 async function clickStarLink(link: HTMLElement) {
@@ -45,27 +58,53 @@ async function clickStarLink(link: HTMLElement) {
   await act(async () => fireEvent.click(link));
 }
 
-it("renders caller-owned view, claims once after open status, allows temporary skip, and stays hidden on decline/error", async () => {
+it("defers cold-open claim, skips active text editors, persists Maybe later cooldown, and stays hidden on decline/error", async () => {
   const star = vi.fn();
   const dismiss = vi.fn();
+  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
   render(<StarPromptView open saving={false} error={false} onOpenChange={vi.fn()}
     onStar={star} onDismissForever={dismiss} />);
   await clickStarLink(screen.getByRole("link", { name: "Star on GitHub" }));
   expect(star).toHaveBeenCalledTimes(1);
-  await userEvent.click(screen.getByRole("button", { name: "Don't ask again" }));
+  await user.click(screen.getByRole("button", { name: "Don't ask again" }));
   expect(dismiss).toHaveBeenCalledTimes(1);
   expect(action).not.toHaveBeenCalled();
   await resetSubtest();
 
+  // Never pops immediately upon WebSocket connect.
   const view = render(<StarPrompt ready />);
-  await enter();
+  await act(async () => { await vi.advanceTimersByTimeAsync(STAR_PROMPT_DEFER_MS - 1); });
+  expect(action).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(screen.getByRole("dialog")).toHaveAccessibleName("Glad we could help.");
   fireEvent.click(screen.getByRole("button", { name: "Maybe later" }));
-  view.rerender(<StarPrompt ready />);
-  await enter();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(action).toHaveBeenCalledTimes(1);
   expect(action).toHaveBeenCalledWith(client, "claim");
+
+  // Remounting/reloading respects the persisted Maybe later cooldown.
+  view.unmount();
+  const reloaded = render(<StarPrompt ready />);
+  await enter();
+  expect(action).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  reloaded.unmount();
+
+  // After cooldown expires, prompt may claim again.
+  vi.setSystemTime(Date.now() + STAR_PROMPT_COOLDOWN_MS + 1);
+  render(<StarPrompt ready />);
+  await enter();
+  expect(action).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("dialog")).toBeVisible();
+  await resetSubtest();
+
+  // Never steals focus while an editable field (e.g., composer textarea) is focused.
+  render(<><textarea aria-label="Message input" /><StarPrompt ready /></>);
+  screen.getByRole("textbox", { name: "Message input" }).focus();
+  await enter();
+  expect(action).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await resetSubtest();
 
   action.mockResolvedValueOnce({ show: false });
@@ -86,11 +125,18 @@ it("renders caller-owned view, claims once after open status, allows temporary s
     return () => {};
   });
   render(<StarPrompt ready />);
+  await enter();
   expect(action).not.toHaveBeenCalled();
-  await act(async () => statusChanged("open"));
+  await act(async () => {
+    statusChanged("open");
+    await vi.advanceTimersByTimeAsync(STAR_PROMPT_DEFER_MS);
+  });
   expect(screen.getByRole("dialog")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Maybe later" }));
-  await act(async () => statusChanged("open"));
+  await act(async () => {
+    statusChanged("open");
+    await vi.advanceTimersByTimeAsync(STAR_PROMPT_DEFER_MS);
+  });
   expect(action).toHaveBeenCalledTimes(1);
 });
 
@@ -107,10 +153,10 @@ it("skips or discards invitation when user interacts before readiness or during 
     let resolve!: (value: { show: boolean }) => void;
     action.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
     const pendingView = render(<StarPrompt ready />);
+    await enter();
     fireEvent(document, new Event(event, { bubbles: true }));
     await act(async () => resolve({ show: true }));
     pendingView.rerender(<StarPrompt ready />);
-    await enter();
     expect(action, `while waiting: ${event}`).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog"), `while waiting: ${event}`).not.toBeInTheDocument();
     await resetSubtest();
@@ -180,12 +226,13 @@ it("localizes the complete invitation across all supported locales", async () =>
     expect(screen.getByRole("button", { name: i18n.t("common.close") }), locale).toBeVisible();
     expect(screen.getByRole("link", { name: i18n.t("starPrompt.action") }), locale).toHaveAttribute("rel", "noopener noreferrer");
     cleanup();
+    localStorage.removeItem(STAR_PROMPT_STORAGE_KEY);
     action.mockClear();
   }
 });
 
-it("restores focus after close button or Escape and keeps decorative artwork safe on load error", async () => {
-  const user = userEvent.setup();
+it("persists dismissal and restores focus after close button or Escape and keeps decorative artwork safe on load error", async () => {
+  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
   for (const method of ["close button", "Escape"] as const) {
     const view = render(<><button>Previous control</button><StarPrompt ready={false} /></>);
     screen.getByRole("button", { name: "Previous control" }).focus();
@@ -196,7 +243,14 @@ it("restores focus after close button or Escape and keeps decorative artwork saf
     else await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog"), method).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous control" }), method).toHaveFocus();
-    expect(action, method).toHaveBeenCalledTimes(1);
+    expect(action.mock.calls.map(([, command]) => command), method).toEqual(["claim", "dismiss"]);
+    expect(localStorage.getItem(STAR_PROMPT_STORAGE_KEY), method).toBe("forever");
+
+    view.unmount();
+    render(<StarPrompt ready />);
+    await enter();
+    expect(action, `after reload (${method})`).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("dialog"), `after reload (${method})`).not.toBeInTheDocument();
     await resetSubtest();
   }
 

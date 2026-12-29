@@ -101,7 +101,9 @@
   ::highlight(draft-quote) { background-color: var(--draft-quote-color); }
   .selection-ink[data-ink="quote"] { fill: var(--draft-quote-color); z-index: -1; }
   .selection-ink[data-ink="search"] { fill: rgb(250 204 21 / 42%); mix-blend-mode: multiply; }
+  .selection-ink[data-ink="search"][data-ink-active="true"] { fill: rgb(250 204 21 / 62%); mix-blend-mode: multiply; }
   .dark [data-ink="search"] { fill: rgb(253 224 71 / 32%); mix-blend-mode: normal; }
+  .dark [data-ink="search"][data-ink-active="true"] { fill: rgb(253 224 71 / 52%); mix-blend-mode: normal; }
   [data-assistant-selectable] :has(> .selection-ink) { position: relative; isolation: isolate; }
   /* Inherit the ink override. A universal descendant after :has() invalidates
      unrelated threads whenever streaming Markdown inserts a node. */
@@ -114,5 +116,5 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-ink="search"] { @apply animate-out fade-out-0 duration-500 ease-linear fill-mode-forwards; animation-delay: 2.5s; }
+  [data-ink="search"]:not([data-ink-persistent]) { @apply animate-out fade-out-0 duration-500 ease-linear fill-mode-forwards; animation-delay: 2.5s; }
 }

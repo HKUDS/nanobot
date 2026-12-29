@@ -2,7 +2,7 @@ import { isChannelChatAlias } from "./session-identity";
 
 export interface MessageLocation { messageId: string; cursor?: string; generation?: string }
 export interface HistorySearchHit extends MessageLocation { chatId: string; preview: string; cursor: string; createdAt?: number }
-export interface SearchMessageTarget extends MessageLocation { query: string }
+export interface SearchMessageTarget extends MessageLocation { query: string; occurrenceIndex?: number }
 export const HISTORY_SEARCH_LIMIT = 100;
 
 interface Batch { chatIds: string[]; channelCursor?: string }

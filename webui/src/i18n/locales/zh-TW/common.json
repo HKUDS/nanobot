@@ -2302,7 +2302,13 @@
       "noResults": "沒有匹配的訊息",
       "jumpTo": "跳轉到訊息：{{label}}",
       "railAria": "我的訊息導航",
-      "promptFallback": "第 {{index}} 則訊息"
+      "promptFallback": "第 {{index}} 則訊息",
+      "scopeAria": "訊息範圍",
+      "scopeAll": "全部訊息",
+      "scopeUser": "我的提問",
+      "previousMatch": "上一個符合項目",
+      "nextMatch": "下一個符合項目",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

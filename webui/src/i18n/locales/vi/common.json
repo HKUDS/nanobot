@@ -2302,7 +2302,13 @@
       "noResults": "Không có tin nhắn phù hợp",
       "jumpTo": "Đến tin nhắn: {{label}}",
       "railAria": "Điều hướng tin nhắn của tôi",
-      "promptFallback": "Tin nhắn {{index}}"
+      "promptFallback": "Tin nhắn {{index}}",
+      "scopeAria": "Phạm vi tin nhắn",
+      "scopeAll": "Tất cả tin nhắn",
+      "scopeUser": "Câu hỏi của tôi",
+      "previousMatch": "Kết quả trước",
+      "nextMatch": "Kết quả tiếp theo",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

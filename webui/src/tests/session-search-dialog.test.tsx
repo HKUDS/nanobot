@@ -36,31 +36,31 @@ describe("session-search-dialog", () => {
     });
 
     it("keeps the chosen command when availability changes and never substitutes another action on Enter", () => {
-      const archive = vi.fn(), stop = vi.fn(), search = vi.fn(), newChat = vi.fn();
+      const archive = vi.fn(), stop = vi.fn(), search = vi.fn(), apps = vi.fn(), newChat = vi.fn();
       const palette = (commands: React.ComponentProps<typeof SessionSearchDialog>["commands"]) => (
         <SessionSearchDialog open mode="commands" onModeChange={() => {}} commands={commands}
           sessions={[]} activeKey={null} loading={false} onOpenChange={() => {}} onSelect={() => {}} />
       );
-      const { rerender } = render(palette({ stop, search, newChat }));
+      const { rerender } = render(palette({ stop, search, apps, newChat }));
       const input = screen.getByRole("combobox", { name: "Commands" });
       const filter = (value: string) => fireEvent.change(input, { target: { value } });
       filter("se");
       expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Stop");
-      rerender(palette({ archive, search, newChat }));
+      rerender(palette({ archive, search, apps, newChat }));
       expect(screen.queryByRole("option", { selected: true })).toBeNull();
       expect(input).not.toHaveAttribute("aria-activedescendant");
       fireEvent.keyDown(input, { key: "Enter" });
       expect(archive).not.toHaveBeenCalled();
-      rerender(palette({ stop, search, newChat }));
+      rerender(palette({ stop, search, apps, newChat }));
       fireEvent.keyDown(input, { key: "Enter" });
       expect(stop).not.toHaveBeenCalled();
       fireEvent.keyDown(input, { key: "ArrowUp" });
       expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Search");
       filter("ctrl shift");
-      expect(screen.getByRole("option", { selected: true })).toHaveTextContent("New topic");
-      rerender(palette({ archive, search, newChat }));
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Apps");
+      rerender(palette({ archive, search, apps, newChat }));
       fireEvent.keyDown(input, { key: "Enter" });
-      expect(newChat).toHaveBeenCalledOnce();
+      expect(apps).toHaveBeenCalledOnce();
       expect(archive).not.toHaveBeenCalled();
     });
 

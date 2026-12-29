@@ -2302,7 +2302,13 @@
       "noResults": "没有匹配的消息",
       "jumpTo": "跳转到消息：{{label}}",
       "railAria": "我的消息导航",
-      "promptFallback": "第 {{index}} 条消息"
+      "promptFallback": "第 {{index}} 条消息",
+      "scopeAria": "消息范围",
+      "scopeAll": "全部消息",
+      "scopeUser": "我的提问",
+      "previousMatch": "上一个匹配",
+      "nextMatch": "下一个匹配",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { matchHistoryRow, type HistoryRowIdentity } from "./history-row-identity";
-import { findPromptElement, promptTop } from "./promptNavigation";
+import { findMessageElement, findPromptElement, promptTop } from "./promptNavigation";
 import { isSessionTransitionActive } from "./session-transition";
 import { reducedMotionQuery } from "./thread-camera";
 import { HISTORY_HOLD_PX, ThreadHistorySpring, type HistoryRevealPhase } from "./thread-history-spring";
@@ -68,7 +68,7 @@ function viewportElements(setPhase: (phase: HistoryRevealPhase) => void, setSlot
     const el = scrollRef.current;
     if (!el) return null;
     const hit = el.querySelector<HTMLElement>("[data-search-hit-id]");
-    return hit?.dataset.searchHitId === id ? hit : findPromptElement(el, id);
+    return hit?.dataset.searchHitId === id ? hit : findMessageElement(el, id);
   }
 
   function visibleRow(preferred?: HTMLElement | null) {
@@ -106,7 +106,11 @@ function viewportElements(setPhase: (phase: HistoryRevealPhase) => void, setSlot
     const latestTop = latest ? Math.floor(Math.max(0, promptTop(el, latest) - inset)) : null;
     const row = id && (submitted ? findPromptElement(el, id) : findPrompt(id));
     // Scroll to the words, but keep the message row as the stable history anchor.
-    const target = row && !submitted ? row.querySelector('[data-ink="search"] rect') ?? row : row;
+    const target = row && !submitted
+      ? row.querySelector('[data-ink="search"][data-ink-active="true"] rect')
+        ?? row.querySelector('[data-ink="search"] rect')
+        ?? row
+      : row;
     const targetTop = target === latest ? latestTop : target ? promptTop(el, target) - inset : null;
     const { scrollTop, clientHeight } = el;
     const inFlow = endHeight(el);

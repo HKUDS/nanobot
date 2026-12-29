@@ -22,11 +22,13 @@ import {
   PromptNavigationIcon,
   SearchIcon,
   SettingsIcon,
+  ShieldCheck,
   SkillsIcon,
   X,
 } from "@/icons";
 import { isUnsentDraftKey } from "@/application/composer/draft";
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
+import { useChannelPairing } from "@/components/pairing/ChannelPairing";
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import { UpdateNotice } from "@/components/UpdateNotice";
@@ -62,7 +64,7 @@ import {
 import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
 import { useWorkspaceCommand } from "@/hooks/useWorkspaceCommand";
 import { isApplePlatform } from "@/lib/keyboard-platform";
-import { matchShortcut, shortcutAria, shortcutLabel, type Shortcut } from "@/lib/shortcuts";
+import { matchShortcut, shortcutAria, shortcutLabel, type Command, type Shortcut } from "@/lib/shortcuts";
 import type { UpdateMethod } from "@/lib/endpoints/updates";
 import { resolveParentSession } from "@/lib/subagent-tasks";
 import type { ChatSummary } from "@/lib/types";
@@ -197,6 +199,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   } = props;
   const { t } = useTranslation();
   const hostPicker = useContext(HostNavigationContext);
+  const { snoozedPendingCount, reopenPairing } = useChannelPairing();
   const apple = isApplePlatform();
   const rootMenu = useMenuState();
   const switcherMenu = useMenuState();
@@ -488,22 +491,26 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     </DropdownMenuItem>;
   }
 
-  function shortcutHint(id: Shortcut, label: string) {
+  function shortcutHint(id: Command, label: string) {
+    const keys = shortcutLabel(id, apple);
+    const showTopicsHint = id === "overview" && canJumpToTopics;
+    if (!keys && !showTopicsHint) return label;
     return (
       <span className="flex items-center gap-3">
         <span>{label}</span>
-        <kbd className="font-sans text-muted-foreground">{shortcutLabel(id, apple)}</kbd>
-        {id === "overview" && canJumpToTopics && <span>{t("chat.groups.all")} <kbd>↓</kbd></span>}
+        {keys && <kbd className="font-sans text-muted-foreground">{keys}</kbd>}
+        {showTopicsHint && <span>{t("chat.groups.all")} <kbd>↓</kbd></span>}
       </span>
     );
   }
 
   function toolbarAction(id: "newChat" | "search", testId: string, Icon: IconComponent, label: string, run?: () => void) {
     if (!run) return {};
+    const keyShortcuts = id === "search" ? shortcutAria(id) : undefined;
     const button = (
       <HoverHint side="bottom" content={shortcutHint(id, label)}>
         <Button type="button" variant="ghost" size="icon" data-testid={testId} aria-label={label}
-          aria-keyshortcuts={shortcutAria(id)}
+          aria-keyshortcuts={keyShortcuts}
           {...(id === "newChat" && overviewIntent)} onClick={run}
           className={cn(
             "host-no-drag",
@@ -528,11 +535,16 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const leftCapsuleRef = useRef<HTMLDivElement>(null);
   const backCapsuleRef = useRef<HTMLButtonElement>(null);
   const detailCapsuleRef = useRef<HTMLDivElement>(null);
+  const pairingCapsuleRef = useRef<HTMLButtonElement>(null);
   const rightCapsuleRef = useRef<HTMLDivElement>(null);
   useLiquidGlass(leftCapsuleRef, { rim: "along", refract: true });
   useLiquidGlass(backCapsuleRef, { rim: "along", refract: true, enabled: showBackToChat });
   useLiquidGlass(detailCapsuleRef, { rim: "along", refract: true, enabled: showSessionDetail });
+  useLiquidGlass(pairingCapsuleRef, { rim: "along", refract: true, enabled: snoozedPendingCount > 0 });
   useLiquidGlass(rightCapsuleRef, { rim: "along", refract: true });
+  const pendingPairingLabel = snoozedPendingCount > 0
+    ? t("app.pairing.pendingBadge", { count: snoozedPendingCount, defaultValue: "Pending pairing ({{count}})" })
+    : "";
   const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
 
   function capsuleEndPadding() {
@@ -588,7 +600,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
         >
           <HoverHint side="bottom" content={shortcutHint("overview", surfaces.overview.label)}>
             <button type="button" data-testid="topbar-overview-button" aria-label={surfaces.overview.label}
-              aria-keyshortcuts={canJumpToTopics ? `${shortcutAria("overview")} ArrowDown` : shortcutAria("overview")}
+              aria-keyshortcuts={canJumpToTopics ? "ArrowDown" : undefined}
               onKeyDown={event => {
                 if (!canJumpToTopics || event.key !== "ArrowDown" || event.defaultPrevented
                   || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -761,6 +773,22 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
             return () => props.onArchiveSession(key, true);
           }}
           onOpenOverview={view === "overview" ? undefined : surfaces.overview.onSelect} />
+
+        {snoozedPendingCount > 0 ? (
+          <HoverHint content={pendingPairingLabel} side="bottom">
+            <button
+              ref={pairingCapsuleRef}
+              type="button"
+              data-testid="topbar-pairing-badge"
+              aria-label={pendingPairingLabel}
+              onClick={reopenPairing}
+              className="liquid-glass-capsule host-no-drag inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 text-[12px] font-medium leading-[1.25] text-foreground/85 transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+              <RollingNumber value={snoozedPendingCount} className="tabular-nums" />
+            </button>
+          </HoverHint>
+        ) : null}
 
         <div
           ref={rightCapsuleRef}

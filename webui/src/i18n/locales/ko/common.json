@@ -2302,7 +2302,13 @@
       "noResults": "일치하는 메시지가 없습니다",
       "jumpTo": "메시지로 이동: {{label}}",
       "railAria": "내 메시지 탐색",
-      "promptFallback": "메시지 {{index}}"
+      "promptFallback": "메시지 {{index}}",
+      "scopeAria": "메시지 범위",
+      "scopeAll": "전체 메시지",
+      "scopeUser": "내 질문",
+      "previousMatch": "이전 일치 항목",
+      "nextMatch": "다음 일치 항목",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

@@ -33,6 +33,8 @@ export function projectHistory(messages: UIMessage[], count: number) {
 export interface PromptTarget {
   id: string;
   query?: string;
+  occurrenceIndex?: number;
+  persistent?: boolean;
 }
 
 export function targetWindowSize(messages: UIMessage[], target: PromptTarget): number {

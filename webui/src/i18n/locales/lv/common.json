@@ -2303,7 +2303,13 @@
       "noResults": "Nav atbilstošu ziņojumu",
       "jumpTo": "Pāriet uz ziņojumu: {{label}}",
       "railAria": "Manu ziņojumu navigācija",
-      "promptFallback": "{{index}}. uzvedne"
+      "promptFallback": "{{index}}. uzvedne",
+      "scopeAria": "Ziņojumu apjoms",
+      "scopeAll": "Visi ziņojumi",
+      "scopeUser": "Manas uzvednes",
+      "previousMatch": "Iepriekšējā atbilstība",
+      "nextMatch": "Nākamā atbilstība",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

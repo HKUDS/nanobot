@@ -104,10 +104,23 @@ test("pairing appears on real client events across widths and remote pair menu k
       await page.clock.runFor(15_000);
       await expect(popup).toBeVisible();
       await expect.poll(() => reads).toBe(5);
+      await popup.getByRole("button", { name: "Handle later" }).click();
+      await expect(popup).toBeHidden();
+      const pairingBadge = page.getByTestId("topbar-pairing-badge");
+      await expect(pairingBadge).toBeVisible();
+      await expect(pairingBadge).toHaveAccessibleName("Pending pairing (1)");
+      await page.clock.fastForward(35_000);
+      await expect.poll(() => reads).toBe(6);
+      await expect(popup).toBeHidden();
+      await expect(pairingBadge).toBeVisible();
+      await pairingBadge.click();
+      await expect(popup).toBeVisible();
+      await expect(pairingBadge).toBeHidden();
       requests = [];
       await page.clock.runFor(5_000);
       await expect(popup).toBeHidden();
-      await expect.poll(() => reads).toBe(6);
+      await expect(pairingBadge).toBeHidden();
+      await expect.poll(() => reads).toBe(7);
       await expect(composer).toHaveValue("Keep this draft during pairing and reconnect");
       expect(errors).toEqual([]);
     } finally {

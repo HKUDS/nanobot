@@ -2304,7 +2304,13 @@
       "noResults": "Подходящих сообщений нет",
       "jumpTo": "Перейти к сообщению: {{label}}",
       "railAria": "Навигация по моим сообщениям",
-      "promptFallback": "Сообщение {{index}}"
+      "promptFallback": "Сообщение {{index}}",
+      "scopeAria": "Область сообщений",
+      "scopeAll": "Все сообщения",
+      "scopeUser": "Мои запросы",
+      "previousMatch": "Предыдущее совпадение",
+      "nextMatch": "Следующее совпадение",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

@@ -1,9 +1,7 @@
 import { isApplePlatform } from "./keyboard-platform";
 
 const bindings = {
-  newChat: "Mod+Shift+O",
   search: "Mod+K",
-  overview: "Mod+1",
   apps: "Mod+Shift+1",
   automations: "Mod+Shift+2",
   settings: "Mod+,",
@@ -20,7 +18,7 @@ const bindings = {
 } as const;
 export type Shortcut = keyof typeof bindings;
 export type SearchMode = "sessions" | "commands" | "shortcuts";
-export type Command = Shortcut | "pin" | "unpin" | "detach" | "model" | "thinking" | "project" | "access"
+export type Command = Shortcut | "newChat" | "overview" | "pin" | "unpin" | "detach" | "model" | "thinking" | "project" | "access"
   | "channels" | "skills" | "theme" | "copy" | "edit";
 export type Commands = Partial<Record<Command, () => void>>;
 

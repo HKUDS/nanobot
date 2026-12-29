@@ -656,7 +656,7 @@ describe("prompt-navigator", () => {
     expect(jump).toHaveBeenCalledWith("one");
   });
 
-  it("searches full message bodies without duplicating prompts or including activity", async () => {
+  it("defaults to all messages without duplicating prompts or including activity, and supports filtering to user prompts", async () => {
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     const jump = vi.fn();
     render(<PromptNavigator messages={[
@@ -665,12 +665,55 @@ describe("prompt-navigator", () => {
       { id: "two", role: "assistant", content: "Mount with FUSE", createdAt: 3 },
     ]} onJumpToPrompt={jump} />);
     await user.click(screen.getByRole("button", { name: "Message navigation" }));
+    expect(screen.getByRole("button", { name: "All messages" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "My prompts" }));
     expect(screen.getAllByRole("option")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "All messages" }));
+    expect(screen.getAllByRole("option")).toHaveLength(2);
     await user.keyboard("mount");
     await screen.findByText("Results: 2");
     expect(screen.getAllByText("Mount", { selector: "mark" })).toHaveLength(2);
     await user.keyboard("{ArrowDown}{Enter}");
     expect(jump).toHaveBeenCalledWith("one");
+  });
+
+  it("lets a second Ctrl+F pass through to native browser find and steps next/previous across occurrences", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const preview = vi.fn();
+    const jumpMessage = vi.fn();
+    render(<PromptNavigator messages={[
+      { id: "u1", role: "user", content: "Check token value", createdAt: 1 },
+      { id: "a1", role: "assistant", content: "First token then second token in reply", createdAt: 2 },
+    ]} onJumpToPrompt={vi.fn()} onJumpToMessage={jumpMessage} onPreviewMatch={preview} />);
+
+    const firstFind = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true });
+    act(() => { window.dispatchEvent(firstFind); });
+    expect(firstFind.defaultPrevented).toBe(true);
+    const input = await screen.findByRole("combobox", { name: "Search messages" });
+    await waitFor(() => expect(input).toHaveFocus());
+
+    await user.keyboard("token");
+    expect(await screen.findByTestId("prompt-navigator-match-count")).toHaveTextContent("1 / 3");
+    expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({ messageId: "a1", query: "token" }), false);
+
+    await user.click(screen.getByRole("button", { name: "Next match" }));
+    expect(screen.getByTestId("prompt-navigator-match-count")).toHaveTextContent("2 / 3");
+    expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({ messageId: "a1", query: "token", occurrenceIndex: 1 }), true);
+
+    await user.click(screen.getByRole("button", { name: "Next match" }));
+    expect(screen.getByTestId("prompt-navigator-match-count")).toHaveTextContent("3 / 3");
+    expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({ messageId: "u1", query: "token" }), true);
+
+    await user.click(screen.getByRole("button", { name: "Previous match" }));
+    expect(screen.getByTestId("prompt-navigator-match-count")).toHaveTextContent("2 / 3");
+
+    await user.click(input);
+    const secondFind = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true });
+    act(() => { window.dispatchEvent(secondFind); });
+    expect(secondFind.defaultPrevented).toBe(false);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(preview).toHaveBeenLastCalledWith(null);
   });
 
   it("shows each message once across overlapping search pages, newest first", async () => {

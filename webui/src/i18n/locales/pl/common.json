@@ -2304,7 +2304,13 @@
       "noResults": "Brak pasujących wiadomości",
       "jumpTo": "Przejdź do wiadomości: {{label}}",
       "railAria": "Nawigacja po moich wiadomościach",
-      "promptFallback": "Polecenie {{index}}"
+      "promptFallback": "Polecenie {{index}}",
+      "scopeAria": "Zakres wiadomości",
+      "scopeAll": "Wszystkie wiadomości",
+      "scopeUser": "Moje polecenia",
+      "previousMatch": "Poprzednie dopasowanie",
+      "nextMatch": "Następne dopasowanie",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

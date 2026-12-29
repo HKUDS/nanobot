@@ -2302,7 +2302,13 @@
       "noResults": "Nenhuma mensagem correspondente",
       "jumpTo": "Ir à mensagem: {{label}}",
       "railAria": "Navegação das minhas mensagens",
-      "promptFallback": "Mensagem {{index}}"
+      "promptFallback": "Mensagem {{index}}",
+      "scopeAria": "Escopo das mensagens",
+      "scopeAll": "Todas as mensagens",
+      "scopeUser": "Minhas perguntas",
+      "previousMatch": "Correspondência anterior",
+      "nextMatch": "Próxima correspondência",
+      "matchPosition": "{{current}} / {{total}}"
     }
   },
   "message": {

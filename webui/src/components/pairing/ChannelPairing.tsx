@@ -13,9 +13,8 @@ export function preloadPairingCodePopup(): Promise<void> {
 
 const PAIRING_POLL_INTERVAL_MS = 5_000;
 const PAIRING_IDLE_POLL_INTERVAL_MS = 15_000;
-const PAIRING_DISMISS_SNOOZE_MS = 30_000;
 
-type Snooze = { until: number; delivery: PairingRequestInfo["delivery_status"] };
+type SnoozeDelivery = PairingRequestInfo["delivery_status"];
 type Action = "approve" | "deny";
 type Failure = { message: string; action: Action; code: string };
 
@@ -34,7 +33,7 @@ export function ChannelPairingProvider({ children }: { children?: ReactNode }) {
   const [requests, setRequests] = useState<PairingRequestInfo[]>([]);
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [snoozes, setSnoozes] = useState(() => new Map<string, Snooze>());
+  const [snoozes, setSnoozes] = useState(() => new Map<string, SnoozeDelivery>());
 
   // Polling, ready events and action completions share one read and at most one follow-up.
   const reads = useMemo(() => {
@@ -50,11 +49,11 @@ export function ChannelPairingProvider({ children }: { children?: ReactNode }) {
           setRequests(list);
           setSnoozes((current) => {
             if (!current.size) return current;
-            const next = new Map<string, Snooze>();
-            const now = Date.now();
+            const next = new Map<string, SnoozeDelivery>();
             for (const item of list) {
-              const snooze = current.get(item.code);
-              if (snooze && snooze.until > now && snooze.delivery === item.delivery_status) next.set(item.code, snooze);
+              if (current.has(item.code) && current.get(item.code) === item.delivery_status) {
+                next.set(item.code, item.delivery_status);
+              }
             }
             return next.size === current.size ? current : next;
           });
@@ -120,19 +119,16 @@ export function ChannelPairingProvider({ children }: { children?: ReactNode }) {
 
   function dismiss({ code, delivery_status }: PairingRequestInfo) {
     setFailure(null);
-    setSnoozes((current) => new Map(current).set(code, {
-      until: Date.now() + PAIRING_DISMISS_SNOOZE_MS,
-      delivery: delivery_status,
-    }));
+    setSnoozes((current) => new Map(current).set(code, delivery_status));
   }
   const reopenPairing = useCallback(() => {
     setSnoozes((current) => current.size ? new Map() : current);
     setFailure(null);
   }, []);
-  const visible = useMemo(() => {
-    const now = Date.now();
-    return requests.filter(({ code }) => (snoozes.get(code)?.until ?? 0) <= now);
-  }, [requests, snoozes]);
+  const visible = useMemo(
+    () => requests.filter(({ code }) => !snoozes.has(code)),
+    [requests, snoozes],
+  );
   const snoozedPendingCount = visible.length ? 0 : requests.length;
   const context = useMemo(() => ({ snoozedPendingCount, reopenPairing }), [reopenPairing, snoozedPendingCount]);
 

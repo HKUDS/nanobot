@@ -460,7 +460,9 @@ describe("App layout", () => {
       fireEvent.keyDown(window, { key: "k", metaKey: true });
       expect(await screen.findByRole("dialog", { name: "Search" })).toBeInTheDocument();
       const hashBeforeShortcut = window.location.hash;
-      fireEvent.keyDown(window, { key: "O", shiftKey: true, metaKey: true });
+      const bookmarkEvent = new KeyboardEvent("keydown", { key: "O", shiftKey: true, metaKey: true, cancelable: true });
+      window.dispatchEvent(bookmarkEvent);
+      expect(bookmarkEvent.defaultPrevented).toBe(false);
       expect(screen.getByRole("dialog", { name: "Search" })).toBeInTheDocument();
       expect(window.location.hash).toBe(hashBeforeShortcut);
 
@@ -551,13 +553,19 @@ describe("App layout", () => {
           preview: "Existing chat",
         },
       ];
+      window.history.replaceState(null, "", "/#/chat/websocket%3Achat-a");
 
       render(<App />);
 
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-      fireEvent.keyDown(window, { key: "O", shiftKey: true, ...modifier });
+      const tabSwitchEvent = new KeyboardEvent("keydown", { key: "1", code: "Digit1", cancelable: true, ...modifier });
+      const bookmarksEvent = new KeyboardEvent("keydown", { key: "O", shiftKey: true, cancelable: true, ...modifier });
+      window.dispatchEvent(tabSwitchEvent);
+      window.dispatchEvent(bookmarksEvent);
 
-      expect(window.location.hash).toBe("#/new");
+      expect(tabSwitchEvent.defaultPrevented).toBe(false);
+      expect(bookmarksEvent.defaultPrevented).toBe(false);
+      expect(window.location.hash).toBe("#/chat/websocket%3Achat-a");
     }
 
     await resetAppScenario();
@@ -577,6 +585,8 @@ describe("App layout", () => {
       const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
       const topBar = getTopBar();
+      const overviewButton = within(topBar).getByTestId("topbar-overview-button");
+      expect(overviewButton).not.toHaveAttribute("aria-keyshortcuts");
       const newChatButton = await within(topBar).findByTestId("topbar-new-chat-button");
       const searchButton = within(topBar).getByTestId("topbar-search-button");
       expect(
@@ -586,11 +596,8 @@ describe("App layout", () => {
       await user.hover(newChatButton);
       const tooltip = await screen.findByRole("tooltip");
       expect(tooltip).toHaveTextContent("New topic");
-      expect(tooltip.querySelector("kbd")).toHaveTextContent("Ctrl+Shift+O");
-      expect(newChatButton).toHaveAttribute(
-        "aria-keyshortcuts",
-        "Meta+Shift+O Control+Shift+O",
-      );
+      expect(tooltip.querySelector("kbd")).toBeNull();
+      expect(newChatButton).not.toHaveAttribute("aria-keyshortcuts");
 
       await user.click(newChatButton);
       const composer = await screen.findByRole("textbox", { name: "Message input" });
@@ -620,10 +627,10 @@ describe("App layout", () => {
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
       const topBar = getTopBar();
 
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).hover(await within(topBar).findByTestId("topbar-new-chat-button"));
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).hover(await within(topBar).findByTestId("topbar-search-button"));
       const tooltip = await screen.findByRole("tooltip");
-      expect(tooltip).toHaveTextContent("New topic");
-      expect(tooltip.querySelector("kbd")).toHaveTextContent("⌘⇧O");
+      expect(tooltip).toHaveTextContent("Search");
+      expect(tooltip.querySelector("kbd")).toHaveTextContent("⌘K");
     }
 
     await resetAppScenario();
