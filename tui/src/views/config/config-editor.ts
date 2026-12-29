@@ -810,7 +810,7 @@ export class ConfigEditor implements ConfigPageController {
     const discardKey = this.dirtyDraftConfirmKey()
     if (discardKey && this.confirmActionKey !== discardKey) {
       this.confirmActionKey = discardKey
-      this.setFeedback("Unsaved changes. Press Esc again to discard, or Ctrl+S to save.", "warning")
+      this.setFeedback("Unsaved · Esc discard  Ctrl+S save", "warning")
       this.renderAll()
       return
     }

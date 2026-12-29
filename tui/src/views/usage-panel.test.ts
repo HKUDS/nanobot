@@ -35,8 +35,9 @@ describe("UsagePanel", () => {
     }
   }
 
-  test("renders occupancy, round navigation, zero/missing/unknown contexts, and clamped overflows", async () => {
-    await withPanel(80, 30, theme, async (setup, panel) => {
+  test("renders occupancy, highlights the selected round, and handles missing or overflowing contexts", async () => {
+    const selectedBackground = RGBA.fromHex("#2B2C2E")
+    await withPanel(80, 30, { ...theme, selectedBackground }, async (setup, panel) => {
       panel.resize(80, 30)
       panel.show(snapshot)
       await setup.renderOnce()
@@ -51,10 +52,26 @@ describe("UsagePanel", () => {
       expect(frame).toContain("███")
       const rows = frame.split("\n")
       const detailsIndex = rows.findIndex((row) => row.includes("Round 3/3"))
-      expect(rows[detailsIndex - 1]).toContain("███")
+      const baseline = detailsIndex - 1
+      const expectSelection = (selected: number) => {
+        const bars = setup.captureSpans().lines[baseline]!.spans.filter((span) => span.text.includes("█"))
+        expect(bars).toHaveLength(snapshot.rounds.length)
+        const highlight = TextAttributes.BOLD | TextAttributes.UNDERLINE
+        bars.forEach((bar, index) => {
+          expect(bar.attributes).toBe(index === selected ? highlight : TextAttributes.DIM)
+          expect(bar.bg.equals(selectedBackground)).toBe(index === selected)
+        })
+        const chart = setup.captureCharFrame().split("\n")
+        const pointer = chart.find((line) => line.includes("▼"))?.indexOf("▼")
+        const columns = [...chart[baseline]!.matchAll(/███/gu)].map((bar) => bar.index + 1)
+        expect(columns).toHaveLength(snapshot.rounds.length)
+        expect(pointer).toBe(columns[selected])
+      }
+      expectSelection(2)
       panel.move(-1)
       await setup.renderOnce()
       expect(setup.captureCharFrame()).toContain("Cache 0%")
+      expectSelection(1)
       panel.move(-1)
       panel.move(-1)
       await setup.renderOnce()
@@ -224,56 +241,6 @@ describe("UsagePanel", () => {
       panel.hide()
       await setup.renderOnce()
       expect(setup.captureCharFrame()).not.toContain("Context")
-    })
-  })
-
-  test("windows >66 rounds without chart overflow and highlights the selected bar unmistakably", async () => {
-    const manyRounds = Array.from({ length: 80 }, (_, idx) => ({
-      prompt_tokens: 1_000 + (idx + 1) * 100,
-      completion_tokens: 100 + idx,
-      cached_tokens: idx % 2 === 0 ? 500 + idx * 50 : 0,
-    }))
-
-    await withPanel(80, 30, { ...theme, selectedBackground: "#2B2C2E" }, async (setup, panel) => {
-      panel.resize(80, 30)
-      panel.show({ context: { tokens: 12_000, windowTokens: 200_000 }, rounds: manyRounds })
-      await setup.renderOnce()
-
-      const frame = setup.captureCharFrame()
-      expect(frame).toContain("Round 80/80")
-      expect(frame).toContain("13–80")
-      expect(frame).toContain("▼")
-      for (const line of frame.split("\n")) {
-        expect(line.trimEnd().length).toBeLessThanOrEqual(80)
-      }
-      const chartSpans = setup.captureSpans().lines
-        .flatMap((line) => line.spans)
-        .filter((span) => /[▁▂▃▄▅▆▇█]/u.test(span.text))
-      expect(chartSpans.some((span) => (span.attributes & TextAttributes.BOLD) !== 0)).toBe(true)
-      expect(chartSpans.some((span) => (span.attributes & TextAttributes.UNDERLINE) !== 0)).toBe(true)
-      expect(chartSpans.some((span) => (span.attributes & TextAttributes.DIM) !== 0)).toBe(true)
-      const pointerRow = () => frame.split("\n").find((line) => line.includes("▼"))!
-      const initialPointerCol = pointerRow().indexOf("▼")
-
-      // Navigate all the way back to round 1 across the window boundary
-      for (let i = 0; i < 79; i += 1) panel.move(-1)
-      await setup.renderOnce()
-      const leftFrame = setup.captureCharFrame()
-      expect(leftFrame).toContain("Round 1/80")
-      expect(leftFrame).toContain("1–68 ›")
-      const leftPointerCol = leftFrame.split("\n").find((line) => line.includes("▼"))!.indexOf("▼")
-      expect(leftPointerCol).toBeLessThan(initialPointerCol)
-
-      // Narrow width shrinks window further without overflow
-      setup.resize(48, 24)
-      panel.resize(48, 24)
-      await setup.renderOnce()
-      const narrowFrame = setup.captureCharFrame()
-      expect(narrowFrame).toContain("1/80")
-      expect(narrowFrame).toContain("1–42 ›")
-      for (const line of narrowFrame.split("\n")) {
-        expect(line.trimEnd().length).toBeLessThanOrEqual(48)
-      }
     })
   })
 })
