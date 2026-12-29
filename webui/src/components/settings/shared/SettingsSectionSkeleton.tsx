@@ -5,7 +5,12 @@ import { isCapabilitySection, type SettingsSectionKey } from "@/components/setti
 import { AboutSettingsLayout } from "@/components/settings/overview/AboutSettingsView";
 import { SettingsGroup, SettingsRow, StatusPill } from "./SettingsControls";
 import { bar, block, SkeletonStatus } from "./SkeletonStatus";
-import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS, type RuntimeConfigPage } from "@/components/settings/system/runtime-config-fields";
+import {
+  LANGFUSE_TRACING_FIELD,
+  RUNTIME_CONFIG_FIELDS,
+  RUNTIME_CONFIG_GROUPS,
+  type RuntimeConfigPage,
+} from "@/components/settings/system/runtime-config-fields";
 import { TokenUsageStudioSkeletonContent } from "@/components/settings/TokenUsageSkeleton";
 import { Button } from "@/components/ui/button";
 import { ToggleButtonSkeleton } from "@/components/ui/toggle-button";
@@ -23,9 +28,25 @@ const fields = {
   text: bar("h-[1lh] w-24 text-ui"),
 };
 type Control = keyof typeof fields | "segments" | "status" | "langfuse";
+type RowSpec = Control | { control: Control; requiresRestart?: boolean };
+
+const fieldRequiresRestart = (path: string) =>
+  RUNTIME_CONFIG_FIELDS.some(field => field.path === path && field.requiresRestart);
 
 function Title({ heading, hint }: { heading?: boolean; hint?: boolean }) {
   return bar("h-3 w-24", cn("settings-section-title flex h-5 items-center", heading && "!m-0 !p-0", hint && "touch-target-48"));
+}
+
+function RestartBadgePlaceholder() {
+  const { t } = useTranslation();
+  return (
+    <span
+      aria-hidden="true"
+      className="invisible inline-flex shrink-0 select-none items-center gap-1.5 rounded-full bg-transparent px-2 py-0.5 text-[11px] font-medium leading-4 text-transparent"
+    >
+      <span>{t("settings.status.requiresRestart", "Requires restart")}</span>
+    </span>
+  );
 }
 
 function Field({ control }: { control: Control }) {
@@ -44,32 +65,62 @@ function Field({ control }: { control: Control }) {
   </>;
 }
 
-function Row({ control, hint }: { control: Control; hint?: boolean }) {
+function Row({ control, hint, requiresRestart }: { control: Control; hint?: boolean; requiresRestart?: boolean }) {
+  const label = control === "langfuse" ? (
+    <div className="min-w-0 text-control-label">
+      <span className="touch-target-48 inline-flex max-w-full items-center">
+        <span className={cn(block, "h-3.5 text-transparent")}>Langfuse</span>
+      </span>
+    </div>
+  ) : (
+    <div className="min-w-0">
+      {bar("h-3.5 w-32 max-w-full", cn("flex h-5 items-center", hint && "touch-target-48"))}
+    </div>
+  );
   return <div data-settings-skeleton-row className="settings-row">
-    {control === "langfuse" ? <div><span className="touch-target-48 inline-flex items-center text-control-label">
-      <span className={cn(block, "h-3.5 text-transparent")}>Langfuse</span>
-    </span></div> : bar("h-3.5 w-32 max-w-full", cn("flex h-5 items-center", hint && "touch-target-48"))}
+    <div className="min-w-0">
+      {requiresRestart ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {label}
+          <RestartBadgePlaceholder />
+        </div>
+      ) : label}
+    </div>
     <div className="settings-control"><Field control={control} /></div>
   </div>;
 }
 
-function Group({ controls, hints, children, titleHint }: {
-  controls?: Control[];
+function Group({ controls, hints, children, titleHint, titleRequiresRestart }: {
+  controls?: RowSpec[];
   hints?: boolean;
   children?: ReactNode;
   titleHint?: boolean;
+  titleRequiresRestart?: boolean;
 }) {
-  return <section><Title hint={titleHint} /><SettingsGroup>
-    {controls?.map((control, index) => <Row key={index} control={control} hint={hints && control !== "idle-timeout"} />)}
-    {children}
-  </SettingsGroup></section>;
+  return <section>
+    {titleRequiresRestart ? (
+      <div className="settings-section-heading mb-5">
+        <Title heading hint={titleHint} />
+        <RestartBadgePlaceholder />
+      </div>
+    ) : (
+      <Title hint={titleHint} />
+    )}
+    <SettingsGroup>
+      {controls?.map((item, index) => {
+        const { control, requiresRestart } = typeof item === "string" ? { control: item, requiresRestart: false } : item;
+        return <Row key={index} control={control} hint={hints && control !== "idle-timeout"} requiresRestart={requiresRestart} />;
+      })}
+      {children}
+    </SettingsGroup>
+  </section>;
 }
 
 function RuntimeGroups({ page, sandboxSupported }: { page: RuntimeConfigPage; sandboxSupported?: boolean }) {
   const { t } = useTranslation();
   return <>{RUNTIME_CONFIG_GROUPS.filter(group => group.page === page).map(({ id }) => {
-    if (id === "chat") return <Group key={id} hints controls={["switch", "segments"]} />;
-    if (id === "proxy") return <Group key={id} titleHint>
+    if (id === "chat") return <Group key={id} hints controls={[{ control: "switch", requiresRestart: true }, "segments"]} />;
+    if (id === "proxy") return <Group key={id} titleHint titleRequiresRestart={fieldRequiresRestart("network.proxy")}>
       <div className="px-4 py-4 sm:px-5">
         <div data-shared-proxy-skeleton className="w-full space-y-2">
           <div data-proxy-address-skeleton className={cn(block, "h-10 w-full rounded-full")} />
@@ -79,7 +130,11 @@ function RuntimeGroups({ page, sandboxSupported }: { page: RuntimeConfigPage; sa
         </div>
       </div>
     </Group>;
-    if (id === "shell" && sandboxSupported) return <Group key={id} controls={["switch", "input", "status"]}>
+    if (id === "shell" && sandboxSupported) return <Group key={id} controls={[
+      { control: "switch", requiresRestart: fieldRequiresRestart("tools.exec.enable") },
+      { control: "input", requiresRestart: fieldRequiresRestart("tools.exec.sandbox") },
+      "status",
+    ]}>
       <div className="settings-list-inset pb-4 pt-1">
         <div className="flex items-start gap-2 text-ui leading-6">
           {bar("mt-1 h-4 w-4 shrink-0")}
@@ -89,11 +144,13 @@ function RuntimeGroups({ page, sandboxSupported }: { page: RuntimeConfigPage; sa
       </div>
       {bar("h-3 w-24", "settings-list-inset flex min-h-12 items-center")}
     </Group>;
-    const controls = RUNTIME_CONFIG_FIELDS.flatMap<Control>(({ group, path, when, kind }) => {
+    const controls = RUNTIME_CONFIG_FIELDS.flatMap<RowSpec>(({ group, path, when, kind, requiresRestart }) => {
       if (group !== id || path === "tools.exec.sandbox_launcher" || (when && when.value !== true)) return [];
       if (kind === "idle-compaction") return ["switch", "idle-timeout"];
-      if (kind === "toggle" || kind === "boolean") return "switch";
-      return kind === "list" ? "edit" : kind === "duration" ? "duration" : "input";
+      const control: Control = kind === "toggle" || kind === "boolean"
+        ? "switch"
+        : kind === "list" ? "edit" : kind === "duration" ? "duration" : "input";
+      return { control, requiresRestart };
     });
     return <Group key={id} hints controls={controls} />;
   })}</>;
@@ -108,7 +165,14 @@ export function SettingsSectionSkeleton({ section, showRestart, sandboxSupported
   const loading = (content: ReactNode) => <SkeletonStatus label={t("settings.status.loading")} className="settings-stack">{content}</SkeletonStatus>;
   if (isCapabilitySection(section)) return loading(<>
     <div className="settings-section-heading"><Title heading /></div>
-    {[0, 1, 2, 3].map(index => <SettingsGroup key={index}><Row control={index === 3 ? "switch" : "feature"} /></SettingsGroup>)}
+    {[0, 1, 2, 3].map(index => (
+      <SettingsGroup key={index}>
+        <Row
+          control={index === 3 ? "switch" : "feature"}
+          requiresRestart={index === 3 && fieldRequiresRestart("agents.defaults.dream.enabled")}
+        />
+      </SettingsGroup>
+    ))}
   </>);
   switch (section) {
     case "notifications": return loading(<Group>
@@ -146,7 +210,7 @@ export function SettingsSectionSkeleton({ section, showRestart, sandboxSupported
     </div></section>);
     case "runtime": return loading(<>
       <RuntimeGroups page="runtime" />
-      <Group controls={["langfuse"]} />
+      <Group controls={[{ control: "langfuse", requiresRestart: LANGFUSE_TRACING_FIELD.requiresRestart }]} />
       <Group controls={showRestart ? ["text", "text", "input"] : ["text", "text"]} />
     </>);
     case "advanced": return loading(<RuntimeGroups page="advanced" sandboxSupported={sandboxSupported} />);
