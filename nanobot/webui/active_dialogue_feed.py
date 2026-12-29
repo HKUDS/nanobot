@@ -12,7 +12,7 @@ from websockets.asyncio.server import ServerConnection
 
 from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import recovery_state_from_metadata
-from nanobot.session.types import SessionTypes
+from nanobot.session.types import PARENT_SESSION_KEY, SessionTypes
 from nanobot.session.webui_turns import latest_live_websocket_turn
 from nanobot.utils.atomic_file import atomic_write_text
 from nanobot.utils.cancellation import shield_and_drain
@@ -61,7 +61,8 @@ def _panel_chat_id(key: str) -> str | None:
 
 
 def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str, PanelRow], *,
-             sequence: int, cold: bool, target: str | None, hints: dict[str, bool]) -> tuple[list[PanelRow], bool]:
+             active_parents: set[str], sequence: int, cold: bool,
+             target: str | None, hints: dict[str, bool]) -> tuple[list[PanelRow], bool]:
     now = time.time_ns() // 1_000_000
     rows: list[PanelRow] = []
     accepted = False
@@ -76,7 +77,7 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
                else PanelRow(key=key, generation=session["generation"], sequence=0))
         activity = conversation_activity_ms(session)
         row.active_until_ms = min(activity, now) + INTERACTION_MS if activity else 0
-        row.running = latest_live_websocket_turn(chat_id) is not None
+        row.running = key in active_parents or latest_live_websocket_turn(chat_id) is not None
         recovery = recovery_state_from_metadata(metadata) if webui_chat_id(key) is not None else None
         row.recovery = recovery is not None and recovery["status"] in ("awaiting_user", "failed")
         keep_slot = row.live(now) if cold else old is not None and old.live(now)
@@ -157,9 +158,15 @@ class ActiveDialogueFeed:
             target = keys[0] if hints and keys else None
             lookup = None if keys is None and not self._subscribers else list(slots.keys() | set(keys or ()))
             await ensure_webui_archives_imported(sessions.state)
+            active_parents = {
+                parent
+                for _, metadata in await sessions.state.active_subagent_headers()
+                if not sessions.types.public_history(metadata)
+                and isinstance(parent := metadata.get(PARENT_SESSION_KEY), str)
+            }
             rows, accepted = await sessions.state.query_metadata(
-                lambda stored: _project(stored, sessions.types, slots, sequence=self._sequence, cold=cold,
-                                        target=target, hints=hints or {}),
+                lambda stored: _project(stored, sessions.types, slots, active_parents=active_parents,
+                                        sequence=self._sequence, cold=cold, target=target, hints=hints or {}),
                 archived=False, keys=lookup, key_patterns=await asyncio.to_thread(session_catalog_key_patterns),
             )
             if rows:
