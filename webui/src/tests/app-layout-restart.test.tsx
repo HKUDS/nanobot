@@ -79,7 +79,11 @@ describe("App layout", () => {
       expect(localStorage.getItem("nanobot-webui.restartStartedAt")).toBeNull();
       expect(localStorage.getItem("nanobot-webui.restartRoute")).toBeNull();
 
+      act(() => setRunning(true));
       fireEvent.click(within(alert.closest("[data-toast-tone]") as HTMLElement).getByRole("button", { name: "Retry" }));
+      expect(sendSystemCommandSpy).toHaveBeenCalledTimes(1);
+      const confirmation = await screen.findByRole("alertdialog", { name: "Restart nanobot now?" });
+      fireEvent.click(within(confirmation).getByRole("button", { name: "Restart" }));
       await waitFor(() => expect(sendSystemCommandSpy).toHaveBeenCalledTimes(2));
     }
 

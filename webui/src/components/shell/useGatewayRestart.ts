@@ -59,12 +59,22 @@ export function useGatewayRestart(
       localStorage.removeItem(RESTART_ROUTE_KEY);
     } catch { /* Storage is optional. */ }
   }, []);
+  const requestRestart = useCallback((action: () => void) => {
+    const { activeTurnCount, temporaryChatCount } = busyRef.current;
+    if (activeTurnCount > 0 || temporaryChatCount > 0) {
+      pendingAction.current = action;
+      setPendingConfirmation({ activeTurnCount, temporaryChatCount });
+      return;
+    }
+    action();
+  }, []);
+
   const executeRestart = useCallback(function restart() {
     function fail(detail?: string) {
       finish();
       showToast({
         message: t("app.restart.failed"), detail: detail || undefined, tone: "error", dedupeKey: "restart-failed",
-        action: { label: t("common.retry"), run: restart },
+        action: { label: t("common.retry"), run: () => requestRestart(restart) },
       });
     }
     pendingAction.current = null;
@@ -81,17 +91,7 @@ export function useGatewayRestart(
     void client.sendSystemCommand(id, "/restart").catch(error => {
       if (attempt.current === next && !next.disconnected) fail(error instanceof Error ? error.message : String(error));
     });
-  }, [client, finish, showToast, t]);
-
-  const requestRestart = useCallback((action: () => void = executeRestart) => {
-    const { activeTurnCount, temporaryChatCount } = busyRef.current;
-    if (activeTurnCount > 0 || temporaryChatCount > 0) {
-      pendingAction.current = action;
-      setPendingConfirmation({ activeTurnCount, temporaryChatCount });
-      return;
-    }
-    action();
-  }, [executeRestart]);
+  }, [client, finish, requestRestart, showToast, t]);
 
   const confirmRestart = useCallback(() => {
     const action = pendingAction.current ?? executeRestart;
