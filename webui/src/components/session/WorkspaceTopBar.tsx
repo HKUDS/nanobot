@@ -525,6 +525,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const shortcutsItem = props.onOpenShortcuts && menuAction(CircleHelp, t("shortcuts.title"), () => { pendingShortcuts.current = true; }, "shortcuts");
   const newChat = toolbarAction("newChat", "topbar-new-chat-button", ComposeIcon, t("sidebar.newChat"), showNewChatButton ? props.onNewChat : undefined);
   const search = toolbarAction("search", "topbar-search-button", SearchIcon, t("sidebar.searchAria"), props.onOpenSearch);
+  const hasMobileLeadingActions = Boolean((newChat.button && !inChat) || (props.availableUpdate && props.onOpenUpdates));
   const showBackToChat = hasSurfaceBreadcrumb && Boolean(props.onBackToChat);
   const leftCapsuleRef = useRef<HTMLDivElement>(null);
   const backCapsuleRef = useRef<HTMLButtonElement>(null);
@@ -782,7 +783,8 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
 
           <div className="flex h-7 items-center gap-0.5">
             <div className={cn(
-              "flex h-7 items-center gap-0.5 transition-opacity duration-200 empty:hidden",
+              "h-7 items-center gap-0.5 transition-opacity duration-200 empty:hidden",
+              hasMobileLeadingActions ? "flex" : "hidden md:flex",
               inChat && "media-hover:opacity-75 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
             )}>
               {newChat.button}
