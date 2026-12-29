@@ -28,10 +28,6 @@ export function useEditCompletion(value: unknown, dirty: boolean, onSave: Settin
     focused.current = true;
     completed.current = false;
   };
-  const release = () => {
-    focused.current = false;
-    completed.current = false;
-  };
   return {
     identity,
     commit: () => {
@@ -40,7 +36,6 @@ export function useEditCompletion(value: unknown, dirty: boolean, onSave: Settin
     },
     complete: () => { completed.current = true; },
     hold,
-    release,
     reset: () => {
       focused.current = false;
       completed.current = false;
@@ -55,10 +50,7 @@ export function useEditCompletion(value: unknown, dirty: boolean, onSave: Settin
       if (isDraftInput(event.target)) focused.current = true;
     },
     onBlurCapture: (event: FocusEvent<HTMLElement>) => {
-      const group = event.target.closest("[data-settings-edit-group]");
-      if (!group && !isDraftInput(event.target)) return;
-      if (event.relatedTarget instanceof Element &&
-        (group?.contains(event.relatedTarget) || event.relatedTarget.closest("[data-settings-reset]"))) return;
+      if (!isDraftInput(event.target)) return;
       focused.current = false;
       void queue.save();
     },
