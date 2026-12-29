@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { TextRenderable } from "@opentui/core"
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
 
-import { branchPoints } from "./branch-menu"
+import { BranchMenu, branchPoints, type BranchPoint } from "./branch-menu"
 import { CommandMenu, resolveSlashCommandLifecycle } from "./command-menu"
 import { PickerMenu } from "./picker-menu"
 import { insertSkill, SkillMenu, skillQuery } from "./skill-menu"
@@ -87,7 +87,7 @@ describe("CommandMenu", () => {
         expect(menu.complete()).toBe("/diff")
         menu.update("/", 2)
         await setup.renderOnce()
-        expect(setup.captureCharFrame()).toContain("1–2 sur 14 ↓")
+        expect(setup.captureCharFrame()).toContain("1–2 sur 15 ↓")
         menu.update("/modifier")
         await setup.renderOnce()
         expect(setup.captureCharFrame()).toContain("/edit")
@@ -123,8 +123,81 @@ describe("CommandMenu", () => {
       expect(menu.complete()).toBe("/model ")
 
       menu.update("/")
-      expect(menu.completion("/")).toBe("/branch")
+      expect(menu.completion("/")).toBe("/access")
     })
+  })
+
+  test("selects clicked command, skill, and branch rows via onSelect", async () => {
+    {
+      const setup = await createTestRenderer({ width: 80, height: 18, screenMode: "alternate-screen" })
+      try {
+        const picked: string[] = []
+        const menu = new CommandMenu(setup.renderer, pickerTheme, (completion) => {
+          picked.push(completion)
+        })
+        setup.renderer.root.add(menu.root)
+        menu.setCommands(commands, LOCAL_COMMANDS)
+        menu.update("/h")
+        await setup.renderOnce()
+
+        const rows = menu.root.getChildren() as TextRenderable[]
+        const inspect = rows.find((row) => row.plainText.includes("/inspect"))
+        if (!inspect) throw new Error("/inspect row was not rendered")
+        await setup.mockMouse.click(inspect.x + 2, inspect.y)
+        expect(picked).toEqual(["/inspect "])
+        expect(menu.visible).toBe(false)
+      } finally {
+        if (!setup.renderer.isDestroyed) setup.renderer.destroy()
+      }
+    }
+
+    {
+      const setup = await createTestRenderer({ width: 72, height: 16, screenMode: "alternate-screen" })
+      try {
+        const picked: SkillCandidate[] = []
+        const menu = new SkillMenu(setup.renderer, pickerTheme, (candidate) => {
+          picked.push(candidate)
+        })
+        setup.renderer.root.add(menu.root)
+        menu.show(skills, "", 6)
+        await setup.renderOnce()
+
+        const rows = menu.root.getChildren() as TextRenderable[]
+        const verify = rows.find((row) => row.plainText.includes("$verify"))
+        if (!verify) throw new Error("$verify row was not rendered")
+        await setup.mockMouse.click(verify.x + 2, verify.y)
+        expect(picked).toEqual([skills[1]!])
+      } finally {
+        if (!setup.renderer.isDestroyed) setup.renderer.destroy()
+      }
+    }
+
+    {
+      const setup = await createTestRenderer({ width: 72, height: 16, screenMode: "alternate-screen" })
+      try {
+        const picked: BranchPoint[] = []
+        const points = branchPoints([
+          { role: "user", content: "q1" },
+          { role: "assistant", content: "first reply", forkIndex: 1 },
+          { role: "user", content: "q2" },
+          { role: "assistant", content: "second reply", forkIndex: 2 },
+        ])
+        const menu = new BranchMenu(setup.renderer, pickerTheme, (point) => {
+          picked.push(point)
+        })
+        setup.renderer.root.add(menu.root)
+        menu.open(points, 6)
+        await setup.renderOnce()
+
+        const rows = menu.root.getChildren() as TextRenderable[]
+        const second = rows.find((row) => row.plainText.includes("second reply"))
+        if (!second) throw new Error("branch row was not rendered")
+        await setup.mockMouse.click(second.x + 2, second.y)
+        expect(picked).toEqual([points[1]!])
+      } finally {
+        if (!setup.renderer.isDestroyed) setup.renderer.destroy()
+      }
+    }
   })
 
   test("hides outside leading command tokens, keeps gateway commands authoritative, and resolves lifecycles", async () => {

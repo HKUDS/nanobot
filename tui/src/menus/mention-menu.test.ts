@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import { TextRenderable } from "@opentui/core"
+import { createTestRenderer } from "@opentui/core/testing"
 
-import { insertMention, mentionOptions, mentionQuery } from "./mention-menu"
+import { MentionMenu, insertMention, mentionOptions, mentionQuery } from "./mention-menu"
 import type { MentionCandidate } from "../client"
 
 const candidates: MentionCandidate[] = [
@@ -57,5 +59,30 @@ describe("mention projection", () => {
         title: "Release plan",
       }],
     })
+  })
+
+  test("selects clicked mention rows via onSelect", async () => {
+    const setup = await createTestRenderer({ width: 72, height: 16, screenMode: "alternate-screen" })
+    try {
+      const picked: MentionCandidate[] = []
+      const menu = new MentionMenu(setup.renderer, {
+        text: "#FFFFFF",
+        muted: "#999999",
+        border: "#555555",
+      }, (candidate) => {
+        picked.push(candidate)
+      })
+      setup.renderer.root.add(menu.root)
+      menu.show(candidates, "", 6)
+      await setup.renderOnce()
+
+      const rows = menu.root.getChildren() as TextRenderable[]
+      const linear = rows.find((row) => row.plainText.includes("@linear"))
+      if (!linear) throw new Error("@linear row was not rendered")
+      await setup.mockMouse.click(linear.x + 2, linear.y)
+      expect(picked).toEqual([candidates[1]!])
+    } finally {
+      if (!setup.renderer.isDestroyed) setup.renderer.destroy()
+    }
   })
 })

@@ -44,13 +44,18 @@ export class SkillMenu {
   private readonly picker: PickerMenu<SkillCandidate>
   private items: SkillCandidate[] = []
 
-  constructor(renderer: CliRenderer, theme: PickerMenuTheme) {
+  constructor(
+    renderer: CliRenderer,
+    theme: PickerMenuTheme,
+    onSelect?: (candidate: SkillCandidate) => void,
+  ) {
     this.picker = new PickerMenu(renderer, theme, {
       id: "nanobot-tui-skill-menu",
       key: (item) => item.name,
       searchText: (item) => `${item.name} ${item.description}`,
       render: (item) => `$${item.name}  ${item.description.replace(/\s+/gu, " ")}`,
       emptyText: "No matching skills",
+      onSelect,
     })
     this.root = this.picker.root
   }

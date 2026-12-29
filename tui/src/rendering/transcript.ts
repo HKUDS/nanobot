@@ -492,13 +492,16 @@ export class Transcript {
   }
 
   toggleActivityDetails(): boolean | null {
-    const activity = [...this.activities]
+    const collapsible = [...this.activities]
       .filter((item) => item.lines.length > ACTIVITY_PREVIEW_LINES)
-      .at(-1)
-    if (!activity) return null
-    activity.expanded = !activity.expanded
-    this.renderActivity(activity)
-    return activity.expanded
+    if (collapsible.length === 0) return null
+    const expanded = collapsible.some((item) => !item.expanded)
+    for (const activity of collapsible) {
+      if (activity.expanded === expanded) continue
+      activity.expanded = expanded
+      this.renderActivity(activity)
+    }
+    return expanded
   }
 
   scrollByPage(direction: -1 | 1): void {

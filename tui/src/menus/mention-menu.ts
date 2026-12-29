@@ -53,12 +53,17 @@ export class MentionMenu {
   readonly root: BoxRenderable
   private readonly picker: PickerMenu<MentionCandidate>
 
-  constructor(renderer: CliRenderer, theme: PickerMenuTheme) {
+  constructor(
+    renderer: CliRenderer,
+    theme: PickerMenuTheme,
+    onSelect?: (candidate: MentionCandidate) => void,
+  ) {
     this.picker = new PickerMenu(renderer, theme, {
       id: "nanobot-tui-mention-menu",
       searchText: (item) => `${item.name} ${item.displayName} ${item.description}`,
       render: (item) => `${item.displayName}  @${item.name}  ${item.kind}`,
       emptyText: "No matching sessions or tools",
+      onSelect,
     })
     this.root = this.picker.root
   }
