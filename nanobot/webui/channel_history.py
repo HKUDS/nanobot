@@ -37,7 +37,6 @@ from nanobot.webui.transcript_replay import (
     encode_page_cursor,
 )
 
-_PROJECTION_VERSION = 4
 _DEFAULT_PAGE_LIMIT = 160
 _MAX_PAGE_LIMIT = 1000
 _MAX_PAGE_TEXT_CHARS = 4 * 1024 * 1024
@@ -122,7 +121,7 @@ def read_channel_history(
             return None
         version = sessions.read_session_version(key)
         assert version is not None
-        identity = [_PROJECTION_VERSION, key, version, variant]
+        identity = [key, version, variant]
         digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
         if not_modified(digest):
             return ChannelHistoryResult(digest)
