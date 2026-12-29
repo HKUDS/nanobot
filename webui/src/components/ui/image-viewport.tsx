@@ -32,7 +32,7 @@ export function imageCommand(key: string, view: ImageViewportHandle | null, panW
   if (key === "+" || key === "=") return () => view?.zoomIn();
   if (key === "-") return () => view?.zoomOut();
   if (key === "0") return () => view?.resetZoom();
-  if (!panWithArrows) return;
+  if (!panWithArrows || !view?.isZoomed()) return;
   switch (key) {
     case "ArrowLeft": return () => view?.panBy(PAN_STEP, 0);
     case "ArrowRight": return () => view?.panBy(-PAN_STEP, 0);

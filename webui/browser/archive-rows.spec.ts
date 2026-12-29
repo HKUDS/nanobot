@@ -139,14 +139,21 @@ test("desktop overview topics handle menus, keyboard nav, hover/archive actions,
       await page.getByTestId("topbar-overview-button").press("ArrowDown");
       await expect(first).toBeFocused();
       await page.keyboard.press("Tab");
+      const firstArchive = page.getByRole("button", { name: "Archive: Review the outline" });
+      await expect(firstArchive).toBeFocused();
       const firstActions = page.getByRole("button", { name: "Topic actions for Review the outline" });
+      let steps = 1;
+      while (steps < 5 && !(await firstActions.evaluate(node => node === document.activeElement))) {
+        await page.keyboard.press("Tab");
+        steps++;
+      }
       await expect(firstActions).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeVisible();
       await expect(menu).toHaveCSS("opacity", "1");
       await page.keyboard.press("Escape");
       await expect(firstActions).toBeFocused();
-      await page.keyboard.press("Shift+Tab");
+      for (let i = 0; i < steps; i++) await page.keyboard.press("Shift+Tab");
       await expect(first).toBeFocused();
 
       // Topics grows and shrinks without stretching its rows

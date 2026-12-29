@@ -24,7 +24,9 @@ export function useComboboxNavigation({ open, values, selectedValue, onSelect, o
   const initial = !open ? null : selectedValue && values.includes(selectedValue) ? selectedValue : values[0] ?? null;
   const valid = (value: string | null) => open && !!value && values.includes(value);
   const cleared = active.source === "pointer" && active.value === null;
-  const value = cleared || valid(active.value) ? active.value : initial;
+  const usingActive = cleared || valid(active.value);
+  const value = usingActive ? active.value : initial;
+  const activeSource = usingActive ? active.source : "initial";
   const activeIndex = value ? values.indexOf(value) : -1;
   const activeOptionId = activeIndex < 0 ? undefined : optionId(activeIndex);
 
@@ -62,8 +64,8 @@ export function useComboboxNavigation({ open, values, selectedValue, onSelect, o
   const getOptionProps = (option: string) => ({
     id: optionId(values.indexOf(option)),
     role: "option" as const,
-    "aria-selected": option === value,
-    "data-highlighted": option === value && active.source === "keyboard" ? "" : undefined,
+    "aria-selected": option === selectedValue,
+    "data-highlighted": option === value && activeSource !== "pointer" ? "" : undefined,
     tabIndex: -1,
     onPointerMove(event: React.PointerEvent<HTMLButtonElement>) {
       if (event.pointerType !== "touch") setActive(current => current.value === option && current.source === "pointer"
@@ -78,12 +80,25 @@ export function useComboboxNavigation({ open, values, selectedValue, onSelect, o
 }
 
 export const ComboboxOption = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement>>(
-  ({ className, type = "button", ...props }, ref) => (
-    <button ref={ref} type={type} {...props} className={cn(
-      floatingItemClassName, floatingItemFocusClassName,
-      "w-full cursor-default text-start settings-hover data-[highlighted]:bg-[var(--control-hover-fill)] data-[highlighted]:text-foreground",
-      className,
-    )} />
+  ({ className, type = "button", onPointerDown, onMouseDown, ...props }, ref) => (
+    <button
+      ref={ref}
+      type={type}
+      {...props}
+      onPointerDown={(event) => {
+        onPointerDown?.(event);
+        if (!event.defaultPrevented) event.preventDefault();
+      }}
+      onMouseDown={(event) => {
+        onMouseDown?.(event);
+        if (!event.defaultPrevented) event.preventDefault();
+      }}
+      className={cn(
+        floatingItemClassName, floatingItemFocusClassName,
+        "w-full cursor-default text-start settings-hover data-[highlighted]:bg-[var(--control-hover-fill)] data-[highlighted]:text-foreground",
+        className,
+      )}
+    />
   ),
 );
 ComboboxOption.displayName = "ComboboxOption";

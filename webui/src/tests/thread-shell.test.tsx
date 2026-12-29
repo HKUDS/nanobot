@@ -941,7 +941,7 @@ describe("ThreadShell", () => {
         Object.defineProperty(host, "clientWidth", { value: 1000 });
         fireEvent(window, new Event("resize"));
         fireEvent.click(trigger);
-        expect(await screen.findByRole("button", { name: "first.md" })).toBeInTheDocument();
+        expect(await screen.findByRole("button", { name: "/first.md, Loaded, About 40 tokens" })).toBeInTheDocument();
         expect(screen.getByTestId("context-sidebar")).toBeInTheDocument();
         await act(async () => view.rerender(wrap(client, <ThreadShell composerPortalTarget={footer}
           session={null} title="New conversation" onToggleSidebar={() => {}}
@@ -1000,7 +1000,7 @@ describe("ThreadShell", () => {
         expect(input).toHaveValue("Preserve this draft");
         expect(input).toHaveFocus();
         expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "20");
-        expect(await screen.findByRole("button", { name: "second.md" })).toBeInTheDocument();
+        expect(await screen.findByRole("button", { name: "/second.md, Loaded, About 60 tokens" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Play context history" })).toBeEnabled();
         expect(screen.getByText("Waiting for answer")).toBeInTheDocument();
         const sidebar = screen.getByTestId("context-sidebar");
@@ -1132,7 +1132,7 @@ describe("ThreadShell", () => {
         Object.defineProperty(host, "clientWidth", { value: 1000 });
         fireEvent(window, new Event("resize"));
         fireEvent.click(trigger);
-        expect(await screen.findByRole("button", { name: "first.md" })).toBeInTheDocument();
+        expect(await screen.findByRole("button", { name: "/first.md, Loaded, About 40 tokens" })).toBeInTheDocument();
         if (!multiplePanes) {
           expect((host as HTMLElement).style.getPropertyValue("--sidebar-bottom-inset")).toBe("20px");
         } else {
@@ -1144,7 +1144,7 @@ describe("ThreadShell", () => {
           session={session("other-usage")} title="Other usage" onToggleSidebar={() => {}}
           settingsSnapshot={modelSettings("test-model", "deepseek")}
         />)));
-        expect(screen.queryByRole("button", { name: "first.md" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "/first.md, Loaded, About 40 tokens" })).not.toBeInTheDocument();
         if (!multiplePanes) {
           expect(screen.getByTestId("context-sidebar")).toBe(sidebar);
           expect(screen.getByRole("progressbar", { name: "Context" })).not.toHaveAttribute("aria-valuenow");
@@ -1167,7 +1167,7 @@ describe("ThreadShell", () => {
         } else {
           expect(screen.getByTestId("context-sidebar")).toBe(sidebar);
         }
-        expect(await screen.findByRole("button", { name: "other.md" })).toBeInTheDocument();
+        expect(await screen.findByRole("button", { name: "/other.md, Loaded, About 60 tokens" })).toBeInTheDocument();
         expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "20");
         if (multiplePanes) {
           expect(footer).toContainElement(newInput);

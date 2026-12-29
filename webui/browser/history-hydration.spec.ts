@@ -613,24 +613,24 @@ test("HTTP-first continuations, context graph compaction, sidebar slot, file edi
       await backend.send(started);
       await page.getByTestId("composer-context-usage").click();
       const sidebar = page.getByTestId("context-sidebar");
-      await expect(sidebar.getByRole("button", { name: "before.py", exact: true })).toBeVisible();
+      await expect(sidebar.getByRole("button", { name: "/before.py, Loaded, About 100 tokens", exact: true })).toBeVisible();
       await backend.send(compact);
-      await expect(sidebar.getByRole("button", { name: "SOUL.md", exact: true })).toBeVisible();
-      await expect(sidebar.getByRole("button", { name: "guide.md", exact: true })).toBeVisible();
-      await expect(sidebar.getByRole("button", { name: "before.py", exact: true })).toHaveCount(0);
+      await expect(sidebar.getByRole("button", { name: "/SOUL.md, Loaded, About 40 tokens", exact: true })).toBeVisible();
+      await expect(sidebar.getByRole("button", { name: "/guide.md, Not loaded", exact: true })).toBeVisible();
+      await expect(sidebar.getByRole("button", { name: "/before.py, Loaded, About 100 tokens", exact: true })).toHaveCount(0);
 
       const replay = history([...base, question, started, compact], { active: TURN });
       backend.refreshThread();
       await backend.release(await backend.read(A, null, 1), replay);
-      await expect(sidebar.getByRole("button", { name: "SOUL.md", exact: true })).toBeVisible();
-      await expect(sidebar.getByRole("button", { name: "before.py", exact: true })).toHaveCount(0);
+      await expect(sidebar.getByRole("button", { name: "/SOUL.md, Loaded, About 40 tokens", exact: true })).toBeVisible();
+      await expect(sidebar.getByRole("button", { name: "/before.py, Loaded, About 100 tokens", exact: true })).toHaveCount(0);
       await page.reload();
       await backend.ready();
       await backend.release(await backend.read(A, null, 2), replay);
       if (!await sidebar.isVisible()) await page.getByTestId("composer-context-usage").click();
-      await expect(sidebar.getByRole("button", { name: "SOUL.md", exact: true })).toBeVisible();
-      await expect(sidebar.getByRole("button", { name: "guide.md", exact: true })).toBeVisible();
-      await expect(sidebar.getByRole("button", { name: "before.py", exact: true })).toHaveCount(0);
+      await expect(sidebar.getByRole("button", { name: "/SOUL.md, Loaded, About 40 tokens", exact: true })).toBeVisible();
+      await expect(sidebar.getByRole("button", { name: "/guide.md, Not loaded", exact: true })).toBeVisible();
+      await expect(sidebar.getByRole("button", { name: "/before.py, Loaded, About 100 tokens", exact: true })).toHaveCount(0);
       backend.healthy();
     } finally {
       await page.close();
@@ -657,7 +657,7 @@ test("HTTP-first continuations, context graph compaction, sidebar slot, file edi
       await backend.release(await backend.read(), contextHistory(A, "first.md", 1000));
       await page.getByTestId("composer-context-usage").click();
       const sidebar = page.getByTestId("context-sidebar");
-      await expect(sidebar.getByRole("button", { name: "first.md", exact: true })).toBeVisible();
+      await expect(sidebar.getByRole("button", { name: "/first.md, Loaded, About 100 tokens", exact: true })).toBeVisible();
       await expect(sidebar.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "10");
       await sidebar.evaluate((node) => node.setAttribute("data-session-slot", "retained"));
       const expectSlot = async () => {
@@ -676,7 +676,7 @@ test("HTTP-first continuations, context graph compaction, sidebar slot, file edi
 
       await page.getByRole("button", { name: "Conversation B", exact: true }).click();
       const target = await backend.read(B);
-      await expect(sidebar.getByRole("button", { name: "first.md", exact: true })).toHaveCount(0);
+      await expect(sidebar.getByRole("button", { name: "/first.md, Loaded, About 100 tokens", exact: true })).toHaveCount(0);
       await expect(sidebar.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
       await expectSlot();
 
@@ -684,7 +684,7 @@ test("HTTP-first continuations, context graph compaction, sidebar slot, file edi
       await expect(page.locator('.thread-layout[data-layout="hero"]')).toBeVisible();
       await expectSlot();
       for (const event of contextHistory(B, "second.md", 2000).events) await backend.send(event);
-      await expect(sidebar.getByRole("button", { name: "second.md", exact: true })).toBeVisible();
+      await expect(sidebar.getByRole("button", { name: "/second.md, Loaded, About 100 tokens", exact: true })).toBeVisible();
       await expect(sidebar.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "20");
       await expectSlot();
       backend.healthy();

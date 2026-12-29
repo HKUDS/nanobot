@@ -46,7 +46,7 @@ export function useComposerPalette(
   { filteredSkills: skills, filteredSlashCommands: commands, slashQuery, skillQuery }: ReturnType<typeof useComposerCommands>,
   mention: ReturnType<typeof useComposerSearch>["mention"], candidates: MentionCandidate[],
   setDismissed: Dispatch<SetStateAction<DismissedPalette>>,
-  chooseCommand: (item: SkillPaletteItem | SlashPaletteCommand) => void,
+  chooseCommand: (item: SkillPaletteItem | SlashPaletteCommand, intent?: "complete" | "confirm") => void,
   insertMention: (name: string, range: { start: number; end: number }) => void,
 ) {
   const listboxId = useId();
@@ -62,9 +62,20 @@ export function useComposerPalette(
       if (event.target instanceof Node && formRef.current?.contains(event.target)) return;
       setDismissed("both");
     };
+    const onFocusOut = (event: FocusEvent) => {
+      const next = event.relatedTarget;
+      if (!(next instanceof Node) || next === event.target) return;
+      if (document.getElementById(listboxId)?.contains(next)) return;
+      setDismissed("both");
+    };
+    const form = formRef.current;
     document.addEventListener("pointerdown", dismiss, true);
-    return () => document.removeEventListener("pointerdown", dismiss, true);
-  }, [open, formRef, setDismissed]);
+    form?.addEventListener("focusout", onFocusOut);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      form?.removeEventListener("focusout", onFocusOut);
+    };
+  }, [open, formRef, listboxId, setDismissed]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -117,10 +128,18 @@ export function useComposerPalette(
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       active.move(e.key === "ArrowDown" ? 1 : -1);
-    } else if ((e.key === "Tab" || e.key === "Enter") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    } else if (e.key === "Tab" || e.key === "Enter") {
+      const modified = e.shiftKey || e.altKey || e.ctrlKey || e.metaKey;
+      const slash = commands[selectedIndex];
+      const alreadyComplete = slash && !slash.argHint && slashQuery === slash.command.slice(1).toLowerCase();
+      if (e.key === "Tab" && (modified || alreadyComplete)) {
+        setDismissed("both");
+        return false;
+      }
+      if (modified) return false;
       e.preventDefault();
       if (candidates.length) chooseMention(candidates[selectedIndex]);
-      else chooseCommand(skills[selectedIndex] ?? commands[selectedIndex]);
+      else chooseCommand(skills[selectedIndex] ?? slash, e.key === "Tab" ? "complete" : "confirm");
     } else if (e.key === "Escape") {
       e.preventDefault();
       setDismissed(current => current ? "both" : candidates.length ? "mention" : "command");

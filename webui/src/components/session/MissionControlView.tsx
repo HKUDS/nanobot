@@ -48,6 +48,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { moveOption } from "@/components/ui/form-control";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
@@ -451,7 +452,12 @@ function ProjectRail({ model }: { model: Controller }) {
   const { t } = useTranslation();
   const { props: { scope, onScopeChange }, view: { projectId, tabs } } = model;
   const ref = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [fade, setFade] = useState<"none" | "left" | "right" | "both">("none");
+  const entries = useMemo(() => [null, ...tabs], [tabs]);
+  const activeKey = projectId ?? scope;
+  const selectedIndex = entries.findIndex(project => (project?.id ?? "all") === activeKey);
+  tabRefs.current.length = entries.length;
   const center = useCallback((button: HTMLElement | null) => {
     const rail = ref.current;
     if (!rail || !button || rail.scrollWidth <= rail.clientWidth) return;
@@ -498,14 +504,30 @@ function ProjectRail({ model }: { model: Controller }) {
         fade === "both" && "zen-scroll-fade-both pr-6",
       )}
     >
-      {[null, ...tabs].map(project => {
+      {entries.map((project, index) => {
         const key = project?.id ?? "all";
-        const selected = key === (projectId ?? scope);
+        const selected = index === selectedIndex;
         const button = (
-          <button key={key} type="button" role="tab" aria-selected={selected}
+          <button
+            key={key}
+            ref={node => { tabRefs.current[index] = node; }}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            tabIndex={selected || (selectedIndex < 0 && index === 0) ? 0 : -1}
             onClick={event => {
               onScopeChange(project ? { projectId: key } : "all");
               center(event.currentTarget);
+            }}
+            onKeyDown={event => {
+              if (event.ctrlKey || event.metaKey || event.altKey) return;
+              const next = moveOption(event, index, entries.length, "tabs");
+              if (next === undefined) return;
+              const target = entries[next];
+              onScopeChange(target ? { projectId: target.id } : "all");
+              const node = tabRefs.current[next] ?? null;
+              node?.focus();
+              center(node);
             }}
             className={cn(
               "relative inline-flex shrink-0 items-center pb-2.5 transition-colors sm:pb-3",
@@ -767,7 +789,7 @@ function ProjectSection({ model, project, items }: Overview["projects"][number] 
 function QuickAction({ icon: Icon, hint, label, run }: { icon: IconComponent; hint: string; label?: string; run: () => void }) {
   return (
     <HoverHint content={hint} side="top">
-      <button type="button" tabIndex={-1} aria-label={label ?? hint} onClick={run} className={rowAction}>
+      <button type="button" aria-label={label ?? hint} onClick={run} className={rowAction}>
         <Icon className="h-3.5 w-3.5" aria-hidden />
       </button>
     </HoverHint>
@@ -801,7 +823,7 @@ function RowActions({ item, model }: RowProps) {
           <DropdownMenu modal={false}>
             <HoverHint content={t("missionControl.group")} side="top">
               <DropdownMenuTrigger asChild>
-                <button type="button" tabIndex={-1} className={cn(rowAction, "relative")} aria-label={t("missionControl.groupNamed", { title })}>
+                <button type="button" className={cn(rowAction, "relative")} aria-label={t("missionControl.groupNamed", { title })}>
                   <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
                 </button>
               </DropdownMenuTrigger>

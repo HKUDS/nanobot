@@ -417,22 +417,21 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     onStop?.();
   }
 
-  function chooseCommand(item: SkillPaletteItem | SlashPaletteCommand) {
+  function chooseCommand(item: SkillPaletteItem | SlashPaletteCommand, intent: "complete" | "confirm" = "confirm") {
     const { command } = item;
-    if (command === "/stop" && isStreaming && onStop) {
+    const activeStop = command === "/stop" && isStreaming && !!onStop;
+    if (!activeStop) commands.recordSlashRecent(command);
+    if (activeStop && intent === "confirm") {
       handleStop();
       setDraft({ value: "", anchors: [] });
+    } else if ("name" in item && search.skillQuery) {
+      const range = search.skillQuery;
+      replaceMentionInput(replaceRange(draft, range, command + (value[range.end] === " " ? "" : " ")));
     } else {
-      commands.recordSlashRecent(command);
-      if ("name" in item && search.skillQuery) {
-        const range = search.skillQuery;
-        replaceMentionInput(replaceRange(draft, range, command + (value[range.end] === " " ? "" : " ")));
-      } else {
-        setDraft({ value: "argHint" in item && item.argHint ? `${command} ` : command, anchors: [] });
-      }
+      setDraft({ value: "argHint" in item && item.argHint ? `${command} ` : command, anchors: [] });
     }
     setDismissed("command");
-    focusTextarea();
+    if (intent === "confirm") focusTextarea();
   }
 
   function insertMention(name: string, range: ReturnType<typeof rawSelection>) {
