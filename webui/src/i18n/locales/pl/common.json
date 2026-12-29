@@ -2119,6 +2119,8 @@
       "expandDraft": "Rozwiń edytor",
       "collapseDraft": "Zwiń edytor",
       "send": "Wyślij wiadomość",
+      "queue": "Dodaj do kolejki na następną turę",
+      "sendNow": "Wyślij w bieżącej turze",
       "stop": "Zatrzymaj odpowiedź",
       "stopSharedTurn": "Zatrzymaj bieżącą odpowiedź, nawet jeśli rozpoczęła się w komunikatorze.",
       "quotedContext": "Cytowany kontekst",

@@ -2118,6 +2118,8 @@
       "expandDraft": "Izvērst redaktoru",
       "collapseDraft": "Sakļaut redaktoru",
       "send": "Sūtīt ziņojumu",
+      "queue": "Ielikt rindā nākamajam gājienam",
+      "sendNow": "Sūtīt pašreizējā gājienā",
       "stop": "Apturēt atbildi",
       "stopSharedTurn": "Apturēt pašreizējo atbildi, pat ja tā sākta tērzēšanas lietotnē.",
       "quotedContext": "Citētais konteksts",

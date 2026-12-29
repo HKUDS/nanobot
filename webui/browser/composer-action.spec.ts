@@ -397,6 +397,14 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
         expect(await stopAction.evaluate((node) => getComputedStyle(node).transform)).toBe("none");
         expect(await stopAction.locator(".composer-action-icons").evaluate((node) => getComputedStyle(node).transform)).toBe("none");
         await page.mouse.up();
+        // Persistent Stop stays visible and clickable alongside Queue and Send-now while typing during an active turn
+        await input.fill("Draft while running");
+        await expect(page.getByRole("button", { name: "Stop response", exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Queue for next turn", exact: true })).toBeEnabled();
+        await expect(page.getByRole("button", { name: "Send into current turn", exact: true })).toBeEnabled();
+        await page.getByRole("button", { name: "Stop response", exact: true }).click();
+        await expect(page.getByLabel("Execution status")).toHaveText("Stop requested");
+        await expect(input).toHaveValue("Draft while running");
         await page.getByRole("button", { name: "Finish response" }).click();
         await input.fill("Another draft");
         await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeEnabled();

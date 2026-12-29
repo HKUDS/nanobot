@@ -79,7 +79,7 @@ describe("ThreadShell", () => {
     await screen.findByText("painted pending suffix");
   });
 
-  it("sends merged queued follow-ups after the previous reply and before refresh resolves", async () => {
+  it("sends discrete queued follow-ups in FIFO order after each reply and before refresh resolves", async () => {
     for (const [pendingTools, remount] of [[false, false], [true, false], [false, true]] as const) {
       const client = makeClient();
       const chatId = "queued-live-completion";
@@ -123,10 +123,10 @@ describe("ThreadShell", () => {
           client._emitChat(chatId, { event: "turn_end", chat_id: chatId, turn_id: owner });
         });
         if (remount) render(shell());
-        await waitFor(() => expectSendMessageWithTurn(client, chatId, "first persisted follow-up\nsecond persisted follow-up"));
-        expect(screen.queryByRole("group", { name: "Waiting to send" }), String(pendingTools)).not.toBeInTheDocument();
+        await waitFor(() => expectSendMessageWithTurn(client, chatId, "first persisted follow-up"));
+        expect(screen.getByRole("group", { name: "Waiting to send" }), String(pendingTools)).toHaveTextContent("second persisted follow-up");
         const reply = await screen.findByText("First reply");
-        const followUp = await screen.findByText("first persisted follow-up second persisted follow-up");
+        const followUp = await screen.findByText("first persisted follow-up");
         expect(reply.compareDocumentPosition(followUp) & Node.DOCUMENT_POSITION_FOLLOWING, `remount=${remount}`).toBeTruthy();
         expect(client.sendMessage, String(pendingTools)).toHaveBeenCalledTimes(1);
         const nextTurnId = client.sendMessage.mock.calls[0][3]!.turnId!;
@@ -135,7 +135,9 @@ describe("ThreadShell", () => {
         }));
         expect(client.sendMessage, String(pendingTools)).toHaveBeenCalledTimes(1);
         act(() => client._emitChat(chatId, { event: "turn_end", chat_id: chatId, turn_id: nextTurnId }));
-        expect(client.sendMessage, String(pendingTools)).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(client.sendMessage, String(pendingTools)).toHaveBeenCalledTimes(2));
+        expect(client.sendMessage.mock.calls[1][1]).toBe("second persisted follow-up");
+        expect(screen.queryByRole("group", { name: "Waiting to send" }), String(pendingTools)).not.toBeInTheDocument();
       } finally {
         await act(async () => { finishRefresh(initialHistory.clone()); });
       }
@@ -143,7 +145,7 @@ describe("ThreadShell", () => {
     }
   });
 
-  it.each([false, true])("sends merged queued follow-ups once after a temporary reply (remount=%s)", async (remount) => {
+  it.each([false, true])("sends discrete queued follow-ups in FIFO order after a temporary reply (remount=%s)", async (remount) => {
     const client = makeClient();
     const chatId = "temporary-queued-follow-ups";
     const temporary = () => wrap(client, <ThreadShell session={session(chatId)} title="Temporary chat" temporary
@@ -164,19 +166,20 @@ describe("ThreadShell", () => {
       client._emitChat(chatId, { event: "turn_end", chat_id: chatId, turn_id: "temporary-owner" });
     });
     if (remount) render(temporary());
-    await waitFor(() => expectSendMessageWithTurn(client, chatId, "first temporary follow-up\nsecond temporary follow-up"));
+    await waitFor(() => expectSendMessageWithTurn(client, chatId, "first temporary follow-up"));
     const reply = await screen.findByText("Temporary reply");
-    const followUp = await screen.findByText("first temporary follow-up second temporary follow-up");
+    const followUp = await screen.findByText("first temporary follow-up");
     expect(reply.compareDocumentPosition(followUp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(client.sendMessage).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("second temporary follow-up");
     const nextTurnId = client.sendMessage.mock.calls[0][3]!.turnId!;
     act(() => client._emitChat(chatId, {
       event: "goal_status", chat_id: chatId, turn_id: nextTurnId, status: "running", started_at: 2_000,
     }));
     expect(client.sendMessage).toHaveBeenCalledTimes(1);
     act(() => client._emitChat(chatId, { event: "turn_end", chat_id: chatId, turn_id: nextTurnId }));
-    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(client.sendMessage).toHaveBeenCalledTimes(2));
+    expect(client.sendMessage.mock.calls[1][1]).toBe("second temporary follow-up");
     expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/webui-thread"))).toBe(false);
     expect(window.localStorage.getItem(`nanobot.webui.composerQueuedGuidance.v1:${chatId}`)).toBeNull();

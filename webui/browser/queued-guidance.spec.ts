@@ -33,6 +33,9 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
     await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText("Confirm this instruction");
     await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
     await page.getByRole("textbox", { name: "Message input", exact: true }).press("Enter");
+    await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
+    await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText("Confirm this instruction");
+    await page.getByRole("button", { name: "Send now", exact: true }).click();
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction"}]');
     await expect(page.getByRole("group", { name: "Waiting to send" })).toHaveCount(0);
   });
@@ -48,6 +51,9 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
     await expect(input).toHaveValue("");
     await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
     await input.press("Enter");
+    await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
+    await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText("Confirm this instruction");
+    await page.getByRole("button", { name: "Send now", exact: true }).click();
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction","options":{"continueActiveTurn":true}}]');
     await expect(page.getByRole("group", { name: "Waiting to send" })).toHaveCount(0);
   });
@@ -66,6 +72,8 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
     await input.press("Backspace");
     await expect(input).toHaveValue("");
     await input.press("Enter");
+    await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
+    await page.getByRole("button", { name: "Send now", exact: true }).click();
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction","options":{"continueActiveTurn":true}}]');
     await expect(page.getByRole("group", { name: "Waiting to send" })).toHaveCount(0);
   });
@@ -77,8 +85,33 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
     await page.getByRole("button", { name: "Switch topic" }).click();
     await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
     await page.getByRole("textbox", { name: "Message input", exact: true }).press("Enter");
+    await expect(page.getByLabel("Submitted messages")).toHaveText("[]");
+    await page.getByRole("button", { name: "Send now", exact: true }).click();
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction","options":{"continueActiveTurn":true}}]');
     await expect(page.getByRole("group", { name: "Waiting to send" })).toHaveCount(0);
+  });
+
+  await withFreshPage(async (page) => {
+    await page.goto(fixture);
+    await queue(page, "First queued task");
+    await queue(page, "Second queued task");
+    const items = page.getByTestId("queued-prompt-item");
+    await expect(items).toHaveCount(2);
+    const input = page.getByRole("textbox", { name: "Message input", exact: true });
+    await input.fill("Active draft stays intact");
+    await expect(page.getByRole("button", { name: "Stop response", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Queue for next turn", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send into current turn", exact: true })).toBeVisible();
+    await items.first().getByRole("button", { name: "Edit message", exact: true }).click();
+    const inlineEditor = items.first().getByRole("textbox", { name: "Edit message", exact: true });
+    await inlineEditor.fill("First queued task edited");
+    await items.first().getByRole("button", { name: "Save", exact: true }).click();
+    await expect(items.first()).toContainText("First queued task edited");
+    await expect(items.nth(1)).toContainText("Second queued task");
+    await expect(input).toHaveValue("Active draft stays intact");
+    await items.nth(1).getByRole("button", { name: "Delete message", exact: true }).click();
+    await expect(items).toHaveCount(1);
+    await expect(items.first()).toContainText("First queued task edited");
   });
 
   await withFreshPage(async (page) => {
@@ -140,5 +173,16 @@ test.describe("touch queued guidance", () => {
     await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText("Confirm this instruction");
     await page.getByRole("button", { name: "Send now", exact: true }).click();
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction","options":{"continueActiveTurn":true}}]');
+
+    await input.fill("Queue from touch");
+    await expect(page.getByRole("button", { name: "Stop response", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Queue for next turn", exact: true }).tap();
+    await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText("Queue from touch");
+    await input.fill("Steer from touch");
+    await page.getByRole("button", { name: "Send into current turn", exact: true }).tap();
+    await expect(page.getByLabel("Submitted messages")).toHaveText(
+      '[{"text":"Confirm this instruction","options":{"continueActiveTurn":true}},{"text":"Steer from touch","options":{"continueActiveTurn":true}}]',
+    );
+    await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText("Queue from touch");
   });
 });

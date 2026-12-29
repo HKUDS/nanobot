@@ -2117,6 +2117,8 @@
       "expandDraft": "入力欄を広げる",
       "collapseDraft": "入力欄を折りたたむ",
       "send": "メッセージを送信",
+      "queue": "次のターンに予約",
+      "sendNow": "現在のターンに送信",
       "stop": "応答を停止",
       "stopSharedTurn": "チャットアプリ側から始まった場合も、現在の返信を停止します。",
       "quotedContext": "引用したコンテキスト",

@@ -2117,6 +2117,8 @@
       "expandDraft": "입력창 펼치기",
       "collapseDraft": "입력창 접기",
       "send": "메시지 보내기",
+      "queue": "다음 턴에 대기열 추가",
+      "sendNow": "현재 턴에 바로 보내기",
       "stop": "응답 중지",
       "stopSharedTurn": "채팅 앱에서 시작된 경우에도 현재 답변을 중지합니다.",
       "quotedContext": "인용한 문맥",

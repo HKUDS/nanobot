@@ -1,6 +1,6 @@
 import { AnimatedPresencePanel, BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
-import { AttachIcon, Maximize2, Minimize2, ToolRunIcon, X } from "@/icons";
+import { AttachIcon, CornerDownRight, Maximize2, Minimize2, ToolRunIcon, X } from "@/icons";
 import {
   memo,
   useCallback,
@@ -70,6 +70,7 @@ import { matchesAttachment, replaceRange, type AnchoredDraft } from "@/lib/inlin
 import {
   readyImagesToQueuedImages,
   useQueuedPrompt,
+  type QueuedPrompt,
   type QueuedPromptContent,
 } from "@/components/thread/useQueuedPrompt";
 
@@ -228,15 +229,25 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     isUserShell, requiresModelSetup, offlineBlocked, modelSetupAttempt, blockedAction,
   } = useComposerValidation(t, focusTextarea, scopeIdentity, value, props);
 
+  const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
   const editorLocked = !!disabled || sendPending;
   const deliveryLocked = editorLocked || modelSwitchPending || stopPending;
   const queue = useQueuedPrompt(pendingQueueKey, { isStreaming, activeTurnId, completedTurnIds }, {
-    disabled: deliveryLocked,
+    disabled: deliveryLocked || editingQueuedId !== null,
     onSend,
     validate: validatePrompt,
     onSendAttempt: focusTextarea,
   }, temporaryQueueChatId);
-  const { prompt: queuedPrompt, sending, error: queueError } = queue.snapshot;
+  const { items: queuedItems, sendingId: sendingQueuedId, sending, error: queueError } = queue.snapshot;
+  const hasQueuedItems = queuedItems.length > 0;
+  const activeEditingQueuedId = editingQueuedId && queuedItems.some(item => item.id === editingQueuedId)
+    ? editingQueuedId
+    : null;
+  useEffect(() => {
+    if (editingQueuedId && !queuedItems.some(item => item.id === editingQueuedId)) {
+      setEditingQueuedId(null);
+    }
+  }, [editingQueuedId, queuedItems]);
   const interactionDisabled = editorLocked || sending;
   const sendDisabled = deliveryLocked || sending;
   useEffect(() => {
@@ -335,12 +346,15 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     resetKey: queueScope,
   });
   const hasComposerContent = mentionInput.value.trim().length > 0 || readyImages.length > 0;
+  const hasComposerDraft = hasComposerContent || images.length > 0 || Boolean(normalizedQuotedContext);
   const ready = hasComposerContent && !sendDisabled && !requiresModelSetup && !attachmentsBlocked;
   const canSend = ready && !offlineBlocked;
-  const canQueueGuidance = ready && isStreaming && !isUserShell
+  const isQueueableContent = !isUserShell
     && (slashCommands.length > 0
       ? !isRegisteredSlashCommand(value, slashCommands)
       : !value.trimStart().startsWith("/"));
+  const showStreamingQueueControls = isStreaming && !onCancelSend && hasComposerContent && isQueueableContent;
+  const canQueueGuidance = canSend && showStreamingQueueControls;
   const { rawSelection, replace: replaceMentionInput } = mentionInput;
   const tray = useComposerAttachmentTray(textareaRef, attachments, draft, anchored, mentionInput, addFiles, interactionDisabled, isUserShell);
   const { clipboard } = tray;
@@ -393,6 +407,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     // persisting the old editor's contents under the new key.
     if (previousQueueScope.current !== queueScope) {
       previousQueueScope.current = queueScope;
+      setEditingQueuedId(null);
       cancelPathInspection();
       editMentionInput({ value: "", anchors: [], cursor: 0 });
       setBoundSessionMentions([]);
@@ -467,7 +482,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
 
   const {
     recorder: voiceRecorder,
-    shortcutLabel: voiceShortcutLabel, shortcutAria: voiceShortcutAria, canSendQueuedPrompt,
+    shortcutLabel: voiceShortcutLabel, shortcutAria: voiceShortcutAria,
   } = useComposerVoiceInput({
     disabled: interactionDisabled || connectionOffline,
     hostRef: formRef,
@@ -496,15 +511,22 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     if (restoreFocus) focusTextarea();
     if (!preserveContext) onQuotedContextChange?.(null);
   }
-  function editQueuedPrompt(pending: QueuedPromptContent) {
+  function editQueuedPrompt(pending: QueuedPrompt) {
     cancelPathInspection();
-    const next = hasComposerContent || normalizedQuotedContext ? queue.collect(prompt) : pending;
-    if (!queue.clear()) return;
-    replaceMentionInput({ value: next.text, cursor: next.text.length, anchors: next.anchors ?? [] });
-    setBoundSessionMentions(next.sessionMentions ?? []);
-    onQuotedContextChange?.(next.quotedContext ?? null);
-    restoreReadyImages(next.images ?? []);
+    if (!queue.remove(pending.id)) return;
+    setEditingQueuedId(null);
+    replaceMentionInput({ value: pending.text, cursor: pending.text.length, anchors: pending.anchors ?? [] });
+    setBoundSessionMentions(pending.sessionMentions ?? []);
+    onQuotedContextChange?.(pending.quotedContext ?? null);
+    restoreReadyImages(pending.images ?? []);
     focusTextarea();
+  }
+
+  function saveInlineQueuedEdit(id: string, nextText: string): boolean {
+    if (!queue.update(id, nextText)) return false;
+    setEditingQueuedId(null);
+    focusTextarea();
+    return true;
   }
 
   function trackPending(kind: "model" | "send", task: Promise<void> | void) {
@@ -518,7 +540,18 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     }).finally(() => setPending(false));
   }
 
-  const submit = () => {
+  const enqueueCurrentDraft = () => {
+    if (!hasComposerContent) return;
+    if (blockedAction) return blockedAction();
+    if (!canQueueGuidance) return;
+    cancelPathInspection();
+    if (queue.enqueue(queue.collect(prompt))) {
+      if (hasTouchPrimaryPointer) textareaRef.current?.blur();
+      resetEditor(!hasTouchPrimaryPointer);
+    }
+  };
+
+  const submitImmediate = () => {
     if (!hasComposerContent) return;
     if (blockedAction) return blockedAction();
     if (!canSend) return;
@@ -530,16 +563,21 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       handleStop();
       return resetEditor(true, true);
     }
-    const merge = plan.guidance && !!queuedPrompt;
-    if (plan.guidance && !merge && !validatePrompt(prompt, true)) return;
-    // On a merged send the queue accepts ownership synchronously and retains failures.
-    const send = merge ? () => queue.send(queue.collect(prompt), plan.options) : onSend;
-    const result = sendDraft(plan, send, draftStore, draftKey, () => {
-      if (!merge && hasTouchPrimaryPointer) textareaRef.current?.blur();
-      if (!merge && plan.clearQueue) queue.clear();
+    if (plan.guidance && !validatePrompt(prompt, true)) return;
+    const result = sendDraft(plan, onSend, draftStore, draftKey, () => {
+      if (hasTouchPrimaryPointer) textareaRef.current?.blur();
+      if (plan.clearQueue) queue.clear();
       resetEditor(!hasTouchPrimaryPointer, plan.preserveContext);
     });
     trackPending("send", result);
+  };
+
+  const submit = () => {
+    if (showStreamingQueueControls) {
+      enqueueCurrentDraft();
+      return;
+    }
+    submitImmediate();
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -550,13 +588,12 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
     if (plain && hasCoarsePointer) return;
     e.preventDefault();
-    if (canQueueGuidance) {
-      if (e.repeat) return;
-      cancelPathInspection();
-      if (queue.enqueue(queue.collect(prompt))) resetEditor(true);
-    } else if (plain && queuedPrompt && !value && !images.length) {
-      if (!e.repeat && canSendQueuedPrompt()) queue.send(queuedPrompt);
-    } else if (!requiresModelSetup || !e.repeat) submit();
+    if (!hasComposerContent) return;
+    if (showStreamingQueueControls) {
+      if (!e.repeat) enqueueCurrentDraft();
+    } else if (!requiresModelSetup || !e.repeat) {
+      submitImmediate();
+    }
   };
 
   const { cancelPress: cancelVoicePress, recording, state: voiceState } = voiceRecorder;
@@ -568,29 +605,40 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   useEffect(() => {
     if (!showVoiceButton) cancelVoicePress();
   }, [cancelVoicePress, showVoiceButton]);
-  const showStopButton = !!onCancelSend || (isStreaming && !!onStop && !canSend);
+  const hasStopAction = !!onCancelSend || (isStreaming && !!onStop);
+  const showStreamingDraftActions = isStreaming && !onCancelSend && !showVoiceButton && hasComposerContent;
+  const showPrimaryAsStop = hasStopAction && !showVoiceButton && !showStreamingDraftActions;
+  const showIndependentStop = hasStopAction && (showVoiceButton || showStreamingDraftActions);
+  const showSteerButton = showStreamingDraftActions && isQueueableContent;
+  const hasMultiAction = showIndependentStop || showSteerButton;
   const actionSize = isHero ? "h-8 w-8" : "h-9 w-9";
-  const canStop = showStopButton && !onCancelSend && !interactionDisabled && !stopPending;
-  useWorkspaceGuard("draft", !!(mentionInput.isComposing || value || images.length || quotedContext || queuedPrompt || voiceState !== "idle"));
+  const canStop = hasStopAction && !onCancelSend && !interactionDisabled && !stopPending;
+  useWorkspaceGuard("draft", !!(mentionInput.isComposing || value || images.length || quotedContext || hasQueuedItems || voiceState !== "idle"));
   useWorkspaceCommand("stop", canStop ? handleStop : undefined);
   useWorkspaceCommand("focus", !interactionDisabled ? () => textareaRef.current?.focus() : undefined);
-  const blocked = !showVoiceButton && !showStopButton && !!blockedAction;
+  const blocked = !showVoiceButton && !showPrimaryAsStop && !!blockedAction;
   const actionState: ComposerActionState = showVoiceButton
     ? voiceState === "transcribing" ? "busy" : isRecording ? "recording" : "voice"
-    : showStopButton ? stopPending ? "busy" : "stop" : canSend || !isStreaming ? "send" : "busy";
+    : showPrimaryAsStop ? stopPending ? "busy" : "stop"
+    : showSteerButton ? "queue"
+    : canSend || !isStreaming ? "send" : "busy";
   const actionLabel = showVoiceButton
     ? t(isRecording ? "thread.composer.voice.stop" : voiceState === "transcribing" ? "thread.composer.voice.transcribing" : "thread.composer.tools.voice")
-    : showStopButton ? t(onCancelSend ? "common.cancel" : "thread.composer.stop")
+    : showPrimaryAsStop ? t(onCancelSend ? "common.cancel" : "thread.composer.stop")
+    : showSteerButton ? t("thread.composer.queue")
     : t(isUserShell ? "thread.composer.shell.run" : "thread.composer.send");
+  const stopLabel = t(onCancelSend ? "common.cancel" : "thread.composer.stop");
+  const steerLabel = t("thread.composer.sendNow");
+  const stopButtonClass = "border-destructive/30 bg-destructive/[0.12] text-destructive hover:border-destructive/50 hover:bg-destructive/20 hover:text-destructive disabled:border-transparent disabled:bg-foreground/[0.06] disabled:text-muted-foreground/50";
   const endPress = onTranscribeAudio && !blocked ? voiceRecorder.endPress : undefined;
   const primary = (
     <Button
-      type={showVoiceButton || showStopButton ? "button" : "submit"}
+      type={showVoiceButton || showPrimaryAsStop ? "button" : "submit"}
       size="icon"
-      aria-busy={(!blocked && stopPending) || undefined}
-      disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showStopButton ? !onCancelSend && (interactionDisabled || stopPending) : !canSend}
+      aria-busy={(!blocked && stopPending && showPrimaryAsStop) || undefined}
+      disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showPrimaryAsStop ? !onCancelSend && (interactionDisabled || stopPending) : !canSend}
       aria-label={actionLabel}
-      aria-keyshortcuts={showVoiceButton ? voiceShortcutAria : canStop ? shortcutAria("stop") : undefined}
+      aria-keyshortcuts={showVoiceButton ? voiceShortcutAria : showPrimaryAsStop && canStop ? shortcutAria("stop") : undefined}
       onPointerDown={showVoiceButton ? voiceRecorder.beginPress : undefined}
       onPointerUp={endPress}
       onPointerCancel={endPress}
@@ -602,26 +650,69 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       onClick={onCancelSend ? event => {
         event.preventDefault();
         onCancelSend();
-      } : showVoiceButton ? voiceRecorder.handleClick : showStopButton ? handleStop : undefined}
-      data-accent={!blocked && (actionState === "voice" || (actionState === "send" && !connectionOffline)) || undefined}
-      data-offline-degraded={!blocked && connectionOffline && actionState === "send" ? "true" : undefined}
+      } : showVoiceButton ? voiceRecorder.handleClick : showPrimaryAsStop ? handleStop : undefined}
+      data-accent={!blocked && (actionState === "voice" || ((actionState === "send" || actionState === "queue") && !connectionOffline)) || undefined}
+      data-offline-degraded={!blocked && connectionOffline && (actionState === "send" || actionState === "queue") ? "true" : undefined}
       className={cn(
         "composer-primary-action rounded-full bg-clip-padding border", actionClass, actionSize,
         blocked && "pointer-events-none",
-        actionState === "stop"
-          ? "border-transparent bg-foreground/[0.045] text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50"
+        showPrimaryAsStop
+          ? stopButtonClass
           : actionState === "voice"
             ? "border-transparent bg-foreground/75 text-background hover:bg-foreground/[0.85] hover:text-background disabled:bg-foreground/[0.12] disabled:text-muted-foreground"
             : connectionOffline && !blocked
               ? "border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
               : "border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-foreground disabled:bg-foreground disabled:text-background",
-        (blocked || actionState === "send") && "disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
+        (blocked || actionState === "send" || actionState === "queue") && "disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
         showVoiceButton && isRecording && "border-transparent bg-red-500 text-white hover:bg-red-500 hover:text-white",
       )}
     >
       {isUserShell && actionState === "send" ? <ToolRunIcon className="h-4 w-4" /> : <ComposerActionIcon state={actionState} />}
     </Button>
   );
+
+  const steerButton = showSteerButton ? (
+    <Button
+      type="button"
+      size="icon"
+      disabled={!canSend}
+      aria-label={steerLabel}
+      onClick={submitImmediate}
+      className={cn(
+        "composer-secondary-action rounded-full bg-clip-padding border", actionClass, actionSize,
+        blocked && "pointer-events-none",
+        connectionOffline && !blocked
+          ? "border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+          : "border-border bg-background/80 text-foreground hover:border-foreground/30 hover:bg-foreground/[0.08] hover:text-foreground dark:border-white/15 dark:bg-white/[0.06] dark:hover:border-white/30 dark:hover:bg-white/[0.12]",
+        "disabled:border-transparent disabled:bg-foreground/[0.06] disabled:text-muted-foreground/50",
+      )}
+    >
+      <CornerDownRight className="h-3.5 w-3.5" aria-hidden />
+    </Button>
+  ) : null;
+
+  const independentStopButton = showIndependentStop ? (
+    <ActionHint content={stopHint ?? stopLabel}>
+      <Button
+        type="button"
+        size="icon"
+        aria-busy={stopPending || undefined}
+        disabled={!onCancelSend && (interactionDisabled || stopPending)}
+        aria-label={stopLabel}
+        aria-keyshortcuts={canStop ? shortcutAria("stop") : undefined}
+        onClick={onCancelSend ? event => {
+          event.preventDefault();
+          onCancelSend();
+        } : handleStop}
+        className={cn(
+          "composer-stop-action rounded-full bg-clip-padding border", actionClass, actionSize,
+          stopButtonClass,
+        )}
+      >
+        <ComposerActionIcon state={stopPending ? "busy" : "stop"} />
+      </Button>
+    </ActionHint>
+  ) : null;
 
   function primaryHint() {
     if (showVoiceButton) {
@@ -637,12 +728,19 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
         </kbd>}
       </TooltipContent>;
     }
-    if (showStopButton && stopHint) return stopHint;
+    if (showPrimaryAsStop && stopHint) return stopHint;
+    if (showPrimaryAsStop) return null;
     if (isUserShell) return t("thread.composer.shell.run");
-    if (showStopButton) return null;
     if (requiresModelSetup) return t("thread.composer.setupBeforeSending");
     if (connectionOffline) return t("thread.composer.offlineBeforeSending");
+    if (showSteerButton) return t("thread.composer.queue");
     return inspectingPath ? t("fileActions.loading") : null;
+  }
+
+  function steerHint() {
+    if (requiresModelSetup) return t("thread.composer.setupBeforeSending");
+    if (connectionOffline) return t("thread.composer.offlineBeforeSending");
+    return steerLabel;
   }
   const relaxedHeroInput = isHero && images.length === 0 && !isStreaming;
   const handleWorkspaceScopeChange = useMemo(() => onWorkspaceScopeChange && ((next: WorkspaceScopePayload) => {
@@ -700,7 +798,9 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const inputTextClasses = cn(
     "w-full resize-none bg-transparent text-composer [text-autospace:no-autospace]",
     mobileInlineThread
-      ? "min-h-[36px] py-[7px] pl-[2.5rem] pr-[2.5rem] leading-[1.375]"
+      ? hasMultiAction
+        ? "min-h-[40px] px-3.5 py-2 leading-[1.375]"
+        : "min-h-[36px] py-[7px] pl-[2.5rem] pr-[2.5rem] leading-[1.375]"
       : compactControls
         ? "min-h-[52px] px-4 pb-2 pt-3"
         : isHero
@@ -714,6 +814,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       data-hero-draft={withOverview && value.trim() ? "" : undefined}
       data-compact-controls={compactControls ? "true" : undefined}
       data-mobile-inline-thread={mobileInlineThread ? "true" : undefined}
+      data-multi-action={hasMultiAction ? "true" : undefined}
       data-palette-beside={paletteBeside || undefined}
       onSubmit={(e) => {
         e.preventDefault();
@@ -745,14 +846,30 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
           isDragging && "ring-2 ring-primary/40 motion-reduce:ring-0 motion-reduce:border-primary",
         )}
       >
-        {queuedPrompt ? (
+        {hasQueuedItems ? (
           <QueuedPromptPreview
-            prompt={queuedPrompt}
+            items={queuedItems}
+            sendingId={sendingQueuedId}
             disabled={sendDisabled}
             editDisabled={attachmentsBlocked}
-            onGuide={() => queue.send(queuedPrompt)}
-            onDelete={() => { if (queue.clear()) focusTextarea(); }}
-            onEdit={() => editQueuedPrompt(queuedPrompt)}
+            hasComposerDraft={hasComposerDraft}
+            editingId={activeEditingQueuedId}
+            onGuide={id => { queue.send(id); }}
+            onDelete={id => {
+              if (queue.remove(id)) {
+                if (!activeEditingQueuedId || activeEditingQueuedId === id) {
+                  setEditingQueuedId(null);
+                  focusTextarea();
+                }
+              }
+            }}
+            onEdit={editQueuedPrompt}
+            onInlineEditStart={id => setEditingQueuedId(id)}
+            onInlineEditSave={saveInlineQueuedEdit}
+            onInlineEditCancel={() => {
+              setEditingQueuedId(null);
+              focusTextarea();
+            }}
           />
         ) : null}
         {!onCancelSend && images.length > 0 ? (
@@ -903,6 +1020,18 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             )}
             {!mobileInlineThread ? modelControl : null}
             {!usageInMeta ? usageControl : null}
+            {steerButton ? (
+              <ActionHint content={steerHint()}>
+                {blocked ? (
+                  <span
+                    className="inline-flex cursor-not-allowed rounded-full"
+                    onClick={blockedAction}
+                  >
+                    {steerButton}
+                  </span>
+                ) : steerButton}
+              </ActionHint>
+            ) : null}
             <ActionHint content={primaryHint()}>
               {blocked ? (
                 <span
@@ -914,6 +1043,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                 </span>
               ) : primary}
             </ActionHint>
+            {independentStopButton}
           </div>
         </div>
       </div>

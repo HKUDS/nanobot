@@ -49,15 +49,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("merged waiting messages", () => {
-  it("merges numbered file references, restores legacy entries, and preserves long merged text across remounts", async () => {
+describe("discrete waiting messages", () => {
+  it("preserves per-item file references, restores discrete legacy entries, and preserves long queued text across remounts", async () => {
     const onSend = vi.fn();
     const props = { onSend, isStreaming: true, pendingQueueKey: "chat-a", onInspectAttachment: async (path: string) => ({
       path, name: "report.csv", kind: "file" as const, size: 12, mime: "text/csv", url: "",
     }) };
     const view = render(<ThreadComposer {...props} />);
     const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
-    for (const [prefix, path] of [["Keep ", "./a/report.csv"], ["Change ", "./b/report.csv"], ["Keep again ", "./a/report.csv"]]) {
+    for (const [prefix, path] of [["Keep ", "./a/report.csv"], ["Change ", "./b/report.csv"]]) {
       fireEvent.change(input, { target: { value: prefix } });
       input.setSelectionRange(prefix.length, prefix.length);
       await act(async () => { fireEvent.paste(input, { clipboardData: { items: [], getData: () => path } }); });
@@ -65,9 +65,14 @@ describe("merged waiting messages", () => {
     }
     view.unmount();
     render(<ThreadComposer {...props} />);
+    const refItems = screen.getAllByTestId("queued-prompt-item");
+    expect(refItems).toHaveLength(2);
+    fireEvent.click(within(refItems[0]).getByRole("button", { name: "Send now" }));
+    expect(onSend.mock.calls[0][0]).toBe("Keep [File #1: report.csv]");
+    expect(onSend.mock.calls[0][1].map((a: { media: { path: string } }) => a.media.path)).toEqual(["./a/report.csv"]);
     fireEvent.click(screen.getByRole("button", { name: "Send now" }));
-    expect(onSend.mock.calls[0][0]).toBe("Keep [File #1: report.csv]\nChange [File #2: report.csv]\nKeep again [File #1: report.csv]");
-    expect(onSend.mock.calls[0][1].map((a: { media: { path: string } }) => a.media.path)).toEqual(["./a/report.csv", "./b/report.csv"]);
+    expect(onSend.mock.calls[1][0]).toBe("Change [File #1: report.csv]");
+    expect(onSend.mock.calls[1][1].map((a: { media: { path: string } }) => a.media.path)).toEqual(["./b/report.csv"]);
 
     resetScenario();
 
@@ -80,16 +85,26 @@ describe("merged waiting messages", () => {
     const onLegacySend = vi.fn();
     render(<ThreadComposer onSend={onLegacySend} pendingQueueKey="chat-a" isStreaming />);
     const pending = screen.getByRole("group", { name: "Waiting to send" });
-    expect(within(pending).getAllByRole("button", { name: "Send now" })).toHaveLength(1);
-    expect(pending).toHaveTextContent("first.png, second.txt");
-    fireEvent.click(within(pending).getByRole("button", { name: "Send now" }));
+    expect(within(pending).getAllByRole("button", { name: "Send now" })).toHaveLength(2);
+    const legacyItems = within(pending).getAllByTestId("queued-prompt-item");
+    expect(legacyItems[0]).toHaveTextContent("first.png");
+    expect(legacyItems[1]).toHaveTextContent("second.txt");
+    fireEvent.click(within(legacyItems[0]).getByRole("button", { name: "Send now" }));
     expect(onLegacySend).toHaveBeenCalledTimes(1);
-    expect(onLegacySend).toHaveBeenCalledWith("1 @alpha\n2 @alpha @beta", [
+    expect(onLegacySend).toHaveBeenCalledWith("1 @alpha", [
       expect.objectContaining({ media: { data_url: PNG.dataUrl, name: PNG.name }, preview: expect.objectContaining({ kind: "image" }) }),
+    ], {
+      continueActiveTurn: true,
+      quotedContext: "first quote",
+      sessionMentions: [alpha],
+    });
+    fireEvent.click(within(pending).getByRole("button", { name: "Send now" }));
+    expect(onLegacySend).toHaveBeenCalledTimes(2);
+    expect(onLegacySend).toHaveBeenLastCalledWith("2 @alpha @beta", [
       expect.objectContaining({ media: { data_url: DOCUMENT.dataUrl, name: DOCUMENT.name }, preview: expect.objectContaining({ kind: "file" }) }),
     ], {
       continueActiveTurn: true,
-      quotedContext: "[1] first quote\n\n[2] second quote",
+      quotedContext: "second quote",
       sessionMentions: [alpha, beta],
     });
 
@@ -101,11 +116,15 @@ describe("merged waiting messages", () => {
     texts.forEach(enter);
     first.unmount();
     render(<ThreadComposer onSend={onLongSend} pendingQueueKey="chat-a" isStreaming />);
+    const longItems = screen.getAllByTestId("queued-prompt-item");
+    expect(longItems).toHaveLength(2);
+    fireEvent.click(within(longItems[0]).getByRole("button", { name: "Send now" }));
+    expect(onLongSend).toHaveBeenCalledWith(texts[0], undefined, { continueActiveTurn: true });
     fireEvent.click(screen.getByRole("button", { name: "Send now" }));
-    expect(onLongSend).toHaveBeenCalledWith(texts.join("\n"), undefined, { continueActiveTurn: true });
+    expect(onLongSend).toHaveBeenLastCalledWith(texts[1], undefined, { continueActiveTurn: true });
   });
 
-  it("enforces ingress limits for local attachments, UTF-8 text, formatted quotes, and attachment caps", async () => {
+  it("enforces per-message ingress limits for local attachments, UTF-8 text, formatted quotes, and attachment caps", async () => {
     for (const kind of ["video", "file"] as const) {
       const local = {
         path: `C:\\project\\large.${kind === "video" ? "mp4" : "pdf"}`,
@@ -131,8 +150,8 @@ describe("merged waiting messages", () => {
     const onUtf8Send = vi.fn();
     render(<ThreadComposer onSend={onUtf8Send} isStreaming ingressLimits={limits({}, 6)} />, { wrapper: ToastProvider });
     enter("一");
-    enter("二");
-    expect(screen.getByLabelText("Message input")).toHaveValue("二");
+    enter("一二三");
+    expect(screen.getByLabelText("Message input")).toHaveValue("一二三");
     expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("一");
     expect(screen.getByText(/Message text is too large/)).toBeInTheDocument();
     expect(onUtf8Send).not.toHaveBeenCalled();
@@ -142,45 +161,38 @@ describe("merged waiting messages", () => {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify([
       { id: "first", text: "1", quotedContext: "first quote" },
     ]));
-    const bytes = new TextEncoder().encode(formatQuotedUserMessage("1\n2", "first quote\n\nsecond quote")).length;
+    const bytes = new TextEncoder().encode(formatQuotedUserMessage("2", "second quote")).length;
     const onQuoteSend = vi.fn();
     render(<ThreadComposer onSend={onQuoteSend} pendingQueueKey="chat-a" isStreaming quotedContext="second quote" ingressLimits={limits({}, bytes - 1)} />, { wrapper: ToastProvider });
     enter("2");
     expect(screen.getByLabelText("Message input")).toHaveValue("2");
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toHaveLength(1);
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)[0]).toMatchObject({ text: "1", quotedContext: "first quote" });
     expect(screen.getByText(/Message text is too large/)).toBeInTheDocument();
     expect(onQuoteSend).not.toHaveBeenCalled();
 
     resetScenario();
 
-    const attachmentPolicyCases: Array<{ policy: Partial<WebUIIngressLimits["attachments"]>; error: string }> = [
-      { policy: { max_count: 1 }, error: "Max 1 attachments per message" },
-      { policy: { max_total_bytes: 9 }, error: "The attachments exceed the total size limit" },
-    ];
-    for (const { policy, error } of attachmentPolicyCases) {
-      Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:queued-test") });
-      Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
-      const onSend = vi.fn();
-      const view = render(<ThreadComposer onSend={onSend} isStreaming ingressLimits={limits(policy)} />, { wrapper: ToastProvider });
-      const picker = view.container.querySelector<HTMLInputElement>('input[type="file"]')!;
-      for (const [index, name] of ["first.png", "second.png"].entries()) {
-        fireEvent.change(picker, { target: { files: [new File(["image"], name, { type: "image/png" })] } });
-        await waitFor(() => expect(screen.queryByLabelText("Encoding…")).not.toBeInTheDocument());
-        enter(String(index + 1));
-      }
-      expect(screen.getByLabelText("Message input"), error).toHaveValue("2");
-      expect(within(screen.getByTestId("composer-chip")).getByRole("img", { name: "second.png" })).toBeInTheDocument();
-      expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("first.png");
-      expect(screen.getByText(error, { exact: false })).toBeInTheDocument();
-      expect(onSend).not.toHaveBeenCalled();
-      resetScenario();
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:queued-test") });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+    const onSeparateSend = vi.fn();
+    const view = render(<ThreadComposer onSend={onSeparateSend} isStreaming ingressLimits={limits({ max_count: 1, max_total_bytes: 9 })} />, { wrapper: ToastProvider });
+    const picker = view.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    for (const [index, name] of ["first.png", "second.png"].entries()) {
+      fireEvent.change(picker, { target: { files: [new File(["image"], name, { type: "image/png" })] } });
+      await screen.findByRole("img", { name });
+      await waitFor(() => expect(screen.queryByLabelText("Encoding")).not.toBeInTheDocument());
+      enter(String(index + 1));
     }
+    expect(screen.getAllByTestId("queued-prompt-item")).toHaveLength(2);
+    expect(screen.getAllByTestId("queued-prompt-item")[0]).toHaveTextContent("first.png");
+    expect(screen.getAllByTestId("queued-prompt-item")[1]).toHaveTextContent("second.png");
+    expect(onSeparateSend).not.toHaveBeenCalled();
   });
 
-  it("preserves attachments across editing oversized legacy aggregates, draft round trips, and new quote selections", async () => {
+  it("preserves attachments across editing oversized items, draft round trips, and inline edits with active quotes", async () => {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify([
-      { id: "first", text: "1", images: [PNG] },
-      { id: "second", text: "2", images: [DOCUMENT] },
+      { id: "first", text: "oversized", images: [PNG, DOCUMENT] },
     ]));
     const onSend = vi.fn();
     render(<ThreadComposer onSend={onSend} pendingQueueKey="chat-a" ingressLimits={limits({ max_count: 1 })} />, { wrapper: ToastProvider });
@@ -188,17 +200,16 @@ describe("merged waiting messages", () => {
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Max 1 attachments per message");
     fireEvent.click(within(screen.getByRole("group", { name: "Waiting to send" })).getByRole("button", { name: "Edit message" }));
-    expect(screen.getByLabelText("Message input")).toHaveValue("1\n2");
+    expect(screen.getByLabelText("Message input")).toHaveValue("oversized");
     expect(screen.getAllByTestId("composer-chip")).toHaveLength(2);
     fireEvent.click(within(screen.getAllByTestId("composer-chip")[0]).getByRole("button", { name: "Remove attachment" }));
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    expect(onSend).toHaveBeenCalledWith("1\n2", [expect.objectContaining({ media: expect.objectContaining({ name: "second.txt" }) })], undefined);
+    expect(onSend).toHaveBeenCalledWith("oversized", [expect.objectContaining({ media: expect.objectContaining({ name: "second.txt" }) })], undefined);
 
     resetScenario();
 
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify([
-      { id: "first", text: "1", images: [PNG] },
-      { id: "second", text: "2", images: [DOCUMENT] },
+      { id: "first", text: "oversized", images: [PNG, DOCUMENT] },
     ]));
     const draftStore = new ComposerDraftStore();
     const roundTripProps = { onSend: vi.fn(), pendingQueueKey: "chat-a", draftKey: "chat-a", draftStore, ingressLimits: limits({ max_count: 1 }) };
@@ -218,13 +229,22 @@ describe("merged waiting messages", () => {
     const nextQuote = { text: "second", source: { unit: "b", start: 0, end: 6 } };
     const quoteView = render(<ThreadComposer {...quoteProps} quotedContext={[firstQuote]} />);
     enter("1");
+    onQuotedContextChange.mockClear();
     quoteView.rerender(<ThreadComposer {...quoteProps} quotedContext={[nextQuote]} />);
     fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
-    expect(screen.getByLabelText("Message input")).toHaveValue("1");
-    expect(onQuotedContextChange).toHaveBeenLastCalledWith([firstQuote, nextQuote]);
+    expect(onQuotedContextChange).not.toHaveBeenCalled();
+    const inlineEditor = within(screen.getByRole("group", { name: "Waiting to send" })).getByRole("textbox", { name: "Edit message" });
+    expect(inlineEditor).toHaveValue("1");
+    fireEvent.change(inlineEditor, { target: { value: "1 updated" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("1 updated");
+    expect(within(screen.getByRole("group", { name: "Waiting to send" })).getByTestId("queued-prompt-quote")).toHaveTextContent("first");
+    const quotes = screen.getAllByLabelText("Quoted context");
+    expect(quotes).toHaveLength(2);
+    expect(quotes[1]).toHaveTextContent("second");
   });
 
-  it("sends all nine session targets when appending or editing a persisted draft", () => {
+  it("preserves session targets per discrete queued item and across editing a persisted nine-target draft", () => {
     const mentions = Array.from({ length: 8 }, (_, index) => mention(`target${index}`));
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify([
       { id: "first", text: mentions.map((item) => `@${item.name}`).join(" "), sessionMentions: mentions },
@@ -237,9 +257,13 @@ describe("merged waiting messages", () => {
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "@target8" } });
     fireEvent.click(screen.getByRole("option", { name: /target8/i }));
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    const mentionItems = screen.getAllByTestId("queued-prompt-item");
+    expect(mentionItems).toHaveLength(2);
+    fireEvent.click(within(mentionItems[0]).getByRole("button", { name: "Send now" }));
+    expect(onAppendSend.mock.calls[0]?.[2].sessionMentions).toEqual(mentions);
     fireEvent.click(screen.getByRole("button", { name: "Send now" }));
-    expect(onAppendSend.mock.calls[0]?.[2].sessionMentions).toEqual([
-      ...mentions, expect.objectContaining({ session_key: "websocket:target8" }),
+    expect(onAppendSend.mock.calls[1]?.[2].sessionMentions).toEqual([
+      expect.objectContaining({ session_key: "websocket:target8" }),
     ]);
 
     resetScenario();
@@ -247,8 +271,7 @@ describe("merged waiting messages", () => {
     const targets = Array.from({ length: 9 }, (_, index) => mention(`target${index}`));
     const text = targets.map((item) => `@${item.name}`).join(" ");
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify([
-      { id: "first", text: text.slice(0, text.lastIndexOf(" ")), sessionMentions: targets.slice(0, 8) },
-      { id: "second", text: "@target8", sessionMentions: targets.slice(8) },
+      { id: "first", text, sessionMentions: targets },
     ]));
     const onEditSend = vi.fn();
     const editProps = { onSend: onEditSend, pendingQueueKey: "chat-a", draftKey: "chat-a", persistDraft: true };
@@ -262,19 +285,22 @@ describe("merged waiting messages", () => {
     expect(onEditSend.mock.calls[0]?.[2].sessionMentions).toEqual(targets);
   });
 
-  it("handles in-flight send acceptance, upload rejection, /stop pause, manual retry, and non-rearming paused entries", async () => {
+  it("handles in-flight send acceptance, upload rejection, /stop pause, manual retry, and paused head ordering", async () => {
     let rejectUpload!: (reason: Error) => void;
     const onRejectSend = vi.fn(() => new Promise<boolean>((_, no) => { rejectUpload = no; }));
     const uploadProps = { onSend: onRejectSend, pendingQueueKey: "chat-a", isStreaming: true };
     const uploadView = render(<ThreadComposer {...uploadProps} />);
     enter("1");
-    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    enter("2");
+    fireEvent.click(within(screen.getAllByTestId("queued-prompt-item")[0]).getByRole("button", { name: "Send now" }));
     uploadView.unmount();
     await act(async () => { rejectUpload(new Error("Upload failed")); });
     render(<ThreadComposer {...uploadProps} />);
-    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("1 2");
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)[0]).toMatchObject({ text: "1\n2", autoPaused: true });
+    const rejectedItems = screen.getAllByTestId("queued-prompt-item");
+    expect(rejectedItems).toHaveLength(2);
+    expect(rejectedItems[0]).toHaveTextContent("1");
+    expect(rejectedItems[1]).toHaveTextContent("2");
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)[0]).toMatchObject({ text: "1", autoPaused: true });
 
     resetScenario();
 
@@ -283,15 +309,15 @@ describe("merged waiting messages", () => {
     const acceptProps = { onSend: onAcceptSend, pendingQueueKey: "chat-a", isStreaming: true };
     const acceptView = render(<ThreadComposer {...acceptProps} />);
     enter("1"); enter("2");
-    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    fireEvent.click(within(screen.getAllByTestId("queued-prompt-item")[0]).getByRole("button", { name: "Send now" }));
     acceptView.unmount();
     render(<ThreadComposer {...acceptProps} />);
-    expect(screen.getByRole("button", { name: "Send now" })).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: "Send now" })[0]).toBeDisabled();
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
     expect(onAcceptSend).toHaveBeenCalledTimes(1);
     await act(async () => { accept(true); });
-    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
-    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("2");
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toHaveLength(1);
     expect(onAcceptSend).toHaveBeenCalledTimes(1);
 
     resetScenario();
@@ -305,7 +331,7 @@ describe("merged waiting messages", () => {
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/stop" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(onStop).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("1 2");
+    expect(screen.getAllByTestId("queued-prompt-item")).toHaveLength(2);
     stopView.rerender(<ThreadComposer {...stopProps} isStreaming={false} completedTurnIds={["turn-a"]} />);
     expect(onStopSend).not.toHaveBeenCalled();
 
@@ -318,10 +344,14 @@ describe("merged waiting messages", () => {
     const onAttachmentSend = vi.fn();
     render(<ThreadComposer onSend={onAttachmentSend} pendingQueueKey="chat-a" completedTurnIds={["turn-a"]} />);
     expect(onAttachmentSend).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    fireEvent.click(within(screen.getAllByTestId("queued-prompt-item")[0]).getByRole("button", { name: "Send now" }));
     expect(onAttachmentSend).toHaveBeenCalledTimes(1);
     expect(onAttachmentSend).toHaveBeenCalledWith("", [
       expect.objectContaining({ media: expect.objectContaining({ name: "first.png" }) }),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(onAttachmentSend).toHaveBeenCalledTimes(2);
+    expect(onAttachmentSend).toHaveBeenLastCalledWith("", [
       expect.objectContaining({ media: expect.objectContaining({ name: "second.txt" }) }),
     ]);
 
@@ -330,17 +360,17 @@ describe("merged waiting messages", () => {
     const onRetrySend = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
     const retryView = render(<ThreadComposer onSend={onRetrySend} isStreaming activeTurnId="turn-a" pendingQueueKey="chat-a" />);
     enter("1"); enter("2");
-    fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    fireEvent.click(within(screen.getAllByTestId("queued-prompt-item")[0]).getByRole("button", { name: "Send now" }));
     expect(onRetrySend).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("1 2");
+    expect(screen.getAllByTestId("queued-prompt-item")).toHaveLength(2);
     retryView.rerender(<ThreadComposer onSend={onRetrySend} pendingQueueKey="chat-a" completedTurnIds={["turn-a"]} />);
     expect(onRetrySend).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter", repeat: true });
-    expect(onRetrySend).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    expect(onRetrySend).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(screen.getAllByTestId("queued-prompt-item")[0]).getByRole("button", { name: "Send now" }));
     expect(onRetrySend).toHaveBeenCalledTimes(2);
-    expect(onRetrySend).toHaveBeenLastCalledWith("1\n2");
-    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
+    expect(onRetrySend).toHaveBeenLastCalledWith("1");
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("2");
 
     resetScenario();
 
@@ -352,8 +382,10 @@ describe("merged waiting messages", () => {
     enter("new input");
     pausedView.rerender(<ThreadComposer onSend={onPausedSend} pendingQueueKey="chat-a" completedTurnIds={["turn-a"]} />);
     expect(onPausedSend).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getAllByTestId("queued-prompt-item")[0]).getByRole("button", { name: "Send now" }));
+    expect(onPausedSend).toHaveBeenCalledWith("stopped");
     fireEvent.click(screen.getByRole("button", { name: "Send now" }));
-    expect(onPausedSend).toHaveBeenCalledWith("stopped\nnew input");
+    expect(onPausedSend).toHaveBeenLastCalledWith("new input");
   });
 });
 
@@ -440,13 +472,23 @@ describe("waiting-message execution authorization", () => {
 
     view.unmount();
     render(<ThreadComposer onSend={onSend} pendingQueueKey="chat-a" />);
-    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    const capItems = screen.getAllByTestId("queued-prompt-item");
+    expect(capItems).toHaveLength(2);
+    fireEvent.click(within(capItems[0]).getByRole("button", { name: "Send now" }));
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onSend).toHaveBeenCalledWith(
-      "@gimp crop logo\n@browserbase verify page",
+      "@gimp crop logo",
       undefined,
       expect.objectContaining({
         cliApps: [expect.objectContaining({ name: "gimp", entry_point: "cli-anything-gimp" })],
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(onSend).toHaveBeenCalledTimes(2);
+    expect(onSend).toHaveBeenLastCalledWith(
+      "@browserbase verify page",
+      undefined,
+      expect.objectContaining({
         mcpPresets: [expect.objectContaining({ name: "browserbase", transport: "streamableHttp" })],
       }),
     );

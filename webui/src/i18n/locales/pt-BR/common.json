@@ -2117,6 +2117,8 @@
       "expandDraft": "Expandir a área de edição",
       "collapseDraft": "Recolher a área de edição",
       "send": "Enviar mensagem",
+      "queue": "Enfileirar para o próximo turno",
+      "sendNow": "Enviar no turno atual",
       "stop": "Parar resposta",
       "stopSharedTurn": "Interrompe a resposta atual, mesmo que tenha começado no app de chat.",
       "quotedContext": "Contexto citado",

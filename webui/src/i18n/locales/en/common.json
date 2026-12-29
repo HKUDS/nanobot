@@ -2117,6 +2117,8 @@
       "expandDraft": "Expand editor",
       "collapseDraft": "Collapse editor",
       "send": "Send message",
+      "queue": "Queue for next turn",
+      "sendNow": "Send into current turn",
       "stop": "Stop response",
       "stopSharedTurn": "Stop the current reply, even if it started in the chat app.",
       "quotedContext": "Quoted context",

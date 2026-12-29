@@ -2117,6 +2117,8 @@
       "expandDraft": "Expandera textfältet",
       "collapseDraft": "Fäll ihop textfältet",
       "send": "Skicka meddelande",
+      "queue": "Köa till nästa tur",
+      "sendNow": "Skicka i nuvarande tur",
       "stop": "Stoppa svar",
       "stopSharedTurn": "Stoppa det pågående svaret, även om det startades i chattappen.",
       "quotedContext": "Citerad kontext",

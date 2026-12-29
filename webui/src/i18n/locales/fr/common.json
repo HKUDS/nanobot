@@ -2117,6 +2117,8 @@
       "expandDraft": "Agrandir la zone de saisie",
       "collapseDraft": "Réduire la zone de saisie",
       "send": "Envoyer le message",
+      "queue": "Mettre en file pour le tour suivant",
+      "sendNow": "Envoyer dans le tour en cours",
       "stop": "Arrêter la réponse",
       "stopSharedTurn": "Arrête la réponse en cours, même si elle a commencé dans l’application de messagerie.",
       "quotedContext": "Contexte cité",

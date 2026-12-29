@@ -2117,6 +2117,8 @@
       "expandDraft": "Perluas kotak pesan",
       "collapseDraft": "Perkecil kotak pesan",
       "send": "Kirim pesan",
+      "queue": "Antrekan untuk giliran berikutnya",
+      "sendNow": "Kirim ke giliran saat ini",
       "stop": "Hentikan respons",
       "stopSharedTurn": "Hentikan balasan saat ini, meskipun dimulai di aplikasi obrolan.",
       "quotedContext": "Konteks kutipan",
