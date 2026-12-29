@@ -1,7 +1,6 @@
 export const HOST_BRIDGE = "nanobot.host-navigation.v1";
 export interface HostAnchor { left: number; top: number; width: number; height: number }
 export interface EmbeddedHost { name: string; hostname: string; pendingName?: string; error?: string }
-
 export function isLocalShellOrigin(origin: string): boolean {
   try {
     const url = new URL(origin);
@@ -9,13 +8,11 @@ export function isLocalShellOrigin(origin: string): boolean {
       && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
   } catch { return false; }
 }
-
 export function bridgeMessage(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const message = value as Record<string, unknown>;
   return message.channel === HOST_BRIDGE && typeof message.type === "string" ? message : null;
 }
-
 export function readEmbeddedHost(message: Record<string, unknown>): EmbeddedHost | null {
   return typeof message.name === "string" && message.name.length > 0 && message.name.length <= 120
     && typeof message.hostname === "string" && message.hostname.length <= 255
@@ -23,7 +20,6 @@ export function readEmbeddedHost(message: Record<string, unknown>): EmbeddedHost
     && (message.error === undefined || typeof message.error === "string" && message.error.length <= 1024)
     ? { name: message.name, hostname: message.hostname, pendingName: message.pendingName as string | undefined, error: message.error as string | undefined } : null;
 }
-
 export function readHostAnchor(value: unknown): HostAnchor | null {
   if (!value || typeof value !== "object") return null;
   const rect = value as Record<string, unknown>;

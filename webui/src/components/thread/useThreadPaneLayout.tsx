@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import { isInlineComposer } from "@/application/pane/view";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-
 export function usePanelEscape(active: boolean, close: () => void) {
   const onKeyDown = useCallback((event: KeyboardEvent | PanelKeyEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || ("isComposing" in event && event.isComposing)) return;
@@ -17,15 +16,10 @@ export function usePanelEscape(active: boolean, close: () => void) {
   }, [active, onKeyDown]);
   return onKeyDown;
 }
-
 interface ThreadPaneLayout {
-  composerPortalTarget?: HTMLElement | null;
-  composerActive: boolean;
-  multiplePanes: boolean;
-  sidebarOpen: boolean;
+  composerPortalTarget?: HTMLElement | null; composerActive: boolean; multiplePanes: boolean; sidebarOpen: boolean;
   contextSidebarHost: HTMLElement | null;
 }
-
 export function useThreadPaneLayout({
   composerPortalTarget, composerActive, multiplePanes, sidebarOpen, contextSidebarHost,
 }: ThreadPaneLayout) {
@@ -56,7 +50,6 @@ export function useThreadPaneLayout({
     if (range && selection) { selection.removeAllRanges(); selection.addRange(range); }
   }, [composerDestination, composerMount, inlineComposer]);
   useLayoutEffect(() => () => composerMount.remove(), [composerMount]);
-
   const [composerSurface, setComposerSurface] = useState<HTMLDivElement | null>(null);
   const alignSidebar = useCallback(() => {
     if (!sidebarOpen || !inlineComposer || !contextSidebarHost || !composerSurface) return;
@@ -81,11 +74,9 @@ export function useThreadPaneLayout({
   );
   return { composerMount, inlineComposerHost, setComposerSurface, alignSidebar };
 }
-
 let cachedRootRemPx: number | null = null;
 let rootObserver: MutationObserver | undefined;
 const rootRemListeners = new Set<() => void>();
-
 function subscribeRootRemPx(onChange: () => void): () => void {
   if (!rootObserver && typeof MutationObserver !== "undefined") {
     rootObserver = new MutationObserver(() => {
@@ -106,7 +97,6 @@ function subscribeRootRemPx(onChange: () => void): () => void {
     }
   };
 }
-
 export function usePromptNavigatorTrigger(conversationElement: HTMLElement | null) {
   const touchPromptSearch = useMediaQuery("(any-pointer: coarse)");
   const [narrowPromptRail, setNarrowPromptRail] = useState(false);

@@ -1,10 +1,8 @@
 import type { TFunction } from "i18next";
-
 import { safeActivityDetail } from "./activity-text";
 import { activityStatus, humanToolName, type GenericToolStatus } from "./generic-tool-model";
 import { recordOf } from "./tool-event-utils";
 import { formatCompactWebUrl, parseSafeActivityHttpUrl } from "./web-url";
-
 const input = ["element", "selector", "ref", "name"];
 const element = [...input, "text"];
 const actions: [RegExp, [string, string, string], string[]?][] = [
@@ -19,7 +17,6 @@ const actions: [RegExp, [string, string, string], string[]?][] = [
   [/(?:^|_)(?:wait|wait_for)$/, ["waitingForPage", "waitedForPage", "pageNotReady"]],
   [/(?:^|_)search$/, ["searchingPlain", "searchedPlain", "searchFailedPlain"], ["query", "q"]],
 ];
-
 export function describeMcpActivity(
   toolName: string, args: unknown, status: GenericToolStatus, t: TFunction, preview = false,
 ): { action: string; target?: string } {
@@ -44,7 +41,6 @@ export function describeMcpActivity(
   }
   return { action, target: undefined };
 }
-
 function compactUrl(value: string, t: TFunction): string {
   const url = parseSafeActivityHttpUrl(value);
   if (url) return formatCompactWebUrl(url);

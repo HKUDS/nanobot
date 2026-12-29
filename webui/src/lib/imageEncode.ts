@@ -1,28 +1,15 @@
-import {
-  encodeImageInWorker,
-  type EncodeResponse,
-} from "@/workers/imageEncode.worker";
-
+import { encodeImageInWorker, type EncodeResponse } from "@/workers/imageEncode.worker";
 export type { EncodeResponse, EncodeFailure } from "@/workers/imageEncode.worker";
-
-type Pending = {
-  resolve: (r: EncodeResponse) => void;
-  reject: (err: Error) => void;
-};
-
+type Pending = { resolve: (r: EncodeResponse) => void; reject: (err: Error) => void; };
 let worker: Worker | null = null;
 let bootAttempted = false;
 const pending = new Map<string, Pending>();
-
 function bootWorker(): Worker | null {
   if (bootAttempted) return worker;
   bootAttempted = true;
   if (typeof Worker === "undefined") return null;
   try {
-    worker = new Worker(
-      new URL("@/workers/imageEncode.worker.ts", import.meta.url),
-      { type: "module" },
-    );
+    worker = new Worker( new URL("@/workers/imageEncode.worker.ts", import.meta.url), { type: "module" }, );
     worker.addEventListener("message", (ev: MessageEvent<EncodeResponse>) => {
       const entry = pending.get(ev.data.id);
       if (!entry) return;
@@ -43,24 +30,15 @@ function bootWorker(): Worker | null {
     return null;
   }
 }
-
 function newId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return (crypto as Crypto).randomUUID();
-  }
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return (crypto as Crypto).randomUUID();
   return `img-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
-
-export async function encodeImage(
-  file: File,
-  options?: { maxBytes?: number },
-): Promise<EncodeResponse> {
+export async function encodeImage(file: File, options?: { maxBytes?: number }): Promise<EncodeResponse> {
   const id = newId();
   const input = options?.maxBytes !== undefined ? { id, file, maxBytes: options.maxBytes } : { id, file };
   const w = bootWorker();
-  if (!w) {
-    return encodeImageInWorker(input);
-  }
+  if (!w) return encodeImageInWorker(input);
   return new Promise<EncodeResponse>((resolve, reject) => {
     pending.set(id, { resolve, reject });
     try {

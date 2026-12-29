@@ -3,26 +3,20 @@ import palette from '../../nanobot/command/locales/palette.json'
 import dream from '../../nanobot/command/locales/dream.json'
 import pairing from '../../nanobot/command/locales/pairing.json'
 import { commandLocale } from './command-locale'
-
 export { commandLocale }
-
 const catalog: Record<string, Record<string, string>> = { ...core, ...palette, ...dream, ...pairing }
-
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
-
 function template(key: string, locale: string): string | undefined {
   if (!Object.hasOwn(catalog, key)) return undefined
   const entry = catalog[key]!
   const code = commandLocale(locale)
   return Object.hasOwn(entry, code) ? entry[code] : entry.en
 }
-
 export function commandLabel(command: string, field: 'title' | 'description', locale: string): string | undefined {
   return template(`palette.${command.replace(/^\//, '')}.${field}`, locale)
 }
-
 export function renderCommandResult(result: unknown, locale: string): string | undefined {
   if (!record(result) || typeof result.command !== 'string' || !Array.isArray(result.parts)) return undefined
   const lines: string[] = []

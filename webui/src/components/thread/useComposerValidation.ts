@@ -1,47 +1,29 @@
 import { useCallback, useEffect, useState } from "react";
 import type { TFunction } from "i18next";
-
-import {
-  MAX_ATTACHMENTS_PER_MESSAGE,
-  MAX_ATTACHMENT_BYTES,
-  MAX_TOTAL_ATTACHMENT_BYTES,
-  MAX_VIDEO_BYTES,
-  MAX_VIDEOS_PER_MESSAGE,
-  type AttachmentError,
-} from "@/hooks/useAttachedImages";
+import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_ATTACHMENT_BYTES, MAX_TOTAL_ATTACHMENT_BYTES, MAX_VIDEO_BYTES,
+  MAX_VIDEOS_PER_MESSAGE, type AttachmentError } from "@/hooks/useAttachedImages";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
 import type { WebUIIngressLimits } from "@/lib/types";
 import { queuedUploadBytes, type QueuedPromptContent } from "@/application/composer/queue";
 import { checkedCaption } from "@/application/composer/submission";
-
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
 }
-
 export interface ComposerValidationProps {
-  draftKey?: string;
-  ingressLimits?: WebUIIngressLimits | null;
-  imageInputBlocked?: boolean;
-  onInspectImagePreset?: () => void;
-  modelNeedsSetup?: boolean;
-  userShellEnabled?: boolean;
-  onModelBadgeClick?: () => void;
-  connectionOffline?: boolean;
-  blockSendWhileOffline?: boolean;
+  draftKey?: string; ingressLimits?: WebUIIngressLimits | null; imageInputBlocked?: boolean;
+  onInspectImagePreset?: () => void; modelNeedsSetup?: boolean; userShellEnabled?: boolean;
+  onModelBadgeClick?: () => void; connectionOffline?: boolean; blockSendWhileOffline?: boolean;
 }
-
 function useSendBlocker(t: TFunction, scope: unknown, dedupeKey: string, message: string, label?: string, run?: () => void) {
   const begin = useToastAttempt(scope);
   return useCallback(() => {
     begin().show?.({
-      dedupeKey, tone: "error", message: t(message),
-      action: label && run ? { label: t(label), run } : undefined,
+      dedupeKey, tone: "error", message: t(message), action: label && run ? { label: t(label), run } : undefined
     });
   }, [begin, dedupeKey, message, label, run, t]);
 }
-
 export function useComposerValidation(t: TFunction, focusTextarea: () => void, scopeIdentity: string, value: string, {
   draftKey, ingressLimits, imageInputBlocked, onInspectImagePreset, modelNeedsSetup, userShellEnabled = true,
   onModelBadgeClick, connectionOffline, blockSendWhileOffline,
@@ -71,11 +53,9 @@ export function useComposerValidation(t: TFunction, focusTextarea: () => void, s
     setModelSetupAttempt(attempt => attempt + 1);
     promptSetup();
   }, [promptSetup]);
-  const maxAttachments = ingressLimits?.attachments.max_count
-    ?? MAX_ATTACHMENTS_PER_MESSAGE;
+  const maxAttachments = ingressLimits?.attachments.max_count ?? MAX_ATTACHMENTS_PER_MESSAGE;
   const maxFileBytes = ingressLimits?.attachments.max_file_bytes ?? MAX_ATTACHMENT_BYTES;
   const maxTextBytes = ingressLimits?.message.max_text_bytes ?? 64 * 1024;
-
   const upload = useCallback((reason: AttachmentError, size = 0, kind?: string | null) => {
     const key = `thread.composer.imageRejected.${reason}`;
     if (reason === "too_large") {
@@ -89,12 +69,10 @@ export function useComposerValidation(t: TFunction, focusTextarea: () => void, s
     };
     return t(key, { max: maxAttachments, defaultValue: defaults[reason] ?? "Unsupported file type" });
   }, [t, maxAttachments, maxFileBytes]);
-
   const textTooLargeMessage = useCallback(() => {
     const max = formatBytes(maxTextBytes);
     return t("thread.composer.textTooLarge", { max, defaultValue: `Message text is too large (max ${max})` });
   }, [maxTextBytes, t]);
-
   const attachmentError = useCallback(({ images: attachments = [] }: QueuedPromptContent): string | null => {
     const videos = attachments.filter((item) => item.kind === "video").length;
     if (videos > MAX_VIDEOS_PER_MESSAGE) return upload("too_many_videos");
@@ -108,7 +86,6 @@ export function useComposerValidation(t: TFunction, focusTextarea: () => void, s
     const limit = ingressLimits?.attachments.max_total_bytes ?? MAX_TOTAL_ATTACHMENT_BYTES;
     return total > limit ? upload("total_too_large") : null;
   }, [upload, ingressLimits, maxAttachments, maxFileBytes]);
-
   const validatePrompt = useCallback((prompt: QueuedPromptContent, checkedText = false): boolean => {
     if (modelNeedsSetup && !(userShellEnabled && prompt.text.trimStart().startsWith("!"))) {
       promptModelSetup();
@@ -124,11 +101,9 @@ export function useComposerValidation(t: TFunction, focusTextarea: () => void, s
     return error === null;
   }, [imageInputBlocked, modelNeedsSetup, promptPreset, promptModelSetup, attachmentError, reportError,
     userShellEnabled, maxTextBytes, textTooLargeMessage]);
-
   return {
-    reportError, validatePrompt, maxTextBytes, textTooLargeMessage, upload,
-    isUserShell, requiresModelSetup, offlineBlocked,
-    modelSetupAttempt: requiresModelSetup ? modelSetupAttempt : 0,
-    blockedAction: requiresModelSetup ? promptModelSetup : offlineBlocked ? promptOfflineSend : undefined,
+    reportError, validatePrompt, maxTextBytes, textTooLargeMessage, upload, isUserShell, requiresModelSetup,
+    offlineBlocked, modelSetupAttempt: requiresModelSetup ? modelSetupAttempt : 0,
+    blockedAction: requiresModelSetup ? promptModelSetup : offlineBlocked ? promptOfflineSend : undefined
   };
 }

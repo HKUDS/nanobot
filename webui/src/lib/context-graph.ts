@@ -1,5 +1,4 @@
 import type { ContextGraph, ContextGraphNode, ContextInspection, ContextSnapshot, UIMessage, UIModelRequestSnapshot } from "@/lib/types";
-
 export function isContextGraph(value: unknown): value is ContextGraph {
   if (!value || typeof value !== "object") return false;
   const graph = value as Record<string, unknown>;
@@ -15,20 +14,16 @@ export function isContextGraph(value: unknown): value is ContextGraph {
   return graph.edges.every((e: unknown) => {
     if (!e || typeof e !== "object") return false;
     const edge = e as Record<string, unknown>;
-    return typeof edge.source === "string" && typeof edge.target === "string"
-      && paths.has(edge.source) && paths.has(edge.target);
+    return typeof edge.source === "string" && typeof edge.target === "string" && paths.has(edge.source) && paths.has(edge.target);
   });
 }
-
 export function isContextInspection(value: unknown, validateGraph: typeof isContextGraph = isContextGraph): value is ContextInspection {
-  return typeof value === "object" && value !== null
-    && "graph" in value && validateGraph(value.graph)
+  return typeof value === "object" && value !== null && "graph" in value && validateGraph(value.graph)
     && "estimated_tokens" in value && typeof value.estimated_tokens === "number"
     && Number.isFinite(value.estimated_tokens) && value.estimated_tokens >= 0
     && "context_window_tokens" in value && typeof value.context_window_tokens === "number"
     && Number.isFinite(value.context_window_tokens) && value.context_window_tokens > 0;
 }
-
 export function composerContextSnapshots(
   messages: UIMessage[], requests: ReadonlyMap<string, UIModelRequestSnapshot>,
 ): ContextSnapshot[] {

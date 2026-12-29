@@ -1,46 +1,35 @@
 import { toMediaAttachment } from "@/lib/media";
-import { ThreadProjectionIndex } from "./thread-projection-index";
 import { mergeToolProgress, normalizeToolProgressEvents, toolTraceLinesFromEvents } from "@/lib/tool-traces";
-import type {
-  ThreadProjectionEvent, ToolProgressEvent, UIFileEdit, UIMessage, UIModelRequestSnapshot, UITurnPhase,
-} from "@/lib/types";
-
+import type { ThreadProjectionEvent, ToolProgressEvent, UIFileEdit, UIMessage, UIModelRequestSnapshot, UITurnPhase } from "@/lib/types";
+import { ThreadProjectionIndex } from "./thread-projection-index";
 type UIMessageTurnFields = Pick<UIMessage, "turnId" | "turnPhase" | "turnSeq">;
 type EventOf<K extends ThreadProjectionEvent["event"]> = Extract<ThreadProjectionEvent, { event: K }>;
-
 export interface ThreadProjectionState {
-  messages: UIMessage[];
-  modelRequests: ReadonlyMap<string, UIModelRequestSnapshot>;
-  activeAssistantId: string | null;
-  closedAssistantIds: Set<string>;
-  closedAnswerStreamIds: Set<string>;
-  mergeReasoning: boolean;
-  activitySegmentId: string | null;
-  fileEditSegmentId: string | null;
-  activitySegmentCounter: number;
-  closedTurnIds: Set<string>;
-  turnAliases: Map<string, string>;
+  messages: UIMessage[]; modelRequests: ReadonlyMap<string, UIModelRequestSnapshot>;
+  activeAssistantId: string | null; closedAssistantIds: Set<string>; closedAnswerStreamIds: Set<string>;
+  mergeReasoning: boolean; activitySegmentId: string | null; fileEditSegmentId: string | null;
+  activitySegmentCounter: number; closedTurnIds: Set<string>; turnAliases: Map<string, string>;
 }
-
-export interface ThreadProjectionEffects {
-  bodyWrites: Set<string>;
-  consumed: Set<string>;
-}
-
+export interface ThreadProjectionEffects { bodyWrites: Set<string>; consumed: Set<string>; }
 export interface ThreadProjectionOptions {
-  createId: () => string;
-  now: number;
-  persisted?: boolean;
-  sideChannel?: boolean;
-  startSeq?: number;
-  effects?: ThreadProjectionEffects;
-  index?: ThreadProjectionIndex;
-  mutableCollections?: boolean;
+  createId: () => string; now: number; persisted?: boolean; sideChannel?: boolean; startSeq?: number;
+  effects?: ThreadProjectionEffects; index?: ThreadProjectionIndex; mutableCollections?: boolean;
 }
-
+const FILE_EDIT_TOOL_NAMES = new Set(["write_file", "edit_file", "apply_patch"]);
+const matchesTurn = (row: UIMessage, turn: UIMessageTurnFields) => !turn.turnId || !row.turnId || row.turnId === turn.turnId;
+const isAssistant = (row: UIMessage, turn: UIMessageTurnFields) => row.role === "assistant" && row.kind !== "trace" && matchesTurn(row, turn);
+const addToSet = <T>(set: Set<T>, value: T, mutable?: boolean) => (mutable ? set : new Set(set)).add(value);
+const lineCount = (value: number) => (Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0);
+const editCall = (edit: UIFileEdit) => (edit.call_id ? `${edit.call_id}|${edit.tool}` : `${edit.tool}|${edit.path}`);
+const editKey = (edit: UIFileEdit) => (edit.call_id && edit.path ? `${editCall(edit)}|${edit.path}` : editCall(edit));
+const traceLines = (row: UIMessage) => (row.traces?.length ? row.traces : row.content ? [row.content] : []);
+const latency = (ms?: number) => (typeof ms === "number" && ms >= 0 ? { latencyMs: Math.round(ms) } : undefined);
+const freshCursor = () => ({
+  activeAssistantId: null, closedAssistantIds: new Set<string>(), closedAnswerStreamIds: new Set<string>(),
+  mergeReasoning: false, activitySegmentId: null, fileEditSegmentId: null,
+});
 export function turnFieldsFromEvent(
-  ev: { turn_id?: string; turn_phase?: UITurnPhase; turn_seq?: number },
-  fallbackPhase?: UITurnPhase,
+  ev: { turn_id?: string; turn_phase?: UITurnPhase; turn_seq?: number }, fallbackPhase?: UITurnPhase,
 ): UIMessageTurnFields {
   const fields: UIMessageTurnFields = {};
   if (typeof ev.turn_id === "string" && ev.turn_id) fields.turnId = ev.turn_id;
@@ -49,188 +38,120 @@ export function turnFieldsFromEvent(
   if (typeof ev.turn_seq === "number" && Number.isFinite(ev.turn_seq)) fields.turnSeq = ev.turn_seq;
   return fields;
 }
-
-function matchesTurn(row: UIMessage, turn: UIMessageTurnFields): boolean {
-  return !turn.turnId || !row.turnId || row.turnId === turn.turnId;
-}
-
-function isAssistant(row: UIMessage, turn: UIMessageTurnFields): boolean {
-  return row.role === "assistant" && row.kind !== "trace" && matchesTurn(row, turn);
-}
-
-export function finalizeStreamedTurn(prev: UIMessage[]): UIMessage[] {
-  return prev.map((row) => row.isStreaming
-    ? { ...row, isStreaming: false, reasoningStreaming: false } : row);
-}
-
-function freshCursor() {
-  return {
-    activeAssistantId: null, closedAssistantIds: new Set<string>(), closedAnswerStreamIds: new Set<string>(),
-    mergeReasoning: false, activitySegmentId: null, fileEditSegmentId: null,
-  };
-}
-
-export function createThreadProjectionState(messages: UIMessage[] = []): ThreadProjectionState {
-  return { ...freshCursor(), messages, modelRequests: new Map(), activitySegmentCounter: 0,
-    closedTurnIds: new Set(), turnAliases: new Map() };
-}
-
-export function resetThreadProjectionCursor(
-  state: ThreadProjectionState, messages: UIMessage[] = state.messages,
-): ThreadProjectionState {
-  return { ...state, ...freshCursor(), messages,
-    closedTurnIds: new Set(state.closedTurnIds), turnAliases: new Map(state.turnAliases) };
-}
-
-export function clearThreadProjectionActivity(state: ThreadProjectionState): ThreadProjectionState {
-  return { ...state, activitySegmentId: null, fileEditSegmentId: null };
-}
-
+export const finalizeStreamedTurn = (prev: UIMessage[]): UIMessage[] =>
+  prev.map(row => row.isStreaming ? { ...row, isStreaming: false, reasoningStreaming: false } : row);
+export const createThreadProjectionState = (messages: UIMessage[] = []): ThreadProjectionState => ({
+  ...freshCursor(), messages, modelRequests: new Map(), activitySegmentCounter: 0,
+  closedTurnIds: new Set(), turnAliases: new Map(),
+});
+export const resetThreadProjectionCursor = (state: ThreadProjectionState, messages: UIMessage[] = state.messages): ThreadProjectionState => ({
+  ...state, ...freshCursor(), messages,
+  closedTurnIds: new Set(state.closedTurnIds), turnAliases: new Map(state.turnAliases),
+});
+export const clearThreadProjectionActivity = (state: ThreadProjectionState): ThreadProjectionState => ({
+  ...state, activitySegmentId: null, fileEditSegmentId: null,
+});
 function closeAnswer(state: ThreadProjectionState, mutable = false): void {
   if (!state.activeAssistantId) return;
-  if (!mutable) state.closedAssistantIds = new Set(state.closedAssistantIds);
-  state.closedAssistantIds.add(state.activeAssistantId);
+  state.closedAssistantIds = addToSet(state.closedAssistantIds, state.activeAssistantId, mutable);
   state.activeAssistantId = null;
   state.mergeReasoning = false;
 }
-
 export function closeThreadProjectionAnswer(state: ThreadProjectionState): ThreadProjectionState {
   if (!state.activeAssistantId) return state;
   const next = { ...state };
   closeAnswer(next);
   return next;
 }
-
-function replySource(event: EventOf<"delta" | "stream_end" | "message">) {
-  if (!event.source && event.response_sources === undefined && event.response_input_ids === undefined) return;
-  return {
+const replySource = (event: EventOf<"delta" | "stream_end" | "message">) =>
+  !event.source && event.response_sources === undefined && event.response_input_ids === undefined ? undefined : {
     ...(event.source && { source: event.source }),
     ...(event.response_sources !== undefined && { responseSources: event.response_sources }),
     ...(event.response_input_ids !== undefined && { responseInputIds: event.response_input_ids }),
   };
-}
-
-function latency(ms?: number) {
-  return typeof ms === "number" && ms >= 0 ? { latencyMs: Math.round(ms) } : undefined;
-}
-
-function requestUsage(event: EventOf<"model_request" | "turn_end">) {
-  return {
-    ...(event.usage !== undefined && { usage: event.usage }),
-    ...(event.round_usages !== undefined && { roundUsages: event.round_usages.slice(-8) }),
-    ...(event.context_window_tokens !== undefined && { contextWindowTokens: event.context_window_tokens }),
-  };
-}
-
-const FILE_EDIT_TOOL_NAMES = new Set(["write_file", "edit_file", "apply_patch"]);
-
-function editCall(edit: UIFileEdit): string {
-  return edit.call_id ? `${edit.call_id}|${edit.tool}` : `${edit.tool}|${edit.path}`;
-}
-
-function editKey(edit: UIFileEdit): string {
-  return edit.call_id && edit.path ? `${editCall(edit)}|${edit.path}` : editCall(edit);
-}
-
+const requestUsage = (event: EventOf<"model_request" | "turn_end">) => ({
+  ...(event.usage !== undefined && { usage: event.usage }),
+  ...(event.round_usages !== undefined && { roundUsages: event.round_usages.slice(-8) }),
+  ...(event.context_window_tokens !== undefined && { contextWindowTokens: event.context_window_tokens }),
+});
 function hintCall(event: ToolProgressEvent & { function?: { name?: unknown } }): string | undefined {
   const name = typeof event.name === "string" ? event.name : event.function?.name;
   if (typeof name === "string" && FILE_EDIT_TOOL_NAMES.has(name) && typeof event.call_id === "string" && event.call_id) {
     return `${event.call_id}|${name}`;
   }
 }
-
-function lineCount(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
-}
-
 function normalizeEdit(edit: UIFileEdit): UIFileEdit {
-  const status = edit.phase === "error" ? "error" : edit.phase === "end" ? "done" : "editing";
+  const fallback = edit.phase === "error" ? "error" : edit.phase === "end" ? "done" : "editing";
   return {
-    ...edit,
-    call_id: edit.call_id || `${edit.tool}:${edit.path}`,
+    ...edit, call_id: edit.call_id || `${edit.tool}:${edit.path}`,
     added: lineCount(edit.added), deleted: lineCount(edit.deleted),
-    status: edit.status === "error" || edit.status === "done" || edit.status === "editing" ? edit.status : status,
+    status: edit.status === "error" || edit.status === "done" || edit.status === "editing" ? edit.status : fallback,
     ...(edit.pending && !edit.path && { pending: true }),
   };
 }
-
 function mergeEdits(previous: UIFileEdit[] | undefined, incoming: UIFileEdit[]): UIFileEdit[] {
   const next = previous?.slice() ?? [];
-  const positions = new Map(next.map((edit, index) => [editKey(edit), index]));
+  const positions = new Map(next.map((edit, idx) => [editKey(edit), idx]));
   for (const edit of incoming) {
     const key = editKey(edit);
-    let index = positions.get(key);
-    if (index === undefined && edit.path) {
+    let idx = positions.get(key);
+    if (idx === undefined && edit.path) {
       const call = editCall(edit);
-      const pending = next.findIndex((prior) => !prior.path && prior.pending && editCall(prior) === call);
-      if (pending >= 0) index = pending;
+      const pending = next.findIndex(prior => !prior.path && prior.pending && editCall(prior) === call);
+      if (pending >= 0) idx = pending;
     }
-    positions.set(key, index ?? next.length);
-    if (index === undefined) next.push(edit);
+    positions.set(key, idx ?? next.length);
+    if (idx === undefined) next.push(edit);
     else {
-      next[index] = { ...next[index], ...edit };
-      if (edit.path && !edit.pending) delete next[index].pending;
+      next[idx] = { ...next[idx], ...edit };
+      if (edit.path && !edit.pending) delete next[idx].pending;
     }
   }
   return next;
 }
-
-function traceLines(row: UIMessage): string[] {
-  return row.traces?.length ? row.traces : row.content ? [row.content] : [];
-}
-
 function stripEditHints(row: UIMessage, calls: Set<string>): UIMessage | null {
   if (!row.toolEvents?.length) return row;
   const removed = new Set<string>();
-  const events = row.toolEvents.filter((event) => {
+  const events = row.toolEvents.filter(event => {
     const key = hintCall(event);
     if (!key || !calls.has(key)) return true;
     for (const line of toolTraceLinesFromEvents([event])) removed.add(line);
     return false;
   });
   if (events.length === row.toolEvents.length) return row;
-  const traces = traceLines(row).filter((line) => !removed.has(line));
-  if (!events.length && !row.fileEdits?.length && !row.media?.length && !traces.some((line) => line.trim())) return null;
+  const traces = traceLines(row).filter(line => !removed.has(line));
+  if (!events.length && !row.fileEdits?.length && !row.media?.length && !traces.some(line => line.trim())) return null;
   return { ...row, traces, content: traces.at(-1) ?? "", toolEvents: events.length ? events : undefined };
 }
-
 // One event owns a shallow state copy. Copy the row array only on its first write;
 // body writes (unlike stream flags or usage) also transfer transcript ownership.
 class EventProjection {
   readonly state: ThreadProjectionState;
   readonly effects?: ThreadProjectionEffects;
   private readonly original: UIMessage[];
-
   constructor(previous: ThreadProjectionState, private readonly options: ThreadProjectionOptions) {
     this.state = { ...previous };
     this.original = previous.messages;
     this.effects = options.effects ?? (options.index ? { bodyWrites: new Set<string>(), consumed: new Set<string>() } : undefined);
   }
-
   private get rows() { return this.state.messages; }
-
   private writable(): UIMessage[] {
     if (this.rows === this.original) this.state.messages = this.original.slice();
     return this.rows;
   }
-
   private write(index: number, row: UIMessage, body = true): void {
     this.writable()[index < 0 ? this.rows.length : index] = row;
     if (body) this.effects?.bodyWrites.add(row.id);
   }
-
   private createdAt(event: ThreadProjectionEvent): number {
     const value = event.created_at_ms;
     return typeof value === "number" && Number.isFinite(value) && value >= 0
       ? value : this.options.persisted ? 0 : this.options.now;
   }
-
   private fresh(event: ThreadProjectionEvent, role: UIMessage["role"], id?: string): UIMessage {
     const key = event.projection_id;
-    return { id: id ?? (typeof key === "string" && key ? key : this.options.createId()),
-      role, content: "", createdAt: this.createdAt(event) };
+    return { id: id ?? (typeof key === "string" && key ? key : this.options.createId()), role, content: "", createdAt: this.createdAt(event) };
   }
-
   private turn(event: ThreadProjectionEvent, phase: UITurnPhase): UIMessageTurnFields {
     const fields = turnFieldsFromEvent(event, phase);
     const id = fields.turnId;
@@ -243,45 +164,32 @@ class EventProjection {
     fields.turnId = alias;
     return fields;
   }
-
-  private position(
-    target: UIMessage | undefined, turn: UIMessageTurnFields,
-  ): UIMessageTurnFields & Pick<UIMessage, "projectionStartSeq"> {
+  private position(target: UIMessage | undefined, turn: UIMessageTurnFields): UIMessageTurnFields & Pick<UIMessage, "projectionStartSeq"> {
     const start = target?.projectionStartSeq ?? target?.turnSeq ?? this.options.startSeq ?? turn.turnSeq;
     return start === undefined ? turn : { ...turn, projectionStartSeq: start };
   }
-
-  private clearActivity(): void {
-    this.state.activitySegmentId = null;
-    this.state.fileEditSegmentId = null;
-  }
-
+  private clearActivity(): void { this.state.activitySegmentId = this.state.fileEditSegmentId = null; }
   private segment(detached = false): string {
-    const state = this.state;
-    if (!detached && state.activitySegmentId) return state.activitySegmentId;
-    const id = `activity-${++state.activitySegmentCounter}`;
-    if (!detached) state.activitySegmentId = id;
+    if (!detached && this.state.activitySegmentId) return this.state.activitySegmentId;
+    const id = `activity-${++this.state.activitySegmentCounter}`;
+    if (!detached) this.state.activitySegmentId = id;
     return id;
   }
-
   private activeIndex(turn: UIMessageTurnFields, lookup?: ThreadProjectionIndex): number {
     const id = this.state.activeAssistantId;
     if (!id) return -1;
-    const index = lookup ? lookup.position(id) ?? -1 : this.rows.findIndex((row) => row.id === id);
-    const row = this.rows[index];
-    if (row?.isStreaming && isAssistant(row, turn)) return index;
+    const idx = lookup ? lookup.position(id) ?? -1 : this.rows.findIndex(row => row.id === id);
+    const row = this.rows[idx];
+    if (row?.isStreaming && isAssistant(row, turn)) return idx;
     this.state.activeAssistantId = null;
     this.state.mergeReasoning = false;
     return -1;
   }
-
   private answerIndex(turn: UIMessageTurnFields, stream?: string): number {
     const lookup = this.options.index;
     if (stream && lookup) {
       let last = -1;
-      for (const index of lookup.answer(stream)) {
-        if (index > last && matchesTurn(this.rows[index], turn)) last = index;
-      }
+      for (const idx of lookup.answer(stream)) if (idx > last && matchesTurn(this.rows[idx], turn)) last = idx;
       if (last >= 0) return last;
     } else if (stream) {
       for (let i = this.rows.length - 1; i >= 0; i--) {
@@ -290,19 +198,16 @@ class EventProjection {
       }
     }
     const active = this.activeIndex(turn, lookup);
-    const index = active < 0 ? this.rows.length - 1 : active;
-    const row = this.rows[index];
+    const idx = active < 0 ? this.rows.length - 1 : active;
+    const row = this.rows[idx];
     if (!row?.isStreaming || !isAssistant(row, turn) || this.state.closedAssistantIds.has(row.id)) return -1;
-    return stream && row.streamId && row.streamId !== stream ? -1 : index;
+    return stream && row.streamId && row.streamId !== stream ? -1 : idx;
   }
-
   private replayPrefix(stream: string, turn: UIMessageTurnFields, before: number): number {
     let offset = 0;
     const positions = this.options.index?.answer(stream);
     if (positions) {
-      for (const i of positions) {
-        if (i < before && matchesTurn(this.rows[i], turn)) offset += this.rows[i].content.length;
-      }
+      for (const i of positions) if (i < before && matchesTurn(this.rows[i], turn)) offset += this.rows[i].content.length;
     } else {
       for (let i = 0; i < before; i++) {
         const row = this.rows[i];
@@ -311,7 +216,6 @@ class EventProjection {
     }
     return offset;
   }
-
   private answer(event: EventOf<"delta" | "stream_end">): void {
     const { state, options } = this;
     const ending = event.event === "stream_end";
@@ -324,39 +228,33 @@ class EventProjection {
     if (!ending && wireClosed) return;
     const mergeNext = ending && event.resuming === true && event.merge_next === true;
     if (ending && key && !mergeNext && !wireClosed) {
-      if (!options.mutableCollections) state.closedAnswerStreamIds = new Set(state.closedAnswerStreamIds);
-      state.closedAnswerStreamIds.add(key);
+      state.closedAnswerStreamIds = addToSet(state.closedAnswerStreamIds, key, options.mutableCollections);
     }
-
-    let index = this.answerIndex(turn, stream);
-    const closed = index >= 0 && state.closedAssistantIds.has(this.rows[index].id);
+    let idx = this.answerIndex(turn, stream);
+    const closed = idx >= 0 && state.closedAssistantIds.has(this.rows[idx].id);
     let text = event.text;
     if (!ending) {
-      if (closed) index = -1;
-      if (index < 0) closeAnswer(state, options.mutableCollections);
-      else if (event.text_from_seq === undefined) text = this.rows[index].content + event.text;
+      if (closed) idx = -1;
+      if (idx < 0) closeAnswer(state, options.mutableCollections);
+      else if (event.text_from_seq === undefined) text = this.rows[idx].content + event.text;
     } else if (options.persisted && stream && typeof text === "string") {
       // Persisted snapshots span earlier rows split by intervening activity.
-      let offset = this.replayPrefix(stream, turn, index < 0 ? this.rows.length : index);
-      if (closed && !wireClosed && text.length > offset + this.rows[index].content.length) {
-        offset += this.rows[index].content.length;
-        index = -1;
+      let offset = this.replayPrefix(stream, turn, idx < 0 ? this.rows.length : idx);
+      if (closed && !wireClosed && text.length > offset + this.rows[idx].content.length) {
+        offset += this.rows[idx].content.length;
+        idx = -1;
       }
       text = text.slice(offset);
     }
     const hasText = typeof text === "string";
-    if (index < 0 && !hasText) return;
+    if (idx < 0 && !hasText) return;
     const source = replySource(event);
-    const target = this.rows[index];
+    const target = this.rows[idx];
     const row = target ?? this.fresh(event, "assistant");
     if (hasText || source) {
-      this.write(index, {
-        ...row,
-        ...(hasText && { content: text }),
-        ...((!ending || !target) && { isStreaming: true }),
-        ...this.position(target, turn),
-        ...(stream && { streamId: stream }),
-        ...source,
+      this.write(idx, {
+        ...row, ...(hasText && { content: text }), ...((!ending || !target) && { isStreaming: true }),
+        ...this.position(target, turn), ...(stream && { streamId: stream }), ...source,
       }, hasText);
     }
     if (ending && (wireClosed || (closed && target))) return;
@@ -368,7 +266,6 @@ class EventProjection {
     state.mergeReasoning = mergeNext;
     if (ending && !mergeNext) closeAnswer(state, options.mutableCollections);
   }
-
   private reasoningIndex(turn: UIMessageTurnFields, stream?: string): number {
     for (let i = this.rows.length - 1; i >= 0; i--) {
       const row = this.rows[i];
@@ -381,104 +278,88 @@ class EventProjection {
     }
     return -1;
   }
-
   private closeReasoning(turn: UIMessageTurnFields = {}, stream?: string, identified = -1): void {
     for (let i = identified < 0 ? this.rows.length - 1 : identified; i >= 0; i--) {
       const row = this.rows[i];
-      if (!row.reasoningStreaming) {
-        if (identified >= 0) return;
-        continue;
-      }
+      if (!row.reasoningStreaming) { if (identified >= 0) return; continue; }
       if (!matchesTurn(row, turn) || (stream && row.reasoningStreamId && stream !== row.reasoningStreamId)) continue;
       const closed = { ...row, reasoningStreaming: false };
-      if (!this.options.persisted && row.latencyMs === undefined
-        && Number.isFinite(row.createdAt) && row.createdAt > 1_000_000_000_000) {
+      if (!this.options.persisted && row.latencyMs === undefined && Number.isFinite(row.createdAt) && row.createdAt > 1_000_000_000_000) {
         closed.latencyMs = Math.max(0, Math.round(this.options.now - row.createdAt));
       }
       this.write(i, closed, false);
       return;
     }
   }
-
   private reasoning(event: EventOf<"reasoning_delta" | "reasoning_end">): void {
     const { state } = this;
     const { text, stream_id: stream } = event;
     const ending = event.event === "reasoning_end";
     if (!text && !ending) return;
     const turn = this.turn(event, "reasoning");
-    let index = stream ? this.rows.findIndex((row) => row.reasoningStreamId === stream && matchesTurn(row, turn)) : -1;
-    const identified = index >= 0;
+    let idx = stream ? this.rows.findIndex(row => row.reasoningStreamId === stream && matchesTurn(row, turn)) : -1;
+    const identified = idx >= 0;
     if (text) {
       const active = state.activeAssistantId;
-      if (!identified && state.mergeReasoning) index = this.activeIndex(turn);
-      const continuation = !identified && index >= 0;
-      if (index < 0) {
+      if (!identified && state.mergeReasoning) idx = this.activeIndex(turn);
+      const continuation = !identified && idx >= 0;
+      if (idx < 0) {
         if (state.fileEditSegmentId || active) {
-          if (active && !state.activeAssistantId) state.closedAssistantIds = new Set(state.closedAssistantIds).add(active);
+          if (active && !state.activeAssistantId) state.closedAssistantIds = addToSet(state.closedAssistantIds, active);
           closeAnswer(state, this.options.mutableCollections);
           this.clearActivity();
         }
-        index = this.reasoningIndex(turn, stream);
+        idx = this.reasoningIndex(turn, stream);
       }
-      const target = this.rows[index];
+      const target = this.rows[idx];
       if (identified && !ending && !target.reasoningStreaming
         && !(state.mergeReasoning && state.activeAssistantId === target.id)) return;
       const row = target ? { ...target } : this.fresh(event, "assistant");
       if (!target) row.isStreaming = true;
       const replace = !continuation && (event.text_from_seq !== undefined || (identified && ending));
-      const separator = row.reasoning && !row.reasoningStreaming ? "\n\n" : "";
-      row.reasoning = replace ? text : (row.reasoning ?? "") + separator + text;
+      row.reasoning = replace ? text : (row.reasoning ?? "") + (row.reasoning && !row.reasoningStreaming ? "\n\n" : "") + text;
       row.reasoningStreaming = identified && ending ? row.reasoningStreaming : true;
       if (stream) row.reasoningStreamId = stream;
       if (!identified && !continuation) row.activitySegmentId ??= this.segment();
       if (!continuation && !row.content) Object.assign(row, this.position(target, turn));
-      this.write(index, row);
-      if (index < 0) index = this.rows.length - 1;
+      this.write(idx, row);
+      if (idx < 0) idx = this.rows.length - 1;
     }
-    if (ending) this.closeReasoning(turn, stream, stream ? index : -1);
+    if (ending) this.closeReasoning(turn, stream, stream ? idx : -1);
   }
-
   private input(event: EventOf<"user_message">): void {
     const { state, options } = this;
     const session = event.provenance?.session_message;
     const sessionId = session?.message_id?.trim();
     const existing = !session && event.turn_id
-      ? this.rows.findIndex((row) => row.role === "user" && row.turnId === event.turn_id) : -1;
-    if (session && (!sessionId || this.rows.some((row) => row.sessionMessage?.message_id === sessionId))) return;
+      ? this.rows.findIndex(row => row.role === "user" && row.turnId === event.turn_id) : -1;
+    if (session && (!sessionId || this.rows.some(row => row.sessionMessage?.message_id === sessionId))) return;
     if (existing >= 0 && (options.persisted || !event.media_urls?.length)) return;
     const media = event.media_urls?.map(toMediaAttachment);
-    const images = media?.length && media.every((item) => item.kind === "image")
+    const images = media?.length && media.every(item => item.kind === "image")
       ? media.map(({ url, name }) => ({ url, name })) : undefined;
-    if (existing >= 0) {
-      this.write(existing, { ...this.rows[existing], media, images });
-      return;
-    }
+    if (existing >= 0) return this.write(existing, { ...this.rows[existing], media, images });
     if (options.persisted) {
-      if (state.activeAssistantId) state.messages = this.rows.map((row) =>
-        row.id === state.activeAssistantId ? { ...row, isStreaming: false } : row);
+      if (state.activeAssistantId) {
+        state.messages = this.rows.map(row => row.id === state.activeAssistantId ? { ...row, isStreaming: false } : row);
+      }
       this.closeReasoning();
       Object.assign(state, resetThreadProjectionCursor(state));
     } else if (sessionId) this.clearActivity();
-    const id = !options.persisted && sessionId ? `session-message:${sessionId}` : undefined;
     this.write(-1, {
-      ...this.fresh(event, "user", id), inputId: event.input_id, content: event.text,
-      ...turnFieldsFromEvent(event, "user"),
+      ...this.fresh(event, "user", !options.persisted && sessionId ? `session-message:${sessionId}` : undefined),
+      inputId: event.input_id, content: event.text, ...turnFieldsFromEvent(event, "user"),
       ...(!options.persisted && { deliveryStatus: "accepted" as const }),
-      ...(media?.length && { media }),
-      ...(images && { images }),
+      ...(media?.length && { media }), ...(images && { images }),
       ...(event.cli_apps?.length && { cliApps: event.cli_apps }),
       ...(event.mcp_presets?.length && { mcpPresets: event.mcp_presets }),
       ...(event.session_mentions?.length && { sessionMentions: event.session_mentions }),
       ...(session && { sessionMessage: session }),
     });
   }
-
   private message(event: EventOf<"message">): void {
     if (event.kind === "reasoning") {
-      if (event.text) {
-        this.reasoning({ ...event, event: "reasoning_delta" });
-        this.closeReasoning();
-      }
+      if (event.text) { this.reasoning({ ...event, event: "reasoning_delta" }); this.closeReasoning(); }
       return;
     }
     if (event.kind === "tool_hint" || event.kind === "progress") return this.activity(event);
@@ -486,11 +367,11 @@ class EventProjection {
     const side = event.side_channel === true || options.sideChannel;
     const active = side ? null : state.activeAssistantId;
     const turn = this.turn(event, "answer");
-    const position = this.position(active ? this.rows.find((row) => row.id === active) : undefined, turn);
+    const position = this.position(active ? this.rows.find(row => row.id === active) : undefined, turn);
     if (!side) {
       closeAnswer(state, options.mutableCollections);
       this.clearActivity();
-      if (active) state.messages = this.rows.filter((row) => {
+      if (active) state.messages = this.rows.filter(row => {
         if (row.id !== active) return true;
         this.effects?.consumed.add(row.id);
         return false;
@@ -499,22 +380,19 @@ class EventProjection {
     const last = this.rows.at(-1);
     const absorb = !!last && isAssistant(last, turn) && !last.content.trim() && !!last.reasoning
       && !last.reasoningStreaming && !last.media?.length;
-    const media = event.media_urls?.map(toMediaAttachment) ?? event.media?.map((url) => toMediaAttachment({ url }));
+    const media = event.media_urls?.map(toMediaAttachment) ?? event.media?.map(url => toMediaAttachment({ url }));
     if (absorb) this.effects?.consumed.add(last.id);
     this.write(absorb ? this.rows.length - 1 : -1, {
-      ...(absorb ? last : this.fresh(event, "assistant")),
-      content: event.text,
+      ...(absorb ? last : this.fresh(event, "assistant")), content: event.text,
       ...(event.render_as === "text" && { renderAs: event.render_as }),
       ...(event.side_channel === true && { sideChannel: true as const }),
-      ...(media?.length && { media }),
-      ...latency(event.latency_ms),
-      ...replySource(event),
-      ...position,
-      ...(absorb && { isStreaming: false, reasoningStreaming: false,
-        projectionStartSeq: last.projectionStartSeq ?? last.turnSeq ?? position.projectionStartSeq }),
+      ...(media?.length && { media }), ...latency(event.latency_ms), ...replySource(event), ...position,
+      ...(absorb && {
+        isStreaming: false, reasoningStreaming: false,
+        projectionStartSeq: last.projectionStartSeq ?? last.turnSeq ?? position.projectionStartSeq,
+      }),
     });
   }
-
   // Replace covered hints and find the newest compatible edit row in one backward pass.
   private editTarget(edits: UIFileEdit[], segment: string | null, turn: UIMessageTurnFields): number {
     const keys = new Set(edits.map(editKey));
@@ -533,35 +411,32 @@ class EventProjection {
         continue;
       }
       if (cleaned !== row) this.write(i, cleaned);
-      if (target < 0 && ((segment && row.activitySegmentId === segment) || row.fileEdits?.some((edit) =>
+      if (target < 0 && ((segment && row.activitySegmentId === segment) || row.fileEdits?.some(edit =>
         keys.has(editKey(edit)) || (!edit.path && edit.pending && calls.has(editCall(edit)))))) target = i;
     }
     return target;
   }
-
   private activity(event: EventOf<"file_edit" | "message">): void {
     const { state } = this;
     closeAnswer(state, this.options.mutableCollections);
-    let index = -1;
-    let segment: string;
-    let turn: UIMessageTurnFields;
+    let idx = -1, segment: string, turn: UIMessageTurnFields;
     let fields: Pick<UIMessage, "fileEdits" | "traces" | "toolEvents" | "traceDetail">;
     if (event.event === "file_edit") {
-      const edits = mergeEdits(undefined, event.edits.filter((edit) => edit?.tool && (edit.path || edit.pending)).map(normalizeEdit));
+      const edits = mergeEdits(undefined, event.edits.filter(e => e?.tool && (e.path || e.pending)).map(normalizeEdit));
       if (!edits.length) return;
       turn = this.turn(event, "activity");
-      const opens = edits.some((edit) => edit.status === "editing" || edit.phase === "start");
+      const opens = edits.some(e => e.status === "editing" || e.phase === "start");
       if (opens) state.fileEditSegmentId ??= this.segment(true);
-      index = this.editTarget(edits, state.fileEditSegmentId, turn);
-      const target = this.rows[index];
+      idx = this.editTarget(edits, state.fileEditSegmentId, turn);
+      const target = this.rows[idx];
       segment = target?.activitySegmentId ?? state.fileEditSegmentId ?? this.segment(true);
       if (opens) state.fileEditSegmentId = segment;
       fields = target ? { fileEdits: mergeEdits(target.fileEdits, edits) } : { fileEdits: edits, traces: [] };
     } else {
       const events = normalizeToolProgressEvents(event.tool_events);
-      const visible = events.filter((tool) => {
+      const visible = events.filter(tool => {
         const key = hintCall(tool);
-        return !key || !this.rows.some((row) => row.fileEdits?.some((edit) => editCall(edit) === key));
+        return !key || !this.rows.some(row => row.fileEdits?.some(edit => editCall(edit) === key));
       });
       const traces = events.length ? toolTraceLinesFromEvents(visible) : event.text ? [event.text] : [];
       const detail = event.trace_detail;
@@ -571,48 +446,42 @@ class EventProjection {
       const last = this.rows.at(-1);
       if (last?.kind === "trace" && !last.isStreaming && !last.traceDetail && !detail
         && (!last.activitySegmentId || last.activitySegmentId === segment)) {
-        index = this.rows.length - 1;
+        idx = this.rows.length - 1;
         segment = last.activitySegmentId ?? segment;
         fields = visible.length ? mergeToolProgress(traceLines(last), last.toolEvents, traces, visible)
           : { traces: [...traceLines(last), ...traces], toolEvents: last.toolEvents };
       } else fields = { traces, ...(visible.length && { toolEvents: visible }), ...(detail && { traceDetail: detail }) };
     }
-    const target = this.rows[index];
-    this.write(index, {
-      ...(target ?? { ...this.fresh(event, "tool"), kind: "trace" as const }),
-      ...fields,
+    const target = this.rows[idx];
+    this.write(idx, {
+      ...(target ?? { ...this.fresh(event, "tool"), kind: "trace" as const }), ...fields,
       ...(fields.traces && { content: fields.traces.at(-1) ?? "" }),
-      activitySegmentId: segment,
-      ...this.position(target, turn),
+      activitySegmentId: segment, ...this.position(target, turn),
     });
   }
-
   private compaction(event: EventOf<"context_compaction">): void {
     const { state, options } = this;
     closeAnswer(state, options.mutableCollections);
     this.clearActivity();
     if (event.phase === "succeeded") {
-      state.modelRequests = new Map(Array.from(state.modelRequests, ([turn, request]) =>
-        [turn, { ...request, contextSnapshots: [] }]));
+      state.modelRequests = new Map(Array.from(state.modelRequests, ([turn, req]) => [turn, { ...req, contextSnapshots: [] }]));
     }
     const id = `compaction-${event.compaction_id}`;
-    const index = this.rows.findIndex((row) => row.id === id);
-    const target = this.rows[index];
-    const snapshot = event.context_snapshot;
-    this.write(index, {
+    const idx = this.rows.findIndex(row => row.id === id);
+    const target = this.rows[idx];
+    const snap = event.context_snapshot;
+    this.write(idx, {
       id, role: "assistant", content: "", kind: "compaction",
       createdAt: target ? target.createdAt : this.createdAt(event),
       compaction: {
         id: event.compaction_id, phase: event.phase, turnSeq: event.turn_seq, reason: event.reason,
-        ...(snapshot ? { contextSnapshot: { id, graph: snapshot.graph, estimatedTokens: snapshot.estimated_tokens,
-          contextWindowTokens: snapshot.context_window_tokens } }
+        ...(snap ? { contextSnapshot: { id, graph: snap.graph, estimatedTokens: snap.estimated_tokens, contextWindowTokens: snap.context_window_tokens } }
           : event.context_graph ? { contextSnapshot: { id, graph: event.context_graph } } : {}),
         ...(!options.persisted && { announce: true }),
       },
       ...this.position(target, this.turn(event, "activity")),
     });
   }
-
   private modelRequest(event: EventOf<"model_request">): void {
     const { state } = this;
     const { turn_id: turn, run_id: run, turn_seq: seq, sequence } = event;
@@ -621,13 +490,10 @@ class EventProjection {
     const sameRun = prior !== undefined && prior.runId === run;
     if (prior?.ended || prior?.retiredRunIds.includes(run) || (sameRun && sequence <= prior.sequence)
       || (prior?.turnSeq !== undefined && seq !== undefined && seq <= prior.turnSeq)) return;
-    const previousCount = sameRun ? prior.usage?.request_count ?? 0 : 0;
-    const newUsage = (event.phase === "completed" || event.phase === "failed")
-      && (event.usage?.request_count ?? 0) > previousCount;
+    const prevCount = sameRun ? prior.usage?.request_count ?? 0 : 0;
+    const newUsage = (event.phase === "completed" || event.phase === "failed") && (event.usage?.request_count ?? 0) > prevCount;
     const request: UIModelRequestSnapshot = {
-      ...prior,
-      createdAt: prior?.createdAt ?? this.createdAt(event),
-      runId: run, sequence, turnSeq: seq,
+      ...prior, createdAt: prior?.createdAt ?? this.createdAt(event), runId: run, sequence, turnSeq: seq,
       ...(newUsage && { usageTurnSeq: seq }),
       retiredRunIds: prior && !sameRun ? [...prior.retiredRunIds, prior.runId] : prior?.retiredRunIds ?? [],
       ...requestUsage(event),
@@ -636,25 +502,24 @@ class EventProjection {
       const usage = event.request_usage === undefined && event.phase === "completed"
         ? event.round_usages?.at(-1) : event.request_usage ?? undefined;
       request.contextSnapshots = [
-        ...(prior?.contextSnapshots ?? []).filter((item) => item.id !== event.request_id),
+        ...(prior?.contextSnapshots ?? []).filter(item => item.id !== event.request_id),
         { id: event.request_id, turnSeq: seq, graph: event.context_graph, usage, contextWindowTokens: event.context_window_tokens },
       ];
     }
     state.modelRequests = new Map(state.modelRequests).set(turn, request);
   }
-
   private complete(event: EventOf<"turn_end">): void {
     const { state, options } = this;
     const stoppedId = event.outcome === "cancelled" && !options.sideChannel && event.turn_id
       ? `turn-stopped:${event.turn_id}:${event.turn_seq ?? ""}` : null;
-    if (stoppedId && this.rows.some((row) => row.id === stoppedId)) return;
+    if (stoppedId && this.rows.some(row => row.id === stoppedId)) return;
     const turn = this.turn(event, "complete");
     const completed = options.persisted ? {} : { completedAt: options.now };
     const requests = new Map(state.modelRequests);
-    for (const [id, snapshot] of requests) {
-      if (turn.turnId && id !== turn.turnId) continue;
-      requests.set(id, { ...snapshot, ended: true, turnSeq: event.turn_seq ?? snapshot.turnSeq,
-        ...completed, ...requestUsage(event) });
+    for (const [id, snap] of requests) {
+      if (!turn.turnId || id === turn.turnId) {
+        requests.set(id, { ...snap, ended: true, turnSeq: event.turn_seq ?? snap.turnSeq, ...completed, ...requestUsage(event) });
+      }
     }
     state.modelRequests = requests;
     state.messages = finalizeStreamedTurn(this.rows);
@@ -663,8 +528,7 @@ class EventProjection {
       if (!isAssistant(row, turn)) continue;
       this.write(i, {
         ...row, ...latency(event.latency_ms), ...completed, isStreaming: false,
-        ...(event.usage && { usage: event.usage }),
-        ...(event.round_usages?.length && { roundUsages: event.round_usages }),
+        ...(event.usage && { usage: event.usage }), ...(event.round_usages?.length && { roundUsages: event.round_usages }),
         ...(typeof event.context_window_tokens === "number" && { contextWindowTokens: event.context_window_tokens }),
       }, false);
       break;
@@ -683,18 +547,15 @@ class EventProjection {
       if (state.turnAliases.has(event.turn_id)) {
         state.turnAliases = new Map(state.turnAliases);
         state.turnAliases.delete(event.turn_id);
-      } else state.closedTurnIds = new Set(state.closedTurnIds).add(event.turn_id);
+      } else state.closedTurnIds = addToSet(state.closedTurnIds, event.turn_id);
     }
   }
-
   apply(event: ThreadProjectionEvent): void {
     switch (event.event) {
       case "model_request": return this.modelRequest(event);
       case "user_message": return this.input(event);
-      case "delta":
-      case "stream_end": return this.answer(event);
-      case "reasoning_delta":
-      case "reasoning_end": return this.reasoning(event);
+      case "delta": case "stream_end": return this.answer(event);
+      case "reasoning_delta": case "reasoning_end": return this.reasoning(event);
       case "message": return this.message(event);
       case "file_edit": return this.activity(event);
       case "context_compaction": return this.compaction(event);
@@ -702,7 +563,6 @@ class EventProjection {
     }
   }
 }
-
 export function projectThreadEvent(
   previous: ThreadProjectionState, event: ThreadProjectionEvent, options: ThreadProjectionOptions,
 ): ThreadProjectionState {
@@ -712,16 +572,15 @@ export function projectThreadEvent(
   options.index?.sync(projection.state.messages, projection.effects);
   return projection.state;
 }
-
 export function projectThreadEvents(events: ThreadProjectionEvent[]): UIMessage[] {
   let state = createThreadProjectionState();
   const lookup = new ThreadProjectionIndex();
-  events.forEach((event, index) => {
+  events.forEach((event, idx) => {
     state = projectThreadEvent(state, event, {
-      createId: () => `history-${index}`, now: 0, persisted: true, index: lookup, mutableCollections: true,
+      createId: () => `history-${idx}`, now: 0, persisted: true, index: lookup, mutableCollections: true,
     });
   });
-  return state.messages.map((row) => {
+  return state.messages.map(row => {
     const message = { ...row };
     delete message.isStreaming;
     delete message.reasoningStreaming;

@@ -6,15 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
-
 const LanguageSwitcher = lazy(() => import("@/components/LanguageSwitcher").then(({ LanguageSwitcher }) => ({ default: LanguageSwitcher })));
 const inlineCode = { code: <code className="font-mono text-xs text-foreground [overflow-wrap:anywhere]" /> };
 const codeBlock = "block rounded-compact bg-muted px-3 py-2 font-mono text-xs leading-5 text-foreground [overflow-wrap:anywhere]";
 const passwordId = "webui-access-password";
-
 export function AuthForm({ onSecret, sessionExpired = false }: {
-  onSecret: (secret: string, onAuthRejected: () => void) => void;
-  sessionExpired?: boolean;
+  onSecret: (secret: string, onAuthRejected: () => void) => void; sessionExpired?: boolean;
 }) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
@@ -29,7 +26,6 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
   const submitting = status === "submitting";
   const messages = { required: t("app.auth.required"), invalid: t("app.auth.invalid") };
   const error = status === "required" || status === "invalid" ? messages[status] : null;
-
   function reject(reason: keyof typeof messages) {
     setValue("");
     if (reason === "invalid") setVisible(false);
@@ -47,13 +43,9 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
   function rememberTrigger(event: React.MouseEvent<HTMLButtonElement>) {
     helpTrigger.current = event.currentTarget;
   }
-
-  return (
-    <main className="flex h-full w-full flex-col overflow-y-auto bg-background">
+  return <main className="flex h-full w-full flex-col overflow-y-auto bg-background">
       <div className="mx-5 mt-3.5 flex shrink-0 items-center gap-2 self-end sm:mx-8">
-        <Suspense fallback={null}>
-          <LanguageSwitcher className="h-8 min-w-0 gap-2 px-3 text-xs" />
-        </Suspense>
+        <Suspense fallback={null}><LanguageSwitcher className="h-8 min-w-0 gap-2 px-3 text-xs" /></Suspense>
         <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
           <HoverHint content={helpTitle} side="bottom" align="end">
             <DialogTrigger asChild>
@@ -94,18 +86,15 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
             <h1 id="webui-auth-title" className="text-balance text-2xl font-semibold tracking-tight text-foreground">
               {t("app.auth.title")}
             </h1>
-            {sessionExpired && (
-              <p role="status" className="mt-2 text-balance text-sm leading-5 text-muted-foreground">
+            {sessionExpired && <p role="status" className="mt-2 text-balance text-sm leading-5 text-muted-foreground">
                 {t("app.auth.sessionExpired")}
-              </p>
-            )}
+              </p>}
           </div>
           <form onSubmit={submit} className="mt-8">
             <label htmlFor={passwordId} className="sr-only">{passwordLabel}</label>
             <div className="relative">
-              <Input ref={input} id={passwordId} name={passwordId} autoFocus
-                type={visible ? "text" : "password"} autoComplete="current-password"
-                placeholder={passwordLabel} value={value} readOnly={submitting}
+              <Input ref={input} id={passwordId} name={passwordId} autoFocus type={visible ? "text" : "password"}
+                autoComplete="current-password" placeholder={passwordLabel} value={value} readOnly={submitting}
                 onChange={event => {
                   setValue(event.target.value);
                   if (!submitting) setStatus("idle");
@@ -120,9 +109,7 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
               </Button>
             </div>
             <div className="mt-2 grid px-4 text-[13px] leading-5 text-destructive">
-              {Object.entries(messages).map(([key, message]) => (
-                <span key={key} aria-hidden="true" className="invisible col-start-1 row-start-1">{message}</span>
-              ))}
+              {Object.entries(messages).map(([key, message]) => <span key={key} aria-hidden="true" className="invisible col-start-1 row-start-1">{message}</span>)}
               {error && <p id="webui-auth-error" role="alert" className="col-start-1 row-start-1">{error}</p>}
             </div>
             <Button type="submit" size="lg" disabled={submitting} aria-busy={submitting || undefined}
@@ -142,6 +129,5 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
           </div>
         </section>
       </div>
-    </main>
-  );
+    </main>;
 }

@@ -1,20 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ClipboardEvent, KeyboardEvent, RefObject } from "react";
-
 import { composerCompositionSegments, composerMentionText, editComposerMentionText, mentionTextOffset, type CapabilityMentionSegment } from "@/lib/composer-mention-text";
 import { replaceRange, type AnchoredDraft, type AttachmentAnchor } from "@/lib/inline-attachments";
-
 type Selection = { start: number; end: number };
 type Snapshot = AnchoredDraft & Selection;
 export type ComposerInputEdit = AnchoredDraft & { cursor: number };
 const HISTORY_LIMIT = 100;
-
 export function useComposerMentionInput({ segments, anchors, inputRef, onEdit, resetKey }: {
-  segments: CapabilityMentionSegment[];
-  anchors: AttachmentAnchor[];
-  inputRef: RefObject<HTMLTextAreaElement>;
-  onEdit: (edit: ComposerInputEdit, fromHistory?: boolean) => void;
-  resetKey?: string | null;
+  segments: CapabilityMentionSegment[]; anchors: AttachmentAnchor[]; inputRef: RefObject<HTMLTextAreaElement>;
+  onEdit: (edit: ComposerInputEdit, fromHistory?: boolean) => void; resetKey?: string | null;
 }) {
   const text = useMemo(() => composerMentionText(segments), [segments]);
   const previous = useRef({ text, anchors, resetKey });
@@ -25,42 +19,30 @@ export function useComposerMentionInput({ segments, anchors, inputRef, onEdit, r
   const lastEdit = useRef({ type: "", at: 0, cursor: -1 });
   const [compositionValue, setCompositionValue] = useState<string | null>(null);
   const composition = useRef<{
-    text: typeof text;
-    segments: CapabilityMentionSegment[];
-    selection?: Selection;
-    lazy: boolean;
+    text: typeof text; segments: CapabilityMentionSegment[]; selection?: Selection; lazy: boolean;
   }>();
-
   const rawSelection = useCallback(() => {
-    const el = inputRef.current;
-    const { text } = previous.current;
-    const start = el?.selectionStart ?? text.display.length;
-    const end = el?.selectionEnd ?? start;
-    lastSelection.current = {
+    const el = inputRef.current, { text } = previous.current;
+    const start = el?.selectionStart ?? text.display.length, end = el?.selectionEnd ?? start;
+    return lastSelection.current = {
       start: mentionTextOffset(text, start, "toRaw", start === end ? "nearest" : "start"),
       end: mentionTextOffset(text, end, "toRaw", start === end ? "nearest" : "end"),
     };
-    return lastSelection.current;
   }, [inputRef]);
-
   const captureSelection = useCallback(() => {
     const el = inputRef.current;
     if (el) beforeSelection.current = { start: el.selectionStart, end: el.selectionEnd, raw: rawSelection() };
   }, [inputRef, rawSelection]);
-
   const remember = useCallback((selection: Selection) => {
-    const { text, anchors } = previous.current;
-    const { undo } = history.current;
+    const { text, anchors } = previous.current, { undo } = history.current;
     undo.push({ value: text.raw, anchors, ...selection });
     if (undo.length > HISTORY_LIMIT) undo.shift();
     history.current.redo = [];
   }, []);
-
   useLayoutEffect(() => {
     if (previous.current.resetKey !== resetKey) {
       history.current = { undo: [], redo: [] };
-      pendingSelection.current = undefined;
-      composition.current = undefined;
+      pendingSelection.current = composition.current = undefined;
       setCompositionValue(null);
       lastEdit.current.type = "";
     }
@@ -71,25 +53,17 @@ export function useComposerMentionInput({ segments, anchors, inputRef, onEdit, r
     }
     previous.current = { text, anchors, resetKey };
     if (composition.current || !pendingSelection.current) return;
-    const { start, end, preserveFocus } = pendingSelection.current;
-    const el = inputRef.current;
+    const { start, end, preserveFocus } = pendingSelection.current, el = inputRef.current;
     if (!preserveFocus) el?.focus();
-    el?.setSelectionRange(
-      mentionTextOffset(text, start, "toDisplay", "start"),
-      mentionTextOffset(text, end, "toDisplay", "end"),
-    );
+    el?.setSelectionRange(mentionTextOffset(text, start, "toDisplay", "start"), mentionTextOffset(text, end, "toDisplay", "end"));
     lastSelection.current = { start, end };
     pendingSelection.current = undefined;
   });
-
   const apply = useCallback((edit: ComposerInputEdit, type = "", selection = rawSelection(), preserveFocus = false) => {
-    const { value, cursor } = edit;
-    const changed = value !== previous.current.text.raw;
+    const { value, cursor } = edit, changed = value !== previous.current.text.raw;
     if (changed || edit.anchors !== previous.current.anchors) {
-      const now = Date.now();
-      const last = lastEdit.current;
-      const coalesce = type && type === last.type && now - last.at < 750
-        && selection.start === selection.end && selection.start === last.cursor;
+      const now = Date.now(), last = lastEdit.current;
+      const coalesce = type && type === last.type && now - last.at < 750 && selection.start === selection.end && selection.start === last.cursor;
       if (!coalesce) remember(selection);
       else history.current.redo = [];
       lastEdit.current = { type, at: now, cursor };
@@ -97,23 +71,17 @@ export function useComposerMentionInput({ segments, anchors, inputRef, onEdit, r
     pendingSelection.current = changed ? { start: cursor, end: cursor, preserveFocus } : undefined;
     onEdit(edit);
   }, [onEdit, rawSelection, remember]);
-
-  const replace = useCallback((edit: ComposerInputEdit, { preserveFocus = false } = {}) => {
-    apply(edit, "", undefined, preserveFocus);
-  }, [apply]);
-
+  const replace = useCallback((edit: ComposerInputEdit, { preserveFocus = false } = {}) => apply(edit, "", undefined, preserveFocus), [apply]);
   function commit(el: HTMLTextAreaElement | null, type?: string) {
     const start = composition.current;
     composition.current = undefined;
     setCompositionValue(null);
     if (!el) return;
     const { text, anchors } = previous.current;
-    const selection = start ? start.selection : beforeSelection.current;
-    const edited = editComposerMentionText(start?.text ?? text, el.value, el.selectionStart, selection, anchors);
+    const edited = editComposerMentionText(start?.text ?? text, el.value, el.selectionStart, start ? start.selection : beforeSelection.current, anchors);
     apply(edited, type, start ? undefined : beforeSelection.current?.raw);
     beforeSelection.current = undefined;
   }
-
   const onChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     const { isComposing, inputType } = event.nativeEvent as InputEvent;
     // Some IMEs send composing input without compositionstart, then a final plain input.
@@ -121,7 +89,6 @@ export function useComposerMentionInput({ segments, anchors, inputRef, onEdit, r
     composition.current ??= { text: previous.current.text, segments, selection: beforeSelection.current, lazy: true };
     setCompositionValue(event.target.value);
   };
-
   const undo = useCallback((redo: boolean) => {
     const from = redo ? history.current.redo : history.current.undo;
     const to = redo ? history.current.undo : history.current.redo;
@@ -133,7 +100,6 @@ export function useComposerMentionInput({ segments, anchors, inputRef, onEdit, r
     lastEdit.current.type = "";
     onEdit({ value: snapshot.value, anchors: snapshot.anchors, cursor: snapshot.start }, true);
   }, [onEdit, rawSelection]);
-
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
@@ -146,7 +112,6 @@ export function useComposerMentionInput({ segments, anchors, inputRef, onEdit, r
     el.addEventListener("beforeinput", beforeInput);
     return () => el.removeEventListener("beforeinput", beforeInput);
   }, [captureSelection, inputRef, undo]);
-
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (composition.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     const key = event.key.toLowerCase();
@@ -156,7 +121,6 @@ export function useComposerMentionInput({ segments, anchors, inputRef, onEdit, r
     }
     captureSelection();
   };
-
   const copy = (event: ClipboardEvent<HTMLTextAreaElement>, cut: boolean) => {
     const selection = rawSelection();
     if (selection.start === selection.end) return;
@@ -165,28 +129,21 @@ export function useComposerMentionInput({ segments, anchors, inputRef, onEdit, r
     event.clipboardData.setData("text/plain", text.raw.slice(selection.start, selection.end));
     if (cut) apply(replaceRange({ value: text.raw, anchors }, selection, ""));
   };
-
   const start = composition.current;
   return {
     value: compositionValue ?? text.display,
     segments: start && compositionValue !== null ? composerCompositionSegments(start.segments, compositionValue, start.selection) : segments,
-    isComposing: compositionValue !== null,
-    rawSelection,
+    isComposing: compositionValue !== null, rawSelection,
     rawOffset: (offset: number) => mentionTextOffset(text, offset, "toRaw"),
     displayOffset: (offset: number) => mentionTextOffset(text, offset, "toDisplay"),
-    replace,
-    onChange,
-    onKeyDown,
-    onCopy: (event: ClipboardEvent<HTMLTextAreaElement>) => copy(event, false),
-    onCut: (event: ClipboardEvent<HTMLTextAreaElement>) => copy(event, true),
+    replace, onChange, onKeyDown,
+    onCopy: (e: ClipboardEvent<HTMLTextAreaElement>) => copy(e, false),
+    onCut: (e: ClipboardEvent<HTMLTextAreaElement>) => copy(e, true),
     onCompositionStart: () => {
       const el = inputRef.current;
-      const selection = el ? { start: el.selectionStart, end: el.selectionEnd } : undefined;
-      composition.current = { text: previous.current.text, segments, selection, lazy: false };
+      composition.current = { text: previous.current.text, segments, selection: el ? { start: el.selectionStart, end: el.selectionEnd } : undefined, lazy: false };
       setCompositionValue(el?.value ?? previous.current.text.display);
     },
-    onCompositionEnd: () => {
-      if (composition.current) commit(inputRef.current);
-    },
+    onCompositionEnd: () => { if (composition.current) commit(inputRef.current); },
   };
 }

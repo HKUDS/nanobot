@@ -1,10 +1,4 @@
-interface SSHAddress {
-  host: string;
-  port?: number;
-  identity_file?: string;
-  ssh_config?: string;
-}
-
+interface SSHAddress { host: string; port?: number; identity_file?: string; ssh_config?: string; }
 export function parseSSHAddress(input: string): SSHAddress {
   const text = input.trim();
   const invalid = () => new Error("invalid_ssh_command");

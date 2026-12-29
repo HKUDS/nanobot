@@ -2,37 +2,23 @@ import anthropicLogo from "@/assets/providers/anthropic.svg";
 import deepseekLogo from "@/assets/providers/deepseek-color.svg";
 import geminiLogo from "@/assets/providers/gemini-color.svg";
 import openaiLogo from "@/assets/providers/openai.svg";
-
 type ProviderLogoLayout = "tile" | "monochrome" | "mark";
 type ProviderLogoSurface = ProviderLogoLayout | "plate";
-
 type ProviderBrand = ReturnType<typeof brand>;
 type OptionalName = string | null | undefined;
-
 function favicons(domain: string, browserSafe: boolean) {
-  const host = domain.split("/", 1)[0].trim() || domain;
-  const encoded = encodeURIComponent(host);
-  const direct = `https://${host}/favicon.ico`;
-  const duck = `https://icons.duckduckgo.com/ip3/${encoded}.ico`;
+  const host = domain.split("/", 1)[0].trim() || domain, encoded = encodeURIComponent(host);
+  const direct = `https://${host}/favicon.ico`, duck = `https://icons.duckduckgo.com/ip3/${encoded}.ico`;
   const google = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`;
   // Many sites serve favicons with Cross-Origin-Resource-Policy: same-origin.
   return browserSafe ? [`https://favicon.im/${encoded}?larger=true`, google, duck, direct] : [direct, duck, google];
 }
-
 export const faviconUrls = (domain: string) => favicons(domain, false);
 export const browserSafeFaviconUrls = (domain: string) => favicons(domain, true);
-
-function brand(
-  domain: string | null,
-  color: string,
-  initials: string,
-  logoLayout?: ProviderLogoLayout,
-  ...overrides: string[]
-) {
+function brand(domain: string | null, color: string, initials: string, logoLayout?: ProviderLogoLayout, ...overrides: string[]) {
   const logoUrls = domain ? [...new Set([...overrides, ...browserSafeFaviconUrls(domain)])] : overrides;
   return { logoUrl: logoUrls[0], logoUrls, color, initials, ...(logoLayout && { logoLayout }) };
 }
-
 function domainFromLogoUrl(url: OptionalName): string | null {
   if (!url || url.startsWith("/")) return null;
   try {
@@ -46,37 +32,24 @@ function domainFromLogoUrl(url: OptionalName): string | null {
     }
     if (host === "favicon.im") return decodeURIComponent(parsed.pathname.slice(1)) || null;
     return host.replace(/^www\./, "");
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
-
-export function isGenericRepositoryLogoUrl(logoUrl: OptionalName): boolean {
-  return /^github\.com(?:\/|$)/i.test(domainFromLogoUrl(logoUrl?.trim()) ?? "");
-}
-
+export const isGenericRepositoryLogoUrl = (logoUrl: OptionalName): boolean =>
+  /^github\.com(?:\/|$)/i.test(domainFromLogoUrl(logoUrl?.trim()) ?? "");
 export function logoFallbackUrls(logoUrl: OptionalName): string[] {
   const value = logoUrl?.trim();
   if (!value) return [];
   const domain = domainFromLogoUrl(value);
   return domain ? [...new Set([value, ...faviconUrls(domain)])] : [value];
 }
-
 const ALIASES: Record<string, { brand: string; label?: string }> = {
-  brave_search: { brand: "brave", label: "Brave Search" },
-  byteplus_coding_plan: { brand: "byteplus", label: "BytePlus" },
-  mimo: { brand: "xiaomi_mimo" },
-  minimaxAnthropic: { brand: "minimax", label: "MiniMax" },
-  minimax_anthropic: { brand: "minimax", label: "MiniMax" },
-  openai_codex: { brand: "openai", label: "OpenAI" },
-  opencode_zen: { brand: "opencode" },
-  opencode_go: { brand: "opencode" },
-  "xai-grok": { brand: "xai", label: "xAI" },
-  xai_grok: { brand: "xai", label: "xAI" },
-  xiaomi: { brand: "xiaomi_mimo" },
-  volcengine_coding_plan: { brand: "volcengine", label: "Volcengine" },
+  brave_search: { brand: "brave", label: "Brave Search" }, byteplus_coding_plan: { brand: "byteplus", label: "BytePlus" },
+  mimo: { brand: "xiaomi_mimo" }, minimaxAnthropic: { brand: "minimax", label: "MiniMax" },
+  minimax_anthropic: { brand: "minimax", label: "MiniMax" }, openai_codex: { brand: "openai", label: "OpenAI" },
+  opencode_zen: { brand: "opencode" }, opencode_go: { brand: "opencode" },
+  "xai-grok": { brand: "xai", label: "xAI" }, xai_grok: { brand: "xai", label: "xAI" },
+  xiaomi: { brand: "xiaomi_mimo" }, volcengine_coding_plan: { brand: "volcengine", label: "Volcengine" },
 };
-
 const SEARXNG_ICON = "https://raw.githubusercontent.com/searxng/searxng/master/searx/static/themes/simple/img/favicon";
 const PROVIDER_BRANDS: Record<string, ProviderBrand> = {
   aihubmix: brand("aihubmix.com", "#111827", "AH", "tile"),
@@ -137,44 +110,25 @@ const PROVIDER_BRANDS: Record<string, ProviderBrand> = {
   xai: brand("x.ai", "#111827", "xAI", "tile"),
   zhipu: brand("z.ai", "#155EEF", "Z", "tile",
     "https://mintcdn.com/zhipu-32152247/B_E8wI-eiNa1QlPV/logo/dark.svg",
-    "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
-    "https://www.google.com/s2/favicons?domain=z.ai&sz=64",
-  ),
+    "https://z-cdn.chatglm.cn/z-ai/static/logo.svg", "https://www.google.com/s2/favicons?domain=z.ai&sz=64"),
 };
-
+const MODEL_PROVIDER_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/claude|anthropic/, "anthropic"], [/gpt-|^o\d|chatgpt|openai/, "openai"], [/deepseek/, "deepseek"],
+  [/gemini/, "gemini"], [/modelscope/, "modelscope"], [/qwen|dashscope/, "dashscope"], [/kimi|moonshot/, "moonshot"],
+  [/minimax/, "minimax"], [/mistral|mixtral/, "mistral"], [/skywork|skyclaw/, "skywork"], [/ring-/, "ant_ling"],
+];
 export function providerBrand(provider: OptionalName): ProviderBrand | null {
   if (!provider) return null;
   const key = ALIASES[provider]?.brand ?? provider;
   return Object.hasOwn(PROVIDER_BRANDS, key) ? PROVIDER_BRANDS[key] : null;
 }
-
-export function providerLogoSurface(info: ProviderBrand | null | undefined, logoUrl: OptionalName): ProviderLogoSurface {
-  return info?.logoLayout && logoUrl === info.logoUrl ? info.logoLayout : "plate";
-}
-
-export function providerDisplayLabel(
-  providers: Array<{ name: string; label: string }>,
-  value: OptionalName,
-): string {
-  if (!value) return "";
-  return providers.find(provider => provider.name === value)?.label ?? ALIASES[value]?.label ?? value;
-}
-
+export const providerLogoSurface = (info: ProviderBrand | null | undefined, logoUrl: OptionalName): ProviderLogoSurface =>
+  info?.logoLayout && logoUrl === info.logoUrl ? info.logoLayout : "plate";
+export const providerDisplayLabel = (providers: Array<{ name: string; label: string }>, value: OptionalName): string =>
+  !value ? "" : providers.find(p => p.name === value)?.label ?? ALIASES[value]?.label ?? value;
 export function inferProviderFromModelName(modelName: OptionalName): string | null {
   const normalized = modelName?.trim().toLowerCase();
   if (!normalized) return null;
   const prefix = normalized.split(/[/:]/)[0];
-  if (providerBrand(prefix)) return prefix;
-  if (/claude|anthropic/.test(normalized)) return "anthropic";
-  if (/gpt-|^o\d|chatgpt|openai/.test(normalized)) return "openai";
-  if (/deepseek/.test(normalized)) return "deepseek";
-  if (/gemini/.test(normalized)) return "gemini";
-  if (/modelscope/.test(normalized)) return "modelscope";
-  if (/qwen|dashscope/.test(normalized)) return "dashscope";
-  if (/kimi|moonshot/.test(normalized)) return "moonshot";
-  if (/minimax/.test(normalized)) return "minimax";
-  if (/mistral|mixtral/.test(normalized)) return "mistral";
-  if (/skywork|skyclaw/.test(normalized)) return "skywork";
-  if (/ring-/.test(normalized)) return "ant_ling";
-  return null;
+  return providerBrand(prefix) ? prefix : MODEL_PROVIDER_RULES.find(([re]) => re.test(normalized))?.[1] ?? null;
 }

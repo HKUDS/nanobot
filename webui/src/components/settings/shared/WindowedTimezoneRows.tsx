@@ -1,13 +1,9 @@
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { useCallback, type CSSProperties, type ReactNode, type RefCallback, type RefObject } from "react";
-
 export interface WindowedTimezoneRowsProps {
-  list: RefObject<HTMLDivElement>;
-  values: readonly string[];
-  activeIndex: number;
+  list: RefObject<HTMLDivElement>; values: readonly string[]; activeIndex: number;
   children: (index: number, position?: { ref: RefCallback<HTMLButtonElement>; style: CSSProperties }) => ReactNode;
 }
-
 export function WindowedTimezoneRows({ list, values, activeIndex, children }: WindowedTimezoneRowsProps) {
   const virtual = useVirtualizer<HTMLDivElement, HTMLButtonElement>({
     count: values.length,

@@ -3,9 +3,7 @@ import { RestartSettingsFooter, SettingsGroup, SettingsRow, SettingsSectionTitle
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { NetworkSafetySettingsUpdate } from "@/lib/types";
 import { CapabilityToggle, useCapabilityForm, type CapabilityForm } from "./CapabilityForm";
-
 export { networkSafetyFormFromPayload } from "@/application/settings/editors/capabilities";
-
 export function AdvancedSettings(props: CapabilityForm<NetworkSafetySettingsUpdate> & { isNativeHostSurface: boolean }) {
   const { t } = useTranslation();
   const { form, isNativeHostSurface: native } = props;
@@ -28,14 +26,12 @@ export function AdvancedSettings(props: CapabilityForm<NetworkSafetySettingsUpda
           description={native
             ? t("settings.help.webuiDefaultAccessNative", "Used by native chats without a project-specific permission.")
             : t("settings.help.webuiDefaultAccess", "Used by web chats without a project-specific permission.")}>
-          <SegmentedControl
-            value={form.webuiDefaultAccessMode}
+          <SegmentedControl value={form.webuiDefaultAccessMode}
             options={[
               { value: "default", label: t("settings.values.defaultPermission", "Default Permission") },
               { value: "full", label: t("settings.values.fullAccess", "Full Access") },
             ]}
-            onChange={(mode) => change({ webuiDefaultAccessMode: mode === "full" ? "full" : "default" })}
-          />
+            onChange={(mode) => change({ webuiDefaultAccessMode: mode === "full" ? "full" : "default" })} />
         </SettingsRow>
         <RestartSettingsFooter {...footer} />
       </SettingsGroup>

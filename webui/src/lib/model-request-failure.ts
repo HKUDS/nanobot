@@ -1,30 +1,19 @@
 import type { i18n, TFunction } from "i18next";
 import { contextWindowFailureLine } from "../../../packages/client-events/turn-failure";
-
-interface ModelRequestFailureDetails {
-  errorKind?: string;
-  attempts?: number;
-}
-
+interface ModelRequestFailureDetails { errorKind?: string; attempts?: number; }
 export function modelFailureLine(errorKind: string | undefined, i18n: i18n) {
   if (errorKind === "context_window_exceeded") return contextWindowFailureLine(i18n.resolvedLanguage ?? i18n.language);
   if (errorKind === "empty_final_response_length") return i18n.t("errors.modelRequestFailed.emptyFinalResponseLength");
   if (errorKind === "empty_final_response") return i18n.t("errors.modelRequestFailed.emptyFinalResponse");
   return null;
 }
-
 export function isImageRequestFailure(errorKind?: string): boolean {
   return errorKind === "unsupported_image" || errorKind === "image_request_rejected";
 }
-
 export function isConfigModelRequestFailure(errorKind?: string): boolean {
   return errorKind === "authentication" || errorKind === "billing" || errorKind === "connection";
 }
-
-export function resolveModelRequestFailureCopy(
-  details: ModelRequestFailureDetails,
-  t: TFunction,
-): { title: string; body: string } {
+export function resolveModelRequestFailureCopy(details: ModelRequestFailureDetails, t: TFunction): { title: string; body: string } {
   if (isImageRequestFailure(details.errorKind)) {
     return {
       title: t(details.errorKind === "unsupported_image"
@@ -56,9 +45,5 @@ export function resolveModelRequestFailureCopy(
   } else if (typeof attempts === "number" && Number.isInteger(attempts) && attempts > 0) {
     bodyKey = "errors.modelRequestFailed.bodyWithAttempt";
   }
-
-  return {
-    title: t(titleKey),
-    body: t(bodyKey, { attempts }),
-  };
+  return { title: t(titleKey), body: t(bodyKey, { attempts }) };
 }

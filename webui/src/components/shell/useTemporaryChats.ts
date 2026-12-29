@@ -9,15 +9,8 @@ import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import type { ChatSummary, WorkspaceScopePayload } from "@/lib/types";
 import { normalizeWorkspaceScope, scopeWithAccessMode } from "@/lib/workspace";
 import { useClient } from "@/providers/ClientProvider";
-
-interface TemporaryChat {
-  session: ChatSummary;
-  disconnected?: boolean;
-  closing?: boolean;
-}
-
+interface TemporaryChat { session: ChatSummary; disconnected?: boolean; closing?: boolean; }
 export type TemporaryChats = ReturnType<typeof useTemporaryChats>;
-
 export function useTemporaryChats(draftStore: ComposerDraftStore) {
   const { client } = useClient();
   const { t } = useTranslation();
@@ -52,7 +45,6 @@ export function useTemporaryChats(draftStore: ComposerDraftStore) {
     filePreviewStore.delete(key);
     draftStore.delete(key);
   }, [client, draftStore, filePreviewStore, messageCache, retained]);
-
   const notifyDisconnected = useCallback(() => {
     disconnectNotice.current?.dismiss();
     disconnectNotice.current = showToast({
@@ -60,7 +52,6 @@ export function useTemporaryChats(draftStore: ComposerDraftStore) {
       dedupeKey: "temporary-chat-disconnected", secondaryAction: { label: t("common.dismiss") },
     });
   }, [showToast, t]);
-
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
       if (!retained.size && !hasDraft("new:temporary")) return;
@@ -100,7 +91,6 @@ export function useTemporaryChats(draftStore: ComposerDraftStore) {
       }
     });
   }, [client, filePreviewStore, notifyDisconnected, publish, retained]);
-
   const create = useCallback(async (scope?: WorkspaceScopePayload | null, preview = "", preset?: string | null) => {
     const chatId = await client.newTemporaryChat();
     try {
@@ -118,7 +108,6 @@ export function useTemporaryChats(draftStore: ComposerDraftStore) {
     retained.set(session.key, { ...retained.get(session.key), session });
     publish();
   }, [publish, retained]);
-
   function close(key: string, fallback?: (next: string | null) => () => void) {
     const chat = retained.get(key);
     if (!chat || chat.closing) return;
@@ -149,6 +138,5 @@ export function useTemporaryChats(draftStore: ComposerDraftStore) {
       onExpire: () => { if (retained.get(key) === closing) release(session, !closing.disconnected); },
     });
   }
-
   return { active, sessions, get, save, create, close, caches: { draftStore, messageCache, filePreviewStore, temporaryChatIds } };
 }

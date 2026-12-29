@@ -7,7 +7,6 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   } catch {
     // Some WebViews expose the Clipboard API but reject writes outside secure contexts.
   }
-
   if (typeof document.execCommand !== "function") return false;
   const textarea = document.createElement("textarea");
   textarea.value = text;

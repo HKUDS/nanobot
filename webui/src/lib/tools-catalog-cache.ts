@@ -1,108 +1,71 @@
-import { fetchCliApps } from "./endpoints/apps";
-import { fetchMcpPresets } from "./endpoints/mcp";
+import { fetchCliApps, fetchMcpPresets } from "./api";
 import type { CliAppsPayload, McpPresetsPayload } from "./types";
-
 export const TOOLS_CATALOG_TTL_MS = 30_000;
-
+type CatalogSnapshot = { cliApps: CliAppsPayload | null; mcpPresets: McpPresetsPayload | null; invalidation: number };
 function createToolsCatalog(token: string) {
-  let snapshot: { cliApps: CliAppsPayload | null; mcpPresets: McpPresetsPayload | null; invalidation: number } = {
-    cliApps: null, mcpPresets: null, invalidation: 0,
-  };
-  let cliUpdated = 0;
-  let mcpUpdated = 0;
-  let cliRevision = 0;
-  let mcpRevision = 0;
-  let mcpRetryAfter = 0;
-  let pendingRecheckAfter = 0;
-  let cliRequest: Promise<void> | null = null;
-  let mcpRequest: Promise<void> | null = null;
+  let snapshot: CatalogSnapshot = { cliApps: null, mcpPresets: null, invalidation: 0 };
+  let mcpRetryAfter = 0, pendingRecheckAfter = 0;
   const listeners = new Set<() => void>();
-  const publish = () => listeners.forEach(listener => listener());
-  const setCliApps = (cliApps: CliAppsPayload) => {
-    cliRevision++;
-    cliUpdated = Date.now();
-    snapshot = { ...snapshot, cliApps };
-    publish();
-  };
-  const setMcpPresets = (mcpPresets: McpPresetsPayload) => {
-    mcpRevision++;
-    mcpRetryAfter = 0;
-    mcpUpdated = Date.now();
-    snapshot = { ...snapshot, mcpPresets };
-    publish();
-  };
-  const mcpFresh = () => snapshot.mcpPresets !== null && Date.now() - mcpUpdated < TOOLS_CATALOG_TTL_MS;
-  function loadMcpPresets(): Promise<void> {
-    if (mcpRequest) return mcpRequest;
-    const revision = mcpRevision;
-    const request = fetchMcpPresets(token).then(payload => {
-      if (revision === mcpRevision) setMcpPresets(payload);
-    }, error => {
-      if (revision === mcpRevision) {
-        mcpRetryAfter = Date.now() + TOOLS_CATALOG_TTL_MS;
-        throw error;
-      }
-    }).finally(() => { if (mcpRequest === request) mcpRequest = null; });
-    mcpRequest = request;
-    return request;
+  const publish = () => listeners.forEach(l => l());
+  function createSlot<K extends "cliApps" | "mcpPresets">(
+    key: K, read: (t: string) => Promise<NonNullable<CatalogSnapshot[K]>>,
+    onSet?: () => void, onError?: () => void,
+  ) {
+    let updated = 0, revision = 0, request: Promise<void> | null = null;
+    const set = (value: NonNullable<CatalogSnapshot[K]>) => {
+      revision++;
+      onSet?.();
+      updated = Date.now();
+      snapshot = { ...snapshot, [key]: value };
+      publish();
+    };
+    return {
+      set,
+      get request() { return request; },
+      fresh: () => snapshot[key] !== null && Date.now() - updated < TOOLS_CATALOG_TTL_MS,
+      reset() { updated = -Infinity; revision++; request = null; },
+      load(): Promise<void> {
+        if (request) return request;
+        const rev = revision;
+        const next = read(token).then(
+          payload => { if (rev === revision) set(payload); },
+          error => { if (rev === revision) { onError?.(); throw error; } },
+        ).finally(() => { if (request === next) request = null; });
+        return request = next;
+      },
+    };
   }
+  const cli = createSlot("cliApps", fetchCliApps);
+  const mcp = createSlot("mcpPresets", fetchMcpPresets, () => { mcpRetryAfter = 0; }, () => { mcpRetryAfter = Date.now() + TOOLS_CATALOG_TTL_MS; });
+  const invalidateMcp = () => { mcp.reset(); pendingRecheckAfter = mcpRetryAfter = 0; };
+  const bumpInvalidation = () => { snapshot = { ...snapshot, invalidation: snapshot.invalidation + 1 }; publish(); };
   return {
     getSnapshot: () => snapshot,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-    setCliApps,
-    setMcpPresets,
-    invalidate() {
-      cliUpdated = mcpUpdated = -Infinity;
-      pendingRecheckAfter = mcpRetryAfter = 0;
-      cliRevision++;
-      mcpRevision++;
-      cliRequest = mcpRequest = null;
-      snapshot = { ...snapshot, invalidation: snapshot.invalidation + 1 };
-      publish();
-    },
-    invalidateMcpPresets() {
-      mcpUpdated = -Infinity;
-      pendingRecheckAfter = mcpRetryAfter = 0;
-      mcpRevision++;
-      mcpRequest = null;
-      snapshot = { ...snapshot, invalidation: snapshot.invalidation + 1 };
-      publish();
-    },
-    cliFresh: () => snapshot.cliApps !== null && Date.now() - cliUpdated < TOOLS_CATALOG_TTL_MS,
-    mcpFresh,
-    loadCliApps(): Promise<void> {
-      if (cliRequest) return cliRequest;
-      const revision = cliRevision;
-      const request = fetchCliApps(token).then(payload => {
-        if (revision === cliRevision) setCliApps(payload);
-      }, error => {
-        if (revision === cliRevision) throw error;
-      }).finally(() => { if (cliRequest === request) cliRequest = null; });
-      cliRequest = request;
-      return request;
-    },
-    loadMcpPresets,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    setCliApps: cli.set,
+    setMcpPresets: mcp.set,
+    invalidate() { cli.reset(); invalidateMcp(); bumpInvalidation(); },
+    invalidateMcpPresets() { invalidateMcp(); bumpInvalidation(); },
+    cliFresh: cli.fresh,
+    mcpFresh: mcp.fresh,
+    loadCliApps: cli.load,
+    loadMcpPresets: mcp.load,
     async requestMcpPresets(userRequested: boolean): Promise<void> {
-      if (mcpRequest) return mcpRequest;
+      if (mcp.request) return mcp.request;
       const now = Date.now();
       if (!userRequested && now < mcpRetryAfter) return;
-      if (mcpFresh()) {
+      if (mcp.fresh()) {
         if (userRequested || now < pendingRecheckAfter || !snapshot.mcpPresets?.presets.some(
-          preset => preset.runtime_status === "connecting" && !preset.icons?.length,
+          p => p.runtime_status === "connecting" && !p.icons?.length,
         )) return;
         pendingRecheckAfter = now + TOOLS_CATALOG_TTL_MS;
       }
-      return loadMcpPresets();
+      return mcp.load();
     },
   };
 }
-
 const catalogs = new WeakMap<object, { token: string; catalog: ToolsCatalog }>();
 export type ToolsCatalog = ReturnType<typeof createToolsCatalog>;
-
 export function getToolsCatalog(client: object, token: string): ToolsCatalog {
   const existing = catalogs.get(client);
   if (existing?.token === token) return existing.catalog;
@@ -110,7 +73,4 @@ export function getToolsCatalog(client: object, token: string): ToolsCatalog {
   catalogs.set(client, { token, catalog });
   return catalog;
 }
-
-export function invalidateToolsCatalog(client: object): void {
-  catalogs.get(client)?.catalog.invalidate();
-}
+export const invalidateToolsCatalog = (client: object): void => { catalogs.get(client)?.catalog.invalidate(); };

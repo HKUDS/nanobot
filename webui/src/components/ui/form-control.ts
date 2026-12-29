@@ -1,11 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
-
-export interface ValueField<T = string> {
-  value: T;
-  onChange: (value: T) => void;
-}
-
+export interface ValueField<T = string> { value: T; onChange: (value: T) => void; }
 export function fieldClasses(kind: "input" | "search" | "textarea", className?: string) {
   const multiline = kind === "textarea";
   return cn(
@@ -18,10 +13,8 @@ export function fieldClasses(kind: "input" | "search" | "textarea", className?: 
     className,
   );
 }
-
 export const formControlFocusClassName =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50";
-
 function isRtlDirection(event: KeyboardEvent): boolean {
   const element = event.currentTarget instanceof Element
     ? event.currentTarget
@@ -33,7 +26,6 @@ function isRtlDirection(event: KeyboardEvent): boolean {
   }
   return typeof document !== "undefined" && document.documentElement.dir === "rtl";
 }
-
 // Text inputs keep their native caret keys. Only radios navigate on both axes.
 export function moveOption(event: KeyboardEvent, index: number, count: number, mode: "combobox" | "tabs" | "radio") {
   if (!count) return;

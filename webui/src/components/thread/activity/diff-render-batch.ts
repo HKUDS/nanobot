@@ -1,8 +1,6 @@
 type MeasureDiff = () => (() => void) | undefined;
-
 const pending = new Set<MeasureDiff>();
 let frame = 0;
-
 export function scheduleDiffRender(measure: MeasureDiff) {
   pending.add(measure);
   if (frame) return;
@@ -14,7 +12,6 @@ export function scheduleDiffRender(measure: MeasureDiff) {
     for (const render of renders) render?.();
   });
 }
-
 export function cancelDiffRender(measure: MeasureDiff) {
   pending.delete(measure);
   if (!pending.size && frame) {

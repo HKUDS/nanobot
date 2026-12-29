@@ -2,7 +2,6 @@ let observed: FontFaceSet | undefined;
 let lastStatus: FontFaceSetLoadStatus | undefined;
 let settled = false;
 let waiting: Set<() => void> | undefined;
-
 export function areFontsReady(): boolean {
   const fonts = typeof document !== "undefined" ? document.fonts : undefined;
   if (!fonts) return true;
@@ -16,7 +15,6 @@ export function areFontsReady(): boolean {
   lastStatus = fonts.status;
   return settled;
 }
-
 export function onFontsReady(listener: () => void): () => void {
   if (areFontsReady()) return () => {};
   // Even reading document.fonts.ready can force layout.
@@ -29,16 +27,12 @@ export function onFontsReady(listener: () => void): () => void {
       settled = true;
       for (const callback of listeners) callback();
     };
-    void Promise.resolve(document.fonts.ready).then(finish, () => {
-      listeners.clear();
-      finish();
-    });
+    void Promise.resolve(document.fonts.ready).then(finish, () => { listeners.clear(); finish(); });
   }
   const listeners = waiting;
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-
 export function resetFontsReadyForTests() {
   observed = undefined;
   waiting = undefined;

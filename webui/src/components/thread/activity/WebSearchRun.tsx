@@ -1,14 +1,7 @@
 import { useTranslation } from "react-i18next";
-
 import { toolLabel, ToolLine } from "./ActivityStep";
 import { presentWebSearchAction, type WebSearchRunModel } from "./web-search-model";
-
-interface WebSearchActionProps {
-  run: WebSearchRunModel;
-  turnActive: boolean;
-  anchorIndex?: number;
-}
-
+interface WebSearchActionProps { run: WebSearchRunModel; turnActive: boolean; anchorIndex?: number; }
 export function WebSearchActionRow({ run, turnActive, anchorIndex }: WebSearchActionProps) {
   const { t } = useTranslation();
   const status = run.status === "running" && !turnActive ? "done" : run.status;

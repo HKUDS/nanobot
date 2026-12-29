@@ -1,20 +1,13 @@
 export interface SettingsDraft {
-  identity: string;
-  signature: string;
-  dirty: boolean;
-  enabled: boolean;
-  onSave: () => void | Promise<unknown>;
+  identity: string; signature: string; dirty: boolean; enabled: boolean; onSave: () => void | Promise<unknown>;
 }
-
 /** Serialize saves for an editor, sharing only the current revision's attempt. */
 export function createEditQueue(current: SettingsDraft) {
   let queued: SettingsDraft | null = null;
   let tail = Promise.resolve(true);
   let attempt: Promise<boolean> | null = null;
-
   const changed = (from: SettingsDraft | null, to: SettingsDraft) =>
     from !== null && from.identity === to.identity && from.signature !== to.signature;
-
   function save(): Promise<boolean> {
     const draft = current;
     // Reverting to the saved value is still an edit if a different value is on its way.
@@ -36,13 +29,11 @@ export function createEditQueue(current: SettingsDraft) {
     });
     return request;
   }
-
   async function commit(): Promise<boolean> {
     const draft = current;
     if (!await save()) return false;
     return changed(draft, current) ? commit() : true;
   }
-
   return {
     save, commit,
     update(draft: SettingsDraft) {

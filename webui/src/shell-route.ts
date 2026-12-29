@@ -1,49 +1,36 @@
 import { isAppsSection, SETTINGS_SECTION_KEYS, type SettingsFocusTarget, type SettingsSectionKey } from "@/components/settings/contracts";
-
 export const RESTART_STARTED_KEY = "nanobot-webui.restartStartedAt";
 export const RESTART_ROUTE_KEY = "nanobot-webui.restartRoute";
 const RESTART_ROUTE_TTL_MS = 5 * 60 * 1000;
-
 export type ShellView = "overview" | "chat" | "settings" | "apps" | "automations" | "remote";
 export type ShellRoute = {
-  view: ShellView;
-  activeKey: string | null;
-  settingsSection: SettingsSectionKey;
-  settingsFocus?: SettingsFocusTarget;
-  temporary?: boolean;
-  landing?: boolean;
+  view: ShellView; activeKey: string | null; settingsSection: SettingsSectionKey;
+  settingsFocus?: SettingsFocusTarget; temporary?: boolean; landing?: boolean;
 };
-
 export function defaultShellRoute(): ShellRoute {
   return { view: "chat", activeKey: null, settingsSection: "overview" };
 }
-
 export function overviewShellRoute(): ShellRoute {
   return { view: "overview", activeKey: null, settingsSection: "overview" };
 }
-
 export function shellViewForSettingsSection(section: SettingsSectionKey): ShellView {
   if (isAppsSection(section)) return "apps";
   return section === "automations" ? section : "settings";
 }
-
 export function changesSettingsSurface(current: ShellRoute, next: ShellRoute): boolean {
   return !["chat", "overview", "remote"].includes(current.view) &&
     (current.view !== next.view || current.settingsSection !== next.settingsSection);
 }
-
 export function rememberRestartRoute(): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(RESTART_ROUTE_KEY, window.location.hash || "#/new");
   } catch { /* Storage may be disabled. */ }
 }
-
 function writeHash(hash: string, state: unknown, replace: boolean) {
   const { history, location } = window;
   history[replace ? "replaceState" : "pushState"](state, "", location.pathname + location.search + hash);
 }
-
 function readHash() {
   const hash = window.location.hash.replace(/^#/, "");
   if (hash && hash !== "/" && hash !== "/new") return hash;
@@ -60,7 +47,6 @@ function readHash() {
     return hash;
   }
 }
-
 export function readShellRoute(): ShellRoute {
   const chat = defaultShellRoute();
   if (typeof window === "undefined") return chat;
@@ -77,7 +63,6 @@ export function readShellRoute(): ShellRoute {
       return chat;
     }
   }
-
   const params = new URLSearchParams(query);
   const saved: unknown = window.history.state?.nanobotReturnChat;
   const back = saved && typeof saved === "object" && "hash" in saved && saved.hash === window.location.hash ? saved : null;
@@ -104,7 +89,6 @@ export function readShellRoute(): ShellRoute {
     default: return chat;
   }
 }
-
 function shellRouteHash({ view, activeKey, temporary, settingsSection, settingsFocus }: ShellRoute): string {
   if (view === "chat") {
     if (temporary && activeKey?.startsWith("websocket:")) {
@@ -119,11 +103,9 @@ function shellRouteHash({ view, activeKey, temporary, settingsSection, settingsF
   }
   return `#/${view}${params.toString() ? `?${params}` : ""}`;
 }
-
 export function shellRouteKey(route: ShellRoute): string {
   return `${shellRouteHash(route)}|${route.landing ? "1" : "0"}|${route.activeKey ?? ""}|${route.temporary ? "1" : "0"}|${route.settingsFocus ?? ""}`;
 }
-
 export function writeShellRoute(route: ShellRoute, replace = false): void {
   if (typeof window === "undefined") return;
   const hash = shellRouteHash(route);

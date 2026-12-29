@@ -1,5 +1,4 @@
 const environmentReference = /\$\{[A-Za-z_][A-Za-z0-9_]*\}/;
-
 function decodeCredential(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -7,13 +6,11 @@ function decodeCredential(value: string): string {
     return value;
   }
 }
-
 function encodeCredential(value: string): string {
   return value.split(/(\$\{[A-Za-z_][A-Za-z0-9_]*\})/).map((part) =>
     environmentReference.test(part) ? part : encodeURIComponent(part),
   ).join("");
 }
-
 export function splitProxyUrl(value: string) {
   const schemeEnd = value.indexOf("://");
   const start = schemeEnd < 0 ? 0 : schemeEnd + 3;
@@ -26,29 +23,22 @@ export function splitProxyUrl(value: string) {
   const rawPassword = userinfo === null || colon < 0 ? "" : userinfo.slice(colon + 1);
   return {
     address: userinfo === null ? value : value.slice(0, start) + value.slice(at + 1),
-    username: decodeCredential(rawUsername),
-    password: decodeCredential(rawPassword),
-    rawUsername,
-    rawPassword,
-    userinfo,
-    hasColon: colon >= 0,
+    username: decodeCredential(rawUsername), password: decodeCredential(rawPassword), rawUsername, rawPassword,
+    userinfo, hasColon: colon >= 0
   };
 }
-
 function insertUserinfo(address: string, userinfo: string | null): string {
   if (userinfo === null) return address;
   const schemeEnd = address.indexOf("://");
   const start = schemeEnd < 0 ? 0 : schemeEnd + 3;
   return address.slice(0, start) + userinfo + "@" + address.slice(start);
 }
-
 export function changeProxyAddress(value: string, address: string): string {
   if (!address.trim() || isProxyUrlReference(address)) return address;
   const pasted = splitProxyUrl(address);
   if (pasted.userinfo !== null) return address;
   return insertUserinfo(address, splitProxyUrl(value).userinfo);
 }
-
 export function changeProxyAuthentication(value: string, username: string, password: string): string {
   const current = splitProxyUrl(value);
   if (!username && !password) return current.address;
@@ -57,7 +47,6 @@ export function changeProxyAuthentication(value: string, username: string, passw
   const separator = current.hasColon || password ? ":" : "";
   return insertUserinfo(current.address, user + separator + pass);
 }
-
 export function isProxyUrlReference(address: string): boolean {
   return /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(address.trim());
 }

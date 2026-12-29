@@ -1,7 +1,6 @@
 import { canonicalToolTrace, mergeToolProgress, mergeUniqueToolTraceLines } from "@/lib/tool-traces";
 import type { UIMessage } from "@/lib/types";
 import { traceLines } from "./tool-event-utils";
-
 export function coalesceActivityMessages(messages: UIMessage[]): UIMessage[] {
   const normalized: UIMessage[] = [];
   // undefined tracks the latest call across all turns; "" tracks only calls without a turn.
@@ -36,7 +35,6 @@ export function coalesceActivityMessages(messages: UIMessage[]): UIMessage[] {
   }
   return normalized;
 }
-
 function canMergeAdjacentProgress(previous: UIMessage | undefined, incoming: UIMessage) {
   if (previous?.kind !== "trace" || (previous.turnId && incoming.turnId && previous.turnId !== incoming.turnId)) return false;
   if (previous.activitySegmentId && previous.activitySegmentId === incoming.activitySegmentId) return true;
@@ -45,7 +43,6 @@ function canMergeAdjacentProgress(previous: UIMessage | undefined, incoming: UIM
   const known = new Set(traceLines(previous).map(canonicalToolTrace));
   return traceLines(incoming).some(trace => known.has(canonicalToolTrace(trace)));
 }
-
 function mergeTraceMessages(previous: UIMessage, incoming: UIMessage): UIMessage {
   const before = traceLines(previous);
   const next = traceLines(incoming);
@@ -61,14 +58,9 @@ function mergeTraceMessages(previous: UIMessage, incoming: UIMessage): UIMessage
     return true;
   });
   return {
-    ...previous,
-    content: traces.at(-1) ?? incoming.content,
-    traces,
-    toolEvents: toolEvents?.length ? toolEvents : undefined,
-    fileEdits: fileEdits.length ? fileEdits : undefined,
-    media: media.length ? media : undefined,
-    isStreaming: incoming.isStreaming,
-    turnPhase: incoming.turnPhase ?? previous.turnPhase,
-    turnSeq: incoming.turnSeq ?? previous.turnSeq,
+    ...previous, content: traces.at(-1) ?? incoming.content, traces,
+    toolEvents: toolEvents?.length ? toolEvents : undefined, fileEdits: fileEdits.length ? fileEdits : undefined,
+    media: media.length ? media : undefined, isStreaming: incoming.isStreaming,
+    turnPhase: incoming.turnPhase ?? previous.turnPhase, turnSeq: incoming.turnSeq ?? previous.turnSeq
   };
 }

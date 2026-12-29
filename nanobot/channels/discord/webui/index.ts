@@ -1,6 +1,5 @@
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
-
 export default {
   presentation: {
     logoUrl: "/brand/channels/discord.svg",

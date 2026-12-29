@@ -5,15 +5,10 @@ import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { compactModalFooter } from "@/components/ui/layer-parts";
 import { useUnsavedDialogGuard } from "./useUnsavedDialogGuard";
-
 export type EditorOptions = {
-  value: string;
-  disabled?: boolean;
-  onSave: (value: string) => void | Promise<void>;
-  saveLabel?: string;
+  value: string; disabled?: boolean; onSave: (value: string) => void | Promise<void>; saveLabel?: string;
   saveUnchanged?: boolean;
 };
-
 export function useEditor<T extends HTMLInputElement | HTMLTextAreaElement>(
   options: EditorOptions, close: () => void, errorId: string, validate?: (value: string, t: TFunction) => string | undefined,
 ) {
@@ -22,9 +17,7 @@ export function useEditor<T extends HTMLInputElement | HTMLTextAreaElement>(
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<T>(null);
-  useEffect(() => {
-    if (error && !saving) input.current?.focus();
-  }, [error, saving]);
+  useEffect(() => { if (error && !saving) input.current?.focus(); }, [error, saving]);
   function change(value: string) {
     setDraft(value);
     setError("");
@@ -60,18 +53,15 @@ export function useEditor<T extends HTMLInputElement | HTMLTextAreaElement>(
   const field = { value: draft, disabled: saving, onChange: change };
   const invalid = { "aria-invalid": Boolean(error), "aria-describedby": error ? errorId : undefined };
   const alert = error && <p id={errorId} role="alert" className="break-words text-[13px] text-destructive">{error}</p>;
-  const footer = (submit = false) => (
-    <DialogFooter className={compactModalFooter}>
+  const footer = (submit = false) => <DialogFooter className={compactModalFooter}>
       <Button type="button" variant="ghost" disabled={saving} onClick={close}>{t("settings.actions.cancel")}</Button>
       <Button type={submit ? "submit" : "button"} disabled={saving || (submit && options.disabled)}
         onClick={submit ? undefined : () => void save()}>
         {saving ? t("settings.actions.saving") : options.saveLabel ?? t("settings.actions.save")}
       </Button>
-    </DialogFooter>
-  );
+    </DialogFooter>;
   return {
-    t, input, field, save, content, invalid, alert, footer,
-    requestClose: dismissGuard.requestDismiss,
-    confirmation: dismissGuard.confirmation,
+    t, input, field, save, content, invalid, alert, footer, requestClose: dismissGuard.requestDismiss,
+    confirmation: dismissGuard.confirmation
   };
 }

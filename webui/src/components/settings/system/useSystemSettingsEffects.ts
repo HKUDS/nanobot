@@ -1,6 +1,5 @@
 import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-
 import type { SettingsModel } from "@/application/settings/settings-model";
 import { isCapabilitySection, type SettingsSectionKey } from "../contracts";
 import { CLI_APPS_REFRESH_MAX_RETRIES, CLI_APPS_REFRESH_RETRY_MS } from "./AppsSettings";
@@ -11,22 +10,16 @@ import { fetchAutomations, fetchNanobotFeatures } from "@/lib/api";
 import { AUTOMATIONS_POLL_MS, rememberAutomations, settingsRevisits } from "@/lib/settings-revisits";
 import { useClient } from "@/providers/ClientProvider";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
-
 function useCatalogReader({ toolsCatalog, invalidation, updateApps, cliApps, mcpPresets }: SystemSettingsState,
   source: "cli" | "mcp", enabled: boolean) {
   const { t } = useTranslation();
   const cli = source === "cli";
-  const pending = cli ? Boolean(cliApps?.catalog_refresh_pending) : Boolean(mcpPresets?.presets.some(
-    preset => preset.proxy_apply_status === "applying" || preset.runtime_status === "connecting",
-  ));
+  const pending = cli ? Boolean(cliApps?.catalog_refresh_pending)
+    : Boolean(mcpPresets?.presets.some(p => p.proxy_apply_status === "applying" || p.runtime_status === "connecting"));
   useEffect(() => {
     if (!enabled) return;
-    let cancelled = false;
-    let timer: number | undefined;
-    let retries = 0;
-    let readFailed = false;
-    const snapshot = toolsCatalog.getSnapshot();
-    const delay = cli ? CLI_APPS_REFRESH_RETRY_MS : 1000;
+    let cancelled = false, timer: number | undefined, retries = 0, readFailed = false;
+    const snapshot = toolsCatalog.getSnapshot(), delay = cli ? CLI_APPS_REFRESH_RETRY_MS : 1000;
     const fresh = cli ? toolsCatalog.cliFresh() : toolsCatalog.mcpFresh();
     const load = cli ? toolsCatalog.loadCliApps : toolsCatalog.loadMcpPresets;
     const refresh = async () => {
@@ -39,8 +32,8 @@ function useCatalogReader({ toolsCatalog, invalidation, updateApps, cliApps, mcp
       } catch (err) {
         if (cancelled) return;
         if (!readFailed) {
-          const message = catalogRequestErrorMessage(err, t);
-          updateApps(cli ? { cliError: message } : { mcpError: message });
+          const msg = catalogRequestErrorMessage(err, t);
+          updateApps(cli ? { cliError: msg } : { mcpError: msg });
           readFailed = true;
         }
         if (!cli && pending) timer = window.setTimeout(refresh, 5000);
@@ -51,13 +44,9 @@ function useCatalogReader({ toolsCatalog, invalidation, updateApps, cliApps, mcp
     updateApps(cli ? { cliAppsLoading: !snapshot.cliApps } : { mcpPresetsLoading: !snapshot.mcpPresets });
     if (!fresh) void refresh();
     else if (pending) timer = window.setTimeout(refresh, delay);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [cli, enabled, toolsCatalog, invalidation, pending, updateApps, t]);
 }
-
 export function useSystemSettingsEffects(state: SystemSettingsState, activeSection: SettingsSectionKey,
   captureCatalogRestart: SettingsModel["captureCatalogRestart"]) {
   const { client, getToken } = useClient();
@@ -66,20 +55,14 @@ export function useSystemSettingsEffects(state: SystemSettingsState, activeSecti
   useEffect(() => {
     const clear = () => updateApps({ cliError: null, mcpError: null });
     clear();
-    return registerAppsCatalogRetry(() => {
-      clear();
-      toolsCatalog.invalidate();
-    });
+    return registerAppsCatalogRetry(() => { clear(); toolsCatalog.invalidate(); });
   }, [updateApps, toolsCatalog]);
   useCatalogReader(state, "cli", activeSection === "apps");
   useCatalogReader(state, "mcp", activeSection === "apps" && pageVisible);
-
   useEffect(() => {
     const channels = activeSection === "channels";
     if (!pageVisible || !(channels || activeSection === "models" || activeSection === "runtime" || isCapabilitySection(activeSection))) return;
-    let cancelled = false;
-    let refreshing = false;
-    let readError: string | null = null;
+    let cancelled = false, refreshing = false, readError: string | null = null;
     const refresh = async (initial = false) => {
       if (refreshing) return;
       refreshing = true;
@@ -88,8 +71,7 @@ export function useSystemSettingsEffects(state: SystemSettingsState, activeSecti
       try {
         const payload = await fetchNanobotFeatures(getToken());
         if (cancelled) return;
-        const recovered = readError;
-        readError = null;
+        const recovered = readError; readError = null;
         update(prev => ({
           nanobotFeatures: payload,
           nanobotFeaturesError: recovered && prev.nanobotFeaturesError === recovered ? null : prev.nanobotFeaturesError,
@@ -97,10 +79,7 @@ export function useSystemSettingsEffects(state: SystemSettingsState, activeSecti
         applyRestartState(payload);
       } catch (err) {
         const message = (err as Error).message;
-        if (!cancelled && message !== "HTTP 404") {
-          readError = message;
-          update({ nanobotFeaturesError: message });
-        }
+        if (!cancelled && message !== "HTTP 404") { readError = message; update({ nanobotFeaturesError: message }); }
       } finally {
         refreshing = false;
         if (!cancelled && initial) update({ nanobotFeaturesLoading: false });
@@ -109,23 +88,15 @@ export function useSystemSettingsEffects(state: SystemSettingsState, activeSecti
     void refresh(true);
     const interval = channels ? window.setInterval(refresh, 5000) : undefined;
     const onFocus = () => { if (document.visibilityState !== "hidden") void refresh(); };
-    if (channels) {
-      window.addEventListener("focus", onFocus);
-      document.addEventListener("visibilitychange", onFocus);
-    }
+    if (channels) { window.addEventListener("focus", onFocus); document.addEventListener("visibilitychange", onFocus); }
     return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onFocus);
+      cancelled = true; window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onFocus);
     };
   }, [activeSection, getToken, pageVisible, captureCatalogRestart, update]);
-
   const refreshAutomations = useCallback(async (showLoading = false) => {
     if (!visit.mounted) return;
-    const revision = visit.automationRevision;
-    const visits = settingsRevisits(client);
-    const previous = visits.automations;
+    const revision = visit.automationRevision, visits = settingsRevisits(client), previous = visits.automations;
     if (showLoading) update({ automationsLoading: true });
     try {
       const payload = await fetchAutomations(getToken());
@@ -137,7 +108,6 @@ export function useSystemSettingsEffects(state: SystemSettingsState, activeSecti
       if (showLoading && visit.automationRevision === revision) update({ automationsLoading: false });
     }
   }, [client, getToken, visit, update]);
-
   useEffect(() => {
     if (activeSection !== "automations" || !pageVisible) return;
     let refreshing = false;
@@ -152,12 +122,7 @@ export function useSystemSettingsEffects(state: SystemSettingsState, activeSecti
     const interval = window.setInterval(refresh, AUTOMATIONS_POLL_MS);
     const onFocus = () => refresh();
     window.addEventListener("focus", onFocus);
-    return () => {
-      visit.automationRevision++;
-      window.clearInterval(interval);
-      window.removeEventListener("focus", onFocus);
-    };
+    return () => { visit.automationRevision++; window.clearInterval(interval); window.removeEventListener("focus", onFocus); };
   }, [activeSection, client, pageVisible, refreshAutomations, visit, update]);
-
   return refreshAutomations;
 }

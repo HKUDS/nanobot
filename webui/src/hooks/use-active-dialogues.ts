@@ -3,29 +3,26 @@ import type { NanobotClient } from "@/lib/nanobot-client";
 import { useQueuedGuidanceChatIds } from "@/lib/queued-guidance-presence";
 import type { EnrichedSession } from "@/lib/session-intelligence";
 import type { ActiveDialogueRow } from "@/lib/types";
-
 type WorkbenchTab = Partial<Pick<EnrichedSession, "workbenchTabKey" | "workbenchTabTitle">>;
-
 export interface ActiveDialogue extends WorkbenchTab, Partial<Pick<ActiveDialogueRow, "running" | "unread" | "pinned">> {
-  key: string;
-  title: string;
-  handle?: EnrichedSession["session"]["handle"];
-  projectKey?: string;
-  projectName?: string;
-  reason: "running" | "queued" | "recovery" | "updated" | "pinned" | "recent" | "viewed";
+  key: string; title: string; handle?: EnrichedSession["session"]["handle"]; projectKey?: string;
+  projectName?: string; reason: "running" | "queued" | "recovery" | "updated" | "pinned" | "recent" | "viewed";
   pinnable?: boolean;
 }
-
+export type TemporaryDialogue = Pick<EnrichedSession, "session" | "title" | "attention">;
 export const RECENT_CONVERSATION_MS = 30 * 60_000;
 export const RECENT_VIEW_MS = 8 * 60 * 60_000;
-
 type DialogueClient = Pick<NanobotClient, "onTaskNotice" | "onStatus" | "onActiveDialogues" | "requestActiveDialogues" | "updateActiveDialogue" | "sessionKeyForChat">;
-
-function renew(previous: ReadonlyMap<string, number>, key: string, duration: number) {
+interface Inputs {
+  catalog: ReadonlyMap<string, Pick<EnrichedSession, "session" | "title" | "project"> & WorkbenchTab>;
+  temporary: readonly TemporaryDialogue[]; feed: ReturnType<typeof useDialogueFeed>;
+  updatedChatIds: ReadonlySet<string>; visible: ReadonlySet<string>; deleting: ReadonlySet<string>;
+  archived: ReadonlySet<string>; fallbackTitle?: string;
+}
+const renew = (previous: ReadonlyMap<string, number>, key: string, duration: number) => {
   const now = Date.now();
   return new Map([...previous].filter(([, until]) => until > now)).set(key, now + duration);
-}
-
+};
 export function useDialogueFeed(client: DialogueClient) {
   const [sharedRows, setSharedRows] = useState<ActiveDialogueRow[]>([]);
   const [online, setOnline] = useState(false);
@@ -33,12 +30,10 @@ export function useDialogueFeed(client: DialogueClient) {
   // Keep a clear in flight until a snapshot acknowledges it.
   const unread = useRef(new Map<string, "unread" | "clearing">());
   useEffect(() => {
-    const unsubscribe = client.onActiveDialogues(next => {
+    const offRows = client.onActiveDialogues(next => {
       const previous = unread.current;
       unread.current = new Map();
-      for (const { key, unread: pending } of next) {
-        if (pending) unread.current.set(key, previous.get(key) ?? "unread");
-      }
+      for (const { key, unread: pending } of next) if (pending) unread.current.set(key, previous.get(key) ?? "unread");
       setSharedRows(next);
     });
     const offStatus = client.onStatus(status => {
@@ -46,9 +41,8 @@ export function useDialogueFeed(client: DialogueClient) {
       if (status === "open") client.requestActiveDialogues();
       else unread.current.clear();
     });
-    return () => { offStatus(); unsubscribe(); };
+    return () => { offStatus(); offRows(); };
   }, [client]);
-
   const clearVisible = useCallback((keys: ReadonlySet<string>) => {
     for (const key of keys) {
       if (unread.current.get(key) !== "unread") continue;
@@ -57,38 +51,19 @@ export function useDialogueFeed(client: DialogueClient) {
     }
   }, [client]);
   const recordView = useCallback((key: string, temporary: boolean) => {
-    if (temporary) setViews(previous => renew(previous, key, RECENT_VIEW_MS));
-    else {
-      if (unread.current.has(key)) unread.current.set(key, "clearing");
-      client.updateActiveDialogue(key, { viewed: true, unread: false });
-    }
+    if (temporary) return setViews(previous => renew(previous, key, RECENT_VIEW_MS));
+    if (unread.current.has(key)) unread.current.set(key, "clearing");
+    client.updateActiveDialogue(key, { viewed: true, unread: false });
   }, [client]);
-  const togglePin = useCallback((key: string, pinned: boolean) => {
-    client.updateActiveDialogue(key, { pinned });
-  }, [client]);
+  const togglePin = useCallback((key: string, pinned: boolean) => client.updateActiveDialogue(key, { pinned }), [client]);
   return { sharedRows, online, views, recordView, clearVisible, togglePin };
 }
-
-export type TemporaryDialogue = Pick<EnrichedSession, "session" | "title" | "attention">;
-interface Inputs {
-  catalog: ReadonlyMap<string, Pick<EnrichedSession, "session" | "title" | "project"> & WorkbenchTab>;
-  temporary: readonly TemporaryDialogue[];
-  feed: ReturnType<typeof useDialogueFeed>;
-  updatedChatIds: ReadonlySet<string>;
-  visible: ReadonlySet<string>;
-  deleting: ReadonlySet<string>;
-  archived: ReadonlySet<string>;
-  fallbackTitle?: string;
-}
-
 export function useActiveDialogues(client: DialogueClient, {
   catalog, temporary, feed, deleting, archived, updatedChatIds, visible, fallbackTitle = "New topic",
 }: Inputs) {
   const { sharedRows, online, views, clearVisible } = feed;
   useEffect(() => { if (online) clearVisible(visible); }, [clearVisible, online, sharedRows, visible]);
-
-  const previousUpdates = useRef(updatedChatIds);
-  const pendingUpdates = useRef(new Set<string>());
+  const previousUpdates = useRef(updatedChatIds), pendingUpdates = useRef(new Set<string>());
   useEffect(() => {
     if (updatedChatIds !== previousUpdates.current) {
       for (const id of updatedChatIds) if (!previousUpdates.current.has(id)) pendingUpdates.current.add(id);
@@ -106,9 +81,7 @@ export function useActiveDialogues(client: DialogueClient, {
       pendingUpdates.current.delete(id);
     }
   }, [archived, catalog, client, online, updatedChatIds, visible]);
-
-  const queued = useQueuedGuidanceChatIds();
-  const reportedQueues = useRef(new Map<string, string>());
+  const queued = useQueuedGuidanceChatIds(), reportedQueues = useRef(new Map<string, string>());
   useEffect(() => {
     if (!online) return;
     for (const id of queued) {
@@ -124,23 +97,21 @@ export function useActiveDialogues(client: DialogueClient, {
       reportedQueues.current.delete(id);
     }
   }, [archived, catalog, client, online, queued]);
-
   const [completions, setCompletions] = useState(() => new Map<string, number>());
   useEffect(() => client.onTaskNotice(({ temporary: privateChat, event }) => {
-    if (privateChat && event.event === "turn_end") setCompletions(previous => renew(previous, event.chat_id, RECENT_CONVERSATION_MS));
+    if (privateChat && event.event === "turn_end") setCompletions(prev => renew(prev, event.chat_id, RECENT_CONVERSATION_MS));
   }), [client]);
-
   const previousAnchors = useRef<ReadonlyMap<string, number>>(new Map());
   const [tick, expire] = useReducer(n => n + 1, 0);
   const { rows, anchors, expiresAt } = useMemo(() => {
     const now = Date.now();
     let expiresAt = Infinity;
-    function timedReason(recent = 0, viewed = 0): ActiveDialogue["reason"] | null {
+    const timedReason = (recent = 0, viewed = 0): ActiveDialogue["reason"] | null => {
       const until = recent > now ? recent : viewed;
       if (!(until > now)) return null;
       expiresAt = Math.min(expiresAt, until);
       return recent > now ? "recent" : "viewed";
-    }
+    };
     const local = new Map<string, ActiveDialogue>();
     for (const { session, title, attention } of temporary) {
       const reason = attention === "running" ? "running" : queued.has(session.chatId) ? "queued"
@@ -150,23 +121,14 @@ export function useActiveDialogues(client: DialogueClient, {
     const anchors = new Map<string, number>();
     if (local.size) {
       let tail = sharedRows.reduce((max, row) => Math.max(max, row.sequence), -1);
-      for (const [key, sequence] of previousAnchors.current) {
-        if (!local.has(key)) continue;
-        anchors.set(key, sequence);
-        tail = Math.max(tail, sequence);
-      }
+      for (const [key, seq] of previousAnchors.current) if (local.has(key)) { anchors.set(key, seq); tail = Math.max(tail, seq); }
       for (const key of local.keys()) if (!anchors.has(key)) anchors.set(key, tail);
     }
-
-    const rows: ActiveDialogue[] = [];
-    const slots = anchors.entries();
+    const rows: ActiveDialogue[] = [], slots = anchors.entries();
     let slot = slots.next();
-    function emitLocalBefore(sequence: number) {
-      while (!slot.done && slot.value[1] < sequence) {
-        rows.push(local.get(slot.value[0])!);
-        slot = slots.next();
-      }
-    }
+    const emitLocalBefore = (seq: number) => {
+      while (!slot.done && slot.value[1] < seq) { rows.push(local.get(slot.value[0])!); slot = slots.next(); }
+    };
     for (const row of sharedRows) {
       if (!row.pinned) emitLocalBefore(row.sequence);
       if (deleting.has(row.key) || archived.has(row.key)) continue;
@@ -175,18 +137,11 @@ export function useActiveDialogues(client: DialogueClient, {
       if (!reason) continue;
       const info = catalog.get(row.key);
       rows.push({
-        key: row.key,
-        title: info?.title ?? fallbackTitle,
-        handle: info?.session.handle,
+        key: row.key, title: info?.title ?? fallbackTitle, handle: info?.session.handle,
         projectKey: info?.project.key ?? undefined,
         projectName: info && !info.project.isGeneral ? info.project.name : undefined,
-        reason,
-        running: row.running,
-        unread: row.unread,
-        pinned: row.pinned,
-        pinnable: true,
-        workbenchTabKey: info?.workbenchTabKey ?? null,
-        workbenchTabTitle: info?.workbenchTabTitle ?? null,
+        reason, running: row.running, unread: row.unread, pinned: row.pinned, pinnable: true,
+        workbenchTabKey: info?.workbenchTabKey ?? null, workbenchTabTitle: info?.workbenchTabTitle ?? null,
       });
     }
     emitLocalBefore(Infinity);

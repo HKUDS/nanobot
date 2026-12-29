@@ -1,30 +1,14 @@
 import type { TFunction } from "i18next";
-
 import { activityStatus, namedToolStatus, type GenericToolStatus } from "./generic-tool-model";
 import { safeActivityDetail, summarizeShellCommand } from "./activity-text";
 import { parseArgs, recordOf, SHELL_TOOL_NAMES, stringField } from "./tool-event-utils";
 import { presentWebSearchAction } from "./web-search-model";
 import { displayWebHost, formatCompactWebUrl, parseSafeActivityHttpUrl } from "./web-url";
-
 interface TraceDescription {
-  kind: "search" | "tool" | "done" | "trace";
-  label: string;
-  detail: string;
-  fullDetail?: string;
-  aside?: string;
-  icon?: "terminal";
-  monoTarget?: boolean;
-  url?: string;
-  host?: string;
-  pageTitle?: string;
+  kind: "search" | "tool" | "done" | "trace"; label: string; detail: string; fullDetail?: string; aside?: string;
+  icon?: "terminal"; monoTarget?: boolean; url?: string; host?: string; pageTitle?: string;
 }
-
-export function describeTraceLine(
-  line: string,
-  status: GenericToolStatus,
-  t: TFunction,
-  result?: unknown,
-): TraceDescription {
+export function describeTraceLine(line: string, status: GenericToolStatus, t: TFunction, result?: unknown): TraceDescription {
   const trimmed = line.trim();
   const match = /^([a-zA-Z0-9_.-]+)\((.*)\)$/.exec(trimmed);
   const name = match?.[1].toLowerCase().split(".").pop() || "";
@@ -72,16 +56,13 @@ export function describeTraceLine(
   }
   return {
     kind: status === "done" ? "done" : "trace",
-    label: activityStatus(t, status, "working", "completedStep", "stepFailed"),
-    detail: safeActivityDetail(trimmed),
+    label: activityStatus(t, status, "working", "completedStep", "stepFailed"), detail: safeActivityDetail(trimmed)
   };
 }
-
 function webPageTitle(result: unknown): string {
   const title = typeof result === "string" ? result.match(/^#\s+(.+)$/m)?.[1].trim() : recordOf(result).title;
   return typeof title === "string" ? safeActivityDetail(title) : "";
 }
-
 function describeShellTrace(command: string, status: GenericToolStatus, t: TFunction): TraceDescription {
   if (/^(?:\/(?:usr\/)?bin\/)?date(?:\s|$)/i.test(command.trim())) {
     return {
@@ -92,16 +73,12 @@ function describeShellTrace(command: string, status: GenericToolStatus, t: TFunc
   }
   const summary = summarizeShellCommand(command, t);
   return {
-    kind: "tool",
-    icon: "terminal",
-    monoTarget: true,
-    label: activityStatus(t, status, "runningCommand", "ranCommand", "commandFailed"),
-    detail: summary.detail,
+    kind: "tool", icon: "terminal", monoTarget: true,
+    label: activityStatus(t, status, "runningCommand", "ranCommand", "commandFailed"), detail: summary.detail,
     ...(summary.fullCommand ? { fullDetail: summary.fullCommand } : {}),
-    ...(summary.aside ? { aside: summary.aside } : {}),
+    ...(summary.aside ? { aside: summary.aside } : {})
   };
 }
-
 function traceUrl(args: unknown, fallback: string): URL | null {
   for (const candidate of [...urlCandidates(args), fallback]) {
     if (typeof candidate !== "string") continue;
@@ -113,7 +90,6 @@ function traceUrl(args: unknown, fallback: string): URL | null {
   }
   return null;
 }
-
 function urlCandidates(value: unknown): unknown[] {
   if (typeof value === "string") return [value];
   if (Array.isArray(value)) return value.slice(0, 6).flatMap(urlCandidates);

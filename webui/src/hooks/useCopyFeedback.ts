@@ -2,16 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
-
 export function useCopyFeedback(text: string, feedbackMs = 1500) {
   const { t } = useTranslation();
   const begin = useToastAttempt(text);
   const [copied, setCopied] = useState(false);
   const timer = useRef<number>();
-  useEffect(() => {
-    setCopied(false);
-    return () => window.clearTimeout(timer.current);
-  }, [text]);
+  useEffect(() => { setCopied(false); return () => window.clearTimeout(timer.current); }, [text]);
   const copy = async () => {
     const attempt = begin();
     const ok = await copyTextToClipboard(text);

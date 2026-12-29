@@ -7,16 +7,11 @@ import { projectThreadEvents } from "@/lib/thread-event-projection";
 import { projectWebuiThreadMessages } from "@/lib/thread-display-projection";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { useClient } from "@/providers/ClientProvider";
-
 type Stream = ReturnType<typeof useNanobotStream>;
-
 interface ThreadHistoryOptions {
-  historyKey: string | null;
-  waitingForSession: boolean;
-  searchTarget?: SearchMessageTarget;
+  historyKey: string | null; waitingForSession: boolean; searchTarget?: SearchMessageTarget;
   messageCacheRef: MutableRefObject<ThreadMessageCache>;
 }
-
 export function useThreadHistory(
   { historyKey, waitingForSession, searchTarget, messageCacheRef }: ThreadHistoryOptions,
   { messages, messagesReady, execSourceMessages, loadTraceDetails: loadBodyTraceDetails, history }: Pick<
@@ -41,14 +36,11 @@ export function useThreadHistory(
     const cache = messageCacheRef.current;
     return () => { if (historyKey) cache.deleteLoadedMessages(historyKey); };
   }, [historyKey]);
-
   const loadTraceDetails = useCallback(async (refs: string[]) => {
     for (const { ref, events } of await loadBodyTraceDetails(refs)) expandTraceDetail(ref, projectThreadEvents(events));
   }, [expandTraceDetail, loadBodyTraceDetails]);
-
   return { displayMessages, initialHistoryLoading, promptNavigation, sessionCommands, loadTraceDetails };
 }
-
 export function useThreadHistoryRefresh(
   chatId: string | null,
   historyKey: string | null,
@@ -63,7 +55,6 @@ export function useThreadHistoryRefresh(
       if (updatedChatId === session && scope !== "metadata" && scope !== "subagents") refreshHistory();
     });
   }, [session, client, refreshHistory]);
-
   const hidden = useRef(document.visibilityState === "hidden");
   const { loading, error, hasPendingToolCalls } = history;
   useEffect(() => {
@@ -76,7 +67,6 @@ export function useThreadHistoryRefresh(
     document.addEventListener("visibilitychange", refreshOnReturn);
     return () => document.removeEventListener("visibilitychange", refreshOnReturn);
   }, [session, client, loading, error, hasPendingToolCalls, turnActive, refreshHistory]);
-
   useEffect(() => {
     let disconnected = client.status !== "open";
     return client.onStatus(status => {

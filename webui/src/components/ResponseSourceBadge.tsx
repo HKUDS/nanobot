@@ -6,21 +6,13 @@ import { HoverHint } from "@/components/ui/tooltip";
 import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
 import type { ResponseSource } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
 export function MessageDetailsButton({ children, label, title = label, details, className, hintClassName, panelClassName, align }: {
-  children: ReactNode;
-  label: string;
-  title?: string;
-  details: ReactNode;
-  className: string;
-  hintClassName: string;
-  panelClassName: string;
-  align: "center" | "end";
+  children: ReactNode; label: string; title?: string; details: ReactNode; className: string; hintClassName: string;
+  panelClassName: string; align: "center" | "end";
 }) {
   const [open, setOpen] = useState(false);
   const escapeFocus = useOverlayEscapeFocus();
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
+  return <Popover open={open} onOpenChange={setOpen}>
       <HoverHint content={details} enabled={!open} side="top" align={align} contentClassName={hintClassName}>
         <PopoverTrigger asChild>
           <button type="button" {...escapeFocus.triggerProps} aria-label={label} className={cn(
@@ -36,27 +28,19 @@ export function MessageDetailsButton({ children, label, title = label, details, 
         className={cn("rounded-control px-3 text-xs", panelClassName)}>
         {details}
       </PopoverContent>
-    </Popover>
-  );
+    </Popover>;
 }
-
 const SOURCE_WIDTH = "max-w-[min(18rem,calc(100vw-2rem))]";
-
 export function FallbackResponseSources({ sources, showLabel = false, className, badgeClassName }: {
-  sources?: ResponseSource[];
-  showLabel?: boolean;
-  className?: string;
-  badgeClassName?: string;
+  sources?: ResponseSource[]; showLabel?: boolean; className?: string; badgeClassName?: string;
 }) {
   const { t } = useTranslation();
   const fallbacks = sources?.filter(source => source.fallback === true);
   if (!fallbacks?.length) return null;
-  return (
-    <div className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-1 gap-y-1", className)}>
+  return <div className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-1 gap-y-1", className)}>
       {fallbacks.map(source => {
         const description = t("message.fallbackResponse", { preset: source.preset });
-        return (
-          <MessageDetailsButton key={JSON.stringify(source)} label={description} details={description}
+        return <MessageDetailsButton key={JSON.stringify(source)} label={description} details={description}
             align="center" hintClassName={SOURCE_WIDTH} panelClassName={cn(SOURCE_WIDTH, "py-2 leading-relaxed break-words")}
             className={cn(
               "group min-h-7 min-w-0 max-w-full justify-center rounded-control text-muted-foreground transition-colors hover:text-foreground",
@@ -65,9 +49,7 @@ export function FallbackResponseSources({ sources, showLabel = false, className,
             )}>
             <PresetProviderIcon label={source.preset} modelDetail={source.model} provider={source.provider} isHero />
             {showLabel && <span className="min-w-0 max-w-48 truncate">{source.preset}</span>}
-          </MessageDetailsButton>
-        );
+          </MessageDetailsButton>;
       })}
-    </div>
-  );
+    </div>;
 }

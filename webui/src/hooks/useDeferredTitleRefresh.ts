@@ -1,13 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
-
 import type { ChatSummary } from "@/lib/types";
-
 const TITLE_REFRESH_RETRY_DELAYS_MS = [1_000, 3_000, 7_000] as const;
-
-function hasGeneratedTitle(session: ChatSummary | null): boolean {
-  return !!session?.title?.trim();
-}
-
+function hasGeneratedTitle(session: ChatSummary | null): boolean { return !!session?.title?.trim(); }
 export function useDeferredTitleRefresh(
   activeSession: ChatSummary | null,
   refresh: () => Promise<void>,
@@ -16,45 +10,22 @@ export function useDeferredTitleRefresh(
   const activeSessionRef = useRef(activeSession);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   activeSessionRef.current = activeSession;
-
   const clearTimers = useCallback(() => {
-    for (const timer of timersRef.current) {
-      clearTimeout(timer);
-    }
+    for (const timer of timersRef.current) clearTimeout(timer);
     timersRef.current = [];
   }, []);
-
   useEffect(() => clearTimers, [clearTimers]);
-
-  useEffect(() => {
-    clearTimers();
-  }, [activeSession?.key, clearTimers]);
-
-  useEffect(() => {
-    if (hasGeneratedTitle(activeSession)) {
-      clearTimers();
-    }
-  }, [activeSession, clearTimers]);
-
+  useEffect(() => { clearTimers(); }, [activeSession?.key, clearTimers]);
+  useEffect(() => { if (hasGeneratedTitle(activeSession)) { clearTimers(); } }, [activeSession, clearTimers]);
   return useCallback(() => {
     void refresh();
-
     const sessionAtTurnEnd = activeSessionRef.current;
-    if (!sessionAtTurnEnd || hasGeneratedTitle(sessionAtTurnEnd)) {
-      return;
-    }
-
+    if (!sessionAtTurnEnd || hasGeneratedTitle(sessionAtTurnEnd)) return;
     clearTimers();
     for (const delayMs of retryDelaysMs) {
       const timer = setTimeout(() => {
         const latest = activeSessionRef.current;
-        if (
-          !latest ||
-          latest.key !== sessionAtTurnEnd.key ||
-          hasGeneratedTitle(latest)
-        ) {
-          return;
-        }
+        if (!latest || latest.key !== sessionAtTurnEnd.key || hasGeneratedTitle(latest)) return;
         void refresh();
       }, delayMs);
       timersRef.current.push(timer);

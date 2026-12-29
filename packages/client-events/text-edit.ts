@@ -1,5 +1,4 @@
 export interface TextRange { start: number; end: number }
-
 export function changedTextRange(before: string, after: string, selection?: TextRange, caret?: number) {
   const prefix = Math.min(before.length, after.length, selection?.start ?? Infinity, caret ?? Infinity);
   let start = 0;
@@ -14,14 +13,12 @@ export function changedTextRange(before: string, after: string, selection?: Text
   }
   return { start, end, nextEnd };
 }
-
 export function snapshotEditRange(before: string, after: string, caret: number) {
   const tail = after.slice(caret);
   return tail && before !== after && before.endsWith(tail)
     ? changedTextRange(before.slice(0, -tail.length), after.slice(0, caret))
     : changedTextRange(before, after);
 }
-
 export function replaceTextRange(value: string, { start, end }: TextRange, text: string, caret?: number) {
   const after = start + text.length;
   const cursor = caret === undefined ? after : caret <= start ? caret : caret >= end ? caret + after - end : after;

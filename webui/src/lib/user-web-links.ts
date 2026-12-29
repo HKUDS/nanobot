@@ -13,7 +13,6 @@ function* outsideFences(text: string): Generator<[number, string]> {
   }
   if (!fence) yield [start, text.slice(start)];
 }
-
 export function userWebLinkRanges(text: string): Array<{ start: number; end: number }> {
   const ranges: Array<{ start: number; end: number }> = [];
   if (!/https?:\/\//i.test(text)) return ranges;

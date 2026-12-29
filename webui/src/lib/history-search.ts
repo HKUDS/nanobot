@@ -1,13 +1,10 @@
 import { isChannelChatAlias } from "./session-identity";
-
 export interface MessageLocation { messageId: string; cursor?: string; generation?: string }
 export interface HistorySearchHit extends MessageLocation { chatId: string; preview: string; cursor: string; createdAt?: number }
 export interface SearchMessageTarget extends MessageLocation { query: string }
 export const HISTORY_SEARCH_LIMIT = 100;
-
 interface Batch { chatIds: string[]; channelCursor?: string }
 export interface HistorySearchPage { matches: HistorySearchHit[]; nextChannel?: string; channelCursor?: string; messageCursor?: string }
-
 function* batches(ids: string[]): Generator<Batch> {
   let chatIds: string[] = [];
   let bytes = 0;
@@ -23,7 +20,6 @@ function* batches(ids: string[]): Generator<Batch> {
   }
   if (chatIds.length) yield { chatIds };
 }
-
 function continueSearch(queue: Batch[], batch: Batch, { nextChannel, channelCursor }: HistorySearchPage) {
   if (nextChannel === undefined && channelCursor === undefined) return;
   const next = isChannelChatAlias(nextChannel) ? batch.chatIds.indexOf(nextChannel) : -1;
@@ -35,7 +31,6 @@ function continueSearch(queue: Batch[], batch: Batch, { nextChannel, channelCurs
   const untouched = batch.chatIds.slice(channelCursor ? next + 1 : next);
   if (untouched.length) queue.unshift({ chatIds: untouched });
 }
-
 export async function collectHistoryMatches(
   chatIds: string[], signal: AbortSignal, read: (batch: Batch) => Promise<HistorySearchPage>,
   onProgress?: (matches: readonly HistorySearchHit[]) => void,

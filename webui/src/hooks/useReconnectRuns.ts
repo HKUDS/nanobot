@@ -1,11 +1,8 @@
 import { useEffect } from "react";
-
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
 import { fetchLatestWebuiThread } from "@/lib/latest-thread-request";
 import type { NanobotClient } from "@/lib/nanobot-client";
-
 const RECONNECT_READ_CONCURRENCY = 4;
-
 export function useReconnectRuns(client: NanobotClient, getToken: () => string): void {
   useEffect(() => {
     let controller: AbortController | null = null;
@@ -18,9 +15,7 @@ export function useReconnectRuns(client: NanobotClient, getToken: () => string):
       controller = new AbortController();
       const signal = controller.signal;
       const jobs = chats.map((chatId) => ({
-        chatId,
-        generation: client.getRunGeneration(chatId),
-        turnId: client.getRunTurnId(chatId),
+        chatId, generation: client.getRunGeneration(chatId), turnId: client.getRunTurnId(chatId)
       }));
       const recover = async ({ chatId, generation, turnId }: typeof jobs[number]) => {
         const key = client.sessionKeyForChat(chatId);

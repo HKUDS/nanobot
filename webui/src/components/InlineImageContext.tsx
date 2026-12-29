@@ -1,8 +1,6 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useState, type ReactNode } from "react";
-
 const InlineImages = createContext<ReadonlyMap<string, number>>(new Map());
 const RegisterImage = createContext<((url: string) => () => void) | undefined>(undefined);
-
 export function InlineImageProvider({ children }: { children: ReactNode }) {
   const [urls, setUrls] = useState<ReadonlyMap<string, number>>(new Map());
   const register = useCallback((url: string) => {
@@ -20,12 +18,8 @@ export function InlineImageProvider({ children }: { children: ReactNode }) {
     <InlineImages.Provider value={urls}>{children}</InlineImages.Provider>
   </RegisterImage.Provider>;
 }
-
 export function useRegisterInlineImage(url?: string) {
   const register = useContext(RegisterImage);
   useLayoutEffect(() => url ? register?.(url) : undefined, [register, url]);
 }
-
-export function useInlineImages() {
-  return useContext(InlineImages);
-}
+export function useInlineImages() { return useContext(InlineImages); }

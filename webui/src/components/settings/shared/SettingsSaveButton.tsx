@@ -1,10 +1,8 @@
 import { useId, useState, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import { ShakeBox, useBlurPresence } from "@/components/ui/motion-primitives";
-
 export function SettingsSaveButton({ reason, onSave, ...props }: Omit<ComponentProps<typeof Button>, "onClick" | "asChild"> & {
-  reason?: string | false | null;
-  onSave: () => void;
+  reason?: string | false | null; onSave: () => void;
 }) {
   const id = useId();
   const [{ message, count }, setAttempt] = useState({ message: "", count: 0 });

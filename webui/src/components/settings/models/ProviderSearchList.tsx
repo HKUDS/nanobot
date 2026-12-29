@@ -11,41 +11,27 @@ import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SettingsPayload } from "@/lib/types";
-import {
-  normalizeProviderSearchText,
-  providerDisplayRank,
-  providerSearchAlias,
-} from "../../../../../packages/client-events/provider-catalog";
-
+import { normalizeProviderSearchText, providerDisplayRank,
+  providerSearchAlias } from "../../../../../packages/client-events/provider-catalog";
 type ProviderChoice = SettingsPayload["providers"][number] & { variants?: SettingsPayload["providers"] };
-
 const PROVIDER_GROUPS = [
   { id: "oauth", labelKey: "settings.providers.providerGroupOAuth", label: "OAuth" },
   { id: "vendor", labelKey: "settings.providers.providerGroupVendor", label: "Model vendors (API key)" },
   { id: "platform", labelKey: "settings.providers.providerGroupPlatform", label: "Inference platforms (API key)" },
   { id: "local", labelKey: "settings.providers.providerGroupLocal", label: "Local" },
 ] as const;
-
 export function ProviderSearchList({ providers, query, onQueryChange, onSelect, onCustom, onClose,
   listRef, onScroll, selectedValue }: {
-  providers: ProviderChoice[];
-  query: string;
-  onQueryChange: (query: string) => void;
-  onSelect: (name: string) => void;
-  onCustom: () => void;
-  onClose: () => void;
-  listRef?: RefObject<HTMLDivElement>;
-  onScroll?: (top: number) => void;
-  selectedValue?: string;
-}) {
+    providers: ProviderChoice[]; query: string; onQueryChange: (query: string) => void;
+    onSelect: (name: string) => void; onCustom: () => void; onClose: () => void;
+    listRef?: RefObject<HTMLDivElement>; onScroll?: (top: number) => void; selectedValue?: string;
+  }) {
   const { t } = useTranslation();
   const mobile = useMediaQuery("(max-width: 639px)");
   const motionAllowed = useMotionAllowed();
   const inputRef = useRef<HTMLInputElement>(null);
   const groupId = useId();
-  useEffect(() => {
-    if (!mobile) inputRef.current?.focus({ preventScroll: true });
-  }, [mobile]);
+  useEffect(() => { if (!mobile) inputRef.current?.focus({ preventScroll: true }); }, [mobile]);
   const search = useSettledSearch(query);
   const { groups, values } = useMemo(() => {
     const needle = normalizeProviderSearchText(search.query);
@@ -82,8 +68,7 @@ export function ProviderSearchList({ providers, query, onQueryChange, onSelect, 
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-3">
       <Scrollbar compact />
       <div className="space-y-4">
-        {groups.map((group) => (
-          <m.div
+        {groups.map((group) => <m.div
             key={group.id}
             role="group"
             aria-labelledby={`${groupId}-${group.id}`}
@@ -102,8 +87,7 @@ export function ProviderSearchList({ providers, query, onQueryChange, onSelect, 
                 <TruncatedLabelsHint><span className="min-w-0 flex-1 truncate"><SearchMark text={provider.label} query={search.query} /></span></TruncatedLabelsHint>
               </ComboboxOption>)}
             </div>
-          </m.div>
-        ))}
+          </m.div>)}
       </div>
       <AnimatedPresencePanel open={values.length === 0}>
         <p className="px-3 py-12 text-center text-sm text-muted-foreground">

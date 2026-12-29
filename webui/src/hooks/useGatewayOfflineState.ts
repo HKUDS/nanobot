@@ -1,29 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type { ConnectionStatus } from "@/lib/types";
-
 const GATEWAY_OFFLINE_BANNER_DELAY_MS = 2_000;
-
 function isDisconnectedStatus(status: ConnectionStatus): boolean {
   return status === "reconnecting" || status === "closed" || status === "error";
 }
-
-function readBrowserOffline(): boolean {
-  return typeof navigator !== "undefined" && navigator.onLine === false;
-}
-
-export function useGatewayOfflineState(
-  client: Pick<NanobotClient, "status" | "onStatus">,
-): {
-  status: ConnectionStatus;
-  disconnected: boolean;
-  showBanner: boolean;
-} {
+function readBrowserOffline(): boolean { return typeof navigator !== "undefined" && navigator.onLine === false; }
+export function useGatewayOfflineState(client: Pick<NanobotClient, "status" | "onStatus">): { status: ConnectionStatus; disconnected: boolean; showBanner: boolean; } {
   const [status, setStatus] = useState<ConnectionStatus>(client.status);
   const [browserOffline, setBrowserOffline] = useState<boolean>(readBrowserOffline);
   const [bannerReady, setBannerReady] = useState(false);
   const wasDisconnectedRef = useRef(isDisconnectedStatus(client.status));
-
   useEffect(() => {
     wasDisconnectedRef.current = isDisconnectedStatus(client.status);
     setStatus(client.status);
@@ -37,7 +24,6 @@ export function useGatewayOfflineState(
       setStatus(next);
     });
   }, [client]);
-
   useEffect(() => {
     if (typeof window === "undefined") return;
     const handleOffline = () => setBrowserOffline(true);
@@ -50,12 +36,8 @@ export function useGatewayOfflineState(
       window.removeEventListener("online", handleOnline);
     };
   }, []);
-
   const disconnected =
-    browserOffline
-    || isDisconnectedStatus(status)
-    || (status === "connecting" && wasDisconnectedRef.current);
-
+    browserOffline || isDisconnectedStatus(status) || (status === "connecting" && wasDisconnectedRef.current);
   useEffect(() => {
     if (!disconnected) {
       setBannerReady(false);
@@ -64,10 +46,5 @@ export function useGatewayOfflineState(
     const timer = window.setTimeout(() => setBannerReady(true), GATEWAY_OFFLINE_BANNER_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [disconnected]);
-
-  return {
-    status,
-    disconnected,
-    showBanner: disconnected && bannerReady,
-  };
+  return { status, disconnected, showBanner: disconnected && bannerReady };
 }

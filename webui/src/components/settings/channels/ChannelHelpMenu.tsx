@@ -7,10 +7,8 @@ import { dialogHeaderIconButtonClassName } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import type { NanobotFeatureInfo } from "@/lib/types";
-
 export function ChannelHelpMenu({ feature, chatAppsDocsUrl }: {
-  feature: NanobotFeatureInfo;
-  chatAppsDocsUrl?: string;
+  feature: NanobotFeatureInfo; chatAppsDocsUrl?: string;
 }) {
   const { t, i18n } = useTranslation();
   const setup = channelSetup(feature, i18n.resolvedLanguage ?? i18n.language);
@@ -21,14 +19,12 @@ export function ChannelHelpMenu({ feature, chatAppsDocsUrl }: {
   const HelpContent = channelUiContribution(feature.name, feature.webui)?.HelpContent;
   if (!links.length && !HelpContent) return null;
   const label = t("settings.channels.help", { defaultValue: "Help" });
-  return (
-    <TooltipProvider>
+  return <TooltipProvider>
     <DropdownMenu>
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <button type="button" aria-label={label}
-              className={dialogHeaderIconButtonClassName}>
+            <button type="button" aria-label={label} className={dialogHeaderIconButtonClassName}>
               <CircleHelp className="h-4 w-4" aria-hidden />
             </button>
           </DropdownMenuTrigger>
@@ -37,16 +33,13 @@ export function ChannelHelpMenu({ feature, chatAppsDocsUrl }: {
       </Tooltip>
       <DropdownMenuContent align="end">
         {HelpContent ? <HelpContent feature={feature} /> : null}
-        {links.map((link) => (
-          <DropdownMenuItem key={link.url} asChild>
+        {links.map((link) => <DropdownMenuItem key={link.url} asChild>
             <a href={link.url} target="_blank" rel="noreferrer">
               {link.label ?? label}
               <ExternalLink className="ml-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden />
             </a>
-          </DropdownMenuItem>
-        ))}
+          </DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
-    </TooltipProvider>
-  );
+    </TooltipProvider>;
 }

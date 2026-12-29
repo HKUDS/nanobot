@@ -1,7 +1,6 @@
 import { RotateCcw } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { HoverHint } from "@/components/ui/tooltip";
-
 export function ContextReplayButton({ disabled, onPlay }: { disabled: boolean; onPlay: () => void }) {
   const { t } = useTranslation();
   const label = t("thread.composer.context.playHistory");

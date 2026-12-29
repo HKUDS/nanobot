@@ -1,20 +1,14 @@
 import type { TFunction } from "i18next";
 import { canonicalToolTrace, formatToolCallTrace } from "@/lib/tool-traces";
 import type { ToolProgressEvent } from "@/lib/types";
-
 import { redactActivityText } from "./activity-text";
 import type { GenericToolStatus } from "./generic-tool-model";
 import { phaseStatus, recordOf, STATUS_RANK, stringField, toolEventArguments, toolEventName } from "./tool-event-utils";
 import { displayWebHost, formatCompactWebUrl, parseSafeActivityHttpUrl } from "./web-url";
-
 export interface WebSearchRunModel {
-  key: string;
-  query: string;
-  target: "web" | "x";
-  status: GenericToolStatus;
+  key: string; query: string; target: "web" | "x"; status: GenericToolStatus;
   sources: { title: string; href: string; host: string; displayUrl: string }[];
 }
-
 export function webSearchRunsByTraceLine(events: ToolProgressEvent[]) {
   const runs = new Map<string, WebSearchRunModel>();
   for (const event of events) {
@@ -37,18 +31,10 @@ export function webSearchRunsByTraceLine(events: ToolProgressEvent[]) {
   }
   return runs;
 }
-
 const WEB_SEARCH_SCOPE_NAMES: Record<string, string> = {
-  "anthropic.com": "Anthropic",
-  "crunchbase.com": "Crunchbase",
-  "github.com": "GitHub",
-  "linkedin.com": "LinkedIn",
-  "openai.com": "OpenAI",
-  "reddit.com": "Reddit",
-  "x.com": "X",
-  "youtube.com": "YouTube",
+  "anthropic.com": "Anthropic", "crunchbase.com": "Crunchbase", "github.com": "GitHub", "linkedin.com": "LinkedIn",
+  "openai.com": "OpenAI", "reddit.com": "Reddit", "x.com": "X", "youtube.com": "YouTube"
 };
-
 export function presentWebSearchAction(
   query: string, status: GenericToolStatus, target: WebSearchRunModel["target"] = "web", t: TFunction,
 ): { label: string; detail: string } {
@@ -66,7 +52,6 @@ export function presentWebSearchAction(
   const key = status === "error" ? "searchFailed" : status === "running" ? "searching" : "searched";
   return { label: t(`message.agentActivity.${key}`, { target: searchTarget }), detail: detail || safe.trim() };
 }
-
 function webSearchSources(result: unknown) {
   const seen = new Set<string>();
   const sources: WebSearchRunModel["sources"] = [];
@@ -84,7 +69,6 @@ function webSearchSources(result: unknown) {
   }
   return sources;
 }
-
 // Structured sources win ties. Stop scanning as soon as the visible list fills.
 function* candidates(result: unknown) {
   const { results, items, sources, data, content, text, result: nested } = recordOf(result);

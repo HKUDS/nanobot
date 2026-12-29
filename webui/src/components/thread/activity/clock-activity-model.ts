@@ -2,42 +2,26 @@ import type { TFunction } from "i18next";
 import type { ToolProgressEvent } from "@/lib/types";
 import type { GenericToolStatus } from "./generic-tool-model";
 import { toolEventArguments } from "./tool-event-utils";
-
 export interface ClockIconProps {
-  mode: "read" | "wait";
-  active?: boolean;
-  error?: boolean;
-  interrupted?: boolean;
-  progress?: number;
+  mode: "read" | "wait"; active?: boolean; error?: boolean; interrupted?: boolean; progress?: number;
   handAngles?: { hour: number; minute: number };
 }
-
 interface ClockPresentation {
-  active: boolean;
-  error: boolean;
-  action: string;
-  target?: string;
-  remaining?: { seconds: number; label: string };
-  tooltip: string;
-  icon: ClockIconProps;
+  active: boolean; error: boolean; action: string; target?: string; remaining?: { seconds: number; label: string };
+  tooltip: string; icon: ClockIconProps;
 }
-
 const CLOCK_UTC_RE = /(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) UTC$/;
 const dates = new Map<string, Intl.DateTimeFormat>();
 const units = new Map<string, Intl.NumberFormat>();
 const hms = { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" } as const;
 const formats = {
-  hms,
-  mdhms: { month: "short", day: "numeric", ...hms },
-  full: { dateStyle: "medium", timeStyle: "long" },
+  hms, mdhms: { month: "short", day: "numeric", ...hms }, full: { dateStyle: "medium", timeStyle: "long" }
 } as const;
-
 function local(date: Date, locale: string, style: keyof typeof formats) {
   const key = `${locale}:${style}`;
   if (!dates.has(key)) dates.set(key, new Intl.DateTimeFormat(locale, formats[style]));
   return dates.get(key)!.format(date);
 }
-
 function unitText(locale: string, unit: string, value: number, maximumFractionDigits = 0) {
   const key = `${locale}:${unit}:${maximumFractionDigits}`;
   if (!units.has(key)) units.set(key, new Intl.NumberFormat(locale, {
@@ -45,26 +29,20 @@ function unitText(locale: string, unit: string, value: number, maximumFractionDi
   }));
   return units.get(key)!.format(value);
 }
-
 const num = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
-
 export function clockSleepSeconds(event: ToolProgressEvent | undefined): number {
   return event ? Math.round(num(toolEventArguments(event).sleep_seconds) ?? 0) : 0;
 }
-
 function resultText(event?: ToolProgressEvent) {
   return typeof event?.result === "string" ? event.result.trim() : "";
 }
-
 export const isClockInterrupted = (event: ToolProgressEvent | undefined) =>
   resultText(event).startsWith("Interrupted by pending input at ");
-
 export function formatClockLocalTime(timestampMs: number, locale = "en", now = new Date()): string {
   const date = new Date(timestampMs);
   if (Number.isNaN(date.getTime())) return "";
   return local(date, locale, date.toDateString() === now.toDateString() ? "hms" : "mdhms");
 }
-
 export function formatClockDuration(totalSeconds: number, locale = "en"): string {
   const seconds = Math.max(0, Math.round(totalSeconds));
   if (seconds < 60) return unitText(locale, "second", seconds);
@@ -73,16 +51,9 @@ export function formatClockDuration(totalSeconds: number, locale = "en"): string
   const rest = minutes ? seconds % 60 : Math.floor((seconds % 3600) / 60);
   return rest ? `${large} ${unitText(locale, minutes ? "second" : "minute", rest)}` : large;
 }
-
 export function describeClockActivity({ event, status, error, turnActive, nowMs, fallbackStartedAtMs, locale, t }: {
-  event?: ToolProgressEvent;
-  status: GenericToolStatus;
-  error?: string;
-  turnActive: boolean;
-  nowMs: number;
-  fallbackStartedAtMs?: number;
-  locale: string;
-  t: TFunction;
+  event?: ToolProgressEvent; status: GenericToolStatus; error?: string; turnActive: boolean; nowMs: number;
+  fallbackStartedAtMs?: number; locale: string; t: TFunction;
 }): ClockPresentation {
   const sleep = clockSleepSeconds(event);
   const mode = sleep > 0 ? "wait" : "read";
@@ -94,7 +65,6 @@ export function describeClockActivity({ event, status, error, turnActive, nowMs,
     const tooltip = [action, typeof error === "string" && error.trim()].filter(Boolean).join("\n");
     return { ...state, action, tooltip, icon: { mode, error: true } };
   }
-
   const target = sleep ? formatClockDuration(sleep, locale) : undefined;
   const total = sleep * 1000;
   if (sleep && active) {
@@ -109,7 +79,6 @@ export function describeClockActivity({ event, status, error, turnActive, nowMs,
     const hint = text("waitInterruptibleHint", "Send a message to continue early");
     return { ...state, action, target, remaining, tooltip: `${action} ${target}\n${hint}`, icon: { mode, active, progress: elapsed / total } };
   }
-
   const utc = CLOCK_UTC_RE.exec(resultText(event));
   const date = utc && new Date(Date.UTC(+utc[1], +utc[2] - 1, +utc[3], +utc[4], +utc[5], +utc[6]));
   const full = date && local(date, locale, "full");

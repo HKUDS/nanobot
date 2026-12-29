@@ -1,53 +1,24 @@
 export interface ScrollMetrics {
-  readonly scrollTop: number;
-  readonly scrollHeight: number;
-  readonly clientHeight: number;
+  readonly scrollTop: number; readonly scrollHeight: number; readonly clientHeight: number;
 }
-
-interface RowPosition<Row> {
-  identity: Row;
-  offsetTop: number;
-  scrollTop: number;
-}
-
+interface RowPosition<Row> { identity: Row; offsetTop: number; scrollTop: number; }
 interface HistoryGeometry<Row> {
-  visibleRow(): RowPosition<Row> | null;
-  offsetTop(identity: Row): number | null;
-  jumpTo(top: number): void;
+  visibleRow(): RowPosition<Row> | null; offsetTop(identity: Row): number | null; jumpTo(top: number): void;
 }
-
-function clamp(top: number, max: number) {
-  return Math.max(0, Math.min(max, top));
-}
-
+function clamp(top: number, max: number) { return Math.max(0, Math.min(max, top)); }
 /** A matched row survives replay and later resizes. Height compensation is only for the next prepend. */
 export class HistoryAnchor<Row> {
   private row: RowPosition<Row> | null = null;
   private prepend: { height: number; top: number } | null = null;
-
   constructor(private readonly geometry: HistoryGeometry<Row>) {}
-
-  capture(row = this.geometry.visibleRow()) {
-    this.row = row;
-  }
-
-  observe(top: number) {
-    if (this.row?.scrollTop !== top) this.capture();
-  }
-
-  reset() {
-    this.row = this.prepend = null;
-  }
-
+  capture(row = this.geometry.visibleRow()) { this.row = row; }
+  observe(top: number) { if (this.row?.scrollTop !== top) this.capture(); }
+  reset() { this.row = this.prepend = null; }
   beforePrepend(view: ScrollMetrics) {
     this.capture();
     this.prepend = this.row ? null : { height: view.scrollHeight, top: view.scrollTop };
   }
-
-  releaseHeader(distance: number) {
-    if (this.row) this.row.offsetTop += distance;
-  }
-
+  releaseHeader(distance: number) { if (this.row) this.row.offsetTop += distance; }
   afterRender(view: ScrollMetrics | null, streamingTail: boolean) {
     const pending = this.prepend;
     this.prepend = null;
@@ -58,7 +29,6 @@ export class HistoryAnchor<Row> {
       this.geometry.jumpTo(clamp(pending.top + delta, view.scrollHeight - view.clientHeight));
     }
   }
-
   reconcile(view: ScrollMetrics | null) {
     const row = this.row;
     if (!view || !row) return;

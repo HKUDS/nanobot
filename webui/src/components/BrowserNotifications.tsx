@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { NOTIFICATION_OPEN_EVENT, notificationChatUrl, reconcileNotificationPermission, showBrowserNotification, taskNoticeKey } from "@/lib/browser-notifications";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import { notificationExcerpt, notificationTitleExcerpt } from "@/lib/notification-excerpt";
-
 export function BrowserNotifications({ client }: { client: Pick<NanobotClient, "onTaskNotice" | "readTurnReply" | "readTurnPrompt"> }) {
   const { t } = useTranslation();
   useEffect(() => client.onTaskNotice((notice) => {
@@ -24,7 +23,6 @@ export function BrowserNotifications({ client }: { client: Pick<NanobotClient, "
   }), [client, t]);
   return null;
 }
-
 export function useBrowserNotificationLifecycle() {
   useEffect(() => {
     reconcileNotificationPermission();
@@ -35,7 +33,6 @@ export function useBrowserNotificationLifecycle() {
       document.removeEventListener("visibilitychange", reconcileNotificationPermission);
     };
   }, []);
-
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     const navigate = (event: MessageEvent<unknown>) => {
@@ -44,8 +41,7 @@ export function useBrowserNotificationLifecycle() {
       let url: URL;
       try { url = new URL(data.url); } catch { return; }
       if (url.origin !== window.location.origin || url.username || url.password || url.search || url.pathname !== "/") return;
-      if (!/^#\/(?:chat|temporary)\/[^?]+$/.test(url.hash)
-        && url.hash !== "#/settings?section=notifications"
+      if (!/^#\/(?:chat|temporary)\/[^?]+$/.test(url.hash) && url.hash !== "#/settings?section=notifications"
         && url.hash !== "#/settings?section=appearance") return;
       window.location.hash = url.hash;
       window.dispatchEvent(new Event(NOTIFICATION_OPEN_EVENT));

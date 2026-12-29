@@ -1,56 +1,21 @@
 const LANGUAGE_ALIASES: Record<string, string> = {
-  cjs: "javascript",
-  dockerfile: "docker",
-  htm: "markup",
-  html: "markup",
-  js: "javascript",
-  md: "markdown",
-  mts: "typescript",
-  py: "python",
-  rb: "ruby",
-  sh: "bash",
-  shell: "bash",
-  svg: "markup",
-  ts: "typescript",
-  txt: "text",
-  xml: "markup",
-  yml: "yaml",
-  zsh: "bash",
+  cjs: "javascript", dockerfile: "docker", htm: "markup", html: "markup", js: "javascript", md: "markdown",
+  mts: "typescript", py: "python", rb: "ruby", sh: "bash", shell: "bash", svg: "markup", ts: "typescript",
+  txt: "text", xml: "markup", yml: "yaml", zsh: "bash"
 };
-
 const FILE_NAME_LANGUAGES: Record<string, string> = {
-  "cmakelists.txt": "cmake",
-  dockerfile: "docker",
-  gemfile: "ruby",
-  makefile: "makefile",
-  procfile: "ruby",
+  "cmakelists.txt": "cmake", dockerfile: "docker", gemfile: "ruby", makefile: "makefile", procfile: "ruby"
 };
-
 const EXTENSION_LANGUAGES: Record<string, string> = {
-  cc: "cpp",
-  conf: "text",
-  cs: "csharp",
-  cts: "typescript",
-  cxx: "cpp",
-  env: "bash",
-  h: "c",
-  hpp: "cpp",
-  jsonl: "json",
-  kt: "kotlin",
-  kts: "kotlin",
-  mdx: "markdown",
-  mjs: "javascript",
-  ps1: "powershell",
-  pyi: "python",
-  rs: "rust",
+  cc: "cpp", conf: "text", cs: "csharp", cts: "typescript", cxx: "cpp", env: "bash", h: "c", hpp: "cpp",
+  jsonl: "json", kt: "kotlin", kts: "kotlin", mdx: "markdown", mjs: "javascript", ps1: "powershell", pyi: "python",
+  rs: "rust"
 };
-
 export function normalizeCodeLanguage(language?: string | null): string {
   const normalized = language?.trim().toLowerCase();
   if (!normalized) return "text";
   return LANGUAGE_ALIASES[normalized] ?? normalized;
 }
-
 export function codeLanguageFromPath(path?: string | null): string {
   if (!path?.trim()) return "text";
   const normalizedPath = path

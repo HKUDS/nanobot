@@ -6,11 +6,7 @@ import parse from "css-tree/parser";
 import walk from "css-tree/walker";
 // @ts-expect-error No declaration for the public generator entry point.
 import generate from "css-tree/generator";
-import {
-  MAX_PIXELS, OUTPUT_LIMIT, PALETTE_KEYS, validFontSize, validSize,
-  type DiagramFailure, type DiagramInput, type DiagramTemplate,
-} from "./types";
-
+import { MAX_PIXELS, OUTPUT_LIMIT, PALETTE_KEYS, validFontSize, validSize, type DiagramFailure, type DiagramInput, type DiagramTemplate } from "./types";
 const parseCss: typeof CssTree.parse = parse;
 const walkCss: typeof CssTree.walk = walk;
 const generateCss: typeof CssTree.generate = generate;
@@ -19,96 +15,70 @@ const XML_NS = "http://www.w3.org/XML/1998/namespace";
 const XMLNS_NS = "http://www.w3.org/2000/xmlns/";
 const ELEMENT_LIMIT = 10_000;
 const encoder = new TextEncoder();
-
+const NUMBER = /[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/g;
+const XML_ESCAPE: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "\r": "&#13;", "\n": "&#10;", "\t": "&#9;" };
 export class DiagramImageError extends Error {
-  constructor(readonly reason: DiagramFailure) {
-    super(`Diagram ${reason}`);
-  }
+  constructor(readonly reason: DiagramFailure) { super(`Diagram ${reason}`); }
 }
-
-function fail(reason: DiagramFailure = "policy"): never {
-  throw new DiagramImageError(reason);
-}
-
+function fail(reason: DiagramFailure = "policy"): never { throw new DiagramImageError(reason); }
 const ELEMENTS = new Set([
   "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
   "text", "tspan", "title", "desc", "defs", "marker", "clipPath",
 ]);
 const NONNEGATIVE = new Set(["r", "rx", "ry", "width", "height", "markerWidth", "markerHeight", "pathLength"]);
-const NUMERIC_ATTRIBUTES = new Set([
-  ...NONNEGATIVE, "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "dx", "dy", "refX", "refY",
-]);
+const NUMERIC_ATTRIBUTES = new Set([...NONNEGATIVE, "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "dx", "dy", "refX", "refY"]);
 const ATTRIBUTES = new Set([
   ...NUMERIC_ATTRIBUTES, "id", "class", "data-id", "data-icon", "role", "aria-hidden", "aria-roledescription",
   "aria-labelledby", "aria-describedby", "style", "viewBox", "preserveAspectRatio",
   "d", "points", "transform", "orient", "markerUnits", "clipPathUnits",
 ]);
 const DRAWING_PROPERTIES = new Set([
-  "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity",
-  "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin",
-  "stroke-miterlimit", "opacity", "color", "rx", "ry", "text-anchor", "text-decoration",
-  "dominant-baseline", "alignment-baseline", "visibility", "display", "vector-effect",
-  "marker-start", "marker-mid", "marker-end", "clip-path", "clip-rule",
+  "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray",
+  "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "opacity", "color", "rx", "ry",
+  "text-anchor", "text-decoration", "dominant-baseline", "alignment-baseline", "visibility", "display",
+  "vector-effect", "marker-start", "marker-mid", "marker-end", "clip-path", "clip-rule",
 ]);
 const TEXT_VALUES = new Map([
   ["font-weight", ["normal", "400", "bold", "700", "var(--_w)", "var(--_hw)", "var(--_tw)"]],
-  ["font-style", ["normal", "italic"]],
-  ["letter-spacing", ["normal"]],
-  ["word-spacing", ["normal"]],
-  ["text-transform", ["none"]],
-  ["direction", ["ltr"]],
+  ["font-style", ["normal", "italic"]], ["letter-spacing", ["normal"]], ["word-spacing", ["normal"]],
+  ["text-transform", ["none"]], ["direction", ["ltr"]],
 ]);
 const TYPOGRAPHY_PROPERTIES = new Set(["font", "font-family", "font-size", ...TEXT_VALUES.keys()]);
 const ROOT_ALIASES: Readonly<Record<string, string>> = {
-  "--_bg": "var(--pele-bg,#fff)", "--_fg": "var(--pele-fg,#1f1f1f)",
-  "--_m": "var(--pele-muted,#6e6e6e)", "--_l": "var(--pele-line,#1f1f1f)",
-  "--_s": "var(--pele-surface,#f3f3f3)", "--_a": "var(--pele-surface-alt,#e6e6e6)",
-  "--_b": "var(--pele-border,#8a8a8a)", "--_c": "var(--pele-accent,#5b7bd5)",
-  "--_r": "var(--pele-radius,4px)", "--_tw": "var(--pele-title-weight,bold)",
+  "--_bg": "var(--pele-bg,#fff)", "--_fg": "var(--pele-fg,#1f1f1f)", "--_m": "var(--pele-muted,#6e6e6e)",
+  "--_l": "var(--pele-line,#1f1f1f)", "--_s": "var(--pele-surface,#f3f3f3)",
+  "--_a": "var(--pele-surface-alt,#e6e6e6)", "--_b": "var(--pele-border,#8a8a8a)",
+  "--_c": "var(--pele-accent,#5b7bd5)", "--_r": "var(--pele-radius,4px)", "--_tw": "var(--pele-title-weight,bold)",
   "--_hw": "var(--pele-heading-weight,bold)", "--_w": "var(--pele-bold-weight,bold)",
 };
+const REQUIRED_ROOT = [
+  "--_bg", "--_fg", "--_m", "--_l", "--_s", "--_a", "--_b", "--_c", "--_fm",
+  "font", "font-family", "letter-spacing", "word-spacing", "text-transform", "direction",
+];
 const VARIABLES = new Set([...Object.keys(ROOT_ALIASES), "--_fm", ...PALETTE_KEYS]);
-const FUNCTIONS = new Set([
-  "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color",
-  "color-mix", "calc", "min", "max", "clamp",
-]);
-interface Reference { id: string; target: "marker" | "clipPath" }
-
+const FUNCTIONS = new Set(["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "calc", "min", "max", "clamp"]);
+type Reference = { id: string; target: "marker" | "clipPath" };
 function css(source: string, context: "value" | "declarationList"): CssTree.CssNode {
-  try {
-    return parseCss(source, {
-      context, parseCustomProperty: true,
-      onParseError: () => fail(),
-    });
-  } catch (error) {
-    if (error instanceof DiagramImageError) throw error;
-    return fail();
-  }
+  try { return parseCss(source, { context, parseCustomProperty: true, onParseError: () => fail() }); }
+  catch (error) { if (error instanceof DiagramImageError) throw error; return fail(); }
 }
-
 function family(source: string): string {
   const ast = css(source, "value");
   if (ast.type !== "Value" || ast.children.isEmpty) fail("capability");
   for (const node of ast.children) {
-    if (node.type === "Identifier" && !/^(?:inherit|initial|unset|revert)$/i.test(node.name)) continue;
-    if (node.type === "String" && node.value.length > 0) continue;
-    if (node.type === "Operator" && node.value === ",") continue;
+    if ((node.type === "Identifier" && !/^(?:inherit|initial|unset|revert)$/i.test(node.name))
+      || (node.type === "String" && node.value.length > 0)
+      || (node.type === "Operator" && node.value === ",")) continue;
     fail("capability");
   }
   return generateCss(ast);
 }
-
-function typography(
-  property: string, value: CssTree.CssNode, root: boolean,
-  fonts: DiagramInput["fonts"], attribute: boolean,
-): string {
+function typography(property: string, value: CssTree.CssNode, root: boolean, fonts: DiagramInput["fonts"], attribute: boolean): string {
   const text = generateCss(value);
-  if (property === "font") {
-    if (!root || text !== `${fonts.size}px sans-serif`) fail("unsupported");
-  } else if (property === "font-family") {
+  if (property === "font") { if (!root || text !== `${fonts.size}px sans-serif`) fail("unsupported"); }
+  else if (property === "font-family") {
     if (root) {
-      const expected = generateCss(css(`var(--pele-font,${fonts.sans})`, "value"));
-      if (text !== expected) fail("unsupported");
+      if (text !== generateCss(css(`var(--pele-font,${fonts.sans})`, "value"))) fail("unsupported");
       return family(fonts.sans);
     }
     // Pele measures its built-in mono runs but ignores author font-family declarations during layout.
@@ -116,19 +86,16 @@ function typography(
   } else if (property === "font-size") {
     if (value.type !== "Value" || value.children.size !== 1) fail("unsupported");
     const size = value.children.first;
-    if (size?.type !== "Dimension" && !(attribute && size?.type === "Number")) fail("unsupported");
-    if (size.type === "Dimension" && size.unit !== "px") fail("unsupported");
-    if (!validFontSize(Number(size.value))) fail("unsupported");
+    if ((size?.type !== "Dimension" && !(attribute && size?.type === "Number"))
+      || (size.type === "Dimension" && size.unit !== "px") || !validFontSize(Number(size.value))) fail("unsupported");
   } else if (!TEXT_VALUES.get(property)?.includes(text)) fail("unsupported");
   return text;
 }
-
 function drawingValue(property: string, value: CssTree.CssNode, refs: Reference[]): string {
-  walkCss(value, (node) => {
+  walkCss(value, node => {
     if (node.type === "Raw") fail();
     if (node.type === "Url") {
-      const target = property === "clip-path" ? "clipPath"
-        : property.startsWith("marker-") ? "marker" : fail();
+      const target = property === "clip-path" ? "clipPath" : property.startsWith("marker-") ? "marker" : fail();
       if (!/^#[A-Za-z0-9_.:-]+$/.test(node.value)) fail();
       refs.push({ id: node.value.slice(1), target });
     }
@@ -138,22 +105,18 @@ function drawingValue(property: string, value: CssTree.CssNode, refs: Reference[
         if (name?.type !== "Identifier" || !VARIABLES.has(name.name)) fail();
       } else if (!FUNCTIONS.has(node.name.toLowerCase())) fail();
     }
-    if ((node.type === "Number" || node.type === "Dimension" || node.type === "Percentage")
-      && !Number.isFinite(Number(node.value))) fail("limit");
+    if ((node.type === "Number" || node.type === "Dimension" || node.type === "Percentage") && !Number.isFinite(Number(node.value))) fail("limit");
   });
   return generateCss(value);
 }
-
-function style(
-  source: string, root: boolean, fonts: DiagramInput["fonts"], refs: Reference[],
-): string {
+function style(source: string, root: boolean, fonts: DiagramInput["fonts"], refs: Reference[]): string {
   const ast = css(source, "declarationList");
   if (ast.type !== "DeclarationList") return fail();
   const declarations: string[] = [];
   const properties = new Set<string>();
-  for (const declaration of ast.children) {
-    if (declaration.type !== "Declaration" || declaration.important) fail();
-    const { property, value } = declaration;
+  for (const decl of ast.children) {
+    if (decl.type !== "Declaration" || decl.important) fail();
+    const { property, value } = decl;
     if (root && properties.has(property)) fail();
     properties.add(property);
     let accepted: string;
@@ -163,39 +126,27 @@ function style(
     } else if (Object.hasOwn(ROOT_ALIASES, property)) {
       const alias = ROOT_ALIASES[property];
       if (!root || generateCss(value) !== alias) fail();
-      accepted = property === "--_r" ? "4px"
-        : ["--_tw", "--_hw", "--_w"].includes(property) ? "bold" : alias;
-    } else if (TYPOGRAPHY_PROPERTIES.has(property)) {
-      accepted = typography(property, value, root, fonts, false);
-    } else if (DRAWING_PROPERTIES.has(property)) {
-      accepted = drawingValue(property, value, refs);
-    } else if (root && (property === "max-width" || property === "height")) {
+      accepted = property === "--_r" ? "4px" : ["--_tw", "--_hw", "--_w"].includes(property) ? "bold" : alias;
+    } else if (TYPOGRAPHY_PROPERTIES.has(property)) accepted = typography(property, value, root, fonts, false);
+    else if (DRAWING_PROPERTIES.has(property)) accepted = drawingValue(property, value, refs);
+    else if (root && (property === "max-width" || property === "height")) {
       accepted = property === "max-width" ? "100%" : "auto";
       if (generateCss(value) !== accepted) fail();
     } else fail();
     declarations.push(`${property}:${accepted}`);
   }
-  if (root) {
-    for (const required of [
-      "--_bg", "--_fg", "--_m", "--_l", "--_s", "--_a", "--_b", "--_c", "--_fm",
-      "font", "font-family", "letter-spacing", "word-spacing", "text-transform", "direction",
-    ]) if (!properties.has(required)) fail();
-  }
+  if (root) for (const req of REQUIRED_ROOT) if (!properties.has(req)) fail();
   return declarations.join(";");
 }
-
-const NUMBER = /[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/g;
 function numbers(value: string, letters = ""): number[] {
   if (new RegExp(`[^\\s,\\d.eE+\\-${letters}]`).test(value)) fail();
-  const values = Array.from(value.matchAll(NUMBER), (match) => Number(match[0]));
-  if (values.length === 0 || values.some((value) => !Number.isFinite(value))) fail("limit");
+  const values = Array.from(value.matchAll(NUMBER), m => Number(m[0]));
+  if (!values.length || values.some(v => !Number.isFinite(v))) fail("limit");
   return values;
 }
 function dimension(value: string | undefined): number {
-  if (!value || !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return fail("limit");
-  const number = Number(value);
-  if (!validSize(number)) return fail("limit");
-  return number;
+  const n = value && /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) ? Number(value) : NaN;
+  return validSize(n) ? n : fail("limit");
 }
 function geometry(name: string, value: string): void {
   if (NUMERIC_ATTRIBUTES.has(name)) {
@@ -205,21 +156,10 @@ function geometry(name: string, value: string): void {
   } else if (name === "d") numbers(value, "MmLlHhVvCcSsQqTtAaZz");
   else if (name === "points" || name === "viewBox") numbers(value);
   else if (name === "transform") {
-    const rest = value.replace(/(?:matrix|translate|scale|rotate|skewX|skewY)\(([^()]*)\)/g, (_, args: string) => {
-      numbers(args);
-      return "";
-    });
-    if (rest.trim() !== "") fail();
+    if (value.replace(/(?:matrix|translate|scale|rotate|skewX|skewY)\(([^()]*)\)/g, (_, args: string) => { numbers(args); return ""; }).trim() !== "") fail();
   } else if (name === "orient" && value !== "auto" && value !== "auto-start-reverse") numbers(value);
 }
-
-function escapeXml(value: string): string {
-  return value.replace(/[&<>"\r\n\t]/g, (character) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
-    "\r": "&#13;", "\n": "&#10;", "\t": "&#9;",
-  })[character]!);
-}
-
+const escapeXml = (value: string) => value.replace(/[&<>"\r\n\t]/g, c => XML_ESCAPE[c]!);
 export function diagramImageTemplate(svg: string, fonts: DiagramInput["fonts"]): DiagramTemplate {
   if (svg.length > OUTPUT_LIMIT || encoder.encode(svg).byteLength > OUTPUT_LIMIT) fail("limit");
   family(fonts.sans);
@@ -230,40 +170,24 @@ export function diagramImageTemplate(svg: string, fonts: DiagramInput["fonts"]):
   const stack: string[] = [];
   const ids = new Map<string, string>();
   const refs: Reference[] = [];
-  let elements = 0;
-  let width = 0;
-  let height = 0;
-  let rootStyle = "";
-  let title = "";
-  let description = "";
-  parser.on("error", () => fail());
-  parser.on("doctype", () => fail());
-  parser.on("processinginstruction", () => fail());
-  parser.on("xmldecl", () => fail());
-  parser.on("opentag", (tag) => {
+  let elements = 0, width = 0, height = 0, rootStyle = "", title = "", description = "";
+  for (const event of ["error", "doctype", "processinginstruction", "xmldecl"] as const) parser.on(event, () => fail());
+  parser.on("opentag", tag => {
     if (++elements > ELEMENT_LIMIT) fail("limit");
     if (tag.uri !== SVG_NS || tag.prefix !== "" || !ELEMENTS.has(tag.local)) fail();
     const root = stack.length === 0;
-    if (root && (elements !== 1 || tag.local !== "svg")) fail();
-    if (stack.at(-1) === "title" || stack.at(-1) === "desc") fail();
+    if ((root && (elements !== 1 || tag.local !== "svg")) || stack.at(-1) === "title" || stack.at(-1) === "desc") fail();
     const shift = tag.attributes["baseline-shift"]?.value;
-    const shifted = tag.local === "tspan" && stack.at(-1) === "text"
-      && (shift === "sub" || shift === "super") && tag.attributes["font-size"]?.value === "smaller";
+    const shifted = tag.local === "tspan" && stack.at(-1) === "text" && (shift === "sub" || shift === "super") && tag.attributes["font-size"]?.value === "smaller";
     const attributes: string[] = [];
     const rootDrawing: string[] = [];
-    for (const attribute of Object.values(tag.attributes)) {
-      const { name, value, uri } = attribute;
-      if (uri === XMLNS_NS) {
-        if (name !== "xmlns" || value !== SVG_NS) fail();
-        continue;
-      }
+    for (const { name, value, uri } of Object.values(tag.attributes)) {
+      if (uri === XMLNS_NS) { if (name !== "xmlns" || value !== SVG_NS) fail(); continue; }
       if (uri !== "" && !(uri === XML_NS && name === "xml:space")) fail();
       let accepted = value;
-      if (name === "xml:space") {
-        if (value !== "preserve" && value !== "default") fail();
-      } else if (name === "baseline-shift" || (name === "font-size" && value === "smaller")) {
-        if (!shifted) fail("unsupported");
-      } else if (name === "style") accepted = style(value, root, fonts, refs);
+      if (name === "xml:space") { if (value !== "preserve" && value !== "default") fail(); }
+      else if (name === "baseline-shift" || (name === "font-size" && value === "smaller")) { if (!shifted) fail("unsupported"); }
+      else if (name === "style") accepted = style(value, root, fonts, refs);
       else if (DRAWING_PROPERTIES.has(name)) accepted = drawingValue(name, css(value, "value"), refs);
       else if (TYPOGRAPHY_PROPERTIES.has(name)) accepted = typography(name, css(value, "value"), root, fonts, true);
       else if (!ATTRIBUTES.has(name)) fail();
@@ -282,27 +206,23 @@ export function diagramImageTemplate(svg: string, fonts: DiagramInput["fonts"]):
       width = dimension(tag.attributes.width?.value);
       height = dimension(tag.attributes.height?.value);
       if (width * height > MAX_PIXELS) fail("limit");
-      const viewBox = numbers(tag.attributes.viewBox?.value ?? "");
-      if (viewBox.length !== 4 || viewBox[0] !== 0 || viewBox[1] !== 0
-        || viewBox[2] !== width || viewBox[3] !== height) fail("limit");
+      const vb = numbers(tag.attributes.viewBox?.value ?? "");
+      if (vb.length !== 4 || vb[0] !== 0 || vb[1] !== 0 || vb[2] !== width || vb[3] !== height) fail("limit");
     } else content.push(`<${tag.local}${attributes.join("")}>`);
     stack.push(tag.local);
   });
   const text = (value: string) => {
-    const element = stack.at(-1);
-    if (element === "title") title += value.slice(0, Math.max(0, 1000 - title.length));
-    if (element === "desc") description += value.slice(0, Math.max(0, 1000 - description.length));
+    const el = stack.at(-1);
+    if (el === "title") title += value.slice(0, Math.max(0, 1000 - title.length));
+    if (el === "desc") description += value.slice(0, Math.max(0, 1000 - description.length));
     if (stack.length > 1) {
-      if (value.trim() && !["title", "desc", "text", "tspan"].includes(element ?? "")) fail();
+      if (value.trim() && !["title", "desc", "text", "tspan"].includes(el ?? "")) fail();
       content.push(escapeXml(value));
     } else if (value.trim()) fail();
   };
   parser.on("text", text);
   parser.on("cdata", text);
-  parser.on("closetag", (tag) => {
-    if (stack.length > 1) content.push(`</${tag.local}>`);
-    stack.pop();
-  });
+  parser.on("closetag", tag => { if (stack.length > 1) content.push(`</${tag.local}>`); stack.pop(); });
   parser.write(svg).close();
   for (const ref of refs) if (ids.get(ref.id) !== ref.target) fail();
   const body = content.join("");

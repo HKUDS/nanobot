@@ -9,7 +9,6 @@ import { deriveTitle } from "@/lib/format";
 import type { ChatSummary } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 import type { ShellRoute } from "@/shell-route";
-
 function useRetryNotice(detail: string | null | false, message: string, dedupeKey: string, retry: () => void) {
   const showToast = useToast()!;
   const { t } = useTranslation();
@@ -22,9 +21,7 @@ function useRetryNotice(detail: string | null | false, message: string, dedupeKe
     return () => notice.dismiss();
   }, [dedupeKey, detail, message, retry, showToast, t]);
 }
-
 export type ShellCatalog = ReturnType<typeof useShellCatalog>;
-
 export function useShellCatalog(initialRoute: ShellRoute, localActive: boolean) {
   const { client } = useClient();
   const { t } = useTranslation();
@@ -38,7 +35,6 @@ export function useShellCatalog(initialRoute: ShellRoute, localActive: boolean) 
   useRetryNotice(localActive && !loading && error, t("app.error.sessionsLoadFailed"), "sessions-load-failed", refresh);
   useRetryNotice(localActive && sidebar.loadError, t("app.error.sidebarStateLoadFailed"), "sidebar-state-load-failed", sidebar.retryLoad);
   useRetryNotice(localActive && sidebar.saveError, t("app.error.sidebarStateSaveFailed"), "sidebar-state-save-failed", sidebar.retrySave);
-
   const updateWorkbenchState = useCallback((change: (current: WorkbenchState) => WorkbenchState) => {
     update(current => {
       const workbench = change(current.workbench);
@@ -52,7 +48,6 @@ export function useShellCatalog(initialRoute: ShellRoute, localActive: boolean) 
   const titleForSession = useCallback((session: ChatSummary) => (
     state.title_overrides[session.key] || session.title || deriveTitle(session.preview, t("chat.newChat"))
   ), [state.title_overrides, t]);
-
   // The server list determines membership. Only the projected list belongs in the UI.
   const [deletingKeys, setDeletingKeys] = useState(() => new Set<string>());
   const archive = useOptimisticArchive(sessions, source.archivedKeys, archivesLoaded, sessionsLoaded,
@@ -71,7 +66,6 @@ export function useShellCatalog(initialRoute: ShellRoute, localActive: boolean) 
     if (loading) return;
     for (const row of sessions) if (typeof row.runStartedAt === "number") client.attach(row.chatId);
   }, [client, loading, sessions]);
-
   return {
     source, sidebar, catalogLoaded, sessionsLoaded, setIncludeArchived, workbenchState: state.workbench,
     updateWorkbenchState, onTogglePin, titleForSession, deletingKeys, setDeletingKeys, archive,

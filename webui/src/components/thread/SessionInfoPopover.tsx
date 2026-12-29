@@ -1,18 +1,11 @@
 import { useCallback, useState } from "react";
-
 import type { AutomationAction } from "@/components/settings/system/AutomationsSettings";
 import { SessionInfoPopoverView } from "@/components/thread/SessionInfoPopoverView";
 import { useSessionAutomationJobs } from "@/hooks/useSessionAutomationJobs";
 import { runAutomationAction, updateAutomation } from "@/lib/api";
 import type { WebUIMutationTransport } from "@/lib/api";
 import type { AutomationUpdatePayload, SessionAutomationJob } from "@/lib/types";
-
-interface SessionInfoPopoverProps {
-  client: WebUIMutationTransport;
-  sessionKey: string;
-  token: string;
-}
-
+interface SessionInfoPopoverProps { client: WebUIMutationTransport; sessionKey: string; token: string; }
 export function SessionInfoPopover({ client, sessionKey, token }: SessionInfoPopoverProps) {
   const [surfacesOpen, setSurfacesOpen] = useState(false);
   const jobs = useSessionAutomationJobs(surfacesOpen, token, sessionKey);

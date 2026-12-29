@@ -1,12 +1,10 @@
 export class MemoryLruCache<T> {
   private entries = new Map<string, { value: T; bytes: number }>();
-
   constructor(
     private maxBytes: number,
     private maxEntries: number,
     private canEvict: (key: string) => boolean = () => true,
   ) {}
-
   get(key: string): T | undefined {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
@@ -14,17 +12,12 @@ export class MemoryLruCache<T> {
     this.entries.set(key, entry);
     return entry.value;
   }
-
-  peek(key: string): T | undefined {
-    return this.entries.get(key)?.value;
-  }
-
+  peek(key: string): T | undefined { return this.entries.get(key)?.value; }
   set(key: string, value: T): void {
     const bytes = this.estimate(value);
     this.delete(key);
     if (this.canEvict(key) && (bytes > this.maxBytes || this.maxEntries < 1)) return;
     this.entries.set(key, { value, bytes });
-
     let reclaimableBytes = 0;
     let reclaimableEntries = 0;
     for (const [candidate, entry] of this.entries) {
@@ -40,15 +33,8 @@ export class MemoryLruCache<T> {
       reclaimableEntries--;
     }
   }
-
-  delete(key: string): void {
-    this.entries.delete(key);
-  }
-
-  clear(): void {
-    this.entries.clear();
-  }
-
+  delete(key: string): void { this.entries.delete(key); }
+  clear(): void { this.entries.clear(); }
   private estimate(value: unknown, seen = new WeakSet<object>()): number {
     if (typeof value === "string") return value.length * 2;
     if (!value || typeof value !== "object") return 8;
@@ -56,13 +42,9 @@ export class MemoryLruCache<T> {
     seen.add(value);
     let bytes = 32;
     if (value instanceof Map) {
-      for (const [key, item] of value) {
-        bytes += this.estimate(key, seen) + this.estimate(item, seen);
-      }
+      for (const [key, item] of value) bytes += this.estimate(key, seen) + this.estimate(item, seen);
     } else {
-      for (const item of value instanceof Set ? value : Object.values(value)) {
-        bytes += this.estimate(item, seen);
-      }
+      for (const item of value instanceof Set ? value : Object.values(value)) bytes += this.estimate(item, seen);
     }
     return bytes;
   }

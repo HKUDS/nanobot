@@ -1,19 +1,10 @@
 const COMPACT_THRESHOLD = 10_000;
-
-interface UsageNumberFormats {
-  display: (value: number) => string;
-  exact: (value: number) => string;
-}
-
+interface UsageNumberFormats { display: (value: number) => string; exact: (value: number) => string; }
 interface UsageFormats extends UsageNumberFormats {
-  compact: (value: number) => string;
-  percent: (value: number) => string;
-  seconds: (value: number) => string;
+  compact: (value: number) => string; percent: (value: number) => string; seconds: (value: number) => string;
   date: (date: string) => string;
 }
-
 const formatsByLocale = new Map<string, UsageFormats>();
-
 export function usageFormats(locale: string): UsageFormats {
   const cached = formatsByLocale.get(locale);
   if (cached) return cached;
@@ -33,7 +24,6 @@ export function usageFormats(locale: string): UsageFormats {
   formatsByLocale.set(locale, formats);
   return formats;
 }
-
 export function usageSpeed(measuredOutputTokens: number, generationMs: number): number | null {
   return generationMs > 0 ? measuredOutputTokens / (generationMs / 1000) : null;
 }

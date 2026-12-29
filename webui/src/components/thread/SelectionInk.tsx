@@ -1,28 +1,19 @@
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
-
 type InkKind = "selection" | "quote" | "search";
 const TEXT_BLOCK = "p, h1, h2, h3, h4, h5, h6, li, .whitespace-pre-wrap";
-
-function elementFor(node: Node) {
-  return node instanceof Element ? node : node.parentElement;
-}
-
+function elementFor(node: Node) { return node instanceof Element ? node : node.parentElement; }
 export function selectableAncestor(node: Node) {
   return elementFor(node)?.closest<HTMLElement>("[data-assistant-selectable='true']");
 }
-
 export function selectionInk(range: Range, kind: InkKind, key = 0) {
   const first = elementFor(range.startContainer)?.closest(TEXT_BLOCK);
   const last = elementFor(range.endContainer)?.closest(TEXT_BLOCK);
-  if (!first || !selectableAncestor(first) || first.closest("pre, table") ||
-      !last || first.parentElement !== last.parentElement) return null;
-
+  if (!first || !selectableAncestor(first) || first.closest("pre, table") || !last || first.parentElement !== last.parentElement) return null;
   const ink = [];
   for (let block: Element | null = first; block; block = block.nextElementSibling) {
     if ((first !== last && !block.matches("p")) ||
         block.querySelector("pre, ul, ol, p, img, svg:not(.selection-ink), .katex")) return null;
-
     const part = first === last ? range : range.cloneRange();
     if (block !== first) part.setStart(block, 0);
     if (block !== last) {
@@ -36,7 +27,6 @@ export function selectionInk(range: Range, kind: InkKind, key = 0) {
   }
   return ink.length ? ink : null;
 }
-
 export function blockInk(block: Element, range: Range, kind: InkKind, key = 0) {
   const bounds = block.getBoundingClientRect();
   const fragments = Array.from(range.getClientRects()).filter(r => r.width && r.height)
@@ -44,8 +34,7 @@ export function blockInk(block: Element, range: Range, kind: InkKind, key = 0) {
   const lines: DOMRect[] = [];
   for (const r of fragments) {
     const last = lines.at(-1);
-    if (last && r.top < last.bottom - Math.min(r.height, last.height) / 2 &&
-        r.left <= last.right + 1 && r.right >= last.left - 1) {
+    if (last && r.top < last.bottom - Math.min(r.height, last.height) / 2 && r.left <= last.right + 1 && r.right >= last.left - 1) {
       const left = Math.min(last.left, r.left);
       last.width = Math.max(last.right, r.right) - left;
       last.x = left;

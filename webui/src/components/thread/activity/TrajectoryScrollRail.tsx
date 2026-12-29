@@ -3,39 +3,21 @@ import type { TrajectoryRow } from "./trajectory-graph-model";
 import type { MeasuredTrajectoryGeometry } from "./TrajectoryGraphRail";
 import { cn } from "@/lib/utils";
 import { branchCssColor, type BranchColorToken } from "./tool-event-utils";
-
 export interface TrajectoryMinimapMarker {
-  id: string;
-  tone: "trunk" | "edit" | BranchColorToken;
-  prominent?: boolean;
-  ratio?: number;
+  id: string; tone: "trunk" | "edit" | BranchColorToken; prominent?: boolean; ratio?: number;
 }
-
 interface TrajectoryScrollRailProps extends Pick<HTMLDivElement, "scrollTop" | "scrollHeight" | "clientHeight"> {
-  scrollNode: HTMLDivElement;
-  markers?: TrajectoryMinimapMarker[];
-  rows?: TrajectoryRow[];
-  geometry?: MeasuredTrajectoryGeometry;
-  onUserScroll?: () => void;
-  onDraggingChange?: (dragging: boolean) => void;
+  scrollNode: HTMLDivElement; markers?: TrajectoryMinimapMarker[]; rows?: TrajectoryRow[];
+  geometry?: MeasuredTrajectoryGeometry; onUserScroll?: () => void; onDraggingChange?: (dragging: boolean) => void;
 }
-
 const clamp = (value: number, max = 1) => Math.min(max, Math.max(0, value));
-
 export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
   scrollNode, scrollTop, scrollHeight, clientHeight, markers, rows, geometry, onUserScroll, onDraggingChange,
 }: TrajectoryScrollRailProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ startY: number; startScrollTop: number } | null>(null);
   const [dragging, setDragging] = useState(false);
-
-  useEffect(() => () => {
-    if (dragRef.current) {
-      dragRef.current = null;
-      onDraggingChange?.(false);
-    }
-  }, [onDraggingChange]);
-
+  useEffect(() => () => { if (dragRef.current) { dragRef.current = null; onDraggingChange?.(false); } }, [onDraggingChange]);
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
@@ -49,12 +31,10 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
     track.addEventListener("wheel", onWheel, { passive: false });
     return () => track.removeEventListener("wheel", onWheel);
   }, [onUserScroll, scrollNode]);
-
   const maxScroll = Math.max(1, scrollHeight - clientHeight);
   const visibleRatio = Math.min(1, Math.max(0.14, clientHeight / Math.max(1, scrollHeight)));
   const thumbHeightPct = visibleRatio * 100;
   const thumbTopPct = clamp(scrollTop / maxScroll) * (100 - thumbHeightPct);
-
   const pointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -72,7 +52,6 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
     dragRef.current = { startY: event.clientY, startScrollTop: scrollNode.scrollTop };
     setDragging(true);
   };
-
   const handleThumbPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     const track = trackRef.current;
@@ -82,7 +61,6 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
     const fraction = (event.clientY - drag.startY) / travel;
     scrollNode.scrollTop = clamp(drag.startScrollTop + fraction * maxScroll, maxScroll);
   };
-
   const handleThumbPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     dragRef.current = null;
@@ -90,7 +68,6 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
     onDraggingChange?.(false);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
-
   const sampled = useMemo(() => {
     const source = markers ?? rows ?? [];
     const stride = source.length <= 28 ? 1 : Math.ceil(source.length / 22);
@@ -115,39 +92,24 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
     }
     return points;
   }, [markers, rows, geometry]);
-
-  return (
-    <div
-      ref={trackRef}
-      data-testid="trajectory-scroll-rail"
-      aria-hidden="true"
-      onPointerDown={pointerDown}
+  return <div ref={trackRef} data-testid="trajectory-scroll-rail" aria-hidden="true" onPointerDown={pointerDown}
       className={cn(
         "trajectory-scroll-rail group/rail absolute bottom-2 end-0.5 top-2 z-10 w-3.5 cursor-pointer select-none",
         dragging && "is-dragging",
-      )}
-    >
-      <div
-        className="pointer-events-none absolute bottom-1 top-1 left-1/2 w-[1.5px] -translate-x-1/2 rounded-full"
+      )}>
+      <div className="pointer-events-none absolute bottom-1 top-1 left-1/2 w-[1.5px] -translate-x-1/2 rounded-full"
         style={{
           background: "linear-gradient(to bottom, transparent, var(--traj-trunk) 8%, var(--traj-trunk) 92%, transparent)",
-        }}
-      />
-
+        }} />
       <div className="pointer-events-none absolute inset-x-0 bottom-1.5 top-1.5">
         {sampled.map(({ id, pct, prominent, style }) => {
           const inViewport = pct >= thumbTopPct && pct <= thumbTopPct + thumbHeightPct;
           const opacity = prominent ? (inViewport ? 0.9 : 0.65) : (inViewport ? 0.5 : 0.28);
-          return (
-            <span
-              key={id}
+          return <span key={id}
               className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 transition-opacity duration-150"
-              style={{ ...style, opacity }}
-            />
-          );
+              style={{ ...style, opacity }} />;
         })}
       </div>
-
       <div
         onPointerDown={pointerDown}
         onPointerMove={handleThumbPointerMove}
@@ -156,6 +118,5 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
         className="trajectory-scroll-lens absolute left-1/2 w-[9px] -translate-x-1/2 cursor-grab rounded-full active:cursor-grabbing"
         style={{ top: `${thumbTopPct}%`, height: `${thumbHeightPct}%` }}
       />
-    </div>
-  );
+    </div>;
 });

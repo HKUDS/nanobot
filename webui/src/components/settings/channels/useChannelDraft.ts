@@ -3,9 +3,7 @@ import type { ChannelConfigField } from "@/channel-plugins/catalog";
 import type { ChannelPluginPanelProps } from "@/channel-plugins/types";
 import { useEditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { defaultChannelFieldValues } from "./CredentialForm";
-
 type Values = Record<string, string>;
-
 /** A feature and each of its instances have independent, revisioned form edits. */
 export function useChannelDraft(
   identity: string,
@@ -29,21 +27,16 @@ export function useChannelDraft(
     for (const key of touched) saved[key] = values[key];
     setDraft({ ...draft, signature, values: saved });
   }
-
   function change(patch: Values) {
     setDraft((current) => ({
-      ...current,
-      values: { ...current.values, ...patch },
-      touched: new Set([...current.touched, ...Object.keys(patch)]),
+      ...current, values: { ...current.values, ...patch },
+      touched: new Set([...current.touched, ...Object.keys(patch)])
     }));
   }
   function acknowledge() {
     setDraft((current) => current.touched === touched ? { ...current, touched: new Set() } : current);
   }
-  function toggleSecret(key: string) {
-    setVisibleSecrets((current) => ({ ...current, [key]: !current[key] }));
-  }
-
+  function toggleSecret(key: string) { setVisibleSecrets((current) => ({ ...current, [key]: !current[key] })); }
   const dirty = touched.size > 0;
   const edits = useEditCompletion({ values, touched: [...touched] }, dirty, save, enabled, identity);
   const commit = useRef(edits.commit);
@@ -52,7 +45,6 @@ export function useChannelDraft(
     onBeforeCloseChange?.(dirty ? () => commit.current() : null);
     return () => onBeforeCloseChange?.(null);
   }, [dirty, onBeforeCloseChange]);
-
   const { onChangeCapture, onFocusCapture, onBlurCapture } = edits;
   return {
     values, touched, dirty, change, acknowledge, visibleSecrets, toggleSecret, edits,

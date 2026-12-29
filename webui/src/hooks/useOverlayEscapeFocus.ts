@@ -1,5 +1,4 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
-
 export function useOverlayEscapeFocus() {
   const opener = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLElement | null>(null);

@@ -1,14 +1,8 @@
 import { turnFieldsFromEvent } from "@/lib/thread-event-projection";
 import type { ThreadTranscript } from "@/lib/thread-transcript";
 import type { ThreadProjectionEvent } from "@/lib/types";
-
-export interface StreamClock {
-  schedule(flush: () => void): void;
-  cancel(): void;
-}
-
+export interface StreamClock { schedule(flush: () => void): void; cancel(): void; }
 type Delta = Extract<ThreadProjectionEvent, { event: "delta" | "reasoning_delta" }>;
-
 function compatible(first: Delta, next: Delta): boolean {
   if (first.event !== next.event || first.turn_id !== next.turn_id || first.turn_phase !== next.turn_phase
     || first.stream_id !== next.stream_id) return false;
@@ -24,25 +18,20 @@ function compatible(first: Delta, next: Delta): boolean {
     return a.provider !== b.provider || a.model !== b.model || a.preset !== b.preset || a.fallback !== b.fallback;
   });
 }
-
 /** A paint may combine adjacent chunks; replay still needs each individual contribution and exact coverage. */
 export class StreamBatch {
   private pending: Delta[] = [];
-
   constructor(private readonly clock: StreamClock, private readonly publish: () => void) {}
-
   enqueue(event: Delta) {
     if (typeof event.text !== "string" || !event.text) return;
     const turn = turnFieldsFromEvent(event, event.event === "delta" ? "answer" : "reasoning");
     this.pending.push({ ...event, turn_id: turn.turnId, turn_phase: turn.turnPhase, turn_seq: turn.turnSeq });
     if (this.pending.length === 1) this.clock.schedule(this.publish);
   }
-
   discard(turnId?: string) {
     this.pending = turnId === undefined ? [] : this.pending.filter((part) => part.turn_id !== turnId);
     if (!this.pending.length) this.clock.cancel();
   }
-
   flush(owner: ThreadTranscript, scheduled = false) {
     if (!scheduled) this.clock.cancel();
     const events = this.pending;

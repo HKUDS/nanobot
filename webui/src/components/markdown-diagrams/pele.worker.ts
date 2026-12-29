@@ -1,11 +1,7 @@
 import { detectType, load, render, PeleError } from "pele/lazy";
 import { canvasTextMeasurer } from "./render";
 import { diagramImageTemplate, DiagramImageError } from "./svg-image";
-import {
-  OUTPUT_LIMIT, SOURCE_LIMIT, validSize,
-  type DiagramInput, type DiagramReply,
-} from "./types";
-
+import { OUTPUT_LIMIT, SOURCE_LIMIT, validSize, type DiagramInput, type DiagramReply } from "./types";
 self.onmessage = async (event: MessageEvent<DiagramInput>) => {
   self.onmessage = null;
   const reply = (message: DiagramReply) => self.postMessage(message);
@@ -19,10 +15,9 @@ self.onmessage = async (event: MessageEvent<DiagramInput>) => {
     reply({ kind: "started" });
     started = true;
     const result = render(input.source, {
-      measurer, fontFamily: input.fonts.sans, fontFamilyMono: input.fonts.mono,
-      fontSize: input.fonts.size, maxWidth: input.width, responsive: false,
-      links: false, images: false, limit: SOURCE_LIMIT, outputLimit: OUTPUT_LIMIT,
-      maxEdges: 500,
+      measurer, fontFamily: input.fonts.sans, fontFamilyMono: input.fonts.mono, fontSize: input.fonts.size,
+      maxWidth: input.width, responsive: false, links: false, images: false, limit: SOURCE_LIMIT,
+      outputLimit: OUTPUT_LIMIT, maxEdges: 500
     });
     const template = diagramImageTemplate(result.svg, input.fonts);
     if (template.width !== result.width || template.height !== result.height) throw new DiagramImageError("policy");

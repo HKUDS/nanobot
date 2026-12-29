@@ -1,11 +1,8 @@
 import { ComposerSendIcon, ComposerStopIcon, ComposerVoiceIcon, StopIcon } from "@/icons";
 import { LoadingRing } from "@/components/ui/loading-ring";
-
 export type ComposerActionState = "voice" | "recording" | "busy" | "stop" | "send";
-
 export function ComposerActionIcon({ state }: { state: ComposerActionState }) {
-  return (
-    <span className="composer-action-icons pointer-events-none relative block h-7 w-7 shrink-0" data-state={state} aria-hidden="true">
+  return <span className="composer-action-icons pointer-events-none relative block h-7 w-7 shrink-0" data-state={state} aria-hidden="true">
       <span className="composer-action-glyph" data-action-icon="voice" data-active={state === "voice" || undefined}>
         <ComposerVoiceIcon className="h-6 w-6" />
       </span>
@@ -22,6 +19,5 @@ export function ComposerActionIcon({ state }: { state: ComposerActionState }) {
       <span className="composer-action-glyph" data-action-icon="busy" data-active={state === "busy" || undefined}>
         <LoadingRing className="h-4 w-4" />
       </span>
-    </span>
-  );
+    </span>;
 }

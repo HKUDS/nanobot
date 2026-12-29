@@ -1,18 +1,11 @@
 import { useEffect, useState } from "react";
-
 import { fetchSkills } from "@/lib/api";
 import { isSkillsPayload, SKILLS_CHANGED_EVENT, SKILLS_REFRESH_EVENT } from "@/lib/skill-events";
 import type { SkillSummary } from "@/lib/types";
-
-type SkillsState =
-  | { status: "loading" | "error"; skills: null }
-  | { status: "ready"; skills: SkillSummary[] };
-
+type SkillsState = | { status: "loading" | "error"; skills: null } | { status: "ready"; skills: SkillSummary[] };
 const EMPTY_SKILLS: SkillSummary[] = [];
-
 export function useSkills(getToken: () => string) {
   const [state, setState] = useState<SkillsState>({ status: "loading", skills: null });
-
   useEffect(() => {
     let cancelled = false;
     let payloadVersion = 0;
@@ -37,10 +30,7 @@ export function useSkills(getToken: () => string) {
             setState((current) => current.skills === null ? { status: "error", skills: null } : current);
           }
         })
-        .finally(() => {
-          refreshing = false;
-          if (refreshQueued) refresh();
-        });
+        .finally(() => { refreshing = false; if (refreshQueued) refresh(); });
     };
     const onSkillsChanged = (event: Event) => {
       const payload = (event as CustomEvent<unknown>).detail;
@@ -49,7 +39,6 @@ export function useSkills(getToken: () => string) {
         setState({ status: "ready", skills: payload.skills });
       }
     };
-
     refresh();
     window.addEventListener(SKILLS_CHANGED_EVENT, onSkillsChanged);
     window.addEventListener(SKILLS_REFRESH_EVENT, refresh);
@@ -59,10 +48,7 @@ export function useSkills(getToken: () => string) {
       window.removeEventListener(SKILLS_REFRESH_EVENT, refresh);
     };
   }, [getToken]);
-
   return {
-    skills: state.skills ?? EMPTY_SKILLS,
-    loading: state.status === "loading",
-    error: state.status === "error",
+    skills: state.skills ?? EMPTY_SKILLS, loading: state.status === "loading", error: state.status === "error"
   };
 }

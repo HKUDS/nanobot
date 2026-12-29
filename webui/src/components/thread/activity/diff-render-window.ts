@@ -1,8 +1,6 @@
 import type { RenderableFileDiff } from "@/lib/file-diff";
-
 export const DIFF_GAP_HEIGHT = 26;
 const ROW_BATCH = 40;
-
 export function diffRowOffsets(diff: RenderableFileDiff, lineLimit: number, lineHeight: number): number[] {
   const offsets: number[] = [];
   let top = 0;
@@ -19,7 +17,6 @@ export function diffRowOffsets(diff: RenderableFileDiff, lineLimit: number, line
   offsets.push(top);
   return offsets;
 }
-
 export function diffRenderWindow(diff: RenderableFileDiff, offsets: number[], top: number, bottom: number, lineHeight: number, selected?: readonly [number, number]) {
   const count = offsets.length - 1;
   if (count <= 160) return { startingLine: 0, totalLines: count, bufferBefore: 0, bufferAfter: 0 };

@@ -1,9 +1,7 @@
 import type { UIMessage, UIModelRequestSnapshot } from "@/lib/types";
-
 export type ComposerUsageSnapshot = Pick<UIMessage,
   "id" | "turnId" | "createdAt" | "completedAt" | "usage" | "roundUsages" | "contextWindowTokens"
 > & { compacted?: boolean; estimatedContextTokens?: number };
-
 export function reconcileModelRequest(
   current: UIModelRequestSnapshot | undefined,
   incoming: UIModelRequestSnapshot,
@@ -22,7 +20,6 @@ export function reconcileModelRequest(
     ...(current.runId !== incoming.runId ? [current.runId] : []),
   ])) };
 }
-
 export function composerUsageSnapshots(
   messages: UIMessage[],
   snapshots: ReadonlyMap<string, UIModelRequestSnapshot>,

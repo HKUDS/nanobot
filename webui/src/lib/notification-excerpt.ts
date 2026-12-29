@@ -1,15 +1,12 @@
 import { parseQuotedUserMessage } from "./user-message-quote";
-
 const MAX_SOURCE = 4096;
 const MAX_CHARS = 120;
 const MAX_TITLE_CHARS = 60;
 const FENCED_CODE = /(^|\n)[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)|$)/g;
 const CODE_OR_LINK = /((?:^|\n)[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)|$)|`[^`\n]+`)|(!?)\[([^[\]\n]*)\]\([^()\s\\"']*\)|\[(?:image|file|video|attachment)(?: #\d+)?(?:: [^[\]\n]*)?\](?![:(])/gi;
-
 function stripCodeForMarkupCheck(text: string): string {
   return text.replace(FENCED_CODE, "$1").replace(/`[^`\n]+`/g, " ");
 }
-
 export function notificationExcerpt(
   raw: string | undefined,
   options: { maxLines?: number; maxChars?: number } = {},
@@ -32,7 +29,6 @@ export function notificationExcerpt(
     return undefined;
   }
   if (/!\[|\]\s*[([]|^\s*\[[^\]\n]+\]:/m.test(nonCode)) return undefined;
-
   const lines = text.split(/\r\n|[\r\n\u2028\u2029]/).map(line => line.trim()
     .replace(/^(?:>\s*)+/, "").replace(/^(?:#{1,6}|[-+*]|\d+[.)])\s+/, "")
     .replace(/^(?:```|~~~).*|^(?:-{3,}|\*{3,}|_{3,})$/, "")
@@ -48,7 +44,6 @@ export function notificationExcerpt(
     ? chars.slice(0, maxChars - 1).join("").trimEnd() + "…"
     : chars.join("");
 }
-
 export function notificationTitleExcerpt(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   return notificationExcerpt(parseQuotedUserMessage(raw).content, { maxLines: 1, maxChars: MAX_TITLE_CHARS });

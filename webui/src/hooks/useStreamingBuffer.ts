@@ -1,26 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { MotionGlobalConfig } from "motion/react";
-
 import { subscribeStreamingFrame } from "@/lib/streaming-frame-loop";
 import { createPaceState, stepPaceState, type PaceState, type StreamRevealUnit } from "@/lib/streaming-reveal";
-
 interface StreamingBuffer {
-  source: string;
-  streaming: boolean;
-  unit: StreamRevealUnit;
-  pace: PaceState;
-  unsubscribe?: () => void;
+  source: string; streaming: boolean; unit: StreamRevealUnit; pace: PaceState; unsubscribe?: () => void;
 }
-
-function hidden() {
-  return typeof document !== "undefined" && document.visibilityState === "hidden";
-}
-
+function hidden() { return typeof document !== "undefined" && document.visibilityState === "hidden"; }
 function stop(buffer: StreamingBuffer) {
   buffer.unsubscribe?.();
   buffer.unsubscribe = undefined;
 }
-
 export function useStreamingBuffer(
   source: string,
   streaming: boolean,
@@ -31,7 +20,6 @@ export function useStreamingBuffer(
   const ref = useRef<StreamingBuffer>();
   if (!ref.current) ref.current = { source, streaming, unit, pace: createPaceState(source.length) };
   const buffer = ref.current;
-
   // Keep one frame subscription across appends, but never pace a rewritten prefix.
   const reset = paced
     ? source !== buffer.source && !source.startsWith(buffer.source.slice(0, buffer.pace.revealed))
@@ -43,7 +31,6 @@ export function useStreamingBuffer(
   buffer.source = source;
   buffer.streaming = streaming;
   buffer.unit = unit;
-
   useEffect(() => {
     if (!paced) return stop(buffer);
     if (!streaming && (buffer.pace.revealed >= source.length || hidden())) {
@@ -69,9 +56,7 @@ export function useStreamingBuffer(
       return false;
     });
   }, [buffer, paced, source, streaming, unit]);
-
   useEffect(() => () => stop(buffer), [buffer]);
-
   if (!paced || revealed >= source.length) return { text: source, active: streaming };
   return { text: source.slice(0, revealed), active: true };
 }

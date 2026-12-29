@@ -1,7 +1,5 @@
 import i18n from "i18next";
-
 import type { NanobotClient } from "@/lib/nanobot-client";
-
 export async function switchModelPreset(
   client: Pick<NanobotClient, "status" | "sendSystemCommand">, chatId: string, name: string,
 ): Promise<string> {

@@ -3,11 +3,8 @@ import { TooltipContent } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { UsageStackedChart, useUsageFormat } from "@/components/settings/usage-chart";
 import { tokenSegments, type DailySlot, type WeeklyBucket } from "@/components/settings/usage-activity";
-
 export function ActivityTooltip({ period, format, children, composition = false }: {
-  period: DailySlot | WeeklyBucket;
-  format: ReturnType<typeof useUsageFormat>;
-  children: ReactNode;
+  period: DailySlot | WeeklyBucket; format: ReturnType<typeof useUsageFormat>; children: ReactNode;
   composition?: boolean;
 }) {
   const { t, display, exact, percent, date } = format;
@@ -18,8 +15,7 @@ export function ActivityTooltip({ period, format, children, composition = false 
   const failed = weekly ? 0 : period.usage?.failed_requests ?? 0;
   const observed = weekly ? period.cacheObservedInputTokens : period.usage?.cache_read_observed_input_tokens;
   const cached = weekly ? period.cacheReadTokens : period.usage?.cache_read_tokens ?? 0;
-  return (
-    <TooltipContent className={composition ? "min-w-56 select-none p-3" : "min-w-52 select-none p-3"}>
+  return <TooltipContent className={composition ? "min-w-56 select-none p-3" : "min-w-52 select-none p-3"}>
       <div className={cn(
         "mb-2 flex justify-between font-medium tabular-nums",
         !composition && "items-baseline",
@@ -38,18 +34,14 @@ export function ActivityTooltip({ period, format, children, composition = false 
           <dt className="text-muted-foreground">{t("settings.usage.requests", { defaultValue: "Requests" })}</dt>
           <dd className="tabular-nums">
             {display(requests)}
-            {failed > 0 && (
-              <span className="text-muted-foreground">
+            {failed > 0 && <span className="text-muted-foreground">
                 {" "}({t("settings.usage.failedRequests", { defaultValue: "{{count}} failed", count: display(failed) })})
-              </span>
-            )}
+              </span>}
           </dd>
         </div>
       </dl>
-    </TooltipContent>
-  );
+    </TooltipContent>;
 }
-
 export function useTokenDays() {
   const format = useUsageFormat();
   const { t, exact, display } = format;
@@ -62,42 +54,33 @@ export function useTokenDays() {
     { label: t("settings.usage.otherTokens", { defaultValue: "Other tokens" }), color: "bg-[var(--usage-series-second)]" },
   ];
   const title = t("settings.usage.dailyTrend", { defaultValue: "Daily token usage" });
-
   function column(day: DailySlot, composition: boolean) {
     const { date, usage } = day;
     const total = usage?.total_tokens ?? 0;
     const requests = usage?.requests ?? 0;
     const base = t("settings.usage.cellTitle", {
-      defaultValue: "{{date}}: {{tokens}} tokens, {{requests}} requests",
-      date, tokens: exact(total), requests,
+      defaultValue: "{{date}}: {{tokens}} tokens, {{requests}} requests", date, tokens: exact(total), requests
     });
     const values = tokenSegments(usage);
     const interactive = composition ? total !== 0 : total > 0 || requests > 0;
     const label = interactive ? `${base}; ${values.map((value, i) => `${series[i].label}: ${exact(value)}`).join(", ")}` : base;
-    const tooltip = interactive && (
-      <ActivityTooltip period={day} format={format} composition={composition}>
+    const tooltip = interactive && <ActivityTooltip period={day} format={format} composition={composition}>
         {values.map((value, index) => {
           const show = composition ? index < 5 || value > 0 : index === 0 || index === 4 || (index === 1 && value > 0);
           if (!show) return null;
-          return (
-            <div key={index} className={cn("flex justify-between gap-6", composition && "items-center")}>
-              {composition ? (
-                <dt className="flex items-center gap-2 text-muted-foreground">
+          return <div key={index} className={cn("flex justify-between gap-6", composition && "items-center")}>
+              {composition ? <dt className="flex items-center gap-2 text-muted-foreground">
                   <span aria-hidden className={cn("size-2 shrink-0 rounded-full", series[index].color)} />
                   <span>{series[index].label}</span>
-                </dt>
-              ) : <dt className="text-muted-foreground">{series[index].label}</dt>}
+                </dt> : <dt className="text-muted-foreground">{series[index].label}</dt>}
               <dd className="tabular-nums" title={exact(value)}>{display(value)}</dd>
-            </div>
-          );
+            </div>;
         })}
-      </ActivityTooltip>
-    );
+      </ActivityTooltip>;
     return { date, total, values, label, tooltip };
   }
   return { t, series, title, column };
 }
-
 export function TokenUsageDailyComposition({ days }: { days: DailySlot[] }) {
   const { series, title, column } = useTokenDays();
   return <UsageStackedChart title={title} series={series} columns={days.map((day) => column(day, true))} />;

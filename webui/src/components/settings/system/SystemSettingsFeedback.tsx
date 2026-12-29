@@ -1,7 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { LocalToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
-
 export function SystemSettingsScope({ scope, children }: { scope: string; children: ReactNode }) {
   if (useToast()) return <>{children}</>;
   return (
@@ -11,7 +10,6 @@ export function SystemSettingsScope({ scope, children }: { scope: string; childr
     </ToastProvider>
   );
 }
-
 export function useSettingsError(key: string, message?: string | null, retry?: () => void) {
   const showToast = useToast();
   const { t } = useTranslation();

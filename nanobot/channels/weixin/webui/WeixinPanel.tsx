@@ -1,39 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-
 import { channelTranslator } from "@/channel-plugins/i18n";
 import type { ChannelPluginPanelProps } from "@/channel-plugins/types";
 import { channelApplyIssue } from "@/components/settings/channels/channelApplyIssue";
-import {
-  channelValuesForSave,
-  defaultChannelFieldValues,
-} from "@/components/settings/channels/CredentialForm";
+import { channelValuesForSave, defaultChannelFieldValues } from "@/components/settings/channels/CredentialForm";
 import { useEditCompletion } from "@/components/settings/shared/useEditCompletion";
-import {
-  configureChannel,
-  disableNanobotFeature,
-  enableNanobotFeature,
-} from "@/lib/api";
+import { configureChannel, disableNanobotFeature, enableNanobotFeature } from "@/lib/api";
 import type { NanobotFeaturesPayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
-
 import { WeixinConnectFlow } from "./WeixinConnectFlow";
 import { WeixinPanelView } from "./WeixinPanelView";
-import {
-  WEIXIN_AUTH_EXPIRED_MESSAGE,
-  localizeBooleanFields,
-  weixinRuntimeError,
-  weixinSetupFields,
-} from "./presentation";
-
+import { WEIXIN_AUTH_EXPIRED_MESSAGE, localizeBooleanFields, weixinRuntimeError, weixinSetupFields } from "./presentation";
 export function WeixinPanel({
-  token,
-  feature,
-  actionKey,
-  onAction,
-  onFeaturesUpdate,
-  onBeforeCloseChange,
-  connectRequestId = 0,
+  token, feature, actionKey, onAction, onFeaturesUpdate, onBeforeCloseChange, connectRequestId = 0,
 }: ChannelPluginPanelProps) {
   const { client } = useClient();
   const { t, i18n } = useTranslation();
@@ -53,222 +32,105 @@ export function WeixinPanel({
   const [saveError, setSaveError] = useState<string | null>(null);
   const configValuesKey = JSON.stringify(feature.config_values ?? {});
   const setupFieldsKey = JSON.stringify(feature.setup?.fields ?? []);
-  const configuredFields = useMemo(
-    () => new Set(feature.configured_fields ?? []),
-    [feature.configured_fields],
-  );
-  const onLabel = tx("settings.values.on", "On");
-  const offLabel = tx("settings.values.off", "Off");
-  const setupFields = weixinSetupFields(
-    feature,
-    i18n.resolvedLanguage ?? i18n.language,
-  );
+  const configuredFields = useMemo(() => new Set(feature.configured_fields ?? []), [feature.configured_fields]);
+  const [onLabel, offLabel] = [tx("settings.values.on", "On"), tx("settings.values.off", "Off")];
+  const setupFields = weixinSetupFields(feature, i18n.resolvedLanguage ?? i18n.language);
   const primaryFields = localizeBooleanFields(setupFields.primary, onLabel, offLabel);
   const advancedFields = localizeBooleanFields(setupFields.advanced, onLabel, offLabel);
   const editableFields = [...primaryFields, ...advancedFields];
-  const [fieldValues, setFieldValues] = useState<Record<string, string>>(() =>
-    defaultChannelFieldValues(editableFields, feature.config_values),
-  );
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>(() => defaultChannelFieldValues(editableFields, feature.config_values));
   const fieldValuesRef = useRef(fieldValues);
   const touchedFieldsRef = useRef(touchedFields);
-  const editableFieldsRef = useRef(editableFields);
-  const saveContextRef = useRef({
-    enabled: feature.enabled,
-    onFeaturesUpdate,
-  });
-  editableFieldsRef.current = editableFields;
-  saveContextRef.current = {
-    enabled: feature.enabled,
-    onFeaturesUpdate,
-  };
-
+  const latest = useRef({ editableFields, enabled: feature.enabled, onFeaturesUpdate });
+  latest.current = { editableFields, enabled: feature.enabled, onFeaturesUpdate };
   useEffect(() => {
-    if (authExpired) {
-      setAuthRecoveryActive(true);
-    } else if (feature.runtime_status === "running") {
-      setAuthRecoveryActive(false);
-    }
+    if (authExpired) setAuthRecoveryActive(true);
+    else if (feature.runtime_status === "running") setAuthRecoveryActive(false);
   }, [authExpired, feature.runtime_status]);
-
   useEffect(() => {
     const nextValues = defaultChannelFieldValues(editableFields, feature.config_values);
-    for (const key of touchedFieldsRef.current) {
-      nextValues[key] = fieldValuesRef.current[key] ?? "";
-    }
+    for (const key of touchedFieldsRef.current) nextValues[key] = fieldValuesRef.current[key] ?? "";
     fieldValuesRef.current = nextValues;
     setFieldValues(nextValues);
   }, [configValuesKey, setupFieldsKey]);
-
   useEffect(() => {
     if (saveState !== "saved") return;
     const timeout = window.setTimeout(() => setSaveState("idle"), 1500);
     return () => window.clearTimeout(timeout);
   }, [saveState]);
-
-  const saveSettings = useCallback(async (
-    values: Record<string, string>,
-    savedFields: Set<string>,
-  ): Promise<boolean> => {
-    const context = saveContextRef.current;
-    setSaving(true);
-    setSaveError(null);
-    setSaveState("idle");
+  const saveSettings = useCallback(async (values: Record<string, string>, savedFields: Set<string>): Promise<boolean> => {
+    const { editableFields: fields, enabled, onFeaturesUpdate: updateFeatures } = latest.current;
+    setSaving(true); setSaveError(null); setSaveState("idle");
     try {
-      const payload = await configureChannel(
-        client,
-        "weixin",
-        channelValuesForSave(editableFieldsRef.current, values),
-        { enable: context.enabled },
-      );
-      const remainingFields = new Set(touchedFieldsRef.current);
-      for (const key of savedFields) {
-        if (fieldValuesRef.current[key] === values[key]) remainingFields.delete(key);
-      }
-      touchedFieldsRef.current = remainingFields;
-      setTouchedFields(remainingFields);
+      const payload = await configureChannel(client, "weixin", channelValuesForSave(fields, values), { enable: enabled });
+      const remaining = new Set(touchedFieldsRef.current);
+      for (const key of savedFields) if (fieldValuesRef.current[key] === values[key]) remaining.delete(key);
+      touchedFieldsRef.current = remaining;
+      setTouchedFields(remaining);
       const applyIssue = channelApplyIssue(payload.nanobot_features);
-      if (applyIssue) {
-        setSaveError(applyIssue);
-        setSaveState("idle");
-      } else {
-        setSaveState(remainingFields.size ? "idle" : "saved");
-      }
-      if (payload.nanobot_features) context.onFeaturesUpdate(payload.nanobot_features);
+      if (applyIssue) { setSaveError(applyIssue); setSaveState("idle"); }
+      else setSaveState(remaining.size ? "idle" : "saved");
+      if (payload.nanobot_features) updateFeatures(payload.nanobot_features);
       return true;
-    } catch (err) {
-      setSaveError((err as Error).message);
-      return false;
-    } finally {
-      setSaving(false);
-    }
+    } catch (err) { setSaveError((err as Error).message); return false; }
+    finally { setSaving(false); }
   }, [client]);
-
   const commitCurrentDraft = useCallback((): Promise<boolean> => {
-    if (!editableFieldsRef.current.length || !touchedFieldsRef.current.size) {
-      return Promise.resolve(true);
-    }
-    setAttemptedRevision((current) => Math.max(current, saveRevision));
-    return saveSettings(
-      { ...fieldValuesRef.current },
-      new Set(touchedFieldsRef.current),
-    );
+    if (!latest.current.editableFields.length || !touchedFieldsRef.current.size) return Promise.resolve(true);
+    setAttemptedRevision(c => Math.max(c, saveRevision));
+    return saveSettings({ ...fieldValuesRef.current }, new Set(touchedFieldsRef.current));
   }, [saveRevision, saveSettings]);
-
   const edits = useEditCompletion(
-    { fieldValues, touchedFields: [...touchedFields] },
-    editableFields.length > 0 && touchedFields.size > 0,
-    commitCurrentDraft,
-    true,
-    feature.name,
+    { fieldValues, touchedFields: [...touchedFields] }, editableFields.length > 0 && touchedFields.size > 0,
+    commitCurrentDraft, true, feature.name,
   );
   const editsCommitRef = useRef(edits.commit);
   editsCommitRef.current = edits.commit;
-
   useEffect(() => {
     if (!onBeforeCloseChange) return;
     onBeforeCloseChange(touchedFields.size > 0 ? () => editsCommitRef.current() : null);
     return () => onBeforeCloseChange(null);
   }, [onBeforeCloseChange, touchedFields.size]);
-
   useEffect(() => {
-    if (
-      !editableFields.length
-      || !touchedFields.size
-      || saving
-      || saveRevision <= attemptedRevision
-    ) return;
-    const timeout = window.setTimeout(() => {
-      setAttemptedRevision(saveRevision);
-      void editsCommitRef.current();
-    }, 500);
+    if (!editableFields.length || !touchedFields.size || saving || saveRevision <= attemptedRevision) return;
+    const timeout = window.setTimeout(() => { setAttemptedRevision(saveRevision); void editsCommitRef.current(); }, 500);
     return () => window.clearTimeout(timeout);
-  }, [
-    attemptedRevision,
-    editableFields.length,
-    saveRevision,
-    saving,
-    touchedFields.size,
-  ]);
-
+  }, [attemptedRevision, editableFields.length, saveRevision, saving, touchedFields.size]);
   const setFieldValue = (key: string, value: string) => {
     if (fieldValuesRef.current[key] === value) return;
     const nextValues = { ...fieldValuesRef.current, [key]: value };
-    const nextTouchedFields = new Set(touchedFieldsRef.current).add(key);
-    fieldValuesRef.current = nextValues;
-    touchedFieldsRef.current = nextTouchedFields;
-    setFieldValues(nextValues);
-    setTouchedFields(nextTouchedFields);
-    setSaveError(null);
-    setSaveState("idle");
-    setSaveRevision((current) => current + 1);
+    const nextTouched = new Set(touchedFieldsRef.current).add(key);
+    fieldValuesRef.current = nextValues; touchedFieldsRef.current = nextTouched;
+    setFieldValues(nextValues); setTouchedFields(nextTouched);
+    setSaveError(null); setSaveState("idle"); setSaveRevision(c => c + 1);
   };
-
   const toggleEnabled = async (next: boolean) => {
     if (pendingEnabled !== null || saving) return;
-    setPendingEnabled(next);
-    setSaveError(null);
+    setPendingEnabled(next); setSaveError(null);
     try {
-      if (touchedFieldsRef.current.size > 0) {
-        const saved = await edits.commit();
-        if (!saved) return;
-      }
-      const payload = next
-        ? await enableNanobotFeature(client, "weixin")
-        : await disableNanobotFeature(client, "weixin");
+      if (touchedFieldsRef.current.size > 0 && !(await edits.commit())) return;
+      const payload = await (next ? enableNanobotFeature : disableNanobotFeature)(client, "weixin");
       const applyIssue = channelApplyIssue(payload);
       if (applyIssue) setSaveError(applyIssue);
       onFeaturesUpdate(payload);
-    } catch (err) {
-      setSaveError((err as Error).message);
-    } finally {
-      setPendingEnabled(null);
-    }
+    } catch (err) { setSaveError((err as Error).message); }
+    finally { setPendingEnabled(null); }
   };
-
   const handleConnectFeaturesUpdate = useCallback((payload: NanobotFeaturesPayload) => {
     setReconnecting(false);
-    saveContextRef.current.onFeaturesUpdate(payload);
+    latest.current.onFeaturesUpdate(payload);
   }, []);
-
   const showConnectFlow = !feature.configured || authRecoveryActive || authExpired || reconnecting;
-
-  return (
-    <div
-      onChangeCapture={edits.onChangeCapture}
-      onFocusCapture={edits.onFocusCapture}
-      onBlurCapture={edits.onBlurCapture}
-    >
-      <WeixinPanelView
-        feature={feature}
-        actionKey={actionKey}
-        primaryFields={primaryFields}
-        advancedFields={advancedFields}
-        fieldValues={fieldValues}
-        configuredFields={configuredFields}
-        secretVisibilityKey={`${configValuesKey}:${setupFieldsKey}`}
-        runtimeError={runtimeError}
-        saving={saving}
-        saveState={saveState}
-        saveError={saveError}
-        enabled={pendingEnabled ?? feature.enabled}
-        togglePending={pendingEnabled !== null || saving}
-        connectFlow={showConnectFlow ? <WeixinConnectFlow
-          token={token}
-          feature={feature}
-          authRecoveryActive={authRecoveryActive}
-          forceReconnect={reconnecting}
-          idleLabel={channelTx("setup.primaryAction", "Connect WeChat")}
-          connectRequestId={connectRequestId}
-          onFeaturesUpdate={handleConnectFeaturesUpdate}
-        /> : null}
-        onInstall={() => onAction("enable", feature.name)}
-        onFieldChange={setFieldValue}
-        onToggleEnabled={toggleEnabled}
-        onReconnect={() => {
-          setSaveError(null);
-          setReconnecting(true);
-        }}
-      />
-    </div>
-  );
+  return <div onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}>
+    <WeixinPanelView feature={feature} actionKey={actionKey} primaryFields={primaryFields} advancedFields={advancedFields}
+      fieldValues={fieldValues} configuredFields={configuredFields} secretVisibilityKey={`${configValuesKey}:${setupFieldsKey}`}
+      runtimeError={runtimeError} saving={saving} saveState={saveState} saveError={saveError}
+      enabled={pendingEnabled ?? feature.enabled} togglePending={pendingEnabled !== null || saving}
+      connectFlow={showConnectFlow ? <WeixinConnectFlow token={token} feature={feature}
+        authRecoveryActive={authRecoveryActive} forceReconnect={reconnecting}
+        idleLabel={channelTx("setup.primaryAction", "Connect WeChat")} connectRequestId={connectRequestId}
+        onFeaturesUpdate={handleConnectFeaturesUpdate} /> : null}
+      onInstall={() => onAction("enable", feature.name)} onFieldChange={setFieldValue} onToggleEnabled={toggleEnabled}
+      onReconnect={() => { setSaveError(null); setReconnecting(true); }} />
+  </div>;
 }

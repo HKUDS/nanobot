@@ -1,12 +1,8 @@
 import { createContext, useMemo, type ReactNode } from "react";
-
 import { TooltipProvider } from "@/components/ui/tooltip-primitives";
 import { fetchLinkPreview, type LinkPreviewData } from "@/lib/api";
-
 export type LoadLinkPreview = (url: string) => Promise<LinkPreviewData | null>;
-
 export const LinkPreviewContext = createContext<LoadLinkPreview | null>(null);
-
 export function LinkPreviewProvider({ token, children }: { token?: string; children: ReactNode }) {
   const load = useMemo((): LoadLinkPreview | null => {
     if (!token) return null;

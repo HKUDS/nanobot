@@ -1,8 +1,6 @@
 import { useState } from "react";
 import { Building2 } from "@/icons";
-
 import { cn } from "@/lib/utils";
-
 export function LinearAvatar({ name, url, workspace = false }: {
   name: string; url?: string | null; workspace?: boolean;
 }) {

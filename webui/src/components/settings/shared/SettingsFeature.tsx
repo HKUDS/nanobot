@@ -5,36 +5,23 @@ import { ToggleButton } from "@/components/ui/toggle-button";
 import { SettingsGroup, SettingsRow } from "@/components/settings/shared/SettingsControls";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
-
 type OpenOptions = Pick<ComponentProps<typeof Disclosure>, "initialOpen" | "openSignal">;
-
 export function SettingsAdvancedOptions({ children, ...options }: OpenOptions & { children: ReactNode }) {
   const { t } = useTranslation();
-  return (
-    <Disclosure
-      {...options}
+  return <Disclosure {...options}
       summaryClassName="settings-list-inset flex min-h-12 cursor-pointer items-center justify-between gap-4 rounded-xl text-ui text-muted-foreground settings-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       summary={<>
         {t("settings.runtimeConfig.advancedOptions")}
         <ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-data-[state=open]/disclosure:rotate-180 motion-reduce:transition-none" />
-      </>}
-    >
+      </>}>
       <div className="space-y-1">{children}</div>
-    </Disclosure>
-  );
+    </Disclosure>;
 }
-
 export function SettingsFeature({
   title, enabled, onChange, disabled, initialOpen = false, openSignal, targetId, error, children, onClose,
 }: OpenOptions & {
-  title: string;
-  enabled: boolean;
-  onChange: (enabled: boolean) => void;
-  disabled?: boolean;
-  targetId?: string;
-  error?: string;
-  children?: ReactNode;
-  onClose?: () => void;
+  title: string; enabled: boolean; onChange: (enabled: boolean) => void; disabled?: boolean; targetId?: string;
+  error?: string; children?: ReactNode; onClose?: () => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(initialOpen && enabled);
@@ -59,15 +46,12 @@ export function SettingsFeature({
       setOpen(true);
     }
   }, [openSignal, children]);
-  const trigger = (label: string, className: string, ref?: typeof configureButton) => (
-    <DialogTrigger asChild>
+  const trigger = (label: string, className: string, ref?: typeof configureButton) => <DialogTrigger asChild>
       <button type="button" ref={ref} className={`${className} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}>
         {label}
       </button>
-    </DialogTrigger>
-  );
-  return (
-    <section ref={section} aria-label={title}>
+    </DialogTrigger>;
+  return <section ref={section} aria-label={title}>
       <Dialog open={Boolean(children) && open} onOpenChange={(next) => {
         changeOpen(next);
         if (!next) onClose?.();
@@ -95,6 +79,5 @@ export function SettingsFeature({
       </DialogContent> : null}
       </Dialog>
       {error && !open ? <p role="alert" className="settings-list-inset pt-2 text-ui text-destructive">{error}</p> : null}
-    </section>
-  );
+    </section>;
 }

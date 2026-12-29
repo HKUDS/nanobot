@@ -3,12 +3,9 @@ import { ApiError, deleteSession, listSessions } from "./api";
 import type { NanobotClient } from "./nanobot-client";
 import { readReloadSessions, type ReloadCache } from "./reload-cache";
 import { switchModelPreset } from "./switch-model-preset";
-
 const CHAT_CREATE_TIMEOUT_MS = 60_000;
-
 type Client = Pick<NanobotClient, "status" | "onStatus" | "onSessionUpdate" | "onSessionsChanged"
   | "requestMutation" | "newChat" | "forkChat" | "sendSystemCommand" | "threadCache">;
-
 export function createSessionCatalog(client: Client, cache?: ReloadCache) {
   return new ClientSessionCatalog({
     async read(token, includeArchived) {

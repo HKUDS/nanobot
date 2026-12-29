@@ -5,13 +5,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { HoverHint } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useEditor, type EditorOptions } from "./useEditor";
-
 export function SettingsTextEditor({ id, title, description, placeholder, trigger, ...options }: EditorOptions & {
-  id?: string;
-  title: string;
-  description?: string;
-  placeholder?: string;
-  trigger?: ReactElement;
+  id?: string; title: string; description?: string; placeholder?: string; trigger?: ReactElement;
 }) {
   const [open, setOpen] = useState(false);
   const errorId = useId();

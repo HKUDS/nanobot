@@ -5,48 +5,34 @@ import { FileActions, useFilePreviewLoader } from "@/components/FileActions";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { inferMediaKind } from "@/lib/media";
 import { cn } from "@/lib/utils";
-
 const family = (icon: IconComponent, ...extensions: string[]) => ({ icon, extensions });
 const families = {
-  default: family(File),
-  archive: family(FileArchive, "zip", "7z", "rar", "tar", "gz", "bz2", "xz", "tgz"),
+  default: family(File), archive: family(FileArchive, "zip", "7z", "rar", "tar", "gz", "bz2", "xz", "tgz"),
   audio: family(FileAudio, "mp3", "wav", "ogg", "m4a", "flac", "aac"),
-  css: family(FileCode2, "css", "scss", "sass"),
-  document: family(FileText, "pdf", "doc", "docx", "odt", "rtf"),
-  html: family(FileCode2, "html", "htm"),
-  image: family(FileImage, "avif"),
-  javascript: family(FileCode2, "js", "mjs", "cjs"),
-  json: family(FileJson2, "json", "jsonl"),
-  markdown: family(FileText, "md", "mdx"),
-  notebook: family(FileCode2, "ipynb"),
-  presentation: family(FileChartColumn, "ppt", "pptx", "odp"),
-  python: family(FileCode2, "py", "pyi"),
-  react: family(FileCode2, "jsx", "tsx"),
-  spreadsheet: family(FileSpreadsheet, "xls", "xlsx", "csv", "tsv", "ods"),
-  text: family(FileText, "txt", "log"),
-  typescript: family(FileCode2, "ts", "mts", "cts"),
-  video: family(FileVideo2),
+  css: family(FileCode2, "css", "scss", "sass"), document: family(FileText, "pdf", "doc", "docx", "odt", "rtf"),
+  html: family(FileCode2, "html", "htm"), image: family(FileImage, "avif"),
+  javascript: family(FileCode2, "js", "mjs", "cjs"), json: family(FileJson2, "json", "jsonl"),
+  markdown: family(FileText, "md", "mdx"), notebook: family(FileCode2, "ipynb"),
+  presentation: family(FileChartColumn, "ppt", "pptx", "odp"), python: family(FileCode2, "py", "pyi"),
+  react: family(FileCode2, "jsx", "tsx"), spreadsheet: family(FileSpreadsheet, "xls", "xlsx", "csv", "tsv", "ods"),
+  text: family(FileText, "txt", "log"), typescript: family(FileCode2, "ts", "mts", "cts"), video: family(FileVideo2),
 };
 type FileReferenceKind = keyof typeof families;
-const byExtension = new Map<string, FileReferenceKind>();
-for (const kind of Object.keys(families) as FileReferenceKind[]) {
-  for (const extension of families[kind].extensions) byExtension.set(extension, kind);
-}
-
+const byExtension = new Map<string, FileReferenceKind>(
+  (Object.keys(families) as FileReferenceKind[]).flatMap(kind => families[kind].extensions.map(ext => [ext, kind] as const)),
+);
+const standaloneName = /^(dockerfile|makefile|readme|package-lock\.json)$/i;
 export function fileKindForPath(path: string): FileReferenceKind {
   const media = inferMediaKind({ url: path });
   if (media !== "file") return media;
   const ext = /\.([^.\\/]+)$/.exec(path)?.[1].toLowerCase();
   return (ext && byExtension.get(ext)) || "default";
 }
-
 export function FileReferenceIcon({ kind, className }: { kind: FileReferenceKind; className?: string }) {
   const Icon = families[kind].icon;
   return <Icon aria-hidden className={cn("h-[1em] w-[1em] shrink-0", className)} />;
 }
-
-const standaloneName = /^(dockerfile|makefile|readme|package-lock\.json)$/i;
-
+export function isFilePatternReference(value: string): boolean { return /[*?[\]{}]/.test(value); }
 export function isLikelyFilePath(value: string): boolean {
   const raw = value.trim();
   if (raw.includes("\n") || /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) || isFilePatternReference(raw)) return false;
@@ -54,31 +40,16 @@ export function isLikelyFilePath(value: string): boolean {
   const name = raw.split(/[\\/]/).filter(Boolean).pop() ?? "";
   return standaloneName.test(name) || /\.[a-z0-9][a-z0-9_-]{0,12}$/i.test(name);
 }
-
-export function isFilePatternReference(value: string): boolean {
-  return /[*?[\]{}]/.test(value);
-}
-
 export function splitFilePath(path: string) {
   const normalized = path.replace(/\\/g, "/");
   const start = normalized.lastIndexOf("/") + 1;
   return { directory: normalized.slice(0, start), name: normalized.slice(start) || normalized };
 }
-
 interface FileReferenceChipProps {
-  path: string;
-  tooltipPath?: string;
-  display?: "name" | "path" | "inline-code";
-  showIcon?: boolean;
-  truncateFromStart?: boolean;
-  active?: boolean;
-  className?: string;
-  textClassName?: string;
-  previewPath?: string;
-  onOpen?: (path: string) => void;
-  testId?: string;
+  path: string; tooltipPath?: string; display?: "name" | "path" | "inline-code"; showIcon?: boolean;
+  truncateFromStart?: boolean; active?: boolean; className?: string; textClassName?: string; previewPath?: string;
+  onOpen?: (path: string) => void; testId?: string;
 }
-
 export function FileReferenceChip({
   path, tooltipPath, display = "name", showIcon = true, truncateFromStart, active,
   className, textClassName, previewPath, onOpen, testId = "inline-file-path",
@@ -92,72 +63,54 @@ export function FileReferenceChip({
   const targetPath = previewPath || fullPath;
   const kind = fileKindForPath(targetPath);
   const imageQuickLook = kind === "image" && Boolean(onOpen);
-  const open = (event: SyntheticEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setTooltipOpen(false);
-    onOpen?.(targetPath);
-  };
+  const open = (e: SyntheticEvent) => { e.preventDefault(); e.stopPropagation(); setTooltipOpen(false); onOpen?.(targetPath); };
   const Text = inlineCode ? "code" : truncateFromStart ? StartTruncatedText : "span";
   const layout = cn(truncateFromStart && "min-w-0", inlineCode && "inline");
   return <FileActions path={targetPath} className={layout}>
-    <TooltipProvider>
-      <Tooltip open={tooltipOpen} onOpenChange={setTooltipOpen}>
-        <TooltipTrigger asChild>
-          <span onContextMenuCapture={() => setTooltipOpen(false)}
-            className={cn("not-prose inline-flex max-w-full align-baseline leading-[inherit]", layout, className)}>
-            <span data-testid={testId} aria-label={fullPath} role={onOpen && "button"} tabIndex={onOpen && 0}
-              onClick={onOpen && open} onKeyDown={onOpen && (event => {
-                if (event.key === "Enter" || event.key === " ") open(event);
-              })}
-              className={cn("inline-flex max-w-full items-baseline gap-[0.28em] font-medium leading-[inherit] transition-colors duration-150", layout,
-                onOpen ? "text-content-link hover:text-content-link-hover cursor-pointer rounded-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--content-link)]" : "text-muted-foreground")}>
-              {showIcon && <FileReferenceIcon kind={kind} className={cn("translate-y-[0.12em]", inlineCode && "mr-[0.28em] inline-block")} />}
-              <Text data-sheen-text={active ? displayText : undefined} className={cn(
-                "min-w-0 max-w-full select-text",
-                !inlineCode && !truncateFromStart && "[overflow-wrap:anywhere] sm:truncate",
-                inlineCode && "markdown-inline-code whitespace-break-spaces font-mono text-inherit [overflow-wrap:anywhere]",
-                active && !truncateFromStart && "streaming-text-sheen file-reference-sheen", textClassName,
-              )}>
-                {display === "path" && directory ? <>
-                  <span className="text-muted-foreground">{directory}</span>
-                  <span className="font-semibold">{name}</span>
-                </> : displayText}
-              </Text>
-            </span>
+    <TooltipProvider><Tooltip open={tooltipOpen} onOpenChange={setTooltipOpen}>
+      <TooltipTrigger asChild>
+        <span onContextMenuCapture={() => setTooltipOpen(false)}
+          className={cn("not-prose inline-flex max-w-full align-baseline leading-[inherit]", layout, className)}>
+          <span data-testid={testId} aria-label={fullPath} role={onOpen && "button"} tabIndex={onOpen && 0}
+            onClick={onOpen && open} onKeyDown={onOpen && (e => { if (e.key === "Enter" || e.key === " ") open(e); })}
+            className={cn("inline-flex max-w-full items-baseline gap-[0.28em] font-medium leading-[inherit] transition-colors duration-150", layout,
+              onOpen ? "text-content-link hover:text-content-link-hover cursor-pointer rounded-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--content-link)]" : "text-muted-foreground")}>
+            {showIcon && <FileReferenceIcon kind={kind} className={cn("translate-y-[0.12em]", inlineCode && "mr-[0.28em] inline-block")} />}
+            <Text data-sheen-text={active ? displayText : undefined} className={cn(
+              "min-w-0 max-w-full select-text",
+              !inlineCode && !truncateFromStart && "[overflow-wrap:anywhere] sm:truncate",
+              inlineCode && "markdown-inline-code whitespace-break-spaces font-mono text-inherit [overflow-wrap:anywhere]",
+              active && !truncateFromStart && "streaming-text-sheen file-reference-sheen", textClassName,
+            )}>
+              {display === "path" && directory ? <><span className="text-muted-foreground">{directory}</span><span className="font-semibold">{name}</span></> : displayText}
+            </Text>
           </span>
-        </TooltipTrigger>
-        <TooltipContent side="top" align={truncateFromStart ? "start" : "center"} sideOffset={8} collisionPadding={12}
-          aria-label={truncateFromStart ? fullPath : imageQuickLook ? t("filePreview.aria") : undefined}
-          className={cn("rounded-control text-popover-foreground",
-            imageQuickLook && truncateFromStart && "space-y-2",
-            imageQuickLook && !truncateFromStart ? "max-w-[calc(100vw-2rem)]" : "max-w-[min(38rem,calc(100vw-2rem))]",
-            imageQuickLook ? "w-max p-2" : "px-2.5 py-1.5 font-mono text-[11px] leading-snug",
-            !imageQuickLook && (truncateFromStart ? "text-left [overflow-wrap:anywhere]" : "break-all"))}>
-          {truncateFromStart ? <span className="block max-w-full select-text whitespace-pre-wrap text-left font-mono text-[11px] leading-snug [overflow-wrap:anywhere]">
-            {fullPath.split(/([\\/])/).map((part, index) => <span key={index}>{part}{index % 2 === 1 && <wbr />}</span>)}
-          </span> : !imageQuickLook && fullPath}
-          {imageQuickLook && tooltipOpen && <FileImageQuickLook key={targetPath} path={targetPath} />}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" align={truncateFromStart ? "start" : "center"} sideOffset={8} collisionPadding={12}
+        aria-label={truncateFromStart ? fullPath : imageQuickLook ? t("filePreview.aria") : undefined}
+        className={cn("rounded-control text-popover-foreground",
+          imageQuickLook && truncateFromStart && "space-y-2",
+          imageQuickLook && !truncateFromStart ? "max-w-[calc(100vw-2rem)]" : "max-w-[min(38rem,calc(100vw-2rem))]",
+          imageQuickLook ? "w-max p-2" : "px-2.5 py-1.5 font-mono text-[11px] leading-snug",
+          !imageQuickLook && (truncateFromStart ? "text-left [overflow-wrap:anywhere]" : "break-all"))}>
+        {truncateFromStart ? <span className="block max-w-full select-text whitespace-pre-wrap text-left font-mono text-[11px] leading-snug [overflow-wrap:anywhere]">
+          {fullPath.split(/([\\/])/).map((part, i) => <span key={i}>{part}{i % 2 === 1 && <wbr />}</span>)}
+        </span> : !imageQuickLook && fullPath}
+        {imageQuickLook && tooltipOpen && <FileImageQuickLook key={targetPath} path={targetPath} />}
+      </TooltipContent>
+    </Tooltip></TooltipProvider>
   </FileActions>;
 }
-
 function StartTruncatedText({ children, className, ...props }: HTMLAttributes<HTMLSpanElement> & { "data-sheen-text"?: string }) {
   const container = useRef<HTMLSpanElement>(null);
   const content = useRef<HTMLSpanElement>(null);
   const [clipped, setClipped] = useState(false);
   useLayoutEffect(() => {
-    let availableWidth = 0;
-    let contentWidth = 0;
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const width = entry.borderBoxSize[0].inlineSize;
-        if (entry.target === container.current) availableWidth = width;
-        else contentWidth = width;
-      }
-      setClipped(contentWidth > availableWidth);
+    let available = 0, width = 0;
+    const observer = new ResizeObserver(entries => {
+      for (const e of entries) { if (e.target === container.current) available = e.borderBoxSize[0].inlineSize; else width = e.borderBoxSize[0].inlineSize; }
+      setClipped(width > available);
     });
     observer.observe(container.current!, { box: "border-box" });
     observer.observe(content.current!, { box: "border-box" });
@@ -170,7 +123,6 @@ function StartTruncatedText({ children, className, ...props }: HTMLAttributes<HT
     </span>
   </span>;
 }
-
 function FileImageQuickLook({ path }: { path: string }) {
   const { t } = useTranslation();
   const load = useFilePreviewLoader();
@@ -179,13 +131,11 @@ function FileImageQuickLook({ path }: { path: string }) {
   const source = result?.load === load ? result?.source : undefined;
   useEffect(() => {
     let cancelled = false;
-    const finish = (source: string | null) => { if (!cancelled) setResult({ load, source }); };
-    void load?.(path).then(payload => finish(payload.kind === "image" ? payload.data_url : null)).catch(() => finish(null));
+    const finish = (s: string | null) => { if (!cancelled) setResult({ load, source: s }); };
+    void load?.(path).then(p => finish(p.kind === "image" ? p.data_url : null)).catch(() => finish(null));
     return () => { cancelled = true; };
   }, [path, load]);
-  if (!load || source === null) return <span className="block px-1 py-1 text-xs text-muted-foreground">
-    {t("filePreview.failed", { defaultValue: "Could not preview this file." })}
-  </span>;
+  if (!load || source === null) return <span className="block px-1 py-1 text-xs text-muted-foreground">{t("filePreview.failed", { defaultValue: "Could not preview this file." })}</span>;
   return <span data-testid="file-image-quick-look" className="block w-max max-w-full overflow-hidden rounded-mark" aria-hidden>
     {source ? <img src={source} alt="" decoding="async" draggable={false}
       onLoad={() => setLoadedSource(source)} onError={() => setResult({ load, source: null })}

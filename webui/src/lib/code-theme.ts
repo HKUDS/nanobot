@@ -1,23 +1,19 @@
 import type { Theme } from "@pierre/highlights";
 import type { ThemeRegistration } from "shiki";
-
 export const CODE_THEME_NAME = "nanobot-code";
 export const CODE_THEME: Theme = {
   name: CODE_THEME_NAME, appearance: "dark", cssVariables: { prefix: "--code-" },
   style: {
     "editor.foreground": "foreground", "editor.background": "background",
     syntax: {
-      comment: { color: "comment", font_style: "italic" },
-      string: "string", "text.literal": "string",
-      keyword: "keyword", preproc: "keyword",
-      operator: "function", function: "function", constructor: "function",
-      type: "property", attribute: "property", tag: "property",
-      property: "property", number: "property", boolean: "property", constant: "property",
-      title: { color: "keyword", font_weight: 700 }, emphasis: { font_style: "italic" }, "emphasis.strong": { font_weight: 700 },
+      comment: { color: "comment", font_style: "italic" }, string: "string", "text.literal": "string",
+      keyword: "keyword", preproc: "keyword", operator: "function", function: "function", constructor: "function",
+      type: "property", attribute: "property", tag: "property", property: "property", number: "property",
+      boolean: "property", constant: "property", title: { color: "keyword", font_weight: 700 },
+      emphasis: { font_style: "italic" }, "emphasis.strong": { font_weight: 700 }
     },
   },
 };
-
 export const CODE_TEXTMATE_THEME: ThemeRegistration = {
   name: CODE_THEME_NAME, type: "dark", fg: "var(--code-foreground)", bg: "var(--code-background)",
   tokenColors: [
@@ -32,7 +28,6 @@ export const CODE_TEXTMATE_THEME: ThemeRegistration = {
     { scope: "markup.bold", settings: { fontStyle: "bold" } },
   ],
 };
-
 export function codeHighlighterLanguage(language: string): string {
   return language === "markup" ? "html" : language === "docker" ? "dockerfile" : language;
 }

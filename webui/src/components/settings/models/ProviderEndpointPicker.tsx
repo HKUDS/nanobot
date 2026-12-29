@@ -2,14 +2,9 @@ import { useTranslation } from "react-i18next";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { EndpointPresets } from "./providerForm";
-
 type Endpoint = EndpointPresets["choices"][number];
-
 export function ProviderEndpointPicker({ choices, selected, custom, onChange }: {
-  choices: Endpoint[];
-  selected?: Endpoint;
-  custom: boolean;
-  onChange: (apiBase: string) => void;
+  choices: Endpoint[]; selected?: Endpoint; custom: boolean; onChange: (apiBase: string) => void;
 }) {
   const { t } = useTranslation();
   const regionName = (code: string) => code === "cn" ? t("settings.providers.mainlandChina")
@@ -22,34 +17,20 @@ export function ProviderEndpointPicker({ choices, selected, custom, onChange }: 
   const title = pair ? t("settings.providers.apiKeyRegion") : t("settings.providers.apiEndpoint");
   const hasPlans = choices.some((choice) => choice.plan);
   const label = (choice: Endpoint) => [
-    regionName(choice.region),
-    choice.plan || (hasPlans && t("settings.providers.standardApi")),
+    regionName(choice.region), choice.plan || (hasPlans && t("settings.providers.standardApi"))
   ].filter(Boolean).join(" – ");
-
-  return (
-    <div className="space-y-1.5">
+  return <div className="space-y-1.5">
       <span className="block px-3 text-[12px] font-medium text-muted-foreground">{title}</span>
-      {segments ? (
-        <SegmentedControl mode="radio" ariaLabel={title}
-          className="w-full" itemClassName="min-h-8 flex-1 px-1 text-[13px]"
-          value={selected?.api_base ?? ""}
-          options={segments.map((choice) => ({ value: choice.api_base, label: label(choice) }))}
-          onChange={onChange} />
-      ) : (
-        <Select value={selected?.api_base ?? ""} onValueChange={onChange}>
+      {segments ? <SegmentedControl mode="radio" ariaLabel={title} className="w-full"
+        itemClassName="min-h-8 flex-1 px-1 text-[13px]" value={selected?.api_base ?? ""}
+        options={segments.map((choice) => ({ value: choice.api_base, label: label(choice) }))} onChange={onChange} /> : <Select value={selected?.api_base ?? ""} onValueChange={onChange}>
           <SelectTrigger aria-label={title} className="h-9 w-full rounded-full">
             <SelectValue placeholder={custom ? t("settings.providers.customUrl") : t("settings.providers.selectEndpoint")} />
           </SelectTrigger>
           <SelectContent>
-            {choices.map((choice) => (
-              <SelectItem key={choice.api_base} value={choice.api_base}>{label(choice)}</SelectItem>
-            ))}
+            {choices.map((choice) => <SelectItem key={choice.api_base} value={choice.api_base}>{label(choice)}</SelectItem>)}
           </SelectContent>
-        </Select>
-      )}
-      {selected?.plan ? (
-        <p className="px-3 text-[12px] text-muted-foreground">{t("settings.providers.planKeyHint")}</p>
-      ) : null}
-    </div>
-  );
+        </Select>}
+      {selected?.plan ? <p className="px-3 text-[12px] text-muted-foreground">{t("settings.providers.planKeyHint")}</p> : null}
+    </div>;
 }

@@ -1,31 +1,24 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type PointerEvent, type ReactNode } from "react";
 import { Minus, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
-
 import { RollingNumber } from "@/components/ui/motion-primitives";
 import { markKeyboardFocus } from "@/lib/focus-modality";
 import { cn } from "@/lib/utils";
-
 type Point = { x: number; y: number };
 type View = Point & { scale: number };
 const FIT: View = { x: 0, y: 0, scale: 1 };
-const MAX_SCALE = 8;
-const PAN_STEP = 40;
-const DRAG_THRESHOLD_PX = 5;
+const MAX_SCALE = 8, PAN_STEP = 40, DRAG_THRESHOLD_PX = 5;
+const PAN_DELTAS: Record<string, readonly [number, number]> = {
+  ArrowLeft: [PAN_STEP, 0], ArrowRight: [-PAN_STEP, 0], ArrowUp: [0, PAN_STEP], ArrowDown: [0, -PAN_STEP],
+};
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-const point = ({ clientX, clientY }: MouseEvent | React.MouseEvent): Point => ({ x: clientX, y: clientY });
+const point = ({ clientX: x, clientY: y }: MouseEvent | React.MouseEvent): Point => ({ x, y });
 const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-
 export interface ImageViewportHandle {
-  zoomIn: () => void;
-  zoomOut: () => void;
-  resetZoom: () => void;
-  panBy: (dx: number, dy: number) => void;
-  isZoomed: () => boolean;
-  isErrored: () => boolean;
+  zoomIn: () => void; zoomOut: () => void; resetZoom: () => void; panBy: (dx: number, dy: number) => void;
+  isZoomed: () => boolean; isErrored: () => boolean;
 }
-
 // The lightbox listens on window (including toolbar focus); embedded viewers only own focused keys.
 export function imageCommand(key: string, view: ImageViewportHandle | null, panWithArrows = true) {
   if (view?.isErrored()) return;
@@ -33,41 +26,23 @@ export function imageCommand(key: string, view: ImageViewportHandle | null, panW
   if (key === "-") return () => view?.zoomOut();
   if (key === "0") return () => view?.resetZoom();
   if (!panWithArrows || !view?.isZoomed()) return;
-  switch (key) {
-    case "ArrowLeft": return () => view?.panBy(PAN_STEP, 0);
-    case "ArrowRight": return () => view?.panBy(-PAN_STEP, 0);
-    case "ArrowUp": return () => view?.panBy(0, PAN_STEP);
-    case "ArrowDown": return () => view?.panBy(0, -PAN_STEP);
-  }
+  const delta = PAN_DELTAS[key];
+  if (delta) return () => view?.panBy(delta[0], delta[1]);
 }
-
 interface ImageViewportProps {
-  src: string;
-  alt: string;
-  className?: string;
-  imageClassName?: string;
-  controlsClassName?: string;
-  testId?: string;
-  panWithArrows?: boolean;
+  src: string; alt: string; className?: string; imageClassName?: string; controlsClassName?: string;
+  testId?: string; panWithArrows?: boolean;
 }
-
 interface LightboxLayer {
-  controllerRef?: MutableRefObject<ImageViewportHandle | null>;
-  onBackdropClick?: () => void;
-  loading: ReactNode;
-  error: (retry: () => void) => ReactNode;
+  controllerRef?: MutableRefObject<ImageViewportHandle | null>; onBackdropClick?: () => void;
+  loading: ReactNode; error: (retry: () => void) => ReactNode;
 }
-
-export function ImageViewport(props: ImageViewportProps) {
-  return <MediaViewport {...props} />;
-}
-
+export function ImageViewport(props: ImageViewportProps) { return <MediaViewport {...props} />; }
 export function MediaViewport({
   src, alt, className, imageClassName, controlsClassName, testId = "image-viewport", panWithArrows, lightbox,
 }: ImageViewportProps & { lightbox?: LightboxLayer }) {
   const { t } = useTranslation();
-  const viewport = useRef<HTMLDivElement>(null);
-  const image = useRef<HTMLImageElement>(null);
+  const viewport = useRef<HTMLDivElement>(null), image = useRef<HTMLImageElement>(null);
   const pointers = useRef(new Map<number, Point>());
   const tap = useRef<{ start?: Point & { id: number }; target?: EventTarget; dragged?: boolean }>({});
   const viewRef = useRef(FIT);
@@ -75,10 +50,8 @@ export function MediaViewport({
   const [dragging, setDragging] = useState(false);
   const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [retry, setRetry] = useState(0);
-  const errored = status === "error";
-  const errorRef = useRef(errored);
+  const errored = status === "error", errorRef = useRef(errored);
   errorRef.current = errored;
-
   const apply = useCallback((next: View) => {
     const scale = clamp(next.scale, 1, MAX_SCALE);
     const maxX = Math.max(0, ((image.current?.offsetWidth ?? 0) * scale - (viewport.current?.clientWidth ?? 0)) / 2);
@@ -87,41 +60,29 @@ export function MediaViewport({
     viewRef.current = bounded;
     setView(bounded);
   }, []);
-
   const zoom = useCallback((scale: number, from?: Point, to = from) => {
     if (errorRef.current) return;
-    const rect = viewport.current?.getBoundingClientRect();
-    const current = viewRef.current;
+    const rect = viewport.current?.getBoundingClientRect(), current = viewRef.current;
     const next = clamp(scale, 1, MAX_SCALE);
     const center = rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : { x: 0, y: 0 };
-    const origin = from ?? center;
-    const target = to ?? origin;
+    const origin = from ?? center, target = to ?? origin;
     apply({
-      scale: next,
-      x: target.x - center.x - (origin.x - center.x - current.x) * next / current.scale,
-      y: target.y - center.y - (origin.y - center.y - current.y) * next / current.scale,
+      scale: next, x: target.x - center.x - (origin.x - center.x - current.x) * next / current.scale,
+      y: target.y - center.y - (origin.y - center.y - current.y) * next / current.scale
     });
   }, [apply]);
-
   const commands = useMemo<ImageViewportHandle>(() => ({
-    zoomIn: () => zoom(viewRef.current.scale * 1.5),
-    zoomOut: () => zoom(viewRef.current.scale / 1.5),
+    zoomIn: () => zoom(viewRef.current.scale * 1.5), zoomOut: () => zoom(viewRef.current.scale / 1.5),
     resetZoom: () => { if (!errorRef.current) apply(FIT); },
-    panBy: (dx, dy) => {
-      const { scale, x, y } = viewRef.current;
-      if (!errorRef.current) apply({ scale, x: x + dx, y: y + dy });
-    },
-    isZoomed: () => viewRef.current.scale > 1,
-    isErrored: () => errorRef.current,
+    panBy: (dx, dy) => { if (!errorRef.current) apply({ ...viewRef.current, x: viewRef.current.x + dx, y: viewRef.current.y + dy }); },
+    isZoomed: () => viewRef.current.scale > 1, isErrored: () => errorRef.current
   }), [apply, zoom]);
-
   const trackLoad = Boolean(lightbox);
   useLayoutEffect(() => {
     const element = image.current;
     if (trackLoad) setStatus(element?.complete && element.naturalWidth > 0 ? "loaded" : "loading");
   }, [src, retry, trackLoad]);
   useImperativeHandle(lightbox?.controllerRef, () => commands, [commands]);
-
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
@@ -129,9 +90,8 @@ export function MediaViewport({
     const onWheel = (event: WheelEvent) => {
       if (commands.isErrored() || (!event.ctrlKey && !commands.isZoomed())) return;
       event.preventDefault();
-      if (event.ctrlKey) {
-        zoom(viewRef.current.scale * Math.exp(-clamp(event.deltaY, -50, 50) * 0.01), point(event));
-      } else {
+      if (event.ctrlKey) zoom(viewRef.current.scale * Math.exp(-clamp(event.deltaY, -50, 50) * 0.01), point(event));
+      else {
         const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
         commands.panBy(-event.deltaX * unit, -event.deltaY * unit);
       }
@@ -143,13 +103,10 @@ export function MediaViewport({
     return () => {
       element.removeEventListener("wheel", onWheel);
       resize.disconnect();
-      for (const id of activePointers.keys()) {
-        if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
-      }
+      for (const id of activePointers.keys()) if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
       activePointers.clear();
     };
   }, [apply, commands, zoom]);
-
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const active = pointers.current;
     if (event.button !== 0 || active.size >= 2) return;
@@ -167,21 +124,16 @@ export function MediaViewport({
     }
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const active = pointers.current;
-    const next = point(event);
-    const first = tap.current.start;
+    const active = pointers.current, next = point(event), first = tap.current.start;
     if (first && first.id === event.pointerId && distance(next, first) > DRAG_THRESHOLD_PX) tap.current.dragged = true;
     const previous = active.get(event.pointerId);
     if (!previous || commands.isErrored()) return;
     active.set(event.pointerId, next);
     if (active.size === 2) {
-      const [a, b] = active.values();
-      const other = a === next ? b : a;
-      const span = distance(previous, other);
+      const [a, b] = active.values(), other = a === next ? b : a, span = distance(previous, other);
       if (span > 0) zoom(viewRef.current.scale * distance(next, other) / span, midpoint(previous, other), midpoint(next, other));
     } else if (commands.isZoomed()) {
-      const { x, y, scale } = viewRef.current;
-      apply({ scale, x: x + next.x - previous.x, y: y + next.y - previous.y });
+      apply({ ...viewRef.current, x: viewRef.current.x + next.x - previous.x, y: viewRef.current.y + next.y - previous.y });
     }
   };
   const endPointer = ({ currentTarget, pointerId }: PointerEvent<HTMLDivElement>) => {
@@ -190,7 +142,6 @@ export function MediaViewport({
     if (currentTarget.hasPointerCapture(pointerId)) currentTarget.releasePointerCapture(pointerId);
     setDragging(pointers.current.size > 0 && (!lightbox || commands.isZoomed()));
   };
-
   const percent = Math.round(view.scale * 100);
   const cursor = errored ? "cursor-default" : view.scale > 1 ? dragging ? "cursor-grabbing" : "cursor-grab" : "cursor-zoom-in";
   const focus = lightbox ? "focus-visible:ring-white/70" : "focus-visible:ring-ring";
@@ -203,11 +154,11 @@ export function MediaViewport({
       {content}
     </button>;
   };
-
   return <>
     <div ref={viewport} data-testid={testId} tabIndex={0} role="group" aria-label={t("lightbox.gestures")}
       className={cn("flex min-h-0 min-w-0 touch-none select-none items-center justify-center overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-ring", cursor, className)}
-      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPointer} onPointerCancel={endPointer} onLostPointerCapture={endPointer}
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPointer}
+      onPointerCancel={endPointer} onLostPointerCapture={endPointer}
       onDoubleClick={event => zoom(commands.isZoomed() ? 1 : 2, point(event))}
       onClick={lightbox && (event => {
         const { target, dragged } = tap.current;
@@ -226,16 +177,9 @@ export function MediaViewport({
         event.preventDefault();
         event.stopPropagation();
       }}>
-      {errored && lightbox ? lightbox.error(() => {
-        apply(FIT);
-        setStatus("loading");
-        setRetry(count => count + 1);
-      }) : <>
+      {errored && lightbox ? lightbox.error(() => { apply(FIT); setStatus("loading"); setRetry(c => c + 1); }) : <>
         <img key={lightbox ? `${src}:${retry}` : undefined} ref={image} src={src} alt={alt} decoding="async" draggable={false}
-          onLoad={() => {
-            if (lightbox) setStatus("loaded");
-            apply(viewRef.current);
-          }}
+          onLoad={() => { if (lightbox) setStatus("loaded"); apply(viewRef.current); }}
           onError={lightbox && (() => { apply(FIT); setStatus("error"); })}
           className={cn(
             "max-h-full max-w-full select-none object-contain",

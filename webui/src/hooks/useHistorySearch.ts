@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-
 import { useSettledSearch } from "@/components/ui/search";
 import { searchSessionHistory, type HistorySearchHit } from "@/lib/api";
-
 export function useHistorySearchInput(value: string) {
   const normalizedQuery = value.trim().toLowerCase();
   return { ...useSettledSearch(normalizedQuery, 120), normalizedQuery };
 }
-
 export function useHistorySearch(getToken: (() => string) | undefined, query: string, chatIds: string[] | string) {
   const scope = useMemo(() => JSON.stringify(Array.isArray(chatIds) ? [...chatIds].sort() : chatIds), [chatIds]);
   const rankedIds = useRef(chatIds);

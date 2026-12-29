@@ -4,21 +4,15 @@ import { ChevronDown } from "@/icons";
 import { MOTION_EASE } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
-
 export function ConnectionDetails({ summary, children, lazy = false, className, summaryClassName }: {
-  summary: string;
-  children: ReactNode;
-  lazy?: boolean;
-  className: string;
-  summaryClassName?: string;
+  summary: string; children: ReactNode; lazy?: boolean; className: string; summaryClassName?: string;
 }) {
   const allowed = useMotionAllowed();
   const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");
   const open = phase === "open";
   const mounted = open || (allowed && phase === "closing");
   const collapsed = { height: 0, opacity: 0, y: -4 };
-  return (
-    <details open={mounted} className={className}>
+  return <details open={mounted} className={className}>
       <summary onClick={(event) => {
         event.preventDefault();
         setPhase(!open ? "open" : allowed ? "closing" : "closed");
@@ -32,13 +26,10 @@ export function ConnectionDetails({ summary, children, lazy = false, className, 
         )} />
         <span>{summary}</span>
       </summary>
-      {!allowed ? children : (!lazy || mounted) && (
-        <m.div initial={lazy ? collapsed : false} animate={open ? { height: "auto", opacity: 1, y: 0 } : collapsed}
+      {!allowed ? children : (!lazy || mounted) && <m.div initial={lazy ? collapsed : false} animate={open ? { height: "auto", opacity: 1, y: 0 } : collapsed}
           transition={{ duration: 0.22, ease: MOTION_EASE }}
           onAnimationComplete={() => { if (!open) setPhase("closed"); }} className="overflow-hidden">
           {children}
-        </m.div>
-      )}
-    </details>
-  );
+        </m.div>}
+    </details>;
 }

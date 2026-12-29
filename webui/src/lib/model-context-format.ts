@@ -9,7 +9,6 @@ export function formatContextWindow(tokens: number): string {
   }
   return String(tokens);
 }
-
 export function formatModelContextWindow(tokens: number): string {
   if (tokens === 65_536) return "64K";
   if (tokens === 262_144) return "256K";

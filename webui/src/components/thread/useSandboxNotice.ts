@@ -1,26 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-
 import type { NanobotClient } from "@/lib/nanobot-client";
 import { normalizeToolProgressEvents } from "@/lib/tool-traces";
 import type { SandboxIssue } from "./SandboxNotice";
-
 const issues = new Map<string, SandboxIssue>([
-  ["sandbox_launcher_missing", "missing"],
-  ["sandbox_path_not_absolute", "path"],
-  ["sandbox_not_executable", "path"],
-  ["sandbox_path_unavailable", "path"],
-  ["sandbox_agent_writable", "permissions"],
-  ["sandbox_unprotected_installation", "permissions"],
-  ["sandbox_start_failed", "startup"],
+  ["sandbox_launcher_missing", "missing"], ["sandbox_path_not_absolute", "path"],
+  ["sandbox_not_executable", "path"], ["sandbox_path_unavailable", "path"],
+  ["sandbox_agent_writable", "permissions"], ["sandbox_unprotected_installation", "permissions"],
+  ["sandbox_start_failed", "startup"]
 ]);
-
 export function useSandboxNotice(client: NanobotClient, chatId: string | null, enabled: boolean) {
   const scope = useMemo(() => ({ client, chatId, enabled }), [client, chatId, enabled]);
   const [notice, setNotice] = useState<{
-    scope: typeof scope;
-    issue: SandboxIssue;
-    turnId: string | null;
-    dismissed: boolean;
+    scope: typeof scope; issue: SandboxIssue; turnId: string | null; dismissed: boolean;
   } | null>(null);
   useEffect(() => {
     setNotice(null);

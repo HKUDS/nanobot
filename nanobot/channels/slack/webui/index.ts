@@ -1,8 +1,6 @@
 import { MessageCircleMore } from "@/icons";
-
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
-
 const SLACK_SOCKET_MODE_MANIFEST = `display_information:
   name: nanobot
 features:
@@ -39,7 +37,6 @@ settings:
   socket_mode_enabled: true
   interactivity:
     is_enabled: true`;
-
 export default {
   presentation: {
     displayName: "Slack",
@@ -49,12 +46,7 @@ export default {
     setup: {
       mode: "credentials",
       docsUrl: chatAppGuideUrl("slack"),
-      actions: [
-        {
-          id: "slack-manifest",
-          copyText: SLACK_SOCKET_MODE_MANIFEST,
-        },
-      ],
+      actions: [{ id: "slack-manifest", copyText: SLACK_SOCKET_MODE_MANIFEST, }],
       fields: [
         { key: "channels.slack.appToken", section: "credentials" },
         { key: "channels.slack.botToken", section: "credentials" },

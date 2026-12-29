@@ -8,24 +8,22 @@ import { BlurMorph } from "@/components/ui/motion-primitives";
 import { SettingsGroup } from "@/components/settings/shared/SettingsControls";
 import type { RemoteProfile } from "@/lib/remote-instances";
 import "./remote-layout.css";
-
 export function HostCompatibilityDialog({ profile, clientVersion, onClose }: {
-  profile: RemoteProfile | undefined;
-  clientVersion?: string;
-  onClose: () => void;
+  profile: RemoteProfile | undefined; clientVersion?: string; onClose: () => void;
 }) {
   const { t } = useTranslation();
   const lastProfile = useRef(profile);
   useEffect(() => { if (profile) lastProfile.current = profile; }, [profile]);
-  const displayedProfile = profile || lastProfile.current;
-  const report = displayedProfile?.compatibility;
+  const displayed = profile || lastProfile.current;
+  const report = displayed?.compatibility;
   const status = report?.status || "unchecked";
   const compatible = status === "compatible";
-  return <Dialog open={!!profile} onOpenChange={(open) => { if (!open) onClose(); }}>
+  const incompatible = Boolean(report && !compatible);
+  return <Dialog open={!!profile} onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="remote-dialog max-w-md overflow-y-auto outline-none">
       <DialogHeader>
         <DialogTitle className="text-balance leading-snug">{t("remote.compatibility.title")}</DialogTitle>
-        <DialogDescription className="text-pretty [overflow-wrap:anywhere]"><span className="block font-medium">{displayedProfile?.name}</span>{" "}<span className="block font-mono text-xs">{displayedProfile?.host}</span></DialogDescription>
+        <DialogDescription className="text-pretty [overflow-wrap:anywhere]"><span className="block font-medium">{displayed?.name}</span>{" "}<span className="block font-mono text-xs">{displayed?.host}</span></DialogDescription>
       </DialogHeader>
       <SettingsGroup>
         <dl className="space-y-3 px-4 py-3 text-[13px] leading-5">
@@ -45,17 +43,12 @@ export function HostCompatibilityDialog({ profile, clientVersion, onClose }: {
         <div className="min-w-0"><p className="text-pretty font-medium">{t(`remote.compatibility.${status}`)}</p>
           <p className="mt-1 text-pretty text-muted-foreground">{t(`remote.compatibility.${status}Hint`)}</p></div>
       </div>
-      {report && !compatible && (
-        <ConnectionDetails className="text-xs leading-5 text-muted-foreground" summaryClassName="py-1"
-          summary={t("remote.compatibility.preparation")}>
-          <p className="mt-2 text-pretty">
-            {t(status === "update_client" ? "remote.compatibility.localUpdateHint" : "remote.compatibility.serverUpdateHint")}
-          </p>
-        </ConnectionDetails>
-      )}
-      <div className={report && !compatible ? "remote-dialog-actions" : "flex justify-end"}>
-        <Button className="remote-action" variant={report && !compatible ? "ghost" : "secondary"} onClick={onClose}>{t("common.close")}</Button>
-        {report && !compatible && <Button asChild className="remote-action gap-2">
+      {incompatible && <ConnectionDetails className="text-xs leading-5 text-muted-foreground" summaryClassName="py-1" summary={t("remote.compatibility.preparation")}>
+        <p className="mt-2 text-pretty">{t(status === "update_client" ? "remote.compatibility.localUpdateHint" : "remote.compatibility.serverUpdateHint")}</p>
+      </ConnectionDetails>}
+      <div className={incompatible ? "remote-dialog-actions" : "flex justify-end"}>
+        <Button className="remote-action" variant={incompatible ? "ghost" : "secondary"} onClick={onClose}>{t("common.close")}</Button>
+        {incompatible && <Button asChild className="remote-action gap-2">
           <a href="https://github.com/HKUDS/nanobot/blob/main/docs/quick-start.md#updating" target="_blank" rel="noopener noreferrer">
             {t("remote.compatibility.guide")}<ExternalLink aria-hidden className="h-3.5 w-3.5" />
           </a>

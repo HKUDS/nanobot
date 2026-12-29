@@ -1,27 +1,16 @@
 type HistorySourceKind = "stream" | "sequence" | "id";
-
-export interface HistoryRowSource {
-  kind: HistorySourceKind;
-  key: string;
-}
-
-export interface HistoryRowIdentity {
-  sources: HistoryRowSource[];
-  fallback?: string;
-}
-
+export interface HistoryRowSource { kind: HistorySourceKind; key: string; }
+export interface HistoryRowIdentity { sources: HistoryRowSource[]; fallback?: string; }
 export function sameHistoryRowIdentity(left: HistoryRowIdentity, right: HistoryRowIdentity): boolean {
   return left.fallback === right.fallback && left.sources.length === right.sources.length
     && left.sources.every((source, index) => source.key === right.sources[index].key);
 }
-
 function sourcesDisagree(left: HistoryRowIdentity, right: HistoryRowIdentity, kind: HistorySourceKind): boolean {
   const leftKeys = left.sources.filter((source) => source.kind === kind);
   const rightKeys = right.sources.filter((source) => source.kind === kind);
   return leftKeys.length > 0 && rightKeys.length > 0
     && !leftKeys.some((source) => rightKeys.some((other) => source.key === other.key));
 }
-
 export function matchHistoryRow(
   anchor: HistoryRowIdentity, candidates: Iterable<HTMLElement>, rows: WeakMap<HTMLElement, HistoryRowIdentity>,
 ): HTMLElement | undefined {

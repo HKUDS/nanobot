@@ -1,7 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
-
 import { useClient } from "@/providers/ClientProvider";
-
 export function useSessions(includeArchived = false) {
   const { client: { sessionCatalog }, token } = useClient();
   const subscribe = useCallback((notify: () => void) => (

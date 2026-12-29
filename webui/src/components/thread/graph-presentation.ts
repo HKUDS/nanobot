@@ -1,11 +1,9 @@
 import { nodeRadius } from "@/lib/context-graph-layout";
 import type { ContextGraph, ContextGraphNode } from "@/lib/types";
-
 type PresentedNode = ContextGraphNode & { presence: number; emphasis: number; focus: number; radius: number; loaded: number; labelRemaining: number };
 type PresentedEdge = ContextGraph["edges"][number] & { presence: number; emphasis: number };
 export type GraphPresentation = { nodes: PresentedNode[]; edges: PresentedEdge[] };
 const edgeKey = (edge: ContextGraph["edges"][number]) => JSON.stringify([edge.source, edge.target]);
-
 export function createGraphPresentation() {
   const nodes = new Map<string, PresentedNode>();
   const edges = new Map<string, PresentedEdge>();
