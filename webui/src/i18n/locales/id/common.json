@@ -762,6 +762,7 @@
       "usage": "Penggunaan",
       "appearance": "Tampilan",
       "notifications": "Notifikasi",
+      "devices": "Perangkat",
       "models": "Model",
       "providers": "Penyedia",
       "image": "Gambar",
@@ -2837,7 +2838,9 @@
     }
   },
   "mobileDevices": {
-    "section": "Perangkat seluler",
+    "section": "Perangkat yang disandingkan",
+    "emptyTitle": "Gunakan nanobot di ponsel Anda",
+    "connect": "Hubungkan ponsel",
     "add": "Tambah perangkat",
     "scan": "Pindai dengan nanobot di ponsel Anda",
     "qrAlt": "Kode QR pemasangan seluler",

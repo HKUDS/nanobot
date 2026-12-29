@@ -762,6 +762,7 @@
       "usage": "Användning",
       "appearance": "Utseende",
       "notifications": "Aviseringar",
+      "devices": "Enheter",
       "models": "Modeller",
       "providers": "Leverantörer",
       "image": "Bild",
@@ -2837,7 +2838,9 @@
     }
   },
   "mobileDevices": {
-    "section": "Mobila enheter",
+    "section": "Parkopplade enheter",
+    "emptyTitle": "Använd nanobot på din telefon",
+    "connect": "Anslut telefon",
     "add": "Lägg till enhet",
     "scan": "Skanna med nanobot på telefonen",
     "qrAlt": "QR-kod för mobil parkoppling",

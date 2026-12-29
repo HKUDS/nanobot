@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { MobileDevicesSettings } from "@/components/settings/system/MobileDevicesSettings";
+import { MobileDevicesSettings } from "@/components/settings/MobileDevicesSettings";
 import { clearSavedSecret, loadSavedSecret } from "@/lib/bootstrap";
 
 const { loadQr, start, cancel, read, remove, enable, copy, client } = vi.hoisted(() => ({
@@ -32,7 +32,7 @@ const empty = { devices: [], pending_pairs: [], gateway_id: "current", lan_reach
 const phone = { device_id: "phone", pair_id: "first", name: "Pixel", platform: "android", last_seen_at: 10, revoked_at: null };
 const invite = (id: string) => ({ pair_id: id, pairing_uri: id, pairing_code: id, created_at: 10, expires_at: 310 });
 const add = async () => {
-  const button = screen.getByText("mobileDevices.add");
+  const button = await screen.findByText(/^mobileDevices\.(connect|add)$/);
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
 };
@@ -49,6 +49,7 @@ afterEach(() => { cleanup(); sessionStorage.clear(); clearSavedSecret(); });
 
 it("loads the encoder only on demand, replaces an expired code and cancels the open one on close", async () => {
   render(<MobileDevicesSettings onRestart={vi.fn()} />);
+  expect(await screen.findByText("mobileDevices.connect")).toBeEnabled();
   expect(loadQr).not.toHaveBeenCalled();
   await add();
   await waitFor(() => expect(image()).toHaveAttribute("src", "data:first"));
@@ -82,6 +83,7 @@ it("keeps a copied code usable and syncs devices without refreshing or dismissin
   read.mockResolvedValue({ ...empty, pending_pairs: [{ pair_id: "first" }], devices: [{ ...phone, pair_id: "other" }] });
   notify();
   await screen.findByText("Pixel");
+  expect(screen.getByText("mobileDevices.add")).toBeEnabled();
   await add();
   expect(start).toHaveBeenCalledTimes(1);
   expect(image()).toBeVisible();
@@ -93,6 +95,7 @@ it("keeps a copied code usable and syncs devices without refreshing or dismissin
   fireEvent.click(screen.getByText("mobileDevices.remove"));
   await waitFor(() => expect(remove).toHaveBeenCalledWith(client, "phone"));
   await waitFor(() => expect(screen.queryByText("Pixel")).toBeNull());
+  expect(screen.getByText("mobileDevices.connect")).toBeEnabled();
 });
 
 it("asks for LAN access only after Add and resumes once after the gateway restarts", async () => {

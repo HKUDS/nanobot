@@ -762,6 +762,7 @@
       "usage": "使用量",
       "appearance": "外観",
       "notifications": "通知",
+      "devices": "端末",
       "models": "モデル",
       "providers": "プロバイダー",
       "image": "画像",
@@ -2837,7 +2838,9 @@
     }
   },
   "mobileDevices": {
-    "section": "モバイルデバイス",
+    "section": "ペアリング済みの端末",
+    "emptyTitle": "スマホで nanobot を使う",
+    "connect": "スマホを接続",
     "add": "端末を追加",
     "scan": "スマホの nanobot でスキャン",
     "qrAlt": "モバイルペアリング QR コード",

@@ -762,6 +762,7 @@
       "usage": "用量",
       "appearance": "外觀",
       "notifications": "通知",
+      "devices": "裝置",
       "models": "模型",
       "providers": "供應商",
       "image": "圖片",
@@ -2837,7 +2838,9 @@
     }
   },
   "mobileDevices": {
-    "section": "行動裝置",
+    "section": "已配對裝置",
+    "emptyTitle": "在手機上使用 nanobot",
+    "connect": "連接手機",
     "add": "新增裝置",
     "scan": "用手機上的 nanobot 掃碼",
     "qrAlt": "配對 QR Code",

@@ -762,6 +762,7 @@
       "usage": "שימוש",
       "appearance": "מראה",
       "notifications": "התראות",
+      "devices": "מכשירים",
       "models": "מודלים",
       "providers": "ספקים",
       "image": "תמונות",
@@ -2847,7 +2848,9 @@
     }
   },
   "mobileDevices": {
-    "section": "מכשירים ניידים",
+    "section": "מכשירים מצומדים",
+    "emptyTitle": "השתמש ב-nanobot בטלפון שלך",
+    "connect": "חבר טלפון",
     "add": "הוסף מכשיר",
     "scan": "סרוק עם nanobot בטלפון שלך",
     "qrAlt": "קוד QR לצימוד נייד",

@@ -11,6 +11,7 @@ import {
   LogOut,
   ModelsIcon,
   OverviewIcon,
+  PhoneIcon,
   RestartIcon,
   StopIcon,
   SystemIcon,
@@ -50,6 +51,7 @@ const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; 
   { key: "usage", icon: Activity, fallback: "Usage" },
   { key: "appearance", icon: AppearanceIcon, fallback: "Appearance" },
   { key: "notifications", icon: Bell, fallback: "Notifications" },
+  { key: "devices", icon: PhoneIcon, fallback: "Devices" },
   { key: "models", icon: ModelsIcon, fallback: "Models" },
   { key: "capabilities", icon: CapabilitiesIcon, fallback: "Capabilities" },
   { key: "runtime", icon: SystemIcon, fallback: "System" },
@@ -72,6 +74,7 @@ interface SettingsSidebarProps extends Partial<SidebarSearchProps> {
   onLogout?: () => void;
   onStopInstance?: (trigger: HTMLButtonElement) => void;
   stopDisabled?: boolean;
+  devicesSupported?: boolean;
   hostChromeInset?: boolean;
   onRestart?: () => void;
   isRestarting?: boolean;
@@ -95,9 +98,11 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
   const activeNavItemRef = useRef<HTMLButtonElement>(null);
   const navSection = sectionGroup(props.activeSection);
   const navLabel = t("settings.sidebar.ariaLabel");
-  const sections = SETTINGS_NAV_ITEMS.map(({ key, icon, fallback }) => ({
-    key, icon, active: key === navSection, label: t(`settings.nav.${key}`, { defaultValue: fallback }),
-  }));
+  const sections = SETTINGS_NAV_ITEMS
+    .filter(({ key }) => key !== "devices" || props.devicesSupported)
+    .map(({ key, icon, fallback }) => ({
+      key, icon, active: key === navSection, label: t(`settings.nav.${key}`, { defaultValue: fallback }),
+    }));
   const items = sections.map(({ key, icon: Icon, active, label }) => {
     const select = () => props.onSelectSection(key);
     const current = active ? "page" : undefined;

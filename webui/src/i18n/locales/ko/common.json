@@ -762,6 +762,7 @@
       "usage": "사용량",
       "appearance": "외관",
       "notifications": "알림",
+      "devices": "기기",
       "models": "모델",
       "providers": "제공업체",
       "image": "이미지",
@@ -2837,7 +2838,9 @@
     }
   },
   "mobileDevices": {
-    "section": "모바일 기기",
+    "section": "페어링된 기기",
+    "emptyTitle": "휴대폰에서 nanobot 사용하기",
+    "connect": "휴대폰 연결",
     "add": "기기 추가",
     "scan": "휴대폰의 nanobot으로 스캔하세요",
     "qrAlt": "모바일 페어링 QR 코드",

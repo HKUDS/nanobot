@@ -762,6 +762,7 @@
       "usage": "用量",
       "appearance": "外观",
       "notifications": "通知",
+      "devices": "设备",
       "models": "模型",
       "providers": "提供商",
       "image": "图片",
@@ -2837,7 +2838,9 @@
     }
   },
   "mobileDevices": {
-    "section": "移动设备",
+    "section": "已配对设备",
+    "emptyTitle": "在手机上使用 nanobot",
+    "connect": "连接手机",
     "add": "添加设备",
     "scan": "用手机上的 nanobot 扫码",
     "qrAlt": "配对二维码",

@@ -34,7 +34,7 @@ import { AutomationEditDialog, AutomationsSettings } from "./system/AutomationsS
 import { ChannelsSettings } from "./system/ChannelsSettings";
 import type { RuntimeConfigPage } from "./system/runtime-config-fields";
 import { RuntimeConfigSettings } from "./system/RuntimeConfigSettings";
-import { MobileDevicesSettings } from "./system/MobileDevicesSettings";
+import { MobileDevicesSettings } from "./MobileDevicesSettings";
 import { ProfileImport } from "./system/ProfileImport";
 import { RuntimeSettings } from "./system/RuntimeSettings";
 import type { SettingsController } from "./useSettingsController";
@@ -135,7 +135,7 @@ function useSettingsNavigation({ controller, registerExitGuard, onBackToChat }: 
   };
 }
 
-function useSettingsSearch({ settings, runtimeConfigState, t }: SettingsController,
+function useSettingsSearch({ settings, runtimeConfigState, devicesSupported, t }: SettingsController,
   select: ReturnType<typeof useSettingsNavigation>["select"], showSidebar: boolean,
   sandboxSupported: boolean, profileImportSupported: boolean) {
   const scrollportRef = useRef<HTMLDivElement | null>(null);
@@ -146,9 +146,9 @@ function useSettingsSearch({ settings, runtimeConfigState, t }: SettingsControll
   const hasEnglish = i18n.hasResourceBundle("en", "common");
   const runtimeValue = runtimeConfigState.value;
   const searchItems = useMemo(() => showSidebar ? buildSettingsSearchItems({
-    t, settings, runtimeValue, sandboxSupported, profileImportSupported,
+    t, settings, runtimeValue, sandboxSupported, profileImportSupported, devicesSupported,
     englishT: locale !== "en" && hasEnglish ? i18n.getFixedT("en", "common") : null,
-  }) : undefined, [locale, runtimeValue, hasEnglish, sandboxSupported, profileImportSupported, englishReady, settings, showSidebar, t]);
+  }) : undefined, [locale, runtimeValue, hasEnglish, sandboxSupported, profileImportSupported, devicesSupported, englishReady, settings, showSidebar, t]);
   const onSelectSearchDestination = useCallback((destination: SettingsSearchDestination) => {
     select(destination.section, () => setReveal({ ...destination, nonce: ++nonce.current }));
   }, [select]);
@@ -268,7 +268,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const appsSection = isAppsSection(activeSection);
   const breadcrumbPage = !showSidebar && (appsSection || activeSection === "automations");
   const localSection = activeSection === "appearance" || activeSection === "notifications";
-  const sectionReady = localSection || settings !== null || appsSection || activeSection === "automations";
+  const sectionReady = localSection || settings !== null || appsSection || activeSection === "automations" || activeSection === "devices";
   const pageError = localSection && !settings ? null : error;
   const showToast = useToast();
   useEffect(() => {
@@ -288,6 +288,8 @@ export function SettingsPage(props: SettingsPageProps) {
 
   function renderSection() {
     switch (activeSection) {
+      case "devices":
+        return <section aria-label={t("settings.nav.devices")}><MobileDevicesSettings {...restart} /></section>;
       case "appearance":
         return <AppearanceSettings {...preferences} themePreference={props.themePreference} onChangeTheme={props.onChangeTheme} />;
       case "notifications":
@@ -572,11 +574,6 @@ export function SettingsPage(props: SettingsPageProps) {
                 <ProfileImport onModelsImported={retryLoadSettings} />
               </section>
             )}
-            {webuiCapabilities.includes("webui.mobile-devices.v1") && (
-              <section aria-label={t("mobileDevices.section")}>
-                <MobileDevicesSettings {...restart} />
-              </section>
-            )}
             {runtimeConfiguration("runtime")}
             <RuntimeSettings
               {...inlineRestart}
@@ -690,6 +687,7 @@ export function SettingsPage(props: SettingsPageProps) {
         <div className={showSidebar ? "mx-auto flex w-full max-w-[960px] flex-col lg:flex-row lg:items-start lg:gap-8 lg:px-6" : "w-full"}>
         {showSidebar && <GatewaySettingsSidebar
           {...sidebar}
+          devicesSupported={controller.devicesSupported}
           requestExit={requestExit}
           activeSection={activeSection}
           onSelectSection={select}

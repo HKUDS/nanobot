@@ -762,6 +762,7 @@
       "usage": "Zużycie",
       "appearance": "Wygląd",
       "notifications": "Powiadomienia",
+      "devices": "Urządzenia",
       "models": "Modele",
       "providers": "Dostawcy",
       "image": "Obrazy",
@@ -2857,7 +2858,9 @@
     }
   },
   "mobileDevices": {
-    "section": "Urządzenia mobilne",
+    "section": "Sparowane urządzenia",
+    "emptyTitle": "Korzystaj z aplikacji nanobot na telefonie",
+    "connect": "Połącz telefon",
     "add": "Dodaj urządzenie",
     "scan": "Zeskanuj kod w aplikacji nanobot na telefonie",
     "qrAlt": "Kod QR do parowania telefonu",

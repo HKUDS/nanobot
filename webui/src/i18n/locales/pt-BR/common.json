@@ -762,6 +762,7 @@
       "usage": "Uso",
       "appearance": "Aparência",
       "notifications": "Notificações",
+      "devices": "Dispositivos",
       "models": "Modelos",
       "providers": "Provedores",
       "image": "Imagem",
@@ -2837,7 +2838,9 @@
     }
   },
   "mobileDevices": {
-    "section": "Dispositivos móveis",
+    "section": "Dispositivos pareados",
+    "emptyTitle": "Use o nanobot no seu celular",
+    "connect": "Conectar celular",
     "add": "Adicionar dispositivo",
     "scan": "Escaneie com o nanobot no celular",
     "qrAlt": "QR code de pareamento móvel",

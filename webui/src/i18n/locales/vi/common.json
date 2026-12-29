@@ -762,6 +762,7 @@
       "usage": "Mức dùng",
       "appearance": "Giao diện",
       "notifications": "Thông báo",
+      "devices": "Thiết bị",
       "models": "Mô hình",
       "providers": "Nhà cung cấp",
       "image": "Hình ảnh",
@@ -2837,7 +2838,9 @@
     }
   },
   "mobileDevices": {
-    "section": "Thiết bị di động",
+    "section": "Thiết bị đã ghép nối",
+    "emptyTitle": "Dùng nanobot trên điện thoại",
+    "connect": "Kết nối điện thoại",
     "add": "Thêm thiết bị",
     "scan": "Quét bằng nanobot trên điện thoại",
     "qrAlt": "Mã QR ghép nối di động",

@@ -762,6 +762,7 @@
       "usage": "Lietojums",
       "appearance": "Izskats",
       "notifications": "Paziņojumi",
+      "devices": "Ierīces",
       "models": "Modeļi",
       "providers": "Sniedzēji",
       "image": "Attēli",
@@ -2847,7 +2848,9 @@
     }
   },
   "mobileDevices": {
-    "section": "Mobilās ierīces",
+    "section": "Pārī savienotās ierīces",
+    "emptyTitle": "Lietojiet nanobot tālrunī",
+    "connect": "Pievienot tālruni",
     "add": "Pievienot ierīci",
     "scan": "Skenējiet kodu ar nanobot tālrunī",
     "qrAlt": "QR kods mobilās ierīces savienošanai pārī",

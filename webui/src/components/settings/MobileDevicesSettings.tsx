@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { useToast } from "@/components/ui/toast";
-import { Check, Copy, Plus, Trash2 } from "@/icons";
+import { Check, Copy, PhoneLargeIcon, Plus, Trash2 } from "@/icons";
 import {
   cancelMobilePairing, deleteMobileDevice, enableMobileLanAccess, fetchMobileDevices,
   startMobilePairing, type MobileDeviceSummary, type MobileDevicesSnapshot, type MobilePairStartResult,
@@ -164,38 +164,51 @@ export function MobileDevicesSettings({ onRestart, isRestarting }: Props) {
     setDialog(null);
   }
 
-  const devices = snapshot?.devices.filter(d => d.revoked_at === null) ?? [];
+  if (!snapshot) return <LoadingRing className="mx-auto my-12 size-5" />;
+  const devices = snapshot.devices.filter(d => d.revoked_at === null);
+  const empty = devices.length === 0;
   const pairing = dialog === "pair" || dialog === "expired" || (dialog === "restart" && isRestarting);
+  const add = (
+    <Button type="button" size="sm" variant={empty ? "default" : "outline"} className="gap-1.5 rounded-full" disabled={busy || isRestarting}
+      onClick={() => snapshot.lan_reachable ? void start() : setDialog("lan")}>
+      <Plus className="size-4" />{t(empty ? "mobileDevices.connect" : "mobileDevices.add")}
+    </Button>
+  );
   return (
     <>
-      <div className="settings-section-heading mb-2">
-        <SettingsSectionTitle>{t("mobileDevices.section")}</SettingsSectionTitle>
-        <Button type="button" size="sm" variant="outline" className="gap-1.5 rounded-full" disabled={busy || !snapshot || isRestarting}
-          onClick={() => snapshot?.lan_reachable ? void start() : setDialog("lan")}>
-          <Plus className="size-4" />{t("mobileDevices.add")}
-        </Button>
-      </div>
       <span role="status" className="sr-only">{paired && t("mobileDevices.paired", { name: paired })}</span>
-      {devices.length > 0 && (
-        <SettingsGroup>
-          {devices.map(device => (
-            <div key={device.device_id} className="settings-list-row flex min-h-16 items-center justify-between gap-2 py-2 motion-safe:data-[new-device=true]:animate-[mobile-device-added_2s_ease-out]"
-              data-new-device={!initialIds?.has(device.device_id)}>
-              <div className="min-w-0 text-control-label [overflow-wrap:anywhere]">
-                <span>{device.name}</span>
-                <div className="mt-0.5 text-caption text-muted-foreground">
-                  {t("mobileDevices.deviceMeta", { platform: platforms[device.platform] ?? device.platform, lastSeen: formatEpoch(device.last_seen_at) })}
+      {empty ? (
+        <div className="flex flex-col items-center gap-3 py-16 text-center">
+          <PhoneLargeIcon className="size-7 text-muted-foreground" />
+          <p className="text-control-label">{t("mobileDevices.emptyTitle")}</p>
+          {add}
+        </div>
+      ) : (
+        <div>
+          <div className="settings-section-heading mb-2">
+            <SettingsSectionTitle>{t("mobileDevices.section")}</SettingsSectionTitle>
+            {add}
+          </div>
+          <SettingsGroup>
+            {devices.map(device => (
+              <div key={device.device_id} className="settings-list-row flex min-h-16 items-center justify-between gap-2 py-2 motion-safe:data-[new-device=true]:animate-[mobile-device-added_2s_ease-out]"
+                data-new-device={!initialIds?.has(device.device_id)}>
+                <div className="min-w-0 text-control-label [overflow-wrap:anywhere]">
+                  <span>{device.name}</span>
+                  <div className="mt-0.5 text-caption text-muted-foreground">
+                    {t("mobileDevices.deviceMeta", { platform: platforms[device.platform] ?? device.platform, lastSeen: formatEpoch(device.last_seen_at) })}
+                  </div>
                 </div>
+                <HoverHint content={t("mobileDevices.remove")}>
+                  <Button type="button" variant="ghost" size="icon" className="-me-2 shrink-0 text-muted-foreground after:absolute hover:text-destructive"
+                    disabled={busy} onClick={() => setRemoving(device)} aria-label={t("mobileDevices.removeTitle", { name: device.name })}>
+                    <Trash2 className="size-4 shrink-0" />
+                  </Button>
+                </HoverHint>
               </div>
-              <HoverHint content={t("mobileDevices.remove")}>
-                <Button type="button" variant="ghost" size="icon" className="-me-2 shrink-0 text-muted-foreground after:absolute hover:text-destructive"
-                  disabled={busy} onClick={() => setRemoving(device)} aria-label={t("mobileDevices.removeTitle", { name: device.name })}>
-                  <Trash2 className="size-4 shrink-0" />
-                </Button>
-              </HoverHint>
-            </div>
-          ))}
-        </SettingsGroup>
+            ))}
+          </SettingsGroup>
+        </div>
       )}
       {(dialog === "lan" || removing) && <AlertDialog open onOpenChange={open => {
         if (!open) { setRemoving(undefined); setDialog(null); }
