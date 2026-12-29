@@ -8,6 +8,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- Asked before the first connection to a gateway on the same network. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connects to your nanobot gateway when it runs on this network.</string>
+	<!-- Only the system's own HTTPS, Keychain and hashing, which export rules exempt. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<!-- The scanner on the sign-in screen, and "Take Photo" in the composer. -->
 	<key>NSCameraUsageDescription</key>
 	<string>Scans the code that connects this device to your gateway, and takes photos to send in your topics.</string>

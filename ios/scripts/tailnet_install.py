@@ -3,7 +3,7 @@
 
 Xcode installs only on a phone that shares this Mac's network or cable. This
 script works wherever the phone reaches the Mac over Tailscale: it builds a
-development-signed app, serves an install page at
+development-signed app named "nanobot debug", serves an install page at
 https://<this-mac>.<tailnet>.ts.net:8443/ (or --port) for as long as it runs,
 and stops once the phone has downloaded the app. It refuses a port that
 `tailscale serve` already uses. Open the printed link in Safari
@@ -60,6 +60,14 @@ def port_in_use(port: int) -> bool:
     return any(str(port) in (each.get("TCP") or {}) for each in configs)
 
 
+def debug_copy() -> tuple[str, str]:
+    """A name and identifier of its own, so that the app from TestFlight can stay next to it."""
+    shown = subprocess.run(["xcodebuild", "-project", "Nanobot.xcodeproj", "-target", "Nanobot", "-showBuildSettings", "-json"],
+                           cwd=IOS, capture_output=True, check=True, text=True).stdout
+    identifier = json.loads(shown)[0]["buildSettings"]["NANOBOT_BUNDLE_ID"]
+    return "NANOBOT_DISPLAY_NAME=nanobot debug", f"NANOBOT_BUNDLE_ID={identifier}.debug"
+
+
 def build() -> None:
     if not shutil.which("xcodegen"):
         sys.exit("XcodeGen generates the Xcode project: brew install xcodegen")
@@ -72,7 +80,7 @@ def build() -> None:
     run("xcodebuild", "archive", "-project", "Nanobot.xcodeproj", "-scheme", "Nanobot",
         "-configuration", "Release", "-destination", "generic/platform=iOS",
         "-archivePath", str(ARCHIVE), "-quiet",
-        f"CURRENT_PROJECT_VERSION={number}")
+        f"CURRENT_PROJECT_VERSION={number}", *debug_copy())
     SERVED.mkdir(parents=True)
     options = BUILD / "ExportOptions.plist"
     options.write_bytes(plistlib.dumps({"method": "debugging", "signingStyle": "automatic"}))
@@ -87,7 +95,7 @@ def write_pages(base: str) -> str:
     manifest = {"items": [{
         "assets": [{"kind": "software-package", "url": f"{base}/{IPA}?build={number}"}],
         "metadata": {"bundle-identifier": app["CFBundleIdentifier"], "bundle-version": version,
-                     "kind": "software", "title": "nanobot"},
+                     "kind": "software", "title": "nanobot debug"},
     }]}
     (SERVED / "manifest.plist").write_bytes(plistlib.dumps(manifest))
     install = "itms-services://?action=download-manifest&url=" + quote(f"{base}/manifest.plist?build={number}", safe="")
@@ -104,7 +112,7 @@ def write_pages(base: str) -> str:
               background: #1e1e20; color: #fff; text-decoration: none; font-weight: 600; }}
   @media (prefers-color-scheme: dark) {{ a.install {{ background: #f4f4f5; color: #1e1e20; }} }}
 </style>
-<h1>nanobot {html.escape(version)}</h1>
+<h1>nanobot debug {html.escape(version)}</h1>
 <p>Build {html.escape(number)}</p>
 <p>{html.escape(commit)}</p>
 <a class="install" href="{html.escape(install)}">Install</a>

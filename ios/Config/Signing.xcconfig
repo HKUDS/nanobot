@@ -1,10 +1,16 @@
-// Signing defaults for every target. Put your own team (and, if the default is
-// taken by another team, a bundle identifier) in Config/Local.xcconfig, which
-// git ignores and `xcodegen` never overwrites:
+// Signing defaults for every target. Put your own team, bundle identifier and,
+// if you want another, home-screen name in Config/Local.xcconfig, which git
+// ignores and `xcodegen` never overwrites:
 //
 //   DEVELOPMENT_TEAM = ABCDE12345
 //   NANOBOT_BUNDLE_ID = com.example.nanobot
+//   NANOBOT_DISPLAY_NAME = nanobot
+//
+// TestFlight marks its apps with a dot before the name. That leaves room for
+// about eight letters, so "nanobot beta" would be cut short.
 
+// A placeholder until the project has an official one; never upload it.
 NANOBOT_BUNDLE_ID = wiki.nanobot.ios
+NANOBOT_DISPLAY_NAME = nanobot
 
 #include? "Local.xcconfig"

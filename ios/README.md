@@ -13,12 +13,30 @@ The app needs iOS 26 or later. To run on an iPhone, add your Apple account under
 
 ```
 DEVELOPMENT_TEAM = ABCDE12345
-NANOBOT_BUNDLE_ID = com.example.nanobot   // only if wiki.nanobot.ios is taken by another team
+NANOBOT_BUNDLE_ID = com.example.nanobot   // your own; needed for TestFlight
 ```
 
 A team picked under **Signing & Capabilities** instead lasts only until the next `xcodegen`.
 
-Xcode installs only on a phone that shares the Mac's network or cable. To install where the phone reaches the Mac only over Tailscale, run `python3 scripts/tailnet_install.py`: it builds a development-signed app and serves an install page at `https://<this-mac>.<tailnet>.ts.net:8443/` until the phone has downloaded it. Open the page in Safari on the phone and tap **Install**. The phone must already be in your team's development profile, which any earlier Xcode install takes care of.
+Xcode installs only on a phone that shares the Mac's network or cable. To install where the phone reaches the Mac only over Tailscale, run `python3 scripts/tailnet_install.py`: it builds a development-signed app, **nanobot debug**, with an identifier of its own so that it can sit next to the one from TestFlight, and serves an install page at `https://<this-mac>.<tailnet>.ts.net:8443/` until the phone has downloaded it. Open the page in Safari on the phone and tap **Install**. The phone must already be in your team's development profile, which any earlier Xcode install takes care of.
+
+## TestFlight
+
+`python3 scripts/testflight.py` archives the app and uploads it; `--archive-only` stops before anything reaches Apple. App Store Connect needs an app record with your bundle identifier first.
+
+The upload signs in with an App Store Connect API key. Create one under **Users and Access › Integrations** with the **Admin** role, which creating the distribution certificate takes, put the file in `~/.appstoreconnect/private_keys/`, and add its IDs to `Config/Local.xcconfig`:
+
+```
+NANOBOT_ASC_KEY_ID = ABCDE12345
+NANOBOT_ASC_ISSUER_ID = 00000000-0000-0000-0000-000000000000
+```
+
+Without a key, the script opens the archive in Xcode's Organizer, where **Distribute App** uploads it. Neither script uses the account signed in to Xcode: when `xcodebuild -allowProvisioningUpdates` can't read that account's token, as from a background session or a locked Mac, Xcode 27 forgets the account, and every later command fails with "No Accounts" or "Failed to Use Accounts" until you sign in again.
+Builds are for internal testers, the people on your App Store Connect team, unless you pass `--external`; Apple reviews those before outside testers get them.
+
+**Upload only under an identifier of your own.** Apple ties an identifier to the account that first uploads a build with it, and an app that was never released on the App Store can't move to another account. `wiki.nanobot.ios` is a placeholder until the project has an official identifier, so the script refuses it. The official app will be a separate app to its testers: they sign in once more, and their topics are still on the gateway.
+
+Two answers Apple asks for are in the repository and must stay true: `PrivacyInfo.xcprivacy` lists the system APIs that need a reason and says that no data is collected, and `Info.plist` says that the app has no encryption beyond the system's own.
 
 ## Source layout
 
