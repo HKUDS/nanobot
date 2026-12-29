@@ -1033,7 +1033,7 @@ class SessionState:
     async def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
         return await self._execute(
             None, self._store.active_subagent_headers,
-            operation_name="active_subagent_headers", write=False,
+            operation_name="active_subagent_headers", write=False, barrier=False,
         )
 
     async def recovery_candidates(self, key_prefix: str) -> list[tuple[str, bool]]:

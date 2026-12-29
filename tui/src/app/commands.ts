@@ -14,6 +14,12 @@ export const LOCAL_COMMANDS: TuiCommand[] = [
     action: "edit",
   },
   {
+    command: "/access",
+    title: "Workspace access",
+    description: "Switch between workspace and full local access (Shift+Tab)",
+    action: "access",
+  },
+  {
     command: "/config",
     title: "Configuration",
     description: "Configure models, providers, channels, and settings",

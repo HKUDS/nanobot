@@ -2,19 +2,28 @@ import { attachmentLabelRanges, attachmentReferences, type LocalAttachment } fro
 import { replaceTextRange, type TextRange } from "../../../packages/client-events/text-edit";
 import type { UIMediaAttachment } from "./types";
 
-export interface AttachmentAnchor extends TextRange { path: string }
+type AttachmentKey = { path: string } | { uploadId: string };
+export type AttachmentAnchor = TextRange & AttachmentKey;
 export interface AnchoredDraft { value: string; anchors: AttachmentAnchor[] }
-interface Item { kind?: LocalAttachment["kind"]; name?: string; local?: LocalAttachment }
+interface Item { id?: string; kind?: LocalAttachment["kind"]; name?: string; local?: LocalAttachment }
+
+export function matchesAttachment(ref: AttachmentKey, item: Item) {
+  return "path" in ref ? item.local?.path === ref.path : item.id === ref.uploadId;
+}
+
+function uploadText(name: string) {
+  return `[${name.replace(/[\r\n]/g, " ")}]`;
+}
 
 export function readAnchors(value: unknown): AttachmentAnchor[] {
   return Array.isArray(value) ? value.filter((r): r is AttachmentAnchor => !!r
     && Number.isSafeInteger(r.start) && Number.isSafeInteger(r.end) && r.start >= 0 && r.end > r.start
-    && typeof r.path === "string") : [];
+    && (typeof r.path === "string" || typeof r.uploadId === "string")) : [];
 }
 
-export function replaceRange(draft: AnchoredDraft, range: TextRange, insert: string | LocalAttachment, caret?: number) {
+export function replaceRange(draft: AnchoredDraft, range: TextRange, insert: string | (AttachmentKey & { name: string }), caret?: number) {
   const { start, end } = range;
-  const text = typeof insert === "string" ? insert : insert.name;
+  const text = typeof insert === "string" ? insert : "path" in insert ? insert.name : uploadText(insert.name);
   const edit = replaceTextRange(draft.value, range, text, caret);
   if (typeof insert === "string" && (!draft.anchors.length || (start === end && !text))) return { ...edit, anchors: draft.anchors };
   const delta = start + text.length - end;
@@ -22,16 +31,21 @@ export function replaceRange(draft: AnchoredDraft, range: TextRange, insert: str
     if (r.end <= start) return [r];
     return r.start >= end ? [{ ...r, start: r.start + delta, end: r.end + delta }] : [];
   });
-  if (typeof insert !== "string") anchors.push({ start, end: start + text.length, path: insert.path });
+  if (typeof insert !== "string") {
+    const key = "path" in insert ? { path: insert.path } : { uploadId: insert.uploadId };
+    anchors.push({ start, end: start + text.length, ...key });
+  }
   return { ...edit, anchors };
 }
 
 export function boundAnchors(text: string, refs: readonly AttachmentAnchor[], items: readonly Item[]) {
-  const references = attachmentReferences(items);
+  // Uploads are renamed on the gateway. Only their per-kind ordinal survives replay.
+  const references = attachmentReferences(items.map(item => item.local ?? { kind: item.kind }));
   return refs.flatMap(r => {
-    const index = items.findIndex(i => i.local?.path === r.path);
-    const local = items[index]?.local;
-    return local && text.slice(r.start, r.end) === local.name ? [{ ...r, index, label: references[index].label }] : [];
+    const index = items.findIndex(item => matchesAttachment(r, item));
+    const item = items[index];
+    if (!item || text.slice(r.start, r.end) !== (item.local?.name ?? uploadText(item.name ?? ""))) return [];
+    return [{ ...r, index, ...references[index] }];
   }).sort((a, b) => a.start - b.start);
 }
 
@@ -46,15 +60,16 @@ export type LinkedAttachment = UIMediaAttachment & { referenceId?: string };
 export function linkMessageAttachments(text: string, media: UIMediaAttachment[], id: string) {
   const ranges: SentAttachmentRange[] = [];
   if (!media.length || !text.includes("[")) return { media, ranges };
-  const labels = attachmentReferences(media);
+  const labels = attachmentReferences(media).concat(attachmentReferences(media.map(({ kind }) => ({ kind }))));
   const linked: LinkedAttachment[] = media.map(item => ({ ...item }));
-  for (const { start, end, label, index: i } of attachmentLabelRanges(text, labels.map(r => r.label))) {
+  for (const { start, end, label, index } of attachmentLabelRanges(text, labels.map(r => r.label))) {
+    const i = index % media.length;
     const item = linked[i];
-    if (!item?.name) continue;
-    const { number } = labels[i];
+    const { number } = labels[index];
     const target = `${id}-${i}`;
     item.referenceId = target;
-    const name = media.some((other, j) => j !== i && other.name === item.name) ? `${item.name} #${number}` : item.name;
+    const name = index >= media.length || !item.name ? label.slice(1, -1)
+      : media.some((other, j) => j !== i && other.name === item.name) ? `${item.name} #${number}` : item.name;
     ranges.push({ start, end, name, label, target });
   }
   return { media: linked, ranges };

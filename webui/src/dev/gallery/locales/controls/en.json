@@ -287,7 +287,7 @@
   "providerIcons": {
     "title": "Provider icons",
     "description": "Compare regular, compact and fill sizes, and the picker's unconfigured state.",
-    "options": "provider selects an existing icon; compact and fill control size. showBrandLogos=false uses built-in icons.",
+    "options": "provider selects an existing icon; compact and fill control size.",
     "size": "Icon size"
   },
   "timezone": {
@@ -462,8 +462,6 @@
     "added": "Added {{name}}",
     "signedIn": "Preview authorization set to signed in",
     "signedOut": "Preview authorization set to signed out",
-    "builtInIcons": "Use built-in icons",
-    "brandIcons": "Use brand icons",
     "configured": "Configured providers: {{count}}",
     "providerAdded": "Provider added"
   },

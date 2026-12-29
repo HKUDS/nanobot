@@ -556,7 +556,8 @@ class GrepTool(_SearchTool):
         if _is_binary(raw):
             return None
         try:
-            content = raw.decode("utf-8")
+            # Normalize before splitlines() so \r\r\n counts as one break, as in read_file.
+            content = raw.decode("utf-8").replace("\r\n", "\n")
         except UnicodeDecodeError:
             return None
         return DocumentLineSource(

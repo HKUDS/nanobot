@@ -208,7 +208,7 @@ describe("merged waiting messages", () => {
     render(<ThreadComposer {...roundTripProps} />);
     await waitFor(() => expect(screen.queryByLabelText("Encoding…")).not.toBeInTheDocument());
     expect(screen.getAllByTestId("composer-chip")).toHaveLength(2);
-    expect(draftStore.get("chat-a")?.attachments.map((file) => file.name)).toEqual(["first.png", "second.txt"]);
+    expect(draftStore.get("chat-a")?.attachments.map(item => "file" in item ? item.file.name : item.name)).toEqual(["first.png", "second.txt"]);
 
     resetScenario();
 

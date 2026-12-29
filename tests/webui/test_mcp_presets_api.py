@@ -200,17 +200,20 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
         custom_mcp_action("custom", {"name": ["desktop--c"], "transport": ["stdio"], "command": ["echo"]})
         png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+k7uoAAAAASUVORK5CYII="
         icons = {f"desktop--{s}": [{"src": png, "sizes": [f"{n}x{n}"]}] for s, n in zip("abc", (16, 24, 32), strict=True)}
-        snapshot = MCPRuntimeSnapshot({}, icons)
+        tool_icons = {name: {"capture_screen": values} for name, values in icons.items()}
+        snapshot = MCPRuntimeSnapshot({}, icons, tool_icons={**tool_icons, "removed": {"old": [{"src": png}]}})
         payload = asyncio.run(mcp_presets_settings_action(
             "enable", {"name": ["plugin-desktop"]}, mcp_runtime_snapshot=lambda: snapshot,
         ))
         rows_by_name = {row["name"]: row for row in payload["presets"]}
+        assert payload["tool_icons"] == tool_icons
         assert payload["plugin_server_icons"] == {name: icons[name] for name in ("desktop--a", "desktop--b")}
         assert rows_by_name["plugin-desktop"]["icons"] == icons["desktop--a"] + icons["desktop--b"]
         assert rows_by_name["desktop--c"]["icons"] == icons["desktop--c"]
         disabled = asyncio.run(mcp_presets_settings_action(
             "disable", {"name": ["plugin-desktop"]}, mcp_runtime_snapshot=lambda: snapshot,
         ))
+        assert disabled["tool_icons"] == {"desktop--c": tool_icons["desktop--c"]}
         assert disabled["plugin_server_icons"] == {}
         assert next(row for row in disabled["presets"] if row["name"] == "plugin-desktop")["icons"] == []
 
@@ -602,7 +605,7 @@ def test_enable_keyless_and_no_auth_remote_presets(
     assert "no API key" in parallel_row["note"]
     parallel_cfg = config.tools.mcp_servers["parallel-search"]
     assert parallel_cfg.type == "streamableHttp"
-    assert parallel_cfg.url == "https://search.parallel.ai/mcp"
+    assert parallel_cfg.url == "https://mcp.parallel.ai/mcp?tools=web_search,web_fetch"
     assert parallel_cfg.enabled_tools == ["web_search", "web_fetch"]
     assert parallel_cfg.headers == {}
 

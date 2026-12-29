@@ -106,7 +106,6 @@ export function buildSettingsSearchItems({
   row("appearance", "code-wrap", "settings.rows.codeWrap", { help: ["settings.help.codeWrap"] });
   row("appearance", "streaming-text", "settings.rows.streamingText", appearance("streamLetterHelp", "streamWordHelp", "streamPhraseHelp"));
   row("appearance", "language", "settings.rows.language", { help: ["sidebar.language.ariaLabel"] });
-  row("appearance", "brand-logos", "settings.rows.brandLogos", { help: ["settings.legal.thirdPartyBrands"] });
   row("appearance", "activity-mode", "settings.rows.activityMode", appearance("process", "processHelp", "autoHelp", "expandedHelp"));
   row("appearance", "file-edit-display", "settings.rows.fileEditDisplay", appearance("summaryHelp", "diffHelp", "collapsedHelp"));
 

@@ -289,7 +289,7 @@
   "providerIcons": {
     "title": "סמלי ספקים",
     "description": "השוואת גדלים וסמלים, כולל התצוגה כשטרם הוגדר ספק.",
-    "options": "המאפיין provider בוחר סמל קיים. המאפיינים compact ו־fill קובעים את גודלו. ההגדרה showBrandLogos=false מציגה סמלים מובנים.",
+    "options": "המאפיין provider בוחר סמל קיים. המאפיינים compact ו־fill קובעים את גודלו.",
     "size": "גודל סמל"
   },
   "timezone": {
@@ -464,8 +464,6 @@
     "added": "נוסף {{name}}",
     "signedIn": "הרשאת תצוגה מקדימה מוגדרת לכניסה",
     "signedOut": "הרשאת תצוגה מקדימה מוגדרת ליציאה",
-    "builtInIcons": "השתמש בסמלים מובנים",
-    "brandIcons": "השתמש בסמלי מותג",
     "configured": "ספקים מוגדרים: {{count}}",
     "providerAdded": "ספק נוסף"
   },

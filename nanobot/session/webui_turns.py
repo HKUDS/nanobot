@@ -244,11 +244,8 @@ class WebuiTurnRoutePolicy:
     ) -> TurnRoute:
         routed = route
         internal_user_input = msg.channel == "system" and msg.is_user_input
-        subagent_wakeup = (
-            msg.channel == "system"
-            and msg.sender_id == "subagent"
-            and msg.metadata.get("injected_event") == "subagent_result"
-        )
+        # Progress messages can wake the parent more than once before the final result.
+        subagent_wakeup = msg.channel == "system" and msg.sender_id == "subagent"
         if (internal_user_input or subagent_wakeup) and route.channel == "websocket":
             metadata_snapshot = self.sessions.state.peek_metadata(session_key)
             if metadata_snapshot is not None and metadata_snapshot.get(WEBUI_SESSION_METADATA_KEY) is True:
@@ -256,7 +253,8 @@ class WebuiTurnRoutePolicy:
                 if isinstance(subagent_run_id, str) and subagent_run_id:
                     turn_id = f"subagent:{subagent_run_id}"
                 elif subagent_wakeup:
-                    turn_id = f"subagent-result:{uuid4().hex}"
+                    kind = "result" if msg.metadata.get("injected_event") == "subagent_result" else "message"
+                    turn_id = f"subagent-{kind}:{uuid4().hex}"
                 else:
                     turn_id = f"session-input:{uuid4().hex}"
                 metadata = dict(route.metadata)

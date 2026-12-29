@@ -507,13 +507,22 @@ describe("NanobotTui transcript", () => {
       s.mockInput.pressKey("O", { ctrl: true })
       await s.renderOnce()
       const activities = [...(app as unknown as {
-        transcript: { activities: Set<{ expanded: boolean }> }
+        transcript: { activities: Set<{ expanded: boolean; text: { plainText: string } }> }
       }).transcript.activities]
 
       expect(activities.map((activity) => activity.expanded)).toEqual([true, true])
       s.mockInput.pressKey("O", { ctrl: true })
       await s.renderOnce()
-      expect(activities.map((activity) => activity.expanded)).toEqual([true, false])
+      expect(activities.map((activity) => activity.expanded)).toEqual([false, false])
+
+      s.mockInput.pressKey("O", { ctrl: true })
+      await s.renderOnce()
+      expect(activities.map((activity) => activity.expanded)).toEqual([true, true])
+      expect(activities[0]?.text.plainText).toContain("tool_0")
+      frame = s.captureCharFrame()
+      expect(frame).not.toContain("earlier steps")
+      expect(frame).toContain("tool_1")
+      expect(frame).toContain("later_0")
       app.accept({ event: "turn_end", chat_id: "chat" })
     }
 

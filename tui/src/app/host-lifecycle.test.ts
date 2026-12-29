@@ -46,6 +46,7 @@ describe("NanobotTui host lifecycle and reporting", () => {
       await setup.mockInput.typeText("/")
       await setup.flush()
       const commandFrame = setup.captureCharFrame()
+      expect(commandFrame).toContain("/access")
       expect(commandFrame).toContain("/branch")
       expect(commandFrame).toContain("/edit")
       await setup.mockInput.typeText("new")

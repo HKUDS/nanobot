@@ -1346,12 +1346,12 @@ describe("composer-usage-popover", () => {
       view.rerender(content([first, { ...first, id: "2", usage: { prompt_tokens: 2000 }, graph: {
         nodes: [...first.graph.nodes, { path: "/b.md", name: "b.md", state: "loaded", tokens: 200 }], edges: [],
       } }]));
-      expect(await within(sidebar).findByRole("button", { name: "b.md" })).toBeInTheDocument();
+      expect(await within(sidebar).findByRole("button", { name: /\/b\.md/ })).toBeInTheDocument();
       expect(within(sidebar).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "20");
       expect(screen.getByRole("textbox")).toHaveFocus();
       await user.click(within(sidebar).getByRole("button", { name: "Expand context panel" }));
       const expanded = await screen.findByRole("dialog", { name: "Context usage" });
-      expect(within(expanded).getByRole("button", { name: "b.md" })).toBeInTheDocument();
+      expect(within(expanded).getByRole("button", { name: /\/b\.md/ })).toBeInTheDocument();
       expect(within(expanded).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "20");
       await user.click(within(expanded).getByRole("button", { name: "Collapse context panel" }));
       expect(within(sidebar).getByRole("button", { name: "Expand context panel" })).toBeVisible();
@@ -1423,15 +1423,15 @@ describe("composer-usage-popover", () => {
       const view = render(content("first-session", [first, { ...first, id: "2", usage: { prompt_tokens: 2000 } }]));
       await user.click(screen.getByTestId("composer-context-usage"));
       const sidebar = screen.getByRole("complementary");
-      await within(sidebar).findByRole("button", { name: "a.md" });
+      await within(sidebar).findByRole("button", { name: /\/a\.md/ });
       fireEvent.click(within(sidebar).getByRole("button", { name: "Play context history" }));
       expect(within(sidebar).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "10");
       view.rerender(content("second-session", [{ ...first, id: "other", usage: { prompt_tokens: 3000 },
         graph: { nodes: [{ path: "/other.md", name: "other.md", state: "loaded", tokens: 300 }], edges: [] } }]));
       expect(screen.getByRole("complementary")).toBe(sidebar);
       expect(within(sidebar).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "30");
-      expect(await within(sidebar).findByRole("button", { name: "other.md" })).toBeInTheDocument();
-      expect(within(sidebar).queryByRole("button", { name: "a.md" })).not.toBeInTheDocument();
+      expect(await within(sidebar).findByRole("button", { name: /\/other\.md/ })).toBeInTheDocument();
+      expect(within(sidebar).queryByRole("button", { name: /\/a\.md/ })).not.toBeInTheDocument();
     });
 
     it("opens a pane-contained drawer with a visible close control on narrow panes", async () => {

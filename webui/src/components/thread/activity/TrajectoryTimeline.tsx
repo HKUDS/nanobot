@@ -240,12 +240,15 @@ type RowContext = (TrajectoryTimelineProps & Layout) | {
   mcpPresetsByName: Map<string, McpServer>;
   onLayoutChange?: undefined;
   skipPinned: boolean;
+  headerServer?: string;
 };
 
-export function latestTrajectoryPreview(rows: TrajectoryRow[], presets: Map<string, McpServer>, skipPinned: boolean, t: TFunction) {
+export function latestTrajectoryPreview(
+  rows: TrajectoryRow[], presets: Map<string, McpServer>, skipPinned: boolean, t: TFunction, headerServer?: string,
+) {
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i];
-    const preview = renderRow(row, { active: true, mcpPresetsByName: presets, skipPinned }, t);
+    const preview = renderRow(row, { active: true, mcpPresetsByName: presets, skipPinned, headerServer }, t);
     if (!preview) continue;
     const source = row.payload.type === "web-search" && row.payload.run.sources.at(-1);
     return <Fragment key={source ? `${row.id}:${source.href}` : row.id}>{preview}</Fragment>;
@@ -343,9 +346,24 @@ function renderRow(row: TrajectoryRow, context: RowContext, t: TFunction): React
   }
   if (payload.type === "catalog-mcp") {
     const { serverName, toolShortName, preset, displayName } = splitMcpToolName(payload.toolName, mcpPresetsByName);
-    const { action, target } = describeMcpActivity(toolShortName, payload.args, error ? "error" : running ? "running" : "done", t);
-    const marker = <McpActivityIcon name={serverName} icons={preset?.icons} />;
-    return <ToolLine {...line} primaryAction={!onLayoutChange} label={action} target={target || undefined} aside={displayName} marker={marker} />;
+    const { action, target } = describeMcpActivity(toolShortName, payload.args, error ? "error" : running ? "running" : "done", t, !onLayoutChange);
+    const marker = <McpActivityIcon name={serverName} icons={preset?.icons} toolIcons={preset?.toolIcons?.[toolShortName]} />;
+    if (onLayoutChange) {
+      return <ToolLine {...line} label={action} target={target} aside={displayName} marker={marker} />;
+    }
+    return (
+      <div data-testid="activity-step" className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] font-medium leading-5">
+        <span data-activity-marker="" className="shrink-0 self-center">{marker}</span>
+        <span data-sheen-text={running ? action : undefined} className={cn("min-w-0 truncate", running && "streaming-text-sheen",
+          error ? "text-destructive/85" : "text-foreground/85", target && "max-w-[52%] shrink-0")}>
+          {action}
+        </span>
+        {target && <> <span className="min-w-0 truncate text-muted-foreground">{target}</span></>}
+        {context.headerServer !== serverName && (
+          <> <span className="ms-0.5 max-w-[35%] truncate text-muted-foreground">{displayName}</span></>
+        )}
+      </div>
+    );
   }
   const trace = describeTraceLine(payload.line, payload.status, t, payload.result);
   const terminal = trace.icon === "terminal" && !!trace.detail;

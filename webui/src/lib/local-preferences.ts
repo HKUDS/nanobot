@@ -12,7 +12,6 @@ export interface LocalPreferences {
   customReadingTextSize: number;
   codeWrap: boolean;
   streamingTextMode: StreamingTextMode;
-  brandLogos: boolean;
   browserNotifications: boolean;
   notificationReplyPreview: boolean;
   notificationSound: boolean;
@@ -23,10 +22,6 @@ export const LOCAL_PREFS_STORAGE_KEY = "nanobot-webui.settings-preferences";
 export const LOCAL_PREFS_CHANGED_EVENT = "nanobot-webui.local-preferences-changed";
 const LOCAL_PREFS_SCHEMA_VERSION = 1;
 
-type PersistedLocalPreferences = Partial<LocalPreferences> & {
-  schemaVersion?: number;
-};
-
 export const DEFAULT_LOCAL_PREFS: LocalPreferences = {
   themeStyle: "default",
   activityMode: "auto",
@@ -34,7 +29,6 @@ export const DEFAULT_LOCAL_PREFS: LocalPreferences = {
   customReadingTextSize: 18,
   codeWrap: true,
   streamingTextMode: "letter",
-  brandLogos: true,
   browserNotifications: false,
   notificationReplyPreview: false,
   notificationSound: false,
@@ -53,7 +47,7 @@ export function readLocalPreferences(): LocalPreferences {
   try {
     const raw = window.localStorage.getItem(LOCAL_PREFS_STORAGE_KEY);
     if (!raw) return DEFAULT_LOCAL_PREFS;
-    const parsed = JSON.parse(raw) as PersistedLocalPreferences;
+    const parsed = JSON.parse(raw) as Partial<LocalPreferences>;
     return {
       themeStyle: parsed.themeStyle === "paper" || parsed.themeStyle === "sunset"
         || parsed.themeStyle === "custom" || parsed.themeStyle === "plain"
@@ -66,9 +60,6 @@ export function readLocalPreferences(): LocalPreferences {
         : DEFAULT_LOCAL_PREFS.customReadingTextSize,
       codeWrap: parsed.codeWrap !== false,
       streamingTextMode: normalizeStreamingTextMode(parsed.streamingTextMode),
-      brandLogos: parsed.schemaVersion === LOCAL_PREFS_SCHEMA_VERSION
-        ? parsed.brandLogos !== false
-        : true,
       browserNotifications: parsed.browserNotifications === true,
       notificationReplyPreview: parsed.notificationReplyPreview === true,
       notificationSound: parsed.notificationSound === true,

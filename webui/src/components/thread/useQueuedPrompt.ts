@@ -79,7 +79,7 @@ if (typeof window !== "undefined") {
 }
 
 export function readyImagesToQueuedImages(images: AttachedImage[]): RestoredReadyImage[] {
-  return images.map(({ dataUrl, local, kind, file }) => ({ dataUrl, local, kind, name: file.name }));
+  return images.map(({ id, dataUrl, local, kind, file }) => ({ id, dataUrl, local, kind, name: file.name }));
 }
 
 export function useQueuedPrompt(

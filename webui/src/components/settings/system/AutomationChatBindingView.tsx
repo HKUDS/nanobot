@@ -11,7 +11,7 @@ import type { AutomationChat, AutomationChatsPayload, AutomationChatUpdate, Nano
 export type ChangeAutomationChat = (job: SessionAutomationJob, values: AutomationChatUpdate) => Promise<void>;
 export type AutomationChatNames = ReadonlyMap<string, { title: string; handle: string }>;
 
-function ChatIdentity({ chat, title, showBrandLogos }: { chat: AutomationChat; title: string; showBrandLogos: boolean }) {
+function ChatIdentity({ chat, title }: { chat: AutomationChat; title: string }) {
   const { t } = useTranslation();
   const { channel } = chat;
   const web = channel === "websocket";
@@ -23,7 +23,7 @@ function ChatIdentity({ chat, title, showBrandLogos }: { chat: AutomationChat; t
   return <span className="flex min-w-0 items-center gap-2.5 text-start">
     <span aria-hidden className="relative h-6 w-6 shrink-0">
       {web ? <img src="/brand/nanobot_mark.svg" alt="" className="h-6 w-6" />
-        : <span className="absolute left-0 top-0 origin-top-left scale-75"><ChannelLogo feature={feature} showBrandLogos={showBrandLogos} /></span>}
+        : <span className="absolute left-0 top-0 origin-top-left scale-75"><ChannelLogo feature={feature} /></span>}
     </span>
     <span className="flex min-w-0 flex-col gap-0.5">
       <span className="break-words text-sm leading-5 [overflow-wrap:anywhere]">{title}</span>
@@ -32,12 +32,11 @@ function ChatIdentity({ chat, title, showBrandLogos }: { chat: AutomationChat; t
   </span>;
 }
 
-export function AutomationChatBindingView({ job, data, loadError, chatNames, showBrandLogos, onSave, onSaved, onReload, onDraftStateChange, children }: {
+export function AutomationChatBindingView({ job, data, loadError, chatNames, onSave, onSaved, onReload, onDraftStateChange, children }: {
   job: SessionAutomationJob;
   data: AutomationChatsPayload | null;
   loadError: boolean;
   chatNames?: AutomationChatNames;
-  showBrandLogos: boolean;
   onSave: ChangeAutomationChat;
   onSaved: (target: AutomationChat) => void;
   onReload: () => void;
@@ -88,7 +87,7 @@ export function AutomationChatBindingView({ job, data, loadError, chatNames, sho
     if (!name) return chat.title;
     return (counts.get(name.title) ?? 0) > 1 ? `${name.title} (@${name.handle})` : name.title;
   };
-  const identity = (chat: AutomationChat) => <ChatIdentity chat={chat} title={chatTitle(chat)} showBrandLogos={showBrandLogos} />;
+  const identity = (chat: AutomationChat) => <ChatIdentity chat={chat} title={chatTitle(chat)} />;
   const available = (target: AutomationChat) => data?.chats.some(chat => chat.id === target.id && !chat.unavailable);
   const targetUnavailable = draft && data && !available(draft.target);
   const messageEmpty = !draft?.message.trim();

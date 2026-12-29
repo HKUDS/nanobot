@@ -16,6 +16,8 @@ import type { UIMessage } from "@/lib/types";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 import { hasOpenDialogSurface } from "@/lib/dom-overlays";
+import { useWorkspaceCommand } from "@/hooks/useWorkspaceCommand";
+import { matchShortcut, shortcutAria } from "@/lib/shortcuts";
 
 interface PromptNavigatorProps {
   messages: UIMessage[];
@@ -58,6 +60,7 @@ export const PromptNavigator = memo(function PromptNavigator({
   const openerRef = useRef<HTMLElement | null>(null);
   const destinationRef = useRef<string | null>(null);
   const available = !!suppliedPrompts?.length || messages.length > 0;
+  const bound = useWorkspaceCommand("find", shortcutEnabled && available ? () => setOpen(true) : undefined);
 
   useEffect(() => {
     if (!shortcutEnabled || !available) return;
@@ -73,16 +76,16 @@ export const PromptNavigator = memo(function PromptNavigator({
     };
     const onOpenAction = () => openNavigator();
     const keyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") openNavigator(event);
+      if (matchShortcut(event) === "find") openNavigator(event);
     };
-    window.addEventListener("keydown", keyDown);
+    // The open dialog owns repeat finds. Standalone navigators don't have a workspace binding.
+    if (open || !bound) window.addEventListener("keydown", keyDown);
     window.addEventListener("nanobot:open-prompt-navigator", onOpenAction);
     return () => {
       window.removeEventListener("keydown", keyDown);
       window.removeEventListener("nanobot:open-prompt-navigator", onOpenAction);
     };
-  }, [shortcutEnabled, available, open]);
+  }, [shortcutEnabled, available, open, bound]);
   useEffect(() => { if (!open) { setQuery(""); setHighlighted(0); setListTop(0); } }, [open]);
 
   const search = useHistorySearchInput(query);
@@ -180,7 +183,7 @@ export const PromptNavigator = memo(function PromptNavigator({
             "hover:text-foreground",
           )}
           aria-label={t("thread.promptNavigator.open")}
-          aria-keyshortcuts="Control+F Meta+F"
+          aria-keyshortcuts={shortcutAria("find")}
           onClick={() => { setListTop(0); setOpen(true); }}
         >
           <PromptNavigationIcon className="h-4 w-4" />
@@ -229,7 +232,10 @@ export const PromptNavigator = memo(function PromptNavigator({
                 label={t("thread.promptNavigator.search")} hasResults={filteredPrompts.length > 0} onClear={() => changeQuery("")}
                 onChange={event => changeQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || search.pending) return;
+                  if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                  // The field can accept keys before the dialog has registered its dismiss layer.
+                  if (event.key === "Escape") { event.preventDefault(); setOpen(false); return; }
+                  if (search.pending) return;
                   if (event.key === "Enter" && filteredPrompts[highlighted]) { event.preventDefault(); jump(filteredPrompts[highlighted]); }
                   if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count) {
                     event.preventDefault();

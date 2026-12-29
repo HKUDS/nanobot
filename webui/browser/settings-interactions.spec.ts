@@ -61,7 +61,9 @@ test("timezone picker policies, tooltips, form highlights, dialog alignment, she
       await input.press("Enter");
       await expect(picker).toHaveText(penultimate);
       await picker.click();
-      const active = list.locator('[aria-selected="true"]');
+      const active = list.locator("[data-highlighted]");
+      await expect(list.locator('[aria-selected="true"]').locator("span").first()).toHaveText(penultimate);
+      await expect(active.locator("span").first()).toHaveText(penultimate);
       for (const [key, name, position] of [["ArrowDown", last, names.length], ["ArrowDown", first, 1], ["ArrowUp", last, names.length]] as const) {
         await input.press(key);
         await expect(active.locator("span").first()).toHaveText(name);

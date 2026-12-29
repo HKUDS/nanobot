@@ -1518,7 +1518,7 @@ describe("touch-input", () => {
 
 describe("locale-typography", () => {
   it("routes font-sans through --font-sans, defines locale-aware CJK stacks, and scopes Open Sans Fallback to Latin", async () => {
-    const css = await compiledGlobalCss('class="font-sans"');
+    const css = await compiledGlobalCss('class="windows font-sans"');
     const splitTopLevelSelectors = (selector: string): string[] => {
       const parts: string[] = [];
       let depth = 0;
@@ -1561,7 +1561,9 @@ describe("locale-typography", () => {
       }
     });
 
-    const simplifiedFonts = ["PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei"];
+    const simplifiedFonts = [
+      "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei",
+    ];
 
     for (const selector of [".font-sans", "body"]) {
       const family = rulesBySelector.get(selector)?.["font-family"] ?? "";
@@ -1571,13 +1573,16 @@ describe("locale-typography", () => {
       }
     }
 
-    for (const selector of [":root", ":is(:root, [lang]):lang(zh-CN)"]) {
+    for (const selector of [":root", ":root.windows"]) {
+      const stack = rulesBySelector.get(selector)?.["--font-sc"] ?? "";
+      for (const font of simplifiedFonts) expect(stack, selector).toContain(`"${font}"`);
+      expect(stack, selector).toMatch(selector === ":root" ? /^"PingFang SC"/ : /^"Microsoft YaHei UI"/);
+    }
+    const simplifiedSelectors = ["zh-CN", "zh-Hans", "zh-SG"].map(lang => `:is(:root, [lang]):lang(${lang})`);
+    for (const selector of [":root", ...simplifiedSelectors]) {
       const stack = rulesBySelector.get(selector)?.["--font-sans"] ?? "";
-      expect(stack, selector).toContain("Open Sans");
-      expect(stack, selector).toContain("Open Sans Fallback");
-      expect(stack, selector).toContain("PingFang SC");
-      expect(stack, selector).toContain("Noto Sans SC");
-      expect(stack, selector).toContain("Microsoft YaHei");
+      expect(stack, selector).toMatch(/^"Open Sans",\s*"Open Sans Fallback",\s*var\(--font-sc\)/);
+      expect(rulesBySelector.get(selector)?.["--font-reading"], selector).toBe("var(--font-sans)");
     }
 
     const localeExpectations: Array<{ selector: string; expected: string[] }> = [
@@ -1631,6 +1636,7 @@ describe("locale-typography", () => {
       for (const font of expected) {
         expect(stack, `${selector} missing ${font}`).toContain(font);
       }
+      expect(stack, selector).not.toContain("var(--font-sc)");
       for (const scFont of simplifiedFonts) {
         expect(stack, `${selector} leaked ${scFont}`).not.toContain(scFont);
       }

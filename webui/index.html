@@ -92,6 +92,7 @@
     <!--startup-style-->
     <script>
       (function () {
+        if (/^Win/.test(navigator.platform)) document.documentElement.classList.add("windows");
         var tokens = navigator.userAgent.split(" ");
         if (tokens.includes("nanobot-window/overlay-left")) {
           document.documentElement.classList.add("window-controls-left");

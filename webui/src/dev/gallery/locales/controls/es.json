@@ -287,7 +287,7 @@
   "providerIcons": {
     "title": "Iconos de proveedores",
     "description": "Compara los tamaños normal, compacto y de relleno, y el estado sin configurar del selector.",
-    "options": "provider selecciona un icono existente; compact y fill controlan el tamaño. showBrandLogos=false usa iconos integrados.",
+    "options": "provider selecciona un icono existente; compact y fill controlan el tamaño.",
     "size": "Tamaño del icono"
   },
   "timezone": {
@@ -462,8 +462,6 @@
     "added": "Se añadió {{name}}",
     "signedIn": "Autorización de vista previa configurada con sesión iniciada",
     "signedOut": "Autorización de vista previa configurada sin sesión",
-    "builtInIcons": "Usar iconos integrados",
-    "brandIcons": "Usar iconos de marca",
     "configured": "Proveedores configurados: {{count}}",
     "providerAdded": "Proveedor añadido"
   },

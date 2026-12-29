@@ -31,7 +31,7 @@ export function useOverview(catalog: ShellCatalog, nav: ShellNavigation, tempora
   const emptyError = empty && error !== null && !loading && !sidebar.loading;
   const showHero = (view === "overview" || !overlay.temporaryRequested) && Boolean(sessions.length || temps.length || archive.archivedKeys.length
     || (view === "overview" && (loading || sidebar.loading || error !== null)));
-  const browsing = nav.searchOpen || view === "overview" || (view === "chat" && activeKey === null && showHero);
+  const browsing = (nav.searchOpen && nav.searchMode === "sessions") || view === "overview" || (view === "chat" && activeKey === null && showHero);
   const { counts: automationCountsByKey, refresh: refreshAutomationCounts } = useSessionAutomationCounts(
     getToken, topicSessions.length > 0 && nav.localVisible && browsing);
   useEffect(() => {

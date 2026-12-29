@@ -248,7 +248,6 @@ export function SettingsPage(props: SettingsPageProps) {
     trigger: HTMLButtonElement | null;
     onAdded?: (provider: string) => void;
   } | null>(null);
-  const showBrandLogos = preferences.localPrefs.brandLogos;
   const nativeHost = (settings?.surface ?? settings?.runtime_surface) === "native";
   const isRestarting = props.isRestarting || controller.hostEngineApplying;
   const restart = { onRestart: restartViaSettingsSurface, isRestarting };
@@ -310,7 +309,6 @@ export function SettingsPage(props: SettingsPageProps) {
             loading={systemState.nanobotFeaturesLoading}
             actionKey={systemState.nanobotFeatureAction}
             chatAppsDocsUrl={settings?.docs?.chat_apps_url}
-            showBrandLogos={showBrandLogos}
             error={systemState.nanobotFeaturesError}
             restartReasons={restartReasons}
             onAction={systemActions.handleNanobotFeatureAction}
@@ -337,7 +335,6 @@ export function SettingsPage(props: SettingsPageProps) {
             mcpFieldValues={systemState.mcpFieldValues}
             customMcpForm={systemState.customMcpForm}
             mcpConfigImport={systemState.mcpConfigImport}
-            showBrandLogos={showBrandLogos}
             requiresRestartPending={!showSidebar && restartReasons.includes("mcp")}
             onQueryChange={systemState.setAppsQuery}
             onCliAction={systemActions.handleCliAppAction}
@@ -417,7 +414,6 @@ export function SettingsPage(props: SettingsPageProps) {
         return (
           <OverviewSettings
             settings={settings}
-            showBrandLogos={showBrandLogos}
             onSelectSection={select}
             usageCard={<TokenUsageOverview {...usage} onOpenUsagePage={() => select("usage")} />}
           />
@@ -438,7 +434,6 @@ export function SettingsPage(props: SettingsPageProps) {
               error={error}
               settings={settings}
               dirty={controller.modelDirty}
-              showBrandLogos={showBrandLogos}
               onAddProvider={(trigger, onAdded) => {
                 providerSetupOrigin.current = { trigger, onAdded };
                 setProviderPanel({ kind: "add" });
@@ -475,7 +470,6 @@ export function SettingsPage(props: SettingsPageProps) {
               nanobotFeatures={systemState.nanobotFeatures}
               featureAction={systemState.nanobotFeatureAction}
               capabilityError={systemState.nanobotFeaturesError}
-              showBrandLogos={showBrandLogos}
               remoteBrowserAccess={remoteBrowserAccess}
             />}
           </div>
@@ -490,7 +484,7 @@ export function SettingsPage(props: SettingsPageProps) {
           onClose: () => { void editor.editCompletion.commit(); },
         });
         const embedded = (id: keyof typeof featureErrors) => ({
-          ...restart, settings, showBrandLogos, embedded: true,
+          ...restart, settings, embedded: true,
           advancedOpenSignal: reveal?.featureDialog === id && reveal.openAdvanced ? reveal.nonce : undefined,
           requiresRestartPending: sectionPending(id),
         });

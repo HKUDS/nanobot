@@ -17,9 +17,6 @@ import { SharedProxyEditor } from "@/components/settings/shared/SharedProxyEdito
 import { clearSettingsSearchHighlight, revealSettingsSearchTarget } from "@/components/settings/settings-search-reveal";
 
 describe("settings-overview", () => {
-  const thirdPartyBrandNotice =
-    "Product names, logos, and brands are property of their respective owners. Use is for identification only and does not imply endorsement.";
-
   function resetOverviewView() {
     cleanup();
     localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
@@ -210,7 +207,7 @@ describe("settings-overview", () => {
     });
 
     it("persists reading size presets, custom size validation, keyboard editing, and cross-tab draft recovery", async () => {
-      const previous = { ...DEFAULT_LOCAL_PREFS, codeWrap: false, brandLogos: false, notificationSound: true };
+      const previous = { ...DEFAULT_LOCAL_PREFS, codeWrap: false, notificationSound: true };
       writeLocalPreferences(previous);
       renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload() });
       expect(screen.getByRole("radio", { name: "Standard reading text" })).toBeChecked();
@@ -281,16 +278,19 @@ describe("settings-overview", () => {
       }
     });
 
-    it("persists edit preview mode, shows brand logo tooltip, publishes settings, and handles pending empty Apps catalog", async () => {
-      renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload(), showSidebar: true });
+    it("persists edit preview mode, ignores legacy logo opt-outs, publishes settings, and handles pending empty Apps catalog", async () => {
+      localStorage.setItem(LOCAL_PREFS_STORAGE_KEY, JSON.stringify({ schemaVersion: 1, brandLogos: false }));
+      renderSettingsView({ initialSection: "overview", initialSettings: settingsPayload(), showSidebar: true });
+      expect(screen.getByTestId("overview-logo-openai").querySelector("img")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+      expect(screen.queryByRole("switch", { name: "Brand logos" })).not.toBeInTheDocument();
       expect(screen.getByText("Edit preview")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Diff" }));
       await waitFor(() => {
         const saved = JSON.parse(localStorage.getItem("nanobot-webui.settings-preferences") || "{}");
         expect(saved.fileEditDisplayMode).toBe("diff");
+        expect(saved).not.toHaveProperty("brandLogos");
       });
-      fireEvent.click(screen.getByRole("button", { name: "Brand logos" }));
-      expect(await screen.findByRole("tooltip")).toHaveTextContent(thirdPartyBrandNotice);
 
       resetOverviewView();
       const payload = settingsPayload();

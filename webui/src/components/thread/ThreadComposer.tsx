@@ -52,6 +52,8 @@ import { useComposerMentionInput, type ComposerInputEdit } from "@/hooks/useComp
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SendMessage } from "@/application/composer/message";
 import { useComposerVoiceInput } from "@/hooks/useComposerVoiceInput";
+import { useWorkspaceCommand, useWorkspaceGuard } from "@/hooks/useWorkspaceCommand";
+import { shortcutAria } from "@/lib/shortcuts";
 import { type VoiceRecording, useVoiceRecordingMeter } from "@/hooks/useVoiceRecorder";
 import type {
   WorkspaceScopePayload,
@@ -64,7 +66,7 @@ import { cn } from "@/lib/utils";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { quoteText, type ComposerDraft, type ComposerDraftStore, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
 import { ComposerQuotes } from "./ComposerQuotes";
-import { replaceRange, type AnchoredDraft } from "@/lib/inline-attachments";
+import { matchesAttachment, replaceRange, type AnchoredDraft } from "@/lib/inline-attachments";
 import {
   readyImagesToQueuedImages,
   useQueuedPrompt,
@@ -283,12 +285,11 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   }, [beginWorkspaceError, workspaceError, workspacePickerOpen]);
 
   const motionAllowed = useMotionAllowed();
-  const { attachments, draftAttachmentsReady, clipboard, onFilePick } = useComposerAttachmentInput(
+  const { attachments, draftAttachmentsReady, addFiles, onFilePick } = useComposerAttachmentInput(
     initialDraft, ingressLimits, interactionDisabled, upload, reportError, t,
   );
   const { images, addLocal, clear, restoreReadyImages, encoding: encodingFiles, full } = attachments;
   const inspectingPath = pathInspection !== null;
-  const { isDragging, onPaste: onAttachmentPaste } = clipboard;
 
   useEffect(() => {
     if ((!autoFocus && !onNavigationFocus) || interactionDisabled || hasTouchPrimaryPointer || (workspaceError && showProjectPicker)) {
@@ -322,7 +323,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const { anchored, setBound: setBoundSessionMentions, payload } = mentions;
   const activeSessionMentions = payload.sessionMentions;
   const editMentionInput = useCallback((edit: ComposerInputEdit, fromHistory = false) => {
-    setDraft({ value: edit.value, anchors: fromHistory ? edit.anchors.filter(r => images.some(i => i.local?.path === r.path)) : edit.anchors });
+    setDraft({ value: edit.value, anchors: fromHistory ? edit.anchors.filter(r => images.some(i => matchesAttachment(r, i))) : edit.anchors });
     setDismissed(null);
     setCursorPosition(edit.cursor);
   }, [images]);
@@ -341,6 +342,9 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       ? !isRegisteredSlashCommand(value, slashCommands)
       : !value.trimStart().startsWith("/"));
   const { rawSelection, replace: replaceMentionInput } = mentionInput;
+  const tray = useComposerAttachmentTray(textareaRef, attachments, draft, anchored, mentionInput, addFiles, interactionDisabled, isUserShell);
+  const { clipboard } = tray;
+  const { isDragging, onPaste: onAttachmentPaste, caret } = clipboard;
   function onPaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
     onAttachmentPaste(event);
     if (event.defaultPrevented || interactionDisabled || isUserShell || !onInspectAttachment) return;
@@ -400,7 +404,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       text: draftText,
       ...(anchors.length ? { anchors } : {}),
       attachments: images.flatMap((image): ComposerDraft["attachments"] => (
-        image.local ? [image.local] : image.file instanceof File ? [image.file] : []
+        image.local ? [image.local] : image.file instanceof File ? [{ file: image.file, id: image.id }] : []
       )),
       sessionMentions: activeSessionMentions,
       quotedContext,
@@ -415,22 +419,21 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     onStop?.();
   }
 
-  function chooseCommand(item: SkillPaletteItem | SlashPaletteCommand) {
+  function chooseCommand(item: SkillPaletteItem | SlashPaletteCommand, intent: "complete" | "confirm" = "confirm") {
     const { command } = item;
-    if (command === "/stop" && isStreaming && onStop) {
+    const activeStop = command === "/stop" && isStreaming && !!onStop;
+    if (!activeStop) commands.recordSlashRecent(command);
+    if (activeStop && intent === "confirm") {
       handleStop();
       setDraft({ value: "", anchors: [] });
+    } else if ("name" in item && search.skillQuery) {
+      const range = search.skillQuery;
+      replaceMentionInput(replaceRange(draft, range, command + (value[range.end] === " " ? "" : " ")));
     } else {
-      commands.recordSlashRecent(command);
-      if ("name" in item && search.skillQuery) {
-        const range = search.skillQuery;
-        replaceMentionInput(replaceRange(draft, range, command + (value[range.end] === " " ? "" : " ")));
-      } else {
-        setDraft({ value: "argHint" in item && item.argHint ? `${command} ` : command, anchors: [] });
-      }
+      setDraft({ value: "argHint" in item && item.argHint ? `${command} ` : command, anchors: [] });
     }
     setDismissed("command");
-    focusTextarea();
+    if (intent === "confirm") focusTextarea();
   }
 
   function insertMention(name: string, range: ReturnType<typeof rawSelection>) {
@@ -464,7 +467,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
 
   const {
     recorder: voiceRecorder,
-    shortcutLabel: voiceShortcutLabel, shortcutAria, canSendQueuedPrompt,
+    shortcutLabel: voiceShortcutLabel, shortcutAria: voiceShortcutAria, canSendQueuedPrompt,
   } = useComposerVoiceInput({
     disabled: interactionDisabled || connectionOffline,
     hostRef: formRef,
@@ -556,8 +559,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     } else if (!requiresModelSetup || !e.repeat) submit();
   };
 
-  const tray = useComposerAttachmentTray(textareaRef, attachments, draft, anchored, replaceMentionInput);
-
   const { cancelPress: cancelVoicePress, recording, state: voiceState } = voiceRecorder;
   const isRecording = recording !== null;
   const showVoiceButton = !onCancelSend && Boolean(onTranscribeAudio) && (
@@ -569,6 +570,10 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   }, [cancelVoicePress, showVoiceButton]);
   const showStopButton = !!onCancelSend || (isStreaming && !!onStop && !canSend);
   const actionSize = isHero ? "h-8 w-8" : "h-9 w-9";
+  const canStop = showStopButton && !onCancelSend && !interactionDisabled && !stopPending;
+  useWorkspaceGuard("draft", !!(mentionInput.isComposing || value || images.length || quotedContext || queuedPrompt || voiceState !== "idle"));
+  useWorkspaceCommand("stop", canStop ? handleStop : undefined);
+  useWorkspaceCommand("focus", !interactionDisabled ? () => textareaRef.current?.focus() : undefined);
   const blocked = !showVoiceButton && !showStopButton && !!blockedAction;
   const actionState: ComposerActionState = showVoiceButton
     ? voiceState === "transcribing" ? "busy" : isRecording ? "recording" : "voice"
@@ -585,7 +590,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       aria-busy={(!blocked && stopPending) || undefined}
       disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showStopButton ? !onCancelSend && (interactionDisabled || stopPending) : !canSend}
       aria-label={actionLabel}
-      aria-keyshortcuts={showVoiceButton ? shortcutAria : undefined}
+      aria-keyshortcuts={showVoiceButton ? voiceShortcutAria : canStop ? shortcutAria("stop") : undefined}
       onPointerDown={showVoiceButton ? voiceRecorder.beginPress : undefined}
       onPointerUp={endPress}
       onPointerCancel={endPress}
@@ -801,10 +806,11 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             onKeyDown={onKeyDown}
             onKeyUp={() => setCursorPosition(rawSelection().start)}
             onSelect={() => setCursorPosition(rawSelection().start)}
-            onClick={() => {
-              const { start, end } = rawSelection();
-              setCursorPosition(start);
-              const ref = start === end && anchored.find(r => r.start < start && start < r.end);
+            onClick={({ currentTarget: input }) => {
+              setCursorPosition(rawSelection().start);
+              const pos = input.selectionStart;
+              const ref = pos === input.selectionEnd && anchored.find(r =>
+                mentionInput.displayOffset(r.start) < pos && pos < mentionInput.displayOffset(r.end));
               if (ref) document.getElementById(`attachment-info-${images[ref.index].id}`)?.focus();
             }}
             onCopy={mentionInput.onCopy}
@@ -818,6 +824,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             placeholder={sessionDragPreview ? "" : displayedPlaceholder}
             disabled={interactionDisabled}
             aria-label={props.inputAriaLabel ?? t("thread.composer.inputAria")}
+            aria-keyshortcuts={shortcutAria("focus")}
             aria-description={sessionDragPreview ? undefined : resolvedPlaceholder}
             {...aria}
             className={cn(
@@ -828,6 +835,9 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
               hasInlineDecorations && "text-transparent selection:bg-primary/20",
             )}
           />
+          {caret && <span aria-hidden data-testid="attachment-drop-caret"
+            className="pointer-events-none absolute z-20 w-0.5 rounded-full bg-primary before:absolute before:-left-0.5 before:-top-0.5 before:size-1.5 before:rounded-full before:bg-primary"
+            style={{ left: caret.left, top: caret.top, height: caret.height }} />}
           <Scrollbar viewport={textareaRef} compact />
         </div>
         {requiresModelSetup && (

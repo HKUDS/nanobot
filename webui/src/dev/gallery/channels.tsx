@@ -84,7 +84,7 @@ function ChannelFormPreview({ name, mode, locale, t }: {
   } : null;
   return <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
     <ChannelSetupSurfaceView feature={feature} setup={setup}
-      header={<div className="flex min-w-0 items-center gap-3"><ChannelLogo feature={feature} showBrandLogos={false} />
+      header={<div className="flex min-w-0 items-center gap-3"><ChannelLogo feature={feature} />
         <h3 className="text-ui-heading">{localizedChannelDisplayName(feature, t)}</h3></div>}
       primaryFields={primaryFields} advancedFields={advancedFields} savedSecretFields={savedSecretFields}
       availablePresets={configured ? [] : setup.presets ?? []} configuredFields={configuredFields}

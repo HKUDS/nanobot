@@ -32,7 +32,6 @@ type InstanceAction<T> = (instance: Instance, value: T) => ActionResult | Promis
 
 export type ChannelInstancesPanelViewProps = {
   feature: NanobotFeatureInfo;
-  showBrandLogos: boolean;
   instances?: Instance[];
   onToggleInstance: InstanceAction<boolean>;
   onSaveInstance: InstanceAction<Record<string, string>>;
@@ -41,7 +40,7 @@ export type ChannelInstancesPanelViewProps = {
 };
 
 export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps) {
-  const { feature, showBrandLogos, instances = feature.instances ?? [], customization = {} } = props;
+  const { feature, instances = feature.instances ?? [], customization = {} } = props;
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const panelIdPrefix = useId();
@@ -131,7 +130,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
         }} />
       </LocalToastViewport>}
       <div className="pe-20">
-        <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
+        <ChannelLogo feature={feature} />
         <h3 className="sr-only">{localizedChannelDisplayName(feature, t)}</h3>
       </div>
       {!instances.some(row => row.runtime_error === feature.runtime_error) && (
@@ -155,7 +154,7 @@ export function ChannelInstancesPanelView(props: ChannelInstancesPanelViewProps)
               expanded ? "bg-background" : "bg-background/70")}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-3">
                 <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-3">
-                  <ChannelInstanceAvatar feature={feature} avatar={instance.avatar_url} showBrandLogos={showBrandLogos} />
+                  <ChannelInstanceAvatar feature={feature} avatar={instance.avatar_url} />
                   <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">{name}</span>
                   <ChannelInstanceStatusBadge instance={instance} labels={customization} />
                 </div>
@@ -223,17 +222,16 @@ function ChannelInstanceStatusBadge({ instance, labels }: { instance: Instance; 
   );
 }
 
-function ChannelInstanceAvatar({ feature, avatar, showBrandLogos }: {
+function ChannelInstanceAvatar({ feature, avatar }: {
   feature: NanobotFeatureInfo;
   avatar: Instance["avatar_url"];
-  showBrandLogos: boolean;
 }) {
   const { logoUrl: brand, icon: Icon, initials, color } = channelUiPresentation(feature.name, feature.webui) ?? {};
   const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(brand ? [brand] : undefined);
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [avatar]);
   const remote = !failed && avatar?.trim();
-  const src = remote || (showBrandLogos ? logoUrl : "");
+  const src = remote || logoUrl;
   return (
     <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-background text-[10px] font-bold"
       style={{ color: color ?? "#3370FF" }} aria-hidden>

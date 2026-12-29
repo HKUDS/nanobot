@@ -57,4 +57,18 @@ describe("footerHints", () => {
     expect(footerTelemetry(1000, null, theme).chunks).toHaveLength(0)
     expect(footerTelemetry(1000, 0, theme).chunks).toHaveLength(0)
   })
+
+  test("matches supported controls for context, recovery, and runtime modes", () => {
+    const textOf = (mode: Parameters<typeof contextualFooterHints>[0], width: number) => (
+      contextualFooterHints(mode, width, theme).chunks.map(({ text }) => text).join("")
+    )
+
+    expect(textOf("context", 100)).toBe("esc close")
+    expect(textOf("context", 100)).not.toContain("pgup/pgdn")
+    expect(textOf("recovery", 100)).toBe("ctrl+r continue   ctrl+x dismiss")
+    expect(textOf("recovery-dismiss", 100)).toBe("ctrl+x dismiss")
+    expect(textOf("recovery-dismiss", 100)).not.toContain("continue")
+    expect(textOf("runtime", 100)).toBe("←→ control   ↑↓/click choose   enter apply   esc close")
+    expect(textOf("runtime", 68)).toBe("↑↓/click choose   enter apply   esc close")
+  })
 })

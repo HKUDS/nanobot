@@ -7,6 +7,7 @@ const labels: Record<string, MenuLabels> = {
   "zh-CN": {
     help: ["帮助", "查看可用命令和快捷键"],
     edit: ["编辑消息", "选择并编辑之前的消息 (Esc×2)"],
+    access: ["访问权限", "切换工作区或完全本地访问 (Shift+Tab)"],
     config: ["配置", "配置模型、提供商、通道和系统设置"],
     sessions: ["切换对话", "查找并切换对话"],
     "new-chat": ["新建对话", "保留当前对话并另开一个对话"],
@@ -21,6 +22,7 @@ const labels: Record<string, MenuLabels> = {
   "zh-TW": {
     help: ["說明", "檢視可用指令與快捷鍵"],
     edit: ["編輯訊息", "選擇並編輯先前的訊息 (Esc×2)"],
+    access: ["存取權限", "切換工作區或完整本機存取 (Shift+Tab)"],
     config: ["設定", "設定模型、供應商、頻道與系統選項"],
     sessions: ["切換對話", "尋找並切換對話"],
     "new-chat": ["新增對話", "保留目前對話並開始另一個對話"],
@@ -35,6 +37,7 @@ const labels: Record<string, MenuLabels> = {
   fr: {
     help: ["Aide", "Afficher les commandes et raccourcis disponibles"],
     edit: ["Modifier un message", "Sélectionner et modifier un message précédent (Esc×2)"],
+    access: ["Accès à l’espace", "Basculer entre l’espace de travail et l’accès complet (Shift+Tab)"],
     config: ["Configuration", "Configurer les modèles, fournisseurs, canaux et paramètres"],
     sessions: ["Conversations", "Rechercher une conversation et y accéder"],
     "new-chat": ["Nouvelle conversation", "Conserver cette conversation et en commencer une autre"],
@@ -49,6 +52,7 @@ const labels: Record<string, MenuLabels> = {
   ja: {
     help: ["ヘルプ", "利用できるコマンドとショートカットを表示する"],
     edit: ["メッセージを編集", "以前のメッセージを選んで編集する (Esc×2)"],
+    access: ["アクセス範囲", "ワークスペース限定とフルアクセスを切り替える (Shift+Tab)"],
     config: ["設定", "モデル、プロバイダー、チャネル、システム設定を構成する"],
     sessions: ["会話の切り替え", "会話を検索して切り替える"],
     "new-chat": ["新しい会話", "この会話を残して別の会話を始める"],
@@ -63,6 +67,7 @@ const labels: Record<string, MenuLabels> = {
   ko: {
     help: ["도움말", "사용 가능한 명령과 단축키를 확인합니다"],
     edit: ["메시지 편집", "이전 메시지를 선택해 편집합니다 (Esc×2)"],
+    access: ["접근 권한", "작업 공간 전용과 전체 로컬 접근을 전환합니다 (Shift+Tab)"],
     config: ["설정", "모델, 제공자, 채널 및 시스템 설정을 구성합니다"],
     sessions: ["대화 전환", "대화를 찾아 전환합니다"],
     "new-chat": ["새 대화", "현재 대화를 보관하고 새 대화를 시작합니다"],
@@ -77,6 +82,7 @@ const labels: Record<string, MenuLabels> = {
   es: {
     help: ["Ayuda", "Muestra los comandos y atajos disponibles"],
     edit: ["Editar mensaje", "Selecciona y edita un mensaje anterior (Esc×2)"],
+    access: ["Acceso al espacio", "Alternar entre acceso al espacio de trabajo y acceso total (Shift+Tab)"],
     config: ["Configuración", "Configura modelos, proveedores, canales y ajustes"],
     sessions: ["Conversaciones", "Busca y cambia de conversación"],
     "new-chat": ["Nueva conversación", "Conserva esta conversación y empieza otra"],
@@ -91,6 +97,7 @@ const labels: Record<string, MenuLabels> = {
   "pt-BR": {
     help: ["Ajuda", "Mostre os comandos e atalhos disponíveis"],
     edit: ["Editar mensagem", "Selecione e edite uma mensagem anterior (Esc×2)"],
+    access: ["Acesso ao espaço", "Alternar entre acesso ao espaço de trabalho e acesso total (Shift+Tab)"],
     config: ["Configuração", "Configure modelos, provedores, canais e ajustes"],
     sessions: ["Conversas", "Encontre uma conversa e alterne para ela"],
     "new-chat": ["Nova conversa", "Mantenha esta conversa e comece outra"],
@@ -105,6 +112,7 @@ const labels: Record<string, MenuLabels> = {
   vi: {
     help: ["Trợ giúp", "Xem các lệnh và phím tắt khả dụng"],
     edit: ["Sửa tin nhắn", "Chọn và chỉnh sửa một tin nhắn trước đó (Esc×2)"],
+    access: ["Quyền truy cập", "Chuyển giữa quyền thư mục làm việc và toàn quyền cục bộ (Shift+Tab)"],
     config: ["Cấu hình", "Cấu hình mô hình, nhà cung cấp, kênh và cài đặt"],
     sessions: ["Cuộc trò chuyện", "Tìm và chuyển cuộc trò chuyện"],
     "new-chat": ["Cuộc trò chuyện mới", "Giữ lại cuộc trò chuyện này và bắt đầu cuộc trò chuyện khác"],
@@ -119,6 +127,7 @@ const labels: Record<string, MenuLabels> = {
   id: {
     help: ["Bantuan", "Lihat perintah dan pintasan yang tersedia"],
     edit: ["Edit pesan", "Pilih dan edit pesan sebelumnya (Esc×2)"],
+    access: ["Akses ruang kerja", "Beralih antara akses ruang kerja dan akses lokal penuh (Shift+Tab)"],
     config: ["Konfigurasi", "Atur model, penyedia, saluran, dan pengaturan"],
     sessions: ["Percakapan", "Cari dan beralih ke percakapan lain"],
     "new-chat": ["Percakapan baru", "Simpan percakapan ini dan mulai percakapan lain"],

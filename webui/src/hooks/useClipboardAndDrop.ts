@@ -1,116 +1,91 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 
-function extractFilesFromPaste(
-  event: ClipboardEvent | React.ClipboardEvent,
-): File[] {
-  const clipboard = (event as ClipboardEvent).clipboardData
-    ?? (event as React.ClipboardEvent).clipboardData;
-  if (!clipboard) return [];
-  const files: File[] = [];
-  for (const item of Array.from(clipboard.items ?? [])) {
-    if (item.kind !== "file") continue;
-    const file = item.getAsFile();
-    if (file) files.push(file);
-  }
-  return files;
+export const ATTACHMENT_DRAG_TYPE = "application/x-nanobot-attachment";
+
+function accepts({ types, files }: DataTransfer) {
+  return files?.length || Array.from(types ?? []).some(type => type === "Files" || type === ATTACHMENT_DRAG_TYPE);
 }
 
-function extractFilesFromDrop(
-  event: DragEvent | React.DragEvent,
-): File[] {
-  const dt = (event as DragEvent).dataTransfer
-    ?? (event as React.DragEvent).dataTransfer;
-  if (!dt) return [];
-  return Array.from(dt.files ?? []);
-}
-
-function hasTransferFiles(dt: DataTransfer | null | undefined): boolean {
-  if (!dt) return false;
-  return Array.from(dt.types ?? []).includes("Files") || (dt.files?.length ?? 0) > 0;
-}
-
-interface UseClipboardAndDropApi {
-  isDragging: boolean;
-  onPaste: (
-    event: React.ClipboardEvent,
-  ) => void;
-  onDragEnter: (event: React.DragEvent) => void;
-  onDragOver: (event: React.DragEvent) => void;
-  onDragLeave: (event: React.DragEvent) => void;
-  onDrop: (event: React.DragEvent) => void;
+function insertionPoint({ target, clientX, clientY }: DragEvent) {
+  if (!(target instanceof HTMLTextAreaElement)) return;
+  const caret = target.ownerDocument.caretPositionFromPoint?.(clientX, clientY);
+  if (caret?.offsetNode !== target) return;
+  const rect = caret.getClientRect?.();
+  if (!rect) return;
+  const box = target.getBoundingClientRect();
+  return { offset: caret.offset, left: rect.x - box.x, top: rect.y - box.y, height: rect.height };
 }
 
 export function useClipboardAndDrop(
-  onImageFiles: (files: File[]) => void,
-  { disabled = false }: { disabled?: boolean } = {},
-): UseClipboardAndDropApi {
+  disabled: boolean, inline: boolean,
+  attach: (files: File[], position?: number | "paste", existing?: string) => void,
+) {
   const [isDragging, setIsDragging] = useState(false);
+  const [caret, setCaret] = useState<ReturnType<typeof insertionPoint>>();
   // Entering a nested textarea can fire dragleave while the pointer is still inside the drop zone.
   const dragDepth = useRef(0);
-
-  useEffect(() => {
-    if (!disabled) return;
+  const resetDrag = useCallback(() => {
     dragDepth.current = 0;
     setIsDragging(false);
-  }, [disabled]);
+    setCaret(undefined);
+  }, []);
 
   useEffect(() => {
+    if (disabled) return resetDrag();
     if (!isDragging) return;
-    const resetDrag = () => {
-      dragDepth.current = 0;
-      setIsDragging(false);
-    };
     document.addEventListener("dragend", resetDrag);
     window.addEventListener("blur", resetDrag);
     return () => {
       document.removeEventListener("dragend", resetDrag);
       window.removeEventListener("blur", resetDrag);
     };
-  }, [isDragging]);
+  }, [disabled, isDragging, resetDrag]);
 
-  const onPaste = useCallback(
-    (event: React.ClipboardEvent) => {
-      const files = extractFilesFromPaste(event);
-      if (files.length === 0) return;
-      event.preventDefault();
-      if (!disabled) onImageFiles(files);
-    },
-    [disabled, onImageFiles],
-  );
+  function onPaste(event: ClipboardEvent) {
+    const files = Array.from(event.clipboardData?.items ?? []).flatMap(item => {
+      const file = item.kind === "file" && item.getAsFile();
+      return file ? [file] : [];
+    });
+    if (!files.length) return;
+    event.preventDefault();
+    if (!disabled) attach(files, inline ? "paste" : undefined);
+  }
 
-  const onDragEnter = useCallback((event: React.DragEvent) => {
-    if (!hasTransferFiles(event.dataTransfer)) return;
+  function onDragEnter(event: DragEvent) {
+    if (!accepts(event.dataTransfer)) return;
     event.preventDefault();
     if (disabled) return;
     dragDepth.current += 1;
     setIsDragging(true);
-  }, [disabled]);
+  }
 
-  const onDragOver = useCallback((event: React.DragEvent) => {
-    if (!hasTransferFiles(event.dataTransfer)) return;
+  function onDragOver(event: DragEvent) {
+    if (!accepts(event.dataTransfer)) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = disabled ? "none" : "copy";
-  }, [disabled]);
+    const next = !disabled && inline ? insertionPoint(event) : undefined;
+    setCaret(next);
+    const internal = Array.from(event.dataTransfer.types ?? []).includes(ATTACHMENT_DRAG_TYPE);
+    event.dataTransfer.dropEffect = disabled || (internal && !next) ? "none" : "copy";
+  }
 
-  const onDragLeave = useCallback((event: React.DragEvent) => {
-    if (!hasTransferFiles(event.dataTransfer)) return;
+  function onDragLeave(event: DragEvent) {
+    if (!accepts(event.dataTransfer)) return;
     event.preventDefault();
     if (disabled) return;
     dragDepth.current = Math.max(0, dragDepth.current - 1);
-    if (dragDepth.current === 0) setIsDragging(false);
-  }, [disabled]);
+    if (dragDepth.current === 0) resetDrag();
+  }
 
-  const onDrop = useCallback(
-    (event: React.DragEvent) => {
-      dragDepth.current = 0;
-      setIsDragging(false);
-      const files = extractFilesFromDrop(event);
-      if (!hasTransferFiles(event.dataTransfer) && files.length === 0) return;
-      event.preventDefault();
-      if (!disabled && files.length > 0) onImageFiles(files);
-    },
-    [disabled, onImageFiles],
-  );
+  function onDrop(event: DragEvent) {
+    resetDrag();
+    const transfer = event.dataTransfer;
+    if (!accepts(transfer)) return;
+    event.preventDefault();
+    if (disabled) return;
+    const offset = inline ? insertionPoint(event)?.offset : undefined;
+    const existing = transfer.getData?.(ATTACHMENT_DRAG_TYPE);
+    attach(Array.from(transfer.files ?? []), offset, existing || undefined);
+  }
 
-  return { isDragging, onPaste, onDragEnter, onDragOver, onDragLeave, onDrop };
+  return { isDragging, caret, onPaste, onDragEnter, onDragOver, onDragLeave, onDrop };
 }

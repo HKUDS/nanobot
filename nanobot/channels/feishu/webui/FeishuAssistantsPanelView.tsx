@@ -34,7 +34,6 @@ type FeishuAssistantsPanelViewProps = Omit<ChannelInstancesPanelViewProps, "cust
 
 export function FeishuAssistantsPanelView({
   feature,
-  showBrandLogos,
   instances: providedInstances,
   connectRequestId = 0,
   onToggleInstance,
@@ -76,7 +75,6 @@ export function FeishuAssistantsPanelView({
     <>
       <ChannelInstancesPanelView
         feature={feature}
-        showBrandLogos={showBrandLogos}
         instances={instances}
         onToggleInstance={onToggleInstance}
         onSaveInstance={onSaveInstance}

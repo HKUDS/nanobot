@@ -35,6 +35,7 @@ import { useLocalGateway } from "@/hooks/useLocalGateway";
 import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { useSkills } from "@/hooks/useSkills";
+import { WorkspaceCommands } from "@/hooks/useWorkspaceCommand";
 import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import type { ComposerDraftStore } from "@/lib/composer-draft";
@@ -169,7 +170,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
   const overview = useOverview(catalog, nav, temporary, panes, overlay, feed);
   const deletion = useSessionDeletion(catalog, nav, temporary, panes, overview);
   const rename = useShellRename(catalog);
-  const shortcuts = useShellShortcuts(nav, overview.shared.onNewChat, overview.onOpenOverview);
+  const shortcuts = useShellShortcuts(nav, overview.shared.onNewChat, overview.onOpenOverview, toggle);
   const { source: { loading, error, refresh }, topicSessions } = catalog;
   const { route: { view, activeKey, settingsSection, settingsFocus }, chatKey, localActive,
     managing, localVisible, chatVisible, workspaceVisible, onBackToChat, openSettings } = nav;
@@ -293,6 +294,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
     return (
       <ThreadShell
         {...mode}
+        commandScope={visible ? shortcuts.bind : null}
         {...topics}
         {...temporary.caches}
         {...creation.firstMessage}
@@ -336,9 +338,11 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
       <ChannelPairingProvider>
         <StarPrompt ready={localVisible && !loading && !catalog.sidebar.loading} />
         <div data-workspace-shell="" className={cn("relative flex h-full w-full flex-col overflow-hidden", hostChromeInset && "host-window-shell")}>
+          <WorkspaceCommands.Provider value={shortcuts.bind}>
           <WorkspaceTopBar
             {...common}
-            {...shortcuts}
+            {...shortcuts.topBar}
+            onTogglePin={catalog.onTogglePin}
             view={managing ? "remote" : view}
             activeSettingsSection={settingsSection}
             activeDialogues={overview.activeDialogues}
@@ -361,6 +365,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
             onThreadActionsHostChange={setActionsHost}
             onGoalHostChange={setGoalHost}
           />
+          </WorkspaceCommands.Provider>
           {localActive ? <GatewayOfflineBanner client={client} /> : null}
           <div className="relative flex min-h-0 flex-1 w-full overflow-hidden">
             {nav.searchOpen || searchPresent ? (
@@ -369,9 +374,14 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
                   {...overview.search}
                   getToken={getToken}
                   open={nav.searchOpen}
+                  mode={nav.searchMode}
+                  onModeChange={nav.openSearch}
+                  commands={shortcuts.commands}
+                  topicTitle={workspaceVisible && session ? headerTitle : undefined}
                   onPresenceChange={setSearchPresent}
                   onOpenChange={nav.setSearchOpen}
                   sessions={topicSessions}
+                  temporarySessions={temporary.sessions}
                   loading={loading}
                   messageCache={temporary.caches.messageCache}
                   onSelect={(key, target) => {

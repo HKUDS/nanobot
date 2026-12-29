@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Info, Trash2, TriangleAlert, type IconComponent } from "@/icons";
-import { Children, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { Children, createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -72,7 +72,9 @@ function toastTargets(doc: Document) {
   return [...doc.querySelectorAll<HTMLElement>(viewportSelector)]
     .filter(node => node.style.visibility !== "hidden" && !node.hasAttribute("hidden"))
     .sort((a, b) => priority(a) - priority(b))
-    .flatMap(node => [...node.querySelectorAll<HTMLElement>('button:not(:disabled), [href], [tabindex]:not([tabindex="-1"])')]);
+    // Start at the newest actionable notice, keeping controls within each card in reading order.
+    .flatMap(node => [...node.querySelectorAll<HTMLElement>("[data-toast-tone]")].reverse())
+    .flatMap(card => [...card.querySelectorAll<HTMLElement>('button:not(:disabled), [href], [tabindex]:not([tabindex="-1"])')]);
 }
 
 function hasActiveModalDialog(doc: Document): boolean {
@@ -220,7 +222,7 @@ export function ToastViewport({ children, surface = "global" }: { children: Reac
   return <ToastHostContext.Provider value={host}>
     <span ref={setAnchor} data-toast-anchor={surface} hidden aria-hidden="true" />
     {body && createPortal(
-      <div ref={setViewport} data-toast-viewport={surface} aria-live="polite" aria-keyshortcuts={active ? "F8" : undefined} onPointerDown={stopOutsideDismiss} onFocus={stopOutsideDismiss}
+      <div ref={setViewport} data-toast-viewport={surface} aria-keyshortcuts={active ? "F8" : undefined} onPointerDown={stopOutsideDismiss} onFocus={stopOutsideDismiss}
         className={`pointer-events-none fixed inset-x-3 ${local ? "z-[89]" : "z-[90]"} mx-auto flex max-w-[min(calc(100vw-1.5rem),36rem)] flex-col items-center gap-2`}
         style={unavailable ? { ...frame, visibility: "hidden" } : frame}>
         {children}
@@ -253,7 +255,8 @@ const actionClass = "h-auto min-h-7 max-w-full shrink-0 whitespace-normal rounde
 function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
   const { collisionBoundary, unavailable, modalTrapped } = useContext(ToastHostContext);
   const { t } = useTranslation();
-  const { statusId, icon, iconClassName, message, detail, tone, details, action } = notice;
+  const generatedId = useId();
+  const { statusId = generatedId, icon, iconClassName, message, detail, tone, details, action } = notice;
   const entry = "finish" in notice ? notice : undefined;
   const step = entry?.step ?? 0;
   const persistent = !entry || tone === "error" || !!entry.persistent;
@@ -339,7 +342,7 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
       : action?.tone === "destructive" ? "font-medium leading-5 text-destructive hover:bg-destructive/10 hover:text-destructive"
         : "font-medium leading-5 text-content-link hover:text-content-link-hover";
     return (
-      <Button key={`${reason}-${step}`} type="button" variant="ghost" size="sm"
+      <Button key={`${reason}-${step}`} type="button" variant="ghost" size="sm" aria-describedby={statusId}
         disabled={primary ? action?.disabled : undefined} className={`${actionClass} ${treatment}`}
         onClick={() => entry ? entry.finish(reason) : choice.run?.()}>
         {choice.label}

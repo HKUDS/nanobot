@@ -1,6 +1,6 @@
 import { isSessionKey } from "./session-identity";
 import type { SessionMention } from "./types";
-import { readAnchors, type AttachmentAnchor } from "./inline-attachments";
+import { readAnchors, replaceRange, type AttachmentAnchor } from "./inline-attachments";
 import { isLocalAttachment, type LocalAttachment } from "../../../packages/client-events/attachments";
 
 export interface QuoteSource {
@@ -36,7 +36,7 @@ export function quoteText(value: DraftQuotes): string | null {
 
 export interface ComposerDraft {
   text: string;
-  attachments: Array<File | LocalAttachment>;
+  attachments: Array<{ file: File; id: string } | LocalAttachment>;
   anchors?: AttachmentAnchor[];
   sessionMentions: SessionMention[];
   quotedContext: DraftQuotes;
@@ -172,9 +172,13 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
 
   private persistDraft(key: string, draft: ComposerDraft): void {
     try {
-      const { text, quotedContext, sessionMentions, anchors } = draft;
+      const { quotedContext, sessionMentions } = draft;
+      // Browser Files stay in memory, so their inline references must not outlive the page either.
+      const uploads = draft.anchors?.filter(r => "uploadId" in r).sort((a, b) => b.start - a.start);
+      let stored = { value: draft.text, anchors: draft.anchors ?? [] };
+      for (const ref of uploads ?? []) stored = replaceRange(stored, ref, "");
       const attachments = draft.attachments.filter(isLocalAttachment);
-      const raw = JSON.stringify({ text, quotedContext, sessionMentions, attachments, anchors });
+      const raw = JSON.stringify({ text: stored.value, quotedContext, sessionMentions, attachments, anchors: stored.anchors });
       if (raw.length <= MAX_STORED_CHARS) {
         localStorage.setItem(this.prefix + key, raw);
         this.saved.set(key, raw);
@@ -212,7 +216,11 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
       && previous.text === draft.text
       && previous.anchors === draft.anchors
       && previous.quotedContext === draft.quotedContext
-      && sameItems(previous.attachments, draft.attachments)
+      && previous.attachments.length === draft.attachments.length
+      && previous.attachments.every((item, i) => {
+        const next = draft.attachments[i];
+        return item === next || ("file" in item && "file" in next && item.id === next.id && item.file === next.file);
+      })
       && sameItems(previous.sessionMentions, draft.sessionMentions);
     if (!unchanged) super.set(key, draft);
     if (!persist) this.cancelPending(key);

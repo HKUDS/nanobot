@@ -141,4 +141,69 @@ describe("DiffViewer theme updates", () => {
     expect(internals.scroll.getChildren()[0]?.addedBg?.toInts().slice(0, 3)).toEqual([231, 246, 236])
     expect(setup.captureCharFrame()).toContain("const newValue = 2")
   })
+
+  test("scrolls unified diffs with up/down arrows and j/k alongside page navigation", async () => {
+    setup = await createTestRenderer({ width: 80, height: 14, screenMode: "alternate-screen" })
+    viewer = new DiffViewer(
+      setup.renderer,
+      makeTheme("#142D22", "#ECEDEE"),
+      new MockTreeSitterClient({ autoResolveTimeout: 0 }),
+    )
+    setup.renderer.root.add(viewer.root)
+    setup.renderer.keyInput.on("keypress", (key) => {
+      viewer?.handleKey(key)
+    })
+
+    const longEdit: FileEditEvent = {
+      call_id: "long-1",
+      tool: "edit_file",
+      path: "src/long.ts",
+      status: "done",
+      added: 40,
+      deleted: 0,
+      diff: {
+        format: "unified",
+        text: [
+          "--- a/src/long.ts",
+          "+++ b/src/long.ts",
+          "@@ -0,0 +1,40 @@",
+          ...Array.from({ length: 40 }, (_, index) => `+const line_${index + 1} = ${index + 1}`),
+        ].join("\n"),
+      },
+    }
+    viewer.show([longEdit, sampleEdit])
+    viewer.resize(80)
+    await setup.renderOnce()
+
+    const scroll = (viewer as unknown as {
+      scroll: { scrollTop: number; scrollHeight: number; height: number }
+    }).scroll
+    expect(scroll.scrollTop).toBe(0)
+    expect(setup.captureCharFrame()).toContain("↑/↓ j/k pgup/pgdn scroll")
+
+    setup.mockInput.pressArrow("down")
+    await setup.renderOnce()
+    expect(scroll.scrollTop).toBe(1)
+
+    setup.mockInput.pressKey("j")
+    await setup.renderOnce()
+    expect(scroll.scrollTop).toBe(2)
+
+    setup.mockInput.pressKey("k")
+    await setup.renderOnce()
+    expect(scroll.scrollTop).toBe(1)
+
+    setup.mockInput.pressArrow("up")
+    await setup.renderOnce()
+    expect(scroll.scrollTop).toBe(0)
+
+    setup.mockInput.pressKey("j")
+    setup.mockInput.pressKey("j")
+    await setup.renderOnce()
+    expect(scroll.scrollTop).toBe(2)
+
+    setup.mockInput.pressArrow("right")
+    await setup.renderOnce()
+    expect(scroll.scrollTop).toBe(0)
+  })
 })

@@ -111,7 +111,6 @@ function FeishuAssistantsPreview() {
     <FeishuAssistantsPanelView
       key={state}
       feature={feature}
-      showBrandLogos={false}
       onToggleInstance={(instance, enabled) => {
         setInstances((current) => current.map((item) => item.id === instance.id ? {
           ...item, enabled, runtime_status: enabled ? "running" : "stopped",
@@ -153,7 +152,7 @@ export const feishuWhatsAppChannelExamples: ComponentExample[] = [
     files: ["nanobot/channels/feishu/webui/FeishuAssistantsPanelView.tsx", "webui/src/components/settings/channels/ChannelInstancesPanelView.tsx"],
     description: "previews.feishuAssistants.description",
     options: "previews.feishuAssistants.options",
-    code: "<FeishuAssistantsPanelView feature={feature} showBrandLogos={false} onToggleInstance={toggle} onSaveInstance={save} renderConnectFlow={renderAuthorization} />",
+    code: "<FeishuAssistantsPanelView feature={feature} onToggleInstance={toggle} onSaveInstance={save} renderConnectFlow={renderAuthorization} />",
     Preview: FeishuAssistantsPreview,
   },
   {

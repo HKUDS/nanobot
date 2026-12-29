@@ -111,7 +111,7 @@ export function AppsFixture() {
     mcpOAuthCallbackUrl="" mcpOAuthCompleting={false} mcpOAuthCallbackError={null}
     cliMessage={null} cliError={null} cliFocusName={null} mcpMessage={null} mcpError={null}
     mcpFieldValues={{}} customMcpForm={DEFAULT_CUSTOM_MCP_FORM} mcpConfigImport=""
-    showBrandLogos={parameters.get("logos") !== "hidden"} requiresRestartPending={false}
+    requiresRestartPending={false}
     onQueryChange={noop} onFilterChange={noop} onCliAction={noop}
     onMcpAction={(action, name, values) => setActions((prev) => [...prev, { action, name, values }])}
     onMcpOAuthConnect={(name, reset, values) => {

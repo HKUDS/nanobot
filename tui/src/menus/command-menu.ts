@@ -12,6 +12,7 @@ export type CommandMenuTheme = PickerMenuTheme
 type TuiCommandAction =
   | "help"
   | "edit"
+  | "access"
   | "config"
   | "sessions"
   | "new-chat"
@@ -76,10 +77,12 @@ export class CommandMenu {
   private readonly locale = terminalLocale()
   private commands: CommandChoice[] = []
   private query = ""
+  private dismissed = false
 
   constructor(
     renderer: CliRenderer,
     theme: CommandMenuTheme,
+    onSelect?: (completion: string) => void,
   ) {
     const copy = commandPaletteCopy(this.locale)
     this.picker = new PickerMenu(renderer, theme, {
@@ -97,6 +100,10 @@ export class CommandMenu {
         const [title, description] = choiceLabels(choice, this.locale)
         const detail = (description || title).replace(/\s+/gu, " ")
         return `${command.command}${hint}  ${detail}`
+      },
+      onSelect: (choice) => {
+        const completion = this.completeChoice(choice)
+        onSelect?.(completion)
       },
     })
     this.root = this.picker.root
@@ -131,11 +138,13 @@ export class CommandMenu {
   update(input: string, limit = 6): void {
     const changed = input !== this.query
     this.query = input
+    if (changed) this.dismissed = false
     const token = /^\/[^\s]*$/u.test(input) ? input.toLocaleLowerCase() : ""
     if (!token) {
       this.hide()
       return
     }
+    if (this.dismissed) return
     const query = token.slice(1)
     if (changed || !this.picker.visible) {
       const commands = [...this.commands].sort((left, right) => (
@@ -163,13 +172,20 @@ export class CommandMenu {
     if (!this.visible) return null
     const choice = this.picker.current()
     if (!choice) return null
-    const command = descriptor(choice)
-    this.hide()
-    const acceptsArgs = choice.source === "gateway" && choice.command.acceptsArgs
-    return `${command.command}${acceptsArgs ? " " : ""}`
+    return this.completeChoice(choice)
   }
 
-  hide(): void {
+  private completeChoice(choice: CommandChoice): string {
+    const command = descriptor(choice)
+    const acceptsArgs = choice.source === "gateway" && choice.command.acceptsArgs
+    const completion = `${command.command}${acceptsArgs ? " " : ""}`
+    this.hide(completion)
+    return completion
+  }
+
+  hide(query?: string): void {
+    if (query !== undefined) this.query = query
+    this.dismissed = true
     this.picker.hide()
   }
 

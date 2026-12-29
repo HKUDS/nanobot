@@ -82,6 +82,7 @@ export interface McpOAuthFlowPayload extends Partial<RestartState> {
 
 export interface McpPresetsPayload extends Partial<RestartState> {
   plugin_server_icons?: Record<string, McpServerIcon[]>;
+  tool_icons?: Record<string, Record<string, McpServerIcon[]>>;
   presets: McpPresetInfo[];
   proxy_configured?: boolean;
   installed_count: number;

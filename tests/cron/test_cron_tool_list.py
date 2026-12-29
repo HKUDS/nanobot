@@ -205,22 +205,32 @@ def test_protected_dream_system_job_list_and_remove(tmp_path) -> None:
     assert "cannot be removed" in listed
 
     removed = tool._remove_job("dream")
+    assert is_tool_error_result(removed)
     assert "Cannot remove job `dream`." in removed
     assert "Dream memory consolidation job for long-term memory" in removed
     assert "cannot be removed" in removed
     assert tool._cron.get_job("dream") is not None
 
 
-def test_add_job_timezone_and_at_datetime_validation(tmp_path, monkeypatch) -> None:
+async def test_add_job_timezone_and_at_datetime_validation(tmp_path, monkeypatch) -> None:
     ctx = RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
 
-    cron_dir = tmp_path / "cron_default_tz"
-    cron_dir.mkdir()
-    tool = _make_tool_with_tz(cron_dir, "Asia/Shanghai")
+    service = CronService(tmp_path / "cron_default_tz" / "jobs.json")
+    tools = _registry(service, default_timezone="Asia/Shanghai")
     with request_context(ctx):
-        result = tool._add_job(None, "Morning standup", None, "0 8 * * *", None, None)
+        params = {"action": "add", "message": "Morning standup"}
+        result = await tools.execute("cron", {**params, "cron_expr": "0 8 30 2 *"})
+        assert is_tool_error_result(result)
+        assert "next run" in result
+        assert service.list_jobs(include_disabled=True) == []
+
+        result = await tools.execute("cron", {**params, "cron_expr": "0 8 29 2 *"})
     assert result.startswith("Created job")
-    assert tool._cron.list_jobs()[0].schedule.tz == "Asia/Shanghai"
+    job, = service.list_jobs()
+    assert job.schedule.tz == "Asia/Shanghai"
+    assert job.state.next_run_at_ms is not None
+    next_run = datetime.fromtimestamp(job.state.next_run_at_ms / 1000, ZoneInfo(job.schedule.tz))
+    assert (next_run.month, next_run.day, next_run.hour) == (2, 29, 8)
 
     naive_dir = tmp_path / "at_naive"
     naive_dir.mkdir()
@@ -768,6 +778,7 @@ async def test_update_preserves_existing_one_time_deletion_policy(tmp_path: Path
     ({"message": " "}, "message must not be empty"),
     ({"every_seconds": 30, "cron_expr": "0 10 * * *"}, "exactly one"),
     ({"name": "Renamed", "message": "New instruction", "cron_expr": "not a cron"}, "invalid cron expression"),
+    ({"name": "Renamed", "message": "New instruction", "cron_expr": "0 9 31 4 *"}, "next run"),
     ({"cron_expr": "0 10 * * *", "tz": "Bad/Zone"}, "unknown timezone"),
     ({"tz": "UTC"}, "tz can only"),
     ({"at": "2000-01-01T00:00:00+00:00"}, "not in the future"),
@@ -777,6 +788,7 @@ async def test_invalid_update_keeps_task_unchanged(tmp_path: Path, changes, erro
     job = _update_job(service)
     before = asdict(service.get_job(job.id))
     result = await _registry(service, default_timezone="UTC").execute("cron", {"action": "update", "job_id": job.id, **changes})
+    assert is_tool_error_result(result)
     assert error in result
     assert asdict(service.get_job(job.id)) == before
 

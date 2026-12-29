@@ -105,11 +105,10 @@ function fieldLabel(value: string): string {
   return spaced ? spaced[0].toUpperCase() + spaced.slice(1) : value;
 }
 
-export function ChannelLogo({ feature, showBrandLogos }: { feature: NanobotFeatureInfo; showBrandLogos: boolean }) {
+export function ChannelLogo({ feature }: { feature: NanobotFeatureInfo }) {
   const { name, webui, display_name } = feature;
   const { icon: Icon, initials, logoUrl: brand } = channelUiPresentation(name, webui) ?? channelUiPresentation(name) ?? {};
-  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(brand ? [brand] : undefined);
-  const loaded = showBrandLogos && logoLoaded;
+  const { logoUrl, logoLoaded: loaded, onLogoError, onLogoLoad } = useLogoFallback(brand ? [brand] : undefined);
   return (
     <span
       data-testid={`channel-logo-${name}`}
@@ -122,7 +121,7 @@ export function ChannelLogo({ feature, showBrandLogos }: { feature: NanobotFeatu
       <span className={cn("transition-opacity duration-150 motion-reduce:transition-none", loaded ? "opacity-0" : "opacity-100")}>
         {Icon ? <Icon className="h-6 w-6" /> : initials ?? display_name.slice(0, 2).toUpperCase()}
       </span>
-      {showBrandLogos && logoUrl ? <img
+      {logoUrl ? <img
         src={logoUrl}
         alt=""
         decoding="async"

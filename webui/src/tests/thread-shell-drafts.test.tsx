@@ -34,14 +34,14 @@ describe("ThreadShell", () => {
           messageCache={cache} onOpenChange={() => {}} onSelect={() => {}} />
       </>));
       const dialog = await screen.findByRole("dialog", { name: "Search" });
-      const input = within(dialog).getByRole("textbox", { name: "Search" });
+      const input = within(dialog).getByRole("combobox", { name: "Search" });
       fireEvent.change(input, { target: { value: "seeded history" } });
-      await within(dialog).findByRole("button", { name: /Seeded history/i });
+      await within(dialog).findByRole("option", { name: /Seeded history/i });
       const readsBeforeSearch = fetch.mock.calls.length;
       fireEvent.change(input, { target: { value: "fresh needle" } });
       await within(dialog).findByText("No matching topics");
       act(() => client._emitChat(chatId, { event: "message", chat_id: chatId, text: "Fresh needle from the live stream" }));
-      await waitFor(() => expect(within(dialog).getByRole("button", { name: /Fresh needle from the live stream/i })).toBeVisible());
+      await waitFor(() => expect(within(dialog).getByRole("option", { name: /Fresh needle from the live stream/i })).toBeVisible());
       expect(fetch).toHaveBeenCalledTimes(readsBeforeSearch);
       await resetThreadSubtest();
     }

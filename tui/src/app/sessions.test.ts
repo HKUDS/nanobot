@@ -732,6 +732,78 @@ describe("NanobotTui session navigation", () => {
         globalThis.fetch = original
       }
     }
+
+    {
+      const original = globalThis.fetch
+      const sent: string[] = []
+      const scopes: WorkspaceScopePayload[] = []
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = String(input)
+        if (url.endsWith("/api/settings")) {
+          return new Response(JSON.stringify({
+            model_presets: [
+              { name: "default", model: "test/model" },
+              { name: "fast", model: "fast/model" },
+            ],
+          }))
+        }
+        if (url.endsWith("/api/workspaces")) {
+          return new Response(JSON.stringify({ controls: { can_use_full_access: true } }))
+        }
+        return new Response(JSON.stringify({ sessions: [] }))
+      }) as typeof fetch
+      const s = await createRenderer({ width: 96, height: 24, screenMode: "alternate-screen" })
+      const app = NanobotTui.mount(
+        s.renderer,
+        { ...options, apiUrl: "http://nanobot.test", apiToken: "secret" },
+        client(sent, [], [], [], [], scopes),
+        new MockTreeSitterClient({ autoResolveTimeout: 0 }),
+      )
+      app.accept({ event: "attached", chat_id: "chat" })
+      const ui = app as unknown as {
+        ready: boolean
+        composer: TextareaRenderable
+        runtimeControls: { visible: boolean; kind: string | null; accessText: TextRenderable }
+      }
+
+      try {
+        await waitUntil(() => ui.ready)
+        await s.renderOnce()
+        expect(ui.runtimeControls.accessText.plainText).toContain("Shift+Tab")
+
+        s.mockInput.pressTab({ shift: true })
+        await waitUntil(() => ui.runtimeControls.visible)
+        await s.flush()
+        expect(s.captureCharFrame()).toContain("Full access")
+
+        s.mockInput.pressArrow("down")
+        s.mockInput.pressEnter()
+        await waitUntil(() => scopes.length === 1)
+        expect(scopes[0]).toEqual({
+          project_path: "/tmp/nanobot-workspace",
+          access_mode: "full",
+          restrict_to_workspace: false,
+        })
+        expect(ui.runtimeControls.visible).toBe(false)
+
+        ui.composer.setText("/access")
+        ui.composer.submit()
+        await waitUntil(() => ui.runtimeControls.visible)
+        await s.flush()
+        expect(s.captureCharFrame()).toContain("Workspace access")
+
+        s.mockInput.pressArrow("left")
+        await waitUntil(() => ui.runtimeControls.kind === "model")
+        await s.flush()
+        expect(s.captureCharFrame()).toContain("fast/model")
+        s.mockInput.pressArrow("down")
+        s.mockInput.pressEnter()
+        await waitUntil(() => sent.includes("/model fast"))
+        expect(ui.runtimeControls.visible).toBe(false)
+      } finally {
+        globalThis.fetch = original
+      }
+    }
   })
 
   test("offers clickable recovery actions without letting a late response revive stale state", async () => {
@@ -853,6 +925,41 @@ describe("NanobotTui session navigation", () => {
     await s.renderOnce()
     expect(ui.recoveryNotice.resume.visible).toBe(false)
     expect(ui.recoveryNotice.dismiss.visible).toBe(true)
+    expect(s.captureCharFrame()).toContain("Dismiss (Ctrl+X)")
+    expect(s.captureCharFrame()).toContain("ctrl+x dismiss")
+    expect(s.captureCharFrame()).not.toContain("Continue")
+
+    s.mockInput.pressKey("r", { ctrl: true })
+    await Bun.sleep(10)
+    expect(calls).toHaveLength(3)
+
+    s.mockInput.pressKey("x", { ctrl: true })
+    await waitUntil(() => calls.length === 4 && !ui.recoveryNotice.visible)
+    expect(calls[3]).toEqual({
+      action: "dismiss",
+      chatId: "chat",
+      recoveryId: "recovery-4",
+    })
+
+    app.accept({
+      event: "recovery_state",
+      chat_id: "chat",
+      status: "awaiting_user",
+      recovery_id: "recovery-5",
+    })
+    await s.renderOnce()
+    expect(s.captureCharFrame()).toContain("Continue (Ctrl+R)")
+    expect(s.captureCharFrame()).toContain("ctrl+r continue")
+
+    s.mockInput.pressKey("r", { ctrl: true })
+    await waitUntil(() => calls.length === 5)
+    expect(calls[4]).toEqual({
+      action: "continue",
+      chatId: "chat",
+      recoveryId: "recovery-5",
+    })
+    deferredResolve?.({ status: "resuming", recovery_id: "recovery-5" })
+    await waitUntil(() => !ui.recoveryNotice.visible)
   })
 
   test("shows compact session context and opens latest turn diffs as a full-screen navigable view", async () => {
@@ -895,6 +1002,8 @@ describe("NanobotTui session navigation", () => {
 
         expect(frame).toContain("~2.2k tokens  10 replay  16 archived")
         expect(frame).toContain("The earlier turns agreed on a release plan.")
+        expect(frame).toContain("esc close")
+        expect(frame).not.toContain("pgup/pgdn scroll")
 
         s.resize(40, 10)
         await s.renderOnce()

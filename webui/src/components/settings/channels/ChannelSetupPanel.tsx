@@ -29,7 +29,7 @@ function requiredFields(setup: ChannelSetupPresentation) {
 }
 
 export function ChannelSetupPanel(props: ChannelPluginPanelProps) {
-  const { feature, showBrandLogos, connectRequestId = 0, actionKey, onAction } = props;
+  const { feature, connectRequestId = 0, actionKey, onAction } = props;
   const { t, i18n } = useTranslation();
   const contribution = channelUiContribution(feature.name, feature.webui);
   const PluginPanel = contribution?.Panel;
@@ -41,7 +41,7 @@ export function ChannelSetupPanel(props: ChannelPluginPanelProps) {
     );
   }
   if (feature.installed && feature.instances !== undefined) {
-    return <ChannelInstancesPanel feature={feature} showBrandLogos={showBrandLogos}
+    return <ChannelInstancesPanel feature={feature}
       onFeaturesUpdate={props.onFeaturesUpdate} onBeforeCloseChange={props.onBeforeCloseChange} />;
   }
 
@@ -49,7 +49,7 @@ export function ChannelSetupPanel(props: ChannelPluginPanelProps) {
   const setup = channelSetup(feature, i18n.resolvedLanguage ?? i18n.language);
   const header = (
     <div className="flex min-w-0 items-center gap-3">
-      <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
+      <ChannelLogo feature={feature} />
       <h3 className="text-ui-heading">{displayName}</h3>
     </div>
   );

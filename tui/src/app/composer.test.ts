@@ -1126,6 +1126,107 @@ describe("NanobotTui composer", () => {
       await Bun.sleep(1)
       expect(sent).toEqual(["start an active turn"])
     }
+
+    {
+      const sent: string[] = []
+      const forks: Array<{ source: string; before: number; title?: string }> = []
+      const original = globalThis.fetch
+      globalThis.fetch = Object.assign(() => Promise.resolve(new Response(JSON.stringify({
+        schemaVersion: 3,
+        projection: "events",
+        events: [
+          { event: "user_message", chat_id: "chat", starts_turn: true, text: "first question", turn_id: "u1" },
+          { event: "stream_end", chat_id: "chat", text: "first reply", turn_id: "u1" },
+          { event: "user_message", chat_id: "chat", starts_turn: true, text: "second question", turn_id: "u2" },
+          { event: "stream_end", chat_id: "chat", text: "second reply", turn_id: "u2" },
+        ],
+        page: { has_more_before: false },
+      }))), { preconnect: original.preconnect })
+      const s = await createRenderer({ width: 88, height: 24, screenMode: "alternate-screen" })
+      const app = NanobotTui.mount(
+        s.renderer,
+        { ...options, apiUrl: "http://nanobot.test", apiToken: "secret" },
+        client(sent, [], [], [], forks),
+        new MockTreeSitterClient({ autoResolveTimeout: 0 }),
+      )
+      app.accept({ event: "attached", chat_id: "chat" })
+      const ui = app as unknown as {
+        ready: boolean
+        composer: TextareaRenderable
+        commandMenu: { visible: boolean; root: { getChildren(): unknown[] } }
+        mentionCandidates: Array<{ kind: "cli"; name: string; displayName: string; description: string }>
+        mentionMenu: { visible: boolean; root: { getChildren(): unknown[] } }
+        skillCandidates: SkillCandidate[]
+        skillMenu: { visible: boolean; root: { getChildren(): unknown[] } }
+        branchMenu: { visible: boolean; root: { getChildren(): unknown[] } }
+      }
+
+      try {
+        await waitUntil(() => ui.ready)
+        ui.mentionCandidates = [
+          { kind: "cli", name: "github", displayName: "GitHub", description: "CLI" },
+          { kind: "cli", name: "linear", displayName: "Linear", description: "CLI" },
+        ]
+        ui.skillCandidates = [
+          { name: "simplify", description: "Simplify code" },
+          { name: "verify", description: "Verify public behavior" },
+        ]
+
+        await s.mockInput.typeText("/se")
+        await s.flush()
+        expect(ui.commandMenu.visible).toBe(true)
+        const commandRows = ui.commandMenu.root.getChildren() as TextRenderable[]
+        const sessionsRow = commandRows.find((row) => row.plainText.includes("/sessions"))
+        if (!sessionsRow) throw new Error("/sessions row was not rendered")
+        ui.composer.blur()
+        await s.mockMouse.click(sessionsRow.x + 2, sessionsRow.y)
+        expect(ui.composer.plainText).toBe("/sessions")
+        expect(ui.commandMenu.visible).toBe(false)
+        expect(ui.composer.focused).toBe(true)
+
+        ui.composer.setText("")
+        await s.mockInput.typeText("ask @")
+        await s.flush()
+        expect(ui.mentionMenu.visible).toBe(true)
+        const mentionRows = ui.mentionMenu.root.getChildren() as TextRenderable[]
+        const linearRow = mentionRows.find((row) => row.plainText.includes("@linear"))
+        if (!linearRow) throw new Error("@linear row was not rendered")
+        ui.composer.blur()
+        await s.mockMouse.click(linearRow.x + 2, linearRow.y)
+        expect(ui.composer.plainText).toBe("ask @linear ")
+        expect(ui.mentionMenu.visible).toBe(false)
+        expect(ui.composer.focused).toBe(true)
+
+        ui.composer.setText("")
+        await s.mockInput.typeText("run $")
+        await s.flush()
+        expect(ui.skillMenu.visible).toBe(true)
+        const skillRows = ui.skillMenu.root.getChildren() as TextRenderable[]
+        const verifyRow = skillRows.find((row) => row.plainText.includes("$verify"))
+        if (!verifyRow) throw new Error("$verify row was not rendered")
+        ui.composer.blur()
+        await s.mockMouse.click(verifyRow.x + 2, verifyRow.y)
+        expect(ui.composer.plainText).toBe("run $verify ")
+        expect(ui.skillMenu.visible).toBe(false)
+        expect(ui.composer.focused).toBe(true)
+
+        ui.composer.setText("/branch")
+        ui.composer.submit()
+        await waitUntil(() => ui.branchMenu.visible)
+        await s.flush()
+        const branchRows = ui.branchMenu.root.getChildren() as TextRenderable[]
+        const secondBranch = branchRows.find((row) => row.plainText.includes("second reply"))
+        if (!secondBranch) throw new Error("branch row was not rendered")
+        ui.composer.blur()
+        await s.mockMouse.click(secondBranch.x + 2, secondBranch.y)
+        await waitUntil(() => forks.length === 1)
+        expect(forks[0]).toMatchObject({ source: "chat", before: 2 })
+        expect(ui.branchMenu.visible).toBe(false)
+        expect(ui.composer.focused).toBe(true)
+      } finally {
+        globalThis.fetch = original
+      }
+    }
   })
 
   test("runs bang commands through the gateway and copies their literal output without steering the agent", async () => {

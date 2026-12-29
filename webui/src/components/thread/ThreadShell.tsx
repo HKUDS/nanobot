@@ -15,6 +15,7 @@ import type { DraftQuote } from "@/lib/composer-draft";
 import { SelectionToolbarContext } from "./selection-toolbar-context";
 import { TextHighlights, revealQuote } from "./quote-ranges";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
+import { WorkspaceCommands } from "@/hooks/useWorkspaceCommand";
 import { ShakeBox } from "@/components/ui/motion-primitives";
 import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
 import { ComposerUsagePopover, preloadContextInspector, type ComposerUsageControl } from "@/components/thread/ComposerUsagePopover";
@@ -102,6 +103,7 @@ interface ThreadShellProps extends FirstMessageOptions, SessionOptions, ThreadPa
   goalPortalTarget?: HTMLElement | null;
   composerTargetControl?: ReactNode;
   navigationFrame?: HTMLElement | null;
+  commandScope?: React.ContextType<typeof WorkspaceCommands>;
   onNavigationFocus?: () => void;
   composerInputAriaLabel?: string;
   emptyComposerVariant?: "hero" | "thread";
@@ -391,6 +393,7 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
   const reading = !showHeroComposer || !inlineComposerHost;
   return (
     <SubagentTasksContext.Provider value={subagents}>
+    <WorkspaceCommands.Provider value={props.commandScope ?? null}>
     <section ref={pane.setSidebarHost} data-preview-open={pane.sidebarOpen || undefined} data-temporary-readonly={temporaryReadOnly || undefined}
       data-thread-art={multiplePanes ? undefined : reading ? "reading" : "hero"}
       className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
@@ -425,6 +428,7 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
           <SelectionToolbarContext.Provider value={selectionToolbar}>
           {showWelcomeViewport ? welcomeViewport : (
             <Suspense fallback={welcomeViewport}>
+              <WorkspaceCommands.Provider value={promptNavigation.window ? null : props.commandScope ?? null}>
               <LazyThreadConversationViewport
                 ref={viewportRef}
                 {...viewport}
@@ -447,6 +451,7 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
                 quotedUnits={draft.quotedUnits}
                 onQuoteSelection={session ? draft.handleQuoteSelection : undefined}
               />
+              </WorkspaceCommands.Provider>
             </Suspense>
           )}
           </SelectionToolbarContext.Provider>
@@ -475,6 +480,7 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
       </ComposerUsagePopover>
       {pane.previewPane}
     </section>
+    </WorkspaceCommands.Provider>
     {subagentsEnabled && (
       <SubagentTasksHost {...pane.subagent} enabled active={composerActive} client={client} token={token}
         sessionKey={session?.key ?? null} cliApps={cliApps} mcpPresets={mcpPresets}

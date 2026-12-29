@@ -22,7 +22,6 @@ import { cn } from "@/lib/utils";
 type WeixinPanelViewProps = {
   feature: NanobotFeatureInfo;
   actionKey: string | null;
-  showBrandLogos: boolean;
   primaryFields: ChannelConfigField[];
   advancedFields: ChannelConfigField[];
   fieldValues: Record<string, string>;
@@ -42,7 +41,7 @@ type WeixinPanelViewProps = {
 };
 
 export function WeixinPanelView({
-  feature, actionKey, showBrandLogos, primaryFields, advancedFields, fieldValues,
+  feature, actionKey, primaryFields, advancedFields, fieldValues,
   configuredFields, secretVisibilityKey, runtimeError, saving, saveState, saveError,
   enabled, togglePending = false, connectFlow, onInstall, onFieldChange, onToggleEnabled, onReconnect,
 }: WeixinPanelViewProps) {
@@ -62,7 +61,7 @@ export function WeixinPanelView({
     <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pe-20">
         <div className="flex min-w-0 max-w-full items-center gap-3">
-          <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
+          <ChannelLogo feature={feature} />
           <h3 className="text-ui-heading">{displayName}</h3>
           {missingSupport && feature.install_supported ? (
             <Button
