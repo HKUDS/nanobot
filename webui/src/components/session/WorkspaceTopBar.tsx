@@ -295,7 +295,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     if (!isSplitChat) return button;
     return (
       <div key={key} className={cn(
-        "group/pane host-no-drag relative isolate inline-flex h-7 max-w-[10.5rem] min-w-0 items-center gap-1.5 rounded-full transition-colors xl:max-w-[13.5rem]",
+        "group/pane host-no-drag relative isolate inline-flex h-7 max-w-[10.5rem] min-w-0 items-center gap-1.5 rounded-full transition-colors xl:max-w-[13.5rem] [@media(pointer:coarse)]:min-w-28",
         onDetachPane ? "ps-3 pe-0.5" : "px-3",
         current ? "text-foreground" : "text-muted-foreground/75 hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]",
       )}>
@@ -671,7 +671,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                   </button>
                   {projectsMenu}
                   {isSplitChat ? editor || (
-                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-clip overflow-y-visible ps-0.5">
+                    <div className="zen-no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-clip overflow-y-visible ps-0.5 [@media(pointer:coarse)]:overflow-x-auto [@media(pointer:coarse)]:py-2">
                       {visiblePanes.map(sessionTitle)}
                     </div>
                   ) : !showSessionDetail && (
