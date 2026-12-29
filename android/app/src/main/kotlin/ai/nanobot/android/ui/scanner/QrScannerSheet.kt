@@ -1,8 +1,6 @@
 package ai.nanobot.android.ui.scanner
 
 import ai.nanobot.android.i18n.LocalStrings
-import ai.nanobot.core.design.GlassSurface
-import ai.nanobot.core.design.LiquidGlassStyle
 import ai.nanobot.core.design.NanobotTheme
 import android.Manifest
 import android.content.Context
@@ -10,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,6 +35,7 @@ import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -62,7 +63,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Real-time CameraX + ZXing QR viewfinder overlay (works offline with zero Play Services dependency).
+ * Real-time CameraX + ZXing QR scanner (works offline with zero Play Services dependency).
  * Supports torch toggle, gallery pick shortcut, dark-theme inverted QR fallback, Y-stride/rotation
  * normalization, proper CameraX/Executor teardown, and camera-permission denied recovery.
  */
@@ -76,6 +77,8 @@ fun QrScannerOverlay(
     val lifecycleOwner = LocalLifecycleOwner.current
     val strings = LocalStrings.current
     val colors = NanobotTheme.colors
+    val previewCornerRadius = 28.dp
+    val previewCornerRadiusPx = with(LocalDensity.current) { previewCornerRadius.toPx() }
 
     var hasPermission by remember {
         mutableStateOf(
@@ -110,246 +113,205 @@ fun QrScannerOverlay(
         }
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(colors.canvas)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (hasPermission) {
-            AndroidView(
-                factory = { ctx ->
-                    val previewView = PreviewView(ctx).apply {
-                        scaleType = PreviewView.ScaleType.FILL_CENTER
-                    }
-                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                    cameraProviderFuture.addListener(
-                        {
-                            runCatching {
-                                val provider = cameraProviderFuture.get()
-                                cameraProvider = provider
-                                val preview = Preview.Builder().build().also {
-                                    it.surfaceProvider = previewView.surfaceProvider
-                                }
-                                val analysis = ImageAnalysis.Builder()
-                                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                    .build()
-                                    .also { ia ->
-                                        ia.setAnalyzer(analysisExecutor) { proxy ->
-                                            val decoded = try {
-                                                decodeImageProxyQr(proxy)
-                                            } finally {
-                                                proxy.close()
-                                            }
-                                            if (decoded != null && handled.compareAndSet(false, true)) {
-                                                previewView.post { onCodeScanned(decoded) }
-                                            }
-                                        }
-                                    }
-                                provider.unbindAll()
-                                boundCamera = provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    CameraSelector.DEFAULT_BACK_CAMERA,
-                                    preview,
-                                    analysis,
-                                )
-                            }
-                        },
-                        ContextCompat.getMainExecutor(ctx),
-                    )
-                    previewView
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            // Crisp reticle frame
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val frameSize = minOf(size.width, size.height) * 0.66f
-                val left = (size.width - frameSize) / 2f
-                val top = (size.height - frameSize) / 2f
-                drawRoundRect(
-                    color = colors.brand,
-                    topLeft = Offset(left, top),
-                    size = Size(frameSize, frameSize),
-                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
-                    style = Stroke(width = 2.5.dp.toPx()),
-                )
-            }
-        } else if (permissionRequested) {
-            // Permission-denied rationale + retry / app settings / gallery fallback
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 28.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(colors.card)
-                    .padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.PhotoCamera,
-                    contentDescription = null,
-                    tint = colors.muted,
-                    modifier = Modifier.size(32.dp),
-                )
-                Text(
-                    text = strings.openCameraScan,
-                    color = colors.ink,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = strings.qrGuide,
-                    color = colors.muted,
-                    fontSize = 13.5.sp,
-                    lineHeight = 19.sp,
-                    textAlign = TextAlign.Center,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { permLauncher.launch(Manifest.permission.CAMERA) },
-                        shape = CircleShape,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(strings.retry, color = colors.ink, fontSize = 13.sp)
-                    }
-                    Button(
-                        onClick = {
-                            runCatching {
-                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                    data = Uri.fromParts("package", context.packageName, null)
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(intent)
-                            }
-                        },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.primaryButton,
-                            contentColor = colors.onPrimaryButton,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(strings.settingsTitle, fontSize = 13.sp)
-                    }
-                }
-                if (onPickFromGallery != null) {
-                    OutlinedButton(
-                        onClick = {
-                            onClose()
-                            onPickFromGallery()
-                        },
-                        shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, tint = colors.ink, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(strings.pickQrImage, color = colors.ink, fontSize = 13.sp)
-                    }
-                }
-            }
-        }
-
-        // Top overlay controls: Torch + Close
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (hasPermission && hasFlash) {
-                GlassSurface(
-                    shape = CircleShape,
-                    style = LiquidGlassStyle.CAPSULE,
+                IconButton(
                     onClick = {
                         val next = !torchEnabled
                         torchEnabled = next
                         runCatching { boundCamera?.cameraControl?.enableTorch(next) }
                     },
-                    modifier = Modifier.size(42.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
                         contentDescription = null,
-                        tint = if (torchEnabled) colors.brand else Color.White,
+                        tint = if (torchEnabled) colors.brandDeep else colors.ink,
                         modifier = Modifier.size(20.dp),
                     )
                 }
             } else {
-                Spacer(modifier = Modifier.size(42.dp))
+                Spacer(modifier = Modifier.size(48.dp))
             }
-
-            GlassSurface(
-                shape = CircleShape,
-                style = LiquidGlassStyle.CAPSULE,
-                onClick = onClose,
-                modifier = Modifier.size(42.dp),
-            ) {
+            Text(
+                text = strings.openCameraScan,
+                color = colors.ink,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = strings.close,
-                    tint = Color.White,
+                    tint = colors.ink,
                     modifier = Modifier.size(20.dp),
                 )
             }
         }
 
-        // Bottom hint + Pick from gallery shortcut
-        if (hasPermission) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 34.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                GlassSurface(shape = CircleShape, style = LiquidGlassStyle.CAPSULE) {
-                    Text(
-                        text = strings.scanQrHint,
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(previewCornerRadius))
+                .background(if (permissionRequested && !hasPermission) colors.card else Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (hasPermission) {
+                AndroidView(
+                    factory = { ctx ->
+                        val previewView = PreviewView(ctx).apply {
+                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                            scaleType = PreviewView.ScaleType.FILL_CENTER
+                            background = GradientDrawable().apply {
+                                cornerRadius = previewCornerRadiusPx
+                                setColor(android.graphics.Color.BLACK)
+                            }
+                            clipToOutline = true
+                        }
+                        val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                        cameraProviderFuture.addListener(
+                            {
+                                runCatching {
+                                    val provider = cameraProviderFuture.get()
+                                    cameraProvider = provider
+                                    val preview = Preview.Builder().build().also {
+                                        it.surfaceProvider = previewView.surfaceProvider
+                                    }
+                                    val analysis = ImageAnalysis.Builder()
+                                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                        .build()
+                                        .also { analysisUseCase ->
+                                            analysisUseCase.setAnalyzer(analysisExecutor) { proxy ->
+                                                val decoded = try {
+                                                    decodeImageProxyQr(proxy)
+                                                } finally {
+                                                    proxy.close()
+                                                }
+                                                if (decoded != null && handled.compareAndSet(false, true)) {
+                                                    previewView.post { onCodeScanned(decoded) }
+                                                }
+                                            }
+                                        }
+                                    provider.unbindAll()
+                                    boundCamera = provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        CameraSelector.DEFAULT_BACK_CAMERA,
+                                        preview,
+                                        analysis,
+                                    )
+                                }
+                            },
+                            ContextCompat.getMainExecutor(ctx),
+                        )
+                        previewView
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val frameSize = minOf(minOf(size.width, size.height) * 0.8f, 240.dp.toPx())
+                    val origin = Offset((size.width - frameSize) / 2f, (size.height - frameSize) / 2f)
+                    val frame = Size(frameSize, frameSize)
+                    val corners = CornerRadius(28.dp.toPx())
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = 0.65f),
+                        topLeft = origin,
+                        size = frame,
+                        cornerRadius = corners,
+                        style = Stroke(width = 5.dp.toPx()),
+                    )
+                    drawRoundRect(
                         color = Color.White,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        topLeft = origin,
+                        size = frame,
+                        cornerRadius = corners,
+                        style = Stroke(width = 2.5.dp.toPx()),
                     )
                 }
-                if (onPickFromGallery != null) {
-                    GlassSurface(
-                        shape = CircleShape,
-                        style = LiquidGlassStyle.CAPSULE,
-                        onClick = {
-                            onClose()
-                            onPickFromGallery()
-                        },
+            } else if (permissionRequested) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoCamera,
+                        contentDescription = null,
+                        tint = colors.muted,
+                        modifier = Modifier.size(32.dp),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        OutlinedButton(
+                            onClick = { permLauncher.launch(Manifest.permission.CAMERA) },
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.PhotoLibrary,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = strings.pickQrImage,
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
+                            Text(strings.retry, color = colors.ink, fontSize = 13.sp)
+                        }
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = Uri.fromParts("package", context.packageName, null)
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                }
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.primaryButton,
+                                contentColor = colors.onPrimaryButton,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(strings.settingsTitle, fontSize = 13.sp)
                         }
                     }
                 }
+            }
+        }
+
+        if (hasPermission) {
+            Text(
+                text = strings.qrGuide,
+                color = colors.ink,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (onPickFromGallery != null && (hasPermission || permissionRequested)) {
+            OutlinedButton(
+                onClick = {
+                    onClose()
+                    onPickFromGallery()
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.ink),
+            ) {
+                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(strings.pickQrImage)
             }
         }
     }
