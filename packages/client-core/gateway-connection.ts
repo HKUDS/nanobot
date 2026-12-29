@@ -1,72 +1,37 @@
 export type ConnectionStatus = "idle" | "connecting" | "open" | "reconnecting" | "closed" | "error";
-
-export interface GatewayEvents {
-  opened(): void;
-  message(data: string): void;
-  error(): void;
-  closed(code?: number): void;
-}
-
-export interface GatewaySocket {
-  readonly writable: boolean;
-  send(data: string): void | Promise<void>;
-  close(): void;
-}
-
+export interface GatewayEvents { opened(): void; message(data: string): void; error(): void; closed(code?: number): void; }
+export interface GatewaySocket { readonly writable: boolean; send(data: string): void | Promise<void>; close(): void; }
 type Cancel = () => void;
 interface ConnectionHost {
-  open(events: GatewayEvents): GatewaySocket;
-  schedule(delayMs: number, run: () => void): Cancel;
+  open(events: GatewayEvents): GatewaySocket; schedule(delayMs: number, run: () => void): Cancel;
   refresh?(): { done: Promise<void>; cancel: Cancel };
 }
-
 interface ConnectionOptions {
-  reconnect?: boolean;
-  maxBackoffMs?: number;
-  opened(): void;
-  message(data: string): void;
+  reconnect?: boolean; maxBackoffMs?: number; opened(): void; message(data: string): void;
   disconnected(retrying: boolean, code?: number): void;
 }
-
 type Attempt = { cancel?: Cancel; socket?: GatewaySocket; session?: symbol };
-
 export class GatewayConnection {
   private current?: Attempt;
   private stopped = false;
   private failures = 0;
   private status: ConnectionStatus = "idle";
   private readonly listeners = new Set<() => void>();
-
   constructor(private readonly host: ConnectionHost, private readonly options: ConnectionOptions) {}
-
   getSnapshot = () => this.status;
-  subscribe = (notify: () => void) => {
-    this.listeners.add(notify);
-    return () => { this.listeners.delete(notify); };
-  };
-
+  subscribe = (notify: () => void) => { this.listeners.add(notify); return () => { this.listeners.delete(notify); }; };
   get intentionallyClosed() { return this.stopped; }
-
-  get writableSession() {
-    return this.current?.socket?.writable ? this.current.session : undefined;
-  }
-
+  get writableSession() { return this.current?.socket?.writable ? this.current.session : undefined; }
   private publish(status: ConnectionStatus) {
     if (status === this.status) return;
     this.status = status;
-    for (const notify of this.listeners) {
-      if (this.status !== status) break;
-      notify();
-    }
+    for (const notify of this.listeners) { if (this.status !== status) break; notify(); }
   }
-
   connect() {
     if (this.current?.socket && (!this.current.session || this.writableSession)) return;
     this.stopped = false;
-    const attempt = this.replace();
-    this.dial(attempt);
+    this.dial(this.replace());
   }
-
   reconnectNow() {
     if (this.stopped || this.writableSession) return;
     this.failures = 0;
@@ -75,7 +40,6 @@ export class GatewayConnection {
     this.publish("connecting");
     void this.refresh(attempt);
   }
-
   close() {
     if (this.stopped) return;
     this.stopped = true;
@@ -83,24 +47,20 @@ export class GatewayConnection {
     this.options.disconnected(false);
     if (this.stopped) this.publish("closed");
   }
-
   private retire() {
     const previous = this.current;
     this.current = undefined;
     previous?.cancel?.();
     try { previous?.socket?.close(); } catch { /* Local retirement is authoritative. */ }
   }
-
   private replace() {
     const opened = this.current?.session;
     this.retire();
-    const attempt: Attempt = {};
-    this.current = attempt;
+    const attempt: Attempt = this.current = {};
     // A retry can replace the socket before the browser delivers its queued close event.
     if (opened) this.options.disconnected(true);
     return attempt;
   }
-
   private async refresh(attempt: Attempt) {
     if (this.current !== attempt) return;
     if (this.host.refresh) {
@@ -108,14 +68,11 @@ export class GatewayConnection {
         const task = this.host.refresh();
         attempt.cancel = task.cancel;
         await task.done;
-      } catch {
-        // A transient refresh failure retries with the current credentials.
-      }
+      } catch { /* A transient refresh failure retries with the current credentials. */ }
       attempt.cancel = undefined;
     }
     this.dial(attempt);
   }
-
   private dial(attempt: Attempt) {
     if (this.current !== attempt) return;
     this.publish("connecting");
@@ -129,17 +86,12 @@ export class GatewayConnection {
           this.publish("open");
           if (this.current === attempt) this.options.opened();
         },
-        message: data => {
-          if (this.current === attempt && attempt.session) this.options.message(data);
-        },
+        message: data => { if (this.current === attempt && attempt.session) this.options.message(data); },
         error: () => { if (this.current === attempt) this.publish("error"); },
         closed: code => this.lost(attempt, code),
       });
-    } catch {
-      this.lost(attempt);
-    }
+    } catch { this.lost(attempt); }
   }
-
   private lost(attempt: Attempt, code?: number) {
     if (this.current !== attempt) return;
     this.retire();
@@ -147,16 +99,11 @@ export class GatewayConnection {
     this.options.disconnected(retry, code);
     if (this.stopped || this.current) return;
     if (!retry) return this.publish("closed");
-    const next: Attempt = {};
-    this.current = next;
+    const next: Attempt = this.current = {};
     const delay = Math.min(500 * 2 ** this.failures++, this.options.maxBackoffMs ?? 15_000);
-    next.cancel = this.host.schedule(delay, () => {
-      next.cancel = undefined;
-      void this.refresh(next);
-    });
+    next.cancel = this.host.schedule(delay, () => { next.cancel = undefined; void this.refresh(next); });
     this.publish("reconnecting");
   }
-
   send(data: string): boolean {
     const attempt = this.current;
     if (!attempt?.session || !attempt.socket?.writable) return false;
@@ -164,8 +111,6 @@ export class GatewayConnection {
       const pending = attempt.socket.send(data);
       if (pending) void pending.catch(() => this.lost(attempt));
       return true;
-    } catch {
-      return false;
-    }
+    } catch { return false; }
   }
 }

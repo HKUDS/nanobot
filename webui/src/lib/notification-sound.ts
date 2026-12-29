@@ -1,9 +1,6 @@
 import { readLocalPreferences } from "@/lib/local-preferences";
-
 export const TURN_COMPLETE_SOUND_PATH = "/notification.wav";
-
 let audio: HTMLAudioElement | null = null;
-
 export function playTurnCompleteSound(): void {
   try {
     if (!readLocalPreferences().notificationSound) return;

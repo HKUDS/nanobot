@@ -1,16 +1,10 @@
 import { lazy } from "react";
-
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
-
 import { LinearHelpContent } from "./LinearHelpContent";
-
 const LinearPanel = lazy(() =>
-  import("./LinearPanel").then(({ LinearPanel: component }) => ({
-    default: component,
-  })),
+  import("./LinearPanel").then(({ LinearPanel: component }) => ({ default: component, })),
 );
-
 export default {
   Panel: LinearPanel,
   HelpContent: LinearHelpContent,
@@ -23,18 +17,13 @@ export default {
       mode: "connect",
       docsUrl: chatAppGuideUrl("linear"),
       fields: [
-        { key: "channels.linear.clientId" },
-        { key: "channels.linear.clientSecret" },
-        { key: "channels.linear.webhookSigningSecret" },
-        { key: "channels.linear.publicBaseUrl" },
+        { key: "channels.linear.clientId" }, { key: "channels.linear.clientSecret" },
+        { key: "channels.linear.webhookSigningSecret" }, { key: "channels.linear.publicBaseUrl" }
       ],
       manualFields: [
-        { key: "channels.linear.host" },
-        { key: "channels.linear.port" },
-        { key: "channels.linear.webhookPath" },
-        { key: "channels.linear.oauthCallbackPath" },
-        { key: "channels.linear.allowFrom" },
-        { key: "channels.linear.showReasoning" },
+        { key: "channels.linear.host" }, { key: "channels.linear.port" }, { key: "channels.linear.webhookPath" },
+        { key: "channels.linear.oauthCallbackPath" }, { key: "channels.linear.allowFrom" },
+        { key: "channels.linear.showReasoning" }
       ],
     },
   },

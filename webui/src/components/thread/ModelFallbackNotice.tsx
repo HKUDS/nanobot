@@ -1,36 +1,22 @@
 import { useTranslation } from "react-i18next";
-
 import { PersistentToast } from "@/components/ui/toast";
 import { PresetProviderIcon } from "@/components/thread/ModelPresetBadge";
-
 export function ModelFallbackNotice({ model, reauthProvider, reauthProviderLabel, onDismiss, onOpenSettings }: {
-  model: string;
-  reauthProvider?: string;
-  reauthProviderLabel?: string;
-  onDismiss: () => void;
+  model: string; reauthProvider?: string; reauthProviderLabel?: string; onDismiss: () => void;
   onOpenSettings?: () => void;
 }) {
   const { t } = useTranslation();
   const message = reauthProviderLabel
     ? t("thread.composer.reauthNotice", {
-      provider: reauthProviderLabel,
-      defaultValue: "{{provider}} authorization expired. Please sign in again.",
+      provider: reauthProviderLabel, defaultValue: "{{provider}} authorization expired. Please sign in again."
     })
     : t("thread.composer.fallbackNotice", {
-      model,
-      defaultValue: "This response used a fallback model: {{model}}.",
+      model, defaultValue: "This response used a fallback model: {{model}}."
     });
-
-  return (
-    <PersistentToast
-      tone="info"
+  return <PersistentToast tone="info"
       icon={(
-        <PresetProviderIcon
-          provider={reauthProvider}
-          label={reauthProviderLabel || model}
-          testId="model-fallback-notice-logo"
-          isHero={false}
-        />
+        <PresetProviderIcon provider={reauthProvider} label={reauthProviderLabel || model}
+          testId="model-fallback-notice-logo" isHero={false} />
       )}
       message={message}
       detail={reauthProviderLabel
@@ -42,7 +28,5 @@ export function ModelFallbackNotice({ model, reauthProvider, reauthProviderLabel
           : t("thread.composer.checkModelSettings", { defaultValue: "Check model settings" }),
         run: onOpenSettings,
       } : undefined}
-      secondaryAction={{ label: t("common.dismiss"), run: onDismiss }}
-    />
-  );
+      secondaryAction={{ label: t("common.dismiss"), run: onDismiss }} />;
 }

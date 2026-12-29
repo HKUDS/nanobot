@@ -1,6 +1,5 @@
 import type { ComponentPropsWithoutRef } from "react";
 import { LinkPreview } from "@/components/LinkPreview";
-
 function parseWebLink(value: string): URL | null {
   if (value.length > 8192 || value.includes("\\")
     || Array.from(value).some((char) => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127)) return null;
@@ -11,11 +10,9 @@ function parseWebLink(value: string): URL | null {
     return null;
   }
 }
-
 export function WebLink({ href = "", children, target, rel, ...props }: ComponentPropsWithoutRef<"a">) {
   const url = parseWebLink(href);
-  const relative = !/^[a-z][a-z\d+.-]*:/i.test(href)
-    && !href.includes("\\") && !Array.from(href).some((char) => char.charCodeAt(0) < 32);
+  const relative = !/^[a-z][a-z\d+.-]*:/i.test(href) && !href.includes("\\") && !Array.from(href).some((char) => char.charCodeAt(0) < 32);
   const inPageOrExternalScheme = /^(mailto:|tel:|#)/i.test(href);
   const openInNewTab = Boolean(url) || (relative && !inPageOrExternalScheme);
   const anchor = openInNewTab

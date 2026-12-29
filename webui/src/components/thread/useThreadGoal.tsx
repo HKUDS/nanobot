@@ -4,13 +4,8 @@ import { useClient } from "@/providers/ClientProvider";
 import type { TFunction } from "i18next";
 import { lazyNamed } from "@/lib/lazy-with-preload";
 import type { GoalStateWsPayload } from "@/lib/types";
-
 const GoalIsland = lazyNamed(() => import("@/components/thread/GoalIsland"), m => m.GoalIsland);
-
-export function preloadGoalIsland(): Promise<void> {
-  return GoalIsland.preload();
-}
-
+export function preloadGoalIsland(): Promise<void> { return GoalIsland.preload(); }
 export function useThreadGoal(
   chatId: string | null,
   historyKey: string | null,
@@ -31,11 +26,9 @@ export function useThreadGoal(
   }, [chatId, client, t]);
   const footer = useNarrowGoalViewport();
   const visible = currentGoalState && (currentGoalState.active || currentGoalState.status === "blocked");
-  const island = useMemo(() => visible && currentGoalState ? (
-    <Suspense fallback={null}>
+  const island = useMemo(() => visible && currentGoalState ? <Suspense fallback={null}>
       <GoalIsland key={historyKey} goal={currentGoalState} cancelDisabled={!online} onCancel={cancelGoal}
         placement={footer ? "footer" : "header"} />
-    </Suspense>
-  ) : undefined, [cancelGoal, currentGoalState, visible, historyKey, footer, online]);
+    </Suspense> : undefined, [cancelGoal, currentGoalState, visible, historyKey, footer, online]);
   return { goalElement: footer ? undefined : island, footerGoalElement: footer ? island : undefined };
 }

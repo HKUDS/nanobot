@@ -1,28 +1,19 @@
 import { isChannelChatAlias } from "@/lib/session-identity";
 import type { ChatSummary, WorkspaceScopePayload as Scope } from "@/lib/types";
 import { normalizeWorkspaceScope, scopeWithAccessMode } from "@/lib/workspace";
-
 // The catalog belongs to client-core. These are the host-local changes that can
 // arrive between catalog snapshots. A pending edit is never an effective scope.
 interface SessionOverlay {
-  unread: Set<string>;
-  overrides: Record<string, Scope>;
+  unread: Set<string>; overrides: Record<string, Scope>;
   edits: Record<string, { pending?: Scope; error?: string }>;
 }
-
 export function sessionOverlay(unread: Set<string>): SessionOverlay {
   return { unread, overrides: {}, edits: {} };
 }
-
-type Action =
-  | { type: "catalog"; known: ReadonlySet<string> }
-  | { type: "visible"; ids: ReadonlySet<string> }
-  | { type: "thread"; id: string; unread: boolean }
-  | { type: "created" | "ack"; id: string; scope: Scope }
-  | { type: "requested"; id: string; scope: Scope }
-  | { type: "rejected"; id: string; error: string }
-  | { type: "disconnected"; error: string };
-
+type Action = { type: "catalog"; known: ReadonlySet<string> } | { type: "visible"; ids: ReadonlySet<string> } |
+  { type: "thread"; id: string; unread: boolean } | { type: "created" | "ack"; id: string; scope: Scope } |
+  { type: "requested"; id: string; scope: Scope } | { type: "rejected"; id: string; error: string } |
+  { type: "disconnected"; error: string };
 export function reduceSessionOverlay(state: SessionOverlay, action: Action): SessionOverlay {
   const { unread, overrides, edits } = state;
   if (action.type === "catalog") {
@@ -59,14 +50,12 @@ export function reduceSessionOverlay(state: SessionOverlay, action: Action): Ses
   }
   return next;
 }
-
 export function activeScope(session: ChatSummary | null, temporary: boolean, overrides: SessionOverlay["overrides"],
   draft: Scope | null, fallback?: Scope): Scope | null {
   if (temporary) return fallback ? normalizeWorkspaceScope(scopeWithAccessMode(fallback, "restricted")) : null;
   if (session?.kind === "channel") return session.workspaceScope ?? null;
   return (session && overrides[session.chatId]) ?? session?.workspaceScope ?? draft ?? fallback ?? null;
 }
-
 export function scopeDestination(id: string | null, temporary: boolean, running: boolean) {
   if (!id) return "draft";
   if (isChannelChatAlias(id)) return null;

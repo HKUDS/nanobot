@@ -1,9 +1,4 @@
-export interface TimezoneRequest {
-  locale: string;
-  zones: string[];
-  at: number;
-}
-
+export interface TimezoneRequest { locale: string; zones: string[]; at: number; }
 export function describeTimezones({ locale, zones, at }: TimezoneRequest) {
   return zones.map((zone) => {
     const label = (language: string, timeZoneName: "longGeneric" | "longOffset") =>

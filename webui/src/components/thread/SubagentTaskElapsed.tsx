@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
-
 import { RollingNumber } from "@/components/ui/motion-primitives";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
-
 export function TaskElapsed({ task }: { task: ObservedSubagentTask }) {
   const pageVisible = usePageVisibility();
   const paneVisible = useThreadVisibility();

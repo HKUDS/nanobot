@@ -3,16 +3,11 @@ import { ImageIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { MediaViewport, type ImageViewportHandle } from "@/components/ui/image-viewport";
 import { LoadingRing } from "@/components/ui/loading-ring";
-
 export type ZoomableImageHandle = ImageViewportHandle;
-
 interface ZoomableImageProps {
-  src: string;
-  alt: string;
-  controllerRef?: MutableRefObject<ZoomableImageHandle | null>;
+  src: string; alt: string; controllerRef?: MutableRefObject<ZoomableImageHandle | null>;
   onBackdropClick?: () => void;
 }
-
 export function ZoomableImage({ src, alt, controllerRef, onBackdropClick }: ZoomableImageProps) {
   const { t } = useTranslation();
   return <MediaViewport src={src} alt={alt} testId="image-zoom-viewport"

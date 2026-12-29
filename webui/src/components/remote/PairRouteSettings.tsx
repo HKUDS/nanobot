@@ -4,7 +4,6 @@ import { useClient } from "@/providers/ClientProvider";
 import { remoteAction } from "@/lib/remote-instances";
 import { useRemoteConnections } from "./remote-context";
 import { PairRouteSettingsView } from "./PairRouteSettingsView";
-
 export function PairRouteSettings({ id, onSaved, showHint = true }: { id: string; onSaved?: () => void; showHint?: boolean }) {
   const { t } = useTranslation();
   const { client } = useClient();
@@ -34,8 +33,7 @@ export function PairRouteSettings({ id, onSaved, showHint = true }: { id: string
     } finally { if (alive.current) setBusy(false); }
   };
   return <PairRouteSettingsView hasSavedRoute={hasSavedRoute}
-    routes={connections?.directory?.profiles.filter((profile) => !profile.paired) ?? []}
-    route={route} original={original} busy={busy} error={error} saved={saved} showHint={showHint}
-    onRouteChange={(value) => { setRoute(value); setError(""); setSaved(false); }}
-    onSave={() => { void save(); }} />;
+    routes={connections?.directory?.profiles.filter((profile) => !profile.paired) ?? []} route={route}
+    original={original} busy={busy} error={error} saved={saved} showHint={showHint}
+    onRouteChange={(value) => { setRoute(value); setError(""); setSaved(false); }} onSave={() => { void save(); }} />;
 }

@@ -2,26 +2,15 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { CodeLine } from "@/lib/code-tokens";
 import { CodeTokens } from "./CodeTokens";
 import { CodeGutter, hasCodeSelection } from "./CodeRow";
-
 const CHUNK_LINES = 40;
-
 const CodeChunk = memo(function CodeChunk({ lines, text, start, highlighted, total }: {
-  lines: CodeLine[];
-  text: string;
-  start: number;
-  highlighted: boolean;
-  total: number;
+  lines: CodeLine[]; text: string; start: number; highlighted: boolean; total: number;
 }) {
-  return (
-    <span data-code-chunk={start / CHUNK_LINES} className="flex min-w-max">
+  return <span data-code-chunk={start / CHUNK_LINES} className="flex min-w-max">
       <CodeGutter total={total} start={start} count={lines.length} />
-      <span data-highlighted={highlighted}>
-        {highlighted ? <CodeTokens lines={lines} /> : text}
-      </span>
-    </span>
-  );
+      <span data-highlighted={highlighted}>{highlighted ? <CodeTokens lines={lines} /> : text}</span>
+    </span>;
 });
-
 export function ViewportCodeRows({ lines }: { lines: CodeLine[] }) {
   const rootRef = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(() => new Set([0]));
@@ -33,7 +22,6 @@ export function ViewportCodeRows({ lines }: { lines: CodeLine[] }) {
     }
     return result;
   }, [lines]);
-
   useEffect(() => {
     const root = rootRef.current;
     if (!root || typeof IntersectionObserver === "undefined") return;
@@ -59,11 +47,8 @@ export function ViewportCodeRows({ lines }: { lines: CodeLine[] }) {
       document.removeEventListener("selectionchange", update);
     };
   }, [chunks]);
-
-  return (
-    <span ref={rootRef} className="block min-w-max" data-testid="viewport-code-rows">
+  return <span ref={rootRef} className="block min-w-max" data-testid="viewport-code-rows">
       {chunks.map((chunk, index) => <CodeChunk key={chunk.start} {...chunk} highlighted={visible.has(index)}
         total={lines.length} />)}
-    </span>
-  );
+    </span>;
 }

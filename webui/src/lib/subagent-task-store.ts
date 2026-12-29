@@ -1,7 +1,6 @@
 import { ClientSubagentTasks } from "../../../packages/client-core/client-subagent-tasks";
 import { cancelSubagentTask, fetchSubagentTasks } from "./api";
 import type { NanobotClient } from "./nanobot-client";
-
 export function createSubagentTaskStore(
   client: Pick<NanobotClient, "onSessionUpdate" | "onStatus" | "requestMutation">,
 ) {
@@ -18,9 +17,7 @@ export function createSubagentTaskStore(
         })
         : undefined;
       const unsubscribeStatus = live
-        ? client.onStatus((status) => {
-          if (!subscribing && status === "open") refresh();
-        })
+        ? client.onStatus((status) => { if (!subscribing && status === "open") refresh(); })
         : undefined;
       subscribing = false;
       window.addEventListener("focus", refresh);

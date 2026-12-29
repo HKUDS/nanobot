@@ -3,16 +3,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PickerTriggerProps, ValueField } from "./SettingsControls";
 import { ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
-
 import { Button } from "@/components/ui/button";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { describeTimezones, type TimezoneRequest } from "./timezone-options";
 import type { WindowedTimezoneRowsProps } from "./WindowedTimezoneRows";
-
 let windowedRows: typeof import("./WindowedTimezoneRows").WindowedTimezoneRows | undefined;
-
 function timezoneCatalog(request: TimezoneRequest) {
   let rows: ReturnType<typeof describeTimezones> | undefined;
   return {
@@ -33,7 +30,6 @@ function timezoneCatalog(request: TimezoneRequest) {
     },
   };
 }
-
 export function TimezonePicker({ value, onChange, ...triggerProps }: ValueField & PickerTriggerProps) {
   const { i18n } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -46,8 +42,7 @@ export function TimezonePicker({ value, onChange, ...triggerProps }: ValueField 
     if (typeof ResizeObserver !== "undefined" && !windowedRows)
       void import("./WindowedTimezoneRows").then(module => { windowedRows = module.WindowedTimezoneRows; }, () => {});
   }, []);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
+  return <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button {...triggerProps} type="button" variant="outline"
           className="h-9 w-full justify-between rounded-full ps-4 pe-3 text-[13px] font-normal">
@@ -59,17 +54,11 @@ export function TimezonePicker({ value, onChange, ...triggerProps }: ValueField 
         <TimezoneChoices key={i18n.language + (supported.has(value) ? "" : value)} read={catalog.read} value={value} label={triggerProps["aria-label"]} open={open}
           onSelect={(zone) => { onChange(zone); setOpen(false); }} onClose={() => setOpen(false)} />
       </PopoverContent>
-    </Popover>
-  );
+    </Popover>;
 }
-
 function TimezoneChoices({ read, value, label, open, onSelect, onClose }: {
-  read: () => ReturnType<typeof describeTimezones>;
-  value: string;
-  label?: string;
-  open: boolean;
-  onSelect: (zone: string) => void;
-  onClose: () => void;
+  read: () => ReturnType<typeof describeTimezones>; value: string; label?: string; open: boolean;
+  onSelect: (zone: string) => void; onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const [query, setQuery] = useState("");
@@ -95,8 +84,7 @@ function TimezoneChoices({ read, value, label, open, onSelect, onClose }: {
     </ComboboxOption>;
   };
   useLayoutEffect(() => { if (open) setQuery(""); }, [open]);
-  return (
-    <>
+  return <>
       <IconSearchField inputRef={input} {...navigation.inputProps} {...search.inputProps} value={query} onChange={(event) => setQuery(event.target.value)}
         onClear={() => { setQuery(""); input.current?.focus(); }}
         aria-label={t("sidebar.searchAria")} placeholder={t("sidebar.searchPlaceholder")}
@@ -108,6 +96,5 @@ function TimezoneChoices({ read, value, label, open, onSelect, onClose }: {
           : filtered.map((_, index) => renderRow(index))}
       </div>
       {!filtered.length ? <p className="px-3 py-6 text-center text-xs text-muted-foreground">{t("settings.timezoneNoMatches")}</p> : null}
-    </>
-  );
+    </>;
 }

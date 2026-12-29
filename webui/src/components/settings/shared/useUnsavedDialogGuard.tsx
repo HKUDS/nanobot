@@ -1,45 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  compactAlert,
-} from "@/components/ui/alert-dialog";
-
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert } from "@/components/ui/alert-dialog";
 export function useUnsavedDialogGuard({ dirty, busy = false, onDiscard }: {
-  dirty: boolean;
-  busy?: boolean;
-  onDiscard: () => void;
+  dirty: boolean; busy?: boolean; onDiscard: () => void;
 }) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
   const pendingAction = useRef<(() => void) | null>(null);
-
-  useEffect(() => {
-    if (!dirty && confirming) {
-      pendingAction.current = null;
-      setConfirming(false);
-    }
-  }, [dirty, confirming]);
-
-  const cancel = useCallback(() => {
-    pendingAction.current = null;
-    setConfirming(false);
-  }, []);
-
+  useEffect(() => { if (!dirty && confirming) { pendingAction.current = null; setConfirming(false); } }, [dirty, confirming]);
+  const cancel = useCallback(() => { pendingAction.current = null; setConfirming(false); }, []);
   const confirm = useCallback(() => {
     const action = pendingAction.current ?? onDiscard;
     pendingAction.current = null;
     setConfirming(false);
     action();
   }, [onDiscard]);
-
   const requestDismiss = useCallback((action?: () => void) => {
     if (busy || confirming) return;
     if (!dirty) {
@@ -49,7 +25,6 @@ export function useUnsavedDialogGuard({ dirty, busy = false, onDiscard }: {
     pendingAction.current = action ?? onDiscard;
     setConfirming(true);
   }, [busy, confirming, dirty, onDiscard]);
-
   const guardEvent = useCallback((event: { preventDefault: () => void }, action?: () => void) => {
     if (busy || confirming) {
       event.preventDefault();
@@ -61,9 +36,7 @@ export function useUnsavedDialogGuard({ dirty, busy = false, onDiscard }: {
     setConfirming(true);
     return true;
   }, [busy, confirming, dirty, onDiscard]);
-
-  const confirmation = (
-    <AlertDialog open={confirming} onOpenChange={(open) => { if (!open && !busy) cancel(); }}>
+  const confirmation = <AlertDialog open={confirming} onOpenChange={(open) => { if (!open && !busy) cancel(); }}>
       <AlertDialogContent className={compactAlert.content}>
         <AlertDialogHeader className={compactAlert.header}>
           <AlertDialogTitle className={compactAlert.title}>{t("settings.exit.unsavedTitle")}</AlertDialogTitle>
@@ -78,8 +51,6 @@ export function useUnsavedDialogGuard({ dirty, busy = false, onDiscard }: {
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
-    </AlertDialog>
-  );
-
+    </AlertDialog>;
   return { confirming, cancel, requestDismiss, guardEvent, confirmation };
 }

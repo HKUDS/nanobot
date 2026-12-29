@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-
 export type ThemeArtwork = { light: Blob | null; dark: Blob | null };
 const STORE = "nanobot-webui.theme-artwork";
-
 function artworkRecord(next?: ThemeArtwork): Promise<ThemeArtwork | null> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(STORE, 1);
@@ -23,7 +21,6 @@ function artworkRecord(next?: ThemeArtwork): Promise<ThemeArtwork | null> {
     };
   });
 }
-
 export function useThemeArtwork() {
   const [artwork, setArtwork] = useState<ThemeArtwork | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
@@ -45,7 +42,6 @@ export function useThemeArtwork() {
       channel.current = null;
     };
   }, []);
-
   const saveArtwork = async (next: ThemeArtwork) => {
     await artworkRecord(next);
     revision.current++;

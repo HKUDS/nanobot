@@ -3,7 +3,6 @@ import dusk from "@/assets/sunset-dark.webp";
 import layers from "@/assets/sunset-mountain-layers.webp";
 import wind from "@/assets/sunset-wind.webp";
 import fragment from "./sunset.frag?raw";
-
 const vertex = `#version 300 es
 precision highp float;
 uniform float time;
@@ -39,19 +38,15 @@ void main() {
   vSun = sun;
   vWarmth = (1. - .39 * veil) * (1. - .17 * set);
 }`;
-
 async function loadImage(url: string) {
   const image = new Image();
   image.src = url;
   await image.decode();
   return image;
 }
-
 export interface SunsetPaintHandle {
-  setReading: (reading: boolean) => void;
-  setActive: (active: boolean) => void;
+  setReading: (reading: boolean) => void; setActive: (active: boolean) => void;
 }
-
 export async function paintSunset(
   canvas: HTMLCanvasElement,
   dark: boolean,
@@ -66,15 +61,12 @@ export async function paintSunset(
   if (!gl) throw new Error("WebGL 2 unavailable");
   const debugRenderer = gl.getExtension?.("WEBGL_debug_renderer_info");
   const rendererName = String(
-    (debugRenderer && gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL))
-    || gl.getParameter(gl.RENDERER)
-    || "",
+    (debugRenderer && gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || "",
   );
   const softwareGl = /SwiftShader|llvmpipe|Software|Microsoft Basic Render/i.test(rendererName);
   const renderMode = (reading: boolean) => ({
-    reading,
-    interval: 1000 / (softwareGl ? (reading ? 8 : 12) : (reading ? 12 : 24)),
-    budget: softwareGl ? (reading ? 240_000 : 360_000) : (reading ? 520_000 : 1_200_000),
+    reading, interval: 1000 / (softwareGl ? (reading ? 8 : 12) : (reading ? 12 : 24)),
+    budget: softwareGl ? (reading ? 240_000 : 360_000) : (reading ? 520_000 : 1_200_000)
   });
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
@@ -120,20 +112,12 @@ export async function paintSunset(
   let timer = 0;
   let visible = false;
   let active = initialActive;
-  const cancelLoop = () => {
-    cancelAnimationFrame(frame);
-    frame = 0;
-    clearTimeout(timer);
-    timer = 0;
-  };
+  const cancelLoop = () => { cancelAnimationFrame(frame); frame = 0; clearTimeout(timer); timer = 0; };
   const canRun = () => visible && active && !document.hidden && !disposed;
   const queueNext = (delayMs = 0) => {
     if (!canRun()) return;
     if (delayMs <= 0) frame = requestAnimationFrame(draw);
-    else timer = window.setTimeout(() => {
-      timer = 0;
-      queueNext();
-    }, delayMs);
+    else timer = window.setTimeout(() => { timer = 0; queueNext(); }, delayMs);
   };
   const applySize = (size = latestSize) => {
     if (!size?.width || !size.height || disposed) return;
@@ -166,16 +150,9 @@ export async function paintSunset(
     const recovery = frameSpan > interval * 2 ? Math.min(250, Math.round(frameSpan)) : 0;
     queueNext(Math.max(0, Math.floor(interval - 16), Math.ceil(finished - now), recovery));
   };
-  const schedule = () => {
-    cancelLoop();
-    last = 0;
-    queueNext();
-  };
+  const schedule = () => { cancelLoop(); last = 0; queueNext(); };
   const resize = new ResizeObserver(([entry]) => applySize(entry.contentRect));
-  const intersection = new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
-    schedule();
-  });
+  const intersection = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; schedule(); });
   resize.observe(canvas);
   intersection.observe(canvas);
   document.addEventListener("visibilitychange", schedule);

@@ -8,9 +8,7 @@ import { normalizeWorkspaceScope } from "@/lib/workspace";
 import type { ShellCatalog } from "./useShellCatalog";
 import { chatRoute, type ShellNavigation } from "./useShellNavigation";
 import type { TemporaryChats } from "./useTemporaryChats";
-
 export type VisiblePanes = ReturnType<typeof useVisiblePanes>;
-
 export function useVisiblePanes(catalog: ShellCatalog, nav: ShellNavigation, temporary: TemporaryChats) {
   const { t } = useTranslation();
   const { sessionsByKey, nativeSessionKeys, workbenchState, titleForSession, deletingKeys, source } = catalog;
@@ -36,7 +34,6 @@ export function useVisiblePanes(catalog: ShellCatalog, nav: ShellNavigation, tem
     return [[tabKey, { tabKey, title: tab.title ?? titleForSession(panes[0]), panes,
       visible: tab.explicit || panes.length > 1 }] as const];
   })), [listed, titleForSession, workbenchState.tabs]);
-
   // A deep link starts without a catalog row. Keep its pane mounted through hydration,
   // even after the history-opening hint has been cleared by a later navigation.
   const [openingHistoryKey, setOpening] = useState(() => chatVisible && !remote?.embeddedManagement
@@ -53,7 +50,6 @@ export function useVisiblePanes(catalog: ShellCatalog, nav: ShellNavigation, tem
       reactKey: row.key !== openingPaneKey && row.key === tab?.paneKeys[0] ? "tab-root" : `pane:${row.key}`,
     }));
   }, [chatKey, chrome, group, headerTitle, openingPaneKey, session?.handle, tab, titleForSession]);
-
   const onSelectSession = useCallback((key: string, searchTarget?: SearchMessageTarget) => {
     if (deletingKeys.has(key)) return;
     const selected = get(key) ?? source.sessions.find(row => row.key === key);
@@ -62,7 +58,6 @@ export function useVisiblePanes(catalog: ShellCatalog, nav: ShellNavigation, tem
     const visible = !mobile && route.view === "chat" && tab?.paneKeys.includes(key);
     navigate(chatRoute(key), { animate: !visible, viewed: true, focusComposer: !searchTarget, searchTarget });
   }, [deletingKeys, get, mobile, navigate, route.view, setDraft, setWorkspaceError, source.sessions, tab]);
-
   const layout: WorkbenchLayout = chrome && tab ? tab.layout : "columns";
   return {
     session, currentTemp, headerTitle, tab, tabKey: match?.tabKey, group, visibleSessionKeys, paneGroups,

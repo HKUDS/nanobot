@@ -2,15 +2,11 @@ import { useEffect, useId, useLayoutEffect, useState, type KeyboardEvent, type R
 import type { Dispatch, SetStateAction } from "react";
 import type { DismissedPalette, useComposerCommands, useComposerSearch } from "./useComposerCommands";
 import { watchComposerSize } from "./useComposerSizing";
-import {
-  CliAppMentionPalette, SkillPalette, SlashCommandPalette, type MentionCandidate,
-  type SkillPaletteItem, type SlashPaletteCommand, type SlashPaletteLayout,
-} from "./ComposerPalette";
-
+import { CliAppMentionPalette, SkillPalette, SlashCommandPalette, type MentionCandidate, type SkillPaletteItem,
+  type SlashPaletteCommand, type SlashPaletteLayout } from "./ComposerPalette";
 const SLASH_PALETTE_GAP_PX = 8;
 const SLASH_PALETTE_MAX_HEIGHT_PX = 288;
 const SLASH_PALETTE_MIN_HEIGHT_PX = 144;
-
 function getVisibleBounds(el: HTMLElement) {
   // The fitted root accounts for WebKit's keyboard pan, but fitting stops during pinch zoom.
   const viewport = window.visualViewport;
@@ -26,21 +22,16 @@ function getVisibleBounds(el: HTMLElement) {
   }
   return { top, bottom };
 }
-
 function useSelection(count: number, query?: string, slash?: string | null) {
   const [index, setIndex] = useState(0);
   useEffect(() => setIndex(0), [query, slash]);
-  useEffect(() => {
-    if (index >= count) setIndex(0);
-  }, [count, index]);
+  useEffect(() => { if (index >= count) setIndex(0); }, [count, index]);
   const clamp = (value: number) => Math.max(0, Math.min(value, count - 1));
   return {
-    selectedIndex: clamp(index),
-    onHover: setIndex,
-    move: (delta: number) => setIndex(current => (clamp(current) + delta + count) % count),
+    selectedIndex: clamp(index), onHover: setIndex,
+    move: (delta: number) => setIndex(current => (clamp(current) + delta + count) % count)
   };
 }
-
 export function useComposerPalette(
   formRef: RefObject<HTMLFormElement>, isHero: boolean,
   { filteredSkills: skills, filteredSlashCommands: commands, slashQuery, skillQuery }: ReturnType<typeof useComposerCommands>,
@@ -55,7 +46,6 @@ export function useComposerPalette(
   const active = candidates.length ? mentionSelection : commandSelection;
   const open = !!(candidates.length || skills.length || commands.length);
   const [layout, setLayout] = useState<SlashPaletteLayout>({ placement: "above", maxHeight: SLASH_PALETTE_MAX_HEIGHT_PX });
-
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: PointerEvent) => {
@@ -76,7 +66,6 @@ export function useComposerPalette(
       form?.removeEventListener("focusout", onFocusOut);
     };
   }, [open, formRef, listboxId, setDismissed]);
-
   useLayoutEffect(() => {
     if (!open) return;
     const update = () => {
@@ -109,20 +98,10 @@ export function useComposerPalette(
       document.removeEventListener("scroll", onDocumentScroll, true);
     };
   }, [candidates.length, skills.length, commands.length, formRef, open]);
-
-  function chooseMention(candidate: MentionCandidate) {
-    if (mention) insertMention(candidate.name, mention);
-  }
+  function chooseMention(candidate: MentionCandidate) { if (mention) insertMention(candidate.name, mention); }
   const { selectedIndex, onHover } = active;
   const common = { listboxId, selectedIndex, onHover, layout, isHero };
-  const menu = candidates.length ? (
-    <CliAppMentionPalette {...common} candidates={candidates} query={mention?.query ?? ""} onChoose={chooseMention} />
-  ) : skills.length ? (
-    <SkillPalette {...common} skills={skills} query={skillQuery?.query ?? ""} onChoose={chooseCommand} />
-  ) : commands.length ? (
-    <SlashCommandPalette {...common} commands={commands} query={slashQuery ?? ""} onChoose={chooseCommand} />
-  ) : null;
-
+  const menu = candidates.length ? <CliAppMentionPalette {...common} candidates={candidates} query={mention?.query ?? ""} onChoose={chooseMention} /> : skills.length ? <SkillPalette {...common} skills={skills} query={skillQuery?.query ?? ""} onChoose={chooseCommand} /> : commands.length ? <SlashCommandPalette {...common} commands={commands} query={slashQuery ?? ""} onChoose={chooseCommand} /> : null;
   function onPaletteKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (!open) return false;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -146,7 +125,6 @@ export function useComposerPalette(
     } else return false;
     return true;
   }
-
   return {
     menu, onPaletteKeyDown, paletteBeside: open && layout.placement === "beside", maxHeight: layout.maxHeight,
     aria: {

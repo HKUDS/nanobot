@@ -1,10 +1,8 @@
 import type { ThreadProjectionEvent, WebuiThreadPersistedPayload } from "./types";
-
 function isAnswer(event: ThreadProjectionEvent): boolean {
   return event.event === "delta" || event.event === "stream_end"
     || (event.event === "message" && event.kind !== "tool_hint" && event.kind !== "progress" && event.kind !== "reasoning");
 }
-
 export function joinThreadFragments(
   previous: readonly WebuiThreadPersistedPayload[],
   current: WebuiThreadPersistedPayload,
@@ -25,7 +23,6 @@ export function joinThreadFragments(
     if (!group || page.page!.record_range!.start > end) groups.push([page]);
     else group.push(page);
   }
-
   const recovered = ordered.some((page) => page.page?.recovered_answers === true);
   const withdrawn: ThreadProjectionEvent[] = [];
   const latestEvents = new Map(current.events.map((event) => [event.projection_id, event]));

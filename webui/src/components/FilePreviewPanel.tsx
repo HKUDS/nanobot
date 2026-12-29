@@ -2,22 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FilePreviewPanelView, type FilePreviewPanelState } from "@/components/FilePreviewPanelView";
 import { ApiError, fetchFilePreview } from "@/lib/api";
 import type { FilePreviewPayload } from "@/lib/types";
-
 interface FilePreviewPanelProps {
-  sessionKey: string;
-  path: string;
-  token: string;
-  loadPreview?: (path: string) => Promise<FilePreviewPayload>;
-  initialPreview?: FilePreviewPayload;
-  onOpenFilePreview?: (path: string) => void;
+  sessionKey: string; path: string; token: string; loadPreview?: (path: string) => Promise<FilePreviewPayload>;
+  initialPreview?: FilePreviewPayload; onOpenFilePreview?: (path: string) => void;
   onResolvePath?: (path: string, canonicalPath: string) => void;
 }
-
 function preview(payload?: FilePreviewPayload, previous?: FilePreviewPanelState): FilePreviewPanelState {
   if (!payload) return previous?.status === "loading" ? previous : { status: "loading" };
   return previous?.status === "ready" && previous.payload === payload ? previous : { status: "ready", payload };
 }
-
 export function FilePreviewPanel(props: FilePreviewPanelProps) {
   const { path, sessionKey, loadPreview, onOpenFilePreview } = props;
   const [state, setState] = useState(() => preview(props.initialPreview));
@@ -27,7 +20,6 @@ export function FilePreviewPanel(props: FilePreviewPanelProps) {
   // Token renewal or a new cache entry alone must not reload or close an open image.
   const latest = useRef(props);
   latest.current = props;
-
   useEffect(() => {
     let cancelled = false;
     setImageOpen(false);
@@ -49,7 +41,6 @@ export function FilePreviewPanel(props: FilePreviewPanelProps) {
       });
     return () => { cancelled = true; };
   }, [path, sessionKey, loadPreview, retry]);
-
   const handleRetry = useCallback(() => setRetry(count => count + 1), []);
   const reportImageError = useCallback(() => setState({ status: "error" }), []);
   return <FilePreviewPanelView key={`${sessionKey}:${path}`} path={path} state={state} imageOpen={imageOpen}

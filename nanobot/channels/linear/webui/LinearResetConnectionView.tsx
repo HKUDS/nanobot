@@ -1,21 +1,12 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-
 import { channelTranslator } from "@/channel-plugins/i18n";
 import { channelFieldInputId } from "@/components/settings/channels/CredentialForm";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
-import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-
-
-export function LinearResetConnectionView({ disabled, onReset }: {
-  disabled: boolean;
-  onReset: () => Promise<void>;
-}) {
+export function LinearResetConnectionView({ disabled, onReset }: { disabled: boolean; onReset: () => Promise<void> }) {
   const { t } = useTranslation();
   const tx = channelTranslator(t, "linear");
   const [open, setOpen] = useState(false);
@@ -23,38 +14,24 @@ export function LinearResetConnectionView({ disabled, onReset }: {
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
-
   const reset = async () => {
     if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      await onReset();
-      setOpen(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
-    }
+    inFlight.current = true; setBusy(true); setError(null);
+    try { await onReset(); setOpen(false); }
+    catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { inFlight.current = false; setBusy(false); }
   };
-
-  return <AlertDialog open={open} onOpenChange={value => {
-    if (inFlight.current) return;
-    setOpen(value);
-    setError(null);
-  }}>
+  return <AlertDialog open={open} onOpenChange={v => { if (!inFlight.current) { setOpen(v); setError(null); } }}>
     <div className="mt-4 border-t border-border/60 pt-3">
-        <Button ref={triggerRef} type="button" variant="ghost" size="sm" disabled={disabled || busy}
-          onClick={() => { setError(null); setOpen(true); }}
-          className="h-8 rounded-full text-[12px] text-muted-foreground hover:text-destructive">
-          {tx("custom.resetConnection", "Reset Linear connection")}
-        </Button>
+      <Button ref={triggerRef} type="button" variant="ghost" size="sm" disabled={disabled || busy}
+        onClick={() => { setError(null); setOpen(true); }}
+        className="h-8 rounded-full text-[12px] text-muted-foreground hover:text-destructive">
+        {tx("custom.resetConnection", "Reset Linear connection")}
+      </Button>
     </div>
-    <AlertDialogContent className="max-w-md gap-5" onEscapeKeyDown={event => { if (inFlight.current) event.preventDefault(); }}
-      onCloseAutoFocus={event => {
-        event.preventDefault();
+    <AlertDialogContent className="max-w-md gap-5" onEscapeKeyDown={e => { if (inFlight.current) e.preventDefault(); }}
+      onCloseAutoFocus={e => {
+        e.preventDefault();
         if (triggerRef.current && !triggerRef.current.disabled) triggerRef.current.focus();
         else document.getElementById(channelFieldInputId("channels.linear.publicBaseUrl"))?.focus();
       }}>

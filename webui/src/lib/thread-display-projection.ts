@@ -1,26 +1,16 @@
 import { projectActivityTimeline } from "@/lib/activity-timeline";
 import { isSystemCommandTurnId } from "@/lib/nanobot-client";
 import type { UIMessage } from "@/lib/types";
-
-interface PreparedMessage {
-  message: UIMessage;
-  hidden: boolean;
-}
-
+interface PreparedMessage { message: UIMessage; hidden: boolean; }
 const preparedMessages = new WeakMap<UIMessage, PreparedMessage>();
 const completionMessages = new WeakMap<UIMessage, { completedAt: number; message: UIMessage }>();
-
 function prepareMessage(original: UIMessage): PreparedMessage {
   const cached = preparedMessages.get(original);
   if (cached) return cached;
-  const prepared = {
-    message: original,
-    hidden: isSystemCommandTurnId(original.turnId),
-  };
+  const prepared = { message: original, hidden: isSystemCommandTurnId(original.turnId) };
   preparedMessages.set(original, prepared);
   return prepared;
 }
-
 export function projectWebuiThreadMessages(messages: UIMessage[]): UIMessage[] {
   const visible: UIMessage[] = [];
   const starts = new Map<string, number>();
@@ -33,8 +23,7 @@ export function projectWebuiThreadMessages(messages: UIMessage[]): UIMessage[] {
       latestStart = message.createdAt;
       if (message.turnId) starts.set(message.turnId, message.createdAt);
     }
-    if (message.role === "assistant" && message.kind !== "trace"
-      && message.completedAt === undefined && message.latencyMs !== undefined
+    if (message.role === "assistant" && message.kind !== "trace" && message.completedAt === undefined && message.latencyMs !== undefined
       && Number.isFinite(message.latencyMs) && message.latencyMs >= 0) {
       const start = message.turnId ? starts.get(message.turnId) : message.source ? undefined : latestStart;
       if (start !== undefined) {
@@ -52,7 +41,6 @@ export function projectWebuiThreadMessages(messages: UIMessage[]): UIMessage[] {
   }
   return visible;
 }
-
 export function historyContentSnapshot(messages: UIMessage[], forkBoundaryMessageCount: number | null) {
   return { forkBoundary: forkBoundaryMessageCount !== null && forkBoundaryMessageCount > 0,
     messages: projectActivityTimeline(projectWebuiThreadMessages(messages))
@@ -62,7 +50,6 @@ export function historyContentSnapshot(messages: UIMessage[], forkBoundaryMessag
       ({ role, kind, renderAs, sideChannel, activityKind, content, reasoning, images, media, traces,
         toolEvents, fileEdits, traceDetail, compaction, cliApps, mcpPresets, sessionMentions, sessionMessage })) };
 }
-
 function sameContentValue(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (left === null || right === null || typeof left !== "object" || typeof right !== "object") return false;
@@ -77,12 +64,10 @@ function sameContentValue(left: unknown, right: unknown): boolean {
   return keys.length === Object.keys(next).filter((key) => next[key] !== undefined).length
     && keys.every((key) => Object.hasOwn(next, key) && sameContentValue(previous[key], next[key]));
 }
-
 export function sameHistoryContent(
   previous: ReturnType<typeof historyContentSnapshot>,
   next: ReturnType<typeof historyContentSnapshot>,
 ): boolean {
-  return previous.forkBoundary === next.forkBoundary
-    && previous.messages.length === next.messages.length
+  return previous.forkBoundary === next.forkBoundary && previous.messages.length === next.messages.length
     && previous.messages.every((message, index) => sameContentValue(message, next.messages[index]));
 }

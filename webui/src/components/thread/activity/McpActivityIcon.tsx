@@ -1,15 +1,12 @@
 import { useContext, useMemo, useReducer } from "react";
-
 import { McpIcon } from "@/icons";
 import { McpCatalogContext } from "@/hooks/useMcpPresetCatalog";
 import { useThemeValue } from "@/hooks/useTheme";
 import type { McpServerIcon } from "@/lib/types";
-
 const failedByCatalog = new WeakMap<object, Map<string, number>>();
 const standalone = {};
 const FAILURE_TTL_MS = 60_000;
 const MAX_FAILURES = 128;
-
 function iconSizeRank(sizes: string[] | undefined, pixels: number) {
   if (!sizes?.length || sizes.includes("any")) return 0;
   let rank = Infinity;
@@ -21,7 +18,6 @@ function iconSizeRank(sizes: string[] | undefined, pixels: number) {
   }
   return rank;
 }
-
 export function McpActivityIcon({ name, icons, toolIcons }: {
   name: string; icons?: McpServerIcon[]; toolIcons?: McpServerIcon[];
 }) {
@@ -46,10 +42,8 @@ export function McpActivityIcon({ name, icons, toolIcons }: {
     failedByCatalog.set(scope, failed);
     advance();
   };
-  return (
-    <span data-testid={`activity-mcp-logo-${name}`} className="grid h-4 w-4 shrink-0 place-items-center text-muted-foreground" aria-hidden>
+  return <span data-testid={`activity-mcp-logo-${name}`} className="grid h-4 w-4 shrink-0 place-items-center text-muted-foreground" aria-hidden>
       {src ? <img key={src} src={src} alt="" decoding="async" referrerPolicy="no-referrer" onError={onError}
         className="h-full w-full object-contain" /> : <McpIcon className="size-4" />}
-    </span>
-  );
+    </span>;
 }

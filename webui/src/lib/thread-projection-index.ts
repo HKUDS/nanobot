@@ -1,14 +1,11 @@
 import type { UIMessage } from "./types";
 import type { ThreadProjectionEffects } from "./thread-event-projection";
-
 export class ThreadProjectionIndex {
   private messages: UIMessage[] | null = null;
   private ids = new Map<string, number>();
   private answers = new Map<string, Set<number>>();
-
   position(id: string): number | undefined { return this.ids.get(id); }
   answer(stream: string): ReadonlySet<number> { return this.answers.get(stream) ?? new Set(); }
-
   private record(row: UIMessage, index: number, remove = false): void {
     if (!remove) this.ids.set(row.id, index);
     if (row.role !== "assistant" || !row.streamId) return;
@@ -19,7 +16,6 @@ export class ThreadProjectionIndex {
     if (positions.size) this.answers.set(key, positions);
     else this.answers.delete(key);
   }
-
   sync(messages: UIMessage[], effects?: ThreadProjectionEffects): void {
     if (messages === this.messages) return;
     const previous = this.messages;

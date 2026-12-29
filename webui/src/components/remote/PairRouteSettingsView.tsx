@@ -5,27 +5,14 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { MOTION_EASE } from "@/components/ui/motion-presets";
-import {
-  AnimatedPresencePanel,
-  BlurMorph,
-  useMotionAllowed,
-} from "@/components/ui/motion-primitives";
+import { AnimatedPresencePanel, BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { RemoteProfile } from "@/lib/remote-instances";
-
 interface PairRouteSettingsViewProps {
-  hasSavedRoute: boolean;
-  routes: Array<Pick<RemoteProfile, "id" | "name">>;
-  route: string;
-  original: string;
-  busy: boolean;
-  error: string;
-  saved: boolean;
-  showHint?: boolean;
-  onRouteChange: (route: string) => void;
+  hasSavedRoute: boolean; routes: Array<Pick<RemoteProfile, "id" | "name">>; route: string; original: string;
+  busy: boolean; error: string; saved: boolean; showHint?: boolean; onRouteChange: (route: string) => void;
   onSave: () => void;
 }
-
 export function PairRouteSettingsView({
   hasSavedRoute, routes, route, original, busy, error, saved, showHint = true, onRouteChange, onSave,
 }: PairRouteSettingsViewProps) {
@@ -57,9 +44,7 @@ export function PairRouteSettingsView({
       </AnimatePresence> : saved && <p {...status} />}
       <Button className="remote-action" size="sm" disabled={busy || route === original || route === "saved"} aria-busy={busy} onClick={onSave}>
         {busy && <LoadingRing className="mr-2 h-4 w-4" />}
-        <BlurMorph contentKey={busy ? "saving" : "save"}>
-          {t(busy ? "remote.saving" : "remote.save")}
-        </BlurMorph>
+        <BlurMorph contentKey={busy ? "saving" : "save"}>{t(busy ? "remote.saving" : "remote.save")}</BlurMorph>
       </Button>
     </div>
   </div>;

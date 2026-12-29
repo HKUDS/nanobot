@@ -1,6 +1,5 @@
 import type { GraphPosition } from "@/lib/context-graph-layout";
 import type { GraphPresentation } from "./graph-presentation";
-
 type RGB = readonly [number, number, number];
 export interface GraphPalette { background: RGB; foreground: string; muted: RGB; font: string; labels: Map<string, string> }
 interface GraphCamera { x: number; y: number; k: number }
@@ -15,9 +14,7 @@ export function readGraphPalette(element: HTMLElement): GraphPalette {
   };
   return { background: parse(style.backgroundColor), muted: parse(style.color), foreground: getComputedStyle(element.parentElement!).color, font: `12px ${style.fontFamily}`, labels: new Map() };
 }
-
 const MAX_GRAPH_LABEL_WIDTH = 128;
-
 export function fitGraphLabel(name: string, measure: (text: string) => number): string {
   if (measure(name) <= MAX_GRAPH_LABEL_WIDTH) return name;
   const characters = Array.from(name);
@@ -29,7 +26,6 @@ export function fitGraphLabel(name: string, measure: (text: string) => number): 
   }
   return `${characters.slice(0, start).join("")}…`;
 }
-
 export function paintGraph(context: CanvasRenderingContext2D, frame: GraphPresentation, positions: ReadonlyMap<string, GraphPosition>,
   view: GraphCamera, palette: GraphPalette, highlighted: string | null, focused: string | null,
   width: number, height: number, pixelRatio: number, discovered: ReadonlySet<string>) {

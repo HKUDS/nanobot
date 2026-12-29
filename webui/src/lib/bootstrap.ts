@@ -1,67 +1,37 @@
 import type { BootstrapResponse } from "./types";
 import { fetchWithTimeout } from "./http";
-
 const SECRET_STORAGE_KEY = "nanobot-webui.bootstrap-secret";
 const URL_SECRET_PARAM = "bootstrapSecret";
-
+const tryStorage = <T>(fn: () => T, fallback: T): T => { try { return fn(); } catch { return fallback; } };
 export class BootstrapAuthRequiredError extends Error {
   constructor(message = "bootstrap authentication required") {
     super(message);
     this.name = "BootstrapAuthRequiredError";
   }
 }
-
-export function loadSavedSecret(): string {
-  try {
-    return window.localStorage.getItem(SECRET_STORAGE_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-export function saveSecret(secret: string): void {
-  try {
-    window.localStorage.setItem(SECRET_STORAGE_KEY, secret);
-  } catch {
-    // ignore storage errors (private mode, etc.)
-  }
-}
-
-export function clearSavedSecret(): void {
-  try {
-    window.localStorage.removeItem(SECRET_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-}
-
+export const loadSavedSecret = (): string => tryStorage(() => window.localStorage.getItem(SECRET_STORAGE_KEY) ?? "", "");
+export const saveSecret = (secret: string): void => {
+  tryStorage(() => window.localStorage.setItem(SECRET_STORAGE_KEY, secret), undefined);
+};
+export const clearSavedSecret = (): void => {
+  tryStorage(() => window.localStorage.removeItem(SECRET_STORAGE_KEY), undefined);
+};
 export function consumeUrlBootstrapSecret(): string {
   if (typeof window === "undefined") return "";
   const { hash = "", pathname, search } = window.location;
   const queryStart = hash.indexOf("?");
   if (queryStart < 0) return "";
-
   const params = new URLSearchParams(hash.slice(queryStart + 1));
   const secret = params.get(URL_SECRET_PARAM)?.trim() || "";
   if (!secret) return "";
-
   params.delete(URL_SECRET_PARAM);
-  const path = hash.slice(0, queryStart) || "#/";
-  const query = params.toString();
+  const path = hash.slice(0, queryStart) || "#/", query = params.toString();
   window.history.replaceState(null, "", `${pathname}${search}${path}${query ? `?${query}` : ""}`);
   return secret;
 }
-
-export async function fetchBootstrap(
-  baseUrl: string = "",
-  secret: string = "",
-  timeoutMs?: number,
-): Promise<BootstrapResponse> {
-  const headers: Record<string, string> = secret ? { "X-Nanobot-Auth": secret } : {};
+export async function fetchBootstrap(baseUrl = "", secret = "", timeoutMs?: number): Promise<BootstrapResponse> {
   const res = await fetchWithTimeout(`${baseUrl}/webui/bootstrap`, {
-    method: "GET",
-    credentials: "same-origin",
-    headers,
+    method: "GET", credentials: "same-origin", headers: secret ? { "X-Nanobot-Auth": secret } : {},
   }, timeoutMs);
   if (!res.ok) {
     const message = `bootstrap failed: HTTP ${res.status}`;
@@ -72,12 +42,7 @@ export async function fetchBootstrap(
   if (!body.ws_path) throw new Error("bootstrap response missing ws_path");
   return body;
 }
-
-export function deriveWsUrl(
-  wsPath: string,
-  token: string | null | undefined,
-  wsUrl?: string | null,
-): string {
+export function deriveWsUrl(wsPath: string, token: string | null | undefined, wsUrl?: string | null): string {
   const page = typeof window === "undefined" ? undefined : window.location;
   const query = token ? `token=${encodeURIComponent(token)}` : "";
   const path = wsPath?.startsWith("/") ? wsPath : `/${wsPath || ""}`;
@@ -91,6 +56,5 @@ export function deriveWsUrl(
   if (wsUrl && /^(wss?|nanobot-host):\/\//i.test(wsUrl)) {
     return query ? `${wsUrl}${wsUrl.includes("?") ? "&" : "?"}${query}` : wsUrl;
   }
-  const scheme = page?.protocol === "https:" ? "wss" : "ws";
-  return `${scheme}://${page?.host ?? "127.0.0.1:8765"}${suffix}`;
+  return `${page?.protocol === "https:" ? "wss" : "ws"}://${page?.host ?? "127.0.0.1:8765"}${suffix}`;
 }

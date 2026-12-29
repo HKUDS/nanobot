@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Host } from "@/application/host/host";
 import { RESTART_ROUTE_KEY, RESTART_STARTED_KEY, rememberRestartRoute } from "@/shell-route";
-
 function beginRestart() {
   rememberRestartRoute();
   try {
@@ -14,7 +13,6 @@ function beginRestart() {
     } catch { /* Storage is optional. */ }
   };
 }
-
 export function useLocalGateway(prefetchChat: () => void) {
   const [host] = useState(() => new Host(beginRestart));
   // Model changes must commit in the same batch as the settings editor's rename.

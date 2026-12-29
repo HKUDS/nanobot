@@ -4,42 +4,26 @@ export const SETTLE_DISTANCE_PX = 0.5;
 const FOLLOW_SPRING_OMEGA = 18;
 const FOLLOW_MAX_DT_SECONDS = 0.05;
 const FOLLOW_SETTLE_VELOCITY_PX_PER_SEC = 5;
-
 export interface ThreadCameraViewport {
-  scrollTop: number;
-  scrollHeight: number;
-  clientHeight: number;
-  scrollTo?: (options?: ScrollToOptions) => void;
+  scrollTop: number; scrollHeight: number; clientHeight: number; scrollTo?: (options?: ScrollToOptions) => void;
 }
-
 export interface ThreadCameraScheduler {
-  request: (callback: FrameRequestCallback) => number;
-  cancel: (id: number) => void;
-  now: () => number;
+  request: (callback: FrameRequestCallback) => number; cancel: (id: number) => void; now: () => number;
 }
-
 export const frameScheduler: ThreadCameraScheduler = {
-  request: (callback) => window.requestAnimationFrame(callback),
-  cancel: (id) => window.cancelAnimationFrame(id),
-  now: () => performance.now(),
+  request: (callback) => window.requestAnimationFrame(callback), cancel: (id) => window.cancelAnimationFrame(id),
+  now: () => performance.now()
 };
-
 export type ThreadCameraFollowResult = "started" | "retargeted" | "settled";
-
 interface ThreadCameraOptions {
-  scheduler?: ThreadCameraScheduler;
-  prefersReducedMotion?: () => boolean;
-  onSettled?: () => void;
+  scheduler?: ThreadCameraScheduler; prefersReducedMotion?: () => boolean; onSettled?: () => void;
   onJump?: () => void;
 }
-
 export function reducedMotionQuery() {
   return typeof window !== "undefined" && typeof window.matchMedia === "function"
     ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 }
-
 type Flight = { deadline: number } | { position: number; velocity: number };
-
 export class ThreadCameraController {
   private readonly scheduler: ThreadCameraScheduler;
   private readonly reduced: () => boolean;
@@ -50,7 +34,6 @@ export class ThreadCameraController {
   private lastScrollTop = 0;
   private lastViewport: ThreadCameraViewport | null = null;
   private pendingNavigationScroll = false;
-
   constructor(
     private readonly getViewport: () => ThreadCameraViewport | null,
     private readonly options: ThreadCameraOptions = {},
@@ -58,13 +41,11 @@ export class ThreadCameraController {
     this.scheduler = options.scheduler ?? frameScheduler;
     this.reduced = options.prefersReducedMotion ?? (() => !!reducedMotionQuery()?.matches);
   }
-
   private scrollDelta(viewport: ThreadCameraViewport) {
     if (viewport !== this.lastViewport) return 0;
     const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
     return viewport.scrollTop - Math.min(this.lastScrollTop, max);
   }
-
   observeScroll() {
     const viewport = this.getViewport();
     if (!viewport) return 0;
@@ -74,21 +55,17 @@ export class ThreadCameraController {
     this.lastViewport = viewport;
     return delta;
   }
-
   consumeNavigationScroll() {
     const pending = this.pendingNavigationScroll;
     this.pendingNavigationScroll = false;
     return pending;
   }
-
   reset() {
     this.cancel();
     this.lastViewport = null;
     this.pendingNavigationScroll = false;
   }
-
   isFollowing() { return this.flight !== null; }
-
   jumpTo(top: number) {
     const viewport = this.getViewport();
     if (!viewport) return;
@@ -96,10 +73,8 @@ export class ThreadCameraController {
     this.write(viewport, Math.max(0, top), false);
     this.options.onJump?.();
   }
-
   navigateTo(top: number) { return this.move(top, false); }
   followTo(top: number) { return this.move(top, true); }
-
   private move(top: number, follow: boolean): ThreadCameraFollowResult | null {
     const viewport = this.getViewport();
     if (!viewport) return null;
@@ -123,14 +98,11 @@ export class ThreadCameraController {
     this.frameId = this.scheduler.request(this.advance);
     return "started";
   }
-
   cancel() {
     if (this.frameId !== null) this.scheduler.cancel(this.frameId);
     this.frameId = this.flight = null;
   }
-
   dispose() { this.cancel(); }
-
   private readonly advance = (timestamp: number) => {
     this.frameId = null;
     const viewport = this.getViewport();
@@ -156,13 +128,11 @@ export class ThreadCameraController {
     this.lastTimestamp = timestamp;
     this.frameId = this.scheduler.request(this.advance);
   };
-
   private settle(viewport: ThreadCameraViewport) {
     this.write(viewport, this.target);
     this.cancel();
     this.options.onSettled?.();
   }
-
   private write(viewport: ThreadCameraViewport, top: number, navigation = true) {
     const previous = viewport.scrollTop;
     try {

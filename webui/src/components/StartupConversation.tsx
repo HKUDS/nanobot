@@ -5,14 +5,12 @@ export function TranscriptSkeleton() {
     <div className="conversation-turn conversation-reply"><i /><i /></div>
   </>;
 }
-
 export function OverviewRowsSkeleton() {
   return <div className="conversation-project" aria-hidden="true">
     <div className="conversation-project-heading"><i /></div>
     {[0, 1, 2].map(row => <div className="conversation-project-row" key={row}><i /><i /><i /></div>)}
   </div>;
 }
-
 export function StartupConversation() {
   return <>
     <div className="startup-overview">

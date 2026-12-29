@@ -1,15 +1,12 @@
 import type { WorkspaceDirectoriesPayload } from "@/lib/types";
 import { normalizeWorkspacePath, type BrowseWorkspaceDirectories } from "@/lib/workspace";
-
 const MAX_DIRECTORIES = 64;
 const DIRECTORY_TTL_MS = 30_000;
-
 export function createWorkspaceDirectoryCache(browse: BrowseWorkspaceDirectories) {
   const entries = new Map<string, { result: WorkspaceDirectoriesPayload; expires: number }>();
   const pending = new Map<string, Promise<WorkspaceDirectoriesPayload>>();
   const keyFor = (path: string, query: string, hidden: boolean, partial = false) =>
     JSON.stringify([normalizeWorkspacePath(path.trim()), query, hidden, partial]);
-
   function peek(path: string, query: string, hidden: boolean, partial = false) {
     const key = keyFor(path, query, hidden, partial);
     const entry = entries.get(key);
@@ -19,7 +16,6 @@ export function createWorkspaceDirectoryCache(browse: BrowseWorkspaceDirectories
     entries.set(key, entry);
     return entry.result;
   }
-
   function load(path: string, query: string, hidden: boolean, partial = false) {
     const cached = peek(path, query, hidden, partial);
     if (cached) return Promise.resolve(cached);
@@ -35,6 +31,5 @@ export function createWorkspaceDirectoryCache(browse: BrowseWorkspaceDirectories
     pending.set(key, request);
     return request;
   }
-
   return { peek, load };
 }

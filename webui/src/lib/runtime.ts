@@ -1,98 +1,51 @@
 import type { GatewayEvents, GatewaySocket } from "../../../packages/client-core/gateway-connection";
 import type { RuntimeCapabilities, RuntimeSurface } from "./types";
-
 interface RuntimeHost extends Pick<NanobotHostApi, "restartEngine" | "openLogs" | "exportDiagnostics"> {
-  surface: RuntimeSurface;
-  capabilities: RuntimeCapabilities;
+  surface: RuntimeSurface; capabilities: RuntimeCapabilities;
 }
-
 interface NanobotHostApi extends Partial<HostSocketBridge> {
-  restartEngine?(): Promise<void>;
-  openLogs?(): Promise<void>;
-  exportDiagnostics?(): Promise<string>;
+  restartEngine?(): Promise<void>; openLogs?(): Promise<void>; exportDiagnostics?(): Promise<string>;
 }
-
 interface HostSocketBridge {
-  openSocket(url: string): Promise<string>;
-  sendSocket(id: string, data: string): Promise<void>;
-  closeSocket(id: string): Promise<void>;
-  onSocketEvent(listener: (event: HostSocketEvent) => void): () => void;
+  openSocket(url: string): Promise<string>; sendSocket(id: string, data: string): Promise<void>;
+  closeSocket(id: string): Promise<void>; onSocketEvent(listener: (event: HostSocketEvent) => void): () => void;
 }
-
-type HostSocketEvent =
-  | { id: string; type: "open" }
-  | { data: string; id: string; type: "message" }
-  | { id: string; message: string; type: "error" }
-  | { code?: number; id: string; reason?: string; type: "close" };
-
+type HostSocketEvent = { id: string; type: "open" } | { data: string; id: string; type: "message" }
+  | { id: string; message: string; type: "error" } | { code?: number; id: string; reason?: string; type: "close" };
 declare global {
   interface Window {
     nanobotHost?: NanobotHostApi;
     chrome?: { webview?: { postMessage(message: { nanobotDocument: string }): void } };
-    webkit?: { messageHandlers?: {
-      nanobotTitlebarDrag?: { postMessage(value: null): void };
-      nanobotDocument?: { postMessage(ticket: string): Promise<boolean> };
-    } };
+    webkit?: { messageHandlers?: { nanobotTitlebarDrag?: { postMessage(value: null): void }; nanobotDocument?: { postMessage(ticket: string): Promise<boolean> } } };
   }
 }
-
-function getHostApi(): NanobotHostApi | null {
-  if (typeof window === "undefined") return null;
-  return window.nanobotHost ?? null;
-}
-
-function toRuntimeSurface(surface: string | null | undefined): RuntimeSurface {
-  return surface === "native" ? "native" : "browser";
-}
-
-export function createRuntimeHost(
-  surface: RuntimeSurface,
-  capabilities?: Partial<RuntimeCapabilities> | null,
-): RuntimeHost {
+const getHostApi = (): NanobotHostApi | null => (typeof window === "undefined" ? null : window.nanobotHost ?? null);
+const toRuntimeSurface = (surface: string | null | undefined): RuntimeSurface => (surface === "native" ? "native" : "browser");
+const hasSocketBridge = (api: NanobotHostApi | null): api is HostSocketBridge =>
+  !!(api?.openSocket && api.sendSocket && api.closeSocket && api.onSocketEvent);
+export function createRuntimeHost(surface: RuntimeSurface, capabilities?: Partial<RuntimeCapabilities> | null): RuntimeHost {
   const api = getHostApi();
   return {
     surface,
-    capabilities: {
-      can_export_diagnostics: false,
-      can_open_logs: false,
-      can_restart_engine: false,
-      ...capabilities,
-    },
-    restartEngine: api?.restartEngine?.bind(api),
-    openLogs: api?.openLogs?.bind(api),
-    exportDiagnostics: api?.exportDiagnostics?.bind(api),
+    capabilities: { can_export_diagnostics: false, can_open_logs: false, can_restart_engine: false, ...capabilities },
+    restartEngine: api?.restartEngine?.bind(api), openLogs: api?.openLogs?.bind(api),
+    exportDiagnostics: api?.exportDiagnostics?.bind(api)
   };
 }
-
-export function getRuntimeHost(
-  surface?: string | null,
-  capabilities?: Partial<RuntimeCapabilities> | null,
-): RuntimeHost {
-  return createRuntimeHost(surface == null && isNativeRuntime() ? "native" : toRuntimeSurface(surface), capabilities);
-}
-
-export function isNativeRuntime(surface?: string | null): boolean {
-  return getHostApi() !== null || surface === "native";
-}
-
-export function isManagedDesktopWindow(): boolean {
-  if (typeof window === "undefined" || window.top !== window) return false;
-  return getHostApi() !== null || window.navigator.userAgent.split(" ").some(token => token.startsWith("nanobot-window/"));
-}
-
+export const getRuntimeHost = (surface?: string | null, capabilities?: Partial<RuntimeCapabilities> | null): RuntimeHost =>
+  createRuntimeHost(surface == null && isNativeRuntime() ? "native" : toRuntimeSurface(surface), capabilities);
+export const isNativeRuntime = (surface?: string | null): boolean => getHostApi() !== null || surface === "native";
+export const isManagedDesktopWindow = (): boolean => typeof window !== "undefined" && window.top === window
+  && (getHostApi() !== null || window.navigator.userAgent.split(" ").some(t => t.startsWith("nanobot-window/")));
 export function localDocumentOpener() {
   if (typeof window === "undefined" || window.top !== window) return;
   const handler = window.webkit?.messageHandlers?.nanobotDocument;
   if (handler) return (ticket: string) => handler.postMessage(ticket);
   const webview = window.chrome?.webview;
   if (webview && navigator.userAgent.split(" ").includes("nanobot-documents/1")) {
-    return async (ticket: string) => {
-      webview.postMessage({ nanobotDocument: ticket });
-      return true;
-    };
+    return async (ticket: string) => { webview.postMessage({ nanobotDocument: ticket }); return true; };
   }
 }
-
 export function openGatewaySocket(url: string, events: GatewayEvents, factory?: (url: string) => WebSocket): GatewaySocket {
   if (!factory) {
     const api = getHostApi();
@@ -101,29 +54,18 @@ export function openGatewaySocket(url: string, events: GatewayEvents, factory?: 
   }
   const socket = factory ? factory(url) : new WebSocket(url);
   socket.onopen = events.opened;
-  socket.onmessage = event => { if (typeof event.data === "string") events.message(event.data); };
+  socket.onmessage = e => { if (typeof e.data === "string") events.message(e.data); };
   socket.onerror = events.error;
-  socket.onclose = event => events.closed(event?.code);
-  return {
-    get writable() { return socket.readyState === 1; },
-    send: data => socket.send(data),
-    close: () => socket.close(),
-  };
+  socket.onclose = e => events.closed(e?.code);
+  return { get writable() { return socket.readyState === 1; }, send: data => socket.send(data), close: () => socket.close() };
 }
-
-function hasSocketBridge(api: NanobotHostApi | null): api is HostSocketBridge {
-  return !!(api?.openSocket && api.sendSocket && api.closeSocket && api.onSocketEvent);
-}
-
 const MAX_EARLY_EVENTS = 128;
-
 function openNativeSocket(api: HostSocketBridge, url: string, events: GatewayEvents): GatewaySocket {
-  let id: string | undefined;
-  let closed = false;
+  let id: string | undefined, closed = false;
   // The native bridge can emit open and ready before openSocket resolves the socket ID.
   const early: HostSocketEvent[] = [];
   const release = (owned: string) => { void api.closeSocket(owned).catch(() => {}); };
-  function receive(event: HostSocketEvent) {
+  const receive = (event: HostSocketEvent) => {
     if (closed) return;
     if (id === undefined) {
       if (early.length > MAX_EARLY_EVENTS) return;
@@ -132,30 +74,18 @@ function openNativeSocket(api: HostSocketBridge, url: string, events: GatewayEve
       return;
     }
     if (event.id !== id) return;
-    switch (event.type) {
-      case "open": events.opened(); break;
-      case "message": events.message(event.data); break;
-      case "error": events.error(); break;
-      case "close":
-        closed = true;
-        unsubscribe();
-        events.closed(event.code);
-    }
-  }
+    if (event.type === "open") events.opened();
+    else if (event.type === "message") events.message(event.data);
+    else if (event.type === "error") events.error();
+    else { closed = true; unsubscribe(); events.closed(event.code); }
+  };
   const unsubscribe = api.onSocketEvent(receive);
   const close = () => {
     if (closed) return;
-    closed = true;
-    unsubscribe();
-    early.length = 0;
+    closed = true; unsubscribe(); early.length = 0;
     if (id !== undefined) release(id);
   };
-  function fail() {
-    if (closed) return;
-    close();
-    events.error();
-    events.closed();
-  }
+  const fail = () => { if (!closed) { close(); events.error(); events.closed(); } };
   try {
     void api.openSocket(url).then(owned => {
       if (closed) return release(owned);
@@ -164,10 +94,7 @@ function openNativeSocket(api: HostSocketBridge, url: string, events: GatewayEve
       for (const event of early) receive(event);
       early.length = 0;
     }, fail);
-  } catch (error) {
-    close();
-    throw error;
-  }
+  } catch (error) { close(); throw error; }
   return {
     get writable() { return !closed && id !== undefined; },
     send(data) {

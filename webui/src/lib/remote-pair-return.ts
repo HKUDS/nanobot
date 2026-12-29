@@ -1,8 +1,6 @@
 export interface PairReturn { id: string; code: string }
-
 let pending: PairReturn | null = null;
 const listeners = new Set<() => void>();
-
 export function parsePairReturn(hash: string): PairReturn | null {
   const [path, query = ""] = hash.split("?", 2);
   if (path !== "#/remote") return null;
@@ -14,19 +12,16 @@ export function parsePairReturn(hash: string): PairReturn | null {
   try {
     const encoded = code.slice(6).replace(/-/g, "+").replace(/_/g, "/");
     const envelope: unknown = JSON.parse(atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "=")));
-    if (!envelope || typeof envelope !== "object" || !("id" in envelope)
-      || typeof envelope.id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(envelope.id)) return invalid;
+    if (!envelope || typeof envelope !== "object" || !("id" in envelope) || typeof envelope.id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(envelope.id)) return invalid;
     return { id: envelope.id, code };
   } catch { return invalid; }
 }
-
 export function initializePairReturn(): void {
   const returned = parsePairReturn(window.location.hash);
   if (!returned) return;
   window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/remote`);
   if (isPairController()) setPairReturn(returned);
 }
-
 export function readPairReturn(): PairReturn | null { return pending; }
 export function subscribePairReturn(listener: () => void): () => void {
   listeners.add(listener);
@@ -37,12 +32,8 @@ function setPairReturn(value: PairReturn | null) {
   listeners.forEach((listener) => listener());
 }
 export function clearPairReturn(): void { setPairReturn(null); }
-
 function isPairController() {
   return window.top === window && window.location.protocol === "http:"
     && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
 }
-
-export function pairingReturnOrigin(): string {
-  return isPairController() ? window.location.origin : "";
-}
+export function pairingReturnOrigin(): string { return isPairController() ? window.location.origin : ""; }

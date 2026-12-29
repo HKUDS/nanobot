@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchAutomationRunResult } from "@/lib/api";
 import { AutomationRunDialogView, type AutomationRunProps, type AutomationRunResult } from "./AutomationRunDialogView";
-
 const loading: AutomationRunResult = { status: "loading", response: null };
-
 export function AutomationRunDialog({ token = "", ...props }: AutomationRunProps & { token?: string }) {
   const { job, run, open } = props;
   const [attempt, setAttempt] = useState(0);

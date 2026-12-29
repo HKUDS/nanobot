@@ -4,7 +4,6 @@ import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { useThemeArtwork } from "@/hooks/useThemeArtwork";
 import { fetchWithTimeout } from "@/lib/http";
-
 type LoadStatus = "loading" | "ready" | "error";
 const initial = {
   image: null as Blob | null, style: { blur: 5, veil: 88 }, busy: false, error: false,
@@ -12,40 +11,33 @@ const initial = {
 };
 type Patch = Partial<typeof initial>;
 const BackgroundContext = createContext<ReturnType<typeof useBackgroundState> | null>(null);
-
-export function useBackground() {
-  return useContext(BackgroundContext);
-}
-
-function inRange(value: unknown, max: number): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= max;
-}
-
+export function useBackground() { return useContext(BackgroundContext); }
+const inRange = (value: unknown, max: number): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= max;
 function useBackgroundState() {
   const { client, token, getToken } = useClient();
   const hasToken = !!token;
-  const [state, update] = useReducer((state: typeof initial, patch: Patch | "retry"): typeof initial => {
-    if (patch !== "retry") return { ...state, ...patch };
-    const { imageStatus, styleStatus } = state;
-    if (imageStatus !== "error" && styleStatus !== "error") return state;
-    return { ...state, imageStatus: imageStatus === "error" ? "loading" : imageStatus,
+  const [state, update] = useReducer((s: typeof initial, patch: Patch | "retry"): typeof initial => {
+    if (patch !== "retry") return { ...s, ...patch };
+    const { imageStatus, styleStatus } = s;
+    if (imageStatus !== "error" && styleStatus !== "error") return s;
+    return { ...s, imageStatus: imageStatus === "error" ? "loading" : imageStatus,
       styleStatus: styleStatus === "error" ? "loading" : styleStatus };
   }, initial);
   const { image, style, busy, error, imageStatus, styleStatus } = state;
   const versions = useRef({ image: 0, style: 0 }).current;
-
   const refresh = useCallback(() => {
     async function load(part: keyof typeof versions) {
       const version = ++versions[part];
       const status = `${part}Status` as const;
       try {
-        const image = part === "image";
-        const response = await fetchWithTimeout(image ? "/api/settings/background" : "/api/settings/background-style", {
+        const isImage = part === "image";
+        const response = await fetchWithTimeout(isImage ? "/api/settings/background" : "/api/settings/background-style", {
           headers: { Authorization: `Bearer ${getToken()}` }, credentials: "same-origin", cache: "no-store",
         });
-        if (!response.ok && !(image && response.status === 404)) throw new Error(`HTTP ${response.status}`);
+        if (!response.ok && !(isImage && response.status === 404)) throw new Error(`HTTP ${response.status}`);
         let patch: Patch;
-        if (image) patch = { image: response.status === 404 ? null : await response.blob() };
+        if (isImage) patch = { image: response.status === 404 ? null : await response.blob() };
         else {
           const value: unknown = await response.json();
           if (!value || typeof value !== "object" || !("blur" in value) || !("veil" in value)
@@ -53,52 +45,33 @@ function useBackgroundState() {
           patch = { style: { blur: value.blur, veil: value.veil } };
         }
         if (versions[part] === version) update({ ...patch, [status]: "ready" });
-      } catch {
-        if (versions[part] === version) update({ [status]: "error" });
-      }
+      } catch { if (versions[part] === version) update({ [status]: "error" }); }
     }
     update("retry");
-    void load("image");
-    void load("style");
+    void load("image"); void load("style");
   }, [getToken, versions]);
-
   useEffect(() => {
     if (!hasToken) return;
     refresh();
-    return () => {
-      versions.image++;
-      versions.style++;
-    };
+    return () => { versions.image++; versions.style++; };
   }, [hasToken, refresh, versions]);
-
   async function save<K extends keyof typeof versions>(part: K, value: typeof state[K], write: () => Promise<unknown>) {
     const version = ++versions[part];
     update({ [part]: value, busy: true, error: false });
-    try {
-      await write();
-      return true;
-    } catch {
-      if (versions[part] === version) update({ [part]: state[part], error: true });
-      return false;
-    } finally {
-      update({ busy: false });
-    }
+    try { await write(); return true; }
+    catch { if (versions[part] === version) update({ [part]: state[part], error: true }); return false; }
+    finally { update({ busy: false }); }
   }
   return {
     ...useThemeArtwork(), image, hasBackground: image !== null, ...style, busy, error,
     ready: imageStatus === "ready" && styleStatus === "ready",
     loadError: imageStatus === "error" || styleStatus === "error",
-    retry: refresh,
-    clearError: () => update({ error: false }),
+    retry: refresh, clearError: () => update({ error: false }),
     upload: (file: File) => save("image", file, () => client.uploadBackground(file)),
     remove: () => save("image", null, () => client.requestMutation("background.delete", {})),
-    setStyle(blur: number, veil: number) {
-      const next = { blur, veil };
-      return save("style", next, () => client.requestMutation("background.style", next));
-    },
+    setStyle: (blur: number, veil: number) => save("style", { blur, veil }, () => client.requestMutation("background.style", { blur, veil })),
   };
 }
-
 export function BackgroundProvider({ children }: { children: ReactNode }) {
   const background = useBackgroundState();
   const { artwork, blur, veil } = background;
@@ -106,7 +79,6 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   const { themeStyle } = useLocalPreferences();
   const light = useObjectUrl(artwork?.light ?? null);
   const dark = useObjectUrl(artwork?.dark ?? null);
-
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (imageUrl) root.style.setProperty("--custom-background-image", `url("${imageUrl}")`);
@@ -118,23 +90,16 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     else if (themeStyle === "paper" || themeStyle === "sunset") root.dataset.themeStyle = themeStyle;
     else if (themeStyle === "default" && imageUrl) root.dataset.customBackground = "";
     return () => {
-      root.style.removeProperty("--art-light");
-      root.style.removeProperty("--art-dark");
-      root.style.removeProperty("--custom-background-image");
+      for (const prop of ["--art-light", "--art-dark", "--custom-background-image"]) root.style.removeProperty(prop);
       delete root.dataset.customBackground;
       delete root.dataset.themeStyle;
     };
   }, [imageUrl, themeStyle, light, dark]);
-
   useEffect(() => {
     const { style } = document.documentElement;
     style.setProperty("--custom-background-blur", `${blur}px`);
     style.setProperty("--custom-background-tint", `${veil / 100}`);
-    return () => {
-      style.removeProperty("--custom-background-blur");
-      style.removeProperty("--custom-background-tint");
-    };
+    return () => { style.removeProperty("--custom-background-blur"); style.removeProperty("--custom-background-tint"); };
   }, [blur, veil]);
-
   return <BackgroundContext.Provider value={background}>{children}</BackgroundContext.Provider>;
 }

@@ -11,15 +11,12 @@ const messages = {
   ru: { tool: "Инструмент завершился с ошибкой до завершения запроса", internal: "Внутренняя ошибка помешала завершить запрос" },
   sv: { tool: "Ett verktyg misslyckades innan begäran kunde slutföras", internal: "Ett internt fel förhindrade att begäran kunde slutföras" },
   vi: { tool: "Một công cụ gặp lỗi trước khi yêu cầu hoàn tất", internal: "Không thể hoàn tất yêu cầu do lỗi nội bộ" },
-  "zh-CN": { tool: "工具执行失败", internal: "请求因内部错误未能完成" },
-  "zh-TW": { tool: "工具執行失敗", internal: "請求因內部錯誤未能完成" },
+  "zh-CN": { tool: "工具执行失败", internal: "请求因内部错误未能完成" }, "zh-TW": { tool: "工具執行失敗", internal: "請求因內部錯誤未能完成" }
 } satisfies Record<string, { tool: string; internal: string }>
-
 export function nonModelFailureLine(kind: string | undefined, locale: string): string {
   const copy = Object.hasOwn(messages, locale) ? messages[locale as keyof typeof messages] : messages.en
   return kind === "tool" ? copy.tool : copy.internal
 }
-
 const contextWindowMessages = {
   en: "This request exceeds the model's context window. Shorten your input or start a new session with /new.",
   es: "La solicitud supera la ventana de contexto del modelo. Acorta el mensaje o inicia una sesión con /new.",
@@ -33,10 +30,8 @@ const contextWindowMessages = {
   ru: "Запрос превышает размер контекстного окна модели. Сократите сообщение или начните новый сеанс с помощью /new.",
   sv: "Begäran överskrider modellens kontextfönster. Korta ner ditt meddelande eller starta en ny session med /new.",
   vi: "Yêu cầu vượt quá cửa sổ ngữ cảnh của mô hình. Hãy rút ngắn nội dung hoặc bắt đầu phiên mới bằng /new.",
-  "zh-CN": "请求超出模型的上下文窗口。请缩短输入，或用 /new 开启新会话。",
-  "zh-TW": "請求超出模型的上下文視窗。請縮短輸入，或用 /new 開啟新對話。",
+  "zh-CN": "请求超出模型的上下文窗口。请缩短输入，或用 /new 开启新会话。", "zh-TW": "請求超出模型的上下文視窗。請縮短輸入，或用 /new 開啟新對話。"
 } satisfies Record<keyof typeof messages, string>
-
 export function contextWindowFailureLine(locale: string): string {
   const key = Object.hasOwn(contextWindowMessages, locale) ? locale as keyof typeof contextWindowMessages : "en"
   return contextWindowMessages[key]

@@ -1,8 +1,6 @@
 export type LayoutRead = () => (() => void) | null;
-
 const pending = new Set<LayoutRead>();
 let frame = 0;
-
 function flush() {
   frame = 0;
   const batch = Array.from(pending);
@@ -10,14 +8,12 @@ function flush() {
   const writes = batch.map(read => read());
   for (const write of writes) write?.();
 }
-
 export function scheduleLayout(read: LayoutRead) {
   pending.add(read);
   if (frame) return;
   if (typeof requestAnimationFrame === "undefined") flush();
   else frame = requestAnimationFrame(flush);
 }
-
 export function cancelLayout(read: LayoutRead) {
   pending.delete(read);
   if (!pending.size && frame) {
@@ -25,11 +21,9 @@ export function cancelLayout(read: LayoutRead) {
     frame = 0;
   }
 }
-
 type ResizeListener = (entry?: ResizeObserverEntry) => void;
 const targets = new Map<Element, ResizeListener>();
 let observer: ResizeObserver | undefined;
-
 export function observeSize(element: Element | Element[], listener: ResizeListener) {
   if (typeof ResizeObserver === "undefined") return () => {};
   observer ??= new ResizeObserver(entries => {

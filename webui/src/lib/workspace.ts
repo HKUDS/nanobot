@@ -1,59 +1,24 @@
 import type { WorkspaceAccessMode, WorkspaceScopePayload, WorkspaceDirectoriesPayload } from "@/lib/types";
-
-export function scopeWithAccessMode(
-  scope: WorkspaceScopePayload,
-  accessMode: WorkspaceAccessMode,
-): WorkspaceScopePayload {
-  return {
-    ...scope,
-    access_mode: accessMode,
-    restrict_to_workspace: accessMode === "restricted",
-  };
+const WINDOWS_DRIVE = /^([A-Za-z]):[\\/]/;
+export function scopeWithAccessMode(scope: WorkspaceScopePayload, accessMode: WorkspaceAccessMode): WorkspaceScopePayload {
+  return { ...scope, access_mode: accessMode, restrict_to_workspace: accessMode === "restricted" };
 }
-
 export function normalizeWorkspaceScope(scope: WorkspaceScopePayload): WorkspaceScopePayload {
-  const accessMode = scope.access_mode === "restricted" ? "restricted" : "full";
-  return {
-    ...scope,
-    project_name: scope.project_name ?? projectNameFromPath(scope.project_path),
-    access_mode: accessMode,
-    restrict_to_workspace: accessMode === "restricted",
-  };
-}
-
-export function projectNameFromPath(path: string): string {
-  const normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
-  return normalized.split("/").filter(Boolean).pop() || path;
-}
-
-export function isAbsoluteWorkspacePath(path: string): boolean {
-  const trimmed = path.trim();
-  return (
-    trimmed === "~"
-    || trimmed.startsWith("~/")
-    || trimmed.startsWith("~\\")
-    || trimmed.startsWith("/")
-    || trimmed.startsWith("\\\\")
-    || /^[A-Za-z]:[\\/]/.test(trimmed)
+  return scopeWithAccessMode(
+    { ...scope, project_name: scope.project_name ?? projectNameFromPath(scope.project_path) },
+    scope.access_mode === "restricted" ? "restricted" : "full",
   );
 }
-
-export function normalizeWorkspacePath(path: string | null | undefined): string {
-  const normalized = (path ?? "")
-    .replace(/\\/g, "/")
-    .replace(/^([a-z]):/, (_, drive: string) => `${drive.toUpperCase()}:`)
-    .replace(/\/+$/, "");
-  return normalized || "/";
+export const projectNameFromPath = (path: string): string =>
+  path.replace(/\\/g, "/").replace(/\/+$/, "").split("/").filter(Boolean).pop() || path;
+export function isAbsoluteWorkspacePath(path: string): boolean {
+  const t = path.trim();
+  return t === "~" || t.startsWith("~/") || t.startsWith("~\\") || t.startsWith("/") || t.startsWith("\\\\") || WINDOWS_DRIVE.test(t);
 }
-
-export function sameWorkspacePath(
-  a: string | null | undefined,
-  b: string | null | undefined,
-): boolean {
-  if (!a || !b) return false;
-  return normalizeWorkspacePath(a) === normalizeWorkspacePath(b);
-}
-
+export const normalizeWorkspacePath = (path: string | null | undefined): string =>
+  (path ?? "").replace(/\\/g, "/").replace(/^([a-z]):/, (_, d: string) => `${d.toUpperCase()}:`).replace(/\/+$/, "") || "/";
+export const sameWorkspacePath = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  !!a && !!b && normalizeWorkspacePath(a) === normalizeWorkspacePath(b);
 export function workspacePathCompletionQuery(path: string): { path: string; query: string } | null {
   const draft = path.trim();
   if (!isAbsoluteWorkspacePath(draft)) return null;
@@ -61,36 +26,27 @@ export function workspacePathCompletionQuery(path: string): { path: string; quer
   const parts = /^(.*[\\/])([^\\/]*)$/.exec(draft);
   return parts ? { path: parts[1], query: parts[2] } : null;
 }
-
 export function workspaceDirectoryPrefix(path: string): string {
   if (!path) return "";
-  const isWindows = /^[A-Za-z]:[\\/]/.test(path) || path.includes("\\");
-  const separator = isWindows ? "\\" : "/";
-  const normalized = isWindows ? path.replace(/\//g, "\\") : path;
-  return normalized.replace(/[\\/]+$/, "") + separator;
+  const win = WINDOWS_DRIVE.test(path) || path.includes("\\");
+  return (win ? path.replace(/\//g, "\\") : path).replace(/[\\/]+$/, "") + (win ? "\\" : "/");
 }
-
 export function windowsDriveRoot(path: string | null | undefined): string | null {
-  if (!path) return null;
-  const match = /^([A-Za-z]):[\\/]/.exec(path.trim());
+  const match = path ? WINDOWS_DRIVE.exec(path.trim()) : null;
   return match ? `${match[1].toUpperCase()}:\\` : null;
 }
-
 export function workspaceBreadcrumbs(path: string): { name: string; path: string }[] {
-  const windows = /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
-  const separator = windows ? "\\" : "/";
-  const normalized = windows ? path.replace(/\//g, "\\") : path;
-  const root = windows
-    ? normalized.match(/^(?:[A-Za-z]:\\|\\\\[^\\]+\\[^\\]+\\?)/)?.[0]
-    : normalized.startsWith("/") ? "/" : normalized.startsWith("~") ? "~" : undefined;
+  const win = WINDOWS_DRIVE.test(path) || path.startsWith("\\\\");
+  const sep = win ? "\\" : "/", norm = win ? path.replace(/\//g, "\\") : path;
+  const root = win ? norm.match(/^(?:[A-Za-z]:\\|\\\\[^\\]+\\[^\\]+\\?)/)?.[0]
+    : norm.startsWith("/") ? "/" : norm.startsWith("~") ? "~" : undefined;
   if (!root) return [{ name: path, path }];
   const crumbs = [{ name: root, path: root }];
   let current = root.replace(/[\\/]$/, "");
-  for (const name of normalized.slice(root.length).split(separator).filter(Boolean)) {
-    current += separator + name;
+  for (const name of norm.slice(root.length).split(sep).filter(Boolean)) {
+    current += sep + name;
     crumbs.push({ name, path: current });
   }
   return crumbs;
 }
-
 export type BrowseWorkspaceDirectories = (path: string, query: string, showHidden: boolean, allowPartial?: boolean) => Promise<WorkspaceDirectoriesPayload>;

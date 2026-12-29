@@ -1,10 +1,7 @@
 import { ConversationLargeIcon } from "@/icons";
-
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
-
 import { WhatsAppConnectFlow } from "./WhatsAppConnectFlow";
-
 export default {
   presentation: {
     logoUrl: "/brand/channels/whatsapp.svg",

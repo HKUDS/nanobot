@@ -1,5 +1,4 @@
 import type { SessionHandle } from "./types";
-
 export function normalizeSessionHandle(value: unknown, channelSession: boolean): SessionHandle | null {
   if (!value || typeof value !== "object") return null;
   const handle = value as Partial<SessionHandle>;
@@ -10,7 +9,6 @@ export function normalizeSessionHandle(value: unknown, channelSession: boolean):
   if (channelSession ? !/^[a-z]{4,16}$/.test(name) : !/^[\p{L}\p{N}_-]+$/u.test(name)) return null;
   return { id, name };
 }
-
 export function sessionHandleColor(handleId: string): string {
   let hash = 2166136261;
   for (const char of handleId) {

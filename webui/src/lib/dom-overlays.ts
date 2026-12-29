@@ -1,24 +1,14 @@
 import { useCallback, useEffect, useRef, type ForwardedRef, type RefCallback } from "react";
 import { attachLiquidGlass } from "@/lib/liquid-glass";
-
 type OverlayKind = "dialog" | "overlay" | "popup";
 const surfaces = new Map<HTMLElement, OverlayKind>();
-
 // Radix can keep closed content mounted through its exit animation.
-export function useOverlaySurfaceRef<T extends HTMLElement>(
-  kind: OverlayKind,
-  forwardedRef?: ForwardedRef<T>,
-): RefCallback<T> {
+export function useOverlaySurfaceRef<T extends HTMLElement>(kind: OverlayKind, forwardedRef?: ForwardedRef<T>): RefCallback<T> {
   const current = useRef<T | null>(null);
   const cleanupGlass = useRef<(() => void) | null>(null);
   const forwardedRefLatest = useRef(forwardedRef);
   forwardedRefLatest.current = forwardedRef;
-
-  useEffect(() => () => {
-    cleanupGlass.current?.();
-    cleanupGlass.current = null;
-  }, []);
-
+  useEffect(() => () => { cleanupGlass.current?.(); cleanupGlass.current = null; }, []);
   return useCallback((node) => {
     cleanupGlass.current?.();
     cleanupGlass.current = null;
@@ -35,28 +25,19 @@ export function useOverlaySurfaceRef<T extends HTMLElement>(
         }
       }
     }
-
     const forwarded = forwardedRefLatest.current;
     if (typeof forwarded === "function") forwarded(node);
     else if (forwarded) forwarded.current = node;
   }, [kind]);
 }
-
 function hasDialogSurface(includeClosed: boolean): boolean {
   for (const [node, kind] of surfaces) {
     if (kind === "dialog" && node.isConnected && (includeClosed || node.dataset.state !== "closed")) return true;
   }
   return false;
 }
-
-export function hasAnyDialogMounted(): boolean {
-  return hasDialogSurface(true);
-}
-
-export function hasOpenDialogSurface(): boolean {
-  return hasDialogSurface(false);
-}
-
+export function hasAnyDialogMounted(): boolean { return hasDialogSurface(true); }
+export function hasOpenDialogSurface(): boolean { return hasDialogSurface(false); }
 export function hasAnyOverlayMounted(): boolean {
   const active = typeof document !== "undefined" ? document.activeElement : null;
   for (const [node, kind] of surfaces) {

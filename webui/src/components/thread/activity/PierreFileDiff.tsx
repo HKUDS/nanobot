@@ -4,15 +4,49 @@ import { isSupportedLanguage } from "@pierre/highlights";
 import { bundledLanguages } from "shiki/langs";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-
 import { useThemeValue } from "@/hooks/useTheme";
 import { CODE_TEXTMATE_THEME, CODE_THEME, CODE_THEME_NAME, codeHighlighterLanguage } from "@/lib/code-theme";
 import { DiffViewportContext } from "./DiffViewportContext";
 import { PlainDiffLines, type DiffSyntaxHighlightProps } from "./DiffSyntaxHighlight";
 import { DIFF_GAP_HEIGHT, diffRenderWindow, diffRowOffsets } from "./diff-render-window";
 import { cancelDiffRender, scheduleDiffRender } from "./diff-render-batch";
-import { selectedDiffRows } from "./diff-selection";
-
+function selectedDiffRows(wrapper: HTMLElement, metadata: FileDiffMetadata): readonly [number, number] | undefined {
+  const host = wrapper.querySelector("diffs-container");
+  const root = host?.shadowRoot;
+  const selection = document.getSelection();
+  if (!root || !selection) return;
+  const shadowSelection = (root as ShadowRoot & { getSelection?(): Selection | null }).getSelection?.();
+  // Chromium can report a collapsed document selection for a nonempty range inside Pierre's shadow root.
+  const ranges = typeof selection.getComposedRanges === "function"
+    ? selection.getComposedRanges({ shadowRoots: [root] })
+    : shadowSelection?.rangeCount ? [shadowSelection.getRangeAt(0)] : selection.rangeCount ? [selection.getRangeAt(0)] : [];
+  const selected = ranges[0];
+  if (!selected || (selected.startContainer === selected.endContainer && selected.startOffset === selected.endOffset)) return;
+  const startsInside = selected.startContainer.getRootNode() === root;
+  const endsInside = selected.endContainer.getRootNode() === root;
+  if (!startsInside && !endsInside && (!selection.rangeCount || !selection.getRangeAt(0).intersectsNode(host))) return;
+  const localRange = document.createRange();
+  localRange.selectNodeContents(root);
+  if (startsInside) localRange.setStart(selected.startContainer, selected.startOffset);
+  if (endsInside) localRange.setEnd(selected.endContainer, selected.endOffset);
+  let first: number | undefined;
+  let last: number | undefined;
+  for (const row of root.querySelectorAll<HTMLElement>("[data-code] [data-line][data-line-index]")) {
+    if (!localRange.intersectsNode(row)) continue;
+    const index = Number(row.dataset.lineIndex!.split(",")[0]);
+    let renderedStart = 0;
+    for (const hunk of metadata.hunks) {
+      if (index >= hunk.unifiedLineStart && index < hunk.unifiedLineStart + hunk.unifiedLineCount) {
+        const renderedIndex = renderedStart + index - hunk.unifiedLineStart;
+        first = first === undefined ? renderedIndex : Math.min(first, renderedIndex);
+        last = last === undefined ? renderedIndex + 1 : Math.max(last, renderedIndex + 1);
+        break;
+      }
+      renderedStart += hunk.unifiedLineCount;
+    }
+  }
+  return first === undefined || last === undefined ? undefined : [first, last];
+}
 const THEME = CODE_THEME_NAME;
 const CACHE_ENTRIES = 16;
 const CACHE_SOURCE_BYTES = 4 * 1024 * 1024;
@@ -22,32 +56,23 @@ let revision = 0;
 let pool: WorkerPoolManager | undefined;
 let grammarPool: WorkerPoolManager | undefined;
 let preparation: Promise<void> | undefined;
-
 registerCustomTheme(THEME, async () => CODE_THEME, "zed");
 registerCustomTheme(THEME, async () => CODE_TEXTMATE_THEME, "textmate");
-
 export function prepareDiffRenderer(): Promise<void> {
   return preparation ??= (async () => {
     await getSharedHighlighter({ themes: [THEME], langs: ["text"], preferredHighlighter: "highlights" });
     pool = new WorkerPoolManager({
-      workerFactory: () => { throw new Error("The Highlights cache does not create workers"); },
-      poolSize: 0,
-      totalASTLRUCacheSize: CACHE_ENTRIES,
-      mainThreadMaxCharacters: Number.MAX_SAFE_INTEGER,
+      workerFactory: () => { throw new Error("The Highlights cache does not create workers"); }, poolSize: 0,
+      totalASTLRUCacheSize: CACHE_ENTRIES, mainThreadMaxCharacters: Number.MAX_SAFE_INTEGER
     }, { theme: THEME, preferredHighlighter: "highlights", lineDiffType: "word" });
-  })().catch((error: unknown) => {
-    preparation = undefined;
-    throw error;
-  });
+  })().catch((error: unknown) => { preparation = undefined; throw error; });
 }
-
 function getGrammarPool(): WorkerPoolManager {
   return grammarPool ??= new WorkerPoolManager({
     workerFactory: () => new Worker(new URL("@pierre/diffs/worker/worker.js", import.meta.url), { type: "module" }),
     poolSize: 1, totalASTLRUCacheSize: CACHE_ENTRIES,
   }, { theme: THEME, preferredHighlighter: "shiki-js", lineDiffType: "word" });
 }
-
 export function getDiffMetadata(text: string, language: string): FileDiffMetadata {
   const alias = codeHighlighterLanguage(language);
   const lang = isSupportedLanguage(alias) || Object.hasOwn(bundledLanguages, alias)
@@ -76,19 +101,11 @@ export function getDiffMetadata(text: string, language: string): FileDiffMetadat
   }
   return metadata;
 }
-
 export function PierreFileDiff({ text, ...view }: DiffSyntaxHighlightProps) {
   const { language } = view;
-  const metadata = useMemo(() => {
-    try {
-      return getDiffMetadata(text, language);
-    } catch {
-      return null;
-    }
-  }, [text, language]);
+  const metadata = useMemo(() => { try { return getDiffMetadata(text, language); } catch { return null; } }, [text, language]);
   return metadata ? <PierreFileDiffView {...view} metadata={metadata} /> : <PlainDiffLines {...view} />;
 }
-
 function PierreFileDiffView({ metadata, language, diff, lineLimit }: Omit<DiffSyntaxHighlightProps, "text"> & { metadata: FileDiffMetadata }) {
   const theme = useThemeValue();
   const { t } = useTranslation();
@@ -116,14 +133,12 @@ function PierreFileDiffView({ metadata, language, diff, lineLimit }: Omit<DiffSy
     },
     unsafeCSS: `:host, pre, code { font: inherit; } pre { padding-block: 0; } [data-line], [data-column-number] { padding-block: 1px; } [data-separator] { height: ${DIFF_GAP_HEIGHT}px; margin: 0; padding: 0; } [data-separator-wrapper], [data-separator-content] { background: transparent; color: hsl(var(--muted-foreground)); } [data-separator-wrapper] { padding-inline: 8px; background: hsl(var(--muted) / .35); font-size: 11px; } [data-separator-first], [data-separator-last] { display: none; }`,
   }), [theme, gapLabel, metadata]);
-
   useLayoutEffect(() => {
     const wrapper = wrapperRef.current!;
     const instance = new FileDiff({ theme: THEME, preferredHighlighter: "highlights" }, needsGrammar ? getGrammarPool() : pool);
     instanceRef.current = instance;
     return () => { instance.cleanUp(); instanceRef.current = undefined; wrapper.replaceChildren(); };
   }, [needsGrammar]);
-
   useLayoutEffect(() => {
     const wrapper = wrapperRef.current!;
     const instance = instanceRef.current!;
@@ -167,6 +182,5 @@ function PierreFileDiffView({ metadata, language, diff, lineLimit }: Omit<DiffSy
       window.removeEventListener("resize", schedule);
     };
   }, [diff, lineLimit, metadata, options, viewport]);
-
   return <div ref={wrapperRef} className="nanobot-file-diff font-mono text-code-dense" data-testid="syntax-highlighted-diff-hunk" data-language={language} />;
 }

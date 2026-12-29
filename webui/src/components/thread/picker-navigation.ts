@@ -1,5 +1,4 @@
 import type { KeyboardEvent } from "react";
-
 // An inactive list starts at the edge approached. Only the thinking rail accepts horizontal keys.
 export function navigatePicker(event: KeyboardEvent, index: number | null, count: number, edges: "wrap" | "clamp", rtl?: boolean) {
   if (!count) return;

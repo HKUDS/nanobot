@@ -1,14 +1,7 @@
 import { useEffect, useState } from "react";
-
-import {
-  LOCAL_PREFS_CHANGED_EVENT,
-  readLocalPreferences,
-  type LocalPreferences,
-} from "@/lib/local-preferences";
-
+import { LOCAL_PREFS_CHANGED_EVENT, readLocalPreferences, type LocalPreferences } from "@/lib/local-preferences";
 export function useLocalPreferences(): LocalPreferences {
   const [preferences, setPreferences] = useState(readLocalPreferences);
-
   useEffect(() => {
     const refresh = () => setPreferences(readLocalPreferences());
     const refreshFromEvent = (event: Event) => {
@@ -24,6 +17,5 @@ export function useLocalPreferences(): LocalPreferences {
       window.removeEventListener(LOCAL_PREFS_CHANGED_EVENT, refreshFromEvent);
     };
   }, []);
-
   return preferences;
 }

@@ -1,14 +1,5 @@
-export interface CodeToken {
-  content: string;
-  color?: string;
-  fontStyle?: number;
-}
-
-export interface CodeLine {
-  text: string;
-  tokens: CodeToken[];
-}
-
+export interface CodeToken { content: string; color?: string; fontStyle?: number; }
+export interface CodeLine { text: string; tokens: CodeToken[]; }
 export function codeTokenLines(source: string, tokens: CodeToken[][]): CodeLine[] {
   const lines = source.split("\n");
   return lines.map((text, index) => {

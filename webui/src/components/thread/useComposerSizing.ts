@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { TFunction } from "i18next";
-
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { onFontsReady } from "@/lib/fonts-ready";
-
 const COMPACT_CONTROLS_WIDTH_PX = 512;
 const NARROW_USAGE_META_WIDTH_PX = 360;
-
 // A viewport resize can reposition the control even if its measured elements did not resize.
 export function watchComposerSize(measure: () => void, ...targets: (Element | null | undefined)[]) {
   measure();
@@ -18,12 +15,10 @@ export function watchComposerSize(measure: () => void, ...targets: (Element | nu
     window.removeEventListener("resize", measure);
   };
 }
-
 export function onNextFrame(callback: () => void) {
   const id = requestAnimationFrame(callback);
   return () => cancelAnimationFrame(id);
 }
-
 function autosizeTextarea(input: HTMLTextAreaElement) {
   const container = input.parentElement!;
   const previousMinHeight = container.style.minHeight;
@@ -38,7 +33,6 @@ function autosizeTextarea(input: HTMLTextAreaElement) {
     container.style.minHeight = previousMinHeight;
   }
 }
-
 export function useComposerSizing(
   textareaRef: RefObject<HTMLTextAreaElement>,
   expandable: boolean,
@@ -55,7 +49,6 @@ export function useComposerSizing(
   const [layout, setLayout] = useState<"wide" | "compact" | "narrow">("wide");
   const compactControls = layout !== "wide";
   const nativeDraftSizing = globalThis.CSS?.supports?.("field-sizing", "content") ?? false;
-
   const measureDraft = useCallback((resize = true) => {
     const input = textareaRef.current;
     if (!input) return;
@@ -63,7 +56,6 @@ export function useComposerSizing(
     if (expandable) setDraftOverflows(input.scrollHeight > input.clientHeight);
     if (resize && mentionOverlayRef.current) mentionOverlayRef.current.scrollTop = input.scrollTop;
   }, [expandable, nativeDraftSizing]);
-
   useLayoutEffect(() => {
     const form = formRef.current;
     const input = textareaRef.current;
@@ -79,11 +71,9 @@ export function useComposerSizing(
     };
     return watchComposerSize(update, form, expandable ? input : null);
   }, [expandable, measureDraft]);
-
   const resolvedPlaceholder = placeholder ?? t("thread.composer.placeholder");
   const showCompactPlaceholder = placeholder === undefined && compactPlaceholder;
   const displayedPlaceholder = showCompactPlaceholder ? t("thread.composer.placeholderCompact") : resolvedPlaceholder;
-
   useLayoutEffect(() => {
     const input = textareaRef.current;
     const text = placeholderMeasureRef.current;
@@ -100,7 +90,6 @@ export function useComposerSizing(
       stop();
     };
   }, [placeholder, resolvedPlaceholder, compactControls, readingTextSize, customReadingTextSize]);
-
   const draftResizeLabel = t(draftExpanded ? "thread.composer.collapseDraft" : "thread.composer.expandDraft");
   const toggleDraftSize = () => {
     const input = textareaRef.current;
@@ -111,7 +100,6 @@ export function useComposerSizing(
     input.focus({ preventScroll: true });
     if (followCaret) requestAnimationFrame(() => { input.scrollTop = input.scrollHeight; });
   };
-
   const syncDraft = useCallback((value: string, composing: boolean) => {
     if (composing) return;
     if (!value) setDraftExpanded(false);
@@ -120,7 +108,6 @@ export function useComposerSizing(
     measureDraft();
   }, [compactControls, draftExpanded, draftOverflows, measureDraft, nativeDraftSizing]);
   useEffect(measureDraft, [readingTextSize, customReadingTextSize, measureDraft]);
-
   return {
     formRef, mentionOverlayRef, compactControls, narrowUsageControls: layout === "narrow",
     placeholderMeasureRef, resolvedPlaceholder, displayedPlaceholder, nativeDraftSizing,

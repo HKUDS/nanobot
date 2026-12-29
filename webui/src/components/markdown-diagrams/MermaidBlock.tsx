@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { m } from "motion/react";
 import { Maximize2 } from "@/icons";
 import { useTranslation } from "react-i18next";
-
 import { CodeBlock } from "@/components/CodeBlock";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
@@ -17,9 +16,11 @@ import { cn } from "@/lib/utils";
 import { useDiagramScope } from "./context";
 import { requestDiagram, type DiagramPalette, type DiagramRequest, type DiagramState } from "./runtime";
 import { PALETTE_KEYS, type DiagramInput } from "./types";
-
 import "./mermaid-theme.css";
-
+const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const BTN = `relative rounded px-2 py-1 text-xs text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-muted hover:text-foreground motion-safe:active:scale-95 ${FOCUS}`;
+const SEG_BTN = `relative rounded px-2 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground ${FOCUS}`;
+const VIEWPORT_KEYS = ["+", "=", "-", "0", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
 export default function MermaidBlock({ source }: { source: string }) {
   const { t } = useTranslation();
   const modeId = useId();
@@ -38,72 +39,57 @@ export default function MermaidBlock({ source }: { source: string }) {
   const { copied, copy } = useCopyFeedback(source, 2000);
   const demand = useRef({ view, open });
   demand.current = { view, open };
-
   const updateDemand = useCallback(() => request.current?.setDemand(document.hidden || demand.current.view === "source"
     ? "none" : demand.current.open ? "dialog" : visible.current ? "visible" : "none"), []);
-
   useEffect(() => {
-    const element = container.current;
-    if (!element) return;
-    let active = true;
-    let lastMeasuredWidth = -1;
+    const el = container.current;
+    if (!el) return;
+    let active = true, lastMeasuredWidth = -1;
     const read: LayoutRead = () => {
-      if (!active || !element.isConnected || !mono.current) return null;
-      const width = Math.floor(element.clientWidth);
+      if (!active || !el.isConnected || !mono.current) return null;
+      const width = Math.floor(el.clientWidth);
       if (width <= 0) return null;
       lastMeasuredWidth = width;
-      const style = getComputedStyle(element);
+      const style = getComputedStyle(el);
       const fonts = { sans: style.fontFamily, mono: getComputedStyle(mono.current).fontFamily, size: 16 };
       const nextPalette = Object.fromEntries(PALETTE_KEYS.map(key => [key, style.getPropertyValue(key).trim()]));
       return () => {
         if (!active) return;
         if (!demand.current.open) {
-          setInput(prev => prev?.width === width && prev.fonts.sans === fonts.sans
-            && prev.fonts.mono === fonts.mono ? prev : { width, fonts });
+          setInput(prev => prev?.width === width && prev.fonts.sans === fonts.sans && prev.fonts.mono === fonts.mono ? prev : { width, fonts });
         }
         palette.current = nextPalette;
         request.current?.setPalette(nextPalette);
       };
     };
-    const measure = () => {
-      if (active && (visible.current || demand.current.open)) scheduleLayout(read);
-    };
-    const onResize = (entry?: ResizeObserverEntry) => {
-      const width = entry?.contentBoxSize?.[0]?.inlineSize ?? entry?.contentRect?.width;
-      if (width === undefined || Math.floor(width) !== lastMeasuredWidth) measure();
-    };
+    const measure = () => { if (active && (visible.current || demand.current.open)) scheduleLayout(read); };
     const intersection = new IntersectionObserver(([entry]) => {
       const wasVisible = visible.current;
       visible.current = entry.isIntersecting;
       updateDemand();
-      if (entry.isIntersecting && !wasVisible) {
-        measure();
-      }
+      if (entry.isIntersecting && !wasVisible) measure();
     }, { rootMargin: "200px 0px" });
-    intersection.observe(element);
-    const stopResize = observeSize(element, onResize);
+    intersection.observe(el);
+    const stopResize = observeSize(el, entry => {
+      const width = entry?.contentBoxSize?.[0]?.inlineSize ?? entry?.contentRect?.width;
+      if (width === undefined || Math.floor(width) !== lastMeasuredWidth) measure();
+    });
     const appearance = new MutationObserver(measure);
     appearance.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
     document.addEventListener("visibilitychange", updateDemand);
     const stopFonts = onFontsReady(measure);
     measure();
     return () => {
-      active = false;
-      stopResize();
-      intersection.disconnect();
-      appearance.disconnect();
-      document.removeEventListener("visibilitychange", updateDemand);
-      stopFonts();
-      cancelLayout(read);
+      active = false; stopResize(); intersection.disconnect(); appearance.disconnect();
+      document.removeEventListener("visibilitychange", updateDemand); stopFonts(); cancelLayout(read);
     };
   }, [updateDemand, open]);
-
   useLayoutEffect(() => { setOpen(false); }, [source, scope]);
   useLayoutEffect(() => {
     setState({ kind: "waiting" });
     if (!input) return;
     const controller = new AbortController();
-    const handle = requestDiagram({ ...input, source }, controller.signal, (next) => {
+    const handle = requestDiagram({ ...input, source }, controller.signal, next => {
       if (controller.signal.aborted) return;
       if (next.kind === "ready") height.current = Math.min(448, next.image.height * Math.min(1, input.width / next.image.width));
       setState(next);
@@ -113,23 +99,17 @@ export default function MermaidBlock({ source }: { source: string }) {
     updateDemand();
     return () => { controller.abort(); request.current = null; };
   }, [source, scope, input, updateDemand]);
-
   useEffect(() => { updateDemand(); }, [view, open, updateDemand]);
-  const buttonClass = "relative rounded px-2 py-1 text-xs text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-muted hover:text-foreground motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const motionAllowed = useMotionAllowed();
-  const segmentButtonClass = "relative rounded px-2 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const canRetry = state.kind === "failed" && ["load", "worker", "deadline", "image"].includes(state.reason);
   const showSource = view === "source" || state.kind === "failed";
-  const showDiagram = () => {
-    setView("diagram");
-    if (canRetry) request.current?.retry();
-  };
+  const showDiagram = () => { setView("diagram"); if (canRetry) request.current?.retry(); };
   const modeButton = (mode: typeof view, label: string) => {
     const diagram = mode === "diagram";
     const active = diagram ? !showSource : showSource;
     const disabled = diagram && state.kind === "failed" && !canRetry;
     return <button type="button" aria-pressed={active} disabled={disabled}
-      className={cn(segmentButtonClass, active && "text-foreground", disabled && "cursor-not-allowed opacity-50")}
+      className={cn(SEG_BTN, active && "text-foreground", disabled && "cursor-not-allowed opacity-50")}
       onClick={diagram ? showDiagram : () => setView("source")}>
       {active && <SegmentedHighlight layoutId={`mermaid-mode-${modeId}`} className="absolute inset-0 rounded bg-muted" />}
       <span className="relative z-10">{label}</span>
@@ -139,47 +119,28 @@ export default function MermaidBlock({ source }: { source: string }) {
   const copyLabel = copied ? t("code.copied") : t("diagram.copy");
   const image = state.kind === "ready" ? state.image : null;
   const bodyKey = showSource ? "source" : image ? "diagram" : "loading";
-
   return <div ref={container} className="mermaid-theme not-prose my-3 min-w-0 overflow-hidden rounded-lg border border-border/60" data-testid="mermaid-block">
     <span ref={mono} className="hidden font-mono" aria-hidden />
     <div className="flex flex-wrap items-center gap-1 border-b border-border/60 px-2 py-1">
       <span className="mr-auto px-1 text-xs text-muted-foreground">Mermaid</span>
-      <div className="inline-flex items-center gap-0.5">
-        {modeButton("diagram", t("diagram.graph"))}
-        {modeButton("source", t("diagram.source"))}
-      </div>
+      <div className="inline-flex items-center gap-0.5">{modeButton("diagram", t("diagram.graph"))}{modeButton("source", t("diagram.source"))}</div>
       <HoverHint content={copyLabel}>
-        <button type="button" className={buttonClass} aria-label={copyLabel} onClick={() => void copy()}>
-          <MorphCopyIcon copied={copied} className="h-3.5 w-3.5" />
-        </button>
+        <button type="button" className={BTN} aria-label={copyLabel} onClick={() => void copy()}><MorphCopyIcon copied={copied} className="h-3.5 w-3.5" /></button>
       </HoverHint>
       <Dialog open={open && !!image} onOpenChange={setOpen}>
         <HoverHint content={t("diagram.enlarge")}>
-          <DialogTrigger asChild><button type="button" className={buttonClass} aria-label={t("diagram.enlarge")} disabled={!image}><Maximize2 className="h-3.5 w-3.5" /></button></DialogTrigger>
+          <DialogTrigger asChild><button type="button" className={BTN} aria-label={t("diagram.enlarge")} disabled={!image}><Maximize2 className="h-3.5 w-3.5" /></button></DialogTrigger>
         </HoverHint>
-        <DialogContent
-          className="mermaid-theme mermaid-viewer h-[85dvh] max-w-[min(96vw,90rem)] gap-0 overflow-hidden p-3 sm:p-4"
+        <DialogContent className="mermaid-theme mermaid-viewer h-[85dvh] max-w-[min(96vw,90rem)] gap-0 overflow-hidden p-3 sm:p-4"
           aria-describedby={undefined}
-          onOpenAutoFocus={(event) => {
-            const viewport = dialogViewport();
-            if (!viewport) return;
-            event.preventDefault();
-            viewport.focus({ preventScroll: true });
-          }}
-          onKeyDown={(event) => {
-            if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-            if (!["+", "=", "-", "0", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-            const viewport = dialogViewport();
-            if (!viewport || (event.target instanceof Node && viewport.contains(event.target))) return;
-            event.preventDefault();
-            viewport.dispatchEvent(new KeyboardEvent("keydown", {
-              key: event.key,
-              code: event.code,
-              bubbles: true,
-              cancelable: true,
-            }));
-          }}
-        >
+          onOpenAutoFocus={e => { const vp = dialogViewport(); if (vp) { e.preventDefault(); vp.focus({ preventScroll: true }); } }}
+          onKeyDown={e => {
+            if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !VIEWPORT_KEYS.includes(e.key)) return;
+            const vp = dialogViewport();
+            if (!vp || (e.target instanceof Node && vp.contains(e.target))) return;
+            e.preventDefault();
+            vp.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, bubbles: true, cancelable: true }));
+          }}>
           <DialogTitle className="sr-only">{t("diagram.title")}</DialogTitle>
           {image && <div ref={dialogViewerRef} className="flex h-full min-h-0 flex-col gap-2 pt-8"><ImageViewport src={image.url} alt={image.label || t("diagram.title")} className="flex-1" /></div>}
         </DialogContent>
@@ -187,25 +148,16 @@ export default function MermaidBlock({ source }: { source: string }) {
     </div>
     {state.kind === "failed" && <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs text-muted-foreground" role="status">
       <span>{t(`diagram.errors.${state.reason}`)}</span>
-      {canRetry && <button type="button" className={buttonClass} onClick={showDiagram}>{t("common.retry")}</button>}
+      {canRetry && <button type="button" className={BTN} onClick={showDiagram}>{t("common.retry")}</button>}
     </div>}
-    <m.div
-      key={bodyKey}
-      initial={motionAllowed ? { opacity: 0, filter: "blur(2px)" } : false}
-      animate={{ opacity: 1, filter: "blur(0px)" }}
-      transition={BLUR_MORPH_TRANSITION}
-    >
+    <m.div key={bodyKey} initial={motionAllowed ? { opacity: 0, filter: "blur(2px)" } : false}
+      animate={{ opacity: 1, filter: "blur(0px)" }} transition={BLUR_MORPH_TRANSITION}>
       {showSource ? <CodeBlock language="mermaid" code={source} chrome="none" highlight={false} showLineNumbers={source.includes("\n")} />
         : image ? <div className="mermaid-canvas flex justify-center p-3"><img src={image.url} alt={image.label || t("diagram.title")} width={image.width} height={image.height} className="max-h-[28rem] max-w-full object-contain" /></div>
         : <div className={cn("px-3 py-2", height.current > 0 && "flex items-center justify-center")} style={{ minHeight: height.current || undefined }}>
-          {height.current > 0 ? (
-            <span role="status" aria-live="polite" className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-              <LoadingRing className="size-4" />
-              <span className="sr-only">{t("filePreview.loading")}</span>
-            </span>
-          ) : (
-            <CodeBlock language="mermaid" code={source} chrome="none" highlight={false} />
-          )}
+          {height.current > 0 ? <span role="status" aria-live="polite" className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+            <LoadingRing className="size-4" /><span className="sr-only">{t("filePreview.loading")}</span>
+          </span> : <CodeBlock language="mermaid" code={source} chrome="none" highlight={false} />}
         </div>}
     </m.div>
   </div>;

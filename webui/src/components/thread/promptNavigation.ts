@@ -1,30 +1,16 @@
 import i18n from "i18next";
 import type { UIMessage } from "@/lib/types";
-
 export interface PromptAnchor {
-  answerPreview: string;
-  inputId?: string;
-  id: string;
-  turnId?: string;
-  label: string;
-  preview: string;
-  createdAt: number;
-  cursor?: string;
+  answerPreview: string; inputId?: string; id: string; turnId?: string; label: string; preview: string;
+  createdAt: number; cursor?: string;
 }
-
 export interface PromptAnchorCache {
-  users: UIMessage[];
-  settledAnswers: string;
-  locale: string;
-  prompts: PromptAnchor[];
-  index?: PromptAnchor[];
+  users: UIMessage[]; settledAnswers: string; locale: string; prompts: PromptAnchor[]; index?: PromptAnchor[];
 }
-
 function samePromptUserMessage(left: UIMessage, right: UIMessage): boolean {
   return left === right || (left.id === right.id && left.inputId === right.inputId && left.turnId === right.turnId
     && left.createdAt === right.createdAt && left.content === right.content);
 }
-
 // A turn alone only identifies a prompt when exactly one indexed input belongs to it.
 export function promptDirectory(prompts: PromptAnchor[]) {
   const ids = new Set<string>();
@@ -44,7 +30,6 @@ export function promptDirectory(prompts: PromptAnchor[]) {
     },
   };
 }
-
 export function cachedUserPromptAnchors(
   cache: { current: PromptAnchorCache | null },
   messages: UIMessage[],
@@ -77,11 +62,9 @@ export function cachedUserPromptAnchors(
   cache.current = { users, settledAnswers, locale, prompts, index };
   return prompts;
 }
-
 function truncate(text: string, limit: number) {
   return text.length > limit ? `${text.slice(0, limit - 3)}...` : text;
 }
-
 export function userPromptAnchors(messages: UIMessage[]): PromptAnchor[] {
   const prompts: PromptAnchor[] = [];
   const answers = new Map<string, string>();
@@ -104,14 +87,12 @@ export function userPromptAnchors(messages: UIMessage[]): PromptAnchor[] {
   for (const prompt of prompts) if (prompt.inputId) prompt.answerPreview = answers.get(prompt.inputId) ?? "";
   return prompts;
 }
-
 export function findPromptElement(scrollEl: HTMLElement, promptId: string): HTMLElement | null {
   for (const el of scrollEl.querySelectorAll<HTMLElement>("[data-user-prompt-id]")) {
     if (el.dataset.userPromptId === promptId) return el;
   }
   return null;
 }
-
 export function promptTop(scrollEl: HTMLElement, target: Element): number {
   const scrollTop = scrollEl.getBoundingClientRect().top;
   const targetTop = target.getBoundingClientRect().top;

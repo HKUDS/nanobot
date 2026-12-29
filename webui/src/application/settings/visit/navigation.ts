@@ -4,23 +4,18 @@ export const SETTINGS_SECTION_KEYS = [
 ] as const;
 export type SettingsSectionKey = typeof SETTINGS_SECTION_KEYS[number];
 export type AppsSectionKey = "apps" | "skills" | "channels";
-
 export function isAppsSection(section: SettingsSectionKey): section is AppsSectionKey {
   return section === "apps" || section === "skills" || section === "channels";
 }
-
 export function isCapabilitySection(section: SettingsSectionKey) {
   return ["capabilities", "image", "voice", "browser", "memory"].includes(section);
 }
-
 export function sectionGroup(section: SettingsSectionKey) {
   return isCapabilitySection(section) ? "capabilities" : section;
 }
-
 type Editor = { needsCompletion(): boolean; commit(): Promise<boolean>; reset(): void };
 type EditGroup = { section: SettingsSectionKey; editors: Editor[]; restore?: () => void };
 type Finish = (failed?: SettingsSectionKey) => void;
-
 /** Sidebar changes finish the current group. Exiting commits all groups in parallel, reporting the first failure in page order. */
 export function visitEdits(groups: EditGroup[], channel: () => (() => Promise<boolean>) | null) {
   const within = (scope?: SettingsSectionKey) => scope ? groups.filter(group => group.section === scope) : groups;

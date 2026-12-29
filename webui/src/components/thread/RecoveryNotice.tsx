@@ -1,35 +1,25 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-
 import { Button } from "@/components/ui/button";
 import { PersistentToast } from "@/components/ui/toast";
-import {
-  modelFailureLine, isConfigModelRequestFailure, isImageRequestFailure, resolveModelRequestFailureCopy,
-} from "@/lib/model-request-failure";
+import { modelFailureLine, isConfigModelRequestFailure, isImageRequestFailure,
+  resolveModelRequestFailureCopy } from "@/lib/model-request-failure";
 import type { RecoveryState } from "@/lib/types";
-
 interface RecoveryNoticeProps {
-  state: RecoveryState;
-  onContinue: () => Promise<void>;
-  onDismiss: () => Promise<void>;
-  onOpenSettings?: () => void;
-  onInspectImagePreset?: () => void;
-  imageInputBlocked?: boolean;
+  state: RecoveryState; onContinue: () => Promise<void>; onDismiss: () => Promise<void>;
+  onOpenSettings?: () => void; onInspectImagePreset?: () => void; imageInputBlocked?: boolean;
   providerLabel?: string;
 }
-
 export function RecoveryNotice(props: RecoveryNoticeProps) {
   const { status, recovery_id } = props.state;
   if (status !== "awaiting_user" && status !== "failed") return null;
   return <RecoveryDecision key={`${recovery_id}:${status}`} {...props} />;
 }
-
 function RecoveryDecision({ state, onContinue, onDismiss, onOpenSettings, onInspectImagePreset,
   imageInputBlocked, providerLabel }: RecoveryNoticeProps) {
   const { t, i18n } = useTranslation();
   const [action, setAction] = useState<"submitted" | "failed">();
   if (action === "submitted") return null;
-
   const { reason, failure_error_kind: errorKind, can_continue, status } = state;
   const modelError = reason === "model_request_failed";
   const failureLine = modelError && modelFailureLine(errorKind, i18n);
@@ -43,7 +33,6 @@ function RecoveryDecision({ state, onContinue, onDismiss, onOpenSettings, onInsp
   const detail = can_continue === false || status === "failed" ? t("recovery.failedHelp")
     : modelFailure && !imageFailure && state.reply_preserved ? t("recovery.replyPreserved")
     : failureLine ? null : modelFailure?.body ?? t("recovery.review");
-
   const decision = (label: string, operation: () => Promise<void>) => ({ label, run() {
     setAction("submitted");
     void operation().catch(() => setAction("failed"));
@@ -53,7 +42,6 @@ function RecoveryDecision({ state, onContinue, onDismiss, onOpenSettings, onInsp
   const open = modelFailure && (imageFailure ? onInspectImagePreset : onOpenSettings);
   const settings = open ? { label: t(imageFailure ? "settings.models.viewPreset" : "thread.composer.reauthSettings"), run: open } : undefined;
   const [primary, extra] = settings && isConfigModelRequestFailure(errorKind) ? [settings, resume] : [resume, settings];
-
   const diagnostics = [
     ["providerLabel", providerLabel?.trim() || state.failure_provider?.trim(), "min-w-0 truncate text-foreground"],
     ["modelLabel", state.failure_model?.trim(), "min-w-0 break-all font-mono text-[11px] text-foreground"],

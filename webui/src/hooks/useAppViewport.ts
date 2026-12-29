@@ -1,7 +1,6 @@
 import { useLayoutEffect } from "react";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { isNativeRuntime } from "@/lib/runtime";
-
 export function useAppViewport() {
   const touch = useMediaQuery("(any-pointer: coarse)");
   useLayoutEffect(() => {
@@ -9,7 +8,6 @@ export function useAppViewport() {
     const root = document.getElementById("root");
     if (!touch || !viewport || !root || isNativeRuntime()) return;
     const viewportStyle = document.documentElement.style;
-
     const update = () => {
       // Pinch zoom shrinks the visual viewport without changing the layout viewport.
       if (viewport.scale !== 1) return;

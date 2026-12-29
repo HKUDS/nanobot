@@ -9,47 +9,25 @@ import type { ContextSnapshot } from "@/lib/types";
 import { lazyNamed } from "@/lib/lazy-with-preload";
 import { cn } from "@/lib/utils";
 import { watchComposerSize } from "./useComposerSizing";
-
 const ContextInspector = lazyNamed(() => import("./ContextInspector"), m => m.ContextInspector);
-
 export async function preloadContextInspector(): Promise<void> {
   const [mod] = await Promise.all([import("./ContextInspector"), ContextInspector.preload()]);
   await mod.preloadContextGraphScene();
 }
-
-export interface ComposerContextUsage {
-  estimated?: boolean;
-  contextTokens: number;
-  contextWindowTokens?: number;
-}
-
-export interface ComposerRoundUsage {
-  inputTokens: number;
-  cachedTokens?: number;
-  generationMs?: number;
-}
-
+export interface ComposerContextUsage { estimated?: boolean; contextTokens: number; contextWindowTokens?: number; }
+export interface ComposerRoundUsage { inputTokens: number; cachedTokens?: number; generationMs?: number; }
 export type ComposerUsageControl = (layout: { showLabel: boolean; compactLabel: boolean }) => ReactNode;
-
 const meterCircle = { cx: 8, cy: 8, r: 6, fill: "none", stroke: "currentColor", strokeWidth: 1.5 };
 const RING_CIRCUMFERENCE = 2 * Math.PI * meterCircle.r;
-
 export function ComposerUsagePopover({
   context, rounds, snapshots = [], hasHistory = false, forceDrawer = false, onOpenFile,
   showLabel = false, sidebarHost, sessionKey, children, open: controlledOpen, onOpenChange,
 }: {
-  context: ComposerContextUsage | null;
-  rounds: readonly ComposerRoundUsage[];
-  snapshots?: readonly ContextSnapshot[];
-  hasHistory?: boolean;
-  forceDrawer?: boolean;
-  onOpenFile?: (path: string) => void;
-  showLabel?: boolean;
-  sidebarHost?: HTMLElement | null;
-  sessionKey?: string | null;
-  children?: (renderControl: ComposerUsageControl | undefined) => ReactNode;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
+  context: ComposerContextUsage | null; rounds: readonly ComposerRoundUsage[];
+  snapshots?: readonly ContextSnapshot[]; hasHistory?: boolean; forceDrawer?: boolean;
+  onOpenFile?: (path: string) => void; showLabel?: boolean; sidebarHost?: HTMLElement | null;
+  sessionKey?: string | null; children?: (renderControl: ComposerUsageControl | undefined) => ReactNode;
+  open?: boolean; onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [localOpen, setLocalOpen] = useState(false);
@@ -86,35 +64,25 @@ export function ComposerUsagePopover({
     const showTextLabel = showLabel && (!compactLabel || contextPercentage !== null);
     const meter = contextPercentage ?? 0;
     const color = meter >= 90 ? "text-destructive" : meter >= 75 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground";
-    const trigger = (
-      <button ref={triggerRef} type="button" data-testid="composer-context-usage" onClick={() => setOpen(!open)}
+    const trigger = <button ref={triggerRef} type="button" data-testid="composer-context-usage" onClick={() => setOpen(!open)}
         aria-expanded={open} aria-controls={open ? panelId : undefined} aria-label={triggerLabel}
         className={cn(
           "touch-target inline-flex size-5 shrink-0 items-center justify-center rounded-full",
           "text-muted-foreground transition-colors hover:text-foreground",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           showTextLabel && "w-auto gap-1.5 px-2 text-xs",
-        )}
-      >
+        )}>
         <svg viewBox="0 0 16 16" aria-hidden="true"
           className={cn("size-[15px] shrink-0 -rotate-90 transition-colors duration-300 motion-reduce:transition-none", color)}>
           <circle {...meterCircle} className="opacity-25" />
-          {contextPercentage !== null && (
-            <circle {...meterCircle} data-testid="composer-context-meter" strokeLinecap="round"
+          {contextPercentage !== null && <circle {...meterCircle} data-testid="composer-context-meter" strokeLinecap="round"
               strokeDasharray={RING_CIRCUMFERENCE} strokeDashoffset={RING_CIRCUMFERENCE - RING_CIRCUMFERENCE * meter / 100}
-              className="transition-[stroke-dashoffset,stroke] duration-300 ease-out motion-reduce:transition-none" />
-          )}
+              className="transition-[stroke-dashoffset,stroke] duration-300 ease-out motion-reduce:transition-none" />}
         </svg>
-        {showTextLabel ? (
-          <span aria-hidden className="whitespace-nowrap tabular-nums">
-            {contextPercentage === null ? contextDescription : (
-              <RollingNumber value={compactLabel ? `${percent}%` : contextDescription} numericValue={contextPercentage} />
-            )}
-          </span>
-        ) : null}
-      </button>
-    );
-
+        {showTextLabel ? <span aria-hidden className="whitespace-nowrap tabular-nums">
+            {contextPercentage === null ? contextDescription : <RollingNumber value={compactLabel ? `${percent}%` : contextDescription} numericValue={contextPercentage} />}
+          </span> : null}
+      </button>;
     return <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>{trigger}</TooltipTrigger>
@@ -122,18 +90,14 @@ export function ComposerUsagePopover({
       </Tooltip>
     </TooltipProvider>;
   }, [contextDescription, contextPercentage, open, panelId, percent, setOpen, triggerLabel]);
-
   const useDrawer = forceDrawer || narrow;
-  const inspector = inspectorMounted ? (
-    <Suspense fallback={null}>
+  const inspector = inspectorMounted ? <Suspense fallback={null}>
       <ContextInspector key={sessionKey} sidebar expandable={!useDrawer} context={context} rounds={rounds} snapshots={snapshots}
         onClose={useDrawer ? undefined : close} onOpenFile={onOpenFile ? (path) => { setOpen(false); onOpenFile(path); } : undefined} />
-    </Suspense>
-  ) : null;
+    </Suspense> : null;
   const onPanelKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
   };
-
   return <>
     {children ? children(available ? renderControl : undefined) : available && renderControl({ showLabel, compactLabel: false })}
     {available && (useDrawer ? <Dialog open={open} onOpenChange={setOpen} modal={!sidebarHost}>

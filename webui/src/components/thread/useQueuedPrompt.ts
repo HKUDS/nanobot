@@ -3,11 +3,8 @@ import { WaitingPromptStore, type WaitingRun } from "../../../../packages/client
 import { queueActions, restoreQueuedPrompt, type QueuedPrompt, type QueuedPromptDelivery } from "@/application/composer/queue";
 import type { AttachedImage, RestoredReadyImage } from "@/hooks/useAttachedImages";
 import { QueuedGuidanceContext, type QueuedGuidance } from "@/lib/queued-guidance-presence";
-
 export type { QueuedPromptContent } from "@/application/composer/queue";
-
 let pageIds = new WeakMap<QueuedGuidance, string>();
-
 function pageId(owner: QueuedGuidance): string {
   const current = pageIds.get(owner);
   if (current) return current;
@@ -15,7 +12,6 @@ function pageId(owner: QueuedGuidance): string {
   pageIds.set(owner, id);
   return id;
 }
-
 function readQueuedPrompt(storageKey: string, owner: QueuedGuidance) {
   try {
     const raw = window.localStorage.getItem(storageKey);
@@ -24,7 +20,6 @@ function readQueuedPrompt(storageKey: string, owner: QueuedGuidance) {
     return null;
   }
 }
-
 function storeQueuedPrompt(storageKey: string, prompt: QueuedPrompt | null) {
   try {
     if (prompt) window.localStorage.setItem(storageKey, JSON.stringify([prompt]));
@@ -33,9 +28,7 @@ function storeQueuedPrompt(storageKey: string, prompt: QueuedPrompt | null) {
     // Storage is optional. The in-memory queue remains usable.
   }
 }
-
 const queuedPromptStores = new Map<string, { owner: QueuedGuidance; store: WaitingPromptStore<QueuedPrompt> }>();
-
 function queuedPromptStoreFor(
   storageKey: string | null,
   temporaryChatId: string | undefined,
@@ -45,9 +38,7 @@ function queuedPromptStoreFor(
   const memoryKey = storageKey ?? (cleanTempId ? `temporary:${cleanTempId}` : null);
   const current = memoryKey ? queuedPromptStores.get(memoryKey) : undefined;
   if (current?.owner === owner) return current.store;
-  function retain() {
-    if (memoryKey && !owner.retired) queuedPromptStores.set(memoryKey, { owner, store });
-  }
+  function retain() { if (memoryKey && !owner.retired) queuedPromptStores.set(memoryKey, { owner, store }); }
   const store = new WaitingPromptStore<QueuedPrompt>(storageKey ? readQueuedPrompt(storageKey, owner) : null, {
     persistent: !!storageKey,
     retainInMemory: !!cleanTempId,
@@ -67,21 +58,17 @@ function queuedPromptStoreFor(
   retain();
   return store;
 }
-
 function expireQueuedPromptAuthorization(): void {
   pageIds = new WeakMap();
   for (const { store } of queuedPromptStores.values()) store.pause();
 }
-
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", expireQueuedPromptAuthorization);
   document.addEventListener("freeze", expireQueuedPromptAuthorization);
 }
-
 export function readyImagesToQueuedImages(images: AttachedImage[]): RestoredReadyImage[] {
   return images.map(({ id, dataUrl, local, kind, file }) => ({ id, dataUrl, local, kind, name: file.name }));
 }
-
 export function useQueuedPrompt(
   pendingQueueKey: string | null,
   { isStreaming, activeTurnId, completedTurnIds }: WaitingRun,

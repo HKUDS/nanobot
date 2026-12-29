@@ -1,15 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
-
 import { commandPaletteLabel } from "@/i18n/command-palette";
 import { isCapabilityMentionStart } from "@/lib/composer-mention-text";
 import { requestSkillsRefresh } from "@/lib/skill-events";
 import type { GoalStateWsPayload, SlashCommand, SkillSummary } from "@/lib/types";
 import { skillSourceBucket, type SkillPaletteItem, type SlashPaletteCommand } from "./ComposerPalette";
-
 const SLASH_RECENTS_STORAGE_KEY = "nanobot.webui.slashCommandRecents";
 const SLASH_RECENTS_LIMIT = 5;
-
 function readSlashRecents(): string[] {
   try {
     const raw = window.localStorage.getItem(SLASH_RECENTS_STORAGE_KEY);
@@ -21,9 +18,7 @@ function readSlashRecents(): string[] {
     return [];
   }
 }
-
 export type DismissedPalette = "command" | "mention" | "both" | null;
-
 export function useComposerSearch(
   value: string, cursor: number, disabled: boolean, shell: boolean,
   dismissed: DismissedPalette, onMentionSearch?: () => void,
@@ -46,14 +41,12 @@ export function useComposerSearch(
   useEffect(() => { if (mentionActive) onMentionSearch?.(); }, [mentionActive, onMentionSearch]);
   return { slashQuery, skillQuery: token?.skill, mention: token?.mention };
 }
-
 function nameRank(name: string, query: string) {
   if (!query || name === query) return 0;
   if (name.startsWith(query)) return 1;
   if (name.includes(query)) return 2;
   return null;
 }
-
 // A nonempty query uses stable relevance order. Only the idle menu promotes recents.
 function ranked<T extends { command: string }>(
   query: string, recents: string[], matches: { item: T; rank: number; source?: number }[],
@@ -65,18 +58,10 @@ function ranked<T extends { command: string }>(
   return matches.sort((a, b) => a.rank - b.rank || (query ? 0 : order(a.item, a.source) - order(b.item, b.source)))
     .map(({ item }) => ({ ...item, recent: recents.includes(item.command) }));
 }
-
 export interface CommandContext {
-  slashCommands: SlashCommand[];
-  skills: SkillSummary[];
-  isStreaming: boolean;
-  onStop?: () => void;
-  modelLabel?: string | null;
-  goalState?: GoalStateWsPayload;
-  locale: string;
-  t: TFunction;
+  slashCommands: SlashCommand[]; skills: SkillSummary[]; isStreaming: boolean; onStop?: () => void;
+  modelLabel?: string | null; goalState?: GoalStateWsPayload; locale: string; t: TFunction;
 }
-
 export function useComposerCommands(
   { slashQuery, skillQuery }: ReturnType<typeof useComposerSearch>,
   { slashCommands, skills, isStreaming, onStop, modelLabel, goalState, locale, t }: CommandContext,
@@ -91,7 +76,6 @@ export function useComposerCommands(
       // Private browsing may disable storage. Command insertion still works.
     }
   }
-
   const filteredSkills = useMemo<SkillPaletteItem[]>(() => {
     if (!skillQuery) return [];
     const { query } = skillQuery;
@@ -107,7 +91,6 @@ export function useComposerCommands(
       }];
     }));
   }, [recents, skills, skillQuery]);
-
   const filteredSlashCommands = useMemo<SlashPaletteCommand[]>(() => {
     if (skillQuery || slashQuery === null) return [];
     const stop = isStreaming && onStop ? slashCommands.find(item => item.command === "/stop") : undefined;
@@ -134,6 +117,5 @@ export function useComposerCommands(
       return [{ item: { ...command, title, description, detail, badge }, rank: isStreaming && key === "/stop" ? -1 : rank }];
     }));
   }, [goalState?.active, isStreaming, locale, modelLabel, onStop, recents, skillQuery, slashQuery, t, slashCommands]);
-
   return { slashQuery, skillQuery, filteredSkills, filteredSlashCommands, recordSlashRecent };
 }

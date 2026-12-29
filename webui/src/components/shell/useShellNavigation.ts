@@ -10,35 +10,25 @@ import type { SearchMessageTarget } from "@/lib/history-search";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import type { WorkspaceScopePayload } from "@/lib/types";
 import type { SearchMode } from "@/lib/shortcuts";
-import {
-  changesSettingsSurface, defaultShellRoute, overviewShellRoute, readShellRoute, shellRouteKey,
-  shellViewForSettingsSection, writeShellRoute, type ShellRoute,
-} from "@/shell-route";
+import { changesSettingsSurface, defaultShellRoute, overviewShellRoute, readShellRoute, shellRouteKey,
+  shellViewForSettingsSection, writeShellRoute, type ShellRoute } from "@/shell-route";
 import type { ShellCatalog } from "./useShellCatalog";
 import type { TemporaryChats } from "./useTemporaryChats";
-
 let settingsViewLoaded = false;
 export const SettingsView = lazyWithPreload(async () => {
   const { SettingsView } = await import("@/components/settings/SettingsView");
   settingsViewLoaded = true;
   return { default: SettingsView };
 });
-
 interface NavigationOptions {
-  replace?: boolean;
-  animate?: boolean;
-  preserveTransition?: boolean;
-  viewed?: boolean;
-  focusComposer?: boolean;
+  replace?: boolean; animate?: boolean; preserveTransition?: boolean; viewed?: boolean; focusComposer?: boolean;
   searchTarget?: SearchMessageTarget;
 }
-
 type Navigate = (route: ShellRoute, options?: NavigationOptions) => void;
 export type ShellNavigation = ReturnType<typeof useShellNavigation>;
 export const chatRoute = (activeKey: string | null): ShellRoute => ({ ...defaultShellRoute(), activeKey });
 const workspace = ({ view }: ShellRoute) => view === "chat" || view === "overview";
 const threadKey = (route: ShellRoute) => route.view === "overview" ? null : route.activeKey;
-
 function transitionFor(from: ShellRoute, to: ShellRoute, mobile: boolean, tabs: WorkbenchState): ShellTransitionKind | null {
   if (workspace(from) && workspace(to)) {
     const a = threadKey(from);
@@ -53,7 +43,6 @@ function transitionFor(from: ShellRoute, to: ShellRoute, mobile: boolean, tabs: 
   if (from.view === "settings") return "exit-settings";
   return "switch-view";
 }
-
 export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeof useRemoteConnections>,
   catalog: ShellCatalog, temporary: TemporaryChats, recordView: ReturnType<typeof useDialogueFeed>["recordView"],
   preload: (route: ShellRoute) => void) {
@@ -73,10 +62,7 @@ export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeo
   const chatVisible = view === "chat" && workspaceVisible;
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchMode, setSearchMode] = useState<SearchMode>("sessions");
-  const openSearch = useCallback((mode: SearchMode) => {
-    setSearchMode(mode);
-    setSearchOpen(true);
-  }, []);
+  const openSearch = useCallback((mode: SearchMode) => { setSearchMode(mode); setSearchOpen(true); }, []);
   const [destination, setDestination] = useState<{ key: string; target: SearchMessageTarget } | null>(null);
   const [focus, setFocus] = useState<string | null>();
   const consumeFocus = useCallback(() => setFocus(undefined), []);
@@ -98,16 +84,11 @@ export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeo
   const hints = useTooltipGroup()?.hints;
   useLayoutEffect(() => hints?.reset(), [hints, view, activeKey, settingsSection, managing, localActive]);
   useEffect(() => () => { visit.current++; }, [localActive, managing]);
-  useEffect(() => {
-    if (renderWorkspace) setVisited(true);
-  }, [renderWorkspace]);
-  useEffect(() => {
-    if (activeKey) setTemporaryEnabled(false);
-  }, [activeKey]);
+  useEffect(() => { if (renderWorkspace) setVisited(true); }, [renderWorkspace]);
+  useEffect(() => { if (activeKey) setTemporaryEnabled(false); }, [activeKey]);
   useEffect(() => {
     if (new URLSearchParams(window.location.hash.split("?")[1]).has("chat")) writeShellRoute(initial, true);
   }, [initial]);
-
   const commit = useCallback((next: ShellRoute, options: NavigationOptions = {}, history = false) => {
     const key = next.activeKey;
     const temporary = Boolean(next.temporary || (key && get(key)));
@@ -127,7 +108,6 @@ export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeo
     applied.current = shellRouteKey(normalized);
     writeShellRoute(normalized, options.replace);
   }, [archivedPaneKeys, get, recordView]);
-
   // Browser navigation has already changed the URL. Roll it back while a settings
   // guard is open, then replace it only when the guard accepts the destination.
   const go = useCallback((next: ShellRoute, options: NavigationOptions = {}, history = false) => {
@@ -168,7 +148,6 @@ export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeo
       window.removeEventListener("popstate", apply);
     };
   }, [go]);
-
   useEffect(() => {
     if (loading) return;
     const pending = pendingCreated.current;
@@ -184,7 +163,6 @@ export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeo
     if (sessions.length || temporarySessions.length) go(overviewShellRoute(), { replace: true, animate: false });
     else if (error === null) setPendingLanding(false);
   }, [error, go, loading, pendingLanding, sessions.length, temporarySessions.length]);
-
   const openSettings = useCallback((section: SettingsSectionKey = "overview", settingsFocus?: SettingsFocusTarget) => {
     setSearchOpen(false);
     go({ view: shellViewForSettingsSection(section), activeKey, settingsSection: section, settingsFocus });
@@ -203,11 +181,8 @@ export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeo
     const previous = readShellRoute();
     go(chatRoute(key), { replace: true, animate });
     const fallback = window.location.hash;
-    return () => {
-      if (window.location.hash === fallback) go(previous, { replace: true, animate: false });
-    };
+    return () => { if (window.location.hash === fallback) go(previous, { replace: true, animate: false }); };
   }, [go]);
-
   const navigate: Navigate = go;
   return {
     route, chatKey: threadKey(route), workspace: workspace(route), mounted: renderWorkspace || visited,

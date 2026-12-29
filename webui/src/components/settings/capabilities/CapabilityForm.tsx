@@ -7,26 +7,14 @@ import { Button } from "@/components/ui/button";
 import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type { SettingsPayload } from "@/lib/types";
-
 export interface CapabilityForm<T> {
-  form: T;
-  onChangeForm: Dispatch<SetStateAction<T>>;
-  editCompletion?: EditCompletion;
-  dirty: boolean;
-  saving: boolean;
-  error?: string;
-  onSave: () => void;
-  onRestart?: () => void;
-  isRestarting?: boolean;
+  form: T; onChangeForm: Dispatch<SetStateAction<T>>; editCompletion?: EditCompletion; dirty: boolean;
+  saving: boolean; error?: string; onSave: () => void; onRestart?: () => void; isRestarting?: boolean;
   requiresRestartPending: boolean;
 }
-
 export interface ProviderCapability<T> extends CapabilityForm<T> {
-  settings: SettingsPayload;
-  embedded?: boolean;
-  advancedOpenSignal?: number;
+  settings: SettingsPayload; embedded?: boolean; advancedOpenSignal?: number;
 }
-
 export function useCapabilityForm<T>(props: CapabilityForm<T> & { embedded?: boolean }, valid = true,
   autoSave = true, signature: unknown = props.form) {
   const { dirty, saving, error, onSave, onRestart, isRestarting, editCompletion } = props;
@@ -41,40 +29,23 @@ export function useCapabilityForm<T>(props: CapabilityForm<T> & { embedded?: boo
     hold, complete, change, select,
     events: { onChangeCapture, onFocusCapture, onBlurCapture },
     footer: {
-      dirty, saving, onSave, onRestart, isRestarting, autoSave,
-      disabled: !valid,
-      error: Boolean(error),
-      message: error,
-      pendingRestart: !props.embedded && props.requiresRestartPending,
+      dirty, saving, onSave, onRestart, isRestarting, autoSave, disabled: !valid, error: Boolean(error),
+      message: error, pendingRestart: !props.embedded && props.requiresRestartPending
     },
   };
 }
-
 export function CapabilityToggle({ title, checked, onChange }: {
-  title: string;
-  checked: boolean;
-  onChange: (enabled: boolean) => void;
+  title: string; checked: boolean; onChange: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation();
   const label = checked ? t("settings.values.on", "On") : t("settings.values.off", "Off");
   return <ToggleButton checked={checked} onChange={onChange} ariaLabel={title} label={label} />;
 }
-
-export interface MediaCapability<T> extends ProviderCapability<T> {
-  onOpenProviders: () => void;
-}
-
+export interface MediaCapability<T> extends ProviderCapability<T> { onOpenProviders: () => void; }
 type MediaProvider = SettingsPayload["image_generation"]["providers"][number];
-
 export function MediaGroup<T extends { enabled: boolean; provider: string }>(props: {
-  kind: "voice" | "image";
-  editor: MediaCapability<T>;
-  providers: MediaProvider[];
-  selected?: MediaProvider;
-  onToggle: (enabled: boolean) => void;
-  onSelect: (name: string) => void;
-  children: ReactNode;
-  footer: ReactNode;
+  kind: "voice" | "image"; editor: MediaCapability<T>; providers: MediaProvider[]; selected?: MediaProvider;
+  onToggle: (enabled: boolean) => void; onSelect: (name: string) => void; children: ReactNode; footer: ReactNode;
 }) {
   const { t } = useTranslation();
   const { editor, selected, kind } = props;

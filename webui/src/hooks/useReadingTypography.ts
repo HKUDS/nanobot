@@ -1,7 +1,5 @@
 import { useLayoutEffect } from "react";
-
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
-
 export function useReadingTypography(): void {
   const { readingTextSize, customReadingTextSize } = useLocalPreferences();
   useLayoutEffect(() => {

@@ -1,16 +1,11 @@
 import type { FilePreviewPayload } from "@/lib/types";
-
 const FRESH_MS = 5_000;
 const RETAIN_MS = 60_000;
 const MAX_ENTRIES = 4;
 const MAX_BYTES = 8 * 1024 * 1024;
-
 export function createFilePreviewResource(fetchPreview: (path: string) => Promise<FilePreviewPayload>) {
   const entries = new Map<string, {
-    payload?: FilePreviewPayload;
-    pending?: Promise<FilePreviewPayload>;
-    loadedAt: number;
-    bytes: number;
+    payload?: FilePreviewPayload; pending?: Promise<FilePreviewPayload>; loadedAt: number; bytes: number;
   }>();
   const peek = (path: string) => {
     const entry = entries.get(path);
@@ -19,9 +14,7 @@ export function createFilePreviewResource(fetchPreview: (path: string) => Promis
   const load = (path: string): Promise<FilePreviewPayload> => {
     const existing = entries.get(path);
     if (existing?.pending) return existing.pending;
-    if (existing?.payload && Date.now() - existing.loadedAt < FRESH_MS) {
-      return Promise.resolve(existing.payload);
-    }
+    if (existing?.payload && Date.now() - existing.loadedAt < FRESH_MS) return Promise.resolve(existing.payload);
     const entry = { payload: peek(path), loadedAt: existing?.loadedAt ?? 0, bytes: existing?.bytes ?? 0,
       pending: undefined as Promise<FilePreviewPayload> | undefined };
     entries.delete(path);

@@ -1,15 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
-
 interface WelcomeThreadViewportProps {
-  toastViewport?: ReactNode;
-  emptyState?: ReactNode;
-  composer?: ReactNode;
-  belowComposer?: ReactNode;
-  initialLoading?: boolean;
-  onComposerLayoutChange?: () => void;
+  toastViewport?: ReactNode; emptyState?: ReactNode; composer?: ReactNode; belowComposer?: ReactNode;
+  initialLoading?: boolean; onComposerLayoutChange?: () => void;
 }
-
 export function WelcomeThreadViewport({
   toastViewport, emptyState, composer, belowComposer, initialLoading = false, onComposerLayoutChange,
 }: WelcomeThreadViewportProps) {
@@ -21,7 +15,6 @@ export function WelcomeThreadViewport({
   const [overflow, setOverflow] = useState(false);
   const layout = composer == null ? "external" : initialLoading ? "thread" : "hero";
   const overview = layout === "hero" && belowComposer != null;
-
   useLayoutEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
@@ -35,9 +28,7 @@ export function WelcomeThreadViewport({
     for (const node of [frame, contentRef.current, dockRef.current]) if (node) observer.observe(node);
     return () => observer.disconnect();
   }, [overview, layout, initialLoading]);
-
-  return (
-    <div className="thread-viewport relative flex min-h-0 flex-1 overflow-hidden">
+  return <div className="thread-viewport relative flex min-h-0 flex-1 overflow-hidden">
       {toastViewport}
       <div ref={frameRef} className={cn(
         "thread-viewport-frame absolute inset-0 thread-viewport-scrollbar scroll-auto",
@@ -58,8 +49,7 @@ export function WelcomeThreadViewport({
           )}>
             {emptyState}
           </div>
-          {layout !== "external" && (
-            <>
+          {layout !== "external" && <>
               <div ref={dockRef} data-testid="thread-composer-dock" data-theme-surface className={cn(
                 "relative z-10 col-start-1 row-start-2 w-full",
                 initialLoading ? "thread-composer-dock pointer-events-none" : "self-center",
@@ -72,16 +62,12 @@ export function WelcomeThreadViewport({
                   </div>
                 </div>
               </div>
-              {overview ? (
-                <div data-testid="thread-hero-below-composer" className="thread-overview relative col-start-1 min-h-0">
+              {overview ? <div data-testid="thread-hero-below-composer" className="thread-overview relative col-start-1 min-h-0">
                   {belowComposer}
-                </div>
-              ) : <div aria-hidden className="thread-layout-spacer row-start-3 min-h-0 overflow-hidden" />}
-            </>
-          )}
+                </div> : <div aria-hidden className="thread-layout-spacer row-start-3 min-h-0 overflow-hidden" />}
+            </>}
         </div>
         {!overview && <div aria-hidden className="h-px" />}
       </div>
-    </div>
-  );
+    </div>;
 }

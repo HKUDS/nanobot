@@ -1,10 +1,6 @@
 import type { ChatSummary, UIMessage } from "./types";
-export {
-  isActiveSubagentTask,
-  isSubagentTask,
-  type ObservedSubagentTask,
-} from "../../../packages/client-core/subagent-tasks";
-
+export { isActiveSubagentTask, isSubagentTask,
+  type ObservedSubagentTask } from "../../../packages/client-core/subagent-tasks";
 export function resolveParentSession(
   session: Pick<ChatSummary, "parentSessionKey" | "parentHandle"> | null | undefined,
   liveParent: { handle?: { name: string } | null; title?: string | null } | null | undefined,
@@ -15,7 +11,6 @@ export function resolveParentSession(
   const label = handle ? `@${handle}` : (liveParent?.title || null);
   return label ? { key, label, navigable: Boolean(liveParent) } : null;
 }
-
 export function latestSubagentInputKey(messages: readonly UIMessage[]): string | null {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];

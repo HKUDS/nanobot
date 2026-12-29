@@ -1,67 +1,45 @@
 import type { RestartState, SettingsPayload } from "@/lib/types";
-
 export function initialSettingsState(settings: SettingsPayload | null) {
-  return {
-    settings,
-    loading: settings === null,
-    loadError: null as string | null,
-    hostEngineApplying: false,
-  };
+  return { settings, loading: settings === null, loadError: null as string | null, hostEngineApplying: false };
 }
-
 type SettingsState = ReturnType<typeof initialSettingsState>;
 type DraftSync = { resetAgent: boolean };
 interface SettingsPorts {
-  read: (token?: string) => Promise<SettingsPayload>;
-  agentDraft: () => object;
-  publish: (state: SettingsState) => void;
-  onSettings: (payload: SettingsPayload, sync?: DraftSync) => void;
+  read: (token?: string) => Promise<SettingsPayload>; agentDraft: () => object;
+  publish: (state: SettingsState) => void; onSettings: (payload: SettingsPayload, sync?: DraftSync) => void;
   setError: (message: string | null) => void;
 }
-
 const sameList = (a: readonly unknown[], b: readonly unknown[]) =>
-  a.length === b.length && a.every((value, index) => value === b[index]);
-
+  a.length === b.length && a.every((v, i) => v === b[i]);
 /** One editable visit. A shell snapshot seeds the visit but never skips revalidation. */
 export function createSettingsModel(initial: SettingsPayload | null, ports: SettingsPorts) {
   let state = initialSettingsState(initial);
   let shell = initial;
   let earlyRestart: RestartState | null = null;
   let request = 0;
-
-  function update(patch: Partial<SettingsState>) {
-    state = { ...state, ...patch };
-    ports.publish(state);
-  }
-
-  function apply(payload: SettingsPayload, sync?: DraftSync) {
+  const update = (patch: Partial<SettingsState>) => { state = { ...state, ...patch }; ports.publish(state); };
+  const apply = (payload: SettingsPayload, sync?: DraftSync) => {
     const settings = earlyRestart ? { ...payload, ...earlyRestart } : payload;
     earlyRestart = null;
     update({ settings, loading: false, loadError: null });
     ports.onSettings(settings, sync);
-  }
-
-  function applyRestartState(payload: Partial<RestartState>) {
+  };
+  const applyRestartState = (payload: Partial<RestartState>) => {
     const { requires_restart, restart_required_sections, restart_required_reasons } = payload;
     if (requires_restart === undefined || !restart_required_sections || !restart_required_reasons) return;
     const restart = { requires_restart, restart_required_sections, restart_required_reasons };
     const { settings } = state;
     if (!settings) earlyRestart = restart;
-    else if (settings.requires_restart !== requires_restart ||
-      !sameList(settings.restart_required_sections, restart_required_sections) ||
-      !sameList(settings.restart_required_reasons, restart_required_reasons)) apply({ ...settings, ...restart });
-  }
-
+    else if (settings.requires_restart !== requires_restart
+      || !sameList(settings.restart_required_sections, restart_required_sections)
+      || !sameList(settings.restart_required_reasons, restart_required_reasons)) apply({ ...settings, ...restart });
+  };
   async function refresh(restartEngine?: () => Promise<string>) {
-    const id = ++request;
-    const { settings } = state;
-    const source = shell;
-    const agent = ports.agentDraft();
+    const id = ++request, { settings } = state, source = shell, agent = ports.agentDraft();
     if (restartEngine) update({ hostEngineApplying: true });
     else if (!settings) update({ loading: true, loadError: null });
     // A blur save can supersede a background read, but not an explicit restart.
-    const current = () => id === request &&
-      (restartEngine !== undefined || (settings === state.settings && source === shell));
+    const current = () => id === request && (restartEngine !== undefined || (settings === state.settings && source === shell));
     try {
       const payload = await ports.read(restartEngine ? await restartEngine() : undefined);
       if (!current()) return;
@@ -72,12 +50,9 @@ export function createSettingsModel(initial: SettingsPayload | null, ports: Sett
       if (restartEngine) ports.setError((err as Error).message);
       else if (!settings) update({ loadError: (err as Error).message });
     } finally {
-      if (id === request && (state.loading || state.hostEngineApplying)) {
-        update({ loading: false, hostEngineApplying: false });
-      }
+      if (id === request && (state.loading || state.hostEngineApplying)) update({ loading: false, hostEngineApplying: false });
     }
   }
-
   return {
     getSettings: () => state.settings,
     receiveShellSnapshot(next: SettingsPayload | null) {
@@ -89,9 +64,7 @@ export function createSettingsModel(initial: SettingsPayload | null, ports: Sett
     // A catalog read can finish after a save has already supplied newer restart reasons.
     captureCatalogRestart() {
       const { settings } = state;
-      return (payload: Partial<RestartState>) => {
-        if (state.settings === settings) applyRestartState(payload);
-      };
+      return (payload: Partial<RestartState>) => { if (state.settings === settings) applyRestartState(payload); };
     },
     applyMutation(payload: SettingsPayload, { preserveAgentForm = true } = {}) {
       apply(payload, { resetAgent: !preserveAgentForm });
@@ -99,13 +72,11 @@ export function createSettingsModel(initial: SettingsPayload | null, ports: Sett
     load: () => refresh(),
     cancelLoad() { request++; },
     async restart(restartGateway?: () => void, restartEngine?: () => Promise<string>) {
-      const { settings } = state;
-      if ((settings?.surface ?? settings?.runtime_surface) === "native" &&
-        settings?.runtime_capabilities?.can_restart_engine && restartEngine) {
+      const s = state.settings;
+      if ((s?.surface ?? s?.runtime_surface) === "native" && s?.runtime_capabilities?.can_restart_engine && restartEngine) {
         await refresh(restartEngine);
       } else restartGateway?.();
     },
   };
 }
-
 export type SettingsModel = ReturnType<typeof createSettingsModel>;

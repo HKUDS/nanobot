@@ -3,14 +3,11 @@ import { flushSync } from "react-dom";
 import type { DraftQuote } from "@/lib/composer-draft";
 import { hasKeyboardFocusIntent } from "@/lib/focus-modality";
 import { blockInk, selectionInk } from "./SelectionInk";
-
 const HIGHLIGHT = "draft-quote";
-
 function* textNodes(root: Element) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) yield node as Text;
 }
-
 function textRange(nodes: Iterable<Text>, start: number, end: number) {
   const range = document.createRange();
   for (const node of nodes) {
@@ -23,7 +20,6 @@ function textRange(nodes: Iterable<Text>, start: number, end: number) {
     end -= node.length;
   }
 }
-
 function quoteRange(root: HTMLElement, { source, text }: DraftQuote) {
   if (!source || source.start < 0 || source.end <= source.start) return;
   const answer = root.querySelector(`[data-thread-display-unit="${CSS.escape(source.unit)}"] [data-assistant-selectable='true']`);
@@ -32,7 +28,6 @@ function quoteRange(root: HTMLElement, { source, text }: DraftQuote) {
   // Native selection text can include line breaks between blocks that Range.toString() omits.
   if (range?.toString().replace(/\s/g, "") === text.replace(/\s/g, "")) return range;
 }
-
 function searchHitRange(root: Element, query: string) {
   // Inline markup may split the phrase, but a paragraph boundary ends it.
   const blocks: Text[][] = [];
@@ -58,9 +53,7 @@ function searchHitRange(root: Element, query: string) {
   }
   return null;
 }
-
 type Highlights = { root: HTMLElement; marks: DraftQuote[] } | { root: RefObject<HTMLElement>; marks: string };
-
 export function TextHighlights({ root, marks }: Highlights) {
   const [overlays, setOverlays] = useState<ReactPortal[]>([]);
   useLayoutEffect(() => {
@@ -116,7 +109,6 @@ export function TextHighlights({ root, marks }: Highlights) {
   }, [root, marks]);
   return overlays;
 }
-
 export function revealQuote(root: HTMLElement, quote: DraftQuote) {
   const range = quoteRange(root, quote);
   const viewport = range?.startContainer.parentElement?.closest(".thread-message-viewport");

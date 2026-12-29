@@ -4,7 +4,6 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { useToast } from "@/components/ui/toast";
 import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
 import type { NanobotClient } from "@/lib/nanobot-client";
-
 export function GatewayOfflineBanner({ client }: {
   client: Pick<NanobotClient, "status" | "onStatus"> & Partial<Pick<NanobotClient, "reconnectNow" | "connect">>;
 }) {
@@ -13,11 +12,9 @@ export function GatewayOfflineBanner({ client }: {
   const { status, showBanner } = useGatewayOfflineState(client);
   const [retry, setRetry] = useState({ count: 0, connecting: false });
   const connecting = retry.connecting && status === "connecting";
-
   useEffect(() => {
     if (retry.connecting && (!showBanner || !connecting)) setRetry({ ...retry, connecting: false });
   }, [retry, showBanner, connecting]);
-
   useEffect(() => {
     if (!showBanner || !showToast) return;
     const persistent = { persistent: true, dedupeKey: "gateway-offline" };
@@ -28,13 +25,11 @@ export function GatewayOfflineBanner({ client }: {
       ...persistent, tone: "error", message: t("connection.offlineBannerTitle"),
       details: {
         label: t("recovery.details"),
-        render: () => (
-          <div className="p-3 text-sm leading-6 text-muted-foreground">
+        render: () => <div className="p-3 text-sm leading-6 text-muted-foreground">
             <Trans i18nKey="connection.offlineBannerHint" components={{
               code: <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground" />,
             }} />
-          </div>
-        ),
+          </div>,
       },
       action: {
         label: t("connection.retryNow"),
@@ -48,6 +43,5 @@ export function GatewayOfflineBanner({ client }: {
     });
     return () => controller.dismiss();
   }, [client, retry.count, showBanner, connecting, showToast, t]);
-
   return null;
 }

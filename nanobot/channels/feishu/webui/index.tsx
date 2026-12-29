@@ -1,24 +1,13 @@
 import { lazy } from "react";
-
 import { BotLargeIcon } from "@/icons";
-
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
-
 const FeishuAssistantsPanel = lazy(() =>
-  import("./FeishuAssistantsPanel").then(({ FeishuAssistantsPanel: component }) => ({
-    default: component,
-  })),
+  import("./FeishuAssistantsPanel").then(({ FeishuAssistantsPanel: component }) => ({ default: component, })),
 );
-
 export default {
   Panel: FeishuAssistantsPanel,
-  aliases: {
-    lark: {
-      displayName: "Lark",
-      initials: "LK",
-    },
-  },
+  aliases: { lark: { displayName: "Lark", initials: "LK", } },
   presentation: {
     displayName: "Feishu",
     icon: BotLargeIcon,
@@ -29,11 +18,8 @@ export default {
       command: "nanobot channels login feishu",
       docsUrl: chatAppGuideUrl("feishu"),
       manualFields: [
-        { key: "channels.feishu.appId" },
-        { key: "channels.feishu.appSecret" },
-        { key: "channels.feishu.domain" },
-        { key: "channels.feishu.groupPolicy" },
-        { key: "channels.feishu.allowFrom" },
+        { key: "channels.feishu.appId" }, { key: "channels.feishu.appSecret" }, { key: "channels.feishu.domain" },
+        { key: "channels.feishu.groupPolicy" }, { key: "channels.feishu.allowFrom" }
       ],
     },
   },

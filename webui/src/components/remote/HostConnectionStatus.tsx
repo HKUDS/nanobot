@@ -3,13 +3,8 @@ import { useTranslation } from "react-i18next";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
-
 import type { HostConnectionState } from "./remote-context";
-
-export function HostConnectionStatus({ state, compact = false }: {
-  state: HostConnectionState;
-  compact?: boolean;
-}) {
+export function HostConnectionStatus({ state, compact = false }: { state: HostConnectionState; compact?: boolean; }) {
   const { t } = useTranslation();
   const label = t(`connection.${state}`);
   return <span role="status" title={compact ? label : undefined} className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">

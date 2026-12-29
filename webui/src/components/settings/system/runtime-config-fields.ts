@@ -1,39 +1,22 @@
 export interface RuntimeConfigField {
-  group: string;
-  path: string;
+  group: string; path: string;
   kind: "toggle" | "text" | "nullable" | "number" | "duration" | "boolean" | "select" | "list" | "idle-compaction";
-  options?: string[];
-  when?: { path: string; value: string | boolean | string[] };
-  manual?: boolean;
-  min?: number;
+  options?: string[]; when?: { path: string; value: string | boolean | string[] }; manual?: boolean; min?: number;
   max?: number;
 }
-
 export type RuntimeConfigPage = "memory" | "runtime" | "advanced" | "browser" | "network" | "image";
-
 export const RUNTIME_CONFIG_GROUPS: { id: string; page: RuntimeConfigPage; enabledBy?: string }[] = [
-  { id: "identity", page: "runtime" },
-  { id: "memory", page: "memory" },
-  { id: "chat", page: "advanced" },
-  { id: "execution", page: "advanced" },
-  { id: "sessions", page: "runtime" },
-  { id: "tools", page: "runtime" },
-  { id: "web", page: "browser" },
-  { id: "shell", page: "advanced", enabledBy: "tools.exec.enable" },
-  { id: "network", page: "network" },
-  { id: "proxy", page: "advanced" },
-  { id: "safety", page: "advanced" },
-  { id: "cli", page: "advanced", enabledBy: "tools.cli_apps.enable" },
-  { id: "gateway", page: "advanced" },
-  { id: "storage", page: "image" },
+  { id: "identity", page: "runtime" }, { id: "memory", page: "memory" }, { id: "chat", page: "advanced" },
+  { id: "execution", page: "advanced" }, { id: "sessions", page: "runtime" }, { id: "tools", page: "runtime" },
+  { id: "web", page: "browser" }, { id: "shell", page: "advanced", enabledBy: "tools.exec.enable" },
+  { id: "network", page: "network" }, { id: "proxy", page: "advanced" }, { id: "safety", page: "advanced" },
+  { id: "cli", page: "advanced", enabledBy: "tools.cli_apps.enable" }, { id: "gateway", page: "advanced" },
+  { id: "storage", page: "image" }
 ];
-
 export const SANDBOX_LAUNCHER_GROUP = "sandbox-launcher";
-
 export const LANGFUSE_TRACING_FIELD: RuntimeConfigField = {
   group: "observability", path: "agents.defaults.langfuse_enabled", kind: "boolean",
 };
-
 export const RUNTIME_CONFIG_FIELDS: RuntimeConfigField[] = [
   LANGFUSE_TRACING_FIELD,
   { group: "identity", path: "agents.defaults.timezone_mode", kind: "toggle", options: ["manual", "auto"] },
