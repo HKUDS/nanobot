@@ -64,13 +64,14 @@ class AgentProgressHook(AgentHook):
                 return
             self._published_chars = len(new_clean)
             if self._publish and self._streaming:
-                await self._publish(StreamDeltaEvent(content=incremental))
+                await self._publish(StreamDeltaEvent(content=incremental, model_request_id=context.model_request_id))
 
     async def on_stream_end(self, context: AgentHookContext, *, resuming: bool) -> None:
         await self.emit_reasoning_end()
         if self._publish and self._streaming:
             await self._publish(StreamEndEvent(
                 resuming=resuming, merge_next=context.stream_continues_current_message,
+                model_request_id=context.model_request_id,
             ))
         if not context.stream_continues_current_message:
             self._stream_buf = ""

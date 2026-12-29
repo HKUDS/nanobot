@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, NotRequired, TypedDict
 
 from nanobot.bus.events import OutboundMessage
@@ -35,6 +35,7 @@ class FileEditEvent(ProgressEvent):
 class StreamDeltaEvent(AgentEvent):
     content: str = ""
     stream_id: str | None = None
+    model_request_id: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class StreamEndEvent(AgentEvent):
     stream_id: str | None = None
     resuming: bool = False
     merge_next: bool = False
+    model_request_id: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)

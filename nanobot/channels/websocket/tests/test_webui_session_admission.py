@@ -8,11 +8,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
+from urllib.parse import quote
 
 import pytest
 from agent.session_helpers import make_agent_loop
+from websockets.datastructures import Headers
+from websockets.http11 import Request
 
 from nanobot.agent.loop import AgentLoop
+from nanobot.agent.tools.message import MessageTool
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import SessionUpdatedEvent
@@ -21,9 +26,11 @@ from nanobot.bus.runtime_events import UserInputAccepted
 from nanobot.channels.base import BaseChannel
 from nanobot.channels.manager import ChannelManager
 from nanobot.channels.websocket.runtime import WebSocketChannel
+from nanobot.cli.gateway_runtime import _deliver_to_channel
 from nanobot.config.schema import Config, ModelPresetConfig
 from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META, public_history_message
+from nanobot.session.display_history import HistoryKind
 from nanobot.session.manager import SessionManager
 from nanobot.session.webui_turns import (
     WebuiTurnCoordinator,
@@ -69,6 +76,7 @@ class _Runtime:
     channel: WebSocketChannel
     connection: _Connection
     provider: _Provider
+    manager: ChannelManager
 
     async def frame(self, kind: str, chat_id: str, **fields: Any) -> None:
         await self.channel._dispatch_envelope(
@@ -119,7 +127,7 @@ async def _open_runtime(root: Path) -> AsyncIterator[_Runtime]:
     connection = _Connection()
     channel._webui_connections.add(connection)
     try:
-        yield _Runtime(bus, sessions, loop, channel, connection, provider)
+        yield _Runtime(bus, sessions, loop, channel, connection, provider, manager)
     finally:
         chat_ids = tuple(channel._subs)
         await channel._cleanup_connection(connection)
@@ -290,6 +298,190 @@ async def test_trigger_control_delivery_idle_and_during_active_stream(
         assert thread and all(e.get("turn_id") == "owner" for e in thread["events"])
         assert any(e.get("text") == "First answer" for e in thread["events"])
         assert [e["turn_id"] for e in thread["events"] if e["event"] == "turn_end"] == ["owner"]
+
+
+@pytest.mark.parametrize(("scenario", "caption", "expected_caption"), [
+    ("same-request", "Report", ""),
+    ("same-request", "Report is attached.", "Report is attached."),
+    ("previous-request", "Report", "Report"),
+    ("history-write-failed", "Report", "Report"),
+    ("late-subscriber", "Report", "Report"),
+], ids=["duplicate", "different-caption", "different-request", "unpersisted-stream", "late-subscriber"])
+async def test_streamed_attachment_caption_live_and_replayed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str, caption: str, expected_caption: str,
+) -> None:
+    async with _open_runtime(tmp_path) as runtime:
+        attachment = runtime.sessions.workspace / "report.md"
+        attachment.write_bytes(b"# Synthetic report\n")
+        tool = runtime.loop.tools.get("message")
+        assert isinstance(tool, MessageTool)
+        late = _Connection()
+
+        async def drain_outbound():
+            async with asyncio.timeout(5):
+                while runtime.manager.has_pending_delivery:
+                    await asyncio.sleep(0)
+
+        async def send_attachment(message):
+            if scenario == "late-subscriber":
+                await drain_outbound()
+                runtime.channel._attach(late, message.chat_id)
+            await _deliver_to_channel(message, bus=runtime.bus, session_manager=runtime.sessions)
+
+        tool.set_send_callback(send_attachment)
+        media_dir = tmp_path / "test-attachments"
+        media_dir.mkdir()
+        media = runtime.channel.gateway.media
+        monkeypatch.setattr(media, "_media_dir", lambda _channel: media_dir)
+        calls = 0
+
+        async def respond(*, on_content_delta, **_kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                await on_content_delta("Rep")
+                await on_content_delta("ort")
+                if scenario == "previous-request":
+                    return LLMResponse(content="Report", finish_reason="tool_calls", tool_calls=[
+                        ToolCallRequest("list", "list_dir", {"path": "."}),
+                    ])
+            if calls == (2 if scenario == "previous-request" else 1):
+                return LLMResponse(content="Report" if calls == 1 else None, finish_reason="tool_calls", tool_calls=[
+                    ToolCallRequest("attach", "message", {"content": caption, "media": [str(attachment)]}),
+                ])
+            await on_content_delta("A separate follow-up.")
+            return LLMResponse(content="A separate follow-up.")
+
+        if scenario == "history-write-failed":
+            state = runtime.sessions.state
+            append = state.append_history
+
+            async def append_except_first_stream(key, facts, **kwargs):
+                if any(fact.kind is HistoryKind.ANSWER_SEGMENT and fact.content.get("text") == "Report" for fact in facts):
+                    raise OSError("stream history write failed")
+                return await append(key, facts, **kwargs)
+
+            monkeypatch.setattr(state, "append_history", append_except_first_stream)
+        monkeypatch.setattr(runtime.provider, "chat_stream_with_retry", respond)
+        dispatcher = asyncio.create_task(runtime.manager._dispatch_outbound())
+        try:
+            with WebuiTurnCoordinator(runtime.bus, runtime.sessions).connected():
+                msg = await runtime.message("chat", "Send the report", turn_id="report-turn")
+                await runtime.execute(msg)
+                await drain_outbound()
+        finally:
+            dispatcher.cancel()
+            await dispatcher
+            await runtime.channel._cleanup_connection(late)
+
+        frames = runtime.connection.sent
+        live, = (e for e in frames if e["event"] == "message" and e.get("media"))
+        assert "".join(e["text"] for e in frames[:frames.index(live)] if e["event"] == "delta") == "Report"
+        assert [e["text"] for e in frames[frames.index(live) + 1:] if e["event"] == "delta"] == ["A separate follow-up."]
+        if scenario == "late-subscriber":
+            late_attachment, = (e for e in late.sent if e["event"] == "message" and e.get("media"))
+            assert late_attachment["text"] == "Report"
+
+        gateway = runtime.channel.gateway
+        thread = await runtime.channel._dispatch_http(runtime.connection, Request(
+            f"/api/sessions/{quote(msg.session_key, safe='')}/webui-thread",
+            Headers({"Authorization": f"Bearer {gateway.tokens.issue_api_token(300)}"}),
+        ))
+        assert thread.status_code == 200
+        events = json.loads(thread.body)["events"]
+        if scenario != "history-write-failed":
+            assert [e["text"] for e in events if e["event"] == "stream_end" and e.get("text")] == [
+                "Report", "A separate follow-up.",
+            ]
+        replayed, = (e for e in events if e["event"] == "message" and e.get("media_urls"))
+        assert (live["text"], replayed["text"]) == (expected_caption, expected_caption)
+        for event in (live, replayed):
+            file, = event["media_urls"]
+            assert file["name"] == "report.md"
+            sig, payload = file["url"].split("/")[-2:]
+            assert bytes(media.serve_signed_media(sig, payload).body) == attachment.read_bytes()
+
+
+@pytest.mark.parametrize("recreate", [False, True], ids=["delete", "recreate-before-cleanup"])
+async def test_delete_active_chat_discards_streamed_attachment_caption(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recreate: bool,
+) -> None:
+    async with _open_runtime(tmp_path) as runtime:
+        tool = runtime.loop.tools.get("message")
+        assert isinstance(tool, MessageTool)
+        sending = asyncio.Event()
+
+        async def wait_before_send(_message):
+            sending.set()
+            await asyncio.Future()
+
+        async def respond(*, on_content_delta, **_kwargs):
+            await on_content_delta("Report")
+            return LLMResponse(content="Report", finish_reason="tool_calls", tool_calls=[
+                ToolCallRequest("attach", "message", {"content": "Report", "media": ["report.md"]}),
+            ])
+
+        tool.set_send_callback(wait_before_send)
+        monkeypatch.setattr(runtime.provider, "chat_stream_with_retry", respond)
+        monkeypatch.setattr(runtime.channel.gateway.http, "discard_session", runtime.loop.discard_session)
+        with WebuiTurnCoordinator(runtime.bus, runtime.sessions).connected():
+            msg = await runtime.message("chat", "Send the report", turn_id="report-turn")
+            turn = asyncio.create_task(runtime.execute(msg))
+            try:
+                await asyncio.wait_for(sending.wait(), timeout=5)
+                await runtime.deliver_outbound()
+                assert msg.chat_id in runtime.channel._outbound._streamed_attachment_captions
+                other = _Connection()
+                deleted = asyncio.Event()
+                state = runtime.sessions.state
+                delete = state.delete
+
+                async def notify_deleted(key, **kwargs):
+                    result = await delete(key, **kwargs)
+                    deleted.set()
+                    return result
+
+                monkeypatch.setattr(state, "delete", notify_deleted)
+                removing = asyncio.create_task(runtime.channel._commands.execute_webui_request(
+                    runtime.connection, "session.delete", {"key": msg.session_key},
+                ))
+                fresh = None
+                try:
+                    # Simulate an old stream still holding the lock after the database delete.
+                    async with runtime.channel._outbound.history_lock(msg.chat_id):
+                        await asyncio.wait_for(deleted.wait(), timeout=5)
+                        if recreate:
+                            runtime.channel._webui_connections.add(other)
+                            await runtime.channel._dispatch_envelope(other, "new-client", {
+                                "type": "message", "chat_id": msg.chat_id, "webui": True,
+                                "content": "New question", "turn_id": "new-turn",
+                            })
+                            fresh = await asyncio.wait_for(runtime.bus.consume_inbound(), timeout=5)
+                            assert fresh.session_generation != msg.session_generation
+                    result = await asyncio.wait_for(removing, timeout=5)
+                    assert result.result == {"deleted": True}
+                    assert not any(frame["event"] == "turn_end" for frame in runtime.connection.sent)
+                    assert msg.chat_id not in runtime.channel._outbound._streamed_attachment_captions
+                    if fresh is not None:
+                        monkeypatch.setattr(runtime.provider, "chat_stream_with_retry", AsyncMock(
+                            return_value=LLMResponse(content="New answer"),
+                        ))
+                        await runtime.execute(fresh)
+                        await runtime.deliver_outbound()
+                        records = await state.project_history(msg.session_key, lambda reader: [
+                            fact for fact in reader.all_facts() if fact.turn_id == "new-turn"
+                        ])
+                        assert records[0].kind is HistoryKind.INPUT and records[0].sequence == 1
+                        first_request = next(fact for fact in records if fact.kind is HistoryKind.MODEL_REQUEST)
+                        assert first_request.sequence == 2
+                finally:
+                    if not removing.done():
+                        removing.cancel()
+                        await asyncio.gather(removing, return_exceptions=True)
+                    await runtime.channel._cleanup_connection(other)
+            finally:
+                turn.cancel()
+                await asyncio.gather(turn, return_exceptions=True)
 
 
 async def test_session_admission_rejection_rollback_and_temporary_chat_generation(

@@ -1,6 +1,7 @@
 import asyncio
 from contextlib import suppress
 from copy import deepcopy
+from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -136,6 +137,21 @@ class TestDeltaCoalescing:
         assert merged.event.resuming is True
         assert merged.event.merge_next is True
         assert len(pending) == 0
+
+    async def test_coalescing_preserves_model_request_boundary(self, manager):
+        first = replace(_delta("Report", stream_id="s"), event=StreamDeltaEvent("Report", "s", model_request_id="request-a"))
+        for request_id in ("request-b", "request-a"):
+            end = StreamEndEvent("!", "s", resuming=True, model_request_id=request_id)
+            next_msg = replace(_end("!", stream_id="s"), event=end)
+            await manager.bus.publish_outbound(next_msg)
+            merged, pending = manager._coalesce_stream_deltas(first)
+            if request_id == "request-a":
+                assert merged.content == "Report!"
+                assert merged.event == replace(end, content="")
+                assert pending == []
+            else:
+                assert merged == first
+                assert pending == [next_msg]
 
     @pytest.mark.asyncio
     async def test_coalescing_respects_boundaries_and_preserves_non_deltas(self, tmp_path):

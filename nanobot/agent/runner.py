@@ -1117,6 +1117,7 @@ class AgentRunner:
             transcript=transcript,
             reasoning_effort_override=reasoning_effort_override,
         )
+        context.model_request_id = uuid4().hex
         stream = _ModelStreamSession(hook=hook, context=context)
         stream.attach_streaming_callbacks(kwargs)
         coro = self._invoke_model(
@@ -1125,6 +1126,7 @@ class AgentRunner:
             kwargs,
             record_timing=stream.record_timing,
             new_round=new_round,
+            request_id=context.model_request_id,
         )
         stream.start()
         try:
@@ -1194,11 +1196,12 @@ class AgentRunner:
         *,
         record_timing: Callable[[LLMResponse], None] | None = None,
         new_round: bool,
+        request_id: str | None = None,
     ) -> LLMResponse:
         _raise_if_cancelling()
         if new_round:
             state.recent_round_usages.append(None)
-        request_id = uuid4().hex
+        request_id = request_id or uuid4().hex
         request_usage: LLMUsage | None = None
 
         async def emit(phase: Literal["started", "completed", "failed", "cancelled"]) -> None:
@@ -1351,7 +1354,9 @@ class AgentRunner:
 
         await session.hook.before_execute_tools(context)
 
-        with capture_message_reply(session.spec.reply_target, session.response_input_ids) as receipt:
+        with capture_message_reply(
+            session.spec.reply_target, session.response_input_ids, model_request_id=context.model_request_id,
+        ) as receipt:
             await execute_tool_calls(
                 session.spec.tools,
                 response.tool_calls,

@@ -65,6 +65,8 @@ class DeliveryOutbox:
         delivery_id = uuid.uuid4().hex
         data = asdict(replace(msg, sent=None))
         data.pop("sent")
+        # A recovered delivery has no live stream receipt; keep the durable payload unchanged.
+        data.pop("attachment_caption_request_id")
         data["delivery_id"] = delivery_id
         data["metadata"] = {key: value for key, value in msg.metadata.items()
                             if not key.startswith("_cron_")}

@@ -261,6 +261,24 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
                 await agent.aclose()
 
 
+def test_outbox_keeps_the_rollback_compatible_payload_shape(tmp_path):
+    outbox = DeliveryOutbox(tmp_path / "outbox.sqlite3")
+    outbox.record(message())
+    attachment = OutboundMessage(
+        "websocket", "synthetic", "Report", media=["report.md"],
+        delivery=DeliveryRequest("run-2", "websocket:synthetic", None),
+        attachment_caption_request_id="request-1",
+    )
+    outbox.record(attachment)
+    payloads = [json.loads(row["payload"]) for row in rows(outbox)]
+    assert all(payload.keys() == {
+        "channel", "chat_id", "content", "reply_to", "media", "metadata",
+        "buttons", "event", "delivery", "delivery_id",
+    } for payload in payloads)
+    assert attachment.attachment_caption_request_id == "request-1"
+    assert [msg.attachment_caption_request_id for msg in outbox.ready()] == [None, None]
+
+
 async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, monkeypatch):
     for idx, failure in enumerate((TimeoutError("response lost"), asyncio.CancelledError())):
         c_dir = tmp_path / f"uncertain_{idx}"

@@ -1054,7 +1054,7 @@ class ChannelManager:
         self, first_msg: OutboundMessage
     ) -> tuple[OutboundMessage, list[OutboundMessage]]:
         first_event = cast(StreamDeltaEvent, first_msg.event)
-        target_key = (first_msg.channel, first_msg.chat_id, first_event.stream_id)
+        target_key = (first_msg.channel, first_msg.chat_id, first_event.stream_id, first_event.model_request_id)
         combined_content = first_msg.content
         final_event: StreamDeltaEvent | StreamEndEvent = first_event
         non_matching: list[OutboundMessage] = []
@@ -1066,28 +1066,15 @@ class ChannelManager:
                 break
 
             next_event = next_msg.event
-            next_stream_id = (
-                next_event.stream_id
-                if isinstance(next_event, StreamDeltaEvent | StreamEndEvent)
-                else None
-            )
-            same_target = (
-                next_msg.channel,
-                next_msg.chat_id,
-                next_stream_id,
-            ) == target_key
-            is_delta = isinstance(next_event, StreamDeltaEvent)
-            is_end = isinstance(next_event, StreamEndEvent)
-
-            if (same_target and next_msg.metadata == first_msg.metadata
-                    and next_msg.delivery == first_msg.delivery and (is_delta or (is_end and next_msg.content))):
+            if (
+                isinstance(next_event, StreamDeltaEvent | StreamEndEvent)
+                and (next_msg.channel, next_msg.chat_id, next_event.stream_id, next_event.model_request_id) == target_key
+                and next_msg.metadata == first_msg.metadata and next_msg.delivery == first_msg.delivery
+                and (isinstance(next_event, StreamDeltaEvent) or next_msg.content)
+            ):
                 combined_content += next_msg.content
                 if isinstance(next_event, StreamEndEvent):
-                    final_event = StreamEndEvent(
-                        stream_id=next_stream_id,
-                        resuming=next_event.resuming,
-                        merge_next=next_event.merge_next,
-                    )
+                    final_event = replace(next_event, content="")
                     break
             else:
                 non_matching.append(next_msg)

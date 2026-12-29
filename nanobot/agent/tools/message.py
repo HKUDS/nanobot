@@ -22,6 +22,7 @@ class MessageReplyReceipt:
     target: tuple[str, str] | None
     input_ids: tuple[str, ...]
     sent_texts: list[str] = field(default_factory=list)
+    model_request_id: str | None = None
 
 
 _CURRENT_REPLY: ContextVar[MessageReplyReceipt | None] = ContextVar("message_reply", default=None)
@@ -29,9 +30,9 @@ _CURRENT_REPLY: ContextVar[MessageReplyReceipt | None] = ContextVar("message_rep
 
 @contextmanager
 def capture_message_reply(
-    target: tuple[str, str] | None, input_ids: tuple[str, ...],
+    target: tuple[str, str] | None, input_ids: tuple[str, ...], *, model_request_id: str | None = None,
 ) -> Generator[MessageReplyReceipt, None, None]:
-    receipt = MessageReplyReceipt(target, input_ids)
+    receipt = MessageReplyReceipt(target, input_ids, model_request_id=model_request_id)
     token = _CURRENT_REPLY.set(receipt)
     try:
         yield receipt
@@ -201,7 +202,9 @@ class MessageTool(Tool):
 
         metadata = dict(default_metadata) if same_target else {}
         receipt = _CURRENT_REPLY.get()
-        if receipt is not None and receipt.target == (channel, chat_id):
+        if receipt is not None and receipt.target != (channel, chat_id):
+            receipt = None
+        if receipt is not None:
             metadata["response_input_ids"] = list(receipt.input_ids)
         if message_id:
             metadata["message_id"] = message_id
@@ -221,11 +224,12 @@ class MessageTool(Tool):
             delivery=(DeliveryRequest.from_context(
                 default_metadata, request_ctx.session_key, request_ctx.session_generation,
             ) if request_ctx is not None else None),
+            attachment_caption_request_id=receipt.model_request_id if receipt and media and channel == "websocket" else None,
         )
 
         try:
             await self._send_callback(msg)
-            if receipt is not None and receipt.target == (channel, chat_id):
+            if receipt is not None:
                 receipt.sent_texts.append(content)
             media_info = f" with {len(media)} attachments" if media else ""
             button_info = (

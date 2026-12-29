@@ -81,6 +81,7 @@ from nanobot.webui.session_identity import (
     channel_session_key,
     is_channel_chat_reference,
     is_valid_webui_chat_id,
+    webui_chat_id,
     webui_session_key,
 )
 from nanobot.webui.temporary_chats import TemporaryChatError
@@ -1437,6 +1438,8 @@ class WebUICommandRouter:
                               and response.result.get("status") == "succeeded")):
                         await self.broadcast_webui_event("sessions_changed")
                     elif action == "session.delete" and response.result and response.result.get("deleted"):
+                        if chat_id := webui_chat_id(payload["key"]):
+                            await self._outbound.discard_stale_attachment_caption(chat_id)
                         await self._dialogues.changed([payload["key"]], confirmed_removal=True)
                         await self.broadcast_webui_event("sessions_changed")
                     elif (

@@ -123,6 +123,8 @@ class _StreamBuffer:
     last_delta: Mapping[str, Any] | None = None
     pending_target: str | None = None
     published: int = 0
+    model_request_id: str | None = None
+    recipients: set[ServerConnection] = field(default_factory=set)
 
     def observe(self, event: Mapping[str, Any]) -> None:
         if self.from_seq is None:
@@ -131,6 +133,14 @@ class _StreamBuffer:
 
     def snapshot(self) -> dict[str, Any]:
         return {"text_from_seq": self.from_seq} if self.from_seq is not None else {}
+
+
+@dataclass(frozen=True)
+class _StreamedAttachmentCaption:
+    request_id: str
+    generation: str
+    text: str
+    recipients: frozenset[ServerConnection]
 
 
 class WebUIOutboundDelivery:
@@ -154,6 +164,7 @@ class WebUIOutboundDelivery:
         self._context_graph = ContextGraphObserver(transcripts.sessions)
         self._stream_text_buffers: dict[tuple[str, str], _StreamBuffer] = {}
         self._reasoning_text_buffers: dict[tuple[str, str], _StreamBuffer] = {}
+        self._streamed_attachment_captions: dict[str, _StreamedAttachmentCaption] = {}
 
     async def _project_notification(self, msg: OutboundMessage) -> NotificationProjection | None:
         event = msg.event
@@ -210,6 +221,7 @@ class WebUIOutboundDelivery:
         return channel_session_key(chat_id) is None and self._temporary_chats.should_persist_transcript(chat_id)
 
     def discard(self, chat_id: str, *, complete: bool = False) -> None:
+        self._streamed_attachment_captions.pop(chat_id, None)
         if not complete or channel_session_key(chat_id) is not None or self._persists_transcript(chat_id):
             self._context_graph.discard(chat_id)
         if not complete:
@@ -350,6 +362,13 @@ class WebUIOutboundDelivery:
             return True
         identity = sessions.state.peek_identity(key) or await sessions.state.read_header(key)
         return identity is not None and identity.generation == generation
+
+    async def discard_stale_attachment_caption(self, chat_id: str) -> None:
+        async with self.history_lock(chat_id):
+            # New input may have recreated this chat while an old stream was finishing.
+            caption = self._streamed_attachment_captions.get(chat_id)
+            if caption is not None and not await self._is_current(webui_display_session_key(chat_id), caption.generation):
+                self._streamed_attachment_captions.pop(chat_id, None)
 
     async def _current_delivery(self, msg: OutboundMessage) -> bool:
         delivery = msg.delivery
@@ -570,17 +589,17 @@ class WebUIOutboundDelivery:
         metadata: dict[str, Any] | None,
         phase: str,
         include_source: bool = False,
-    ) -> None:
+    ) -> bool:
         if not self._persists_transcript(chat_id):
             self._transcripts.prepare_event(
                 chat_id, event, metadata=metadata, phase=phase, include_source=include_source,
             )
-            return
+            return True
         persisted = await self._transcripts.prepare_and_append_stream_event(
             chat_id, event, completed_text=completed_text, metadata=metadata,
             phase=phase, include_source=include_source,
         )
-        self._retain_turn_on_transcript_failure(
+        return self._retain_turn_on_transcript_failure(
             chat_id, persisted=persisted, metadata=metadata, phase=phase,
         )
 
@@ -641,11 +660,22 @@ class WebUIOutboundDelivery:
             body["command_result"] = {"command": msg.event.command, "trigger": msg.event.created_trigger}
             await self._fanout(recipients, body, label=" ", on_sent=msg.confirm_sent if msg.sent is not None else None)
             return
+        text = msg.content
+        streamed = self._streamed_attachment_captions.get(msg.chat_id)
+        # Deduplicate the display only; keep the tool delivery and model history intact.
+        if (
+            msg.event is None and streamed is not None
+            and msg.attachment_caption_request_id == streamed.request_id
+            and msg.metadata.get(HISTORY_GENERATION_METADATA_KEY) == streamed.generation
+            and text == streamed.text and body.get("media_urls")
+            and streamed.recipients.issuperset(recipients)
+        ):
+            text = body["text"] = ""
         guarded_receipt = notification_id is not None and bool(msg.metadata.get(HISTORY_GENERATION_METADATA_KEY))
         persisted = await self._persist_turn_transcript_event(
             msg.chat_id, body, metadata=msg.metadata,
             phase="activity" if progress else "answer", include_source=True,
-            transcript_overrides={"text": msg.content}, deferred_receipt=guarded_receipt, notification_id=notification_id,
+            transcript_overrides={"text": text}, deferred_receipt=guarded_receipt, notification_id=notification_id,
         )
         if guarded_receipt and not persisted:
             return
@@ -710,6 +740,15 @@ class WebUIOutboundDelivery:
             buffered.published = len(rewritten)
         else:
             buffered = self._stream_text_buffers.setdefault(stream_key, _StreamBuffer())
+            if not (buffered.chunks or buffered.pending_target) and event.model_request_id is not None:
+                buffered.model_request_id = event.model_request_id
+                buffered.recipients.update(recipients)
+            elif buffered.model_request_id is not None:
+                if buffered.model_request_id != event.model_request_id:
+                    buffered.model_request_id = None  # One visible stream can span multiple model requests.
+                    buffered.recipients.clear()
+                else:
+                    buffered.recipients.intersection_update(recipients)
             delta = (buffered.pending_target or "") + delta
             previous = buffered.chunks[-1][-1:] if buffered.chunks else ""
             _, marker, target = (previous + delta).rpartition("](")
@@ -736,12 +775,25 @@ class WebUIOutboundDelivery:
         if stream_end and merge_next:
             payload["merge_next"] = True
         body: dict[str, Any] = {**payload, **(buffered.snapshot() if stream_end else {})}
-        await self._persist_turn_stream_event(
+        persisted = await self._persist_turn_stream_event(
             chat_id, body, completed_text=completed_text, metadata=msg.metadata,
             phase="answer", include_source=True,
         )
         buffered.observe(body)
         await self._fanout(recipients, body, label=" stream ")
+        if stream_end and not merge_next:
+            self._streamed_attachment_captions.pop(chat_id, None)
+            generation = msg.metadata.get(HISTORY_GENERATION_METADATA_KEY)
+            request_id = event.model_request_id
+            if (
+                event.resuming and persisted and completed_text and request_id is not None
+                and buffered.model_request_id == request_id and isinstance(generation, str)
+                and self._transcripts.sessions is not None and channel_session_key(chat_id) is None
+            ):
+                # A late subscriber may not have received the body. Keep its caption in that case.
+                self._streamed_attachment_captions[chat_id] = _StreamedAttachmentCaption(
+                    request_id, generation, completed_text, frozenset(buffered.recipients.intersection(recipients)),
+                )
 
     async def _send_payload(
         self,

@@ -66,6 +66,7 @@ class OutboundMessage:
     delivery: DeliveryRequest | None = None
     delivery_id: str | None = None
     sent: asyncio.Future[None] | None = field(default=None, repr=False, compare=False)
+    attachment_caption_request_id: str | None = field(default=None, kw_only=True)
 
     def confirm_sent(self) -> None:
         if self.sent is not None and not self.sent.done():
