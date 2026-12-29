@@ -126,6 +126,7 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
     fixture_cases = [
         (["docs/releasing.md", "ICONS.md", "webui/README.md", "webui/COMPONENTS.md"], set()),
         (["desktop/README.md", "desktop/README.zh-CN.md", "desktop/docs/setup.md"], set()),
+        (["ios/README.md", "ios/Packages/NanobotCore/Sources/NanobotGateway/GatewayAPI.swift"], set()),
         (["desktop/macos/App.swift"], {"python", "webui"}),
         (["desktop/windows/App.cs", "desktop/windows/window.css"], {"python", "webui"}),
         (["desktop/linux/main.py"], {"python", "webui"}),
