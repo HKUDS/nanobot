@@ -9,7 +9,7 @@ struct Composer: View {
     @FocusState private var focused: Bool
     @Environment(\.theme) private var theme
 
-    private var showsStop: Bool { store.transcript.isWorking && !store.hasDraft }
+    private var showsStop: Bool { store.isWorking && !store.hasDraft }
 
     var body: some View {
         VStack(spacing: 8) {

@@ -44,13 +44,23 @@ public struct SessionSummary: Sendable, Equatable, Identifiable, Hashable {
 
 public struct HistoryPage: Sendable, Equatable {
     public var events: [InboundEvent]
-    public var hasMoreBefore: Bool
+    /// Asks for the page before this one; nil at the start of the topic.
+    public var beforeCursor: String?
+    /// The first turn was too long for one page, so its beginning is in the page before.
+    public var startsMidTurn: Bool
+    /// Changes when the gateway starts the topic's history over: pages from before no longer fit.
+    public var generation: String?
     /// The gateway's running turn, if any: history alone cannot say whether a turn is still live.
     public var activeTurnId: String?
 
-    public init(events: [InboundEvent], hasMoreBefore: Bool = false, activeTurnId: String? = nil) {
+    public init(
+        events: [InboundEvent], beforeCursor: String? = nil, startsMidTurn: Bool = false, generation: String? = nil,
+        activeTurnId: String? = nil
+    ) {
         self.events = events
-        self.hasMoreBefore = hasMoreBefore
+        self.beforeCursor = beforeCursor
+        self.startsMidTurn = startsMidTurn
+        self.generation = generation
         self.activeTurnId = activeTurnId
     }
 }

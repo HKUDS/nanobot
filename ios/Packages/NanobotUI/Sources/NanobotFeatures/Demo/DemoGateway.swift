@@ -21,6 +21,8 @@ public final class DemoGateway: GatewayService {
     private var active: [String: String] = [:]
     private var subscribers: [UUID: AsyncStream<InboundEvent>.Continuation] = [:]
     private var played: Set<String> = []
+    /// `NANOBOT_DEMO_FAIL_EARLIER=1`: the first page asked for while reading back doesn't arrive.
+    private var failsEarlierPage = ProcessInfo.processInfo.environment["NANOBOT_DEMO_FAIL_EARLIER"] == "1"
 
     public init() {
         let now = Date.now
@@ -38,6 +40,8 @@ public final class DemoGateway: GatewayService {
                            preview: "Three directions, plus the agenda as a PDF.", lastActivity: ago(60 * 5)),
             SessionSummary(key: "websocket:duck", chatId: "duck", title: "SQLite or DuckDB for gateway logs?",
                            preview: "For append-heavy logs with ad-hoc analytics, DuckDB wins on scans.", lastActivity: ago(60 * 26)),
+            SessionSummary(key: "websocket:long", chatId: "long", title: "A question a day",
+                           preview: "Yes, botanically. In the kitchen it's a vegetable.", lastActivity: ago(60 * 24 * 2)),
             SessionSummary(key: "websocket:hike", chatId: "hike", title: "Weekend hike on Lantau",
                            preview: "Sunset Peak from Pak Kung Au: 3.5 hours with a ferry back from Mui Wo.", lastActivity: ago(60 * 24 * 3),
                            archived: true),
@@ -48,6 +52,7 @@ public final class DemoGateway: GatewayService {
             "tests": Self.testsHistory,
             "flaky": Self.flakyHistory,
             "poster": Self.posterHistory,
+            "long": DemoLongTopic.history,
             "brief": [
                 .userMessage(UserMessage(chatId: "brief", text: "Morning! What's my day look like?", turnId: "b1")),
                 .message(AgentMessage(chatId: "brief", text: """
@@ -96,9 +101,14 @@ public final class DemoGateway: GatewayService {
         for index in list.indices where keys.contains(list[index].key) { list[index].archived = archived }
     }
 
-    public func history(chatId: String) async throws -> HistoryPage {
-        try await Task.sleep(for: .milliseconds(250))
-        return HistoryPage(events: histories[chatId] ?? [], activeTurnId: active[chatId])
+    public func history(chatId: String, before cursor: String?) async throws -> HistoryPage {
+        try await Task.sleep(for: .milliseconds(cursor == nil ? 250 : 500))
+        if cursor != nil, failsEarlierPage {
+            failsEarlierPage = false
+            throw GatewayError.timedOut
+        }
+        guard chatId == "long" else { return HistoryPage(events: histories[chatId] ?? [], activeTurnId: active[chatId]) }
+        return DemoLongTopic.page(of: histories[chatId] ?? [], before: cursor)
     }
 
     public func commands() async throws -> [SlashCommand] {
@@ -287,7 +297,9 @@ extension DemoGateway {
                        result: ["output": "AGENTS.md\nmemory\nskills\nsessions"], turnId: turnId)),
         ]
         let answer = "This is the **demo gateway**, so nothing ran for real. Connected to your own gateway, this is where nanobot streams its answer, with tools and file changes shown above as they happen."
-        for word in answer.split(separator: " ", omittingEmptySubsequences: false) {
+        // Long enough in the long topic to scroll away from while it's written.
+        let text = chatId == "long" ? Array(repeating: answer, count: 4).joined(separator: "\n\n") : answer
+        for word in text.split(separator: " ", omittingEmptySubsequences: false) {
             script.append((0.05, .delta(TextChunk(chatId: chatId, text: word + " ", turnId: turnId))))
         }
         script.append((0.2, .streamEnd(StreamEnd(chatId: chatId, turnId: turnId))))

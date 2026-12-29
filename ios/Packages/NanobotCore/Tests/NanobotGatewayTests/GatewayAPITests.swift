@@ -50,15 +50,25 @@ import Testing
 
     @Test func decodesEventHistoryPages() throws {
         let data = Data("""
-            {"schemaVersion":3,"projection":"events","page":{"has_more_before":true},"active_turn_id":"t","events":[
+            {"schemaVersion":3,"projection":"events","page":{"has_more_before":true,"before_cursor":"eyJiIjoxfQ",
+             "history_generation":"g1","record_range":{"turn":4,"start":12,"end":80}},"active_turn_id":"t","events":[
               {"event":"user_message","chat_id":"a","turn_id":"t","text":"hi","starts_turn":true},
               {"event":"stream_end","chat_id":"a","turn_id":"t","text":"hello"}
             ]}
             """.utf8)
         let page = try GatewayAPI.historyPage(from: data)
-        #expect(page.hasMoreBefore)
+        #expect(page.beforeCursor == "eyJiIjoxfQ")
+        #expect(page.startsMidTurn)
+        #expect(page.generation == "g1")
         #expect(page.events.count == 2)
         #expect(Transcript(history: page.events, activeTurnId: page.activeTurnId).isWorking)
+    }
+
+    @Test func asksForTheNewestPageOrTheOneBeforeACursor() {
+        #expect(GatewayAPI.historyPath(chatId: "a-1", before: nil)
+            == "/api/sessions/websocket%3Aa%2D1/webui-thread?limit=120&direction=latest")
+        #expect(GatewayAPI.historyPath(chatId: "a-1", before: "eyJ_-")
+            == "/api/sessions/websocket%3Aa%2D1/webui-thread?limit=120&before=eyJ%5F%2D")
     }
 
     @Test func decodesTheCommandPalette() throws {

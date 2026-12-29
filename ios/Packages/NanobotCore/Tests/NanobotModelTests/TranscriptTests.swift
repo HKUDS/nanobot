@@ -232,6 +232,75 @@ private func contents(_ transcript: Transcript) -> [TranscriptRow.Content] {
         #expect(transcript.openChunks == [chunk])
     }
 
+    private static func turn(_ id: String, answer: String = "Sure") -> [InboundEvent] {
+        [.userMessage(UserMessage(chatId: "c", text: "ask \(id)", turnId: id)),
+         .streamEnd(StreamEnd(chatId: "c", text: "\(answer) \(id)", turnId: id)),
+         .turnEnd(TurnEnd(chatId: "c", turnId: id, outcome: "completed"))]
+    }
+
+    @Test func anEarlierPageGoesAboveWithoutTouchingWhatIsShown() throws {
+        var transcript = Transcript(history: Self.turn("t3"))
+        transcript.apply(.delta(TextChunk(chatId: "c", text: "Still ", turnId: "t4")))
+        let shown = transcript.rows
+        transcript.prepend(Transcript(history: Self.turn("t2")))
+        transcript.prepend(Transcript(history: Self.turn("t1")))
+        #expect(Array(transcript.rows.suffix(shown.count)) == shown)
+        #expect(Set(transcript.rows.map(\.id)).count == transcript.rows.count)
+        transcript.apply(.delta(TextChunk(chatId: "c", text: "writing", turnId: "t4")))
+        #expect(contents(transcript) == [
+            .user("ask t1"), .assistant("Sure t1"), .user("ask t2"), .assistant("Sure t2"), .user("ask t3"), .assistant("Sure t3"),
+            .assistant("Still writing"),
+        ])
+        #expect(transcript.isWorking)
+    }
+
+    @Test func aToolRunCutBetweenPagesIsOneRowAgain() throws {
+        func run(_ json: String) throws -> Transcript {
+            Transcript(history: try events("""
+                [{"event":"message","chat_id":"c","turn_id":"t","text":"","kind":"tool_hint","tool_events":[\(json)]}]
+                """))
+        }
+        var transcript = try run("""
+            {"phase":"end","call_id":"2","name":"exec","result":"ok"},{"phase":"end","call_id":"3","name":"exec"}
+            """)
+        let id = transcript.rows[0].id
+        transcript.prepend(try run("""
+            {"phase":"end","call_id":"1","name":"exec"},{"phase":"start","call_id":"2","name":"exec","arguments":{"command":"ls"}}
+            """))
+        #expect(transcript.rows.map(\.id) == [id])
+        guard case .activity(let calls, _) = transcript.rows[0].content else { Issue.record("no activity"); return }
+        #expect(calls.map(\.id) == ["1", "2", "3"])
+        #expect(calls[1].arguments == ["command": "ls"])
+        #expect(calls[1].result == "ok")
+        #expect(calls.allSatisfy { $0.state == .done })
+    }
+
+    @Test func aNewerPageKeepsEarlierRowsAndTheIdsOfTheOnesItRepeats() throws {
+        var shown = Transcript(history: Self.turn("t3"))
+        shown.prepend(Transcript(history: Self.turn("t1") + Self.turn("t2")))
+        shown.apply(.delta(TextChunk(chatId: "c", text: "Sure", turnId: "t4")))
+        var page = Transcript(history: Self.turn("t3") + [.streamEnd(StreamEnd(chatId: "c", text: "Sure t4", turnId: "t4"))] + Self.turn("t5"))
+        let met = page.replace(shown, keepingEarlier: true)
+        #expect(met)
+        #expect(contents(page) == [
+            .user("ask t1"), .assistant("Sure t1"), .user("ask t2"), .assistant("Sure t2"), .user("ask t3"), .assistant("Sure t3"),
+            .assistant("Sure t4"), .user("ask t5"), .assistant("Sure t5"),
+        ])
+        #expect(page.rows.prefix(shown.rows.count).map(\.id) == shown.rows.map(\.id))
+        #expect(Set(page.rows.map(\.id)).count == page.rows.count)
+        page.prepend(Transcript(history: Self.turn("t0")))
+        #expect(Set(page.rows.map(\.id)).count == page.rows.count)
+    }
+
+    @Test func aNewerPageThatDoesNotReachWhatIsShownStandsAlone() throws {
+        let shown = Transcript(history: Self.turn("t1"))
+        var page = Transcript(history: Self.turn("t9"))
+        let met = page.replace(shown, keepingEarlier: true)
+        #expect(!met)
+        #expect(contents(page) == [.user("ask t9"), .assistant("Sure t9")])
+        #expect(Set(page.rows.map(\.id)).isDisjoint(with: shown.rows.map(\.id)))
+    }
+
     @Test func onlyATurnMakesTheChatWork() {
         var transcript = Transcript()
         transcript.apply(.messageAccepted(MessageAccepted(chatId: "c", turnId: "h", startsTurn: false)))

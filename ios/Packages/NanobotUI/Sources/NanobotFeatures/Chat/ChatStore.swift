@@ -13,9 +13,23 @@ public final class ChatStore {
         case failed(String)
     }
 
+    /// What comes before the first row shown.
+    public enum Earlier: Equatable {
+        /// Nothing: this is the start of the topic.
+        case none
+        case available
+        case loading
+        case failed
+    }
+
     public let chatId: String
     public private(set) var transcript = Transcript()
+    /// Kept apart from the transcript, which changes with every word: a view that reads only these
+    /// is drawn again only when they change.
+    public private(set) var isWorking = false
+    public private(set) var hasRows = false
     public private(set) var phase: Phase = .loading
+    public private(set) var earlier: Earlier = .none
     public private(set) var modelName: String?
     public private(set) var workingSince: Date?
     /// Bumps on every transcript change, so the view can follow the newest output.
@@ -58,8 +72,16 @@ public final class ChatStore {
     @ObservationIgnored private var missedLive = false
     /// Unconfirmed when the socket dropped. Unless the next page shows them, they went down with it.
     @ObservationIgnored private var atRisk: Set<String> = []
+    /// Catch-ups that failed in a row, and how long to wait after the first.
+    @ObservationIgnored private var failedCatchUps = 0
+    @ObservationIgnored var catchUpDelay = Duration.seconds(2)
     /// Not subscribed on the current socket: the next `open()` reloads.
     @ObservationIgnored private var isStale = false
+    /// Asks for the page before the first row shown; nil at the start of the topic.
+    @ObservationIgnored private var earlierCursor: String?
+    @ObservationIgnored private var generation: String?
+    /// Pages were added above the newest one, so a reload has more to keep than it brings.
+    @ObservationIgnored private var hasEarlierPages = false
 
     init(
         chatId: String, gateway: any GatewayService, media: MediaStore, commands: [SlashCommand],
@@ -144,6 +166,62 @@ public final class ChatStore {
     }
 
     public func reload() async { await load() }
+
+    /// Adds the page before what's shown. Harmless to repeat: only one read runs at a time.
+    func loadEarlier(keeping place: ReadingPlace? = nil) async {
+        guard earlier == .available || earlier == .failed, let start = earlierCursor else { return }
+        earlier = .loading
+        var cursor: String? = start
+        do {
+            // Some pages hold nothing to show, only what the gateway did between turns.
+            while let before = cursor {
+                let page = try await wholePage(before: before)
+                let rows = await Self.project(page)
+                await place?.readyForMore()
+                // A reload meanwhile can start the topic elsewhere; this page belongs before the old start.
+                guard earlierCursor == before else { return }
+                guard page.generation == generation else {
+                    earlier = .failed
+                    await load()
+                    return
+                }
+                cursor = page.beforeCursor
+                earlierCursor = cursor
+                hasEarlierPages = true
+                guard rows.hasVisibleRows || cursor == nil else { continue }
+                let insert = {
+                    self.earlier = cursor == nil ? .none : .available
+                    self.transcript.prepend(rows)
+                    self.noteChange()
+                }
+                if let place { place.keep(adding: rows.rows.count, to: transcript.rows.count, insert) } else { insert() }
+                return
+            }
+        } catch {
+            if earlierCursor == cursor { earlier = .failed }
+        }
+    }
+
+    /// Off the main actor: a page can hold thousands of tool calls, and the reader may be scrolling.
+    @concurrent private nonisolated static func project(
+        _ page: HistoryPage, activeTurnId: String? = nil
+    ) async -> Transcript {
+        Transcript(history: page.events, activeTurnId: activeTurnId)
+    }
+
+    /// The page before `cursor`, or the newest, with the whole of its first turn. The gateway cuts a
+    /// turn too long for one page, and only whole turns can be fitted to the rows already shown.
+    private func wholePage(before cursor: String?) async throws -> HistoryPage {
+        var page = try await gateway.history(chatId: chatId, before: cursor)
+        while page.startsMidTurn, let start = page.beforeCursor {
+            let earlier = try await gateway.history(chatId: chatId, before: start)
+            guard earlier.generation == page.generation else { break }
+            page.events = earlier.events + page.events
+            page.beforeCursor = earlier.beforeCursor
+            page.startsMidTurn = earlier.startsMidTurn
+        }
+        return page
+    }
 
     /// Start buffering now, so nothing between the reason to reload and the load itself is lost.
     private func reloadSoon() {
@@ -230,6 +308,8 @@ public final class ChatStore {
         case .turnModelUpdated(_, let name):
             modelName = name
         case .historyInvalidated:
+            // What was buffered belongs to the history that's gone.
+            pending = []
             reloadSoon()
             return
         case .messageAccepted(let message) where unconfirmed.contains(where: { $0.turnId == message.turnId }):
@@ -274,6 +354,9 @@ public final class ChatStore {
 
     private func noteDrop() {
         missedLive = true
+        transcript.noteDrop()
+        // The next page holds what was saved of these, and by then the topic may have been edited.
+        if pending != nil { pending = [] }
         atRisk.formUnion(unconfirmed.map(\.turnId).filter { !accepted.contains($0) })
     }
 
@@ -289,11 +372,18 @@ public final class ChatStore {
             try? await gateway.attach(chatId: chatId)
         }
         do {
-            let page = try await gateway.history(chatId: chatId)
+            let page = hasEarlierPages ? try await wholePage(before: nil) : try await gateway.history(chatId: chatId, before: nil)
             guard load == loads else { return }
-            var loaded = Transcript(history: page.events, activeTurnId: page.activeTurnId)
-            // Chunks already shown are older than anything buffered, and no page holds them.
-            for event in transcript.openChunks where !loaded.represents(event) { loaded.apply(event) }
+            var loaded = await Self.project(page, activeTurnId: page.activeTurnId)
+            guard load == loads else { return }
+            // On the page alone: what's added to it below may be newer than messages it doesn't reach.
+            let keepsEarlier = loaded.replace(
+                transcript, keepingEarlier: page.generation == generation && !page.startsMidTurn)
+            // Chunks already shown are older than anything buffered, and no page holds them, unless their
+            // turn has ended meanwhile, or gone on to where a page that holds only its end begins.
+            for event in transcript.openChunks
+            where event.position?.turnId == page.activeTurnId && !loaded.represents(event)
+                && !(page.startsMidTurn && loaded.goesPast(event)) { loaded.apply(event) }
             if missedLive { loaded.markGap() }
             // Acknowledged before this page was asked for, so it shows them unless the gateway keeps
             // none of it, as for `/model`. The rest may be newer than the page and stay shown.
@@ -309,6 +399,15 @@ public final class ChatStore {
             for event in pending ?? [] where !loaded.represents(event) { loaded.apply(event) }
             pending = nil
             missedLive = false
+            failedCatchUps = 0
+            if !keepsEarlier {
+                earlierCursor = page.beforeCursor
+                hasEarlierPages = false
+                earlier = earlierCursor == nil ? .none : .available
+            } else if earlier == .failed {
+                earlier = .available
+            }
+            generation = page.generation
             change { $0 = loaded }
             phase = .ready
             // A stream that ended while this page loaded can still lack its start; the next page has it.
@@ -322,9 +421,27 @@ public final class ChatStore {
             }
             if transcript.rows.isEmpty {
                 phase = .failed(error.localizedDescription)
-            } else {
-                report(ToastMessage("Couldn't refresh this topic. \(error.localizedDescription)"))
+                return
             }
+            // One notice is enough for a catch-up that goes on trying.
+            if failedCatchUps == 0 { report(ToastMessage("Couldn't refresh this topic. \(error.localizedDescription)")) }
+            if needsCatchUp { catchUpLater() }
+        }
+    }
+
+    /// Something was missed while the socket was down, or an answer lacks its beginning.
+    private var needsCatchUp: Bool { missedLive || transcript.missedText }
+
+    /// Only a page can bring what was missed, so try again, less and less often.
+    private func catchUpLater() {
+        let load = loads
+        let delay = catchUpDelay * (1 << min(failedCatchUps, 5))
+        failedCatchUps += 1
+        Task {
+            try? await Task.sleep(for: delay)
+            // Another load took over, or a new socket will: each catches up by itself.
+            guard load == loads, needsCatchUp, !isStale, gateway.status == .connected else { return }
+            await self.load()
         }
     }
 
@@ -353,9 +470,38 @@ public final class ChatStore {
         sendNext()
     }
 
+    /// The whole topic as text, however much of it is loaded.
+    func text() async throws -> String {
+        var rows = transcript.visibleRows
+        var cursor = earlierCursor
+        while let before = cursor {
+            let page = try await wholePage(before: before)
+            rows = await Self.project(page).visibleRows + rows
+            cursor = page.beforeCursor
+        }
+        return rows.compactMap { row in
+            let files = row.attachments.map { "[\($0.name.isEmpty ? $0.kind.rawValue : $0.name)]" }
+            func line(_ speaker: String, _ text: String) -> String {
+                "\(speaker): " + ([text] + files).filter { !$0.isEmpty }.joined(separator: "\n")
+            }
+            return switch row.content {
+            case .user(let text): line("You", text)
+            case .assistant(let text): line("nanobot", text)
+            default: nil
+            }
+        }
+        .joined(separator: "\n\n")
+    }
+
     private func change(_ update: (inout Transcript) -> Void) {
         update(&transcript)
         revision += 1
+        noteChange()
+    }
+
+    private func noteChange() {
+        if isWorking != transcript.isWorking { isWorking = transcript.isWorking }
+        if hasRows != transcript.hasVisibleRows { hasRows = transcript.hasVisibleRows }
         if transcript.isWorking, workingSince == nil {
             workingSince = .now
         } else if !transcript.isWorking {

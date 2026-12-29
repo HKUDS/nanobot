@@ -1,3 +1,4 @@
+import LinkPresentation
 import NanobotDesign
 import NanobotModel
 import SwiftUI
@@ -8,18 +9,27 @@ struct ChatScreen: View {
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var isNearBottom = true
     @State private var confirmsDelete = false
+    @State private var shared: SharedTranscript?
+    /// Loading the rest of a long topic to share it.
+    @State private var isGathering = false
     @State private var keepsTop = false
     @State private var releaseTop: Task<Void, Never>?
     /// Room below the transcript's end. A scroll view can't show past its end, so a row that closes
     /// there would pull everything above it down; the room takes its place until it's scrolled away.
     @State private var roomBelow: CGFloat = 0
     @State private var scroll = ScrollMemo()
+    @State private var place = ReadingPlace()
+    /// Few enough rows are left above to fetch more, so that they're there before the reader is.
+    @State private var isNearTop = false
 
     private var session: SessionSummary? { workspace.sessions.session(for: store.chatId) }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
+                if store.earlier != .none, store.phase == .ready {
+                    EarlierMessages(hasFailed: store.earlier == .failed) { loadEarlier() }
+                }
                 LazyVStack(alignment: .leading, spacing: 18) {
                     content
                 }
@@ -30,7 +40,12 @@ struct ChatScreen: View {
                 .frame(maxWidth: .infinity)
                 Color.clear.frame(height: roomBelow)
             }
+            .background {
+                EnclosingScrollView { place.scrollView = $0 }
+                TranscriptChanges(store: store, onOutput: followOutput) { position.scrollTo(edge: .bottom) }
+            }
         }
+        .accessibilityIdentifier("transcript")
         .scrollPosition($position)
         // Open at the end, and keep the end in place as output arrives. A short topic starts at the
         // top, as in the WebUI, so a row that opens grows down. While a row the reader tapped
@@ -38,29 +53,39 @@ struct ChatScreen: View {
         // arrives while there's room below the end fills the room before anything moves.
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(keepsTop || roomBelow > 0 ? .top : .bottom, for: .sizeChanges)
-        .defaultScrollAnchor(store.transcript.visibleRows.isEmpty ? .bottom : .top, for: .alignment)
+        .defaultScrollAnchor(store.hasRows ? .top : .bottom, for: .alignment)
         .environment(\.disclose, Disclose { holdTop() })
         .scrollDismissesKeyboard(.interactively)
         .onScrollGeometryChange(for: EdgeInsets.self) { $0.contentInsets } action: { _, _ in
             // The bars and the keyboard can settle after the end is first shown, and a topic opened
             // again picks its end before its bars are in: until the reader scrolls, show the end.
-            if !position.isPositionedByUser {
+            if !position.isPositionedByUser, !scroll.wentToTop {
                 roomBelow = 0
                 position.scrollTo(edge: .bottom)
             }
         }
         .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { old, new in
             scroll.geometry = new
+            if place.isGoingToTop {
+                scroll.wentToTop = true
+            } else if new.contentSize.height - roomBelow - shownTo(new) < 40 {
+                scroll.wentToTop = false
+            }
             fitRoom(old: old, new: new)
         }
-        .onChange(of: store.revision) {
-            // Follow new output only while the reader is already at the end, and not while a row
-            // they tapped is still moving. Room below the end takes the output first.
-            guard !keepsTop else { return }
-            if roomBelow > 0 {
-                scroll.followsOutput = isNearBottom
-            } else if isNearBottom {
-                position.scrollTo(edge: .bottom)
+        .onScrollPhaseChange { _, phase in place.phase = phase }
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top < geometry.containerSize.height * 3
+        } action: { _, isNear in
+            isNearTop = isNear
+        }
+        // Not `.task(id:)`: once iOS has cancelled a screen's tasks on its way in, it starts no new ones.
+        .onChange(of: isNearTop && store.earlier == .available, initial: true) { _, isWanted in
+            guard isWanted else { return }
+            Task {
+                // Rows that just arrived have yet to be laid out, and may already be enough.
+                try? await Task.sleep(for: .milliseconds(100))
+                if isNearTop, store.earlier == .available { loadEarlier() }
             }
         }
         .onChange(of: store.sentCount) {
@@ -75,14 +100,20 @@ struct ChatScreen: View {
         .overlay(alignment: .bottom) {
             ZStack {
                 if !isNearBottom {
-                    Button("Jump to latest", systemImage: "arrow.down") {
+                    Button {
                         roomBelow = 0
                         withAnimation(.smooth) { position.scrollTo(edge: .bottom) }
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            // Over a scroll view on iPad, the glass button style lets taps through to the
+                            // row behind it. A shape of its own catches them.
+                            .contentShape(.circle)
                     }
-                    .labelStyle(.iconOnly)
-                    .font(.body.weight(.semibold))
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
+                    .accessibilityLabel("Jump to latest")
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
                     .padding(.bottom, 10)
                     .transition(.scale.combined(with: .opacity))
                 }
@@ -103,18 +134,20 @@ struct ChatScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu("More", systemImage: "ellipsis") {
+                Menu {
                     Button("Refresh", systemImage: "arrow.clockwise") { Task { await store.reload() } }
                     if session != nil {
-                        ShareLink(item: transcriptText, subject: Text(workspace.sessions.title(for: store.chatId))) {
-                            Label("Share Transcript", systemImage: "square.and.arrow.up")
-                        }
+                        Button("Share Transcript", systemImage: "square.and.arrow.up") { Task { await share() } }
+                            .disabled(isGathering)
                         Divider()
                         Button("Delete Topic", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                     }
+                } label: {
+                    Label("More", systemImage: "ellipsis").symbolEffect(.variableColor.iterative, isActive: isGathering)
                 }
             }
         }
+        .sheet(item: $shared) { SharedTranscriptSheet(transcript: $0).ignoresSafeArea().presentationDetents([.medium, .large]) }
         .confirmationDialog("Delete this topic?", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("Delete Topic", role: .destructive) {
                 if let session { Task { await workspace.delete(session) } }
@@ -130,7 +163,7 @@ struct ChatScreen: View {
     @ViewBuilder
     private var content: some View {
         switch store.phase {
-        case .loading where store.transcript.rows.isEmpty:
+        case .loading where !store.hasRows:
             ProgressView()
                 .frame(maxWidth: .infinity)
                 .padding(.top, 120)
@@ -144,23 +177,44 @@ struct ChatScreen: View {
             }
             .padding(.top, 80)
         default:
-            let rows = store.transcript.visibleRows
-            if rows.isEmpty && !store.transcript.isWorking {
+            if !store.hasRows, !store.isWorking, store.earlier == .none {
                 EmptyChat { prompt in store.draft = prompt }
             }
-            ForEach(rows) { row in
-                TranscriptRowView(
-                    row: row, isLive: store.transcript.isWorking && row.id == rows.last?.id,
-                    isUploading: store.isUploading(turnId: row.turnId))
-                    .id(row.id)
-            }
-            if store.transcript.isWorking && !store.transcript.isStreamingAnswer {
-                WorkingIndicator(since: store.workingSince)
-            }
+            TranscriptRows(store: store, place: place)
             // Lazy stacks only estimate content size, so the end's visibility decides "at the bottom".
             Color.clear
                 .frame(height: 1)
                 .onScrollVisibilityChange(threshold: 0.01) { visible in isNearBottom = visible }
+        }
+    }
+
+    /// Put together only now, and from the start of the topic, however much of it is loaded.
+    private func share() async {
+        guard !isGathering else { return }
+        isGathering = true
+        defer { isGathering = false }
+        do {
+            shared = SharedTranscript(title: workspace.sessions.title(for: store.chatId), text: try await store.text())
+        } catch {
+            workspace.toast = ToastMessage("Couldn't share this topic. \(error.localizedDescription)")
+        }
+    }
+
+    /// Not tied to the view: scrolling on, or leaving the topic, shouldn't drop a page on its way.
+    private func loadEarlier() {
+        Task { await store.loadEarlier(keeping: place) }
+    }
+
+    /// Follow new output only while the reader is already at the end, and not while a row they tapped
+    /// is still moving. Room below the end takes the output first.
+    private func followOutput() {
+        guard !keepsTop else { return }
+        if roomBelow > 0 {
+            scroll.followsOutput = isNearBottom
+        } else if isNearBottom, position.isPositionedByUser || position.edge != .bottom {
+            // Once is enough: from then on the scroll view keeps its end in place by itself, and
+            // setting this again for every word would draw the whole screen again too.
+            position.scrollTo(edge: .bottom)
         }
     }
 
@@ -179,14 +233,19 @@ struct ChatScreen: View {
         }
     }
 
+    /// How far down the content shows. The container is the part between the bars, which starts at the
+    /// offset plus the top inset.
+    private func shownTo(_ geometry: ScrollGeometry) -> CGFloat {
+        geometry.contentOffset.y + geometry.contentInsets.top + geometry.containerSize.height
+    }
+
     /// Keeps only the room below the end that's on screen, so the reader never scrolls into it, and
     /// none at all once the transcript fits without it. Output that outgrows the room is followed,
     /// as at any end.
     private func fitRoom(old: ScrollGeometry, new: ScrollGeometry) {
         guard roomBelow > 0, !keepsTop else { return }
         let end = new.contentSize.height - roomBelow
-        // The container is the part between the bars, which starts at the offset plus the top inset.
-        let shownTo = new.contentOffset.y + new.contentInsets.top + new.containerSize.height
+        let shownTo = shownTo(new)
         if scroll.followsOutput {
             if abs(new.contentOffset.y - old.contentOffset.y) > 0.5 {
                 scroll.followsOutput = false
@@ -201,26 +260,122 @@ struct ChatScreen: View {
         let needed = atTop ? 0 : max(0, shownTo - end)
         if needed < roomBelow { roomBelow = needed < 1 ? 0 : needed }
     }
+}
 
-    private var transcriptText: String {
-        store.transcript.visibleRows.compactMap { row in
-            let files = row.attachments.map { "[\($0.name.isEmpty ? $0.kind.rawValue : $0.name)]" }
-            func line(_ speaker: String, _ text: String) -> String {
-                "\(speaker): " + ([text] + files).filter { !$0.isEmpty }.joined(separator: "\n")
+/// Tells the screen what happened to the transcript, so that the screen itself needn't read it. Not
+/// part of the rows: a lazy stack drops what's off screen, and a modifier on `ForEach` runs per row.
+private struct TranscriptChanges: View {
+    let store: ChatStore
+    let onOutput: () -> Void
+    /// The rows shown before are gone, with the reader's place among them.
+    let onRestart: () -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: store.revision) { onOutput() }
+            // Earlier rows have lower ids, so a higher one means the topic starts further down than it did.
+            .onChange(of: store.transcript.rows.first?.id) { old, new in
+                if let old, let new, new > old { onRestart() }
             }
-            return switch row.content {
-            case .user(let text): line("You", text)
-            case .assistant(let text): line("nanobot", text)
-            default: nil
+    }
+}
+
+/// The rows themselves. With `TranscriptChanges`, the only part of the screen that reads the transcript,
+/// so a streamed word draws this again and nothing around it; of the rows, SwiftUI then redraws just
+/// the one that changed.
+private struct TranscriptRows: View {
+    let store: ChatStore
+    let place: ReadingPlace
+
+    var body: some View {
+        let rows = store.transcript.visibleRows
+        ForEach(rows) { row in
+            TranscriptRowView(
+                row: row, isLive: store.isWorking && row.id == rows.last?.id,
+                isUploading: store.isUploading(turnId: row.turnId))
+                .background { RowMarker(id: row.id, place: place) }
+        }
+        if store.isWorking && !store.transcript.isStreamingAnswer {
+            WorkingIndicator(since: store.workingSince)
+        }
+    }
+}
+
+/// Above the first row while the topic goes on further back. Its height stays the same, so nothing
+/// below it moves when a page fails to arrive, unless the text is so large that it needs more.
+private struct EarlierMessages: View {
+    let hasFailed: Bool
+    let retry: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        Group {
+            if hasFailed {
+                let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                layout {
+                    Text("Couldn't load earlier messages").foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("Try Again", action: retry).buttonStyle(.glass)
+                }
+                .font(.subheadline)
+                .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(0.7)
+            } else {
+                ProgressView().accessibilityLabel("Loading earlier messages")
             }
         }
-        .joined(separator: "\n\n")
+        .padding(.horizontal, 18)
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 52)
+    }
+}
+
+private struct SharedTranscript: Identifiable {
+    let id = UUID()
+    let title: String
+    let text: String
+}
+
+/// `ShareLink` wants its text up front, or shares it as a file, which can't be copied or pasted.
+private struct SharedTranscriptSheet: UIViewControllerRepresentable {
+    let transcript: SharedTranscript
+
+    func makeCoordinator() -> Item { Item(transcript) }
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [context.coordinator], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+
+    final class Item: NSObject, UIActivityItemSource {
+        private let transcript: SharedTranscript
+
+        init(_ transcript: SharedTranscript) { self.transcript = transcript }
+
+        func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { transcript.text }
+
+        func activityViewController(_ controller: UIActivityViewController, itemForActivityType type: UIActivity.ActivityType?) -> Any? {
+            transcript.text
+        }
+
+        func activityViewController(_ controller: UIActivityViewController, subjectForActivityType type: UIActivity.ActivityType?) -> String {
+            transcript.title
+        }
+
+        func activityViewControllerLinkMetadata(_ controller: UIActivityViewController) -> LPLinkMetadata? {
+            let header = LPLinkMetadata()
+            header.title = transcript.title
+            return header
+        }
     }
 }
 
 /// What the chat screen keeps of its scroll view between updates, without redrawing for it.
 @MainActor private final class ScrollMemo {
     var geometry: ScrollGeometry?
+    /// The reader tapped the status bar, and hasn't been back to the end since. SwiftUI doesn't count that
+    /// as scrolling.
+    var wentToTop = false
     /// New output arrived while the reader was at the end, with room below it.
     var followsOutput = false
 }

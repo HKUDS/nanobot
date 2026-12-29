@@ -38,13 +38,19 @@ Each layer is a module, and dependencies only point down the list:
 
 Sign in with the address you open the WebUI at and its password (`channels.websocket.tokenIssueSecret`). A bare host name such as `my-mac.tailnet.ts.net` means HTTPS, which suits `tailscale serve`; plain HTTP works only where App Transport Security allows it, such as loopback and local-network addresses. The app checks the password by bootstrapping once before saving it, and follows no redirect to another host with it; the password stays in the Keychain on this device only, and Sign out removes it.
 
-Every connection bootstraps fresh credentials from `/webui/bootstrap`: a single-use WebSocket token and a short-lived REST token. The app reconnects with capped backoff when the socket drops and immediately when it returns to the foreground. It then re-attaches the topic on screen and reloads its history, so events missed while suspended are not lost; other topics reload when they open again. A prompt the gateway never acknowledged goes back to the composer.
+Every connection bootstraps fresh credentials from `/webui/bootstrap`: a single-use WebSocket token and a short-lived REST token. The app reconnects with capped backoff when the socket drops and immediately when it returns to the foreground. It then re-attaches the topic on screen and reloads its history, so events missed while suspended are not lost, and tries again if that fails; other topics reload when they open again. A prompt the gateway never acknowledged goes back to the composer.
 
 ## Topics
 
 The topic list shows the gateway's WebSocket chats, including those started in the WebUI or TUI, arranged as the WebUI's overview arranges them: running and waiting topics first, then one section per project. Pins, renames and archives are the WebUI's shared ones, so a change in either shows in both. Chats from other channels are not listed because this client cannot attach to them. Sessions are live across clients: a topic open on the phone and in the WebUI shows the same messages and activity, while the gateway runs each input once.
 
 While nanobot is working, sending a message adds it to the running conversation, as `Enter` does in the TUI. With an empty composer, the stop button sends the gateway's `/stop` command. Tool calls of one uninterrupted run appear as one activity card, which folds into a summary once a finished run has more than four calls; reasoning appears in a collapsed row (**Thinking**, then **Thought**). A failed turn ends with the same notice the TUI shows.
+
+A topic opens on its newest page of history. The app asks for the page before it while the reader still has about three screens left above, so scrolling up reads straight back to the first message. Three things here are easy to break:
+
+- **The reader's place.** SwiftUI keeps its place in a list that grows at the top only while the list is still, so `ReadingPlace` moves the underlying scroll view itself, in the same frame as the rows go in. Laying out a page can take longer than a frame, so a page that arrives mid-scroll waits for the list to rest, unless the reader has almost run out of rows.
+- **Row ids.** A row keeps its id through reloads and pages added above it. A newer page joins the rows already shown only if its first row is one of them, matched by the gateway's `turn_id` and `turn_seq`. Anything looser, such as sharing a turn, can hide messages missing in between. Otherwise the topic starts over from the newest page, as in the WebUI.
+- **What a streamed word redraws.** Only `TranscriptRows` and `TranscriptChanges` read the transcript, which changes with every word. A view around it that reads the transcript too is redrawn as often, with every tool card on screen.
 
 Photos, videos and files show in the topic for both sides of the conversation, whether the message lists them or an answer's Markdown names them. Images open full screen, videos play in place, and other files open in Quick Look. The gateway signs the path of each file, so the app fetches them without sending any credentials; an image an answer links from the web is loaded from there, as in the WebUI. Files stay cached on the device until you sign out. Three cases are worth knowing:
 
@@ -83,4 +89,4 @@ cd Packages/NanobotUI && xcodebuild test -scheme NanobotUI-Package -destination 
 Debug builds also accept launch environment variables (`SIMCTL_CHILD_…` with `xcrun simctl launch`); none of them save anything:
 
 - `NANOBOT_GATEWAY_URL` and `NANOBOT_GATEWAY_PASSWORD` sign in without the form.
-- `NANOBOT_DEMO=1` runs against a scripted demo gateway with sample topics, including a running one, for reviewing screens without a model. `NANOBOT_DEMO_CHAT=<id>` opens one of them (`tests`, `flaky`, `brief`, `poster`).
+- `NANOBOT_DEMO=1` runs against a scripted demo gateway with sample topics, including a running one, for reviewing screens without a model. `NANOBOT_DEMO_CHAT=<id>` opens one of them (`tests`, `flaky`, `brief`, `poster`, and `long`, which is six pages). With `NANOBOT_DEMO_FAIL_EARLIER=1` the first earlier page asked for doesn't arrive.

@@ -85,10 +85,9 @@ public actor GatewayAPI {
         return try Wire.decoder.decode(Payload.self, from: await get("/api/workspaces")).defaultScope?.projectPath
     }
 
-    public func history(chatId: String) async throws -> HistoryPage {
-        let key = "websocket:\(chatId)".addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+    public func history(chatId: String, before cursor: String? = nil) async throws -> HistoryPage {
         do {
-            return try Self.historyPage(from: await get("/api/sessions/\(key)/webui-thread?limit=120&direction=latest"))
+            return try Self.historyPage(from: await get(Self.historyPath(chatId: chatId, before: cursor)))
         } catch GatewayError.http(404) {
             return HistoryPage(events: [])
         }
@@ -299,9 +298,22 @@ extension GatewayAPI {
         return whole.addingTimeInterval(fraction)
     }
 
+    static func historyPath(chatId: String, before cursor: String?) -> String {
+        func escaped(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "" }
+        let place = cursor.map { "before=\(escaped($0))" } ?? "direction=latest"
+        return "/api/sessions/\(escaped("websocket:\(chatId)"))/webui-thread?limit=120&\(place)"
+    }
+
     static func historyPage(from data: Data) throws -> HistoryPage {
         struct Payload: Decodable {
-            struct Page: Decodable { var hasMoreBefore: Bool? }
+            struct Page: Decodable {
+                struct Range: Decodable { var start: Int }
+                var beforeCursor: String?
+                var hasMoreBefore: Bool?
+                var historyGeneration: String?
+                /// Only in a page that holds part of a turn.
+                var recordRange: Range?
+            }
             var schemaVersion: Int
             var projection: String?
             var events: [InboundEvent]?
@@ -312,8 +324,11 @@ extension GatewayAPI {
         guard payload.projection == "events", let events = payload.events else {
             throw GatewayError.invalidResponse("history projection")
         }
+        let page = payload.page
         return HistoryPage(
-            events: events, hasMoreBefore: payload.page?.hasMoreBefore == true, activeTurnId: payload.activeTurnId)
+            events: events, beforeCursor: page?.hasMoreBefore == true ? page?.beforeCursor : nil,
+            startsMidTurn: (page?.recordRange?.start ?? 0) > 0, generation: page?.historyGeneration,
+            activeTurnId: payload.activeTurnId)
     }
 
     static func commands(from data: Data) throws -> [SlashCommand] {

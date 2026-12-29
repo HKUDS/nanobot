@@ -11,6 +11,10 @@ final class FakeGateway: GatewayService {
     var defaultModelName: String? = "test/model"
     var listed: [SessionSummary] = []
     var history: [String: HistoryPage] = [:]
+    /// By the cursor that asks for them.
+    var earlierPages: [String: HistoryPage] = [:]
+    private(set) var cursors: [String] = []
+    var historyError: GatewayError?
     var sendError: GatewayError?
     var deleteError: GatewayError?
     /// Deletes wait for `releaseDelete()`, to look at the list while the gateway works.
@@ -53,14 +57,16 @@ final class FakeGateway: GatewayService {
         return listed
     }
 
-    func history(chatId: String) async throws -> HistoryPage {
+    func history(chatId: String, before cursor: String?) async throws -> HistoryPage {
         historyReads += 1
-        let page = history[chatId] ?? HistoryPage(events: [])
+        if let cursor { cursors.append(cursor) }
+        let page = cursor.map { earlierPages[$0] } ?? history[chatId]
         duringHistory?()
         if holdsHistory { await withCheckedContinuation { heldHistory.append($0) } }
         // As a request does when the task that made it is cancelled.
         try Task.checkCancellation()
-        return page
+        if let historyError { throw historyError }
+        return page ?? HistoryPage(events: [])
     }
 
     func releaseHistory(newestFirst: Bool) {
@@ -418,6 +424,228 @@ func settle() async {
         let chat = workspace.chat(for: "c")
         chat.draft = "/st"
         #expect(chat.suggestions.map(\.command) == ["/stop"])
+    }
+}
+
+@MainActor
+@Suite struct EarlierMessagesTests {
+    private func turn(_ id: String) -> [InboundEvent] {
+        [.userMessage(UserMessage(chatId: "a", text: "ask \(id)", turnId: id)),
+         .streamEnd(StreamEnd(chatId: "a", text: "re \(id)", turnId: id)),
+         .turnEnd(TurnEnd(chatId: "a", turnId: id, outcome: "completed"))]
+    }
+
+    private func texts(_ chat: ChatStore) -> [String] {
+        chat.transcript.visibleRows.map {
+            switch $0.content {
+            case .user(let text), .assistant(let text): text
+            default: "other"
+            }
+        }
+    }
+
+    /// A topic of five turns in three pages, the middle one with nothing to show.
+    private func openTopic() async -> (FakeGateway, Workspace, ChatStore) {
+        let gateway = FakeGateway()
+        gateway.history["a"] = HistoryPage(events: turn("t4") + turn("t5"), beforeCursor: "p2", generation: "g")
+        gateway.earlierPages["p2"] = HistoryPage(
+            events: [.contextCompaction(chatId: "a", compactionId: "c1", phase: "failed")], beforeCursor: "p1", generation: "g")
+        gateway.earlierPages["p1"] = HistoryPage(events: turn("t1") + turn("t2") + turn("t3"), generation: "g")
+        let workspace = Workspace(gateway: gateway)
+        workspace.selection = "a"
+        let chat = workspace.chat(for: "a")
+        await chat.open()
+        return (gateway, workspace, chat)
+    }
+
+    private static let whole = (1...5).flatMap { ["ask t\($0)", "re t\($0)"] }
+
+    @Test func readsBackToTheStartPastPagesWithNothingToShow() async {
+        let (gateway, _, chat) = await openTopic()
+        #expect(chat.earlier == .available)
+        let shown = chat.transcript.rows
+        await chat.loadEarlier()
+        #expect(gateway.cursors == ["p2", "p1"])
+        #expect(texts(chat) == Self.whole)
+        #expect(Array(chat.transcript.rows.suffix(shown.count)) == shown)
+        #expect(chat.earlier == .none)
+        await chat.loadEarlier()
+        #expect(gateway.cursors.count == 2)
+    }
+
+    @Test func aPageThatFailsToArriveCanBeAskedForAgain() async {
+        let (gateway, _, chat) = await openTopic()
+        gateway.historyError = .timedOut
+        await chat.loadEarlier()
+        #expect(chat.earlier == .failed)
+        gateway.historyError = nil
+        await chat.loadEarlier()
+        #expect(texts(chat) == Self.whole)
+    }
+
+    @Test func aReloadKeepsEarlierPagesAndTheIdsOfTheirRows() async {
+        let (gateway, _, chat) = await openTopic()
+        await chat.loadEarlier()
+        let ids = chat.transcript.rows.map(\.id)
+        gateway.history["a"] = HistoryPage(events: turn("t5") + turn("t6"), beforeCursor: "p3", generation: "g")
+        await chat.reload()
+        #expect(texts(chat) == Self.whole + ["ask t6", "re t6"])
+        #expect(Array(chat.transcript.rows.map(\.id).prefix(ids.count)) == ids)
+        #expect(chat.earlier == .none, "still at the start, whatever the newest page says")
+    }
+
+    @Test func aReloadThatMeetsNothingShownStartsOver() async {
+        let (gateway, _, chat) = await openTopic()
+        await chat.loadEarlier()
+        gateway.history["a"] = HistoryPage(events: turn("t9"), beforeCursor: "p8", generation: "g")
+        await chat.reload()
+        #expect(texts(chat) == ["ask t9", "re t9"])
+        #expect(chat.earlier == .available)
+    }
+
+    /// A command sent while a turn runs is saved inside it, and answered in a turn of its own. A page
+    /// that starts with the answer meets the rows shown there, not where the command was sent.
+    @Test func aPageThatStartsWithALateAnswerHidesNothingBeforeIt() async {
+        let gateway = FakeGateway()
+        let running: [InboundEvent] = [
+            .userMessage(UserMessage(chatId: "a", text: "research", turnId: "A", turnSeq: 1)),
+            .streamEnd(StreamEnd(chatId: "a", text: "part 1", turnId: "A", turnSeq: 3, textFromSeq: 2)),
+            .userMessage(UserMessage(chatId: "a", text: "/status", turnId: "B", turnSeq: 1)),
+            .streamEnd(StreamEnd(chatId: "a", text: "the result", turnId: "A", turnSeq: 5, textFromSeq: 4)),
+            .turnEnd(TurnEnd(chatId: "a", turnId: "A", turnSeq: 6, outcome: "completed")),
+        ]
+        let answer: [InboundEvent] = [
+            .message(AgentMessage(chatId: "a", text: "all well", turnId: "B", turnSeq: 2)),
+            .turnEnd(TurnEnd(chatId: "a", turnId: "B", turnSeq: 3, outcome: "completed")),
+        ]
+        gateway.history["a"] = HistoryPage(events: answer, beforeCursor: "p1", generation: "g")
+        gateway.earlierPages["p1"] = HistoryPage(events: running, generation: "g")
+        let workspace = Workspace(gateway: gateway)
+        let chat = workspace.chat(for: "a")
+        await chat.open()
+        await chat.loadEarlier()
+        let whole = ["research", "part 1", "/status", "the result", "all well"]
+        #expect(texts(chat) == whole)
+        let ids = chat.transcript.rows.map(\.id)
+        await chat.reload()
+        #expect(texts(chat) == whole)
+        #expect(chat.transcript.rows.map(\.id) == ids)
+    }
+
+    /// More happened while away than one page holds, so the page can't stand on the rows shown.
+    @Test func whatIsMissingWhileAwayIsNeverHidden() async {
+        /// Sent, or still being written, when the page arrives: newer than what it doesn't reach.
+        for sendsMeanwhile in [true, false] {
+            let gateway = FakeGateway()
+            gateway.history["a"] = HistoryPage(events: turn("t1") + turn("t2"), generation: "g")
+            let workspace = Workspace(gateway: gateway)
+            workspace.selection = "a"
+            let chat = workspace.chat(for: "a")
+            await chat.open()
+            if !sendsMeanwhile { chat.handle(.delta(TextChunk(chatId: "a", text: "Hel", turnId: "t3", turnSeq: 2))) }
+            gateway.history["a"] = HistoryPage(events: turn("t8") + turn("t9"), beforeCursor: "p7", generation: "g")
+            gateway.holdsHistory = true
+            chat.reconnected()
+            await settle()
+            if sendsMeanwhile { chat.draft = "hi"; chat.send() }
+            await settle()
+            gateway.releaseHistory(newestFirst: false)
+            await settle()
+            #expect(texts(chat) == ["ask t8", "re t8", "ask t9", "re t9"] + (sendsMeanwhile ? ["hi"] : []))
+            #expect(chat.earlier == .available, "the rest can be read back")
+            #expect(!chat.isWorking)
+        }
+    }
+
+    /// The catch-up fails, turns go on, and a later refresh starts after what was missed, or within it.
+    @Test func aRefreshAfterAFailedCatchUpDoesNotHideTheGap() async {
+        for page in [["t5", "t6"], ["t4", "t5", "t6"]] {
+            let gateway = FakeGateway()
+            gateway.history["a"] = HistoryPage(events: turn("t1") + turn("t2"), generation: "g")
+            let workspace = Workspace(gateway: gateway)
+            workspace.selection = "a"
+            let chat = workspace.chat(for: "a")
+            await chat.open()
+            gateway.historyError = .timedOut
+            chat.reconnected()
+            await settle()
+            gateway.historyError = nil
+            for event in turn("t5") + turn("t6") { chat.handle(event) }
+            #expect(workspace.toast != nil)
+            #expect(texts(chat).count == 8)
+            gateway.history["a"] = HistoryPage(events: page.flatMap(turn), beforeCursor: "p", generation: "g")
+            await chat.reload()
+            #expect(texts(chat) == page.flatMap { ["ask \($0)", "re \($0)"] })
+            #expect(chat.earlier == .available)
+        }
+    }
+
+    @Test func aFailedCatchUpIsTriedAgain() async throws {
+        let gateway = FakeGateway()
+        gateway.history["a"] = HistoryPage(events: turn("t1"), generation: "g")
+        let workspace = Workspace(gateway: gateway)
+        workspace.selection = "a"
+        let chat = workspace.chat(for: "a")
+        chat.catchUpDelay = .milliseconds(5)
+        await chat.open()
+        gateway.history["a"] = HistoryPage(events: turn("t1") + turn("t2"), generation: "g")
+        gateway.historyError = .timedOut
+        chat.reconnected()
+        for _ in 0..<200 where gateway.historyReads < 4 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(gateway.historyReads >= 4)
+        #expect(texts(chat) == ["ask t1", "re t1"])
+        gateway.historyError = nil
+        for _ in 0..<200 where texts(chat).count < 4 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(texts(chat) == ["ask t1", "re t1", "ask t2", "re t2"])
+        let reads = gateway.historyReads
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(gateway.historyReads == reads, "and then no more")
+    }
+
+    @Test func pagesFromBeforeTheHistoryStartedOverAreDropped() async {
+        let (gateway, _, chat) = await openTopic()
+        gateway.holdsHistory = true
+        let read = Task { await chat.loadEarlier() }
+        await settle()
+        gateway.holdsHistory = false
+        gateway.history["a"] = HistoryPage(events: turn("n1"), generation: "new")
+        await chat.reload()
+        gateway.releaseHistory(newestFirst: false)
+        await read.value
+        #expect(texts(chat) == ["ask n1", "re n1"])
+        #expect(chat.earlier == .none)
+    }
+
+    @Test func aTurnCutBetweenPagesIsWholeBeforeItShows() async {
+        let (gateway, _, chat) = await openTopic()
+        gateway.earlierPages["p2"] = HistoryPage(
+            events: Array(turn("t3").dropFirst()), beforeCursor: "p1b", startsMidTurn: true, generation: "g")
+        gateway.earlierPages["p1b"] = HistoryPage(
+            events: turn("t1") + turn("t2") + turn("t3").prefix(1), generation: "g")
+        await chat.loadEarlier()
+        #expect(texts(chat) == Self.whole)
+        #expect(chat.earlier == .none)
+    }
+
+    @Test func aPageArrivingMidAnswerLeavesTheAnswerGrowing() async {
+        // The workspace routes the events, so it has to stay.
+        let (gateway, workspace, chat) = await openTopic()
+        gateway.emit(.delta(TextChunk(chatId: "a", text: "Hel", turnId: "t6")))
+        await settle()
+        await chat.loadEarlier()
+        gateway.emit(.delta(TextChunk(chatId: "a", text: "lo", turnId: "t6")))
+        await settle()
+        #expect(texts(chat) == Self.whole + ["Hello"])
+        #expect(chat.isWorking)
+        #expect(workspace.selection == "a")
+    }
+
+    @Test func sharesTheWholeTopicWithoutLoadingItOnScreen() async throws {
+        let (_, _, chat) = await openTopic()
+        let text = try await chat.text()
+        #expect(text.hasPrefix("You: ask t1\n\nnanobot: re t1\n\n"))
+        #expect(text.hasSuffix("nanobot: re t5"))
+        #expect(texts(chat).count == 4)
     }
 }
 

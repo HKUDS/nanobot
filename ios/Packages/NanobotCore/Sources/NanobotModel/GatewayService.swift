@@ -94,7 +94,8 @@ public protocol GatewayService: AnyObject, Sendable {
 
     /// Every WebSocket chat, archived ones included.
     func sessions() async throws -> [SessionSummary]
-    func history(chatId: String) async throws -> HistoryPage
+    /// The newest page of a topic, or the one before an earlier page's `beforeCursor`.
+    func history(chatId: String, before cursor: String?) async throws -> HistoryPage
     func commands() async throws -> [SlashCommand]
     /// The bytes of an attachment's `source`.
     func media(_ source: String) async throws -> Data

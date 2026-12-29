@@ -58,7 +58,9 @@ public final class LiveGateway: GatewayService {
     public func events() -> AsyncStream<InboundEvent> { inbound.subscribe() }
 
     public func sessions() async throws -> [SessionSummary] { try await api.sessions() }
-    public func history(chatId: String) async throws -> HistoryPage { try await api.history(chatId: chatId) }
+    public func history(chatId: String, before cursor: String?) async throws -> HistoryPage {
+        try await api.history(chatId: chatId, before: cursor)
+    }
     public func commands() async throws -> [SlashCommand] { try await api.commands() }
     public func media(_ source: String) async throws -> Data { try await api.media(source) }
     public func download(_ source: String) async throws -> URL { try await api.download(source) }
