@@ -205,6 +205,7 @@ def test_protected_dream_system_job_list_and_remove(tmp_path) -> None:
     assert "cannot be removed" in listed
 
     removed = tool._remove_job("dream")
+    assert is_tool_error_result(removed)
     assert "Cannot remove job `dream`." in removed
     assert "Dream memory consolidation job for long-term memory" in removed
     assert "cannot be removed" in removed
