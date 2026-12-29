@@ -35,7 +35,7 @@ class _FakeOverlay:
         return self.direction
 
 
-def _load_titlebar_module(monotonic: list[int]):
+def _load_titlebar_module(monotonic: list[int], version):
     gdk = types.ModuleType("Gdk")
     gdk.ModifierType = types.SimpleNamespace(BUTTON1_MASK=1)  # type: ignore[attr-defined]
 
@@ -72,6 +72,7 @@ def _load_titlebar_module(monotonic: list[int]):
     gi_repo.Gtk = gtk  # type: ignore[attr-defined]
     gi_repo.WebKit = webkit  # type: ignore[attr-defined]
     gi_mod = types.ModuleType("gi")
+    gi_mod.version_info = version  # type: ignore[attr-defined]
     gi_mod.repository = gi_repo  # type: ignore[attr-defined]
 
     path = Path(__file__).parents[1] / "linux/titlebar.py"
@@ -84,8 +85,8 @@ def _load_titlebar_module(monotonic: list[int]):
 
 
 class LinuxTitlebarTests(unittest.TestCase):
-    def _make_titlebar(self, monotonic: list[int]):
-        module, gtk, webkit = _load_titlebar_module(monotonic)
+    def _make_titlebar(self, monotonic: list[int], version=(3, 48, 0)):
+        module, gtk, webkit = _load_titlebar_module(monotonic, version)
         window = MagicMock()
         surface = MagicMock()
         surface.show_window_menu.return_value = True
@@ -153,6 +154,15 @@ class LinuxTitlebarTests(unittest.TestCase):
         monotonic[0] += 500_000
         bar.window_menu(None, None)
         bar.menu.popup.assert_not_called()
+
+        # Older PyGObject cannot wrap GTK 4's GdkEvent. Use the existing popover.
+        _, old_bar, _, _, _, old_surface = self._make_titlebar(monotonic, version=(3, 42, 1))
+        old_click = MagicMock()
+        old_bar.context_pressed(old_click, 1, 120, 20)
+        old_bar.window_menu(None, None)
+        old_click.get_current_event.assert_not_called()
+        old_surface.show_window_menu.assert_not_called()
+        old_bar.menu.popup.assert_called_once_with()
 
     def test_double_click_maximizes_and_single_click_arms_drag_only_within_titlebar(self) -> None:
         monotonic = [3_000_000]

@@ -1,5 +1,6 @@
 """Share one row with the WebUI without putting a native hit target over its buttons."""
 
+import gi
 from gi.repository import Gdk, GLib, Gtk, WebKit
 
 HEIGHT = 48
@@ -152,7 +153,11 @@ class Titlebar(Gtk.Overlay):
         self.press = (count, x, y, GLib.get_monotonic_time()) if y < HEIGHT else None
 
     def context_pressed(self, click, count, x, y):
-        self.context_press = (click.get_current_event(), GLib.get_monotonic_time()) if y < HEIGHT else None
+        self.context_press = None
+        if y < HEIGHT:
+            # GdkEvent is a fundamental type. Older PyGObject can crash trying to wrap it.
+            event = click.get_current_event() if gi.version_info >= (3, 48) else None
+            self.context_press = (event, GLib.get_monotonic_time())
 
     def drag(self, manager, message):
         # The page identifies empty space; only GTK can supply a real local press.
