@@ -16,6 +16,7 @@ import httpx
 import pytest
 import websockets
 from aiohttp.test_utils import make_mocked_request
+from rich.text import Text
 from typer.testing import CliRunner
 from websockets.datastructures import Headers
 from websockets.http11 import Request as WsRequest
@@ -349,7 +350,7 @@ def test_mobile_cli_pair_list_and_revoke(tmp_path: Path) -> None:
     assert redeemed["device_id"] in list_res.output
     assert "Pixel Test" in list_res.output
     missing = runner.invoke(mobile_cli_app, ["revoke", "-c", str(config_path)])
-    assert missing.exit_code != 0 and "--details" in missing.output
+    assert missing.exit_code == 2 and "--details" in Text.from_ansi(missing.output).plain
 
     rev_res = runner.invoke(mobile_cli_app, ["revoke", redeemed["device_id"], "-c", str(config_path)])
     assert rev_res.exit_code == 0
