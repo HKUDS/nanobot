@@ -112,6 +112,7 @@
     "keepEditing": "Turpināt rediģēt",
     "discardDraft": "Atmest melnrakstu",
     "saveSettings": "Saglabāt konfigurāciju",
+    "saveSecretsBeforeConnecting": "Pirms savienojuma izveides saglabājiet noslēpumus",
     "discardChanges": "Atmest izmaiņas",
     "connectRequiresFields": "Lai savienotu, aizpildiet obligātos laukus: {{fields}}",
     "saveBeforeManagingWorkspaces": "Saglabājiet vai atmetiet izmaiņas, lai pārvaldītu darbvietas."

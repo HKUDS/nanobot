@@ -112,6 +112,7 @@
     "keepEditing": "Keep editing",
     "discardDraft": "Discard draft",
     "saveSettings": "Save configuration",
+    "saveSecretsBeforeConnecting": "Save your secrets before connecting",
     "discardChanges": "Discard changes",
     "connectRequiresFields": "Complete required fields to connect: {{fields}}",
     "saveBeforeManagingWorkspaces": "Save or discard changes to manage workspaces."

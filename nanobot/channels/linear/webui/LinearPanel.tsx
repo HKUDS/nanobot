@@ -144,7 +144,7 @@ export function LinearPanel({
       return !fieldValues[field.key]?.trim();
     })
     .map((field) => field.label);
-  const canConnect = missingRequiredLabels.length === 0;
+  const canConnect = missingRequiredLabels.length === 0 && !hasUnsavedSecretDraft && !hasWhitespaceSecretDraft;
 
   useEffect(() => {
     if (
@@ -281,10 +281,9 @@ export function LinearPanel({
     setNotice(null);
   }, [saving, resetting, actionKey, connecting, editableFields, feature.config_values]);
 
-  const saveSettings = useCallback(async (options?: { includeSecrets?: boolean }): Promise<boolean> => {
+  const saveSettings = useCallback(async ({ includeSecrets }: { includeSecrets: boolean }): Promise<boolean> => {
     if (savePromiseRef.current) return savePromiseRef.current;
     if (resetting || actionKey || connecting) return false;
-    const includeSecrets = options?.includeSecrets ?? true;
 
     if (includeSecrets) {
       const nextSecretErrors: Record<string, string> = {};
@@ -305,7 +304,6 @@ export function LinearPanel({
 
     const patch: Record<string, string | null> = {};
     let includesSecret = false;
-    const submittedSecretValues: string[] = [];
     for (const field of editableFields) {
       if (field.secret) {
         if (!includeSecrets) continue;
@@ -317,7 +315,6 @@ export function LinearPanel({
           if (raw.trim()) {
             patch[field.key] = raw;
             includesSecret = true;
-            submittedSecretValues.push(raw);
           }
         }
       } else {
@@ -365,9 +362,8 @@ export function LinearPanel({
         return true;
       } catch (err) {
         const rawMessage = err instanceof Error ? err.message : "";
-        const leaksSecret = submittedSecretValues.some((secret) => secret && rawMessage.includes(secret));
         setNotice(
-          !rawMessage || leaksSecret
+          !rawMessage || includesSecret
             ? tx("custom.secretSaveFailed", "Could not confirm the save. Try again or cancel.")
             : rawMessage,
         );
@@ -387,13 +383,14 @@ export function LinearPanel({
   saveSettingsRef.current = saveSettings;
 
   const ensureSavedBeforeConnect = useCallback((): boolean | Promise<boolean> => {
+    if (!canConnect) return false;
     if (!dirtyRef.current) return true;
     suppressNextInspectRef.current = true;
-    return saveSettingsRef.current({ includeSecrets: true }).then((ok) => {
+    return saveSettingsRef.current({ includeSecrets: false }).then((ok) => {
       if (!ok) suppressNextInspectRef.current = false;
       return ok;
     });
-  }, []);
+  }, [canConnect]);
 
   const handleRequestConnection = useCallback(() => {
     const ready = ensureSavedBeforeConnect();

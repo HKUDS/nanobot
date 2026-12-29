@@ -112,6 +112,7 @@
     "keepEditing": "Kontynuuj edycję",
     "discardDraft": "Odrzuć wersję roboczą",
     "saveSettings": "Zapisz konfigurację",
+    "saveSecretsBeforeConnecting": "Zapisz sekrety przed połączeniem",
     "discardChanges": "Odrzuć zmiany",
     "connectRequiresFields": "Wypełnij wymagane pola, aby połączyć: {{fields}}",
     "saveBeforeManagingWorkspaces": "Zapisz lub odrzuć zmiany, aby zarządzać obszarami roboczymi."

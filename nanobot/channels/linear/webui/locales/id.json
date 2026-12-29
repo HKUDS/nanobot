@@ -112,6 +112,7 @@
     "keepEditing": "Lanjutkan mengedit",
     "discardDraft": "Buang draf",
     "saveSettings": "Simpan konfigurasi",
+    "saveSecretsBeforeConnecting": "Simpan rahasia sebelum menghubungkan",
     "discardChanges": "Buang perubahan",
     "connectRequiresFields": "Lengkapi kolom wajib untuk menghubungkan: {{fields}}",
     "saveBeforeManagingWorkspaces": "Simpan atau buang perubahan untuk mengelola ruang kerja."

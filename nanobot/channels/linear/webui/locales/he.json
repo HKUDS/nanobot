@@ -112,6 +112,7 @@
     "keepEditing": "המשך לערוך",
     "discardDraft": "בטל טיוטה",
     "saveSettings": "שמירת ההגדרות",
+    "saveSecretsBeforeConnecting": "יש לשמור את הסודות לפני החיבור",
     "discardChanges": "ביטול השינויים",
     "connectRequiresFields": "כדי להתחבר יש למלא את שדות החובה: {{fields}}",
     "saveBeforeManagingWorkspaces": "כדי לנהל סביבות עבודה יש לשמור או לבטל את השינויים."

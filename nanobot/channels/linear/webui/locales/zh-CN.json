@@ -112,6 +112,7 @@
     "keepEditing": "继续编辑",
     "discardDraft": "放弃草稿",
     "saveSettings": "保存配置",
+    "saveSecretsBeforeConnecting": "请先保存密钥再连接",
     "discardChanges": "放弃更改",
     "connectRequiresFields": "请先填写以下必填项后再连接：{{fields}}",
     "saveBeforeManagingWorkspaces": "请先保存或放弃更改后再管理工作区。"

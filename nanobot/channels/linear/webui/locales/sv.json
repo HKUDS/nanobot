@@ -112,6 +112,7 @@
     "keepEditing": "Fortsätt redigera",
     "discardDraft": "Förkasta utkast",
     "saveSettings": "Spara konfiguration",
+    "saveSecretsBeforeConnecting": "Spara hemligheterna innan du ansluter",
     "discardChanges": "Förkasta ändringar",
     "connectRequiresFields": "Fyll i obligatoriska fält för att ansluta: {{fields}}",
     "saveBeforeManagingWorkspaces": "Spara eller förkasta ändringarna för att hantera arbetsytor."

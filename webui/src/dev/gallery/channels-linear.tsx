@@ -168,7 +168,7 @@ function PanelComposition({ story }: { story: PanelStory }) {
       ? !configuredFields.has(field.key) && !values[field.key]?.trim()
       : !values[field.key]?.trim())
     .map(field => field.label);
-  const canConnect = missingRequiredLabels.length === 0;
+  const canConnect = missingRequiredLabels.length === 0 && !hasUnsavedSecretDraft && !hasWhitespaceSecretDraft;
   const updateValue = (key: string, value: string) => {
     setValues(current => ({ ...current, [key]: value }));
     setSecretErrors(current => {
@@ -295,7 +295,7 @@ function PanelComposition({ story }: { story: PanelStory }) {
     renderConnectFlow={(renderActions) => <LinearConnectFlowView connect={connect} busy={false} error={null}
       labels={linearConnectLabels(tx)} connected={feature.runtime_status === "running" && installations.length > 0}
       suppressSucceeded={feature.runtime_status === "running" || feature.runtime_status === "failed"}
-      renderActions={renderActions} onBeforeStart={() => (dirty ? save() : true)}
+      renderActions={renderActions} onBeforeStart={() => canConnect && (!dirty || save())}
       onStart={() => setConnectStory("pending")} onCancel={() => setConnectStory("cancelled")}
       onPoll={async () => connect} />} />
     <p role="status" className="mt-4 text-xs text-muted-foreground">{feedback ? g(feedback.key, { name: feedback.name }) : ""}</p></>;

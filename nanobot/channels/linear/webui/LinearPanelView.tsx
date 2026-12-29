@@ -188,10 +188,7 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
   };
   return (
     <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
-      <form noValidate className="flex min-w-0 flex-col gap-3" onSubmit={(event) => {
-        event.preventDefault();
-        void saveSettings();
-      }}>
+      <form noValidate className="flex min-w-0 flex-col gap-3" onSubmit={(event) => event.preventDefault()}>
         <div className="flex flex-wrap items-center gap-2 pe-20">
           <div className="flex items-center gap-3">
             <ChannelLogo feature={feature} />
@@ -335,7 +332,8 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
             </Button>
           ) : null}
           <Button
-            type="submit"
+            type="button"
+            onClick={() => void saveSettings()}
             variant={dirty ? "default" : "secondary"}
             size="sm"
             disabled={busy || connecting || !dirty}
@@ -357,10 +355,12 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
           {notice ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-muted/55 px-3 py-2.5 text-[12px] leading-5">
               <p role="alert">{notice}</p>
-              <Button type="submit" variant="secondary" size="sm" disabled={busy || connecting}
-                className="min-h-10 rounded-full text-[12px]">
-                {tx("custom.retrySave", "Retry")}
-              </Button>
+              {!fields.some(field => field.secret && fieldValues[field.key]) ? (
+                <Button type="button" variant="secondary" size="sm" disabled={busy || connecting}
+                  onClick={() => void saveSettings()} className="min-h-10 rounded-full text-[12px]">
+                  {tx("custom.retrySave", "Retry")}
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </AnimatedPresencePanel>
@@ -505,7 +505,7 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
         const showConnectAction = installations.length === 0 || feature.runtime_status !== "running" || connecting;
         const connectDisabled = busy || !canConnect || loadingInstallations || disconnectingId !== null;
         const showMissingHint = showConnectAction && !busy && !connecting && !loadingInstallations
-          && disconnectingId === null && missingRequiredLabels.length > 0;
+          && disconnectingId === null && !canConnect;
         return (
           <div className="space-y-1.5">
             <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -543,11 +543,11 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
             </div>
             {showMissingHint ? (
               <p id={connectHintId} className="text-xs leading-5 text-muted-foreground sm:text-end">
-                {tx(
-                  "custom.connectRequiresFields",
-                  "Complete required fields to connect: {{fields}}",
-                  { fields: missingRequiredLabels.join(", ") },
-                )}
+                {missingRequiredLabels.length > 0
+                  ? tx("custom.connectRequiresFields", "Complete required fields to connect: {{fields}}", {
+                    fields: missingRequiredLabels.join(", "),
+                  })
+                  : tx("custom.saveSecretsBeforeConnecting", "Save your secrets before connecting")}
               </p>
             ) : null}
           </div>

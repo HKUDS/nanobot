@@ -112,6 +112,7 @@
     "keepEditing": "Продолжить редактирование",
     "discardDraft": "Сбросить черновик",
     "saveSettings": "Сохранить настройки",
+    "saveSecretsBeforeConnecting": "Сохраните секреты перед подключением",
     "discardChanges": "Отменить изменения",
     "connectRequiresFields": "Заполните обязательные поля для подключения: {{fields}}",
     "saveBeforeManagingWorkspaces": "Сохраните или отмените изменения, чтобы управлять рабочими областями."

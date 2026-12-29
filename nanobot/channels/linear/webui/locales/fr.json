@@ -112,6 +112,7 @@
     "keepEditing": "Continuer la modification",
     "discardDraft": "Ignorer le brouillon",
     "saveSettings": "Enregistrer la configuration",
+    "saveSecretsBeforeConnecting": "Enregistrez les secrets avant de vous connecter",
     "discardChanges": "Ignorer les modifications",
     "connectRequiresFields": "Renseignez les champs requis pour connecter : {{fields}}",
     "saveBeforeManagingWorkspaces": "Enregistrez ou ignorez vos modifications pour gérer les espaces."
