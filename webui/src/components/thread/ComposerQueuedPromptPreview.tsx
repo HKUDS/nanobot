@@ -125,12 +125,12 @@ export function QueuedPromptPreview({
     const itemSending = sendingId === item.id;
     return (
       <div className="flex shrink-0 items-center gap-0.5">
-        <Button {...button} size="sm" aria-busy={itemSending || undefined} onClick={() => onGuide(item.id)}
+        <Button {...button} size="sm" disabled={disabled || editingId !== null} aria-busy={itemSending || undefined} onClick={() => onGuide(item.id)}
           className="h-7 shrink-0 rounded-full ps-2.5 pe-3 text-[11.5px] font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground dark:hover:bg-white/[0.07]">
           <CornerDownRight className="me-1 h-3 w-3" aria-hidden />
           {guideLabel}
         </Button>
-        <Button {...button} disabled={disabled || (!hasComposerDraft && editDisabled)} aria-label={editLabel} title={editLabel}
+        <Button {...button} disabled={disabled || editingId !== null || (!hasComposerDraft && editDisabled)} aria-label={editLabel} title={editLabel}
           className={cn(iconClass, "hover:text-foreground")} onClick={() => handleEditClick(item)}>
           <EditIcon className="h-3.5 w-3.5" aria-hidden />
         </Button>

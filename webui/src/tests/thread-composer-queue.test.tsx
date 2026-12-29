@@ -317,7 +317,13 @@ describe("ThreadComposer", () => {
     const inlineEditor = within(queuedItems[0]).getByRole("textbox", { name: "Edit message" });
     expect(inlineEditor).toHaveValue("first follow-up");
     fireEvent.change(inlineEditor, { target: { value: "first edited inline" } });
+    const secondRow = within(queuedItems[1]);
+    fireEvent.click(secondRow.getByRole("button", { name: "Edit message" }));
+    expect(within(queuedItems[0]).getByRole("textbox", { name: "Edit message" })).toHaveValue("first edited inline");
+    expect(secondRow.getByRole("button", { name: "Send now" })).toBeDisabled();
     fireEvent.click(within(queuedItems[0]).getByRole("button", { name: "Save" }));
+    expect(secondRow.getByRole("button", { name: "Edit message" })).toBeEnabled();
+    expect(secondRow.getByRole("button", { name: "Send now" })).toBeEnabled();
     expect(inlineInput).toHaveValue("third active draft");
     expect(screen.getAllByTestId("queued-prompt-item")[0]).toHaveTextContent("first edited inline");
     expect(screen.getAllByTestId("queued-prompt-item")[1]).toHaveTextContent("second follow-up");
