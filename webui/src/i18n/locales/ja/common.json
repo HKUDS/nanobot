@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "ワークスペース制限",
-          "help": "ワークスペースの全体制限です。WebUI のチャット権限は別に設定します。\n\nツール全体のアクセス方針です。WebUI の会話ごとの権限は別途設定します。"
+          "help": "ツールをワークスペース内に制限します。オフにすると本機上のあらゆるファイルにアクセスできます。\n\n無効にすると、エージェントはワークスペース外の本機上の任意のファイルを読み書きできます。WebUI の会話ごとの権限は別途設定します。"
         },
         "tools_ssrf_whitelist": {
           "label": "許可 IP",
@@ -764,7 +764,15 @@
       "unavailable": "これらの設定を編集するにはゲートウェイを更新してください。",
       "advancedOptions": "詳細オプション",
       "numberMinError": "{{min}} 以上の整数を入力してください。",
-      "numberRangeError": "{{min}} から {{max}} までの整数を入力してください。"
+      "numberRangeError": "{{min}} から {{max}} までの整数を入力してください。",
+      "allowPatterns": {
+        "overrideNote": "許可コマンドのパターンは、すべての組み込みおよびカスタムの禁止コマンド規則より優先されます。",
+        "invalidRegex": "{{line}} 行目は有効な正規表現ではありません: {{pattern}}",
+        "broadTitle": "範囲が広すぎる許可ルールを保存しますか？",
+        "broadDescription": "次のパターンはほぼすべてのコマンドに一致し、組み込みおよびカスタムの禁止コマンド規則をすべて上書きします: {{patterns}}",
+        "broadCancel": "編集を続ける",
+        "broadConfirm": "このまま保存"
+      }
     },
     "backToChat": "チャットに戻る",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "{{min}} から {{max}} の間の数値を入力してください。"
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "ワークスペース制限を無効にしますか？",
+        "description": "無効にすると、エージェントはワークスペース外の本機上の任意のファイルを読み書きできるようになります。",
+        "cancel": "制限を維持",
+        "confirm": "制限を無効化"
+      },
+      "fullAccess": {
+        "title": "既定でフルアクセスを使用しますか？",
+        "description": "プロジェクト固有の権限がない Web 会話で、ホスト上の任意のファイルへのアクセスとワークスペース外でのコマンド実行が可能になります。",
+        "descriptionNative": "プロジェクト固有の権限がないデスクトップ会話で、このマシン上の任意のファイルへのアクセスとワークスペース外でのコマンド実行が可能になります。",
+        "cancel": "既定の権限を維持",
+        "confirm": "フルアクセスを使用"
+      },
+      "remotePackageInstall": {
+        "title": "リモートインストールを許可しますか？",
+        "description": "他の端末の WebUI ブラウザから、ゲートウェイホストに任意のパッケージやスキルをインストールできるようになります。",
+        "cancel": "無効のままにする",
+        "confirm": "リモートインストールを許可"
+      },
+      "localServiceAccess": {
+        "title": "本機のサービスへのアクセスを許可しますか？",
+        "description": "フルアクセスのシェルコマンドがゲートウェイホスト上の localhost サービスに接続できるようになります。",
+        "descriptionNative": "フルアクセスのシェルコマンドがこの Mac 上のローカルサービスに接続できるようになります。",
+        "cancel": "ブロックを維持",
+        "confirm": "アクセスを許可"
+      },
+      "unsandboxedShell": {
+        "title": "サンドボックスなしでシェルツールを有効にしますか？",
+        "description": "コマンド隔離がオフです。シェルコマンドはゲートウェイアカウントの権限でホスト上で直接実行されます。",
+        "cancel": "無効のままにする",
+        "confirm": "シェルツールを有効化"
+      }
     }
   },
   "chat": {
@@ -2129,7 +2171,9 @@
       "setupBeforeSending": "送信する前にモデルを設定してください。",
       "shell": {
         "run": "Shell コマンドを実行",
-        "removeContext": "コマンドを実行する前に、添付ファイルと引用テキストを削除してください。"
+        "removeContext": "コマンドを実行する前に、添付ファイルと引用テキストを削除してください。",
+        "modeBadge": "ホストシェルコマンド",
+        "exitMode": "シェルモードを終了"
       },
       "modelOptions": {
         "thinking": {

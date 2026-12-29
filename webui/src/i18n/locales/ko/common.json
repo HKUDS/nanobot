@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "작업 공간 제한",
-          "help": "전체 작업 공간 제한입니다. WebUI 채팅 권한은 별도로 설정합니다.\n\n전체 도구 접근 정책입니다. WebUI의 대화별 권한은 별도로 설정합니다."
+          "help": "도구를 작업 공간으로 제한합니다. 끄면 이 컴퓨터의 모든 파일에 접근할 수 있습니다.\n\n비활성화하면 에이전트가 작업 공간 밖의 컴퓨터 어디에서나 파일을 읽고 쓸 수 있습니다. WebUI의 대화별 권한은 별도로 설정합니다."
         },
         "tools_ssrf_whitelist": {
           "label": "허용 IP",
@@ -764,7 +764,15 @@
       "unavailable": "이 설정을 편집하려면 게이트웨이를 업데이트하세요.",
       "advancedOptions": "고급 옵션",
       "numberMinError": "{{min}} 이상의 정수를 입력하세요.",
-      "numberRangeError": "{{min}}에서 {{max}} 사이의 정수를 입력하세요."
+      "numberRangeError": "{{min}}에서 {{max}} 사이의 정수를 입력하세요.",
+      "allowPatterns": {
+        "overrideNote": "허용 명령 패턴은 모든 기본 및 사용자 지정 차단 명령 규칙보다 우선 적용됩니다.",
+        "invalidRegex": "{{line}}번째 줄이 올바른 정규식이 아닙니다: {{pattern}}",
+        "broadTitle": "너무 광범위한 허용 규칙을 저장할까요?",
+        "broadDescription": "다음 패턴은 거의 모든 명령과 일치하며 모든 기본 및 사용자 지정 차단 명령 규칙을 덮어씁니다: {{patterns}}",
+        "broadCancel": "계속 편집",
+        "broadConfirm": "그래도 저장"
+      }
     },
     "backToChat": "채팅으로 돌아가기",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "{{min}}에서 {{max}} 사이의 숫자를 입력하세요."
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "작업 공간 제한을 끌까요?",
+        "description": "이 설정을 끄면 에이전트가 작업 공간 밖의 컴퓨터 어디에서나 파일을 읽고 쓸 수 있습니다.",
+        "cancel": "제한 유지",
+        "confirm": "제한 끄기"
+      },
+      "fullAccess": {
+        "title": "기본값으로 전체 접근을 사용할까요?",
+        "description": "프로젝트별 권한이 없는 웹 대화에서 호스트의 모든 파일에 접근하고 작업 공간 밖에서 명령을 실행할 수 있습니다.",
+        "descriptionNative": "프로젝트별 권한이 없는 데스크톱 대화에서 이 컴퓨터의 모든 파일에 접근하고 작업 공간 밖에서 명령을 실행할 수 있습니다.",
+        "cancel": "기본 권한 유지",
+        "confirm": "전체 접근 사용"
+      },
+      "remotePackageInstall": {
+        "title": "원격 설치를 허용할까요?",
+        "description": "다른 기기의 WebUI 브라우저에서 게이트웨이 호스트에 선택 패키지 및 스킬을 설치할 수 있게 됩니다.",
+        "cancel": "비활성화 유지",
+        "confirm": "원격 설치 허용"
+      },
+      "localServiceAccess": {
+        "title": "로컬 서비스 접근을 허용할까요?",
+        "description": "전체 접근 셸 명령이 게이트웨이 호스트의 localhost 서비스에 연결할 수 있게 됩니다.",
+        "descriptionNative": "전체 접근 셸 명령이 이 Mac의 로컬 서비스에 연결할 수 있게 됩니다.",
+        "cancel": "차단 유지",
+        "confirm": "로컬 서비스 허용"
+      },
+      "unsandboxedShell": {
+        "title": "샌드박스 없이 셸 도구를 켤까요?",
+        "description": "명령 격리가 꺼져 있습니다. 셸 명령이 게이트웨이 계정 권한으로 호스트에서 직접 실행됩니다.",
+        "cancel": "비활성화 유지",
+        "confirm": "셸 도구 켜기"
+      }
     }
   },
   "chat": {
@@ -2129,7 +2171,9 @@
       "setupBeforeSending": "메시지를 보내려면 먼저 모델을 설정하세요.",
       "shell": {
         "run": "Shell 명령 실행",
-        "removeContext": "명령을 실행하기 전에 첨부 파일과 인용문을 제거하세요."
+        "removeContext": "명령을 실행하기 전에 첨부 파일과 인용문을 제거하세요.",
+        "modeBadge": "호스트 셸 명령",
+        "exitMode": "셸 모드 종료"
       },
       "modelOptions": {
         "thinking": {

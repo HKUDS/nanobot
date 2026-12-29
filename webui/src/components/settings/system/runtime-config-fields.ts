@@ -73,3 +73,13 @@ export const RUNTIME_CONFIG_FIELDS: RuntimeConfigField[] = [
   { group: "gateway", path: "gateway.restart_mode", kind: "select", options: ["auto", "exec", "spawn", "exit"] },
   { group: "storage", path: "tools.image_generation.save_dir", kind: "text" },
 ];
+
+export function isCommandSandboxDisabled(
+  runtimeConfig: Record<string, unknown> | null | undefined,
+  sandboxValue: string | boolean,
+  fallbackSandbox: string | null | undefined,
+): boolean {
+  const raw = runtimeConfig && "tools.exec.sandbox" in runtimeConfig ? sandboxValue : fallbackSandbox;
+  const normalized = String(raw ?? "").trim();
+  return !normalized || normalized === "none";
+}

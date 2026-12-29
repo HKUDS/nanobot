@@ -10,14 +10,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert } from "@/components/ui/alert-dialog";
 import { checkSandboxSettings } from "@/lib/api";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import { sandboxLauncherDisplay } from "@/lib/sandbox-display";
 import type { SandboxCheck, SettingsPayload } from "@/lib/types";
 import type { RuntimeConfigController } from "./RuntimeConfigSettings";
 import type { SettingsFocusTarget } from "@/components/settings/contracts";
-import { RUNTIME_CONFIG_FIELDS, SANDBOX_LAUNCHER_GROUP } from "./runtime-config-fields";
+import { isCommandSandboxDisabled, RUNTIME_CONFIG_FIELDS, SANDBOX_LAUNCHER_GROUP } from "./runtime-config-fields";
 
 export function SandboxSettings({ settings, state, client, isRestarting, children, focusTarget, advancedOpenSignal }: {
   settings: SettingsPayload;
@@ -37,6 +37,7 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
   const checking = phase === "checking";
   const current = result?.revision === saved.revision ? result : saved;
   const [confirmDisable, setConfirmDisable] = useState(false);
+  const [confirmEnableShell, setConfirmEnableShell] = useState(false);
   const generation = useRef(0);
   const section = useRef<HTMLElement>(null);
   const launcherInput = useRef<HTMLInputElement>(null);
@@ -57,6 +58,7 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
   const launcherField = field("tools.exec.sandbox_launcher");
   const enabled = state.value(enabledField.path) !== false;
   const backend = String(state.value(sandboxField.path));
+  const sandboxDisabled = isCommandSandboxDisabled(settings.runtime_config, backend, settings.advanced.exec_sandbox);
   const dirty = RUNTIME_CONFIG_FIELDS.some((item) =>
     (item.group === "shell" || item.group === SANDBOX_LAUNCHER_GROUP || item.path === enabledField.path) && state.dirty(item),
   );
@@ -89,7 +91,13 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
     <SettingsGroup>
       <SettingsRow title={enabledLabel}>
         <ToggleButton checked={enabled} disabled={busy} label={enabledLabel}
-          onChange={(value) => state.commit(enabledField, value)} />
+          onChange={(value) => {
+            if (value && !enabled && sandboxDisabled) {
+              setConfirmEnableShell(true);
+              return;
+            }
+            state.commit(enabledField, value);
+          }} />
       </SettingsRow>
       <SettingsRow title={tx("method")}>
         <ProviderPicker providers={options} value={backend || "none"} emptyLabel={tx("off")}
@@ -165,6 +173,20 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
       <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{tx("disableTitle")}</AlertDialogTitle>
         <AlertDialogDescription>{tx("disableHelp")}</AlertDialogDescription></AlertDialogHeader>
         <AlertDialogFooter><AlertDialogCancel>{tx("keep")}</AlertDialogCancel><AlertDialogAction onClick={() => state.commit(sandboxField, "")}>{tx("disable")}</AlertDialogAction></AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    <AlertDialog open={confirmEnableShell} onOpenChange={setConfirmEnableShell}>
+      <AlertDialogContent className={compactAlert.content}>
+        <AlertDialogHeader className={compactAlert.header}>
+          <AlertDialogTitle className={compactAlert.title}>{t("settings.securityConfirm.unsandboxedShell.title")}</AlertDialogTitle>
+          <AlertDialogDescription className="text-ui">{t("settings.securityConfirm.unsandboxedShell.description")}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className={compactAlert.footer}>
+          <AlertDialogCancel className={compactAlert.cancel}>{t("settings.securityConfirm.unsandboxedShell.cancel")}</AlertDialogCancel>
+          <AlertDialogAction className={compactAlert.destructive} onClick={() => state.commit(enabledField, true)}>
+            {t("settings.securityConfirm.unsandboxedShell.confirm")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   </section>;

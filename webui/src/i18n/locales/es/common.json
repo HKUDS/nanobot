@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "Restricción del espacio",
-          "help": "Límites globales del espacio; los permisos de chats WebUI se ajustan aparte.\n\nPolítica global de herramientas. Los permisos de cada conversación WebUI se configuran por separado."
+          "help": "Limita las herramientas al espacio de trabajo; desactivarla permite acceder a archivos en cualquier lugar de este equipo.\n\nAl desactivarla, el agente puede leer y escribir archivos en cualquier lugar de tu equipo fuera del espacio de trabajo. Los permisos de cada conversación WebUI se configuran por separado."
         },
         "tools_ssrf_whitelist": {
           "label": "IP permitidas",
@@ -764,7 +764,15 @@
       "unavailable": "Actualiza la pasarela para editar estos ajustes.",
       "advancedOptions": "Opciones avanzadas",
       "numberMinError": "Introduce un número entero mayor o igual que {{min}}.",
-      "numberRangeError": "Introduce un número entero entre {{min}} y {{max}}."
+      "numberRangeError": "Introduce un número entero entre {{min}} y {{max}}.",
+      "allowPatterns": {
+        "overrideNote": "Los patrones permitidos anulan todas las reglas integradas y personalizadas de comandos bloqueados.",
+        "invalidRegex": "La línea {{line}} no es una expresión regular válida: {{pattern}}",
+        "broadTitle": "¿Guardar una regla demasiado amplia?",
+        "broadDescription": "Estos patrones coinciden con casi cualquier comando y anularán todas las reglas integradas y personalizadas de comandos bloqueados: {{patterns}}",
+        "broadCancel": "Seguir editando",
+        "broadConfirm": "Guardar de todos modos"
+      }
     },
     "backToChat": "Volver al chat",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "Introduce un número entre {{min}} y {{max}}."
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "¿Desactivar la restricción del espacio?",
+        "description": "Al desactivarla, el agente podrá leer y escribir archivos en cualquier lugar de tu equipo fuera del espacio de trabajo.",
+        "cancel": "Mantener restricción",
+        "confirm": "Desactivar restricción"
+      },
+      "fullAccess": {
+        "title": "¿Usar Acceso completo de forma predeterminada?",
+        "description": "Los chats web sin permisos específicos del proyecto podrán acceder a archivos en cualquier lugar del host y ejecutar comandos fuera del espacio de trabajo.",
+        "descriptionNative": "Los chats de escritorio sin permisos específicos del proyecto podrán acceder a archivos en cualquier lugar de este equipo y ejecutar comandos fuera del espacio de trabajo.",
+        "cancel": "Mantener permiso predeterminado",
+        "confirm": "Usar Acceso completo"
+      },
+      "remotePackageInstall": {
+        "title": "¿Permitir la instalación remota?",
+        "description": "Los navegadores WebUI en otros dispositivos podrán instalar paquetes opcionales y habilidades en el host de la puerta de enlace.",
+        "cancel": "Mantener desactivado",
+        "confirm": "Permitir instalación remota"
+      },
+      "localServiceAccess": {
+        "title": "¿Permitir el acceso a servicios locales?",
+        "description": "Los comandos de shell con Acceso completo podrán conectarse a servicios localhost en el host de la puerta de enlace.",
+        "descriptionNative": "Los comandos de shell con Acceso completo podrán conectarse a servicios locales en este Mac.",
+        "cancel": "Mantener bloqueado",
+        "confirm": "Permitir servicios locales"
+      },
+      "unsandboxedShell": {
+        "title": "¿Activar la herramienta de shell sin aislamiento?",
+        "description": "El aislamiento de comandos está desactivado. Los comandos de shell se ejecutarán directamente en el host con los permisos de la cuenta de la puerta de enlace.",
+        "cancel": "Mantener desactivado",
+        "confirm": "Activar herramienta de shell"
+      }
     }
   },
   "chat": {
@@ -2129,7 +2171,9 @@
       "setupBeforeSending": "Configura un modelo antes de enviar el mensaje.",
       "shell": {
         "run": "Ejecutar comando de Shell",
-        "removeContext": "Elimina los archivos adjuntos y el texto citado antes de ejecutar un comando."
+        "removeContext": "Elimina los archivos adjuntos y el texto citado antes de ejecutar un comando.",
+        "modeBadge": "Comando de shell en el host",
+        "exitMode": "Salir del modo shell"
       },
       "modelOptions": {
         "thinking": {

@@ -1,6 +1,6 @@
 import { AnimatedPresencePanel, BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
-import { AttachIcon, Maximize2, Minimize2, ToolRunIcon } from "@/icons";
+import { AttachIcon, Maximize2, Minimize2, Terminal, ToolRunIcon, X } from "@/icons";
 import {
   memo,
   useCallback,
@@ -485,11 +485,26 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     trackPending("send", result);
   };
 
+  const exitUserShellMode = useCallback(() => {
+    const match = /^(\s*)(!+)/.exec(draft.value);
+    if (!match) return;
+    const start = match[1].length;
+    const end = start + match[2].length;
+    replaceMentionInput(replaceRange(draft, { start, end }, "", rawSelection().start));
+    focusTextarea();
+  }, [draft, focusTextarea, rawSelection, replaceMentionInput]);
+
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     // WebKit can fire compositionend before the IME's Enter, leaving only keyCode 229.
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || mentionInput.isComposing) return;
     mentionInput.onKeyDown(e);
-    if (e.defaultPrevented || onPaletteKeyDown(e) || e.key !== "Enter" || e.shiftKey) return;
+    if (e.defaultPrevented || onPaletteKeyDown(e)) return;
+    if (e.key === "Escape" && isUserShell && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault();
+      exitUserShellMode();
+      return;
+    }
+    if (e.key !== "Enter" || e.shiftKey) return;
     const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
     if (plain && hasCoarsePointer) return;
     e.preventDefault();
@@ -558,7 +573,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     if (connectionOffline) return t("thread.composer.offlineBeforeSending");
     return inspectingPath ? t("fileActions.loading") : null;
   }
-  const relaxedHeroInput = isHero && images.length === 0 && !isStreaming;
+  const relaxedHeroInput = isHero && images.length === 0 && !isStreaming && !isUserShell;
   const handleWorkspaceScopeChange = useMemo(() => onWorkspaceScopeChange && ((next: WorkspaceScopePayload) => {
     if (connectionOffline && workspaceError) setWorkspaceErrorAttempt(attempt => attempt + 1);
     onWorkspaceScopeChange(next);
@@ -679,6 +694,37 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             }} />
           ) : null}
         </AnimatedPresencePanel>
+        {!onCancelSend && isUserShell ? (
+          <div className={cn(
+            "flex items-center",
+            mobileInlineThread
+              ? "px-3 pt-2"
+              : isHero
+                ? "px-4 pt-3 sm:px-5"
+                : "px-3.5 pt-2.5 sm:px-4",
+          )}>
+            <span
+              data-testid="composer-shell-mode-chip"
+              className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-orange-500/12 py-1 pe-1.5 ps-2.5 text-[12px] font-medium leading-none text-orange-700 dark:bg-orange-400/15 dark:text-orange-300"
+            >
+              <Terminal className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{t("thread.composer.shell.modeBadge", "Host shell command")}</span>
+              <kbd className="hidden rounded bg-orange-500/15 px-1.5 py-0.5 font-sans text-[10.5px] font-medium leading-none text-orange-700/90 sm:inline-block dark:bg-orange-400/20 dark:text-orange-200">
+                Esc
+              </kbd>
+              <button
+                type="button"
+                disabled={interactionDisabled}
+                aria-label={t("thread.composer.shell.exitMode", "Exit shell mode")}
+                title={t("thread.composer.shell.exitMode", "Exit shell mode")}
+                onClick={exitUserShellMode}
+                className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-orange-700/80 transition-colors hover:bg-orange-500/20 hover:text-orange-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 dark:text-orange-200/80 dark:hover:bg-orange-400/25 dark:hover:text-orange-100"
+              >
+                <X className="h-3 w-3" aria-hidden />
+              </button>
+            </span>
+          </div>
+        ) : null}
         <div
           className="thread-composer-input relative min-w-0"
           data-expandable={expandable || undefined}

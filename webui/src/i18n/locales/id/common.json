@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "Batas ruang kerja",
-          "help": "Batas ruang kerja global; izin chat WebUI diatur terpisah.\n\nKebijakan alat global. Izin setiap percakapan WebUI diatur secara terpisah."
+          "help": "Batasi alat ke ruang kerja; menonaktifkan ini membuka akses berkas di mana saja pada perangkat ini.\n\nJika dinonaktifkan, agen dapat membaca dan menulis berkas di mana saja di komputer Anda di luar ruang kerja. Izin setiap percakapan WebUI diatur secara terpisah."
         },
         "tools_ssrf_whitelist": {
           "label": "IP diizinkan",
@@ -764,7 +764,15 @@
       "unavailable": "Perbarui gateway untuk mengedit pengaturan ini.",
       "advancedOptions": "Opsi lanjutan",
       "numberMinError": "Masukkan bilangan bulat minimal {{min}}.",
-      "numberRangeError": "Masukkan bilangan bulat dari {{min}} hingga {{max}}."
+      "numberRangeError": "Masukkan bilangan bulat dari {{min}} hingga {{max}}.",
+      "allowPatterns": {
+        "overrideNote": "Pola perintah diizinkan menimpa semua aturan perintah diblokir bawaan maupun khusus.",
+        "invalidRegex": "Baris {{line}} bukan ekspresi reguler yang valid: {{pattern}}",
+        "broadTitle": "Simpan aturan izin yang terlalu luas?",
+        "broadDescription": "Pola ini cocok dengan hampir semua perintah dan akan menimpa semua aturan perintah diblokir bawaan maupun khusus: {{patterns}}",
+        "broadCancel": "Lanjut mengedit",
+        "broadConfirm": "Tetap simpan"
+      }
     },
     "backToChat": "Kembali ke chat",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "Masukkan angka antara {{min}} dan {{max}}."
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "Nonaktifkan batas ruang kerja?",
+        "description": "Jika dinonaktifkan, agen dapat membaca dan menulis berkas di mana saja di komputer Anda di luar ruang kerja.",
+        "cancel": "Pertahankan batas",
+        "confirm": "Nonaktifkan batas"
+      },
+      "fullAccess": {
+        "title": "Gunakan Akses penuh secara bawaan?",
+        "description": "Percakapan web tanpa izin khusus proyek akan dapat mengakses berkas di mana saja pada host dan menjalankan perintah di luar ruang kerja.",
+        "descriptionNative": "Percakapan desktop tanpa izin khusus proyek akan dapat mengakses berkas di mana saja pada komputer ini dan menjalankan perintah di luar ruang kerja.",
+        "cancel": "Pertahankan Izin bawaan",
+        "confirm": "Gunakan Akses penuh"
+      },
+      "remotePackageInstall": {
+        "title": "Izinkan pemasangan jarak jauh?",
+        "description": "Peramban WebUI di perangkat lain akan dapat memasang paket opsional dan keahlian pada host gateway.",
+        "cancel": "Tetap nonaktif",
+        "confirm": "Izinkan pemasangan jarak jauh"
+      },
+      "localServiceAccess": {
+        "title": "Izinkan akses layanan lokal?",
+        "description": "Perintah shell dengan Akses penuh akan dapat menghubungi layanan localhost pada host gateway.",
+        "descriptionNative": "Perintah shell dengan Akses penuh akan dapat menghubungi layanan lokal di Mac ini.",
+        "cancel": "Tetap blokir",
+        "confirm": "Izinkan layanan lokal"
+      },
+      "unsandboxedShell": {
+        "title": "Aktifkan alat shell tanpa sandbox?",
+        "description": "Isolasi perintah sedang mati. Perintah shell akan berjalan langsung di host dengan izin akun gateway.",
+        "cancel": "Tetap nonaktif",
+        "confirm": "Aktifkan alat shell"
+      }
     }
   },
   "chat": {
@@ -2129,7 +2171,9 @@
       "setupBeforeSending": "Siapkan model sebelum mengirim pesan.",
       "shell": {
         "run": "Jalankan perintah Shell",
-        "removeContext": "Hapus lampiran dan teks kutipan sebelum menjalankan perintah."
+        "removeContext": "Hapus lampiran dan teks kutipan sebelum menjalankan perintah.",
+        "modeBadge": "Perintah shell host",
+        "exitMode": "Keluar dari mode shell"
       },
       "modelOptions": {
         "thinking": {

@@ -974,6 +974,39 @@ describe("ThreadComposer", () => {
     expect(onQuoteChange).not.toHaveBeenCalled();
   });
 
+  it("shows an explicit host shell mode chip for leading ! and exits shell mode via button or Escape", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+
+    expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "Please explain !pwd" } });
+    expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "!pwd" } });
+    const chip = screen.getByTestId("composer-shell-mode-chip");
+    expect(chip).toHaveTextContent("Host shell command");
+    fireEvent.click(within(chip).getByRole("button", { name: "Exit shell mode" }));
+    expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
+    expect(input).toHaveValue("pwd");
+    expect(screen.getByRole("button", { name: "Send message" })).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith("pwd", undefined, undefined);
+
+    fireEvent.change(input, { target: { value: "!!urgent check" } });
+    expect(screen.getByTestId("composer-shell-mode-chip")).toBeVisible();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
+    expect(input).toHaveValue("urgent check");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenLastCalledWith("urgent check", undefined, undefined);
+
+    resetComposerTest();
+    render(<ThreadComposer onSend={vi.fn()} userShellEnabled={false} />);
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "!pwd" } });
+    expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
+  });
+
   it("classifies slash command lifecycles across side-channel, unloaded metadata, /new, /stop, and /goal", () => {
     const onKnown = vi.fn();
     render(<ThreadComposer onSend={onKnown} placeholder="Type your message..." slashCommands={COMMANDS} />);

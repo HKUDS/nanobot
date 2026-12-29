@@ -665,7 +665,7 @@
         },
         "tools_restrict_to_workspace": {
           "label": "Darbvietas ierobežojums",
-          "help": "Globālie darbvietas ierobežojumi; WebUI tērzēšanas atļaujas ir atsevišķas.\n\nGlobālā rīku piekļuves politika. Katras WebUI tērzēšanas atļaujas tiek konfigurētas atsevišķi."
+          "help": "Ierobežo rīkus darbvietā; izslēgšana ļauj piekļūt failiem jebkur šajā datorā.\n\nIzslēgšana ļauj aģentam lasīt un rakstīt failus jebkur jūsu datorā ārpus darbvietas. Katras WebUI tērzēšanas atļaujas tiek konfigurētas atsevišķi."
         },
         "tools_ssrf_whitelist": {
           "label": "Atļautās IP adreses",
@@ -764,7 +764,15 @@
       "unavailable": "Atjauniniet vārteju, lai rediģētu šos iestatījumus.",
       "advancedOptions": "Papildu opcijas",
       "numberMinError": "Ievadiet veselu skaitli, kas nav mazāks par {{min}}.",
-      "numberRangeError": "Ievadiet veselu skaitli no {{min}} līdz {{max}}."
+      "numberRangeError": "Ievadiet veselu skaitli no {{min}} līdz {{max}}.",
+      "allowPatterns": {
+        "overrideNote": "Atļauto komandu šabloni pārraksta visus iebūvētos un pielāgotos bloķēto komandu noteikumus.",
+        "invalidRegex": "{{line}}. rinda nav derīga regulārā izteiksme: {{pattern}}",
+        "broadTitle": "Saglabāt pārāk plašu atļaujas noteikumu?",
+        "broadDescription": "Šie šabloni atbilst gandrīz jebkurai komandai un pārrakstīs visus iebūvētos un pielāgotos bloķēto komandu noteikumus: {{patterns}}",
+        "broadCancel": "Turpināt rediģēšanu",
+        "broadConfirm": "Saglabāt tik un tā"
+      }
     },
     "backToChat": "Atpakaļ uz tērzēšanu",
     "sidebar": {
@@ -1922,6 +1930,40 @@
     },
     "validation": {
       "numberRange": "Ievadiet skaitli no {{min}} līdz {{max}}."
+    },
+    "securityConfirm": {
+      "workspaceRestriction": {
+        "title": "Izslēgt darbvietas ierobežojumu?",
+        "description": "Izslēgšana ļauj aģentam lasīt un rakstīt failus jebkur jūsu datorā ārpus darbvietas.",
+        "cancel": "Saglabāt ierobežojumu",
+        "confirm": "Izslēgt ierobežojumu"
+      },
+      "fullAccess": {
+        "title": "Izmantot Pilnu piekļuvi pēc noklusējuma?",
+        "description": "Tīmekļa tērzēšanas bez projektam noteiktas atļaujas varēs piekļūt failiem jebkur resursdatorā un izpildīt komandas ārpus darbvietas.",
+        "descriptionNative": "Darbvirsmas tērzēšanas bez projektam noteiktas atļaujas varēs piekļūt failiem jebkur šajā datorā un izpildīt komandas ārpus darbvietas.",
+        "cancel": "Saglabāt noklusējuma atļauju",
+        "confirm": "Izmantot Pilnu piekļuvi"
+      },
+      "remotePackageInstall": {
+        "title": "Atļaut attālinātās instalācijas?",
+        "description": "WebUI pārlūkprogrammas citās ierīcēs varēs instalēt papildu pakotnes un prasmes vārtejas resursdatorā.",
+        "cancel": "Atstāt izslēgtu",
+        "confirm": "Atļaut attālinātās instalācijas"
+      },
+      "localServiceAccess": {
+        "title": "Atļaut piekļuvi lokālajiem pakalpojumiem?",
+        "description": "Čaulas komandas ar Pilnu piekļuvi varēs sasniegt localhost pakalpojumus vārtejas resursdatorā.",
+        "descriptionNative": "Čaulas komandas ar Pilnu piekļuvi varēs sasniegt lokālos pakalpojumus šajā Mac datorā.",
+        "cancel": "Atstāt bloķētu",
+        "confirm": "Atļaut lokālos pakalpojumus"
+      },
+      "unsandboxedShell": {
+        "title": "Ieslēgt čaulas rīku bez smilškastes?",
+        "description": "Komandu izolācija ir izslēgta. Čaulas komandas tiks izpildītas tieši resursdatorā ar vārtejas konta atļaujām.",
+        "cancel": "Atstāt izslēgtu",
+        "confirm": "Ieslēgt čaulas rīku"
+      }
     }
   },
   "chat": {
@@ -2130,7 +2172,9 @@
       "setupBeforeSending": "Pirms sūtīšanas iestatiet modeli.",
       "shell": {
         "run": "Izpildīt Shell komandu",
-        "removeContext": "Pirms komandas izpildes noņemiet pielikumus un citēto tekstu."
+        "removeContext": "Pirms komandas izpildes noņemiet pielikumus un citēto tekstu.",
+        "modeBadge": "Resursdatora čaulas komanda",
+        "exitMode": "Iziet no čaulas režīma"
       },
       "modelOptions": {
         "thinking": {

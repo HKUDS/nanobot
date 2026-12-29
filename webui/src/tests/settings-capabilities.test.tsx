@@ -973,4 +973,80 @@ describe("Settings capabilities", () => {
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
     await waitFor(() => expect(screen.queryByText("Engine restart failed")).not.toBeInTheDocument());
   });
+
+  it("requires confirmation before enabling local service access or switching default access to Full Access, while re-tightening stays instant", async () => {
+    let current: SettingsPayload = {
+      ...settingsPayload(),
+      advanced: {
+        ...settingsPayload().advanced,
+        webui_allow_local_service_access: false,
+        webui_default_access_mode: "default",
+      },
+    };
+    requestMutationMock.mockImplementation(async (_method, update) => {
+      current = {
+        ...current,
+        advanced: {
+          ...current.advanced,
+          webui_allow_local_service_access: update.webui_allow_local_service_access,
+          webui_default_access_mode: update.webui_default_access_mode,
+        },
+      };
+      return current;
+    });
+
+    renderSettingsView({ initialSection: "advanced", initialSettings: current });
+
+    const localServices = screen.getByRole("switch", { name: "Local services" });
+    expect(localServices).not.toBeChecked();
+    fireEvent.click(localServices);
+    let dialog = await screen.findByRole("alertdialog", { name: "Allow local service access?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep blocked" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(localServices).not.toBeChecked();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    fireEvent.click(localServices);
+    dialog = await screen.findByRole("alertdialog", { name: "Allow local service access?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow local services" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.network_safety.update",
+      {
+        webui_allow_local_service_access: true,
+        webui_default_access_mode: "default",
+      },
+      20_000,
+    ));
+    await waitFor(() => expect(localServices).toBeChecked());
+
+    fireEvent.click(screen.getByRole("button", { name: "Full Access" }));
+    dialog = await screen.findByRole("alertdialog", { name: "Use Full Access by default?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep Default Permission" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Full Access" }));
+    dialog = await screen.findByRole("alertdialog", { name: "Use Full Access by default?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use Full Access" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.network_safety.update",
+      {
+        webui_allow_local_service_access: true,
+        webui_default_access_mode: "full",
+      },
+      20_000,
+    ));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Full Access" })).toHaveAttribute("aria-pressed", "true"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Default Permission" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.network_safety.update",
+      {
+        webui_allow_local_service_access: true,
+        webui_default_access_mode: "default",
+      },
+      20_000,
+    ));
+  });
 });

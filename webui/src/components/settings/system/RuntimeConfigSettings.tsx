@@ -2,6 +2,18 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next";
 
 import { ToggleButton } from "@/components/ui/toggle-button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  compactAlert,
+} from "@/components/ui/alert-dialog";
+import { findBroadAllowPatterns, findInvalidAllowPattern } from "@/application/settings/editors/allow-patterns";
 import { SettingsGroup, SettingsRow, SettingsSectionTitle, RestartRequiredNotice, RestartSettingsFooter } from "@/components/settings/shared/SettingsControls";
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";
 import { TimezonePicker } from "@/components/settings/shared/TimezonePicker";
@@ -12,7 +24,14 @@ import { ShellRuntimeControl } from "@/components/settings/system/ShellRuntimeCo
 import { IdleCompactionControl } from "@/components/settings/system/IdleCompactionControl";
 import { SandboxSettings } from "@/components/settings/system/SandboxSettings";
 import { Input } from "@/components/ui/input";
-import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS, SANDBOX_LAUNCHER_GROUP, type RuntimeConfigField, type RuntimeConfigPage } from "@/components/settings/system/runtime-config-fields";
+import {
+  isCommandSandboxDisabled,
+  RUNTIME_CONFIG_FIELDS,
+  RUNTIME_CONFIG_GROUPS,
+  SANDBOX_LAUNCHER_GROUP,
+  type RuntimeConfigField,
+  type RuntimeConfigPage,
+} from "@/components/settings/system/runtime-config-fields";
 import { updateRuntimeConfigSettings } from "@/lib/api";
 import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
 import type { NanobotClient } from "@/lib/nanobot-client";
@@ -284,6 +303,8 @@ export function useRuntimeConfigSettings(
 
 export type RuntimeConfigController = ReturnType<typeof useRuntimeConfigSettings>;
 
+type SecurityConfirmKey = "workspaceRestriction" | "remotePackageInstall" | "unsandboxedShell";
+
 export function RuntimeConfigSettings({
   page, settings, state, client, sandboxSupported = false, onRestart, isRestarting, remoteBrowserAccess, children, focusTarget, advancedOpenSignal,
 }: {
@@ -301,10 +322,32 @@ export function RuntimeConfigSettings({
 }) {
   const { t } = useTranslation();
   const tr = (key: string) => t(`settings.runtimeConfig.${key}`);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    key: SecurityConfirmKey;
+    field: RuntimeConfigField;
+    next: Draft;
+  } | null>(null);
   if (!settings.runtime_config) return <div className="settings-stack">
     <p className="settings-editor text-[13px] leading-5 text-muted-foreground">{tr("unavailable")}</p>
     {children}
   </div>;
+  const securityConfirmKeyFor = (field: RuntimeConfigField, current: Draft, next: Draft): SecurityConfirmKey | null => {
+    if (field.path === "tools.restrict_to_workspace" && current === true && next === false) {
+      return "workspaceRestriction";
+    }
+    if (field.path === "tools.webui_allow_remote_package_install" && current !== true && next === true) {
+      return "remotePackageInstall";
+    }
+    if (
+      field.path === "tools.exec.enable"
+      && current !== true
+      && next === true
+      && isCommandSandboxDisabled(settings.runtime_config, state.value("tools.exec.sandbox"), settings.advanced.exec_sandbox)
+    ) {
+      return "unsandboxedShell";
+    }
+    return null;
+  };
   const groups = RUNTIME_CONFIG_GROUPS.filter((group) => group.page === page);
   const restartPending = RUNTIME_CONFIG_FIELDS.some((field) =>
     (groups.some((group) => group.id === field.group)
@@ -374,15 +417,45 @@ export function RuntimeConfigSettings({
                           disabled={locked || state.saving !== null} onChange={change} />
                       </div>
                     );
+                    const isAllowPatterns = field.path === "tools.exec.allow_patterns";
+                    const inlineNote = isAllowPatterns ? tr("allowPatterns.overrideNote") : undefined;
                     return (
-                      <SettingsRow key={field.path} title={text} description={help}>
+                      <SettingsRow key={field.path} title={text} description={help} note={inlineNote}>
                         {description}
                         {field.kind === "boolean" || field.kind === "toggle" ? (
                           <ToggleButton {...common} checked={current === (field.kind === "toggle" ? field.options?.[1] : true)} label={text}
-                            onChange={next => change(field.kind === "toggle" ? field.options![next ? 1 : 0] : next)} />
+                            onChange={next => {
+                              const resolved = field.kind === "toggle" ? field.options![next ? 1 : 0] : next;
+                              const confirmKey = securityConfirmKeyFor(field, current, resolved);
+                              if (confirmKey) {
+                                setPendingConfirm({ key: confirmKey, field, next: resolved });
+                                return;
+                              }
+                              change(resolved);
+                            }} />
                         ) : field.kind === "list" ? (
-                          <SettingsTextEditor id={id} title={text} description={help} value={value}
+                          <SettingsTextEditor id={id} title={text} description={help} note={inlineNote} value={value}
                             disabled={locked || state.saving !== null}
+                            validate={isAllowPatterns ? (raw, translate) => {
+                              const invalidPattern = findInvalidAllowPattern(raw);
+                              if (!invalidPattern) return undefined;
+                              return translate("settings.runtimeConfig.allowPatterns.invalidRegex", {
+                                line: invalidPattern.line,
+                                pattern: invalidPattern.pattern,
+                              });
+                            } : undefined}
+                            confirmSave={isAllowPatterns ? (raw, translate) => {
+                              const broadPatterns = findBroadAllowPatterns(raw);
+                              if (!broadPatterns.length) return null;
+                              return {
+                                title: translate("settings.runtimeConfig.allowPatterns.broadTitle"),
+                                description: translate("settings.runtimeConfig.allowPatterns.broadDescription", {
+                                  patterns: broadPatterns.join(", "),
+                                }),
+                                cancelLabel: translate("settings.runtimeConfig.allowPatterns.broadCancel"),
+                                confirmLabel: translate("settings.runtimeConfig.allowPatterns.broadConfirm"),
+                              };
+                            } : undefined}
                             onSave={(next) => state.saveList(field, next)} />
                         ) : (
                           <div className="w-full">
@@ -431,6 +504,30 @@ export function RuntimeConfigSettings({
           focusTarget={focusTarget} advancedOpenSignal={advancedOpenSignal}
           client={client!} isRestarting={isRestarting}>{section}</SandboxSettings> : section;
       })}
+      <AlertDialog open={pendingConfirm !== null} onOpenChange={(open) => { if (!open) setPendingConfirm(null); }}>
+        <AlertDialogContent className={compactAlert.content}>
+          <AlertDialogHeader className={compactAlert.header}>
+            <AlertDialogTitle className={compactAlert.title}>
+              {pendingConfirm ? t(`settings.securityConfirm.${pendingConfirm.key}.title`) : null}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-ui">
+              {pendingConfirm ? t(`settings.securityConfirm.${pendingConfirm.key}.description`) : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className={compactAlert.footer}>
+            <AlertDialogCancel className={compactAlert.cancel}>
+              {pendingConfirm ? t(`settings.securityConfirm.${pendingConfirm.key}.cancel`) : null}
+            </AlertDialogCancel>
+            <AlertDialogAction className={compactAlert.destructive} onClick={() => {
+              const target = pendingConfirm;
+              setPendingConfirm(null);
+              if (target) state.change(target.field, target.next);
+            }}>
+              {pendingConfirm ? t(`settings.securityConfirm.${pendingConfirm.key}.confirm`) : null}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -155,10 +155,11 @@ export function SettingsInput({ className, "aria-describedby": describedBy, ...p
 type RowProps = {
   title: ReactNode;
   description?: string;
+  note?: ReactNode;
   targetId?: string;
 };
 
-export function SettingsRow({ title, description, targetId, children }: RowProps & { children?: ReactNode }) {
+export function SettingsRow({ title, description, note, targetId, children }: RowProps & { children?: ReactNode }) {
   const titleId = useId();
   return (
     <div className="settings-row" data-settings-target={targetId}>
@@ -166,6 +167,7 @@ export function SettingsRow({ title, description, targetId, children }: RowProps
         <div id={titleId} className="select-none text-control-label text-foreground">
           {description ? <SettingsHint description={description}>{title}</SettingsHint> : title}
         </div>
+        {note ? <p className="mt-1 text-caption leading-5 text-muted-foreground">{note}</p> : null}
       </div>
       {children ? <RowFieldContext.Provider value={{ titleId, description }}>
         <div className="settings-control">{children}</div>

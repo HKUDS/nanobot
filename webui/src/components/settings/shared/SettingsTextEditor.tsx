@@ -6,18 +6,22 @@ import { HoverHint } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useEditor, type EditorOptions } from "./useEditor";
 
-export function SettingsTextEditor({ id, title, description, placeholder, trigger, ...options }: EditorOptions & {
+export function SettingsTextEditor({ id, title, description, note, placeholder, trigger, ...options }: EditorOptions & {
   id?: string;
   title: string;
   description?: string;
+  note?: string;
   placeholder?: string;
   trigger?: ReactElement;
 }) {
   const [open, setOpen] = useState(false);
   const errorId = useId();
+  const noteId = useId();
   const { t, input, field, content, invalid, alert, footer, requestClose, confirmation } = useEditor<HTMLTextAreaElement>(options, () => setOpen(false), errorId);
   const help = description?.trim();
   const hasDescription = !!help && help !== title.trim();
+  const inlineNote = note?.trim();
+  const describedBy = [inlineNote ? noteId : undefined, invalid["aria-describedby"]].filter(Boolean).join(" ") || undefined;
   return <>
     <Dialog open={open} onOpenChange={next => {
       if (field.disabled) return;
@@ -39,9 +43,12 @@ export function SettingsTextEditor({ id, title, description, placeholder, trigge
           <DialogTitle className="text-base">{title}</DialogTitle>
           {hasDescription && <DialogDescription>{help}</DialogDescription>}
         </DialogHeader>
-        <Textarea ref={input} value={field.value} disabled={field.disabled} {...invalid} aria-label={title} placeholder={placeholder}
+        <Textarea ref={input} value={field.value} disabled={field.disabled}
+          aria-invalid={invalid["aria-invalid"]} aria-describedby={describedBy}
+          aria-label={title} placeholder={placeholder}
           spellCheck={false} onChange={event => field.onChange(event.target.value)}
           rows={5} className="max-h-[max(8rem,40dvh)] min-h-32 resize-none rounded-xl sm:resize-y font-mono text-ui leading-6 [field-sizing:content]" />
+        {inlineNote && <p id={noteId} className="text-xs leading-5 text-muted-foreground">{inlineNote}</p>}
         {alert}
         {footer()}
       </DialogContent>

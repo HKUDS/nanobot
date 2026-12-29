@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { findBroadAllowPatterns, findInvalidAllowPattern } from "@/application/settings/editors/allow-patterns";
 import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS } from "@/components/settings/system/runtime-config-fields";
 import runtimeConfigKeys from "../../../tests/webui/fixtures/runtime-config-keys.json";
 import { TimezonePicker } from "@/components/settings/shared/TimezonePicker";
@@ -681,5 +682,181 @@ describe("Runtime configuration settings", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Environment variables" })).not.toBeInTheDocument());
     expect(requestMutationMock).not.toHaveBeenCalled();
+  });
+
+  it("confirms security-lowering runtime toggles while keeping re-tightening toggles instant", async () => {
+    let safetyPayload = runtimeSettings();
+    safetyPayload.runtime_config!["tools.restrict_to_workspace"] = true;
+    safetyPayload.runtime_config!["tools.webui_allow_remote_package_install"] = false;
+    requestMutationMock.mockImplementation(async (_method, { values }) => {
+      safetyPayload = { ...safetyPayload, runtime_config: { ...safetyPayload.runtime_config, ...values } };
+      return safetyPayload;
+    });
+    renderSettingsView({ initialSection: "advanced", initialSettings: safetyPayload });
+
+    const restrictToggle = screen.getByRole("switch", { name: "Workspace restriction" });
+    expect(restrictToggle).toBeChecked();
+    fireEvent.click(restrictToggle);
+    let dialog = await screen.findByRole("alertdialog", { name: "Disable workspace restriction?" });
+    expect(dialog).toHaveTextContent(/anywhere on your machine outside the workspace/i);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep restriction" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(restrictToggle).toBeChecked();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    fireEvent.click(restrictToggle);
+    dialog = await screen.findByRole("alertdialog", { name: "Disable workspace restriction?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Disable restriction" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "tools.restrict_to_workspace": false } }, 20_000,
+    ));
+    await waitFor(() => {
+      expect(restrictToggle).not.toBeChecked();
+      expect(restrictToggle).toBeEnabled();
+    });
+
+    fireEvent.click(restrictToggle);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.runtime_config.update", { values: { "tools.restrict_to_workspace": true } }, 20_000,
+    ));
+    await waitFor(() => {
+      expect(restrictToggle).toBeChecked();
+      expect(restrictToggle).toBeEnabled();
+    });
+
+    const remoteToggle = screen.getByRole("switch", { name: "Remote installs" });
+    expect(remoteToggle).not.toBeChecked();
+    expect(remoteToggle).toBeEnabled();
+    fireEvent.click(remoteToggle);
+    dialog = await screen.findByRole("alertdialog", { name: "Allow remote installs?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep disabled" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(remoteToggle).not.toBeChecked();
+
+    fireEvent.click(remoteToggle);
+    dialog = await screen.findByRole("alertdialog", { name: "Allow remote installs?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow remote installs" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.runtime_config.update", { values: { "tools.webui_allow_remote_package_install": true } }, 20_000,
+    ));
+    await waitFor(() => {
+      expect(remoteToggle).toBeChecked();
+      expect(remoteToggle).toBeEnabled();
+    });
+
+    fireEvent.click(remoteToggle);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.runtime_config.update", { values: { "tools.webui_allow_remote_package_install": false } }, 20_000,
+    ));
+    resetSubtest();
+
+    let unsandboxedShell = runtimeSettings();
+    unsandboxedShell.runtime_config!["tools.exec.enable"] = false;
+    unsandboxedShell.runtime_config!["tools.exec.sandbox"] = "";
+    requestMutationMock.mockImplementation(async (_method, { values }) => {
+      unsandboxedShell = { ...unsandboxedShell, runtime_config: { ...unsandboxedShell.runtime_config, ...values } };
+      return unsandboxedShell;
+    });
+    renderSettingsView({ initialSection: "runtime", initialSettings: unsandboxedShell });
+
+    const shellToggle = screen.getByRole("switch", { name: "Shell tool" });
+    expect(shellToggle).not.toBeChecked();
+    fireEvent.click(shellToggle);
+    dialog = await screen.findByRole("alertdialog", { name: "Enable Shell tool without a sandbox?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep disabled" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    fireEvent.click(shellToggle);
+    dialog = await screen.findByRole("alertdialog", { name: "Enable Shell tool without a sandbox?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Enable Shell tool" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "tools.exec.enable": true } }, 20_000,
+    ));
+    await waitFor(() => {
+      expect(shellToggle).toBeChecked();
+      expect(shellToggle).toBeEnabled();
+    });
+
+    fireEvent.click(shellToggle);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.runtime_config.update", { values: { "tools.exec.enable": false } }, 20_000,
+    ));
+    resetSubtest();
+
+    const sandboxedShell = runtimeSettings();
+    sandboxedShell.runtime_config!["tools.exec.enable"] = false;
+    sandboxedShell.runtime_config!["tools.exec.sandbox"] = "bwrap";
+    requestMutationMock.mockResolvedValueOnce({
+      ...sandboxedShell,
+      runtime_config: { ...sandboxedShell.runtime_config, "tools.exec.enable": true },
+    });
+    renderSettingsView({ initialSection: "runtime", initialSettings: sandboxedShell });
+    fireEvent.click(screen.getByRole("switch", { name: "Shell tool" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "tools.exec.enable": true } }, 20_000,
+    ));
+  });
+
+  it("shows permanent allowlist override warning, blocks invalid regex, and confirms overly broad allow patterns", async () => {
+    expect(findInvalidAllowPattern("^git\\s+status$\n[unclosed")).toMatchObject({ line: 2, pattern: "[unclosed" });
+    expect(findInvalidAllowPattern("^git\\s+status$\n^ls(\\s+.*)?$")).toBeNull();
+    expect(findBroadAllowPatterns(".*\n.+\n^.*$\n^.*\n.*$\n[\\s\\S]*\n^[\\s\\S]*$\n^git status$")).toEqual([
+      ".*", ".+", "^.*$", "^.*", ".*$", "[\\s\\S]*", "^[\\s\\S]*$",
+    ]);
+    expect(findBroadAllowPatterns("^git\\s+status$\n^pytest\\b.*$")).toEqual([]);
+
+    let payload = runtimeSettings();
+    requestMutationMock.mockImplementation(async (_method, { values }) => {
+      payload = { ...payload, runtime_config: { ...payload.runtime_config, ...values } };
+      return payload;
+    });
+    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+
+    expect(screen.getByText("Allowlist patterns override all built-in and custom blocked-command rules.")).toBeVisible();
+
+    const trigger = screen.getByRole("button", { name: "Allowed commands", expanded: false });
+    fireEvent.click(trigger);
+    let dialog = screen.getByRole("dialog", { name: "Allowed commands" });
+    expect(within(dialog).getByText("Allowlist patterns override all built-in and custom blocked-command rules.")).toBeVisible();
+
+    let editor = within(dialog).getByRole("textbox");
+    fireEvent.change(editor, { target: { value: "^git status$\n[unclosed" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Line 2 is not a valid regular expression: [unclosed");
+    expect(editor).toHaveAttribute("aria-invalid", "true");
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    fireEvent.change(editor, { target: { value: "^git status$\n.*" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    let broadDialog = await screen.findByRole("alertdialog", { name: "Save overly broad allow rule?" });
+    expect(broadDialog).toHaveTextContent(".*");
+    fireEvent.click(within(broadDialog).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("dialog", { name: "Allowed commands" })).toBeVisible();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    broadDialog = await screen.findByRole("alertdialog", { name: "Save overly broad allow rule?" });
+    fireEvent.click(within(broadDialog).getByRole("button", { name: "Save anyway" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "tools.exec.allow_patterns": ["^git status$", ".*"] } }, 20_000,
+    ));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Allowed commands" })).not.toBeInTheDocument());
+
+    fireEvent.click(trigger);
+    dialog = screen.getByRole("dialog", { name: "Allowed commands" });
+    editor = within(dialog).getByRole("textbox");
+    fireEvent.change(editor, { target: { value: "^git\\s+status$" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.runtime_config.update", { values: { "tools.exec.allow_patterns": ["^git\\s+status$"] } }, 20_000,
+    ));
   });
 });
