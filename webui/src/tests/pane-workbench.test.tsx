@@ -470,7 +470,7 @@ describe("pane-workbench", () => {
       }
     });
 
-    it("renders per-pane headers in split mode, keeps composer target title visible beside handle, and detaches from pane header", () => {
+    it("keeps local actions in split headers without repeating detach and shows the composer target beside its handle", () => {
       const onActivatePane = vi.fn();
       const onDetachPane = vi.fn();
       const panes = [
@@ -530,10 +530,8 @@ describe("pane-workbench", () => {
       expect(within(target).getByTestId("workbench-composer-target-title")).toHaveTextContent("Release planning");
       expect(within(target).getByTestId("workbench-composer-target-handle")).toHaveTextContent("@plan");
 
-      const betaDetach = screen.getByTestId("workbench-pane-detach-beta");
-      fireEvent.pointerDown(betaDetach);
-      fireEvent.click(betaDetach);
-      expect(onDetachPane).toHaveBeenCalledWith("beta");
+      expect(within(betaHeader).getAllByRole("button")).toHaveLength(1);
+      expect(onDetachPane).not.toHaveBeenCalled();
       expect(onActivatePane).not.toHaveBeenCalled();
 
       fireEvent.pointerDown(betaHeader);

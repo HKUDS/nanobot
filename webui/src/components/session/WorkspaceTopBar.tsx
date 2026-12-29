@@ -230,19 +230,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const showNewChatButton = !onUnifiedHero && !(inChat && channelChat);
   const canJumpToTopics = onUnifiedHero && (intelligence.open.length > 0 || temporarySessions.length > 0);
   const activeKey = activeSession?.session.key ?? null;
-  const visiblePanes = useMemo(() => {
-    if (groupPanes?.length) {
-      const fromGroup = groupPanes.filter(pane => visibleSessionKeys.has(pane.session.key));
-      if (fromGroup.length) {
-        const seen = new Set(fromGroup.map(pane => pane.session.key));
-        const extras = Array.from(visibleSessionKeys)
-          .filter(key => !seen.has(key))
-          .flatMap(key => intelligence.byKey.get(key) ?? []);
-        return [...fromGroup, ...extras];
-      }
-    }
-    return Array.from(visibleSessionKeys).flatMap(key => intelligence.byKey.get(key) ?? []);
-  }, [groupPanes, intelligence.byKey, visibleSessionKeys]);
+  const visiblePanes = Array.from(visibleSessionKeys).flatMap(key => intelligence.byKey.get(key) ?? []);
   const activeGroupPanes = groupPanes?.length ? groupPanes : visiblePanes;
   const isSplitChat = inChat && !mobile && visiblePanes.length > 1;
   const isCompactSplitChat = inChat && mobile && activeGroupPanes.length > 1;

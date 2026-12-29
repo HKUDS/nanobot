@@ -872,34 +872,11 @@ export function PaneWorkbench({
                           </span>
                         ) : null}
                       </div>
-                      <div className="host-no-drag flex shrink-0 items-center gap-0.5">
-                        <div
-                          ref={paneActionsHostRef(pane.key)}
-                          data-testid={`workbench-pane-actions-${pane.key}`}
-                          className="workbench-pane-actions flex items-center gap-0.5 empty:hidden"
-                        />
-                        {onDetachPane ? (
-                          <HoverHint content={t("workbench.detachPaneHint", { defaultValue: "Remove from split (keeps topic)" })} side="bottom">
-                            <button
-                              type="button"
-                              data-workbench-pane-action
-                              data-testid={`workbench-pane-detach-${pane.key}`}
-                              aria-label={t("workbench.detachPaneHint", { defaultValue: "Remove from split (keeps topic)" })}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                captureLayout();
-                                onDetachPane(pane.key);
-                              }}
-                              className={cn(
-                                "icon-action inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-[opacity,background-color,color] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.12]",
-                                active ? "opacity-80" : "opacity-65 media-hover:opacity-0 media-hover:group-hover/pane:opacity-100 group-focus-within/pane:opacity-100",
-                              )}
-                            >
-                              <X className="h-3.5 w-3.5" aria-hidden />
-                            </button>
-                          </HoverHint>
-                        ) : null}
-                      </div>
+                      <div
+                        ref={paneActionsHostRef(pane.key)}
+                        data-testid={`workbench-pane-actions-${pane.key}`}
+                        className="workbench-pane-actions host-no-drag flex shrink-0 items-center gap-0.5 empty:hidden"
+                      />
                     </div>
                   ) : null}
                   {renderPane(pane, {
