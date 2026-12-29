@@ -1,9 +1,20 @@
 import { useEffect, useRef, useState } from "react";
+import { clampBackgroundVeil, DEFAULT_BACKGROUND_VEIL } from "@/lib/background-guardrails";
 
-export type ThemeArtwork = { light: Blob | null; dark: Blob | null };
+export type ThemeArtwork = { light: Blob | null; dark: Blob | null; veil?: number };
 const STORE = "nanobot-webui.theme-artwork";
 
+function normalizeArtwork(value: ThemeArtwork | null | undefined): ThemeArtwork | null {
+  if (!value || (!value.light && !value.dark)) return null;
+  return {
+    light: value.light ?? null,
+    dark: value.dark ?? null,
+    veil: clampBackgroundVeil(value.veil ?? DEFAULT_BACKGROUND_VEIL),
+  };
+}
+
 function artworkRecord(next?: ThemeArtwork): Promise<ThemeArtwork | null> {
+  const normalized = next ? normalizeArtwork(next) : undefined;
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(STORE, 1);
     request.onupgradeneeded = () => request.result.createObjectStore("styles");
@@ -14,10 +25,10 @@ function artworkRecord(next?: ThemeArtwork): Promise<ThemeArtwork | null> {
       const store = tx.objectStore("styles");
       const read = next ? null : store.get("custom");
       if (next) {
-        if (next.light || next.dark) store.put(next, "custom");
+        if (normalized) store.put(normalized, "custom");
         else store.delete("custom");
       }
-      tx.oncomplete = () => resolve(next ?? read?.result ?? null);
+      tx.oncomplete = () => resolve(next ? normalized ?? null : normalizeArtwork(read?.result));
       tx.onabort = () => reject(tx.error);
       db.close();
     };
@@ -47,9 +58,9 @@ export function useThemeArtwork() {
   }, []);
 
   const saveArtwork = async (next: ThemeArtwork) => {
-    await artworkRecord(next);
+    const saved = await artworkRecord(next);
     revision.current++;
-    setArtwork(next.light || next.dark ? next : null);
+    setArtwork(saved);
     channel.current?.postMessage("changed");
   };
   return { artwork, saveArtwork };

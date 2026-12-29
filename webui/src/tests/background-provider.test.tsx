@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ThemeArtwork } from "@/hooks/useThemeArtwork";
+import { DEFAULT_LOCAL_PREFS, LOCAL_PREFS_STORAGE_KEY, writeLocalPreferences } from "@/lib/local-preferences";
 import { BackgroundProvider, useBackground } from "@/providers/BackgroundProvider";
 
 const state = vi.hoisted(() => ({
@@ -9,11 +11,19 @@ const state = vi.hoisted(() => ({
     requestMutation: vi.fn(),
     uploadBackground: vi.fn(),
   },
+  artwork: null as ThemeArtwork | null,
+  saveArtwork: vi.fn(),
+  objectUrls: new Map<Blob, string>(),
 }));
 vi.mock("@/providers/ClientProvider", () => ({
   useClient: () => ({ client: state.client, token: state.token, getToken: state.getToken }),
 }));
-vi.mock("@/hooks/useObjectUrl", () => ({ useObjectUrl: () => null }));
+vi.mock("@/hooks/useObjectUrl", () => ({
+  useObjectUrl: (blob: Blob | null) => (blob ? state.objectUrls.get(blob) ?? null : null),
+}));
+vi.mock("@/hooks/useThemeArtwork", () => ({
+  useThemeArtwork: () => ({ artwork: state.artwork, saveArtwork: state.saveArtwork }),
+}));
 
 function Probe({ name = "current" }: { name?: string }) {
   const background = useBackground()!;
@@ -30,10 +40,19 @@ function Probe({ name = "current" }: { name?: string }) {
 
 beforeEach(() => {
   state.token = "test";
+  state.artwork = null;
+  state.objectUrls.clear();
+  state.saveArtwork.mockReset().mockResolvedValue(undefined);
+  localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
   state.client.requestMutation.mockReset().mockResolvedValue({});
   state.client.uploadBackground.mockReset().mockResolvedValue(undefined);
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => {
+  localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
 
 it("does not let an earlier read overwrite a saved style after retry", async () => {
   let resolveStyle!: (response: Response) => void;
@@ -132,4 +151,40 @@ it("previews the new background style while saving and restores the previous one
   expect(screen.getByTestId("style")).toHaveTextContent("10/50");
   await act(async () => reject(new Error("offline")));
   expect(screen.getByTestId("style")).toHaveTextContent("3/20");
+});
+
+it("clamps legacy low wallpaper veil on the document root while preserving stored style", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("background-style")
+    ? Response.json({ blur: 3, veil: 20 }) : new Response(null, { status: 404 })));
+  render(<BackgroundProvider><Probe /></BackgroundProvider>);
+  await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("ready"));
+  expect(screen.getByTestId("style")).toHaveTextContent("3/20");
+  expect(document.documentElement.style.getPropertyValue("--custom-background-tint")).toBe("0.7");
+});
+
+it("isolates light and dark custom textures without cross-theme fallback and applies texture fade opacity", () => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+  writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, themeStyle: "custom" });
+
+  const darkBlob = new Blob(["dark"], { type: "image/png" });
+  state.objectUrls.set(darkBlob, "blob:dark-stars");
+  state.artwork = { light: null, dark: darkBlob, veil: 80 };
+  const darkOnly = render(<BackgroundProvider><Probe /></BackgroundProvider>);
+  expect(document.documentElement.dataset.themeStyle).toBe("custom");
+  expect(document.documentElement.style.getPropertyValue("--art-dark")).toBe('url("blob:dark-stars")');
+  expect(document.documentElement.style.getPropertyValue("--art-light")).toBe("");
+  expect(document.documentElement.style.getPropertyValue("--custom-texture-opacity")).toBe("0.2");
+  expect(document.documentElement.style.getPropertyValue("--custom-texture-hero-opacity")).toBe("0.3");
+  darkOnly.unmount();
+
+  const lightBlob = new Blob(["light"], { type: "image/png" });
+  state.objectUrls.clear();
+  state.objectUrls.set(lightBlob, "blob:light-paper");
+  state.artwork = { light: lightBlob, dark: null, veil: 88 };
+  render(<BackgroundProvider><Probe /></BackgroundProvider>);
+  expect(document.documentElement.dataset.themeStyle).toBe("custom");
+  expect(document.documentElement.style.getPropertyValue("--art-light")).toBe('url("blob:light-paper")');
+  expect(document.documentElement.style.getPropertyValue("--art-dark")).toBe("");
+  expect(document.documentElement.style.getPropertyValue("--custom-texture-opacity")).toBe("0.12");
+  expect(document.documentElement.style.getPropertyValue("--custom-texture-hero-opacity")).toBe("0.18");
 });

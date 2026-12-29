@@ -3,11 +3,18 @@ import { useClient } from "@/providers/ClientProvider";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { useThemeArtwork } from "@/hooks/useThemeArtwork";
+import {
+  clampBackgroundVeil,
+  DEFAULT_BACKGROUND_BLUR,
+  DEFAULT_BACKGROUND_VEIL,
+  textureHeroOpacityFromVeil,
+  textureOpacityFromVeil,
+} from "@/lib/background-guardrails";
 import { fetchWithTimeout } from "@/lib/http";
 
 type LoadStatus = "loading" | "ready" | "error";
 const initial = {
-  image: null as Blob | null, style: { blur: 5, veil: 88 }, busy: false, error: false,
+  image: null as Blob | null, style: { blur: DEFAULT_BACKGROUND_BLUR, veil: DEFAULT_BACKGROUND_VEIL }, busy: false, error: false,
   imageStatus: "loading" as LoadStatus, styleStatus: "loading" as LoadStatus,
 };
 type Patch = Partial<typeof initial>;
@@ -110,26 +117,32 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (imageUrl) root.style.setProperty("--custom-background-image", `url("${imageUrl}")`);
-    if (light || dark) {
-      root.style.setProperty("--art-light", `url("${light ?? dark}")`);
-      root.style.setProperty("--art-dark", `url("${dark ?? light}")`);
+    if (light) root.style.setProperty("--art-light", `url("${light}")`);
+    if (dark) root.style.setProperty("--art-dark", `url("${dark}")`);
+    if (themeStyle === "custom" && (light || dark)) {
+      const textureVeil = clampBackgroundVeil(artwork?.veil ?? DEFAULT_BACKGROUND_VEIL);
+      root.style.setProperty("--custom-texture-opacity", String(textureOpacityFromVeil(textureVeil)));
+      root.style.setProperty("--custom-texture-hero-opacity", String(textureHeroOpacityFromVeil(textureVeil)));
+      root.dataset.themeStyle = "custom";
     }
-    if (themeStyle === "custom" && (light || dark)) root.dataset.themeStyle = "custom";
     else if (themeStyle === "paper" || themeStyle === "sunset") root.dataset.themeStyle = themeStyle;
     else if (themeStyle === "default" && imageUrl) root.dataset.customBackground = "";
     return () => {
       root.style.removeProperty("--art-light");
       root.style.removeProperty("--art-dark");
+      root.style.removeProperty("--custom-texture-opacity");
+      root.style.removeProperty("--custom-texture-hero-opacity");
       root.style.removeProperty("--custom-background-image");
       delete root.dataset.customBackground;
       delete root.dataset.themeStyle;
     };
-  }, [imageUrl, themeStyle, light, dark]);
+  }, [imageUrl, themeStyle, light, dark, artwork?.veil]);
 
   useEffect(() => {
     const { style } = document.documentElement;
+    const effectiveVeil = clampBackgroundVeil(veil);
     style.setProperty("--custom-background-blur", `${blur}px`);
-    style.setProperty("--custom-background-tint", `${veil / 100}`);
+    style.setProperty("--custom-background-tint", `${effectiveVeil / 100}`);
     return () => {
       style.removeProperty("--custom-background-blur");
       style.removeProperty("--custom-background-tint");

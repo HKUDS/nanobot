@@ -12,10 +12,17 @@ import { AnimatedPresencePanel, BlurMorph, RollingNumber } from "@/components/ui
 import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDialogGuard";
 import { useBackground } from "@/providers/BackgroundProvider";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
+import {
+  clampBackgroundVeil,
+  DEFAULT_BACKGROUND_BLUR,
+  DEFAULT_BACKGROUND_VEIL,
+  LOW_FADE_WARNING_THRESHOLD,
+  MAX_BACKGROUND_VEIL,
+  MIN_BACKGROUND_VEIL,
+} from "@/lib/background-guardrails";
 
-const LOW_FADE_WARNING_THRESHOLD = 50;
 type Mode = "texture" | "wallpaper";
-const EMPTY_ART = { light: null, dark: null };
+const EMPTY_ART: ThemeArtwork = { light: null, dark: null, veil: DEFAULT_BACKGROUND_VEIL };
 
 export function BackgroundSettings({ active, onApply }: {
   active?: Mode | null; onApply?: (style: "default" | "custom" | "plain") => void;
@@ -33,18 +40,29 @@ export function BackgroundSettings({ active, onApply }: {
   const [open, setOpen] = useState(false);
   const [wallpaper, setWallpaper] = useState<File | "removed" | "saved" | null>(null);
   const [fileError, setFileError] = useState(false);
-  const [selectedBlur, setSelectedBlur] = useState(5);
-  const [selectedVeil, setSelectedVeil] = useState(88);
+  const [selectedBlur, setSelectedBlur] = useState(DEFAULT_BACKGROUND_BLUR);
+  const [selectedVeil, setSelectedVeil] = useState(DEFAULT_BACKGROUND_VEIL);
   const file = typeof wallpaper === "string" ? null : wallpaper;
   const removed = wallpaper === "removed";
   const preview = useObjectUrl(removed ? null : file ?? background?.image ?? null);
 
   const hasPreview = !!file || (Boolean(background?.hasBackground) && !removed);
-  const styleDirty = Boolean(background) && (selectedBlur !== background!.blur || selectedVeil !== background!.veil);
+  const savedVeil = clampBackgroundVeil(background?.veil ?? DEFAULT_BACKGROUND_VEIL);
+  const styleDirty = Boolean(background) && (selectedBlur !== background!.blur || selectedVeil !== savedVeil);
   const busy = Boolean(background?.busy) || artBusy;
   const sample = active ?? (background?.artwork ? "texture" : background?.hasBackground ? "wallpaper" : null);
-  const artwork = background?.artwork ?? EMPTY_ART;
-  const artChanged = draft.light !== artwork.light || draft.dark !== artwork.dark;
+  const artwork: ThemeArtwork = background?.artwork
+    ? {
+        light: background.artwork.light,
+        dark: background.artwork.dark,
+        veil: clampBackgroundVeil(background.artwork.veil ?? DEFAULT_BACKGROUND_VEIL),
+      }
+    : EMPTY_ART;
+  const draftVeil = clampBackgroundVeil(draft.veil ?? DEFAULT_BACKGROUND_VEIL);
+  const artVeil = clampBackgroundVeil(artwork.veil ?? DEFAULT_BACKGROUND_VEIL);
+  const artChanged = draft.light !== artwork.light
+    || draft.dark !== artwork.dark
+    || (Boolean(draft.light || draft.dark) && draftVeil !== artVeil);
   const dirty = open && (artChanged || !!file || removed || (hasPreview && styleDirty));
   const changeImage = (next: File | "removed" | null) => {
     setWallpaper(next);
@@ -57,7 +75,7 @@ export function BackgroundSettings({ active, onApply }: {
     if (next) setMode(sample ?? "texture");
     setDraft(next ? artwork : EMPTY_ART);
     setSelectedBlur(background.blur);
-    setSelectedVeil(background.veil);
+    setSelectedVeil(clampBackgroundVeil(background.veil));
     changeImage(null);
   };
   const dismissGuard = useUnsavedDialogGuard({ dirty, busy, onDiscard: () => setDialogOpen(false) });
@@ -74,7 +92,7 @@ export function BackgroundSettings({ active, onApply }: {
     if (texture) {
       setArtBusy(true);
       try {
-        if (artChanged) await background.saveArtwork(draft);
+        if (artChanged) await background.saveArtwork({ light: draft.light, dark: draft.dark, veil: draftVeil });
         if (draft.light || draft.dark) onApply?.("custom");
         else if (active === mode) onApply?.("plain");
         setDialogOpen(false);
@@ -88,7 +106,7 @@ export function BackgroundSettings({ active, onApply }: {
       if (!saved) return;
       setWallpaper("saved");
     }
-    if (hasPreview && styleDirty && !(await background.setStyle(selectedBlur, selectedVeil))) return;
+    if (hasPreview && styleDirty && !(await background.setStyle(selectedBlur, clampBackgroundVeil(selectedVeil)))) return;
     if (hasPreview) onApply?.("default");
     setDialogOpen(false);
   };
@@ -99,8 +117,25 @@ export function BackgroundSettings({ active, onApply }: {
     </LocalToastViewport>
   );
   const sliders = [
-    { id: blurId, label: "settings.appearance.backgroundBlur", value: selectedBlur, set: setSelectedBlur, max: 20, unit: " px" },
-    { id: veilId, label: "settings.appearance.backgroundFade", value: selectedVeil, set: setSelectedVeil, max: 100, unit: "%", warn: lowFadeWarning },
+    {
+      id: blurId,
+      label: "settings.appearance.backgroundBlur",
+      value: selectedBlur,
+      set: setSelectedBlur,
+      min: 0,
+      max: 20,
+      unit: " px",
+    },
+    {
+      id: veilId,
+      label: "settings.appearance.backgroundFade",
+      value: selectedVeil,
+      set: (next: number) => setSelectedVeil(clampBackgroundVeil(next)),
+      min: MIN_BACKGROUND_VEIL,
+      max: MAX_BACKGROUND_VEIL,
+      unit: "%",
+      warn: lowFadeWarning,
+    },
   ];
   return <>
   <Dialog open={open} onOpenChange={(next) => { if (next) setDialogOpen(true); else dismissGuard.requestDismiss(); }}>
@@ -128,7 +163,7 @@ export function BackgroundSettings({ active, onApply }: {
               { value: "wallpaper", label: t("settings.appearance.wallpaper") },
             ]} />
           <DialogDescription>{t(texture ? "settings.appearance.customStyleHelp" : "settings.appearance.wallpaperHelp")}</DialogDescription>
-          {texture && <CustomStyle draft={draft} onChange={setDraft} setBusy={setArtBusy} />}
+          {texture && <CustomStyle draft={draft} onChange={setDraft} setBusy={setArtBusy} busy={busy} />}
         </fieldset>
         {!texture && <>
         <button type="button" className="background-settings-preview" data-has-image={hasPreview || undefined}
@@ -169,7 +204,7 @@ export function BackgroundSettings({ active, onApply }: {
           else changeImage(next);
         }} />
         <AnimatedPresencePanel open={hasPreview} innerClassName="grid gap-4">
-          {sliders.map(({ id, label, value, set, max, unit, warn }) => (
+          {sliders.map(({ id, label, value, set, min, max, unit, warn }) => (
             <div key={id} className="background-blur-control">
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor={id} className="text-control-label">{t(label)}</label>
@@ -177,9 +212,9 @@ export function BackgroundSettings({ active, onApply }: {
                   <RollingNumber value={`${value}${unit}`} numericValue={value} />
                 </output>
               </div>
-              <input id={id} type="range" min={0} max={max} step={1} value={value} disabled={background.busy}
+              <input id={id} type="range" min={min} max={max} step={1} value={value} disabled={background.busy}
                 aria-describedby={warn ? fadeWarningId : undefined}
-                style={{ "--slider-progress": `${value * 100 / max}%` } as CSSProperties}
+                style={{ "--slider-progress": `${((value - min) * 100) / (max - min)}%` } as CSSProperties}
                 onChange={event => set(Number(event.currentTarget.value))} />
               {warn && (
                 <p id={fadeWarningId} role="status" className="text-[12px] leading-4 text-amber-700 dark:text-amber-300">

@@ -792,6 +792,14 @@ test("Sunset WebGL motion, fallback clouds, portrait layouts, reading recovery, 
       await expect(root).toHaveAttribute("data-theme-style", "custom");
       await custom.click();
       await dialog.getByRole("button", { name: "Light, Remove" }).click();
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog).toBeHidden();
+      await page.goto("/#/new");
+      await expect.poll(artwork).toMatchObject({ image: "none" });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("blob:"), mask: "none" });
+      await page.goto("/#/settings?section=appearance");
+      await custom.click();
       await dialog.getByRole("button", { name: "Dark, Remove" }).click();
       await dialog.getByRole("button", { name: "Save" }).click();
       await expect(page.getByRole("radio", { name: "Default", exact: true })).toBeChecked();

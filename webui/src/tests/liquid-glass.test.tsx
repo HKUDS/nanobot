@@ -20,7 +20,9 @@ import { MotionGlobalConfig } from "motion/react";
 import { Clipboard } from "@/icons";
 import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon, RollingNumber, SegmentedHighlight, ShakeBox, SlideSwap } from "@/components/ui/motion-primitives";
 import { Scrollbar } from "@/components/ui/scrollbar";
-import type { Document, Rule } from "postcss";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import postcss, { type Document, type Root, type Rule } from "postcss";
 import { execFileSync, spawnSync } from "node:child_process";
 
 describe("liquid-glass", () => {
@@ -352,6 +354,43 @@ describe("liquid-glass", () => {
         observeSpy.mockRestore();
         disconnectSpy.mockRestore();
       }
+    });
+
+    it("retains static 1px inset borders for toast cards, modals, and unattached glass surfaces under custom backgrounds", () => {
+      const glassCss = postcss.parse(readFileSync(resolve(process.cwd(), "src/styles/liquid-glass.css"), "utf8"));
+      const toastCss = postcss.parse(readFileSync(resolve(process.cwd(), "src/components/ui/toast.css"), "utf8"));
+
+      const findDecl = (root: Root, selector: string, prop: string) => {
+        const values: string[] = [];
+        root.walkRules((rule) => {
+          if (rule.selector.trim() !== selector) return;
+          rule.walkDecls(prop, (decl) => { values.push(decl.value.trim()); });
+        });
+        return values;
+      };
+
+      for (const [selector, prop] of [
+        [":where(html:is([data-theme-style], [data-custom-background])) .liquid-glass-capsule:not([data-lg-rim])", "box-shadow"],
+        [":where(html:is([data-theme-style], [data-custom-background])) .liquid-glass-panel:not([data-lg-rim])", "box-shadow"],
+        [":where(html:is([data-theme-style], [data-custom-background])) .thread-composer-surface.liquid-glass-surface:not([data-lg-rim])", "--tw-shadow"],
+        [":where(html:is([data-theme-style], [data-custom-background])) .liquid-glass-modal", "box-shadow"],
+      ] as const) {
+        const values = findDecl(glassCss, selector, prop);
+        expect(values.some((value) => value.includes("inset 0 0 0 1px var(--liquid-glass-edge)")), selector).toBe(true);
+      }
+
+      const toastSelector = ":where(html:is([data-theme-style], [data-custom-background])) .toast-card";
+      expect(findDecl(toastCss, toastSelector, "box-shadow").some((value) =>
+        value.includes("inset 0 0 0 1px var(--liquid-glass-edge)"),
+      )).toBe(true);
+      expect(findDecl(toastCss, toastSelector, "background").some((value) =>
+        value.includes("--liquid-glass-toast-bg"),
+      )).toBe(true);
+      expect(findDecl(
+        toastCss,
+        ":where(html:is([data-theme-style], [data-custom-background]):not(.dark)) .toast-card",
+        "--content-link",
+      )).toEqual(["#155c65"]);
     });
   });
 
