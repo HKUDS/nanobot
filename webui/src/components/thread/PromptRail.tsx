@@ -16,7 +16,7 @@ interface PromptRailProps {
   navigationFrame?: HTMLElement | null;
 }
 
-const GAP = 16;
+const GAP = 24; // Match the target height so adjacent markers never intercept each other.
 const EDGE = 20;
 const WIDTHS = [28, 22, 16, 11];
 const PREVIEW_HOVER_DELAY_MS = 140;

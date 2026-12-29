@@ -1651,8 +1651,8 @@ describe("ThreadViewport", () => {
       expect(promptMarkers.some((marker) => marker.classList.contains("h-4"))).toBe(false);
       const markerTops = promptMarkers.map((marker) => Number.parseFloat(marker.style.top));
       expect(markerTops[2]).toBeCloseTo(150);
-      expect(markerTops[1] - markerTops[0]).toBeCloseTo(16);
-      expect(markerTops[4] - markerTops[0]).toBeCloseTo(64);
+      expect(markerTops[1] - markerTops[0]).toBeCloseTo(24);
+      expect(markerTops[4] - markerTops[0]).toBeCloseTo(96);
 
       const railMarkers = screen.getAllByTestId("prompt-rail-marker");
       expect(railMarkers).toHaveLength(promptMarkers.length);
@@ -1867,7 +1867,7 @@ describe("ThreadViewport", () => {
       const promptMarkers = screen.getAllByRole("button", { name: /Jump to message:/ });
       expect(promptMarkers.length).toBeGreaterThan(3);
       expect(promptMarkers.length).toBeLessThan(100);
-      fireEvent.scroll(screen.getByTestId("prompt-rail-scroll"), { target: { scrollTop: 1500 } });
+      fireEvent.scroll(screen.getByTestId("prompt-rail-scroll"), { target: { scrollTop: 2200 } });
       fireEvent.click(screen.getByRole("button", { name: "Jump to message: message 99" }));
 
       expect(navigateTo).toHaveBeenCalledWith(99 * 90);

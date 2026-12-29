@@ -240,7 +240,11 @@ test("goal overflow fade, desktop transcript spacing, scroll-to-bottom visibilit
         expect(Math.abs(bounds!.y + bounds!.height / 2 - (pane!.y + pane!.height / 2))).toBeLessThan(2);
       };
       await expectRailCentered();
-      await expect.poll(() => rail.evaluate((node) => node.scrollHeight)).toBe(32024);
+      const ticks = rail.getByRole("button");
+      const tick = (await ticks.first().boundingBox())!;
+      expect(tick.height).toBeGreaterThanOrEqual(24);
+      expect((await ticks.nth(1).boundingBox())!.y).toBeGreaterThanOrEqual(tick.y + tick.height);
+      await expect.poll(() => rail.evaluate((node) => node.scrollHeight)).toBe(1999 * 24 + 40);
       expect(reads).toHaveLength(0);
       await expect(body.locator('[data-thread-display-unit="a1999"] .markdown-content p')).toHaveCount(8);
       await page.evaluate(async () => { await document.fonts.ready; });
@@ -256,8 +260,9 @@ test("goal overflow fade, desktop transcript spacing, scroll-to-bottom visibilit
       });
       const initialBodyTop = await body.evaluate((node) => node.scrollTop);
       await rail.hover();
+      const railTop = await rail.evaluate((node) => node.scrollTop);
       await page.mouse.wheel(0, -10000);
-      await expect.poll(() => rail.evaluate((node) => node.scrollTop)).toBeLessThan(25000);
+      await expect.poll(() => rail.evaluate((node) => node.scrollTop)).toBeLessThan(railTop - 7000);
       expect(await body.evaluate((node) => node.scrollTop)).toBe(initialBodyTop);
       expect(await rail.getByRole("button").count()).toBeLessThan(70);
       await rail.getByRole("button").first().focus();
