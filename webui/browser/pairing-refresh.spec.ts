@@ -50,7 +50,8 @@ test("pairing appears on real client events across widths and remote pair menu k
       sockets[0].send(JSON.stringify({ event: "pairing_changed" }));
       const popup = page.getByRole("dialog", { name: "Pair account" });
       await expect(popup).toBeVisible();
-      await expect(popup.getByText("Feishu: fixture-user")).toBeVisible();
+      await expect(popup.getByText("Enter pairing code")).toBeVisible();
+      await expect(popup.getByText("fixture-user")).toBeVisible();
       await expect(popup.getByRole("button", { name: "Deny" })).toBeVisible();
       const popupBox = await popup.boundingBox();
       const topBarBox = await page.locator("header").first().boundingBox();
@@ -71,11 +72,11 @@ test("pairing appears on real client events across widths and remote pair menu k
       await page.keyboard.press("Delete");
       await expect(code).toHaveValue("ABCD-F");
       expect(await selected()).toBe("D");
-      await expect(slot(3)).toHaveClass(/bg-primary\/15/);
+      await expect(slot(3).locator("span")).toHaveClass(/bg-foreground\/10/);
       await page.keyboard.press("Backspace");
       await expect(code).toHaveValue("ABCF");
       expect(await selected()).toBe("C");
-      await expect(slot(2)).toHaveClass(/bg-primary\/15/);
+      await expect(slot(2).locator("span")).toHaveClass(/bg-foreground\/10/);
       await page.keyboard.press("x");
       await expect(code).toHaveValue("ABXF");
       expect(await selected()).toBe("F");

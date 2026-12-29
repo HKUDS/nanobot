@@ -77,7 +77,7 @@ describe("App layout", () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(14_999); });
         expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
         await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-        expect(screen.getByRole("dialog", { name: "Pair account" })).toHaveTextContent("Code expires 5s.");
+        expect(screen.getByRole("dialog", { name: "Pair account" })).toHaveTextContent("Expires in 0:05");
         requests = [];
         await act(async () => { await vi.advanceTimersByTimeAsync(4_999); });
         expect(screen.getByRole("dialog", { name: "Pair account" })).toBeVisible();
@@ -146,12 +146,12 @@ describe("App layout", () => {
         code: "IJKL-MNOP", channel: "feishu.second", sender_id: "bob", expires_in_seconds: 240,
       }];
       await act(async () => { for (const handler of pairingChangeHandlers) handler(); });
-      expect(popup).toHaveTextContent("Code expires 4 min.");
+      expect(popup).toHaveTextContent("Expires in 4:00");
       await act(async () => {
         if (outcome === "success") reply({ requests: [] });
         else fail(new Error("Approval unavailable"));
       });
-      expect(screen.getByRole("dialog", { name: "Pair account" })).toHaveTextContent("Code expires 4 min.");
+      expect(screen.getByRole("dialog", { name: "Pair account" })).toHaveTextContent("Expires in 4:00");
       expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === "/api/settings/pairing")).toHaveLength(3);
       expect(requestMutationSpy).toHaveBeenCalledTimes(1);
     }
@@ -232,7 +232,8 @@ describe("App layout", () => {
         await import("@/components/settings/SettingsView");
       });
       const popup = await screen.findByRole("dialog", { name: "Pair account" });
-      expect(within(popup).getByText("Feishu: alice-42")).toBeVisible();
+      expect(within(popup).getByText("alice-42")).toBeVisible();
+      expect(within(popup).getByRole("img", { name: "Feishu" })).toBeVisible();
 
       fireEvent.click(within(popup).getByRole("button", { name: "Handle later" }));
       expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
@@ -242,7 +243,7 @@ describe("App layout", () => {
       fireEvent.click(pendingBadge);
 
       const reopened = await screen.findByRole("dialog", { name: "Pair account" });
-      expect(within(reopened).getByText("Feishu: alice-42")).toBeVisible();
+      expect(within(reopened).getByText("alice-42")).toBeVisible();
       fireEvent.click(within(reopened).getByRole("button", { name: "Deny" }));
       expect(requestMutationSpy).not.toHaveBeenCalled();
       fireEvent.click(within(reopened).getByRole("button", { name: "Confirm deny" }));
@@ -964,14 +965,14 @@ describe("PairingCodePopup", () => {
     expect(input).toHaveSelection("4");
     await user.keyboard("{Control>}a{/Control}");
     expect(input).toHaveSelection("WXYQ-1234");
-    expect(within(dialog).getByRole("alert")).toHaveTextContent("No pending request matches this code.");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(/code doesn.t match/i);
 
     await user.keyboard("{Home}{ArrowRight>3/}");
     expect(input).toHaveSelection("Q");
     const slots = dialog.querySelectorAll("[data-slot-index]");
     expect(slots).toHaveLength(8);
     for (const slot of slots) expect(slot).toHaveClass("text-destructive");
-    expect(slots[3]).toHaveClass("bg-primary/15");
+    expect(within(dialog).getByText("Q")).toHaveClass("bg-foreground/10");
     await user.keyboard("z");
     expect(input).toHaveValue("WXYZ-1234");
     expect(input).toHaveSelection("1");
