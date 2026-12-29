@@ -12,8 +12,8 @@ export const STREAM_REVEAL_DEFAULTS = {
   minSpeedFactor: 0.4,
   rateSmoothing: 5,
   finishWindowSec: 0.3,
-  blurInDurationMs: 400,
-  reducedMotionDurationMs: 150,
+  blurInDurationMs: 180,
+  reducedMotionDurationMs: 0,
   initialBlurMaxChars: 80,
 } as const;
 

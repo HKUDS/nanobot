@@ -407,6 +407,9 @@ test("built-in styles follow themes across settings, split panes, home scenes, a
       await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible({ timeout: 15_000 });
       await expect.poll(artwork).toMatchObject({ mask: "none", image: expect.stringContaining("radial-gradient") });
       await expect(page.locator('[data-scene="reading"] .theme-paper-leaves')).toBeVisible();
+      for (const selector of [".theme-paper-leaves", ".theme-paper-canopy", ".theme-paper-beam", ".theme-paper-glow"]) {
+        await expect(page.locator(`[data-scene="reading"] ${selector}`)).toHaveCSS("animation-play-state", "paused");
+      }
       await expectTransparentHistoryHint(page);
       await page.setViewportSize({ width: 390, height: 844 });
       await expect.poll(artwork).toMatchObject({ content: '""', image: expect.stringContaining("radial-gradient"), mask: "none" });
@@ -721,6 +724,7 @@ test("Sunset WebGL motion, fallback clouds, portrait layouts, reading recovery, 
       const sunset = scene.locator("canvas[data-ready]");
       await expect(scene).toHaveAttribute("data-scene", "reading");
       await expect(sunset).toBeVisible();
+      await expect(scene.locator(".theme-sunset-glow")).toHaveCSS("animation-play-state", "paused");
       await expect.poll(() => sunset.evaluate((node: HTMLCanvasElement) => node.width * node.height)).toBeLessThan(525_000);
       await expect.poll(() => page.locator("[data-workspace-shell]").evaluate(node => getComputedStyle(node, "::before").content)).toBe("none");
       await expect(page.locator("[data-workspace-stage]")).toHaveCSS("background-color", /^rgb\(/);

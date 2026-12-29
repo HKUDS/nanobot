@@ -104,15 +104,29 @@ test("history skeleton preserves live controls across widths, themes, late viewp
     }
   }
 
-  // Paced blur-in reveal, settled plain text, and reduced motion (merged from streaming-blur-in.spec.ts)
+  // Paced crisp opacity reveal (no Gaussian blur), settled plain text, and zero reduced-motion flashing
   {
     const page = await context.newPage();
     try {
       await page.goto("/browser/fixture.html?case=streaming-blur-in&mode=word");
+      await page.evaluate(() => {
+        let sawBlur = false;
+        let active = true;
+        const sample = () => {
+          const spans = Array.from(document.querySelectorAll<HTMLElement>("[data-stream-blur-unit]"));
+          if (spans.some((el) => getComputedStyle(el).filter.includes("blur("))) sawBlur = true;
+          if (active) requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+        Object.assign(window, { __stopNormalBlurProbe: () => { active = false; return sawBlur; } });
+      });
       await page.getByTestId("start-fast-stream").click();
       await page.waitForFunction(() => {
         const spans = Array.from(document.querySelectorAll<HTMLElement>("[data-stream-blur-unit]"));
-        return spans.some((el) => getComputedStyle(el).filter.includes("blur("));
+        return spans.some((el) => {
+          const style = getComputedStyle(el);
+          return style.animationName === "nanobot-stream-fade-in" && style.filter === "none";
+        });
       }, undefined, { timeout: 4000 });
       const stage = page.getByTestId("stream-stage");
       await expect(stage).toContainText("110 cps", { timeout: 6000 });
@@ -121,6 +135,7 @@ test("history skeleton preserves live controls across widths, themes, late viewp
         undefined,
         { timeout: 3000 },
       );
+      expect(await page.evaluate(() => (window as unknown as { __stopNormalBlurProbe: () => boolean }).__stopNormalBlurProbe())).toBe(false);
       await expect(stage.locator("table")).toBeVisible();
       await expect(stage.locator("pre code")).toContainText("const pace = 110;");
       await expect(stage.locator("[data-assistant-message]")).not.toHaveAttribute("aria-busy", "true");
@@ -136,15 +151,17 @@ test("history skeleton preserves live controls across widths, themes, late viewp
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto("/browser/fixture.html?case=streaming-blur-in&mode=letter");
       await page.evaluate(() => {
+        let sawUnit = false;
         let sawBlur = false;
         let active = true;
         const sample = () => {
           const spans = Array.from(document.querySelectorAll<HTMLElement>("[data-stream-blur-unit]"));
+          if (spans.length > 0) sawUnit = true;
           if (spans.some((el) => getComputedStyle(el).filter.includes("blur("))) sawBlur = true;
           if (active) requestAnimationFrame(sample);
         };
         requestAnimationFrame(sample);
-        Object.assign(window, { __stopBlurProbe: () => { active = false; return sawBlur; } });
+        Object.assign(window, { __stopBlurProbe: () => { active = false; return { sawUnit, sawBlur }; } });
       });
       await page.getByTestId("start-fast-stream").click();
       const stage = page.getByTestId("stream-stage");
@@ -154,7 +171,10 @@ test("history skeleton preserves live controls across widths, themes, late viewp
         undefined,
         { timeout: 3000 },
       );
-      expect(await page.evaluate(() => (window as unknown as { __stopBlurProbe: () => boolean }).__stopBlurProbe())).toBe(false);
+      expect(await page.evaluate(() => (window as unknown as { __stopBlurProbe: () => { sawUnit: boolean; sawBlur: boolean } }).__stopBlurProbe())).toEqual({
+        sawUnit: false,
+        sawBlur: false,
+      });
     } finally {
       await page.close();
     }

@@ -564,6 +564,85 @@ describe("streaming-reveal", () => {
       expect(hasActiveStreamingFrames()).toBe(false);
     });
 
+    it("renders streamed text without batch reveal spans or flashing when prefers-reduced-motion is enabled", async () => {
+      MotionGlobalConfig.skipAnimations = false;
+      writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, streamingTextMode: "letter" });
+      const originalMatchMedia = window.matchMedia;
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        value: (query: string) => ({
+          matches: query.includes("prefers-reduced-motion"),
+          media: query,
+          onchange: null,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+          dispatchEvent: () => false,
+        }),
+      });
+
+      let now = 1000;
+      let nextId = 1;
+      const frames = new Map<number, FrameRequestCallback>();
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+        const id = nextId++;
+        frames.set(id, cb);
+        return id;
+      });
+      vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+        frames.delete(id);
+      });
+
+      const stepFrame = (ms: number) => {
+        now += ms;
+        const queued = Array.from(frames.entries());
+        frames.clear();
+        for (const [, cb] of queued) cb(now);
+      };
+
+      try {
+        const { container, rerender } = render(
+          <MarkdownText streaming preserveStreamingLayout>
+            {""}
+          </MarkdownText>,
+        );
+
+        await act(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+
+        rerender(
+          <MarkdownText streaming preserveStreamingLayout>
+            {"Sharp text without reduced-motion flashing."}
+          </MarkdownText>,
+        );
+
+        for (let i = 0; i < 8; i += 1) {
+          act(() => stepFrame(16));
+          expect(container.querySelectorAll("[data-stream-blur-unit]")).toHaveLength(0);
+        }
+
+        rerender(
+          <MarkdownText streaming={false} preserveStreamingLayout>
+            {"Sharp text without reduced-motion flashing."}
+          </MarkdownText>,
+        );
+        for (let i = 0; i < 40; i += 1) {
+          act(() => stepFrame(16));
+        }
+        expect(container.textContent).toBe("Sharp text without reduced-motion flashing.");
+        expect(container.querySelectorAll("[data-stream-blur-unit]")).toHaveLength(0);
+      } finally {
+        Object.defineProperty(window, "matchMedia", {
+          configurable: true,
+          value: originalMatchMedia,
+        });
+      }
+    });
+
     it("numbers each new code line before the fence closes, without replaying the first line", async () => {
       MotionGlobalConfig.skipAnimations = false;
       const stream = (code: string) => <MarkdownText streaming>{"```ts\n" + code}</MarkdownText>;

@@ -47,6 +47,8 @@ async function loadImage(url: string) {
   return image;
 }
 
+const READING_SETTLED_TIME_MS = 1200;
+
 export interface SunsetPaintHandle {
   setReading: (reading: boolean) => void;
   setActive: (active: boolean) => void;
@@ -146,10 +148,20 @@ export async function paintSunset(
     gl.uniform1i(portrait, Number(!dark && !mode.reading && width < 640 && width <= height * .9));
     gl.uniform2f(resolution, canvas.width, canvas.height);
     last = 0;
+    if (mode.reading && canRun()) schedule();
   };
   const draw = (now: number) => {
     frame = 0;
     if (!canRun()) return;
+    if (mode.reading) {
+      if (!latestSize?.width || !latestSize.height) return;
+      elapsed = Math.max(elapsed, READING_SETTLED_TIME_MS);
+      gl.uniform1f(time, elapsed / 1000);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      canvas.dataset.ready = "";
+      last = now;
+      return;
+    }
     const { interval } = mode;
     const wait = last ? interval - 1 - (now - last) : 0;
     if (wait > 0) {

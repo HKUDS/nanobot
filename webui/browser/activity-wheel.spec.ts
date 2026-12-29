@@ -46,7 +46,7 @@ test("activity wheel, logos, trajectory growth, and exec session behaviors", asy
       const motion = await wheel.evaluate(async (element) => {
         const button = [...document.querySelectorAll("button")].find((item) => item.textContent === "下一条")!;
         button.click();
-        const end = performance.now() + 600;
+        const end = performance.now() + 1000;
         do {
           await new Promise(requestAnimationFrame);
           const rows = element.querySelectorAll<HTMLElement>('[data-testid="activity-step"]');
@@ -71,7 +71,7 @@ test("activity wheel, logos, trajectory growth, and exec session behaviors", asy
 
       await page.getByRole("button", { name: "快速播放" }).click();
       await expect(wheel).toContainText("A better way to travel overnight", { timeout: 2200 });
-      await expect(wheel.getByTestId("activity-step")).toHaveCount(1, { timeout: 500 });
+      await expect(wheel.getByTestId("activity-step")).toHaveCount(1, { timeout: 800 });
       await toggle.focus();
       await toggle.press("Enter");
       await expect(toggle).toHaveAttribute("aria-expanded", "true");

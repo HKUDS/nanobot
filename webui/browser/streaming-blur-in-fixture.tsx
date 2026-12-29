@@ -17,10 +17,10 @@ const SAMPLE_CHUNKS = [
   "在阅读长段落时，**稳定的节奏**与柔和的 Blur-in 渐显能让视线自然跟随每一个新出现的词句，",
   "而不会在段落里生硬地一坨坨跳出来。\n\n",
   "- 英文按词柔化淡入，中文自动按字并附带闭合标点。\n",
-  "- 动画在 400ms 内完成，前 60% 即清除模糊，随后完全还原为纯文本。\n",
+  "- 动画在 180ms 内完成柔和淡入且不施加模糊，随后完全还原为纯文本。\n",
   "- 即使网络分片时快时慢，缓冲层也会平滑消化积压。\n",
   "\n```ts\nconst pace = 110;\nconsole.log(pace);\n```\n\n",
-  "| Metric | Default |\n| --- | --- |\n| Speed | 110 cps |\n| Duration | 400 ms |\n",
+  "| Metric | Default |\n| --- | --- |\n| Speed | 110 cps |\n| Duration | 180 ms |\n",
 ];
 
 export function StreamingBlurInFixture({ parameters }: { parameters: URLSearchParams }) {

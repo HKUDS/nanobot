@@ -162,28 +162,10 @@ html[data-custom-background] .markdown-inline-code {
 }
 
 /*
- * Blur-in reveal for streamed units (adapted from kubai087).
- * Over 400ms opacity eases out 0 -> 1 while the 0.09em blur clears within the
- * first 60% (240ms) and drops the filter immediately so text is sharp while
- * finishing its fade-in.
+ * Opacity-only reveal for streamed units. Avoids optical Gaussian blur on the
+ * active reading frontier so parafoveal preview stays razor-sharp, and disables
+ * batch animation entirely when prefers-reduced-motion is enabled.
  */
-@keyframes nanobot-stream-blur-in {
-  0% {
-    opacity: 0;
-    filter: blur(0.09375em);
-  }
-  60% {
-    filter: blur(0);
-  }
-  60.01% {
-    filter: none;
-  }
-  100% {
-    opacity: 1;
-    filter: none;
-  }
-}
-
 @keyframes nanobot-stream-fade-in {
   from {
     opacity: 0;
@@ -194,16 +176,17 @@ html[data-custom-background] .markdown-inline-code {
 }
 
 .stream-blur-unit {
-  animation: nanobot-stream-blur-in 400ms cubic-bezier(0, 0, 0.2, 1) both;
+  animation: nanobot-stream-fade-in 180ms cubic-bezier(0, 0, 0.2, 1) both;
 }
 
 .stream-blur-unit-reduced {
-  animation: nanobot-stream-fade-in 150ms cubic-bezier(0, 0, 0.2, 1) both;
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stream-blur-unit {
-    animation: nanobot-stream-fade-in 150ms cubic-bezier(0, 0, 0.2, 1) both;
+  .stream-blur-unit,
+  .stream-blur-unit-reduced {
+    animation: none;
   }
 }
 

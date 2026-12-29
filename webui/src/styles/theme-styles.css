@@ -219,9 +219,14 @@
       background: url("../assets/sunset-dark-ridge-near.webp") 78% 70% / cover no-repeat;
     }
 
-    .theme-scene[data-scene="reading"] .theme-sunset-glow { animation-duration: 48s; }
-    .theme-scene[data-scene="reading"] .theme-sunset-clouds-high { animation-duration: 180s; }
-    .theme-scene[data-scene="reading"] .theme-sunset-clouds-valley { animation-duration: 320s; }
+    .theme-scene[data-scene="reading"] :is(
+      .theme-sunset-glow,
+      .theme-sunset-clouds-high,
+      .theme-sunset-clouds-valley
+    ) {
+      animation-play-state: paused;
+      will-change: auto;
+    }
 
     .theme-paper-beam {
       inset: -18%;
@@ -263,10 +268,15 @@
     }
 
     html[data-theme-style="paper"] .theme-scene[data-scene="reading"] { opacity: .44; }
-    .theme-scene[data-scene="reading"] .theme-paper-canopy { animation-duration: 40s; }
-    .theme-scene[data-scene="reading"] .theme-paper-leaves { animation-duration: 30s; }
-    .theme-scene[data-scene="reading"] .theme-paper-beam { animation-duration: 72s; }
-    .theme-scene[data-scene="reading"] .theme-paper-glow { animation-duration: 56s; }
+    .theme-scene[data-scene="reading"] :is(
+      .theme-paper-canopy,
+      .theme-paper-leaves,
+      .theme-paper-beam,
+      .theme-paper-glow
+    ) {
+      animation-play-state: paused;
+      will-change: auto;
+    }
   }
 
   @media (max-width: 639px) {

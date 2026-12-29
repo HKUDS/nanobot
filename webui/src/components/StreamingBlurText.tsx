@@ -1,14 +1,17 @@
 /**
- * Stable-key CSS Blur-in reveal components for streamed prose and code.
- * Each append shares one birth time and one span keyed by its start offset.
- * Completed runs release their spans while later paragraphs keep streaming.
+ * Stable-key opacity-only reveal components for streamed prose and code.
+ * Each append shares one birth time and one span keyed by its start offset,
+ * staying optically sharp without blur and disabling batch animations under
+ * prefers-reduced-motion. Completed runs release their spans while later
+ * paragraphs keep streaming.
  * Adapted from the streamed text presentation design by kubai087
  * (https://github.com/kubai087).
  */
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { MotionGlobalConfig, useReducedMotion } from "motion/react";
+import { MotionGlobalConfig } from "motion/react";
 
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useStreamingBuffer } from "@/hooks/useStreamingBuffer";
 import { STREAM_REVEAL_DEFAULTS, type StreamRevealUnit } from "@/lib/streaming-reveal";
 
@@ -24,22 +27,27 @@ export const StreamingBlurContext = createContext<StreamingBlurContextValue>({
   preSettledPassRef: { current: false },
 });
 
-function blurDuration(reduced: boolean) {
+function revealDuration(reduced: boolean) {
   return reduced ? STREAM_REVEAL_DEFAULTS.reducedMotionDurationMs : STREAM_REVEAL_DEFAULTS.blurInDurationMs;
 }
 
 export function useStreamingBlur(text: string, streaming: boolean, enabled: boolean): StreamingBlurContextValue {
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const effectiveEnabled = enabled && !reducedMotion;
   const [settling, setSettling] = useState(false);
-  if (streaming && enabled && !settling) setSettling(true);
-  const active = enabled && (streaming || settling);
+  if (streaming && effectiveEnabled && !settling) setSettling(true);
+  const active = effectiveEnabled && (streaming || settling);
   const preSettledPassRef = useRef(!streaming || text.length > STREAM_REVEAL_DEFAULTS.initialBlurMaxChars);
   useEffect(() => { preSettledPassRef.current = false; });
   useEffect(() => {
+    if (!effectiveEnabled) {
+      if (settling) setSettling(false);
+      return;
+    }
     if (!active || streaming) return;
-    const timer = window.setTimeout(() => setSettling(false), blurDuration(reducedMotion) + 40);
+    const timer = window.setTimeout(() => setSettling(false), revealDuration(reducedMotion) + 40);
     return () => window.clearTimeout(timer);
-  }, [active, streaming, text, reducedMotion]);
+  }, [active, effectiveEnabled, settling, streaming, text, reducedMotion]);
   return useMemo(() => ({ active, reducedMotion, preSettledPassRef }), [active, reducedMotion]);
 }
 
@@ -51,9 +59,10 @@ interface Run {
 function useBatchedText(text: string, { active, reducedMotion, preSettledPassRef }: StreamingBlurContextValue) {
   const run = useRef<Run>({ text: "", batches: [] }).current;
   const { batches, text: previous } = run;
-  const now = active && text ? performance.now() : 0;
-  const duration = blurDuration(reducedMotion);
-  if (!active || !text) batches.length = 0;
+  const duration = revealDuration(reducedMotion);
+  const shouldBatch = active && !reducedMotion && duration > 0 && Boolean(text);
+  const now = shouldBatch ? performance.now() : 0;
+  if (!shouldBatch) batches.length = 0;
   else if (text !== previous) {
     if (!text.startsWith(previous)) batches.length = 0;
     else if ((previous || !preSettledPassRef.current) && (batches.length || /\S/.test(text.slice(previous.length)))) {
@@ -77,12 +86,11 @@ function useBatchedText(text: string, { active, reducedMotion, preSettledPassRef
   // next start, so neither an explicit settled offset nor end offsets can drift.
   const nodes: ReactNode[] = [];
   if (batches[0].start) nodes.push(text.slice(0, batches[0].start));
-  const unitClass = reducedMotion ? "stream-blur-unit-reduced" : "stream-blur-unit";
   for (let i = 0; i < batches.length; i++) {
     const { start } = batches[i];
     const slice = text.slice(start, batches[i + 1]?.start);
     nodes.push(/\S/.test(slice)
-      ? <span key={start} data-stream-blur-unit={start} className={unitClass}>{slice}</span> : slice);
+      ? <span key={start} data-stream-blur-unit={start} className="stream-blur-unit">{slice}</span> : slice);
   }
   return <>{nodes}</>;
 }
