@@ -161,6 +161,38 @@ class TestHistoryWithCursor:
         assert list(s_err.history_file.parent.glob("*.tmp")) == []
         assert s_err.history_file.exists()
 
+    def test_compact_history_preserves_concurrent_append(self, tmp_path, monkeypatch):
+        store = _store(tmp_path, "compact_concurrent_append", max_history_entries=2)
+        for i in range(1, 6):
+            store.append_history(f"event {i}")
+        store.set_last_dream_cursor(5)
+
+        append_done = threading.Event()
+        orig_write = store._write_entries
+        threads: list[threading.Thread] = []
+
+        def write_with_concurrent_append(entries):
+            def append():
+                store.append_history("concurrent event 6")
+                append_done.set()
+
+            thread = threading.Thread(target=append)
+            threads.append(thread)
+            thread.start()
+            # Give the append a chance to land mid-compaction. With the
+            # append lock held it must wait until after the rewrite.
+            append_done.wait(timeout=0.5)
+            orig_write(entries)
+
+        monkeypatch.setattr(store, "_write_entries", write_with_concurrent_append)
+        store.compact_history()
+        for thread in threads:
+            thread.join(timeout=5)
+            assert not thread.is_alive()
+
+        contents = [e["content"] for e in store.read_unprocessed_history(since_cursor=0)]
+        assert "concurrent event 6" in contents
+
 
 class TestAppendHistoryHardCap:
     def test_hard_cap_truncation_warning_and_custom_limits(self, tmp_path, monkeypatch):
