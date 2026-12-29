@@ -9,6 +9,7 @@ export type AttachmentError = AttachmentCountError | "unsupported_type" | "empty
   | "magic_mismatch" | "decode_failed" | "too_large" | "io";
 
 export type RestoredReadyImage = {
+  id?: string;
   dataUrl?: string;
   local?: LocalAttachment;
   name?: string;
@@ -91,7 +92,7 @@ function releasePreview({ previewUrl }: AttachedImage) {
   try { URL.revokeObjectURL(previewUrl); } catch { /* best effort on teardown */ }
 }
 
-function restore({ local, dataUrl, name, kind }: RestoredReadyImage): AttachedImage[] {
+function restore({ id, local, dataUrl, name, kind }: RestoredReadyImage): AttachedImage[] {
   if (local) return [readyLocal(local)];
   if (!dataUrl) return [];
   const type = /^data:([^;,]+)[;,]/.exec(dataUrl)?.[1] || "image/png";
@@ -108,7 +109,7 @@ function restore({ local, dataUrl, name, kind }: RestoredReadyImage): AttachedIm
   if (!acceptedAttachmentKind(file)) return [];
   kind ??= type.startsWith("image/") ? "image" : type.startsWith("video/") ? "video" : "file";
   return [{
-    id: uuid(), kind, file, status: "ready", dataUrl, encodedBytes: file.size,
+    id: id ?? uuid(), kind, file, status: "ready", dataUrl, encodedBytes: file.size,
     ...(kind === "image" ? { previewUrl: dataUrl } : {}),
   }];
 }
@@ -145,7 +146,7 @@ function countError(slots: ReturnType<typeof remainingSlots>, kind: AttachmentKi
   return slots.other <= 0 ? "too_many_attachments" : null;
 }
 
-type AddOptions = { restoringDraft: boolean };
+type AddOptions = { restoringDraft: boolean; id?: string };
 type Rejection = { file: File; reason: AttachmentError };
 
 export function useAttachedImages({ ingressLimits }: { ingressLimits?: WebUIIngressLimits | null } = {}) {
@@ -196,7 +197,7 @@ export function useAttachedImages({ ingressLimits }: { ingressLimits?: WebUIIngr
       }
       slots[kind === "video" ? "video" : "other"]--;
       total += cost(kind, file.size);
-      pending.push({ id: uuid(), kind, file, status: "encoding",
+      pending.push({ id: options?.id ?? uuid(), kind, file, status: "encoding",
         ...(kind === "image" ? { previewUrl: URL.createObjectURL(file) } : {}) });
     }
 
@@ -214,7 +215,7 @@ export function useAttachedImages({ ingressLimits }: { ingressLimits?: WebUIIngr
         );
       });
     }
-    return { rejected };
+    return { accepted: pending, rejected };
   }, [append, maxCount, maxFile, maxTotal, update]);
 
   const addLocal = useCallback((local: LocalAttachment, options?: AddOptions): AttachmentCountError | null => {

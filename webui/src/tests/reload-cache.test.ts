@@ -448,7 +448,7 @@ describe("composer-draft", () => {
     text: "  Keep this draft\n继续编辑",
     quotedContext: "Quoted answer",
     sessionMentions: [{ name: "other", title: "Other topic", session_key: "websocket:other" }],
-    attachments: [new File(["attachment"], "draft.txt", { type: "text/plain" })],
+    attachments: [{ file: new File(["attachment"], "draft.txt", { type: "text/plain" }), id: "draft" }],
   };
 
   afterEach(() => {

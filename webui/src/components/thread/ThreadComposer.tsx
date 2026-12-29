@@ -64,7 +64,7 @@ import { cn } from "@/lib/utils";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { quoteText, type ComposerDraft, type ComposerDraftStore, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
 import { ComposerQuotes } from "./ComposerQuotes";
-import { replaceRange, type AnchoredDraft } from "@/lib/inline-attachments";
+import { matchesAttachment, replaceRange, type AnchoredDraft } from "@/lib/inline-attachments";
 import {
   readyImagesToQueuedImages,
   useQueuedPrompt,
@@ -283,12 +283,11 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   }, [beginWorkspaceError, workspaceError, workspacePickerOpen]);
 
   const motionAllowed = useMotionAllowed();
-  const { attachments, draftAttachmentsReady, clipboard, onFilePick } = useComposerAttachmentInput(
+  const { attachments, draftAttachmentsReady, addFiles, onFilePick } = useComposerAttachmentInput(
     initialDraft, ingressLimits, interactionDisabled, upload, reportError, t,
   );
   const { images, addLocal, clear, restoreReadyImages, encoding: encodingFiles, full } = attachments;
   const inspectingPath = pathInspection !== null;
-  const { isDragging, onPaste: onAttachmentPaste } = clipboard;
 
   useEffect(() => {
     if ((!autoFocus && !onNavigationFocus) || interactionDisabled || hasTouchPrimaryPointer || (workspaceError && showProjectPicker)) {
@@ -322,7 +321,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const { anchored, setBound: setBoundSessionMentions, payload } = mentions;
   const activeSessionMentions = payload.sessionMentions;
   const editMentionInput = useCallback((edit: ComposerInputEdit, fromHistory = false) => {
-    setDraft({ value: edit.value, anchors: fromHistory ? edit.anchors.filter(r => images.some(i => i.local?.path === r.path)) : edit.anchors });
+    setDraft({ value: edit.value, anchors: fromHistory ? edit.anchors.filter(r => images.some(i => matchesAttachment(r, i))) : edit.anchors });
     setDismissed(null);
     setCursorPosition(edit.cursor);
   }, [images]);
@@ -341,6 +340,9 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       ? !isRegisteredSlashCommand(value, slashCommands)
       : !value.trimStart().startsWith("/"));
   const { rawSelection, replace: replaceMentionInput } = mentionInput;
+  const tray = useComposerAttachmentTray(textareaRef, attachments, draft, anchored, mentionInput, addFiles, interactionDisabled, isUserShell);
+  const { clipboard } = tray;
+  const { isDragging, onPaste: onAttachmentPaste, caret } = clipboard;
   function onPaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
     onAttachmentPaste(event);
     if (event.defaultPrevented || interactionDisabled || isUserShell || !onInspectAttachment) return;
@@ -400,7 +402,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       text: draftText,
       ...(anchors.length ? { anchors } : {}),
       attachments: images.flatMap((image): ComposerDraft["attachments"] => (
-        image.local ? [image.local] : image.file instanceof File ? [image.file] : []
+        image.local ? [image.local] : image.file instanceof File ? [{ file: image.file, id: image.id }] : []
       )),
       sessionMentions: activeSessionMentions,
       quotedContext,
@@ -555,8 +557,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       if (!e.repeat && canSendQueuedPrompt()) queue.send(queuedPrompt);
     } else if (!requiresModelSetup || !e.repeat) submit();
   };
-
-  const tray = useComposerAttachmentTray(textareaRef, attachments, draft, anchored, replaceMentionInput);
 
   const { cancelPress: cancelVoicePress, recording, state: voiceState } = voiceRecorder;
   const isRecording = recording !== null;
@@ -801,10 +801,11 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             onKeyDown={onKeyDown}
             onKeyUp={() => setCursorPosition(rawSelection().start)}
             onSelect={() => setCursorPosition(rawSelection().start)}
-            onClick={() => {
-              const { start, end } = rawSelection();
-              setCursorPosition(start);
-              const ref = start === end && anchored.find(r => r.start < start && start < r.end);
+            onClick={({ currentTarget: input }) => {
+              setCursorPosition(rawSelection().start);
+              const pos = input.selectionStart;
+              const ref = pos === input.selectionEnd && anchored.find(r =>
+                mentionInput.displayOffset(r.start) < pos && pos < mentionInput.displayOffset(r.end));
               if (ref) document.getElementById(`attachment-info-${images[ref.index].id}`)?.focus();
             }}
             onCopy={mentionInput.onCopy}
@@ -828,6 +829,9 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
               hasInlineDecorations && "text-transparent selection:bg-primary/20",
             )}
           />
+          {caret && <span aria-hidden data-testid="attachment-drop-caret"
+            className="pointer-events-none absolute z-20 w-0.5 rounded-full bg-primary before:absolute before:-left-0.5 before:-top-0.5 before:size-1.5 before:rounded-full before:bg-primary"
+            style={{ left: caret.left, top: caret.top, height: caret.height }} />}
           <Scrollbar viewport={textareaRef} compact />
         </div>
         {requiresModelSetup && (

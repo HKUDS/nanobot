@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { INLINE_TOKEN_HIGHLIGHT_COLOR, InlineTokenHighlight } from "@/components/InlineTokenHighlight";
 import { splitInlineText } from "@/components/SkillReferenceText";
+import { FileTextLargeIcon, ImageLargeIcon, VideoLargeIcon } from "@/icons";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { logoFallbackUrls } from "@/lib/provider-brand";
 import { sessionHandleColor } from "@/lib/session-handle";
@@ -52,7 +53,11 @@ type Mention = Exclude<CapabilityMentionSegment, { kind: "text" }>;
 
 export function CapabilityMentionToken({ segment, variant, isHero = false }: TokenProps<Mention>) {
   if (segment.kind === "attachment") {
-    return <InlineTokenHighlight color={INLINE_TOKEN_HIGHLIGHT_COLOR} className="font-normal">{segment.text}</InlineTokenHighlight>;
+    const Icon = segment.badge?.kind === "image" ? ImageLargeIcon : segment.badge?.kind === "video" ? VideoLargeIcon : FileTextLargeIcon;
+    return <InlineTokenHighlight color={INLINE_TOKEN_HIGHLIGHT_COLOR} className="font-normal">
+      {segment.badge && <Icon aria-hidden className="absolute start-0 top-1/2 size-[1em] -translate-y-1/2" />}
+      {composerMentionLabel(segment)}
+    </InlineTokenHighlight>;
   }
   if (segment.kind !== "session") {
     return <BrandedMentionToken key={segment.kind} segment={segment} variant={variant} isHero={isHero} />;

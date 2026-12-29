@@ -205,6 +205,19 @@ def test_attachment_references_still_preserve_images(tmp_path: Path) -> None:
     assert f"[Attachment: {doc_path}]" in content
     assert "manual extraction target" not in content
 
+    video, upload = tmp_path / "ab12.mp4", tmp_path / "cd34.txt"
+    caption = "Compare [File #2] with [File #1: report.txt] and [Video #1]."
+    content, media = reference_non_image_attachments(
+        caption, [str(doc_path), str(image_path), str(video), str(upload)],
+    )
+    assert media == [str(image_path)]
+    assert content.splitlines() == [
+        caption, "",
+        f"[Attachment: {doc_path}] = [File #1: report.txt]",
+        f"[Attachment: {video}] = [Video #1]",
+        f"[Attachment: {upload}] = [File #2]",
+    ]
+
 
 def test_attachment_references_canonicalize_existing_relative_paths(
     tmp_path: Path,

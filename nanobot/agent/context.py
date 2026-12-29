@@ -307,7 +307,10 @@ class ContextBuilder:
             if not mime or not mime.startswith("image/") or mime == "image/svg+xml":
                 continue
             if has_references:
-                slots.append((f"[Image #{len(slots) + 1}: {p.name}]", bool(raw)))
+                number = len(slots) + 1
+                short = f"[Image #{number}]"
+                label = short if short in text else f"[Image #{number}: {p.name}]"
+                slots.append((label, bool(raw)))
             if not raw:
                 continue
             b64 = base64.b64encode(raw).decode()
