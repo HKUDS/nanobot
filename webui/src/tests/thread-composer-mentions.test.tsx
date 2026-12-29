@@ -820,4 +820,28 @@ describe("ThreadComposer", () => {
     expect(screen.getByRole("button", { name: "Workspace access mode: Full access" })).toBe(resizeAccess);
     expect(screen.getByRole("textbox")).toBe(resizeInput);
   });
+
+  it("shows a non-interactive truncation footer when @ mention candidates exceed 8 and hides it once filtered", () => {
+    const manySessions = Array.from({ length: 11 }, (_, index) =>
+      session(`topic-${index}`, `Topic ${index}`, "", `chat${index}`),
+    );
+    render(<ThreadComposer onSend={vi.fn()} placeholder="Type your message..." sessions={manySessions} />);
+    const input = screen.getByLabelText("Message input");
+
+    fireEvent.change(input, { target: { value: "@", selectionStart: 1 } });
+    const palette = screen.getByRole("listbox", { name: "Mentions" });
+    expect(within(palette).getAllByRole("option")).toHaveLength(8);
+    const footer = within(palette).getByTestId("mention-palette-truncated-footer");
+    expect(footer).toHaveTextContent("+3 more, keep typing to filter");
+    expect(footer).not.toHaveAttribute("role", "option");
+
+    // Keyboard navigation stays within the 8 options.
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(within(palette).getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+
+    // Narrowing the query below 8 removes the truncation hint.
+    fireEvent.change(input, { target: { value: "@chat10", selectionStart: 7 } });
+    expect(within(screen.getByRole("listbox", { name: "Mentions" })).getAllByRole("option")).toHaveLength(1);
+    expect(screen.queryByTestId("mention-palette-truncated-footer")).not.toBeInTheDocument();
+  });
 });

@@ -441,7 +441,8 @@
     "closeAction": "Stäng tillfällig chatt: {{title}}",
     "disconnectedToast": "Anslutningen avbröts. Den tillfälliga chatten hålls skrivskyddad så att du kan kopiera innehåll.",
     "disconnectedPlaceholder": "Anslutningen avbröts. Kopiera det innehåll du behöver eller stäng den här tillfälliga chatten.",
-    "closingToast": "Den tillfälliga chatten kommer att stängas"
+    "closingToast": "Den tillfälliga chatten kommer att stängas",
+    "badge": "Tillfällig"
   },
   "shortcuts": {
     "title": "Kortkommandon",
@@ -2099,7 +2100,8 @@
         "disabled": "Pausad",
         "local": "Väntar på utlösare",
         "none": "Ingen nästa körning"
-      }
+      },
+      "triggerNeedsAttention": "Automatiseringar för den här chatten (kräver åtgärd)"
     },
     "composer": {
       "placeholder": "Skriv / för kommandon, @ för chattar eller appar, $ för färdigheter",
@@ -2244,7 +2246,8 @@
         "cliTitle": "CLI-app: {{name}}",
         "mcpTitle": "MCP-server: {{name}}",
         "sessionBadge": "Konversation i nanobot",
-        "sessionDescription": "Referera till @{{name}} som en tidigare chatt"
+        "sessionDescription": "Referera till @{{name}} som en tidigare chatt",
+        "moreHint": "+{{count}} till, fortsätt skriva för att filtrera"
       },
       "encoding": "Kodar",
       "remove": "Ta bort bilaga",
@@ -2633,7 +2636,9 @@
     "continue": "Fortsätt",
     "providerLabel": "Leverantör",
     "modelLabel": "Modell",
-    "errorSummaryLabel": "Fel"
+    "errorSummaryLabel": "Fel",
+    "resuming": "Återupptar…",
+    "dismissing": "Stänger…"
   },
   "diagram": {
     "graph": "Diagram",
@@ -2812,7 +2817,8 @@
       "switchView": "Byt vy",
       "switchProject": "Byt projekt",
       "switchSession": "Byt session",
-      "archiveSession": "Arkivera session"
+      "archiveSession": "Arkivera session",
+      "moreSessionsInOverview": "+{{count}} till, visa alla i Översikt"
     },
     "dialog": {
       "manual": "Klistra in sökväg",

@@ -48,6 +48,7 @@ export function useComposerPalette(
   setDismissed: Dispatch<SetStateAction<DismissedPalette>>,
   chooseCommand: (item: SkillPaletteItem | SlashPaletteCommand, intent?: "complete" | "confirm") => void,
   insertMention: (name: string, range: { start: number; end: number }) => void,
+  truncatedMentionCount = 0,
 ) {
   const listboxId = useId();
   const commandSelection = useSelection(skills.length || commands.length, skillQuery?.query, slashQuery);
@@ -116,7 +117,7 @@ export function useComposerPalette(
   const { selectedIndex, onHover } = active;
   const common = { listboxId, selectedIndex, onHover, layout, isHero };
   const menu = candidates.length ? (
-    <CliAppMentionPalette {...common} candidates={candidates} query={mention?.query ?? ""} onChoose={chooseMention} />
+    <CliAppMentionPalette {...common} candidates={candidates} truncatedCount={truncatedMentionCount} query={mention?.query ?? ""} onChoose={chooseMention} />
   ) : skills.length ? (
     <SkillPalette {...common} skills={skills} query={skillQuery?.query ?? ""} onChoose={chooseCommand} />
   ) : commands.length ? (

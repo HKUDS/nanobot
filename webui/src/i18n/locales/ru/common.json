@@ -441,7 +441,8 @@
     "closeAction": "Закрыть временный чат: {{title}}",
     "disconnectedToast": "Соединение прервано. Временный чат остаётся доступным только для чтения, чтобы вы могли скопировать содержимое.",
     "disconnectedPlaceholder": "Соединение прервано. Скопируйте нужное содержимое или закройте временный чат.",
-    "closingToast": "Временный чат будет закрыт"
+    "closingToast": "Временный чат будет закрыт",
+    "badge": "Временный"
   },
   "shortcuts": {
     "title": "Сочетания клавиш",
@@ -2101,7 +2102,8 @@
         "disabled": "Приостановлено",
         "local": "Ожидание триггера",
         "none": "Следующего запуска нет"
-      }
+      },
+      "triggerNeedsAttention": "Автоматизации для этого чата (требуют внимания)"
     },
     "composer": {
       "placeholder": "Введите / для команд, @ для чатов или приложений, $ для навыков",
@@ -2246,7 +2248,8 @@
         "cliTitle": "CLI-приложение: {{name}}",
         "mcpTitle": "MCP-сервер: {{name}}",
         "sessionBadge": "Чат Nanobot",
-        "sessionDescription": "Ссылка на @{{name}} как на предыдущий чат"
+        "sessionDescription": "Ссылка на @{{name}} как на предыдущий чат",
+        "moreHint": "Ещё {{count}}, продолжайте ввод для фильтрации"
       },
       "encoding": "Кодировка",
       "remove": "Удалить вложение",
@@ -2651,7 +2654,9 @@
     "continue": "Продолжить",
     "providerLabel": "Провайдер",
     "modelLabel": "Модель",
-    "errorSummaryLabel": "Ошибка"
+    "errorSummaryLabel": "Ошибка",
+    "resuming": "Возобновление…",
+    "dismissing": "Закрытие…"
   },
   "diagram": {
     "graph": "Диаграмма",
@@ -2832,7 +2837,8 @@
       "switchView": "Сменить вид",
       "switchProject": "Сменить проект",
       "switchSession": "Сменить чат",
-      "archiveSession": "Архивировать чат"
+      "archiveSession": "Архивировать чат",
+      "moreSessionsInOverview": "Ещё {{count}}, открыть все в Обзоре"
     },
     "dialog": {
       "manual": "Вставьте путь",

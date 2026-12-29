@@ -33,6 +33,7 @@ import { UpdateNotice } from "@/components/UpdateNotice";
 import { HostNavigationContext } from "@/components/remote/host-navigation";
 import { LazyHostSwitcher, LazyHostSwitcherMenuItem, LazyHostSwitcherSheet } from "@/components/remote/LazyHostSwitcher";
 import { MutedHandleBadge, SessionStatusDot } from "@/components/session/SessionVisuals";
+import { TemporaryChatBadge } from "@/components/thread/TemporaryChatBadge";
 import { canArchive } from "@/application/topics/overview";
 import { ActiveDialoguesPanel } from "@/components/session/ActiveDialoguesPanel";
 import { PaneMenuRow } from "@/components/workbench/PaneWorkbench";
@@ -72,6 +73,7 @@ import { cn } from "@/lib/utils";
 
 const breadcrumbArrowClass = "host-no-drag touch-target-hit group/crumb inline-flex h-6 w-5 [@media(pointer:coarse)]:h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const sessionMenuClass = "w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]";
+const SESSION_MENU_LIMIT = 20;
 
 function useMenuState() {
   const [open, onOpenChange] = useState(false);
@@ -203,7 +205,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   const compactMenu = useMenuState();
   const hostSheet = useMenuState();
   const [globalMenuOpen, setGlobalMenuOpen] = useState(false);
-  const [threadActions, setThreadActions] = useState({ promptNavigator: false, sessionInfo: false });
+  const [threadActions, setThreadActions] = useState({ promptNavigator: false, sessionInfo: false, sessionInfoFailed: false });
   const threadActionsHostRef = useRef<HTMLDivElement | null>(null);
   const setThreadActionsHost = useCallback((element: HTMLDivElement | null) => {
     threadActionsHostRef.current = element;
@@ -216,6 +218,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
       setThreadActions({
         promptNavigator: Boolean(host?.querySelector("[data-prompt-navigator-available]")),
         sessionInfo: Boolean(host?.querySelector("[data-session-info-trigger]")),
+        sessionInfoFailed: Boolean(host?.querySelector("[data-session-info-trigger][data-has-failed-automation]")),
       });
       props.onSettingsIntent?.();
     }
@@ -324,7 +327,9 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     if (!activeSession) return intelligence.open.filter(item => item.session.kind !== "channel");
     return intelligence.projects.find(group => group.project.id === activeSession.project.id)?.openSessions ?? [];
   }, [activeSession, intelligence.open, intelligence.projects]);
-  const otherSessions = currentProjectSessions.filter(item => item.session.key !== activeKey).slice(0, 20);
+  const allOtherSessions = currentProjectSessions.filter(item => item.session.key !== activeKey);
+  const otherSessions = allOtherSessions.slice(0, SESSION_MENU_LIMIT);
+  const hiddenOtherSessionsCount = Math.max(0, allOtherSessions.length - otherSessions.length);
   const otherTemporarySessions = channelChat ? [] : temporarySessions.filter(item => item.key !== activeTemporaryKey);
   const hasSwitchTarget = otherSessions.length > 0 || otherTemporarySessions.length > 0;
   if (switcherMenu.open && !hasSwitchTarget) switcherMenu.onOpenChange(false);
@@ -378,6 +383,28 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     );
   }
 
+  function viewAllSessionsMenuItem(count: number, scope: OverviewScope) {
+    return (
+      <>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          data-testid="topbar-sessions-truncated-footer"
+          onSelect={() => {
+            switcherMenu.onOpenChange(false);
+            rootMenu.onOpenChange(false);
+            onOpenOverview(scope);
+          }}
+          className="text-xs text-muted-foreground focus:text-foreground"
+        >
+          <span className="min-w-0 flex-1 truncate">
+            {t("workspace.navigation.moreSessionsInOverview", { count })}
+          </span>
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70 rtl:rotate-180" aria-hidden />
+        </DropdownMenuItem>
+      </>
+    );
+  }
+
   const switcher = hasSwitchTarget && (
     <BreadcrumbMenu {...switcherMenu} label={t("workspace.navigation.switchSession")} testId="topbar-session-switcher" className={sessionMenuClass}>
       {switcherMenu.open && <>
@@ -385,6 +412,10 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
         {otherTemporarySessions.map(chat => sessionMenuItem({ kind: "temporary", chat }))}
         {otherTemporarySessions.length > 0 && otherSessions.length > 0 && <DropdownMenuSeparator />}
         {otherSessions.map(pane => sessionMenuItem({ kind: "session", pane }))}
+        {hiddenOtherSessionsCount > 0 && viewAllSessionsMenuItem(
+          hiddenOtherSessionsCount,
+          activeSession ? { projectId: activeSession.project.id } : "all",
+        )}
       </>}
     </BreadcrumbMenu>
   );
@@ -393,6 +424,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
       {rootMenu.open && inChat && intelligence.projects.map(({ project, openSessions }) => {
         const current = project.id === activeSession?.project.id;
         if (!current && !openSessions.length) return null;
+        const hiddenCount = Math.max(0, openSessions.length - SESSION_MENU_LIMIT);
         return (
           <DropdownMenuSub key={project.id}>
             <DropdownMenuSubTrigger className={navigationItemClass(current)} onClick={() => {
@@ -403,7 +435,8 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className={`zen-no-scrollbar ${sessionMenuClass}`}>
               {newTopicMenuItem(project)}
-              {openSessions.slice(0, 20).map(pane => sessionMenuItem({ kind: "session", pane }))}
+              {openSessions.slice(0, SESSION_MENU_LIMIT).map(pane => sessionMenuItem({ kind: "session", pane }))}
+              {hiddenCount > 0 && viewAllSessionsMenuItem(hiddenCount, { projectId: project.id })}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
         );
@@ -615,6 +648,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                 <MutedHandleBadge handle={activeSession?.session.handle} />
                 <span className="truncate">{activeSession ? activeSession.title : activeTemporaryTitle}</span>
               </button>}
+              {!activeSession && <TemporaryChatBadge />}
               {isCompactSplitChat && <DropdownMenu {...compactMenu} modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button type="button" data-testid="topbar-compact-pane-switcher"
@@ -685,6 +719,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
               ) : (
                 <>
                   <span className="min-w-0 truncate ps-0.5 font-medium text-foreground/90">{activeTemporaryTitle}</span>
+                  <TemporaryChatBadge className="ms-1" />
                   {switcher}
                   {closeTemporary && <button type="button" className={breadcrumbArrowClass}
                     aria-label={closeLabel} onClick={closeTemporary}><X className="h-3.5 w-3.5" /></button>}
@@ -829,7 +864,13 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                 {mobile && inChat && <>
                   {newChat.item}
                   {threadActions.promptNavigator && menuAction(PromptNavigationIcon, t("thread.promptNavigator.open"), () => { pendingPromptNavigator.current = true; })}
-                  {threadActions.sessionInfo && menuAction(CalendarClock, t("thread.header.sessionInfo"), openThreadAction("nanobot:open-session-info"))}
+                  {threadActions.sessionInfo && (
+                    <DropdownMenuItem onSelect={openThreadAction("nanobot:open-session-info")}>
+                      <CalendarClock className="h-4 w-4" />
+                      <span className="min-w-0 flex-1 truncate">{t(threadActions.sessionInfoFailed ? "thread.sessionInfo.triggerNeedsAttention" : "thread.header.sessionInfo")}</span>
+                      {threadActions.sessionInfoFailed && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />}
+                    </DropdownMenuItem>
+                  )}
                   {renameKey && menuAction(Pencil, t("chat.rename"), () => { pendingMenuRename.current = renameKey; })}
                   {closeTemporary && menuAction(X, closeLabel, closeTemporary)}
                 </>}

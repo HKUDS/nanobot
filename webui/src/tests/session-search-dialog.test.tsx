@@ -1026,5 +1026,42 @@ describe("session-info-popover", () => {
       );
       expect(screen.getByText("No automations in this session yet.")).toBeInTheDocument();
     }, 8000);
+
+    it("eagerly fetches session automation health and surfaces a failure badge before opening", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          automationsResponse([
+            automationJob(Date.now() + 60_000, { last_status: "error", last_error: "Webhook timed out" }),
+          ]),
+        ),
+      );
+
+      const { rerender } = render(
+        <SessionInfoPopover
+          client={client}
+          sessionKey="websocket:chat-failed"
+          token="tok"
+        />,
+      );
+
+      expect(await screen.findByTestId("session-info-failure-badge")).toBeInTheDocument();
+      const trigger = screen.getByRole("button", { name: "Automations for this chat (needs attention)" });
+      expect(trigger).toHaveAttribute("data-has-failed-automation", "true");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+      vi.mocked(fetch).mockResolvedValueOnce(automationsResponse([automationJob()]));
+      rerender(
+        <SessionInfoPopover
+          client={client}
+          sessionKey="websocket:chat-healthy"
+          token="tok"
+        />,
+      );
+      await waitFor(() => {
+        expect(screen.queryByTestId("session-info-failure-badge")).not.toBeInTheDocument();
+      });
+      expect(screen.getByRole("button", { name: "Automations for this chat" })).not.toHaveAttribute("data-has-failed-automation");
+    });
   });
 });

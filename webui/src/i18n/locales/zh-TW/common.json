@@ -441,7 +441,8 @@
     "closeAction": "關閉臨時聊天：{{title}}",
     "disconnectedToast": "連線已中斷，目前臨時對話已保留為唯讀狀態，方便複製內容。",
     "disconnectedPlaceholder": "連線已中斷，可複製所需內容，或關閉此臨時對話。",
-    "closingToast": "臨時對話即將關閉"
+    "closingToast": "臨時對話即將關閉",
+    "badge": "臨時無痕"
   },
   "shortcuts": {
     "title": "快速鍵",
@@ -2099,7 +2100,8 @@
         "disabled": "已暫停",
         "local": "等待觸發",
         "none": "沒有下次執行"
-      }
+      },
+      "triggerNeedsAttention": "此對話的自動任務（需要處理）"
     },
     "composer": {
       "placeholder": "輸入 / 查看命令，@ 引用對話或應用程式，$ 選擇技能",
@@ -2259,7 +2261,8 @@
         "cliTitle": "CLI 應用程式：{{name}}",
         "mcpTitle": "MCP 伺服器：{{name}}",
         "sessionBadge": "Nanobot 對話",
-        "sessionDescription": "引用先前的對話 @{{name}}"
+        "sessionDescription": "引用先前的對話 @{{name}}",
+        "moreHint": "還有 {{count}} 項，繼續輸入以篩選"
       },
       "workspace": {
         "accessAria": "工作區存取模式",
@@ -2633,7 +2636,9 @@
     "continue": "繼續",
     "providerLabel": "模型供應商",
     "modelLabel": "模型",
-    "errorSummaryLabel": "錯誤詳情"
+    "errorSummaryLabel": "錯誤詳情",
+    "resuming": "正在恢復…",
+    "dismissing": "正在略過…"
   },
   "diagram": {
     "graph": "圖形",
@@ -2812,7 +2817,8 @@
       "switchView": "切換檢視",
       "switchProject": "切換專案",
       "switchSession": "切換對話",
-      "archiveSession": "封存對話"
+      "archiveSession": "封存對話",
+      "moreSessionsInOverview": "還有 {{count}} 個話題，在總覽中檢視全部"
     },
     "dialog": {
       "manual": "貼上路徑",

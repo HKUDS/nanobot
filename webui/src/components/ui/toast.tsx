@@ -43,7 +43,7 @@ export type ToastNotice = {
     render: (controller: ToastController) => ReactNode;
   };
   action?: ToastAction;
-  secondaryAction?: { label: string; run?: () => void };
+  secondaryAction?: { label: string; run?: () => void; disabled?: boolean };
   onExpire?: () => void;
 };
 
@@ -242,6 +242,8 @@ export function LocalToastViewport({ surface, children }: { surface: LocalSurfac
 }
 
 type PersistentNotice = Pick<ToastNotice, "statusId" | "icon" | "iconClassName" | "message" | "detail" | "tone" | "action" | "secondaryAction"> & {
+  busy?: boolean;
+  extraAction?: ToastAction;
   details?: { label: string; content: ReactNode };
 };
 
@@ -261,9 +263,11 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
   const step = entry?.step ?? 0;
   const persistent = !entry || tone === "error" || !!entry.persistent;
   const secondaryAction = notice.secondaryAction ?? (entry && tone === "error" ? { label: t("common.dismiss") } : undefined);
-  const hasActions = !!(action || secondaryAction);
+  const extraAction = !("finish" in notice) ? notice.extraAction : undefined;
+  const busy = !("finish" in notice) && Boolean(notice.busy);
+  const hasActions = !!(action || extraAction || secondaryAction);
   const interactive = hasActions || !!details;
-  const recoveryPair = persistent && !details && action && secondaryAction;
+  const recoveryPair = persistent && !details && action && secondaryAction && !extraAction;
   const Icon = icon && !isValidElement(icon) ? icon as IconComponent : icons[tone];
   const [detailsOpen, setDetailsOpen] = useState(false);
   useEffect(() => {
@@ -343,7 +347,7 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
         : "font-medium leading-5 text-content-link hover:text-content-link-hover";
     return (
       <Button key={`${reason}-${step}`} type="button" variant="ghost" size="sm" aria-describedby={statusId}
-        disabled={primary ? action?.disabled : undefined} className={`${actionClass} ${treatment}`}
+        disabled={primary ? action?.disabled : secondaryAction?.disabled} className={`${actionClass} ${treatment}`}
         onClick={() => entry ? entry.finish(reason) : choice.run?.()}>
         {choice.label}
       </Button>
@@ -370,10 +374,10 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
           data-toast-tone={tone}
           data-toast-timed={persistent ? "false" : "true"}
         >
-          <BlurMorph contentKey={`${tone}-${step}`} variant="icon" className="shrink-0">
+          <BlurMorph contentKey={`${tone}-${busy ? "busy" : "idle"}-${step}`} variant="icon" className="shrink-0">
             {isValidElement(icon) ? icon : <Icon aria-hidden="true" size={15} className={`shrink-0${iconClassName ? ` ${iconClassName}` : ""}`} />}
           </BlurMorph>
-          <div id={statusId} role={tone === "error" ? "alert" : "status"}
+          <div id={statusId} role={tone === "error" ? "alert" : "status"} aria-busy={busy ? "true" : undefined}
             className={`my-1 min-w-0 whitespace-normal break-words text-sm leading-5${persistent ? "" : " line-clamp-3"}`}>
             <span key={step} className={step > 0 ? "toast-step-update" : undefined}>
               <span className={detail ? "text-muted-foreground" : "font-medium"}>{message}</span>
@@ -395,6 +399,14 @@ function ToastCard({ notice }: { notice: ToastEntry | PersistentNotice }) {
           {hasActions && (
             <div className={`flex max-w-full shrink-0 flex-wrap items-center justify-end${details ? "" : " -ms-1"} ${recoveryPair ? "toast-recovery-actions" : "gap-0.5"}`}>
               {actionButton(false)}
+              {extraAction && (
+                <Button key={`extra-${step}`} type="button" variant="ghost" size="sm" aria-describedby={statusId}
+                  disabled={extraAction.disabled}
+                  className={`${actionClass} font-medium leading-5 text-foreground/80 hover:text-foreground`}
+                  onClick={() => extraAction.run()}>
+                  {extraAction.label}
+                </Button>
+              )}
               {actionButton(true)}
             </div>
           )}

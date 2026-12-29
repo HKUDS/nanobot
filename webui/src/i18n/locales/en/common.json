@@ -441,7 +441,8 @@
     "closeAction": "Close temporary chat: {{title}}",
     "disconnectedToast": "Connection interrupted. Temporary chat kept read-only so you can copy content.",
     "disconnectedPlaceholder": "Connection interrupted. Copy any content you need or close this temporary chat.",
-    "closingToast": "Temporary chat will be closed"
+    "closingToast": "Temporary chat will be closed",
+    "badge": "Temporary"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -2099,7 +2100,8 @@
         "disabled": "Paused",
         "local": "Waiting for trigger",
         "none": "No next run"
-      }
+      },
+      "triggerNeedsAttention": "Automations for this chat (needs attention)"
     },
     "composer": {
       "placeholder": "Type / for commands, @ for chats or apps, $ for skills",
@@ -2244,7 +2246,8 @@
         "cliTitle": "CLI app: {{name}}",
         "mcpTitle": "MCP server: {{name}}",
         "sessionBadge": "Nanobot conversation",
-        "sessionDescription": "Reference @{{name}} as a previous chat"
+        "sessionDescription": "Reference @{{name}} as a previous chat",
+        "moreHint": "+{{count}} more, keep typing to filter"
       },
       "encoding": "Encoding",
       "remove": "Remove attachment",
@@ -2633,7 +2636,9 @@
     "continue": "Continue",
     "providerLabel": "Provider",
     "modelLabel": "Model",
-    "errorSummaryLabel": "Error"
+    "errorSummaryLabel": "Error",
+    "resuming": "Resuming...",
+    "dismissing": "Dismissing..."
   },
   "diagram": {
     "graph": "Diagram",
@@ -2812,7 +2817,8 @@
       "switchView": "Switch view",
       "switchProject": "Switch project",
       "switchSession": "Switch session",
-      "archiveSession": "Archive session"
+      "archiveSession": "Archive session",
+      "moreSessionsInOverview": "+{{count}} more, view all in Overview"
     },
     "dialog": {
       "manual": "Paste path",

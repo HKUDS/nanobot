@@ -48,7 +48,14 @@ function activeMentions(segments: CapabilityMentionSegment[]) {
   };
 }
 
-function candidates(query: string, sessions: SessionMention[], catalog: SessionMention[], apps: CliAppInfo[], presets: McpPresetInfo[]) {
+const MAX_MENTION_CANDIDATES = 8;
+
+interface MentionCandidateResult {
+  items: MentionCandidate[];
+  truncatedCount: number;
+}
+
+function candidates(query: string, sessions: SessionMention[], catalog: SessionMention[], apps: CliAppInfo[], presets: McpPresetInfo[]): MentionCandidateResult {
   const reserved = new Set(catalog.map(mention => mention.name.toLowerCase()));
   function capability(item: Capability, kind: "cli" | "mcp", detail: string): MentionCandidate[] {
     if (!item.installed || reserved.has(item.name.toLowerCase())) return [];
@@ -65,14 +72,16 @@ function candidates(query: string, sessions: SessionMention[], catalog: SessionM
     apps.flatMap(app => capability(app, "cli", app.entry_point)),
     presets.flatMap(preset => preset.configured ? capability(preset, "mcp", preset.transport) : []),
   ];
+  const total = groups.reduce((sum, group) => sum + group.length, 0);
   // Reserve slots per source, then redistribute unused slots in display order.
   const counts = groups.map((group, i) => Math.min(group.length, i === 0 ? 4 : 2));
-  let spare = 8 - counts.reduce((sum, count) => sum + count, 0);
-  return groups.flatMap((group, i) => {
+  let spare = MAX_MENTION_CANDIDATES - counts.reduce((sum, count) => sum + count, 0);
+  const items = groups.flatMap((group, i) => {
     const extra = Math.min(spare, group.length - counts[i]);
     spare -= extra;
     return group.slice(0, counts[i] + extra);
   });
+  return { items, truncatedCount: Math.max(0, total - items.length) };
 }
 
 export interface MentionSources {
@@ -110,9 +119,16 @@ export function useComposerMentions(
     const match = active.find(item => item.name.toLowerCase() === mention.name.toLowerCase());
     return !match || match.session_key === mention.session_key;
   }), [active, available]);
-  const options = useMemo(() => query === undefined ? [] : candidates(query, insertable, catalog, cliApps, mcpPresets),
-    [query, insertable, catalog, cliApps, mcpPresets]);
-  return { anchored, segments, catalog, payload, insertable, options, setBound, cliApps, mcpPresets, isUserShell };
+  const candidateResult = useMemo<MentionCandidateResult>(
+    () => query === undefined ? { items: empty, truncatedCount: 0 } : candidates(query, insertable, catalog, cliApps, mcpPresets),
+    [query, insertable, catalog, cliApps, mcpPresets],
+  );
+  return {
+    anchored, segments, catalog, payload, insertable,
+    options: candidateResult.items,
+    truncatedCount: candidateResult.truncatedCount,
+    setBound, cliApps, mcpPresets, isUserShell,
+  };
 }
 
 export function useComposerSessionDrop(

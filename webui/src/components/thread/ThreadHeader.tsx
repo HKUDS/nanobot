@@ -4,6 +4,7 @@ import { Menu, TemporaryChatIcon } from "@/icons";
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
 import { Button } from "@/components/ui/button";
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
+import { TemporaryChatBadge } from "@/components/thread/TemporaryChatBadge";
 import { HoverHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { SessionHandle } from "@/lib/types";
@@ -63,15 +64,17 @@ interface ThreadHeaderProps extends ThreadHeaderActionsProps {
   hideThemeButton?: boolean;
   hideTitle?: boolean;
   minimal?: boolean;
+  temporary?: boolean;
   goal?: ReactNode;
 }
 
 export function ThreadHeader({
   className, title, handle, onToggleSidebar, theme, onToggleTheme, hideSidebarToggleForHostChrome,
-  hideSidebarToggle, hideThemeButton, hideTitle, minimal, goal, ...actions
+  hideSidebarToggle, hideThemeButton, hideTitle, minimal, temporary, goal, ...actions
 }: ThreadHeaderProps) {
   const { t } = useTranslation();
   const showTitle = !minimal && !hideTitle;
+  const showTemporaryBadge = Boolean(temporary && !minimal);
   return (
     <div data-testid="thread-header" className={cn(
       "thread-header-container pointer-events-none inset-x-0 top-0 z-30 flex shrink-0 items-center justify-between gap-3 px-3 py-1",
@@ -80,7 +83,7 @@ export function ThreadHeader({
       minimal && "h-11", className,
     )}>
       <div data-theme-surface data-header-controls="start" className={cn(
-        controlsClassName, "relative min-w-0", hideSidebarToggleForHostChrome && !showTitle && !handle && "lg:hidden",
+        controlsClassName, "relative min-w-0", hideSidebarToggleForHostChrome && !showTitle && !handle && !showTemporaryBadge && "lg:hidden",
       )}>
         {!hideSidebarToggle && (
           <Button {...iconButton} aria-label={t("thread.header.toggleSidebar")} onClick={onToggleSidebar}
@@ -93,6 +96,7 @@ export function ThreadHeader({
             <span className="max-w-[min(60vw,32rem)] truncate">{title}</span>
           </div>
         )}
+        {showTemporaryBadge && <TemporaryChatBadge className="mx-1" />}
         {handle && (
           <span data-header-handle className="flex shrink-0 items-center rounded-md px-1.5 py-1 text-[12px] font-medium">
             <SessionHandleLabel id={handle.id}>@{handle.name}</SessionHandleLabel>

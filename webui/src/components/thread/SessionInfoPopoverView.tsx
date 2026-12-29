@@ -117,13 +117,22 @@ export function SessionInfoPopoverView({ jobs: allJobs, loading, loadFailed, now
   );
 
   const status = jobs.length ? "list" : loading ? "loading" : loadFailed ? "error" : "empty";
-  const label = t("thread.header.sessionInfo");
+  const hasFailed = jobs.some(job => job.state?.last_status === "error" || Boolean(job.state?.last_error));
+  const label = hasFailed ? t("thread.sessionInfo.triggerNeedsAttention") : t("thread.header.sessionInfo");
   const title = t("thread.sessionInfo.automations");
   const trigger = (
     <Button ref={triggerRef} {...(mobile ? {} : escapeFocus.triggerProps)} variant="ghost" size="icon"
-      data-session-info-trigger aria-label={label} onClick={mobile ? () => setOpen(true) : undefined}
-      className="host-no-drag h-8 w-8 rounded-control text-muted-foreground/85 hover:text-foreground">
+      data-session-info-trigger data-has-failed-automation={hasFailed ? "true" : undefined}
+      aria-label={label} onClick={mobile ? () => setOpen(true) : undefined}
+      className="host-no-drag relative h-8 w-8 rounded-control text-muted-foreground/85 hover:text-foreground">
       <CalendarClock className="h-4 w-4" />
+      {hasFailed && (
+        <span
+          data-testid="session-info-failure-badge"
+          aria-hidden
+          className="pointer-events-none absolute end-1 top-1 h-2 w-2 rounded-full bg-destructive ring-2 ring-background"
+        />
+      )}
     </Button>
   );
   const Header = mobile ? DialogHeader : "header";

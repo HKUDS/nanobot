@@ -236,6 +236,13 @@ describe("App layout", () => {
 
       expect(screen.queryByText("Not saved")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
+      const temporaryBadge = within(topBar).getByTestId("temporary-chat-badge");
+      expect(temporaryBadge).toHaveTextContent("Temporary");
+      fireEvent.focus(temporaryBadge);
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(
+        "Not saved to history or memory. Ends on reload, close, or disconnection.",
+      );
+      fireEvent.blur(temporaryBadge);
     }
 
     await resetAppScenario();

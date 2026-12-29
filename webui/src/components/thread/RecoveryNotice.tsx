@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { PersistentToast } from "@/components/ui/toast";
 import {
   modelFailureLine, isConfigModelRequestFailure, isImageRequestFailure, resolveModelRequestFailureCopy,
@@ -18,6 +18,11 @@ interface RecoveryNoticeProps {
   providerLabel?: string;
 }
 
+type RecoveryActionState =
+  | { phase: "pending"; kind: "continue" | "dismiss" }
+  | { phase: "submitted" }
+  | { phase: "failed" };
+
 export function RecoveryNotice(props: RecoveryNoticeProps) {
   const { status, recovery_id } = props.state;
   if (status !== "awaiting_user" && status !== "failed") return null;
@@ -27,9 +32,17 @@ export function RecoveryNotice(props: RecoveryNoticeProps) {
 function RecoveryDecision({ state, onContinue, onDismiss, onOpenSettings, onInspectImagePreset,
   imageInputBlocked, providerLabel }: RecoveryNoticeProps) {
   const { t, i18n } = useTranslation();
-  const [action, setAction] = useState<"submitted" | "failed">();
-  if (action === "submitted") return null;
+  const [action, setAction] = useState<RecoveryActionState>();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
+  if (action?.phase === "submitted") return null;
+
+  const pending = action?.phase === "pending";
+  const failed = action?.phase === "failed";
   const { reason, failure_error_kind: errorKind, can_continue, status } = state;
   const modelError = reason === "model_request_failed";
   const failureLine = modelError && modelFailureLine(errorKind, i18n);
@@ -44,15 +57,36 @@ function RecoveryDecision({ state, onContinue, onDismiss, onOpenSettings, onInsp
     : modelFailure && !imageFailure && state.reply_preserved ? t("recovery.replyPreserved")
     : failureLine ? null : modelFailure?.body ?? t("recovery.review");
 
-  const decision = (label: string, operation: () => Promise<void>) => ({ label, run() {
-    setAction("submitted");
-    void operation().catch(() => setAction("failed"));
-  } });
+  const decision = (kind: "continue" | "dismiss", label: string, operation: () => Promise<void>) => ({
+    label,
+    disabled: pending,
+    run() {
+      if (pending) return;
+      setAction({ phase: "pending", kind });
+      let task: Promise<void>;
+      try {
+        task = Promise.resolve(operation());
+      } catch {
+        setAction({ phase: "failed" });
+        return;
+      }
+      void task.then(
+        () => { if (mountedRef.current) setAction({ phase: "submitted" }); },
+        () => { if (mountedRef.current) setAction({ phase: "failed" }); },
+      );
+    },
+  });
   const resume = can_continue === false || (errorKind === "unsupported_image" && imageInputBlocked)
-    ? undefined : decision(t("recovery.continue"), onContinue);
+    ? undefined : decision("continue", t("recovery.continue"), onContinue);
   const open = modelFailure && (imageFailure ? onInspectImagePreset : onOpenSettings);
-  const settings = open ? { label: t(imageFailure ? "settings.models.viewPreset" : "thread.composer.reauthSettings"), run: open } : undefined;
-  const [primary, extra] = settings && isConfigModelRequestFailure(errorKind) ? [settings, resume] : [resume, settings];
+  const settings = open ? {
+    label: t(imageFailure ? "settings.models.viewPreset" : "thread.composer.reauthSettings"),
+    disabled: pending,
+    run: open,
+  } : undefined;
+  const [primary, extra] = settings && (isConfigModelRequestFailure(errorKind) || !resume)
+    ? [settings, resume]
+    : [resume, settings];
 
   const diagnostics = [
     ["providerLabel", providerLabel?.trim() || state.failure_provider?.trim(), "min-w-0 truncate text-foreground"],
@@ -60,10 +94,19 @@ function RecoveryDecision({ state, onContinue, onDismiss, onOpenSettings, onInsp
     ["errorSummaryLabel", state.failure_detail?.trim(), "break-words font-mono text-[11px] leading-4 text-foreground/90"],
   ] as const;
   const rows = diagnostics.filter(([, value]) => value);
-  return <PersistentToast tone="error" message={action ? t("recovery.actionFailed") : title}
-    action={primary} secondaryAction={decision(t("recovery.dismiss"), onDismiss)}
-    details={detail || rows.length || extra || action ? { label: t("recovery.details"), content: <div className="space-y-2.5 p-3 text-sm">
-      {action && <p>{title}</p>}
+  const message = action?.phase === "pending"
+    ? t(action.kind === "continue" ? "recovery.resuming" : "recovery.dismissing")
+    : failed ? t("recovery.actionFailed") : title;
+
+  return <PersistentToast tone="error"
+    busy={pending}
+    icon={pending ? <LoadingRing className="size-3.5 shrink-0" /> : undefined}
+    message={message}
+    action={primary}
+    extraAction={extra}
+    secondaryAction={decision("dismiss", t("recovery.dismiss"), onDismiss)}
+    details={detail || rows.length || failed ? { label: t("recovery.details"), content: <div className="space-y-2.5 p-3 text-sm">
+      {failed && <p>{title}</p>}
       {detail && <p>{detail}</p>}
       {rows.length > 0 && <dl data-testid="recovery-diagnostics"
         className="space-y-1.5 rounded-compact border border-border/70 bg-muted/50 px-2.5 py-2 text-xs leading-5">
@@ -75,6 +118,5 @@ function RecoveryDecision({ state, onContinue, onDismiss, onOpenSettings, onInsp
           </div>;
         })}
       </dl>}
-      {extra && <Button variant="link" size="sm" className="h-auto p-0" onClick={extra.run}>{extra.label}</Button>}
     </div> } : undefined} />;
 }

@@ -442,7 +442,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     focusTextarea();
   }
   const { menu, onPaletteKeyDown, paletteBeside, maxHeight, aria } = useComposerPalette(
-    formRef, isHero, commands, search.mention, mentions.options, setDismissed, chooseCommand, insertMention,
+    formRef, isHero, commands, search.mention, mentions.options, setDismissed, chooseCommand, insertMention, mentions.truncatedCount,
   );
 
   useLayoutEffect(() => syncDraft(mentionInput.value, mentionInput.isComposing),

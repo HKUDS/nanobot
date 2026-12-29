@@ -441,7 +441,8 @@
     "closeAction": "סגירת שיחה זמנית: {{title}}",
     "disconnectedToast": "החיבור נותק. הצ'אט הזמני נשמר לקריאה בלבד כדי שתוכל להעתיק תוכן.",
     "disconnectedPlaceholder": "החיבור נותק. העתק את התוכן הדרוש או סגור את הצ'אט הזמני הזה.",
-    "closingToast": "השיחה הזמנית תיסגר"
+    "closingToast": "השיחה הזמנית תיסגר",
+    "badge": "זמני"
   },
   "shortcuts": {
     "title": "קיצורי מקלדת",
@@ -2100,7 +2101,8 @@
         "disabled": "מושהה",
         "local": "בהמתנה לאירוע ההפעלה",
         "none": "לא מתוכננת הפעלה נוספת"
-      }
+      },
+      "triggerNeedsAttention": "אוטומציות לשיחה הזו (זקוק לתשומת לב)"
     },
     "composer": {
       "placeholder": "הקלידו / לפקודות, @ לשיחות או ליישומים, $ למיומנויות",
@@ -2245,7 +2247,8 @@
         "cliTitle": "יישום CLI: {{name}}",
         "mcpTitle": "שרת MCP: {{name}}",
         "sessionBadge": "שיחת nanobot",
-        "sessionDescription": "אזכור שיחה קודמת באמצעות @{{name}}"
+        "sessionDescription": "אזכור שיחה קודמת באמצעות @{{name}}",
+        "moreHint": "+{{count}} נוספים, המשיכו להקליד כדי לסנן"
       },
       "encoding": "מקודד",
       "remove": "הסרת הקובץ המצורף",
@@ -2642,7 +2645,9 @@
     "continue": "המשך",
     "providerLabel": "ספק",
     "modelLabel": "מודל",
-    "errorSummaryLabel": "שגיאה"
+    "errorSummaryLabel": "שגיאה",
+    "resuming": "ממשיך…",
+    "dismissing": "סוגר…"
   },
   "diagram": {
     "graph": "תרשים",
@@ -2822,7 +2827,8 @@
       "switchView": "החלפת תצוגה",
       "switchProject": "החלפת פרויקט",
       "switchSession": "החלפת שיחה",
-      "archiveSession": "העברה לארכיון"
+      "archiveSession": "העברה לארכיון",
+      "moreSessionsInOverview": "+{{count}} נוספים, הצג הכל בסקירה"
     },
     "dialog": {
       "manual": "הדבקת נתיב",

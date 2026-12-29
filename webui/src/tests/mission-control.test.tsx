@@ -883,4 +883,80 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       document.documentElement.dir = previousDir;
     }
   });
+
+  it("shows a truncation footer when session switcher or project submenu exceeds 20 sessions and renders a persistent temporary badge", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const manySessions: ChatSummary[] = Array.from({ length: 24 }, (_, index) => ({
+      key: `websocket:bulk-${index}`,
+      channel: "websocket",
+      chatId: `bulk-${index}`,
+      createdAt: minsAgo(60 + index),
+      updatedAt: minsAgo(index + 1),
+      title: `Bulk topic ${index}`,
+      preview: "",
+      workspaceScope: { project_path: "/code/bulk", project_name: "bulk", access_mode: "restricted" },
+      projectLocked: true,
+    }));
+    const intelligence = buildFixture(manySessions);
+    const activeSession = intelligence.byKey.get("websocket:bulk-0")!;
+    const onOpenOverview = vi.fn();
+
+    render(topBar({
+      intelligence,
+      activeSession,
+      visibleSessionKeys: new Set([activeSession.session.key]),
+      onOpenOverview,
+    }));
+
+    await user.click(screen.getByTestId("topbar-session-switcher"));
+    const popover = screen.getByTestId("topbar-session-switcher-popover");
+    // 23 other sessions in bulk -> 20 displayed + "+3 more, view all in Overview"
+    const footer = within(popover).getByTestId("topbar-sessions-truncated-footer");
+    expect(footer).toHaveTextContent("+3 more, view all in Overview");
+    await user.click(footer);
+    expect(onOpenOverview).toHaveBeenCalledWith({ projectId: activeSession.project.id });
+
+    // Project submenu lists all 24 open sessions in bulk -> 20 displayed + "+4 more, view all in Overview"
+    await user.click(screen.getByRole("button", { name: "Switch project" }));
+    screen.getByRole("menuitem", { name: "bulk" }).focus();
+    await user.keyboard("{ArrowRight}");
+    const submenuFooter = await screen.findByTestId("topbar-sessions-truncated-footer");
+    expect(submenuFooter).toHaveTextContent("+4 more, view all in Overview");
+    await user.click(submenuFooter);
+    expect(onOpenOverview).toHaveBeenLastCalledWith({ projectId: activeSession.project.id });
+    cleanup();
+
+    // <= 20 other sessions should not display a truncation footer.
+    const twentyOneSessions = manySessions.slice(0, 21);
+    const smallIntelligence = buildFixture(twentyOneSessions);
+    const smallActive = smallIntelligence.byKey.get("websocket:bulk-0")!;
+    render(topBar({
+      intelligence: smallIntelligence,
+      activeSession: smallActive,
+      visibleSessionKeys: new Set([smallActive.session.key]),
+      onOpenOverview: vi.fn(),
+    }));
+    await user.click(screen.getByTestId("topbar-session-switcher"));
+    expect(within(screen.getByTestId("topbar-session-switcher-popover")).queryByTestId("topbar-sessions-truncated-footer")).not.toBeInTheDocument();
+    cleanup();
+
+    // Temporary chat top bar displays a persistent read-only Temporary badge with explanatory tooltip.
+    render(topBar({
+      view: "chat",
+      activeSession: null,
+      activeTemporaryTitle: "Scratchpad check",
+      activeTemporaryKey: "websocket:temp-1",
+      onCloseTemporaryChat: vi.fn(),
+    }));
+    const badge = screen.getByTestId("temporary-chat-badge");
+    expect(badge).toHaveTextContent("Temporary");
+    expect(badge.tagName).toBe("SPAN");
+    expect(screen.queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Not saved")).not.toBeInTheDocument();
+    fireEvent.focus(badge);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Not saved to history or memory. Ends on reload, close, or disconnection.",
+    );
+    fireEvent.blur(badge);
+  });
 });

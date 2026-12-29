@@ -968,9 +968,10 @@ describe("recovery-notice", () => {
       const state = { ...INTERRUPTED, reason: "model_request_failed", failure_error_kind: "unsupported_image" };
       const actions = { onContinue: vi.fn(), onDismiss: vi.fn(), onInspectImagePreset };
       const { rerender } = render(<RecoveryNotice state={state} {...actions} imageInputBlocked />);
+      expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "View preset" })).toBeEnabled();
       openDetails();
       expect(screen.getByRole("dialog")).toHaveTextContent("This request includes images");
-      expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "View preset" }));
       expect(onInspectImagePreset).toHaveBeenCalledOnce();
 
@@ -1026,7 +1027,7 @@ describe("recovery-notice", () => {
       );
       expect(screen.getByRole("alert")).toHaveTextContent("Model provider authorization failed");
       expect(screen.getByRole("alert")).not.toHaveTextContent("Task interrupted");
-      expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
       fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
       expect(onOpenAuthSettings).toHaveBeenCalledOnce();
 
@@ -1035,7 +1036,6 @@ describe("recovery-notice", () => {
       expect(dialog).toHaveTextContent("OpenAI");
       expect(dialog).toHaveTextContent("openai/gpt-4o");
       expect(dialog).toHaveTextContent("401 Incorrect API key provided");
-      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
       cleanup();
 
       for (const errorKind of ["billing", "connection"] as const) {
@@ -1055,7 +1055,7 @@ describe("recovery-notice", () => {
             onOpenSettings={onOpenSettings}
           />,
         );
-        expect(screen.queryByRole("button", { name: "Continue" }), errorKind).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Continue" }), errorKind).toBeEnabled();
         fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
         expect(onOpenSettings, errorKind).toHaveBeenCalledOnce();
 
@@ -1064,9 +1064,61 @@ describe("recovery-notice", () => {
         expect(diagnostics, errorKind).toHaveTextContent("deepseek");
         expect(diagnostics, errorKind).toHaveTextContent("deepseek-chat");
         expect(diagnostics, errorKind).toHaveTextContent("Connection refused by upstream");
-        expect(screen.getByRole("button", { name: "Continue" }), errorKind).toBeEnabled();
         cleanup();
       }
+    });
+
+    it("keeps a busy pending state with disabled actions while recovery confirmation is in flight", async () => {
+      let resolveContinue!: () => void;
+      const onContinue = vi.fn(() => new Promise<void>((resolve) => { resolveContinue = resolve; }));
+      const onDismiss = vi.fn().mockResolvedValue(undefined);
+      const onOpenSettings = vi.fn();
+      render(
+        <RecoveryNotice
+          state={{
+            ...INTERRUPTED,
+            reason: "model_request_failed",
+            failure_error_kind: "authentication",
+          }}
+          onContinue={onContinue}
+          onDismiss={onDismiss}
+          onOpenSettings={onOpenSettings}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      expect(onContinue).toHaveBeenCalledOnce();
+      const pendingAlert = screen.getByRole("alert");
+      expect(pendingAlert).toHaveTextContent("Resuming...");
+      expect(pendingAlert).toHaveAttribute("aria-busy", "true");
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Dismiss" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Open model settings" })).toBeDisabled();
+
+      await act(async () => { resolveContinue(); });
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+      cleanup();
+
+      let rejectContinue!: (error: Error) => void;
+      const failingContinue = vi.fn(() => new Promise<void>((_, reject) => { rejectContinue = reject; }));
+      render(
+        <RecoveryNotice
+          state={INTERRUPTED}
+          onContinue={failingContinue}
+          onDismiss={onDismiss}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      expect(screen.getByRole("alert")).toHaveTextContent("Resuming...");
+      expect(screen.getByRole("alert")).toHaveAttribute("aria-busy", "true");
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+
+      await act(async () => { rejectContinue(new Error("timeout")); });
+      const failedAlert = await screen.findByRole("alert");
+      expect(failedAlert).toHaveTextContent("Try the recovery action again");
+      expect(failedAlert).not.toHaveAttribute("aria-busy");
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Dismiss" })).toBeEnabled();
     });
   });
 });

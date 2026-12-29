@@ -441,7 +441,8 @@
     "closeAction": "关闭临时聊天：{{title}}",
     "disconnectedToast": "连接已中断，当前临时聊天已保留为只读态，便于复制内容。",
     "disconnectedPlaceholder": "连接已中断，可复制所需内容，或关闭此临时聊天。",
-    "closingToast": "临时对话即将关闭"
+    "closingToast": "临时对话即将关闭",
+    "badge": "临时无痕"
   },
   "shortcuts": {
     "title": "快捷键",
@@ -2099,7 +2100,8 @@
         "disabled": "已暂停",
         "local": "等待触发",
         "none": "没有下次运行"
-      }
+      },
+      "triggerNeedsAttention": "本会话的自动任务（异常）"
     },
     "composer": {
       "placeholder": "输入 / 查看命令，@ 引用会话或应用，$ 选择技能",
@@ -2244,7 +2246,8 @@
         "cliTitle": "CLI 应用：{{name}}",
         "mcpTitle": "MCP 服务：{{name}}",
         "sessionBadge": "Nanobot 对话",
-        "sessionDescription": "引用历史会话 @{{name}}"
+        "sessionDescription": "引用历史会话 @{{name}}",
+        "moreHint": "还有 {{count}} 项，继续输入以筛选"
       },
       "encoding": "处理中",
       "remove": "移除附件",
@@ -2633,7 +2636,9 @@
     "continue": "继续",
     "providerLabel": "模型提供商",
     "modelLabel": "模型",
-    "errorSummaryLabel": "错误详情"
+    "errorSummaryLabel": "错误详情",
+    "resuming": "正在恢复…",
+    "dismissing": "正在忽略…"
   },
   "diagram": {
     "graph": "图形",
@@ -2812,7 +2817,8 @@
       "switchView": "切换页面",
       "switchProject": "切换项目",
       "switchSession": "切换话题",
-      "archiveSession": "归档话题"
+      "archiveSession": "归档话题",
+      "moreSessionsInOverview": "还有 {{count}} 个话题，在概览中查看全部"
     },
     "dialog": {
       "manual": "粘贴路径",

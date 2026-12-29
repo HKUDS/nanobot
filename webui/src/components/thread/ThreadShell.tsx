@@ -323,6 +323,7 @@ function ThreadShellContent(props: ThreadShellProps & { notify: ReturnType<typeo
       className={pane.previewOpen ? "h-10" : undefined}
       title={title}
       minimal={minimal}
+      temporary={temporary}
       goal={goalElement}
       onToggleSidebar={props.onToggleSidebar}
       theme={props.theme ?? "light"}

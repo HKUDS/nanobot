@@ -441,7 +441,8 @@
     "closeAction": "一時チャット「{{title}}」を閉じる",
     "disconnectedToast": "接続が中断されました。内容をコピーできるよう、一時チャットを読み取り専用で保持しています。",
     "disconnectedPlaceholder": "接続が中断されました。必要な内容をコピーするか、この一時チャットを閉じてください。",
-    "closingToast": "一時チャットを閉じます"
+    "closingToast": "一時チャットを閉じます",
+    "badge": "一時"
   },
   "shortcuts": {
     "title": "キーボードショートカット",
@@ -2099,7 +2100,8 @@
         "disabled": "一時停止",
         "local": "トリガー待ち",
         "none": "次回実行なし"
-      }
+      },
+      "triggerNeedsAttention": "このチャットの自動タスク（要対応）"
     },
     "composer": {
       "placeholder": "/ でコマンド、@ で会話やアプリ、$ でスキルを選択",
@@ -2259,7 +2261,8 @@
         "cliTitle": "CLI アプリ: {{name}}",
         "mcpTitle": "MCP サーバー: {{name}}",
         "sessionBadge": "Nanobot の会話",
-        "sessionDescription": "@{{name}} を過去のチャットとして参照"
+        "sessionDescription": "@{{name}} を過去のチャットとして参照",
+        "moreHint": "ほか {{count}} 件、入力して絞り込む"
       },
       "workspace": {
         "accessAria": "ワークスペースのアクセスモード",
@@ -2633,7 +2636,9 @@
     "continue": "続行",
     "providerLabel": "プロバイダー",
     "modelLabel": "モデル",
-    "errorSummaryLabel": "エラー"
+    "errorSummaryLabel": "エラー",
+    "resuming": "再開しています…",
+    "dismissing": "閉じています…"
   },
   "diagram": {
     "graph": "図",
@@ -2812,7 +2817,8 @@
       "switchView": "表示を切り替える",
       "switchProject": "プロジェクトを切り替える",
       "switchSession": "セッションを切り替える",
-      "archiveSession": "セッションをアーカイブ"
+      "archiveSession": "セッションをアーカイブ",
+      "moreSessionsInOverview": "ほか {{count}} 件、概要ですべて表示"
     },
     "dialog": {
       "manual": "パスを貼り付け",
