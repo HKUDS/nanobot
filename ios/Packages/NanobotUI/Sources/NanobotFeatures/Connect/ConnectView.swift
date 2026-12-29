@@ -33,6 +33,7 @@ struct ConnectView: View {
                         } else {
                             minor("Use address and password") { showsForm = true }
                         }
+                        if !app.isSigningIn { minor("Try the demo", action: app.startDemo) }
                     }
                     .animation(.snappy, value: app.signInError)
                     .animation(.snappy, value: showsForm)

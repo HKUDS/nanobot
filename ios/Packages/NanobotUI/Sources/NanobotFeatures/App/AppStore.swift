@@ -95,6 +95,13 @@ public final class AppStore {
         }
     }
 
+    /// Made-up topics, for a look around without a gateway. Nothing is saved, so the next launch asks to sign in.
+    public func startDemo() {
+        guard !isSigningIn else { return }
+        signInError = nil
+        phase = .signedIn(Workspace(gateway: DemoGateway()))
+    }
+
     /// A `nanobot://pair` link, such as from the code scanned with the Camera app.
     public func open(_ link: URL) {
         guard let invitation = PairingInvitation(link.absoluteString) else {

@@ -82,7 +82,7 @@ struct SessionsView: View {
         .confirmationDialog("Switch host?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive, action: signOut)
         } message: {
-            Text("Signing out forgets the password on this device. Your topics stay on the gateway.")
+            Text("Signing out forgets how to sign in on this device. Your topics stay on the gateway.")
         }
         .deleteConfirmation($pendingDelete) { topics in
             Task { await workspace.delete(topics) }
@@ -246,7 +246,11 @@ struct SessionsView: View {
                 }
                 Divider()
                 Button("Settings", systemImage: "gearshape") { showsSettings = true }
-                Button("Switch host", systemImage: "laptopcomputer") { confirmsSignOut = true }
+                if workspace.isDemo {
+                    Button("Leave Demo", systemImage: "rectangle.portrait.and.arrow.right", action: signOut)
+                } else {
+                    Button("Switch host", systemImage: "laptopcomputer") { confirmsSignOut = true }
+                }
             }
         }
     }

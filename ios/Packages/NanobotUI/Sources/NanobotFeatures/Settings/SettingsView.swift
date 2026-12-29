@@ -57,10 +57,15 @@ struct SettingsView: View {
                 .listRowBackground(surface)
 
                 Section {
-                    Button("Sign Out", role: .destructive) { confirmsSignOut = true }
-                        .frame(maxWidth: .infinity)
+                    Button(workspace.isDemo ? "Leave Demo" : "Sign Out", role: .destructive) {
+                        if workspace.isDemo { leave() } else { confirmsSignOut = true }
+                    }
+                    .frame(maxWidth: .infinity)
                 } footer: {
-                    Text("Signing out forgets how to sign in on this device. Your topics stay on the gateway.")
+                    Text(
+                        workspace.isDemo
+                            ? "The demo's topics are made up, and nothing you write or attach leaves this device."
+                            : "Signing out forgets how to sign in on this device. Your topics stay on the gateway.")
                 }
                 .listRowBackground(surface)
             }
@@ -74,15 +79,17 @@ struct SettingsView: View {
                 }
             }
             .confirmationDialog("Sign out of this gateway?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
-                Button("Sign Out", role: .destructive) {
-                    dismiss()
-                    signOut()
-                }
+                Button("Sign Out", role: .destructive, action: leave)
             }
         }
         .presentationDetents([.medium, .large])
         // A sheet is its own layer, so it holds its own still of the scene.
         .presentationBackground { SceneBackdrop(still: true, upright: true) }
+    }
+
+    private func leave() {
+        dismiss()
+        signOut()
     }
 
     /// Frosted rows over a scene; the system's rows on a plain canvas.

@@ -1,14 +1,13 @@
-#if DEBUG
 import Foundation
 import NanobotModel
 import NanobotProtocol
 import UIKit
 
-/// A scripted gateway for previews and `NANOBOT_DEMO=1` runs: realistic chats and turns with
-/// no server, so screens can be reviewed in every state.
+/// A scripted gateway with made-up topics, for whoever has no gateway to connect to yet. Nothing it's
+/// given leaves the device, and all of it is gone with the app. Previews and UI tests run on it as well.
 @MainActor
 public final class DemoGateway: GatewayService {
-    public let host = "studio.tailnet.ts.net"
+    public let host = "Demo"
     public private(set) var status: ConnectionStatus = .connected
     public let defaultModelName: String? = "anthropic/claude-sonnet-5-5"
     public let attachmentLimits = AttachmentLimits()
@@ -21,6 +20,7 @@ public final class DemoGateway: GatewayService {
     private var active: [String: String] = [:]
     private var subscribers: [UUID: AsyncStream<InboundEvent>.Continuation] = [:]
     private var played: Set<String> = []
+    private var playing: [String: Task<Void, Never>] = [:]
     /// `NANOBOT_DEMO_FAIL_EARLIER=1`: the first page asked for while reading back doesn't arrive.
     private var failsEarlierPage = ProcessInfo.processInfo.environment["NANOBOT_DEMO_FAIL_EARLIER"] == "1"
     /// `NANOBOT_DEMO_SLOW=3`: the list and the newest page of a topic take three seconds, as on a poor connection.
@@ -63,6 +63,8 @@ public final class DemoGateway: GatewayService {
             "tests": Self.testsHistory,
             "flaky": Self.flakyHistory,
             "poster": Self.posterHistory,
+            "duck": Self.duckHistory,
+            "hike": Self.hikeHistory,
             "long": DemoLongTopic.history,
             "notes": [
                 .userMessage(UserMessage(chatId: "notes", text: "Draft the release notes for 0.5.1 from the merged pull requests.", turnId: "n1")),
@@ -244,13 +246,18 @@ public final class DemoGateway: GatewayService {
 
     public func send(_ text: String, files: [OutgoingFile], settings: TurnSettings, chatId: String, turnId: String) async throws {
         if let options = settings.options { update(chatId) { $0.modelOptions = options } }
-        // Long enough to see a file on its way.
-        if !files.isEmpty { try await Task.sleep(for: .seconds(2)) }
         if text == "/stop" {
-            active[chatId] = nil
-            emit(.turnEnd(TurnEnd(chatId: chatId, turnId: turnId, outcome: "cancelled")))
+            playing[chatId]?.cancel()
+            finish(.turnEnd(TurnEnd(chatId: chatId, turnId: active[chatId] ?? turnId, outcome: "cancelled")), in: chatId)
             return
         }
+        // Long enough to see a file on its way.
+        if !files.isEmpty { try await Task.sleep(for: .seconds(2)) }
+        if !list.contains(where: { $0.chatId == chatId }) {
+            list.append(SessionSummary(
+                key: "websocket:\(chatId)", chatId: chatId, title: text.isEmpty ? files.first?.name ?? "" : String(text.prefix(60)), lastActivity: .now))
+        }
+        if !text.isEmpty { histories[chatId, default: []].append(.userMessage(UserMessage(chatId: chatId, text: text, turnId: turnId))) }
         play(Self.reply(to: text, chatId: chatId, turnId: turnId), in: chatId)
     }
 
@@ -263,14 +270,37 @@ public final class DemoGateway: GatewayService {
     }
 
     private func play(_ script: [(Double, InboundEvent)], in chatId: String) {
-        Task {
+        playing[chatId] = Task {
             for (delay, event) in script {
-                try? await Task.sleep(for: .seconds(delay))
-                histories[chatId, default: []].append(event)
-                if case .turnEnd = event { active[chatId] = nil }
+                guard (try? await Task.sleep(for: .seconds(delay))) != nil else { return }
+                switch event {
+                case .turnEnd:
+                    finish(event, in: chatId)
+                    continue
+                case .messageAccepted(let accepted):
+                    active[chatId] = accepted.turnId
+                    update(chatId) { session in
+                        session.isRunning = true
+                        session.runStartedAt = .now
+                        session.lastActivity = .now
+                    }
+                default:
+                    histories[chatId, default: []].append(event)
+                }
                 emit(event)
             }
         }
+    }
+
+    private func finish(_ end: InboundEvent, in chatId: String) {
+        histories[chatId, default: []].append(end)
+        active[chatId] = nil
+        update(chatId) { session in
+            session.isRunning = false
+            session.runStartedAt = nil
+            session.lastActivity = .now
+        }
+        emit(end)
     }
 }
 
@@ -370,6 +400,53 @@ extension DemoGateway {
         (0.1, call("flaky", "f-c3", "read_file", ["path": "tests/channels/test_websocket_reconnect.py"], phase: "start", batch: "i2:b0", turnId: "f1")),
         (1.4, call("flaky", "f-c2", "read_file", ["path": "nanobot/channels/websocket.py"], batch: "i2:b0", turnId: "f1")),
         (0.3, call("flaky", "f-c3", "read_file", ["path": "tests/channels/test_websocket_reconnect.py"], batch: "i2:b0", turnId: "f1")),
+        (2.0, call("flaky", "f-c4", "edit_file", ["path": "nanobot/channels/websocket.py"], turnId: "f1")),
+        (0.5, call("flaky", "f-c5", "exec", ["command": "pytest tests/channels/test_websocket_reconnect.py --count 200"], phase: "start", turnId: "f1")),
+        (14, call("flaky", "f-c5", "exec", ["command": "pytest tests/channels/test_websocket_reconnect.py --count 200"],
+                  result: ["output": "200 passed in 13.61s"], turnId: "f1")),
+        (0.8, .streamEnd(StreamEnd(chatId: "flaky", text: """
+            It's a race. After a reconnect, the client asked for the missed text **before** it listened for new text, so a \
+            chunk sent in between was lost.
+
+            I swapped the two steps in `nanobot/channels/websocket.py`. The test then passed 200 times in a row.
+            """, turnId: "f1"))),
+        (0.1, .turnEnd(TurnEnd(chatId: "flaky", turnId: "f1", outcome: "completed"))),
+    ]
+
+    static let duckHistory: [InboundEvent] = [
+        .userMessage(UserMessage(chatId: "duck", text: "I want to query a few months of gateway logs. SQLite or DuckDB?", turnId: "d1")),
+        call("duck", "d-c1", "web_search", ["query": "DuckDB vs SQLite log analytics append"], result: ["output": "5 results"], turnId: "d1"),
+        .message(AgentMessage(chatId: "duck", text: """
+            For append-heavy logs with ad-hoc analytics, **DuckDB** wins on scans.
+
+            | | SQLite | DuckDB |
+            |---|---|---|
+            | Stores data by | row | column |
+            | Best at | many small writes | large scans and sums |
+            | Writers at once | one | one process |
+
+            Keep writing the log files as you do now, and let DuckDB read them where they are:
+
+            ```sql
+            SELECT level, count(*) FROM read_json('logs/*.jsonl') GROUP BY level;
+            ```
+            """, turnId: "d1")),
+        .turnEnd(TurnEnd(chatId: "duck", turnId: "d1", outcome: "completed")),
+    ]
+
+    static let hikeHistory: [InboundEvent] = [
+        .userMessage(UserMessage(chatId: "hike", text: "Find a half-day hike on Lantau with a view, ending near a ferry.", turnId: "h1")),
+        call("hike", "h-c1", "web_search", ["query": "Sunset Peak Pak Kung Au Mui Wo hike"], result: ["output": "4 results"], turnId: "h1"),
+        .message(AgentMessage(chatId: "hike", text: """
+            **Sunset Peak from Pak Kung Au**, about 3.5 hours with a ferry back from Mui Wo.
+
+            1. Take the bus to Pak Kung Au
+            2. Climb the stone steps to Sunset Peak
+            3. Walk down to Mui Wo, where the ferry leaves for Central
+
+            There's little shade on the way, so bring water and start early.
+            """, turnId: "h1")),
+        .turnEnd(TurnEnd(chatId: "hike", turnId: "h1", outcome: "completed")),
     ]
 
     static func reply(to text: String, chatId: String, turnId: String) -> [(Double, InboundEvent)] {
@@ -395,4 +472,3 @@ extension DemoGateway {
         return script
     }
 }
-#endif

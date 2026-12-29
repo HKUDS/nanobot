@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import NanobotModel
 import NanobotProtocol
@@ -101,4 +100,3 @@ enum DemoLongTopic {
             """),
     ]
 }
-#endif

@@ -69,6 +69,7 @@ public final class Workspace {
     }
 
     public var isConnected: Bool { status == .connected }
+    var isDemo: Bool { gateway is DemoGateway }
 
     public func chat(for chatId: String) -> ChatStore {
         if let chat = chats[chatId] { return chat }

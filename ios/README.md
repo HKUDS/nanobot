@@ -32,7 +32,8 @@ NANOBOT_ASC_ISSUER_ID = 00000000-0000-0000-0000-000000000000
 ```
 
 Without a key, the script opens the archive in Xcode's Organizer, where **Distribute App** uploads it. Neither script uses the account signed in to Xcode: when `xcodebuild -allowProvisioningUpdates` can't read that account's token, as from a background session or a locked Mac, Xcode 27 forgets the account, and every later command fails with "No Accounts" or "Failed to Use Accounts" until you sign in again.
-Builds are for internal testers, the people on your App Store Connect team, unless you pass `--external`; Apple reviews those before outside testers get them.
+
+Builds are for internal testers, the people on your App Store Connect team, unless you pass `--external`; Apple reviews those before outside testers get them. A build uploaded without it can never go to outside testers. The reviewers have no gateway, so tell them to choose **Try the demo** on the sign-in screen.
 
 **Upload only under an identifier of your own.** Apple ties an identifier to the account that first uploads a build with it, and an app that was never released on the App Store can't move to another account. `wiki.nanobot.ios` is a placeholder until the project has an official identifier, so the script refuses it. The official app will be a separate app to its testers: they sign in once more, and their topics are still on the gateway.
 
@@ -123,6 +124,8 @@ xcodebuild test -project Nanobot.xcodeproj -scheme Nanobot -destination 'platfor
 ```bash
 cd Packages/NanobotUI && xcodebuild test -scheme NanobotUI-Package -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 ```
+
+**Try the demo** on the sign-in screen opens made-up topics, with no gateway and no network. It's in every build: people can look around before they set up a gateway, and Apple's reviewers have nothing else to connect to. The previews and most UI tests run on the same scripted gateway, `DemoGateway`.
 
 Debug builds also accept launch environment variables (`SIMCTL_CHILD_…` with `xcrun simctl launch`); none of them touch the saved sign-in:
 
