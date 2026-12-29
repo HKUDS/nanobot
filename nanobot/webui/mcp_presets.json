@@ -107,14 +107,14 @@
     "display_name": "Parallel Search",
     "category": "web",
     "description": "Search the web and fetch relevant page content through Parallel's hosted MCP server.",
-    "docs_url": "https://docs.parallel.ai/integrations/mcp/search-mcp",
+    "docs_url": "https://docs.parallel.ai/integrations/mcp/quickstart#tool-selection",
     "transport": "streamableHttp",
     "install_supported": true,
     "brand_domain": "parallel.ai",
     "brand_color": "#111827",
     "server": {
       "type": "streamableHttp",
-      "url": "https://search.parallel.ai/mcp",
+      "url": "https://mcp.parallel.ai/mcp?tools=web_search,web_fetch",
       "tool_timeout": 60,
       "enabled_tools": [
         "web_search",

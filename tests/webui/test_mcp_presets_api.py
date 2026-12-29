@@ -602,7 +602,7 @@ def test_enable_keyless_and_no_auth_remote_presets(
     assert "no API key" in parallel_row["note"]
     parallel_cfg = config.tools.mcp_servers["parallel-search"]
     assert parallel_cfg.type == "streamableHttp"
-    assert parallel_cfg.url == "https://search.parallel.ai/mcp"
+    assert parallel_cfg.url == "https://mcp.parallel.ai/mcp?tools=web_search,web_fetch"
     assert parallel_cfg.enabled_tools == ["web_search", "web_fetch"]
     assert parallel_cfg.headers == {}
 
