@@ -540,10 +540,13 @@ async def consume_responses_events(
             response = _as_json_object(event.get("response")) or {}
             error = _as_json_object(event.get("error")) or _as_json_object(response.get("error")) or {}
             code = error.get("code") or event.get("code")
-            if code in ("server_error", "overloaded"):
-                raise ResponsesServerError(code)
             detail = event.get("error") or event.get("message") or event
-            raise RuntimeError(f"Response failed: {str(detail)[:500]}")
+            failure = (
+                ResponsesServerError(code) if code in ("server_error", "overloaded")
+                else RuntimeError(f"Response failed: {str(detail)[:500]}")
+            )
+            setattr(failure, "usage", _usage_from_response_obj(response))
+            raise failure
 
     if finish_reason is None:
         raise ConnectionError("Model stream ended before a terminal response event was received")
