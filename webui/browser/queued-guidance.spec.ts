@@ -178,6 +178,15 @@ test.describe("touch queued guidance", () => {
     await expect(page.getByRole("button", { name: "Stop response", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Queue for next turn", exact: true }).tap();
     await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText("Queue from touch");
+    for (const name of ["Edit message", "Delete message"]) {
+      const action = page.getByRole("button", { name, exact: true });
+      await expect(action.locator("svg")).toBeVisible();
+      expect(await action.evaluate(button => {
+        const target = button.getBoundingClientRect();
+        const icon = button.querySelector("svg")!.getBoundingClientRect();
+        return Math.abs((target.left + target.right - icon.left - icon.right) / 2);
+      })).toBeLessThan(1);
+    }
     await input.fill("Steer from touch");
     await page.getByRole("button", { name: "Send into current turn", exact: true }).tap();
     await expect(page.getByLabel("Submitted messages")).toHaveText(

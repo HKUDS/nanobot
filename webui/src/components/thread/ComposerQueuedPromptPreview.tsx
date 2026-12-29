@@ -132,11 +132,11 @@ export function QueuedPromptPreview({
         </Button>
         <Button {...button} disabled={disabled || editingId !== null || (!hasComposerDraft && editDisabled)} aria-label={editLabel} title={editLabel}
           className={cn(iconClass, "hover:text-foreground")} onClick={() => handleEditClick(item)}>
-          <EditIcon className="h-3.5 w-3.5" aria-hidden />
+          <EditIcon className="absolute inset-0 m-auto h-3.5 w-3.5" aria-hidden />
         </Button>
         <Button {...button} aria-label={deleteLabel} title={deleteLabel}
           className={cn(iconClass, "hover:text-destructive")} onClick={() => onDelete(item.id)}>
-          <Trash2 className="h-3 w-3" aria-hidden />
+          <Trash2 className="absolute inset-0 m-auto h-3 w-3" aria-hidden />
         </Button>
       </div>
     );
