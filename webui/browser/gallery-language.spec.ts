@@ -207,9 +207,12 @@ test("language picker handles entry motion, keyboard reselection, typing space, 
       const tabs = usagePreview.getByRole("tablist", { name: "Token activity view" });
       await expect(tabs).toHaveCSS("backdrop-filter", "none");
       await expect(tabs).toHaveCSS("box-shadow", "none");
+      const trackFill = await tabs.evaluate((element) => getComputedStyle(element).backgroundColor);
       const selection = tabs.locator("[data-segmented-control-indicator]");
-      await expect(selection).toHaveCSS("box-shadow", "none");
+      await expect(selection).toHaveCSS("backdrop-filter", "none");
       await expect(selection).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(selection).not.toHaveCSS("background-color", trackFill);
+      await expect(selection).not.toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
       const heading = usagePreview.getByRole("heading", { name: /Token usage/i });
       const share = usagePreview.getByLabel("Usage by source").locator("dd").first();
       await heading.dragTo(share, { sourcePosition: { x: 3, y: 8 } });

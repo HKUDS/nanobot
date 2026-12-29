@@ -31,8 +31,11 @@
     --accent-foreground: 240 4% 12%;
     --destructive: 0 73.7% 41.8%;
     --destructive-foreground: 0 0% 98%;
-    --border: 38 10% 84%;
-    --input: 38 10% 84%;
+    --border: 38 9% 76%;
+    --control-border: 38 7% 54%;
+    --control-border-hover: 240 4% 40%;
+    --control-border-focus: 240 4% 24%;
+    --input: var(--control-border);
     --ring: 240 5% 18%;
     --inline-token-highlight: #ad450b;
     --inline-reference-highlight: var(--inline-token-highlight);
@@ -65,7 +68,7 @@
     --sidebar-selected: 40 10% 89.8%;
     --sidebar-accent: 40 14% 94%;
     --sidebar-accent-foreground: 240 4% 12%;
-    --sidebar-border: 38 10% 86%;
+    --sidebar-border: 38 9% 78%;
     --settings-canvas: var(--background);
     --settings-surface: 0 0% 100%;
     --automation-view-track: hsl(0 0% 91%);
@@ -166,8 +169,8 @@
 
   .dark {
     color-scheme: dark;
-    --content-link: #91d6de;
-    --content-link-hover: #d9ebe9;
+    --content-link: #2eaec4;
+    --content-link-hover: #6bcee0;
     --mcp-badge-bg: rgb(100 108 164 / 0.2);
     --mcp-badge-fg: #c6c9e4;
     --background: 0 0% 12.16%;
@@ -186,8 +189,11 @@
     --accent-foreground: 0 0% 91%;
     --destructive: 0 93.5% 81.8%;
     --destructive-foreground: 0 0% 9%;
-    --border: 0 0% 24.31%;
-    --input: var(--border);
+    --border: 0 0% 30%;
+    --control-border: 0 0% 48%;
+    --control-border-hover: 0 0% 60%;
+    --control-border-focus: 0 0% 74%;
+    --input: var(--control-border);
     --ring: 0 0% 82%;
     --inline-token-highlight: #ef8e30;
     --inline-reference-highlight: #f4a949;

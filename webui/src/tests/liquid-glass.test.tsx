@@ -1459,6 +1459,73 @@ describe("touch-input", () => {
       expect(hasWebkitBackdrop).toBe(true);
     });
 
+    it("restores visible control borders, segmented thumb contrast, dark link tokens, and muted/30 legibility without pointer focus rings", async () => {
+      const { unmount } = render(<Button variant="secondary">Secondary action</Button>);
+      expect(screen.getByRole("button", { name: "Secondary action" })).toHaveClass("glass-control", "border");
+      unmount();
+
+      const css = await compiledGlobalCss(
+        'class="dark glass-control glass-field segmented-control segmented-control-indicator text-muted-foreground/30 border border-input"',
+      );
+      const splitTopLevelSelectors = (selector: string): string[] => {
+        const parts: string[] = [];
+        let depth = 0;
+        let start = 0;
+        for (let i = 0; i < selector.length; i += 1) {
+          if (selector[i] === "(") depth += 1;
+          else if (selector[i] === ")") depth = Math.max(0, depth - 1);
+          else if (selector[i] === "," && depth === 0) {
+            parts.push(selector.slice(start, i).trim());
+            start = i + 1;
+          }
+        }
+        parts.push(selector.slice(start).trim());
+        return parts.filter(Boolean);
+      };
+      const baseRules = new Map<string, Record<string, string>>();
+      const highContrastRules = new Map<string, Record<string, string>>();
+
+      css.walkRules((rule) => {
+        const decls: Record<string, string> = {};
+        rule.walkDecls((decl) => {
+          decls[decl.prop] = decl.value.trim();
+        });
+        const selectors = splitTopLevelSelectors(rule.selector);
+        if (rule.parent?.type === "root") {
+          for (const selector of selectors) {
+            baseRules.set(selector, { ...baseRules.get(selector), ...decls });
+          }
+        } else if (
+          rule.parent?.type === "atrule"
+          && rule.parent.name === "media"
+          && rule.parent.params === "(prefers-contrast: more)"
+        ) {
+          for (const selector of selectors) {
+            highContrastRules.set(selector, { ...highContrastRules.get(selector), ...decls });
+          }
+        }
+      });
+
+      expect(baseRules.get(":root")?.["--control-border"]).toBe("38 7% 54%");
+      expect(baseRules.get(":root")?.["--input"]).toBe("var(--control-border)");
+      expect(baseRules.get(".dark")?.["--control-border"]).toBe("0 0% 48%");
+      expect(baseRules.get(".dark")?.["--input"]).toBe("var(--control-border)");
+      expect(baseRules.get(".dark")?.["--content-link"]).toBe("#2eaec4");
+
+      expect(baseRules.get(".glass-control")?.["border-color"]).toBe("hsl(var(--control-border))");
+      expect(baseRules.get(".glass-control")?.["--border"]).toBe("var(--control-border)");
+      expect(highContrastRules.get(".glass-control")?.["border-color"]).toBe("hsl(var(--foreground))");
+
+      expect(baseRules.get(".segmented-control")?.["background-color"]).toBe("var(--segmented-track-bg)");
+      expect(baseRules.get(".segmented-control")?.["outline"]).toBe("1px solid var(--segmented-track-border)");
+      expect(baseRules.get(".segmented-control-indicator")?.["background-color"]).toBe("var(--segmented-thumb-bg)");
+      expect(baseRules.get(".segmented-control-indicator")?.["border"]).toBe("1px solid var(--segmented-thumb-border)");
+      expect(baseRules.get(".segmented-control-indicator")?.["box-shadow"]).toBe("var(--segmented-thumb-shadow)");
+
+      expect(baseRules.get(".text-muted-foreground\\/30")?.["color"]).toBe("hsl(var(--muted-foreground) / 0.94)");
+      expect(findCssFocusModalityViolations(css.toString(), "globals.css")).toEqual([]);
+    });
+
     it("prevents coarse-pointer touch hit-box overlaps and SegmentedControl clipping", async () => {
       const css = await compiledGlobalCss(
         'class="touch-target-hit icon-action segmented-control segmented-control-option absolute [@media(pointer:coarse)]:min-h-11"',

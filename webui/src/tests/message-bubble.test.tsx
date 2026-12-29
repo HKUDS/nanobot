@@ -1274,9 +1274,12 @@ describe("MessageBubble", () => {
       />,
     );
     const firstBtn = screen.getByRole("button", { name: /First/ });
+    const secondBtn = screen.getByRole("button", { name: /Second/ });
     expect(firstBtn).toHaveClass("start-0");
     expect(firstBtn).not.toHaveClass("left-0");
     expect(firstBtn.querySelector('[data-testid="prompt-rail-marker"]')).toHaveClass("start-0");
+    expect(secondBtn.querySelector('[data-testid="prompt-rail-marker"]')).toHaveClass("bg-foreground/50");
+    expect(secondBtn.querySelector('[data-testid="prompt-rail-marker"]')).not.toHaveClass("bg-foreground/20");
     fireEvent.focus(firstBtn);
     const preview = screen.getByTestId("prompt-rail-preview");
     expect(preview).toHaveClass("start-10", "text-start");
@@ -1285,10 +1288,13 @@ describe("MessageBubble", () => {
     const threadViewportCss = readFileSync(resolve(process.cwd(), "src/components/thread/thread-viewport.css"), "utf8");
     const messageBubbleCss = readFileSync(resolve(process.cwd(), "src/components/message-bubble.css"), "utf8");
     const messageActionsCss = readFileSync(resolve(process.cwd(), "src/components/thread/message-actions.css"), "utf8");
+    const goalIslandCss = readFileSync(resolve(process.cwd(), "src/components/thread/goal-island.css"), "utf8");
     expect(threadViewportCss).toMatch(/\.thread-prompt-rail\s*\{[^}]*inset-inline-start:/s);
     expect(threadViewportCss).not.toMatch(/\.thread-prompt-rail\s*\{[^}]*\bleft:/s);
     expect(messageBubbleCss).toMatch(/\.user-message-sending-indicator\s*\{[^}]*inset-inline-end:/s);
     expect(messageActionsCss).toMatch(/\.message-side-actions\[data-side="right"\]\s*\{[^}]*inset-inline-start:/s);
     expect(messageActionsCss).toMatch(/\.message-side-actions\[data-side="left"\]\s*\{[^}]*inset-inline-end:/s);
+    expect(goalIslandCss).toMatch(/\.goal-island-body \.markdown-content\.goal-island-recap\s*\{[^}]*hsl\(var\(--foreground\)\s*\/\s*70%\)/s);
+    expect(goalIslandCss).not.toMatch(/\.goal-island-recap\s*\{[^}]*52%/s);
   });
 });

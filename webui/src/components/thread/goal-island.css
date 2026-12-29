@@ -208,11 +208,13 @@
   --text-reading-size: 13px;
   --reading-line-height: 1.58;
   --reading-prose-measure: none;
+  --tw-prose-body: hsl(var(--foreground) / 84%);
   overflow-wrap: anywhere;
-  color: hsl(var(--foreground) / 72%);
+  color: hsl(var(--foreground) / 84%);
 }
 .goal-island-body .markdown-content.goal-island-recap {
-  color: hsl(var(--foreground) / 52%);
+  --tw-prose-body: hsl(var(--foreground) / 70%);
+  color: hsl(var(--foreground) / 70%);
 }
 .goal-island-blocked {
   display: flex;

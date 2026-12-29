@@ -650,7 +650,7 @@ export function ModelsSettings(props: ModelProps) {
                               <GripVertical className="h-4 w-4" aria-hidden />
                             </button>
                           ) : ordered ? (
-                            <span className="inline-flex h-7 w-4 shrink-0 items-center justify-center text-muted-foreground/30 sm:w-7" aria-hidden>
+                            <span className="inline-flex h-7 w-4 shrink-0 items-center justify-center text-muted-foreground/60 sm:w-7" aria-hidden>
                               <GripVertical className="h-4 w-4" aria-hidden />
                             </span>
                           ) : (

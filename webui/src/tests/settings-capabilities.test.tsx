@@ -234,7 +234,7 @@ describe("Settings capabilities", () => {
     expect(web.className).toBe(webStyle);
     fireEvent.click(web);
     expect(web).not.toBeChecked();
-    expect(web).toHaveClass("bg-muted-foreground/25");
+    expect(web).toHaveClass("border-input", "bg-muted-foreground/70");
     await act(async () => finishMemory(memorySaved));
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
       "settings.runtime_config.update", { values: { "tools.web.enable": false } }, 20_000,

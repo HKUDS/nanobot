@@ -12,14 +12,19 @@
   }
 
   .glass-control {
+    --border: var(--control-border);
     background-color: var(--control-fill);
-    border-color: transparent;
+    border-color: hsl(var(--control-border));
   }
 
   .glass-field:focus-visible {
     outline: none;
     background-color: var(--control-active-fill);
     --tw-ring-color: hsl(var(--ring) / 0.8);
+  }
+
+  :where(.glass-field[aria-invalid="true"]) {
+    border-color: hsl(var(--destructive));
   }
 
   :where(:root:not([data-focus-modality="pointer"])) .glass-field:focus-visible {
@@ -41,9 +46,18 @@
       background-color: var(--control-fill);
     }
 
+    :where(.glass-control:where(button:enabled, input:enabled, textarea:enabled, select:enabled):not([aria-invalid="true"])):hover {
+      border-color: hsl(var(--control-border-hover));
+    }
+
     .glass-control:where(button:enabled):hover {
       background-color: var(--control-hover-fill);
     }
+  }
+
+  :where(.glass-field:not([aria-invalid="true"])):focus-visible,
+  :where(.glass-control:where(button:enabled):is(:active, [aria-expanded="true"], [data-state="open"]):not([aria-invalid="true"])) {
+    border-color: hsl(var(--control-border-focus));
   }
 
   :where(.quiet-control, .icon-action, .glass-item, .settings-hover):not(
@@ -59,7 +73,15 @@
       --control-fill: hsl(var(--background));
       --control-hover-fill: hsl(var(--accent));
       --control-active-fill: hsl(var(--accent));
+      --border: var(--muted-foreground);
       border-color: hsl(var(--muted-foreground));
+    }
+  }
+
+  @media (prefers-contrast: more) {
+    .glass-control {
+      --border: var(--foreground);
+      border-color: hsl(var(--foreground));
     }
   }
 

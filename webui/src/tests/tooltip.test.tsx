@@ -1672,9 +1672,9 @@ describe("toggle-button", () => {
       expect(onChange).toHaveBeenLastCalledWith(false);
       rerender(<ToggleButton checked={false} label="Feature" onChange={onChange} />);
       expect(toggle).not.toBeChecked();
-      expect(toggle).toHaveClass("h-5", "w-9", "bg-muted-foreground/25");
+      expect(toggle).toHaveClass("h-5", "w-9", "border", "border-input", "bg-muted-foreground/70", "dark:bg-muted-foreground/25");
       expect(toggle).not.toHaveClass("bg-foreground");
-      expect(toggle.firstElementChild).toHaveClass("translate-x-0", "rtl:origin-right");
+      expect(toggle.firstElementChild).toHaveClass("translate-x-0", "rtl:origin-right", "dark:bg-foreground/85");
       fireEvent.click(toggle);
       expect(onChange).toHaveBeenLastCalledWith(true);
     });
@@ -1684,7 +1684,8 @@ describe("toggle-button", () => {
       render(<ToggleButton checked={checked} disabled label="Feature" onChange={onChange} />);
       const toggle = screen.getByRole("switch", { name: "Feature" });
       expect(toggle).toBeDisabled();
-      expect(toggle).toHaveClass(checked ? "bg-foreground" : "bg-muted-foreground/25", "opacity-60");
+      expect(toggle).toHaveClass(checked ? "bg-foreground" : "bg-muted-foreground/70", "opacity-60");
+      if (!checked) expect(toggle).toHaveClass("border", "border-input");
       fireEvent.click(toggle);
       expect(onChange).not.toHaveBeenCalled();
     });

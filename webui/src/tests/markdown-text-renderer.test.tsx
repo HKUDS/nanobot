@@ -333,6 +333,7 @@ describe("MarkdownTextRenderer", () => {
     });
     expect(secondLink).toHaveAttribute("href", "https://polymarket.com/event/gpt-5pt6-released-by");
     expect(secondLink).toHaveClass("text-content-link");
+    expect(secondLink.lastElementChild).toHaveClass("underline", "underline-offset-2");
     expect(screen.queryByText("Polymarket · polymarket.com")).not.toBeInTheDocument();
     cleanup();
 

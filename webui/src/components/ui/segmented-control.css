@@ -1,16 +1,46 @@
 @layer components {
-  .segmented-control { background-color: var(--control-fill); }
-  .segmented-control-indicator { background-color: var(--control-active-fill); }
+  :root {
+    --segmented-track-bg: hsl(40 12% 90%);
+    --segmented-track-border: hsl(var(--control-border));
+    --segmented-thumb-bg: hsl(var(--card));
+    --segmented-thumb-border: hsl(38 7% 50%);
+    --segmented-thumb-shadow: 0 1px 2px rgb(15 23 42 / 0.12);
+  }
+
+  .dark {
+    --segmented-track-bg: hsl(0 0% 9%);
+    --segmented-track-border: hsl(var(--control-border));
+    --segmented-thumb-bg: hsl(0 0% 24%);
+    --segmented-thumb-border: hsl(0 0% 58%);
+    --segmented-thumb-shadow: 0 1px 3px rgb(0 0 0 / 0.36);
+  }
+
+  .segmented-control {
+    background-color: var(--segmented-track-bg);
+    outline: 1px solid var(--segmented-track-border);
+    outline-offset: -1px;
+  }
+
+  .segmented-control-indicator {
+    background-color: var(--segmented-thumb-bg);
+    border: 1px solid var(--segmented-thumb-border);
+    box-shadow: var(--segmented-thumb-shadow);
+  }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
     .segmented-control { background-color: hsl(var(--muted)); }
-    .segmented-control-indicator { background-color: hsl(var(--background)); }
+    .segmented-control-indicator {
+      background-color: hsl(var(--background));
+      box-shadow: none;
+    }
   }
 
   @media (prefers-contrast: more), (forced-colors: active) {
     .segmented-control, .segmented-control-indicator {
+      border-color: currentColor;
       outline: 1px solid currentColor;
       outline-offset: -1px;
+      box-shadow: none;
     }
   }
 

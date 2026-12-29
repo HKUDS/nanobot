@@ -218,7 +218,7 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
             style={{ top: markerTop(index) }}>
             <span aria-hidden data-testid="prompt-rail-marker"
               className={cn("absolute start-0 top-1/2 -translate-y-1/2 rounded-full transition-[width,height,background-color] duration-150 ease-out motion-reduce:transition-none",
-                distance === 0 ? "bg-foreground" : active ? "bg-foreground/60" : "bg-foreground/20")}
+                distance === 0 ? "bg-foreground" : active ? "bg-foreground/75" : "bg-foreground/50")}
               style={{ width: distance === null ? 9 : WIDTHS[distance] ?? 9, height: distance === 0 ? 3 : 2 }} />
           </button>;
         })}

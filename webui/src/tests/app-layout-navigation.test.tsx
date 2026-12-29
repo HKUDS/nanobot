@@ -885,7 +885,7 @@ describe("App layout", () => {
           "false",
         );
       });
-      expect(screen.getByRole("switch", { name: "Enable github" })).toHaveClass("h-5", "w-9", "bg-muted-foreground/25");
+      expect(screen.getByRole("switch", { name: "Enable github" })).toHaveClass("h-5", "w-9", "border-input", "bg-muted-foreground/70");
     }
 
     await resetAppScenario();

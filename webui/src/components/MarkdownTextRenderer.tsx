@@ -288,7 +288,7 @@ function DocumentLink({ href, path, onOpen, children }: {
 }) {
   if (!href || href.startsWith("#")) return <>{children}</>;
   if (/^(https?:\/\/|mailto:)/i.test(href)) {
-    return <WebLink href={href} className="text-content-link underline underline-offset-2">{children}</WebLink>;
+    return <WebLink href={href} className="text-content-link underline underline-offset-2 hover:text-content-link-hover">{children}</WebLink>;
   }
   if (/^[a-z][a-z\d+.-]*:/i.test(href) || href.startsWith("//")) return <>{children}</>;
   let target = href.split(/[?#]/, 1)[0];
@@ -325,7 +325,7 @@ function InlineLinkPreviewRow({ preview }: { preview: PreviewProperties }) {
       aria-label={t("message.openLink", { label })}
       className={cn(
         "not-prose inline-flex max-w-full items-center gap-2 align-baseline",
-        "text-content-link no-underline underline-offset-2 hover:underline",
+        "text-content-link no-underline hover:text-content-link-hover",
       )}>
       <span aria-hidden className={cn(
         "relative grid h-4 w-4 shrink-0 place-items-center overflow-hidden rounded-mark",
@@ -337,7 +337,7 @@ function InlineLinkPreviewRow({ preview }: { preview: PreviewProperties }) {
             onLoad={onLogoLoad} onError={onLogoError} />
         ) : <Globe2 className="h-3 w-3" />}
       </span>
-      <span className="min-w-0 [overflow-wrap:anywhere] leading-normal sm:truncate">{label}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere] leading-normal underline underline-offset-2 sm:truncate">{label}</span>
     </WebLink>
   );
 }
@@ -542,7 +542,7 @@ export default function MarkdownTextRenderer({
             blur.active && "markdown-blur-in",
             "prose-blockquote:my-3 prose-blockquote:border-s-2 prose-blockquote:font-normal",
             "prose-blockquote:not-italic prose-blockquote:text-foreground/80",
-            "prose-a:text-content-link prose-a:underline-offset-2 hover:prose-a:text-content-link-hover",
+            "prose-a:text-content-link prose-a:underline prose-a:underline-offset-2 hover:prose-a:text-content-link-hover",
             "prose-hr:my-6",
             "prose-pre:my-0 prose-pre:bg-transparent prose-pre:p-0",
             "prose-code:before:content-none prose-code:after:content-none prose-code:font-normal",

@@ -277,7 +277,7 @@ test("custom wallpaper covers overview, remote connections, calendar, capability
       await expect(dialog).toHaveCSS("background-color", /^rgb\(/);
       await expect(dialog).toHaveCSS("backdrop-filter", "none");
       const ratio = dialog.getByRole("combobox", { name: "1:1", exact: true });
-      await expect(ratio).toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
+      await expect(ratio).not.toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
       await expect(ratio).toHaveCSS("backdrop-filter", "none");
       await expect(ratio).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await ratio.click();
@@ -292,11 +292,13 @@ test("custom wallpaper covers overview, remote connections, calendar, capability
       await expect(dialog).toHaveCSS("backdrop-filter", /blur\(/);
       await expect(form).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expect(form).toHaveCSS("backdrop-filter", "none");
+      const darkRestingBorder = await ratio.evaluate((node) => getComputedStyle(node).borderColor);
       await page.emulateMedia({ contrast: "more" });
       await expect(dialog).toHaveCSS("background-color", /^rgb\(/);
       await expect(dialog).toHaveCSS("backdrop-filter", "none");
       await expect(ratio).toHaveCSS("background-color", /^rgb\(/);
-      await expect(ratio).not.toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
+      await expect(ratio).toHaveCSS("border-color", /^rgb\(/);
+      await expect(ratio).not.toHaveCSS("border-color", darkRestingBorder);
       await page.keyboard.press("Escape");
       await expect(card).toHaveCSS("background-color", /^rgb\(/);
       await expect(card).toHaveCSS("backdrop-filter", "none");

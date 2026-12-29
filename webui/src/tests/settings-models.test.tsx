@@ -1137,7 +1137,7 @@ describe("Settings models", () => {
       expect(within(codexRow).queryByRole("button", { name: /Reorder codex/ })).not.toBeInTheDocument();
       const enableSwitch = within(codexRow).getByRole("switch", { name: "Enable preset" });
       expect(enableSwitch).not.toBeChecked();
-      expect(enableSwitch).toHaveClass("h-5", "w-9", "bg-muted-foreground/25");
+      expect(enableSwitch).toHaveClass("h-5", "w-9", "border-input", "bg-muted-foreground/70");
       fireEvent.click(enableSwitch);
       await waitFor(() => {
         expect(requestMutationMock).toHaveBeenCalledWith(
