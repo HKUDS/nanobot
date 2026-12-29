@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from agent.session_helpers import make_agent_loop, stop_loop
@@ -47,9 +48,10 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
     bus = MessageBus()
     child_done = asyncio.Event()
     parent_wakeup = asyncio.Event()
+    finish_child = asyncio.Event()
     child_step = 0
 
-    def handle(messages: list[dict[str, Any]]) -> LLMResponse:
+    async def handle(messages: list[dict[str, Any]]) -> LLMResponse:
         nonlocal child_step
         last_user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
         if "Draft summary" in str(last_user):
@@ -79,8 +81,11 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
                         )
                     ],
                 )
+            await finish_child.wait()
             child_done.set()
             return LLMResponse(content="Summary complete.")
+        if "Preview ready" in str(last_user):
+            return LLMResponse(content="Progress received.")
         if "[Subagent" in str(last_user):
             parent_wakeup.set()
         return LLMResponse(content="Parent ok.")
@@ -129,9 +134,42 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
                 if msg.channel == "websocket":
                     await channel.send(msg)
 
+        live: list[dict[str, Any]] = []
+        ended = asyncio.Event()
+
+        async def capture(raw: str) -> None:
+            event = json.loads(raw)
+            if event["event"] in ("message", "stream_end", "turn_end"):
+                live.append(event)
+            if event["event"] == "turn_end":
+                ended.set()
+
+        subscriber = MagicMock(send=capture)
+        channel.webui_attach(subscriber, "parent-ui")
         outbound_pump = asyncio.create_task(_pump_outbound())
         try:
+            # Identical replies to separate progress reports must each match their own history row.
             await loop.subagents.create("Draft summary", parent_key=parent_key)
+            child, = await loop.subagents.alist_for_parent(parent_key)
+            for _ in range(2):
+                ended.clear()
+                await loop.subagents.send_message(child["task_id"], child["session_key"], "Preview ready")
+                await asyncio.wait_for(ended.wait(), timeout=5.0)
+            response = await gateway.http.dispatch(
+                connection, Request(f"/api/sessions/{parent_key}/webui-thread", headers),
+            )
+            assert response is not None and response.status_code == 200
+            replay = json.loads(response.body)["events"]
+            assert [e.get("text") for e in replay] == ["Progress received.", None] * 2
+            first, end_first, second, end_second = live
+            assert first.get("turn_id") and first["turn_id"] == end_first["turn_id"]
+            assert second.get("turn_id") and second["turn_id"] == end_second["turn_id"]
+            assert first["turn_id"] != second["turn_id"]
+            assert [(e["event"], e["turn_id"], e["turn_seq"]) for e in live] == [
+                (e["event"], e["turn_id"], e["turn_seq"]) for e in replay
+            ]
+
+            finish_child.set()
             await asyncio.wait_for(child_done.wait(), timeout=5.0)
             await asyncio.wait_for(parent_wakeup.wait(), timeout=5.0)
 
@@ -256,8 +294,10 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             )
             assert cancel_promoted.status_code == 409
         finally:
+            finish_child.set()
             outbound_pump.cancel()
             await asyncio.gather(outbound_pump, return_exceptions=True)
+            await channel._cleanup_connection(subscriber)
             await stop_loop(loop, worker, timeout=5.0)
 
 
