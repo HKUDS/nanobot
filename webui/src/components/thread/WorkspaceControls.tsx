@@ -213,8 +213,6 @@ export function WorkspaceProjectPicker({ scope, defaultScope, controls, onChange
     setOpen(next);
     onOpenChange?.(next);
   }, [onOpenChange]);
-  useWorkspaceCommand("project", !picker.disabled && defaultScope && onChange && controls?.can_change_project !== false
-    ? () => changeOpen(true) : undefined);
   if (!defaultScope || !onChange || controls?.can_change_project === false) return null;
   const base = scope ?? defaultScope;
   const projectLabel = base.project_name || projectNameFromPath(base.project_path);
@@ -294,6 +292,10 @@ export function DirectoryPicker({
   const [keyboardInteraction, setKeyboardInteraction] = useState(false);
   const openedWithKeyboard = useRef(false);
   const escapeFocus = useOverlayEscapeFocus();
+  useWorkspaceCommand("project", projectLabel && !disabled ? () => {
+    escapeFocus.rememberOpener();
+    changeOpen(true);
+  } : undefined);
   const inputRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const optionsId = useId();
@@ -858,7 +860,11 @@ export function WorkspaceAccessMenu({ scope, disabled, onChange, hintBoundaryRef
   const isFull = scope.access_mode === "full";
   const { label, description, Icon: AccessIcon } = modes[isFull ? 1 : 0];
   const accessLabel = t("thread.composer.workspace.accessAria");
-  useWorkspaceCommand("access", !disabled && onChange ? () => setOpen(true) : undefined);
+  const escapeFocus = useOverlayEscapeFocus();
+  useWorkspaceCommand("access", !disabled && onChange ? () => {
+    escapeFocus.rememberOpener();
+    setOpen(true);
+  } : undefined);
 
   useEffect(() => { if (disabled || !onChange) setOpen(false); }, [disabled, onChange]);
   useEffect(() => { if (!hintEnabled) setHintOpen(false); }, [hintEnabled]);
@@ -904,8 +910,11 @@ export function WorkspaceAccessMenu({ scope, disabled, onChange, hintBoundaryRef
       <DropdownMenuContent side="top" align="start" sideOffset={8} aria-label={accessLabel}
         onPointerDownCapture={pointer} onPointerDownOutside={pointer}
         // Radix handles Escape at the document layer before React's content key handler.
-        onKeyDownCapture={keyboard} onEscapeKeyDown={keyboard}
-        onCloseAutoFocus={event => { if (!restoreTriggerFocus.current) event.preventDefault(); }}
+        onKeyDownCapture={keyboard} onEscapeKeyDown={() => { keyboard(); escapeFocus.contentProps.onEscapeKeyDown(); }}
+        onCloseAutoFocus={event => {
+          escapeFocus.contentProps.onCloseAutoFocus(event);
+          if (!restoreTriggerFocus.current) event.preventDefault();
+        }}
         className="w-72 max-w-[calc(100vw-2rem)]">
         {modes.map(({ mode, label, description, Icon }) => {
           const optionDescriptionId = `${descriptionId}-${mode}`;

@@ -169,6 +169,7 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
   const { open, mode = "sessions", onModeChange, onOpenChange, onPresenceChange, commands, topicTitle } = props;
   const inputRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const afterClose = useRef<(() => void) | null>(null);
   const contentRef = useCallback((node: HTMLDivElement | null) => onPresenceChange?.(!!node), [onPresenceChange]);
   const guideRef = useRef<HTMLButtonElement>(null);
   const previousMode = useRef(mode);
@@ -181,8 +182,13 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
     if (id === "search") return onModeChange?.("sessions");
     const run = commands?.[id];
     if (!run) return;
+    // A picker should inherit the original opener, not a closing dialog's input.
+    if (id === "find" || id === "model" || id === "thinking" || id === "access" || id === "project") {
+      afterClose.current = run;
+      return onOpenChange(false);
+    }
     if (id !== "theme" && id !== "pin" && id !== "unpin" && id !== "copy") returnFocus.current = null;
-    // Release the modal focus trap before a command focuses the composer or opens another picker.
+    // Release the modal focus trap before a command focuses its destination.
     flushSync(() => onOpenChange(false));
     run();
   }
@@ -210,6 +216,9 @@ export function SessionSearchDialog(props: SessionSearchDialogProps) {
         onCloseAutoFocus={event => {
           event.preventDefault();
           if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
+          const next = afterClose.current;
+          afterClose.current = null;
+          next?.();
         }}
         className={cn(
           "session-search-dialog flex max-h-[min(36rem,calc(100dvh-min(11vh,5.5rem)-2rem))] w-[calc(100vw-2rem)] max-w-[40rem] flex-col gap-0 overflow-hidden border border-border/55 p-0 shadow-[0_24px_70px_-12px_rgba(15,23,42,0.22)] dark:border-white/[0.09] dark:shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)]",

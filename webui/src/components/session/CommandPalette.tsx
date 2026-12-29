@@ -10,7 +10,7 @@ import {
 } from "@/icons";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { isApplePlatform } from "@/lib/keyboard-platform";
-import { shortcutKeys, type Command, type Commands, type SearchMode, type Shortcut } from "@/lib/shortcuts";
+import { shortcutKeys, shortcutSearchText, type Command, type Commands, type SearchMode, type Shortcut } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
 const catalog = {
@@ -132,22 +132,25 @@ export function CommandPalette({ inputRef, commands, topicTitle, onExecute, onMo
   const { t } = useTranslation();
   const listId = useId();
   const [query, setQuery] = useState("");
-  const [highlight, setHighlight] = useState<Action | null>(null);
   const selected = useRef<HTMLButtonElement>(null);
   const keyboard = useRef(false);
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const sections = groups.map(([title, ids]) => ({ title, items: ids.filter(id => {
     if (!commands[id]) return false;
-    const text = `${t(catalog[id][0])} ${shortcutKeys(id).join("+")}`.toLowerCase();
+    const text = `${t(catalog[id][0])} ${shortcutSearchText(id)}`.toLowerCase();
     return terms.every(term => text.includes(term));
   }) }));
   const matches = sections.flatMap(section => section.items);
-  const current = highlight ?? matches[0];
-  const index = matches.indexOf(current);
+  // Only a new query may pick a default. Live updates must never retarget Enter.
+  const [selection, setSelection] = useState<{ query: string; id?: Action }>({ query, id: matches[0] });
+  const current = selection.id;
+  const index = current ? matches.indexOf(current) : -1;
+  if (selection.query !== query) setSelection({ query, id: matches[0] });
+  else if (current && index < 0) setSelection({ query });
   useLayoutEffect(() => {
     if (keyboard.current) selected.current?.scrollIntoView?.({ block: "nearest" });
-  }, [current, query]);
-  const change = (value: string) => { keyboard.current = true; setHighlight(null); setQuery(value); };
+  }, [current, index, query]);
+  const change = (value: string) => { keyboard.current = true; setQuery(value); };
   const label = t("shortcuts.commands");
   return <>
     <DialogTitle className="sr-only">{label}</DialogTitle>
@@ -165,12 +168,12 @@ export function CommandPalette({ inputRef, commands, topicTitle, onExecute, onMo
           onModeChange("sessions");
         } else if (event.key === "Enter") {
           event.preventDefault();
-          if (index >= 0 && !event.repeat) onExecute(current);
+          if (current && !event.repeat) onExecute(current);
         } else if (matches.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
           event.preventDefault();
-          const step = event.key === "ArrowDown" ? 1 : -1;
+          const next = event.key === "ArrowDown" ? (index + 1) % matches.length : (index > 0 ? index : matches.length) - 1;
           keyboard.current = true;
-          setHighlight(matches[(index + step + matches.length) % matches.length]);
+          setSelection({ query, id: matches[next] });
         }
       }} />
     <SearchSummary query={query} count={matches.length} />
@@ -190,7 +193,7 @@ export function CommandPalette({ inputRef, commands, topicTitle, onExecute, onMo
               onPointerMove={event => {
                 if (event.pointerType !== "mouse") return;
                 keyboard.current = false;
-                setHighlight(id);
+                if (!active) setSelection({ query, id });
               }}
               onClick={() => onExecute(id)}
               className="flex min-h-9 w-full items-center gap-3 rounded-[10px] px-2.5 py-1.5 text-start text-ui aria-selected:bg-foreground/[0.065] dark:aria-selected:bg-white/[0.08] [@media(pointer:coarse)]:min-h-11">
@@ -207,8 +210,10 @@ export function CommandPalette({ inputRef, commands, topicTitle, onExecute, onMo
       <button type="button" className={cn(linkClass, "-ms-2")} onClick={() => onModeChange("shortcuts")}>
         <Keycaps keys={["?"]} />{t("shortcuts.title")}
       </button>
-      <span className="hidden items-center gap-2 sm:inline-flex"><Keycaps keys={["↑", "↓"]} />{t("missionControl.select")}
-        <Keycaps keys={["↵"]} />{t("shortcuts.run")}</span>
+      <span className="hidden items-center gap-2 sm:inline-flex">
+        {!!matches.length && <><Keycaps keys={["↑", "↓"]} />{t("missionControl.select")}</>}
+        <span className={cn("inline-flex items-center gap-2", !current && "invisible")}><Keycaps keys={["↵"]} />{t("shortcuts.run")}</span>
+      </span>
     </div>
   </>;
 }

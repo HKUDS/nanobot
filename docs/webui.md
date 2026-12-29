@@ -78,7 +78,9 @@ The agent can name a saved topic once the task is clear, or rename it when you s
 
 Press `?` outside a text field, `Cmd/Ctrl+/` while typing, or choose **More → Keyboard shortcuts**. To run an action without remembering the keys, open search with `Cmd/Ctrl+K` and type `>` in the empty field. Only commands available in the current view appear. Use `↑` and `↓` to choose, `Enter` to run, or `Esc` to close.
 
-Use `Alt+↑/↓` to switch topics in the same project. Add `Shift` to switch panes instead. `Cmd/Ctrl+Shift+E` archives only the active topic. Press `F8` to focus the notification and `Enter` on **Undo** to restore it. These navigation and archive shortcuts leave you in place when you're typing a draft. If your browser reserves a shortcut, use the command list instead.
+Use `Alt+↑/↓` to switch topics in the same project. Add `Shift` to switch panes instead. `Cmd/Ctrl+Shift+E` archives only the active topic. `F8` focuses the newest actionable notification. Check the topic name, then press `Enter` on **Undo** to restore it.
+
+These shortcuts for switching and archiving stay inactive while the current pane has a draft, even after you move focus. To switch deliberately, use the command list or select a topic. When editing a sent message, resend or cancel the edit before switching or archiving from the command list.
 
 ### Edit a sent message
 

@@ -3,6 +3,7 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { Check, X } from "@/icons";
 import { useTranslation } from "react-i18next";
+import { useWorkspaceGuard } from "@/hooks/useWorkspaceCommand";
 import { Button } from "@/components/ui/button";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { HoverHint } from "@/components/ui/hover-hint";
@@ -69,6 +70,7 @@ export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, 
   const { t } = useTranslation();
   const [draft, setDraft] = useState<EditDraft | null>(null);
   const selected = draft?.message ?? null;
+  useWorkspaceGuard("editing", !!selected);
   const submitting = useRef<string | null>(null);
   useLayoutEffect(() => {
     setDraft(null);
@@ -186,7 +188,8 @@ function EditInput({ sourceMissing }: { sourceMissing: boolean }) {
         onChange={(event) => change(event.target.value)}
         onKeyDown={(event) => {
           const resend = event.key === "Enter" && (event.metaKey || event.ctrlKey);
-          if (event.nativeEvent.isComposing || (!resend && event.key !== "Escape")) return;
+          const dismiss = event.key === "Escape" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || (!resend && !dismiss)) return;
           event.preventDefault();
           event.stopPropagation();
           if (resend) confirm?.(sourceMissing);

@@ -450,6 +450,9 @@ describe("App layout", () => {
         const chord = { key: "E", metaKey: true, shiftKey: true };
         fireEvent.change(composer, { target: { value: "still editing" } });
         fireEvent.keyDown(composer, chord);
+        fireEvent.keyDown(screen.getByTestId("topbar-global-menu"), chord);
+        expect(setSidebarStateSpy).not.toHaveBeenCalled();
+        expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(target)}`);
         fireEvent.change(composer, { target: { value: "" } });
         fireEvent.keyDown(composer, { ...chord, repeat: true });
         fireEvent.keyDown(composer, { ...chord, isComposing: true });
@@ -550,7 +553,13 @@ describe("App layout", () => {
       await menu("d", "Pin");
       for (const id of [first, second]) {
         const card = screen.getByText(`Topic ${id}`, { selector: '[role="status"] span' }).closest<HTMLElement>("[data-toast-tone]")!;
-        fireEvent.click(within(card).getByRole("button", { name: "Undo" }));
+        const undo = within(card).getByRole("button", { name: "Undo" });
+        if (first === "b") {
+          fireEvent.keyDown(document, { key: "F8" });
+          expect(undo).toHaveFocus();
+          expect(undo).toHaveAccessibleDescription(expect.stringContaining(`Topic ${id}`));
+        }
+        fireEvent.click(undo);
         await findDrawerButton(drawer, `Topic ${id}`);
       }
       expect(setSidebarStateSpy).toHaveBeenLastCalledWith(expect.objectContaining({ pinned_keys: ids.map(topicKey) }));

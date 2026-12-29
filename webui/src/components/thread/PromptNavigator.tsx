@@ -232,7 +232,10 @@ export const PromptNavigator = memo(function PromptNavigator({
                 label={t("thread.promptNavigator.search")} hasResults={filteredPrompts.length > 0} onClear={() => changeQuery("")}
                 onChange={event => changeQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || search.pending) return;
+                  if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                  // The field can accept keys before the dialog has registered its dismiss layer.
+                  if (event.key === "Escape") { event.preventDefault(); setOpen(false); return; }
+                  if (search.pending) return;
                   if (event.key === "Enter" && filteredPrompts[highlighted]) { event.preventDefault(); jump(filteredPrompts[highlighted]); }
                   if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count) {
                     event.preventDefault();

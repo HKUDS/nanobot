@@ -1,10 +1,12 @@
 import { useEffect } from "react";
 import { useCommandBindings } from "@/hooks/useWorkspaceCommand";
-import { matchShortcut, type Commands } from "@/lib/shortcuts";
+import { matchShortcut, type Command, type Commands } from "@/lib/shortcuts";
 import { hasAnyOverlayMounted, hasOpenDialogSurface } from "@/lib/dom-overlays";
 import type { SettingsSectionKey } from "@/components/settings/contracts";
 import { shellViewForSettingsSection } from "@/shell-route";
 import { SettingsView, type ShellNavigation } from "./useShellNavigation";
+
+const topicShortcuts: Command[] = ["archive", "previous", "next", "previousPane", "nextPane"];
 
 function editorTarget(event: KeyboardEvent) {
   const target = event.target instanceof HTMLElement ? event.target : document.activeElement;
@@ -15,7 +17,7 @@ function editorTarget(event: KeyboardEvent) {
 export function useShellShortcuts(nav: ShellNavigation, newChat: () => void, openOverview: () => void, toggleTheme: () => void) {
   const { localVisible, route, searchOpen, searchMode, openSearch, setSearchOpen, openSettings, onBackToChat, workspace, managing } = nav;
   const { view, activeKey } = route;
-  const { bind, commands: local } = useCommandBindings();
+  const { scope, commands: local, draft, editing } = useCommandBindings();
   const enabled = localVisible && view !== "remote";
   const commands: Commands = {
     ...local,
@@ -30,6 +32,13 @@ export function useShellShortcuts(nav: ShellNavigation, newChat: () => void, ope
     settings: () => openSettings(),
     theme: toggleTheme,
   };
+  // Unlike a composer draft, an inline edit cannot be restored after leaving the topic.
+  if (editing) {
+    for (const id of topicShortcuts) delete commands[id];
+    delete commands.detach;
+    delete commands.newChat;
+    delete commands.overview;
+  }
   useEffect(() => {
     if (!enabled) return;
     function handleKeyDown(event: KeyboardEvent) {
@@ -47,9 +56,9 @@ export function useShellShortcuts(nav: ShellNavigation, newChat: () => void, ope
           if (hasOpenDialogSurface()) return;
           // The composer takes focus on arrival. Allow topic keys there until a draft starts.
           if (local[id] || id === "shortcuts") {
-            if (hasAnyOverlayMounted()) return;
+            if (hasAnyOverlayMounted() || (draft && topicShortcuts.includes(id))) return;
             if (editor && id !== "shortcuts" && id !== "find" && id !== "focus"
-              && !editor.matches("[data-active-composer] textarea[data-empty-composer]")) return;
+              && (draft || !editor.matches("[data-active-composer] textarea"))) return;
           }
           run();
         }
@@ -63,7 +72,7 @@ export function useShellShortcuts(nav: ShellNavigation, newChat: () => void, ope
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [commands, enabled, local, onBackToChat, searchMode, searchOpen, setSearchOpen, workspace]);
+  }, [commands, draft, enabled, local, onBackToChat, searchMode, searchOpen, setSearchOpen, workspace]);
 
   // Keyboard shortcuts always open a destination. Clicking its active top-bar item toggles back.
   function toggle(section: SettingsSectionKey) {
@@ -74,7 +83,7 @@ export function useShellShortcuts(nav: ShellNavigation, newChat: () => void, ope
     };
   }
   return {
-    bind: enabled ? bind : null,
+    bind: enabled ? scope : null,
     commands,
     topBar: {
       onOpenSearch: () => openSearch("sessions"),

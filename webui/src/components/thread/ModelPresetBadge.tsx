@@ -129,11 +129,13 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
   const speed = options?.capability.codex_fast_mode;
   const canSwitch = !onClick && presets.length > 1;
   const canOpen = !onClick && (canSwitch || !!onManageModels || !!options);
-  useWorkspaceCommand("model", !disabled && canOpen ? () => setOpen(true) : undefined);
-  useWorkspaceCommand("thinking", !disabled && canOpen && effort?.editable ? () => {
-    setThinkingOpen(true);
+  function openPicker(thinking: boolean) {
+    escapeFocus.rememberOpener();
+    setThinkingOpen(thinking);
     setOpen(true);
-  } : undefined);
+  }
+  useWorkspaceCommand("model", !disabled && canOpen ? () => openPicker(false) : undefined);
+  useWorkspaceCommand("thinking", !disabled && canOpen && effort?.editable ? () => openPicker(true) : undefined);
   const switchLabel = t("thread.composer.switchModel", { defaultValue: "Switch model for this chat" });
   const details = [
     active.contextWindowTokens ? formatModelContextWindow(active.contextWindowTokens) : null,

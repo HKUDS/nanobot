@@ -33,8 +33,15 @@ export function shortcutKeys(id: Command, apple = isApplePlatform()): string[] {
     ?? (apple ? appleModifiers[key] ?? key : key === "Mod" ? "Ctrl" : key));
 }
 
-export function shortcutLabel(id: Shortcut, apple = isApplePlatform()): string {
+export function shortcutLabel(id: Command, apple = isApplePlatform()): string {
   return shortcutKeys(id, apple).join(apple ? "" : "+");
+}
+
+export function shortcutSearchText(id: Command): string {
+  const words = shortcutLabel(id, false);
+  if (!words || !isApplePlatform()) return words;
+  const keys = shortcutKeys(id, true);
+  return `${keys.join("")} ${keys.join("+")} ${words.replace("Ctrl", "Cmd").replace("Alt", "Option")}`;
 }
 
 export function shortcutAria(id: Shortcut): string {
