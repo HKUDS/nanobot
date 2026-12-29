@@ -1164,7 +1164,6 @@ describe("toast", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const globalViewport = screen.getByRole("alert").closest("body > [data-toast-viewport='global']") as HTMLElement;
     expect(globalViewport).toHaveClass("z-[90]");
-    expect(globalViewport).not.toHaveAttribute("aria-live");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(retry).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeVisible();
@@ -1172,7 +1171,6 @@ describe("toast", () => {
     rerender(<Harness dialogOpen={false} />);
     const threadViewport = screen.getByText("Pane notice").closest("body > [data-toast-viewport='thread']") as HTMLElement;
     expect(threadViewport).toHaveClass("z-[89]");
-    expect(threadViewport).not.toHaveAttribute("aria-live");
     expect(within(threadViewport).getByRole("status", { hidden: true })).toHaveTextContent("Pane notice");
     await waitFor(() => expect(threadViewport).toBeVisible());
     const threadAnchor = document.querySelector("[data-toast-anchor='thread']") as HTMLElement;

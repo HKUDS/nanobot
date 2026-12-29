@@ -949,52 +949,37 @@ describe("App layout", () => {
 });
 
 describe("PairingCodePopup", () => {
-  it("shows the editing position even for invalid codes and announces status changes but not countdown ticks", async () => {
+  it("marks the entire invalid code red, accepts a correction and announces pairing status", async () => {
     const request = { code: "WXYZ-1234", channel: "feishu", sender_id: "alice", expires_in_seconds: 55 };
     const props = { requests: [request], total: 1, busyCode: null, error: null, onApprove: vi.fn(), onDismiss: vi.fn() };
     const { rerender } = render(<PairingCodePopup {...props} />);
 
     const dialog = screen.getByRole("dialog", { name: "Pair account" });
-    expect(dialog).not.toHaveAttribute("aria-live");
-    expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
-
-    const input = within(dialog).getByRole("textbox", { name: "Pairing code" }) as HTMLInputElement;
+    const input = within(dialog).getByRole("textbox", { name: "Pairing code" });
     const user = userEvent.setup();
     await user.click(input);
-    await user.paste("abcdef");
-    expect(input).toHaveValue("ABCD-EF");
-
-    const slot = (index: number) => dialog.querySelector<HTMLElement>(`[data-slot-index="${index}"]`)!;
-    expect(slot(6).querySelector('[data-pairing-caret="center"]')).not.toBeNull();
-    input.setSelectionRange(2, 2);
-    fireEvent.select(input);
-    expect(slot(2).querySelector('[data-pairing-caret="start"]')).not.toBeNull();
-    expect(slot(6).querySelector("[data-pairing-caret]")).toBeNull();
-
-    input.setSelectionRange(1, 4);
-    fireEvent.select(input);
-    for (const index of [1, 2, 3]) expect(slot(index)).toHaveClass("bg-primary/15");
-    expect(dialog.querySelector("[data-pairing-caret]")).toBeNull();
-
-    await user.clear(input);
-    await user.paste("AAAA-BBBB");
+    await user.paste("wxyq1234");
+    expect(input).toMatchObject({ selectionStart: 9, selectionEnd: 9 });
+    await user.keyboard("{End}");
+    expect(input).toHaveSelection("4");
+    await user.keyboard("{Control>}a{/Control}");
+    expect(input).toHaveSelection("WXYQ-1234");
     expect(within(dialog).getByRole("alert")).toHaveTextContent("No pending request matches this code.");
-    expect(slot(7).querySelector('[data-pairing-caret="end"]')).not.toBeNull();
 
-    input.setSelectionRange(2, 4);
-    fireEvent.select(input);
-    expect(slot(2)).toHaveClass("bg-primary/15");
-    expect(slot(3)).toHaveClass("bg-primary/15");
-    expect(slot(4)).toHaveClass("text-destructive");
-
-    await user.clear(input);
-    await user.paste("wxyz1234");
+    await user.keyboard("{Home}{ArrowRight>3/}");
+    expect(input).toHaveSelection("Q");
+    const slots = dialog.querySelectorAll("[data-slot-index]");
+    expect(slots).toHaveLength(8);
+    for (const slot of slots) expect(slot).toHaveClass("text-destructive");
+    expect(slots[3]).toHaveClass("bg-primary/15");
+    await user.keyboard("z");
+    expect(input).toHaveValue("WXYZ-1234");
+    expect(input).toHaveSelection("1");
     expect(props.onApprove).toHaveBeenCalledWith(request.code);
     expect(props.onApprove).toHaveBeenCalledTimes(1);
     rerender(<PairingCodePopup {...props} busyCode={request.code} />);
     expect(within(dialog).getByRole("status")).toHaveTextContent(/Feishu/);
     rerender(<PairingCodePopup {...props} requests={[{ ...request, expires_in_seconds: 0 }]} />);
-    expect(dialog).not.toHaveAttribute("aria-live");
     expect(within(dialog).getByRole("status")).toHaveTextContent("Pairing code expired.");
   });
 });

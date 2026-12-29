@@ -30,9 +30,8 @@ type PopupProps = {
   onDismiss: (request: PairingRequestInfo) => void;
 };
 
-function formatCode(raw: string) {
-  const code = raw.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toUpperCase();
-  return code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+function codeChars(raw: string) {
+  return raw.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toUpperCase();
 }
 
 export function PairingCodePopup({
@@ -281,16 +280,21 @@ function PairingCodeSlots({ value, disabled, matched, invalid, ariaLabel, ariaDe
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
   const compact = value.replace("-", "");
   const focused = selection !== null && !disabled;
-  const caretPos = focused && selection.start === selection.end ? selection.start : -1;
-  const activeIndex = Math.min(caretPos, 7);
+  const celebrating = disabled && matched;
 
   function syncSelection(input: HTMLInputElement) {
-    const slot = (offset: number | null) => input.value.slice(0, offset ?? undefined).replace("-", "").length;
-    setSelection({ start: slot(input.selectionStart), end: slot(input.selectionEnd) });
+    const slot = (offset: number | null) => codeChars(input.value.slice(0, offset ?? undefined)).length;
+    setSelection(input === document.activeElement ? { start: slot(input.selectionStart), end: slot(input.selectionEnd) } : null);
   }
 
-  const celebrating = disabled && matched;
-  const caretTone = invalid ? "bg-destructive/80" : "bg-foreground/75";
+  // Select whole slots in the native input, skipping the automatic separator.
+  function selectSlot(input: HTMLInputElement, target: number, anchor?: number) {
+    const index = Math.max(0, target);
+    const from = anchor ?? index;
+    const offset = (slot: number) => slot < 4 ? slot : slot + 1;
+    input.setSelectionRange(offset(Math.min(from, index)), offset(Math.max(from, index)) + 1, index < from ? "backward" : "forward");
+    syncSelection(input);
+  }
 
   function renderCharacter(char: string) {
     if (!allowed) return char || " ";
@@ -309,47 +313,28 @@ function PairingCodeSlots({ value, disabled, matched, invalid, ariaLabel, ariaDe
     );
   }
 
-  function renderCaret(placement: "center" | "start" | "end") {
-    const className = cn(
-      "pointer-events-none w-[1.5px] rounded-full",
-      caretTone,
-      placement === "center" ? "absolute h-4" : "absolute inset-y-2",
-      placement === "start" && "start-1",
-      placement === "end" && "end-1",
-    );
-    if (!allowed) return <span aria-hidden data-pairing-caret={placement} className={className} />;
-    return (
-      <m.span aria-hidden data-pairing-caret={placement} className={className}
-        initial={{ opacity: 1 }} animate={{ opacity: [1, 1, 0, 0] }}
-        transition={{ duration: 1.05, repeat: Infinity, times: [0, 0.45, 0.5, 0.95], ease: "linear" }} />
-    );
-  }
-
   const slots = Array.from({ length: 8 }, (_, index) => {
     const char = compact[index] ?? "";
-    const highlighted = index === activeIndex;
+    const highlighted = focused && !char && index === selection.start;
     const selected = focused && index >= selection.start && index < selection.end;
     const className = cn(
       "relative grid h-10 w-7 place-items-center rounded-xl border",
       "bg-background/80 font-mono text-[16px] font-semibold uppercase",
       "text-foreground transition-colors duration-150",
-      selected ? "border-foreground/40 bg-primary/15 text-foreground"
-        : matched ? "border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+      matched ? "border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
         : invalid ? "border-destructive/55 bg-destructive/5 text-destructive"
+        : selected ? "border-foreground/40"
         : highlighted ? "border-foreground/30 bg-background text-foreground"
         : char ? "border-border/80 bg-background text-foreground"
         : "border-border/55 bg-muted/35 text-muted-foreground",
+      selected && "bg-primary/15",
     );
     const content = <>
       {highlighted && (
         <SegmentedHighlight layoutId="pairing-otp-focus" transition={MOTION_SPRINGS.snappy}
-          className={cn(
-            "pointer-events-none absolute -inset-px rounded-xl border-[1.5px] ring-2",
-            invalid ? "border-destructive/80 ring-destructive/15" : "border-foreground/75 ring-foreground/10",
-          )} />
+          className="pointer-events-none absolute -inset-px rounded-xl border-[1.5px] border-foreground/75 ring-2 ring-foreground/10" />
       )}
       {renderCharacter(char)}
-      {highlighted && renderCaret(!char ? "center" : caretPos > index ? "end" : "start")}
     </>;
     if (!allowed) return <div key={index} data-slot-index={index} className={className}>{content}</div>;
     return (
@@ -369,41 +354,41 @@ function PairingCodeSlots({ value, disabled, matched, invalid, ariaLabel, ariaDe
     )} onClick={() => inputRef.current?.focus()}>
       <input ref={inputRef} value={value} disabled={disabled}
         aria-label={ariaLabel} aria-invalid={invalid || undefined} aria-describedby={ariaDescribedBy}
-        inputMode="text" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={9}
+        inputMode="text" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false}
         onFocus={(event) => syncSelection(event.currentTarget)}
         onBlur={() => setSelection(null)}
         onSelect={(event) => syncSelection(event.currentTarget)}
         onKeyDown={(event) => {
-          const input = event.currentTarget;
-          const pos = input.selectionStart;
-          if (pos !== input.selectionEnd || value[4] !== "-" || event.ctrlKey || event.metaKey || event.altKey) return;
-          // Skip the separator, then let the browser move or delete one real character.
-          if (pos === 4 && (event.key === "ArrowRight" || event.key === "Delete")) input.setSelectionRange(5, 5);
-          if (pos === 5 && (event.key === "ArrowLeft" || event.key === "Backspace")) input.setSelectionRange(4, 4);
+          const { key, currentTarget: input } = event;
+          if (!selection || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return;
+          if (!["Home", "End", "ArrowLeft", "ArrowRight"].includes(key)) return;
+          event.preventDefault();
+          const { start, end } = selection;
+          const last = Math.max(start, end - 1);
+          const backward = input.selectionDirection === "backward";
+          const current = backward ? start : last;
+          const next = key === "Home" ? 0 : key === "End" ? Math.min(compact.length, 7)
+            : current + (key === "ArrowLeft" ? -1 : 1);
+          selectSlot(input, next, event.shiftKey ? (backward ? last : start) : undefined);
         }}
         onClick={(event) => {
           const input = event.currentTarget;
           if (input.selectionStart !== input.selectionEnd) return;
           const slots = input.parentElement!.querySelectorAll("[data-slot-index]");
-          const index = Array.from(slots).findIndex((slot) => {
-            const rect = slot.getBoundingClientRect();
-            return event.clientX < rect.left + rect.width / 2;
-          });
-          const pos = index < 0 ? value.length : index > 4 ? index + 1 : index;
-          input.setSelectionRange(pos, pos);
-          syncSelection(input);
+          const index = Array.from(slots).findIndex(slot => event.clientX < slot.getBoundingClientRect().right);
+          selectSlot(input, index < 0 ? compact.length : index);
         }}
-        onChange={(event) => {
+        onInput={(event) => {
+          // Retyping the same character advances the selection without firing React's onChange.
           const input = event.currentTarget;
-          const formatted = formatCode(input.value);
-          if (formatted !== input.value) {
-            const caret = formatCode(input.value.slice(0, input.selectionStart ?? undefined)).length;
-            input.value = formatted;
-            input.setSelectionRange(caret, caret);
-          }
-          syncSelection(input);
-          onChange(formatted);
+          const code = codeChars(input.value);
+          const next = codeChars(input.value.slice(0, input.selectionStart ?? undefined)).length;
+          const deleted = selection && selection.start < selection.end
+            && (event.nativeEvent as InputEvent).inputType.startsWith("delete");
+          input.value = code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+          selectSlot(input, deleted ? next - 1 : next);
         }}
+        onChange={(event) => onChange(event.currentTarget.value)}
         className="absolute inset-0 z-10 h-full w-full cursor-text opacity-0 disabled:cursor-default" />
       <LayoutGroup id={layoutGroupId}>
         <ShakeBox trigger={invalid ? `invalid-${value}` : false}>
