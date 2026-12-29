@@ -1462,6 +1462,48 @@ class OpenAICompatProvider(LLMProvider):
             e, msg, OpenAICompatProvider._sdk_error_payload(e), header_delay_only=True,
         )
 
+    async def _try_responses(
+        self,
+        client: AsyncOpenAIType,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        model: str | None,
+        max_tokens: int,
+        temperature: float,
+        reasoning_effort: str | None,
+        tool_choice: str | dict[str, Any] | None,
+        provider_context: ProviderCallContext | None,
+        affinity: dict[str, str] | None,
+        *,
+        stream: bool,
+        on_content_delta: Callable[[str], Awaitable[None]] | None = None,
+        on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
+        on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    ) -> LLMResponse | None:
+        if not self._should_use_responses_api(model, reasoning_effort):
+            return None
+        try:
+            body = self._build_responses_body(
+                messages, tools, model, max_tokens, temperature, reasoning_effort, tool_choice, provider_context,
+            )
+            if stream:
+                body["stream"] = True
+            result = await self._responses.sdk_request(
+                client, body, provider=self._responses_state_provider(), extra_headers=affinity,
+                timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
+                on_content_delta=on_content_delta,
+                on_thinking_delta=on_thinking_delta,
+                on_tool_call_delta=on_tool_call_delta,
+            )
+        except Exception as exc:
+            if self._responses_is_required(model, reasoning_effort):
+                raise
+            if not self._should_fallback_from_responses_error(exc):
+                raise
+            self._record_responses_failure(model, reasoning_effort)
+            return None
+        self._record_responses_success(model, reasoning_effort)
+        return result
 
     async def chat(
         self,
@@ -1477,26 +1519,12 @@ class OpenAICompatProvider(LLMProvider):
         client = await self._ensure_client()
         affinity = self._opencode_affinity_headers(provider_context)
         try:
-            if self._should_use_responses_api(model, reasoning_effort):
-                try:
-                    body = self._build_responses_body(
-                        messages, tools, model, max_tokens, temperature,
-                        reasoning_effort, tool_choice,
-                        provider_context,
-                    )
-                    result = await self._responses.sdk_request(
-                        client, body, provider=self._responses_state_provider(),
-                        extra_headers=affinity,
-                        timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
-                    )
-                    self._record_responses_success(model, reasoning_effort)
-                    return result
-                except Exception as responses_error:
-                    if self._responses_is_required(model, reasoning_effort):
-                        raise
-                    if not self._should_fallback_from_responses_error(responses_error):
-                        raise
-                    self._record_responses_failure(model, reasoning_effort)
+            result = await self._try_responses(
+                client, messages, tools, model, max_tokens, temperature, reasoning_effort,
+                tool_choice, provider_context, affinity, stream=False,
+            )
+            if result is not None:
+                return result
 
             kwargs = self._build_kwargs(
                 messages, tools, model, max_tokens, temperature,
@@ -1533,29 +1561,15 @@ class OpenAICompatProvider(LLMProvider):
         idle_timeout_s = resolve_stream_idle_timeout_s()
         affinity = self._opencode_affinity_headers(provider_context)
         try:
-            if self._should_use_responses_api(model, reasoning_effort):
-                try:
-                    body = self._build_responses_body(
-                        messages, tools, model, max_tokens, temperature,
-                        reasoning_effort, tool_choice,
-                        provider_context,
-                    )
-                    body["stream"] = True
-                    result = await self._responses.sdk_request(
-                        client, body, provider=self._responses_state_provider(),
-                        extra_headers=affinity,
-                        timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
-                        on_content_delta=on_content_delta,
-                        on_thinking_delta=on_thinking_delta, on_tool_call_delta=on_tool_call_delta,
-                    )
-                    self._record_responses_success(model, reasoning_effort)
-                    return result
-                except Exception as responses_error:
-                    if self._responses_is_required(model, reasoning_effort):
-                        raise
-                    if not self._should_fallback_from_responses_error(responses_error):
-                        raise
-                    self._record_responses_failure(model, reasoning_effort)
+            result = await self._try_responses(
+                client, messages, tools, model, max_tokens, temperature, reasoning_effort,
+                tool_choice, provider_context, affinity, stream=True,
+                on_content_delta=on_content_delta,
+                on_thinking_delta=on_thinking_delta,
+                on_tool_call_delta=on_tool_call_delta,
+            )
+            if result is not None:
+                return result
 
             kwargs = self._build_kwargs(
                 messages, tools, model, max_tokens, temperature,
