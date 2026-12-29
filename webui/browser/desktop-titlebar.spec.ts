@@ -99,6 +99,9 @@ async function verifySignOut(page: Page, nativeWindow: boolean) {
     await expect(page.getByRole("button", signOut)).toHaveCount(0);
   } else {
     await page.getByRole("button", signOut).click();
+    const signOutConfirm = page.getByRole("alertdialog", { name: "Sign out of nanobot?" });
+    await expect(signOutConfirm).toBeVisible();
+    await signOutConfirm.getByRole("button", signOut).click();
     const password = page.locator("#webui-access-password");
     await expect(password).toBeVisible();
     await page.reload();
@@ -193,6 +196,9 @@ test.describe("standard desktop window and embedded remote view", () => {
       await framePage.goto("/host-fixture");
       const frame = framePage.frameLocator("iframe");
       await frame.getByRole("button", signOut).click();
+      const frameSignOutConfirm = frame.getByRole("alertdialog", { name: "Sign out of nanobot?" });
+      await expect(frameSignOutConfirm).toBeVisible();
+      await frameSignOutConfirm.getByRole("button", signOut).click();
       await expect(frame.locator("#webui-access-password")).toBeVisible();
     } finally {
       await framePage.close();

@@ -107,6 +107,15 @@ describe("McpManagementDialog", () => {
     const { updateDialog } = renderDialog({ initialTab: "connection", onAction, preset });
     expect(screen.getByText("Authentication").nextElementSibling).toHaveTextContent("OAuth");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const confirmDialog = screen.getByRole("alertdialog", { name: "Sign out of Docs MCP?" });
+    expect(confirmDialog).toHaveAccessibleDescription(
+      "Stored OAuth credentials for Docs MCP will be cleared. You will need to sign in again to use tools from this server.",
+    );
+    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Cancel" }));
+    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Sign out of Docs MCP?" })).getByRole("button", { name: "Sign out" }));
     expect(onAction).toHaveBeenCalledWith("sign_out", "docs");
     updateDialog({ ...preset, configured: false, status: "authorization_required" });
     expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
@@ -578,6 +587,11 @@ describe("MCP connection draft lifecycle", () => {
     });
     await act(async () => fireEvent.click(within(editor).getByRole("button", { name: "Save" })));
     await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Import" })[1]));
+    const importConfirm = screen.getByRole("alertdialog", { name: "Import MCP configuration?" });
+    expect(within(importConfirm).getByText("Will overwrite existing (1)")).toBeVisible();
+    expect(within(importConfirm).getByText("Xmind")).toBeVisible();
+    expect(requestMutationMock).not.toHaveBeenCalledWith("settings.mcp.import", expect.anything(), expect.anything());
+    await act(async () => fireEvent.click(within(importConfirm).getByRole("button", { name: "Import and overwrite" })));
     expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.mcp.import", { config: importedConfig }, 20_000,
     );
@@ -592,6 +606,77 @@ describe("MCP connection draft lifecycle", () => {
     ));
     const cancel = await screen.findByRole("button", { name: "Cancel" });
     await act(async () => fireEvent.click(cancel));
+  });
+
+  it("previews added and overwritten servers before confirming mcp.json import", async () => {
+    const existingPreset: McpPresetInfo = {
+      ...connectedPreset,
+      name: "docs",
+      display_name: "Docs MCP",
+      installed: true,
+      configured: true,
+    };
+    const mixedConfig = JSON.stringify({
+      mcpServers: {
+        Docs: { command: "npx", args: ["-y", "docs-mcp"] },
+        github: { command: "npx", args: ["-y", "github-mcp"] },
+      },
+    });
+    const addOnlyConfig = JSON.stringify({
+      mcpServers: {
+        notion: { command: "npx", args: ["-y", "notion-mcp"] },
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") return jsonResponse(settingsPayload());
+      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [existingPreset], installed_count: 1 });
+      return { ok: false, status: 404, text: async () => "Not found" } as Response;
+    }));
+    requestMutationMock.mockResolvedValue({
+      presets: [existingPreset],
+      installed_count: 1,
+      last_action: { ok: true, message: "Imported MCP servers." },
+    });
+
+    renderSettingsView({ initialSection: "apps" });
+    await selectToolType("MCP");
+    await showOnlyReadyTools(false);
+    fireEvent.click(await screen.findByRole("button", { name: "Import" }));
+
+    const setImportJson = async (value: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "Import mcp.json" }));
+      const editor = screen.getByRole("dialog", { name: "Import mcp.json" });
+      fireEvent.change(within(editor).getByRole("textbox", { name: "Import mcp.json" }), { target: { value } });
+      await act(async () => fireEvent.click(within(editor).getByRole("button", { name: "Save" })));
+    };
+
+    await setImportJson(mixedConfig);
+    await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Import" })[1]));
+    const mixedDialog = screen.getByRole("alertdialog", { name: "Import MCP configuration?" });
+    expect(mixedDialog).toHaveAccessibleDescription(
+      "Review the servers below. Matching servers will overwrite their saved configuration.",
+    );
+    expect(within(mixedDialog).getByText("Will overwrite existing (1)")).toBeVisible();
+    expect(within(mixedDialog).getByText("Docs")).toBeVisible();
+    expect(within(mixedDialog).getByText("New servers (1)")).toBeVisible();
+    expect(within(mixedDialog).getByText("github")).toBeVisible();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    fireEvent.click(within(mixedDialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    await setImportJson(addOnlyConfig);
+    await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Import" })[1]));
+    const addDialog = screen.getByRole("alertdialog", { name: "Import MCP configuration?" });
+    expect(addDialog).toHaveAccessibleDescription("Review the MCP servers to add from this configuration.");
+    expect(within(addDialog).getByText("New servers (1)")).toBeVisible();
+    expect(within(addDialog).getByText("notion")).toBeVisible();
+    expect(within(addDialog).queryByText(/Will overwrite existing/)).not.toBeInTheDocument();
+    await act(async () => fireEvent.click(within(addDialog).getByRole("button", { name: "Import" })));
+    expect(requestMutationMock).toHaveBeenCalledWith("settings.mcp.import", { config: addOnlyConfig }, 20_000);
   });
 
   it("retires OAuth, import, custom replacement, and proxy/remove drafts only on accepted outcomes", async () => {

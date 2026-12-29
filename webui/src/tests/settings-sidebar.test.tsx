@@ -270,6 +270,17 @@ describe("settings-sidebar", () => {
         const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
         expect(items.slice(-2)).toEqual(["Restart", "Sign out"]);
         await user.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
+        const logoutDialog = screen.getByRole("alertdialog", { name: "Sign out of nanobot?" });
+        expect(logoutDialog).toHaveAccessibleDescription(
+          "Signing out clears all local unsent drafts and closes all temporary chats in this browser.",
+        );
+        expect(logout).not.toHaveBeenCalled();
+        await user.click(within(logoutDialog).getByRole("button", { name: "Cancel" }));
+        expect(logout).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.getByRole("button", { name: "Settings: Models" })).toHaveFocus());
+        await user.click(screen.getByRole("button", { name: "Settings: Models" }));
+        await user.click(within(screen.getByRole("menu", { name: "Settings sections" })).getByRole("menuitem", { name: "Sign out" }));
+        await user.click(within(screen.getByRole("alertdialog", { name: "Sign out of nanobot?" })).getByRole("button", { name: "Sign out" }));
         expect(logout).toHaveBeenCalledOnce();
         expect(restart).not.toHaveBeenCalled();
         await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
@@ -288,6 +299,30 @@ describe("settings-sidebar", () => {
         await user.click(screen.getByRole("button", { name: "Settings: Models" }));
         expect(screen.queryByRole("menuitem", { name: "Restart" })).not.toBeInTheDocument();
         await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+        await user.click(within(screen.getByRole("alertdialog", { name: "Sign out of nanobot?" })).getByRole("button", { name: "Sign out" }));
+        expect(logout).toHaveBeenCalledOnce();
+        cleanup();
+      }
+
+      {
+        const resize = mockMobileMedia();
+        resize(false);
+        const logout = vi.fn();
+        render(<Sidebar onRestart={vi.fn()} onStopInstance={vi.fn()} onLogout={logout} />);
+        const restartBtn = screen.getByRole("button", { name: "Restart" });
+        const stopBtn = screen.getByRole("button", { name: "Shutdown" });
+        const logoutBtn = screen.getByRole("button", { name: "Sign out" });
+        expect(restartBtn.parentElement).toHaveClass("gap-2");
+        expect(stopBtn.parentElement).toHaveClass("gap-2", "border-t");
+        expect(stopBtn.parentElement).toBe(logoutBtn.parentElement);
+        expect(stopBtn.parentElement).not.toBe(restartBtn.parentElement);
+        await user.click(logoutBtn);
+        const dialog = screen.getByRole("alertdialog", { name: "Sign out of nanobot?" });
+        await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+        expect(logout).not.toHaveBeenCalled();
+        await waitFor(() => expect(logoutBtn).toHaveFocus());
+        await user.click(logoutBtn);
+        await user.click(within(screen.getByRole("alertdialog", { name: "Sign out of nanobot?" })).getByRole("button", { name: "Sign out" }));
         expect(logout).toHaveBeenCalledOnce();
       }
     });
@@ -326,6 +361,7 @@ describe("settings-sidebar", () => {
         await user.type(host, "0.0.0.0");
         await user.click(screen.getByRole("button", { name: "Settings: Advanced" }));
         await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+        await user.click(within(screen.getByRole("alertdialog", { name: "Sign out of nanobot?" })).getByRole("button", { name: "Sign out" }));
         const dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
         expect(logout).not.toHaveBeenCalled();
         await user.click(within(dialog).getByRole("button", { name: "Discard changes" }));

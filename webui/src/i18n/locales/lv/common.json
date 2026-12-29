@@ -385,7 +385,9 @@
       "sessionExpired": "Jūsu sesija ir beigusies. Lai turpinātu, pierakstieties vēlreiz."
     },
     "account": {
-      "logout": "Izrakstīties"
+      "logout": "Izrakstīties",
+      "logoutConfirmTitle": "Izrakstīties no nanobot?",
+      "logoutConfirmDescription": "Izrakstīšanās notīrīs visus vietējos nenosūtītos melnrakstus un aizvērs visas pagaidu tērzēšanas šajā pārlūkprogrammā."
     },
     "system": {
       "stopInstance": "Izslēgt",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "Restartēšana pabeigta {{seconds}} s.",
-      "failed": "Neizdevās restartēt nanobot."
+      "failed": "Neizdevās restartēt nanobot.",
+      "busyConfirmTitle": "Restartēt nanobot tagad?",
+      "busyConfirmBoth": "Restartēšana pārtrauks aktīvos pieprasījumus un notīrīs pagaidu tērzēšanas.",
+      "busyConfirmActiveTurns": "Restartēšana pārtrauks pašlaik aktīvos pieprasījumus.",
+      "busyConfirmTemporaryChats": "Restartēšana atvienos un notīrīs pagaidu tērzēšanas."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1144,7 +1150,14 @@
       "removeConfirmDescription": "Savienojums ar {{name}} tiks pārtraukts, un saglabātā MCP konfigurācija tiks dzēsta.",
       "saveAndReconnect": "Saglabāt un savienot vēlreiz",
       "unsavedToolsTitle": "Nesaglabātas rīku izmaiņas",
-      "unsavedToolsDescription": "Vai pirms turpināšanas saglabāt vai atmest izmaiņas?"
+      "unsavedToolsDescription": "Vai pirms turpināšanas saglabāt vai atmest izmaiņas?",
+      "signOutConfirmDescription": "Saglabātie {{name}} OAuth akreditācijas dati tiks dzēsti. Lai atkal izmantotu šī servera rīkus, būs jāpierakstās vēlreiz.",
+      "importConfirmTitle": "Importēt MCP konfigurāciju?",
+      "importConfirmAddDescription": "Pārskatiet MCP serverus, kas tiks pievienoti no šīs konfigurācijas.",
+      "importConfirmOverwriteDescription": "Pārskatiet tālāk norādītos serverus. Serveri ar esošu nosaukumu pārrakstīs saglabāto konfigurāciju.",
+      "importAddHeading": "Jauni serveri ({{count}})",
+      "importOverwriteHeading": "Pārrakstīs esošos ({{count}})",
+      "importConfirmOverwriteAction": "Importēt un pārrakstīt"
     },
     "values": {
       "light": "Gaišs",
@@ -2011,7 +2024,16 @@
     "groupNamed": "Grupa: {{title}}",
     "select": "Atlasīt",
     "deselect": "Atcelt atlasi",
-    "batchCheckFailed": "Neizdevās pārbaudīt saistītās automatizācijas."
+    "batchCheckFailed": "Neizdevās pārbaudīt saistītās automatizācijas.",
+    "selectStaleHint": "Atlasa nepiespraustas, neaktīvas tēmas bez piesaistītām automatizācijām, kas nav atjauninātas 7 dienas vai ilgāk.",
+    "deleteConfirmTitleSingle": "Neatgriezeniski dzēst 1 tēmu?",
+    "deleteConfirmDescriptionSingle": "“{{title}}” un tās ziņojumu vēsture tiks neatgriezeniski dzēsta. Šo darbību nevar atsaukt.",
+    "deleteConfirmTitleMany": "Neatgriezeniski dzēst {{count}} tēmas?",
+    "deleteConfirmDescriptionMany": "Atlasītās tēmas ({{count}}) un to ziņojumu vēsture tiks neatgriezeniski dzēsta. Šo darbību nevar atsaukt.",
+    "restoreAllConfirmTitleSingle": "Atjaunot 1 arhivētu tēmu?",
+    "restoreAllConfirmDescriptionSingle": "Tas pārvietos 1 arhivētu tēmu atpakaļ uz Aktīvās.",
+    "restoreAllConfirmTitleMany": "Atjaunot {{count}} arhivētas tēmas?",
+    "restoreAllConfirmDescriptionMany": "Tas pārvietos {{count}} arhivētas tēmas atpakaļ uz Aktīvās."
   },
   "connection": {
     "idle": "Dīkstāvē",
@@ -2272,7 +2294,9 @@
       },
       "waitingForConnection": "Gaida savienojuma atjaunošanos…",
       "offlineBeforeSending": "Vārteja atvienota. Gaida atkārtotu savienošanos…",
-      "pasteOutsideWorkspace": "Ceļš atrodas ārpus pašreizējās darbvietas; saglabāts kā vienkāršs teksts."
+      "pasteOutsideWorkspace": "Ceļš atrodas ārpus pašreizējās darbvietas; saglabāts kā vienkāršs teksts.",
+      "cancelGoalConfirmTitle": "Atcelt šo mērķi?",
+      "cancelGoalConfirmDescription": "Tas apturēs aktīvo mērķi un atcels atlikušos soļus. Sarunas vēsture tiks saglabāta."
     },
     "scrollToBottom": "Ritināt uz leju",
     "returnToLive": "Atgriezties pie jaunākajiem ziņojumiem",

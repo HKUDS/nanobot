@@ -542,8 +542,19 @@ describe("ThreadShell", () => {
       const input = screen.getByRole("textbox", { name: "Message input" });
       fireEvent.change(input, { target: { value: "Keep my draft" } });
       fireEvent.click(await screen.findByRole("button", { name: "Show full goal" }));
+      const goalDialog = screen.getByRole("dialog", { name: "Goal" });
+      fireEvent.click(within(goalDialog).getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("dialog", { name: "Goal" })).not.toBeInTheDocument();
+      expect(client.sendSystemCommand).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Show full goal" }));
       const button = screen.getByRole("button", { name: "Cancel goal" });
       fireEvent.click(button);
+      const cancelAlert = screen.getByRole("alertdialog", { name: "Cancel this goal?" });
+      expect(client.sendSystemCommand).not.toHaveBeenCalled();
+      fireEvent.click(within(cancelAlert).getByRole("button", { name: "Cancel" }));
+      expect(client.sendSystemCommand).not.toHaveBeenCalled();
+      fireEvent.click(button);
+      fireEvent.click(within(screen.getByRole("alertdialog", { name: "Cancel this goal?" })).getByRole("button", { name: "Cancel goal" }));
       expect(button).toBeDisabled();
       fireEvent.click(button);
       expect(client.sendSystemCommand).toHaveBeenCalledTimes(1);
@@ -587,6 +598,7 @@ describe("ThreadShell", () => {
     expect(client.sendSystemCommand).not.toHaveBeenCalled();
     act(() => client._emitStatus("open"));
     fireEvent.click(button);
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Cancel this goal?" })).getByRole("button", { name: "Cancel goal" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not cancel goal. Try again.");
     expect(button).toBeEnabled();
     expect(screen.getByRole("dialog", { name: "Goal" })).toBeVisible();
@@ -594,6 +606,7 @@ describe("ThreadShell", () => {
       client._emitChat(chatId, { event: "goal_state", chat_id: chatId, goal_state: { active: false } });
     });
     fireEvent.click(button);
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Cancel this goal?" })).getByRole("button", { name: "Cancel goal" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Show full goal" })).not.toBeInTheDocument());
     expect(client.sendSystemCommand).toHaveBeenCalledTimes(2);
   });

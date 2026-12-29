@@ -1241,6 +1241,36 @@ describe("goal-island", () => {
       const trigger = screen.getByRole("button", { name: "Show full goal" });
       expect(trigger).toHaveClass("touch-target", "focus-visible:ring-2", "focus-visible:ring-ring");
     });
+
+    it("closes safely from the header button and guards footer goal cancellation with a confirmation dialog", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      const onCancel = vi.fn(async () => {});
+      render(<GoalIsland goal={goal} cancelDisabled={false} onCancel={onCancel} />);
+      await user.click(screen.getByRole("button", { name: "Show full goal" }));
+      const dialog = await screen.findByRole("dialog", { name: "Goal" });
+      const closeButton = within(dialog).getByRole("button", { name: "Close" });
+      const cancelButton = within(dialog).getByRole("button", { name: "Cancel goal" });
+      expect(closeButton.closest(".goal-island-summary")).not.toBeNull();
+      expect(cancelButton.closest(".goal-island-footer")).not.toBeNull();
+      expect(cancelButton.closest(".goal-island-summary")).toBeNull();
+
+      await user.click(closeButton);
+      expect(screen.queryByRole("dialog", { name: "Goal" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(onCancel).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("button", { name: "Show full goal" }));
+      await user.click(screen.getByRole("button", { name: "Cancel goal" }));
+      const alertDialog = await screen.findByRole("alertdialog", { name: "Cancel this goal?" });
+      expect(onCancel).not.toHaveBeenCalled();
+      await user.click(within(alertDialog).getByRole("button", { name: "Cancel" }));
+      expect(onCancel).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog", { name: "Goal" })).toBeVisible();
+
+      await user.click(within(screen.getByRole("dialog", { name: "Goal" })).getByRole("button", { name: "Cancel goal" }));
+      await user.click(within(await screen.findByRole("alertdialog", { name: "Cancel this goal?" })).getByRole("button", { name: "Cancel goal" }));
+      expect(onCancel).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

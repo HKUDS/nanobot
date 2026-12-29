@@ -385,7 +385,9 @@
       "sessionExpired": "Din session har gått ut. Logga in igen för att fortsätta."
     },
     "account": {
-      "logout": "Logga ut"
+      "logout": "Logga ut",
+      "logoutConfirmTitle": "Logga ut från nanobot?",
+      "logoutConfirmDescription": "Utloggning rensar alla lokala oskickade utkast och stänger alla tillfälliga chattar i den här webbläsaren."
     },
     "system": {
       "stopInstance": "Stäng av",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "Omstarten slutfördes på {{seconds}} s.",
-      "failed": "Kunde inte starta om nanobot."
+      "failed": "Kunde inte starta om nanobot.",
+      "busyConfirmTitle": "Starta om nanobot nu?",
+      "busyConfirmBoth": "Omstart avbryter aktiva körningar och rensar tillfälliga chattar.",
+      "busyConfirmActiveTurns": "Omstart avbryter pågående aktiva körningar.",
+      "busyConfirmTemporaryChats": "Omstart kopplar från och rensar tillfälliga chattar."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1144,7 +1150,14 @@
       "removeConfirmDescription": "Det här kopplar från {{name}} och tar bort den sparade MCP-konfigurationen.",
       "saveAndReconnect": "Spara och återanslut",
       "unsavedToolsTitle": "Osparade verktygsändringar",
-      "unsavedToolsDescription": "Spara eller förkasta ändringarna innan du fortsätter?"
+      "unsavedToolsDescription": "Spara eller förkasta ändringarna innan du fortsätter?",
+      "signOutConfirmDescription": "Sparade OAuth-uppgifter för {{name}} rensas. Du måste logga in igen för att använda verktyg från denna server.",
+      "importConfirmTitle": "Importera MCP-konfiguration?",
+      "importConfirmAddDescription": "Granska de MCP-servrar som ska läggas till från den här konfigurationen.",
+      "importConfirmOverwriteDescription": "Granska servrarna nedan. Matchande servrar skriver över sin sparade konfiguration.",
+      "importAddHeading": "Nya servrar ({{count}})",
+      "importOverwriteHeading": "Skriver över befintliga ({{count}})",
+      "importConfirmOverwriteAction": "Importera och skriv över"
     },
     "values": {
       "light": "Ljust",
@@ -2010,7 +2023,16 @@
     "groupNamed": "Gruppera: {{title}}",
     "select": "Markera",
     "deselect": "Avmarkera",
-    "batchCheckFailed": "Kunde inte kontrollera kopplade automatiseringar."
+    "batchCheckFailed": "Kunde inte kontrollera kopplade automatiseringar.",
+    "selectStaleHint": "Markerar ofästa, inaktiva ämnen utan länkade automatiseringar som inte har uppdaterats på 7 dagar eller mer.",
+    "deleteConfirmTitleSingle": "Ta bort 1 ämne permanent?",
+    "deleteConfirmDescriptionSingle": "“{{title}}” och dess meddelandehistorik tas bort permanent. Detta går inte att ångra.",
+    "deleteConfirmTitleMany": "Ta bort {{count}} ämnen permanent?",
+    "deleteConfirmDescriptionMany": "{{count}} markerade ämnen och deras meddelandehistorik tas bort permanent. Detta går inte att ångra.",
+    "restoreAllConfirmTitleSingle": "Återställa 1 arkiverat ämne?",
+    "restoreAllConfirmDescriptionSingle": "Detta flyttar tillbaka 1 arkiverat ämne till Aktiva.",
+    "restoreAllConfirmTitleMany": "Återställa {{count}} arkiverade ämnen?",
+    "restoreAllConfirmDescriptionMany": "Detta flyttar tillbaka {{count}} arkiverade ämnen till Aktiva."
   },
   "connection": {
     "idle": "Inaktiv",
@@ -2271,7 +2293,9 @@
       },
       "waitingForConnection": "Väntar på att anslutningen ska återställas…",
       "offlineBeforeSending": "Gateway frånkopplad. Väntar på återanslutning…",
-      "pasteOutsideWorkspace": "Sökvägen ligger utanför den aktuella arbetsytan och behålls som vanlig text."
+      "pasteOutsideWorkspace": "Sökvägen ligger utanför den aktuella arbetsytan och behålls som vanlig text.",
+      "cancelGoalConfirmTitle": "Avbryta det här målet?",
+      "cancelGoalConfirmDescription": "Detta stoppar det pågående målet och avbryter återstående steg. Konversationshistoriken behålls."
     },
     "scrollToBottom": "Rulla längst ned",
     "returnToLive": "Återgå till live",

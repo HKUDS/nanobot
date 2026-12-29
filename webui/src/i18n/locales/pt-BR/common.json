@@ -385,7 +385,9 @@
       "sessionExpired": "Sua sessão expirou. Entre novamente para continuar."
     },
     "account": {
-      "logout": "Sair"
+      "logout": "Sair",
+      "logoutConfirmTitle": "Sair do nanobot?",
+      "logoutConfirmDescription": "Sair limpa todos os rascunhos locais não enviados e fecha todos os chats temporários neste navegador."
     },
     "system": {
       "stopInstance": "Desligar o nanobot",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "Reinício concluído em {{seconds}}s.",
-      "failed": "Não foi possível reiniciar o nanobot."
+      "failed": "Não foi possível reiniciar o nanobot.",
+      "busyConfirmTitle": "Reiniciar o nanobot agora?",
+      "busyConfirmBoth": "Reiniciar interromperá os turnos ativos e limpará os chats temporários.",
+      "busyConfirmActiveTurns": "Reiniciar interromperá os turnos ativos em andamento.",
+      "busyConfirmTemporaryChats": "Reiniciar desconectará e limpará os chats temporários."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1144,7 +1150,14 @@
       "removeConfirmDescription": "Isso desconectará {{name}} e removerá sua configuração MCP salva.",
       "saveAndReconnect": "Salvar e reconectar",
       "unsavedToolsTitle": "Alterações de ferramentas não salvas",
-      "unsavedToolsDescription": "Salvar ou descartar as alterações antes de continuar?"
+      "unsavedToolsDescription": "Salvar ou descartar as alterações antes de continuar?",
+      "signOutConfirmDescription": "As credenciais OAuth salvas de {{name}} serão removidas. Você precisará entrar novamente para usar as ferramentas deste servidor.",
+      "importConfirmTitle": "Importar configuração MCP?",
+      "importConfirmAddDescription": "Revise os servidores MCP que serão adicionados desta configuração.",
+      "importConfirmOverwriteDescription": "Revise os servidores abaixo. Servidores com o mesmo nome sobrescreverão a configuração salva.",
+      "importAddHeading": "Novos servidores ({{count}})",
+      "importOverwriteHeading": "Sobrescreverá existentes ({{count}})",
+      "importConfirmOverwriteAction": "Importar e sobrescrever"
     },
     "values": {
       "light": "Claro",
@@ -2010,7 +2023,16 @@
     "groupNamed": "Agrupar: {{title}}",
     "select": "Selecionar",
     "deselect": "Desmarcar",
-    "batchCheckFailed": "Não foi possível verificar as automações vinculadas."
+    "batchCheckFailed": "Não foi possível verificar as automações vinculadas.",
+    "selectStaleHint": "Seleciona tópicos não fixados, inativos e sem automações vinculadas que não são atualizados há 7 dias ou mais.",
+    "deleteConfirmTitleSingle": "Excluir 1 tópico permanentemente?",
+    "deleteConfirmDescriptionSingle": "“{{title}}” e o histórico de mensagens serão excluídos permanentemente. Esta ação não pode ser desfeita.",
+    "deleteConfirmTitleMany": "Excluir {{count}} tópicos permanentemente?",
+    "deleteConfirmDescriptionMany": "{{count}} tópicos selecionados e o histórico de mensagens serão excluídos permanentemente. Esta ação não pode ser desfeita.",
+    "restoreAllConfirmTitleSingle": "Restaurar 1 tópico arquivado?",
+    "restoreAllConfirmDescriptionSingle": "Isso move 1 tópico arquivado de volta para Ativas.",
+    "restoreAllConfirmTitleMany": "Restaurar {{count}} tópicos arquivados?",
+    "restoreAllConfirmDescriptionMany": "Isso move {{count}} tópicos arquivados de volta para Ativas."
   },
   "connection": {
     "idle": "Ocioso",
@@ -2271,7 +2293,9 @@
       },
       "waitingForConnection": "Aguardando a conexão ser restaurada…",
       "offlineBeforeSending": "Gateway desconectado. Aguardando reconexão…",
-      "pasteOutsideWorkspace": "O caminho está fora do diretório de trabalho atual; mantido como texto simples."
+      "pasteOutsideWorkspace": "O caminho está fora do diretório de trabalho atual; mantido como texto simples.",
+      "cancelGoalConfirmTitle": "Cancelar este objetivo?",
+      "cancelGoalConfirmDescription": "Isso interrompe o objetivo em andamento e cancela as etapas restantes. O histórico da conversa é mantido."
     },
     "scrollToBottom": "Rolar para o final",
     "returnToLive": "Voltar ao vivo",

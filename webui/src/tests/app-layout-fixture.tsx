@@ -75,6 +75,14 @@ export const readyHandlers = new Set<() => void>();
 export async function clickDeleteAction(action: HTMLElement) {
   fireEvent.click(action);
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  const dialog = screen.queryByRole("alertdialog");
+  if (dialog) {
+    const confirm = within(dialog).getAllByRole("button").at(-1);
+    if (confirm) {
+      fireEvent.click(confirm);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    }
+  }
 }
 
 function escapeRegExp(value: string): string {

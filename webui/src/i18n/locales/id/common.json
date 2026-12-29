@@ -385,7 +385,9 @@
       "sessionExpired": "Sesi Anda telah berakhir. Masuk kembali untuk melanjutkan."
     },
     "account": {
-      "logout": "Keluar"
+      "logout": "Keluar",
+      "logoutConfirmTitle": "Keluar dari nanobot?",
+      "logoutConfirmDescription": "Keluar akan menghapus semua draf lokal yang belum terkirim dan menutup semua obrolan sementara di peramban ini."
     },
     "system": {
       "stopInstance": "Matikan nanobot",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "Mulai ulang selesai dalam {{seconds}} dtk.",
-      "failed": "Tidak dapat memulai ulang nanobot."
+      "failed": "Tidak dapat memulai ulang nanobot.",
+      "busyConfirmTitle": "Mulai ulang nanobot sekarang?",
+      "busyConfirmBoth": "Memulai ulang akan menghentikan giliran aktif dan menghapus obrolan sementara.",
+      "busyConfirmActiveTurns": "Memulai ulang akan menghentikan giliran aktif yang sedang berlangsung.",
+      "busyConfirmTemporaryChats": "Memulai ulang akan memutus dan menghapus obrolan sementara."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1417,7 +1423,14 @@
       "removeConfirmDescription": "Ini akan memutus sambungan {{name}} dan menghapus konfigurasi MCP yang tersimpan.",
       "saveAndReconnect": "Simpan & sambungkan ulang",
       "unsavedToolsTitle": "Perubahan alat belum disimpan",
-      "unsavedToolsDescription": "Simpan atau buang perubahan sebelum melanjutkan?"
+      "unsavedToolsDescription": "Simpan atau buang perubahan sebelum melanjutkan?",
+      "signOutConfirmDescription": "Kredensial OAuth tersimpan untuk {{name}} akan dihapus. Anda perlu masuk kembali untuk menggunakan alat dari server ini.",
+      "importConfirmTitle": "Impor konfigurasi MCP?",
+      "importConfirmAddDescription": "Tinjau server MCP yang akan ditambahkan dari konfigurasi ini.",
+      "importConfirmOverwriteDescription": "Tinjau server di bawah. Server dengan nama sama akan menimpa konfigurasi yang tersimpan.",
+      "importAddHeading": "Server baru ({{count}})",
+      "importOverwriteHeading": "Akan menimpa yang ada ({{count}})",
+      "importConfirmOverwriteAction": "Impor dan timpa"
     },
     "observability": {
       "title": "Pelacakan eksekusi",
@@ -2010,7 +2023,16 @@
     "groupNamed": "Kelompokkan: {{title}}",
     "select": "Pilih",
     "deselect": "Batal pilih",
-    "batchCheckFailed": "Tidak dapat memeriksa otomatisasi tertaut."
+    "batchCheckFailed": "Tidak dapat memeriksa otomatisasi tertaut.",
+    "selectStaleHint": "Memilih topik tidak disematkan, tidak aktif, dan tanpa otomatisasi terkait yang tidak diperbarui selama 7 hari atau lebih.",
+    "deleteConfirmTitleSingle": "Hapus permanen 1 topik?",
+    "deleteConfirmDescriptionSingle": "“{{title}}” beserta riwayat pesannya akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.",
+    "deleteConfirmTitleMany": "Hapus permanen {{count}} topik?",
+    "deleteConfirmDescriptionMany": "{{count}} topik yang dipilih beserta riwayat pesannya akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.",
+    "restoreAllConfirmTitleSingle": "Pulihkan 1 topik yang diarsipkan?",
+    "restoreAllConfirmDescriptionSingle": "Ini memindahkan 1 topik yang diarsipkan kembali ke Aktif.",
+    "restoreAllConfirmTitleMany": "Pulihkan {{count}} topik yang diarsipkan?",
+    "restoreAllConfirmDescriptionMany": "Ini memindahkan {{count}} topik yang diarsipkan kembali ke Aktif."
   },
   "connection": {
     "idle": "Tidak aktif",
@@ -2271,7 +2293,9 @@
       },
       "waitingForConnection": "Menunggu koneksi pulih…",
       "offlineBeforeSending": "Gateway terputus. Menunggu sambung ulang…",
-      "pasteOutsideWorkspace": "Jalur berada di luar direktori kerja saat ini; dipertahankan sebagai teks biasa."
+      "pasteOutsideWorkspace": "Jalur berada di luar direktori kerja saat ini; dipertahankan sebagai teks biasa.",
+      "cancelGoalConfirmTitle": "Batalkan tujuan ini?",
+      "cancelGoalConfirmDescription": "Ini menghentikan tujuan yang sedang berjalan dan membatalkan langkah tersisa. Riwayat percakapan tetap aman."
     },
     "scrollToBottom": "Gulir ke bawah",
     "returnToLive": "Kembali ke siaran langsung",

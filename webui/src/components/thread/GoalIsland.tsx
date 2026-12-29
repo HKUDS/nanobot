@@ -1,9 +1,13 @@
-import { CircleAlert } from "@/icons";
+import { CircleAlert, X } from "@/icons";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useNarrowGoalViewport } from "./useNarrowGoalViewport";
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText, preloadMarkdownText } from "@/components/MarkdownText";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph } from "@/components/ui/motion-primitives";
@@ -22,6 +26,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [animateEnter] = useState(() => (
     typeof document === "undefined" || !document.documentElement.hasAttribute("data-session-transition")
@@ -54,6 +59,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
       panel.style.setProperty("--goal-from-opacity", text.opacity);
       panel.style.setProperty("--goal-from-transform", text.transform);
     }
+    if (!nextOpen) setConfirmOpen(false);
     setOpen(nextOpen);
   };
   const summary = goal.ui_summary?.trim() ?? "";
@@ -66,23 +72,30 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
   const sheetTitle = t("thread.composer.goalStateSheetTitle");
   const expandLabel = () => t("thread.composer.goalStateExpandAria");
   const collapsedLabel = blocked ? recap || blockedLabel : label;
+  const runCancel = async () => {
+    if (cancelDisabled || cancelling) return;
+    const attempt = beginCancel();
+    setCancelling(true);
+    try {
+      await onCancel();
+    } catch {
+      attempt.show?.({ message: t("thread.composer.cancelGoalFailed"), tone: "error", dedupeKey: "cancel-goal",
+        action: { label: expandLabel(), run: () => changeOpen(true) } });
+    } finally {
+      setCancelling(false);
+    }
+  };
+  const closeButton = <Button type="button" variant="ghost" size="icon"
+    className="goal-island-close -me-1 -mt-0.5 ml-auto h-6 w-6 shrink-0 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+    aria-label={t("common.close")}
+    onClick={() => changeOpen(false)}
+  ><X className="h-3.5 w-3.5" aria-hidden="true" /></Button>;
   const cancelButton = <Button type="button" variant="ghost" size="sm"
-    className="goal-island-cancel -mt-0.5 ml-auto h-6 shrink-0 rounded-full px-2.5 text-[11.5px] font-medium leading-none"
+    className="goal-island-cancel h-6 shrink-0 rounded-full px-2.5 text-[11.5px] font-medium leading-none"
     disabled={cancelDisabled || cancelling}
     aria-busy={cancelling}
     title={cancelDisabled ? t("thread.composer.cancelGoalOffline") : undefined}
-    onClick={async () => {
-      const attempt = beginCancel();
-      setCancelling(true);
-      try {
-        await onCancel();
-      } catch {
-        attempt.show?.({ message: t("thread.composer.cancelGoalFailed"), tone: "error", dedupeKey: "cancel-goal",
-          action: { label: expandLabel(), run: () => changeOpen(true) } });
-      } finally {
-        setCancelling(false);
-      }
-    }}
+    onClick={() => setConfirmOpen(true)}
   >{t("thread.composer.cancelGoal")}</Button>;
 
   useLayoutEffect(() => {
@@ -151,6 +164,22 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
             if (node) syncGeometry(node);
           }}
           {...escapeFocus.contentProps}
+          onEscapeKeyDown={event => {
+            if (confirmOpen) {
+              event.preventDefault();
+              return;
+            }
+            escapeFocus.contentProps.onEscapeKeyDown();
+          }}
+          onPointerDownOutside={event => {
+            if (confirmOpen) event.preventDefault();
+          }}
+          onInteractOutside={event => {
+            if (confirmOpen) event.preventDefault();
+          }}
+          onFocusOutside={event => {
+            if (confirmOpen) event.preventDefault();
+          }}
           className={
             isFooter
               ? "goal-island-footer-panel w-[min(26rem,calc(100vw-24px))] max-h-[min(25dvh,16rem,var(--radix-popover-content-available-height))] overflow-hidden rounded-[16px] bg-popover p-0 text-left text-popover-foreground ring-1 ring-inset ring-border/70 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(15,23,42,0.05)] dark:ring-white/[0.1] dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.48)]"
@@ -171,7 +200,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
               <div className="markdown-content min-w-0 flex-1">
                 <h2>{summary || (blocked ? blockedLabel : sheetTitle)}</h2>
               </div>
-              {cancelButton}
+              {closeButton}
             </div>
             <div ref={setScrollBody} className="goal-island-body">
               <div className="goal-island-document">
@@ -186,9 +215,39 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
                 {!blocked && recap && <MarkdownText className="goal-island-recap mt-2.5">{recap}</MarkdownText>}
               </div>
             </div>
+            <div className="goal-island-footer">
+              {cancelButton}
+            </div>
           </div>
         </PopoverContent>
       </Popover>
+      <AlertDialog open={confirmOpen && !cancelDisabled} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent className={compactAlert.content}>
+          <AlertDialogHeader className={compactAlert.header}>
+            <AlertDialogTitle className={compactAlert.title}>
+              {t("thread.composer.cancelGoalConfirmTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-ui">
+              {t("thread.composer.cancelGoalConfirmDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className={compactAlert.footer}>
+            <AlertDialogCancel className={compactAlert.cancel}>
+              {t("common.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className={compactAlert.destructive}
+              disabled={cancelDisabled || cancelling}
+              onClick={() => {
+                setConfirmOpen(false);
+                void runCancel();
+              }}
+            >
+              {t("thread.composer.cancelGoal")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -385,7 +385,9 @@
       "sessionExpired": "Your session expired. Sign in again to continue."
     },
     "account": {
-      "logout": "Sign out"
+      "logout": "Sign out",
+      "logoutConfirmTitle": "Sign out of nanobot?",
+      "logoutConfirmDescription": "Signing out clears all local unsent drafts and closes all temporary chats in this browser."
     },
     "system": {
       "stopInstance": "Shutdown",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "Restart completed in {{seconds}}s.",
-      "failed": "Could not restart nanobot."
+      "failed": "Could not restart nanobot.",
+      "busyConfirmTitle": "Restart nanobot now?",
+      "busyConfirmBoth": "Restarting will interrupt active turns and clear temporary chats.",
+      "busyConfirmActiveTurns": "Restarting will interrupt active turns in progress.",
+      "busyConfirmTemporaryChats": "Restarting will disconnect and clear temporary chats."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1144,7 +1150,14 @@
       "removeConfirmDescription": "This will disconnect {{name}} and remove its saved MCP configuration.",
       "saveAndReconnect": "Save & reconnect",
       "unsavedToolsTitle": "Unsaved tool changes",
-      "unsavedToolsDescription": "Save or discard your changes before continuing?"
+      "unsavedToolsDescription": "Save or discard your changes before continuing?",
+      "signOutConfirmDescription": "Stored OAuth credentials for {{name}} will be cleared. You will need to sign in again to use tools from this server.",
+      "importConfirmTitle": "Import MCP configuration?",
+      "importConfirmAddDescription": "Review the MCP servers to add from this configuration.",
+      "importConfirmOverwriteDescription": "Review the servers below. Matching servers will overwrite their saved configuration.",
+      "importAddHeading": "New servers ({{count}})",
+      "importOverwriteHeading": "Will overwrite existing ({{count}})",
+      "importConfirmOverwriteAction": "Import and overwrite"
     },
     "values": {
       "light": "Light",
@@ -2010,7 +2023,16 @@
     "groupNamed": "Group: {{title}}",
     "select": "Select",
     "deselect": "Deselect",
-    "batchCheckFailed": "Could not check linked automations."
+    "batchCheckFailed": "Could not check linked automations.",
+    "selectStaleHint": "Selects unpinned, inactive topics without linked automations that have not been updated for 7 or more days.",
+    "deleteConfirmTitleSingle": "Delete 1 topic permanently?",
+    "deleteConfirmDescriptionSingle": "“{{title}}” and its message history will be permanently deleted. This cannot be undone.",
+    "deleteConfirmTitleMany": "Delete {{count}} topics permanently?",
+    "deleteConfirmDescriptionMany": "{{count}} selected topics and their message history will be permanently deleted. This cannot be undone.",
+    "restoreAllConfirmTitleSingle": "Restore 1 archived topic?",
+    "restoreAllConfirmDescriptionSingle": "This moves 1 archived topic back to Active.",
+    "restoreAllConfirmTitleMany": "Restore {{count}} archived topics?",
+    "restoreAllConfirmDescriptionMany": "This moves {{count}} archived topics back to Active."
   },
   "connection": {
     "idle": "Idle",
@@ -2271,7 +2293,9 @@
       },
       "waitingForConnection": "Waiting for connection to restore…",
       "offlineBeforeSending": "Gateway disconnected. Waiting to reconnect…",
-      "pasteOutsideWorkspace": "Path is outside the current workspace; kept as plain text."
+      "pasteOutsideWorkspace": "Path is outside the current workspace; kept as plain text.",
+      "cancelGoalConfirmTitle": "Cancel this goal?",
+      "cancelGoalConfirmDescription": "This stops the running goal and cancels its remaining steps. Conversation history stays intact."
     },
     "scrollToBottom": "Scroll to bottom",
     "returnToLive": "Return to live",

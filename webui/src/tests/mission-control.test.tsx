@@ -351,6 +351,81 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       "websocket:alpha-ready",
       "websocket:alpha-stale",
     ]);
+
+    await resetScenario();
+    const deleteProps = missionProps();
+    const extraArchived: ChatSummary = {
+      key: "websocket:done-chat-2",
+      channel: "websocket",
+      chatId: "done-chat-2",
+      createdAt: minsAgo(22_000),
+      updatedAt: minsAgo(21_000),
+      title: "Second archived task",
+      preview: "Done",
+      workspaceScope: { project_path: "/code/infra", project_name: "infra", access_mode: "restricted" },
+      projectLocked: true,
+    };
+    render(
+      <MissionControlView
+        {...deleteProps}
+        intelligence={buildFixture([extraArchived], { archivedKeys: ["websocket:done-chat", "websocket:done-chat-2"] })}
+      />,
+    );
+    const staleRule = "Selects unpinned, inactive topics without linked automations that have not been updated for 7 or more days.";
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    const staleMenuItem = screen.getByRole("menuitem", { name: "Select stale 7d" });
+    expect(staleMenuItem).toHaveAttribute("title", staleRule);
+    expect(staleMenuItem).toHaveAccessibleDescription(staleRule);
+    await user.click(staleMenuItem);
+    const batchBar = screen.getByTestId("mission-control-batch-bar");
+    expect(within(batchBar).getByTestId("mission-control-select-stale")).toHaveAccessibleDescription(staleRule);
+
+    await user.click(screen.getByRole("button", { name: "Select: Fix arm64 cache" }));
+    await user.click(within(batchBar).getByRole("button", { name: "Delete" }));
+    const bulkDeleteDialog = await screen.findByRole("alertdialog", { name: "Delete 2 topics permanently?" });
+    expect(bulkDeleteDialog).toHaveAccessibleDescription(
+      "2 selected topics and their message history will be permanently deleted. This cannot be undone.",
+    );
+    expect(deleteProps.onRequestDeleteMany).not.toHaveBeenCalled();
+    await user.click(within(bulkDeleteDialog).getByRole("button", { name: "Cancel" }));
+    expect(deleteProps.onRequestDeleteMany).not.toHaveBeenCalled();
+    expect(screen.getByTestId("mission-control-batch-bar")).toBeVisible();
+
+    await user.click(within(screen.getByTestId("mission-control-batch-bar")).getByRole("button", { name: "Delete" }));
+    await user.click(within(await screen.findByRole("alertdialog", { name: "Delete 2 topics permanently?" })).getByRole("button", { name: "Delete" }));
+    expect(deleteProps.onRequestDeleteMany).toHaveBeenCalledTimes(1);
+    expect(deleteProps.onRequestDeleteMany).toHaveBeenCalledWith(expect.arrayContaining([
+      { key: "websocket:alpha-stale", label: "One-off DNS lookup" },
+      { key: "websocket:alpha-ready", label: "Fix arm64 cache" },
+    ]));
+    expect(screen.queryByTestId("mission-control-batch-bar")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Archived" }));
+    const archivedRow = screen.getByText("Old finished task").closest("li")!;
+    await user.click(within(archivedRow).getByRole("button", { name: "Delete" }));
+    const singleDeleteDialog = await screen.findByRole("alertdialog", { name: "Delete 1 topic permanently?" });
+    expect(singleDeleteDialog).toHaveAccessibleDescription(
+      "“Old finished task” and its message history will be permanently deleted. This cannot be undone.",
+    );
+    await user.click(within(singleDeleteDialog).getByRole("button", { name: "Cancel" }));
+    expect(deleteProps.onRequestDeleteMany).toHaveBeenCalledTimes(1);
+    await user.click(within(archivedRow).getByRole("button", { name: "Delete" }));
+    await user.click(within(await screen.findByRole("alertdialog", { name: "Delete 1 topic permanently?" })).getByRole("button", { name: "Delete" }));
+    expect(deleteProps.onRequestDeleteMany).toHaveBeenCalledTimes(2);
+    expect(deleteProps.onRequestDeleteMany).toHaveBeenLastCalledWith([
+      { key: "websocket:done-chat", label: "Old finished task" },
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Restore all" }));
+    const restoreAllDialog = await screen.findByRole("alertdialog", { name: "Restore 2 archived topics?" });
+    expect(restoreAllDialog).toHaveAccessibleDescription("This moves 2 archived topics back to Active.");
+    expect(deleteProps.onArchiveMany).not.toHaveBeenCalled();
+    await user.click(within(restoreAllDialog).getByRole("button", { name: "Cancel" }));
+    expect(deleteProps.onArchiveMany).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Restore all" }));
+    await user.click(within(await screen.findByRole("alertdialog", { name: "Restore 2 archived topics?" })).getByRole("button", { name: "Restore all" }));
+    expect(deleteProps.onArchiveMany).toHaveBeenCalledWith(["websocket:done-chat", "websocket:done-chat-2"], false);
   });
 
   it("enforces top-bar archive protection, temporary-chat keyboard close, update notice dismissal, and duplicate-title switching", async () => {

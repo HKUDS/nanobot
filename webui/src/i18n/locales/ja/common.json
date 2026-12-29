@@ -385,7 +385,9 @@
       "sessionExpired": "セッションの有効期限が切れました。続けるには再度サインインしてください。"
     },
     "account": {
-      "logout": "ログアウト"
+      "logout": "ログアウト",
+      "logoutConfirmTitle": "nanobot からログアウトしますか？",
+      "logoutConfirmDescription": "ログアウトすると、このブラウザー内の未送信の下書きがすべて消去され、一時チャットがすべて閉じられます。"
     },
     "system": {
       "stopInstance": "nanobot を終了",
@@ -401,7 +403,11 @@
     },
     "restart": {
       "completed": "{{seconds}} 秒で再起動が完了しました。",
-      "failed": "nanobot を再起動できませんでした。"
+      "failed": "nanobot を再起動できませんでした。",
+      "busyConfirmTitle": "今すぐ nanobot を再起動しますか？",
+      "busyConfirmBoth": "再起動すると進行中の応答が中断され、一時チャットが消去されます。",
+      "busyConfirmActiveTurns": "再起動すると進行中の応答が中断されます。",
+      "busyConfirmTemporaryChats": "再起動すると一時チャットが切断され消去されます。"
     },
     "documentTitle": {
       "base": "nanobot",
@@ -1417,7 +1423,14 @@
       "removeConfirmDescription": "{{name}} の接続を解除し、保存済みの MCP 設定を削除します。",
       "saveAndReconnect": "保存して再接続",
       "unsavedToolsTitle": "未保存のツール変更",
-      "unsavedToolsDescription": "続行する前に変更を保存しますか、それとも破棄しますか？"
+      "unsavedToolsDescription": "続行する前に変更を保存しますか、それとも破棄しますか？",
+      "signOutConfirmDescription": "{{name}} の保存済み OAuth 認証情報は削除されます。このサーバーのツールを使うには再ログインが必要です。",
+      "importConfirmTitle": "MCP 設定をインポートしますか？",
+      "importConfirmAddDescription": "この設定から追加される MCP サーバーを確認してください。",
+      "importConfirmOverwriteDescription": "以下のサーバーを確認してください。同名の既存サーバー設定は上書きされます。",
+      "importAddHeading": "新規追加（{{count}}）",
+      "importOverwriteHeading": "既存設定を上書き（{{count}}）",
+      "importConfirmOverwriteAction": "インポートして上書き"
     },
     "observability": {
       "title": "実行の追跡",
@@ -2010,7 +2023,16 @@
     "groupNamed": "グループ化：{{title}}",
     "select": "選択",
     "deselect": "選択解除",
-    "batchCheckFailed": "関連する自動化を確認できませんでした。"
+    "batchCheckFailed": "関連する自動化を確認できませんでした。",
+    "selectStaleHint": "ピン留めされておらず、自動化に紐づいていない、7日以上更新のない待機トピックを選択します。",
+    "deleteConfirmTitleSingle": "1件のトピックを完全に削除しますか？",
+    "deleteConfirmDescriptionSingle": "「{{title}}」とそのメッセージ履歴が完全に削除されます。この操作は取り消せません。",
+    "deleteConfirmTitleMany": "{{count}}件のトピックを完全に削除しますか？",
+    "deleteConfirmDescriptionMany": "選択した{{count}}件のトピックとそのメッセージ履歴が完全に削除されます。この操作は取り消せません。",
+    "restoreAllConfirmTitleSingle": "アーカイブ済みの1件を復元しますか？",
+    "restoreAllConfirmDescriptionSingle": "アーカイブ済みの1件を未アーカイブに戻します。",
+    "restoreAllConfirmTitleMany": "アーカイブ済みの{{count}}件を復元しますか？",
+    "restoreAllConfirmDescriptionMany": "アーカイブ済みの{{count}}件を未アーカイブに戻します。"
   },
   "connection": {
     "idle": "待機中",
@@ -2271,7 +2293,9 @@
       },
       "waitingForConnection": "接続の回復を待っています…",
       "offlineBeforeSending": "ゲートウェイが切断されました。再接続を待っています…",
-      "pasteOutsideWorkspace": "パスが現在の作業ディレクトリ外のため、プレーンテキストとして保持しました。"
+      "pasteOutsideWorkspace": "パスが現在の作業ディレクトリ外のため、プレーンテキストとして保持しました。",
+      "cancelGoalConfirmTitle": "この目標を取り消しますか？",
+      "cancelGoalConfirmDescription": "実行中の目標を停止し、残りのステップを取り消します。会話履歴は保持されます。"
     },
     "scrollToBottom": "一番下へスクロール",
     "returnToLive": "最新表示に戻る",

@@ -516,6 +516,9 @@ describe("App layout", () => {
       let reject!: (error: Error) => void;
       archiveSessionsSpy.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
       fireEvent.click(await within(drawer).findByRole("button", { name: "Restore all" }));
+      const restoreDialog = await screen.findByRole("alertdialog", { name: "Restore 2 archived topics?" });
+      expect(archiveSessionsSpy).not.toHaveBeenCalled();
+      fireEvent.click(within(restoreDialog).getByRole("button", { name: "Restore all" }));
       expect(archiveSessionsSpy).toHaveBeenCalledWith(scenario.mockArchivedKeys, false);
       expect(within(drawer).queryByText("Topic a")).not.toBeInTheDocument();
       expect(within(drawer).queryByText("Topic b")).not.toBeInTheDocument();
@@ -620,6 +623,8 @@ describe("App layout", () => {
       vi.useFakeTimers();
       try {
         fireEvent.click(bar.getByRole("button", { name: "Delete" }));
+        const deleteDialog = screen.getByRole("alertdialog", { name: "Delete 2 topics permanently?" });
+        fireEvent.click(within(deleteDialog).getByRole("button", { name: "Delete" }));
         await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
         expect(document.querySelectorAll("[data-toast-tone]")).toHaveLength(1);
         expect(screen.getByText("Delete 2 topics and linked automations?")).toBeVisible();

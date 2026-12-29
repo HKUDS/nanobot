@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import {
@@ -38,6 +38,17 @@ import {
   SplitGroupBadge,
   SubtlePinMark,
 } from "@/components/session/SessionVisuals";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  compactAlert,
+} from "@/components/ui/alert-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -190,7 +201,12 @@ function useGrouping(props: MissionControlViewProps) {
   return { created, grouped, updated, group };
 }
 
-function useSelection(props: MissionControlViewProps, view: Overview, root: React.RefObject<HTMLElement>) {
+function useSelection(
+  props: MissionControlViewProps,
+  view: Overview,
+  root: React.RefObject<HTMLElement>,
+  onConfirmDelete: (items: SessionDeleteItem[], onConfirmed?: () => void) => void,
+) {
   const { t } = useTranslation();
   const showToast = useToast();
   const [requested, setSelection] = useState<Selection>(() => new Map());
@@ -261,9 +277,12 @@ function useSelection(props: MissionControlViewProps, view: Overview, root: Reac
       }
       const items = batchTargets(entries, action, !!retry, counts, now.selection, now.byKey);
       if (!items.length) return;
-      if (action === "archive") archive(items.map(sessionKey));
-      else now.props.onRequestDeleteMany(items.map(deleteTarget));
-      clear();
+      if (action === "archive") {
+        archive(items.map(sessionKey));
+        clear();
+      } else {
+        onConfirmDelete(items.map(deleteTarget), clear);
+      }
     } finally {
       busy.current = false;
       setPending(null);
@@ -345,13 +364,26 @@ function useRowNavigation(
   return { renaming, rename, closeRename };
 }
 
+type PendingConfirmation =
+  | { kind: "delete"; items: SessionDeleteItem[]; onConfirmed?: () => void }
+  | { kind: "restoreAll"; keys: string[] };
+
 function useOverview(props: MissionControlViewProps) {
   const { intelligence, scope, loading, onScopeChange } = props;
   const [archived, setArchived] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmation | null>(null);
   const view = useMemo(() => overview(intelligence, scope, archived), [intelligence, scope, archived]);
   const selected = view.tabs.find(project => project.id === view.projectId);
   const frame = useExpansion(props.request);
-  const batch = useSelection(props, view, frame.root);
+  const confirmDelete = useCallback((items: SessionDeleteItem[], onConfirmed?: () => void) => {
+    if (!items.length) return;
+    setPendingConfirm({ kind: "delete", items, onConfirmed });
+  }, []);
+  const confirmRestoreAll = useCallback((keys: string[]) => {
+    if (!keys.length) return;
+    setPendingConfirm({ kind: "restoreAll", keys });
+  }, []);
+  const batch = useSelection(props, view, frame.root, confirmDelete);
   const navigation = useRowNavigation(props, archived, frame, batch);
   const grouping = useGrouping(props);
   const canHover = useMediaQuery("(hover: hover)", true);
@@ -360,7 +392,10 @@ function useOverview(props: MissionControlViewProps) {
   }, [loading, view.projectId, selected, onScopeChange]);
   const [filter, setFilter] = useState("");
   const search = useSettledSearch(filter);
-  return { props, view, selected, setArchived, frame, batch, navigation, grouping, canHover, filter, setFilter, search };
+  return {
+    props, view, selected, setArchived, frame, batch, navigation, grouping, canHover,
+    filter, setFilter, search, pendingConfirm, setPendingConfirm, confirmDelete, confirmRestoreAll,
+  };
 }
 
 type Controller = ReturnType<typeof useOverview>;
@@ -423,10 +458,12 @@ function MoreMenu({ title, variant, children, rename, dissolve }: {
 
 function ProjectMenu({ model, project }: { model: Controller; project?: Project }) {
   const { t } = useTranslation();
+  const staleHintId = useId();
   const { props, view, selected, batch, setArchived } = model;
   const target = project ?? selected;
   const rename = target?.key && !target.isGeneral ? () => props.onRequestRenameProject(target.key!, target.name) : undefined;
   const ToggleIcon = view.archived ? ArrowLeft : Archive;
+  const staleHint = t("missionControl.selectStaleHint");
   function toggleArchive() {
     if (!project) return setArchived(value => !value);
     props.onScopeChange({ projectId: project.id });
@@ -434,12 +471,18 @@ function ProjectMenu({ model, project }: { model: Controller; project?: Project 
   }
   return (
     <MoreMenu variant={project ? "project" : "header"} title={project?.name} rename={rename}>
-      {!project && !view.archived && view.stale.size > 0 && (
-        <DropdownMenuItem data-testid="mission-control-select-stale-menu" onSelect={batch.selectStale}>
+      {!project && !view.archived && view.stale.size > 0 && <>
+        <DropdownMenuItem
+          data-testid="mission-control-select-stale-menu"
+          title={staleHint}
+          aria-describedby={staleHintId}
+          onSelect={batch.selectStale}
+        >
           <ListChecks className="h-3.5 w-3.5" aria-hidden />
           {t("missionControl.selectStale")}
         </DropdownMenuItem>
-      )}
+        <span id={staleHintId} className="sr-only">{staleHint}</span>
+      </>}
       <DropdownMenuItem data-testid={project ? undefined : "mission-control-archived-toggle"} onSelect={toggleArchive}>
         <ToggleIcon className="h-3.5 w-3.5" aria-hidden />
         {t(view.archived ? "missionControl.activeSessions" : "chat.groups.archived")}
@@ -593,6 +636,8 @@ function groupItems(model: Controller, keys: string[], batch = false) {
 
 function BatchBar({ model }: { model: Controller }) {
   const { t } = useTranslation();
+  const staleHintId = useId();
+  const staleHint = t("missionControl.selectStaleHint");
   const { props, view, batch, grouping, frame: { motionAllowed } } = model;
   const keys = [...batch.selection.keys()];
   const items = keys.map(key => props.intelligence.byKey.get(key));
@@ -638,13 +683,18 @@ function BatchBar({ model }: { model: Controller }) {
           <ListChecks className="size-4 sm:hidden" aria-hidden />
           <span className="sr-only sm:not-sr-only">{t(batch.all ? "common.clear" : "common.selectAll")}</span>
         </button>
-        {view.stale.size > 0 && (
-          <button type="button" data-testid="mission-control-select-stale" onClick={batch.selectStale}
-            className="hidden h-8 shrink-0 rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground sm:inline-flex sm:items-center"
-          >
-            {t("missionControl.stale")}
-          </button>
-        )}
+        {view.stale.size > 0 && <>
+          <HoverHint content={staleHint} side="top">
+            <button type="button" data-testid="mission-control-select-stale"
+              aria-describedby={staleHintId}
+              onClick={batch.selectStale}
+              className="hidden h-8 shrink-0 rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground sm:inline-flex sm:items-center"
+            >
+              {t("missionControl.stale")}
+            </button>
+          </HoverHint>
+          <span id={staleHintId} className="sr-only">{staleHint}</span>
+        </>}
         {canGroup && (
           <button type="button" onClick={() => {
             grouping.group(keys);
@@ -853,7 +903,7 @@ function RowActions({ item, model }: RowProps) {
         {archive && <DropdownMenuItem onSelect={archive}>{t("chat.archive")}</DropdownMenuItem>}
         {native && <>
           <DropdownMenuSeparator />
-          <DropdownMenuItem tone="destructive" onSelect={() => props.onRequestDeleteMany([deleteTarget(item)])}>
+          <DropdownMenuItem tone="destructive" onSelect={() => model.confirmDelete([deleteTarget(item)])}>
             {t("chat.delete")}
           </DropdownMenuItem>
         </>}
@@ -894,7 +944,7 @@ function RowEnd({ item, model }: RowProps) {
           </button>
           {item.session.kind !== "channel" && (
             <button type="button" aria-label={t("chat.delete")}
-              onClick={() => model.props.onRequestDeleteMany([deleteTarget(item)])}
+              onClick={() => model.confirmDelete([deleteTarget(item)])}
               className="icon-action inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-destructive/10 hover:text-destructive">
               <Trash2 className="h-3.5 w-3.5" aria-hidden />
             </button>
@@ -1093,7 +1143,7 @@ function ArchivedTopics({ model }: { model: Controller }) {
           </div>
         </div>
         {filtered.length > 0 && (
-          <button type="button" disabled={pending} onClick={() => model.batch.archive(filtered.map(sessionKey), false)}
+          <button type="button" disabled={pending} onClick={() => model.confirmRestoreAll(filtered.map(sessionKey))}
             className="icon-action inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted-foreground/70 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.04] hover:text-foreground">
             <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
             <span>{t("missionControl.restoreAll")}</span>
@@ -1132,6 +1182,61 @@ function ArchivedTopics({ model }: { model: Controller }) {
   );
 }
 
+function ConfirmationDialog({ model }: { model: Controller }) {
+  const { t } = useTranslation();
+  const { pendingConfirm, setPendingConfirm, props, batch } = model;
+  const isDelete = pendingConfirm?.kind === "delete";
+  const count = pendingConfirm
+    ? (pendingConfirm.kind === "delete" ? pendingConfirm.items.length : pendingConfirm.keys.length)
+    : 0;
+  const singleTitle = pendingConfirm?.kind === "delete" && pendingConfirm.items.length === 1
+    ? pendingConfirm.items[0].label
+    : "";
+  const title = !pendingConfirm ? "" : isDelete
+    ? count === 1
+      ? t("missionControl.deleteConfirmTitleSingle")
+      : t("missionControl.deleteConfirmTitleMany", { count })
+    : count === 1
+      ? t("missionControl.restoreAllConfirmTitleSingle")
+      : t("missionControl.restoreAllConfirmTitleMany", { count });
+  const description = !pendingConfirm ? "" : isDelete
+    ? count === 1
+      ? t("missionControl.deleteConfirmDescriptionSingle", { title: singleTitle })
+      : t("missionControl.deleteConfirmDescriptionMany", { count })
+    : count === 1
+      ? t("missionControl.restoreAllConfirmDescriptionSingle")
+      : t("missionControl.restoreAllConfirmDescriptionMany", { count });
+  return (
+    <AlertDialog open={pendingConfirm !== null} onOpenChange={open => { if (!open) setPendingConfirm(null); }}>
+      <AlertDialogContent className={compactAlert.content}>
+        <AlertDialogHeader className={compactAlert.header}>
+          <AlertDialogTitle className={compactAlert.title}>{title}</AlertDialogTitle>
+          <AlertDialogDescription className="text-ui">{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className={compactAlert.footer}>
+          <AlertDialogCancel className={compactAlert.cancel}>{t("common.cancel")}</AlertDialogCancel>
+          <AlertDialogAction
+            className={isDelete ? compactAlert.destructive : undefined}
+            onClick={() => {
+              if (!pendingConfirm) return;
+              const current = pendingConfirm;
+              setPendingConfirm(null);
+              if (current.kind === "delete") {
+                props.onRequestDeleteMany(current.items);
+                current.onConfirmed?.();
+              } else {
+                batch.archive(current.keys, false);
+              }
+            }}
+          >
+            {isDelete ? t("chat.delete") : t("missionControl.restoreAll")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export function MissionControlView(props: MissionControlViewProps) {
   const model = useOverview(props);
   const { root, panel, expanded, scrollport } = model.frame;
@@ -1153,6 +1258,7 @@ export function MissionControlView(props: MissionControlViewProps) {
         </div>
       </div>
       {model.batch.selection.size > 0 && <BatchBar model={model} />}
+      <ConfirmationDialog model={model} />
     </div>
   );
 }

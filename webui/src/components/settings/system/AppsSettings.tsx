@@ -15,6 +15,10 @@ import { ProxySettingsControl } from "@/components/settings/shared/ProxySettings
 import { RestartRequiredNotice, SettingsSectionTitle } from "@/components/settings/shared/SettingsControls";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { SettingsTextEditor } from "@/components/settings/shared/SettingsTextEditor";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, compactAlert,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -770,16 +774,42 @@ function OAuthPanel({ catalog, active, name, status, t }: {
   );
 }
 
-function hasImportServers(source: string): boolean {
+interface McpImportDiff {
+  added: string[];
+  overwritten: string[];
+}
+
+function parseImportDiff(source: string, presets: McpPresetInfo[] | undefined): McpImportDiff | null {
   try {
     const config = JSON.parse(source);
-    const servers = config?.mcpServers ?? config;
-    return Boolean(servers && typeof servers === "object" && !Array.isArray(servers) && Object.keys(servers).length);
-  } catch { return false; }
+    if (!config || typeof config !== "object" || Array.isArray(config)) return null;
+    const servers = (config as Record<string, unknown>).mcpServers ?? config;
+    if (!servers || typeof servers !== "object" || Array.isArray(servers)) return null;
+    const rawNames = Object.keys(servers as Record<string, unknown>);
+    if (!rawNames.length) return null;
+    const existing = new Set(
+      (presets ?? [])
+        .filter(preset => preset.installed && preset.source !== "agent-plugin")
+        .map(preset => preset.name.trim().toLowerCase()),
+    );
+    const seen = new Set<string>();
+    const added: string[] = [];
+    const overwritten: string[] = [];
+    for (const rawName of rawNames) {
+      const label = rawName.trim() || rawName;
+      const key = label.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (existing.has(key)) overwritten.push(label);
+      else added.push(label);
+    }
+    if (!added.length && !overwritten.length) return null;
+    return { added, overwritten };
+  } catch { return null; }
 }
 
 function McpCustomServerPanel({
-  customMcpForm: form, mcpConfigImport: configImport, mcpActionKey,
+  mcpPresets, customMcpForm: form, mcpConfigImport: configImport, mcpActionKey,
   onCustomMcpFormChange, onMcpConfigImportChange, onSaveCustomMcp, onImportMcpConfig, onConfigureProxy,
 }: CatalogProps) {
   const { t } = useTranslation();
@@ -788,6 +818,8 @@ function McpCustomServerPanel({
   const headersHelpId = useId();
   const [activeMode, setActiveMode] = useState<"custom" | "import" | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [importPreview, setImportPreview] = useState<McpImportDiff | null>(null);
+  const importDiff = useMemo(() => parseImportDiff(configImport, mcpPresets?.presets), [configImport, mcpPresets?.presets]);
   const remote = form.transport !== "stdio";
   const busy = hasActionPrefix(mcpActionKey, "custom:");
   const importBusy = hasActionKey(mcpActionKey, "import");
@@ -946,9 +978,9 @@ function McpCustomServerPanel({
             {editor("import", t("settings.mcp.configImport", "Import mcp.json"), '{"mcpServers":{"docs":{"command":"npx","args":["-y","docs-mcp"]}}}')}
             <SettingsSaveButton
               size="sm"
-              onSave={onImportMcpConfig}
+              onSave={() => { if (importDiff) setImportPreview(importDiff); }}
               disabled={importBusy}
-              reason={!hasImportServers(configImport) && t("settings.mcp.enterImportConfig", "Enter a JSON configuration with at least one MCP server.")}
+              reason={!importDiff && t("settings.mcp.enterImportConfig", "Enter a JSON configuration with at least one MCP server.")}
               className="h-9 shrink-0 rounded-full px-4 text-[12.5px] font-semibold"
             >
               <ActionIcon busy={importBusy} icon={ImportIcon} />
@@ -957,6 +989,73 @@ function McpCustomServerPanel({
           </div>
         </div>
       </AnimatedPresencePanel>
+      <AlertDialog open={importPreview !== null} onOpenChange={open => { if (!open && !importBusy) setImportPreview(null); }}>
+        <AlertDialogContent className={compactAlert.content}>
+          <AlertDialogHeader className={compactAlert.header}>
+            <AlertDialogTitle className={compactAlert.title}>
+              {t("settings.mcp.importConfirmTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-ui">
+              {importPreview?.overwritten.length
+                ? t("settings.mcp.importConfirmOverwriteDescription")
+                : t("settings.mcp.importConfirmAddDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {importPreview && (
+            <div className="max-h-56 space-y-3 overflow-y-auto">
+              {importPreview.overwritten.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-ui-label font-semibold text-destructive">
+                    {t("settings.mcp.importOverwriteHeading", { count: importPreview.overwritten.length })}
+                  </p>
+                  <ul className="flex flex-wrap gap-1.5">
+                    {importPreview.overwritten.map(name => (
+                      <li key={name}>
+                        <code className="inline-block rounded-control bg-destructive/10 px-2 py-0.5 font-mono text-ui-label text-destructive">
+                          {name}
+                        </code>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {importPreview.added.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-ui-label font-semibold text-foreground">
+                    {t("settings.mcp.importAddHeading", { count: importPreview.added.length })}
+                  </p>
+                  <ul className="flex flex-wrap gap-1.5">
+                    {importPreview.added.map(name => (
+                      <li key={name}>
+                        <code className="inline-block rounded-control bg-muted px-2 py-0.5 font-mono text-ui-label text-foreground">
+                          {name}
+                        </code>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+          <AlertDialogFooter className={compactAlert.footer}>
+            <AlertDialogCancel className={compactAlert.cancel} disabled={importBusy}>
+              {t("settings.actions.cancel", "Cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className={importPreview?.overwritten.length ? compactAlert.destructive : undefined}
+              disabled={importBusy}
+              onClick={() => {
+                setImportPreview(null);
+                onImportMcpConfig();
+              }}
+            >
+              {importPreview?.overwritten.length
+                ? t("settings.mcp.importConfirmOverwriteAction")
+                : t("settings.mcp.importConfig", "Import")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

@@ -350,6 +350,9 @@ test("timezone picker policies, tooltips, form highlights, dialog alignment, she
       expect(signOutBox!.y).toBeGreaterThan(restartBox!.y);
 
       await signOutItem.click();
+      const signOutDialog = page.getByRole("alertdialog", { name: "Sign out of nanobot?" });
+      await expect(signOutDialog).toBeVisible();
+      await signOutDialog.getByRole("button", { name: "Sign out" }).click();
       await expect(page.getByTestId("settings-fixture-events")).toHaveText("logout");
     } finally {
       await page.close();
