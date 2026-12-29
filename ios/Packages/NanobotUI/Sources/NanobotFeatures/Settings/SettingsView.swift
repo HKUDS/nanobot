@@ -60,7 +60,7 @@ struct SettingsView: View {
                     Button("Sign Out", role: .destructive) { confirmsSignOut = true }
                         .frame(maxWidth: .infinity)
                 } footer: {
-                    Text("Signing out forgets the password on this device. Your topics stay on the gateway.")
+                    Text("Signing out forgets how to sign in on this device. Your topics stay on the gateway.")
                 }
                 .listRowBackground(surface)
             }

@@ -1,5 +1,6 @@
 import NanobotDesign
 import NanobotModel
+import NanobotProtocol
 import SwiftUI
 
 public struct RootView: View {
@@ -22,10 +23,33 @@ public struct RootView: View {
             }
         }
         .animation(.smooth(duration: 0.35), value: app.workspace == nil)
+        .onOpenURL(perform: app.open)
+        .alert(
+            "Connect to \(app.invitation?.displayName ?? "this gateway")?", isPresented: isInvited, presenting: app.invitation
+        ) { invitation in
+            Button("Connect") { Task { await app.pair(with: invitation) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { invitation in
+            let address = invitation.address.host() ?? ""
+            if let workspace = app.workspace {
+                Text("\(address)\nThis device then leaves \(workspace.gateway.host).")
+            } else {
+                Text("\(address)\nOnly connect to a gateway you know.")
+            }
+        }
         // The WebUI's accent is its ink (`--primary`); orange stays for the cat and live marks.
         .tint(Palette.ink)
         .environment(\.theme, preset.theme)
     }
+
+    private var isInvited: Binding<Bool> {
+        Binding { app.invitation != nil } set: { if !$0 { app.invitation = nil } }
+    }
+}
+
+extension PairingInvitation {
+    /// What its owner calls the computer, or else where it is.
+    var displayName: String { gatewayName.isEmpty ? address.host() ?? "this gateway" : gatewayName }
 }
 
 struct WorkspaceView: View {

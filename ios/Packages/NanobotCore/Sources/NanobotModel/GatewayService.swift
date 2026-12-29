@@ -5,12 +5,12 @@ import Synchronization
 /// Where the gateway lives and the WebUI password (`channels.websocket.tokenIssueSecret`).
 public struct GatewayEndpoint: Sendable, Equatable {
     public var baseURL: URL
-    public var secret: String
+    public var credential: GatewayCredential
     public var clientId: String
 
-    public init(baseURL: URL, secret: String, clientId: String) {
+    public init(baseURL: URL, credential: GatewayCredential, clientId: String) {
         self.baseURL = baseURL
-        self.secret = secret
+        self.credential = credential
         self.clientId = clientId
     }
 
@@ -29,6 +29,14 @@ public struct GatewayEndpoint: Sendable, Equatable {
     }
 }
 
+/// What the gateway knows this app by.
+public enum GatewayCredential: Sendable, Equatable {
+    /// The WebUI's, the same for every client.
+    case password(String)
+    /// This device's own, from pairing. It can be removed on the gateway without touching other devices.
+    case device(id: String, secret: String)
+}
+
 public enum ConnectionStatus: Sendable, Equatable {
     case connecting
     case connected
@@ -39,6 +47,8 @@ public enum ConnectionStatus: Sendable, Equatable {
 
 public enum GatewayError: Error, Equatable, LocalizedError {
     case unauthorized
+    /// The gateway no longer knows this device: someone removed it there.
+    case deviceRemoved
     case http(Int)
     case invalidResponse(String)
     case notConnected
@@ -50,6 +60,7 @@ public enum GatewayError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unauthorized: "The gateway rejected the password"
+        case .deviceRemoved: "This device was removed from the gateway"
         case .http(let status): "Gateway request failed (HTTP \(status))"
         case .invalidResponse(let detail): "The gateway sent an unexpected response (\(detail))"
         case .notConnected: "Not connected to the gateway"
@@ -62,7 +73,7 @@ public enum GatewayError: Error, Equatable, LocalizedError {
     /// A wrong password stays wrong; everything else may succeed on retry.
     public var isRetryable: Bool {
         switch self {
-        case .unauthorized, .invalidResponse, .rejected, .tooLarge: false
+        case .unauthorized, .deviceRemoved, .invalidResponse, .rejected, .tooLarge: false
         case .http(let status): status == 408 || status == 429 || status >= 500
         case .notConnected, .timedOut: true
         }
@@ -137,11 +148,11 @@ public protocol GatewayService: AnyObject, Sendable {
 /// What sign-in remembers between launches.
 public struct SavedGateway: Sendable, Equatable {
     public var baseURL: URL
-    public var password: String
+    public var credential: GatewayCredential
 
-    public init(baseURL: URL, password: String) {
+    public init(baseURL: URL, credential: GatewayCredential) {
         self.baseURL = baseURL
-        self.password = password
+        self.credential = credential
     }
 }
 

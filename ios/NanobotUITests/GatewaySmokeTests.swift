@@ -51,6 +51,40 @@ final class GatewaySmokeTests: XCTestCase {
         wait(for: [expectation(for: listed, evaluatedWith: nil)], timeout: 15)
     }
 
+    /// Uses up a fresh code: `TEST_RUNNER_NANOBOT_PAIR_LINK="nanobot://pair?code=…"`. Someone has to choose Allow
+    /// on the gateway's side within 45 seconds. Signs out at the end, so
+    /// `nanobot mobile devices` shows no more devices than before.
+    @MainActor
+    func testPairingOutlivesARelaunch() throws {
+        guard let link = ProcessInfo.processInfo.environment["NANOBOT_PAIR_LINK"].flatMap(URL.init(string:)) else {
+            throw XCTSkip("Set NANOBOT_PAIR_LINK to a code the gateway just made")
+        }
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["Scan QR Code"].waitForExistence(timeout: 15), "Sign out first")
+        XCUIDevice.shared.system.open(link)
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+        if ask.waitForExistence(timeout: 3) { ask.tap() }
+        let connect = app.alerts.buttons["Connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        connect.tap()
+        let newChat = app.buttons["New topic"]
+        XCTAssertTrue(newChat.waitForExistence(timeout: 60))
+        attach(app, "paired")
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(newChat.waitForExistence(timeout: 15))
+        wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: newChat)], timeout: 15)
+
+        app.buttons["nanobot settings"].tap()
+        let signOut = app.buttons["Sign Out"]
+        while !signOut.isHittable { app.swipeUp() }
+        signOut.tap()
+        app.sheets.buttons["Sign Out"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Scan QR Code"].waitForExistence(timeout: 10))
+    }
+
     @MainActor
     private func attach(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())

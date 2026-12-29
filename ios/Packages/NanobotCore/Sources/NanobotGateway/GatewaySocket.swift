@@ -55,8 +55,22 @@ final class GatewaySocket {
         open()
     }
 
-    func disconnect() {
+    /// For good. `farewell` still goes out if there's a connection, but nothing is heard anymore.
+    func disconnect(saying farewell: OutboundEnvelope? = nil) {
         closedByClient = true
+        if status == .connected, let last = socket, let farewell, let data = try? farewell.encoded() {
+            socket = nil
+            Task {
+                // The gateway hangs up once it's done; closing first could cut it short.
+                let patience = Task {
+                    try? await Task.sleep(for: .seconds(5))
+                    last.cancel(with: .goingAway, reason: nil)
+                }
+                try? await last.send(.string(String(decoding: data, as: UTF8.self)))
+                while (try? await last.receive()) != nil {}
+                patience.cancel()
+            }
+        }
         close()
     }
 

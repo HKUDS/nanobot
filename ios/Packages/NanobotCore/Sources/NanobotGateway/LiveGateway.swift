@@ -56,13 +56,28 @@ public final class LiveGateway: GatewayService {
         _ = try await GatewayAPI(endpoint: endpoint, session: session).bootstrap()
     }
 
+    /// Uses up `invitation` for a sign-in of this device's own. Its owner has to allow that on the computer;
+    /// `onAsked` is called when they've been asked.
+    nonisolated public static func pair(
+        _ invitation: PairingInvitation, deviceName: String, model: String, session: URLSession = GatewayAPI.privateSession,
+        onAsked: @Sendable () async -> Void
+    ) async throws -> SavedGateway {
+        try await Pairing.redeem(invitation, deviceName: deviceName, model: model, session: session, onAsked: onAsked)
+    }
+
     public func connect() { socket.connect() }
     public func suspend() { socket.suspend() }
     public func resume() { socket.resume() }
 
-    /// Signing out, so nothing of this gateway stays on the device.
+    /// Signing out, so nothing of this gateway stays on the device. A paired device also leaves the gateway's
+    /// list, if it can be told; without a connection, it has to be removed there by hand.
     public func disconnect() {
-        socket.disconnect()
+        if case .device(let id, _) = api.endpoint.credential {
+            socket.disconnect(saying: .request(
+                requestId: Self.requestId(), action: "mobile_devices.delete", payload: ["device_id": .string(id)]))
+        } else {
+            socket.disconnect()
+        }
         failPending(GatewayError.notConnected)
         api.forgetEverything()
     }

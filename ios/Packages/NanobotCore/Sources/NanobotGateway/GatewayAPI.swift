@@ -60,9 +60,15 @@ public actor GatewayAPI {
     public func bootstrap() async throws -> GatewayCredentials {
         if let bootstrapping { return try await bootstrapping.value }
         var request = URLRequest(url: url("/webui/bootstrap"), timeoutInterval: 15)
-        request.setValue(endpoint.secret, forHTTPHeaderField: "X-Nanobot-Auth")
+        switch endpoint.credential {
+        case .password(let password):
+            request.setValue(password, forHTTPHeaderField: "X-Nanobot-Auth")
+        case .device(let id, let secret):
+            request.setValue(id, forHTTPHeaderField: "X-Nanobot-Device-Id")
+            request.setValue(secret, forHTTPHeaderField: "X-Nanobot-Device-Secret")
+        }
         let task = Task {
-            let credentials = try Self.credentials(from: await load(request), clientId: endpoint.clientId)
+            let credentials = try Self.credentials(from: await signIn(request), clientId: endpoint.clientId)
             // Here rather than below: whoever waits for this task can go on before the one that started it.
             apiToken = credentials.apiToken
             return credentials
@@ -70,6 +76,16 @@ public actor GatewayAPI {
         bootstrapping = task
         defer { bootstrapping = nil }
         return try await task.value
+    }
+
+    private func signIn(_ request: URLRequest) async throws -> Data {
+        do {
+            return try await load(request)
+        } catch GatewayError.unauthorized {
+            // A device's secret can't be mistyped, so the gateway must have forgotten it.
+            if case .device = endpoint.credential { throw GatewayError.deviceRemoved }
+            throw GatewayError.unauthorized
+        }
     }
 
     /// WebSocket chats only, archived ones included: other channels' sessions are not attachable here.

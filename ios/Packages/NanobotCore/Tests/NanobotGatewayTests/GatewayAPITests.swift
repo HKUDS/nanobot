@@ -142,7 +142,7 @@ import Testing
     }
 
     @Test func resolvesSignedPathsAgainstTheGatewayAndWebAddressesAsTheyAre() throws {
-        let endpoint = GatewayEndpoint(baseURL: try #require(URL(string: "https://mac.example.ts.net:8443")), secret: "s", clientId: "c")
+        let endpoint = GatewayEndpoint(baseURL: try #require(URL(string: "https://mac.example.ts.net:8443")), credential: .password("s"), clientId: "c")
         func url(_ source: String) -> String? { GatewayAPI.mediaURL(source, on: endpoint)?.absoluteString }
         #expect(url("/api/media/sig/payload#nb-size=10x20") == "https://mac.example.ts.net:8443/api/media/sig/payload")
         #expect(url("https://example.com/a.png?v=1") == "https://example.com/a.png?v=1")

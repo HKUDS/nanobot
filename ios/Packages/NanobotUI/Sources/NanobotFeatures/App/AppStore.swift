@@ -1,22 +1,30 @@
 import Foundation
+import NanobotDesign
 import NanobotModel
+import NanobotProtocol
 import Observation
 
 /// How the app reaches gateways. The app target supplies the live adapters; previews and
 /// tests supply fakes, so nothing in Features depends on networking or the Keychain.
 public struct AppEnvironment: Sendable {
+    public typealias Pair = @Sendable (PairingInvitation, _ onAsked: @Sendable () async -> Void) async throws -> SavedGateway
+
     public var credentials: any CredentialStore
     /// Checks an address and password without keeping a connection open.
     public var verify: @Sendable (GatewayEndpoint) async throws -> Void
+    /// Uses up an invitation for a sign-in of this device's own. Calls back once it's up to the gateway's owner.
+    public var pair: Pair
     public var makeGateway: @MainActor @Sendable (GatewayEndpoint) -> any GatewayService
 
     public init(
         credentials: any CredentialStore,
         verify: @escaping @Sendable (GatewayEndpoint) async throws -> Void,
+        pair: @escaping Pair = { _, _ in throw GatewayError.notConnected },
         makeGateway: @escaping @MainActor @Sendable (GatewayEndpoint) -> any GatewayService
     ) {
         self.credentials = credentials
         self.verify = verify
+        self.pair = pair
         self.makeGateway = makeGateway
     }
 }
@@ -31,9 +39,14 @@ public final class AppStore {
 
     public private(set) var phase: Phase = .signedOut
     public private(set) var isSigningIn = false
+    /// Someone has to choose Allow on the computer before pairing goes on.
+    public private(set) var awaitsApproval = false
     public var signInError: String?
+    /// From a link opened outside the app, until the reader says yes: any website can open one.
+    public var invitation: PairingInvitation?
 
     @ObservationIgnored private let environment: AppEnvironment
+    @ObservationIgnored private var pairing: Task<SavedGateway, any Error>?
 
     public init(environment: AppEnvironment) {
         self.environment = environment
@@ -72,7 +85,7 @@ public final class AppStore {
         isSigningIn = true
         signInError = nil
         defer { isSigningIn = false }
-        let saved = SavedGateway(baseURL: url, password: password)
+        let saved = SavedGateway(baseURL: url, credential: .password(password))
         do {
             try await environment.verify(endpoint(for: saved))
             environment.credentials.save(saved)
@@ -80,6 +93,52 @@ public final class AppStore {
         } catch {
             signInError = Self.message(for: error)
         }
+    }
+
+    /// A `nanobot://pair` link, such as from the code scanned with the Camera app.
+    public func open(_ link: URL) {
+        guard let invitation = PairingInvitation(link.absoluteString) else {
+            return report("That link isn't a nanobot code.")
+        }
+        self.invitation = invitation
+    }
+
+    /// Stays signed in to the gateway there was, if any, unless this one lets the device in.
+    public func pair(with invitation: PairingInvitation) async {
+        guard !isSigningIn else { return }
+        isSigningIn = true
+        signInError = nil
+        let task = Task { [pair = environment.pair] in
+            try await pair(invitation) { [weak self] in await self?.askForApproval() }
+        }
+        pairing = task
+        defer {
+            isSigningIn = false
+            awaitsApproval = false
+            pairing = nil
+        }
+        do {
+            let saved = try await task.value
+            signOut()
+            environment.credentials.save(saved)
+            open(saved)
+        } catch {
+            if !task.isCancelled { report(Self.message(for: error)) }
+        }
+    }
+
+    /// The gateway takes the question back when the device hangs up.
+    public func cancelPairing() { pairing?.cancel() }
+
+    static let approvalHint = "Choose Allow on your computer to let this device in."
+
+    private func askForApproval() {
+        awaitsApproval = true
+        workspace?.toast = ToastMessage(Self.approvalHint)
+    }
+
+    private func report(_ problem: String) {
+        if let workspace { workspace.toast = ToastMessage(problem) } else { signInError = problem }
     }
 
     public func signOut() {
@@ -93,7 +152,7 @@ public final class AppStore {
     }
 
     private func endpoint(for saved: SavedGateway) -> GatewayEndpoint {
-        GatewayEndpoint(baseURL: saved.baseURL, secret: saved.password, clientId: environment.credentials.clientId)
+        GatewayEndpoint(baseURL: saved.baseURL, credential: saved.credential, clientId: environment.credentials.clientId)
     }
 
     static func message(for error: any Error) -> String {

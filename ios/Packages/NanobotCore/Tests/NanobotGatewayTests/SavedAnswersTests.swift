@@ -105,7 +105,7 @@ import Testing
         }
         let kept = saved()
         let api = GatewayAPI(
-            endpoint: GatewayEndpoint(baseURL: URL(string: "https://pages.test")!, secret: "s", clientId: "c"),
+            endpoint: GatewayEndpoint(baseURL: URL(string: "https://pages.test")!, credential: .password("s"), clientId: "c"),
             session: StubServer.session(), mediaSession: StubServer.session(), saved: kept)
         func asked() -> String? { StubServer.asked.withLock { $0[path]?["If-None-Match"] } }
 
