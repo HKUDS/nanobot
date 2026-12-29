@@ -24,8 +24,17 @@ vi.mock("@/providers/ClientProvider", () => ({ useClient: () => ({ client }) }))
 const action = vi.mocked(starPromptAction);
 const starPromptStyles = readFileSync(resolve(process.cwd(), "src/components/StarPrompt.css"), "utf8");
 
+async function drainUnmountTimers() {
+  if (vi.isFakeTimers()) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  } else {
+    await act(async () => { await new Promise<void>((resolve) => { setTimeout(() => resolve(), 0); }); });
+  }
+}
+
 async function resetSubtest() {
   cleanup();
+  await drainUnmountTimers();
   localStorage.removeItem(STAR_PROMPT_STORAGE_KEY);
   action.mockReset().mockResolvedValue({ show: true });
   await i18n.changeLanguage("en");
@@ -39,8 +48,9 @@ beforeEach(async () => {
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   action.mockResolvedValue({ show: true });
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await drainUnmountTimers();
   localStorage.removeItem(STAR_PROMPT_STORAGE_KEY);
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -104,8 +114,10 @@ it("defers cold-open claim, skips active text editors, persists Maybe later cool
 
   // Never steals focus while an editable field (e.g., composer textarea) is focused.
   render(<><textarea aria-label="Message input" /><StarPrompt ready /></>);
-  screen.getByRole("textbox", { name: "Message input" }).focus();
+  const input = screen.getByRole("textbox", { name: "Message input" });
+  input.focus();
   await enter();
+  expect(input).toHaveFocus();
   expect(action).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await resetSubtest();
@@ -229,6 +241,7 @@ it("localizes the complete invitation across all supported locales", async () =>
     expect(screen.getByRole("button", { name: i18n.t("common.close") }), locale).toBeVisible();
     expect(screen.getByRole("link", { name: i18n.t("starPrompt.action") }), locale).toHaveAttribute("rel", "noopener noreferrer");
     cleanup();
+    await drainUnmountTimers();
     localStorage.removeItem(STAR_PROMPT_STORAGE_KEY);
     action.mockClear();
   }
