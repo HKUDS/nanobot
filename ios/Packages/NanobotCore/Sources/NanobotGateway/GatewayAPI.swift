@@ -77,12 +77,18 @@ public actor GatewayAPI {
         return try JSONDecoder().decode(Payload.self, from: await get("/api/webui/automations/counts")).counts
     }
 
-    public func defaultProjectPath() async throws -> String? {
-        struct Payload: Decodable {
-            struct Scope: Decodable { var projectPath: String? }
-            var defaultScope: Scope?
-        }
-        return try Wire.decoder.decode(Payload.self, from: await get("/api/workspaces")).defaultScope?.projectPath
+    public func defaultScope() async throws -> WorkspaceScope? {
+        struct Payload: Decodable { var defaultScope: WorkspaceScope? }
+        return try Wire.decoder.decode(Payload.self, from: await get("/api/workspaces")).defaultScope
+    }
+
+    public func modelSettings() async throws -> ModelSettings {
+        try Self.modelSettings(from: await get("/api/settings"))
+    }
+
+    public func efforts(of model: String, provider: String) async throws -> [String]? {
+        let name = provider.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return try Self.efforts(of: model, from: await get("/api/settings/provider-models?provider=\(name)"))
     }
 
     public func history(chatId: String, before cursor: String? = nil) async throws -> HistoryPage {
@@ -246,7 +252,6 @@ extension GatewayAPI {
     static func sessions(from data: Data) throws -> [SessionSummary] {
         struct Payload: Decodable {
             struct Recovery: Decodable { var status: String? }
-            struct Scope: Decodable { var projectPath: String?; var projectName: String? }
             struct Handle: Decodable { var name: String? }
             struct Session: Decodable {
                 var key: String
@@ -257,8 +262,10 @@ extension GatewayAPI {
                 var runStartedAt: Double?
                 var archived: Bool?
                 var recoveryState: Recovery?
-                var workspaceScope: Scope?
+                var workspaceScope: WorkspaceScope?
                 var handle: Handle?
+                var modelPreset: String?
+                var modelOptions: ModelOptions?
             }
             var sessions: [Session]
         }
@@ -278,9 +285,68 @@ extension GatewayAPI {
                 archived: session.archived == true,
                 projectPath: session.workspaceScope?.projectPath ?? "",
                 projectName: session.workspaceScope?.projectName ?? "",
-                handle: session.handle?.name ?? ""
+                handle: session.handle?.name ?? "",
+                access: session.workspaceScope?.access,
+                modelPreset: session.modelPreset,
+                modelOptions: session.modelOptions ?? ModelOptions()
             )
         }
+    }
+
+    static func modelSettings(from data: Data) throws -> ModelSettings {
+        struct Payload: Decodable {
+            struct Agent: Decodable { var modelPreset: String? }
+            struct Preset: Decodable {
+                struct Options: Decodable {
+                    struct Effort: Decodable { var values: [String]? }
+                    var reasoningEffort: Effort?
+                }
+                var name: String
+                var model: String?
+                var provider: String?
+                var resolvedProvider: String?
+                var isDefault: Bool?
+                var reasoningEffort: String?
+                var modelOptions: Options?
+            }
+            struct Provider: Decodable { var name: String; var configured: Bool?; var modelCatalog: String? }
+            var agent: Agent
+            var modelPresets: [Preset]
+            var modelCallOrder: [String]?
+            var providers: [Provider]?
+        }
+        let payload = try Wire.decoder.decode(Payload.self, from: data)
+        let order = payload.modelCallOrder ?? []
+        let presets = payload.modelPresets.map { preset in
+            let provider = preset.resolvedProvider ?? preset.provider ?? ""
+            let efforts = preset.modelOptions?.reasoningEffort?.values ?? []
+            return ModelPreset(
+                name: preset.name, model: preset.model ?? "", provider: provider, isDefault: preset.isDefault == true,
+                effort: preset.reasoningEffort, efforts: efforts,
+                // No levels here means the preset fixes them, whatever the model can do.
+                hasCatalog: !efforts.isEmpty && payload.providers?.contains {
+                    $0.name == provider && $0.configured == true && $0.modelCatalog != "unsupported"
+                } == true)
+        }
+        // A stable sort: presets outside the order keep the one they came in.
+        let ranked = presets.enumerated().sorted { left, right in
+            (order.firstIndex(of: left.element.name) ?? .max, left.offset) < (order.firstIndex(of: right.element.name) ?? .max, right.offset)
+        }
+        return ModelSettings(presets: ranked.map(\.element), defaultPreset: payload.agent.modelPreset ?? "default")
+    }
+
+    static func efforts(of model: String, from data: Data) throws -> [String]? {
+        struct Payload: Decodable {
+            struct Model: Decodable { var id: String; var reasoningEfforts: [String]? }
+            var provider: String?
+            var models: [Model]
+        }
+        let payload = try Wire.decoder.decode(Payload.self, from: data)
+        // Codex presets may carry the provider in front of the model's name.
+        func key(_ id: String) -> String {
+            payload.provider == "openai_codex" ? id.lowercased().replacing(/^openai[-_]codex\//, with: "") : id
+        }
+        return payload.models.first { key($0.id) == key(model) }?.reasoningEfforts
     }
 
     /// The gateway writes local times without a zone (`datetime.now().isoformat()`), which the

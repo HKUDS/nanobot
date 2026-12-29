@@ -89,7 +89,36 @@ final class FakeGateway: GatewayService {
     var archiveError: GatewayError?
     func sidebarState() async throws -> SidebarState { sidebar }
     func automationCounts() async throws -> [String: Int] { [:] }
-    func defaultProjectPath() async throws -> String? { nil }
+    var defaultScopeListed: WorkspaceScope?
+    func defaultScope() async throws -> WorkspaceScope? { defaultScopeListed }
+    var models = ModelSettings(presets: [], defaultPreset: "default")
+    func modelSettings() async throws -> ModelSettings { models }
+    /// By model.
+    var catalog: [String: [String]] = [:]
+    private(set) var catalogReads: [String] = []
+    func efforts(of model: String, provider: String) async throws -> [String]? {
+        catalogReads.append(model)
+        return catalog[model]
+    }
+    var selectError: GatewayError?
+    /// Switches wait for `releaseSwitch()`.
+    var holdsSwitches = false
+    private var heldSwitch: CheckedContinuation<Void, Never>?
+    func selectPreset(_ name: String, chatId: String) async throws -> String {
+        if holdsSwitches { await withCheckedContinuation { heldSwitch = $0 } }
+        if let selectError { throw selectError }
+        return name
+    }
+    func releaseSwitch() {
+        heldSwitch?.resume()
+        heldSwitch = nil
+    }
+    var scopeError: GatewayError?
+    private(set) var scopes: [WorkspaceScope] = []
+    func setScope(_ scope: WorkspaceScope, chatId: String) async throws {
+        if let scopeError { throw scopeError }
+        scopes.append(scope)
+    }
 
     func updateSidebarState(_ state: SidebarState) async throws -> SidebarState {
         if let sidebarError { throw sidebarError }
@@ -139,12 +168,15 @@ final class FakeGateway: GatewayService {
     var holdsUploads = false
     private var heldUploads: [CheckedContinuation<Void, any Error>] = []
 
-    func send(_ text: String, files: [OutgoingFile], chatId: String, turnId: String) async throws {
+    private(set) var sentSettings: [TurnSettings] = []
+
+    func send(_ text: String, files: [OutgoingFile], settings: TurnSettings, chatId: String, turnId: String) async throws {
         if holdsUploads, !files.isEmpty { try await withCheckedThrowingContinuation { heldUploads.append($0) } }
         try Task.checkCancellation()
         if let sendError { throw sendError }
         sent.append((text, chatId))
         sentTurnIds.append(turnId)
+        sentSettings.append(settings)
         sentFiles.append(files.map(\.name))
     }
 

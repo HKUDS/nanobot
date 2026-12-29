@@ -24,6 +24,10 @@ public final class LiveGateway: GatewayService {
     private var pendingAttaches: [String: [UUID: CheckedContinuation<Void, any Error>]] = [:]
     private var pendingNewChat: (requestId: String, continuation: CheckedContinuation<String, any Error>)?
     private var pendingRequests: [String: CheckedContinuation<JSONValue?, any Error>] = [:]
+    /// Hidden commands waiting for their reply, by turn.
+    private var pendingCommands: [String: CheckedContinuation<AgentMessage, any Error>] = [:]
+    /// One change of scope per chat: the gateway names only the chat when it answers.
+    private var pendingScopes: [String: (id: UUID, continuation: CheckedContinuation<Void, any Error>)] = [:]
 
     public init(endpoint: GatewayEndpoint, session: URLSession = GatewayAPI.privateSession) {
         host = endpoint.baseURL.host() ?? endpoint.baseURL.absoluteString
@@ -67,7 +71,11 @@ public final class LiveGateway: GatewayService {
     public func mediaURL(_ source: String) -> URL? { GatewayAPI.mediaURL(source, on: api.endpoint) }
     public func sidebarState() async throws -> SidebarState { try await api.sidebarState() }
     public func automationCounts() async throws -> [String: Int] { try await api.automationCounts() }
-    public func defaultProjectPath() async throws -> String? { try await api.defaultProjectPath() }
+    public func defaultScope() async throws -> WorkspaceScope? { try await api.defaultScope() }
+    public func modelSettings() async throws -> ModelSettings { try await api.modelSettings() }
+    public func efforts(of model: String, provider: String) async throws -> [String]? {
+        try await api.efforts(of: model, provider: provider)
+    }
 
     public func updateSidebarState(_ state: SidebarState) async throws -> SidebarState {
         let saved = try await request("sidebar.update", payload: ["state": state.document])
@@ -116,12 +124,58 @@ public final class LiveGateway: GatewayService {
         }
     }
 
-    public func send(_ text: String, files: [OutgoingFile], chatId: String, turnId: String) async throws {
+    public func selectPreset(_ name: String, chatId: String) async throws -> String {
+        let turnId = InboundEvent.hiddenCommandPrefix + UUID().uuidString.lowercased()
+        let reply = try await withCheckedThrowingContinuation { continuation in
+            pendingCommands[turnId] = continuation
+            Task {
+                do {
+                    let locale = Locale.preferredLanguages.first ?? "en"
+                    try await socket.send(.message(chatId: chatId, content: "/model \(name)", turnId: turnId, locale: locale))
+                } catch {
+                    settleCommand(turnId, .failure(error))
+                }
+            }
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(15))
+                self?.settleCommand(turnId, .failure(GatewayError.timedOut))
+            }
+        }
+        // Without a result the text says what went wrong.
+        guard let preset = reply.commandResult?.switchedPreset, !preset.isEmpty else {
+            throw GatewayError.rejected(reply.text.isEmpty ? "The gateway kept the model it had" : reply.text)
+        }
+        return preset
+    }
+
+    public func setScope(_ scope: WorkspaceScope, chatId: String) async throws {
+        guard pendingScopes[chatId] == nil else { throw GatewayError.rejected("Its access is already being changed") }
+        let id = UUID()
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            pendingScopes[chatId] = (id, continuation)
+            Task {
+                do {
+                    try await socket.send(.setWorkspaceScope(chatId: chatId, scope: scope))
+                } catch {
+                    settleScope(chatId, only: id, .failure(error))
+                }
+            }
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(15))
+                self?.settleScope(chatId, only: id, .failure(GatewayError.timedOut))
+            }
+        }
+    }
+
+    public func send(
+        _ text: String, files: [OutgoingFile], settings: TurnSettings, chatId: String, turnId: String
+    ) async throws {
         let locale = Locale.preferredLanguages.first ?? "en"
         let media = try await uploaded(files)
         // Taken back while it uploaded, for instance because its topic was deleted.
         try Task.checkCancellation()
-        try await socket.send(.message(chatId: chatId, content: text, turnId: turnId, locale: locale, media: media))
+        try await socket.send(.message(chatId: chatId, content: text, turnId: turnId, locale: locale, media: media,
+            options: settings.options, scope: settings.scope))
     }
 
     /// The gateway drops a connection's uploads with the connection, so a message on the next one can't name them.
@@ -170,6 +224,18 @@ public final class LiveGateway: GatewayService {
     }
 
     private func handle(_ event: InboundEvent) {
+        if event.isHiddenCommand {
+            // Whoever sent it, its reply is no message. Lists refresh with the `session_updated` that follows.
+            switch event {
+            case .message(let reply): if let turnId = reply.turnId { settleCommand(turnId, .success(reply)) }
+            case .error(_, let detail, let turnId?, _):
+                settleCommand(turnId, .failure(GatewayError.rejected(detail ?? "The gateway refused")))
+            case .turnEnd(let end):
+                if let turnId = end.turnId { settleCommand(turnId, .failure(GatewayError.invalidResponse("no reply"))) }
+            default: break
+            }
+            return
+        }
         switch event {
         case .ready(_, let upload):
             self.upload = upload
@@ -183,6 +249,10 @@ public final class LiveGateway: GatewayService {
             let failure = GatewayError.rejected(detail ?? "The gateway refused")
             if let requestId, requestId == pendingNewChat?.requestId {
                 settleNewChat(requestId, .failure(failure))
+            } else if let chatId, turnId == nil, requestId == nil, let pending = pendingScopes[chatId] {
+                // The caller reports it; it's no part of the conversation.
+                settleScope(chatId, only: pending.id, .failure(failure))
+                return
             } else if let chatId, turnId == nil {
                 // A turn's rejection names its turn; an attach's does not.
                 settleAttaches(chatId, .failure(failure))
@@ -193,6 +263,8 @@ public final class LiveGateway: GatewayService {
             } else {
                 settleRequest(response.requestId, .failure(GatewayError.rejected(response.error?.message ?? "Request failed")))
             }
+        case .sessionUpdated(let chatId, let scope):
+            if scope != nil, let pending = pendingScopes[chatId] { settleScope(chatId, only: pending.id, .success(())) }
         case .runtimeModelUpdated(let modelName):
             defaultModelName = modelName
         default:
@@ -233,10 +305,22 @@ public final class LiveGateway: GatewayService {
         pendingRequests.removeValue(forKey: requestId)?.resume(with: result)
     }
 
+    private func settleCommand(_ turnId: String, _ result: Result<AgentMessage, any Error>) {
+        pendingCommands.removeValue(forKey: turnId)?.resume(with: result)
+    }
+
+    private func settleScope(_ chatId: String, only id: UUID, _ result: Result<Void, any Error>) {
+        guard let pending = pendingScopes[chatId], pending.id == id else { return }
+        pendingScopes[chatId] = nil
+        pending.continuation.resume(with: result)
+    }
+
     private func failPending(_ error: GatewayError) {
         if let pending = pendingNewChat { settleNewChat(pending.requestId, .failure(error)) }
         for chatId in pendingAttaches.keys { settleAttaches(chatId, .failure(error)) }
         for requestId in pendingRequests.keys { settleRequest(requestId, .failure(error)) }
+        for turnId in pendingCommands.keys { settleCommand(turnId, .failure(error)) }
+        for (chatId, pending) in pendingScopes { settleScope(chatId, only: pending.id, .failure(error)) }
     }
 }
 

@@ -80,6 +80,10 @@ public struct Transcript: Sendable, Equatable {
 
     /// Ids run up from here for new rows, and down from `firstId` for earlier ones, so a row keeps its
     /// id however much is added on either side.
+    /// How full the model's context was at the newest point that says; nil if none does.
+    public private(set) var context: ContextUsage?
+    /// What `context` was last read from, even if that was "unknown"; nil if nothing has said yet.
+    private var contextSource: ContextSource?
     private var nextId = 0
     private var firstId = 0
     /// Ids of rows this transcript took the place of, for when the same rows come back.
@@ -161,7 +165,7 @@ public struct Transcript: Sendable, Equatable {
             case .streamEnd(let end): recordText(end, phase: .answer)
             case .reasoningEnd(let end): recordText(end, phase: .reasoning)
             case .turnEnd(let end): if let turnId = end.turnId { endedTurns.insert(turnId) }
-            case .contextCompaction(_, let id, let phase): compactions.insert("\(id)\u{0}\(phase)")
+            case .contextCompaction(_, let id, let phase, _): compactions.insert("\(id)\u{0}\(phase)")
             default: break
             }
         }
@@ -189,7 +193,7 @@ public struct Transcript: Sendable, Equatable {
                 return endedTurns.contains(accepted.activeTurnId ?? accepted.turnId)
             case .goalStatus(_, _, let turnId):
                 return turnId.map(endedTurns.contains) ?? false
-            case .contextCompaction(_, let id, let phase):
+            case .contextCompaction(_, let id, let phase, _):
                 return compactions.contains("\(id)\u{0}\(phase)")
             default:
                 return event.position.map(positions.contains) ?? false
@@ -244,9 +248,25 @@ public struct Transcript: Sendable, Equatable {
         rows.contains { $0.turnId == turnId && $0.isUser }
     }
 
+    private struct ContextSource {
+        var turnId: String?
+    }
+
+    private mutating func noteContext(_ usage: TurnUsage?, window: Int?, turnId: String?) {
+        guard let tokens = usage?.contextTokens, let window, window > 0 else { return }
+        context = ContextUsage(tokens: tokens, window: window)
+        contextSource = ContextSource(turnId: turnId)
+    }
+
+    private mutating func takeContext(of other: Transcript) {
+        context = other.context
+        contextSource = other.contextSource
+    }
+
     /// Adds the page before this one above it.
     public mutating func prepend(_ page: Transcript) {
         var page = page
+        if contextSource == nil { takeContext(of: page) }
         // Its last turn may go on in the rows below, but nothing in it still runs.
         page.settleRunningCalls(failed: false)
         var earlier = page.rows
@@ -268,6 +288,13 @@ public struct Transcript: Sendable, Equatable {
     /// among those shown: sharing some later row, or just a turn, can leave messages missing in between
     /// that nothing would ever load. Call it before adding anything to the page. Returns whether any stayed.
     public mutating func replace(_ shown: Transcript, keepingEarlier: Bool) -> Bool {
+        // Pages leave out the requests of a turn that's still running, so what those said is newer.
+        if let source = shown.contextSource {
+            let isRunning = source.turnId.map { turnId in
+                !saved.endedTurns.contains(turnId) && rows.contains { $0.turnId == turnId }
+            }
+            if contextSource == nil || isRunning == true { takeContext(of: shown) }
+        }
         var start: Int?
         if keepingEarlier, let first = rows.firstIndex(where: { $0.origin != nil }),
            var index = shown.rows.firstIndex(where: { $0.origin == rows[first].origin }), index < shown.gap ?? .max {
@@ -378,11 +405,21 @@ public struct Transcript: Sendable, Equatable {
             closeTurnSegments()
             lastAnswer = nil
             isWorking = false
+            noteContext(end.usage, window: end.contextWindowTokens, turnId: end.turnId)
         case .turnFailureNotice(let failure):
             append(.notice(TurnFailureText.line(kind: failure.failureKind, errorKind: failure.failureErrorKind),
                            isFailure: true), turnId: nil)
-        case .contextCompaction(_, _, let phase):
-            if phase == "succeeded" { append(.notice("Earlier messages were summarized to free up context", isFailure: false), turnId: nil) }
+        case .modelRequest(let request):
+            noteContext(request.usage, window: request.contextWindowTokens, turnId: request.turnId)
+        case .contextCompaction(_, _, let phase, let snapshot):
+            if phase == "succeeded" {
+                // Without the gateway's estimate nobody knows what is left, only that it's less than before.
+                context = snapshot.map {
+                    ContextUsage(tokens: $0.estimatedTokens, window: $0.contextWindowTokens, isEstimate: true)
+                }
+                contextSource = ContextSource(turnId: nil)
+                append(.notice("Earlier messages were summarized to free up context", isFailure: false), turnId: nil)
+            }
         case .error(_, let detail, let turnId, _):
             append(.notice(detail ?? "The gateway rejected the request", isFailure: true), turnId: turnId)
         case .ready, .attached, .historyInvalidated, .sessionUpdated, .turnModelUpdated, .runtimeModelUpdated,
@@ -394,7 +431,7 @@ public struct Transcript: Sendable, Equatable {
     private static func origin(of event: InboundEvent) -> TranscriptRow.Origin? {
         switch event {
         case .userMessage(let message): message.turnId.map { .prompt(turnId: $0) }
-        case .contextCompaction(_, let id, _): .compaction(id)
+        case .contextCompaction(_, let id, _, _): .compaction(id)
         // A saved end stands for its chunks, and the row began with the first of them.
         case .streamEnd(let end), .reasoningEnd(let end):
             end.turnId.flatMap { turnId in

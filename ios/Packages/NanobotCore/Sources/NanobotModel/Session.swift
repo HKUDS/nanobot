@@ -19,11 +19,17 @@ public struct SessionSummary: Sendable, Equatable, Identifiable, Hashable {
     public var projectName: String
     /// The gateway's short name for the chat, shown as `@name`.
     public var handle: String
+    /// nil where the gateway doesn't say, as for a topic it doesn't list yet: its default applies.
+    public var access: AccessMode?
+    /// nil follows the gateway's default preset.
+    public var modelPreset: String?
+    public var modelOptions: ModelOptions
 
     public init(
         key: String, chatId: String, title: String = "", preview: String = "", lastActivity: Date? = nil,
         isRunning: Bool = false, runStartedAt: Date? = nil, needsAttention: Bool = false, archived: Bool = false,
-        projectPath: String = "", projectName: String = "", handle: String = ""
+        projectPath: String = "", projectName: String = "", handle: String = "",
+        access: AccessMode? = nil, modelPreset: String? = nil, modelOptions: ModelOptions = ModelOptions()
     ) {
         self.key = key
         self.chatId = chatId
@@ -37,6 +43,9 @@ public struct SessionSummary: Sendable, Equatable, Identifiable, Hashable {
         self.projectPath = projectPath
         self.projectName = projectName
         self.handle = handle
+        self.access = access
+        self.modelPreset = modelPreset
+        self.modelOptions = modelOptions
     }
 
     public var id: String { chatId }

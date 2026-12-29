@@ -30,7 +30,9 @@ public final class ChatStore {
     public private(set) var hasRows = false
     public private(set) var phase: Phase = .loading
     public private(set) var earlier: Earlier = .none
-    public private(set) var modelName: String?
+    public private(set) var context: ContextUsage?
+    /// Its model, thinking and access.
+    let settings: TopicSettings
     public private(set) var workingSince: Date?
     /// Bumps on every transcript change, so the view can follow the newest output.
     public private(set) var revision = 0
@@ -47,6 +49,8 @@ public final class ChatStore {
         var turnId: String
         var text: String
         var attachments: [DraftAttachment]
+        /// As they were when it was sent, whatever changes while it waits.
+        var settings: TurnSettings
     }
 
     /// Messages the socket hasn't taken, oldest first. They go one at a time: text sent right after
@@ -84,12 +88,14 @@ public final class ChatStore {
     @ObservationIgnored private var hasEarlierPages = false
 
     init(
-        chatId: String, gateway: any GatewayService, media: MediaStore, commands: [SlashCommand],
-        report: @escaping @MainActor (ToastMessage) -> Void, onSend: @escaping @MainActor (String) -> Void
+        chatId: String, gateway: any GatewayService, media: MediaStore, settings: TopicSettings,
+        commands: [SlashCommand], report: @escaping @MainActor (ToastMessage) -> Void,
+        onSend: @escaping @MainActor (String) -> Void
     ) {
         self.chatId = chatId
         self.gateway = gateway
         self.media = media
+        self.settings = settings
         self.commands = commands
         self.report = report
         self.onSend = onSend
@@ -231,7 +237,7 @@ public final class ChatStore {
 
     public func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard hasDraft, !isPreparing else { return }
+        guard hasDraft, !isPreparing, settings.switching == nil else { return }
         // As in the WebUI, a stop is the Stop button, not a message; everything else shows as sent.
         if SlashCommand.lifecycle(of: text, in: commands) == "stop_active_turn" {
             draft = ""
@@ -243,7 +249,8 @@ public final class ChatStore {
             report(ToastMessage(problem))
             return
         }
-        let prompt = Prompt(turnId: UUID().uuidString.lowercased(), text: text, attachments: attachments)
+        let prompt = Prompt(
+            turnId: UUID().uuidString.lowercased(), text: text, attachments: attachments, settings: settings.forMessage())
         draft = ""
         attachments = []
         show(prompt)
@@ -265,7 +272,8 @@ public final class ChatStore {
             var failure: (any Error)?
             do {
                 try await gateway.send(
-                    prompt.text, files: prompt.attachments.compactMap(\.file), chatId: chatId, turnId: prompt.turnId)
+                    prompt.text, files: prompt.attachments.compactMap(\.file), settings: prompt.settings,
+                    chatId: chatId, turnId: prompt.turnId)
             } catch {
                 failure = error
             }
@@ -296,7 +304,8 @@ public final class ChatStore {
     public func stop() {
         Task {
             do {
-                try await gateway.send("/stop", files: [], chatId: chatId, turnId: UUID().uuidString.lowercased())
+                try await gateway.send(
+                    "/stop", files: [], settings: TurnSettings(), chatId: chatId, turnId: UUID().uuidString.lowercased())
             } catch {
                 report(ToastMessage("Couldn't stop. \(error.localizedDescription)"))
             }
@@ -305,8 +314,6 @@ public final class ChatStore {
 
     func handle(_ event: InboundEvent) {
         switch event {
-        case .turnModelUpdated(_, let name):
-            modelName = name
         case .historyInvalidated:
             // What was buffered belongs to the history that's gone.
             pending = []
@@ -501,6 +508,7 @@ public final class ChatStore {
 
     private func noteChange() {
         if isWorking != transcript.isWorking { isWorking = transcript.isWorking }
+        if context != transcript.context { context = transcript.context }
         if hasRows != transcript.hasVisibleRows { hasRows = transcript.hasVisibleRows }
         if transcript.isWorking, workingSince == nil {
             workingSince = .now

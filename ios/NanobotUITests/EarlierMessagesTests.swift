@@ -27,14 +27,20 @@ final class EarlierMessagesTests: XCTestCase {
     func testScrollingUpReadsBackToTheFirstMessage() {
         open()
         var seen: Set<Int> = []
+        // Since a prompt was last on screen: a long answer can fill it. A page is eight days.
+        var swipes = 0
         for _ in 0..<60 where !day(1).exists {
             let days = daysOnScreen()
             XCTAssertEqual(days, days.sorted(), "in order from the top")
-            if let last = days.last, let lowest = seen.min() {
-                XCTAssertGreaterThanOrEqual(last, lowest - 3, "no page was skipped over")
+            if let last = days.last {
+                if let lowest = seen.min() {
+                    XCTAssertGreaterThanOrEqual(last, lowest - 3 * swipes, "no page was skipped over")
+                }
+                swipes = 0
             }
             seen.formUnion(days)
             list.swipeDown(velocity: .fast)
+            swipes += 1
         }
         XCTAssertTrue(day(1).exists)
         XCTAssertFalse(app.activityIndicators["Loading earlier messages"].exists, "nothing left to load")

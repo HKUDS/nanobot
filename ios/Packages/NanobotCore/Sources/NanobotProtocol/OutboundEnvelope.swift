@@ -17,7 +17,12 @@ public enum OutboundEnvelope: Sendable, Equatable {
     case newChat(requestId: String)
     case attach(chatId: String)
     /// `locale` lets the gateway localize slash-command replies.
-    case message(chatId: String, content: String, turnId: String, locale: String?, media: [UploadedFile] = [])
+    /// `options` and `scope` go along only when they were changed here and the gateway may not have them yet.
+    case message(
+        chatId: String, content: String, turnId: String, locale: String?, media: [UploadedFile] = [],
+        options: ModelOptions? = nil, scope: WorkspaceScope? = nil)
+    /// Answered by a `session_updated` that carries the scope, or by an `error`.
+    case setWorkspaceScope(chatId: String, scope: WorkspaceScope)
     /// An allowlisted mutation (`session.delete`, …) answered by a `webui_response`.
     case request(requestId: String, action: String, payload: [String: JSONValue])
 
@@ -31,7 +36,7 @@ public enum OutboundEnvelope: Sendable, Equatable {
             return ["type": "new_chat", "request_id": .string(requestId)]
         case .attach(let chatId):
             return ["type": "attach", "chat_id": .string(chatId)]
-        case .message(let chatId, let content, let turnId, let locale, let media):
+        case .message(let chatId, let content, let turnId, let locale, let media, let options, let scope):
             var frame: [String: JSONValue] = [
                 "type": "message", "chat_id": .string(chatId), "content": .string(content),
                 "turn_id": .string(turnId), "webui": true,
@@ -40,7 +45,11 @@ public enum OutboundEnvelope: Sendable, Equatable {
             if !media.isEmpty {
                 frame["media"] = .array(media.map { ["reference": .string($0.reference), "name": .string($0.name)] })
             }
+            if let options { frame["model_options"] = options.frame }
+            if let scope { frame["workspace_scope"] = scope.frame }
             return .object(frame)
+        case .setWorkspaceScope(let chatId, let scope):
+            return ["type": "set_workspace_scope", "chat_id": .string(chatId), "workspace_scope": scope.frame]
         case .request(let requestId, let action, let payload):
             return [
                 "type": "webui_request", "request_id": .string(requestId), "action": .string(action),

@@ -109,8 +109,8 @@ public protocol GatewayService: AnyObject, Sendable {
     func updateSidebarState(_ state: SidebarState) async throws -> SidebarState
     /// Automations per chat key.
     func automationCounts() async throws -> [String: Int]
-    /// The gateway's default workspace, whose chats form the general project.
-    func defaultProjectPath() async throws -> String?
+    /// Where topics start out: the gateway's default workspace, whose chats form the general project.
+    func defaultScope() async throws -> WorkspaceScope?
     func setArchived(_ keys: [String], archived: Bool) async throws
 
     func newChat() async throws -> String
@@ -118,7 +118,15 @@ public protocol GatewayService: AnyObject, Sendable {
     /// afterwards misses nothing the socket does not deliver.
     func attach(chatId: String) async throws
     /// Uploads `files` first. If the connection drops meanwhile it throws, and the gateway got nothing.
-    func send(_ text: String, files: [OutgoingFile], chatId: String, turnId: String) async throws
+    func send(_ text: String, files: [OutgoingFile], settings: TurnSettings, chatId: String, turnId: String) async throws
+
+    func modelSettings() async throws -> ModelSettings
+    /// The levels of thinking a model takes, from its provider; nil if the provider doesn't say.
+    func efforts(of model: String, provider: String) async throws -> [String]?
+    /// Changes the model of a topic's next turns, and drops its own options. Returns the preset it uses now.
+    func selectPreset(_ name: String, chatId: String) async throws -> String
+    /// Only between turns: the gateway refuses while one runs.
+    func setScope(_ scope: WorkspaceScope, chatId: String) async throws
     /// Throws if the gateway refuses or keeps the chat, e.g. because automations run in it.
     func deleteChat(_ session: SessionSummary) async throws
 }

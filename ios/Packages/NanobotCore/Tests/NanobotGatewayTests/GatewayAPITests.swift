@@ -1,5 +1,6 @@
 import Foundation
 import NanobotModel
+import NanobotProtocol
 import Testing
 @testable import NanobotGateway
 
@@ -46,6 +47,51 @@ import Testing
             year: 2026, month: 12, day: 17, hour: 20, minute: 24, second: 8).date!
         #expect(abs(sessions[0].lastActivity!.timeIntervalSince(local) - 0.557) < 0.001)
         #expect(sessions[1].lastActivity == Date(timeIntervalSince1970: 1797175073))
+    }
+
+    @Test func readsATopicsModelAndAccess() throws {
+        let sessions = try GatewayAPI.sessions(from: Data("""
+            {"sessions":[
+              {"key":"websocket:a","model_preset":"fast","model_options":{"reasoning_effort":"high","codex_fast_mode":"ultrafast"},
+               "workspace_scope":{"project_path":"/code","project_name":"code","access_mode":"restricted","restrict_to_workspace":true}},
+              {"key":"websocket:b","model_preset":null,"model_options":{"reasoning_effort":null,"codex_fast_mode":null},
+               "workspace_scope":{"project_path":"/code","access_mode":"full"}},
+              {"key":"websocket:c"}
+            ]}
+            """.utf8))
+        #expect(sessions.map(\.modelPreset) == ["fast", nil, nil])
+        #expect(sessions[0].modelOptions == ModelOptions(reasoningEffort: "high", codexFastMode: "ultrafast"))
+        #expect(sessions[1].modelOptions == ModelOptions())
+        #expect(sessions.map(\.access) == [.restricted, .full, nil])
+    }
+
+    @Test func readsPresetsInTheirCallOrder() throws {
+        let settings = try GatewayAPI.modelSettings(from: Data("""
+            {"agent":{"model_preset":"b"},"model_call_order":["b","a"],
+             "providers":[{"name":"p","configured":true,"model_catalog":"openai_models"},
+                          {"name":"q","configured":true,"model_catalog":"unsupported"}],
+             "model_presets":[
+              {"name":"default","is_default":true,"model":"v/plain","provider":"auto","resolved_provider":"q",
+               "reasoning_effort":null,"model_options":{"reasoning_effort":{"default":null,"values":["low"]}}},
+              {"name":"a","is_default":false,"model":"v/a","provider":"p","resolved_provider":"p",
+               "reasoning_effort":"high","model_options":{"reasoning_effort":{"default":"high","values":["low","high"]}}},
+              {"name":"b","is_default":false,"model":"v/b","provider":"p","resolved_provider":"p",
+               "reasoning_effort":"high","model_options":{"reasoning_effort":{"default":"high","values":[]}}}
+            ]}
+            """.utf8))
+        #expect(settings.presets.map(\.name) == ["b", "a", "default"])
+        #expect(settings.presets.map(\.hasCatalog) == [false, true, false])
+        #expect(settings.presets[1].efforts == ["low", "high"])
+        #expect(settings.preset(named: "gone")?.name == "b")
+        #expect(settings.choices(using: settings.presets[2]).map(\.title) == ["Default", "b", "a"])
+    }
+
+    @Test func findsAModelsLevelsInItsProvidersList() throws {
+        let plain = Data(#"{"provider":"p","models":[{"id":"v/a","reasoning_efforts":["low"]},{"id":"v/b"}]}"#.utf8)
+        #expect(try GatewayAPI.efforts(of: "v/a", from: plain) == ["low"])
+        #expect(try GatewayAPI.efforts(of: "v/b", from: plain) == nil)
+        let codex = Data(#"{"provider":"openai_codex","models":[{"id":"gpt-x","reasoning_efforts":["high"]}]}"#.utf8)
+        #expect(try GatewayAPI.efforts(of: "openai-codex/GPT-X", from: codex) == ["high"])
     }
 
     @Test func decodesEventHistoryPages() throws {

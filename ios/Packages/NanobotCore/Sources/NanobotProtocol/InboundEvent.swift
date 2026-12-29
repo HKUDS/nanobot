@@ -18,13 +18,15 @@ public enum InboundEvent: Sendable, Equatable {
     case reasoningEnd(StreamEnd)
     case fileEdit(FileEdits)
     case turnEnd(TurnEnd)
+    case modelRequest(ModelRequest)
     case goalStatus(chatId: String, running: Bool, turnId: String?)
     case historyInvalidated(chatId: String)
-    case sessionUpdated(chatId: String)
+    /// `scope` comes only with the answer to this client's own `set_workspace_scope`.
+    case sessionUpdated(chatId: String, scope: WorkspaceScope? = nil)
     case turnModelUpdated(chatId: String, modelName: String)
     case runtimeModelUpdated(modelName: String)
     case turnFailureNotice(TurnFailure)
-    case contextCompaction(chatId: String, compactionId: String, phase: String)
+    case contextCompaction(chatId: String, compactionId: String, phase: String, snapshot: ContextSnapshot? = nil)
     case retryStatus(chatId: String, state: String, errorKind: String)
     case recoveryState(chatId: String, status: String, recoveryId: String)
     case response(WebUIResponse)
@@ -38,8 +40,8 @@ public enum InboundEvent: Sendable, Equatable {
     public var chatId: String? {
         switch self {
         case .ready(let chatId, _), .attached(let chatId, _), .goalStatus(let chatId, _, _),
-             .historyInvalidated(let chatId), .sessionUpdated(let chatId), .turnModelUpdated(let chatId, _),
-             .contextCompaction(let chatId, _, _), .retryStatus(let chatId, _, _), .recoveryState(let chatId, _, _):
+             .historyInvalidated(let chatId), .sessionUpdated(let chatId, _), .turnModelUpdated(let chatId, _),
+             .contextCompaction(let chatId, _, _, _), .retryStatus(let chatId, _, _), .recoveryState(let chatId, _, _):
             chatId
         case .messageAccepted(let accepted): accepted.chatId
         case .userMessage(let message): message.chatId
@@ -48,9 +50,33 @@ public enum InboundEvent: Sendable, Equatable {
         case .streamEnd(let end), .reasoningEnd(let end): end.chatId
         case .fileEdit(let edits): edits.chatId
         case .turnEnd(let end): end.chatId
+        case .modelRequest(let request): request.chatId
         case .turnFailureNotice(let failure): failure.chatId
         case .error(let chatId, _, _, _): chatId
         case .runtimeModelUpdated, .response, .sidebarStateUpdated, .sessionsChanged, .unknown: nil
+        }
+    }
+
+    /// Part of a command some client ran without showing it, such as a switch of models. Every client in
+    /// the topic hears it, and none of it belongs in the transcript or ends the turn that's running.
+    public var isHiddenCommand: Bool {
+        let turnId: String? = switch self {
+        case .messageAccepted(let accepted): accepted.turnId
+        case .goalStatus(_, _, let turnId), .error(_, _, let turnId, _): turnId
+        default: position?.turnId ?? unplacedTurnId
+        }
+        return turnId?.hasPrefix(Self.hiddenCommandPrefix) == true
+    }
+
+    public static let hiddenCommandPrefix = "webui-system:"
+
+    /// The turn of an event without a `turn_seq`.
+    private var unplacedTurnId: String? {
+        switch self {
+        case .userMessage(let message): message.turnId
+        case .message(let message): message.turnId
+        case .turnEnd(let end): end.turnId
+        default: nil
         }
     }
 
@@ -183,10 +209,12 @@ public struct AgentMessage: Sendable, Equatable, Decodable {
     public var renderAs: String?
     public var turnId: String?
     public var turnSeq: Int?
+    public var commandResult: CommandResult?
 
     public init(
         chatId: String, text: String, mediaUrls: [MediaItem]? = nil, kind: String? = nil, toolEvents: [ToolEvent]? = nil,
-        sideChannel: Bool? = nil, renderAs: String? = nil, turnId: String? = nil, turnSeq: Int? = nil
+        sideChannel: Bool? = nil, renderAs: String? = nil, turnId: String? = nil, turnSeq: Int? = nil,
+        commandResult: CommandResult? = nil
     ) {
         self.chatId = chatId
         self.text = text
@@ -197,9 +225,20 @@ public struct AgentMessage: Sendable, Equatable, Decodable {
         self.renderAs = renderAs
         self.turnId = turnId
         self.turnSeq = turnSeq
+        self.commandResult = commandResult
     }
 
     public var isActivity: Bool { kind == "tool_hint" || kind == "progress" }
+}
+
+/// What a command did, next to its reply's text.
+public struct CommandResult: Sendable, Equatable, Decodable {
+    /// Set only when `/model` switched: the preset the topic uses from now on.
+    public var switchedPreset: String?
+
+    public init(switchedPreset: String? = nil) {
+        self.switchedPreset = switchedPreset
+    }
 }
 
 /// One phase of one tool call; `start` and `end`/`error` share a `call_id`.
@@ -300,10 +339,13 @@ public struct TurnEnd: Sendable, Equatable, Decodable {
     public var failureErrorKind: String?
     public var failureAttempts: Int?
     public var latencyMs: Int?
+    public var usage: TurnUsage?
+    public var contextWindowTokens: Int?
 
     public init(
         chatId: String, turnId: String? = nil, turnSeq: Int? = nil, outcome: String? = nil, failureKind: String? = nil,
-        failureErrorKind: String? = nil, failureAttempts: Int? = nil, latencyMs: Int? = nil
+        failureErrorKind: String? = nil, failureAttempts: Int? = nil, latencyMs: Int? = nil, usage: TurnUsage? = nil,
+        contextWindowTokens: Int? = nil
     ) {
         self.chatId = chatId
         self.turnId = turnId
@@ -313,6 +355,44 @@ public struct TurnEnd: Sendable, Equatable, Decodable {
         self.failureErrorKind = failureErrorKind
         self.failureAttempts = failureAttempts
         self.latencyMs = latencyMs
+        self.usage = usage
+        self.contextWindowTokens = contextWindowTokens
+    }
+}
+
+/// The tokens a turn has used so far, as far as this app shows them.
+public struct TurnUsage: Sendable, Equatable, Decodable {
+    /// What the last request filled of the model's context.
+    public var contextTokens: Int?
+
+    public init(contextTokens: Int? = nil) {
+        self.contextTokens = contextTokens
+    }
+}
+
+/// One request to the model within a turn. Live only: pages of history leave these out.
+public struct ModelRequest: Sendable, Equatable, Decodable {
+    public var chatId: String
+    public var turnId: String?
+    public var usage: TurnUsage?
+    public var contextWindowTokens: Int?
+
+    public init(chatId: String, turnId: String? = nil, usage: TurnUsage? = nil, contextWindowTokens: Int? = nil) {
+        self.chatId = chatId
+        self.turnId = turnId
+        self.usage = usage
+        self.contextWindowTokens = contextWindowTokens
+    }
+}
+
+/// The gateway's estimate of what a compaction left in the context.
+public struct ContextSnapshot: Sendable, Equatable, Decodable {
+    public var estimatedTokens: Int
+    public var contextWindowTokens: Int
+
+    public init(estimatedTokens: Int, contextWindowTokens: Int) {
+        self.estimatedTokens = estimatedTokens
+        self.contextWindowTokens = contextWindowTokens
     }
 }
 
@@ -363,6 +443,12 @@ extension InboundEvent: Decodable {
         var chatId: String
         var compactionId: String
         var phase: String
+        var contextSnapshot: ContextSnapshot?
+    }
+
+    private struct SessionUpdate: Decodable {
+        var chatId: String
+        var workspaceScope: WorkspaceScope?
     }
 
     private struct Retry: Decodable {
@@ -416,13 +502,16 @@ extension InboundEvent: Decodable {
             self = .fileEdit(try FileEdits(from: decoder))
         case "turn_end":
             self = .turnEnd(try TurnEnd(from: decoder))
+        case "model_request":
+            self = .modelRequest(try ModelRequest(from: decoder))
         case "goal_status":
             let status = try Status(from: decoder)
             self = .goalStatus(chatId: status.chatId, running: status.status == "running", turnId: status.turnId)
         case "history_invalidated":
             self = .historyInvalidated(chatId: try Chat(from: decoder).chatId)
         case "session_updated":
-            self = .sessionUpdated(chatId: try Chat(from: decoder).chatId)
+            let update = try SessionUpdate(from: decoder)
+            self = .sessionUpdated(chatId: update.chatId, scope: update.workspaceScope)
         case "turn_model_updated":
             let model = try Model(from: decoder)
             guard let chatId = model.chatId else {
@@ -437,7 +526,8 @@ extension InboundEvent: Decodable {
         case "context_compaction":
             let compaction = try Compaction(from: decoder)
             self = .contextCompaction(
-                chatId: compaction.chatId, compactionId: compaction.compactionId, phase: compaction.phase)
+                chatId: compaction.chatId, compactionId: compaction.compactionId, phase: compaction.phase,
+                snapshot: compaction.contextSnapshot)
         case "retry_status":
             let retry = try Retry(from: decoder)
             self = .retryStatus(chatId: retry.chatId, state: retry.state, errorKind: retry.errorKind)

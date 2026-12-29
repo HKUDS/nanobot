@@ -18,13 +18,16 @@ public final class SessionsStore {
     public private(set) var phase: Phase = .loading
     public private(set) var sidebar = SidebarState()
     public private(set) var automationCounts: [String: Int] = [:]
-    public private(set) var defaultProjectPath: String?
+    /// Where topics start out.
+    public private(set) var defaultScope: WorkspaceScope?
     public var query = ""
     public var scope: TopicScope = .all
     public var showsArchive = false
     /// Chat keys picked for a batch action.
     public var selection: Set<String> = []
 
+    /// Runs whenever a newer list is in.
+    @ObservationIgnored var onListed: @MainActor () -> Void = {}
     @ObservationIgnored private let gateway: any GatewayService
     /// Chats created here that the gateway does not list until their first message.
     @ObservationIgnored private var created: [String: SessionSummary] = [:]
@@ -55,7 +58,7 @@ public final class SessionsStore {
     public var catalog: TopicCatalog {
         TopicCatalog(
             sessions: sessions, sidebar: sidebar, automationCounts: automationCounts,
-            defaultProjectPath: defaultProjectPath)
+            defaultProjectPath: defaultScope?.projectPath)
     }
 
     public func session(for chatId: String) -> SessionSummary? {
@@ -75,15 +78,15 @@ public final class SessionsStore {
         async let listedSessions = gateway.sessions()
         async let sidebarState = gateway.sidebarState()
         async let counts = gateway.automationCounts()
-        async let projectPath = gateway.defaultProjectPath()
+        async let scope = gateway.defaultScope()
         do {
-            let (listed, loadedSidebar, loadedCounts, loadedPath) = try await (listedSessions, sidebarState, counts, projectPath)
+            let (listed, loadedSidebar, loadedCounts, loadedScope) = try await (listedSessions, sidebarState, counts, scope)
             // Listings can finish out of order; an older one must not replace a newer one.
             guard listing > listingShown else { return }
             listingShown = listing
             if sidebarWrites == 0, listing > sidebarSavedAfter { sidebar = loadedSidebar }
             automationCounts = loadedCounts
-            defaultProjectPath = loadedPath
+            defaultScope = loadedScope
             deletedAfter = deletedAfter.filter { $0.value >= listing }
             archivedAfter = archivedAfter.filter { $0.value.listing >= listing }
             runAfter = runAfter.filter { $0.value.listing >= listing }
@@ -101,6 +104,7 @@ public final class SessionsStore {
             }
             selection.formIntersection(sessions.map(\.key))
             phase = .loaded
+            onListed()
         } catch {
             if sessions.isEmpty { phase = .failed(error.localizedDescription) }
         }
@@ -178,16 +182,16 @@ public final class SessionsStore {
         case .goalStatus(let chatId, let running, _):
             update(chatId) { $0.isRunning = running }
             noteRun(chatId)
-            scheduleRefresh()
+            refreshSoon()
         case .turnEnd(let end):
             update(end.chatId) { session in
                 session.isRunning = false
                 session.runStartedAt = nil
             }
             noteRun(end.chatId)
-            scheduleRefresh()
+            refreshSoon()
         case .sessionUpdated, .userMessage, .sessionsChanged:
-            scheduleRefresh()
+            refreshSoon()
         case .sidebarStateUpdated(let document):
             if sidebarWrites == 0 { sidebar = SidebarState(document: document) }
         default:
@@ -232,7 +236,7 @@ public final class SessionsStore {
     }
 
     /// Bursts of events coalesce into one listing.
-    private func scheduleRefresh() {
+    func refreshSoon() {
         refresh?.cancel()
         refresh = Task {
             try? await Task.sleep(for: .milliseconds(600))

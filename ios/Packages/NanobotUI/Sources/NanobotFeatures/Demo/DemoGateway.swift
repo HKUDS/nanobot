@@ -30,7 +30,8 @@ public final class DemoGateway: GatewayService {
         list = [
             SessionSummary(key: "websocket:tests", chatId: "tests", title: "Speed up the WebUI test suite",
                            preview: "Found it: thread-view tests were waiting on real timers.", lastActivity: ago(12),
-                           projectPath: "/Users/demo/code/nanobot", projectName: "nanobot", handle: "tavi"),
+                           projectPath: "/Users/demo/code/nanobot", projectName: "nanobot", handle: "tavi",
+                           access: .full, modelPreset: "deepseek-flash"),
             SessionSummary(key: "websocket:flaky", chatId: "flaky", title: "Flaky websocket reconnect test",
                            preview: "Running the test 50 times to catch the failure", lastActivity: ago(1), isRunning: true,
                            runStartedAt: ago(2.5), projectPath: "/Users/demo/code/nanobot", projectName: "nanobot", handle: "rook"),
@@ -90,7 +91,39 @@ public final class DemoGateway: GatewayService {
     public func sessions() async throws -> [SessionSummary] { list }
     public func sidebarState() async throws -> SidebarState { sidebar }
     public func automationCounts() async throws -> [String: Int] { ["websocket:brief": 1] }
-    public func defaultProjectPath() async throws -> String? { "/Users/demo/.nanobot/workspace" }
+    public func defaultScope() async throws -> WorkspaceScope? {
+        WorkspaceScope(projectPath: "/Users/demo/.nanobot/workspace", access: .restricted)
+    }
+
+    public func modelSettings() async throws -> ModelSettings {
+        ModelSettings(presets: [
+            ModelPreset(name: "sonnet", model: "anthropic/claude-sonnet-5-5", provider: "anthropic", effort: "medium",
+                        efforts: ["none", "low", "medium", "high", "max"]),
+            ModelPreset(name: "deepseek-flash", model: "deepseek-flash", provider: "deepseek", effort: "high",
+                        efforts: ["none", "high", "max"]),
+            ModelPreset(name: "local", model: "qwen3-coder:30b", provider: "ollama"),
+        ], defaultPreset: "sonnet")
+    }
+
+    public func efforts(of model: String, provider: String) async throws -> [String]? { nil }
+
+    public func selectPreset(_ name: String, chatId: String) async throws -> String {
+        try await Task.sleep(for: .milliseconds(300))
+        update(chatId) { session in
+            session.modelPreset = name
+            session.modelOptions = ModelOptions()
+        }
+        return name
+    }
+
+    public func setScope(_ scope: WorkspaceScope, chatId: String) async throws {
+        guard active[chatId] == nil else { throw GatewayError.rejected("chat_running") }
+        update(chatId) { $0.access = scope.access }
+    }
+
+    private func update(_ chatId: String, _ change: (inout SessionSummary) -> Void) {
+        if let index = list.firstIndex(where: { $0.chatId == chatId }) { change(&list[index]) }
+    }
 
     public func updateSidebarState(_ state: SidebarState) async throws -> SidebarState {
         sidebar = state
@@ -158,7 +191,8 @@ public final class DemoGateway: GatewayService {
         if chatId == "flaky", played.insert(chatId).inserted { play(Self.flakyContinuation, in: chatId) }
     }
 
-    public func send(_ text: String, files: [OutgoingFile], chatId: String, turnId: String) async throws {
+    public func send(_ text: String, files: [OutgoingFile], settings: TurnSettings, chatId: String, turnId: String) async throws {
+        if let options = settings.options { update(chatId) { $0.modelOptions = options } }
         // Long enough to see a file on its way.
         if !files.isEmpty { try await Task.sleep(for: .seconds(2)) }
         if text == "/stop" {
@@ -239,7 +273,8 @@ extension DemoGateway {
 
             Most of what's left is Vite startup. Want me to look at that next?
             """, turnId: "t1")),
-        .turnEnd(TurnEnd(chatId: "tests", turnId: "t1", outcome: "completed", latencyMs: 96_000)),
+        .turnEnd(TurnEnd(chatId: "tests", turnId: "t1", outcome: "completed", latencyMs: 96_000,
+                         usage: TurnUsage(contextTokens: 43_210), contextWindowTokens: 128_000)),
     ]
 
     /// Pictures from the app's own style artwork, so the demo needs no files of its own.
@@ -303,7 +338,9 @@ extension DemoGateway {
             script.append((0.05, .delta(TextChunk(chatId: chatId, text: word + " ", turnId: turnId))))
         }
         script.append((0.2, .streamEnd(StreamEnd(chatId: chatId, turnId: turnId))))
-        script.append((0.1, .turnEnd(TurnEnd(chatId: chatId, turnId: turnId, outcome: "completed"))))
+        script.append((0.1, .turnEnd(TurnEnd(
+            chatId: chatId, turnId: turnId, outcome: "completed", usage: TurnUsage(contextTokens: 98_400),
+            contextWindowTokens: 128_000))))
         return script
     }
 }

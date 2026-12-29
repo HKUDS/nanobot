@@ -123,14 +123,13 @@ struct ChatScreen: View {
         .safeAreaBar(edge: .bottom) {
             VStack(spacing: 10) {
                 ConnectionBanner(status: workspace.status)
-                Composer(store: store, isConnected: workspace.isConnected)
+                Composer(store: store, isConnected: workspace.isConnected, defaultModelName: workspace.defaultModelName)
             }
         }
         // For the bar too, which shows the files the next message will carry.
         .environment(\.media, workspace.media)
         .environment(\.isConnected, workspace.isConnected)
         .navigationTitle(workspace.sessions.title(for: store.chatId))
-        .navigationSubtitle(workspace.modelName(for: store.chatId) ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

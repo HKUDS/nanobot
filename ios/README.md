@@ -46,6 +46,12 @@ The topic list shows the gateway's WebSocket chats, including those started in t
 
 While nanobot is working, sending a message adds it to the running conversation, as `Enter` does in the TUI. With an empty composer, the stop button sends the gateway's `/stop` command. Tool calls of one uninterrupted run appear as one activity card, which folds into a summary once a finished run has more than four calls; reasoning appears in a collapsed row (**Thinking**, then **Thought**). A failed turn ends with the same notice the TUI shows.
 
+The row under the message field holds the topic's settings, the same ones the WebUI has: what tools may access, how full the model's context is, the model preset, and how much it thinks. The gateway's topic list says what holds, so a change in another client shows here too. Each setting reaches the gateway in its own way:
+
+- **Model** switches at once, with a `/model` command that stays out of the transcript and starts the topic's thinking over from the preset's. Messages wait for the switch.
+- **Thinking** goes with the next message; the gateway has no other way to set it. Until the topic list shows it, every message brings it along.
+- **Access** changes at once, but only between turns.
+
 A topic opens on its newest page of history. The app asks for the page before it while the reader still has about three screens left above, so scrolling up reads straight back to the first message. Three things here are easy to break:
 
 - **The reader's place.** SwiftUI keeps its place in a list that grows at the top only while the list is still, so `ReadingPlace` moves the underlying scroll view itself, in the same frame as the rows go in. Laying out a page can take longer than a frame, so a page that arrives mid-scroll waits for the list to rest, unless the reader has almost run out of rows.
@@ -72,7 +78,7 @@ Photos, videos and files show in the topic for both sides of the conversation, w
 
 `NanobotCore` tests decode the shared `packages/client-events/fixtures.json`, which `tests/webui/test_notification_contract.py` proves against the gateway's real projections. That file covers only a few notices (context compaction, recovery, retries); turn and history frames are written out in the Swift tests, modeled on a live gateway trace. No CI job builds the app or runs these tests yet.
 
-The topic list, transcript and media UI tests need no gateway. The attachment test picks from the simulator's photo library and uses the demo gateway, or the configured one. The smoke test is skipped unless one is configured; it starts one topic on that gateway and sends one short prompt to its model:
+The topic list, transcript, topic settings and media UI tests need no gateway. The attachment test picks from the simulator's photo library and uses the demo gateway, or the configured one. The smoke test is skipped unless one is configured; it starts one topic on that gateway and sends one short prompt to its model:
 
 ```bash
 TEST_RUNNER_NANOBOT_GATEWAY_URL=http://127.0.0.1:8765 \

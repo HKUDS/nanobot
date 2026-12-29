@@ -21,7 +21,7 @@ private func frame(_ envelope: OutboundEnvelope) throws -> [String: Any] {
         #expect(!events.isEmpty)
         for decoded in events {
             switch decoded {
-            case .contextCompaction(let chatId, _, _), .recoveryState(let chatId, _, _), .retryStatus(let chatId, _, _):
+            case .contextCompaction(let chatId, _, _, _), .recoveryState(let chatId, _, _), .retryStatus(let chatId, _, _):
                 #expect(chatId == "chat")
             default:
                 Issue.record("unexpected decoding \(decoded)")
@@ -57,7 +57,7 @@ private func frame(_ envelope: OutboundEnvelope) throws -> [String: Any] {
             """)
         #expect(end == .turnEnd(TurnEnd(
             chatId: "c", turnId: "t", outcome: "failed", failureKind: "model", failureErrorKind: "unknown",
-            latencyMs: 1816)))
+            latencyMs: 1816, usage: TurnUsage())))
     }
 
     /// Shapes from a live gateway trace: every turn event carries its place in the turn.
@@ -113,7 +113,7 @@ private func frame(_ envelope: OutboundEnvelope) throws -> [String: Any] {
     }
 
     @Test func toleratesEventsThisClientDoesNotRender() throws {
-        #expect(try event(#"{"event":"model_request","chat_id":"c","phase":"started"}"#) == .unknown("model_request"))
+        #expect(try event(#"{"event":"goal_state","chat_id":"c","goal_state":{"active":false}}"#) == .unknown("goal_state"))
     }
 
     @Test func rejectsKnownEventsMissingRequiredFields() {
@@ -132,6 +132,47 @@ private func frame(_ envelope: OutboundEnvelope) throws -> [String: Any] {
         #expect(request["type"] as? String == "webui_request")
         #expect(request["action"] as? String == "session.delete")
         #expect((request["payload"] as? [String: Any])?["key"] as? String == "websocket:c")
+    }
+
+    @Test func tellsHiddenCommandsFromTurns() throws {
+        let reply = try event("""
+            {"event":"message","chat_id":"c","text":"Switched","turn_id":"webui-system:1","turn_seq":2,
+             "command_result":{"command":"/model","switched_preset":"fast"}}
+            """)
+        #expect(reply.isHiddenCommand)
+        guard case .message(let message) = reply else { return #expect(Bool(false)) }
+        #expect(message.commandResult?.switchedPreset == "fast")
+        #expect(try event(#"{"event":"turn_end","chat_id":"c","turn_id":"webui-system:1"}"#).isHiddenCommand)
+        #expect(try event(#"{"event":"message_accepted","chat_id":"c","turn_id":"webui-system:1"}"#).isHiddenCommand)
+        #expect(try event(#"{"event":"error","chat_id":"c","turn_id":"webui-system:1","detail":"no"}"#).isHiddenCommand)
+        #expect(try !event(#"{"event":"turn_end","chat_id":"c","turn_id":"t"}"#).isHiddenCommand)
+        #expect(try !event(#"{"event":"sessions_changed"}"#).isHiddenCommand)
+    }
+
+    @Test func readsHowFullTheContextIs() throws {
+        guard case .turnEnd(let end) = try event("""
+            {"event":"turn_end","chat_id":"c","turn_id":"t","usage":{"context_tokens":1200,"prompt_tokens":3000},
+             "context_window_tokens":128000}
+            """) else { return #expect(Bool(false)) }
+        #expect(end.usage?.contextTokens == 1200)
+        #expect(end.contextWindowTokens == 128_000)
+        #expect(try event("""
+            {"event":"model_request","chat_id":"c","turn_id":"t","request_id":"r","run_id":"x","sequence":1,"phase":"started",
+             "request_usage":null,"round_usages":[]}
+            """) == .modelRequest(ModelRequest(chatId: "c", turnId: "t")))
+    }
+
+    @Test func aMessageBringsOnlyTheSettingsThatChanged() throws {
+        let plain = OutboundEnvelope.message(chatId: "c", content: "hi", turnId: "t", locale: nil)
+        #expect(plain.frame["model_options"] == nil)
+        #expect(plain.frame["workspace_scope"] == nil)
+        let changed = OutboundEnvelope.message(
+            chatId: "c", content: "hi", turnId: "t", locale: nil, options: ModelOptions(reasoningEffort: "high"),
+            scope: WorkspaceScope(projectPath: "/code", access: .full))
+        #expect(changed.frame["model_options"] == ["reasoning_effort": "high", "codex_fast_mode": .null])
+        #expect(changed.frame["workspace_scope"] == ["project_path": "/code", "access_mode": "full"])
+        #expect(try frame(.setWorkspaceScope(chatId: "c", scope: WorkspaceScope(projectPath: "/code", access: .restricted)))["type"]
+            as? String == "set_workspace_scope")
     }
 
     @Test func readyNamesWhereToUploadUnlessTheClientMayNot() throws {

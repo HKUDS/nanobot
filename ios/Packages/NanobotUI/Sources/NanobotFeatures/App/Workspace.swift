@@ -12,6 +12,7 @@ import Observation
 public final class Workspace {
     public let gateway: any GatewayService
     public let sessions: SessionsStore
+    let models: ModelCatalog
     @ObservationIgnored private(set) var media: MediaStore!
     public private(set) var status: ConnectionStatus
     public private(set) var commands: [SlashCommand] = []
@@ -28,9 +29,14 @@ public final class Workspace {
     public init(gateway: any GatewayService) {
         self.gateway = gateway
         sessions = SessionsStore(gateway: gateway)
+        models = ModelCatalog(gateway: gateway)
         status = gateway.status
         defaultModelName = gateway.defaultModelName
         media = MediaStore(gateway: gateway) { [weak self] message in self?.toast = message }
+        sessions.onListed = { [weak self] in
+            guard let self else { return }
+            for chat in chats.values { chat.settings.noteListed() }
+        }
         let statuses = gateway.statusUpdates()
         let events = gateway.events()
         tasks = [
@@ -44,20 +50,18 @@ public final class Workspace {
         gateway.connect()
         Task { await sessions.load() }
         Task { await loadCommands() }
+        Task { await models.load() }
     }
 
     public var isConnected: Bool { status == .connected }
 
-    /// The model new turns will use: the chat's last turn, else the gateway default.
-    public func modelName(for chatId: String?) -> String? {
-        chatId.flatMap { chats[$0]?.modelName } ?? defaultModelName
-    }
-
     public func chat(for chatId: String) -> ChatStore {
         if let chat = chats[chatId] { return chat }
-        let chat = ChatStore(chatId: chatId, gateway: gateway, media: media, commands: commands) { [weak self] message in
-            self?.toast = message
-        } onSend: { [weak self] text in
+        let report: @MainActor (ToastMessage) -> Void = { [weak self] message in self?.toast = message }
+        let settings = TopicSettings(chatId: chatId, gateway: gateway, sessions: sessions, catalog: models, report: report)
+        let chat = ChatStore(
+            chatId: chatId, gateway: gateway, media: media, settings: settings, commands: commands, report: report
+        ) { [weak self] text in
             self?.sessions.noteSent(chatId: chatId, text: text)
         }
         chats[chatId] = chat
@@ -156,9 +160,11 @@ public final class Workspace {
                 if chatId == selection { chat.reconnected() } else { chat.markStale() }
             }
             Task { await sessions.load() }
+            Task { await models.load() }
             if commands.isEmpty { Task { await loadCommands() } }
         case .runtimeModelUpdated(let modelName):
             defaultModelName = modelName
+            Task { await models.load() }
         default:
             break
         }
