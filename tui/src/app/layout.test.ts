@@ -142,6 +142,11 @@ describe("NanobotTui layout and themes", () => {
         expect(occurrences(narrowFrame, "full access")).toBe(1)
       }
 
+      s.resize(52, 12)
+      await s.renderOnce()
+      expect(s.captureCharFrame()).toContain("full access")
+      expect(s.captureCharFrame()).toContain("Ask nanobot anything")
+
       // Switching from restricted to full access while already narrow reveals full access immediately
       app.accept({
         event: "session_updated",
@@ -150,6 +155,7 @@ describe("NanobotTui layout and themes", () => {
       })
       await s.flush()
       expect(occurrences(s.captureCharFrame(), "workspace access")).toBe(0)
+      expect(s.captureCharFrame()).not.toContain("full access")
       app.accept({
         event: "session_updated",
         chat_id: "chat",
