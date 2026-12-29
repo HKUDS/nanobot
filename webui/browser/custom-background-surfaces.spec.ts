@@ -377,6 +377,12 @@ test("built-in styles follow themes across settings, split panes, home scenes, a
       await expect(scene).toHaveCount(0);
       const art = page.locator("[data-thread-art]");
       expect(await art.boundingBox()).toEqual(bounds);
+      // The shared background keeps its static grain even without a motion scene.
+      const grain = await art.evaluate(node => {
+        const style = getComputedStyle(node, "::after");
+        return [style.backgroundImage, style.mixBlendMode, style.pointerEvents];
+      });
+      expect(grain).toEqual([expect.stringContaining("film-grain"), "overlay", "none"]);
       expect(await art.evaluate(node => getComputedStyle(node, "::before").backgroundImage))
         .toContain(themeStyle === "sunset" ? "sunset-dark" : "radial-gradient");
       const viewports = page.locator(".thread-viewport");
@@ -406,6 +412,7 @@ test("built-in styles follow themes across settings, split panes, home scenes, a
       await expect.poll(artwork).toMatchObject({ content: '""', image: expect.stringContaining("radial-gradient"), mask: "none" });
       await page.emulateMedia({ contrast: "more" });
       await expect.poll(artwork).toMatchObject({ content: "none" });
+      expect(await page.locator("[data-thread-art]").evaluate(node => getComputedStyle(node, "::after").content)).toBe("none");
     } finally {
       await page.close();
     }
