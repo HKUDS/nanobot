@@ -197,6 +197,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
   } = props;
   const { t } = useTranslation();
   const hostPicker = useContext(HostNavigationContext);
+  const isRemoteHost = Boolean(hostPicker && (hostPicker.kind === "embedded" || hostPicker.currentId !== null));
   const apple = isApplePlatform();
   const rootMenu = useMenuState();
   const switcherMenu = useMenuState();
@@ -765,7 +766,10 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
         <div
           ref={rightCapsuleRef}
           data-testid="topbar-right-capsule"
-          className="liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1 max-md:min-w-9 max-md:justify-center max-md:gap-0 max-md:px-0.5"
+          className={cn(
+            "liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1",
+            !isRemoteHost && "max-md:min-w-9 max-md:justify-center max-md:gap-0 max-md:px-0.5",
+          )}
         >
           <div className="flex h-7 shrink-0 items-center gap-0.5 [&:not(:has(button))]:hidden">
             {overlayTopBar && <div
@@ -776,20 +780,34 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
             <span aria-hidden className="mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 md:inline-block" />
           </div>
 
-          <div className={cn(
-            "flex h-7 items-center gap-0.5 transition-opacity duration-200",
-            inChat && "media-hover:opacity-75 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
-          )}>
-            {newChat.button}
-            {search.button}
-            {props.availableUpdate && props.onOpenUpdates && (
-              <UpdateNotice {...props.availableUpdate} onOpen={props.onOpenUpdates} collapsed placement="topbar" />
-            )}
+          <div className="flex h-7 items-center gap-0.5">
+            <div className={cn(
+              "flex h-7 items-center gap-0.5 transition-opacity duration-200 empty:hidden",
+              inChat && "media-hover:opacity-75 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
+            )}>
+              {newChat.button}
+              {search.button}
+              {props.availableUpdate && props.onOpenUpdates && (
+                <UpdateNotice {...props.availableUpdate} onOpen={props.onOpenUpdates} collapsed placement="topbar" />
+              )}
+            </div>
             <LazyHostSwitcher
-              collapsed
+              collapsed={!isRemoteHost}
               menuSide="bottom"
-              className="!min-h-0 !min-w-0 [@media(pointer:coarse)]:md:!min-w-11 hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
+              className={cn(
+                "!min-h-0 !min-w-0",
+                isRemoteHost
+                  ? "inline-flex h-7 max-w-[9.5rem] gap-1.5 rounded-full px-2.5 sm:max-w-[14rem] md:max-w-[17rem]"
+                  : cn(
+                      "[@media(pointer:coarse)]:md:!min-w-11 hidden h-7 w-7 rounded-full p-0 text-muted-foreground transition-opacity duration-200 hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4",
+                      inChat && "media-hover:opacity-75 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
+                    ),
+              )}
             />
+            <div className={cn(
+              "flex h-7 items-center transition-opacity duration-200",
+              inChat && "media-hover:opacity-75 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
+            )}>
             <DropdownMenu open={globalMenuOpen} onOpenChange={changeGlobalMenu}>
               <HoverHint content={t("common.more")} side="bottom" enabled={!globalMenuOpen}>
                 <DropdownMenuTrigger asChild>
@@ -859,6 +877,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
                 </DropdownMenuItem>
               </GlobalMenuContent>
             </DropdownMenu>
+            </div>
             <LazyHostSwitcherSheet {...hostSheet} />
           </div>
         </div>

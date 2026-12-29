@@ -98,6 +98,10 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
   }, [initialize, selectedId, selectedName, activity.pendingName, activity.error, managing]);
   useEffect(() => {
     for (const id of peers.current.keys()) if (!frames.some((frame) => frame.connection.id === id)) peers.current.delete(id);
+    setReadyIds((previous) => {
+      const next = previous.filter((id) => frames.some((frame) => frame.connection.id === id));
+      return next.length === previous.length ? previous : next;
+    });
     setSurfaces((previous) => {
       const entries = Object.entries(previous).filter(([id]) => frames.some((frame) => frame.connection.id === id));
       return entries.length === Object.keys(previous).length ? previous : Object.fromEntries(entries);

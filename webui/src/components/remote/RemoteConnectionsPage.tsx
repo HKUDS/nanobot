@@ -280,7 +280,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false, showBackButton 
     } finally { if (mounted.current) setBusy(""); }
   };
   const pageError = error || (directoryError ? t("remote.errors.directory_unavailable") : "");
-  const showPageStatus = !editorOpen && !fingerprint && !confirmation?.open;
+  const showPageStatus = !editorOpen && !fingerprint && !confirmation?.open && !connections.viewLimitOpen;
   const openingProfile = showPageStatus && findProfile(busy);
   const picking = busy.startsWith("pick-");
   const editorBusy = !!busy && !picking;

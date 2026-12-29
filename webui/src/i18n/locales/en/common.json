@@ -274,6 +274,11 @@
     "forget": "Remove connection",
     "forgetTitle": "Forget {{name}}?",
     "forgetDescription": "Remove the saved connection; server data and keys stay intact.\n\nOnly this saved connection will be removed. nanobot, its keys and conversations on the server will stay untouched.",
+    "viewLimit": {
+      "title": "{{limit}} remote host views are active",
+      "description": "Close the least recently used view ({{evict}}) to switch to {{target}}. Unsaved drafts in that view may be lost.",
+      "confirm": "Close & switch"
+    },
     "errors": {
       "webui_compatibility_unknown": "We couldn’t verify that this server supports your local interface. Update nanobot on this server, then reconnect.",
       "host_update_required": "Your local interface needs features this server doesn’t support. Update nanobot on this server, then reconnect.",

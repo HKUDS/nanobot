@@ -274,6 +274,11 @@
     "forget": "Supprimer la connexion",
     "forgetTitle": "Supprimer {{name}} ?",
     "forgetDescription": "Supprimez la connexion enregistrée ; données et clés du serveur sont conservées.\n\nOnly this saved connection will be removed. nanobot, its keys and conversations on the server will stay untouched.",
+    "viewLimit": {
+      "title": "{{limit}} vues d’hôte distant sont actives",
+      "description": "Fermez la vue la moins récemment utilisée ({{evict}}) pour passer à {{target}}. Les brouillons non enregistrés de cette vue pourraient être perdus.",
+      "confirm": "Fermer et changer"
+    },
     "errors": {
       "webui_compatibility_unknown": "Ce serveur n’a pas fourni de contrat WebUI pris en charge. Mettez à jour nanobot sur ce serveur, puis reconnectez-vous.",
       "host_update_required": "Ce serveur ne prend pas en charge les fonctions requises par le client. Mettez à jour nanobot sur ce serveur.",

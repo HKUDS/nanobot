@@ -18,6 +18,7 @@
 @import "./components/message-bubble.css";
 @import "./components/thread/message-actions.css";
 @import "./components/sidebar.css";
+@import "./components/remote/remote-host-identity.css";
 @import "./components/thread/thread-composer.css";
 @import "./components/thread/model-preset-badge.css";
 @import "./components/ui/segmented-control.css";

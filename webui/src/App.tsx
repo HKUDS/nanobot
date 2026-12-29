@@ -159,6 +159,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
   const [initial] = useState(readShellRoute);
   useReconnectRuns(client, getToken);
   const remote = useRemoteConnections();
+  const isRemoteHost = Boolean(remote && (!remote.localActive || remote.embeddedManagement));
   const catalog = useShellCatalog(initial, remote?.localActive !== false);
   const temporary = useTemporaryChats(draftStore);
   const feed = useDialogueFeed(client);
@@ -444,7 +445,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
                         onLogout={isManagedDesktopWindow() ? undefined : onLogout}
                         onNativeEngineRestart={onNativeEngineRestart}
                         hostChromeInset={false}
-                        hideHostSwitcher
+                        hideHostSwitcher={!isRemoteHost}
                         hideBackButton
                       />
                     </Suspense>}

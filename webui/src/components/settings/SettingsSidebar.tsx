@@ -130,8 +130,9 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
     <SettingsSidebarSearch mobile={mobile} searchItems={searchItems}
       onSelectSearchDestination={onSelectSearchDestination} onSearchEnglishLoaded={onSearchEnglishLoaded} />
   );
+  const isRemoteHost = Boolean(hostNavigation && (hostNavigation.kind === "embedded" || hostNavigation.currentId !== null));
   const switcher = !props.hideHostSwitcher && hostNavigation && (
-    mobile ? <HostSwitcher collapsed /> : <HostSwitcher className={SIDEBAR_ROW} />
+    mobile ? <HostSwitcher collapsed={!isRemoteHost} className={isRemoteHost ? "h-8 max-w-[9rem] rounded-full px-2.5" : undefined} /> : <HostSwitcher className={SIDEBAR_ROW} />
   );
   const backProps = {
     onClick: props.onBackToChat,
@@ -224,9 +225,11 @@ function SettingsNavigation(props: SettingsSidebarProps & { mobile: boolean }) {
     <aside className={cn("shrink-0 bg-settings-canvas",
       props.hostChromeInset ? "pt-10" : "pt-[env(safe-area-inset-top)]")}
     >
-      <div className={cn("grid h-11 items-center px-[var(--page-gutter)]", search && switcher
-        ? "grid-cols-[4.75rem_minmax(0,1fr)_4.75rem] [@media(pointer:coarse)]:grid-cols-[5.75rem_minmax(0,1fr)_5.75rem]"
-        : "grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] [@media(pointer:coarse)]:grid-cols-[2.75rem_minmax(0,1fr)_2.75rem]")}
+      <div className={cn("grid h-11 items-center gap-1 px-[var(--page-gutter)]", switcher && isRemoteHost
+        ? "grid-cols-[minmax(2.25rem,auto)_minmax(0,1fr)_auto]"
+        : search && switcher
+          ? "grid-cols-[4.75rem_minmax(0,1fr)_4.75rem] [@media(pointer:coarse)]:grid-cols-[5.75rem_minmax(0,1fr)_5.75rem]"
+          : "grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] [@media(pointer:coarse)]:grid-cols-[2.75rem_minmax(0,1fr)_2.75rem]")}
       >
         {props.hideBackButton ? <span aria-hidden /> : (
           <Button size="icon" type="button" variant="ghost" {...backProps}

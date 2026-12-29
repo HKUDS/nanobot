@@ -274,6 +274,11 @@
     "forget": "Noņemt savienojumu",
     "forgetTitle": "Aizmirst {{name}}?",
     "forgetDescription": "Noņemt saglabāto savienojumu; servera dati un atslēgas paliek neskartas.\n\nTiks noņemts tikai šis saglabātais savienojums. nanobot, tā atslēgas un sarunas serverī paliks neskartas.",
+    "viewLimit": {
+      "title": "Ir aktīvi {{limit}} attālo resursdatoru skati",
+      "description": "Aizveriet senāk izmantoto skatu ({{evict}}), lai pārslēgtos uz {{target}}. Nesaglabātie melnraksti šajā skatā var tikt zaudēti.",
+      "confirm": "Aizvērt un pārslēgt"
+    },
     "errors": {
       "webui_compatibility_unknown": "Neizdevās pārbaudīt, vai šis serveris atbalsta jūsu vietējo saskarni. Atjauniniet nanobot šajā serverī un pēc tam savienojieties vēlreiz.",
       "host_update_required": "Jūsu vietējai saskarnei ir nepieciešamas funkcijas, kuras šis serveris neatbalsta. Atjauniniet nanobot šajā serverī un pēc tam savienojieties vēlreiz.",

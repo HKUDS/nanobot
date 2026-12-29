@@ -3,10 +3,21 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { PlugZapLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  compactAlert,
+} from "@/components/ui/alert-dialog";
 import { groupRemoteProfiles, isCompatibilityError, needsRemoteSetup } from "@/lib/remote-instances";
 import { LazyRemoteConnectionsPage } from "./LazyRemoteConnectionsPage";
 import { ThemeProvider } from "@/hooks/useTheme";
-import { useHostSessions } from "./useHostSessions";
+import { MAX_HOST_VIEWS, useHostSessions } from "./useHostSessions";
 import { HostNavigationContext, type HostPicker } from "./host-navigation";
 import { LazyHostSwitcher, LazyRemoteHostMenu } from "./LazyHostSwitcher";
 import { useSidebarHostBridge } from "./useSidebarHostBridge";
@@ -23,14 +34,23 @@ export function preloadHostCompatibilityDialog(): Promise<void> {
   return HostCompatibilityDialog.preload();
 }
 
+interface ViewLimitPrompt {
+  target: { id: string; name: string };
+  evict: { id: string; name: string };
+  open: boolean;
+}
+
 export function RemoteInstances({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const hosts = useHostSessions();
   const [managing, setManaging] = useState(false);
   const [switchFailure, setSwitchFailure] = useState<{ id: string; attempt: number } | null>(null);
   const [versionOpen, setVersionOpen] = useState<boolean>(); // Keep mounted after first open for exit motion.
+  const [viewLimitPrompt, setViewLimitPrompt] = useState<ViewLimitPrompt | null>(null);
   const managementOpen = useRef(false);
   const managementConnect = useRef(false);
+  const viewLimitOpen = useRef(false);
+  const viewLimitResolver = useRef<((evictId: string | null) => void) | null>(null);
   const legacyFooter = useRef<HTMLDivElement>(null);
   const returnedPair = useSyncExternalStore(subscribePairReturn, readPairReturn);
   const returnLocal = hosts.local;
@@ -63,12 +83,17 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(NOTIFICATION_OPEN_EVENT, revealLocal);
   }, [returnLocal]);
   useEffect(() => {
-    if (!managing || !selected || !bridge.surface?.theme) return;
+    if ((!managing && !viewLimitPrompt?.open) || !selected || !bridge.surface?.theme) return;
     const root = document.documentElement;
     const wasDark = root.classList.contains("dark");
     root.classList.toggle("dark", bridge.surface.theme === "dark");
     return () => { root.classList.toggle("dark", wasDark); };
-  }, [managing, selected?.id, bridge.surface?.theme]);
+  }, [managing, viewLimitPrompt?.open, selected?.id, bridge.surface?.theme]);
+  useEffect(() => () => {
+    viewLimitOpen.current = false;
+    viewLimitResolver.current?.(null);
+    viewLimitResolver.current = null;
+  }, []);
   useEffect(() => {
     for (const id of bridge.readyIds) hosts.loaded(id);
   }, [bridge.readyIds, hosts.loaded]);
@@ -90,13 +115,40 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
     ? `remote.compatibility.${recoveryCode === "host_update_required" ? "update_host" : recoveryCode === "client_update_required" ? "update_client" : "unknown"}`
     : "remote.offline";
   const recoveryMessage = recoveryCode ? describeError(recoveryCode) : t("remote.noFallback");
+  const settleViewLimit = (evictId: string | null) => {
+    viewLimitOpen.current = false;
+    setViewLimitPrompt((current) => current ? { ...current, open: false } : null);
+    const resolve = viewLimitResolver.current;
+    viewLimitResolver.current = null;
+    resolve?.(evictId);
+  };
+  const requestViewReplacement = (targetId: string, evict: { id: string; name: string }) => {
+    if (viewLimitResolver.current) {
+      viewLimitResolver.current(null);
+      viewLimitResolver.current = null;
+    }
+    const targetName = directory?.profiles.find((item) => item.id === targetId)?.name || targetId;
+    bridge.close();
+    viewLimitOpen.current = true;
+    setViewLimitPrompt({ target: { id: targetId, name: targetName }, evict, open: true });
+    return new Promise<string | null>((resolve) => {
+      viewLimitResolver.current = resolve;
+    });
+  };
   const manage = () => { bridge.close(); changeManagement(true); };
-  const selectLocal = () => { returnLocal(); closeManagement(); };
+  const selectLocal = () => { settleViewLimit(null); returnLocal(); closeManagement(); };
   const connect = async (id: string, stillWanted: () => boolean = () => true) => {
     const wanted = () => stillWanted() && (!managing || managementOpen.current);
     if (!wanted()) return;
+    const evicted = hosts.lruViewFor(id);
+    let replaceViewId: string | undefined;
+    if (evicted) {
+      const approved = await requestViewReplacement(id, evicted);
+      if (!approved || !wanted()) return;
+      replaceViewId = approved;
+    }
     managementConnect.current = managing;
-    try { await hosts.connect(id, wanted); }
+    try { await hosts.connect(id, wanted, replaceViewId ? { replaceViewId } : undefined); }
     finally { managementConnect.current = false; }
     if (wanted()) closeManagement();
   };
@@ -113,6 +165,16 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   };
   const switchHost = (id: string) => {
     setSwitchFailure(null);
+    const evicted = hosts.lruViewFor(id);
+    if (evicted) {
+      void requestViewReplacement(id, evicted).then((approved) => {
+        if (!approved) return;
+        void hosts.connect(id, undefined, { replaceViewId: approved }).catch(() => {
+          setSwitchFailure((current) => ({ id, attempt: (current?.attempt ?? 0) + 1 }));
+        });
+      });
+      return;
+    }
     void hosts.connect(id).catch(() => {
       setSwitchFailure((current) => ({ id, attempt: (current?.attempt ?? 0) + 1 }));
     });
@@ -132,7 +194,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
       else switchHost(id);
     },
     manage, watchDirectory: hosts.watchDirectory,
-    cancel: hosts.cancel, clearError, restoreFocus: () => { if (!managementOpen.current) restoreFocus(); },
+    cancel: hosts.cancel, clearError, restoreFocus: () => { if (!managementOpen.current && !viewLimitOpen.current) restoreFocus(); },
   };
   useEffect(() => { if (selected) document.title = selected.name; }, [selected]);
   useEffect(() => {
@@ -156,6 +218,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
 
   return <RemoteContext.Provider value={{ available, localActive: !selected, directory,
     activeHostId: currentId, hostStates, managing: bridge.embedded ? bridge.hostedManagement : managing,
+    viewLimitOpen: !!viewLimitPrompt?.open,
     embeddedManagement: !!bridge.embedded, reportManagementSurface: bridge.embedded ? bridge.reportSurface : undefined,
     closeManagement: bridge.embedded ? bridge.leaveManagement : closeManagement, selectLocal,
     openHostIds: frames.map((frame) => frame.connection.id),
@@ -170,9 +233,13 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
           </div>
           {frames.map((frame) => {
             const active = (!managing || !!bridge.surface) && selected?.id === frame.connection.id;
-            return <div key={`${frame.connection.id}:${frame.connection.gateway_id}:${frame.connection.view_id || ""}`} data-host-view={frame.connection.id} aria-hidden={!active || offline}
+            return <div key={`${frame.connection.id}:${frame.connection.gateway_id}:${frame.connection.view_id || ""}`}
+              data-host-view={frame.connection.id}
+              data-remote-frame-boundary=""
+              data-remote-frame-state={frame.offline ? "offline" : "connected"}
+              aria-hidden={!active || offline}
               {...(!active || offline ? { inert: "" } : {})} style={{ visibility: active ? "visible" : "hidden" }}
-              className={`absolute inset-0 transition-opacity duration-150 motion-reduce:transition-none ${active ? "visible opacity-100" : "invisible pointer-events-none opacity-0"}`}>
+              className={`remote-host-frame-boundary absolute inset-0 transition-opacity duration-150 motion-reduce:transition-none ${active ? "visible opacity-100" : "invisible pointer-events-none opacity-0"}`}>
               <iframe ref={(node) => { if (node) frameNodes.current.set(frame.connection.id, node); else frameNodes.current.delete(frame.connection.id); }}
                 src={frame.connection.url} title={t("remote.frameTitle", { name: frame.connection.name })}
                 className="h-full w-full border-0" referrerPolicy="no-referrer"
@@ -206,6 +273,37 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
           <div className="flex w-52 min-w-0"><LazyHostSwitcher /></div>
         </div>}
         <LazyRemoteHostMenu picker={picker} anchor={bridge.anchor} onClose={bridge.close} />
+        <AlertDialog open={!!viewLimitPrompt?.open} onOpenChange={(open) => { if (!open) settleViewLimit(null); }}>
+          <AlertDialogContent
+            className={compactAlert.content}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (!managementOpen.current) restoreFocus();
+            }}
+          >
+            <AlertDialogHeader className={compactAlert.header}>
+              <AlertDialogTitle className={compactAlert.title}>
+                {t("remote.viewLimit.title", { limit: MAX_HOST_VIEWS })}
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-ui">
+                {viewLimitPrompt ? t("remote.viewLimit.description", {
+                  evict: viewLimitPrompt.evict.name,
+                  target: viewLimitPrompt.target.name,
+                }) : ""}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className={compactAlert.footer}>
+              <AlertDialogCancel className={compactAlert.cancel} onClick={() => settleViewLimit(null)}>
+                {t("common.cancel")}
+              </AlertDialogCancel>
+              <AlertDialogAction onClick={() => {
+                if (viewLimitPrompt?.open) settleViewLimit(viewLimitPrompt.evict.id);
+              }}>
+                {t("remote.viewLimit.confirm")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         {versionOpen !== undefined ? (
           <Suspense fallback={null}>
             <HostCompatibilityDialog profile={versionOpen ? directory?.profiles.find((profile) => profile.id === selected?.id) : undefined}

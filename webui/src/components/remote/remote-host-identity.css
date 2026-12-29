@@ -1,0 +1,101 @@
+.remote-host-identity-pill[data-host-scope="remote"] {
+  opacity: 1;
+  color: hsl(var(--foreground));
+  font-weight: 500;
+  border: 1px solid color-mix(in srgb, var(--content-link) 34%, transparent);
+  background-color: color-mix(in srgb, var(--content-link) 11%, transparent);
+}
+
+.remote-host-identity-pill[data-host-scope="remote"] [data-host-identity-icon] {
+  color: var(--content-link);
+}
+
+.remote-host-identity-pill[data-host-scope="remote"][data-host-state="reconnecting"] {
+  border-color: color-mix(in srgb, var(--temporary-control-active) 40%, transparent);
+  background-color: color-mix(in srgb, var(--temporary-control-active) 12%, transparent);
+}
+
+.remote-host-identity-pill[data-host-scope="remote"][data-host-state="reconnecting"] [data-host-identity-icon] {
+  color: var(--temporary-control-active);
+}
+
+.remote-host-identity-pill[data-host-scope="remote"][data-host-state="failed"] {
+  color: hsl(var(--destructive));
+  border-color: hsl(var(--destructive) / 0.36);
+  background-color: hsl(var(--destructive) / 0.1);
+}
+
+.remote-host-identity-pill[data-host-scope="remote"][data-host-state="failed"] [data-host-identity-icon] {
+  color: hsl(var(--destructive));
+}
+
+@media (hover: hover) {
+  .remote-host-identity-pill[data-host-scope="remote"]:hover:not(:disabled) {
+    color: hsl(var(--foreground));
+    border-color: color-mix(in srgb, var(--content-link) 50%, transparent);
+    background-color: color-mix(in srgb, var(--content-link) 18%, transparent);
+  }
+
+  .remote-host-identity-pill[data-host-scope="remote"][data-host-state="reconnecting"]:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--temporary-control-active) 55%, transparent);
+    background-color: color-mix(in srgb, var(--temporary-control-active) 18%, transparent);
+  }
+
+  .remote-host-identity-pill[data-host-scope="remote"][data-host-state="failed"]:hover:not(:disabled) {
+    color: hsl(var(--destructive));
+    border-color: hsl(var(--destructive) / 0.5);
+    background-color: hsl(var(--destructive) / 0.16);
+  }
+}
+
+.remote-host-identity-pill[data-host-scope="remote"]:is(:active, [data-state="open"], [aria-expanded="true"]) {
+  border-color: color-mix(in srgb, var(--content-link) 55%, transparent);
+  background-color: color-mix(in srgb, var(--content-link) 22%, transparent);
+}
+
+.remote-host-identity-pill[data-host-scope="remote"][data-host-state="reconnecting"]:is(:active, [data-state="open"], [aria-expanded="true"]) {
+  border-color: color-mix(in srgb, var(--temporary-control-active) 60%, transparent);
+  background-color: color-mix(in srgb, var(--temporary-control-active) 22%, transparent);
+}
+
+.remote-host-identity-pill[data-host-scope="remote"][data-host-state="failed"]:is(:active, [data-state="open"], [aria-expanded="true"]) {
+  border-color: hsl(var(--destructive) / 0.56);
+  background-color: hsl(var(--destructive) / 0.2);
+}
+
+.remote-host-frame-boundary::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  border-top: 2px solid var(--content-link);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--content-link) 28%, transparent);
+}
+
+.remote-host-frame-boundary[data-remote-frame-state="offline"]::before {
+  border-top-color: hsl(var(--destructive));
+  box-shadow: inset 0 0 0 1px hsl(var(--destructive) / 0.32);
+}
+
+@media (prefers-contrast: more) {
+  .remote-host-identity-pill[data-host-scope="remote"] {
+    border-color: var(--content-link);
+  }
+
+  .remote-host-frame-boundary::before {
+    border-top-width: 3px;
+    box-shadow: inset 0 0 0 1px var(--content-link);
+  }
+}
+
+@media (forced-colors: active) {
+  .remote-host-identity-pill[data-host-scope="remote"] {
+    border-color: Highlight;
+  }
+
+  .remote-host-frame-boundary::before {
+    border-top-color: Highlight;
+    box-shadow: none;
+  }
+}

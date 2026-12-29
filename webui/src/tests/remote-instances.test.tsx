@@ -1444,6 +1444,85 @@ describe("remote instance UX", () => {
     fireEvent.click(screen.getByRole("button", { name: i18n.t("remote.manageConnections") }));
     expect(await screen.findByRole("region", { name: i18n.t("remote.title") })).toBeVisible();
   });
+
+  it("renders a remote frame boundary indicator and prompts to close the LRU host view on a 4th remote host", async () => {
+    const fourProfiles = Array.from({ length: 4 }, (_, index) => ({
+      ...profile,
+      id: `3b968d52-081d-4898-9970-ff0a1fc9382${index}`,
+      name: `Server ${index + 1}`,
+      host: `ubuntu@server-${index + 1}.test`,
+    }));
+    const fourConnections: RemoteConnection[] = fourProfiles.map((item, index) => ({
+      ...item,
+      hostname: `server-${index + 1}`,
+      gateway_id: `gateway-${index + 1}`,
+      url: `http://127.0.0.1:${23500 + index}/#/?bootstrapSecret=secret-${index + 1}`,
+    }));
+    const connectedIds = new Set<string>();
+    mocks.read.mockImplementation(async () => ({
+      available: true,
+      machine_name: "Xubin-Mac",
+      profiles: fourProfiles.map((item, index) => connectedIds.has(item.id)
+        ? { ...item, connected: true, gateway_id: fourConnections[index].gateway_id, health_check: 1 }
+        : item),
+    }));
+    mocks.request.mockImplementation(async (action: string, payload: { id?: string }) => {
+      if (action === "remote.connect") {
+        const match = fourConnections.find((item) => item.id === payload.id)!;
+        connectedIds.add(match.id);
+        return match;
+      }
+      return {};
+    });
+
+    render(<RemoteInstances><ToastProvider><LocalShell /></ToastProvider></RemoteInstances>);
+    expect(document.querySelector('[data-host-view="local"]')).not.toHaveAttribute("data-remote-frame-boundary");
+
+    const openServer = async (index: number) => {
+      await chooseHost(`Server ${index + 1} ubuntu@server-${index + 1}.test`);
+      const frame = await screen.findByTitle(`nanobot on Server ${index + 1}`);
+      await act(async () => { fireEvent.load(frame); });
+      await waitFor(() => expect(readSelectedRemote()?.id).toBe(fourProfiles[index].id));
+      return frame;
+    };
+
+    await openServer(0);
+    await openServer(1);
+    const server3Frame = await openServer(2);
+    expect(server3Frame.parentElement).toHaveAttribute("data-remote-frame-boundary", "");
+    expect(server3Frame.parentElement).toHaveAttribute("data-remote-frame-state", "connected");
+    expect(server3Frame.parentElement).toHaveClass("remote-host-frame-boundary");
+
+    // Revisit Server 1 so Server 2 becomes the least-recently-used cached view.
+    await chooseHost("Server 1 ubuntu@server-1.test");
+    await waitFor(() => expect(readSelectedRemote()?.id).toBe(fourProfiles[0].id));
+
+    await chooseHost("Server 4 ubuntu@server-4.test");
+    const cancelDialog = await screen.findByRole("alertdialog", { name: "3 remote host views are active" });
+    expect(cancelDialog).toHaveTextContent("Server 2");
+    expect(cancelDialog).toHaveTextContent("Server 4");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(within(cancelDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(readSelectedRemote()?.id).toBe(fourProfiles[0].id);
+    expect(screen.getByTitle("nanobot on Server 2")).toBeInTheDocument();
+    expect(screen.queryByTitle("nanobot on Server 4")).not.toBeInTheDocument();
+    expect(mocks.request).not.toHaveBeenCalledWith("remote.connect", { id: fourProfiles[3].id }, 65_000);
+
+    await chooseHost("Server 4 ubuntu@server-4.test");
+    const confirmDialog = await screen.findByRole("alertdialog", { name: "3 remote host views are active" });
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Close & switch" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    const server4Frame = await screen.findByTitle("nanobot on Server 4");
+    await act(async () => { fireEvent.load(server4Frame); });
+    await waitFor(() => expect(readSelectedRemote()?.id).toBe(fourProfiles[3].id));
+    expect(screen.queryByTitle("nanobot on Server 2")).not.toBeInTheDocument();
+    expect(screen.getByTitle("nanobot on Server 1")).toBeInTheDocument();
+    expect(screen.getByTitle("nanobot on Server 3")).toBeInTheDocument();
+    expect(server4Frame).toBeVisible();
+    expect(server4Frame.parentElement).toHaveAttribute("data-remote-frame-boundary", "");
+    expect(mocks.request.mock.calls.some(([action]) => action === "remote.disconnect")).toBe(false);
+  });
 });
 
 it("rejects unsafe navigation URLs", () => {
