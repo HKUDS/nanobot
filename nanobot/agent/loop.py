@@ -556,18 +556,6 @@ class AgentLoop:
             session_key, session.metadata, generation=session.generation,
         )
 
-    def _remember_session_route(
-        self,
-        session: Session,
-        msg: InboundMessage,
-        *,
-        delivery: TurnDelivery,
-        is_user_turn: bool,
-    ) -> None:
-        if not is_user_turn or msg.channel in {"cli", "system"}:
-            return
-        delivery.remember_session_route(session.metadata)
-
     async def run(self) -> None:
         self._running = True
         try:
@@ -1510,12 +1498,8 @@ class AgentLoop:
         else:
             logger.info("Processing message from {}:{}: [content hidden]", msg.channel, msg.sender_id)
 
-        self._remember_session_route(
-            session,
-            msg,
-            delivery=ctx.delivery,
-            is_user_turn=ctx.original_user_text is not None,
-        )
+        if ctx.original_user_text is not None and msg.channel not in {"cli", "system"}:
+            ctx.delivery.remember_session_route(session.metadata)
         await ctx.delivery.started()
         if ctx.kind is TurnKind.USER:
             self.workspace_scopes.persist_message_scope(session, msg)
@@ -1605,7 +1589,11 @@ class AgentLoop:
 
         ctx.request_context = await self._request_context_for_turn(ctx, scope)
         if ctx.kind is TurnKind.USER:
-            ctx.runtime_context_blocks = await self._resolve_runtime_context_for_turn(ctx)
+            ctx.runtime_context_blocks = await self._resolve_runtime_context_for_request(
+                ctx.request_context,
+                self._session_tools(ctx.tools, session),
+                include_memory=session.policy.persist,
+            )
         staged_provider_state = False
         if stored_state is not None and runtime.provider.can_resume_conversation_state(
             stored_state,
@@ -2101,17 +2089,6 @@ class AgentLoop:
             log_content=ctx.session.policy.log_content and not ctx.ephemeral,
             persist_session=ctx.session.policy.persist and not ctx.ephemeral,
             can_receive_background_results=self._running,
-        )
-
-    async def _resolve_runtime_context_for_turn(
-        self,
-        ctx: TurnContext,
-    ) -> list[RuntimeContextBlock]:
-        assert ctx.request_context is not None
-        return await self._resolve_runtime_context_for_request(
-            ctx.request_context,
-            self._session_tools(ctx.tools, ctx.session),
-            include_memory=ctx.session.policy.persist,
         )
 
     async def _resolve_runtime_context_for_request(
