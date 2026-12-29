@@ -544,6 +544,35 @@ describe("local attachment paths and video ingress", () => {
     expect(screen.getByRole("button", { name: /send message/i })).toBeEnabled();
   });
 
+  it("binds pasted screenshots by identity through undo, draft remount and removal", async () => {
+    const store = new ComposerDraftStore();
+    const onSend = vi.fn();
+    encodeImage.mockImplementation(async file => resolveReady(file));
+    const composer = <ThreadComposer draftKey="shots" draftStore={store} onSend={onSend} />;
+    const view = render(composer);
+    const input = screen.getByLabelText(/message input/i) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "改成，保留。" } });
+    for (const offset of [5, 2]) {
+      input.setSelectionRange(offset, offset);
+      const clipboardData = { items: [{ kind: "file", getAsFile: () => pngFile("image.png") }] };
+      await act(async () => { fireEvent.paste(input, { clipboardData }); });
+    }
+    expect(input.value).toMatch(/改成.*#2，保留.*#1。/);
+    fireEvent.keyDown(input, { key: "z", ctrlKey: true });
+    expect(input.value).toMatch(/改成，保留.*#1。/);
+    fireEvent.keyDown(input, { key: "z", ctrlKey: true, shiftKey: true });
+    view.unmount();
+    render(composer);
+    const restored = screen.getByLabelText(/message input/i) as HTMLTextAreaElement;
+    expect(restored.value).toMatch(/改成.*#2，保留.*#1。/);
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove attachment" })[0]);
+    expect(restored.value).toMatch(/改成.*#1，保留。/);
+    await waitFor(() => expect(screen.getByRole("button", { name: /send message/i })).toBeEnabled());
+    fireEvent.keyDown(restored, { key: "Enter" });
+    expect(onSend.mock.calls[0][0]).toBe("改成[Image #1]，保留。");
+    expect(onSend.mock.calls[0][1]).toHaveLength(1);
+  });
+
   it("keeps mixed local and uploaded attachment order across draft remounts", async () => {
     const revoke = vi.spyOn(URL, "revokeObjectURL");
     onTestFinished(() => revoke.mockRestore());

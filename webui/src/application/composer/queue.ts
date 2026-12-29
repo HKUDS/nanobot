@@ -9,6 +9,7 @@ import type { SessionMention } from "@/lib/types";
 const QUEUED_PROMPTS_LIMIT = 20;
 
 interface QueuedPromptImage {
+  id?: string;
   dataUrl?: string;
   local?: LocalAttachment;
   name?: string;
@@ -104,11 +105,11 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
   if (typeof record.text !== "string") return null;
   const anchors = readAnchors(record.anchors);
   const text = anchors.length ? record.text : record.text.trim();
-  const images = records(record.images).flatMap(({ local, dataUrl, kind, name }): QueuedPromptImage[] => {
+  const images = records(record.images).flatMap(({ id, local, dataUrl, kind, name }): QueuedPromptImage[] => {
     if (isLocalAttachment(local)) return [{ local, kind: local.kind, name: local.name }];
     if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) return [];
     return [{
-      dataUrl,
+      ...(typeof id === "string" ? { id } : {}), dataUrl,
       kind: kind === "file" || kind === "image" || kind === "video" ? kind : dataUrl.startsWith("data:image/") ? "image" : "file",
       ...(typeof name === "string" && name.trim() ? { name: name.trim() } : {}),
     }];

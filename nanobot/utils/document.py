@@ -525,7 +525,8 @@ def reference_non_image_attachments(
             if has_references:
                 kind = "Video" if (mimetypes.guess_type(path)[0] or "").startswith("video/") else "File"
                 counts[kind] += 1
-                label = f"[{kind} #{counts[kind]}: {Path(path).name}]"
+                short = f"[{kind} #{counts[kind]}]"
+                label = short if short in content else f"[{kind} #{counts[kind]}: {Path(path).name}]"
                 if label in content:
                     reference += f" = {label}"
             attachment_refs.append(reference)

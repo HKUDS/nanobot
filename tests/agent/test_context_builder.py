@@ -171,7 +171,12 @@ class TestBuildUserContent:
         for media in (None, [], ["/nonexistent/image.png"], [str(txt)]):
             assert builder.build_user_content("hello", media) == "hello"
 
-    def test_image_media_encoding_provider_conversion_and_missing_numbering(self, tmp_path):
+    @pytest.mark.parametrize(("missing", "remaining"), [
+        ("[Image #1: chart.png]", "[Image #2: chart.png]"),
+        ("[Image #1]", "[Image #2]"),
+        ("[Image #1: chart.png]", "[Image #2]"),
+    ])
+    def test_image_media_encoding_provider_conversion_and_missing_numbering(self, tmp_path, missing, remaining):
         from nanobot.providers.base import LLMProvider
         from nanobot.providers.openai_responses.converters import convert_user_message
         from nanobot.session.image_attachments import (
@@ -192,16 +197,14 @@ class TestBuildUserContent:
         assert image1["type"] == image2["type"] == "input_image"
         assert prompt == {"type": "input_text", "text": "compare these"}
 
+        caption = f"Keep {missing}, edit {remaining}."
+        assert builder.build_user_content(caption, media)[-1] == {"type": "text", "text": caption}
         first.unlink()
-        caption = "Keep [Image #1: chart.png], edit [Image #2: chart.png]."
         content = builder.build_user_content(caption, media)
         source, image, text = content
         assert source["text"] == f"[image: {second}]"
         assert image["type"] == "image_url"
-        assert (
-            text["text"]
-            == f"{caption}\n\nUnavailable: [Image #1: chart.png]. Supplied images, in order: [Image #2: chart.png]."
-        )
+        assert text["text"] == f"{caption}\n\nUnavailable: {missing}. Supplied images, in order: {remaining}."
         for store_images in (False, True):
             stored = persist_user_image_blocks(content, store_images=store_images)
             assert replay_user_image_blocks(stored, media)[0] == source

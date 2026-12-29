@@ -502,6 +502,35 @@ test("task dock, IME Enter, model setup feedback, voice error, edge presses, cro
 });
 
 // Merged from composer-attachments.spec.ts (desktop scenarios)
+test("drops follow the pointer and a thumbnail can reference the same upload twice", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=composer-action&composerVariant=thread&paths");
+  const input = page.getByRole("textbox");
+  await input.fill("first\nsecond");
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["abc"], "notes.txt", { type: "text/plain" }));
+    return data;
+  });
+  const box = (await input.boundingBox())!;
+  const bottom = { dataTransfer: transfer, clientX: box.x + 8, clientY: box.y + box.height - 14 };
+  await input.dispatchEvent("dragenter", bottom);
+  await input.dispatchEvent("dragover", bottom);
+  const caret = page.getByTestId("attachment-drop-caret");
+  await expect(caret).toBeVisible();
+  const lower = (await caret.boundingBox())!;
+  await input.dispatchEvent("dragover", { ...bottom, clientY: box.y + 16 });
+  expect((await caret.boundingBox())!.y).toBeLessThan(lower.y);
+  await input.dispatchEvent("drop", { ...bottom, clientY: box.y + 16 });
+  await expect(caret).toHaveCount(0);
+  await expect(input).toHaveValue(/#1first\nsecond$/);
+  const chips = page.getByTestId("composer-chip");
+  await chips.dragTo(input, { targetPosition: { x: 8, y: box.height - 14 } });
+  await expect(input).toHaveValue(/#1first\n.*#1second$/);
+  await expect(chips).toHaveCount(1);
+  await input.press("Enter");
+  await expect(page.getByRole("button", { name: "[File #1]", exact: true })).toHaveCount(2);
+});
+
 test("desktop attachments handle pasted duplicate names, thumbnails, extreme aspect targets, and corrupt image errors", async ({ context }) => {
   test.setTimeout(120_000);
 
