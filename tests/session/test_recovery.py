@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from agent.session_helpers import append_session_history
 
-from nanobot.bus.events import InboundMessage
+from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import RecoveryStateEvent, SessionUpdatedEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import ProviderConversationState
@@ -672,12 +672,25 @@ async def test_recovery_actions_continue_dismiss_and_stale_rejection(tmp_path: P
         await coordinator.scan()
         assert bus.inbound.empty()
 
+        def check_continue_order(message: OutboundMessage) -> OutboundMessage:
+            saved = restarted.read_session_snapshot(cont.key)
+            assert saved is not None
+            assert saved.metadata[RECOVERY_METADATA_KEY]["status"] == "resuming"
+            assert bus.inbound.empty()
+            return message
+
+        _drain_outbound(bus)
+        bus.prepare_outbound = check_continue_order
         state = restarted.get_or_create("websocket:continue").metadata[RECOVERY_METADATA_KEY]
         result = await coordinator.handle_action(
             "continue",
             {"chat_id": "continue", "recovery_id": state["recovery_id"]},
         )
+        bus.prepare_outbound = None
         assert result["status"] == "resuming"
+        first, second = _drain_outbound(bus)
+        assert isinstance(first.event, RecoveryStateEvent) and first.event.status == "resuming"
+        assert isinstance(second.event, SessionUpdatedEvent) and second.event.scope == "thread"
         assert bus.inbound.get_nowait().metadata["_webui_recovery_id"] == state["recovery_id"]
 
         with pytest.raises(RecoveryActionError, match="stale"):
