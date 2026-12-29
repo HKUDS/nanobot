@@ -1,6 +1,5 @@
 import json
 import sqlite3
-import time
 from contextlib import closing
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -42,8 +41,7 @@ def _gateway(history, tmp_path, monkeypatch):
 
 
 async def _http_thread(gateway, chat_id, query=""):
-    gateway.tokens.api_tokens["test-token"] = time.monotonic() + 60
-    headers = Headers([("Authorization", "Bearer test-token")])
+    headers = Headers({"Authorization": f"Bearer {gateway.tokens.issue_api_token(60)}"})
     path = f"/api/sessions/websocket%3A{chat_id}/webui-thread"
     response = await gateway.http._dispatch_session_routes(Request(path + query, headers), path)
     assert response.status_code == 200
