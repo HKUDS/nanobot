@@ -9,6 +9,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SearchMessageTarget } from "@/lib/history-search";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import type { WorkspaceScopePayload } from "@/lib/types";
+import type { SearchMode } from "@/lib/shortcuts";
 import {
   changesSettingsSurface, defaultShellRoute, overviewShellRoute, readShellRoute, shellRouteKey,
   shellViewForSettingsSection, writeShellRoute, type ShellRoute,
@@ -71,6 +72,11 @@ export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeo
   const workspaceVisible = renderWorkspace && localVisible;
   const chatVisible = view === "chat" && workspaceVisible;
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchMode, setSearchMode] = useState<SearchMode>("sessions");
+  const openSearch = useCallback((mode: SearchMode) => {
+    setSearchMode(mode);
+    setSearchOpen(true);
+  }, []);
   const [destination, setDestination] = useState<{ key: string; target: SearchMessageTarget } | null>(null);
   const [focus, setFocus] = useState<string | null>();
   const consumeFocus = useCallback(() => setFocus(undefined), []);
@@ -206,7 +212,7 @@ export function useShellNavigation(initial: ShellRoute, remote: ReturnType<typeo
   return {
     route, chatKey: threadKey(route), workspace: workspace(route), mounted: renderWorkspace || visited,
     remote, localActive, managing, localVisible, mobile, pendingLanding, workspaceVisible, chatVisible,
-    searchOpen, setSearchOpen, destination, focus, consumeFocus, draft, setDraft, workspaceError, setWorkspaceError,
+    searchOpen, setSearchOpen, searchMode, openSearch, destination, focus, consumeFocus, draft, setDraft, workspaceError, setWorkspaceError,
     temporaryEnabled, setTemporaryEnabled, beginCreation, expectSession, navigate,
     commit, openSettings, onBackToChat, replaceChat, settings: { registerExitGuard, onSectionChange },
   };

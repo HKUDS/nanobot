@@ -35,6 +35,46 @@ describe("session-search-dialog", () => {
       vi.restoreAllMocks();
     });
 
+    it("keeps the chosen command when availability changes and never substitutes another action on Enter", () => {
+      const archive = vi.fn(), stop = vi.fn(), search = vi.fn(), newChat = vi.fn();
+      const palette = (commands: React.ComponentProps<typeof SessionSearchDialog>["commands"]) => (
+        <SessionSearchDialog open mode="commands" onModeChange={() => {}} commands={commands}
+          sessions={[]} activeKey={null} loading={false} onOpenChange={() => {}} onSelect={() => {}} />
+      );
+      const { rerender } = render(palette({ stop, search, newChat }));
+      const input = screen.getByRole("combobox", { name: "Commands" });
+      const filter = (value: string) => fireEvent.change(input, { target: { value } });
+      filter("se");
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Stop");
+      rerender(palette({ archive, search, newChat }));
+      expect(screen.queryByRole("option", { selected: true })).toBeNull();
+      expect(input).not.toHaveAttribute("aria-activedescendant");
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(archive).not.toHaveBeenCalled();
+      rerender(palette({ stop, search, newChat }));
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(stop).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Search");
+      filter("ctrl shift");
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent("New topic");
+      rerender(palette({ archive, search, newChat }));
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(newChat).toHaveBeenCalledOnce();
+      expect(archive).not.toHaveBeenCalled();
+    });
+
+    it("finds shortcuts by their displayed Mac keycaps or modifier names", () => {
+      vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+      render(<SessionSearchDialog open mode="commands" onModeChange={() => {}} commands={{ archive: vi.fn(), next: vi.fn() }}
+        sessions={[]} activeKey={null} loading={false} onOpenChange={() => {}} onSelect={() => {}} />);
+      const input = screen.getByRole("combobox", { name: "Commands" });
+      for (const value of ["⌘⇧E", "⌘+⇧+E", "Cmd Shift E", "Cmd+Shift+E", "⌥↓"]) {
+        fireEvent.change(input, { target: { value } });
+        expect(screen.getByRole("option", { selected: true })).toHaveTextContent(value === "⌥↓" ? "⌥↓" : "⌘⇧E");
+      }
+    });
+
     it("windows large result sets, renders the compact liquid-glass surface, and scrolls keyboard selection", () => {
       const onSelect = vi.fn();
       render(<SessionSearchDialog open sessions={Array.from({ length: 1000 }, (_, i) => session(i))}

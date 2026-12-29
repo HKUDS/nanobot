@@ -74,6 +74,14 @@ The agent can name a saved topic once the task is clear, or rename it when you s
 - **Delete with undo:** Deleting a topic hides it with an 8-second **Undo** window. Topics with linked automations pause for confirmation in the toast before starting the undo countdown.
 - **Navigate long conversations:** Press `Cmd/Ctrl+F` or open message navigation to search questions and replies in the current conversation, including older messages you haven’t loaded. Select a result to jump to it. Leave the search empty to browse your questions, or use the message rail on wide screens. Scroll past the top (or pull down on touch devices) to load older history. `Cmd/Ctrl+K` searches across conversations.
 
+### Keyboard shortcuts
+
+Press `?` outside a text field, `Cmd/Ctrl+/` while typing, or choose **More → Keyboard shortcuts**. To run an action without remembering the keys, open search with `Cmd/Ctrl+K` and type `>` in the empty field. Only commands available in the current view appear. Use `↑` and `↓` to choose, `Enter` to run, or `Esc` to close.
+
+Use `Alt+↑/↓` to switch topics in the same project. Add `Shift` to switch panes instead. `Cmd/Ctrl+Shift+E` archives only the active topic. `F8` focuses the newest actionable notification. Check the topic name, then press `Enter` on **Undo** to restore it.
+
+These shortcuts for switching and archiving stay inactive while the current pane has a draft, even after you move focus. To switch deliberately, use the command list or select a topic. When editing a sent message, resend or cancel the edit before switching or archiving from the command list.
+
 ### Edit a sent message
 
 In a saved topic, wait for the reply to finish, then choose **Edit message** beside one of your messages. On mobile, open **Message actions** to find it. Edit the text directly in the bubble. Below it, **×** cancels without changing the conversation or your composer draft. **✓** resends: it replaces the selected message and everything after it in the same topic, then generates a new reply. It does not undo earlier tool actions such as file changes. To keep the original conversation, use **New chat from here** instead.

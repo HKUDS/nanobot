@@ -45,6 +45,48 @@ async function openReview(page: Page, split = false) {
     active_turn_id: "check", starts_turn: true, text: "Check the release" }));
 }
 
+test("leaving a textbox does not let a topic shortcut discard an edit or interrupt a draft", async ({ page }) => {
+  const { archiveRequests } = await installArchiveCatalog(page);
+  await page.route("**/api/sessions/*/webui-thread*", route => route.fulfill({ json: {
+    schemaVersion: 3, projection: "events", events: [
+      { event: "user_message", chat_id: "sample-0", turn_id: "t1", input_id: "original", starts_turn: true, text: "Review the outline" },
+      { event: "message", chat_id: "sample-0", turn_id: "t1", text: "The outline looks good" },
+      { event: "turn_end", chat_id: "sample-0", turn_id: "t1" },
+    ],
+  } }));
+  await page.goto("/#/chat/websocket%3Asample-0");
+  await page.locator("[data-user-prompt-id]").hover();
+  await page.getByRole("button", { name: "Edit message" }).click();
+  const editor = page.getByRole("textbox", { name: "Edit message" });
+  await editor.fill("Review the new outline");
+  const composer = page.getByRole("textbox", { name: "Message Review the outline" });
+  await editor.press("Shift+Escape");
+  await expect(composer).toBeFocused();
+  await expect(editor).toHaveValue("Review the new outline");
+  await page.getByText("The outline looks good", { exact: true }).click();
+  await expect(editor).not.toBeFocused();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(editor).toHaveValue("Review the new outline");
+  await page.keyboard.press("Control+Shift+e");
+  await expect(editor).toHaveValue("Review the new outline");
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: "Search" }).press(">");
+  await expect(page.getByRole("combobox", { name: "Commands" })).toBeFocused();
+  await expect(page.getByRole("option", { name: /Archive session|Next topic/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await editor.press("Escape");
+  await composer.fill("Continue here");
+  await composer.press("Tab");
+  await expect(composer).not.toBeFocused();
+  await page.keyboard.press("Control+Shift+e");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(composer).toHaveValue("Continue here");
+  expect(archiveRequests).toEqual([]);
+  await composer.fill("");
+  await composer.press("Alt+ArrowDown");
+  await expect(page).toHaveURL(/sample-1$/);
+});
+
 test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and project submenus work cleanly", async ({ context }) => {
   test.setTimeout(120_000);
 
@@ -79,6 +121,46 @@ test("split panes, breadcrumb rename, topbar tooltips, Settings focus, and proje
       await input.press("Enter");
       await expect(breadcrumb.getByRole("button", { name: /^(?:Rename: )?Published notes$/ })).toHaveAttribute("aria-current", "page");
       await expect(review).toBeVisible();
+
+      await page.keyboard.press("Alt+Shift+ArrowUp");
+      const composer = page.getByRole("textbox", { name: `Message ${title}` });
+      await expect(composer).toBeFocused();
+      await composer.press("?");
+      await expect(composer).toHaveValue("?");
+      await composer.press("Tab");
+      await page.keyboard.press("Alt+Shift+ArrowDown");
+      await expect(review).toHaveAttribute("aria-current", "page");
+      await composer.press("Control+/");
+      const guide = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+      await expect(guide.getByText("Archive session")).toBeVisible();
+      await expect(guide.getByRole("button", { name: "Commands" })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(composer).toBeFocused();
+      await composer.press("Control+k");
+      const search = page.getByRole("combobox", { name: "Search" });
+      await search.press(">");
+      const commands = page.getByRole("combobox", { name: "Commands" });
+      await expect(commands).toBeFocused();
+      await expect(page.getByRole("option", { name: /Archive session/ })).toHaveCount(0);
+      await commands.fill("Message navigation");
+      await commands.press("Enter");
+      await expect(page.getByRole("combobox", { name: "Search messages" })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(composer).toBeFocused();
+      await expect(composer).toHaveValue("?");
+      await composer.press("Control+k");
+      await search.press(">");
+      await commands.press("Backspace");
+      await expect(search).toBeFocused();
+      await page.getByRole("button", { name: "Commands", exact: true }).click();
+      await commands.fill("pane");
+      await commands.press("ArrowDown");
+      await expect(page.getByRole("option", { name: /Next pane/ })).toHaveAttribute("aria-selected", "true");
+      await commands.press("Enter");
+      await expect(page.getByRole("textbox", { name: "Message Published notes" })).toBeFocused();
+      await page.keyboard.press("Alt+Shift+ArrowUp");
+      await expect(composer).toBeFocused();
+      await expect(composer).toHaveValue("?");
     } finally {
       await page.close();
     }
@@ -300,6 +382,15 @@ test.describe("mobile overflow menu", () => {
         await expect(page.getByRole("tooltip")).toHaveCount(0);
 
         await more.tap();
+        await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).tap();
+        const guide = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+        await expect(guide.getByText("Archive session")).toBeInViewport();
+        await guide.getByRole("button", { name: "Commands" }).tap();
+        await expect(page.getByRole("combobox", { name: "Commands" })).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(more).toBeFocused();
+
+        await more.tap();
         await page.getByRole("menuitem", { name: /Settings/ }).tap();
         await expect(page).toHaveURL(/#\/settings/);
         await expect(more).toBeFocused();
@@ -402,6 +493,13 @@ test.describe("mobile overflow menu", () => {
         await navigate.tap();
         await dismissDialog("My messages");
         await expect.soft(more).toBeFocused();
+
+        await more.tap();
+        await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).tap();
+        await page.getByRole("button", { name: "Commands" }).tap();
+        await page.getByRole("option", { name: /Message navigation/ }).tap();
+        await dismissDialog("My messages");
+        await expect(more).toBeFocused();
 
         await more.tap();
         await page.keyboard.press("End");

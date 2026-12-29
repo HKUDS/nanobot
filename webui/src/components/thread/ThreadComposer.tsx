@@ -52,6 +52,8 @@ import { useComposerMentionInput, type ComposerInputEdit } from "@/hooks/useComp
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SendMessage } from "@/application/composer/message";
 import { useComposerVoiceInput } from "@/hooks/useComposerVoiceInput";
+import { useWorkspaceCommand, useWorkspaceGuard } from "@/hooks/useWorkspaceCommand";
+import { shortcutAria } from "@/lib/shortcuts";
 import { type VoiceRecording, useVoiceRecordingMeter } from "@/hooks/useVoiceRecorder";
 import type {
   WorkspaceScopePayload,
@@ -465,7 +467,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
 
   const {
     recorder: voiceRecorder,
-    shortcutLabel: voiceShortcutLabel, shortcutAria, canSendQueuedPrompt,
+    shortcutLabel: voiceShortcutLabel, shortcutAria: voiceShortcutAria, canSendQueuedPrompt,
   } = useComposerVoiceInput({
     disabled: interactionDisabled || connectionOffline,
     hostRef: formRef,
@@ -568,6 +570,10 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   }, [cancelVoicePress, showVoiceButton]);
   const showStopButton = !!onCancelSend || (isStreaming && !!onStop && !canSend);
   const actionSize = isHero ? "h-8 w-8" : "h-9 w-9";
+  const canStop = showStopButton && !onCancelSend && !interactionDisabled && !stopPending;
+  useWorkspaceGuard("draft", !!(mentionInput.isComposing || value || images.length || quotedContext || queuedPrompt || voiceState !== "idle"));
+  useWorkspaceCommand("stop", canStop ? handleStop : undefined);
+  useWorkspaceCommand("focus", !interactionDisabled ? () => textareaRef.current?.focus() : undefined);
   const blocked = !showVoiceButton && !showStopButton && !!blockedAction;
   const actionState: ComposerActionState = showVoiceButton
     ? voiceState === "transcribing" ? "busy" : isRecording ? "recording" : "voice"
@@ -584,7 +590,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       aria-busy={(!blocked && stopPending) || undefined}
       disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showStopButton ? !onCancelSend && (interactionDisabled || stopPending) : !canSend}
       aria-label={actionLabel}
-      aria-keyshortcuts={showVoiceButton ? shortcutAria : undefined}
+      aria-keyshortcuts={showVoiceButton ? voiceShortcutAria : canStop ? shortcutAria("stop") : undefined}
       onPointerDown={showVoiceButton ? voiceRecorder.beginPress : undefined}
       onPointerUp={endPress}
       onPointerCancel={endPress}
@@ -818,6 +824,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             placeholder={sessionDragPreview ? "" : displayedPlaceholder}
             disabled={interactionDisabled}
             aria-label={props.inputAriaLabel ?? t("thread.composer.inputAria")}
+            aria-keyshortcuts={shortcutAria("focus")}
             aria-description={sessionDragPreview ? undefined : resolvedPlaceholder}
             {...aria}
             className={cn(
