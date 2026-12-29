@@ -1955,7 +1955,11 @@ describe("Model preset image input", () => {
     const primaryRow = screen.getByTestId("model-call-order-row-primary");
     expect(primaryRow).toHaveClass("grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]", "gap-x-2", "sm:gap-x-3");
     const configureBtn = within(primaryRow).getByRole("button", { name: "Configure" });
-    expect(configureBtn).toHaveClass("w-5", "sm:w-auto");
+    expect(configureBtn).toHaveClass("h-7", "w-7", "sm:w-auto");
+    expect(configureBtn).not.toHaveClass("w-5");
+    const primaryHandle = within(primaryRow).getByRole("button", { name: /Reorder primary/ });
+    expect(primaryHandle).toHaveClass("h-7", "w-7");
+    expect(primaryHandle).not.toHaveClass("w-4");
 
     const primaryInfoBtn = within(primaryRow).getAllByRole("button")[0];
     expect(primaryInfoBtn).toHaveAttribute("aria-pressed", "false");

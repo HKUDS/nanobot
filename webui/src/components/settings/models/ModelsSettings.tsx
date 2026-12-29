@@ -635,7 +635,7 @@ export function ModelsSettings(props: ModelProps) {
                           </button>
                           </TruncatedLabelsHint>
                           <Button type="button" variant="link" size="sm" {...configure}
-                            className="relative h-7 w-5 px-0 text-[13px] font-normal text-muted-foreground hover:text-foreground hover:no-underline [@media(pointer:coarse)]:w-9 sm:h-auto sm:w-auto sm:[@media(pointer:coarse)]:w-auto [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:size-12 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 [@media(pointer:coarse)]:after:content-['']">
+                            className="relative h-7 w-7 px-0 text-[13px] font-normal text-muted-foreground hover:text-foreground hover:no-underline [@media(pointer:coarse)]:w-9 sm:h-auto sm:w-auto sm:[@media(pointer:coarse)]:w-auto [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:size-12 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 [@media(pointer:coarse)]:after:content-['']">
                             <span className="sr-only sm:not-sr-only">{t("settings.configure")}</span>
                             <Pencil className="h-4 w-4 sm:hidden" aria-hidden />
                           </Button>
@@ -644,17 +644,17 @@ export function ModelsSettings(props: ModelProps) {
                               aria-label={t("settings.models.reorderPreset", { name })}
                               onKeyDown={event => reorder(event, orderIndex, key)}
                               className={cn(
-                                "inline-flex h-7 w-4 shrink-0 items-center justify-center rounded-full touch-none text-muted-foreground/45 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-7",
+                                "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full touch-none text-muted-foreground/45 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                 busy && "opacity-40",
                               )}>
                               <GripVertical className="h-4 w-4" aria-hidden />
                             </button>
                           ) : ordered ? (
-                            <span className="inline-flex h-7 w-4 shrink-0 items-center justify-center text-muted-foreground/30 sm:w-7" aria-hidden>
+                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground/30" aria-hidden>
                               <GripVertical className="h-4 w-4" aria-hidden />
                             </span>
                           ) : (
-                            <span className="h-7 w-4 shrink-0 sm:w-7" aria-hidden />
+                            <span className="h-7 w-7 shrink-0" aria-hidden />
                           )}
                           <ToggleButton checked={ordered}
                             label={t(ordered ? "settings.models.removeFromOrder" : "settings.models.addToOrder")}

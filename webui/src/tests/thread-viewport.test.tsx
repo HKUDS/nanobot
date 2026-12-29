@@ -1647,6 +1647,8 @@ describe("ThreadViewport", () => {
 
       expect(screen.getByLabelText("My message navigation")).toBeInTheDocument();
       const promptMarkers = screen.getAllByRole("button", { name: /Jump to message:/ });
+      expect(promptMarkers.every((marker) => marker.classList.contains("h-6") && marker.classList.contains("w-9"))).toBe(true);
+      expect(promptMarkers.some((marker) => marker.classList.contains("h-4"))).toBe(false);
       const markerTops = promptMarkers.map((marker) => Number.parseFloat(marker.style.top));
       expect(markerTops[2]).toBeCloseTo(150);
       expect(markerTops[1] - markerTops[0]).toBeCloseTo(16);
@@ -1664,13 +1666,17 @@ describe("ThreadViewport", () => {
         "22px",
         "16px",
       ]);
+      expect(screen.queryByTestId("prompt-rail-preview")).not.toBeInTheDocument();
 
       fireEvent.pointerLeave(promptMarkers[2]);
       expect(railMarkers.every((marker) => marker.style.width === "9px")).toBe(true);
 
       const targetPrompt = screen.getByRole("button", { name: "Jump to message: message 3" });
       fireEvent.pointerEnter(targetPrompt);
-      const preview = screen.getByTestId("prompt-rail-preview");
+      expect(screen.queryByTestId("prompt-rail-preview")).not.toBeInTheDocument();
+      const preview = await screen.findByTestId("prompt-rail-preview");
+      expect(preview).toHaveClass("w-72", "sm:w-80", "max-w-[calc(100vw-5rem)]");
+      expect(preview).not.toHaveClass("w-[34rem]");
       expect(within(preview).getByText("message 3")).toBeInTheDocument();
       expect(within(preview).getByText("answer 3")).toBeInTheDocument();
 
@@ -1690,7 +1696,7 @@ describe("ThreadViewport", () => {
 
       const targetPrompt = screen.getByRole("button", { name: "Jump to message: message 3" });
       fireEvent.pointerEnter(targetPrompt);
-      const preview = screen.getByTestId("prompt-rail-preview");
+      const preview = await screen.findByTestId("prompt-rail-preview");
 
       await waitFor(() => {
         expect(preview.querySelector("h3")).toHaveTextContent("Confirmed limit");
@@ -2546,6 +2552,61 @@ describe("ThreadViewport", () => {
     rail.scrollTop = 0;
     fireEvent.scroll(rail);
     await waitFor(() => expect(screen.queryByTestId("prompt-rail-preview")).not.toBeInTheDocument());
+  });
+
+  it("delays PromptRail hover preview by 140ms, cancels brief brushes, and glides across engaged ticks", async () => {
+    await renderPromptRailViewport({ messages: makePromptExchangeMessages(5) });
+    const markers = screen.getAllByRole("button", { name: /Jump to message:/ });
+
+    vi.useFakeTimers();
+    try {
+      // Brief brush across the edge cancels before opening the popup
+      fireEvent.pointerEnter(markers[1]);
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(screen.queryByTestId("prompt-rail-preview")).not.toBeInTheDocument();
+      fireEvent.pointerLeave(markers[1]);
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.queryByTestId("prompt-rail-preview")).not.toBeInTheDocument();
+
+      // Intentional hover opens the compact preview at 140ms
+      fireEvent.pointerEnter(markers[2]);
+      act(() => {
+        vi.advanceTimersByTime(139);
+      });
+      expect(screen.queryByTestId("prompt-rail-preview")).not.toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      const preview = screen.getByTestId("prompt-rail-preview");
+      expect(within(preview).getByText("message 3")).toBeInTheDocument();
+      expect(preview).toHaveClass("w-72", "sm:w-80", "max-w-[calc(100vw-5rem)]");
+      expect(preview).not.toHaveClass("w-[34rem]");
+
+      // Moving directly to a sibling tick updates smoothly without waiting again
+      fireEvent.pointerLeave(markers[2], { relatedTarget: markers[3] });
+      fireEvent.pointerEnter(markers[3]);
+      expect(within(screen.getByTestId("prompt-rail-preview")).getByText("message 4")).toBeInTheDocument();
+
+      // Leaving the rail closes the preview and resets hover intent
+      fireEvent.pointerLeave(markers[3]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(16);
+      });
+      expect(screen.queryByTestId("prompt-rail-preview")).not.toBeInTheDocument();
+
+      fireEvent.pointerEnter(markers[0]);
+      expect(screen.queryByTestId("prompt-rail-preview")).not.toBeInTheDocument();
+
+      // Keyboard focus opens the preview immediately without hover delay
+      fireEvent.focus(markers[0]);
+      expect(within(screen.getByTestId("prompt-rail-preview")).getByText("message 1")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("avoids PromptRail re-queries and ThreadViewport sync layout reads during streaming tail growth", async () => {

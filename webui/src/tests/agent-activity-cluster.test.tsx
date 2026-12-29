@@ -3054,10 +3054,21 @@ describe("AgentActivityCluster", () => {
     expect(screen.getByTestId("trajectory-thought-drawer")).toBeInTheDocument();
 
     const cmdRow = document.querySelector<HTMLElement>("[data-trajectory-command]")!;
+    const copyButton = screen.getByRole("button", { name: "Copy command" });
+    expect(copyButton).toHaveClass(
+      "h-6",
+      "w-6",
+      "[@media(pointer:coarse)]:h-8",
+      "[@media(pointer:coarse)]:w-8",
+      "opacity-70",
+      "media-hover:opacity-45",
+      "media-hover:group-hover/term:opacity-100",
+      "group-focus-within/term:opacity-100",
+    );
+    expect(copyButton).not.toHaveClass("p-0.5", "opacity-0");
     fireEvent.click(cmdRow);
     const terminalDrawer = screen.getByTestId("trajectory-terminal-drawer");
     expect(terminalDrawer.querySelector("pre")).toHaveClass("scrollbar-thin");
-    const copyButton = screen.getByRole("button", { name: "Copy command" });
     expect(copyButton.closest('[role="button"]')).toBeNull();
     expect(copyButton.parentElement?.closest("button")).toBeNull();
     copyButton.focus();
@@ -3069,6 +3080,8 @@ describe("AgentActivityCluster", () => {
     expect(diffToggle.tagName).toBe("BUTTON");
     expect(screen.getByTestId("file-edit-diff")).toBeInTheDocument();
     const openFileButton = screen.getByRole("button", { name: /Open file src\/auth\.py/ });
+    expect(openFileButton).toHaveClass("h-6", "w-6", "[@media(pointer:coarse)]:h-8", "[@media(pointer:coarse)]:w-8");
+    expect(openFileButton).not.toHaveClass("p-0.5", "opacity-0");
     expect(diffToggle.contains(openFileButton)).toBe(false);
     openFileButton.focus();
     await user.keyboard("{Enter}");

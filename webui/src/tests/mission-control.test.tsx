@@ -883,4 +883,51 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       document.documentElement.dir = previousDir;
     }
   });
+
+  it("enforces >= 24px breadcrumb and detach hit targets and clusters right-bar actions with hairlines", () => {
+    const intelligence = buildFixture();
+    const active = intelligence.byKey.get("websocket:alpha-ready")!;
+    const second = intelligence.byKey.get("websocket:alpha-run")!;
+    const onDetachPane = vi.fn();
+    const onSelectSession = vi.fn();
+
+    render(topBar({
+      intelligence,
+      activeSession: active,
+      visibleSessionKeys: new Set([active.session.key, second.session.key]),
+      onDetachPane,
+      onSelectSession,
+    }));
+
+    const projectTrigger = screen.getByRole("button", { name: "Switch project" });
+    const sessionTrigger = screen.getByTestId("topbar-session-switcher");
+    for (const trigger of [projectTrigger, sessionTrigger]) {
+      expect(trigger).toHaveClass("h-7", "w-6", "touch-target-hit", "[@media(pointer:coarse)]:h-8");
+      expect(trigger).not.toHaveClass("h-6", "w-5");
+    }
+
+    const detachButton = screen.getByTestId(`topbar-detach-pane-${active.session.key}`);
+    expect(detachButton).toHaveClass("h-6", "w-6", "icon-action");
+    expect(detachButton).not.toHaveClass("h-5", "w-5");
+    expect(detachButton.parentElement).toHaveClass("gap-1.5");
+    expect(detachButton.parentElement).not.toHaveClass("gap-0.5");
+    fireEvent.click(detachButton);
+    expect(onDetachPane).toHaveBeenCalledWith(active.session.key);
+    expect(onSelectSession).not.toHaveBeenCalled();
+
+    const rightCapsule = screen.getByTestId("topbar-right-capsule");
+    expect(rightCapsule).toHaveClass("gap-1", "px-1.5", "max-md:gap-0", "max-md:px-0.5");
+    expect(screen.getByTestId("topbar-thread-actions")).toHaveClass("gap-1", "[&_[data-workbench-pane-action]]:gap-1");
+    for (const testId of ["topbar-thread-separator", "topbar-actions-separator"] as const) {
+      expect(screen.getByTestId(testId)).toHaveClass("mx-0.5", "hidden", "h-4", "w-px", "bg-border/60", "md:inline-block");
+    }
+    expect(screen.getByTestId("topbar-global-menu").parentElement).toHaveClass("gap-1", "md:gap-1.5");
+    expect(screen.getByTestId("topbar-global-menu").parentElement).not.toHaveClass("gap-0.5");
+
+    cleanup();
+    render(topBar({ view: "settings" }));
+    const viewTrigger = screen.getByRole("button", { name: "Switch view" });
+    expect(viewTrigger).toHaveClass("h-7", "w-6", "touch-target-hit", "[@media(pointer:coarse)]:h-8");
+    expect(viewTrigger).not.toHaveClass("h-6", "w-5");
+  });
 });

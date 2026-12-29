@@ -19,6 +19,7 @@ interface PromptRailProps {
 const GAP = 16;
 const EDGE = 20;
 const WIDTHS = [28, 22, 16, 11];
+const PREVIEW_HOVER_DELAY_MS = 140;
 
 export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToPrompt, scrollRef, navigationFrame }: PromptRailProps) {
   const { t } = useTranslation();
@@ -33,6 +34,9 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
   const [scrollTop, setScrollTop] = useState(0);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
+  const hoverEngagedRef = useRef(false);
   const showRail = prompts.length >= 2;
   const span = (prompts.length - 1) * GAP;
   const contentHeight = Math.max(height, span + EDGE * 2);
@@ -148,8 +152,55 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     if (!inside.current && rail && activeIndex !== undefined) centerMarker(rail, activeIndex);
   }, [activeIndex, anchorPositions, height, padding]);
 
+  useEffect(() => {
+    if (!showRail) {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+      hoverEngagedRef.current = false;
+      setFocused(null);
+      setPreviewIndex(null);
+    }
+  }, [showRail]);
+
+  useEffect(() => () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  }, []);
+
   if (!showRail) return null;
-  const preview = focused === null ? undefined : prompts[focused];
+  const clearHoverTimer = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  };
+  const schedulePreview = (index: number) => {
+    clearHoverTimer();
+    if (hoverEngagedRef.current) {
+      setPreviewIndex(index);
+      return;
+    }
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      hoverEngagedRef.current = true;
+      setPreviewIndex(index);
+    }, PREVIEW_HOVER_DELAY_MS);
+  };
+  const showPreviewImmediate = (index: number) => {
+    clearHoverTimer();
+    setPreviewIndex(index);
+  };
+  const hidePreview = (resetEngaged: boolean) => {
+    clearHoverTimer();
+    if (resetEngaged) hoverEngagedRef.current = false;
+    setPreviewIndex(null);
+  };
+
+  const preview = previewIndex === null ? undefined : prompts[previewIndex];
   const preferredTabStop = focused ?? activeIndex ?? first;
   const tabStopIndex = preferredTabStop >= first && preferredTabStop < end ? preferredTabStop : first;
   const moveFocus = (index: number) => {
@@ -158,19 +209,20 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     const next = Math.max(0, Math.min(prompts.length - 1, index));
     centerMarker(rail, next);
     setFocused(next);
+    showPreviewImmediate(next);
     requestAnimationFrame(() => rail.querySelector<HTMLButtonElement>('[data-prompt-index="' + next + '"]')?.focus());
   };
 
-  const previewProps = preview && focused !== null ? {
+  const previewProps = preview && previewIndex !== null ? {
     "aria-hidden": true,
     "data-testid": "prompt-rail-preview",
     ref: (node: HTMLDivElement | null) => { if (node) node.inert = true; },
-    className: cn("pointer-events-none absolute start-10 z-30 w-[34rem] max-w-[calc(100vw-4rem)] rounded-panel px-4 py-3 text-start",
+    className: cn("pointer-events-none absolute start-10 z-30 w-72 sm:w-80 max-w-[calc(100vw-5rem)] rounded-panel px-3.5 py-2.5 text-start",
       motionAllowed ? "origin-left rtl:origin-right transition-[top] duration-150 ease-out" : "-translate-y-1/2", floatingSurfaceElevationClassName),
-    style: { top: Math.max(60, Math.min(height - 60, markerTop(focused) - scrollTop)) },
+    style: { top: Math.max(60, Math.min(height - 60, markerTop(previewIndex) - scrollTop)) },
     children: <>
-      <div className="line-clamp-2 whitespace-pre-wrap break-words text-[15px] font-semibold leading-6">{preview.preview || preview.label}</div>
-      {preview.answerPreview && <div className="mt-1.5 max-h-[4.5rem] overflow-hidden break-words text-sm leading-6 text-muted-foreground">
+      <div className="line-clamp-2 whitespace-pre-wrap break-words text-[13.5px] font-semibold leading-5">{preview.preview || preview.label}</div>
+      {preview.answerPreview && <div className="mt-1 max-h-[3.75rem] overflow-hidden break-words text-xs leading-5 text-muted-foreground">
         <MarkdownText className="max-w-none prose-headings:my-0 prose-p:my-0">{preview.answerPreview}</MarkdownText>
       </div>}
     </>,
@@ -182,7 +234,7 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     className="thread-prompt-rail pointer-events-auto absolute inset-y-[10%] z-20 w-9"
     style={frame ? { top: frame.center, bottom: "auto", height: frame.height, transform: "translateY(-50%)" } : undefined}
     onPointerEnter={() => { inside.current = true; }}
-    onPointerLeave={() => { inside.current = false; setFocused(null); }}
+    onPointerLeave={() => { inside.current = false; setFocused(null); hidePreview(true); }}
   >
     <div ref={railRef} data-testid="prompt-rail-scroll" className="thread-prompt-rail-scroll h-full overflow-y-auto overscroll-contain"
       onScroll={(event) => {
@@ -190,7 +242,10 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
         setScrollTop(nextTop);
         const expected = programmaticScrollRef.current;
         programmaticScrollRef.current = null;
-        if (expected === null || Math.abs(nextTop - expected) > 1) setFocused(null);
+        if (expected === null || Math.abs(nextTop - expected) > 1) {
+          setFocused(null);
+          hidePreview(true);
+        }
       }}>
       <div className="relative w-9" style={{ height: contentHeight }}>
         {prompts.slice(first, end).map((anchor, offset) => {
@@ -202,19 +257,29 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
             aria-label={t("thread.promptNavigator.jumpTo", { label: anchor.label })}
             aria-current={active ? "location" : undefined}
             onClick={() => onJumpToPrompt(anchor.id)}
-            onFocus={() => { inside.current = true; setFocused(index); }}
+            onFocus={() => { inside.current = true; setFocused(index); showPreviewImmediate(index); }}
             onBlur={(event) => {
               if (frameRef.current?.contains(event.relatedTarget as Node | null)) return;
               inside.current = false;
               setFocused(null);
+              hidePreview(true);
             }}
-            onPointerEnter={() => setFocused(index)}
-            onPointerLeave={() => setFocused(null)}
+            onPointerEnter={() => { setFocused(index); schedulePreview(index); }}
+            onPointerLeave={(event) => {
+              const nextButton = event.relatedTarget instanceof Element && event.relatedTarget.closest("[data-prompt-index]");
+              const movingToSibling = Boolean(nextButton && frameRef.current?.contains(nextButton));
+              setFocused(null);
+              if (movingToSibling) clearHoverTimer();
+              else hidePreview(true);
+            }}
             onKeyDown={(event) => {
               const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: prompts.length - 1 }[event.key];
               if (next !== undefined) { event.preventDefault(); moveFocus(next); }
             }}
-            className="absolute start-0 h-4 w-9 -translate-y-1/2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            className={cn(
+              "absolute start-0 h-6 w-9 -translate-y-1/2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+              distance === 0 && "z-10",
+            )}
             style={{ top: markerTop(index) }}>
             <span aria-hidden data-testid="prompt-rail-marker"
               className={cn("absolute start-0 top-1/2 -translate-y-1/2 rounded-full transition-[width,height,background-color] duration-150 ease-out motion-reduce:transition-none",

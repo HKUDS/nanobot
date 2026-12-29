@@ -983,4 +983,37 @@ describe("PairingCodePopup", () => {
     rerender(<PairingCodePopup {...props} requests={[{ ...request, expires_in_seconds: 0 }]} />);
     expect(within(dialog).getByRole("status")).toHaveTextContent("Pairing code expired.");
   });
+
+  it("renders 28x28px pager buttons for multi-request pairing queues and cycles requests", () => {
+    const requests = [
+      { code: "AAAA-1111", channel: "feishu", sender_id: "alice", expires_in_seconds: 120 },
+      { code: "BBBB-2222", channel: "feishu", sender_id: "bob", expires_in_seconds: 120 },
+    ];
+    render(
+      <PairingCodePopup
+        requests={requests}
+        total={2}
+        busyCode={null}
+        error={null}
+        onApprove={vi.fn()}
+        onDismiss={vi.fn()}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Pair account" });
+    const prevButton = within(dialog).getByRole("button", { name: "Previous pairing request" });
+    const nextButton = within(dialog).getByRole("button", { name: "Next pairing request" });
+    for (const button of [prevButton, nextButton]) {
+      expect(button).toHaveClass("h-7", "w-7");
+      expect(button).not.toHaveClass("h-5", "w-5");
+    }
+
+    expect(within(dialog).getByText("1 / 2")).toBeInTheDocument();
+    expect(within(dialog).getByText("alice")).toBeInTheDocument();
+    fireEvent.click(nextButton);
+    expect(within(dialog).getByText("2 / 2")).toBeInTheDocument();
+    expect(within(dialog).getByText("bob")).toBeInTheDocument();
+    fireEvent.click(prevButton);
+    expect(within(dialog).getByText("1 / 2")).toBeInTheDocument();
+  });
 });

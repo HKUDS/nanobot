@@ -90,8 +90,8 @@ export function ComposerUsagePopover({
       <button ref={triggerRef} type="button" data-testid="composer-context-usage" onClick={() => setOpen(!open)}
         aria-expanded={open} aria-controls={open ? panelId : undefined} aria-label={triggerLabel}
         className={cn(
-          "touch-target inline-flex size-5 shrink-0 items-center justify-center rounded-full",
-          "text-muted-foreground transition-colors hover:text-foreground",
+          "touch-target inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+          "text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09]",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           showTextLabel && "w-auto gap-1.5 px-2 text-xs",
         )}
