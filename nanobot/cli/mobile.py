@@ -109,7 +109,7 @@ def _wait_for_phone(store: MobileDeviceStore, pair: PairingStartResult, no_qr: b
         store.cancel_pair(pair_id)
         raise
     for device in devices:
-        if device.get("pair_id") == pair_id and device["revoked_at"] is None:
+        if device["pair_id"] == pair_id and device["revoked_at"] is None:
             typer.secho(f"Paired {_display(device['name'])} ({_platform(device)})", fg="green")
             return False
     if time() >= pair["expires_at"]:
@@ -167,8 +167,8 @@ def pair_mobile(
     if not no_qr:
         typer.echo(render_terminal_qr(result["pairing_uri"]))
         typer.echo("")
-    typer.echo(f"Gateway:      {result['gateway_name']}")
-    typer.echo(f"Address:      {result['urls'][0]}")
+    typer.echo(f"Gateway:      {store.gateway_name}")
+    typer.echo(f"Address:      {origin}")
     typer.echo(f"Expires at:   {_format_timestamp(result['expires_at'])} (single-use)")
     typer.echo(f"Pairing code: {result['pairing_code']}")
     typer.echo(f"Deep link:    {result['pairing_uri']}")

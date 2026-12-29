@@ -5,7 +5,7 @@ import { MobileDevicesSettings } from "@/components/settings/MobileDevicesSettin
 
 const { loadQr, start, cancel, read, remove, approve, copy, client } = vi.hoisted(() => ({
   loadQr: vi.fn(() => ({ default: { toDataURL: async (uri: string) => `data:${uri}` } })),
-  start: vi.fn(), cancel: vi.fn(async () => ({ cancelled: true })), read: vi.fn(), remove: vi.fn(),
+  start: vi.fn(), cancel: vi.fn(async () => {}), read: vi.fn(), remove: vi.fn(),
   approve: vi.fn(), copy: vi.fn(async () => true),
   client: {
     onMobileDevicesChanged: vi.fn<(listener: () => void) => () => void>(() => () => {}),
@@ -97,9 +97,13 @@ it("keeps a copied code usable and syncs devices without refreshing or dismissin
   expect(screen.getByText("mobileDevices.connect")).toBeEnabled();
 });
 
-it("explains HTTPS setup instead of changing the gateway or issuing a code", async () => {
+it("only offers connection setup to owners when there is no usable address", async () => {
+  read.mockResolvedValueOnce({ ...empty, can_manage: false, pairing_origin: "" });
   read.mockResolvedValue({ ...empty, pairing_origin: "" });
   render(<MobileDevicesSettings />);
+  await screen.findByText("mobileDevices.emptyTitle");
+  expect(screen.queryByText("mobileDevices.connect")).toBeNull();
+  notify();
   await add();
   await screen.findByText("mobileDevices.httpsRequired");
   expect(start).not.toHaveBeenCalled();

@@ -66,25 +66,21 @@ class MobilePairingError(Exception):
     def __init__(self, code: str, message: str = "", *, status: int = 400) -> None:
         super().__init__(message or code)
         self.code = code
-        self.message = message or code
         self.status = status
-
-
-class MobileDeviceSummary(TypedDict):
-    device_id: str
-    pair_id: NotRequired[str]
-    name: str
-    platform: str
-    model: str
-    created_at: int
-    last_seen_at: int
-    revoked_at: int | None
 
 
 class PairingPhone(TypedDict):
     name: str
     platform: str
     model: str
+
+
+class MobileDeviceSummary(PairingPhone):
+    device_id: str
+    pair_id: str
+    created_at: int
+    last_seen_at: int
+    revoked_at: int | None
 
 
 class PendingPairSummary(TypedDict):
@@ -97,25 +93,16 @@ class PendingPairSummary(TypedDict):
 
 class PairingStartResult(TypedDict):
     pair_id: str
-    label: str
     created_at: int
     expires_at: int
-    urls: list[str]
     pairing_code: str
     pairing_uri: str
-    gateway_id: str
-    gateway_name: str
 
 
-class PairingRedeemResult(TypedDict):
+class PairingRedeemResult(PairingPhone):
     device_id: str
     device_secret: str
-    name: str
-    platform: str
-    model: str
     created_at: int
-    gateway_id: str
-    gateway_name: str
 
 
 def _sha256_hex(value: str) -> str:
@@ -126,18 +113,11 @@ def _b64url_encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
-def _sanitize_label(raw: object, *, default: str, max_len: int = 64) -> str:
-    if not isinstance(raw, str):
-        return default
-    cleaned = " ".join(raw.split()).strip()
-    if not cleaned:
-        return default
-    return cleaned[:max_len]
+def _sanitize_label(raw: str, *, default: str) -> str:
+    return " ".join(raw.split())[:64] or default
 
 
-def _normalize_platform(raw: object) -> str:
-    if not isinstance(raw, str):
-        return "other"
+def _normalize_platform(raw: str) -> str:
     value = raw.strip().lower()
     return value if value in _ALLOWED_PLATFORMS else "other"
 
@@ -161,7 +141,7 @@ def mobile_origin(url: str) -> str:
 
 def encode_pairing_code(
     *,
-    urls: list[str],
+    origin: str,
     pair_token: str,
     gateway_name: str,
     gateway_id: str,
@@ -170,7 +150,7 @@ def encode_pairing_code(
     """Encode pairing payload into a compact copyable code and deep-link URI."""
     payload = {
         "v": 1,
-        "u": urls,
+        "u": [origin],
         "t": pair_token,
         "n": gateway_name,
         "g": gateway_id,
@@ -233,6 +213,7 @@ class MobileDeviceStore:
 
     def __init__(self, directory: Path) -> None:
         self.directory = directory
+        self.gateway_name = socket.gethostname() or "nanobot"
         self.path = directory / "mobile-devices.json"
         self._lock_path = directory / "mobile-devices.lock"
         self._thread_lock = threading.RLock()
@@ -262,20 +243,16 @@ class MobileDeviceStore:
 
     @staticmethod
     def _prune_expired(state: _StoredState, now: int) -> bool:
-        expired = [
-            pid
-            for pid, entry in state.pending_pairs.items()
-            if int(entry.get("expires_at", 0)) <= now
-        ]
+        expired = [pid for pid, entry in state.pending_pairs.items() if entry["expires_at"] <= now]
         for pid in expired:
-            state.pending_pairs.pop(pid, None)
+            del state.pending_pairs[pid]
         return bool(expired)
 
     @staticmethod
     def _device_summary(entry: _StoredDevice) -> MobileDeviceSummary:
         return {
             "device_id": entry["device_id"],
-            "pair_id": entry.get("pair_id", ""),
+            "pair_id": entry["pair_id"],
             "name": entry["name"],
             "platform": entry["platform"],
             "model": entry["model"],
@@ -302,17 +279,12 @@ class MobileDeviceStore:
         public_ws_url: str,
         label: str = "",
         ttl_s: int = _DEFAULT_PAIR_TTL_S,
-        replace_pair_id: str = "",
         gateway_id: str = "",
-        gateway_name: str = "",
     ) -> PairingStartResult:
-        clamped_ttl = max(_MIN_PAIR_TTL_S, min(_MAX_PAIR_TTL_S, int(ttl_s)))
-        clean_label = _sanitize_label(label, default="Mobile device")
-        host_name = _sanitize_label(gateway_name, default=socket.gethostname() or "nanobot")
+        clamped_ttl = max(_MIN_PAIR_TTL_S, min(_MAX_PAIR_TTL_S, ttl_s))
         origin = mobile_origin(public_ws_url)
         if not origin:
             raise MobilePairingError("https_required", "Use HTTPS or a private LAN IP reachable from your phone.")
-        urls = [origin]
 
         now = int(time.time())
         expires_at = now + clamped_ttl
@@ -322,40 +294,32 @@ class MobileDeviceStore:
         with self._locked():
             state = self._read_unlocked()
             self._prune_expired(state, now)
-            state.pending_pairs.pop(replace_pair_id, None)
             if len(state.pending_pairs) >= _MAX_PENDING_PAIRS:
-                oldest = sorted(
-                    state.pending_pairs.items(),
-                    key=lambda item: int(item[1].get("created_at", 0)),
-                )
-                for old_id, _ in oldest[: len(state.pending_pairs) - _MAX_PENDING_PAIRS + 1]:
-                    state.pending_pairs.pop(old_id, None)
+                oldest = sorted(state.pending_pairs, key=lambda pid: state.pending_pairs[pid]["created_at"])
+                for pid in oldest[:len(oldest) - _MAX_PENDING_PAIRS + 1]:
+                    del state.pending_pairs[pid]
             state.pending_pairs[pair_id] = {
                 "pair_id": pair_id,
                 "token_hash": _sha256_hex(pair_token),
-                "label": clean_label,
+                "label": _sanitize_label(label, default="Mobile device"),
                 "created_at": now,
                 "expires_at": expires_at,
             }
             self._write_unlocked(state)
 
         code, uri = encode_pairing_code(
-            urls=urls,
+            origin=origin,
             pair_token=pair_token,
-            gateway_name=host_name,
+            gateway_name=self.gateway_name,
             gateway_id=gateway_id,
             expires_at=expires_at,
         )
         return {
             "pair_id": pair_id,
-            "label": clean_label,
             "created_at": now,
             "expires_at": expires_at,
-            "urls": urls,
             "pairing_code": code,
             "pairing_uri": uri,
-            "gateway_id": gateway_id,
-            "gateway_name": host_name,
         }
 
     def cancel_pair(self, pair_id: str) -> bool:
@@ -404,7 +368,7 @@ class MobileDeviceStore:
             pair["approved"] = True
             self._write_unlocked(state)
 
-    def finish_pair(self, pair_id: str, *, gateway_id: str, gateway_name: str) -> PairingRedeemResult | None:
+    def finish_pair(self, pair_id: str) -> PairingRedeemResult | None:
         with self._locked():
             state = self._read_unlocked()
             pair, phone = self._requested_pair(state, pair_id)
@@ -431,8 +395,6 @@ class MobileDeviceStore:
             "device_id": device_id,
             "device_secret": device_secret,
             "created_at": now,
-            "gateway_id": gateway_id,
-            "gateway_name": gateway_name,
         }
 
     def verify_device(self, device_id: str, device_secret: str) -> VerifyDeviceResult:
@@ -465,9 +427,9 @@ class MobileDeviceStore:
         with self._locked():
             state = self._read_unlocked()
             entry = state.devices.get(did)
-            if not isinstance(entry, dict):
+            if entry is None:
                 raise MobilePairingError("device_not_found", "Mobile device not found", status=404)
-            if entry.get("revoked_at") is None:
+            if entry["revoked_at"] is None:
                 entry["revoked_at"] = now
                 self._write_unlocked(state)
             return self._device_summary(entry)
@@ -495,7 +457,7 @@ class MobileDeviceStore:
         """Which of these were revoked or deleted, possibly by another process."""
         with self._locked():
             devices = self._read_unlocked().devices
-        return {did for did in device_ids if did not in devices or devices[did].get("revoked_at") is not None}
+        return {did for did in device_ids if did not in devices or devices[did]["revoked_at"] is not None}
 
     def snapshot(self) -> tuple[list[MobileDeviceSummary], list[PendingPairSummary]]:
         now = int(time.time())
@@ -520,16 +482,9 @@ class MobilePairingHTTP:
     _RATE_LIMIT_WINDOW_S = 300.0
     _RATE_LIMIT_MAX_FAILURES = 20
 
-    def __init__(
-        self,
-        store: MobileDeviceStore,
-        *,
-        gateway_id: str,
-        gateway_name: str = "",
-    ) -> None:
+    def __init__(self, store: MobileDeviceStore, *, gateway_id: str) -> None:
         self.store = store
         self.gateway_id = gateway_id
-        self.gateway_name = gateway_name or socket.gethostname() or "nanobot"
         self._failures: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
 
@@ -560,9 +515,7 @@ class MobilePairingHTTP:
         # Keep the original redemption request open. Only that request receives the secret.
         try:
             while request.transport is not None and not request.transport.is_closing():
-                result = await asyncio.to_thread(
-                    self.store.finish_pair, pair_id, gateway_id=self.gateway_id, gateway_name=self.gateway_name,
-                )
+                result = await asyncio.to_thread(self.store.finish_pair, pair_id)
                 if result is not None:
                     return result
                 await asyncio.sleep(0.4)
@@ -595,7 +548,9 @@ class MobilePairingHTTP:
                     model=str(payload.get("model", "")),
                 )
                 result = await self._wait_for_approval(request, pair_id)
-                response = web.json_response(result, status=201)
+                response = web.json_response({
+                    **result, "gateway_id": self.gateway_id, "gateway_name": self.store.gateway_name,
+                }, status=201)
             except web.HTTPException as exc:
                 response = web.json_response({"error": exc.reason.lower().replace(" ", "_")}, status=exc.status)
             except (ValueError, UnicodeError):
@@ -603,7 +558,7 @@ class MobilePairingHTTP:
             except MobilePairingError as exc:
                 if exc.status == 401 and not pair_id:
                     self._record_failure(peer)
-                response = web.json_response({"error": exc.code, "message": exc.message}, status=exc.status)
+                response = web.json_response({"error": exc.code, "message": str(exc)}, status=exc.status)
             except OSError:
                 response = web.json_response({"error": "local_io_error"}, status=500)
 

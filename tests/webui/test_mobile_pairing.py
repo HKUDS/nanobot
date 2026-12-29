@@ -117,9 +117,8 @@ async def test_loopback_pairing_never_changes_the_listener_or_issues_an_unreacha
     before = path.read_bytes()
     owner = _mock_remote_connection("127.0.0.1")
     owner.request.headers = Headers([("Host", "localhost:8765")])
-    for action in ("pair_start", "enable_lan"):
-        res = await services.http.dispatch_webui_mutation(owner, f"mobile_devices.{action}", {})
-        assert res.status_code >= 400
+    res = await services.http.dispatch_webui_mutation(owner, "mobile_devices.pair_start", {})
+    assert res.status_code == 400
     assert path.read_bytes() == before
     assert services.mobile_devices.snapshot() == ([], [])
 
@@ -152,7 +151,7 @@ def test_unconfirmed_scan_expires_without_granting_access(tmp_path: Path, monkey
     with pytest.raises(MobilePairingError):
         store.approve_pair(pair_id)
     with pytest.raises(MobilePairingError):
-        store.finish_pair(pair_id, gateway_id="gw-1", gateway_name="devbox")
+        store.finish_pair(pair_id)
     assert store.snapshot() == ([], [])
 
 
@@ -163,10 +162,10 @@ def test_mobile_device_store_pair_redeem_verify_and_revoke(tmp_path: Path) -> No
         ttl_s=180,
         public_ws_url="wss://phone.example.test/",
         gateway_id="gw-1",
-        gateway_name="devbox",
     )
 
-    assert started["urls"] == ["https://phone.example.test"]
+    assert store.snapshot()[1][0]["label"] == "My Phone"
+    assert started["expires_at"] - started["created_at"] == 180
     assert started["pairing_code"].startswith("nbmp1.")
     assert started["pairing_uri"].startswith("nanobot://pair?code=nbmp1.")
 
@@ -174,7 +173,8 @@ def test_mobile_device_store_pair_redeem_verify_and_revoke(tmp_path: Path) -> No
     decoded_code = decode_pairing_code(started["pairing_code"])
     decoded_uri = decode_pairing_code(started["pairing_uri"])
     assert decoded_code == decoded_uri
-    assert decoded_code["n"] == "devbox"
+    assert decoded_code["u"] == ["https://phone.example.test"]
+    assert decoded_code["n"] == store.gateway_name
     assert decoded_code["g"] == "gw-1"
 
     # Pairing secret is never stored in plaintext on disk.
@@ -188,11 +188,11 @@ def test_mobile_device_store_pair_redeem_verify_and_revoke(tmp_path: Path) -> No
     pair_id = store.request_pair(
         pair_token=decoded_code["t"], device_name="iQOO V2454A", platform="android", model="V2454A",
     )
-    assert store.finish_pair(pair_id, gateway_id="gw-1", gateway_name="devbox") is None
+    assert store.finish_pair(pair_id) is None
     with pytest.raises(MobilePairingError):
         store.request_pair(pair_token=decoded_code["t"], device_name="Clone")
     store.approve_pair(pair_id)
-    redeemed = store.finish_pair(pair_id, gateway_id="gw-1", gateway_name="devbox")
+    redeemed = store.finish_pair(pair_id)
     assert redeemed is not None and redeemed["name"] == "iQOO V2454A"
     assert redeemed["device_id"].startswith("dev_")
     assert redeemed["device_secret"].startswith("nbmd_")
@@ -238,20 +238,17 @@ async def test_gateway_mobile_pairing_bootstrap_and_live_revocation(tmp_path: Pa
 
     services.http.config.ssl_certfile = "test.pem"
     services.http.config.public_ws_url = "wss://phone.example.test/"
-    # 1. Start pairing via authenticated WebSocket mutation.
-    pair_res = await services.http.dispatch_webui_mutation(
-        _mock_remote_connection("127.0.0.1"),
-        "mobile_devices.pair_start",
-        {"label": "Android Phone", "override_hosts": ["192.168.1.5"]},
-    )
-    assert pair_res.status_code == 200
-    assert pair_res.result is not None
+    # 1. Closing a QR and starting another must not cancel another owner's invitation.
+    owner = _mock_remote_connection("127.0.0.1")
+    pair_res = await services.http.dispatch_webui_mutation(owner, "mobile_devices.pair_start", {})
+    assert pair_res.status_code == 200 and pair_res.result is not None
     previous = decode_pairing_code(pair_res.result["pairing_uri"])
     other = services.mobile_devices.start_pair(public_ws_url="wss://phone.example.test/")
-    rotated = await services.http.dispatch_webui_mutation(
-        _mock_remote_connection("127.0.0.1"), "mobile_devices.pair_start",
-        {"replace_pair_id": pair_res.result["pair_id"]},
+    cancelled = await services.http.dispatch_webui_mutation(
+        owner, "mobile_devices.pair_cancel", {"pair_id": pair_res.result["pair_id"]},
     )
+    assert cancelled.status_code == 200
+    rotated = await services.http.dispatch_webui_mutation(owner, "mobile_devices.pair_start", {})
     assert rotated.status_code == 200 and rotated.result is not None
     assert {p["pair_id"] for p in services.mobile_devices.snapshot()[1]} == {other["pair_id"], rotated.result["pair_id"]}
     stale = await services.handle_body_request(_make_json_post(MOBILE_PAIR_REDEEM_PATH, {"pair_token": previous["t"]}))
@@ -274,7 +271,7 @@ async def test_gateway_mobile_pairing_bootstrap_and_live_revocation(tmp_path: Pa
         while not any(p.get("phone") for p in services.mobile_devices.snapshot()[1]):
             await asyncio.sleep(0.01)
     approved = await services.http.dispatch_webui_mutation(
-        _mock_remote_connection("127.0.0.1"), "mobile_devices.pair_approve", {"pair_id": rotated.result["pair_id"]},
+        owner, "mobile_devices.pair_approve", {"pair_id": rotated.result["pair_id"]},
     )
     assert approved.status_code == 200
     redeem_resp = await scan
@@ -283,7 +280,9 @@ async def test_gateway_mobile_pairing_bootstrap_and_live_revocation(tmp_path: Pa
     device_id = redeem_data["device_id"]
     device_secret = redeem_data["device_secret"]
     device = services.mobile_devices.snapshot()[0][0]
-    assert device.get("pair_id") == rotated.result["pair_id"]
+    assert redeem_data["gateway_id"] == decoded["g"] == services.tokens.instance_id
+    assert redeem_data["gateway_name"] == decoded["n"]
+    assert device["pair_id"] == rotated.result["pair_id"]
     assert "secret_hash" not in device
 
     # 3. Phone authenticates /webui/bootstrap using device credentials (NOT master secret).
@@ -309,7 +308,7 @@ async def test_gateway_mobile_pairing_bootstrap_and_live_revocation(tmp_path: Pa
     )
     assert handshake_resp is None
     assert mobile_ws_conn in services.endpoint.webui_connections
-    for action in ("pair_start", "pair_approve"):
+    for action in ("pair_start", "pair_approve", "pair_cancel", "delete"):
         denied = await services.http.dispatch_webui_mutation(mobile_ws_conn, f"mobile_devices.{action}", {})
         assert denied.status_code == 403
 
@@ -330,13 +329,10 @@ async def test_gateway_mobile_pairing_bootstrap_and_live_revocation(tmp_path: Pa
         assert (await services.http.dispatch(_mock_remote_connection(), req)).status_code in {401, 403}
     services.http.config.ssl_certfile = "test.pem"
 
-    # 5. Revoke device: closes live WS, invalidates API token, blocks future bootstrap.
-    revoke_res = await services.http.dispatch_webui_mutation(
-        _mock_remote_connection("127.0.0.1"),
-        "mobile_devices.revoke",
-        {"device_id": device_id},
-    )
-    assert revoke_res.status_code == 200
+    # 5. Remove the device from Settings and invalidate its connection and credentials.
+    removed = await services.http.dispatch_webui_mutation(owner, "mobile_devices.delete", {"device_id": device_id})
+    assert removed.status_code == 200
+    assert not services.mobile_devices.snapshot()[0]
     mobile_ws_conn.close.assert_awaited_once_with(code=4001, reason="device_revoked")
     assert mobile_ws_conn not in services.endpoint.webui_connections
 
@@ -345,7 +341,7 @@ async def test_gateway_mobile_pairing_bootstrap_and_live_revocation(tmp_path: Pa
 
     boot_after = await services.http.dispatch(_mock_remote_connection("192.168.1.7"), bootstrap_req)
     assert boot_after.status_code == 401
-    assert json.loads(boot_after.body.decode("utf-8"))["error"] == "device_revoked"
+    assert boot_after.body == b"Unauthorized"
 
 
 @pytest.mark.asyncio
@@ -443,7 +439,7 @@ def test_mobile_cli_pair_list_and_revoke(tmp_path: Path) -> None:
     store = MobileDeviceStore(tmp_path / "webui")
     pair_id = store.request_pair(pair_token=token, device_name="Pixel Test", platform="android")
     store.approve_pair(pair_id)
-    redeemed = store.finish_pair(pair_id, gateway_id="gw", gateway_name="dev")
+    redeemed = store.finish_pair(pair_id)
     assert redeemed is not None
 
     list_res = runner.invoke(mobile_cli_app, ["devices", "-c", str(config_path)])
@@ -465,9 +461,9 @@ def test_mobile_terminal_pair_and_choose_device(tmp_path: Path, monkeypatch: pyt
     original = path.read_bytes()
     store = MobileDeviceStore(tmp_path / "webui")
     runner = CliRunner()
-    monkeypatch.setattr(mobile, "_interactive_terminal", lambda: True, raising=False)
+    monkeypatch.setattr(mobile, "_interactive_terminal", lambda: True)
     config = ["-c", str(path)]
-    for args in ([], ["--host", "http://phone.example.test"], ["--enable-lan"]):
+    for args in ([], ["--host", "http://phone.example.test"]):
         declined = runner.invoke(mobile_cli_app, ["pair", *args, *config])
         assert declined.exit_code != 0 and not store.snapshot()[1]
         assert path.read_bytes() == original
@@ -496,14 +492,14 @@ def test_mobile_terminal_pair_and_choose_device(tmp_path: Path, monkeypatch: pyt
         if not store.snapshot()[0]:
             first = store.request_pair(pair_token=other_token, device_name="Work phone")
             store.approve_pair(first)
-            assert store.finish_pair(first, gateway_id="gw", gateway_name="dev")
+            assert store.finish_pair(first)
         elif not requested:
             requested = store.request_pair(pair_token=decode_pairing_code(codes[-1])["t"], device_name="Pixel")
         else:
-            assert store.finish_pair(requested, gateway_id="gw", gateway_name="dev")
+            assert store.finish_pair(requested)
 
     monkeypatch.setattr("nanobot.webui.mobile_pairing.render_terminal_qr", scan)
-    monkeypatch.setattr(mobile, "sleep", tick, raising=False)
+    monkeypatch.setattr(mobile, "sleep", tick)
     declined = runner.invoke(mobile_cli_app, command, input="n\n")
     assert "Pairing cancelled" in declined.output and not store.snapshot()[1]
     requested = ""
@@ -530,7 +526,7 @@ def test_mobile_terminal_renew_and_cancel(tmp_path: Path, monkeypatch: pytest.Mo
     path = tmp_path / "config.json"
     save_config(Config(), path)
     store = MobileDeviceStore(tmp_path / "webui")
-    monkeypatch.setattr(mobile, "_interactive_terminal", lambda: True, raising=False)
+    monkeypatch.setattr(mobile, "_interactive_terminal", lambda: True)
     now = 1800000000
     clock = MagicMock()
     clock.time.side_effect = lambda: now
@@ -547,7 +543,7 @@ def test_mobile_terminal_renew_and_cancel(tmp_path: Path, monkeypatch: pytest.Mo
         else:
             raise KeyboardInterrupt
 
-    monkeypatch.setattr(mobile, "sleep", interrupt, raising=False)
+    monkeypatch.setattr(mobile, "sleep", interrupt)
     result = CliRunner().invoke(mobile_cli_app, [
         "pair", "--host", "https://phone.example.test", "--ttl", "60", "--no-qr", "-c", str(path),
     ], input="y\n")
@@ -564,7 +560,7 @@ async def test_pairing_code_carries_the_address_the_webui_was_opened_at(tmp_path
     connection.request.headers = Headers([("Host", "mac.tailnet.ts.net"), ("X-Forwarded-Proto", "https")])
     res = await services.http.dispatch_webui_mutation(connection, "mobile_devices.pair_start", {})
     assert res.status_code == 200 and res.result is not None
-    assert res.result["urls"] == ["https://mac.tailnet.ts.net"]
+    assert decode_pairing_code(res.result["pairing_uri"])["u"] == ["https://mac.tailnet.ts.net"]
     remote = _mock_remote_connection()
     remote.request.headers = connection.request.headers
     assert (await services.http.dispatch_webui_mutation(remote, "mobile_devices.pair_start", {})).status_code == 403
@@ -601,7 +597,7 @@ async def test_cli_revoke_ends_the_device_connection_on_a_running_gateway(
 
                 async def connect(name: str):
                     started = await services.http.dispatch_webui_mutation(
-                        _mock_remote_connection("127.0.0.1"), "mobile_devices.pair_start", {"label": name},
+                        _mock_remote_connection("127.0.0.1"), "mobile_devices.pair_start", {},
                     )
                     assert started.status_code == 200 and started.result is not None
                     await expect_change()
@@ -623,14 +619,13 @@ async def test_cli_revoke_ends_the_device_connection_on_a_running_gateway(
                         except TimeoutError:
                             break
                         assert json.loads(event) == {"event": "mobile_devices_changed"}
-                    boot = (await http.get("/webui/bootstrap", headers={
-                        DEVICE_ID_HEADER: device["device_id"], DEVICE_SECRET_HEADER: device["device_secret"],
-                    })).json()
+                    credentials = {DEVICE_ID_HEADER: device["device_id"], DEVICE_SECRET_HEADER: device["device_secret"]}
+                    boot = (await http.get("/webui/bootstrap", headers=credentials)).json()
                     socket = await websockets.connect(
                         f"ws://127.0.0.1:{port}{boot['ws_path']}?token={boot['token']}&client_id={name}",
                         additional_headers=proxy_headers,
                     )
-                    return device["device_id"], socket, {"Authorization": f"Bearer {boot['api_token']}"}
+                    return credentials, socket, {"Authorization": f"Bearer {boot['api_token']}"}
 
                 # A separate writer, no signed-in phones, and no repeated signals while idle.
                 MobileDeviceStore(tmp_path / "webui").start_pair(public_ws_url=config.public_ws_url)
@@ -638,12 +633,12 @@ async def test_cli_revoke_ends_the_device_connection_on_a_running_gateway(
                 with pytest.raises(TimeoutError):
                     await asyncio.wait_for(browser.recv(), timeout=0.25)
 
-                lost_id, lost, lost_auth = await connect("lost")
+                credentials, lost, lost_auth = await connect("lost")
                 _, kept, kept_auth = await connect("kept")
                 assert (await http.get(MOBILE_DEVICES_PATH, headers=lost_auth)).status_code == 200
 
                 # Stands in for another process: it shares only the files with the gateway.
-                command = ["revoke", lost_id, *options, "-c", str(tmp_path / "config.json")]
+                command = ["revoke", credentials[DEVICE_ID_HEADER], *options, "-c", str(tmp_path / "config.json")]
                 result = await asyncio.to_thread(CliRunner().invoke, mobile_cli_app, command)
                 assert result.exit_code == 0, result.output
                 await expect_change()
@@ -653,6 +648,12 @@ async def test_cli_revoke_ends_the_device_connection_on_a_running_gateway(
                         await lost.recv()
                 assert (lost.close_code, lost.close_reason) == (4001, "device_revoked")
                 assert (await http.get(MOBILE_DEVICES_PATH, headers=lost_auth)).status_code == 401
+                denied = await http.get("/webui/bootstrap", headers=credentials)
+                assert denied.status_code == 401
+                if options:
+                    assert denied.text == "Unauthorized"
+                else:
+                    assert denied.json()["error"] == "device_revoked"
 
                 await (await kept.ping())
                 assert (await http.get(MOBILE_DEVICES_PATH, headers=kept_auth)).status_code == 200
@@ -666,7 +667,7 @@ def _pair(store: MobileDeviceStore) -> str:
     token = decode_pairing_code(store.start_pair(public_ws_url="wss://phone.example.test/")["pairing_code"])["t"]
     pair_id = store.request_pair(pair_token=token)
     store.approve_pair(pair_id)
-    result = store.finish_pair(pair_id, gateway_id="gw", gateway_name="dev")
+    result = store.finish_pair(pair_id)
     assert result
     return result["device_id"]
 
@@ -691,7 +692,8 @@ async def test_a_silent_phone_does_not_hold_up_the_others(tmp_path: Path, monkey
         connections[device_id] = connection = _mock_remote_connection()
         connection.close.side_effect = never_answers
         connection.transport.abort.side_effect = lambda: all_closing.is_set() or pytest.fail("closed one by one")
-        assert services.endpoint.consume_issued_token(connection, services.tokens.issue_token(60, device_id=device_id))
+        token = services.tokens.issue_token(60, device_id=device_id)
+        assert services.endpoint.consume_issued_token(connection, token, connection.request.headers)
         services.tokens.issue_api_token(60, device_id=device_id)
     *removed, kept = connections
     for device_id in removed:

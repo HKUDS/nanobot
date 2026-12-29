@@ -1,22 +1,17 @@
-import { mutation, readEndpoint, type WebUIMutationTransport } from "./transport";
+import { mutationEndpoint, readEndpoint } from "./transport";
 
 export interface MobileDeviceSummary {
   device_id: string;
-  pair_id?: string;
+  pair_id: string;
   name: string;
   platform: string;
-  model: string;
-  created_at: number;
   last_seen_at: number;
   revoked_at: number | null;
 }
 
 export interface PendingMobilePairSummary {
-  phone?: Pick<MobileDeviceSummary, "name" | "platform" | "model">;
   pair_id: string;
-  label: string;
-  created_at: number;
-  expires_at: number;
+  phone?: { name: string };
 }
 
 export interface MobileDevicesSnapshot {
@@ -28,30 +23,21 @@ export interface MobileDevicesSnapshot {
 
 export interface MobilePairStartResult {
   pair_id: string;
-  label: string;
   created_at: number;
   expires_at: number;
-  urls: string[];
   pairing_code: string;
   pairing_uri: string;
-  gateway_id: string;
-  gateway_name: string;
 }
 
 export const fetchMobileDevices = readEndpoint<MobileDevicesSnapshot>("/api/mobile/devices");
 
-export function startMobilePairing(transport: WebUIMutationTransport) {
-  return mutation<MobilePairStartResult>(transport, "mobile_devices.pair_start", {});
-}
-
-export function cancelMobilePairing(transport: WebUIMutationTransport, pairId: string) {
-  return mutation<{ cancelled: boolean }>(transport, "mobile_devices.pair_cancel", { pair_id: pairId });
-}
-
-export function deleteMobileDevice(transport: WebUIMutationTransport, deviceId: string) {
-  return mutation<{ deleted: boolean }>(transport, "mobile_devices.delete", { device_id: deviceId });
-}
-
-export function approveMobilePairing(transport: WebUIMutationTransport, pairId: string) {
-  return mutation<{ approved: boolean }>(transport, "mobile_devices.pair_approve", { pair_id: pairId });
-}
+export const startMobilePairing = /*#__PURE__*/ mutationEndpoint<MobilePairStartResult>("mobile_devices.pair_start");
+export const cancelMobilePairing = /*#__PURE__*/ mutationEndpoint<void, [pairId: string]>(
+  "mobile_devices.pair_cancel", pair_id => ({ pair_id }),
+);
+export const approveMobilePairing = /*#__PURE__*/ mutationEndpoint<void, [pairId: string]>(
+  "mobile_devices.pair_approve", pair_id => ({ pair_id }),
+);
+export const deleteMobileDevice = /*#__PURE__*/ mutationEndpoint<void, [deviceId: string]>(
+  "mobile_devices.delete", device_id => ({ device_id }),
+);

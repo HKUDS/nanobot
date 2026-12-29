@@ -179,9 +179,6 @@ _AUTOMATION_MUTATION_ACTIONS = frozenset({
 })
 _RECOVERY_MUTATION_ACTIONS = frozenset({"continue", "dismiss"})
 _STAR_PROMPT_MUTATION_ACTIONS: frozenset[Literal["claim", "dismiss"]] = frozenset({"claim", "dismiss"})
-_MOBILE_DEVICE_MUTATION_ACTIONS = frozenset({
-    "pair_start", "pair_approve", "pair_cancel", "revoke", "delete",
-})
 
 
 @dataclass(frozen=True, slots=True)
@@ -523,7 +520,7 @@ class GatewayHTTPHandler:
                     return await self._import_profile(connection, operation, payload)
                 if kind == "remote" and operation in _REMOTE_MUTATION_ACTIONS:
                     return await self._mutate_remote_instances(connection, headers, operation, payload)
-                if kind == "mobile_devices" and operation in _MOBILE_DEVICE_MUTATION_ACTIONS:
+                if kind == "mobile_devices":
                     return await self._mutate_mobile_devices(connection, headers, operation, payload)
                 if kind == "automation" and operation in _AUTOMATION_MUTATION_ACTIONS:
                     return await self.automation_routes.mutate(params, operation.replace("_", "-"))
@@ -747,33 +744,24 @@ class GatewayHTTPHandler:
         ):
             return MutationResult.failure(403, "owner_required")
         try:
-            pair_id = str(payload.get("pair_id", ""))
             if action == "pair_start":
-                raw_ttl = payload.get("ttl_s", 300)
                 invitation = await asyncio.to_thread(
                     self.mobile_devices.start_pair,
-                    label=str(payload.get("label") or ""),
-                    ttl_s=int(raw_ttl) if isinstance(raw_ttl, (int, float)) else 300,
-                    replace_pair_id=str(payload.get("replace_pair_id", "")),
                     public_ws_url=self._bootstrap_ws_url(headers),
                     gateway_id=self.tokens.instance_id,
                 )
                 return MutationResult.success(dict(invitation))
             if action == "pair_approve":
-                await asyncio.to_thread(self.mobile_devices.approve_pair, pair_id)
-                return MutationResult.success({"approved": True})
-            if action == "pair_cancel":
-                removed = await asyncio.to_thread(self.mobile_devices.cancel_pair, pair_id)
-                return MutationResult.success({"cancelled": removed})
-            device_id = str(payload.get("device_id", "")).strip()
-            if action == "revoke":
-                result = {"device": await asyncio.to_thread(self.mobile_devices.revoke_device, device_id)}
+                await asyncio.to_thread(self.mobile_devices.approve_pair, str(payload.get("pair_id", "")))
+            elif action == "pair_cancel":
+                await asyncio.to_thread(self.mobile_devices.cancel_pair, str(payload.get("pair_id", "")))
             elif action == "delete":
-                result = {"deleted": await asyncio.to_thread(self.mobile_devices.delete_device, device_id)}
+                device_id = str(payload.get("device_id", "")).strip()
+                await asyncio.to_thread(self.mobile_devices.delete_device, device_id)
+                await self.sign_out_devices({device_id})
             else:
                 return MutationResult.failure(404, "unknown_mobile_action")
-            await self.sign_out_devices({device_id})
-            return MutationResult.success(result)
+            return MutationResult.success({})
         except MobilePairingError as exc:
             return MutationResult.failure(exc.status, exc.code)
         except OSError:
@@ -883,8 +871,7 @@ class GatewayHTTPHandler:
             }
             return _http_json_response(payload, extra_headers=_NO_STORE_HEADERS)
 
-        api_token_allowed = bool(secret) or is_local_browser or authenticated_device_id is not None
-        if not self.tokens.can_issue(include_api_token=api_token_allowed):
+        if not self.tokens.can_issue(include_api_token=True):
             return _http_response(
                 json.dumps({"error": "too many outstanding tokens"}).encode("utf-8"),
                 status=429,
@@ -894,11 +881,7 @@ class GatewayHTTPHandler:
         token = self.tokens.issue_token(
             self.config.token_ttl_s, audience="webui", device_id=authenticated_device_id,
         )
-        api_token = (
-            self.tokens.issue_api_token(self.config.token_ttl_s, device_id=authenticated_device_id)
-            if api_token_allowed
-            else None
-        )
+        api_token = self.tokens.issue_api_token(self.config.token_ttl_s, device_id=authenticated_device_id)
 
         ws_url = self._bootstrap_ws_url(request.headers)
         expected_path = _normalize_config_path(self.config.path)
@@ -909,6 +892,7 @@ class GatewayHTTPHandler:
         )
         payload = {
             "token": token,
+            "api_token": api_token,
             "terminal": terminal,
             "ws_path": expected_path,
             "ws_url": ws_url,
@@ -920,8 +904,6 @@ class GatewayHTTPHandler:
             "runtime_surface": self._runtime_surface,
             "runtime_capabilities": self._capabilities,
         }
-        if api_token is not None:
-            payload["api_token"] = api_token
         return _http_json_response(payload, extra_headers=_NO_STORE_HEADERS)
 
     def _bootstrap_ws_url(self, headers: Any) -> str:

@@ -111,7 +111,7 @@ class WebUIGatewayEndpoint:
     def is_device(self, connection: ServerConnection) -> bool:
         return connection in self._connection_device
 
-    def consume_issued_token(self, connection: ServerConnection, token: str, headers: Any = None) -> bool:
+    def consume_issued_token(self, connection: ServerConnection, token: str, headers: Any) -> bool:
         grant = self._tokens.take_issued_token_grant(token)
         if grant is None:
             return False

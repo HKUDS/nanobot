@@ -44,7 +44,7 @@ class GatewayTokenStore:
             allow_device=mobile_transport_allowed(request.remote, request.headers, tls=request.secure),
         )
 
-    def valid_api_token(self, token: str | None, *, allow_device: bool = False) -> bool:
+    def valid_api_token(self, token: str | None, *, allow_device: bool) -> bool:
         now = time.monotonic()
         if now - self._last_purge >= 30.0:
             self._purge_expired(now)
@@ -102,16 +102,11 @@ class GatewayTokenStore:
             if grant.device_id
         }
 
-    def revoke_device_tokens(self, device_ids: set[str]) -> int:
-        if not device_ids:
-            return 0
-        removed = 0
+    def revoke_device_tokens(self, device_ids: set[str]) -> None:
         for tokens in (self.issued_tokens, self.api_tokens):
             revoked = [key for key, grant in tokens.items() if grant.device_id in device_ids]
             for key in revoked:
                 del tokens[key]
-            removed += len(revoked)
-        return removed
 
     def clear(self) -> None:
         self.issued_tokens.clear()

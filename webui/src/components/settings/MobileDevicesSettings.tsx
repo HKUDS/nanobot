@@ -163,7 +163,7 @@ export function MobileDevicesSettings() {
       </Button>
     </div>
   );
-  const add = (
+  const add = snapshot.can_manage && (
     <Button type="button" size="sm" variant={empty ? "default" : "outline"} className="gap-1.5 rounded-full" disabled={busy}
       onClick={() => {
         const origin = snapshot.pairing_origin;
@@ -200,7 +200,7 @@ export function MobileDevicesSettings() {
         <div>
           <div className="settings-section-heading mb-2">
             <SettingsSectionTitle>{t("mobileDevices.section")}</SettingsSectionTitle>
-            {snapshot.can_manage && add}
+            {add}
           </div>
           <SettingsGroup>
             {devices.map(device => (
@@ -223,9 +223,7 @@ export function MobileDevicesSettings() {
           </SettingsGroup>
         </div>
       )}
-      {removing && <AlertDialog open onOpenChange={open => {
-        if (!open) { setRemoving(undefined); setDialog(null); }
-      }}>
+      {removing && <AlertDialog open onOpenChange={open => { if (!open) setRemoving(undefined); }}>
         <AlertDialogContent className={compactAlert.content}>
           <AlertDialogHeader className={compactAlert.header}>
             <AlertDialogTitle className={compactAlert.title}>

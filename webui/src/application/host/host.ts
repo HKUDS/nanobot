@@ -125,13 +125,12 @@ export class Host {
     const initial = credentials(boot, "browser");
     const refresh: ReadyGateway["refresh"] = async signal => {
       this.assertCurrent(generation);
-      const credential = secret || loadSavedSecret();
-      const next = await fetchBootstrap("", credential);
+      const next = await fetchBootstrap("", secret);
       signal?.throwIfAborted();
       const current = this.assertCurrent(generation);
       const target = endpoint(next);
       if (target.scope !== scope) {
-        this.bootstrapWithSecret(credential, undefined, Promise.resolve(next));
+        this.bootstrapWithSecret(secret, undefined, Promise.resolve(next));
         return { token: next.api_token ?? "", url: null };
       }
       const renewed = credentials(next, initial.runtimeSurface, current);
