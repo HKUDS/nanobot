@@ -474,7 +474,8 @@
     "noSearchResults": "No matching topics",
     "settings": "Settings",
     "language": {
-      "ariaLabel": "Change language"
+      "ariaLabel": "Change language",
+      "loadFailed": "Could not load language resources. Check your connection and try again."
     },
     "apps": "Apps",
     "automations": "Automations",
@@ -698,7 +699,7 @@
         },
         "gateway_restart_mode": {
           "label": "Restart mode",
-          "help": "Choose a restart method; Automatic follows your environment.\n\nChoose how the gateway restarts. Automatic selects a method for your environment."
+          "help": "Choose a restart method; exit requires an external service manager.\n\nChoose how the gateway restarts. Automatic follows your environment. Exit stops the process and requires an external service manager (such as systemd or Docker) to start it again."
         },
         "tools_image_generation_save_dir": {
           "label": "Save directory",
@@ -765,7 +766,20 @@
       "unavailable": "Update the gateway to edit these settings.",
       "advancedOptions": "Advanced options",
       "numberMinError": "Enter a whole number of at least {{min}}.",
-      "numberRangeError": "Enter a whole number from {{min}} to {{max}}."
+      "numberRangeError": "Enter a whole number from {{min}} to {{max}}.",
+      "units": {
+        "seconds": "s",
+        "chars": "chars",
+        "perMinute": "/min"
+      },
+      "minHint": "Min: {{min}}",
+      "rangeHint": "Range: {{min}} to {{max}}",
+      "restartModes": {
+        "auto": "Automatic",
+        "exec": "Replace current process (exec)",
+        "spawn": "Start new process (spawn)",
+        "exit": "Stop for external supervisor (exit)"
+      }
     },
     "backToChat": "Back to chat",
     "sidebar": {
@@ -1144,7 +1158,16 @@
       "removeConfirmDescription": "This will disconnect {{name}} and remove its saved MCP configuration.",
       "saveAndReconnect": "Save & reconnect",
       "unsavedToolsTitle": "Unsaved tool changes",
-      "unsavedToolsDescription": "Save or discard your changes before continuing?"
+      "unsavedToolsDescription": "Save or discard your changes before continuing?",
+      "jsonSummary": {
+        "empty": "Empty",
+        "entries": "Entries: {{count}}",
+        "servers": "Servers: {{count}}",
+        "invalid": "Invalid JSON"
+      },
+      "jsonInvalid": "Enter valid JSON syntax.",
+      "jsonObjectRequired": "Enter a JSON object, for example: {\"key\":\"value\"}.",
+      "jsonArrayRequired": "Enter a JSON array, for example: [\"-y\", \"docs-mcp\"]."
     },
     "values": {
       "light": "Light",
@@ -1689,7 +1712,9 @@
         "planned": "Planned",
         "recorded": "Recorded",
         "more": "+{{count}} more",
-        "noEntries": "No runs in this month."
+        "noEntries": "No runs in this month.",
+        "projected": "Scheduled",
+        "timezone": "Timezone: {{timezone}}"
       },
       "views": {
         "label": "Task view",
@@ -1919,7 +1944,8 @@
     },
     "validation": {
       "numberRange": "Enter a number between {{min}} and {{max}}."
-    }
+    },
+    "timezoneFilterHint": "Showing {{shown}} of {{total}} timezones. Type to narrow results."
   },
   "chat": {
     "forkTitle": "Fork: {{title}}",

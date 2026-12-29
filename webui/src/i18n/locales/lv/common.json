@@ -474,7 +474,8 @@
     "noSearchResults": "Nav atbilstošu tēmu",
     "settings": "Iestatījumi",
     "language": {
-      "ariaLabel": "Mainīt valodu"
+      "ariaLabel": "Mainīt valodu",
+      "loadFailed": "Neizdevās ielādēt valodas resursus. Pārbaudiet savienojumu un mēģiniet vēlreiz."
     },
     "apps": "Lietotnes",
     "automations": "Automatizācijas",
@@ -698,7 +699,7 @@
         },
         "gateway_restart_mode": {
           "label": "Restartēšanas režīms",
-          "help": "Izvēlieties restartēšanas metodi; Automātiski seko jūsu videi.\n\nIzvēlieties, kā vārteja tiek restartēta. Automātiski izvēlas jūsu videi piemērotu metodi."
+          "help": "Izvēlieties restartēšanas veidu; exit nepieciešams ārējs pakalpojumu pārvaldnieks.\n\nIzvēlieties, kā vārteja tiek restartēta. Automātiskais režīms pielāgojas videi. Exit aptur procesu, un tā atkārtotai palaišanai nepieciešams ārējs pārvaldnieks (piemēram, systemd vai Docker)."
         },
         "tools_image_generation_save_dir": {
           "label": "Saglabāšanas mape",
@@ -765,7 +766,20 @@
       "unavailable": "Atjauniniet vārteju, lai rediģētu šos iestatījumus.",
       "advancedOptions": "Papildu opcijas",
       "numberMinError": "Ievadiet veselu skaitli, kas nav mazāks par {{min}}.",
-      "numberRangeError": "Ievadiet veselu skaitli no {{min}} līdz {{max}}."
+      "numberRangeError": "Ievadiet veselu skaitli no {{min}} līdz {{max}}.",
+      "units": {
+        "seconds": "s",
+        "chars": "rakstz.",
+        "perMinute": "/min"
+      },
+      "minHint": "Min.: {{min}}",
+      "rangeHint": "Diapazons: no {{min}} līdz {{max}}",
+      "restartModes": {
+        "auto": "Automātiski",
+        "exec": "Aizstāt pašreizējo procesu (exec)",
+        "spawn": "Palaist jaunu procesu (spawn)",
+        "exit": "Apturēt ārējam pārvaldniekam (exit)"
+      }
     },
     "backToChat": "Atpakaļ uz tērzēšanu",
     "sidebar": {
@@ -1144,7 +1158,16 @@
       "removeConfirmDescription": "Savienojums ar {{name}} tiks pārtraukts, un saglabātā MCP konfigurācija tiks dzēsta.",
       "saveAndReconnect": "Saglabāt un savienot vēlreiz",
       "unsavedToolsTitle": "Nesaglabātas rīku izmaiņas",
-      "unsavedToolsDescription": "Vai pirms turpināšanas saglabāt vai atmest izmaiņas?"
+      "unsavedToolsDescription": "Vai pirms turpināšanas saglabāt vai atmest izmaiņas?",
+      "jsonSummary": {
+        "empty": "Tukšs",
+        "entries": "Ieraksti: {{count}}",
+        "servers": "Serveri: {{count}}",
+        "invalid": "Nederīgs JSON"
+      },
+      "jsonInvalid": "Ievadiet derīgu JSON sintaksi.",
+      "jsonObjectRequired": "Ievadiet JSON objektu, piemēram: {\"key\":\"value\"}.",
+      "jsonArrayRequired": "Ievadiet JSON masīvu, piemēram: [\"-y\", \"docs-mcp\"]."
     },
     "values": {
       "light": "Gaišs",
@@ -1689,7 +1712,9 @@
         "planned": "Ieplānots",
         "recorded": "Reģistrēts",
         "more": "+vēl {{count}}",
-        "noEntries": "Šajā mēnesī nav izpilžu."
+        "noEntries": "Šajā mēnesī nav izpilžu.",
+        "projected": "Ieplānots",
+        "timezone": "Laika josla: {{timezone}}"
       },
       "views": {
         "label": "Uzdevumu skats",
@@ -1919,7 +1944,8 @@
     },
     "validation": {
       "numberRange": "Ievadiet skaitli no {{min}} līdz {{max}}."
-    }
+    },
+    "timezoneFilterHint": "Tiek rādītas {{shown}} no {{total}} laika joslām. Rakstiet, lai sašaurinātu rezultātus."
   },
   "chat": {
     "forkTitle": "Atzars: {{title}}",

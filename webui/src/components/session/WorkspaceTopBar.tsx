@@ -38,8 +38,10 @@ import { ActiveDialoguesPanel } from "@/components/session/ActiveDialoguesPanel"
 import { PaneMenuRow } from "@/components/workbench/PaneWorkbench";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import type { SettingsSectionKey } from "@/components/settings/contracts";
-import { currentLocale, setAppLanguage } from "@/i18n";
-import { persistLocale, supportedLocales } from "@/i18n/config";
+import { currentLocale } from "@/i18n";
+import { localeDirection, persistLocale, supportedLocales } from "@/i18n/config";
+import { useLanguageChange } from "@/components/LanguageSwitcher";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -880,28 +882,37 @@ function GlobalMenuContent({ mobile, children, onCloseAutoFocus }: {
   }, [showLanguages]);
 
   const locale = currentLocale();
+  const { pendingLocale, changeLanguage } = useLanguageChange();
   const languageLabel = (
     <>
-      <Globe2 aria-hidden />
+      {pendingLocale !== null ? <LoadingRing className="h-4 w-4 shrink-0" /> : <Globe2 aria-hidden />}
       <span className="min-w-0 flex-1 truncate">{t("settings.rows.language")}</span>
-      <span className="shrink-0 text-ui-micro text-muted-foreground/80">
+      <span
+        lang={locale}
+        dir={localeDirection(locale)}
+        className="shrink-0 text-ui-micro text-muted-foreground/80"
+      >
         {supportedLocales.find(option => option.code === locale)?.nativeLabel}
       </span>
     </>
   );
   const languages = supportedLocales.map(({ code, nativeLabel }) => {
     const selected = code === locale;
+    const pending = code === pendingLocale;
     return (
       <DropdownMenuItem
         key={code}
+        lang={code}
+        dir={localeDirection(code)}
+        aria-busy={pending || undefined}
         onSelect={() => {
           if (selected) persistLocale(code);
-          else void setAppLanguage(code);
+          else void changeLanguage(code);
         }}
         className={cn(selected && "font-medium text-foreground")}
       >
         <span className="min-w-0 flex-1 truncate">{nativeLabel}</span>
-        {selected && <Check aria-hidden />}
+        {pending ? <LoadingRing className="h-3.5 w-3.5 shrink-0" /> : selected && <Check aria-hidden />}
       </DropdownMenuItem>
     );
   });

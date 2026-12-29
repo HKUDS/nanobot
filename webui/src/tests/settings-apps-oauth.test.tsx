@@ -1055,4 +1055,63 @@ describe("SettingsView Apps catalog", () => {
     });
     await waitFor(() => expect(screen.getByRole("button", { name: "Manage Linear" })).toBeEnabled());
   });
+
+  it("shows interactive JSON summary triggers and validates MCP JSON live before allowing confirmation", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") return jsonResponse(settingsPayload());
+      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+      return { ok: false, status: 404, text: async () => "Not found" } as Response;
+    }));
+
+    renderSettingsView({ initialSection: "apps" });
+    await selectToolType("MCP");
+    fireEvent.click(await screen.findByRole("button", { name: "Custom" }));
+    fireEvent.click(screen.getByRole("button", { name: "Advanced options" }));
+
+    const argsTrigger = screen.getByLabelText("Arguments (JSON)");
+    expect(argsTrigger).toHaveTextContent("Empty");
+    fireEvent.click(argsTrigger);
+    const argsDialog = await screen.findByRole("dialog", { name: "Arguments (JSON)" });
+    const argsTextarea = within(argsDialog).getByRole("textbox", { name: "Arguments (JSON)" });
+    const argsSave = within(argsDialog).getByRole("button", { name: "Save" });
+
+    fireEvent.change(argsTextarea, { target: { value: "{bad" } });
+    const argsAlert = within(argsDialog).getByRole("alert");
+    expect(argsAlert).toHaveTextContent("Enter valid JSON syntax.");
+    expect(argsAlert).toHaveClass("text-xs", "text-destructive");
+    expect(argsSave).toBeDisabled();
+
+    fireEvent.change(argsTextarea, { target: { value: '{"not":"array"}' } });
+    expect(within(argsDialog).getByRole("alert")).toHaveTextContent(/JSON array/i);
+    expect(argsSave).toBeDisabled();
+
+    fireEvent.change(argsTextarea, { target: { value: '["-y","docs-mcp"]' } });
+    expect(within(argsDialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(argsSave).toBeEnabled();
+    fireEvent.click(argsSave);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Arguments (JSON)" })).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Arguments (JSON)")).toHaveTextContent("Entries: 2");
+
+    fireEvent.click(screen.getByRole("button", { name: "HTTP" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Authentication" })).getByRole("button", { name: "Headers" }));
+    const headersTrigger = screen.getByLabelText("Headers (JSON)");
+    expect(headersTrigger).toHaveTextContent("Empty");
+    fireEvent.click(headersTrigger);
+    const headersDialog = await screen.findByRole("dialog", { name: "Headers (JSON)" });
+    const headersTextarea = within(headersDialog).getByRole("textbox", { name: "Headers (JSON)" });
+    const headersSave = within(headersDialog).getByRole("button", { name: "Save" });
+
+    fireEvent.change(headersTextarea, { target: { value: '["wrong"]' } });
+    expect(within(headersDialog).getByRole("alert")).toHaveTextContent(/JSON object/i);
+    expect(headersSave).toBeDisabled();
+
+    fireEvent.change(headersTextarea, { target: { value: '{"Authorization":"Bearer tok","X-Team":"core"}' } });
+    expect(within(headersDialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(headersSave).toBeEnabled();
+    fireEvent.click(headersSave);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Headers (JSON)" })).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Headers (JSON)")).toHaveTextContent("Entries: 2");
+  });
 });

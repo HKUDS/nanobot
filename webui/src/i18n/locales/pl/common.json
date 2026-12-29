@@ -474,7 +474,8 @@
     "noSearchResults": "Brak pasujących tematów",
     "settings": "Ustawienia",
     "language": {
-      "ariaLabel": "Zmień język"
+      "ariaLabel": "Zmień język",
+      "loadFailed": "Nie udało się wczytać zasobów językowych. Sprawdź połączenie i spróbuj ponownie."
     },
     "apps": "Aplikacje",
     "automations": "Automatyzacje",
@@ -698,7 +699,7 @@
         },
         "gateway_restart_mode": {
           "label": "Tryb ponownego uruchamiania",
-          "help": "Wybierz metodę. Tryb automatyczny dobierze ją do środowiska.\n\nWybierz sposób ponownego uruchamiania bramy. Tryb automatyczny dobiera metodę do środowiska."
+          "help": "Wybierz metodę restartu; tryb exit wymaga zewnętrznego menedżera usług.\n\nWybierz sposób ponownego uruchamiania bramy. Tryb automatyczny dopasowuje się do środowiska. Tryb exit zatrzymuje proces i wymaga zewnętrznego menedżera usług (np. systemd lub Docker), aby uruchomić go ponownie."
         },
         "tools_image_generation_save_dir": {
           "label": "Katalog zapisu",
@@ -765,7 +766,20 @@
       "unavailable": "Zaktualizuj bramę, aby edytować te ustawienia.",
       "advancedOptions": "Opcje zaawansowane",
       "numberMinError": "Wpisz liczbę całkowitą nie mniejszą niż {{min}}.",
-      "numberRangeError": "Wpisz liczbę całkowitą od {{min}} do {{max}}."
+      "numberRangeError": "Wpisz liczbę całkowitą od {{min}} do {{max}}.",
+      "units": {
+        "seconds": "s",
+        "chars": "zn.",
+        "perMinute": "/min"
+      },
+      "minHint": "Min.: {{min}}",
+      "rangeHint": "Zakres: od {{min}} do {{max}}",
+      "restartModes": {
+        "auto": "Automatycznie",
+        "exec": "Zastąp bieżący proces (exec)",
+        "spawn": "Uruchom nowy proces (spawn)",
+        "exit": "Zakończ dla zewnętrznego menedżera (exit)"
+      }
     },
     "backToChat": "Wróć do czatu",
     "sidebar": {
@@ -1144,7 +1158,16 @@
       "removeConfirmDescription": "Spowoduje to rozłączenie z {{name}} i usunięcie zapisanej konfiguracji MCP.",
       "saveAndReconnect": "Zapisz i połącz ponownie",
       "unsavedToolsTitle": "Niezapisane zmiany narzędzi",
-      "unsavedToolsDescription": "Zapisać czy odrzucić zmiany przed kontynuowaniem?"
+      "unsavedToolsDescription": "Zapisać czy odrzucić zmiany przed kontynuowaniem?",
+      "jsonSummary": {
+        "empty": "Puste",
+        "entries": "Wpisy: {{count}}",
+        "servers": "Serwery: {{count}}",
+        "invalid": "Nieprawidłowy JSON"
+      },
+      "jsonInvalid": "Wprowadź poprawną składnię JSON.",
+      "jsonObjectRequired": "Wprowadź obiekt JSON, na przykład: {\"key\":\"value\"}.",
+      "jsonArrayRequired": "Wprowadź tablicę JSON, na przykład: [\"-y\", \"docs-mcp\"]."
     },
     "values": {
       "light": "Jasny",
@@ -1689,7 +1712,9 @@
         "planned": "Zaplanowane",
         "recorded": "Zarejestrowane",
         "more": "+{{count}} więcej",
-        "noEntries": "Brak uruchomień w tym miesiącu."
+        "noEntries": "Brak uruchomień w tym miesiącu.",
+        "projected": "Zaplanowane",
+        "timezone": "Strefa czasowa: {{timezone}}"
       },
       "views": {
         "label": "Widok zadań",
@@ -1919,7 +1944,8 @@
     },
     "validation": {
       "numberRange": "Wpisz liczbę od {{min}} do {{max}}."
-    }
+    },
+    "timezoneFilterHint": "Wyświetlono {{shown}} z {{total}} stref czasowych. Wpisz frazę, aby zawęzić wyniki."
   },
   "chat": {
     "forkTitle": "Odgałęzienie: {{title}}",

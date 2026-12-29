@@ -11,6 +11,7 @@ import { BlurMorph, SegmentedHighlight, SlideSwap } from "@/components/ui/motion
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { useAutomationMonth } from "./AutomationCalendar";
+import { dateKeyInTimeZone, getLocalTimeZone, resolveValidTimeZone, zonedWallTimeToUtcMs } from "./automation-schedule-projection";
 
 function dateKey(date: Date): string {
   return `${String(date.getFullYear()).padStart(4, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -34,15 +35,37 @@ function parseDay(value: string): Date | null {
   return year > 0 && dateKey(date) === value ? date : null;
 }
 
-const ISO_DATETIME_RE = /^\s*(\d{4}-\d{2}-\d{2})[T\s]+(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\s*$/i;
+const ISO_DATETIME_RE = /^\s*(\d{4}-\d{2}-\d{2})[T\s]+(.+?)(?:Z|[+-]\d{2}:?\d{2})?\s*$/i;
+const FLEX_TIME_RE = /^\s*(\d{1,2}):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:\s*([ap])\.?m\.?)?\s*$/i;
 
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+export function normalizeAutomationTime(raw: string): string | null {
+  const match = FLEX_TIME_RE.exec(raw);
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = match[2];
+  const meridiem = match[3]?.toLowerCase();
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null;
+    if (meridiem === "a") hour = hour === 12 ? 0 : hour;
+    else hour = hour === 12 ? 12 : hour + 12;
+  } else if (hour > 23) {
+    return null;
+  }
+  return `${String(hour).padStart(2, "0")}:${minute}`;
+}
 
-export function parseAutomationRunAt(value: string): Date | null {
+export function parseAutomationRunAt(value: string, timeZone?: string): Date | null {
   const [day, time, extra] = value.split("T");
   const date = parseDay(day);
-  if (!date || extra !== undefined || !TIME_RE.test(time ?? "")) return null;
-  const [hour, minute] = time.split(":").map(Number);
+  const normalizedTime = normalizeAutomationTime(time ?? "");
+  if (!date || extra !== undefined || !normalizedTime) return null;
+  const [hour, minute] = normalizedTime.split(":").map(Number);
+  const tz = resolveValidTimeZone(timeZone);
+  if (tz) {
+    const [year, month, dayOfMonth] = day.split("-").map(Number);
+    const utcMs = zonedWallTimeToUtcMs(year, month, dayOfMonth, hour, minute, tz);
+    return utcMs === null ? null : new Date(utcMs);
+  }
   date.setHours(hour, minute, 0, 0);
   return dateKey(date) === day && date.getHours() === hour && date.getMinutes() === minute ? date : null;
 }
@@ -54,14 +77,16 @@ function moveMonth(date: Date, amount: number): Date {
   return month;
 }
 
-export function AutomationRunAtPicker({ value, onChange, disabled = false, errorId }: {
+export function AutomationRunAtPicker({ value, onChange, disabled = false, errorId, timeZone }: {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
   errorId?: string;
+  timeZone?: string;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage || i18n.language;
+  const activeTimeZone = resolveValidTimeZone(timeZone) ?? getLocalTimeZone();
   const id = useId();
   const [open, setOpen] = useState(false);
   const [dateValue, timeValue = ""] = value.split("T");
@@ -70,34 +95,46 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
   const activeDay = useRef<HTMLButtonElement>(null);
   const restoreGridFocus = useRef(false);
   const month = localDay(focusedDay.getFullYear(), focusedDay.getMonth(), 1);
-  const { monthKey, direction, monthLabel, weekStart, weekdays, format } = useAutomationMonth(month, locale);
+  const { monthKey, direction, monthLabel, firstDay, weekStart, weekdays, format } = useAutomationMonth(month, locale);
   const formatDay = format({ dateStyle: "full" });
   const formatWeekday = format({ weekday: "long" });
-  const todayKey = dateKey(new Date());
+  const todayKey = dateKeyInTimeZone(Date.now(), activeTimeZone);
   const focusedKey = dateKey(focusedDay);
 
   const chooseDate = t("settings.automations.fields.chooseDate");
   const input = (field: "date" | "time") => {
     const date = field === "date";
     const text = date ? dateValue : timeValue;
-    const invalid = !!errorId || (text !== "" && !(date ? parseDay(text) : TIME_RE.test(text)));
+    const invalid = !!errorId || (text !== "" && !(date ? parseDay(text) : normalizeAutomationTime(text)));
     return <Input id={`${id}-${field}`} type="text" value={text} placeholder={date ? "YYYY-MM-DD" : "HH:mm"}
       aria-describedby={errorId} aria-invalid={invalid || undefined} autoComplete="off" spellCheck={false}
       className={`${date ? "pe-11" : "ps-9"} text-[16px] tabular-nums sm:text-[13px]`}
-      onChange={event => edit(field, event.target.value)} />;
+      onChange={event => edit(field, event.target.value)}
+      onBlur={date ? undefined : () => {
+        const normalized = normalizeAutomationTime(timeValue);
+        if (normalized && normalized !== timeValue) onChange(`${dateValue}T${normalized}`);
+      }} />;
   };
   function edit(field: "date" | "time", raw: string) {
     const iso = ISO_DATETIME_RE.exec(raw);
-    if (iso) return onChange(`${iso[1]}T${iso[2]}`);
+    if (iso) {
+      const normalized = normalizeAutomationTime(iso[2]);
+      if (normalized) return onChange(`${iso[1]}T${normalized}`);
+    }
     const clean = raw.replace(/T/gi, "");
     if (field === "time") {
-      const hms = /^(\d{2}:\d{2}):\d{2}(?:\.\d+)?$/.exec(raw.trim());
-      return onChange(`${dateValue}T${hms?.[1] ?? clean}`);
+      const hms = /^(\d{1,2}:[0-5]\d):[0-5]\d(?:\.\d+)?$/.exec(raw.trim());
+      if (hms) {
+        const normalized = normalizeAutomationTime(hms[1]);
+        return onChange(`${dateValue}T${normalized ?? clean}`);
+      }
+      return onChange(`${dateValue}T${clean}`);
     }
     const separator = raw.search(/[T\s]/);
     if (separator <= 0) return onChange(`${clean}T${timeValue}`);
-    const time = raw.slice(separator + 1).replace(/T/gi, "").trim();
-    onChange(`${raw.slice(0, separator)}T${time || timeValue}`);
+    const rawTime = raw.slice(separator + 1).replace(/T/gi, "").trim();
+    const normalized = normalizeAutomationTime(rawTime);
+    onChange(`${raw.slice(0, separator)}T${normalized ?? (rawTime || timeValue)}`);
   }
 
   useLayoutEffect(() => {
@@ -117,7 +154,7 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
     setOpen(false);
   };
   const onDayKeyDown = (event: KeyboardEvent<HTMLButtonElement>, day: Date) => {
-    const weekday = (day.getDay() + 6) % 7;
+    const weekday = (day.getDay() - firstDay + 7) % 7;
     const right = i18n.dir(locale) === "rtl" ? -1 : 1;
     const offsets: Record<string, number> = {
       ArrowLeft: -right, ArrowRight: right, ArrowUp: -7, ArrowDown: 7, Home: -weekday, End: 6 - weekday,
@@ -136,7 +173,12 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
 
   return (
     <fieldset className="automation-run-at-picker min-w-0" disabled={disabled}>
-      <legend className="mb-1.5 text-[12px] font-medium text-muted-foreground">{t("settings.automations.fields.runAt")}</legend>
+      <legend className="mb-1.5 flex w-full items-center justify-between gap-2 text-[12px] font-medium text-muted-foreground">
+        <span>{t("settings.automations.fields.runAt")}</span>
+        <span className="truncate font-normal text-muted-foreground/80" data-run-at-timezone={activeTimeZone}>
+          {activeTimeZone}
+        </span>
+      </legend>
       <div className="automation-run-at-fields grid min-w-0 gap-2">
         <div className="relative min-w-0">
           <label htmlFor={`${id}-date`} className="sr-only">{t("settings.automations.fields.runDate")}</label>
@@ -218,7 +260,7 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
                   </LayoutGroup>
                 </SlideSwap>
               </div>
-              <Button type="button" variant="ghost" size="sm" className="mt-2 w-full text-[12px]" onClick={() => selectDay(new Date())}>
+              <Button type="button" variant="ghost" size="sm" className="mt-2 w-full text-[12px]" onClick={() => selectDay(parseDay(todayKey) ?? new Date())}>
                 {t("settings.automations.calendar.today")}
               </Button>
             </PopoverContent>

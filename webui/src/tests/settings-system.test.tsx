@@ -519,10 +519,10 @@ describe("Settings system domains", () => {
     vi.stubGlobal("fetch", fetcher);
     const open = () => renderSettingsView({ client, initialSection: "automations", initialSettings: settingsPayload(), showSidebar: false });
     const first = open();
-    expect(await screen.findByRole("button", { name: /Daily summary/ })).toBeVisible();
+    expect(await screen.findByRole("button", { name: /Daily summary.*Planned/ })).toBeVisible();
     first.unmount();
     const second = open();
-    expect(screen.getByRole("button", { name: /Daily summary/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Daily summary.*Planned/ })).toBeVisible();
     await act(async () => {});
     second.unmount();
     client.requestMutation = vi.fn().mockResolvedValue({ jobs: [] });
@@ -580,12 +580,12 @@ describe("Settings system domains", () => {
       return jsonResponse({});
     }));
     renderSettingsView({ initialSection: "automations", initialSettings: settingsPayload(), showSidebar: false });
-    expect(await screen.findByRole("button", { name: /Daily summary/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Daily summary.*Planned/ })).toBeInTheDocument();
     selectAutomationFilter("Disabled 0");
     expect(screen.queryByRole("button", { name: /Daily summary/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Today" })).toBeVisible();
     selectAutomationFilter("All 1");
-    expect(await screen.findByRole("button", { name: /Daily summary/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Daily summary.*Planned/ })).toBeInTheDocument();
     resetScenario();
 
     vi.stubGlobal("fetch", vi.fn(async (inputUrl: RequestInfo | URL) => {
@@ -654,9 +654,9 @@ describe("Settings system domains", () => {
     let reject!: (cause: Error) => void;
     requestMutationMock.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
     renderSettingsView({ initialSection: "automations", initialSettings: settingsPayload(), showSidebar: false });
-    await screen.findByRole("button", { name: /Daily review/ });
+    await screen.findByRole("button", { name: /Daily review.*Planned/ });
     selectAutomationFilter("Active 1");
-    fireEvent.click(screen.getByRole("button", { name: /Daily review/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Daily review.*Planned/ }));
     fireEvent.pointerDown(screen.getByRole("button", { name: "More actions" }), { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole("menuitem", { name: "Disable" }));
     expect(within(screen.getByRole("dialog")).getByRole("status")).toHaveTextContent(/saving/i);
@@ -664,7 +664,7 @@ describe("Settings system domains", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByRole("button", { name: /Daily review/ })).toBeNull();
     await act(async () => reject(new Error("offline")));
-    expect(await screen.findByRole("button", { name: /Daily review/ })).toBeVisible();
+    expect(await screen.findByRole("button", { name: /Daily review.*Planned/ })).toBeVisible();
   });
 
   it("refreshes plugin ownership on CLI app install, announces prompt copy failures, and caches uninstall results", async () => {

@@ -22,7 +22,7 @@ const noop = () => {};
 const now = Date.now();
 const names = ["Project summary", "Review changes", "Release checklist", "Documentation"];
 const jobs: SessionAutomationJob[] = names.slice(0, 3).map((name, index) => ({
-  id: `preview-${index}`, name, enabled: true, schedule: { kind: "every", every_ms: 3_600_000 },
+  id: `preview-${index}`, name, enabled: true, schedule: { kind: "at", at_ms: now + index * 86_400_000 + 3_600_000 },
   payload: { message: "Summarize the project." }, state: { next_run_at_ms: now + index * 86_400_000 + 3_600_000 },
 }));
 const skill: SkillDetail = {

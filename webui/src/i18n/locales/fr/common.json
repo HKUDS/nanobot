@@ -474,7 +474,8 @@
     "noSearchResults": "Aucun sujet correspondant",
     "settings": "Paramètres",
     "language": {
-      "ariaLabel": "Changer de langue"
+      "ariaLabel": "Changer de langue",
+      "loadFailed": "Impossible de charger les ressources linguistiques. Vérifiez votre connexion et réessayez."
     },
     "apps": "Applications",
     "automations": "Automatisations",
@@ -698,7 +699,7 @@
         },
         "gateway_restart_mode": {
           "label": "Mode de redémarrage",
-          "help": "Choisissez le redémarrage ; Automatique suit votre environnement.\n\nMode de redémarrage du processus. Le mode automatique dépend de l’environnement hôte."
+          "help": "Choisissez une méthode de redémarrage ; exit nécessite un gestionnaire de services externe.\n\nChoisissez comment la passerelle redémarre. Automatique s'adapte à votre environnement. Exit arrête le processus et nécessite un superviseur externe (comme systemd ou Docker) pour le relancer."
         },
         "tools_image_generation_save_dir": {
           "label": "Dossier de sauvegarde",
@@ -765,7 +766,20 @@
       "unavailable": "Mettez à jour la passerelle pour modifier ces paramètres.",
       "advancedOptions": "Options avancées",
       "numberMinError": "Saisissez un nombre entier supérieur ou égal à {{min}}.",
-      "numberRangeError": "Saisissez un nombre entier compris entre {{min}} et {{max}}."
+      "numberRangeError": "Saisissez un nombre entier compris entre {{min}} et {{max}}.",
+      "units": {
+        "seconds": "s",
+        "chars": "car.",
+        "perMinute": "/min"
+      },
+      "minHint": "Min : {{min}}",
+      "rangeHint": "Plage : {{min}} à {{max}}",
+      "restartModes": {
+        "auto": "Automatique",
+        "exec": "Remplacer le processus actuel (exec)",
+        "spawn": "Démarrer un nouveau processus (spawn)",
+        "exit": "Quitter pour un superviseur externe (exit)"
+      }
     },
     "backToChat": "Retour au chat",
     "sidebar": {
@@ -1417,7 +1431,16 @@
       "removeConfirmDescription": "Cela déconnectera {{name}} et supprimera sa configuration MCP enregistrée.",
       "saveAndReconnect": "Enregistrer et reconnecter",
       "unsavedToolsTitle": "Modifications d'outils non enregistrées",
-      "unsavedToolsDescription": "Enregistrer ou ignorer les modifications avant de continuer ?"
+      "unsavedToolsDescription": "Enregistrer ou ignorer les modifications avant de continuer ?",
+      "jsonSummary": {
+        "empty": "Vide",
+        "entries": "Entrées : {{count}}",
+        "servers": "Serveurs : {{count}}",
+        "invalid": "JSON invalide"
+      },
+      "jsonInvalid": "Saisissez une syntaxe JSON valide.",
+      "jsonObjectRequired": "Saisissez un objet JSON, par exemple : {\"key\":\"value\"}.",
+      "jsonArrayRequired": "Saisissez un tableau JSON, par exemple : [\"-y\", \"docs-mcp\"]."
     },
     "observability": {
       "title": "Traces d’exécution",
@@ -1689,7 +1712,9 @@
         "planned": "Planifié",
         "recorded": "Enregistré",
         "more": "+{{count}} de plus",
-        "noEntries": "Aucune exécution ce mois-ci."
+        "noEntries": "Aucune exécution ce mois-ci.",
+        "projected": "Programmé",
+        "timezone": "Fuseau horaire : {{timezone}}"
       },
       "views": {
         "label": "Vue des tâches",
@@ -1919,7 +1944,8 @@
     },
     "validation": {
       "numberRange": "Saisissez un nombre entre {{min}} et {{max}}."
-    }
+    },
+    "timezoneFilterHint": "Affichage de {{shown}} sur {{total}} fuseaux horaires. Saisissez un terme pour filtrer."
   },
   "chat": {
     "forkTitle": "Branche : {{title}}",

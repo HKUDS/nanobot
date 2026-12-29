@@ -18,6 +18,7 @@ import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type { RuntimeConfigValue, SettingsPayload } from "@/lib/types";
 import type { ApplySettingsPayload, SettingsFocusTarget, SettingsSectionKey } from "@/components/settings/contracts";
+import { cn } from "@/lib/utils";
 
 type Draft = string | boolean;
 const listValues = (raw: string) => raw.split("\n").map(line => line.trim()).filter(Boolean);
@@ -299,8 +300,8 @@ export function RuntimeConfigSettings({
   remoteBrowserAccess: boolean;
   children?: ReactNode;
 }) {
-  const { t } = useTranslation();
-  const tr = (key: string) => t(`settings.runtimeConfig.${key}`);
+  const { t, i18n } = useTranslation();
+  const tr = (key: string, values?: Record<string, unknown>) => t(`settings.runtimeConfig.${key}`, values);
   if (!settings.runtime_config) return <div className="settings-stack">
     <p className="settings-editor text-[13px] leading-5 text-muted-foreground">{tr("unavailable")}</p>
     {children}
@@ -362,10 +363,19 @@ export function RuntimeConfigSettings({
                     const text = tr(`fields.${key}.label`);
                     const help = tr(`fields.${key}.help`);
                     const locked = isRestarting || (field.path === "tools.webui_allow_remote_package_install" && remoteBrowserAccess);
+                    const unitLabel = field.kind === "number" && field.unit ? tr(`units.${field.unit}`) : undefined;
+                    const rangeHint = field.kind === "number" && (field.min !== undefined || field.max !== undefined)
+                      ? field.min !== undefined && field.max !== undefined
+                        ? tr("rangeHint", { min: field.min.toLocaleString(i18n.language), max: field.max.toLocaleString(i18n.language) })
+                        : field.min !== undefined
+                          ? tr("minHint", { min: field.min.toLocaleString(i18n.language) })
+                          : undefined
+                      : undefined;
+                    const rangeId = rangeHint ? `${id}-range` : undefined;
                     const description = <span id={`${id}-help`} className="sr-only">{help}</span>;
                     const common = {
                       id, disabled: locked || saving, "aria-label": text, "aria-invalid": invalid || undefined,
-                      "aria-describedby": `${id}-help${invalid ? ` ${errorId}` : ""}`,
+                      "aria-describedby": [`${id}-help`, rangeId, invalid ? errorId : undefined].filter(Boolean).join(" "),
                     };
                     if (field.path === "network.proxy") return (
                       <div key={field.path} data-settings-highlight-host="" className="px-4 py-4 sm:px-5">
@@ -395,16 +405,36 @@ export function RuntimeConfigSettings({
                             ) : field.kind === "select" ? (
                               <ProviderPicker triggerProps={common}
                                 value={value || "__none__"} emptyLabel={tr("none")}
-                                providers={(field.options ?? []).map((option) => ({ name: option || "__none__", label:
-                                  !option ? tr("none") : option === "auto" ? tr("auto") : option,
+                                providers={(field.options ?? []).map((option) => ({
+                                  name: option || "__none__",
+                                  label: !option
+                                    ? tr("none")
+                                    : field.path === "gateway.restart_mode"
+                                      ? tr(`restartModes.${option}`)
+                                      : option === "auto" ? tr("auto") : option,
                                 }))}
                                 onChange={next => change(next === "__none__" ? "" : next)} />
                             ) : (
-                              <Input {...common} disabled={locked || (saving && field.manual)} type={field.kind === "number" ? "number" : "text"}
-                                min={field.min} max={field.max} step={1}
-                                value={value} className="h-9 rounded-full text-[13px] aria-[invalid=true]:border-destructive" autoComplete="off"
-                                onChange={event => change(event.target.value)} />
+                              <div className="relative w-full">
+                                <Input {...common} disabled={locked || (saving && field.manual)} type={field.kind === "number" ? "number" : "text"}
+                                  min={field.min} max={field.max} step={1}
+                                  value={value} className={cn(
+                                    "h-9 rounded-full text-[13px] aria-[invalid=true]:border-destructive",
+                                    unitLabel && "pe-16 [&::-webkit-inner-spin-button]:appearance-none",
+                                  )} autoComplete="off"
+                                  onChange={event => change(event.target.value)} />
+                                {unitLabel ? (
+                                  <span aria-hidden className="pointer-events-none absolute inset-y-0 end-3 flex select-none items-center text-[12px] text-muted-foreground">
+                                    {unitLabel}
+                                  </span>
+                                ) : null}
+                              </div>
                             )}
+                            {rangeHint ? (
+                              <p id={rangeId} className="mt-1.5 truncate text-[12px] leading-4 text-muted-foreground">
+                                {rangeHint}
+                              </p>
+                            ) : null}
                             {field.kind !== "duration" && feedback ? (
                               <p id={feedback.id} role="alert" className="mt-1.5 break-words text-[12px] leading-4 text-destructive">
                                 {feedback.message}

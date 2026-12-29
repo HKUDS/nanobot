@@ -200,7 +200,7 @@ for (const width of [390, 1440]) {
           await settle(page);
         };
         await openAutomations("loaded");
-        const loadedByLocale = await measureByLocale(page, async () => {
+        const loadedByLocale = await measureByLocale(page, async (locale) => {
           const calendarButton = page.locator(".automation-view-switch button").nth(1);
           if (await calendarButton.getAttribute("aria-pressed") === "false") {
             await calendarButton.click();
@@ -209,7 +209,7 @@ for (const width of [390, 1440]) {
           const toolbar = await boxes(page.locator(".automation-panel-toolbar"));
           const nav = await boxes(page.locator(".automation-calendar-navigation"));
           const grid = width === 1440 ? await boxes(page.locator(".automation-calendar-day")) : null;
-          if (grid) expect(grid).toHaveLength(nextMonth ? 42 : 35);
+          if (grid) expect(grid).toHaveLength(nextMonth && locale === "zh-CN" ? 42 : 35);
           const agenda = !nextMonth && width === 390 ? await boxes(page.locator(".automation-calendar-agenda li")) : null;
           let tasks: Boxes | null = null;
           if (!nextMonth) {

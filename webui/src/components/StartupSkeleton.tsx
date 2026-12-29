@@ -1,5 +1,7 @@
 import { StartupConversation } from "./StartupConversation";
 import { StartupManagement } from "./StartupManagement";
+import { firstDayOfWeek } from "./settings/system/automation-schedule-projection";
+import { resolveInitialLocale } from "@/i18n/config";
 
 export type StartupSurface = "landing" | "overview" | "chat" | "settings" | "skills" | "apps" | "channels" | "automations" | "remote";
 
@@ -25,7 +27,8 @@ export function readStartupLayout(settingsSections: readonly string[]) {
   const now = new Date();
   const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
   const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const calendarWeeks = Math.ceil(((firstDay.getDay() + 6) % 7 + days) / 7);
+  const weekStart = (firstDay.getDay() - firstDayOfWeek(resolveInitialLocale()) + 7) % 7;
+  const calendarWeeks = Math.ceil((weekStart + days) / 7);
   return { surface, section, calendarWeeks, existingChat: /^\/(chat|temporary)\/.+/.test(path) };
 }
 

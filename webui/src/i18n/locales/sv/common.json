@@ -474,7 +474,8 @@
     "noSearchResults": "Inga matchande ämnen",
     "settings": "Inställningar",
     "language": {
-      "ariaLabel": "Byt språk"
+      "ariaLabel": "Byt språk",
+      "loadFailed": "Det gick inte att läsa in språkresurser. Kontrollera anslutningen och försök igen."
     },
     "apps": "Appar",
     "automations": "Automatiseringar",
@@ -698,7 +699,7 @@
         },
         "gateway_restart_mode": {
           "label": "Omstartsläge",
-          "help": "Välj en omstartsmetod; Automatiskt följer din miljö.\n\nVälj hur gatewayen startas om. Automatiskt väljer en metod för din miljö."
+          "help": "Välj omstartsmetod; exit kräver en extern tjänstehanterare.\n\nVälj hur gatewayen startas om. Automatisk anpassas efter miljön. Exit avslutar processen och kräver en extern tjänstehanterare (som systemd eller Docker) för att starta den igen."
         },
         "tools_image_generation_save_dir": {
           "label": "Lagringskatalog",
@@ -765,7 +766,20 @@
       "unavailable": "Uppdatera gatewayen för att redigera de här inställningarna.",
       "advancedOptions": "Avancerade alternativ",
       "numberMinError": "Ange ett heltal som är minst {{min}}.",
-      "numberRangeError": "Ange ett heltal från {{min}} till {{max}}."
+      "numberRangeError": "Ange ett heltal från {{min}} till {{max}}.",
+      "units": {
+        "seconds": "s",
+        "chars": "tecken",
+        "perMinute": "/min"
+      },
+      "minHint": "Minst: {{min}}",
+      "rangeHint": "Intervall: {{min}} till {{max}}",
+      "restartModes": {
+        "auto": "Automatisk",
+        "exec": "Ersätt nuvarande process (exec)",
+        "spawn": "Starta ny process (spawn)",
+        "exit": "Avsluta för extern tjänstehanterare (exit)"
+      }
     },
     "backToChat": "Tillbaka till chatten",
     "sidebar": {
@@ -1144,7 +1158,16 @@
       "removeConfirmDescription": "Det här kopplar från {{name}} och tar bort den sparade MCP-konfigurationen.",
       "saveAndReconnect": "Spara och återanslut",
       "unsavedToolsTitle": "Osparade verktygsändringar",
-      "unsavedToolsDescription": "Spara eller förkasta ändringarna innan du fortsätter?"
+      "unsavedToolsDescription": "Spara eller förkasta ändringarna innan du fortsätter?",
+      "jsonSummary": {
+        "empty": "Tom",
+        "entries": "Poster: {{count}}",
+        "servers": "Servrar: {{count}}",
+        "invalid": "Ogiltig JSON"
+      },
+      "jsonInvalid": "Ange giltig JSON-syntax.",
+      "jsonObjectRequired": "Ange ett JSON-objekt, till exempel: {\"key\":\"value\"}.",
+      "jsonArrayRequired": "Ange en JSON-array, till exempel: [\"-y\", \"docs-mcp\"]."
     },
     "values": {
       "light": "Ljust",
@@ -1689,7 +1712,9 @@
         "planned": "Planerade",
         "recorded": "Registrerade",
         "more": "+{{count}} till",
-        "noEntries": "Inga körningar den här månaden."
+        "noEntries": "Inga körningar den här månaden.",
+        "projected": "Schemalagd",
+        "timezone": "Tidszon: {{timezone}}"
       },
       "views": {
         "label": "Uppgiftsvy",
@@ -1919,7 +1944,8 @@
     },
     "validation": {
       "numberRange": "Ange ett tal mellan {{min}} och {{max}}."
-    }
+    },
+    "timezoneFilterHint": "Visar {{shown}} av {{total}} tidszoner. Skriv för att begränsa resultaten."
   },
   "chat": {
     "forkTitle": "Förgrening: {{title}}",

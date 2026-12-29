@@ -474,7 +474,8 @@
     "noSearchResults": "没有匹配的话题",
     "settings": "设置",
     "language": {
-      "ariaLabel": "切换语言"
+      "ariaLabel": "切换语言",
+      "loadFailed": "无法加载语言资源，请检查网络连接后重试。"
     },
     "apps": "应用",
     "automations": "任务",
@@ -698,7 +699,7 @@
         },
         "gateway_restart_mode": {
           "label": "重启模式",
-          "help": "选择重启方式，自动按环境决定\n\n选择网关的重启方式。“自动”会根据运行环境选择。"
+          "help": "选择重启方式；exit 需外部服务拉起\n\n选择网关的重启方式。“自动”按环境决定；exit 会直接退出进程，需由 systemd 或 Docker 等外部服务管理器重新启动。"
         },
         "tools_image_generation_save_dir": {
           "label": "保存目录",
@@ -765,7 +766,20 @@
       "unavailable": "更新网关后可编辑这些设置。",
       "advancedOptions": "高级选项",
       "numberMinError": "请输入不小于 {{min}} 的整数。",
-      "numberRangeError": "请输入 {{min}} 到 {{max}} 之间的整数。"
+      "numberRangeError": "请输入 {{min}} 到 {{max}} 之间的整数。",
+      "units": {
+        "seconds": "秒",
+        "chars": "字符",
+        "perMinute": "/分"
+      },
+      "minHint": "最小 {{min}}",
+      "rangeHint": "范围：{{min}} 到 {{max}}",
+      "restartModes": {
+        "auto": "自动",
+        "exec": "原地替换进程（exec）",
+        "spawn": "启动新进程（spawn）",
+        "exit": "退出交由外部服务管理（exit）"
+      }
     },
     "backToChat": "返回对话",
     "sidebar": {
@@ -1144,7 +1158,16 @@
       "removeConfirmDescription": "这将断开 {{name}} 的连接并移除已保存的 MCP 配置。",
       "saveAndReconnect": "保存并重连",
       "unsavedToolsTitle": "工具更改尚未保存",
-      "unsavedToolsDescription": "继续前要保存还是放弃更改？"
+      "unsavedToolsDescription": "继续前要保存还是放弃更改？",
+      "jsonSummary": {
+        "empty": "未设置",
+        "entries": "{{count}} 项",
+        "servers": "{{count}} 个服务器",
+        "invalid": "JSON 无效"
+      },
+      "jsonInvalid": "请输入有效的 JSON 语法。",
+      "jsonObjectRequired": "请输入 JSON 对象，例如：{\"key\":\"value\"}。",
+      "jsonArrayRequired": "请输入 JSON 数组，例如：[\"-y\", \"docs-mcp\"]。"
     },
     "values": {
       "light": "浅色",
@@ -1689,7 +1712,9 @@
         "planned": "计划运行",
         "recorded": "实际记录",
         "more": "还有 {{count}} 项",
-        "noEntries": "本月没有运行记录。"
+        "noEntries": "本月没有运行记录。",
+        "projected": "预计运行",
+        "timezone": "时区：{{timezone}}"
       },
       "views": {
         "label": "任务视图",
@@ -1919,7 +1944,8 @@
     },
     "validation": {
       "numberRange": "请输入 {{min}} 到 {{max}} 之间的数字。"
-    }
+    },
+    "timezoneFilterHint": "已显示 {{shown}} / {{total}} 个时区，输入关键词可缩小范围。"
   },
   "chat": {
     "forkTitle": "分叉：{{title}}",

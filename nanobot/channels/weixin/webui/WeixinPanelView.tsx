@@ -139,11 +139,7 @@ export function WeixinPanelView({
                   "inline-flex select-none items-center gap-2 text-[12.5px] font-medium",
                   togglePending ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer text-foreground",
                 )}>
-                  <span>
-                    {effectiveEnabled
-                      ? tx("settings.nanobotFeatures.enabled", "Enabled")
-                      : tx("settings.channels.enable", "Enable channel")}
-                  </span>
+                  <span>{tx("settings.channels.enable", "Enable channel")}</span>
                   <ToggleButton
                     checked={effectiveEnabled}
                     disabled={togglePending}

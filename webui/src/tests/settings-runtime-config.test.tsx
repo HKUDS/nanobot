@@ -628,7 +628,9 @@ describe("Runtime configuration settings", () => {
     expect(dirtyUnload.defaultPrevented).toBe(true);
 
     fireEvent.click(screen.getByRole("combobox", { name: "Restart mode" }));
-    fireEvent.click(screen.getByRole("option", { name: "exec" }));
+    expect(screen.getByRole("option", { name: "Start new process (spawn)" })).toBeVisible();
+    expect(screen.getByRole("option", { name: "Stop for external supervisor (exit)" })).toBeVisible();
+    fireEvent.click(screen.getByRole("option", { name: "Replace current process (exec)" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "gateway.restart_mode": "exec" } }, 20_000,
     ));
@@ -681,5 +683,45 @@ describe("Runtime configuration settings", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Environment variables" })).not.toBeInTheDocument());
     expect(requestMutationMock).not.toHaveBeenCalled();
+  });
+
+  it("matches timezone abbreviations and major city aliases lazily and renders numeric units, range hints, and supervisor restart help", async () => {
+    const onChange = vi.fn();
+    render(<TimezonePicker value="UTC" aria-label="Timezone" onChange={onChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "Timezone" }));
+    // Non-windowed fallback caps rendered DOM rows instead of mounting all 420+ entries at once.
+    expect(screen.getAllByRole("option").length).toBeLessThanOrEqual(60);
+    const search = screen.getByRole("combobox", { name: "Search" });
+    for (const [query, expectedZone] of [
+      ["CST", "Asia/Shanghai"],
+      ["Beijing", "Asia/Shanghai"],
+      ["EST", "America/New_York"],
+      ["San Francisco", "America/Los_Angeles"],
+      ["JST", "Asia/Tokyo"],
+      ["KST", "Asia/Seoul"],
+    ] as const) {
+      fireEvent.change(search, { target: { value: query } });
+      fireEvent.keyDown(search, { key: "Tab" });
+      expect(screen.getByRole("option", { name: new RegExp(expectedZone) }), query).toBeVisible();
+    }
+    resetSubtest();
+
+    const payload = runtimeSettings();
+    payload.runtime_config!["agents.defaults.max_tool_result_chars"] = 16000;
+    payload.runtime_config!["agents.defaults.tool_hint_max_length"] = 80;
+    payload.runtime_config!["tools.max_session_messages_per_minute"] = 30;
+    payload.runtime_config!["tools.cli_apps.install_timeout"] = 300;
+    payload.runtime_config!["gateway.port"] = 18790;
+    payload.runtime_config!["gateway.restart_mode"] = "exit";
+    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+
+    expect(screen.getByText("Range: 20 to 500")).toBeVisible();
+    expect(screen.getByText("Range: 1 to 65,535")).toBeVisible();
+    expect(screen.getAllByText("chars").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("/min")).toBeVisible();
+    expect(screen.getAllByText("s").length).toBeGreaterThanOrEqual(3);
+    const restartCombo = screen.getByRole("combobox", { name: "Restart mode" });
+    expect(restartCombo).toHaveTextContent("Stop for external supervisor (exit)");
+    expect(restartCombo).toHaveAccessibleDescription(/external service manager/i);
   });
 });

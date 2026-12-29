@@ -474,7 +474,8 @@
     "noSearchResults": "Tidak ada topik yang cocok",
     "settings": "Pengaturan",
     "language": {
-      "ariaLabel": "Ganti bahasa"
+      "ariaLabel": "Ganti bahasa",
+      "loadFailed": "Tidak dapat memuat sumber bahasa. Periksa koneksi Anda lalu coba lagi."
     },
     "apps": "Aplikasi",
     "automations": "Otomasi",
@@ -698,7 +699,7 @@
         },
         "gateway_restart_mode": {
           "label": "Mode mulai ulang",
-          "help": "Pilih cara mulai ulang; Otomatis mengikuti lingkungan.\n\nCara memulai ulang proses. Mode otomatis memilih berdasarkan lingkungan host."
+          "help": "Pilih metode mulai ulang; exit memerlukan pengelola layanan eksternal.\n\nPilih cara gateway dimulai ulang. Otomatis menyesuaikan lingkungan Anda. Exit menghentikan proses dan memerlukan pengelola layanan eksternal (seperti systemd atau Docker) untuk menyalakannya lagi."
         },
         "tools_image_generation_save_dir": {
           "label": "Direktori penyimpanan",
@@ -765,7 +766,20 @@
       "unavailable": "Perbarui gateway untuk mengedit pengaturan ini.",
       "advancedOptions": "Opsi lanjutan",
       "numberMinError": "Masukkan bilangan bulat minimal {{min}}.",
-      "numberRangeError": "Masukkan bilangan bulat dari {{min}} hingga {{max}}."
+      "numberRangeError": "Masukkan bilangan bulat dari {{min}} hingga {{max}}.",
+      "units": {
+        "seconds": "dtk",
+        "chars": "kar.",
+        "perMinute": "/mnt"
+      },
+      "minHint": "Minimal: {{min}}",
+      "rangeHint": "Rentang: {{min}} sampai {{max}}",
+      "restartModes": {
+        "auto": "Otomatis",
+        "exec": "Ganti proses saat ini (exec)",
+        "spawn": "Mulai proses baru (spawn)",
+        "exit": "Hentikan untuk pengawas eksternal (exit)"
+      }
     },
     "backToChat": "Kembali ke chat",
     "sidebar": {
@@ -1417,7 +1431,16 @@
       "removeConfirmDescription": "Ini akan memutus sambungan {{name}} dan menghapus konfigurasi MCP yang tersimpan.",
       "saveAndReconnect": "Simpan & sambungkan ulang",
       "unsavedToolsTitle": "Perubahan alat belum disimpan",
-      "unsavedToolsDescription": "Simpan atau buang perubahan sebelum melanjutkan?"
+      "unsavedToolsDescription": "Simpan atau buang perubahan sebelum melanjutkan?",
+      "jsonSummary": {
+        "empty": "Kosong",
+        "entries": "Entri: {{count}}",
+        "servers": "Server: {{count}}",
+        "invalid": "JSON tidak valid"
+      },
+      "jsonInvalid": "Masukkan sintaksis JSON yang valid.",
+      "jsonObjectRequired": "Masukkan objek JSON, misalnya: {\"key\":\"value\"}.",
+      "jsonArrayRequired": "Masukkan larik JSON, misalnya: [\"-y\", \"docs-mcp\"]."
     },
     "observability": {
       "title": "Pelacakan eksekusi",
@@ -1689,7 +1712,9 @@
         "planned": "Terjadwal",
         "recorded": "Tercatat",
         "more": "+{{count}} lainnya",
-        "noEntries": "Tidak ada eksekusi bulan ini."
+        "noEntries": "Tidak ada eksekusi bulan ini.",
+        "projected": "Terjadwal",
+        "timezone": "Zona waktu: {{timezone}}"
       },
       "views": {
         "label": "Tampilan tugas",
@@ -1919,7 +1944,8 @@
     },
     "validation": {
       "numberRange": "Masukkan angka antara {{min}} dan {{max}}."
-    }
+    },
+    "timezoneFilterHint": "Menampilkan {{shown}} dari {{total}} zona waktu. Ketik untuk mempersempit hasil."
   },
   "chat": {
     "forkTitle": "Cabang: {{title}}",

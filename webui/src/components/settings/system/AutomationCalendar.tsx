@@ -10,6 +10,14 @@ import { SlideSwap } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { SessionAutomationJob } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import {
+  dateKeyInTimeZone,
+  firstDayOfWeek,
+  formatDateKey,
+  projectRecurringOccurrences,
+  resolveCalendarTimeZone,
+  zonedWallTimeToUtcMs,
+} from "./automation-schedule-projection";
 import "./automation-calendar.css";
 
 type CalendarEntry = {
@@ -17,17 +25,23 @@ type CalendarEntry = {
   job: SessionAutomationJob;
   startMs: number;
   run: AutomationRunRecord | null;
+  projected?: boolean;
 };
 
 type CalendarCopy = Record<
   "planned" | "recorded" | "running" | "failed" | "close" | "noEntries" | "completed" | "skipped" | "system", string
-> & { more: (count: number) => string };
+> & {
+  more: (count: number) => string;
+  projected?: string;
+  timezone?: (timezone: string) => string;
+};
 
 interface AutomationCalendarProps {
   jobs: SessionAutomationJob[];
   loadingLabel?: string;
   month: Date;
   locale: string;
+  timeZone?: string;
   copy: CalendarCopy;
   onInspect: (job: SessionAutomationJob, trigger: HTMLElement) => void;
   renderRunDialog: (props: AutomationRunProps) => ReactNode;
@@ -39,24 +53,32 @@ export function useAutomationMonth(month: Date, locale: string) {
   if (time !== nav.time) setNav({ time, direction: time > nav.time ? 1 : -1 });
   const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, options).format;
   const weekday = format({ weekday: "short" });
+  const firstDay = firstDayOfWeek(locale);
   return {
     format,
     direction: nav.direction,
     monthKey: `${month.getFullYear()}-${month.getMonth()}`,
     monthLabel: format({ month: "long", year: "numeric" })(month),
-    weekStart: (month.getDay() + 6) % 7,
+    firstDay,
+    weekStart: (month.getDay() - firstDay + 7) % 7,
     weekdays: Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(2026, 0, 5 + index, 12);
+      // Jan 4, 2026 is Sunday (getDay() === 0).
+      const date = new Date(2026, 0, 4 + firstDay + index, 12);
       return { date, label: weekday(date) };
     }),
   };
 }
 
 function dateKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  return formatDateKey(date.getFullYear(), date.getMonth() + 1, date.getDate());
 }
 
-function entriesForJob(job: SessionAutomationJob) {
+function entriesForJob(
+  job: SessionAutomationJob,
+  windowStartMs: number,
+  windowEndMs: number,
+  displayTimeZone: string,
+) {
   const { state } = job;
   const next = job.enabled ? state.next_run_at_ms : null;
   const entries: CalendarEntry[] = [];
@@ -69,6 +91,9 @@ function entriesForJob(job: SessionAutomationJob) {
   } else if (!entries.length && state.last_run_at_ms != null) {
     record({ run_at_ms: state.last_run_at_ms, status: state.last_status ?? "unknown", error: state.last_error }, 0);
   }
+  for (const startMs of projectRecurringOccurrences(job, { windowStartMs, windowEndMs, displayTimeZone })) {
+    entries.push({ id: `${job.id}:projected:${startMs}`, job, startMs, run: null, projected: true });
+  }
   return entries;
 }
 
@@ -80,16 +105,17 @@ type EntryActions = {
 
 function CalendarEntryRow({ entry, formatTime, copy, onInspect, compact }:
   EntryActions & { entry: CalendarEntry; compact: boolean }) {
-  const { job, run } = entry;
+  const { job, run, projected } = entry;
   const name = job.name || job.id;
   const time = formatTime(entry.startMs);
-  const running = !run && job.state.pending;
+  const running = !run && !projected && job.state.pending;
   const failed = run?.status === "error";
-  const status = !run ? running ? copy.running : copy.planned
+  const status = !run ? (projected ? (copy.projected ?? copy.planned) : running ? copy.running : copy.planned)
     : failed ? copy.failed : run.status === "ok" ? copy.completed
     : run.status === "skipped" ? copy.skipped : copy.recorded;
   return (
     <button type="button" aria-haspopup="dialog"
+      data-projected={projected ? "true" : undefined}
       aria-label={`${name}, ${time}, ${status}${job.protected ? `, ${copy.system}` : ""}`}
       onClick={event => onInspect(entry, event.currentTarget)}
       className={cn(
@@ -100,7 +126,11 @@ function CalendarEntryRow({ entry, formatTime, copy, onInspect, compact }:
         failed && "bg-destructive/[0.045]",
       )}>
       <span className="min-w-0 flex-1">
-        <span className={cn("block truncate", run && !failed ? "font-normal text-muted-foreground" : "font-medium text-foreground")}>{name}</span>
+        <span className={cn(
+          "block truncate",
+          run && !failed ? "font-normal text-muted-foreground"
+            : projected ? "font-normal text-foreground/80" : "font-medium text-foreground",
+        )}>{name}</span>
         <span className={cn("mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-ui-label leading-4", failed ? "text-destructive" : "text-muted-foreground")}>
           {running && <LoadingRing className="h-3 w-3" />}
           {failed && <CircleAlert className="h-3 w-3" aria-hidden />}
@@ -156,7 +186,7 @@ function CalendarOverflowEntries({ entries, dayLabel, ...actions }:
   );
 }
 
-export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, onInspect, renderRunDialog }: AutomationCalendarProps) {
+export function AutomationCalendar({ jobs, loadingLabel, month, locale, timeZone, copy, onInspect, renderRunDialog }: AutomationCalendarProps) {
   const calendarRef = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<Pick<AutomationRunProps, "job" | "run" | "open"> & { trigger: HTMLElement }>();
   function inspect({ job, run }: CalendarEntry, trigger: HTMLElement) {
@@ -185,18 +215,28 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
     };
   }, []);
 
+  const activeTimeZone = useMemo(() => resolveCalendarTimeZone(jobs, timeZone), [jobs, timeZone]);
   const { monthKey, direction, monthLabel, weekdays, weekStart, format } = useAutomationMonth(month, locale);
-  const today = dateKey(new Date());
+  const today = dateKeyInTimeZone(Date.now(), activeTimeZone);
   const start = new Date(month.getFullYear(), month.getMonth(), month.getDate() - weekStart);
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const dayCount = weekStart + daysInMonth > 35 ? 42 : 35;
   const gridDay = (index: number) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
-  const end = gridDay(dayCount).getTime();
-  const sorted = useMemo(() => jobs.flatMap(entriesForJob).sort((a, b) => a.startMs - b.startMs), [jobs]);
+  const endDate = gridDay(dayCount);
+  const windowStartMs = zonedWallTimeToUtcMs(
+    start.getFullYear(), start.getMonth() + 1, start.getDate(), 0, 0, activeTimeZone,
+  ) ?? start.getTime();
+  const windowEndMs = zonedWallTimeToUtcMs(
+    endDate.getFullYear(), endDate.getMonth() + 1, endDate.getDate(), 0, 0, activeTimeZone,
+  ) ?? endDate.getTime();
+  const sorted = useMemo(
+    () => jobs.flatMap(job => entriesForJob(job, windowStartMs, windowEndMs, activeTimeZone)).sort((a, b) => a.startMs - b.startMs),
+    [jobs, windowStartMs, windowEndMs, activeTimeZone],
+  );
   const entriesByDay = new Map<string, CalendarEntry[]>();
   for (const entry of sorted) {
-    if (!(entry.startMs >= start.getTime() && entry.startMs < end)) continue;
-    const key = dateKey(new Date(entry.startMs));
+    if (!(entry.startMs >= windowStartMs && entry.startMs < windowEndMs)) continue;
+    const key = dateKeyInTimeZone(entry.startMs, activeTimeZone);
     if (!entriesByDay.has(key)) entriesByDay.set(key, []);
     entriesByDay.get(key)!.push(entry);
   }
@@ -208,7 +248,12 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
   const formatDay = format({ day: "numeric" });
   const formatDayLabel = wide && format({ dateStyle: "full" });
   const formatAgenda = format({ month: "short", day: "numeric", weekday: "short" });
-  const actions = { formatTime: format({ hour: "2-digit", minute: "2-digit" }), copy, onInspect: inspect };
+  const actions = {
+    formatTime: format({ hour: "2-digit", minute: "2-digit", timeZone: activeTimeZone }),
+    copy,
+    onInspect: inspect,
+  };
+  const timezoneLabel = copy.timezone ? copy.timezone(activeTimeZone) : activeTimeZone;
   const row = (entry: CalendarEntry) => <CalendarEntryRow key={entry.id} entry={entry} {...actions} compact={!wide} />;
   const content = <>
     <div className="automation-calendar-header bg-foreground/[0.025]">
@@ -265,6 +310,12 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
         )}
       </div>}
     </SlideSwap>
+    {!loadingLabel && (
+      <div className="flex items-center justify-end border-t border-border/40 bg-foreground/[0.015] px-3 py-1.5 text-[11px] leading-4 text-muted-foreground"
+        data-automation-calendar-timezone={activeTimeZone}>
+        <span className="truncate">{timezoneLabel}</span>
+      </div>
+    )}
   </>;
 
   return (

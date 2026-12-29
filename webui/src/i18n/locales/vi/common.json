@@ -474,7 +474,8 @@
     "noSearchResults": "Không có chủ đề phù hợp",
     "settings": "Cài đặt",
     "language": {
-      "ariaLabel": "Đổi ngôn ngữ"
+      "ariaLabel": "Đổi ngôn ngữ",
+      "loadFailed": "Không thể tải tài nguyên ngôn ngữ. Vui lòng kiểm tra kết nối và thử lại."
     },
     "apps": "Ứng dụng",
     "automations": "Tự động hóa",
@@ -698,7 +699,7 @@
         },
         "gateway_restart_mode": {
           "label": "Chế độ khởi động lại",
-          "help": "Chọn cách khởi động lại; Tự động dựa theo môi trường.\n\nCách khởi động lại tiến trình. Chế độ tự động chọn theo môi trường máy chủ."
+          "help": "Chọn cách khởi động lại; exit cần trình quản lý dịch vụ bên ngoài.\n\nChọn cách cổng dịch vụ khởi động lại. Tự động chọn theo môi trường. Exit sẽ dừng tiến trình và cần trình quản lý dịch vụ bên ngoài (như systemd hoặc Docker) để khởi động lại."
         },
         "tools_image_generation_save_dir": {
           "label": "Thư mục lưu",
@@ -765,7 +766,20 @@
       "unavailable": "Cập nhật gateway để chỉnh sửa các cài đặt này.",
       "advancedOptions": "Tùy chọn nâng cao",
       "numberMinError": "Nhập số nguyên tối thiểu là {{min}}.",
-      "numberRangeError": "Nhập số nguyên từ {{min}} đến {{max}}."
+      "numberRangeError": "Nhập số nguyên từ {{min}} đến {{max}}.",
+      "units": {
+        "seconds": "giây",
+        "chars": "ký tự",
+        "perMinute": "/phút"
+      },
+      "minHint": "Tối thiểu: {{min}}",
+      "rangeHint": "Phạm vi: {{min}} đến {{max}}",
+      "restartModes": {
+        "auto": "Tự động",
+        "exec": "Thay thế tiến trình hiện tại (exec)",
+        "spawn": "Khởi chạy tiến trình mới (spawn)",
+        "exit": "Dừng cho trình quản lý ngoài (exit)"
+      }
     },
     "backToChat": "Quay lại chat",
     "sidebar": {
@@ -1417,7 +1431,16 @@
       "removeConfirmDescription": "Thao tác này sẽ ngắt kết nối {{name}} và xóa cấu hình MCP đã lưu.",
       "saveAndReconnect": "Lưu & kết nối lại",
       "unsavedToolsTitle": "Thay đổi công cụ chưa được lưu",
-      "unsavedToolsDescription": "Lưu hay hủy các thay đổi trước khi tiếp tục?"
+      "unsavedToolsDescription": "Lưu hay hủy các thay đổi trước khi tiếp tục?",
+      "jsonSummary": {
+        "empty": "Trống",
+        "entries": "Mục: {{count}}",
+        "servers": "Máy chủ: {{count}}",
+        "invalid": "JSON không hợp lệ"
+      },
+      "jsonInvalid": "Vui lòng nhập cú pháp JSON hợp lệ.",
+      "jsonObjectRequired": "Nhập đối tượng JSON, ví dụ: {\"key\":\"value\"}.",
+      "jsonArrayRequired": "Nhập mảng JSON, ví dụ: [\"-y\", \"docs-mcp\"]."
     },
     "observability": {
       "title": "Theo dõi chạy",
@@ -1689,7 +1712,9 @@
         "planned": "Đã lên lịch",
         "recorded": "Đã ghi nhận",
         "more": "+{{count}} mục khác",
-        "noEntries": "Không có lần chạy nào trong tháng này."
+        "noEntries": "Không có lần chạy nào trong tháng này.",
+        "projected": "Đã lên lịch",
+        "timezone": "Múi giờ: {{timezone}}"
       },
       "views": {
         "label": "Chế độ tác vụ",
@@ -1919,7 +1944,8 @@
     },
     "validation": {
       "numberRange": "Nhập một số từ {{min}} đến {{max}}."
-    }
+    },
+    "timezoneFilterHint": "Đang hiển thị {{shown}} / {{total}} múi giờ. Nhập để thu hẹp kết quả."
   },
   "chat": {
     "forkTitle": "Nhánh: {{title}}",

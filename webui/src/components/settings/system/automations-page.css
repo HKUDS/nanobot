@@ -26,7 +26,7 @@
     container: automation-run-at / inline-size;
   }
   @container automation-run-at (min-width: 18rem) {
-    .automation-run-at-fields { grid-template-columns: minmax(0, 1fr) 7rem; }
+    .automation-run-at-fields { grid-template-columns: minmax(0, 1fr) 8.5rem; }
   }
   .automation-panel-filters {
     margin-inline-start: auto;

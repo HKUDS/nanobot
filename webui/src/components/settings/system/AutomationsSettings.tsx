@@ -21,6 +21,7 @@ import { useUnsavedDialogGuard } from "@/components/settings/shared/useUnsavedDi
 import { AutomationRunDialog } from "@/components/settings/system/AutomationRunDialog";
 import { AutomationChatBinding, type AutomationChatNames, type ChangeAutomationChat } from "@/components/settings/system/AutomationChatBinding";
 import { AutomationRunAtPicker, parseAutomationRunAt } from "@/components/settings/system/AutomationRunAtPicker";
+import { formatDateTimeInputInTimeZone, getLocalTimeZone, resolveValidTimeZone } from "@/components/settings/system/automation-schedule-projection";
 import {
   modelPresetOptionsFromSettings,
   toModelBadgeInfo,
@@ -408,12 +409,15 @@ function AutomationsSettingsInner({
                 loadingLabel={loadingLabel}
                 month={month}
                 locale={locale}
+                timeZone={settingsSnapshot?.agent?.timezone}
                 copy={{
                   planned: tx("settings.automations.calendar.planned", "Planned"),
+                  projected: tx("settings.automations.calendar.projected", "Scheduled"),
                   recorded: tx("settings.automations.calendar.recorded", "Recorded"),
                   running: tx("settings.automations.status.running", "Running"),
                   failed: tx("settings.automations.status.failed", "Failed"),
                   more: (count) => tx("settings.automations.calendar.more", "+{{count}} more", { count }),
+                  timezone: (tz) => tx("settings.automations.calendar.timezone", "Timezone: {{timezone}}", { timezone: tz }),
                   close: tx("common.close", "Close"),
                   system: tx("settings.automations.filters.system", "System"),
                   noEntries,
@@ -747,6 +751,7 @@ export function AutomationEditDialog({
   job,
   saving,
   error,
+  timeZone,
   onOpenChange,
   onCancel,
   onSave,
@@ -754,30 +759,29 @@ export function AutomationEditDialog({
   job: SessionAutomationJob | null;
   saving: boolean;
   error?: string | null;
+  timeZone?: string;
   onOpenChange: (open: boolean) => void;
   onCancel?: (job: SessionAutomationJob) => void;
   onSave: (job: SessionAutomationJob, values: AutomationUpdatePayload) => void | Promise<void>;
 }) {
   const dialogFocus = useAutomationDialogFocus();
   const { t, tx, locale } = useAutomationText();
-  const localTimezone = useMemo(() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    } catch {
-      return "UTC";
-    }
-  }, []);
-  const [initialDraft, setInitialDraft] = useState<AutomationEditDraft>(() => automationDraftFromJob(job));
+  const resolvedTimeZone = useMemo(
+    () => resolveValidTimeZone(timeZone) ?? getLocalTimeZone(),
+    [timeZone],
+  );
+  const runAtTimeZone = resolveValidTimeZone(timeZone);
+  const [initialDraft, setInitialDraft] = useState<AutomationEditDraft>(() => automationDraftFromJob(job, runAtTimeZone));
   const [draft, setDraft] = useState<AutomationEditDraft>(() => initialDraft);
   const id = useId();
   useEffect(() => {
-    const next = automationDraftFromJob(job);
+    const next = automationDraftFromJob(job, runAtTimeZone);
     setInitialDraft(next);
     setDraft(next);
-  }, [job]);
+  }, [job, runAtTimeZone]);
   const update = (changes: Partial<AutomationEditDraft>) => setDraft(prev => ({ ...prev, ...changes }));
   const localTrigger = isLocalTriggerAutomation(job);
-  const { errors, payload } = automationEdit(draft, job?.schedule, localTrigger, t);
+  const { errors, payload } = automationEdit(draft, job?.schedule, localTrigger, t, runAtTimeZone);
   const hasValidationError = Object.values(errors).some(Boolean);
   const preview = !localTrigger && draft.scheduleKind === "cron" && !errors.cron
     ? formatCronScheduleSummary(draft.cron, locale, tx)
@@ -903,7 +907,7 @@ export function AutomationEditDialog({
                         <TimezonePicker
                           id={`${id}-tz`}
                           aria-label={timezone}
-                          value={draft.tz || localTimezone}
+                          value={draft.tz || resolvedTimeZone}
                           disabled={saving}
                           onChange={tz => update({ tz })}
                         />
@@ -915,6 +919,7 @@ export function AutomationEditDialog({
                       onChange={at => update({ at })}
                       disabled={saving}
                       errorId={errorId("at")}
+                      timeZone={runAtTimeZone}
                     />
                   ))}
                 </BlurMorph>
@@ -960,7 +965,7 @@ function automationStatusKey(job: SessionAutomationJob) {
   return job.delete_after_run && last_status === "ok" ? "completed" : "idle";
 }
 
-function automationDraftFromJob(job: SessionAutomationJob | null): AutomationEditDraft {
+function automationDraftFromJob(job: SessionAutomationJob | null, timeZone?: string): AutomationEditDraft {
   const schedule = job?.schedule;
   const ms = schedule?.every_ms ?? 3_600_000;
   const exact = exactInterval(ms);
@@ -972,19 +977,12 @@ function automationDraftFromJob(job: SessionAutomationJob | null): AutomationEdi
     everyUnit: exact?.value ?? "minute",
     cron: schedule?.expr ?? "0 9 * * *",
     tz: schedule?.tz ?? "",
-    at: formatLocalDateTimeInput(schedule?.at_ms ?? Date.now() + 3_600_000),
+    at: formatDateTimeInputInTimeZone(schedule?.at_ms ?? Date.now() + 3_600_000, timeZone),
   };
 }
 
 function exactInterval(ms: number) {
   return [...INTERVALS].reverse().find(unit => ms >= unit.ms && ms % unit.ms === 0);
-}
-
-function formatLocalDateTimeInput(ms: number): string {
-  const date = new Date(ms);
-  if (!Number.isFinite(date.getTime())) return "";
-  const local = new Date(ms - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
 }
 
 const CRON_WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
@@ -1019,6 +1017,7 @@ function automationEdit(
   saved: SessionAutomationJob["schedule"] | undefined,
   localTrigger: boolean,
   t: TFunction,
+  timeZone?: string,
 ) {
   const errors: Partial<Record<EditField, string>> = {};
   const payload: AutomationUpdatePayload = { name: draft.name.trim() };
@@ -1047,9 +1046,9 @@ function automationEdit(
       payload.schedule = { kind, expr, ...(tz ? { tz } : {}) };
     }
   } else {
-    const at = parseAutomationRunAt(draft.at);
+    const at = parseAutomationRunAt(draft.at, timeZone);
     if (!at) errors.at = t("settings.automations.validation.timeRequired", "Choose a run time.");
-    else if (saved?.kind !== kind || draft.at !== formatLocalDateTimeInput(saved.at_ms ?? NaN)) {
+    else if (saved?.kind !== kind || draft.at !== formatDateTimeInputInTimeZone(saved.at_ms ?? NaN, timeZone)) {
       if (at.getTime() <= Date.now()) errors.at = t("settings.automations.validation.futureRequired", "Choose a time in the future.");
       else payload.schedule = { kind, at_ms: at.getTime() };
     }

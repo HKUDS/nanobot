@@ -1,3 +1,5 @@
+export type RuntimeConfigUnit = "seconds" | "chars" | "perMinute";
+
 export interface RuntimeConfigField {
   group: string;
   path: string;
@@ -7,6 +9,7 @@ export interface RuntimeConfigField {
   manual?: boolean;
   min?: number;
   max?: number;
+  unit?: RuntimeConfigUnit;
 }
 
 export type RuntimeConfigPage = "memory" | "runtime" | "advanced" | "browser" | "network" | "image";
@@ -42,9 +45,9 @@ export const RUNTIME_CONFIG_FIELDS: RuntimeConfigField[] = [
   { group: "execution", path: "agents.defaults.provider_retry_mode", kind: "toggle", options: ["standard", "persistent"] },
   { group: "execution", path: "agents.defaults.max_tool_iterations", kind: "number", min: 1 },
   { group: "execution", path: "agents.defaults.max_concurrent_subagents", kind: "number", min: 1 },
-  { group: "execution", path: "agents.defaults.max_tool_result_chars", kind: "number", min: 1 },
-  { group: "execution", path: "agents.defaults.tool_hint_max_length", kind: "number", min: 20, max: 500 },
-  { group: "execution", path: "tools.max_session_messages_per_minute", kind: "number", min: 1 },
+  { group: "execution", path: "agents.defaults.max_tool_result_chars", kind: "number", min: 1, unit: "chars" },
+  { group: "execution", path: "agents.defaults.tool_hint_max_length", kind: "number", min: 20, max: 500, unit: "chars" },
+  { group: "execution", path: "tools.max_session_messages_per_minute", kind: "number", min: 1, unit: "perMinute" },
   { group: "sessions", path: "agents.defaults.session_ttl_minutes", kind: "idle-compaction", manual: true },
   { group: "tools", path: "tools.exec.enable", kind: "boolean" },
   { group: "tools", path: "tools.file.enable", kind: "boolean" },
@@ -65,9 +68,9 @@ export const RUNTIME_CONFIG_FIELDS: RuntimeConfigField[] = [
   { group: "safety", path: "tools.restrict_to_workspace", kind: "boolean" },
   { group: "safety", path: "tools.webui_allow_remote_package_install", kind: "boolean" },
   { group: "safety", path: "tools.ssrf_whitelist", kind: "list" },
-  { group: "cli", path: "tools.cli_apps.install_timeout", kind: "number", min: 1, max: 3600 },
-  { group: "cli", path: "tools.cli_apps.run_timeout", kind: "number", min: 1, max: 600 },
-  { group: "cli", path: "tools.cli_apps.catalog_ttl_seconds", kind: "number", min: 60, max: 86400 },
+  { group: "cli", path: "tools.cli_apps.install_timeout", kind: "number", min: 1, max: 3600, unit: "seconds" },
+  { group: "cli", path: "tools.cli_apps.run_timeout", kind: "number", min: 1, max: 600, unit: "seconds" },
+  { group: "cli", path: "tools.cli_apps.catalog_ttl_seconds", kind: "number", min: 60, max: 86400, unit: "seconds" },
   { group: "gateway", path: "gateway.host", kind: "text", manual: true },
   { group: "gateway", path: "gateway.port", kind: "number", min: 1, max: 65535, manual: true },
   { group: "gateway", path: "gateway.restart_mode", kind: "select", options: ["auto", "exec", "spawn", "exit"] },

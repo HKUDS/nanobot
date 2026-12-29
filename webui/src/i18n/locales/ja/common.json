@@ -474,7 +474,8 @@
     "noSearchResults": "一致するトピックはありません",
     "settings": "設定",
     "language": {
-      "ariaLabel": "言語を変更"
+      "ariaLabel": "言語を変更",
+      "loadFailed": "言語リソースを読み込めませんでした。接続を確認してもう一度お試しください。"
     },
     "apps": "アプリ",
     "automations": "自動タスク",
@@ -698,7 +699,7 @@
         },
         "gateway_restart_mode": {
           "label": "再起動モード",
-          "help": "再起動方法を選びます。「自動」は環境に合わせます。\n\nプロセスの再起動方法。自動モードではホスト環境に応じて選択します。"
+          "help": "再起動方式を選択します。exit は外部サービス管理が必要です。\n\nゲートウェイの再起動方法を選択します。「自動」は環境に合わせて選択します。exit はプロセスを終了するため、systemd や Docker などの外部サービスマネージャーによる再起動が必要です。"
         },
         "tools_image_generation_save_dir": {
           "label": "保存先",
@@ -765,7 +766,20 @@
       "unavailable": "これらの設定を編集するにはゲートウェイを更新してください。",
       "advancedOptions": "詳細オプション",
       "numberMinError": "{{min}} 以上の整数を入力してください。",
-      "numberRangeError": "{{min}} から {{max}} までの整数を入力してください。"
+      "numberRangeError": "{{min}} から {{max}} までの整数を入力してください。",
+      "units": {
+        "seconds": "秒",
+        "chars": "文字",
+        "perMinute": "/分"
+      },
+      "minHint": "最小: {{min}}",
+      "rangeHint": "範囲: {{min}}〜{{max}}",
+      "restartModes": {
+        "auto": "自動",
+        "exec": "現在のプロセスを置換 (exec)",
+        "spawn": "新しいプロセスを起動 (spawn)",
+        "exit": "外部マネージャー向けに終了 (exit)"
+      }
     },
     "backToChat": "チャットに戻る",
     "sidebar": {
@@ -1417,7 +1431,16 @@
       "removeConfirmDescription": "{{name}} の接続を解除し、保存済みの MCP 設定を削除します。",
       "saveAndReconnect": "保存して再接続",
       "unsavedToolsTitle": "未保存のツール変更",
-      "unsavedToolsDescription": "続行する前に変更を保存しますか、それとも破棄しますか？"
+      "unsavedToolsDescription": "続行する前に変更を保存しますか、それとも破棄しますか？",
+      "jsonSummary": {
+        "empty": "空",
+        "entries": "{{count}} 件",
+        "servers": "{{count}} サーバー",
+        "invalid": "無効な JSON"
+      },
+      "jsonInvalid": "有効な JSON 構文を入力してください。",
+      "jsonObjectRequired": "JSON オブジェクトを入力してください（例: {\"key\":\"value\"}）。",
+      "jsonArrayRequired": "JSON 配列を入力してください（例: [\"-y\", \"docs-mcp\"]）。"
     },
     "observability": {
       "title": "実行の追跡",
@@ -1689,7 +1712,9 @@
         "planned": "予定",
         "recorded": "実績",
         "more": "ほか{{count}}件",
-        "noEntries": "今月の実行はありません。"
+        "noEntries": "今月の実行はありません。",
+        "projected": "予定",
+        "timezone": "タイムゾーン: {{timezone}}"
       },
       "views": {
         "label": "タスクの表示",
@@ -1919,7 +1944,8 @@
     },
     "validation": {
       "numberRange": "{{min}} から {{max}} の間の数値を入力してください。"
-    }
+    },
+    "timezoneFilterHint": "{{total}} 件中 {{shown}} 件のタイムゾーンを表示しています。入力して絞り込めます。"
   },
   "chat": {
     "forkTitle": "分岐：{{title}}",

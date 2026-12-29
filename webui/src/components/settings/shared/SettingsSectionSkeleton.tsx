@@ -89,11 +89,13 @@ function RuntimeGroups({ page, sandboxSupported }: { page: RuntimeConfigPage; sa
       </div>
       {bar("h-3 w-24", "settings-list-inset flex min-h-12 items-center")}
     </Group>;
-    const controls = RUNTIME_CONFIG_FIELDS.flatMap<Control>(({ group, path, when, kind }) => {
+    const controls = RUNTIME_CONFIG_FIELDS.flatMap<Control>(({ group, path, when, kind, min, max }) => {
       if (group !== id || path === "tools.exec.sandbox_launcher" || (when && when.value !== true)) return [];
       if (kind === "idle-compaction") return ["switch", "idle-timeout"];
       if (kind === "toggle" || kind === "boolean") return "switch";
-      return kind === "list" ? "edit" : kind === "duration" ? "duration" : "input";
+      if (kind === "list") return "edit";
+      if (kind === "duration" || (kind === "number" && (min !== undefined || max !== undefined))) return "duration";
+      return "input";
     });
     return <Group key={id} hints controls={controls} />;
   })}</>;
