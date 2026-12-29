@@ -2046,7 +2046,12 @@
       "running": "פעילות: {{count}}",
       "finished": "הסתיימו: {{count}}",
       "completed": "הושלמו: {{count}}",
-      "needsReview": "לבדיקה: {{count}}"
+      "needsReview": "לבדיקה: {{count}}",
+      "dismissDock": "סגירת סרגל תתי-המשימות",
+      "replyAndPromotePlaceholder": "השיבו ופתחו כנושא נפרד",
+      "replyInTopicPlaceholder": "השיבו בנושא זה",
+      "replyPromotesHint": "שליחת תגובה תפתח תת-משימה זו כנושא עצמאי.",
+      "replyOpensTopicHint": "שליחת תגובה תעביר לנושא זה."
     },
     "responseStopped": "התגובה נעצרה",
     "compaction": {
@@ -2625,7 +2630,10 @@
     "activitySummarySubagents_one": "משימת משנה {{count}}",
     "activitySummarySubagents_two": "{{count}} משימות משנה",
     "activitySummarySubagents_other": "{{count}} משימות משנה",
-    "assistantAnswerReady": "תשובת העוזר הושלמה"
+    "assistantAnswerReady": "תשובת העוזר הושלמה",
+    "fileEditShowAllLines": "הצגת הכול ({{count}})",
+    "expandReasoning": "הרחבת החשיבה",
+    "collapseReasoning": "כיווץ החשיבה"
   },
   "recovery": {
     "details": "פרטים",
@@ -2672,7 +2680,9 @@
     "open": "הצגת התמונה",
     "prev": "התמונה הקודמת",
     "next": "התמונה הבאה",
-    "close": "סגירת תצוגת התמונה"
+    "close": "סגירת תצוגת התמונה",
+    "download": "הורדת תמונה",
+    "lightboxGestures": "גללו, צבטו או לחצו פעמיים לזום. גררו כדי להזיז במצב מוגדל. השתמשו ב-+, − או 0 לזום או איפוס."
   },
   "fileActions": {
     "menu": "פעולות עבור הקובץ {{name}}",
@@ -2692,7 +2702,9 @@
     "failed": "לא ניתן להציג תצוגה מקדימה לקובץ הזה.",
     "routeMissing": "תצוגה מקדימה דורשת גרסה עדכנית של שער החיבור. יש להפעיל מחדש את שער החיבור של nanobot ולנסות שוב.",
     "resize": "שינוי גודל תצוגת הקובץ",
-    "truncated": "התצוגה מקוצרת בגלל גודל הקובץ."
+    "truncated": "התצוגה מקוצרת בגלל גודל הקובץ.",
+    "copy": "העתקת קובץ",
+    "viewMode": "מצב תצוגה"
   },
   "code": {
     "fallbackLanguage": "קוד",

@@ -44,6 +44,8 @@ export interface SubagentComposerSlotProps {
   task: SubagentTaskSnapshot;
   onSend: (...args: Parameters<SendMessage>) => Promise<boolean>;
   disabled: boolean;
+  placeholder: string;
+  inputAriaLabel: string;
 }
 
 export type OpenSubagentChat = (
@@ -205,6 +207,12 @@ function useSubagentTasksController({
 
   const disabled = promotingId !== null;
   const promoting = promotingId === task.task_id;
+  const replyPlaceholder = task.promoted
+    ? t("thread.subagents.replyInTopicPlaceholder", { defaultValue: "Reply in this topic" })
+    : t("thread.subagents.replyAndPromotePlaceholder", { defaultValue: "Reply and open as topic" });
+  const replyHint = task.promoted
+    ? t("thread.subagents.replyOpensTopicHint", { defaultValue: "Sending a reply switches to this topic." })
+    : t("thread.subagents.replyPromotesHint", { defaultValue: "Sending a reply opens this subtask as its own topic." });
   const panelBody = <>
     <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-2 pt-2">
       <TaskTitle task={task} />
@@ -232,9 +240,30 @@ function useSubagentTasksController({
     </div>
     {onOpenPromotedChat && (
       <div className="shrink-0 px-3 pb-2.5 pt-1">
-        {renderComposer ? renderComposer({ task, onSend, disabled }) : (
-          <ThreadComposer key={task.session_key} draftKey={`subagent:${task.session_key}`}
-            onSend={onSend} disabled={disabled} variant="thread" narrow />
+        <p
+          data-testid="subagent-promote-hint"
+          className="mb-1.5 flex items-center gap-1.5 px-1 text-[11.5px] leading-4 text-muted-foreground"
+        >
+          <ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden />
+          <span>{replyHint}</span>
+        </p>
+        {renderComposer ? renderComposer({
+          task,
+          onSend,
+          disabled,
+          placeholder: replyPlaceholder,
+          inputAriaLabel: replyPlaceholder,
+        }) : (
+          <ThreadComposer
+            key={task.session_key}
+            draftKey={`subagent:${task.session_key}`}
+            onSend={onSend}
+            disabled={disabled}
+            placeholder={replyPlaceholder}
+            inputAriaLabel={replyPlaceholder}
+            variant="thread"
+            narrow
+          />
         )}
       </div>
     )}

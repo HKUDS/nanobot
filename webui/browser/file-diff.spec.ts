@@ -178,6 +178,8 @@ test("large and windowed diffs retain bounded expansion, coordinates, truncated-
     await expect(long.locator("[data-code] [data-line]")).toHaveCount(160);
     await expect(long.locator("[data-code] [data-line]").last()).toHaveText('export const item160 = "第 160 行 — readable code";');
     await long.getByTestId("file-edit-diff-expand-lines").click();
+    await expect(long.getByTestId("file-edit-diff-expand-lines")).toHaveText("Show 200 more lines");
+    await long.getByTestId("file-edit-diff-expand-all").click();
     await expectExpandedDiff(long);
     const seen = new Set<number>();
     const height = await scroller.evaluate(node => node.scrollHeight);
@@ -217,7 +219,7 @@ test("large and windowed diffs retain bounded expansion, coordinates, truncated-
       await sectionToggle.click();
       await expect(section.locator("[data-code] [data-line]")).toHaveCount(160);
       await expectKeywordColor(section.locator("[data-code] [data-line]"));
-      await section.getByTestId("file-edit-diff-expand-lines").click();
+      await section.getByTestId("file-edit-diff-expand-all").click();
       await expectExpandedDiff(section);
       const fileSeen = new Set<number>();
       const fileHeight = await scroller.evaluate(node => node.scrollHeight);
@@ -273,7 +275,7 @@ test("native selection survives moving diff windows and releases pinned rows acr
       const toggle = section.getByTestId("file-edit-diff-toggle");
       await toggle.click();
       await expectKeywordColor(section.locator("[data-code] [data-line]"));
-      await section.getByTestId("file-edit-diff-expand-lines").click();
+      await section.getByTestId("file-edit-diff-expand-all").click();
       await expectExpandedDiff(section);
       const height = await scroller.evaluate(node => node.scrollHeight);
       await section.getByTestId("syntax-highlighted-diff-hunk").evaluate((node, index) => {
@@ -387,7 +389,8 @@ test("file edit paths preserve statistics and reveal full paths at 360px and 102
     await expect(hint).toBeHidden();
 
     const expandable = page.getByRole("region", { name: "Expandable file edits", exact: true });
-    const marker = expandable.getByRole("img", { name: "Edited", exact: true });
+    const marker = expandable.getByTestId("file-edit-status");
+    await expect(marker).toHaveText("Edited");
     await marker.hover();
     await expect(hint).toHaveText("Edited");
     await page.mouse.move(0, 0, { steps: 2 });

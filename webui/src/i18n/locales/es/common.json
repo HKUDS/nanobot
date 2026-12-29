@@ -2045,7 +2045,12 @@
       "running": "En curso: {{count}}",
       "finished": "Finalizadas: {{count}}",
       "completed": "Completadas: {{count}}",
-      "needsReview": "Revisar: {{count}}"
+      "needsReview": "Revisar: {{count}}",
+      "dismissDock": "Ocultar subtareas",
+      "replyAndPromotePlaceholder": "Responder y abrir como tema",
+      "replyInTopicPlaceholder": "Responder en este tema",
+      "replyPromotesHint": "Al enviar una respuesta, esta subtarea se abrirá como tema propio.",
+      "replyOpensTopicHint": "Al enviar una respuesta, cambiarás a este tema."
     },
     "responseStopped": "Respuesta detenida",
     "compaction": {
@@ -2616,7 +2621,10 @@
     "activitySummaryEdits_other": "{{count}} archivos",
     "activitySummarySubagents_one": "{{count}} subtarea",
     "activitySummarySubagents_other": "{{count}} subtareas",
-    "assistantAnswerReady": "El asistente terminó de responder"
+    "assistantAnswerReady": "El asistente terminó de responder",
+    "fileEditShowAllLines": "Mostrar todo ({{count}})",
+    "expandReasoning": "Expandir pensamiento",
+    "collapseReasoning": "Contraer pensamiento"
   },
   "recovery": {
     "details": "Detalles",
@@ -2663,7 +2671,9 @@
     "open": "Ver imagen",
     "prev": "Imagen anterior",
     "next": "Imagen siguiente",
-    "close": "Cerrar vista previa"
+    "close": "Cerrar vista previa",
+    "download": "Descargar imagen",
+    "lightboxGestures": "Desplaza, pellizca o haz doble clic para hacer zoom. Arrastra para mover cuando esté ampliada. Usa +, − o 0 para acercar, alejar o restablecer."
   },
   "fileActions": {
     "menu": "Acciones de archivo para {{name}}",
@@ -2683,7 +2693,9 @@
     "failed": "No se pudo previsualizar este archivo.",
     "routeMissing": "La vista previa necesita el gateway más reciente. Reinicia nanobot gateway e inténtalo de nuevo.",
     "resize": "Cambiar el tamaño de la vista previa",
-    "truncated": "La vista previa está truncada porque el archivo es grande."
+    "truncated": "La vista previa está truncada porque el archivo es grande.",
+    "copy": "Copiar archivo",
+    "viewMode": "Modo de vista"
   },
   "code": {
     "fallbackLanguage": "código",

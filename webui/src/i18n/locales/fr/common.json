@@ -2045,7 +2045,12 @@
       "running": "En cours : {{count}}",
       "finished": "Terminées : {{count}}",
       "completed": "Réussies : {{count}}",
-      "needsReview": "À vérifier : {{count}}"
+      "needsReview": "À vérifier : {{count}}",
+      "dismissDock": "Masquer les sous-tâches",
+      "replyAndPromotePlaceholder": "Répondre et ouvrir en sujet",
+      "replyInTopicPlaceholder": "Répondre dans ce sujet",
+      "replyPromotesHint": "Envoyer une réponse ouvre cette sous-tâche dans un sujet dédié.",
+      "replyOpensTopicHint": "Envoyer une réponse bascule vers ce sujet."
     },
     "responseStopped": "Réponse arrêtée",
     "compaction": {
@@ -2616,7 +2621,10 @@
     "activitySummaryEdits_other": "{{count}} fichiers",
     "activitySummarySubagents_one": "{{count}} sous-tâche",
     "activitySummarySubagents_other": "{{count}} sous-tâches",
-    "assistantAnswerReady": "La réponse de l'assistant est terminée"
+    "assistantAnswerReady": "La réponse de l'assistant est terminée",
+    "fileEditShowAllLines": "Tout afficher ({{count}})",
+    "expandReasoning": "Développer la réflexion",
+    "collapseReasoning": "Réduire la réflexion"
   },
   "recovery": {
     "details": "Détails",
@@ -2663,7 +2671,9 @@
     "open": "Voir l’image",
     "prev": "Image précédente",
     "next": "Image suivante",
-    "close": "Fermer l’aperçu"
+    "close": "Fermer l’aperçu",
+    "download": "Télécharger l’image",
+    "lightboxGestures": "Faites défiler, pincez ou double-cliquez pour zoomer. Faites glisser pour déplacer l’image agrandie. Utilisez +, − ou 0 pour zoomer ou réinitialiser."
   },
   "fileActions": {
     "menu": "Actions du fichier {{name}}",
@@ -2683,7 +2693,9 @@
     "failed": "Impossible de prévisualiser ce fichier.",
     "routeMissing": "L’aperçu du fichier nécessite le dernier gateway. Redémarrez nanobot gateway puis réessayez.",
     "resize": "Redimensionner l’aperçu du fichier",
-    "truncated": "L’aperçu est tronqué car le fichier est volumineux."
+    "truncated": "L’aperçu est tronqué car le fichier est volumineux.",
+    "copy": "Copier le fichier",
+    "viewMode": "Mode d’affichage"
   },
   "code": {
     "fallbackLanguage": "code",

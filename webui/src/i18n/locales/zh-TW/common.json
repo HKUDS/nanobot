@@ -2045,7 +2045,12 @@
       "running": "{{count}} 項進行中",
       "finished": "{{count}} 項已結束",
       "completed": "{{count}} 項已完成",
-      "needsReview": "{{count}} 項需檢查"
+      "needsReview": "{{count}} 項需檢查",
+      "dismissDock": "關閉子代理列",
+      "replyAndPromotePlaceholder": "回覆並轉為獨立話題",
+      "replyInTopicPlaceholder": "在此話題中回覆",
+      "replyPromotesHint": "傳送回覆會轉為獨立話題並切換檢視",
+      "replyOpensTopicHint": "傳送回覆將切換至此獨立話題"
     },
     "responseStopped": "回覆已停止",
     "compaction": {
@@ -2353,7 +2358,7 @@
     "fileEditDiffUnavailable": "暫無差異",
     "fileEditNoNetChanges": "無淨變更",
     "fileEditUnchangedLinesHidden": "已隱藏 {{count}} 行未修改內容",
-    "fileEditShowMoreLines": "顯示其餘 {{count}} 行",
+    "fileEditShowMoreLines": "再顯示 {{count}} 行",
     "fileEditShowFewerLines": "收起部分行",
     "fileEditOpenFile": "開啟檔案",
     "fileEditDiffTruncated": "僅顯示部分差異，請開啟檔案查看完整內容。",
@@ -2616,7 +2621,10 @@
     "activitySummaryEdits_other": "{{count}} 個檔案",
     "activitySummarySubagents_one": "{{count}} 個子代理",
     "activitySummarySubagents_other": "{{count}} 個子代理",
-    "assistantAnswerReady": "助手回覆已完成"
+    "assistantAnswerReady": "助手回覆已完成",
+    "fileEditShowAllLines": "顯示全部（{{count}} 行）",
+    "expandReasoning": "展開思考",
+    "collapseReasoning": "收合思考"
   },
   "recovery": {
     "details": "詳情",
@@ -2663,7 +2671,9 @@
     "open": "檢視圖片",
     "prev": "上一張",
     "next": "下一張",
-    "close": "關閉預覽"
+    "close": "關閉預覽",
+    "download": "下載圖片",
+    "lightboxGestures": "滾輪、雙指縮放或雙擊放大，放大後可拖曳，按 +、− 或 0 縮放或重設。"
   },
   "fileActions": {
     "menu": "{{name}} 的檔案操作",
@@ -2683,7 +2693,9 @@
     "failed": "無法預覽這個檔案。",
     "routeMissing": "檔案預覽需要最新版本的閘道。請重新啟動 nanobot 閘道後再試一次。",
     "resize": "調整檔案預覽寬度",
-    "truncated": "檔案較大，因此預覽內容已截斷。"
+    "truncated": "檔案較大，因此預覽內容已截斷。",
+    "copy": "複製檔案",
+    "viewMode": "檢視模式"
   },
   "code": {
     "fallbackLanguage": "程式碼",

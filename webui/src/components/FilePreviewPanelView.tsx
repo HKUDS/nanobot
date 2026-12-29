@@ -1,7 +1,9 @@
 import { memo, useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Scrollbar } from "@/components/ui/scrollbar";
-import { BlurMorph } from "@/components/ui/motion-primitives";
+import { HoverHint } from "@/components/ui/hover-hint";
+import { BlurMorph, MorphCopyIcon } from "@/components/ui/motion-primitives";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SidebarPanelActionsContext } from "@/components/ui/sidebar-panel";
 import { useTranslation } from "react-i18next";
 import { AlertCircle } from "@/icons";
@@ -10,6 +12,8 @@ import { CodeBlock } from "@/components/CodeBlock";
 import { MarkdownText } from "@/components/MarkdownText";
 import { ImageLightbox } from "@/components/ImageLightbox";
 import { fileKindForPath, splitFilePath } from "@/components/FileReferenceChip";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
+import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import type { FilePreviewPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -40,13 +44,16 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
   onRetry?: () => void;
 }) {
   const { t } = useTranslation();
+  const { codeWrap } = useLocalPreferences();
   const actionsHost = useContext(SidebarPanelActionsContext);
   const [mode, setMode] = useState<"preview" | "source">("preview");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const textContent = state.status === "ready" && state.payload.kind !== "image" ? state.payload.content : "";
+  const { copied, copy } = useCopyFeedback(textContent);
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [mode]);
-  const modeLabel = t(mode === "preview" ? "filePreview.source" : "filePreview.preview");
+  const copyLabel = copied ? t("code.copied") : t("filePreview.copy", { defaultValue: "Copy file" });
   const contentKey = state.status === "ready" ? `ready:${mode}` : state.status;
   let fillViewport = true;
   let actions;
@@ -55,6 +62,7 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
     const kind = fileKindForPath(path);
     const label = t("filePreview.loading", { defaultValue: "Loading preview..." });
     const prose = kind === "markdown" && mode === "preview";
+    const wrappedCode = !prose && codeWrap;
     const widths = prose ? ["w-full", "w-5/6", "w-3/4"] : ["w-2/3", "w-full", "w-5/6", "w-3/4", "w-1/2", "w-3/5"];
     content = <div role="status" aria-label={label} className="min-h-0 flex-1" aria-busy="true">
       <span className="sr-only">{label}</span>
@@ -62,16 +70,20 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
         {kind === "image" ? <div className="flex h-full items-center justify-center p-4">
           <div className="aspect-[8/5] w-full max-w-sm rounded-compact bg-muted/40" />
         </div> : <>
-          {kind === "markdown" && !actionsHost && <div className="flex justify-end px-4 py-2">
-            <div className="touch-target inline-flex h-8 items-center rounded-control bg-muted/40 px-3 text-xs">
-              <span className="invisible">{modeLabel}</span>
-            </div>
+          {!actionsHost && <div className="flex items-center justify-end gap-1.5 px-4 py-2">
+            {kind === "markdown" && <div className="inline-flex h-8 items-center rounded-full bg-muted/40 px-3 text-xs">
+              <span className="invisible">{t("filePreview.preview")} {t("filePreview.source")}</span>
+            </div>}
+            <div className="touch-target h-8 w-8 rounded-control bg-muted/40" />
           </div>}
-          <div className={prose ? "markdown-content px-5 pb-6 pt-1 sm:px-6" : "py-3 pl-2 pr-4 font-mono text-code"}>
+          <div className={prose ? "markdown-content px-5 pb-6 pt-1 sm:px-6"
+            : wrappedCode ? "px-4 py-3 font-mono text-code" : "py-3 pl-2 pr-4 font-mono text-code"}>
             {prose && <h1 data-file-preview-heading-skeleton className="flex h-[1lh] items-center"><div className="h-[0.75em] w-2/3 rounded bg-muted/40" /></h1>}
             {widths.map(width => <div key={width} className={cn(prose && "mt-4", "flex h-[1lh] items-center")}>
-              {!prose && <div className="w-[calc(1ch+1.15rem)] shrink-0 pr-[1.15rem]"><div className="ml-auto h-3 w-2 rounded bg-muted/40" /></div>}
-              <div className={cn("h-3 rounded bg-muted/40", !prose && "max-w-[calc(100%-1ch-1.15rem)]", width)} />
+              {!prose && <div className={cn("shrink-0 pr-[1.15rem]", wrappedCode ? "min-w-[2.6em]" : "w-[calc(1ch+1.15rem)]")}>
+                <div className="ml-auto h-3 w-2 rounded bg-muted/40" />
+              </div>}
+              <div className={cn("h-3 rounded bg-muted/40", !prose && (wrappedCode ? "max-w-[calc(100%-2.6em-1.15rem)]" : "max-w-[calc(100%-1ch-1.15rem)]"), width)} />
             </div>)}
           </div>
         </>}
@@ -105,13 +117,35 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
     const { language, truncated, content: text } = state.payload;
     const markdown = language === "markdown";
     const html = language === "html" && !truncated;
-    if (markdown || html) {
-      const toggle = <button type="button" onClick={() => setMode(value => value === "preview" ? "source" : "preview")}
-        className="touch-target inline-flex h-8 items-center justify-center rounded-control px-3 text-xs text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-muted/60 hover:text-foreground motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <BlurMorph contentKey={mode}>{modeLabel}</BlurMorph>
-      </button>;
-      actions = actionsHost ? createPortal(toggle, actionsHost) : <div className="flex shrink-0 justify-end px-4 py-2">{toggle}</div>;
-    }
+    const controls = (
+      <div className="flex items-center gap-1.5">
+        {(markdown || html) && (
+          <SegmentedControl
+            value={mode}
+            onChange={setMode}
+            ariaLabel={t("filePreview.viewMode", { defaultValue: "View mode" })}
+            className="h-8 min-h-8 p-0.5 text-xs"
+            itemClassName="h-7 px-2.5 py-0 text-xs leading-none"
+            options={[
+              { value: "preview", label: t("filePreview.preview") },
+              { value: "source", label: t("filePreview.source") },
+            ]}
+          />
+        )}
+        <HoverHint content={copyLabel}>
+          <button
+            type="button"
+            data-testid="file-preview-copy"
+            onClick={() => void copy()}
+            aria-label={copyLabel}
+            className="touch-target inline-flex h-8 w-8 items-center justify-center rounded-control text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-muted/60 hover:text-foreground motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <MorphCopyIcon copied={copied} className="h-4 w-4" />
+          </button>
+        </HoverHint>
+      </div>
+    );
+    actions = actionsHost ? createPortal(controls, actionsHost) : <div className="flex shrink-0 items-center justify-end px-4 py-2">{controls}</div>;
     fillViewport = html && mode === "preview";
     content = fillViewport ? (
       <HtmlPreview name={splitFilePath(state.payload.display_path).name} html={text} />
@@ -121,7 +155,7 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
       </p>}
       {markdown && mode === "preview" ? <MarkdownText documentPath={state.payload.path} onOpenFilePreview={onOpenFilePreview}
         className="px-5 pb-6 pt-1 [overflow-wrap:anywhere] sm:px-6 [&>:first-child]:mt-0">{text}</MarkdownText>
-        : <CodeBlock language={language} code={text} chrome="none" highlight showLineNumbers wrapLongLines={false} viewportHighlight className="min-h-full" />}
+        : <CodeBlock language={language} code={text} chrome="none" highlight showLineNumbers wrapLongLines={codeWrap} viewportHighlight className="min-h-full" />}
     </div>;
   }
 

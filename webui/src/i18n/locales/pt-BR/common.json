@@ -2045,7 +2045,12 @@
       "running": "Em andamento: {{count}}",
       "finished": "Encerradas: {{count}}",
       "completed": "Concluídas: {{count}}",
-      "needsReview": "Revisar: {{count}}"
+      "needsReview": "Revisar: {{count}}",
+      "dismissDock": "Dispensar subtarefas",
+      "replyAndPromotePlaceholder": "Responder e abrir como tópico",
+      "replyInTopicPlaceholder": "Responder neste tópico",
+      "replyPromotesHint": "Enviar uma resposta abre esta subtarefa como um tópico próprio.",
+      "replyOpensTopicHint": "Enviar uma resposta muda para este tópico."
     },
     "responseStopped": "Resposta interrompida",
     "compaction": {
@@ -2616,7 +2621,10 @@
     "activitySummaryEdits_other": "{{count}} arquivos",
     "activitySummarySubagents_one": "{{count}} subtarefa",
     "activitySummarySubagents_other": "{{count}} subtarefas",
-    "assistantAnswerReady": "Resposta do assistente concluída"
+    "assistantAnswerReady": "Resposta do assistente concluída",
+    "fileEditShowAllLines": "Mostrar tudo ({{count}})",
+    "expandReasoning": "Expandir raciocínio",
+    "collapseReasoning": "Recolher raciocínio"
   },
   "recovery": {
     "details": "Detalhes",
@@ -2663,7 +2671,9 @@
     "open": "Ver imagem",
     "prev": "Imagem anterior",
     "next": "Próxima imagem",
-    "close": "Fechar pré-visualização"
+    "close": "Fechar pré-visualização",
+    "download": "Baixar imagem",
+    "lightboxGestures": "Role, faça pinça ou clique duas vezes para aplicar zoom. Arraste para mover com zoom. Use +, − ou 0 para ampliar, reduzir ou redefinir."
   },
   "fileActions": {
     "menu": "Ações do arquivo {{name}}",
@@ -2683,7 +2693,9 @@
     "failed": "Não foi possível pré-visualizar este arquivo.",
     "routeMissing": "A pré-visualização de arquivo precisa do gateway mais recente. Reinicie o nanobot gateway e tente novamente.",
     "resize": "Redimensionar pré-visualização de arquivo",
-    "truncated": "A pré-visualização foi truncada porque este arquivo é grande."
+    "truncated": "A pré-visualização foi truncada porque este arquivo é grande.",
+    "copy": "Copiar arquivo",
+    "viewMode": "Modo de visualização"
   },
   "code": {
     "fallbackLanguage": "código",

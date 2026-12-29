@@ -2045,7 +2045,12 @@
       "running": "Körs: {{count}}",
       "finished": "Avslutade: {{count}}",
       "completed": "Slutförda: {{count}}",
-      "needsReview": "Behöver granskas: {{count}}"
+      "needsReview": "Behöver granskas: {{count}}",
+      "dismissDock": "Stäng deluppgifter",
+      "replyAndPromotePlaceholder": "Svara och öppna som ämne",
+      "replyInTopicPlaceholder": "Svara i detta ämne",
+      "replyPromotesHint": "Om du skickar ett svar öppnas denna deluppgift som ett eget ämne.",
+      "replyOpensTopicHint": "Om du skickar ett svar växlar vyn till detta ämne."
     },
     "responseStopped": "Svaret stoppades",
     "compaction": {
@@ -2616,7 +2621,10 @@
     "fileEditShowFewerLines": "Visa färre rader",
     "fileEditOpenFile": "Öppna fil",
     "fileEditDiffTruncated": "Diffen är avkortad. Öppna filen för hela ändringen.",
-    "assistantAnswerReady": "Assistenten har svarat klart"
+    "assistantAnswerReady": "Assistenten har svarat klart",
+    "fileEditShowAllLines": "Visa alla ({{count}})",
+    "expandReasoning": "Visa tänkande",
+    "collapseReasoning": "Dölj tänkande"
   },
   "recovery": {
     "details": "Detaljer",
@@ -2663,7 +2671,9 @@
     "open": "Visa bild",
     "prev": "Föregående bild",
     "next": "Nästa bild",
-    "close": "Stäng bildförhandsvisning"
+    "close": "Stäng bildförhandsvisning",
+    "download": "Ladda ner bild",
+    "lightboxGestures": "Scrolla, nyp eller dubbelklicka för att zooma. Dra för att flytta när bilden är inzoomad. Använd +, − eller 0 för att zooma eller återställa."
   },
   "fileActions": {
     "menu": "Filåtgärder för {{name}}",
@@ -2683,7 +2693,9 @@
     "failed": "Kunde inte förhandsgranska den här filen.",
     "routeMissing": "Filförhandsvisning kräver den senaste versionen av gateway. Starta om nanobot gateway och försök igen.",
     "resize": "Ändra storlek på filförhandsvisning",
-    "truncated": "Förhandsvisningen är avkortad eftersom filen är stor."
+    "truncated": "Förhandsvisningen är avkortad eftersom filen är stor.",
+    "copy": "Kopiera fil",
+    "viewMode": "Visningsläge"
   },
   "code": {
     "fallbackLanguage": "kod",

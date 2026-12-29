@@ -2045,7 +2045,12 @@
       "running": "実行中: {{count}}",
       "finished": "終了: {{count}}",
       "completed": "完了: {{count}}",
-      "needsReview": "要確認: {{count}}"
+      "needsReview": "要確認: {{count}}",
+      "dismissDock": "サブタスクバーを閉じる",
+      "replyAndPromotePlaceholder": "返信して独立トピックで開く",
+      "replyInTopicPlaceholder": "このトピックで返信",
+      "replyPromotesHint": "返信を送ると、このサブタスクが独立したトピックとして開きます。",
+      "replyOpensTopicHint": "返信を送ると、このトピックに切り替わります。"
     },
     "responseStopped": "応答が停止しました",
     "compaction": {
@@ -2616,7 +2621,10 @@
     "activitySummaryEdits_other": "ファイル {{count}} 件",
     "activitySummarySubagents_one": "サブタスク {{count}} 件",
     "activitySummarySubagents_other": "サブタスク {{count}} 件",
-    "assistantAnswerReady": "アシスタントの返信が完了しました"
+    "assistantAnswerReady": "アシスタントの返信が完了しました",
+    "fileEditShowAllLines": "すべて表示（{{count}} 行）",
+    "expandReasoning": "思考を展開",
+    "collapseReasoning": "思考を折りたたむ"
   },
   "recovery": {
     "details": "詳細",
@@ -2663,7 +2671,9 @@
     "open": "画像を表示",
     "prev": "前の画像",
     "next": "次の画像",
-    "close": "プレビューを閉じる"
+    "close": "プレビューを閉じる",
+    "download": "画像をダウンロード",
+    "lightboxGestures": "スクロール、ピンチ、またはダブルクリックでズームします。拡大中はドラッグで移動できます。+、−、0 でズームまたはリセットします。"
   },
   "fileActions": {
     "menu": "{{name}} のファイル操作",
@@ -2683,7 +2693,9 @@
     "failed": "このファイルをプレビューできませんでした。",
     "routeMissing": "ファイルプレビューには最新の gateway が必要です。nanobot gateway を再起動してから再試行してください。",
     "resize": "ファイルプレビューの幅を変更",
-    "truncated": "ファイルが大きいため、プレビューは途中まで表示されています。"
+    "truncated": "ファイルが大きいため、プレビューは途中まで表示されています。",
+    "copy": "ファイルをコピー",
+    "viewMode": "表示モード"
   },
   "code": {
     "fallbackLanguage": "コード",

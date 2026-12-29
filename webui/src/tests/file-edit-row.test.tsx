@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { DiffViewportContext } from "@/components/thread/activity/DiffViewportContext";
 import { FileEditTimelineRow, type FileEditSummary } from "@/components/thread/activity/FileEditRow";
 import { TrajectoryFileEditRow } from "@/components/thread/activity/TrajectoryTimeline";
 import { DiffSyntaxHighlight } from "@/components/thread/activity/DiffSyntaxHighlight";
@@ -63,5 +64,64 @@ describe("file edit row", () => {
     rerender(<TrajectoryFileEditRow edit={{ ...reverted, netUnavailable: true }} displayMode="collapsed_diff" onOpenFilePreview={openFile} />);
     fireEvent.click(screen.getByTestId("activity-file-reference"));
     expect(openFile).toHaveBeenCalledWith("test.ts");
+  });
+
+  it("allows expanding inline diffs in default summary mode with clear status labels, paginated line expansion, and collapse scroll anchoring", () => {
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+    const scrollTo = vi.fn();
+    const scroller = document.createElement("div");
+    scroller.scrollTop = 900;
+    scroller.scrollTo = scrollTo;
+    scroller.getBoundingClientRect = () => new DOMRect(0, 100, 600, 400);
+    const content = document.createElement("div");
+
+    try {
+      const longEdit: FileEditSummary = {
+        ...row,
+        operation: "create",
+        added: 450,
+        deleted: 0,
+        diff: {
+          format: "unified",
+          text: `--- a/new.ts\n+++ b/new.ts\n@@ -0,0 +1,450 @@\n${Array.from({ length: 450 }, (_, i) => `+line ${i + 1}`).join("\n")}\n`,
+        },
+      };
+      render(
+        <DiffViewportContext.Provider value={{ scroller: { current: scroller }, content: { current: content } }}>
+          <TrajectoryFileEditRow edit={longEdit} displayMode="summary" onOpenFilePreview={() => {}} />
+        </DiffViewportContext.Provider>,
+      );
+
+      expect(screen.getByTestId("file-edit-status")).toHaveTextContent("Created");
+      expect(screen.queryByText("A")).not.toBeInTheDocument();
+      const toggle = screen.getByTestId("file-edit-diff-toggle");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByTestId("file-edit-diff")).not.toBeInTheDocument();
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByText("line 160")).toBeVisible();
+      expect(screen.queryByText("line 161")).not.toBeInTheDocument();
+      expect(screen.getByTestId("file-edit-diff-expand-lines")).toHaveTextContent("Show 200 more lines");
+      expect(screen.getByTestId("file-edit-diff-expand-all")).toHaveTextContent("Show all (450)");
+
+      fireEvent.click(screen.getByTestId("file-edit-diff-expand-lines"));
+      expect(screen.getByText("line 360")).toBeVisible();
+      expect(screen.queryByText("line 361")).not.toBeInTheDocument();
+      expect(screen.getByTestId("file-edit-diff-expand-lines")).toHaveTextContent("Show 90 more lines");
+      expect(screen.queryByTestId("file-edit-diff-expand-all")).not.toBeInTheDocument();
+
+      const rowHeader = toggle.closest("[data-trajectory-anchor]") as HTMLElement;
+      rowHeader.getBoundingClientRect = () => new DOMRect(0, -120, 600, 26);
+
+      fireEvent.click(screen.getByTestId("file-edit-diff-collapse-lines"));
+      expect(screen.queryByText("line 161")).not.toBeInTheDocument();
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 672 }));
+    } finally {
+      raf.mockRestore();
+    }
   });
 });

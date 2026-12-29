@@ -1,5 +1,6 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Check, X } from "@/icons";
 import { Scrollbar } from "@/components/ui/scrollbar";
 
 import { MarkdownText } from "@/components/MarkdownText";
@@ -41,8 +42,6 @@ function TaskDock({ inputKey }: { inputKey: string | null }) {
     lastHeight: number; lastTime: number; velocity: number;
   } | null>(null);
   const suppressClick = useRef(false);
-  const [focused, setFocused] = useState(false);
-  const [hovered, setHovered] = useState(false);
   const [treeMounted, setTreeMounted] = useState(false);
   const [listMaxHeight, setListMaxHeight] = useState(400);
   const [expandedHeight, setExpandedHeight] = useState(0);
@@ -50,17 +49,25 @@ function TaskDock({ inputKey }: { inputKey: string | null }) {
   const [dragHeight, setDragHeight] = useState<number | null>(null);
   const dragging = dragHeight !== null;
   const animating = motion !== "idle";
-  const { open, setOpen, tasks } = useSubagentActivity(allTasks, inputKey, detailOpen || focused || hovered || dragging);
+  const { open, setOpen, dismiss, tasks } = useSubagentActivity(allTasks, inputKey);
   const visible = tasks.length > 0;
   const running = active.length;
   const target = open ? expandedHeight : 0;
   const composerInput = () => root.current?.closest(".thread-composer-stack")?.querySelector("textarea");
-  const changeOpen = (next: boolean, returnFocus = false, preserveFeedback = false) => {
+  const changeOpen = (next: boolean, returnFocus = false) => {
     if (next === open) return;
     setMotion("toggle");
     if (next) setTreeMounted(true);
-    setOpen(next, { preserveFeedback });
-    if (!next && returnFocus) (running ? trigger.current : composerInput())?.focus({ preventScroll: true });
+    setOpen(next);
+    if (!next && returnFocus) (trigger.current ?? composerInput())?.focus({ preventScroll: true });
+  };
+  const handleDismiss = () => {
+    const returnFocus = !!root.current?.contains(document.activeElement);
+    const input = returnFocus ? composerInput() : null;
+    setTreeMounted(false);
+    setMotion("idle");
+    dismiss();
+    input?.focus({ preventScroll: true });
   };
   const finishGesture = (event?: React.PointerEvent<HTMLButtonElement>) => {
     const start = gesture.current;
@@ -71,13 +78,13 @@ function TaskDock({ inputKey }: { inputKey: string | null }) {
       suppressClick.current = true;
       if (trigger.current?.hasPointerCapture(start.pointerId)) trigger.current.releasePointerCapture(start.pointerId);
       if (start.lastHeight !== target) setMotion("toggle");
-      return changeOpen(start.wasOpen, false, true);
+      return changeOpen(start.wasOpen, false);
     }
     const dy = event.clientY - start.y;
     suppressClick.current ||= Math.hypot(event.clientX - start.x, dy) > 6;
     event.currentTarget.releasePointerCapture(event.pointerId);
     const next = start.dragged && Math.abs(dy) >= 24 ? dy < 0 : start.wasOpen;
-    changeOpen(next, start.dragged && !next, !start.wasOpen && !next);
+    changeOpen(next, start.dragged && !next);
     const end = next ? expandedHeight : 0;
     if (start.dragged && end !== start.lastHeight) {
       const freshness = Math.max(0, 1 - (event.timeStamp - start.lastTime) / 80);
@@ -195,6 +202,7 @@ function TaskDock({ inputKey }: { inputKey: string | null }) {
     : completed === tasks.length ? t("thread.subagents.completed", { count: completed })
       : t("thread.subagents.finished", { count: tasks.length });
   const title = t("thread.subagents.workTitle");
+  const dismissLabel = t("thread.subagents.dismissDock", { defaultValue: "Dismiss subtasks" });
   const needsReviewLabel = attention ? t("thread.subagents.needsReview", { count: attention }) : "";
   const collapsedLabel = needsReviewLabel ? `${title}: ${summary}, ${needsReviewLabel}` : `${title}: ${summary}`;
 
@@ -206,58 +214,78 @@ function TaskDock({ inputKey }: { inputKey: string | null }) {
       onTransitionEnd={event => {
         if (event.target === event.currentTarget && event.propertyName === "transform") setMotion("idle");
       }}>
-      <HoverHint enabled={!open && !dragging} content={collapsedLabel}>
-        <button ref={trigger} type="button" data-testid="subagent-task-dock-trigger"
-          aria-expanded={open} aria-controls={panelId}
-          onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-          onPointerEnter={event => { if (event.pointerType === "mouse") setHovered(true); }} onPointerLeave={() => setHovered(false)}
-          onPointerDown={event => {
-            if (event.button !== 0 || !event.isPrimary || gesture.current) return;
-            event.currentTarget.setPointerCapture(event.pointerId);
-            const height = root.current!.getBoundingClientRect().bottom - event.currentTarget.getBoundingClientRect().bottom;
-            gesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, height, wasOpen: open, dragged: false,
-              lastHeight: height, lastTime: event.timeStamp, velocity: 0 };
-            if (animating) setMotion("toggle");
-            suppressClick.current = false;
-            setTreeMounted(true);
-            setDragHeight(height);
-          }}
-          onPointerMove={event => {
-            const start = gesture.current;
-            if (!start || start.pointerId !== event.pointerId) return;
-            const dy = event.clientY - start.y;
-            const dx = Math.abs(event.clientX - start.x);
-            suppressClick.current ||= Math.hypot(dx, dy) > 6;
-            if (!start.dragged && (Math.abs(dy) <= 6 || Math.abs(dy) <= dx)) return;
-            start.dragged = true;
-            const height = Math.max(0, Math.min(content.current!.getBoundingClientRect().height, start.height - dy));
-            const elapsed = event.timeStamp - start.lastTime;
-            if (elapsed > 0) start.velocity = (height - start.lastHeight) / elapsed;
-            start.lastHeight = height;
-            start.lastTime = event.timeStamp;
-            if (height > 0) changeOpen(true);
-            setDragHeight(height);
-          }}
-          onPointerUp={finishGesture} onPointerCancel={finishGesture} onLostPointerCapture={finishGesture}
-          onClick={event => {
-            if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; return; }
-            changeOpen(!open, open);
-          }}
-          className="group relative flex h-6 w-full touch-none select-none items-center justify-center text-muted-foreground outline-none transition-colors before:absolute before:inset-x-0 before:-top-2.5 before:bottom-0 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing motion-reduce:transition-none sm:h-7 sm:cursor-grab sm:before:hidden">
-          {!open && (attention || running) ? (
-            <span aria-hidden data-testid={attention ? "subagent-dock-attention" : "subagent-dock-live"}
-              className={cn("inline-flex min-w-0 max-w-full items-center gap-1.5 px-3 text-[11px] font-medium leading-4",
-                attention ? "text-destructive" : "text-muted-foreground group-hover:text-foreground")}>
-              <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", attention
-                ? "bg-destructive" : "animate-pulse bg-[var(--usage-series-first)] motion-reduce:animate-none")} />
-              <span className={attention ? "truncate" : "truncate tabular-nums"}>{attention ? needsReviewLabel : summary}</span>
-            </span>
-          ) : (
-            <span aria-hidden className="h-1 w-8 rounded-full bg-current opacity-30 transition-opacity group-hover:opacity-60 motion-reduce:transition-none" />
-          )}
-          <span className="sr-only">{collapsedLabel}</span>
-        </button>
-      </HoverHint>
+      <div className="relative flex items-center">
+        <HoverHint enabled={!open && !dragging} content={collapsedLabel}>
+          <button ref={trigger} type="button" data-testid="subagent-task-dock-trigger"
+            aria-expanded={open} aria-controls={panelId}
+            onPointerDown={event => {
+              if (event.button !== 0 || !event.isPrimary || gesture.current) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              const height = root.current!.getBoundingClientRect().bottom - event.currentTarget.getBoundingClientRect().bottom;
+              gesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, height, wasOpen: open, dragged: false,
+                lastHeight: height, lastTime: event.timeStamp, velocity: 0 };
+              if (animating) setMotion("toggle");
+              suppressClick.current = false;
+              setTreeMounted(true);
+              setDragHeight(height);
+            }}
+            onPointerMove={event => {
+              const start = gesture.current;
+              if (!start || start.pointerId !== event.pointerId) return;
+              const dy = event.clientY - start.y;
+              const dx = Math.abs(event.clientX - start.x);
+              suppressClick.current ||= Math.hypot(dx, dy) > 6;
+              if (!start.dragged && (Math.abs(dy) <= 6 || Math.abs(dy) <= dx)) return;
+              start.dragged = true;
+              const height = Math.max(0, Math.min(content.current!.getBoundingClientRect().height, start.height - dy));
+              const elapsed = event.timeStamp - start.lastTime;
+              if (elapsed > 0) start.velocity = (height - start.lastHeight) / elapsed;
+              start.lastHeight = height;
+              start.lastTime = event.timeStamp;
+              if (height > 0) changeOpen(true);
+              setDragHeight(height);
+            }}
+            onPointerUp={finishGesture} onPointerCancel={finishGesture} onLostPointerCapture={finishGesture}
+            onClick={event => {
+              if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; return; }
+              changeOpen(!open, open);
+            }}
+            className={cn(
+              "group relative flex h-6 min-w-0 flex-1 touch-none select-none items-center justify-center text-muted-foreground outline-none transition-colors before:absolute before:inset-x-0 before:-top-2.5 before:bottom-0 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing motion-reduce:transition-none sm:h-7 sm:cursor-grab sm:before:hidden",
+              running === 0 && "px-7",
+            )}>
+            {!open ? (
+              <span aria-hidden data-testid={attention ? "subagent-dock-attention" : running ? "subagent-dock-live" : "subagent-dock-completed"}
+                className={cn("inline-flex min-w-0 max-w-full items-center gap-1.5 px-3 text-[11px] font-medium leading-4",
+                  attention ? "text-destructive" : "text-muted-foreground group-hover:text-foreground")}>
+                {attention || running ? (
+                  <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", attention
+                    ? "bg-destructive" : "animate-pulse bg-[var(--usage-series-first)] motion-reduce:animate-none")} />
+                ) : (
+                  <Check className="h-3 w-3 shrink-0 text-diff-added-foreground" aria-hidden />
+                )}
+                <span className={attention ? "truncate" : "truncate tabular-nums"}>{attention ? needsReviewLabel : summary}</span>
+              </span>
+            ) : (
+              <span aria-hidden className="h-1 w-8 rounded-full bg-current opacity-30 transition-opacity group-hover:opacity-60 motion-reduce:transition-none" />
+            )}
+            <span className="sr-only">{collapsedLabel}</span>
+          </button>
+        </HoverHint>
+        {running === 0 && (
+          <HoverHint content={dismissLabel}>
+            <button
+              type="button"
+              data-testid="subagent-dock-dismiss"
+              aria-label={dismissLabel}
+              onClick={handleDismiss}
+              className="touch-target absolute end-1 top-1/2 z-10 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="h-3 w-3" aria-hidden />
+            </button>
+          </HoverHint>
+        )}
+      </div>
       <div id={panelId} role="region" aria-label={title} aria-describedby={progressId}
         hidden={!treeMounted} aria-hidden={open ? undefined : true} {...(!open ? { inert: "" } : {})}
         className="overflow-hidden">

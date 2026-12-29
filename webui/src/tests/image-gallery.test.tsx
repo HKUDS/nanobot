@@ -447,14 +447,23 @@ describe("image-lightbox", () => {
       expect(wheel(viewport, -50)).toBe(true);
     });
 
-    it("navigates at 1x, pans with arrow keys when zoomed, keeps +/-/0 active after toolbar focus, and ignores modifier navigation combos", () => {
-      const images = [{ url: "data:image/png;base64,a", name: "A" }, { url: "data:image/png;base64,b", name: "B" }, { url: "data:image/png;base64,c", name: "C" }];
+    it("keeps ArrowLeft/ArrowRight on gallery navigation when zoomed, supports direct wheel zoom and image download, and keeps +/-/0 active", () => {
+      const images = [{ url: "data:image/png;base64,a", name: "A.png" }, { url: "data:image/png;base64,b", name: "B.png" }, { url: "data:image/png;base64,c", name: "C.png" }];
       const onIndexChange = vi.fn();
-      render(<ImageLightbox images={images} index={1} onIndexChange={onIndexChange} onOpenChange={() => {}} />);
+      const onOpenChange = vi.fn();
+      render(<ImageLightbox images={images} index={1} onIndexChange={onIndexChange} onOpenChange={onOpenChange} />);
       const viewport = screen.getByTestId("image-zoom-viewport");
-      const image = within(screen.getByRole("dialog")).getByRole("img", { name: "B" });
+      const image = within(screen.getByRole("dialog")).getByRole("img", { name: "B.png" });
       Object.defineProperties(viewport, { clientWidth: { value: 800, configurable: true }, clientHeight: { value: 600, configurable: true } });
       Object.defineProperties(image, { offsetWidth: { value: 800, configurable: true }, offsetHeight: { value: 600, configurable: true } });
+      viewport.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+
+      const download = screen.getByRole("link", { name: "Download image" });
+      expect(download).toHaveAttribute("href", "data:image/png;base64,b");
+      expect(download).toHaveAttribute("download", "B.png");
+      download.addEventListener("click", (event) => event.preventDefault(), { once: true });
+      fireEvent.click(download);
+      expect(onOpenChange).not.toHaveBeenCalled();
 
       fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
       fireEvent.keyDown(window, { key: "ArrowRight", metaKey: true });
@@ -465,15 +474,23 @@ describe("image-lightbox", () => {
       expect(onIndexChange.mock.calls).toEqual([[0], [2]]);
       onIndexChange.mockClear();
 
+      expect(wheel(viewport, -100, false)).toBe(false);
+      expect(image.style.transform).toContain(`scale(${Math.exp(0.4)})`);
+      expect(wheel(viewport, 100, false)).toBe(false);
+      expect(image.style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+
       const zoomIn = screen.getByRole("button", { name: "Zoom in" });
       zoomIn.focus();
       fireEvent.click(zoomIn);
       expect(screen.getByRole("button", { name: "Fit image" })).toHaveTextContent("150%");
 
       fireEvent.keyDown(zoomIn, { key: "ArrowRight" });
+      fireEvent.keyDown(zoomIn, { key: "ArrowLeft" });
+      expect(onIndexChange.mock.calls).toEqual([[2], [0]]);
+      expect(image.style.transform).toBe("translate3d(0px, 0px, 0) scale(1.5)");
+
       fireEvent.keyDown(zoomIn, { key: "ArrowDown" });
-      expect(onIndexChange).not.toHaveBeenCalled();
-      expect(image.style.transform).toBe("translate3d(-40px, -40px, 0) scale(1.5)");
+      expect(image.style.transform).toBe("translate3d(0px, -40px, 0) scale(1.5)");
 
       fireEvent.keyDown(zoomIn, { key: "+" });
       expect(screen.getByRole("button", { name: "Fit image" })).toHaveTextContent("225%");
