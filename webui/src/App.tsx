@@ -287,7 +287,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
       data-testid="new-chat-view-all-topics"
       onPointerEnter={() => void MissionControlView.preload()}
       onFocus={() => void MissionControlView.preload()}
-      onClick={() => overview.onOpenOverview()}
+      onClick={() => overview.onOpenOverview("all")}
       className="icon-action inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-muted-foreground/80 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.07]"
     >
       <OverviewIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />

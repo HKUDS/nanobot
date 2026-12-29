@@ -765,6 +765,8 @@ describe("App layout", () => {
     fireEvent.click(screen.getByRole("button", { name: "View all topics" }));
     await waitFor(() => expect(window.location.hash).toBe("#/overview"));
     const reopenedOverview = await screen.findByTestId("mission-control-view");
+    expect(within(reopenedOverview).getByRole("tab", { name: "All", selected: true })).toBeInTheDocument();
+    expect(within(reopenedOverview).getByText("Alpha topic")).toBeInTheDocument();
     expect(workspaceButton()).toHaveTextContent("repo-beta");
 
     fireEvent.click(within(reopenedOverview).getByRole("tab", { name: "repo-alpha" }));
