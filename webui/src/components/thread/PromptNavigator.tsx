@@ -201,7 +201,7 @@ export const PromptNavigator = memo(function PromptNavigator({
   useEffect(() => {
     if (!open) return;
     if (!needle || search.pending || !activeStep?.row.target) {
-      if (!needle && previewRef.current) {
+      if (!activeStep?.row.target && previewRef.current) {
         previewRef.current = null;
         onPreviewMatch?.(null);
       }
@@ -348,7 +348,7 @@ export const PromptNavigator = memo(function PromptNavigator({
           showCloseButton={false}
           {...(!open ? { inert: "" } : {})}
           onEscapeKeyDown={event => { if (event.isComposing || event.keyCode === 229) event.preventDefault(); }}
-          overlayClassName={needle ? "bg-black/10 dark:bg-black/25" : "bg-black/20 backdrop-blur-[2px] dark:bg-black/45"}
+          overlayClassName={needle ? "bg-black/10 backdrop-blur-none dark:bg-black/25" : "bg-black/20 backdrop-blur-[2px] dark:bg-black/45"}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             event.preventDefault();

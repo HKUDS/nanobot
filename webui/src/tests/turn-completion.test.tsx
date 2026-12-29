@@ -702,6 +702,7 @@ describe("prompt-navigator", () => {
 
     await user.keyboard("token");
     expect(await screen.findByTestId("prompt-navigator-match-count")).toHaveTextContent("1 / 3");
+    expect(input.closest("[data-dialog-backdrop]")).toHaveClass("backdrop-blur-none");
     expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({ messageId: "a1", query: "token" }), false);
 
     await user.click(screen.getByRole("button", { name: "Next match" }));
@@ -715,6 +716,13 @@ describe("prompt-navigator", () => {
     await user.click(screen.getByRole("button", { name: "Previous match" }));
     expect(screen.getByTestId("prompt-navigator-match-count")).toHaveTextContent("2 / 3");
 
+    await user.clear(input);
+    await user.type(input, "reply");
+    await waitFor(() => expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({ query: "reply" }), false));
+    await user.click(screen.getByRole("button", { name: "My prompts" }));
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    expect(preview).toHaveBeenLastCalledWith(null);
+    await user.click(screen.getByRole("button", { name: "All messages" }));
     await user.click(input);
     const secondFind = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true });
     act(() => { window.dispatchEvent(secondFind); });
