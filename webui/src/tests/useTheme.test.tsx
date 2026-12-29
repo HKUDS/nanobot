@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import postcss from "postcss";
 import { act, cleanup, renderHook, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useTheme } from "@/hooks/useTheme";
@@ -22,6 +25,7 @@ import type { RemoteProfile } from "@/lib/remote-instances";
 describe("useTheme", () => {
   describe("useTheme", () => {
     let systemDark = false;
+    let reducedMotion = false;
     let mediaEvents: EventTarget;
     let restoreNativeTransition: (() => void) | undefined;
 
@@ -58,9 +62,14 @@ describe("useTheme", () => {
     beforeEach(() => {
       vi.useFakeTimers();
       systemDark = false;
+      reducedMotion = false;
       mediaEvents = new EventTarget();
       vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
-        get matches() { return query === "(prefers-color-scheme: dark)" && systemDark; },
+        get matches() {
+          if (query === "(prefers-color-scheme: dark)") return systemDark;
+          if (query === "(prefers-reduced-motion: reduce)") return reducedMotion;
+          return false;
+        },
         addEventListener: mediaEvents.addEventListener.bind(mediaEvents),
         removeEventListener: mediaEvents.removeEventListener.bind(mediaEvents),
       })));
@@ -84,6 +93,8 @@ describe("useTheme", () => {
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
       delete document.documentElement.dataset.themeTransition;
+      delete document.documentElement.dataset.themeSnapshot;
+      delete document.documentElement.dataset.themeFade;
       document.querySelector('meta[name="theme-color"]')?.remove();
       document.documentElement.classList.remove("dark");
       localStorage.removeItem("nanobot-webui.theme");
@@ -97,9 +108,11 @@ describe("useTheme", () => {
       vi.restoreAllMocks();
       delete document.documentElement.dataset.themeTransition;
       delete document.documentElement.dataset.themeSnapshot;
+      delete document.documentElement.dataset.themeFade;
       document.documentElement.classList.remove("dark");
       localStorage.removeItem("nanobot-webui.theme");
       systemDark = false;
+      reducedMotion = false;
       mediaEvents = new EventTarget();
       const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
       if (themeColor) themeColor.content = "#fbfaf9";
@@ -332,6 +345,92 @@ describe("useTheme", () => {
       await act(async () => secondNative.finish());
       act(() => vi.advanceTimersByTime(600));
       expect(document.documentElement).not.toHaveAttribute("data-theme-snapshot");
+    });
+
+    it("switches themes synchronously without themeFade or transitions under prefers-reduced-motion", () => {
+      reducedMotion = true;
+      const native = deferNativeCapture();
+      const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      const { result } = renderHook(useTheme);
+
+      act(() => result.current.setTheme("dark"));
+      expect(native.start).not.toHaveBeenCalled();
+      expect(result.current.theme).toBe("dark");
+      expect(result.current.preference).toBe("dark");
+      expect(document.documentElement).toHaveClass("dark");
+      expect(themeColor?.content).toBe("#1f1f1f");
+      expect(document.documentElement).not.toHaveAttribute("data-theme-fade");
+      expect(document.documentElement).not.toHaveAttribute("data-theme-snapshot");
+      expect(document.documentElement).not.toHaveAttribute("data-theme-transition");
+      expect(vi.getTimerCount()).toBe(0);
+      expect(localStorage.getItem("nanobot-webui.theme")).toBe("dark");
+
+      // Immediate reversal works without waiting for a 600ms transition timer.
+      act(() => result.current.toggle());
+      expect(result.current.theme).toBe("light");
+      expect(document.documentElement).not.toHaveClass("dark");
+      expect(themeColor?.content).toBe("#fbfaf9");
+      expect(document.documentElement).not.toHaveAttribute("data-theme-fade");
+      expect(document.documentElement).not.toHaveAttribute("data-theme-transition");
+      expect(localStorage.getItem("nanobot-webui.theme")).toBe("light");
+
+      // Same-palette preference change under reduced motion persists cleanly.
+      act(() => result.current.setTheme("system"));
+      expect(result.current.preference).toBe("system");
+      expect(result.current.theme).toBe("light");
+      expect(localStorage.getItem("nanobot-webui.theme")).toBe("system");
+
+      // Toggling reduced motion mid-fallback-fade clears pending fade/timer state and switches immediately.
+      resetThemeState();
+      const fallback = renderHook(useTheme);
+      act(() => fallback.result.current.setTheme("dark"));
+      expect(document.documentElement).toHaveAttribute("data-theme-fade", "dark");
+      expect(document.documentElement).toHaveAttribute("data-theme-transition", "dark");
+      reducedMotion = true;
+      act(() => fallback.result.current.setTheme("light"));
+      expect(document.documentElement).not.toHaveClass("dark");
+      expect(document.documentElement).not.toHaveAttribute("data-theme-fade");
+      expect(document.documentElement).not.toHaveAttribute("data-theme-transition");
+      expect(vi.getTimerCount()).toBe(0);
+
+      // theme-transition.css also disables fade and view-transition rules under prefers-reduced-motion: reduce.
+      const css = postcss.parse(readFileSync(resolve(process.cwd(), "src/hooks/theme-transition.css"), "utf8"));
+      let disabledVars = false;
+      let disabledSurfaceTransitions = false;
+      let disabledViewTransitions = false;
+      css.walkRules((rule) => {
+        if (
+          rule.parent?.type !== "atrule"
+          || rule.parent.name !== "media"
+          || !rule.parent.params.includes("prefers-reduced-motion: reduce")
+        ) {
+          return;
+        }
+        if (rule.selector === ":root[data-theme-fade]") {
+          expect(rule.nodes).toContainEqual(expect.objectContaining({ prop: "--theme-paint-duration", value: "0s" }));
+          expect(rule.nodes).toContainEqual(expect.objectContaining({ prop: "--theme-ink-delay", value: "0s" }));
+          expect(rule.nodes).toContainEqual(expect.objectContaining({ prop: "--theme-paint-transition", value: "none" }));
+          expect(rule.nodes).toContainEqual(expect.objectContaining({ prop: "--theme-ink-transition", value: "none" }));
+          disabledVars = true;
+        }
+        if (
+          rule.selector.includes(":root[data-theme-fade] [data-theme-surface]")
+          && rule.selector.includes(":root[data-theme-fade] [data-theme-ink]")
+        ) {
+          expect(rule.nodes).toContainEqual(expect.objectContaining({ prop: "transition", value: "none" }));
+          disabledSurfaceTransitions = true;
+        }
+        if (
+          rule.selector.includes("::view-transition-old(root)")
+          && rule.selector.includes("::view-transition-new(root)")
+        ) {
+          expect(rule.nodes).toContainEqual(expect.objectContaining({ prop: "animation", value: "none" }));
+          disabledViewTransitions = true;
+        }
+      });
+      expect(disabledVars).toBe(true);
+      expect(disabledSurfaceTransitions).toBe(true);
+      expect(disabledViewTransitions).toBe(true);
     });
   });
 });

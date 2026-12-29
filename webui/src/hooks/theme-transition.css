@@ -68,3 +68,24 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme-fade] {
+    --theme-paint-duration: 0s;
+    --theme-ink-delay: 0s;
+    --theme-paint-transition: none;
+    --theme-ink-transition: none;
+  }
+
+  :root[data-theme-fade] [data-theme-surface],
+  :root[data-theme-fade] [data-theme-ink],
+  :root[data-theme-fade] :is(body, [data-theme-surface][data-theme-ink]),
+  :root[data-theme-fade] .thread-composer-surface textarea::placeholder {
+    transition: none;
+  }
+
+  :root[data-theme-snapshot]::view-transition-old(root),
+  :root[data-theme-snapshot]::view-transition-new(root) {
+    animation: none;
+  }
+}

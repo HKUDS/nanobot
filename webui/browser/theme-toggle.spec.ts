@@ -38,19 +38,21 @@ test("standalone toggle, settings highlight, home mark, star invitation, and fal
       await expect(sun).toHaveCSS("opacity", "1");
       await expect(moon).toHaveCSS("opacity", "0");
       const capture = await page.locator(".workbench-pane").evaluateHandle(node => {
-        const sample = { transitions: 0, middle: "" };
+        const sample: {
+          themeFade: string | null;
+          themeTransition: string | null;
+          transitions: number;
+          immediate: string;
+        } = { themeFade: null, themeTransition: null, transitions: 0, immediate: "" };
         const observer = new MutationObserver(() => {
           if (document.documentElement.classList.contains("dark")) return;
           observer.disconnect();
+          sample.themeFade = document.documentElement.getAttribute("data-theme-fade");
+          sample.themeTransition = document.documentElement.getAttribute("data-theme-transition");
           const transitions = node.getAnimations().filter(animation => animation instanceof CSSTransition
             && animation.transitionProperty === "background-color");
           sample.transitions = transitions.length;
-          for (const transition of transitions) {
-            transition.pause();
-            transition.currentTime = 140;
-          }
-          sample.middle = getComputedStyle(node).backgroundColor;
-          for (const transition of transitions) transition.play();
+          sample.immediate = getComputedStyle(node).backgroundColor;
         });
         observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
         return sample;
@@ -62,12 +64,14 @@ test("standalone toggle, settings highlight, home mark, star invitation, and fal
       expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
       const sample = await capture.jsonValue();
       await capture.dispose();
-      expect(sample.transitions).toBe(1);
-      const red = Number(sample.middle.match(/[\d.]+/)![0]);
-      expect(red).toBeGreaterThan(31);
-      expect(red).toBeLessThan(251);
-      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
+      expect(sample.themeFade).toBeNull();
+      expect(sample.themeTransition).toBeNull();
+      expect(sample.transitions).toBe(0);
+      expect(sample.immediate).toBe("rgb(251, 250, 249)");
+      await expect(page.locator("html")).not.toHaveAttribute("data-theme-fade");
+      await expect(page.locator("html")).not.toHaveAttribute("data-theme-transition");
       await toggle.click();
+      await expect(page.locator("html")).toHaveClass(/dark/);
       await expect(sun).toHaveCSS("opacity", "1");
       await expect(moon).toHaveCSS("opacity", "0");
       expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
@@ -104,11 +108,16 @@ test("standalone toggle, settings highlight, home mark, star invitation, and fal
       await expect(highlight).toHaveCSS("transition-property", "none");
       const lightPaint = await highlight.evaluate(node => getComputedStyle(node).backgroundColor);
       const sample = await highlight.evaluateHandle(node => {
-        const paint = { property: "", duration: "" };
+        const paint: { themeFade: string | null; property: string; duration: string } = {
+          themeFade: null,
+          property: "",
+          duration: "",
+        };
         const observer = new MutationObserver(() => {
           if (!document.documentElement.classList.contains("dark")) return;
           observer.disconnect();
           const style = getComputedStyle(node);
+          paint.themeFade = document.documentElement.getAttribute("data-theme-fade");
           paint.property = style.transitionProperty;
           paint.duration = style.transitionDuration;
         });
@@ -118,11 +127,13 @@ test("standalone toggle, settings highlight, home mark, star invitation, and fal
       await page.getByRole("radio", { name: "Dark", exact: true }).click();
       await expect(page.locator("html")).toHaveClass(/dark/);
       expect(await sample.jsonValue()).toEqual({
-        property: "background-color, border-color, box-shadow",
-        duration: "0.28s, 0.28s, 0.28s",
+        themeFade: null,
+        property: "none",
+        duration: "0s",
       });
       await sample.dispose();
-      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
+      await expect(page.locator("html")).not.toHaveAttribute("data-theme-fade");
+      await expect(page.locator("html")).not.toHaveAttribute("data-theme-transition");
       await expect(highlight).toHaveCSS("transition-property", "none");
       await expect(highlight).not.toHaveCSS("background-color", lightPaint);
 
@@ -397,10 +408,10 @@ test("standalone toggle, settings highlight, home mark, star invitation, and fal
   }
 });
 
-test("reduced-motion surface fade and View Transition crossfades work across widths and initial themes", async ({ context }) => {
+test("reduced-motion instant switches and View Transition crossfades work across widths and initial themes", async ({ context }) => {
   test.setTimeout(120_000);
 
-  // Reduced motion fades shared-composer chat surfaces together across widths and initial themes
+  // Reduced motion switches shared-composer chat surfaces immediately without fade across widths and initial themes
   for (const width of [1440, 390]) {
     for (const initial of ["light", "dark"] as const) {
       const page = await context.newPage();
@@ -427,40 +438,54 @@ test("reduced-motion surface fade and View Transition crossfades work across wid
         const before = await readPaint();
         const capture = await page.evaluateHandle((targets) => {
           const sample: {
+            themeFade: string | null;
+            themeTransition: string | null;
+            transitions: number;
             paint: string[];
             footer: string;
             topBar: string;
             gradient: string | undefined;
-          } = { paint: [], footer: "", topBar: "", gradient: undefined };
+          } = {
+            themeFade: null,
+            themeTransition: null,
+            transitions: 0,
+            paint: [],
+            footer: "",
+            topBar: "",
+            gradient: undefined,
+          };
           const observer = new MutationObserver(() => {
             observer.disconnect();
-            const transitions = document.getAnimations().filter(animation => animation instanceof CSSTransition);
-            for (const transition of transitions) {
-              transition.pause();
-              transition.currentTime = 140;
-            }
+            sample.themeFade = document.documentElement.getAttribute("data-theme-fade");
+            sample.themeTransition = document.documentElement.getAttribute("data-theme-transition");
+            sample.transitions = targets.reduce((count, selector) => count
+              + document.querySelector(selector)!.getAnimations().filter(animation => animation instanceof CSSTransition).length, 0);
             const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
             sample.paint = targets.map(selector => style(selector).backgroundColor);
             sample.footer = style(".workbench-composer-footer").backgroundColor;
             sample.topBar = style("[data-workspace-topbar]").backgroundColor;
             sample.gradient = style(".thread-history-status").backgroundImage.match(/rgba?\([^)]+\)/)?.[0];
-            for (const transition of transitions) transition.finish();
           });
           observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
           return sample;
         }, selectors);
         await (await workspaceThemeAction(page)).click();
-        await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
-        const middle = await capture.jsonValue();
+        await expect(page.locator("html")).toHaveClass(initial === "light" ? /dark/ : /^(?!.*dark)/);
+        await expect(page.locator("html")).not.toHaveAttribute("data-theme-fade");
+        await expect(page.locator("html")).not.toHaveAttribute("data-theme-transition");
+        const immediate = await capture.jsonValue();
         await capture.dispose();
         const after = await readPaint();
+        expect(immediate.themeFade).toBeNull();
+        expect(immediate.themeTransition).toBeNull();
+        expect(immediate.transitions).toBe(0);
         for (const [index, selector] of selectors.entries()) {
-          expect(middle.paint[index], `${selector} must not snap to the target palette`).not.toBe(after[index]);
-          expect(middle.paint[index], `${selector} must leave the old palette`).not.toBe(before[index]);
+          expect(immediate.paint[index], `${selector} must snap immediately to the target palette`).toBe(after[index]);
+          expect(immediate.paint[index], `${selector} must leave the old palette`).not.toBe(before[index]);
         }
-        expect(middle.footer).toBe("rgba(0, 0, 0, 0)");
-        expect(middle.topBar).toBe("rgba(0, 0, 0, 0)");
-        expect(middle.gradient).toBe(middle.paint[0]);
+        expect(immediate.footer).toBe("rgba(0, 0, 0, 0)");
+        expect(immediate.topBar).toBe("rgba(0, 0, 0, 0)");
+        expect(immediate.gradient).toBe(immediate.paint[0]);
         await expect(input).toHaveValue("Keep this draft while changing theme");
         expect(await input.boundingBox()).toEqual(inputBox);
       } finally {
