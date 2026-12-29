@@ -486,7 +486,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   };
 
   const exitUserShellMode = useCallback(() => {
-    const match = /^(\s*)(!+)/.exec(draft.value);
+    const match = /^(\s*)(!(?:\s*!)*)/.exec(draft.value);
     if (!match) return;
     const start = match[1].length;
     const end = start + match[2].length;

@@ -809,6 +809,8 @@ describe("Runtime configuration settings", () => {
       ".*", ".+", "^.*$", "^.*", ".*$", "[\\s\\S]*", "^[\\s\\S]*$",
     ]);
     expect(findBroadAllowPatterns("^git\\s+status$\n^pytest\\b.*$")).toEqual([]);
+    expect(findInvalidAllowPattern("(?i)^git status$")).toBeNull();
+    expect(findBroadAllowPatterns("(?s).*")).toEqual(["(?s).*"]);
 
     let payload = runtimeSettings();
     requestMutationMock.mockImplementation(async (_method, { values }) => {

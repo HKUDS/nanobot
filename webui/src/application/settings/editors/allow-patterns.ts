@@ -47,13 +47,20 @@ function unwrapCatchAllCandidate(pattern: string): string {
   return current;
 }
 
+// The gateway uses Python re. Translate shared leading flags for browser checks only.
+function previewPattern(pattern: string, fullMatch = false): RegExp {
+  const prefix = /^\(\?([ims]+)\)/.exec(pattern);
+  const source = prefix ? pattern.slice(prefix[0].length) : pattern;
+  return new RegExp(fullMatch ? `^(?:${source})$` : source, prefix?.[1]);
+}
+
 export function findInvalidAllowPattern(raw: string): AllowPatternSyntaxError | null {
   const lines = raw.split(/\r?\n/);
   for (let index = 0; index < lines.length; index += 1) {
     const pattern = lines[index].trim();
     if (!pattern) continue;
     try {
-      new RegExp(pattern);
+      previewPattern(pattern);
     } catch (error) {
       return {
         line: index + 1,
@@ -70,7 +77,7 @@ export function isOverlyBroadAllowPattern(pattern: string): boolean {
   if (!trimmed) return false;
   if (CATCH_ALL_ATOMS.has(unwrapCatchAllCandidate(trimmed))) return true;
   try {
-    const fullMatch = new RegExp(`^(?:${trimmed})$`);
+    const fullMatch = previewPattern(trimmed, true);
     return BROAD_COMMAND_PROBES.every((sample) => fullMatch.test(sample));
   } catch {
     return false;

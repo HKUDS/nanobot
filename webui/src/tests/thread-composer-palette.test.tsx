@@ -1001,6 +1001,11 @@ describe("ThreadComposer", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSend).toHaveBeenLastCalledWith("urgent check", undefined, undefined);
 
+    fireEvent.change(input, { target: { value: "! !urgent check" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByTestId("composer-shell-mode-chip")).not.toBeInTheDocument();
+    expect(input).toHaveValue("urgent check");
+
     resetComposerTest();
     render(<ThreadComposer onSend={vi.fn()} userShellEnabled={false} />);
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "!pwd" } });
