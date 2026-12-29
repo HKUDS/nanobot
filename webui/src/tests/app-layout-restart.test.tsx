@@ -177,8 +177,17 @@ describe("App layout", () => {
       scenario.mockDefaultChatId = "restart-fixture";
       scenario.mockClientStatus = "open";
       window.history.replaceState(null, "", "/#/new");
-      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+      const base = baseSettingsPayload();
+      mockFetchRoutes({
+        "/api/settings": {
+          ...base,
+          agent: { ...base.agent, provider: "openai", resolved_provider: "openai" },
+          model_presets: [{ ...base.model_presets[0], provider: "openai", resolved_provider: "openai" }],
+          providers: [{ name: "openai", label: "OpenAI", configured: true }],
+        },
+      });
       render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
       act(() => {
         statusHandlers.forEach((handler) => handler("open"));
       });
