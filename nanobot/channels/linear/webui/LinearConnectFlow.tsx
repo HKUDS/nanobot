@@ -14,9 +14,11 @@ export function LinearConnectFlow({
   connected = feature.runtime_status === "running",
   onFeaturesUpdate,
   onActiveChange,
+  onBeforeStart,
   renderActions,
 }: ChannelPluginConnectFlowProps & {
   onActiveChange?: (active: boolean) => void;
+  onBeforeStart?: () => boolean | Promise<boolean>;
   connected?: boolean;
   renderActions?: (connectButton: ReactNode) => ReactNode;
 }) {
@@ -27,5 +29,6 @@ export function LinearConnectFlow({
     forceOnRepeat showQrCode={false} connected={connected}
     suppressSucceeded={feature.runtime_status === "running" || feature.runtime_status === "failed"}
     onFeaturesUpdate={onFeaturesUpdate} onActiveChange={onActiveChange} renderActions={renderActions}
-    labels={linearConnectLabels(tx)} renderView={(props) => <LinearConnectFlowView {...props} />} />;
+    labels={linearConnectLabels(tx)}
+    renderView={(props) => <LinearConnectFlowView {...props} onBeforeStart={onBeforeStart} />} />;
 }

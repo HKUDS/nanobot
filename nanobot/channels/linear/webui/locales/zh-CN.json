@@ -110,7 +110,11 @@
     "unsavedSecretTitle": "有未保存的密钥草稿",
     "unsavedSecretDescription": "你还有尚未保存的密钥输入。请留在此页面保存，或放弃此草稿。",
     "keepEditing": "继续编辑",
-    "discardDraft": "放弃草稿"
+    "discardDraft": "放弃草稿",
+    "saveSettings": "保存配置",
+    "discardChanges": "放弃更改",
+    "connectRequiresFields": "请先填写以下必填项后再连接：{{fields}}",
+    "saveBeforeManagingWorkspaces": "请先保存或放弃更改后再管理工作区。"
   },
   "members": {
     "title": "成员访问",

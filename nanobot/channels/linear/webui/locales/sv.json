@@ -110,7 +110,11 @@
     "unsavedSecretTitle": "Osparat utkast för hemlighet",
     "unsavedSecretDescription": "Du har angett en hemlighet som inte har sparats ännu. Stanna kvar för att spara den eller förkasta utkastet.",
     "keepEditing": "Fortsätt redigera",
-    "discardDraft": "Förkasta utkast"
+    "discardDraft": "Förkasta utkast",
+    "saveSettings": "Spara konfiguration",
+    "discardChanges": "Förkasta ändringar",
+    "connectRequiresFields": "Fyll i obligatoriska fält för att ansluta: {{fields}}",
+    "saveBeforeManagingWorkspaces": "Spara eller förkasta ändringarna för att hantera arbetsytor."
   },
   "members": {
     "title": "Medlemsåtkomst",

@@ -111,6 +111,9 @@ describe("Linear channel UI", () => {
     const authorize = screen.getByRole("group", { name: "Authorize in Linear" });
     const connect = within(authorize).getByRole("button", { name: "Connect Linear" });
     expect(connect).toBeDisabled();
+    expect(authorize).toHaveAccessibleDescription(
+      "Complete required fields to connect: Public HTTPS URL, OAuth client ID, OAuth client secret, Webhook signing secret",
+    );
     expect(authorize).toHaveClass("grid", "[&>button]:rounded-full");
     expect(connect).toHaveClass("h-9");
     expect(createApp).toHaveClass("rounded-full", "min-h-9");
@@ -157,125 +160,205 @@ describe("Linear channel UI", () => {
     expect(screen.queryByRole("dialog", { name: "Linear" })).not.toBeInTheDocument();
   });
 
-  it("auto-saves non-secret fields on blur, preserves secrets, gates authorization, and retains failed drafts", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") {
-          return jsonResponse({ apps: [], installed_count: 0 });
-        }
-        if (url === "/api/settings/mcp-presets") {
-          return jsonResponse({ presets: [], installed_count: 0 });
-        }
-        if (url === "/api/settings/nanobot-features") {
-          return jsonResponse({ features: [linearFeature], enabled_count: 0 });
-        }
-        return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
-    requestMutationMock.mockResolvedValueOnce({
-      name: "linear",
-      saved: true,
-      saved_keys: ["channels.linear.publicBaseUrl"],
-      nanobot_features: {
-        features: [{
-          ...linearFeature,
-          config_values: {
-            "channels.linear.publicBaseUrl": "https://nanobot.example.com",
-            "channels.linear.host": "0.0.0.0",
-            "channels.linear.port": "3979",
-            "channels.linear.webhookPath": "/linear/webhook",
-            "channels.linear.oauthCallbackPath": "/linear/oauth/callback",
-          },
-          configured_fields: ["channels.linear.publicBaseUrl"],
-        }],
-        enabled_count: 0,
-        requires_restart: false,
-      },
-    });
+  it("unifies saving across ordinary and secret fields, flushes drafts on Connect Linear, and explains disabled actions", async () => {
+    const configuredLinear = savedFeature();
+    mockFeature(linearFeature);
+    requestMutationMock
+      .mockResolvedValueOnce({
+        name: "linear",
+        saved: true,
+        saved_keys: [
+          "channels.linear.publicBaseUrl",
+          "channels.linear.clientId",
+          "channels.linear.clientSecret",
+          "channels.linear.webhookSigningSecret",
+        ],
+        nanobot_features: {
+          features: [configuredLinear],
+          enabled_count: 0,
+          requires_restart: false,
+        },
+      })
+      .mockResolvedValueOnce({ session_id: "", status: "inspected", installations: [] });
 
     mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    expect(await screen.findByRole("button", { name: "Connect Linear" })).toBeDisabled();
-    fireEvent.change(await screen.findByPlaceholderText("https://nanobot.example.com"), {
-      target: { value: "https://nanobot.example.com" },
-    });
-    fireEvent.blur(screen.getByPlaceholderText("https://nanobot.example.com"));
-    expect(screen.queryByRole("button", { name: /^Save/ })).not.toBeInTheDocument();
+    const saveButton = await screen.findByRole("button", { name: "Save configuration" });
+    expect(saveButton).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
+    expect(screen.getByText(
+      "Complete required fields to connect: Public HTTPS URL, OAuth client ID, OAuth client secret, Webhook signing secret",
+    )).toBeVisible();
 
+    const urlInput = screen.getByPlaceholderText("https://nanobot.example.com");
+    fireEvent.change(urlInput, { target: { value: "https://nanobot.example.com" } });
+    fireEvent.blur(urlInput);
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(saveButton).toBeEnabled();
+    expect(screen.getByRole("link", { name: "Create Linear app" })).toBeInTheDocument();
+    expect(screen.getByText(
+      "Complete required fields to connect: OAuth client ID, OAuth client secret, Webhook signing secret",
+    )).toBeVisible();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "OAuth client ID" }), {
+      target: { value: "client-id" },
+    });
+    expect(screen.getByText(
+      "Complete required fields to connect: OAuth client secret, Webhook signing secret",
+    )).toBeVisible();
+    expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
+      target: { value: "client-secret" },
+    });
+    fireEvent.change(screen.getByLabelText("Webhook signing secret", { exact: true, selector: "input" }), {
+      target: { value: "webhook-secret" },
+    });
+    expect(screen.queryByText(/Complete required fields to connect/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled();
+
+    fireEvent.click(saveButton);
     await waitFor(() =>
       expect(requestMutationMock).toHaveBeenCalledWith(
         "settings.channel.configure",
-        expect.objectContaining({
+        {
           name: "linear",
-          values: expect.objectContaining({
+          values: {
             "channels.linear.publicBaseUrl": "https://nanobot.example.com",
-          }),
-        }),
+            "channels.linear.clientId": "client-id",
+            "channels.linear.clientSecret": "client-secret",
+            "channels.linear.webhookSigningSecret": "webhook-secret",
+          },
+        },
         150_000,
       ),
     );
     expect(await screen.findByText("Settings saved.")).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: "Create Linear app" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
+    expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
+    expect(screen.queryByDisplayValue("client-secret")).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("webhook-secret")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save configuration" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
 
     resetScenario();
 
+    // Direct Connect Linear with all 4 fields filled in draft saves first and starts OAuth seamlessly.
+    mockFeature(linearFeature);
+    requestMutationMock
+      .mockResolvedValueOnce({
+        saved: true,
+        nanobot_features: { features: [configuredLinear], enabled_count: 0 },
+      })
+      .mockResolvedValueOnce({
+        session_id: "linear-direct-oauth",
+        status: "pending",
+        qr_url: "https://linear.app/oauth/authorize?client_id=client-id",
+        interval_ms: 5000,
+      });
+    mountSettingsView({ initialSection: "channels" });
+    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
+    fireEvent.change(await screen.findByPlaceholderText("https://nanobot.example.com"), {
+      target: { value: "https://nanobot.example.com" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "OAuth client ID" }), {
+      target: { value: "client-id" },
+    });
+    fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
+      target: { value: "client-secret" },
+    });
+    fireEvent.change(screen.getByLabelText("Webhook signing secret", { exact: true, selector: "input" }), {
+      target: { value: "webhook-secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect Linear" }));
+    expect(await screen.findByRole("link", { name: "Continue in Linear" })).toHaveAttribute(
+      "href",
+      "https://linear.app/oauth/authorize?client_id=client-id",
+    );
+    expect(actionCalls()).toHaveLength(2);
+    expect(actionCalls()[0][0]).toBe("settings.channel.configure");
+    expect(actionCalls()[0][1]).toEqual({
+      name: "linear",
+      values: {
+        "channels.linear.publicBaseUrl": "https://nanobot.example.com",
+        "channels.linear.clientId": "client-id",
+        "channels.linear.clientSecret": "client-secret",
+        "channels.linear.webhookSigningSecret": "webhook-secret",
+      },
+    });
+    expect(actionCalls()[1]).toEqual([
+      "settings.channel.connect.start",
+      { channel: "linear" },
+      150_000,
+    ]);
+
+    resetScenario();
+
+    // Editing a field without blurring keeps Connect Linear enabled, explains workspace lock, and preserves secrets.
     const feature = savedFeature();
     mockFeature(feature);
     mockSavedInspection();
-    requestMutationMock.mockResolvedValueOnce({
-      saved: true,
-      nanobot_features: {
-        features: [{ ...feature, config_values: {
-          ...feature.config_values, "channels.linear.port": "3980",
-        } }],
-        enabled_count: 0,
-      },
-    });
+    requestMutationMock
+      .mockResolvedValueOnce({
+        saved: true,
+        nanobot_features: {
+          features: [{
+            ...feature,
+            config_values: { ...feature.config_values, "channels.linear.port": "3980" },
+          }],
+          enabled_count: 0,
+        },
+      })
+      .mockResolvedValueOnce({
+        session_id: "linear-port-oauth",
+        status: "pending",
+        qr_url: "https://linear.app/oauth/authorize?client_id=client-id",
+        interval_ms: 5000,
+      });
     mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     expect(screen.queryByRole("spinbutton", { name: "Listen port" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Listen port" }), {
-      target: { value: "3980" },
-    });
-    expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
-    fireEvent.blur(screen.getByRole("spinbutton", { name: "Listen port" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
+    const portInput = screen.getByRole("spinbutton", { name: "Listen port" });
+    portInput.focus();
+    fireEvent.change(portInput, { target: { value: "3980" } });
+    expect(screen.getByRole("button", { name: "Refresh workspaces" })).toBeDisabled();
+    expect(screen.getByText("Save or discard changes to manage workspaces.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Connect Linear" }));
+    expect(await screen.findByRole("link", { name: "Continue in Linear" })).toBeVisible();
     const params = actionCalls()[0][1] as { values: Record<string, unknown> };
-    expect(params.values["channels.linear.port"]).toBe("3980");
+    expect(params.values).toEqual({ "channels.linear.port": "3980" });
     expect(params.values).not.toHaveProperty("channels.linear.clientSecret");
     expect(params.values).not.toHaveProperty("channels.linear.webhookSigningSecret");
 
     resetScenario();
 
+    // Failed save before Connect retains draft, does not start OAuth, and supports Discard changes and empty-field guidance.
     mockFeature(savedFeature());
     mockSavedInspection();
     requestMutationMock.mockRejectedValueOnce(new Error("Unable to save settings"));
     mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    const input = await screen.findByRole("textbox", { name: "OAuth client ID" });
-    vi.useFakeTimers();
-    try {
-      fireEvent.change(input, { target: { value: "replacement-client" } });
-      fireEvent.blur(input);
-      await act(async () => { await vi.advanceTimersByTimeAsync(750); });
-      expect(screen.getByText("Unable to save settings")).toBeVisible();
-      expect(input).toHaveValue("replacement-client");
-      expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
-      await act(async () => { await vi.advanceTimersByTimeAsync(750); });
-      expect(actionCalls()).toHaveLength(1);
-      expect(actionCalls()[0][1]).not.toHaveProperty("enable");
-    } finally {
-      vi.useRealTimers();
-    }
+    await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
+    const clientIdInput = screen.getByRole("textbox", { name: "OAuth client ID" });
+    fireEvent.change(clientIdInput, { target: { value: "replacement-client" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect Linear" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unable to save settings");
+    expect(clientIdInput).toHaveValue("replacement-client");
+    expect(actionCalls()).toHaveLength(1);
+    expect(actionCalls()[0][1]).not.toHaveProperty("enable");
+    fireEvent.change(clientIdInput, { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
+    expect(screen.getByText("Complete required fields to connect: OAuth client ID")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(clientIdInput).toHaveValue("client-id");
+    expect(screen.queryByText(/Complete required fields to connect/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Refresh workspaces" })).toBeEnabled();
   });
 
-  it("handles explicit secret saves, cancellations, initial secret confirmation, and isolated secret drafts", async () => {
+  it("handles secret replacement, per-row cancellation, initial secret setup, and selective secret saves", async () => {
     const feature = savedFeature();
     mockFeature(feature);
     mockSavedInspection();
@@ -290,22 +373,15 @@ describe("Linear channel UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
     const replaceInput = screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" });
     expect(replaceInput).toHaveFocus();
-    vi.useFakeTimers();
-    try {
-      fireEvent.change(replaceInput, { target: { value: "replacement-secret" } });
-      fireEvent.blur(replaceInput);
-      await act(async () => { await vi.advanceTimersByTimeAsync(750); });
-      expect(actionCalls()).toHaveLength(0);
-    } finally {
-      vi.useRealTimers();
-    }
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.change(replaceInput, { target: { value: "replacement-secret" } });
+    fireEvent.blur(replaceInput);
+    expect(actionCalls()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
     await waitFor(() => expect(actionCalls()).toHaveLength(1));
     const replaceParams = actionCalls()[0][1] as { values: Record<string, unknown> };
     expect(replaceParams.values).toEqual({ "channels.linear.clientSecret": "replacement-secret" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Replace OAuth client secret" })).toHaveFocus());
+    await waitFor(() => expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2));
     expect(screen.queryByDisplayValue("replacement-secret")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
 
     resetScenario();
 
@@ -315,19 +391,15 @@ describe("Linear channel UI", () => {
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
-    vi.useFakeTimers();
-    try {
-      fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
-        target: { value: "discarded-draft" },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-      expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
-      expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled();
-      await act(async () => { await vi.advanceTimersByTimeAsync(750); });
-      expect(actionCalls()).toHaveLength(0);
-    } finally {
-      vi.useRealTimers();
-    }
+    fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
+      target: { value: "discarded-draft" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Replace OAuth client secret" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Save configuration" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refresh workspaces" })).toBeEnabled();
+    expect(actionCalls()).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
     expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue("");
 
@@ -337,20 +409,24 @@ describe("Linear channel UI", () => {
     mockFeature({ ...firstFeature, configured_fields: firstFeature.configured_fields?.filter(
       key => key !== "channels.linear.clientSecret",
     ) });
-    requestMutationMock.mockResolvedValueOnce({
-      saved: true, nanobot_features: { features: [firstFeature], enabled_count: 0 },
-    });
+    requestMutationMock
+      .mockResolvedValueOnce({
+        saved: true, nanobot_features: { features: [firstFeature], enabled_count: 0 },
+      })
+      .mockResolvedValueOnce({ session_id: "", status: "inspected", installations: [] });
     mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     const firstInput = screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" });
-    fireEvent.change(firstInput, { target: { value: "first-secret" } });
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
-    expect(requestMutationMock).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Replace OAuth client secret" })).toHaveFocus());
-    expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
-    expect(screen.queryByDisplayValue("first-secret")).not.toBeInTheDocument();
+    expect(screen.getByText("Complete required fields to connect: OAuth client secret")).toBeVisible();
+    fireEvent.change(firstInput, { target: { value: "first-secret" } });
+    expect(screen.queryByText(/Complete required fields to connect/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2));
+    expect(screen.queryByDisplayValue("first-secret")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     expect(actionCalls()[0][1].values).toEqual({ "channels.linear.clientSecret": "first-secret" });
 
     resetScenario();
@@ -366,19 +442,19 @@ describe("Linear channel UI", () => {
     await screen.findByText(/No workspaces are authorized/);
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
     fireEvent.click(screen.getByRole("button", { name: "Replace Webhook signing secret" }));
-    const clientGroup = screen.getByRole("group", { name: "OAuth client secret" });
+    const webhookGroup = screen.getByRole("group", { name: "Webhook signing secret" });
     const webhook = screen.getByLabelText("Webhook signing secret", { exact: true, selector: "input" });
     fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
       target: { value: "client-draft" },
     });
     fireEvent.change(webhook, { target: { value: "unfinished-webhook" } });
-    fireEvent.click(within(clientGroup).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Replace OAuth client secret" })).toBeEnabled());
+    fireEvent.click(within(webhookGroup).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Replace Webhook signing secret" })).toBeEnabled();
+    expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue("client-draft");
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2));
     expect(actionCalls()).toHaveLength(1);
     expect(actionCalls()[0][1].values).toEqual({ "channels.linear.clientSecret": "client-draft" });
-    expect(webhook).toHaveValue("unfinished-webhook");
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
   });
 
   it("handles secret save failures, close guards during in-flight saves, and retry after failed close", async () => {
@@ -392,7 +468,7 @@ describe("Linear channel UI", () => {
     fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
       target: { value: "retry-draft" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not confirm the save");
     expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue("retry-draft");
     expect(screen.queryByText("Settings saved.")).not.toBeInTheDocument();
@@ -412,13 +488,14 @@ describe("Linear channel UI", () => {
     fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
       target: { value: "keep-draft" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
     const secretDialog = screen.getByRole("dialog");
     fireEvent.click(within(secretDialog).getByRole("button", { name: "Close" }));
     expect(secretDialog).toBeVisible();
     expect(actionCalls()).toHaveLength(1);
-    await act(async () => failSave(new Error("Network unavailable")));
+    await act(async () => failSave(new Error("transport: keep-draft")));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not confirm the save");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("keep-draft");
     expect(secretDialog).toBeVisible();
     expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue("keep-draft");
 

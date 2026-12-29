@@ -110,7 +110,11 @@
     "unsavedSecretTitle": "Rascunho de segredo não salvo",
     "unsavedSecretDescription": "Você digitou um segredo que ainda não foi salvo. Fique para salvá-lo ou descarte o rascunho.",
     "keepEditing": "Continuar editando",
-    "discardDraft": "Descartar rascunho"
+    "discardDraft": "Descartar rascunho",
+    "saveSettings": "Salvar configuração",
+    "discardChanges": "Descartar alterações",
+    "connectRequiresFields": "Preencha os campos obrigatórios para conectar: {{fields}}",
+    "saveBeforeManagingWorkspaces": "Salve ou descarte as alterações para gerenciar os workspaces."
   },
   "members": {
     "title": "Acesso de membros",

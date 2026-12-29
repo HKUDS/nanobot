@@ -50,6 +50,8 @@ interface LinearPanelState {
   saved: boolean;
   connecting: boolean;
   credentialsSaved: boolean;
+  canConnect: boolean;
+  missingRequiredLabels: string[];
   connectionGeneration: number;
   notice: string | null;
 }
@@ -73,9 +75,12 @@ interface LinearPanelViewProps {
   formProps: Omit<ComponentProps<typeof CredentialForm>, "fields">;
   state: LinearPanelState;
   workspaces: LinearPanelWorkspaces;
+  editingSecrets: Set<string>;
+  secretErrors: Record<string, string>;
+  onSecretChange: (key: string, value: string) => void;
+  onSecretEditingChange: (key: string, editing: boolean) => void;
   onSave: () => Promise<boolean>;
-  onSaveSecret: (key: string, value: string) => Promise<void>;
-  onSecretDraftChange?: (key: string, hasDraft: boolean) => void;
+  onDiscardChanges: () => void;
   discardSecretPromptOpen?: boolean;
   onResolveDiscardSecretPrompt?: (discard: boolean) => void;
   onRefreshWorkspaces: (force?: boolean) => Promise<void>;
@@ -106,7 +111,8 @@ function normalizeCallbackPath(raw: string | undefined, fallback: string): strin
 }
 
 export function LinearPanelView({ feature, fields, advancedFields, formProps, state, workspaces,
-  onSave: saveSettings, onSaveSecret: saveSecret, onSecretDraftChange, discardSecretPromptOpen = false,
+  editingSecrets, secretErrors, onSecretChange, onSecretEditingChange,
+  onSave: saveSettings, onDiscardChanges, discardSecretPromptOpen = false,
   onResolveDiscardSecretPrompt, onRefreshWorkspaces: loadInstallations,
   onDisconnectWorkspace: disconnectWorkspace, onClearWorkspaceError, onRequestConnection, onConfigureMcp,
   renderMemberAccess, renderResetConnection, renderConnectFlow }: LinearPanelViewProps) {
@@ -129,7 +135,19 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
   const workspaceActionRef = useRef<HTMLButtonElement | null>(null);
   const skipMenuRestoreFocus = useRef(false);
   const advancedPanelId = useId();
-  const { busy, dirty, saving, saved, connecting, credentialsSaved, connectionGeneration, notice } = state;
+  const connectHintId = useId();
+  const {
+    busy,
+    dirty,
+    saving,
+    saved,
+    connecting,
+    credentialsSaved,
+    canConnect,
+    missingRequiredLabels,
+    connectionGeneration,
+    notice,
+  } = state;
   const { installations: cachedInstallations, logos, loading: loadingInstallations, inspectionError,
     disconnectingId, notice: workspaceNotice, error: workspaceError } = workspaces;
   const installations = cachedInstallations ?? [];
@@ -209,8 +227,7 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
               </span>
             </BlurMorph>
           ) : null}
-          <ChannelAdvancedButton open={advancedOpen} panelId={advancedPanelId} onClick={async () => {
-            if (advancedOpen && dirty && !(await saveSettings())) return;
+          <ChannelAdvancedButton open={advancedOpen} panelId={advancedPanelId} onClick={() => {
             setAdvancedOpen(current => !current);
           }} />
         </div>
@@ -270,8 +287,12 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
                 field={field}
                 configured={configuredFields.has(field.key)}
                 disabled={Boolean(formProps.disabled)}
-                onSave={saveSecret}
-                onDraftChange={onSecretDraftChange}
+                value={fieldValues[field.key] ?? ""}
+                editing={editingSecrets.has(field.key)}
+                error={secretErrors[field.key]}
+                saving={saving}
+                onChange={onSecretChange}
+                onEditingChange={onSecretEditingChange}
               />
             ) : <CredentialForm key={field.key} {...formProps} fields={[field]} />)}
           </div>
@@ -299,6 +320,38 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
               })}
             </div>
           </DisclosureContent>
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          {dirty ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy || connecting}
+              onClick={onDiscardChanges}
+              className="h-9 rounded-full px-3 text-[12px] text-muted-foreground"
+            >
+              {tx("custom.discardChanges", "Discard changes")}
+            </Button>
+          ) : null}
+          <Button
+            type="submit"
+            variant={dirty ? "default" : "secondary"}
+            size="sm"
+            disabled={busy || connecting || !dirty}
+            className="h-9 min-w-28 rounded-full px-4 text-[12px] font-semibold"
+          >
+            <BlurMorph contentKey={saving ? "saving" : "save"} className="gap-1.5">
+              {saving ? (
+                <>
+                  <LoadingRing className="h-3.5 w-3.5" />
+                  {t("settings.actions.saving", { defaultValue: "Saving" })}
+                </>
+              ) : (
+                tx("custom.saveSettings", "Save configuration")
+              )}
+            </BlurMorph>
+          </Button>
         </div>
         <AnimatedPresencePanel open={Boolean(notice)}>
           {notice ? (
@@ -332,6 +385,11 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
               {tx("custom.refreshWorkspaces", "Refresh workspaces")}
             </Button>
           </div>
+          {dirty && !busy && !connecting ? (
+            <p className="text-xs leading-5 text-muted-foreground">
+              {tx("custom.saveBeforeManagingWorkspaces", "Save or discard changes to manage workspaces.")}
+            </p>
+          ) : null}
           <div role="status" aria-live="polite" className="sr-only">
             {loadingInstallations ? tx("custom.loadingWorkspaces", "Loading workspaces") : ""}
           </div>
@@ -443,38 +501,58 @@ export function LinearPanelView({ feature, fields, advancedFields, formProps, st
           ) : null}
         </section>
       ) : null}
-      {renderConnectFlow((connectButton) => (
-          <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-              <Button type="button" {...setupAction}
-                disabled={busy || connecting || !onConfigureMcp}
-                onClick={() => {
-                  void onConfigureMcp?.("linear");
-                }}>
-                {tx("custom.configureTools", "Configure Linear MCP")}
-              </Button>
-              {liveManifestUrl ? (
-                <Button asChild {...setupAction}>
-                  <a href={liveManifestUrl} target="_blank" rel="noreferrer">
+      {renderConnectFlow((connectButton) => {
+        const showConnectAction = installations.length === 0 || feature.runtime_status !== "running" || connecting;
+        const connectDisabled = busy || !canConnect || loadingInstallations || disconnectingId !== null;
+        const showMissingHint = showConnectAction && !busy && !connecting && !loadingInstallations
+          && disconnectingId === null && missingRequiredLabels.length > 0;
+        return (
+          <div className="space-y-1.5">
+            <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                <Button type="button" {...setupAction}
+                  disabled={busy || connecting || !onConfigureMcp}
+                  onClick={() => {
+                    void onConfigureMcp?.("linear");
+                  }}>
+                  {tx("custom.configureTools", "Configure Linear MCP")}
+                </Button>
+                {liveManifestUrl ? (
+                  <Button asChild {...setupAction}>
+                    <a href={liveManifestUrl} target="_blank" rel="noreferrer">
+                      {tx("custom.createApp", "Create Linear app")}
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    </a>
+                  </Button>
+                ) : (
+                  <Button type="button" {...setupAction} onClick={() => setPublicUrlPromptOpen(true)}>
                     {tx("custom.createApp", "Create Linear app")}
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  </a>
-                </Button>
-              ) : (
-                <Button type="button" {...setupAction} onClick={() => setPublicUrlPromptOpen(true)}>
-                  {tx("custom.createApp", "Create Linear app")}
-                </Button>
-              )}
+                  </Button>
+                )}
+              </div>
+              {showConnectAction ? (
+                <fieldset
+                  disabled={connectDisabled}
+                  aria-describedby={showMissingHint ? connectHintId : undefined}
+                  className="grid min-w-0 [&>button]:rounded-full [&>button]:text-[12px] [&>button]:font-semibold"
+                >
+                  <legend className="sr-only">{tx("custom.authorizeTitle", "Authorize in Linear")}</legend>
+                  {connectButton}
+                </fieldset>
+              ) : null}
             </div>
-            {installations.length === 0 || feature.runtime_status !== "running" || connecting ? (
-              <fieldset disabled={busy || dirty || !credentialsSaved || loadingInstallations || disconnectingId !== null}
-                className="grid min-w-0 [&>button]:rounded-full [&>button]:text-[12px] [&>button]:font-semibold">
-                <legend className="sr-only">{tx("custom.authorizeTitle", "Authorize in Linear")}</legend>
-                {connectButton}
-              </fieldset>
+            {showMissingHint ? (
+              <p id={connectHintId} className="text-xs leading-5 text-muted-foreground sm:text-end">
+                {tx(
+                  "custom.connectRequiresFields",
+                  "Complete required fields to connect: {{fields}}",
+                  { fields: missingRequiredLabels.join(", ") },
+                )}
+              </p>
             ) : null}
           </div>
-        ))}
+        );
+      })}
       <AlertDialog open={Boolean(disconnectTarget)} onOpenChange={open => {
         if (!open && !disconnectingId) {
           setDisconnectConfirmId(null);

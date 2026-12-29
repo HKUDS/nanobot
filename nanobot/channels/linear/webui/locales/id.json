@@ -110,7 +110,11 @@
     "unsavedSecretTitle": "Draf rahasia belum disimpan",
     "unsavedSecretDescription": "Anda memasukkan rahasia yang belum disimpan. Tetap di sini untuk menyimpannya, atau buang draf.",
     "keepEditing": "Lanjutkan mengedit",
-    "discardDraft": "Buang draf"
+    "discardDraft": "Buang draf",
+    "saveSettings": "Simpan konfigurasi",
+    "discardChanges": "Buang perubahan",
+    "connectRequiresFields": "Lengkapi kolom wajib untuk menghubungkan: {{fields}}",
+    "saveBeforeManagingWorkspaces": "Simpan atau buang perubahan untuk mengelola ruang kerja."
   },
   "members": {
     "title": "Akses anggota",

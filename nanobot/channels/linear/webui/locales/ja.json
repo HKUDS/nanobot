@@ -110,7 +110,11 @@
     "unsavedSecretTitle": "未保存のシークレット下書き",
     "unsavedSecretDescription": "まだ保存されていないシークレットが入力されています。このまま残って保存するか、下書きを破棄してください。",
     "keepEditing": "編集を続ける",
-    "discardDraft": "下書きを破棄"
+    "discardDraft": "下書きを破棄",
+    "saveSettings": "設定を保存",
+    "discardChanges": "変更を破棄",
+    "connectRequiresFields": "接続するには必須項目を入力してください: {{fields}}",
+    "saveBeforeManagingWorkspaces": "ワークスペースを管理するには、変更を保存または破棄してください。"
   },
   "members": {
     "title": "メンバーのアクセス",

@@ -110,7 +110,11 @@
     "unsavedSecretTitle": "Unsaved secret draft",
     "unsavedSecretDescription": "You entered a secret that has not been saved yet. Stay to save it, or discard the draft.",
     "keepEditing": "Keep editing",
-    "discardDraft": "Discard draft"
+    "discardDraft": "Discard draft",
+    "saveSettings": "Save configuration",
+    "discardChanges": "Discard changes",
+    "connectRequiresFields": "Complete required fields to connect: {{fields}}",
+    "saveBeforeManagingWorkspaces": "Save or discard changes to manage workspaces."
   },
   "members": {
     "title": "Member access",

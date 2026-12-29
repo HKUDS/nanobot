@@ -110,7 +110,11 @@
     "unsavedSecretTitle": "Borrador de secreto sin guardar",
     "unsavedSecretDescription": "Ingresaste un secreto que aún no se ha guardado. Quédate para guardarlo o descarta el borrador.",
     "keepEditing": "Seguir editando",
-    "discardDraft": "Descartar borrador"
+    "discardDraft": "Descartar borrador",
+    "saveSettings": "Guardar configuración",
+    "discardChanges": "Descartar cambios",
+    "connectRequiresFields": "Completa los campos obligatorios para conectar: {{fields}}",
+    "saveBeforeManagingWorkspaces": "Guarda o descarta los cambios para administrar los espacios."
   },
   "members": {
     "title": "Acceso de miembros",

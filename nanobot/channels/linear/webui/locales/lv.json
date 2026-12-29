@@ -110,7 +110,11 @@
     "unsavedSecretTitle": "Nesaglabāts noslēpuma melnraksts",
     "unsavedSecretDescription": "Ievadītais noslēpums vēl nav saglabāts. Palieciet šeit, lai to saglabātu, vai atmetiet melnrakstu.",
     "keepEditing": "Turpināt rediģēt",
-    "discardDraft": "Atmest melnrakstu"
+    "discardDraft": "Atmest melnrakstu",
+    "saveSettings": "Saglabāt konfigurāciju",
+    "discardChanges": "Atmest izmaiņas",
+    "connectRequiresFields": "Lai savienotu, aizpildiet obligātos laukus: {{fields}}",
+    "saveBeforeManagingWorkspaces": "Saglabājiet vai atmetiet izmaiņas, lai pārvaldītu darbvietas."
   },
   "members": {
     "title": "Dalībnieku piekļuve",

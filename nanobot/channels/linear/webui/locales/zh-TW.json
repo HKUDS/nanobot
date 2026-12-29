@@ -110,7 +110,11 @@
     "unsavedSecretTitle": "有未儲存的金鑰草稿",
     "unsavedSecretDescription": "你還有尚未儲存的金鑰輸入。請留在此頁面儲存，或放棄此草稿。",
     "keepEditing": "繼續編輯",
-    "discardDraft": "放棄草稿"
+    "discardDraft": "放棄草稿",
+    "saveSettings": "儲存設定",
+    "discardChanges": "放棄變更",
+    "connectRequiresFields": "請先填寫以下必填項後再連接：{{fields}}",
+    "saveBeforeManagingWorkspaces": "請先儲存或放棄變更後再管理工作區。"
   },
   "members": {
     "title": "成員存取",

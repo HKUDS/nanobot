@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { ExternalLink } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -22,19 +22,57 @@ export function linearConnectLabels(tx: ReturnType<typeof channelTranslator>): C
   };
 }
 
-export function LinearConnectFlowView(props: ChannelQrConnectFlowViewProps) {
+export function LinearConnectFlowView({
+  onBeforeStart,
+  onStart,
+  ...props
+}: ChannelQrConnectFlowViewProps & {
+  onBeforeStart?: () => boolean | Promise<boolean>;
+}) {
   const { t } = useTranslation();
   const tx = channelTranslator(t, "linear");
   const flowRef = useRef<HTMLDivElement | null>(null);
+  const mountedRef = useRef(true);
+  const preparingRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const revealAuthorization = useCallback((link: HTMLAnchorElement | null) => {
     if (!link) return;
     flowRef.current?.scrollIntoView({ block: "nearest" });
     link.focus({ preventScroll: true });
   }, []);
 
+  const handleStart = useCallback(() => {
+    if (!onBeforeStart) {
+      onStart();
+      return;
+    }
+    if (preparingRef.current) return;
+    const ready = onBeforeStart();
+    if (typeof ready === "boolean") {
+      if (ready) onStart();
+      return;
+    }
+    preparingRef.current = true;
+    void ready
+      .catch(() => false)
+      .then((ok) => {
+        if (ok && mountedRef.current) onStart();
+      })
+      .finally(() => {
+        preparingRef.current = false;
+      });
+  }, [onBeforeStart, onStart]);
+
   return (
     <div ref={flowRef} className="mt-3 space-y-3">
-      <ChannelQrConnectFlowView {...props} showQrCode={false}
+      <ChannelQrConnectFlowView {...props} onStart={handleStart} showQrCode={false}
         resolveMessage={(payload) => {
           if (payload.status === "succeeded") return props.labels.connected;
           if (payload.status === "cancelled") return props.labels.stopped;
