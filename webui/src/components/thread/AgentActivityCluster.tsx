@@ -50,7 +50,7 @@ export const AgentActivityCluster = memo(function AgentActivityCluster({
   onOpenFilePreview, expanded, onExpandedChange,
 }: AgentActivityClusterProps) {
   const { t } = useTranslation();
-  const { activityMode, fileEditDisplayMode, brandLogos } = useLocalPreferences();
+  const { activityMode, fileEditDisplayMode } = useLocalPreferences();
   const mobile = useMediaQuery("(max-width: 639px)");
   const pageVisible = usePageVisibility();
   const threadVisible = useThreadVisibility();
@@ -74,7 +74,7 @@ export const AgentActivityCluster = memo(function AgentActivityCluster({
   );
   const overview = useMemo(() => trajectoryOverview(graph, tasks ?? [], turnIds, deferred, t), [graph, tasks, turnIds, deferred, t]);
   const { attentionCount, cancelledCount, subagentCount, subagentRows, mcpRuns } = overview;
-  const presets = useActivityPresets(brandLogos, mcpRuns, mcpPresets);
+  const presets = useActivityPresets(mcpRuns, mcpPresets);
   const hasEdits = edits.length > 0;
   const pinned = fileEditDisplayMode !== "summary" && hasEdits;
   const hasDetails = graph.rows.length > 0 || hasEdits || deferred;
@@ -82,7 +82,9 @@ export const AgentActivityCluster = memo(function AgentActivityCluster({
   const status = retryStatus?.state === "exhausted" ? "error" : active ? "active" : stopped ? "stopped"
     : attentionCount ? "error" : cancelledCount ? "stopped" : "done";
   const [geometry, setGeometry] = useState<MeasuredTrajectoryGeometry>({ height: 0, rowY: [] });
-  const liveVerb = useMemo(() => active ? describeLiveTrajectoryActivity(graph, presets, t) : "", [active, graph, presets, t]);
+  const live = useMemo(() => active ? describeLiveTrajectoryActivity(graph, presets, t) : null, [active, graph, presets, t]);
+  const liveVerb = live?.label ?? "";
+  const headerServer = mobile ? undefined : live?.mcpServer;
   const summary = useMemo(() => !active && !open && !retryStatus
     ? activitySummary(graph.stats, pinned, overview, t) : null, [active, open, retryStatus, graph.stats, pinned, overview, t]);
   const resolveHeader = useCallback((now: number): ThinkingReasoningHeaderSnapshot => {
@@ -97,9 +99,9 @@ export const AgentActivityCluster = memo(function AgentActivityCluster({
 
   const preview = useMemo(() => {
     if (!active || !hasDetails || open || retryStatus) return null;
-    const row = latestTrajectoryPreview(graph.rows, presets, pinned, t);
+    const row = latestTrajectoryPreview(graph.rows, presets, pinned, t, headerServer);
     return row && <LatestActivityWheel row={row} visible={visible} />;
-  }, [active, hasDetails, open, retryStatus, graph.rows, presets, pinned, t, visible]);
+  }, [active, hasDetails, open, retryStatus, graph.rows, presets, pinned, t, visible, headerServer]);
 
   if (!hasDetails && !active) return null;
   const shared = { active, hasBodyBelow, fileEditDisplayMode, onOpenFilePreview };
@@ -150,23 +152,24 @@ export const AgentActivityCluster = memo(function AgentActivityCluster({
   );
 });
 
-function useActivityPresets(brandLogos: boolean, demand: number, defaults: McpPresetInfo[]) {
-  const payload = useMcpPresetCatalog(useContext(McpCatalogContext), brandLogos ? demand : 0);
+function useActivityPresets(demand: number, defaults: McpPresetInfo[]) {
+  const payload = useMcpPresetCatalog(useContext(McpCatalogContext), demand);
   const presets = payload?.presets ?? defaults;
   const pluginIcons = payload?.plugin_server_icons;
+  const toolIcons = payload?.tool_icons;
   return useMemo(() => {
     const servers = new Map<string, McpServer>();
     const wireName = (name: string) => name.replace(/[^a-zA-Z0-9-]+/g, "_");
     for (const preset of presets) {
       if (preset.source !== "agent-plugin") servers.set(wireName(preset.name), {
-        display_name: preset.display_name, icons: brandLogos ? preset.icons : undefined,
+        display_name: preset.display_name, icons: preset.icons, toolIcons: toolIcons?.[preset.name],
       });
     }
     for (const [name, icons] of Object.entries(pluginIcons ?? {})) {
-      servers.set(wireName(name), { icons: brandLogos ? icons : undefined });
+      servers.set(wireName(name), { icons, toolIcons: toolIcons?.[name] });
     }
     return servers;
-  }, [presets, pluginIcons, brandLogos]);
+  }, [presets, pluginIcons, toolIcons]);
 }
 
 function useTraceDetails(

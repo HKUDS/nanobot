@@ -22,17 +22,19 @@ function iconSizeRank(sizes: string[] | undefined, pixels: number) {
   return rank;
 }
 
-export function McpActivityIcon({ name, icons }: { name: string; icons?: McpServerIcon[] }) {
+export function McpActivityIcon({ name, icons, toolIcons }: {
+  name: string; icons?: McpServerIcon[]; toolIcons?: McpServerIcon[];
+}) {
   const scope = useContext(McpCatalogContext) ?? standalone;
   const theme = useThemeValue();
   const [, advance] = useReducer(n => n + 1, 0);
   const candidates = useMemo(() => {
     const pixels = 16 * (window.devicePixelRatio || 1);
-    return (icons ?? []).filter(icon => (!icon.theme || icon.theme === theme)
+    return [toolIcons, icons].filter(Array.isArray).flatMap(group => group.filter(icon => (!icon.theme || icon.theme === theme)
       && /^(?:https:\/\/|data:image\/(?:png|jpe?g|gif|webp);base64,)/i.test(icon.src))
       .sort((a, b) => Number(b.theme === theme) - Number(a.theme === theme)
-        || iconSizeRank(a.sizes, pixels) - iconSizeRank(b.sizes, pixels));
-  }, [icons, theme]);
+        || iconSizeRank(a.sizes, pixels) - iconSizeRank(b.sizes, pixels)));
+  }, [toolIcons, icons, theme]);
   const failures = failedByCatalog.get(scope);
   const src = candidates.find(icon => (failures?.get(icon.src) ?? 0) <= Date.now())?.src;
   const onError = () => {
@@ -47,7 +49,7 @@ export function McpActivityIcon({ name, icons }: { name: string; icons?: McpServ
   return (
     <span data-testid={`activity-mcp-logo-${name}`} className="grid h-4 w-4 shrink-0 place-items-center text-muted-foreground" aria-hidden>
       {src ? <img key={src} src={src} alt="" decoding="async" referrerPolicy="no-referrer" onError={onError}
-        className="h-full w-full object-contain" /> : <McpIcon className="h-3.5 w-3.5" />}
+        className="h-full w-full object-contain" /> : <McpIcon className="size-4" />}
     </span>
   );
 }

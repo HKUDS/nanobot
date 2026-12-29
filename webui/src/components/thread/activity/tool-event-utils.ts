@@ -1,9 +1,13 @@
 import type { TFunction } from "i18next";
 
-import type { McpPresetInfo, ToolProgressEvent, UIMessage } from "@/lib/types";
+import type { McpServerIcon, ToolProgressEvent, UIMessage } from "@/lib/types";
 import type { GenericToolStatus } from "./generic-tool-model";
 
-export type McpServer = Pick<McpPresetInfo, "icons"> & { display_name?: string };
+export type McpServer = {
+  display_name?: string;
+  icons?: McpServerIcon[];
+  toolIcons?: Record<string, McpServerIcon[]>;
+};
 
 const branchColors = {
   brand: "var(--traj-branch-1)",

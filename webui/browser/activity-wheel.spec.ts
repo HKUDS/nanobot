@@ -195,6 +195,29 @@ test("activity wheel, logos, trajectory growth, and exec session behaviors", asy
             await page.getByRole("button", { name: "Toggle theme" }).click();
             await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(dark);
           }
+          const preview = page.getByTestId("latest-activity-wheel");
+          const action = preview.getByText("Get workspace", { exact: true });
+          await expect(action).toBeVisible();
+          const source = preview.getByText("Linear", { exact: true });
+          if (width === 360) {
+            await expect(source).toBeVisible();
+            const gap = await source.evaluate(node =>
+              node.getBoundingClientRect().left - node.previousElementSibling!.getBoundingClientRect().right);
+            expect(gap).toBeCloseTo(8, 0);
+          } else {
+            const header = page.getByRole("button", { name: /^Calling Linear/ });
+            const baseline = (node: Element) => {
+              const probe = document.createElement("span");
+              probe.style.display = "inline-block";
+              node.appendChild(probe);
+              const y = probe.getBoundingClientRect().y;
+              probe.remove();
+              return y;
+            };
+            const titleY = await header.locator("[data-sheen-text]").evaluate(baseline);
+            expect(await action.evaluate(baseline)).toBeCloseTo(titleY, 0);
+            await expect(source).toHaveCount(0);
+          }
           for (const phase of ["end", "start", "error"]) {
             const section = page.getByRole("region", { name: phase, exact: true });
             const positions: number[] = [];
