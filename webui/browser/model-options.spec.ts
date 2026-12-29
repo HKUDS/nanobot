@@ -262,6 +262,11 @@ test("thinking, Fast/Ultrafast, keyboard/drag/touch previews, scrolling, and lon
       const { dialog, selected, mode, footer, fast } = picker;
       const speeds = footer.getByRole("group", { name: "Fast" });
       const ultrafast = speeds.getByRole("button", { name: "Ultrafast", exact: true });
+      for (const width of [390, 1280, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        const label = footer.getByText("Manage presets", { exact: true });
+        expect(await label.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+      }
       await selected.click();
       await picker.expectCurrent("Balanced");
       await expect(speeds).toBeHidden();

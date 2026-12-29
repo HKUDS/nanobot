@@ -246,7 +246,7 @@ export function ModelPresetBadge(props: ModelPresetBadgeProps) {
                 setOpen(false);
                 onManageModels();
               }} className={cn(menuItem,
-                "flex min-h-9 min-w-[8.5rem] flex-1 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground max-sm:min-h-11",
+                "flex min-h-9 min-w-0 flex-auto items-center gap-1.5 rounded-lg px-1 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground max-sm:min-h-11",
               )}>
                 <ModelsIcon className="size-4 shrink-0" />
                 <span className="truncate">{t("thread.composer.manageModels")}</span>
