@@ -622,11 +622,7 @@ class OpenAICompatProvider(LLMProvider):
             metadata = self._spec.model_metadata(model or self.default_model)
             force_string_content = metadata is None or "image" not in metadata.input_modalities
         normalize_tool_ids = self._should_normalize_tool_call_ids()
-        strip_reasoning = bool(
-            self._spec
-            and getattr(self._spec, "strip_history_reasoning_content", False)
-        )
-        if strip_reasoning:
+        if self._spec and self._spec.strip_history_reasoning_content:
             for msg in sanitized:
                 msg.pop("reasoning_content", None)
         is_gemini = self._spec is not None and self._spec.name == "gemini"
@@ -828,9 +824,7 @@ class OpenAICompatProvider(LLMProvider):
         if self._supports_temperature(model_name, reasoning_effort):
             kwargs["temperature"] = temperature
 
-        if (
-            spec and getattr(spec, "supports_max_completion_tokens", False)
-        ) or _requires_max_completion_tokens(model_name):
+        if (spec and spec.supports_max_completion_tokens) or _requires_max_completion_tokens(model_name):
             kwargs["max_completion_tokens"] = max(1, max_tokens)
         else:
             kwargs["max_tokens"] = max(1, max_tokens)
@@ -878,7 +872,7 @@ class OpenAICompatProvider(LLMProvider):
             semantic_effort = wire_effort = "low"
 
         strip_effort = False
-        if spec and getattr(spec, "implicit_reasoning_models", ()):
+        if spec and spec.implicit_reasoning_models:
             model_lower = model_name.lower()
             strip_effort = any(
                 pat in model_lower for pat in spec.implicit_reasoning_models
@@ -887,7 +881,7 @@ class OpenAICompatProvider(LLMProvider):
         if (
             not strip_effort
             and spec
-            and getattr(spec, "reasoning_effort_remap", ())
+            and spec.reasoning_effort_remap
             and isinstance(semantic_effort, str)
         ):
             remap = dict(spec.reasoning_effort_remap)
@@ -907,13 +901,12 @@ class OpenAICompatProvider(LLMProvider):
                 extra = _thinking_extra_body(thinking_style, thinking_enabled)
                 if extra:
                     kwargs.setdefault("extra_body", {}).update(extra)
-            gateway_style = getattr(spec, "gateway_reasoning_style", "") if spec else ""
             if (
-                gateway_style
+                spec and spec.gateway_reasoning_style
                 and _model_thinking_style(model_name)
                 and (thinking_enabled or slug not in _KIMI_ALWAYS_THINKING_MODELS)
             ):
-                extra = _gateway_reasoning_extra_body(gateway_style, semantic_effort)
+                extra = _gateway_reasoning_extra_body(spec.gateway_reasoning_style, semantic_effort)
                 if extra:
                     kwargs.setdefault("extra_body", {}).update(extra)
 
@@ -1177,9 +1170,8 @@ class OpenAICompatProvider(LLMProvider):
         if prepared.replayed and "gpt-5.6" in model_name.lower():
             body.setdefault("reasoning", {})["context"] = "all_turns"
 
-        extra_body = getattr(self, "_extra_body", {})
-        if extra_body:
-            body = _merge_responses_extra_body(body, extra_body)
+        if self._extra_body:
+            body = _merge_responses_extra_body(body, self._extra_body)
 
         if self._persistent_requested:
             configured = body.get("tools", [])
@@ -1398,8 +1390,7 @@ class OpenAICompatProvider(LLMProvider):
         reasoning_content = msg0.get("reasoning_content")
         if reasoning_content is None and msg0.get("reasoning"):
             reasoning_content = self._extract_text_content(msg0.get("reasoning"))
-        spec = getattr(self, "_spec", None)
-        if reasoning_content is None and getattr(spec, "extract_thinking_blocks", False):
+        if reasoning_content is None and self._spec is not None and self._spec.extract_thinking_blocks:
             reasoning_content = self._extract_thinking_content(msg0.get("content"))
         for ch in choices:
             ch_map = self._maybe_mapping(ch) or {}
