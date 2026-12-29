@@ -531,6 +531,26 @@ class LinuxDesktopCloseGuardTests(unittest.TestCase):
         self.assertTrue(app.closing)
         app.start_task.assert_called_once_with(app.gateway.stop, quitting=True)
 
+    def test_close_during_reload_guards_gateway_until_stop_is_confirmed(self):
+        app, module, dialogs = self._make_app()
+        # Reload drops the WebUI session while the owned gateway keeps running.
+        app.gateway.runtime = self.root
+        app.busy = True
+        app.close()
+        self.assertFalse(app.closing)
+        dialogs.instances[-1].respond(module.Gtk.ResponseType.CANCEL)
+        app.finished(quitting=False, previous=None, message=None, error="Reload failed")
+        app.start_task.assert_not_called()
+
+        app.close()
+        self.assertEqual(len(dialogs.instances), 2)
+        dialogs.instances[-1].respond(module.Gtk.ResponseType.OK)
+        app.start_task.assert_called_once_with(app.gateway.stop, quitting=True)
+        app.finished(quitting=True, previous=None, message=None, error="Still running")
+        app.close()
+        self.assertEqual(len(dialogs.instances), 2)
+        self.assertEqual(app.start_task.call_count, 2)
+
     def test_closing_without_active_session_or_after_confirmed_busy_task_does_not_prompt(self):
         app, _, dialogs = self._make_app()
         app.gateway.session = None

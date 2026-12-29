@@ -42,6 +42,7 @@
   "OperationFailedFormat": "{0} a échoué.",
   "StillRunningTitle": "Nanobot reste actif",
   "StillRunningBody": "Les tâches et automatisations continuent en arrière-plan. Cliquez sur l'icône pour rouvrir Nanobot.",
+  "WaitingToQuit": "En attente de fermeture de Nanobot",
   "ShutdownUnconfirmed": "Impossible de confirmer l'arrêt. Essayez de quitter à nouveau.",
   "WebViewMissingMessage": "Nanobot nécessite Microsoft Edge WebView2 Runtime pour ouvrir sa fenêtre.",
   "OpenInBrowserPrompt": "Ouvrir Nanobot dans votre navigateur à la place ?",

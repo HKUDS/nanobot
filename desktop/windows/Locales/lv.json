@@ -42,6 +42,7 @@
   "OperationFailedFormat": "{0}: neizdevās.",
   "StillRunningTitle": "Nanobot joprojām darbojas",
   "StillRunningBody": "Uzdevumi un automatizācijas turpina darboties fonā. Noklikšķiniet uz ikonas, lai atvērtu logu.",
+  "WaitingToQuit": "Gaida, lai aizvērtu Nanobot",
   "ShutdownUnconfirmed": "Neizdevās apstiprināt apturēšanu. Mēģiniet iziet vēlreiz.",
   "WebViewMissingMessage": "Loga atvēršanai nepieciešams Microsoft Edge WebView2 Runtime.",
   "OpenInBrowserPrompt": "Vai tā vietā atvērt Nanobot pārlūkprogrammā?",

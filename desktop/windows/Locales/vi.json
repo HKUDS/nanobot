@@ -42,6 +42,7 @@
   "OperationFailedFormat": "{0} thất bại.",
   "StillRunningTitle": "Nanobot vẫn đang chạy",
   "StillRunningBody": "Tác vụ và tự động hóa vẫn chạy nền. Nhấp vào biểu tượng khay hệ thống để mở lại.",
+  "WaitingToQuit": "Đang chờ thoát Nanobot",
   "ShutdownUnconfirmed": "Không thể xác nhận đã tắt. Hãy thử thoát lại.",
   "WebViewMissingMessage": "Nanobot cần Microsoft Edge WebView2 Runtime để mở cửa sổ.",
   "OpenInBrowserPrompt": "Mở Nanobot trong trình duyệt thay thế?",

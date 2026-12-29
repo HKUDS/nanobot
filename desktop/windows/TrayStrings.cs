@@ -48,6 +48,7 @@ internal sealed class TrayStrings
     public required string OperationFailedFormat { get; init; }
     public required string StillRunningTitle { get; init; }
     public required string StillRunningBody { get; init; }
+    public required string WaitingToQuit { get; init; }
     public required string ShutdownUnconfirmed { get; init; }
     public required string WebViewMissingMessage { get; init; }
     public required string OpenInBrowserPrompt { get; init; }

@@ -124,6 +124,7 @@ class Desktop(Gtk.Application):
     def open(self, update=None):
         if self.busy:
             return
+        self.closing = False
         if update:
             self.target = None
             self.next_check = 0
@@ -136,8 +137,9 @@ class Desktop(Gtk.Application):
 
     def close(self, *_):
         if self.closing:
-            return True
-        if self.gateway.session is not None:
+            return True if self.busy else self.stop_and_quit()
+        # Reload clears the WebUI session without releasing the running gateway.
+        if self.busy or self.gateway.runtime is not None or self.gateway.session is not None:
             self.confirm_close()
             return True
         return self.stop_and_quit()
@@ -209,7 +211,6 @@ class Desktop(Gtk.Application):
         self.content.set_updating(False)
         if quitting:
             if error:
-                self.closing = False
                 self.show("Could not confirm shutdown. Close the window to retry.\n" + error)
             else:
                 self.quit()

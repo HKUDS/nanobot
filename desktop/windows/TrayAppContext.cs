@@ -472,16 +472,11 @@ internal sealed class TrayAppContext : ApplicationContext
         finally
         {
             _activeOperations--;
-            if (!_quitting && !_disposed)
+            if (!_disposed)
             {
-                if (failed)
-                {
-                    RefreshMenu();
-                }
-                else
-                {
-                    await RefreshStatusAsync();
-                }
+                if (_quitting) await FinishExitAsync();
+                else if (failed) RefreshMenu();
+                else await RefreshStatusAsync();
             }
         }
     }
@@ -563,6 +558,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void SetBusyText(string text)
     {
+        if (_quitting || _disposed) return;
         _statusState.SetBusy(text);
         RefreshMenu();
     }
@@ -612,12 +608,24 @@ internal sealed class TrayAppContext : ApplicationContext
         });
     }
 
-    private async Task ExitAsync(bool allowWhileBusy = false)
+    internal async Task ExitAsync(bool allowWhileBusy = false)
     {
         // Installer requests bypass the disabled menu. Keep the instance lock while a worker owns the runtime.
         if (_quitting || _disposed || (!allowWhileBusy && _activeOperations > 0)) return;
         _quitting = true;
         _terminalGeneration++;
+        // A pending start can still acquire a gateway. Stop it only after the worker settles.
+        if (_activeOperations > 0)
+        {
+            _statusState.SetBusy(_strings.WaitingToQuit);
+            RefreshMenu();
+            return;
+        }
+        await FinishExitAsync();
+    }
+
+    private async Task FinishExitAsync()
+    {
         _statusState.SetBusy(_strings.OpStoppingNanobot);
         RefreshMenu();
         try

@@ -42,6 +42,7 @@
   "OperationFailedFormat": "{0}失敗。",
   "StillRunningTitle": "Nanobot 仍在背景執行",
   "StillRunningBody": "任務與自動化會繼續在背景執行，按一下系統列圖示即可重新開啟視窗。",
+  "WaitingToQuit": "等待結束 Nanobot",
   "ShutdownUnconfirmed": "無法確認閘道已停止，請再點一次結束。",
   "WebViewMissingMessage": "Nanobot 需要 Microsoft Edge WebView2 Runtime 才能開啟桌面視窗。",
   "OpenInBrowserPrompt": "改在瀏覽器中開啟 Nanobot？",

@@ -110,8 +110,18 @@ internal static class Program
         });
         if (!File.Exists(discovery)) throw new Exception("Installer interrupted a running operation.");
 
-        // Missing config prevents confirmation of a previously owned gateway's shutdown.
-        new NanobotState { GatewayWasRunning = true }.SaveOrThrow();
+        // User quit must not release the tray before a pending start records ownership.
+        var retained = false;
+        await tray.RunOperationAsync("Starting fixture", async () =>
+        {
+            await tray.ExitAsync(allowWhileBusy: true);
+            retained = File.Exists(discovery);
+            new NanobotState { GatewayWasRunning = true }.SaveOrThrow();
+        });
+        if (!retained) throw new Exception("User quit released the tray during startup.");
+
+        // Missing config prevents confirmation of the late gateway's shutdown.
+        if (!File.Exists(discovery)) throw new Exception("Queued quit ignored an unconfirmed stop.");
         tray.PostCommand(TrayCommand.Exit);
         Application.DoEvents();
         if (!File.Exists(discovery)) throw new Exception("Failed quit removed the tray's terminal service.");

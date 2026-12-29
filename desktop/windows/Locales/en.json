@@ -42,6 +42,7 @@
   "OperationFailedFormat": "{0} failed.",
   "StillRunningTitle": "Nanobot is still running",
   "StillRunningBody": "Tasks and automations continue in the background. Click the tray icon to reopen Nanobot.",
+  "WaitingToQuit": "Waiting to quit Nanobot",
   "ShutdownUnconfirmed": "Could not confirm shutdown. Try Quit again.",
   "WebViewMissingMessage": "Nanobot needs the Microsoft Edge WebView2 Runtime to open its desktop window.",
   "OpenInBrowserPrompt": "Open Nanobot in your browser instead?",

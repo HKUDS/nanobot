@@ -42,6 +42,7 @@
   "OperationFailedFormat": "{0}に失敗しました。",
   "StillRunningTitle": "Nanobot はバックグラウンドで実行中",
   "StillRunningBody": "タスクと自動化はバックグラウンドで継続します。トレイアイコンをクリックして再度開けます。",
+  "WaitingToQuit": "Nanobot の終了待ち",
   "ShutdownUnconfirmed": "終了を確認できませんでした。もう一度終了してください。",
   "WebViewMissingMessage": "デスクトップウィンドウを開くには Microsoft Edge WebView2 Runtime が必要です。",
   "OpenInBrowserPrompt": "代わりにブラウザで Nanobot を開きますか？",
