@@ -22,7 +22,10 @@ struct SessionsView: View {
     var body: some View {
         let catalog = self.catalog
         List(selection: $workspace.selection) {
-            if store.showsArchive {
+            // A saved list can be all archived, and says nothing then.
+            if store.phase == .loading, !store.showsArchive, catalog.open.isEmpty {
+                TopicPlaceholders()
+            } else if store.showsArchive {
                 ArchiveRows(workspace: workspace, catalog: catalog, pendingDelete: $pendingDelete)
             } else {
                 openSections(catalog)
@@ -45,7 +48,7 @@ struct SessionsView: View {
         .safeAreaBar(edge: .bottom) {
             VStack(spacing: 8) {
                 if !store.selection.isEmpty { SelectionBar(workspace: workspace, catalog: catalog, pendingDelete: $pendingDelete) }
-                ConnectionBanner(status: workspace.status)
+                ConnectionBanner(status: workspace.status, isUpdating: store.isUpdating)
             }
             .padding(.bottom, 8)
             .animation(.snappy, value: store.selection.isEmpty)
@@ -240,7 +243,7 @@ struct SessionsView: View {
     @ViewBuilder
     private func emptyState(_ catalog: TopicCatalog) -> some View {
         switch store.phase {
-        case .loading where store.sessions.isEmpty:
+        case .loading where store.showsArchive && store.sessions.isEmpty:
             ProgressView()
         case .failed(let reason):
             ContentUnavailableView {

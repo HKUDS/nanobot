@@ -17,6 +17,7 @@ final class ModelCatalog {
 
     init(gateway: any GatewayService) {
         self.gateway = gateway
+        settings = gateway.savedModelSettings()
     }
 
     func load() async {

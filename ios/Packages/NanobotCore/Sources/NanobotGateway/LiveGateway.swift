@@ -17,6 +17,12 @@ public final class LiveGateway: GatewayService {
     /// Where this connection may upload; each one gets its own.
     private var upload: UploadTarget?
     private let api: GatewayAPI
+    private let saved: SavedAnswers
+    /// What `saved` holds, to write it only when it changes: every event brings a new listing.
+    private var savedTopics: TopicListing?
+    private var savedModels: ModelSettings?
+    /// The last save, off the main actor. Each waits for the one before, so none replaces a newer one.
+    private var saving: Task<Void, Never>?
     private let socket: GatewaySocket
     private let statuses = Broadcast<ConnectionStatus>(buffering: .bufferingNewest(1))
     private let inbound = Broadcast<InboundEvent>(buffering: .unbounded)
@@ -31,7 +37,10 @@ public final class LiveGateway: GatewayService {
 
     public init(endpoint: GatewayEndpoint, session: URLSession = GatewayAPI.privateSession) {
         host = endpoint.baseURL.host() ?? endpoint.baseURL.absoluteString
-        api = GatewayAPI(endpoint: endpoint, session: session)
+        saved = SavedAnswers(for: endpoint.baseURL)
+        savedTopics = saved.topics
+        savedModels = saved.modelSettings
+        api = GatewayAPI(endpoint: endpoint, session: session, saved: saved)
         socket = GatewaySocket(api: api, session: session)
         socket.onStatus = { [weak self] in self?.statusChanged($0) }
         socket.onEvent = { [weak self] in self?.handle($0) }
@@ -55,13 +64,39 @@ public final class LiveGateway: GatewayService {
     public func disconnect() {
         socket.disconnect()
         failPending(GatewayError.notConnected)
-        api.forgetMedia()
+        api.forgetEverything()
     }
 
     public func statusUpdates() -> AsyncStream<ConnectionStatus> { statuses.subscribe(initial: status) }
     public func events() -> AsyncStream<InboundEvent> { inbound.subscribe() }
 
-    public func sessions() async throws -> [SessionSummary] { try await api.sessions() }
+    public func savedListing() -> TopicListing? { savedTopics }
+    public func savedModelSettings() -> ModelSettings? { savedModels }
+    public func savedHistory(chatId: String) async -> HistoryPage? { await api.savedHistory(chatId: chatId) }
+
+    public func listing() async throws -> TopicListing {
+        async let sessions = api.sessions()
+        async let sidebar = api.sidebarState()
+        async let counts = api.automationCounts()
+        async let scope = api.defaultScope()
+        let listing = try await TopicListing(
+            sessions: sessions, sidebar: sidebar, automationCounts: counts, defaultScope: scope)
+        if listing != savedTopics {
+            savedTopics = listing
+            save { $0.save(listing) }
+        }
+        return listing
+    }
+
+    public func modelSettings() async throws -> ModelSettings {
+        let settings = try await api.modelSettings()
+        if settings != savedModels {
+            savedModels = settings
+            save { $0.save(settings) }
+        }
+        return settings
+    }
+
     public func history(chatId: String, before cursor: String?) async throws -> HistoryPage {
         try await api.history(chatId: chatId, before: cursor)
     }
@@ -69,12 +104,15 @@ public final class LiveGateway: GatewayService {
     public func media(_ source: String) async throws -> Data { try await api.media(source) }
     public func download(_ source: String) async throws -> URL { try await api.download(source) }
     public func mediaURL(_ source: String) -> URL? { GatewayAPI.mediaURL(source, on: api.endpoint) }
-    public func sidebarState() async throws -> SidebarState { try await api.sidebarState() }
-    public func automationCounts() async throws -> [String: Int] { try await api.automationCounts() }
-    public func defaultScope() async throws -> WorkspaceScope? { try await api.defaultScope() }
-    public func modelSettings() async throws -> ModelSettings { try await api.modelSettings() }
     public func efforts(of model: String, provider: String) async throws -> [String]? {
         try await api.efforts(of: model, provider: provider)
+    }
+
+    private func save(_ write: @escaping @Sendable (SavedAnswers) -> Void) {
+        saving = Task.detached { [saved, saving] in
+            await saving?.value
+            write(saved)
+        }
     }
 
     public func updateSidebarState(_ state: SidebarState) async throws -> SidebarState {
@@ -193,6 +231,7 @@ public final class LiveGateway: GatewayService {
 
     public func deleteChat(_ session: SessionSummary) async throws {
         try Self.checkDeleted(try await request("session.delete", payload: ["key": .string(session.key)]))
+        saved.removePage(of: session.chatId)
     }
 
     /// `deleted: false` alone means the chat was already gone. Automations that run in it would go

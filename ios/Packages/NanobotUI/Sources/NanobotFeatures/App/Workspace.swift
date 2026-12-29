@@ -35,13 +35,17 @@ public final class Workspace {
         media = MediaStore(gateway: gateway) { [weak self] message in self?.toast = message }
         sessions.onListed = { [weak self] in
             guard let self else { return }
-            for chat in chats.values { chat.settings.noteListed() }
+            for (chatId, chat) in chats {
+                chat.settings.noteListed()
+                if chat.deletedTitle != nil, sessions.session(for: chatId) != nil { chat.noteRestored() }
+            }
         }
+        sessions.onDeletedElsewhere = { [weak self] titles in self?.noteDeleted(titles) }
         let statuses = gateway.statusUpdates()
         let events = gateway.events()
         tasks = [
             Task { [weak self] in
-                for await status in statuses { self?.status = status }
+                for await status in statuses { self?.statusChanged(status) }
             },
             Task { [weak self] in
                 for await event in events { self?.route(event) }
@@ -60,7 +64,8 @@ public final class Workspace {
         let report: @MainActor (ToastMessage) -> Void = { [weak self] message in self?.toast = message }
         let settings = TopicSettings(chatId: chatId, gateway: gateway, sessions: sessions, catalog: models, report: report)
         let chat = ChatStore(
-            chatId: chatId, gateway: gateway, media: media, settings: settings, commands: commands, report: report
+            chatId: chatId, gateway: gateway, media: media, settings: settings, commands: commands, report: report,
+            checkList: { [weak self] in await self?.sessions.load() }
         ) { [weak self] text in
             self?.sessions.noteSent(chatId: chatId, text: text)
         }
@@ -78,6 +83,22 @@ public final class Workspace {
             selection = chatId
         } catch {
             toast = ToastMessage("Couldn't start a topic. \(error.localizedDescription)")
+        }
+    }
+
+    /// The topic on screen was deleted by another client: a new one takes over what was being written.
+    func carryOnElsewhere(from chat: ChatStore) async {
+        await newChat()
+        guard let selection, selection != chat.chatId else { return }
+        chat.handDraft(to: self.chat(for: selection))
+        chats[chat.chatId] = nil
+    }
+
+    /// The one on screen stays to be read; nothing leads back to the others.
+    private func noteDeleted(_ titles: [String: String]) {
+        for (chatId, title) in titles {
+            chats[chatId]?.noteDeleted(title: title)
+            if chatId != selection { chats[chatId] = nil }
         }
     }
 
@@ -148,6 +169,11 @@ public final class Workspace {
         for chat in chats.values { chat.stopSending() }
         media.clear()
         gateway.disconnect()
+    }
+
+    private func statusChanged(_ status: ConnectionStatus) {
+        if self.status == .connected, status != .connected { sessions.noteDrop() }
+        self.status = status
     }
 
     private func route(_ event: InboundEvent) {

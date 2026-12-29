@@ -27,6 +27,8 @@ public enum Palette {
     public static let hairline = Color(light: 0xE9E7E5, dark: 0x474747)
     /// `bg-secondary/70` on the canvas, outlined by the border like the WebUI's message surface.
     public static let userBubble = Color(light: 0xF8F8F8, dark: 0x353535)
+    /// Stands in for text on its way, on any surface.
+    public static let placeholder = ink.opacity(0.17)
     public static let inlineCode = Color(light: 0xAD450B, dark: 0xF6C17D)
 
     /// Graph lanes follow the WebUI trajectory: brand, then teal, then indigo.

@@ -4,7 +4,7 @@ import NanobotProtocol
 /// The WebUI's list preferences (`nanobot/webui/sidebar_state.py`): pins, renames and project
 /// names, shared by every client of the gateway. Each write replaces the whole document, so the
 /// fields this app does not use, such as split panes, go back unchanged.
-public struct SidebarState: Sendable, Equatable {
+public struct SidebarState: Sendable, Equatable, Codable {
     public private(set) var document: JSONValue
 
     public init(document: JSONValue = .object([:])) {

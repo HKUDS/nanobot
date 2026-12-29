@@ -1,7 +1,7 @@
 import Foundation
 import NanobotProtocol
 
-public struct SessionSummary: Sendable, Equatable, Identifiable, Hashable {
+public struct SessionSummary: Sendable, Equatable, Identifiable, Hashable, Codable {
     public var key: String
     public var chatId: String
     public var title: String
@@ -51,6 +51,28 @@ public struct SessionSummary: Sendable, Equatable, Identifiable, Hashable {
     public var id: String { chatId }
 }
 
+/// Everything the list of topics shows, read together: no partial lists, as in the WebUI.
+public struct TopicListing: Sendable, Equatable, Codable {
+    /// Every WebSocket chat, archived ones included.
+    public var sessions: [SessionSummary]
+    /// Pins, renames and project names, shared with the WebUI.
+    public var sidebar: SidebarState
+    /// Automations per chat key.
+    public var automationCounts: [String: Int]
+    /// Where topics start out: the gateway's default workspace, whose chats form the general project.
+    public var defaultScope: WorkspaceScope?
+
+    public init(
+        sessions: [SessionSummary] = [], sidebar: SidebarState = SidebarState(), automationCounts: [String: Int] = [:],
+        defaultScope: WorkspaceScope? = nil
+    ) {
+        self.sessions = sessions
+        self.sidebar = sidebar
+        self.automationCounts = automationCounts
+        self.defaultScope = defaultScope
+    }
+}
+
 public struct HistoryPage: Sendable, Equatable {
     public var events: [InboundEvent]
     /// Asks for the page before this one; nil at the start of the topic.
@@ -61,16 +83,19 @@ public struct HistoryPage: Sendable, Equatable {
     public var generation: String?
     /// The gateway's running turn, if any: history alone cannot say whether a turn is still live.
     public var activeTurnId: String?
+    /// The gateway has nothing under this name: the topic was deleted, or nothing was said in it yet.
+    public var isMissing: Bool
 
     public init(
         events: [InboundEvent], beforeCursor: String? = nil, startsMidTurn: Bool = false, generation: String? = nil,
-        activeTurnId: String? = nil
+        activeTurnId: String? = nil, isMissing: Bool = false
     ) {
         self.events = events
         self.beforeCursor = beforeCursor
         self.startsMidTurn = startsMidTurn
         self.generation = generation
         self.activeTurnId = activeTurnId
+        self.isMissing = isMissing
     }
 }
 

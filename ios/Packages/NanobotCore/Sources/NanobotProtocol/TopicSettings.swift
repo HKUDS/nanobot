@@ -18,12 +18,12 @@ public struct ModelOptions: Sendable, Hashable, Codable {
 }
 
 /// What the agent's tools may touch while they work in a topic.
-public enum AccessMode: String, Sendable, Hashable, CaseIterable {
+public enum AccessMode: String, Sendable, Hashable, CaseIterable, Codable {
     case restricted, full
 }
 
 /// A topic's project folder, and the access its tools have from there.
-public struct WorkspaceScope: Sendable, Hashable, Decodable {
+public struct WorkspaceScope: Sendable, Hashable, Codable {
     public var projectPath: String
     public var projectName: String
     public var access: AccessMode
@@ -42,6 +42,13 @@ public struct WorkspaceScope: Sendable, Hashable, Decodable {
         projectName = try fields.decodeIfPresent(String.self, forKey: .projectName) ?? ""
         // As in the WebUI, a mode this app doesn't know shows as the wider one, never as a limit.
         access = try fields.decodeIfPresent(String.self, forKey: .accessMode) == "restricted" ? .restricted : .full
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: Keys.self)
+        try fields.encode(projectPath, forKey: .projectPath)
+        try fields.encode(projectName, forKey: .projectName)
+        try fields.encode(access, forKey: .accessMode)
     }
 
     var frame: JSONValue {

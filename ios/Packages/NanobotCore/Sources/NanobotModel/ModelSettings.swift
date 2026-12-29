@@ -18,7 +18,7 @@ public struct ContextUsage: Sendable, Equatable {
 }
 
 /// A model configuration kept on the gateway, which a topic picks by name.
-public struct ModelPreset: Sendable, Equatable, Identifiable {
+public struct ModelPreset: Sendable, Equatable, Identifiable, Codable {
     public var name: String
     public var model: String
     public var provider: String
@@ -54,7 +54,7 @@ public struct ModelPreset: Sendable, Equatable, Identifiable {
     }
 }
 
-public struct ModelSettings: Sendable, Equatable {
+public struct ModelSettings: Sendable, Equatable, Codable {
     /// In the order the gateway falls back through them.
     public var presets: [ModelPreset]
     /// What topics use that haven't picked one.

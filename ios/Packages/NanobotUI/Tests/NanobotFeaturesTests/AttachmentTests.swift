@@ -208,6 +208,23 @@ private func properties(_ url: URL) throws -> [CFString: Any] {
         #expect(gateway.sent.map(\.text) == ["", "what is this?"])
     }
 
+    @Test func nothingGoesOutToATopicAnotherClientDeleted() async throws {
+        gateway.listed = [SessionSummary(key: "websocket:c", chatId: "c", title: "Plan")]
+        await workspace.sessions.load()
+        workspace.selection = "c"
+        gateway.holdsUploads = true
+        try await attach("a.png")
+        chat.send()
+        await settle()
+        gateway.listed = []
+        await workspace.sessions.load()
+        #expect(chat.deletedTitle == "Plan")
+        #expect(chat.attachments.map(\.attachment.name) == ["a.png"], "back, to go into another topic")
+        gateway.releaseUpload()
+        await settle()
+        #expect(gateway.sent.isEmpty)
+    }
+
     /// The gateway would start the topic again for whatever still arrived.
     @Test func nothingGoesOutToATopicBeingDeleted() async throws {
         let topic = SessionSummary(key: "websocket:c", chatId: "c")

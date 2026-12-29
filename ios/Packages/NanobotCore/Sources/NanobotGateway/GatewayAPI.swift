@@ -16,6 +16,7 @@ public actor GatewayAPI {
     public let endpoint: GatewayEndpoint
     private let session: URLSession
     private let mediaSession: URLSession
+    private let saved: SavedAnswers?
     private var apiToken: String?
     /// Signed out: nothing more may load, or it would stay on the device.
     private let isClosed = Mutex(false)
@@ -25,13 +26,18 @@ public actor GatewayAPI {
     private var bootstrapping: Task<GatewayCredentials, any Error>?
 
     /// `mediaSession` defaults to one that keeps what it loads on disk, as the gateway's cache headers allow.
-    public init(endpoint: GatewayEndpoint, session: URLSession = GatewayAPI.privateSession, mediaSession: URLSession? = nil) {
+    init(
+        endpoint: GatewayEndpoint, session: URLSession = GatewayAPI.privateSession, mediaSession: URLSession? = nil,
+        saved: SavedAnswers? = nil
+    ) {
         self.endpoint = endpoint
         self.session = session
+        self.saved = saved
         self.mediaSession = mediaSession ?? Self.cachingSession()
     }
 
-    /// Keeps nothing on disk: the shared session would cache the topic list, titles and all, beyond sign-out.
+    /// Keeps nothing on disk by itself: the shared session would cache the topic list, titles and all, beyond
+    /// sign-out. `SavedAnswers` keeps what the app opens on, and goes with the sign-in.
     public static let privateSession: URLSession = {
         let configuration = URLSessionConfiguration.default
         configuration.urlCache = nil
@@ -55,12 +61,15 @@ public actor GatewayAPI {
         if let bootstrapping { return try await bootstrapping.value }
         var request = URLRequest(url: url("/webui/bootstrap"), timeoutInterval: 15)
         request.setValue(endpoint.secret, forHTTPHeaderField: "X-Nanobot-Auth")
-        let task = Task { try Self.credentials(from: await load(request), clientId: endpoint.clientId) }
+        let task = Task {
+            let credentials = try Self.credentials(from: await load(request), clientId: endpoint.clientId)
+            // Here rather than below: whoever waits for this task can go on before the one that started it.
+            apiToken = credentials.apiToken
+            return credentials
+        }
         bootstrapping = task
         defer { bootstrapping = nil }
-        let credentials = try await task.value
-        apiToken = credentials.apiToken
-        return credentials
+        return try await task.value
     }
 
     /// WebSocket chats only, archived ones included: other channels' sessions are not attachable here.
@@ -91,12 +100,32 @@ public actor GatewayAPI {
         return try Self.efforts(of: model, from: await get("/api/settings/provider-models?provider=\(name)"))
     }
 
+    /// Keeps the newest page. If that's still the one kept, the gateway only says so and sends nothing.
     public func history(chatId: String, before cursor: String? = nil) async throws -> HistoryPage {
+        let path = Self.historyPath(chatId: chatId, before: cursor)
         do {
-            return try Self.historyPage(from: await get(Self.historyPath(chatId: chatId, before: cursor)))
+            guard cursor == nil, let saved else { return try Self.historyPage(from: await get(path)) }
+            if let kept = saved.page(of: chatId), let etag = kept.etag, let page = try? Self.historyPage(from: kept.body) {
+                guard let newer = try await getIfChanged(path, from: etag) else { return page }
+                return try keep(newer, of: chatId, in: saved)
+            }
+            return try keep(await getTagged(path), of: chatId, in: saved)
         } catch GatewayError.http(404) {
-            return HistoryPage(events: [])
+            saved?.removePage(of: chatId)
+            return HistoryPage(events: [], isMissing: true)
         }
+    }
+
+    private func keep(_ answer: SavedAnswers.Page, of chatId: String, in saved: SavedAnswers) throws -> HistoryPage {
+        let page = try Self.historyPage(from: answer.body)
+        saved.save(answer, of: chatId)
+        return page
+    }
+
+    /// The newest page as this device kept it.
+    @concurrent nonisolated func savedHistory(chatId: String) async -> HistoryPage? {
+        guard let kept = saved?.page(of: chatId) else { return nil }
+        return try? Self.historyPage(from: kept.body)
     }
 
     public func commands() async throws -> [SlashCommand] {
@@ -151,9 +180,10 @@ public actor GatewayAPI {
         return try Self.reference(from: data, status: status)
     }
 
-    /// Drops every file this device kept, as sign-out must.
-    public nonisolated func forgetMedia() {
+    /// Drops everything this device kept, as sign-out must.
+    public nonisolated func forgetEverything() {
         isClosed.withLock { $0 = true }
+        saved?.close()
         let session = mediaSession
         // One still loading would be saved after the rest is gone.
         session.getAllTasks { tasks in
@@ -173,19 +203,31 @@ public actor GatewayAPI {
         return url
     }
 
-    private func get(_ path: String) async throws -> Data {
-        if apiToken == nil { _ = try await bootstrap() }
+    private func get(_ path: String) async throws -> Data { try await getTagged(path).body }
+
+    /// nil if the answer is still the one `etag` names.
+    private func getIfChanged(_ path: String, from etag: String) async throws -> SavedAnswers.Page? {
         do {
-            return try await load(authorized(path))
-        } catch GatewayError.unauthorized {
-            _ = try await bootstrap()
-            return try await load(authorized(path))
+            return try await getTagged(path, unless: etag)
+        } catch GatewayError.http(304) {
+            return nil
         }
     }
 
-    private func authorized(_ path: String) -> URLRequest {
+    private func getTagged(_ path: String, unless etag: String? = nil) async throws -> SavedAnswers.Page {
+        if apiToken == nil { _ = try await bootstrap() }
+        do {
+            return try await loadTagged(authorized(path, unless: etag))
+        } catch GatewayError.unauthorized {
+            _ = try await bootstrap()
+            return try await loadTagged(authorized(path, unless: etag))
+        }
+    }
+
+    private func authorized(_ path: String, unless etag: String?) -> URLRequest {
         var request = URLRequest(url: url(path), timeoutInterval: 20)
         request.setValue("Bearer \(apiToken ?? "")", forHTTPHeaderField: "Authorization")
+        request.setValue(etag, forHTTPHeaderField: "If-None-Match")
         return request
     }
 
@@ -193,14 +235,15 @@ public actor GatewayAPI {
         URL(string: path, relativeTo: endpoint.baseURL)?.absoluteURL ?? endpoint.baseURL
     }
 
-    private func load(_ request: URLRequest) async throws -> Data {
+    private func load(_ request: URLRequest) async throws -> Data { try await loadTagged(request).body }
+
+    private func loadTagged(_ request: URLRequest) async throws -> SavedAnswers.Page {
         let (data, response) = try await session.data(for: request, delegate: SameHostRedirects.shared)
-        guard let status = (response as? HTTPURLResponse)?.statusCode else {
-            throw GatewayError.invalidResponse("not HTTP")
-        }
+        guard let response = response as? HTTPURLResponse else { throw GatewayError.invalidResponse("not HTTP") }
+        let status = response.statusCode
         if status == 401 { throw GatewayError.unauthorized }
         guard (200..<300).contains(status) else { throw GatewayError.http(status) }
-        return data
+        return SavedAnswers.Page(etag: response.value(forHTTPHeaderField: "ETag"), body: data)
     }
 }
 

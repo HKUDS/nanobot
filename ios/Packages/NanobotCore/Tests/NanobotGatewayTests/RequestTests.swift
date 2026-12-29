@@ -5,8 +5,14 @@ import Testing
 @testable import NanobotGateway
 
 /// Answers in place of the network, and remembers what it was asked.
-private final class StubServer: URLProtocol, @unchecked Sendable {
-    struct Answer: Sendable { var status = 200; var headers: [String: String] = [:]; var chunks: [Data] = [] }
+final class StubServer: URLProtocol, @unchecked Sendable {
+    struct Answer: Sendable {
+        var status = 200
+        var headers: [String: String] = [:]
+        var chunks: [Data] = []
+        /// Seconds until it answers.
+        var delay = 0.0
+    }
     static let answers = Mutex<[String: Answer]>([:])
     static let asked = Mutex<[String: [String: String]]>([:])
 
@@ -24,6 +30,7 @@ private final class StubServer: URLProtocol, @unchecked Sendable {
         guard let url = request.url, let client else { return }
         Self.asked.withLock { $0[url.absoluteString] = request.allHTTPHeaderFields ?? [:] }
         let answer = Self.answers.withLock { $0[url.absoluteString] } ?? Answer(status: 404)
+        if answer.delay > 0 { Thread.sleep(forTimeInterval: answer.delay) }
         let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers)!
         if let location = answer.headers["Location"].flatMap(URL.init(string:)) {
             var next = request
@@ -50,6 +57,21 @@ private final class StubServer: URLProtocol, @unchecked Sendable {
         await #expect(throws: GatewayError.http(307)) { try await api("https://home.test").bootstrap() }
         #expect(StubServer.asked.withLock { $0["https://home.test/webui/bootstrap"]?["X-Nanobot-Auth"] } == "the password")
         #expect(StubServer.asked.withLock { $0["https://login.test/start"] } == nil)
+    }
+
+    /// At launch the socket and the lists ask at the same time, and only one of them signs in.
+    @Test func requestsThatWaitForTheSignInUseItsToken() async throws {
+        StubServer.answers.withLock {
+            $0["https://launch.test/webui/bootstrap"] = .init(
+                chunks: [Data(#"{"ws_url":"wss://launch.test/","token":"once","api_token":"the token"}"#.utf8)], delay: 0.2)
+            $0["https://launch.test/api/commands"] = .init(chunks: [Data(#"{"commands":[]}"#.utf8)])
+        }
+        let api = api("https://launch.test")
+        async let socket = api.bootstrap()
+        try await Task.sleep(for: .milliseconds(50))
+        async let list = api.commands()
+        _ = try await (socket, list)
+        #expect(StubServer.asked.withLock { $0["https://launch.test/api/commands"]?["Authorization"] } == "Bearer the token")
     }
 
     @Test func redirectsStayOnTheHostAndNeverLoseTheirEncryption() {
@@ -82,7 +104,7 @@ private final class StubServer: URLProtocol, @unchecked Sendable {
         StubServer.answers.withLock { $0["https://home.test/api/media/s/p"] = .init(chunks: [Data("x".utf8)]) }
         let api = api("https://home.test")
         #expect(try await api.media("/api/media/s/p") == Data("x".utf8))
-        api.forgetMedia()
+        api.forgetEverything()
         await #expect(throws: GatewayError.notConnected) { try await api.media("/api/media/s/p") }
         await #expect(throws: GatewayError.notConnected) { try await api.download("/api/media/s/p") }
     }

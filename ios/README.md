@@ -40,9 +40,17 @@ Sign in with the address you open the WebUI at and its password (`channels.webso
 
 Every connection bootstraps fresh credentials from `/webui/bootstrap`: a single-use WebSocket token and a short-lived REST token. The app reconnects with capped backoff when the socket drops and immediately when it returns to the foreground. It then re-attaches the topic on screen and reloads its history, so events missed while suspended are not lost, and tries again if that fails; other topics reload when they open again. A prompt the gateway never acknowledged goes back to the composer.
 
+The app opens on what the gateway answered last time and brings it up to date from there, so a slow or missing connection still shows the topics. `SavedAnswers` keeps the topic list, the model presets and the newest page of each topic opened on this device. Three things about these copies are easy to break:
+
+- **They hold private conversations.** The files are encrypted while the device is locked and stay out of backups. Sign out removes them all, and a topic's page goes once the list no longer holds the topic, wherever it was deleted.
+- **They are only copies.** A saved topic is treated as if the socket had dropped when it was saved: the next page takes over from its rows or starts the topic over. Nothing saved says that a turn is running.
+- **They save data as well.** The app sends the saved page's `ETag`, and the gateway answers an unchanged topic without its messages.
+
 ## Topics
 
 The topic list shows the gateway's WebSocket chats, including those started in the WebUI or TUI, arranged as the WebUI's overview arranges them: running and waiting topics first, then one section per project. Pins, renames and archives are the WebUI's shared ones, so a change in either shows in both. Chats from other channels are not listed because this client cannot attach to them. Sessions are live across clients: a topic open on the phone and in the WebUI shows the same messages and activity, while the gateway runs each input once.
+
+The gateway doesn't name what changed in the list, only that something did, and the app reads the whole list again, as it does on every new connection. A topic that's gone from it was deleted by another client. If it's the one on screen, its messages stay to be read, but nothing can be sent: the gateway would start the topic again for the message, without anything that was said before. A message sent in the moment before the app has read the new list still does that; only the gateway could refuse it.
 
 While nanobot is working, sending a message adds it to the running conversation, as `Enter` does in the TUI. With an empty composer, the stop button sends the gateway's `/stop` command. Tool calls of one uninterrupted run appear as one activity card, which folds into a summary once a finished run has more than four calls; reasoning appears in a collapsed row (**Thinking**, then **Thought**). A failed turn ends with the same notice the TUI shows.
 
@@ -78,7 +86,7 @@ Photos, videos and files show in the topic for both sides of the conversation, w
 
 `NanobotCore` tests decode the shared `packages/client-events/fixtures.json`, which `tests/webui/test_notification_contract.py` proves against the gateway's real projections. That file covers only a few notices (context compaction, recovery, retries); turn and history frames are written out in the Swift tests, modeled on a live gateway trace. No CI job builds the app or runs these tests yet.
 
-The topic list, transcript, topic settings and media UI tests need no gateway. The attachment test picks from the simulator's photo library and uses the demo gateway, or the configured one. The smoke test is skipped unless one is configured; it starts one topic on that gateway and sends one short prompt to its model:
+The topic list, transcript, topic settings, loading and media UI tests need no gateway. The attachment test picks from the simulator's photo library and uses the demo gateway, or the configured one. The smoke test is skipped unless one is configured; it starts one topic on that gateway and sends one short prompt to its model:
 
 ```bash
 TEST_RUNNER_NANOBOT_GATEWAY_URL=http://127.0.0.1:8765 \
@@ -92,7 +100,7 @@ xcodebuild test -project Nanobot.xcodeproj -scheme Nanobot -destination 'platfor
 cd Packages/NanobotUI && xcodebuild test -scheme NanobotUI-Package -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 ```
 
-Debug builds also accept launch environment variables (`SIMCTL_CHILD_…` with `xcrun simctl launch`); none of them save anything:
+Debug builds also accept launch environment variables (`SIMCTL_CHILD_…` with `xcrun simctl launch`); none of them touch the saved sign-in:
 
 - `NANOBOT_GATEWAY_URL` and `NANOBOT_GATEWAY_PASSWORD` sign in without the form.
-- `NANOBOT_DEMO=1` runs against a scripted demo gateway with sample topics, including a running one, for reviewing screens without a model. `NANOBOT_DEMO_CHAT=<id>` opens one of them (`tests`, `flaky`, `brief`, `poster`, and `long`, which is six pages). With `NANOBOT_DEMO_FAIL_EARLIER=1` the first earlier page asked for doesn't arrive.
+- `NANOBOT_DEMO=1` runs against a scripted demo gateway with sample topics, including a running one, for reviewing screens without a model. `NANOBOT_DEMO_CHAT=<id>` opens one of them (`tests`, `flaky`, `brief`, `poster`, and `long`, which is six pages). With `NANOBOT_DEMO_FAIL_EARLIER=1` the first earlier page asked for doesn't arrive. `NANOBOT_DEMO_SLOW=<seconds>` holds back the list and each topic's newest page, `NANOBOT_DEMO_SAVED=1` starts as if both had been saved before, and `NANOBOT_DEMO_DELETE=<seconds>` deletes a topic that long after it opens, as another client would.

@@ -23,6 +23,12 @@ public final class DemoGateway: GatewayService {
     private var played: Set<String> = []
     /// `NANOBOT_DEMO_FAIL_EARLIER=1`: the first page asked for while reading back doesn't arrive.
     private var failsEarlierPage = ProcessInfo.processInfo.environment["NANOBOT_DEMO_FAIL_EARLIER"] == "1"
+    /// `NANOBOT_DEMO_SLOW=3`: the list and the newest page of a topic take three seconds, as on a poor connection.
+    private let slowness = ProcessInfo.processInfo.environment["NANOBOT_DEMO_SLOW"].flatMap(Double.init)
+    /// `NANOBOT_DEMO_DELETE=5`: another client deletes the topic being watched, five seconds after it opens.
+    private let deletesAfter = ProcessInfo.processInfo.environment["NANOBOT_DEMO_DELETE"].flatMap(Double.init)
+    /// `NANOBOT_DEMO_SAVED=1`: as if the app had shown everything before.
+    private let isSaved = ProcessInfo.processInfo.environment["NANOBOT_DEMO_SAVED"] == "1"
 
     public init() {
         let now = Date.now
@@ -88,14 +94,24 @@ public final class DemoGateway: GatewayService {
         return stream
     }
 
-    public func sessions() async throws -> [SessionSummary] { list }
-    public func sidebarState() async throws -> SidebarState { sidebar }
-    public func automationCounts() async throws -> [String: Int] { ["websocket:brief": 1] }
-    public func defaultScope() async throws -> WorkspaceScope? {
-        WorkspaceScope(projectPath: "/Users/demo/.nanobot/workspace", access: .restricted)
+    public func listing() async throws -> TopicListing {
+        if let slowness { try await Task.sleep(for: .seconds(slowness)) }
+        return listingNow
     }
 
-    public func modelSettings() async throws -> ModelSettings {
+    private var listingNow: TopicListing {
+        TopicListing(
+            sessions: list, sidebar: sidebar, automationCounts: ["websocket:brief": 1],
+            defaultScope: WorkspaceScope(projectPath: "/Users/demo/.nanobot/workspace", access: .restricted))
+    }
+
+    public func savedListing() -> TopicListing? { isSaved ? listingNow : nil }
+    public func savedModelSettings() -> ModelSettings? { isSaved ? models : nil }
+    public func savedHistory(chatId: String) async -> HistoryPage? { isSaved ? newestPage(of: chatId) : nil }
+
+    public func modelSettings() async throws -> ModelSettings { models }
+
+    private var models: ModelSettings {
         ModelSettings(presets: [
             ModelPreset(name: "sonnet", model: "anthropic/claude-sonnet-5-5", provider: "anthropic", effort: "medium",
                         efforts: ["none", "low", "medium", "high", "max"]),
@@ -135,13 +151,18 @@ public final class DemoGateway: GatewayService {
     }
 
     public func history(chatId: String, before cursor: String?) async throws -> HistoryPage {
-        try await Task.sleep(for: .milliseconds(cursor == nil ? 250 : 500))
+        try await Task.sleep(for: cursor == nil ? .seconds(slowness ?? 0.25) : .milliseconds(500))
         if cursor != nil, failsEarlierPage {
             failsEarlierPage = false
             throw GatewayError.timedOut
         }
-        guard chatId == "long" else { return HistoryPage(events: histories[chatId] ?? [], activeTurnId: active[chatId]) }
-        return DemoLongTopic.page(of: histories[chatId] ?? [], before: cursor)
+        return cursor == nil ? newestPage(of: chatId) : DemoLongTopic.page(of: histories[chatId] ?? [], before: cursor)
+    }
+
+    private func newestPage(of chatId: String) -> HistoryPage {
+        chatId == "long"
+            ? DemoLongTopic.page(of: histories[chatId] ?? [], before: nil)
+            : HistoryPage(events: histories[chatId] ?? [], activeTurnId: active[chatId])
     }
 
     public func commands() async throws -> [SlashCommand] {
@@ -187,6 +208,14 @@ public final class DemoGateway: GatewayService {
     }
 
     public func attach(chatId: String) async throws {
+        if let deletesAfter, list.contains(where: { $0.chatId == chatId }) {
+            Task {
+                try? await Task.sleep(for: .seconds(deletesAfter))
+                list.removeAll { $0.chatId == chatId }
+                histories[chatId] = nil
+                emit(.sessionsChanged)
+            }
+        }
         // The running demo chat keeps working once someone is watching.
         if chatId == "flaky", played.insert(chatId).inserted { play(Self.flakyContinuation, in: chatId) }
     }

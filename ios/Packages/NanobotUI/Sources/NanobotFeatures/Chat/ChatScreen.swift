@@ -122,19 +122,27 @@ struct ChatScreen: View {
         }
         .safeAreaBar(edge: .bottom) {
             VStack(spacing: 10) {
-                ConnectionBanner(status: workspace.status)
-                Composer(store: store, isConnected: workspace.isConnected, defaultModelName: workspace.defaultModelName)
+                if workspace.status != .connecting { ConnectionBanner(status: workspace.status) }
+                if store.deletedTitle == nil {
+                    Composer(store: store, isConnected: workspace.isConnected, defaultModelName: workspace.defaultModelName)
+                } else {
+                    DeletedNotice(hasDraft: store.hasDraft, canStart: workspace.isConnected && !workspace.isCreatingChat) {
+                        Task { await workspace.carryOnElsewhere(from: store) }
+                    }
+                }
             }
         }
         // For the bar too, which shows the files the next message will carry.
         .environment(\.media, workspace.media)
         .environment(\.isConnected, workspace.isConnected)
-        .navigationTitle(workspace.sessions.title(for: store.chatId))
+        .navigationTitle(store.deletedTitle ?? workspace.sessions.title(for: store.chatId))
         .navigationBarTitleDisplayMode(.inline)
+        .progressSubtitle(status: workspace.status, isUpdating: store.isUpdating)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Refresh", systemImage: "arrow.clockwise") { Task { await store.reload() } }
+                        .disabled(store.deletedTitle != nil)
                     if session != nil {
                         Button("Share Transcript", systemImage: "square.and.arrow.up") { Task { await share() } }
                             .disabled(isGathering)
@@ -162,10 +170,8 @@ struct ChatScreen: View {
     @ViewBuilder
     private var content: some View {
         switch store.phase {
-        case .loading where !store.hasRows:
-            ProgressView()
-                .frame(maxWidth: .infinity)
-                .padding(.top, 120)
+        case .loading where !store.hasRows && !workspace.sessions.isUnused(store.chatId):
+            TranscriptPlaceholder()
         case .failed(let reason):
             ContentUnavailableView {
                 Label("Couldn't open this topic", systemImage: "bubble.left.and.exclamationmark.bubble.right")
@@ -325,6 +331,38 @@ private struct EarlierMessages: View {
         .padding(.horizontal, 18)
         .frame(maxWidth: .infinity)
         .frame(minHeight: 52)
+    }
+}
+
+/// In the composer's place once another client has deleted the topic.
+private struct DeletedNotice: View {
+    let hasDraft: Bool
+    let canStart: Bool
+    let start: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 4) {
+                Label("This topic was deleted on another device", systemImage: "trash")
+                    .font(.subheadline.weight(.medium))
+                if hasDraft {
+                    Text("What you were writing can go into a new one.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .multilineTextAlignment(.center)
+            Button(hasDraft ? "Continue in a New Topic" : "New Topic", systemImage: "square.and.pencil", action: start)
+                .font(.subheadline.weight(.medium))
+                .buttonStyle(.glass)
+                .disabled(!canStart)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity)
+        .glassEffect(.regular, in: .rect(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 20)
+        .frame(maxWidth: 760)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("deleted")
     }
 }
 

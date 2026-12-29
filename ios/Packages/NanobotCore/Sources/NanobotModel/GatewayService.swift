@@ -92,8 +92,7 @@ public protocol GatewayService: AnyObject, Sendable {
     /// Each call is an independent subscription to every event on the shared socket.
     func events() -> AsyncStream<InboundEvent>
 
-    /// Every WebSocket chat, archived ones included.
-    func sessions() async throws -> [SessionSummary]
+    func listing() async throws -> TopicListing
     /// The newest page of a topic, or the one before an earlier page's `beforeCursor`.
     func history(chatId: String, before cursor: String?) async throws -> HistoryPage
     func commands() async throws -> [SlashCommand]
@@ -103,14 +102,8 @@ public protocol GatewayService: AnyObject, Sendable {
     func download(_ source: String) async throws -> URL
     /// Where a player can stream an attachment's `source`; nil if it names nothing to fetch.
     func mediaURL(_ source: String) -> URL?
-    /// Pins, renames and project names, shared with the WebUI.
-    func sidebarState() async throws -> SidebarState
-    /// Replaces the shared document; returns it as the gateway saved it.
+    /// Replaces the shared pins, renames and project names; returns them as the gateway saved them.
     func updateSidebarState(_ state: SidebarState) async throws -> SidebarState
-    /// Automations per chat key.
-    func automationCounts() async throws -> [String: Int]
-    /// Where topics start out: the gateway's default workspace, whose chats form the general project.
-    func defaultScope() async throws -> WorkspaceScope?
     func setArchived(_ keys: [String], archived: Bool) async throws
 
     func newChat() async throws -> String
@@ -119,6 +112,13 @@ public protocol GatewayService: AnyObject, Sendable {
     func attach(chatId: String) async throws
     /// Uploads `files` first. If the connection drops meanwhile it throws, and the gateway got nothing.
     func send(_ text: String, files: [OutgoingFile], settings: TurnSettings, chatId: String, turnId: String) async throws
+
+    /// What the gateway answered last time, kept on this device to show until it answers again. nil if
+    /// nothing is kept. The first two are small, and read at once so that the first screen has them.
+    func savedListing() -> TopicListing?
+    func savedModelSettings() -> ModelSettings?
+    /// The newest page of a topic.
+    func savedHistory(chatId: String) async -> HistoryPage?
 
     func modelSettings() async throws -> ModelSettings
     /// The levels of thinking a model takes, from its provider; nil if the provider doesn't say.

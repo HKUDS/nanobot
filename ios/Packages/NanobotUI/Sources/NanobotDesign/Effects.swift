@@ -6,6 +6,9 @@ extension View {
         modifier(Shimmer(active: active))
     }
 
+    /// Fades in only after a moment, for signs of waiting: when the wait is short, they'd only flicker.
+    public func appearsLate() -> some View { modifier(AppearsLate()) }
+
     /// Raised card on the canvas: soft fill, hairline border, continuous corners.
     public func card(padding: CGFloat = 12, cornerRadius: CGFloat = 16) -> some View {
         self
@@ -52,6 +55,19 @@ private struct RevealLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(
             at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
+public struct AppearsLate: ViewModifier {
+    public static let delay = Duration.milliseconds(350)
+    @State private var isShown = false
+
+    public func body(content: Content) -> some View {
+        content
+            .opacity(isShown ? 1 : 0)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.25).delay(Self.delay / .seconds(1))) { isShown = true }
+            }
     }
 }
 
