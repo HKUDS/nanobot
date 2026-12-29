@@ -31,8 +31,9 @@ export class HistoryAnchor<Row> {
     this.row = row;
   }
 
-  observe(top: number) {
-    if (this.row?.scrollTop !== top) this.capture();
+  observe(view: ScrollMetrics) {
+    // A shorter layout can clamp scrollTop and dispatch scroll before ResizeObserver runs.
+    if (!this.row || view.scrollTop !== clamp(this.row.scrollTop, view.scrollHeight - view.clientHeight)) this.capture();
   }
 
   reset() {
