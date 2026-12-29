@@ -23,7 +23,6 @@ _STALE_AFTER_S = 600.0
 _DIRECTORY_NAME = "NanobotBrowserHandoff-v1"
 _FILE_NAME = re.compile(r"[0-9a-f]{32}\.html")
 
-
 def _url_bytes(url: str) -> bytes:
     if any(ord(char) < 32 or ord(char) == 127 for char in url):
         raise ValueError("Invalid browser URL")
@@ -35,7 +34,6 @@ def _url_bytes(url: str) -> bytes:
         raise ValueError("Browser URL is too long")
     return data
 
-
 def launch_browser(url: str) -> bool:
     process: subprocess.Popen[bytes] | None = None
     worker: threading.Thread | None = None
@@ -43,10 +41,8 @@ def launch_browser(url: str) -> bool:
     try:
         if sys.platform == "linux":
             payload = base64.b64encode(_redirect_html(url)) + b"\n"
-            command = [
-                "powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand",
-                base64.b64encode(_WSL_OPEN_SCRIPT.encode("utf-16-le")).decode("ascii"),
-            ]
+            command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand",
+                base64.b64encode(_WSL_OPEN_SCRIPT.encode("utf-16-le")).decode("ascii")]
         else:
             kernel = getattr(ctypes, "WinDLL")("kernel32")
             # A browser outside the Python app package can't see its redirected AppData files.
@@ -56,17 +52,13 @@ def launch_browser(url: str) -> bool:
                 return False
             payload = _url_bytes(url) + b"\n"
             command = [sys.executable, "-I", "-S", str(Path(__file__).resolve()), "--serve"]
-        process = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             close_fds=True, start_new_session=sys.platform != "win32",
-            creationflags=0x08000000 if sys.platform == "win32" else 0,
-        )
+            creationflags=0x08000000 if sys.platform == "win32" else 0)
         incoming, outgoing = process.stdin, process.stdout
         if incoming is None or outgoing is None:
             return False
         reply: list[bytes] = []
-
         def exchange() -> None:
             try:
                 incoming.write(payload)
@@ -74,12 +66,10 @@ def launch_browser(url: str) -> bool:
                 reply.append(outgoing.read(1))
             except OSError:
                 pass
-
         worker = threading.Thread(target=exchange, daemon=True)
         worker.start()
         worker.join(_START_TIMEOUT_S)
-        opened = not worker.is_alive() and reply == [b"1"]
-        return opened
+        return not worker.is_alive() and reply == [b'1']
     except (OSError, ValueError, RuntimeError):
         return False
     finally:
@@ -100,17 +90,10 @@ def launch_browser(url: str) -> bool:
                         except OSError:
                             pass
 
-
 def _redirect_html(url: str) -> bytes:
     _url_bytes(url)
-    return (
-        '<!doctype html><meta charset="utf-8">'
-        '<meta name="referrer" content="no-referrer">'
-        '<meta http-equiv="refresh" content="0; url='
-        + html.escape(url, quote=True)
-        + '"><title>Opening Nanobot</title>'
-    ).encode("utf-8")
-
+    return ('<!doctype html><meta charset="utf-8">' '<meta name="referrer" content="no-referrer">' '<meta http-equiv="refresh" content="0; url=' + html.escape(url,
+        quote=True) + '"><title>Opening Nanobot</title>').encode("utf-8")
 
 def _serve(incoming: BinaryIO, outgoing: BinaryIO, *, lifetime: float = _FILE_LIFETIME_S) -> int:
     data = incoming.readline(_MAX_URL_BYTES + 2)
@@ -124,8 +107,6 @@ def _serve(incoming: BinaryIO, outgoing: BinaryIO, *, lifetime: float = _FILE_LI
         outgoing.flush()
         time.sleep(lifetime)
     return 0
-
-
 _WSL_OPEN_SCRIPT = r'''
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -204,20 +185,15 @@ public static class NanobotBrowser {
 }
 '''
 
-
 def _bind(library: Any, name: str, result: Any, *arguments: Any) -> Any:
     function = getattr(library, name)
     function.restype = result
     function.argtypes = list(arguments)
     return function
 
-
 class _SecurityAttributes(ctypes.Structure):
-    _fields_ = [
-        ("nLength", wintypes.DWORD), ("lpSecurityDescriptor", wintypes.LPVOID),
-        ("bInheritHandle", wintypes.BOOL),
-    ]
-
+    _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", wintypes.LPVOID),
+        ("bInheritHandle", wintypes.BOOL)]
 
 class _WindowsFiles:
     def __init__(self) -> None:
@@ -235,34 +211,20 @@ class _WindowsFiles:
         boolean = wintypes.BOOL
         self.close = _bind(kernel, "CloseHandle", boolean, handle)
         self.free = _bind(kernel, "LocalFree", ptr, ptr)
-        self.create_file = _bind(
-            kernel, "CreateFileW", handle, text, word, word, ptr, word, word, handle,
-        )
+        self.create_file = _bind(kernel, "CreateFileW", handle, text, word, word, ptr, word, word, handle)
         self.create_directory = _bind(kernel, "CreateDirectoryW", boolean, text, ptr)
-        self.attributes = _bind(
-            kernel, "GetFileInformationByHandleEx", boolean, handle, ctypes.c_int, ptr, word,
-        )
-        self.volume = _bind(
-            kernel, "GetVolumeInformationByHandleW", boolean,
-            handle, ptr, word, pword, pword, pword, ptr, word,
-        )
+        self.attributes = _bind(kernel, "GetFileInformationByHandleEx", boolean, handle, ctypes.c_int, ptr, word)
+        self.volume = _bind(kernel, "GetVolumeInformationByHandleW", boolean,
+            handle, ptr, word, pword, pword, pword, ptr, word)
         self.write = _bind(kernel, "WriteFile", boolean, handle, ptr, word, pword, ptr)
-        self.get_security = _bind(
-            security, "GetSecurityInfo", word,
-            handle, ctypes.c_int, word, pptr, pptr, pptr, pptr, pptr,
-        )
-        self.control = _bind(
-            security, "GetSecurityDescriptorControl", boolean,
-            ptr, ctypes.POINTER(wintypes.WORD), pword,
-        )
+        self.get_security = _bind(security, "GetSecurityInfo", word,
+            handle, ctypes.c_int, word, pptr, pptr, pptr, pptr, pptr)
+        self.control = _bind(security, "GetSecurityDescriptorControl", boolean,
+            ptr, ctypes.POINTER(wintypes.WORD), pword)
         self.get_ace = _bind(security, "GetAce", boolean, ptr, word, pptr)
-        self.sid_string = _bind(
-            security, "ConvertSidToStringSidW", boolean, ptr, ctypes.POINTER(wintypes.LPWSTR),
-        )
-        self.convert_sd = _bind(
-            security, "ConvertStringSecurityDescriptorToSecurityDescriptorW",
-            boolean, text, word, pptr, pword,
-        )
+        self.sid_string = _bind(security, "ConvertSidToStringSidW", boolean, ptr, ctypes.POINTER(wintypes.LPWSTR))
+        self.convert_sd = _bind(security, "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+            boolean, text, word, pptr, pword)
         current = _bind(kernel, "GetCurrentProcess", handle)
         open_token = _bind(security, "OpenProcessToken", boolean, handle, word, ctypes.POINTER(handle))
         token_info = _bind(security, "GetTokenInformation", boolean, handle, ctypes.c_int, ptr, word, pword)
@@ -309,9 +271,7 @@ class _WindowsFiles:
     def descriptor(self) -> Generator[_SecurityAttributes, None, None]:
         descriptor = wintypes.LPVOID()
         try:
-            if not self.convert_sd(
-                f"O:{self.user}D:P(A;;FA;;;{self.user})", 1, ctypes.byref(descriptor), None,
-            ):
+            if not self.convert_sd(f"O:{self.user}D:P(A;;FA;;;{self.user})", 1, ctypes.byref(descriptor), None):
                 raise OSError("Cannot create private file security")
             yield _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
         finally:
@@ -319,13 +279,8 @@ class _WindowsFiles:
                 self.free(descriptor)
 
     @contextmanager
-    def opened(
-        self, path: Path, *, access: int = 0x20080, create: Any = None,
-    ) -> Generator[Any, None, None]:
-        handle = self.create_file(
-            str(path), access, 3, create, 1 if create is not None else 3,
-            0x02200000, None,
-        )
+    def opened(self, path: Path, *, access: int = 0x20080, create: Any = None) -> Generator[Any, None, None]:
+        handle = self.create_file(str(path), access, 3, create, 1 if create is not None else 3, 0x02200000, None)
         if handle is None or handle == wintypes.HANDLE(-1).value:
             raise OSError("Cannot open browser handoff storage")
         try:
@@ -344,10 +299,8 @@ class _WindowsFiles:
         self.check_type(handle, directory=directory)
         owner, acl, descriptor = wintypes.LPVOID(), wintypes.LPVOID(), wintypes.LPVOID()
         try:
-            if self.get_security(
-                handle, 1, 5, ctypes.byref(owner), None, ctypes.byref(acl), None,
-                ctypes.byref(descriptor),
-            ) != 0 or not acl.value or self._sid_text(owner) != self.user:
+            if self.get_security(handle, 1, 5, ctypes.byref(owner), None, ctypes.byref(acl), None,
+                ctypes.byref(descriptor)) != 0 or not acl.value or self._sid_text(owner) != self.user:
                 raise OSError("Browser handoff storage is not private")
             control, revision = wintypes.WORD(), wintypes.DWORD()
             if not self.control(descriptor, ctypes.byref(control), ctypes.byref(revision)):
@@ -368,7 +321,6 @@ class _WindowsFiles:
             if descriptor:
                 self.free(descriptor)
 
-
 def _remove_stale(root: Path, api: _WindowsFiles) -> None:
     cutoff = time.time() - _STALE_AFTER_S
     for path in root.iterdir():
@@ -382,7 +334,6 @@ def _remove_stale(root: Path, api: _WindowsFiles) -> None:
             path.unlink()
         except OSError:
             continue
-
 
 @contextmanager
 def _private_redirect(content: bytes) -> Generator[Path, None, None]:
@@ -423,17 +374,12 @@ def _private_redirect(content: bytes) -> Generator[Path, None, None]:
                 except OSError:
                     pass
 
-
 class _ShellExecuteInfo(ctypes.Structure):
-    _fields_ = [
-        ("cbSize", wintypes.DWORD), ("fMask", wintypes.ULONG), ("hwnd", wintypes.HWND),
-        ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR),
-        ("lpParameters", wintypes.LPCWSTR), ("lpDirectory", wintypes.LPCWSTR),
-        ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE),
-        ("lpIDList", wintypes.LPVOID), ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY),
-        ("dwHotKey", wintypes.DWORD), ("hIcon", wintypes.HANDLE), ("hProcess", wintypes.HANDLE),
-    ]
-
+    _fields_ = [("cbSize", wintypes.DWORD), ("fMask", wintypes.ULONG), ("hwnd", wintypes.HWND), ("lpVerb",
+        wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR), ("lpParameters", wintypes.LPCWSTR), ("lpDirectory",
+        wintypes.LPCWSTR), ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE), ("lpIDList", wintypes.LPVOID),
+        ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY), ("dwHotKey", wintypes.DWORD), ("hIcon",
+        wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
 
 def _open_redirect(path: Path) -> bool:
     loader = getattr(ctypes, "WinDLL")
@@ -453,8 +399,6 @@ def _open_redirect(path: Path) -> bool:
         return bool(execute(ctypes.byref(info)))
     finally:
         uninitialize()
-
-
 if __name__ == "__main__":
     result = 1
     if sys.platform == "win32" and sys.argv[1:] == ["--serve"]:

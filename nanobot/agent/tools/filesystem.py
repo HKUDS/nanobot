@@ -20,70 +20,36 @@ from nanobot.agent.tools.schema import (
     tool_parameters_schema,
 )
 from nanobot.config import paths
-from nanobot.execution.files import NotRegularFileError, ReadableFile, WorkspaceFiles, WritableFile
+from nanobot.execution.files import NotRegularFileError, WorkspaceFiles, WritableFile
 from nanobot.utils.helpers import build_image_content_blocks, detect_image_mime
 
 
 def _plugin_skill_roots(workspace: Path, target: Path) -> tuple[Path, ...]:
     from nanobot.agent.plugins import enabled_agent_plugin_skill_dirs
-
     return enabled_agent_plugin_skill_dirs(workspace, requested_path=target)
-
-
-_TEXT_EXTENSIONS = frozenset({
-    ".txt",
-    ".md",
-    ".csv",
-    ".json",
-    ".xml",
-    ".svg",
-    ".html",
-    ".htm",
-    ".log",
-    ".yaml",
-    ".yml",
-    ".toml",
-    ".ini",
-    ".cfg",
-})
-
+_TEXT_EXTENSIONS = frozenset({".txt", ".md", ".csv", ".json", ".xml", ".svg", ".html", ".htm", ".log",
+    ".yaml", ".yml", ".toml", ".ini", ".cfg"})
 
 class _FsTool(Tool):
     config_key = "file"
 
     @classmethod
-    def config_cls(cls):
-        return FileToolsConfig
+    def config_cls(cls): return FileToolsConfig
 
     @classmethod
-    def enabled(cls, ctx: ToolContext) -> bool:
-        return ctx.config.file.enable
+    def enabled(cls, ctx: ToolContext) -> bool: return ctx.config.file.enable
 
-    def __init__(
-        self,
-        workspace: Path | None = None,
-        allowed_dir: Path | None = None,
-        extra_allowed_dirs: list[Path] | None = None,
-        extra_read_allowed_dirs: list[Path] | None = None,
-        extra_write_allowed_dirs: list[Path] | None = None,
-        extra_write_allowed_files: list[Path] | None = None,
-        file_states: FileStates | None = None,
-        restrict_to_workspace: bool | None = None,
-        sandbox_restricts_workspace: bool = False,
-        extra_read_allowed_files: list[Path] | None = None,
-    ):
-        self._files = WorkspaceFiles(
-            workspace=workspace,
-            allowed_dir=allowed_dir,
+    def __init__(self, workspace: Path | None = None, allowed_dir: Path | None = None,
+        extra_allowed_dirs: list[Path] | None = None, extra_read_allowed_dirs: list[Path] | None = None,
+        extra_write_allowed_dirs: list[Path] | None = None, extra_write_allowed_files: list[Path] | None = None,
+        file_states: FileStates | None = None, restrict_to_workspace: bool | None = None,
+        sandbox_restricts_workspace: bool = False, extra_read_allowed_files: list[Path] | None = None):
+        self._files = WorkspaceFiles(workspace=workspace, allowed_dir=allowed_dir,
             extra_read_allowed_dirs=(*(extra_allowed_dirs or ()), *(extra_read_allowed_dirs or ())),
-            extra_write_allowed_dirs=extra_write_allowed_dirs,
-            extra_write_allowed_files=extra_write_allowed_files,
-            restrict_to_workspace=restrict_to_workspace,
-            sandbox_restricts_workspace=sandbox_restricts_workspace,
-            extra_read_allowed_files=extra_read_allowed_files,
-            builtin_skills=BUILTIN_SKILLS_DIR,
-            skill_read_roots=_plugin_skill_roots,
-        )
+            extra_write_allowed_dirs=extra_write_allowed_dirs, extra_write_allowed_files=extra_write_allowed_files,
+            restrict_to_workspace=restrict_to_workspace, sandbox_restricts_workspace=sandbox_restricts_workspace,
+            extra_read_allowed_files=extra_read_allowed_files, builtin_skills=BUILTIN_SKILLS_DIR,
+            skill_read_roots=_plugin_skill_roots)
         self._explicit_file_states = file_states
         self._fallback_file_states = FileStates()
 
@@ -93,44 +59,26 @@ class _FsTool(Tool):
         root = workspace.expanduser().resolve()
         restricted = ctx.config.restrict_to_workspace
         sandboxed = bool(ctx.config.exec.sandbox)
-        return cls(
-            workspace=workspace,
-            allowed_dir=workspace if restricted or sandboxed else None,
-            extra_read_allowed_dirs=[
-                BUILTIN_SKILLS_DIR, root / "skills", paths.get_shared_skills_dir(), root / "memory" / "wiki",
-            ],
-            extra_read_allowed_files=[root / "memory" / "history.jsonl"],
-            restrict_to_workspace=restricted,
-            sandbox_restricts_workspace=sandboxed,
-        )
+        return cls(workspace=workspace, allowed_dir=workspace if restricted or sandboxed else None,
+            extra_read_allowed_dirs=[BUILTIN_SKILLS_DIR, root / "skills", paths.get_shared_skills_dir(),
+            root / "memory" / "wiki"], extra_read_allowed_files=[root / "memory" / "history.jsonl"],
+            restrict_to_workspace=restricted, sandbox_restricts_workspace=sandboxed)
 
     @property
     def _file_states(self) -> FileStates:
-        if self._explicit_file_states is not None:
-            return self._explicit_file_states
-        return current_file_states(self._fallback_file_states)
-
+        return self._explicit_file_states if self._explicit_file_states is not None else current_file_states(self._fallback_file_states)
 
 class _WritableFsTool(_FsTool):
-    def _file_edit_paths(self, params: Mapping[str, object]) -> Iterator[str]:
-        path = params.get("path")
-        if isinstance(path, str) and path.strip():
-            yield path
-
     def file_edit_targets(self, params: Mapping[str, object]) -> Iterator[WritableFile]:
-        for path in self._file_edit_paths(params):
+        if isinstance(path := params.get("path"), str) and path.strip():
             try:
                 yield self._files.edit_target(path)
             except (OSError, RuntimeError, ValueError):
-                continue
+                pass
 
     @property
-    def file_edit_workspace(self) -> Path | None:
-        return self._files.display_workspace
-
-
+    def file_edit_workspace(self) -> Path | None: return self._files.display_workspace
 _LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
-
 
 class _TextRange:
     def __init__(self, offset: int, limit: int, max_chars: int):
@@ -166,12 +114,10 @@ class _TextRange:
         self._pending_cr = False
         if not text:
             return
-
         self._pending_cr = text.endswith("\r")
         self._incomplete = text[-1] not in _LINE_BREAKS
         parts = text.splitlines(keepends=True)
         completed = len(parts) - int(self._incomplete)
-
         if not self._stopped:
             first = max(0, self.offset - self.total - 1)
             last = min(len(parts), self.offset + self.limit - self.total - 1)
@@ -183,7 +129,6 @@ class _TextRange:
                 self._accept(part, line_no, complete=i < completed)
                 if self._stopped:
                     break
-
         self.total += completed
 
     def _accept(self, part: str, line_no: int, *, complete: bool) -> None:
@@ -198,7 +143,6 @@ class _TextRange:
             self._fragments.clear()
             self._stopped = True
             return
-
         if part:
             self._fragments.append(part)
             self._fragment_chars += len(part)
@@ -219,15 +163,10 @@ class _TextRange:
             if not self._stopped and self.offset <= self.total < self.offset + self.limit:
                 self._accept("", self.total, complete=True)
 
-
 def _decode_error_message(error: UnicodeDecodeError, offset: int) -> str:
     start, end = offset + error.start, offset + error.end
-    if end - start == 1:
-        where = f"byte 0x{error.object[error.start]:02x} in position {start}"
-    else:
-        where = f"bytes in position {start}-{end - 1}"
+    where = f'byte 0x{error.object[error.start]:02x} in position {start}' if end - start == 1 else f'bytes in position {start}-{end - 1}'
     return f"'{error.encoding}' codec can't decode {where}: {error.reason}"
-
 
 @tool_parameters(
     tool_parameters_schema(
@@ -250,7 +189,6 @@ def _decode_error_message(error: UnicodeDecodeError, offset: int) -> str:
 )
 class ReadFileTool(_FsTool):
     _scopes = {"core", "memory"}
-
     _MAX_CHARS = 128_000
     _MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024
     _READ_CHUNK_SIZE = 64 * 1024
@@ -259,36 +197,24 @@ class ReadFileTool(_FsTool):
     _MAX_PDF_PAGES = 20
 
     @property
-    def name(self) -> str:
-        return "read_file"
+    def name(self) -> str: return "read_file"
 
     @property
     def description(self) -> str:
-        return (
-            "Read text, images, PDFs, and Office documents by path. "
-            "Text is line-numbered; use offset/limit or pages for targeted ranges."
-        )
+        return ("Read text, images, PDFs, and Office documents by path. "
+            "Text is line-numbered; use offset/limit or pages for targeted ranges.")
 
     @property
-    def read_only(self) -> bool:
-        return True
+    def read_only(self) -> bool: return True
 
-    async def execute(
-        self,
-        path: str | None = None,
-        offset: int = 1,
-        limit: int | None = None,
-        pages: str | None = None,
-        force: bool = False,
-        **kwargs: Any,
-    ) -> Any:
+    async def execute(self, path: str | None = None, offset: int = 1, limit: int | None = None,
+        pages: str | None = None, force: bool = False, **kwargs: Any) -> Any:
         try:
             # JSON Schema accepts 2.0 as an integer; Python sequence indices do not.
             offset = int(offset)
             limit = int(limit) if limit is not None else None
             if not path:
                 return ToolResult.error("Error reading file: Unknown path")
-
             try:
                 source = self._files.read_file(path)
             except FileNotFoundError:
@@ -296,35 +222,84 @@ class ReadFileTool(_FsTool):
             fp = source.path
             if source.size > self._MAX_FILE_SIZE_BYTES:
                 return self._file_too_large(source.size)
-
-            if fp.suffix.lower() == ".pdf":
-                return self._read_pdf(source, pages)
-
-            if fp.suffix.lower() in {".docx", ".xlsx", ".pptx"}:
-                return self._read_office_doc(source, offset, limit)
-
+            suffix = fp.suffix.lower()
+            if suffix == ".pdf":
+                from nanobot.utils.document import PdfPageRangeError
+                try:
+                    extraction = source.pdf_pages(pages, max_pages=self._MAX_PDF_PAGES, max_chars=self._MAX_CHARS)
+                except PdfPageRangeError as e:
+                    return ToolResult.error(f"Error: Invalid page range '{pages}': {e!s}.")
+                except Exception as e:
+                    return ToolResult.error(f"Error reading PDF: {e}")
+                if not extraction.text:
+                    return f"(PDF has no extractable text: {source.path})"
+                result = extraction.text
+                if extraction.truncated:
+                    result += (f"\n\n(Page {extraction.end_page + 1} was truncated; "
+                        "the remaining text on this page is not shown.)")
+                if extraction.end_page < extraction.total_pages - 1:
+                    next_start = extraction.end_page + 2
+                    next_end = min(extraction.end_page + 1 + self._MAX_PDF_PAGES, extraction.total_pages)
+                    result += (f"\n\n(Showing pages {extraction.start_page + 1}-{extraction.end_page + 1} "
+                        f"of {extraction.total_pages}. Use pages='{next_start}-{next_end}' to continue.)")
+                return result
+            if suffix in {".docx", ".xlsx", ".pptx"}:
+                doc_offset, requested_limit, doc_source = max(1, offset), limit or self._DEFAULT_LIMIT, None
+                try:
+                    if (doc_source := source.document_lines()) is None:
+                        return ToolResult.error(f"Error: Unsupported file format: {fp.suffix}")
+                    numbered: list[str] = []
+                    output_chars = total_seen = 0
+                    end = doc_offset - 1
+                    has_more = line_was_clipped = False
+                    for line in doc_source.lines:
+                        total_seen = line.extracted_line
+                        if line.extracted_line < doc_offset:
+                            continue
+                        if len(numbered) >= requested_limit:
+                            has_more = True
+                            break
+                        rendered, extra = f"{line.extracted_line}| {line.text}", 1 if numbered else 0
+                        if output_chars + extra + len(rendered) > self._MAX_CHARS:
+                            has_more = True
+                            if numbered:
+                                break
+                            prefix = f"{line.extracted_line}| "
+                            rendered = f"{prefix}{line.text[:max(0, self._MAX_CHARS - len(prefix) - 3)]}..."
+                            line_was_clipped = True
+                        numbered.append(rendered)
+                        output_chars += extra + len(rendered)
+                        end = line.extracted_line
+                        if line_was_clipped:
+                            break
+                    if not numbered:
+                        return (f"({fp.suffix.upper().lstrip('.')} has no extractable text: {fp})" if total_seen == 0
+                            else ToolResult.error(f"Error: offset {doc_offset} is beyond end of extracted document ({total_seen} lines)"))
+                    footer = (f"\n\n(Document text truncated at ~128K chars; line clipped. Use offset={end + 1} to continue.)"
+                        if has_more and line_was_clipped
+                        else f"\n\n(Showing extracted lines {doc_offset}-{end}. Use offset={end + 1} to continue.)"
+                        if has_more else f"\n\n(End of document — {total_seen} extracted lines total)")
+                    return "\n".join(numbered) + footer
+                except Exception as e:
+                    return ToolResult.error(f"Error reading {fp.suffix.upper()} file: {e!s}")
+                finally:
+                    if doc_source is not None:
+                        doc_source.close()
             with source.open() as (stream, opened_size):
                 if opened_size > self._MAX_FILE_SIZE_BYTES:
                     return self._file_too_large(opened_size)
-
                 check_previous = not force
                 while True:
-                    first = stream.read(min(max(16, self._READ_CHUNK_SIZE), self._MAX_FILE_SIZE_BYTES + 1))
-                    if not first:
+                    if not (first := stream.read(min(max(16, self._READ_CHUNK_SIZE), self._MAX_FILE_SIZE_BYTES + 1))):
                         return f"(Empty file: {path})"
                     if len(first) > self._MAX_FILE_SIZE_BYTES:
                         return self._file_too_large(len(first))
-
                     mime = detect_image_mime(first) or mimetypes.guess_type(path)[0]
                     # Some providers reject the entire request if SVG is sent as an image.
                     if mime and mime.startswith("image/") and mime != "image/svg+xml":
-                        chunks = [first]
-                        bytes_read = len(first)
-                        remaining = source.open_size(stream) - bytes_read
-                        chunk_size = min(self._IMAGE_READ_CHUNK_SIZE, max(self._READ_CHUNK_SIZE, remaining))
-                        while chunk := stream.read(min(
-                            chunk_size, self._MAX_FILE_SIZE_BYTES + 1 - bytes_read,
-                        )):
+                        chunks, bytes_read = [first], len(first)
+                        chunk_size = min(self._IMAGE_READ_CHUNK_SIZE, max(self._READ_CHUNK_SIZE, source.open_size(stream) - bytes_read))
+                        while chunk := stream.read(min(chunk_size, self._MAX_FILE_SIZE_BYTES + 1 - bytes_read)):
                             bytes_read += len(chunk)
                             if bytes_read > self._MAX_FILE_SIZE_BYTES:
                                 return self._file_too_large(bytes_read)
@@ -332,18 +307,10 @@ class ReadFileTool(_FsTool):
                         raw = b"".join(chunks)
                         del chunks
                         return build_image_content_blocks(raw, mime, str(fp), f"(Image file: {path})")
-
-                    previous_hash = (
-                        self._file_states.visible_read_hash(fp, offset=offset, limit=limit)
-                        if check_previous else None
-                    )
-                    if previous_hash is None:
+                    if (previous_hash := (self._file_states.visible_read_hash(fp, offset=offset, limit=limit) if check_previous else None)) is None:
                         return self._read_text(stream, first, fp, path, mime, offset, limit)
-                    digest = hashlib.sha256(first)
-                    bytes_read = len(first)
-                    while chunk := stream.read(min(
-                        self._READ_CHUNK_SIZE, self._MAX_FILE_SIZE_BYTES + 1 - bytes_read,
-                    )):
+                    digest, bytes_read = hashlib.sha256(first), len(first)
+                    while chunk := stream.read(min(self._READ_CHUNK_SIZE, self._MAX_FILE_SIZE_BYTES + 1 - bytes_read)):
                         bytes_read += len(chunk)
                         if bytes_read > self._MAX_FILE_SIZE_BYTES:
                             return self._file_too_large(bytes_read)
@@ -360,39 +327,21 @@ class ReadFileTool(_FsTool):
             return ToolResult.error(f"Error reading file: {e}")
 
     def _file_too_large(self, size: int) -> str:
-        size_mib = size / (1024 * 1024)
-        max_mib = self._MAX_FILE_SIZE_BYTES // (1024 * 1024)
-        return ToolResult.error(
-            f"Error: File too large to read ({size_mib:.1f} MiB). Maximum is {max_mib} MiB."
-        )
+        return ToolResult.error(f"Error: File too large to read ({size / (1024 * 1024):.1f} MiB). "
+            f"Maximum is {self._MAX_FILE_SIZE_BYTES // (1024 * 1024)} MiB.")
 
-    def _read_text(
-        self, stream: BinaryIO, first: bytes, fp: Path, path: str, mime: str | None,
-        offset: int, limit: int | None,
-    ) -> str:
-        bom_length = 0
-        if first.startswith(codecs.BOM_UTF8):
-            encoding, bom_length = "utf-8", len(codecs.BOM_UTF8)
-        elif first.startswith(codecs.BOM_UTF32_LE):
-            encoding, bom_length = "utf-32-le", len(codecs.BOM_UTF32_LE)
-        elif first.startswith(codecs.BOM_UTF32_BE):
-            encoding, bom_length = "utf-32-be", len(codecs.BOM_UTF32_BE)
-        elif first.startswith(codecs.BOM_UTF16_LE):
-            encoding, bom_length = "utf-16-le", len(codecs.BOM_UTF16_LE)
-        elif first.startswith(codecs.BOM_UTF16_BE):
-            encoding, bom_length = "utf-16-be", len(codecs.BOM_UTF16_BE)
-        else:
-            encoding = "utf-8"
-
-        selected_offset = max(1, offset)
-        selected_limit = limit or self._DEFAULT_LIMIT
+    def _read_text(self, stream: BinaryIO, first: bytes, fp: Path, path: str, mime: str | None,
+        offset: int, limit: int | None) -> str:
+        encoding, bom_length = next(((enc, len(bom)) for bom, enc in (
+            (codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF32_LE, "utf-32-le"), (codecs.BOM_UTF32_BE, "utf-32-be"),
+            (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be")) if first.startswith(bom)), ("utf-8", 0))
+        selected_offset, selected_limit = max(1, offset), limit or self._DEFAULT_LIMIT
         text = _TextRange(selected_offset, selected_limit, self._MAX_CHARS)
         allow_latin = not bom_length and fp.suffix.lower() in _TEXT_EXTENSIONS
         latin: _TextRange | None = None
         decoder = codecs.getincrementaldecoder(encoding)(errors="strict")
         digest = hashlib.sha256()
-        bytes_read = 0
-        decoded_bytes = 0
+        bytes_read = decoded_bytes = 0
         decode_error: str | None = None
         chunk = first
         while chunk:
@@ -412,165 +361,38 @@ class ReadFileTool(_FsTool):
                     text.feed(decoder.decode(payload, final=False))
                 except UnicodeDecodeError as e:
                     # utf-8-sig reports errors relative to the payload; UTF-16/32 count the BOM.
-                    base = bom_length if encoding != "utf-8" else 0
-                    decode_error = _decode_error_message(e, base + decoded_bytes - buffered)
+                    decode_error = _decode_error_message(e, (bom_length if encoding != "utf-8" else 0) + decoded_bytes - buffered)
                 decoded_bytes += len(payload)
             chunk = stream.read(min(self._READ_CHUNK_SIZE, self._MAX_FILE_SIZE_BYTES + 1 - bytes_read))
-
         if decode_error is None:
             buffered = len(decoder.getstate()[0])
             try:
                 text.feed(decoder.decode(b"", final=True))
             except UnicodeDecodeError as e:
-                base = bom_length if encoding != "utf-8" else 0
-                decode_error = _decode_error_message(e, base + decoded_bytes - buffered)
-
+                decode_error = _decode_error_message(e, (bom_length if encoding != "utf-8" else 0) + decoded_bytes - buffered)
         content_hash = digest.hexdigest()
         if decode_error is not None:
             if bom_length:
                 return ToolResult.error(f"Error reading file: {decode_error}")
             if latin is None:
-                return ToolResult.error(
-                    f"Error: Cannot read binary file {path} (MIME: {mime or 'unknown'}). "
-                    "Only supported text files and images can be read."
-                )
+                return ToolResult.error(f"Error: Cannot read binary file {path} (MIME: {mime or 'unknown'}). "
+                    "Only supported text files and images can be read.")
             text = latin
-
         text.finish()
-        total = text.total
-        if total == 0:
+        if (total := text.total) == 0:
             return f"(Empty file: {path})"
         offset = selected_offset
         if offset > total:
             return ToolResult.error(f"Error: offset {offset} is beyond end of file ({total} lines)")
-
-        numbered = text.numbered
-        line_truncated = text.line_truncated
-        end = offset - 1 + len(numbered)
-        result = "\n".join(numbered)
-        if line_truncated:
-            result += (
-                f"\n\n(Line {offset} truncated; its remaining characters are not shown. "
-                "Use exec with a targeted command to inspect the omitted content.)"
-            )
-        if end < total:
-            result += f"\n\n(Showing lines {offset}-{end} of {total}. Use offset={end + 1} to continue.)"
-        else:
-            result += f"\n\n(End of file — {total} lines total)"
-        self._file_states.record_read(
-            fp, offset=offset, limit=limit, content_hash=content_hash, result=result,
-        )
+        end = offset - 1 + len(text.numbered)
+        result = "\n".join(text.numbered)
+        if text.line_truncated:
+            result += (f"\n\n(Line {offset} truncated; its remaining characters are not shown. "
+                "Use exec with a targeted command to inspect the omitted content.)")
+        result += (f"\n\n(Showing lines {offset}-{end} of {total}. Use offset={end + 1} to continue.)"
+            if end < total else f"\n\n(End of file — {total} lines total)")
+        self._file_states.record_read(fp, offset=offset, limit=limit, content_hash=content_hash, result=result)
         return result
-
-    def _read_pdf(self, source: ReadableFile, pages: str | None) -> str:
-        from nanobot.utils.document import PdfPageRangeError
-
-        try:
-            extraction = source.pdf_pages(
-                pages,
-                max_pages=self._MAX_PDF_PAGES,
-                max_chars=self._MAX_CHARS,
-            )
-        except PdfPageRangeError as e:
-            return ToolResult.error(f"Error: Invalid page range '{pages}': {e!s}.")
-        except Exception as e:
-            return ToolResult.error(f"Error reading PDF: {e}")
-
-        if not extraction.text:
-            return f"(PDF has no extractable text: {source.path})"
-
-        result = extraction.text
-        if extraction.truncated:
-            result += (
-                f"\n\n(Page {extraction.end_page + 1} was truncated; "
-                "the remaining text on this page is not shown.)"
-            )
-        if extraction.end_page < extraction.total_pages - 1:
-            next_start = extraction.end_page + 2
-            next_end = min(extraction.end_page + 1 + self._MAX_PDF_PAGES, extraction.total_pages)
-            result += (
-                f"\n\n(Showing pages {extraction.start_page + 1}-{extraction.end_page + 1} "
-                f"of {extraction.total_pages}. Use pages='{next_start}-{next_end}' to continue.)"
-            )
-        return result
-
-    def _read_office_doc(
-        self,
-        file: ReadableFile,
-        offset: int,
-        limit: int | None,
-    ) -> str:
-        fp = file.path
-        offset = max(1, offset)
-        requested_limit = limit or self._DEFAULT_LIMIT
-        source = None
-        try:
-            source = file.document_lines()
-            if source is None:
-                return ToolResult.error(f"Error: Unsupported file format: {fp.suffix}")
-            numbered: list[str] = []
-            output_chars = 0
-            total_seen = 0
-            end = offset - 1
-            has_more = False
-            line_was_clipped = False
-
-            for line in source.lines:
-                total_seen = line.extracted_line
-                if line.extracted_line < offset:
-                    continue
-                if len(numbered) >= requested_limit:
-                    has_more = True
-                    break
-
-                rendered = f"{line.extracted_line}| {line.text}"
-                extra = 1 if numbered else 0
-                if output_chars + extra + len(rendered) > self._MAX_CHARS:
-                    if numbered:
-                        has_more = True
-                        break
-                    prefix = f"{line.extracted_line}| "
-                    available = max(0, self._MAX_CHARS - len(prefix) - 3)
-                    rendered = f"{prefix}{line.text[:available]}..."
-                    line_was_clipped = True
-                    has_more = True
-                numbered.append(rendered)
-                output_chars += extra + len(rendered)
-                end = line.extracted_line
-                if line_was_clipped:
-                    break
-
-            if not numbered:
-                if total_seen == 0:
-                    return (
-                        f"({fp.suffix.upper().lstrip('.')} has no extractable text: {fp})"
-                    )
-                return ToolResult.error(
-                    f"Error: offset {offset} is beyond end of extracted document "
-                    f"({total_seen} lines)"
-                )
-
-            output = "\n".join(numbered)
-            if has_more:
-                if line_was_clipped:
-                    output += (
-                        "\n\n(Document text truncated at ~128K chars; line clipped. "
-                        f"Use offset={end + 1} to continue.)"
-                    )
-                else:
-                    output += (
-                        f"\n\n(Showing extracted lines {offset}-{end}. "
-                        f"Use offset={end + 1} to continue.)"
-                    )
-            else:
-                output += f"\n\n(End of document — {total_seen} extracted lines total)"
-            return output
-        except Exception as e:
-            return ToolResult.error(f"Error reading {fp.suffix.upper()} file: {e!s}")
-        finally:
-            if source is not None:
-                source.close()
-
 
 @tool_parameters(
     tool_parameters_schema(
@@ -583,16 +405,12 @@ class WriteFileTool(_WritableFsTool):
     _scopes = {"core", "memory"}
 
     @property
-    def name(self) -> str:
-        return "write_file"
+    def name(self) -> str: return "write_file"
 
     @property
     def description(self) -> str:
-        return (
-            "Create a file or replace an entire file. "
-            "Overwrites existing files and creates parent directories. "
-            "Prefer apply_patch for partial edits."
-        )
+        return ("Create a file or replace an entire file. "
+            "Overwrites existing files and creates parent directories. " "Prefer apply_patch for partial edits.")
 
     async def execute(self, path: str | None = None, content: str | None = None, **kwargs: Any) -> str:
         try:
@@ -609,7 +427,6 @@ class WriteFileTool(_WritableFsTool):
         except Exception as e:
             return ToolResult.error(f"Error writing file: {e}")
 
-
 @tool_parameters(
     tool_parameters_schema(
         path=StringSchema("The directory path to list"),
@@ -623,55 +440,38 @@ class WriteFileTool(_WritableFsTool):
 )
 class ListDirTool(_FsTool):
     _scopes = {"core"}
-
     _DEFAULT_MAX = 200
-    _IGNORE_DIRS = {
-        ".git", "node_modules", "__pycache__", ".venv", "venv",
-        "dist", "build", ".tox", ".mypy_cache", ".pytest_cache",
-        ".ruff_cache", ".coverage", "htmlcov",
-    }
+    _IGNORE_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv",
+        "dist", "build", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".coverage", "htmlcov"}
 
     @property
-    def name(self) -> str:
-        return "list_dir"
+    def name(self) -> str: return "list_dir"
 
     @property
     def description(self) -> str:
-        return (
-            "List directory contents, skipping common noise directories "
-            "(.git, node_modules, __pycache__, etc.)."
-        )
+        return ("List directory contents, skipping common noise directories "
+            "(.git, node_modules, __pycache__, etc.).")
 
     @property
-    def read_only(self) -> bool:
-        return True
+    def read_only(self) -> bool: return True
 
-    async def execute(
-        self, path: str | None = None, recursive: bool = False,
-        max_entries: int | None = None, **kwargs: Any,
-    ) -> str:
+    async def execute(self, path: str | None = None, recursive: bool = False,
+        max_entries: int | None = None, **kwargs: Any) -> str:
         try:
             if path is None:
                 raise ValueError("Unknown path")
             cap = max_entries or self._DEFAULT_MAX
             try:
-                listing = self._files.list_directory(
-                    path, recursive=recursive, ignored=self._IGNORE_DIRS, limit=cap,
-                )
+                listing = self._files.list_directory(path, recursive=recursive, ignored=self._IGNORE_DIRS, limit=cap)
             except FileNotFoundError:
                 return ToolResult.error(f"Error: Directory not found: {path}")
             except NotADirectoryError:
                 return ToolResult.error(f"Error: Not a directory: {path}")
             total = listing.total
-            items = [
-                (f"{item}/" if is_dir else str(item)) if recursive
-                else f"{'📁' if is_dir else '📄'} {item.name}"
-                for item, is_dir in listing.entries
-            ]
-
+            items = [(f"{item}/" if is_dir else str(item)) if recursive
+                else f"{'📁' if is_dir else '📄'} {item.name}" for item, is_dir in listing.entries]
             if not items and total == 0:
                 return f"Directory {path} is empty"
-
             result = "\n".join(items)
             if total > cap:
                 result += f"\n\n(truncated, showing first {cap} of {total} entries)"

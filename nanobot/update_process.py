@@ -22,19 +22,15 @@ from nanobot.utils.atomic_file import atomic_write_lines, io_path
 # Returning from main is too early to release these leases. pip can still touch files in atexit.
 child_leases = ExitStack()
 
-
 def initialize_runtime(python: str, environment: str) -> None:
     if not sys.flags.isolated or not sys.flags.no_site:
         raise ValueError("An update child must start with isolated, deferred site initialization")
     if Path(sys.executable).absolute() != Path(python).absolute():
         raise ValueError("Update child is using a different Python interpreter")
     import site
-
     site.main()
     if Path(sys.prefix).resolve() != Path(environment).resolve():
         raise ValueError("Update child is using a different installation")
-
-
 _INSPECTION_BOOTSTRAP = """
 import json, sys, types
 from contextlib import ExitStack
@@ -58,28 +54,21 @@ sys.argv = ['-c', *request['arguments']]
 exec(compile(request['probe'], '<installation inspection>', 'exec'), {'__name__': '__main__'})
 """
 
-
-def inspect_python_environment(python: str, environment: str, probe: str, *,
-                               arguments: tuple[str, ...] = (), timeout: int = 15,
-                               allow_incomplete: bool = False) -> subprocess.CompletedProcess[str]:
+def inspect_python_environment(python: str, environment: str, probe: str, *, arguments: tuple[str,...] = (),
+    timeout: int = 15, allow_incomplete: bool = False) -> subprocess.CompletedProcess[str]:
     import inspect
-
     with installation_access(environment=environment, allow_incomplete=allow_incomplete):
         atomic_module = io_path.__module__
         locking = inspect.getsource(sys.modules[installation_access.__module__]).replace(
-            f"from {atomic_module} import io_path", "from _nanobot_inspection_atomic import io_path",
-        )
-        request = json.dumps(dict(
-            atomic=inspect.getsource(sys.modules[atomic_module]), locking=locking,
+            f"from {atomic_module} import io_path", "from _nanobot_inspection_atomic import io_path")
+        request = json.dumps(dict(atomic=inspect.getsource(sys.modules[atomic_module]), locking=locking,
             startup=inspect.getsource(initialize_runtime), python=python, environment=environment,
-            probe=probe, arguments=arguments, allow_incomplete=allow_incomplete,
-        ))
+            probe=probe, arguments=arguments, allow_incomplete=allow_incomplete))
         result = subprocess.run([python, "-I", "-S", "-c", _INSPECTION_BOOTSTRAP], input=request,
                                 capture_output=True, text=True, timeout=timeout)
         if result.returncode == 11:
             raise InstallationBusyError("This installation is being updated; try checking again when it finishes")
         return result
-
 
 @dataclass(frozen=True)
 class PreparationProcess:
@@ -119,8 +108,7 @@ class PreparationProcess:
                                                 generation=self.generation, active=active))])
         path.chmod(0o600)
 
-    def close(self) -> None:
-        self._save(active=False)
+    def close(self) -> None: self._save(active=False)
 
     def run(self, executable: str, arguments: list[str], *, kind: Literal["python", "native"] = "python",
             timeout: int = 900, env: dict[str, str] | None = None,
@@ -129,25 +117,20 @@ class PreparationProcess:
         if not isinstance(base, str):
             raise ValueError("Preparation needs a known base Python")
         bootstrap = executable if kind == "python" else base
-        request = json.dumps(dict(generation=self.generation, kind=kind,
-                                  executable=executable, arguments=arguments))
-        return subprocess.run([bootstrap, "-I", "-S", str(self.directory / "worker.pyz"),
-                               "--prepare-native", str(self.directory)], input=request,
-                              capture_output=True, text=True, timeout=timeout, env=env, cwd=cwd)
-
+        request = json.dumps(dict(generation=self.generation, kind=kind, executable=executable, arguments=arguments))
+        return subprocess.run([bootstrap, "-I", "-S", str(self.directory / "worker.pyz"), "--prepare-native",
+            str(self.directory)], input=request, capture_output=True, text=True, timeout=timeout, env=env, cwd=cwd)
 
 def run_preparation_child(directory: Path) -> None:
     encoded = sys.stdin.read(1024 * 1024 + 1)
     if len(encoded) > 1024 * 1024:
         raise ValueError("Preparation command exceeds its size limit")
-    value = json.loads(encoded)
-    if not isinstance(value, dict):
+    if not isinstance((value := json.loads(encoded)), dict):
         raise ValueError("Invalid preparation command")
     request = cast(dict[str, object], value)
     kind, executable, arguments = request.get("kind"), request.get("executable"), request.get("arguments")
     if (not isinstance(kind, str) or kind not in {"python", "native"} or not isinstance(executable, str)
-            or not Path(executable).is_absolute() or not isinstance(arguments, list)
-            or not arguments):
+        or not Path(executable).is_absolute() or not isinstance(arguments, list) or not arguments):
         raise ValueError("Invalid preparation command")
     if not all(isinstance(item, str) for item in cast(list[object], arguments)):
         raise ValueError("Invalid preparation arguments")

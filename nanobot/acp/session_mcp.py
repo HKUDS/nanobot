@@ -30,7 +30,6 @@ def client_servers(servers: list[object], cwd: Path, reserved: set[str]) -> dict
         result[server.name] = config
     return result
 
-
 class _SessionTools(ToolRegistry):
     def __init__(self, base: ToolRegistry, client: ToolRegistry) -> None:
         super().__init__()
@@ -40,16 +39,13 @@ class _SessionTools(ToolRegistry):
         self._sources = None
 
     def get(self, name: str) -> Tool | None:
-        if name in self.disabled_names:
-            return None
-        return self.base.get(name) or self.client.get(name)
+        return None if name in self.disabled_names else self.base.get(name) or self.client.get(name)
 
     @property
     def tool_names(self) -> list[str]:
         return list(dict.fromkeys(n for n in self.base.tool_names + self.client.tool_names if n not in self.disabled_names))
 
-    def __len__(self) -> int:
-        return len(self.tool_names)
+    def __len__(self) -> int: return len(self.tool_names)
 
     def get_definitions(self) -> list[dict[str, Any]]:
         base, client = self.base.get_definitions(), self.client.get_definitions()
@@ -59,7 +55,6 @@ class _SessionTools(ToolRegistry):
                                                 and not self.base.has(n)]
         assert self._cached_definitions is not None
         return self._cached_definitions
-
 
 class SessionMCP:
     def __init__(self, bot: Nanobot, servers: list[object], cwd: Path) -> None:
@@ -74,5 +69,4 @@ class SessionMCP:
             raise RequestError.internal_error({"reason": "Could not connect to session MCP servers; check stderr"})
         return self.tools
 
-    async def aclose(self) -> None:
-        await self.provider.aclose()
+    async def aclose(self) -> None: await self.provider.aclose()

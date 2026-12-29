@@ -14,36 +14,18 @@ if TYPE_CHECKING:
     )
     from nanobot.llm_usage.store import LLMUsageStore
 
-_EXPORTS = {
-    "LLMCallRecord": "nanobot.llm_usage.models",
-    "LLMUsageStore": "nanobot.llm_usage.store",
-    "empty_usage_payload": "nanobot.llm_usage.service",
-    "get_llm_usage_store": "nanobot.llm_usage.service",
-    "record_llm_call": "nanobot.llm_usage.service",
-    "llm_usage_store_path": "nanobot.llm_usage.service",
-    "llm_usage_payload": "nanobot.llm_usage.service",
-}
-
+_EXPORTS = {"LLMCallRecord": "nanobot.llm_usage.models", "LLMUsageStore": "nanobot.llm_usage.store",
+    "empty_usage_payload": "nanobot.llm_usage.service", "get_llm_usage_store": "nanobot.llm_usage.service",
+    "record_llm_call": "nanobot.llm_usage.service", "llm_usage_store_path": "nanobot.llm_usage.service",
+    "llm_usage_payload": "nanobot.llm_usage.service"}
 
 def __getattr__(name: str) -> Any:
-    module_name = _EXPORTS.get(name)
-    if module_name is None:
+    if (module_name := _EXPORTS.get(name)) is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     value = getattr(import_module(module_name), name)
     globals()[name] = value
     return value
 
-
-def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_EXPORTS))
-
-
-__all__ = [
-    "LLMCallRecord",
-    "LLMUsageStore",
-    "empty_usage_payload",
-    "get_llm_usage_store",
-    "record_llm_call",
-    "llm_usage_store_path",
-    "llm_usage_payload",
-]
+def __dir__() -> list[str]: return sorted(set(globals()) | set(_EXPORTS))
+__all__ = ["LLMCallRecord", "LLMUsageStore", "empty_usage_payload", "get_llm_usage_store",
+    "record_llm_call", "llm_usage_store_path", "llm_usage_payload"]

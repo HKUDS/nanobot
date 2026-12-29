@@ -15,24 +15,9 @@ def validate(values: dict[str, Any], _context: ChannelValidationContext) -> dict
     except (ValidationError, ValueError) as exc:
         checks.append(check("callbacks", "Public callbacks", "fail", str(exc)))
     else:
-        checks.append(
-            check(
-                "callbacks",
-                "Public callbacks",
-                "pass",
-                f"Webhook: {config.webhook_url}; OAuth callback: {config.redirect_uri}",
-            )
-        )
-    checks.append(
-        check(
-            "linear_app",
-            "Linear OAuth app",
-            "skipped",
-            "OAuth credentials and scopes are verified when you connect; "
-            "webhook delivery is verified by the first event.",
-        )
-    )
+        checks.append(check("callbacks", "Public callbacks", "pass",
+            f"Webhook: {config.webhook_url}; OAuth callback: {config.redirect_uri}"))
+    checks.append(check("linear_app", "Linear OAuth app", "skipped",
+        "OAuth credentials and scopes are verified when you connect; " "webhook delivery is verified by the first event."))
     return status_from_checks("linear", checks, missing)
-
-
 __all__ = ["validate"]

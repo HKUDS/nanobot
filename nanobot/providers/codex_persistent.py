@@ -7,13 +7,9 @@ from typing import Any
 from nanobot.providers.oauth_catalog_parsing import mapping
 
 
-def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+def utc_now() -> datetime: return datetime.now(timezone.utc)
 
-
-def timestamp(value: datetime) -> str:
-    return value.strftime("%Y-%m-%d %H:%M:%S UTC")
-
+def timestamp(value: datetime) -> str: return value.strftime("%Y-%m-%d %H:%M:%S UTC")
 
 @dataclass(slots=True)
 class TurnClock:
@@ -23,7 +19,6 @@ class TurnClock:
         if budget.refresh_seconds and (now - self.anchor).total_seconds() >= budget.refresh_seconds:
             self.anchor = now
         return self.anchor + timedelta(seconds=budget.seconds)
-
 
 @dataclass(frozen=True, slots=True)
 class TurnBudget:
@@ -39,13 +34,7 @@ class TurnBudget:
         template = raw.get("deadline_template")
         seconds = raw.get("budget_seconds")
         refresh = raw.get("refresh_interval_seconds")
-        if not (
-            isinstance(instructions, str) and isinstance(template, str) and "{{ deadline }}" in template
-            and type(seconds) is int and 0 < seconds <= 2**32 - 1
-        ):
-            return None
-        return cls(instructions, template, seconds, refresh if type(refresh) is int and refresh > 0 else 0)
-
+        return None if not (isinstance(instructions, str) and isinstance(template, str) and ('{{ deadline }}' in template) and (type(seconds) is int) and (0 < seconds <= 2 ** 32 - 1)) else cls(instructions, template, seconds, refresh if type(refresh) is int and refresh > 0 else 0)
 
 @dataclass(frozen=True, slots=True)
 class PersistentMode:
@@ -70,13 +59,9 @@ class PersistentMode:
         tools: list[dict[str, Any]] = body.get("tools") or []
         names = {tool.get("name") for tool in tools}
         message = "message" if "message" in names else "a reply to the user"
-        guidance = (
-            "\n\n".join(sections)
-            .replace("{{ async_message_tool }}", message)
-            .replace("{{ approval_request_channel }}", "")
-            .replace("functions.send_message_to_user_async", message)
-            .replace("clock.curr_time", "clock" if "clock" in names else "the current time reminder")
-        )
+        guidance = ("\n\n".join(sections).replace("{{ async_message_tool }}",
+            message).replace("{{ approval_request_channel }}", "").replace("functions.send_message_to_user_async",
+            message).replace("clock.curr_time", "clock" if "clock" in names else "the current time reminder"))
         if guidance:
             guidance += "\nStay within the user's request and existing permissions. Use only the tools available here."
             # A changing deadline in top-level instructions would invalidate WebSocket continuation.
@@ -88,10 +73,7 @@ class PersistentMode:
         reminder = f"<current_time_reminder>{reading}</current_time_reminder>"
         body["input"] = [*body["input"], {"role": "developer", "content": reminder}]
 
-
 def is_time_reminder(item: dict[str, Any]) -> bool:
     content = item.get("content")
-    return (
-        item.get("role") == "developer" and isinstance(content, str)
-        and content.startswith("<current_time_reminder>") and content.endswith("</current_time_reminder>")
-    )
+    return (item.get("role") == "developer" and isinstance(content, str)
+        and content.startswith("<current_time_reminder>") and content.endswith("</current_time_reminder>"))

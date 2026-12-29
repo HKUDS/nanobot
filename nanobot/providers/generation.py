@@ -11,7 +11,4 @@ class GenerationSettings:
     auto_output_limit: int | None = None
 
     def request_limit(self, input_budget: int, input_tokens: int | None) -> int:
-        if self.auto_output_limit is None or input_tokens is None:
-            return self.max_tokens
-        spare = max(0, input_budget - input_tokens)
-        return min(self.auto_output_limit, self.max_tokens + spare)
+        return self.max_tokens if self.auto_output_limit is None or input_tokens is None else min(self.auto_output_limit, self.max_tokens + max(0, input_budget - input_tokens))

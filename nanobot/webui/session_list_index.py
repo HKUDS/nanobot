@@ -14,25 +14,18 @@ from nanobot.webui.session_identity import is_webui_session_key
 
 _WORKSPACE_SCOPE_PRESENT_FIELD = "_workspace_scope_present"
 _WORKSPACE_SCOPE_VALUE_FIELD = "_workspace_scope_value"
-WEBUI_SESSION_INDEX_INTERNAL_FIELDS = frozenset(
-    {_WORKSPACE_SCOPE_PRESENT_FIELD, _WORKSPACE_SCOPE_VALUE_FIELD}
-)
+WEBUI_SESSION_INDEX_INTERNAL_FIELDS = frozenset({_WORKSPACE_SCOPE_PRESENT_FIELD, _WORKSPACE_SCOPE_VALUE_FIELD})
 _INDEXED_WORKSPACE_SCOPE_KEYS = ("project_path", "path", "access_mode")
 _MAX_INDEXED_WORKSPACE_SCOPE_BYTES = 4096
-
 
 def conversation_activity_ms(row: dict[str, Any]) -> int:
     return max(int(_timestamp(row["visible_updated_at"]) * 1000), row["history_updated_at_ms"] or 0)
 
-
 def is_listed_webui_session(manager: SessionManager, metadata: dict[str, Any]) -> bool:
     return not metadata.get(WEBUI_PRESET_DRAFT_KEY) and manager.types.public_history(metadata)
 
-
-def list_webui_sessions(
-    session_manager: SessionManager,
-    stored_sessions: list[dict[str, Any]] | None = None,
-) -> list[dict[str, Any]]:
+def list_webui_sessions(session_manager: SessionManager,
+    stored_sessions: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     stored = session_manager.list_session_metadata() if stored_sessions is None else stored_sessions
     rows: list[dict[str, Any]] = []
     for row in stored:
@@ -42,14 +35,10 @@ def list_webui_sessions(
         millis = row["history_updated_at_ms"]
         activity = datetime.fromtimestamp(millis / 1000).isoformat() if millis else None
         selection = SessionModelPreset.from_metadata(metadata)
-        item = {
-            "key": row["key"], "created_at": row["created_at"], "archived": bool(row["archived"]),
+        item = {"key": row["key"], "created_at": row["created_at"], "archived": bool(row["archived"]),
             "updated_at": _latest_updated_at(row["visible_updated_at"], activity) or row["updated_at"],
-            "title": row["title"], "preview": row["preview"],
-            "model_preset": selection.base_preset,
-            "model_options": selection.overrides.to_dict(),
-            "path": row["path"],
-        }
+            "title": row["title"], "preview": row["preview"], "model_preset": selection.base_preset,
+            "model_options": selection.overrides.to_dict(), "path": row["path"]}
         if is_webui_session_key(row["key"]):
             item["preview"] = row["preview"] or row["history_preview"]
             item.update(_indexed_workspace_scope_fields(metadata))
@@ -60,46 +49,25 @@ def list_webui_sessions(
         rows.append(item)
     return sorted(rows, key=lambda row: row.get("updated_at", ""), reverse=True)
 
-
 def indexed_workspace_scope(row: dict[str, Any]) -> tuple[bool, object]:
-    return (
-        row.get(_WORKSPACE_SCOPE_PRESENT_FIELD) is True,
-        cast(object, row.get(_WORKSPACE_SCOPE_VALUE_FIELD)),
-    )
-
+    return (row.get(_WORKSPACE_SCOPE_PRESENT_FIELD) is True, cast(object, row.get(_WORKSPACE_SCOPE_VALUE_FIELD)))
 
 def _indexed_workspace_scope_fields(metadata: object) -> dict[str, object]:
     if not isinstance(metadata, dict):
-        return {
-            _WORKSPACE_SCOPE_PRESENT_FIELD: False,
-            _WORKSPACE_SCOPE_VALUE_FIELD: None,
-        }
+        return {_WORKSPACE_SCOPE_PRESENT_FIELD: False, _WORKSPACE_SCOPE_VALUE_FIELD: None}
     metadata_data = cast(dict[str, Any], metadata)
     if WORKSPACE_SCOPE_METADATA_KEY not in metadata_data:
-        return {
-            _WORKSPACE_SCOPE_PRESENT_FIELD: False,
-            _WORKSPACE_SCOPE_VALUE_FIELD: None,
-        }
-
+        return {_WORKSPACE_SCOPE_PRESENT_FIELD: False, _WORKSPACE_SCOPE_VALUE_FIELD: None}
     raw_scope = metadata_data.get(WORKSPACE_SCOPE_METADATA_KEY)
     indexed_scope: object = False
     if raw_scope is None:
         indexed_scope = None
     elif isinstance(raw_scope, dict):
         scope_data = cast(dict[object, object], raw_scope)
-        recognized = {
-            key: scope_data[key]
-            for key in _INDEXED_WORKSPACE_SCOPE_KEYS
-            if key in scope_data
-        }
-        if all(
-            v is None or isinstance(v, (str, bool, int, float))
-            for v in recognized.values()
-        ):
-            approx_bytes = sum(
-                len(k) + (len(v.encode("utf-8")) if isinstance(v, str) else 8) + 6
-                for k, v in recognized.items()
-            ) + 2
+        recognized = {key: scope_data[key] for key in _INDEXED_WORKSPACE_SCOPE_KEYS if key in scope_data}
+        if all(v is None or isinstance(v, (str, bool, int, float)) for v in recognized.values()):
+            approx_bytes = sum(len(k) + (len(v.encode("utf-8")) if isinstance(v, str) else 8) + 6
+                for k, v in recognized.items()) + 2
             if approx_bytes <= _MAX_INDEXED_WORKSPACE_SCOPE_BYTES:
                 indexed_scope = recognized
             else:
@@ -118,11 +86,7 @@ def _indexed_workspace_scope_fields(metadata: object) -> dict[str, object]:
             else:
                 if len(encoded.encode("utf-8")) <= _MAX_INDEXED_WORKSPACE_SCOPE_BYTES:
                     indexed_scope = cast(object, json.loads(encoded))
-    return {
-        _WORKSPACE_SCOPE_PRESENT_FIELD: True,
-        _WORKSPACE_SCOPE_VALUE_FIELD: indexed_scope,
-    }
-
+    return {_WORKSPACE_SCOPE_PRESENT_FIELD: True, _WORKSPACE_SCOPE_VALUE_FIELD: indexed_scope}
 
 def _timestamp(value: str | None) -> float:
     if not value:
@@ -132,8 +96,5 @@ def _timestamp(value: str | None) -> float:
     except ValueError:
         return 0.0
 
-
 def _latest_updated_at(stored: str | None, activity: str | None) -> str | None:
-    if _timestamp(activity) > _timestamp(stored):
-        return activity
-    return stored
+    return activity if _timestamp(activity) > _timestamp(stored) else stored

@@ -17,26 +17,19 @@ if TYPE_CHECKING:
 
 Method = Literal["managed", "uv", "pipx", "pip", "source", "container", "system", "application"]
 
-
 def installation_method(installation: InstallationSnapshot) -> Method:
-    if installation.owner == "venv":
-        return "managed" if RECEIPT_NAME in installation.records else "pip"
-    return installation.owner
-
+    return ('managed' if RECEIPT_NAME in installation.records else 'pip') if installation.owner == 'venv' else installation.owner
 
 def shell_command(arguments: list[str], *, windows: bool, environment: tuple[str, str] | None = None) -> str:
     if not windows:
         return shlex.join(["env", "=".join(environment), *arguments] if environment else arguments)
-    def quote(value: str) -> str:
-        return "'" + value.replace("'", "''") + "'"
+    def quote(value: str) -> str: return "'" + value.replace("'", "''") + "'"
     command = "& " + " ".join(quote(value) for value in arguments)
     if environment:
         name, value = environment
-        command = (f"& {{ $nanobotPrevious = $env:{name}\n"
-                   f"  try {{ $env:{name} = {quote(value)}; {command} }}\n"
-                   f"  finally {{ $env:{name} = $nanobotPrevious }}\n}}")
+        command = (f"& {{ $nanobotPrevious = $env:{name}\n" f"  try {{ $env:{name} = {quote(value)}; {command} }}\n"
+            f"  finally {{ $env:{name} = $nanobotPrevious }}\n}}")
     return command
-
 
 class UpdateGuide(ReleaseRecord):
     method: Method
@@ -45,7 +38,6 @@ class UpdateGuide(ReleaseRecord):
     update_command: str | None = None
     reason: Literal["registry", "preview", "policy", "extras", "manager", "source", "container", "system", "application", "review", "restart"]
 
-
 def update_guide(installation: InstallationSnapshot, target_version: str, *,
                  extras: list[str] | None, current: bool = True) -> UpdateGuide:
     method = installation_method(installation)
@@ -53,9 +45,8 @@ def update_guide(installation: InstallationSnapshot, target_version: str, *,
     guide = UpdateGuide(method=method, host=platform.node(), environment=installation.environment, reason="review")
     if method == "application":
         return guide.model_copy(update={"reason": method})
-    if not current or Version(target_version) < Version(installation.installed_version) or any(
-        ord(char) < 32 for value in (installation.python, installation.environment, installation.running_package) for char in value
-    ):
+    if not current or Version(target_version) < Version(installation.installed_version) or any(ord(char) < 32 for value in (installation.python,
+        installation.environment, installation.running_package) for char in value):
         return guide
     if Version(target_version) == Version(installation.installed_version) and method != "container":
         return guide.model_copy(update={"reason": "restart"})

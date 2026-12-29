@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 MCP_OAUTH_CALLBACK_PATH = "/auth/mcp/callback"
 
-
 @dataclass(frozen=True)
 class MCPOAuthHandlers:
     redirect_uri: str

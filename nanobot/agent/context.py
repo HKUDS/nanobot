@@ -28,12 +28,8 @@ from nanobot.utils.prompt_templates import render_template
 
 
 def session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
-    return (
-        cli_app_utils.session_extra(metadata)
-        | mcp_tools.session_extra(metadata)
-        | session_tools.session_extra(metadata)
-    )
-
+    return (cli_app_utils.session_extra(metadata) | mcp_tools.session_extra(metadata)
+        | session_tools.session_extra(metadata))
 
 @dataclass(frozen=True, slots=True)
 class PersistedPromptContextResolver:
@@ -41,13 +37,9 @@ class PersistedPromptContextResolver:
 
     def __call__(self, session: Session) -> tuple[str | None, Path]:
         channel = session.key.split(":", 1)[0] if ":" in session.key else None
-        scope = self.workspace_scopes.for_turn(
-            channel=channel,
-            message_metadata=None,
-            session_metadata=session.metadata,
-        )
+        scope = self.workspace_scopes.for_turn(channel=channel, message_metadata=None,
+            session_metadata=session.metadata)
         return channel, scope.project_path
-
 
 @dataclass(frozen=True, slots=True)
 class TranscriptInput:
@@ -63,62 +55,38 @@ class TranscriptInput:
     history_positions: tuple[int, ...] = ()
 
     @property
-    def message_count(self) -> int:
-        return 1 + len(self.history) + (self.current_message is not None)
-
+    def message_count(self) -> int: return 1 + len(self.history) + (self.current_message is not None)
 
 class ContextBuilder:
     _SKIPPABLE_DEFAULTS = {"AGENTS.md", "USER.md"}
     _MEMORY_SKILLS = frozenset({"memory"})
 
-    def __init__(
-        self, workspace: Path, timezone: str | None = None, disabled_skills: list[str] | None = None,
-        *, reply_format_for: Callable[[str], str] | None = None,
-    ):
+    def __init__(self, workspace: Path, timezone: str | None = None, disabled_skills: list[str] | None = None, *,
+        reply_format_for: Callable[[str], str] | None = None):
         self.workspace = workspace
         self.timezone = timezone
         self._reply_format_for = reply_format_for
         self.memory = MemoryStore(workspace)
         self.skills = SkillsLoader(workspace, disabled_skills=set(disabled_skills) if disabled_skills else None)
 
-    def prompt_scope(self, workspace: Path) -> AbstractContextManager[None]:
-        return self.skills.snapshot(workspace)
+    def prompt_scope(self, workspace: Path) -> AbstractContextManager[None]: return self.skills.snapshot(workspace)
 
     def private_memory_paths(self) -> tuple[Path, ...]:
-        return (
-            self.memory.soul_file, self.memory.user_file, self.memory.memory_dir,
-            *self.skills.local_package_dirs("memory"),
-        )
+        return (self.memory.soul_file, self.memory.user_file, self.memory.memory_dir,
+            *self.skills.local_package_dirs("memory"))
 
-    def build_system_prompt(
-        self,
-        *,
-        channel: str | None = None,
-        session_summary: SessionSummary | None = None,
-        workspace: Path | None = None,
-        include_memory: bool = True,
-        has_cron: bool = True,
-        mcp_servers: tuple[MCPServerInfo, ...] = (),
-    ) -> str:
+    def build_system_prompt(self, *, channel: str | None = None, session_summary: SessionSummary | None = None,
+        workspace: Path | None = None, include_memory: bool = True, has_cron: bool = True,
+        mcp_servers: tuple[MCPServerInfo,...] = ()) -> str:
         root = workspace or self.skills.project_workspace
         parts = [self._get_identity(channel=channel, workspace=root, include_memory=include_memory)]
-
-        bootstrap = self._load_bootstrap_files(root, include_memory=include_memory)
-        if bootstrap:
+        if bootstrap := self._load_bootstrap_files(root, include_memory=include_memory):
             parts.append(bootstrap)
-
         parts.append(render_template(
-            "agent/tool_contract.md", track_source=True, has_cron=has_cron, include_memory=include_memory,
-        ))
-
-        project_path = root.expanduser().resolve()
-        if project_path != self.workspace.expanduser().resolve():
-            parts.append(
-                "# Current Project\n\n"
-                f"Working directory: {project_path}\n"
-                "Use it as the default root for project files and relative tool paths."
-            )
-
+            "agent/tool_contract.md", track_source=True, has_cron=has_cron, include_memory=include_memory))
+        if (project_path := root.expanduser().resolve()) != self.workspace.expanduser().resolve():
+            parts.append("# Current Project\n\n" f"Working directory: {project_path}\n"
+                "Use it as the default root for project files and relative tool paths.")
         if include_memory:
             memory = self.memory.read_memory()
             if memory and not self._is_template_content(memory, "memory/MEMORY.md"):
@@ -126,119 +94,74 @@ class ContextBuilder:
                 record_source(self.memory.memory_file, memory)
             elif self.memory.memory_file.is_file():
                 record_source(self.memory.memory_file, "", loaded=False)
-
         excluded_skills = self._excluded_skills(include_memory=include_memory, has_cron=has_cron)
         with self.prompt_scope(root):
-            active_skills = self.skills.get_always_skills(exclude=excluded_skills)
-            if active_skills:
-                active_content = self.skills.load_skills_for_context(active_skills)
-                if active_content:
+            if active_skills := self.skills.get_always_skills(exclude=excluded_skills):
+                if active_content := self.skills.load_skills_for_context(active_skills):
                     parts.append(f"# Active Skills\n\n{active_content}")
-
             skills_summary = self.skills.build_skills_summary(exclude=set(active_skills).union(excluded_skills))
         if skills_summary:
             parts.append(render_template("agent/skills_section.md", skills_summary=skills_summary, track_source=True))
-
         if mcp_servers:
             parts.append(render_template("agent/mcp_servers.md", servers=mcp_servers, track_source=True))
-
         if session_summary and not is_empty_summary(session_summary["text"]):
             parts.append(f"[Archived Context Summary]\n\n{session_summary['text']}")
-
         return "\n\n---\n\n".join(parts)
 
-    def _get_identity(
-        self, channel: str | None = None, workspace: Path | None = None, *, include_memory: bool = True,
-    ) -> str:
+    def _get_identity(self, channel: str | None = None, workspace: Path | None = None, *,
+        include_memory: bool = True) -> str:
         root = workspace or self.workspace
         workspace_path = str(root.expanduser().resolve())
         agent_workspace_path = str(self.workspace.expanduser().resolve())
         system = platform.system()
         runtime = f"{'macOS' if system == 'Darwin' else system} {platform.machine()}, Python {platform.python_version()}"
-
-        return render_template(
-            "agent/identity.md",
-            track_source=True,
-            workspace_path=workspace_path,
-            agent_workspace_path=agent_workspace_path,
-            include_memory=include_memory,
-            runtime=runtime,
+        return render_template("agent/identity.md", track_source=True, workspace_path=workspace_path,
+            agent_workspace_path=agent_workspace_path, include_memory=include_memory, runtime=runtime,
             platform_policy=render_template("agent/platform_policy.md", system=system),
-            reply_format=self._reply_format_for(channel) if channel and self._reply_format_for else "",
-        )
+            reply_format=self._reply_format_for(channel) if channel and self._reply_format_for else "")
 
     def _load_bootstrap_files(self, workspace: Path | None = None, *, include_memory: bool = True) -> str:
         parts: list[str] = []
         sources = [("AGENTS.md", workspace or self.workspace)]
         if include_memory:
             sources.extend([("SOUL.md", self.workspace), ("USER.md", self.workspace)])
-
         for filename, root in sources:
             file_path = root / filename
             if file_path.exists():
                 content = file_path.read_text(encoding="utf-8")
-                if filename == "SOUL.md" and self._is_template_content(
-                    content,
-                    "legacy/SOUL.md",
-                ):
+                if filename == "SOUL.md" and self._is_template_content(content, "legacy/SOUL.md"):
                     content = load_bundled_template("SOUL.md") or content
                 if not content.strip():
                     record_source(file_path, "", loaded=False)
                     continue
-                if filename in self._SKIPPABLE_DEFAULTS and self._is_template_content(
-                    content, filename
-                ):
+                if filename in self._SKIPPABLE_DEFAULTS and self._is_template_content(content, filename):
                     record_source(file_path, "", loaded=False)
                     continue
                 parts.append(f"## {filename}\n\n{content}")
                 record_source(file_path, content)
-
         return "\n\n".join(parts) if parts else ""
 
     @staticmethod
     def _is_template_content(content: str, template_path: str) -> bool:
-        tpl = load_bundled_template(template_path)
-        if tpl is not None:
+        if (tpl := load_bundled_template(template_path)) is not None:
             return content.strip() == tpl.strip()
         return False
 
-    def build_transcript(
-        self,
-        transcript: TranscriptInput,
-        *,
-        channel: str | None = None,
-        workspace: Path | None = None,
-        include_memory: bool = True,
-        has_cron: bool = True,
-        mcp_servers: tuple[MCPServerInfo, ...] = (),
-    ) -> list[dict[str, Any]]:
+    def build_transcript(self, transcript: TranscriptInput, *, channel: str | None = None,
+        workspace: Path | None = None, include_memory: bool = True, has_cron: bool = True,
+        mcp_servers: tuple[MCPServerInfo, ...] = ()) -> list[dict[str, Any]]:
         root = workspace or self.skills.project_workspace
         with self.prompt_scope(root):
             with system_source_scope():
-                system_prompt = self.build_system_prompt(
-                    channel=channel,
-                    session_summary=transcript.session_summary,
-                    workspace=root,
-                    include_memory=include_memory,
-                    has_cron=has_cron,
-                    mcp_servers=mcp_servers,
-                )
-            messages: list[dict[str, Any]] = [
-                {"role": "system", "content": system_prompt},
-                *transcript.history,
-            ]
+                system_prompt = self.build_system_prompt(channel=channel, session_summary=transcript.session_summary,
+                    workspace=root, include_memory=include_memory, has_cron=has_cron, mcp_servers=mcp_servers)
+            messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}, *transcript.history]
             if transcript.current_message is None:
                 return messages
-
-            current = self.build_current_message(
-                transcript.current_message,
-                media=list(transcript.media) if transcript.media else None,
-                current_role=transcript.current_role,
-                runtime_context_blocks=transcript.runtime_context_blocks,
-                include_memory=include_memory,
-                has_cron=has_cron,
-                expand_explicit_skills=transcript.expand_explicit_skills,
-            )
+            current = self.build_current_message(transcript.current_message,
+                media=list(transcript.media) if transcript.media else None, current_role=transcript.current_role,
+                runtime_context_blocks=transcript.runtime_context_blocks, include_memory=include_memory,
+                has_cron=has_cron, expand_explicit_skills=transcript.expand_explicit_skills)
             if transcript.input_metadata:
                 current["_meta"] = {**current.get("_meta", {}), **transcript.input_metadata}
             messages.append(current)
@@ -251,47 +174,30 @@ class ContextBuilder:
             excluded.add("cron")
         return excluded
 
-    def build_explicit_skill_context(
-        self, text: str, *, include_memory: bool, has_cron: bool,
-    ) -> RuntimeContextBlock | None:
+    def build_explicit_skill_context(self, text: str, *, include_memory: bool, has_cron: bool,
+        ) -> RuntimeContextBlock | None:
         return self.skills.build_explicit_skill_runtime_context(
-            text, exclude=self._excluded_skills(include_memory=include_memory, has_cron=has_cron),
-        )
+            text, exclude=self._excluded_skills(include_memory=include_memory, has_cron=has_cron))
 
-    def build_current_message(
-        self,
-        current_message: str,
-        *,
-        media: list[str] | None = None,
-        current_role: str = "user",
-        runtime_context_blocks: Sequence[RuntimeContextBlock] | None = None,
-        include_memory: bool = True,
-        has_cron: bool = True,
-        expand_explicit_skills: bool = True,
-    ) -> dict[str, Any]:
+    def build_current_message(self, current_message: str, *, media: list[str] | None = None,
+        current_role: str = "user", runtime_context_blocks: Sequence[RuntimeContextBlock] | None = None,
+        include_memory: bool = True, has_cron: bool = True, expand_explicit_skills: bool = True) -> dict[str, Any]:
         content = self.build_user_content(current_message, image_paths=media)
         blocks: list[RuntimeContextBlock] = []
         if current_role == "user":
             blocks.extend(runtime_context_blocks or ())
             if expand_explicit_skills and "$" in current_message:
                 skill_context = self.build_explicit_skill_context(
-                    current_message, include_memory=include_memory, has_cron=has_cron,
-                )
+                    current_message, include_memory=include_memory, has_cron=has_cron)
                 if skill_context is not None and skill_context not in blocks:
                     blocks.append(skill_context)
         merged, runtime_context_meta = append_runtime_context(content, blocks)
         current: dict[str, Any] = {"role": current_role, "content": merged}
         if current_role == "user" and runtime_context_meta is not None:
-            current["_meta"] = {
-                RUNTIME_CONTEXT_MESSAGE_META: runtime_context_meta,
-            }
+            current["_meta"] = {RUNTIME_CONTEXT_MESSAGE_META: runtime_context_meta}
         return current
 
-    def build_user_content(
-        self,
-        text: str,
-        image_paths: list[str] | None,
-    ) -> str | list[dict[str, Any]]:
+    def build_user_content(self, text: str, image_paths: list[str] | None) -> str | list[dict[str, Any]]:
         media_blocks: list[dict[str, Any]] = []
         slots: list[tuple[str, bool]] = []
         has_references = "[Image #" in text
@@ -315,12 +221,8 @@ class ContextBuilder:
                 continue
             b64 = base64.b64encode(raw).decode()
             media_blocks.append(image_source_block(str(p)))
-            media_blocks.append({
-                "type": "image_url",
-                "image_url": {"url": f"data:{mime};base64,{b64}"},
-                "_meta": {"media_index": index},
-            })
-
+            media_blocks.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"},
+                "_meta": {"media_index": index}})
         if any(not present for _, present in slots) and any(label in text for label, _ in slots):
             missing = ", ".join(label for label, present in slots if not present)
             remaining = ", ".join(label for label, present in slots if present)

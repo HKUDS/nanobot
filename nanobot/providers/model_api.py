@@ -5,10 +5,7 @@ from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
 RequestAPI = Literal["chat_completions", "responses", "anthropic_messages"]
-ProviderAPI = Literal[
-    "chat_completions", "responses", "anthropic_messages", "bedrock_converse", "transcription",
-]
-
+ProviderAPI = Literal["chat_completions", "responses", "anthropic_messages", "bedrock_converse", "transcription"]
 
 def is_direct_openai_base(api_base: str | None) -> bool:
     if not api_base:
@@ -16,42 +13,26 @@ def is_direct_openai_base(api_base: str | None) -> bool:
     normalized = api_base.strip().lower().rstrip("/")
     return "api.openai.com" in normalized and "openrouter" not in normalized
 
-
 def _api_base_identity(api_base: str) -> tuple[str, str | None, int | None, str]:
     parsed = urlsplit(api_base.strip())
     port = parsed.port
-    return (
-        parsed.scheme,
-        parsed.hostname,
-        port if port is not None else {"http": 80, "https": 443}.get(parsed.scheme),
-        parsed.path.rstrip("/").removesuffix("/v1"),
-    )
-
+    return (parsed.scheme, parsed.hostname, port if port is not None else {"http": 80,
+        "https": 443}.get(parsed.scheme), parsed.path.rstrip("/").removesuffix("/v1"))
 
 def is_hosted_web_search_type(value: object) -> bool:
-    return isinstance(value, str) and (
-        value == "web_search" or value.startswith("web_search_")
-    )
-
+    return isinstance(value, str) and (value == "web_search" or value.startswith("web_search_"))
 
 def is_hosted_web_search_tool(tool: object) -> bool:
-    if not isinstance(tool, dict):
-        return False
-    return is_hosted_web_search_type(cast(dict[object, object], tool).get("type"))
-
+    return False if not isinstance(tool, dict) else is_hosted_web_search_type(cast(dict[object, object], tool).get('type'))
 
 def hosted_web_search_enabled(extra_body: dict[str, Any]) -> bool:
     tools = extra_body.get("tools")
-    return isinstance(tools, list) and any(
-        is_hosted_web_search_tool(tool) for tool in cast(list[object], tools)
-    )
-
+    return isinstance(tools, list) and any(is_hosted_web_search_tool(tool) for tool in cast(list[object], tools))
 
 @dataclass(frozen=True)
 class ModelAPICapabilities:
     supported_apis: tuple[RequestAPI, ...] = ("chat_completions",)
     preferred_api: RequestAPI = "chat_completions"
-
 
 @dataclass(frozen=True)
 class ResponsesCapabilities:
@@ -69,54 +50,27 @@ class ResponsesCapabilities:
         body = dict(extra_body or {})
         tools = body.get("tools")
         if not self.supports_hosted_web_search and isinstance(tools, list):
-            body["tools"] = [
-                tool for tool in cast(list[object], tools) if not is_hosted_web_search_tool(tool)
-            ]
+            body["tools"] = [tool for tool in cast(list[object], tools) if not is_hosted_web_search_tool(tool)]
         return body
 
     def matches_model(self, model: str, *, api_base: str | None = None) -> bool:
         model_name = model.lower()
         wire_name = model_name.rsplit("/", 1)[-1]
-        supported_models = self.models + tuple(
-            model_id
-            for base, models in self.endpoint_models
-            if api_base is None or _api_base_identity(api_base) == _api_base_identity(base)
-            for model_id in models
-        )
-        return any(
-            model_name == supported.lower()
-            or model_name.endswith(f"/{supported.lower()}")
+        supported_models = self.models + tuple(model_id for base,
+            models in self.endpoint_models if api_base is None or _api_base_identity(api_base) == _api_base_identity(base) for model_id in models)
+        return any(model_name == supported.lower() or model_name.endswith(f"/{supported.lower()}")
             for supported in supported_models
-        ) or any(wire_name.startswith(prefix.lower()) for prefix in self.model_prefixes)
+            ) or any(wire_name.startswith(prefix.lower()) for prefix in self.model_prefixes)
 
-    def model_api(
-        self, model: str, reasoning_effort: str | None = None,
-        *, api_base: str | None = None,
-    ) -> ModelAPICapabilities:
+    def model_api(self, model: str, reasoning_effort: str | None = None, *, api_base: str | None = None,
+        ) -> ModelAPICapabilities:
         if not self.matches_model(model, api_base=api_base) and not (
-            self.route_reasoning and reasoning_effort and reasoning_effort.lower() != "none"
-        ):
+            self.route_reasoning and reasoning_effort and reasoning_effort.lower() != "none"):
             return ModelAPICapabilities()
         apis: tuple[RequestAPI, ...] = (
-            ("responses", "chat_completions") if self.allows_chat_fallback else ("responses",)
-        )
+            ("responses", "chat_completions") if self.allows_chat_fallback else ("responses",))
         return ModelAPICapabilities(supported_apis=apis, preferred_api="responses")
 
-    def default_model_api(
-        self,
-        model: str,
-        reasoning_effort: str | None = None,
-        *,
-        api_base: str | None = None,
-        default_api_base: str = "",
-        extra_body: dict[str, Any] | None = None,
-    ) -> ModelAPICapabilities:
-        if (
-            self.supports_hosted_web_search
-            and hosted_web_search_enabled(extra_body or {})
-            and (self.route_reasoning or self.matches_model(model))
-        ):
-            return ModelAPICapabilities(("responses",), "responses")
-        if self.requires_direct_openai_base and not is_direct_openai_base(api_base):
-            return ModelAPICapabilities()
-        return self.model_api(model, reasoning_effort, api_base=api_base or default_api_base or None)
+    def default_model_api(self, model: str, reasoning_effort: str | None = None, *, api_base: str | None = None,
+        default_api_base: str = "", extra_body: dict[str, Any] | None = None) -> ModelAPICapabilities:
+        return ModelAPICapabilities(('responses',), 'responses') if self.supports_hosted_web_search and hosted_web_search_enabled(extra_body or {}) and (self.route_reasoning or self.matches_model(model)) else ModelAPICapabilities() if self.requires_direct_openai_base and (not is_direct_openai_base(api_base)) else self.model_api(model, reasoning_effort, api_base=api_base or default_api_base or None)

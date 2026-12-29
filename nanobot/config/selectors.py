@@ -6,25 +6,19 @@ from nanobot.utils.atomic_file import atomic_write_text, read_atomic_bytes
 
 _BINDING = "gateway-selectors.json"
 
-
 class HomeSelectorMismatchError(ValueError):
     pass
 
-
 def require_home_selectors(
-    home: Path, config: Path | str, workspace: str | None, live: tuple[str | None, str | None],
-) -> None:
+    home: Path, config: Path | str, workspace: str | None, live: tuple[str | None, str | None]) -> None:
     live_config, live_workspace = live
     if Path(config) != Path(live_config or home / "config.json") or workspace != live_workspace:
         raise HomeSelectorMismatchError("This home is running with different settings. Stop its gateway first.")
 
-
-def resolve_home_selectors(
-    home: Path | None, config: str | None, workspace: str | None, *, live: tuple[str | None, str | None] | None = None,
-) -> tuple[str | None, str | None]:
+def resolve_home_selectors(home: Path | None, config: str | None, workspace: str | None, *, live: tuple[str | None,
+    str | None] | None = None) -> tuple[str | None, str | None]:
     if home is None:
         return config, workspace
-
     path = home / _BINDING
     reset = f"To reset this home's selectors, stop its gateway and remove {path}."
     saved_config, saved_workspace = live if live is not None else _read_binding(path, reset)
@@ -39,13 +33,11 @@ def resolve_home_selectors(
             raise ValueError(f"Config file not found: {retained}. Restore it or supply --config. {reset}")
     return config, workspace
 
-
 def _read_binding(path: Path, reset: str) -> tuple[str | None, str | None]:
     def absolute_or_none(value: object) -> str | None:
         if value is None or (isinstance(value, str) and Path(value).is_absolute()):
             return value
         raise ValueError("expected an absolute path or null")
-
     try:
         saved: object = json.loads(read_atomic_bytes(path))
         if not isinstance(saved, dict):
@@ -58,7 +50,6 @@ def _read_binding(path: Path, reset: str) -> tuple[str | None, str | None]:
         return None, None
     except (ValueError, OSError) as exc:
         raise ValueError(f"Cannot read gateway selectors at {path}. {reset}") from exc
-
 
 def remember_home_selectors(home: Path, config: Path, workspace: str | None) -> None:
     path = home / _BINDING

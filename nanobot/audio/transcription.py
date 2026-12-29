@@ -19,22 +19,10 @@ from nanobot.providers.registry import find_by_name
 from nanobot.utils.media_decode import FileSizeExceededError, save_base64_data_url
 
 TranscriptionProviderName = str
-
 _DEFAULT_PROVIDER: TranscriptionProviderName = "groq"
 _MAX_AUDIO_BYTES_FALLBACK = 25 * 1024 * 1024
-_AUDIO_MIME_ALLOWED: frozenset[str] = frozenset({
-    "audio/aac",
-    "audio/flac",
-    "audio/m4a",
-    "audio/mp4",
-    "audio/mpeg",
-    "audio/ogg",
-    "audio/wav",
-    "audio/webm",
-    "audio/x-m4a",
-    "audio/x-wav",
-})
-
+_AUDIO_MIME_ALLOWED: frozenset[str] = frozenset({"audio/aac", "audio/flac", "audio/m4a", "audio/mp4",
+    "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm", "audio/x-m4a", "audio/x-wav"})
 
 @dataclass(frozen=True)
 class EffectiveTranscriptionConfig:
@@ -48,9 +36,7 @@ class EffectiveTranscriptionConfig:
     max_upload_mb: int
 
     @property
-    def configured(self) -> bool:
-        return bool(self.api_key)
-
+    def configured(self) -> bool: return bool(self.api_key)
 
 class TranscriptionIngressError(Exception):
     def __init__(self, detail: str, **extra: Any):
@@ -58,113 +44,53 @@ class TranscriptionIngressError(Exception):
         self.detail = detail
         self.extra = extra
 
-
 def _provider_config(config: Config, provider: str) -> ProviderConfig | None:
     value = getattr(config.providers, provider, None)
     return value if isinstance(value, ProviderConfig) else None
 
-
-def _provider_default_api_base(provider: str) -> str | None:
-    spec = find_by_name(provider)
-    return spec.default_api_base if spec else None
-
-
-def _resolve_transcription_api_key(
-    provider: str,
-    provider_cfg: ProviderConfig | None,
-) -> str:
-    api_key = resolve_env_refs(getattr(provider_cfg, "api_key", None) or "") if provider_cfg else ""
-    if api_key:
-        return api_key
-
-    spec = find_by_name(provider)
-    if provider == "siliconflow":
-        env_key = os.environ.get("SILICONFLOW_API_KEY")
-        if env_key:
-            return env_key
-
-    env_key = spec.env_key if spec else ""
-    return os.environ.get(env_key, "") if env_key else ""
-
-
-def _resolve_transcription_api_base(
-    provider: str,
-    provider_cfg: ProviderConfig | None,
-) -> str:
-    api_base = resolve_env_refs(getattr(provider_cfg, "api_base", None) or "") if provider_cfg else ""
-    if api_base:
-        return api_base
-    return _provider_default_api_base(provider) or ""
-
-
-def _extract_data_url_mime(url: str) -> str | None:
-    header, _, _ = url.partition(",")
-    if not header.startswith("data:") or ";base64" not in header:
-        return None
-    return header[5:].split(";", 1)[0].strip().lower() or None
-
-
 def resolve_transcription_config(config: Config) -> EffectiveTranscriptionConfig:
-    top = getattr(config, "transcription", None)
-    channels = getattr(config, "channels", None)
-    spec = (
-        resolve_transcription_provider(getattr(top, "provider", None))
+    top, channels = getattr(config, "transcription", None), getattr(config, "channels", None)
+    spec = (resolve_transcription_provider(getattr(top, "provider", None))
         or resolve_transcription_provider(getattr(channels, "transcription_provider", None))
-        or get_transcription_provider(_DEFAULT_PROVIDER)
-    )
+        or get_transcription_provider(_DEFAULT_PROVIDER))
     provider = spec.name if spec else _DEFAULT_PROVIDER
-    default_model = spec.default_model if spec else ""
-    provider_cfg = _provider_config(config, provider)
-    return EffectiveTranscriptionConfig(
-        enabled=bool(getattr(top, "enabled", True)),
-        provider=provider,
-        model=(getattr(top, "model", None) or default_model).strip(),
+    provider_cfg, reg_spec = _provider_config(config, provider), find_by_name(provider)
+    api_key = resolve_env_refs(getattr(provider_cfg, "api_key", None) or "") if provider_cfg else ""
+    if not api_key:
+        api_key = ((os.environ.get("SILICONFLOW_API_KEY") if provider == "siliconflow" else None)
+            or (os.environ.get(reg_spec.env_key, "") if reg_spec and reg_spec.env_key else ""))
+    api_base = ((resolve_env_refs(getattr(provider_cfg, "api_base", None) or "") if provider_cfg else "")
+        or (reg_spec.default_api_base if reg_spec else None) or "")
+    return EffectiveTranscriptionConfig(enabled=bool(getattr(top, "enabled", True)), provider=provider,
+        model=(getattr(top, "model", None) or (spec.default_model if spec else "")).strip(),
         language=getattr(top, "language", None) or getattr(channels, "transcription_language", None),
-        api_key=_resolve_transcription_api_key(provider, provider_cfg),
-        api_base=_resolve_transcription_api_base(provider, provider_cfg),
-        max_duration_sec=int(getattr(top, "max_duration_sec", 120)),
-        max_upload_mb=int(getattr(top, "max_upload_mb", 25)),
-    )
+        api_key=api_key, api_base=api_base, max_duration_sec=int(getattr(top, "max_duration_sec", 120)),
+        max_upload_mb=int(getattr(top, "max_upload_mb", 25)))
 
-
-async def transcribe_audio_data_url(
-    data_url: Any,
-    config: EffectiveTranscriptionConfig,
-    *,
-    duration_ms: Any = None,
-) -> str:
+async def transcribe_audio_data_url(data_url: Any, config: EffectiveTranscriptionConfig, *,
+    duration_ms: Any = None) -> str:
     if not isinstance(data_url, str) or not data_url:
         raise TranscriptionIngressError("missing_audio")
     if not config.enabled:
         raise TranscriptionIngressError("disabled")
     if not config.configured:
         raise TranscriptionIngressError("not_configured", provider=config.provider)
-    if (
-        isinstance(duration_ms, (int, float))
-        and duration_ms > (config.max_duration_sec * 1000 + 1000)
-    ):
+    if isinstance(duration_ms, (int, float)) and duration_ms > config.max_duration_sec * 1000 + 1000:
         raise TranscriptionIngressError("duration")
-    if _extract_data_url_mime(data_url) not in _AUDIO_MIME_ALLOWED:
+    header, _, _ = data_url.partition(",")
+    mime = header[5:].split(";", 1)[0].strip().lower() or None if header.startswith("data:") and ";base64" in header else None
+    if mime not in _AUDIO_MIME_ALLOWED:
         raise TranscriptionIngressError("mime")
-
     audio_path: str | None = None
-    max_bytes = max(
-        1,
-        config.max_upload_mb * 1024 * 1024 if config.max_upload_mb else _MAX_AUDIO_BYTES_FALLBACK,
-    )
+    max_bytes = max(1, config.max_upload_mb * 1024 * 1024 if config.max_upload_mb else _MAX_AUDIO_BYTES_FALLBACK)
     try:
-        audio_path = save_base64_data_url(
-            data_url,
-            get_media_dir("webui-transcription"),
-            max_bytes=max_bytes,
-        )
+        audio_path = save_base64_data_url(data_url, get_media_dir("webui-transcription"), max_bytes=max_bytes)
     except FileSizeExceededError as exc:
         raise TranscriptionIngressError("size") from exc
     except Exception as exc:
         logger.warning("transcription audio decode failed: {}", exc)
     if not audio_path:
         raise TranscriptionIngressError("decode")
-
     try:
         text = await transcribe_audio_file(audio_path, config)
     finally:
@@ -174,21 +100,12 @@ async def transcribe_audio_data_url(
         raise TranscriptionIngressError("empty")
     return text
 
-
-async def transcribe_audio_file(
-    file_path: str | Path,
-    config: EffectiveTranscriptionConfig,
-) -> str:
+async def transcribe_audio_file(file_path: str | Path, config: EffectiveTranscriptionConfig) -> str:
     if not config.enabled or not config.configured:
         return ""
-    spec = get_transcription_provider(config.provider)
-    if spec is None:
+    if (spec := get_transcription_provider(config.provider)) is None:
         logger.warning("Unknown transcription provider: {}", config.provider)
         return ""
-    provider = spec.load_adapter()(
-        api_key=config.api_key,
-        api_base=config.api_base or None,
-        language=config.language,
-        model=config.model,
-    )
+    provider = spec.load_adapter()(api_key=config.api_key, api_base=config.api_base or None,
+        language=config.language, model=config.model)
     return await provider.transcribe(file_path)

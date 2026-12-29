@@ -15,7 +15,6 @@ from nanobot.security.workspace_policy import is_path_allowed, resolve_path
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"})
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".webm"})
 
-
 def _image_with_span(state: StateInline, silent: bool) -> bool:
     start = state.pos
     if not image(state, silent):
@@ -26,11 +25,8 @@ def _image_with_span(state: StateInline, silent: bool) -> bool:
         if label := token.meta.get("label"):
             state.env["image_refs"].add(label)
     return True
-
-
 _MD = MarkdownIt("commonmark", {"store_labels": True, "inline_definitions": True})
 _MD.inline.ruler.at("image", _image_with_span)
-
 
 def incomplete_image_target(target: str) -> bool:
     """Use the inline image rule so parentheses in paths and titles don't end a stream fragment."""
@@ -38,18 +34,11 @@ def incomplete_image_target(target: str) -> bool:
         return False
     return ")" not in target or not image(StateInline("![](" + target, _MD, {}, []), silent=True)
 
-
 def _image_label(image_token: Token) -> str:
-    return ''.join(
-        _image_label(child) if child.type == 'image' else
-        '\n' if child.type in ('softbreak', 'hardbreak') else child.content
-        for child in image_token.children or ()
-    )
+    return ''.join(_image_label(child) if child.type == 'image' else '\n' if child.type in ('softbreak',
+        'hardbreak') else child.content for child in image_token.children or ())
 
-
-def _source_position(
-    content: str, first_line: int, source: str, lines: list[int],
-) -> Callable[[int], int]:
+def _source_position(content: str, first_line: int, source: str, lines: list[int]) -> Callable[[int], int]:
     starts: list[int] = []
     shifts: list[int] = []
     offset = 0
@@ -63,11 +52,8 @@ def _source_position(
         row = bisect_right(lines, start)
     return lambda pos: pos + shifts[bisect_right(starts, pos) - 1]
 
-
-def project_markdown_images(
-    text: str, *, resolve_url: Callable[[str], str | None] | None = None,
-    replace_image: Callable[[str, str], str | None] | None = None,
-) -> str:
+def project_markdown_images(text: str, *, resolve_url: Callable[[str], str | None] | None = None,
+    replace_image: Callable[[str, str], str | None] | None = None) -> str:
     if "![" not in text:
         return text
     env = {"image_refs": set[str]()}
@@ -85,8 +71,7 @@ def project_markdown_images(
             parts.append(text[cursor:lines[first]])
             cursor = lines[last]
             continue
-        images = [token for token in block.children or () if token.type == "image"]
-        if not images:
+        if not (images := [token for token in block.children or () if token.type == 'image']):
             continue
         position = _source_position(block.content, first, source, lines)
         for token in images:
@@ -115,7 +100,6 @@ def project_markdown_images(
     parts.append(text[cursor:])
     return "".join(parts)
 
-
 def local_media_path(url: str, workspace: Path, *, video: bool = False) -> Path | None:
     if not url or url.startswith(("/api/media/", "#")):
         return None
@@ -134,10 +118,8 @@ def local_media_path(url: str, workspace: Path, *, video: bool = False) -> Path 
     except (ValueError, OSError, RuntimeError):
         return None
 
-
 def extract_reply_images(text: str, workspace: Path, media_dir: Path) -> tuple[str, list[str]]:
     paths: dict[str, None] = {}
-
     def extract(url: str, label: str) -> str | None:
         if url.startswith(("http://", "https://", "//", "/api/media/")):
             return None
@@ -146,5 +128,4 @@ def extract_reply_images(text: str, workspace: Path, media_dir: Path) -> tuple[s
             return label
         paths[str(path)] = None
         return ""
-
     return project_markdown_images(text, replace_image=extract).rstrip(), list(paths)

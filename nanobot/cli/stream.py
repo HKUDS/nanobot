@@ -14,7 +14,6 @@ from rich.text import Text
 
 _STREAM_REFRESH_INTERVAL = 0.05
 
-
 def _clear_current_line(console: Console) -> None:
     file = console.file
     isatty = getattr(file, "isatty", lambda: False)
@@ -23,11 +22,9 @@ def _clear_current_line(console: Console) -> None:
     file.write("\r\x1b[2K")
     file.flush()
 
-
 def _make_console() -> Console:
     # Forcing Rich terminal mode leaks spinner frames and cursor escapes into piped output.
     return Console(file=sys.stdout, force_terminal=sys.stdout.isatty())
-
 
 class ThinkingSpinner:
     def __init__(self, console: Console | None = None, bot_name: str = "nanobot"):
@@ -58,15 +55,9 @@ class ThinkingSpinner:
             if self._spinner and self._active:
                 self._spinner.start()
 
-
 class StreamRenderer:
-    def __init__(
-        self,
-        render_markdown: bool = True,
-        show_spinner: bool = True,
-        bot_name: str = "nanobot",
-        bot_icon: str = "🐈",
-    ):
+    def __init__(self, render_markdown: bool = True, show_spinner: bool = True, bot_name: str = "nanobot",
+        bot_icon: str = "🐈"):
         self._md = render_markdown
         self._show_spinner = show_spinner
         self._bot_name = bot_name
@@ -82,9 +73,7 @@ class StreamRenderer:
         self._start_spinner()
 
     def _renderable(self) -> Markdown | Text:
-        if self._md and self._buf:
-            return Markdown(self._buf)
-        return Text(self._buf or "")
+        return Markdown(self._buf) if self._md and self._buf else Text(self._buf or '')
 
     def _render_str(self) -> str:
         with self._console.capture() as cap:
@@ -102,12 +91,10 @@ class StreamRenderer:
             self._spinner = None
 
     @property
-    def console(self) -> Console:
-        return self._console
+    def console(self) -> Console: return self._console
 
     @property
-    def header_printed(self) -> bool:
-        return self._header_printed
+    def header_printed(self) -> bool: return self._header_printed
 
     def ensure_header(self) -> None:
         self._stop_spinner()
@@ -131,23 +118,15 @@ class StreamRenderer:
             if not self._buf.strip():
                 return
             self.ensure_header()
-            self._live = Live(
-                self._renderable(),
-                console=self._console,
-                auto_refresh=False,
-                transient=True,
-            )
+            self._live = Live(self._renderable(), console=self._console, auto_refresh=False, transient=True)
             self._live.start()
             self._live.refresh()
             self._next_refresh_at = time.monotonic() + _STREAM_REFRESH_INTERVAL
         elif self._refresh_handle is None:
-            delay = max(0.0, self._next_refresh_at - time.monotonic())
-            if delay == 0:
+            if (delay := max(0.0, self._next_refresh_at - time.monotonic())) == 0:
                 self._refresh_stream()
             else:
-                self._refresh_handle = asyncio.get_running_loop().call_later(
-                    delay, self._refresh_stream,
-                )
+                self._refresh_handle = asyncio.get_running_loop().call_later(delay, self._refresh_stream)
 
     def _refresh_stream(self) -> None:
         self._refresh_handle = None
@@ -180,13 +159,9 @@ class StreamRenderer:
             self._buf = ""
             self._start_spinner()
 
-    def stop_for_input(self) -> None:
-        self._stop_spinner()
+    def stop_for_input(self) -> None: self._stop_spinner()
 
-    def pause(self):
-        if self._spinner:
-            return self._spinner.pause()
-        return nullcontext()
+    def pause(self): return self._spinner.pause() if self._spinner else nullcontext()
 
     async def close(self) -> None:
         self._stop_live()

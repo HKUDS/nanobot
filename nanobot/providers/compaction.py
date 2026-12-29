@@ -13,17 +13,14 @@ from nanobot.utils.cancellation import shield_and_drain
 if TYPE_CHECKING:
     from nanobot.providers.base import ProviderConversationState
 
-
 @dataclass(frozen=True)
 class NativeCompaction:
     state: ProviderConversationState
     summary_state: ProviderConversationState
     event_id: str
 
-
 class ProviderStateCommitError(RuntimeError):
     pass
-
 
 class ProviderCompactionEvents:
     def __init__(self, events: EventSink) -> None:
@@ -31,11 +28,8 @@ class ProviderCompactionEvents:
         self._active: ContextCompactionEvent | None = None
         self.accepted: NativeCompaction | None = None
 
-    async def accept(
-        self,
-        receipt: NativeCompaction,
-        commit: Callable[[ProviderConversationState], Awaitable[None]] | None,
-    ) -> None:
+    async def accept(self, receipt: NativeCompaction,
+        commit: Callable[[ProviderConversationState], Awaitable[None]] | None) -> None:
         async def settle() -> None:
             try:
                 if commit is not None:
@@ -45,7 +39,6 @@ class ProviderCompactionEvents:
                 raise ProviderStateCommitError("Could not save compacted provider state") from exc
             finally:
                 await self.finish("succeeded")
-
         await shield_and_drain(settle())
 
     async def start(self, reason: CompactionReason) -> str:
@@ -61,12 +54,9 @@ class ProviderCompactionEvents:
         self._active = None
         await shield_and_drain(self._events.emit(event))
 
-
 @asynccontextmanager
-async def provider_compaction_scope(
-    events: EventSink,
-    existing: ProviderCompactionEvents | None = None,
-) -> AsyncGenerator[ProviderCompactionEvents]:
+async def provider_compaction_scope(events: EventSink, existing: ProviderCompactionEvents | None = None,
+    ) -> AsyncGenerator[ProviderCompactionEvents]:
     if existing is not None:
         yield existing
         return

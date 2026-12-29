@@ -20,10 +20,8 @@ from nanobot.webui.ssh_process import stop_process as stop_process
 
 _BRIDGE_READY = b"NANOBOT_REMOTE_BRIDGE_2\n"
 
-
 class RemoteProfile(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
     name: str = Field(min_length=1, max_length=64)
     host: str = Field(min_length=1, max_length=253, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._:@-]*$")
     port: int | None = Field(default=None, ge=1, le=65535)
@@ -39,20 +37,13 @@ class RemoteProfile(BaseModel):
             raise ValueError("control characters are not allowed")
         return value
 
-
 class PairedSSHProfile(RemoteProfile):
     pass
 
-
 def transport_arguments(profile: RemoteProfile, remote_port: int, known_hosts: Path | None) -> list[str]:
     args = ssh_arguments(profile, known_hosts)
-    if isinstance(profile, PairedSSHProfile):
-        return [*args, profile.host, "nanobot-remote-bridge-v2"]
-    return [*args, "-W", f"127.0.0.1:{remote_port}", profile.host]
-
-
+    return [*args, profile.host, 'nanobot-remote-bridge-v2'] if isinstance(profile, PairedSSHProfile) else [*args, '-W', f'127.0.0.1:{remote_port}', profile.host]
 _PROBE_PREFIX = b"\x1eNANOBOT_REMOTE:"
-
 _PROBE = r'''
 import json, pathlib, socket, sys
 def emit(value):
@@ -83,10 +74,8 @@ except (AttributeError, TypeError):
     emit({"error": "config_invalid"})
 '''
 
-
 def ssh_arguments(profile: RemoteProfile, known_hosts: Path | None = None) -> list[str]:
-    executable = shutil.which("ssh")
-    if not executable:
+    if not (executable := shutil.which('ssh')):
         raise RemoteError("ssh_unavailable")
     args = [executable]
     if isinstance(profile, PairedSSHProfile) and not profile.ssh_config:
@@ -97,43 +86,31 @@ def ssh_arguments(profile: RemoteProfile, known_hosts: Path | None = None) -> li
             if not path.is_file():
                 raise RemoteError("local_file_not_found")
             args.extend([flag, str(path)])
-    args.extend([
-        "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-        "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "PermitLocalCommand=no",
-        "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectTimeout=10",
-        "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2",
-        "-o", "ExitOnForwardFailure=yes", "-o", "RequestTTY=no",
-        "-o", "IgnoreUnknown=StdinNull,ForkAfterAuthentication,RemoteCommand",
-        "-o", "RemoteCommand=none",
-        "-o", "ClearAllForwardings=yes", "-o", "StdinNull=no",
-        "-o", "ForkAfterAuthentication=no",
-    ])
+    args.extend(["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o",
+        "ForwardX11=no", "-o", "PermitLocalCommand=no", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o",
+        "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2", "-o",
+        "ExitOnForwardFailure=yes", "-o", "RequestTTY=no", "-o",
+        "IgnoreUnknown=StdinNull,ForkAfterAuthentication,RemoteCommand", "-o", "RemoteCommand=none", "-o",
+        "ClearAllForwardings=yes", "-o", "StdinNull=no", "-o", "ForkAfterAuthentication=no"])
     if profile.port is not None:
         args.extend(["-p", str(profile.port)])
     if isinstance(profile, PairedSSHProfile):
         args.extend(["-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none"])
     if known_hosts and known_hosts.is_file():
         host_file = str(known_hosts).replace("\\", "\\\\").replace('"', '\\"')
-        args.extend(["-o", f'UserKnownHostsFile="{host_file}"', "-o", "GlobalKnownHostsFile=none",
-                     "-o", "HostKeyAlias=nanobot-remote", "-o", "HostKeyAlgorithms=ssh-ed25519",
-                     "-o", "UpdateHostKeys=no"])
+        args.extend(["-o", f'UserKnownHostsFile="{host_file}"', "-o", "GlobalKnownHostsFile=none", "-o",
+            "HostKeyAlias=nanobot-remote", "-o", "HostKeyAlgorithms=ssh-ed25519", "-o", "UpdateHostKeys=no"])
     return args
 
-
-async def run_check(
-    profile: RemoteProfile, program: str, known_hosts: Path | None = None,
-) -> dict[str, Any]:
+async def run_check(profile: RemoteProfile, program: str, known_hosts: Path | None = None) -> dict[str, Any]:
     args = ssh_arguments(profile, known_hosts)
     sudo = f"sudo -n -H -u {profile.runtime_user} -- " if profile.runtime_user else ""
     script = f"import sys; sys.argv.append({profile.config_path!a})\n{program}".encode("utf-8")
     try:
         async with asyncio.timeout(20):
             for executable in ("python3", "python"):
-                process = await asyncio.create_subprocess_exec(
-                    *args, profile.host, f"{sudo}{executable} -",
-                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
+                process = await asyncio.create_subprocess_exec(*args, profile.host, f"{sudo}{executable} -",
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
                 try:
                     stdout, stderr = await process.communicate(script)
                 finally:
@@ -142,12 +119,9 @@ async def run_check(
                     break
                 # Windows sshd can report a missing command as exit 1 after an arbitrary login banner.
                 diagnostic = b"\n".join(stderr.splitlines()[-2:])
-                if not sudo and (process.returncode in {49, 127, 9009} or (
-                    process.returncode == 1 and (
-                        b"CommandNotFoundException" in stderr
-                        or any(f"{quote}{executable}{quote}".encode() in diagnostic for quote in ("'", '"'))
-                    )
-                )):
+                if not sudo and (process.returncode in {49, 127, 9009} or (process.returncode == 1 and (
+                    b"CommandNotFoundException" in stderr
+                    or any(f"{quote}{executable}{quote}".encode() in diagnostic for quote in ("'", '"'))))):
                     continue
                 error = ssh_error(stderr)
                 raise RemoteError("probe_failed" if error == "ssh_unreachable" and process.returncode != 255 else error)
@@ -155,14 +129,11 @@ async def run_check(
                 raise RemoteError("python_unavailable")
     except TimeoutError:
         raise RemoteError("ssh_unreachable") from None
-
     try:
-        records = [line[len(_PROBE_PREFIX):] for line in stdout.split(b"\n")
-                   if line.startswith(_PROBE_PREFIX)]
+        records = [line[len(_PROBE_PREFIX):] for line in stdout.split(b"\n") if line.startswith(_PROBE_PREFIX)]
         if len(records) != 1:
             raise ValueError
-        raw = json.loads(records[0])
-        if not isinstance(raw, dict):
+        if not isinstance((raw := json.loads(records[0])), dict):
             raise ValueError
         data = cast(dict[str, Any], raw)
         if data.get("error"):
@@ -171,7 +142,6 @@ async def run_check(
     except (ValueError, TypeError):
         raise RemoteError("probe_failed") from None
 
-
 async def probe(profile: RemoteProfile, known_hosts: Path | None = None) -> dict[str, Any]:
     data = await run_check(profile, _PROBE, known_hosts)
     if (not isinstance(data.get("secret"), str) or not data["secret"]
@@ -179,13 +149,9 @@ async def probe(profile: RemoteProfile, known_hosts: Path | None = None) -> dict
         raise RemoteError("probe_failed")
     return data
 
-
 async def pairing_route(source: RemoteProfile, target_host: str) -> str:
-    process = await asyncio.create_subprocess_exec(
-        *ssh_arguments(source), "-G", source.host,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-        stdin=asyncio.subprocess.DEVNULL,
-    )
+    process = await asyncio.create_subprocess_exec(*ssh_arguments(source), "-G", source.host,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, stdin=asyncio.subprocess.DEVNULL)
     try:
         output, _ = await asyncio.wait_for(process.communicate(), 10)
         if process.returncode:
@@ -197,15 +163,13 @@ async def pairing_route(source: RemoteProfile, target_host: str) -> str:
             raise RemoteError("pair_route_unsupported")
         lines = ["Host *"]
         for option in ("proxycommand", "bindaddress", "bindinterface"):
-            value = values.get(option, "none")
-            if value != "none":
+            if (value := values.get(option, 'none')) != 'none':
                 lines.append(f"    {option} {value}")
         return "\n".join(lines) + "\n"
     except TimeoutError:
         raise RemoteError("ssh_unreachable") from None
     finally:
         await stop_process(process)
-
 
 class Tunnel:
     def __init__(self, args: list[str], port: int) -> None:
@@ -223,8 +187,7 @@ class Tunnel:
         self._slots = asyncio.Semaphore(8)
 
     @property
-    def active(self) -> bool:
-        return self.enabled and self.server is not None and self.server.is_serving()
+    def active(self) -> bool: return self.enabled and self.server is not None and self.server.is_serving()
 
     def resume(self, profile: RemoteProfile, remote_port: int, known_hosts: Path | None) -> None:
         self.args = transport_arguments(profile, remote_port, known_hosts)
@@ -244,11 +207,9 @@ class Tunnel:
             return
         task = asyncio.create_task(self._relay(reader, writer))
         self._streams.add(task)
-
         def finished(task: asyncio.Task[None]) -> None:
             self._streams.discard(task)
             writer.close()
-
         task.add_done_callback(finished)
 
     async def _relay(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -260,27 +221,22 @@ class Tunnel:
         pumps: list[asyncio.Task[None]] = []
         stderr = bytearray()
         master: SSHMaster | None = None
-
         async def copy(source: asyncio.StreamReader, destination: asyncio.StreamWriter) -> None:
             while data := await source.read(65536):
                 destination.write(data)
                 await destination.drain()
             if destination.can_write_eof():
                 destination.write_eof()
-
         async def drain_errors(source: asyncio.StreamReader) -> None:
             while data := await source.read(4096):
                 stderr.extend(data[:max(0, 8192 - len(stderr))])
-
         try:
             if self._master and (self._reuse_verified or not self._probe_started):
                 master = self._master
                 self._probe_started = True
             args = await master.arguments(self.args) if master else self.args
-            spawn = asyncio.create_task(asyncio.create_subprocess_exec(
-                *args, stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            ))
+            spawn = asyncio.create_task(asyncio.create_subprocess_exec(*args, stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE))
             try:
                 process = await asyncio.shield(spawn)
             except asyncio.CancelledError:
@@ -301,10 +257,8 @@ class Tunnel:
                         writer.write(first)
                         await writer.drain()
                 await copy(process.stdout, writer)
-
-            pumps = [asyncio.create_task(copy(reader, process.stdin)),
-                     asyncio.create_task(response()),
-                     asyncio.create_task(drain_errors(process.stderr))]
+            pumps = [asyncio.create_task(copy(reader, process.stdin)), asyncio.create_task(response()),
+                asyncio.create_task(drain_errors(process.stderr))]
             done, _ = await asyncio.wait(pumps[:2], return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 await task
@@ -349,7 +303,6 @@ class Tunnel:
             self.server.close()
             await self.server.wait_closed()
 
-
 def _listen(local_port: int, excluded_ports: set[int]) -> socket.socket:
     rejected: list[socket.socket] = []
     try:
@@ -378,12 +331,8 @@ def _listen(local_port: int, excluded_ports: set[int]) -> socket.socket:
         for listener in rejected:
             listener.close()
 
-
-async def open_tunnel(
-    profile: RemoteProfile, remote_port: int, known_hosts: Path | None = None,
-    local_port: int = 0,
-    *, excluded_ports: set[int] | None = None,
-) -> Tunnel:
+async def open_tunnel(profile: RemoteProfile, remote_port: int, known_hosts: Path | None = None,
+    local_port: int = 0, *, excluded_ports: set[int] | None = None) -> Tunnel:
     args = transport_arguments(profile, remote_port, known_hosts)
     listener = _listen(local_port, excluded_ports or set())
     tunnel = Tunnel(args, int(listener.getsockname()[1]))
@@ -396,16 +345,11 @@ async def open_tunnel(
         await tunnel.close()
         raise
 
-
 async def scan_host_key(profile: RemoteProfile) -> tuple[str, str]:
-    keyscan = shutil.which("ssh-keyscan")
-    if not keyscan:
+    if not (keyscan := shutil.which('ssh-keyscan')):
         raise RemoteError("ssh_unavailable")
-    process = await asyncio.create_subprocess_exec(
-        *ssh_arguments(profile), "-G", profile.host,
-        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
+    process = await asyncio.create_subprocess_exec(*ssh_arguments(profile), "-G", profile.host,
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
     try:
         output, _ = await asyncio.wait_for(process.communicate(), 10)
         if process.returncode:
@@ -416,11 +360,8 @@ async def scan_host_key(profile: RemoteProfile) -> tuple[str, str]:
     hostname, port = settings.get("hostname", ""), settings.get("port", "22")
     if not hostname or hostname.startswith("-") or not port.isdigit():
         raise RemoteError("invalid_profile")
-    scan = await asyncio.create_subprocess_exec(
-        keyscan, "-T", "5", "-p", port, "-t", "ed25519", hostname,
-        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
+    scan = await asyncio.create_subprocess_exec(keyscan, "-T", "5", "-p", port, "-t", "ed25519", hostname,
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
     try:
         output, _ = await asyncio.wait_for(scan.communicate(), 8)
         for line in output.decode().splitlines():

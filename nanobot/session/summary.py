@@ -7,34 +7,22 @@ from typing import Any, TypedDict, cast
 
 from nanobot.session.history_visibility import is_hidden_history_message
 
-SUMMARY_CONTINUATION_TEXT = (
-    "Continue the active task from the working-memory checkpoint above."
-)
+SUMMARY_CONTINUATION_TEXT = ("Continue the active task from the working-memory checkpoint above.")
 
-def is_empty_summary(text: str) -> bool:
-    return text.strip() in ("(nothing)", "`(nothing)`")
-
+def is_empty_summary(text: str) -> bool: return text.strip() in ("(nothing)", "`(nothing)`")
 
 def is_summary_checkpoint(message: Mapping[str, Any]) -> bool:
-    return (
-        is_hidden_history_message(message)
-        and message.get("content") == SUMMARY_CONTINUATION_TEXT
-    )
-
+    return (is_hidden_history_message(message) and message.get("content") == SUMMARY_CONTINUATION_TEXT)
 
 class SessionSummary(TypedDict):
     text: str
     last_active: str
-
-
 RECOVERED_TOOL_BATCH = "_recovered_tool_batch"
-
 
 @dataclass(frozen=True, slots=True)
 class RecoveredToolBatch:
     transcript_boundary: int
     session_boundary: int
-
 
 @dataclass(frozen=True, slots=True)
 class SessionSummaryCheckpoint:
@@ -43,12 +31,8 @@ class SessionSummaryCheckpoint:
     recovered_batch: RecoveredToolBatch | None = None
     replacements: Mapping[str, str] | None = None
 
-
-def session_summary_from_metadata(
-    metadata: Mapping[str, object] | None,
-    *,
-    fallback_last_active: datetime,
-) -> SessionSummary | None:
+def session_summary_from_metadata(metadata: Mapping[str, object] | None, *, fallback_last_active: datetime,
+    ) -> SessionSummary | None:
     raw: object = metadata.get("_last_summary") if metadata is not None else None
     if not isinstance(raw, Mapping):
         return None
@@ -56,8 +40,7 @@ def session_summary_from_metadata(
     text = summary_data.get("text")
     if not isinstance(text, str) or not text:
         return None
-    raw_last_active = summary_data.get("last_active")
-    if isinstance(raw_last_active, str):
+    if isinstance((raw_last_active := summary_data.get('last_active')), str):
         try:
             datetime.fromisoformat(raw_last_active)
             last_active = raw_last_active

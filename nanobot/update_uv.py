@@ -17,7 +17,6 @@ from nanobot.update_process import PreparationProcess
 UV_TRANSACTION_VERSION = "0.11.16"
 _TRANSPORT_SETTINGS = {"UV_HTTP_TIMEOUT", "UV_HTTP_RETRIES", "UV_SYSTEM_CERTS", "UV_NATIVE_TLS"}
 
-
 def _receipt_only_policy() -> None:
     locations = {"UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_CACHE_DIR", "UV_NO_CONFIG"}
     for key in os.environ:
@@ -31,7 +30,6 @@ def _receipt_only_policy() -> None:
     if any((root / "uv/uv.toml").exists() for root in roots):
         raise ValueError("External uv configuration requires the installation owner's update workflow")
 
-
 def _record(value: object) -> dict[str, object]:
     if not isinstance(value, dict):
         raise ValueError("Invalid uv preparation record")
@@ -40,17 +38,14 @@ def _record(value: object) -> dict[str, object]:
         raise ValueError("Invalid uv preparation record")
     return cast(dict[str, object], data)
 
-
 def _text(value: object) -> str:
     if not isinstance(value, str) or not value or len(value) > 16_384:
         raise ValueError("Invalid uv preparation value")
     return value
 
-
 def _hash_file(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
-
 
 def _toml(value: object) -> str:
     if isinstance(value, (str, bool)) or type(value) is int:
@@ -62,25 +57,20 @@ def _toml(value: object) -> str:
         return "{ " + ", ".join(f"{json.dumps(key)} = {_toml(item)}" for key, item in items.items()) + " }"
     raise ValueError("Unsupported uv receipt setting; use the installation owner")
 
-
 def _requirement(value: object) -> str:
     item = _record(value)
     if item.keys() - {"name", "extras", "specifier", "url", "marker"}:
         raise ValueError("This uv requirement needs its owner's update workflow")
     name = _text(item.get("name"))
-    extras = item.get("extras", [])
-    if not isinstance(extras, list):
+    if not isinstance((extras := item.get('extras', [])), list):
         raise ValueError("Invalid uv requirement extras")
     extra_values = cast(list[object], extras)
-    if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name)
-            or not all(isinstance(extra, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", extra)
-                       for extra in extra_values)):
+    if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or not all(isinstance(extra,
+        str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", extra) for extra in extra_values)):
         raise ValueError("Invalid uv requirement identity")
     suffix = "[" + ",".join(cast(list[str], extras)) + "]" if extras else ""
-    url = item.get("url")
-    if url is not None:
+    if (url := item.get('url')) is not None:
         from urllib.parse import urlsplit
-
         parsed = urlsplit(_text(url))
         if parsed.scheme not in {"https", "http", "file"} or not parsed.path.endswith(".whl"):
             raise ValueError("Source requirements need the uv owner's update workflow")
@@ -91,7 +81,6 @@ def _requirement(value: object) -> str:
         suffix += " ; " + _text(item["marker"])
     return name + suffix
 
-
 def uv_environment(*, tools: Path, binaries: Path, cache: Path) -> dict[str, str]:
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith(("UV_", "PIP_", "PIPX_"))
            or key in _TRANSPORT_SETTINGS or (key.startswith("UV_INDEX_") and key.endswith(("_USERNAME", "_PASSWORD")))}
@@ -99,13 +88,11 @@ def uv_environment(*, tools: Path, binaries: Path, cache: Path) -> dict[str, str
                UV_NO_PROGRESS="1", UV_PYTHON_DOWNLOADS="never", PYTHONDONTWRITEBYTECODE="1")
     return env
 
-
 def _run(process: PreparationProcess, executable: str, arguments: list[str], *, env: dict[str, str], cwd: Path) -> str:
     result = process.run(executable, arguments, kind="native", env=env, cwd=cwd)
     if result.returncode:
         raise ValueError("Could not prepare the uv transaction; inspect the installation's manager settings")
     return result.stdout.strip()
-
 
 def cache_digest(source: Path, *, copy_to: Path | None = None) -> str:
     root = source.resolve(strict=True)
@@ -152,17 +139,13 @@ def cache_digest(source: Path, *, copy_to: Path | None = None) -> str:
             digest.update((json.dumps(entry, separators=(",", ":")) + "\n").encode())
     return digest.hexdigest()
 
-
 def _versions(process: PreparationProcess, python: str, *, prepared: bool = False) -> dict[str, str]:
     result = process.run(python, ["-c",
-        "import json,re; from importlib.metadata import distributions; "
-        "print(json.dumps({re.sub(r'[-_.]+','-',d.metadata['Name']).lower():"
-        "[d.version,json.loads(d.read_text('direct_url.json') or '{}')] for d in distributions()}))"],
+        "import json,re; from importlib.metadata import distributions; " "print(json.dumps({re.sub(r'[-_.]+','-',d.metadata['Name']).lower():" "[d.version,json.loads(d.read_text('direct_url.json') or '{}')] for d in distributions()}))"],
         timeout=30)
     if result.returncode:
         raise ValueError("Could not inspect the prepared uv environment")
     from urllib.parse import urlsplit
-
     versions: dict[str, str] = {}
     for name, value in _record(json.loads(result.stdout)).items():
         if not isinstance(value, list):
@@ -178,10 +161,8 @@ def _versions(process: PreparationProcess, python: str, *, prepared: bool = Fals
                 raise ValueError("Local or source dependencies need the uv owner's update workflow")
     return versions
 
-
 def _remote_location(value: object) -> None:
     from urllib.parse import urlsplit
-
     if isinstance(value, list):
         for item in cast(list[object], value):
             _remote_location(item)
@@ -189,7 +170,6 @@ def _remote_location(value: object) -> None:
         _remote_location(_record(cast(dict[object, object], value)).get("url"))
     elif urlsplit(_text(value)).scheme not in {"https", "http"}:
         raise ValueError("Local package sources need their owner's update workflow")
-
 
 @dataclass(frozen=True)
 class UVPreparation:
@@ -206,14 +186,11 @@ class UVPreparation:
     def parse(cls, value: object) -> UVPreparation:
         data = _record(value)
         result = cls(_text(data["executable"]), _text(data["executable_sha256"]), _text(data["manager_version"]),
-                     _text(data["receipt_sha256"]), _text(data["cache"]), _text(data["cache_sha256"]),
-                     _text(data["binaries"]),
-                     {name: _text(version) for name, version in _record(data["versions"]).items()})
-        if any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in (
-            result.executable_sha256, result.receipt_sha256, result.cache_sha256,
-        )) or len(result.versions) > 500 or not all(
-            Path(path).is_absolute() for path in (result.executable, result.binaries)
-        ):
+            _text(data["receipt_sha256"]), _text(data["cache"]), _text(data["cache_sha256"]), _text(data["binaries"]),
+            {name: _text(version) for name, version in _record(data["versions"]).items()})
+        if any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in (result.executable_sha256, result.receipt_sha256,
+            result.cache_sha256)) or len(result.versions) > 500 or not all(Path(path).is_absolute() for path in (result.executable,
+            result.binaries)):
             raise ValueError("Invalid uv preparation identity")
         cache = Path(result.cache)
         if (cache.is_absolute() or ".." in cache.parts or len(cache.parts) != 2
@@ -239,20 +216,16 @@ class UVPreparation:
             raise ValueError("The copied uv transaction does not match its preparation")
         return attempt
 
-
-def prepare_uv(*, environment: str, python: str, receipt_sha256: str, app_wheel: Path,
-               version: str, extras: list[str], directory: Path, executable: str,
-               process: PreparationProcess) -> UVPreparation:
+def prepare_uv(*, environment: str, python: str, receipt_sha256: str, app_wheel: Path, version: str,
+    extras: list[str], directory: Path, executable: str, process: PreparationProcess) -> UVPreparation:
     _receipt_only_policy()
     if Path(environment).resolve().name != "nanobot-ai":
         raise ValueError("This tool layout needs the uv owner's update workflow")
     executable = str(Path(executable).resolve(strict=True))
     with Path(executable).open("rb") as stream:
         magic = stream.read(4)
-    if (Path(executable).is_relative_to(Path(environment).resolve())
-            or magic not in {b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
-                             b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
-                             b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"}):
+    if (Path(executable).is_relative_to(Path(environment).resolve()) or magic not in {b"\x7fELF", b"\xcf\xfa\xed\xfe",
+        b"\xfe\xed\xfa\xcf", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"}):
         raise ValueError("The uv updater needs a native manager outside the environment being replaced")
     manager_sha = _hash_file(Path(executable))
     receipt_path = Path(environment) / "uv-receipt.toml"

@@ -11,14 +11,12 @@ _HASHED_ASSET = re.compile(r"assets/[^/]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|tt
 _ROOT_FILES = {"index.html", "manifest.json", "asset-manifest.json", "sw.js",
                "notification.wav", "favicon.ico", "robots.txt"}
 
-
 class LocalClientAssets:
     def __init__(self, directory: Path | None = None) -> None:
         self.directory = (directory or default_webui_dist_dir()).resolve()
 
     @property
-    def available(self) -> bool:
-        return (self.directory / "index.html").is_file()
+    def available(self) -> bool: return (self.directory / "index.html").is_file()
 
     def response(self, request: web.Request) -> web.FileResponse:
         if request.method not in {"GET", "HEAD"}:
@@ -34,7 +32,5 @@ class LocalClientAssets:
             if not candidate.with_name(candidate.name + suffix).resolve().is_relative_to(self.directory):
                 raise web.HTTPNotFound()
         cache = "private, max-age=31536000, immutable" if _HASHED_ASSET.fullmatch(relative) else "no-cache"
-        return web.FileResponse(candidate, headers={
-            "Cache-Control": cache, "X-Content-Type-Options": "nosniff",
-            "Referrer-Policy": "no-referrer", "X-Nanobot-UI": "local",
-        })
+        return web.FileResponse(candidate, headers={"Cache-Control": cache, "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer", "X-Nanobot-UI": "local"})

@@ -12,10 +12,8 @@ if TYPE_CHECKING:
     from nanobot.command.router import CommandRouter
     from nanobot.session.manager import SessionManager
 
-
-def install_goal(
-    sessions: SessionManager, bus: MessageBus, tools: ToolRegistry, commands: CommandRouter,
-) -> GoalExecutionPolicy:
+def install_goal(sessions: SessionManager, bus: MessageBus, tools: ToolRegistry, commands: CommandRouter,
+    ) -> GoalExecutionPolicy:
     register_goal_command(commands)
     sessions.exclude_generation_metadata(GOAL_GENERATION_VOLATILE_KEYS)
     for tool in (CreateGoalTool.bind(sessions, bus), UpdateGoalTool.bind(sessions, bus)):

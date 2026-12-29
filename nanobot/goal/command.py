@@ -16,45 +16,16 @@ from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.utils.cancellation import shield_and_drain
 
-GOAL_COMMAND_SPEC = BuiltinCommandSpec.localized(
-    GOAL_COMMAND,
-    "activity",
-    "<goal>",
-    lifecycle="agent_turn_with_args",
-    accepts_args=True,
-)
-
+GOAL_COMMAND_SPEC = BuiltinCommandSpec.localized(GOAL_COMMAND, "activity", "<goal>",
+    lifecycle="agent_turn_with_args", accepts_args=True)
 
 async def cmd_goal(ctx: CommandInput) -> CommandExpansion | OutboundMessage:
     goal = ctx.args.strip()
-    def reply(key: str) -> OutboundMessage:
-        return command_reply(ctx.msg, GOAL_COMMAND, line(key))
-
-    if not goal:
-        return reply("goal.usage")
-    if not ctx.is_user_turn:
-        return reply("goal.userOnly")
-
-    return CommandExpansion(
-        message=replace(
-            ctx.msg,
-            content=goal,
-            metadata={
-                **ctx.msg.metadata,
-                "original_command": GOAL_COMMAND,
-                "original_content": ctx.msg.content,
-                "goal_requested": True,
-                HIDDEN_HISTORY_META: {"kind": "goal_request"},
-            },
-        ),
-        temporary_session_error=reply("goal.temporary"),
-    )
-
+    def reply(key: str) -> OutboundMessage: return command_reply(ctx.msg, GOAL_COMMAND, line(key))
+    return reply('goal.usage') if not goal else reply('goal.userOnly') if not ctx.is_user_turn else CommandExpansion(message=replace(ctx.msg, content=goal, metadata={**ctx.msg.metadata, 'original_command': GOAL_COMMAND, 'original_content': ctx.msg.content, 'goal_requested': True, HIDDEN_HISTORY_META: {'kind': 'goal_request'}}), temporary_session_error=reply('goal.temporary'))
 
 async def cmd_cancel_goal(ctx: CommandContext) -> OutboundMessage:
-    def reply(key: str) -> OutboundMessage:
-        return command_reply(ctx.msg, "/cancel_goal", line(key))
-
+    def reply(key: str) -> OutboundMessage: return command_reply(ctx.msg, "/cancel_goal", line(key))
     if not ctx.is_user_turn:
         return reply("goal.cancelUserOnly")
     session = await ctx.loop.sessions.state.read_header(ctx.key)
@@ -65,33 +36,22 @@ async def cmd_cancel_goal(ctx: CommandContext) -> OutboundMessage:
     goal = read_goal_state(session.metadata)
     if goal is None or goal.get("status") not in {"active", "blocked"}:
         return reply("goal.none")
-
     if goal.get("status") == "active":
         await cmd_stop(ctx)
-
     async def cancel_and_publish() -> bool:
         def cancel(metadata: dict[str, Any]) -> bool:
             current = read_goal_state(metadata)
             if current is None or current.get("status") not in {"active", "blocked"}:
                 return False
-            metadata[GOAL_STATE_KEY] = {
-                **current, "status": "cancelled", "ended_at": datetime.now().isoformat(),
-                "recap": "Cancelled by user.",
-            }
+            metadata[GOAL_STATE_KEY] = {**current, "status": "cancelled", "ended_at": datetime.now().isoformat(),
+                "recap": "Cancelled by user."}
             return True
-
         changed, metadata = await ctx.loop.sessions.state.mutate_metadata(
-            ctx.key, cancel, expected_generation=session.generation,
-        )
-        await ctx.loop.bus.publish(GoalStateChanged(
-            context=RuntimeEventContext(
-                channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
-                session_key=ctx.key, metadata=dict(ctx.msg.metadata),
-            ),
-            session_metadata=metadata,
-        ))
+            ctx.key, cancel, expected_generation=session.generation)
+        await ctx.loop.bus.publish(GoalStateChanged(context=RuntimeEventContext(
+            channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
+            session_key=ctx.key, metadata=dict(ctx.msg.metadata)), session_metadata=metadata))
         return changed
-
     try:
         changed = await shield_and_drain(cancel_and_publish())
     except SessionConflictError:
@@ -99,7 +59,6 @@ async def cmd_cancel_goal(ctx: CommandContext) -> OutboundMessage:
     except (OSError, sqlite3.Error):
         return reply("goal.saveFailed")
     return reply("goal.cancelled" if changed else "goal.none")
-
 
 def register_goal_command(router: CommandRouter) -> None:
     router.input_command(GOAL_COMMAND, cmd_goal)

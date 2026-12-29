@@ -40,27 +40,15 @@ _LEGACY_RESTRICTED_DEFAULT_ACCESS_MODE = "restricted"
 _WEBUI_SCOPE_CHANNEL = "websocket"
 _MAX_DRAFT_SCOPES = 128
 
-
 def _scope_change_is_non_escalating(current: WorkspaceScope, requested: WorkspaceScope) -> bool:
-    return (
-        requested.project_path == current.project_path
-        and (not current.restrict_to_workspace or requested.restrict_to_workspace)
-    )
+    return (requested.project_path == current.project_path
+        and (not current.restrict_to_workspace or requested.restrict_to_workspace))
 
-
-def webui_workspace_state_path() -> Path:
-    return get_webui_dir() / "workspace-state.json"
-
+def webui_workspace_state_path() -> Path: return get_webui_dir() / "workspace-state.json"
 
 def default_webui_workspace_state() -> dict[str, Any]:
-    return {
-        "schema_version": WEBUI_WORKSPACE_STATE_SCHEMA_VERSION,
-        "default_access_mode": "default",
-        "updated_at": None,
-        "recent_projects": [],
-        "favorite_projects": [],
-    }
-
+    return {"schema_version": WEBUI_WORKSPACE_STATE_SCHEMA_VERSION, "default_access_mode": "default",
+        "updated_at": None, "recent_projects": [], "favorite_projects": []}
 
 def normalize_webui_workspace_state(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
@@ -69,33 +57,24 @@ def normalize_webui_workspace_state(raw: Any) -> dict[str, Any]:
     state = default_webui_workspace_state()
     updated_at = raw.get("updated_at")
     state["updated_at"] = updated_at if isinstance(updated_at, str) else None
-    default_access_mode = raw.get("default_access_mode")
-    if default_access_mode in _DEFAULT_ACCESS_MODES:
+    if (default_access_mode := raw.get('default_access_mode')) in _DEFAULT_ACCESS_MODES:
         state["default_access_mode"] = default_access_mode
     for key, limit in (("recent_projects", 20), ("favorite_projects", 40)):
-        paths = raw.get(key)
-        if isinstance(paths, list):
-            state[key] = list(dict.fromkeys(
-                path for path in cast(list[object], paths)
-                if isinstance(path, str) and "\0" not in path and Path(path).is_absolute()
-            ))[:limit]
+        if isinstance((paths := raw.get(key)), list):
+            state[key] = list(dict.fromkeys(path for path in cast(list[object], paths)
+                if isinstance(path, str) and "\0" not in path and Path(path).is_absolute()))[:limit]
     return state
-
 
 def remember_webui_project(path: Path) -> None:
     state = read_webui_workspace_state()
-    recent = [str(path), *(item for item in state["recent_projects"] if item != str(path))][:20]
-    if recent != state["recent_projects"]:
+    if (recent := [str(path), *(item for item in state['recent_projects'] if item != str(path))][:20]) != state['recent_projects']:
         state["recent_projects"] = recent
         try:
             write_webui_workspace_state(state)
         except OSError:
             logger.exception("failed to save recent WebUI projects")
-
-
 _WORKSPACE_STATE_CACHE_LOCK = threading.Lock()
 _workspace_state_cache: tuple[tuple[str, int, int, int], dict[str, Any]] | None = None
-
 
 def read_webui_workspace_state() -> dict[str, Any]:
     global _workspace_state_cache
@@ -122,19 +101,12 @@ def read_webui_workspace_state() -> dict[str, Any]:
         _workspace_state_cache = (cache_key, copy.deepcopy(normalized))
     return normalized
 
-
 def write_webui_workspace_state(raw: dict[str, Any]) -> None:
     state = normalize_webui_workspace_state(raw)
     state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    encoded = json.dumps(
-        state,
-        ensure_ascii=False,
-        indent=2,
-        sort_keys=True,
-    ).encode("utf-8")
+    encoded = json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8")
     if len(encoded) > _MAX_STATE_FILE_BYTES:
         raise ValueError("workspace state is too large")
-
     path = webui_workspace_state_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
@@ -153,12 +125,10 @@ def write_webui_workspace_state(raw: dict[str, Any]) -> None:
     finally:
         os.close(dir_fd)
 
-
 def read_webui_default_access_mode() -> str:
     state = read_webui_workspace_state()
     mode = state.get("default_access_mode")
     return mode if mode in _DEFAULT_ACCESS_MODES else "default"
-
 
 def write_webui_default_access_mode(mode: str) -> bool:
     if mode == _LEGACY_RESTRICTED_DEFAULT_ACCESS_MODE:
@@ -166,74 +136,35 @@ def write_webui_default_access_mode(mode: str) -> bool:
     if mode not in _DEFAULT_ACCESS_MODES:
         raise ValueError("default access mode must be default or full")
     state = read_webui_workspace_state()
-    changed = state.get("default_access_mode") != mode
-    if changed:
+    if changed := (state.get('default_access_mode') != mode):
         state["default_access_mode"] = mode
         write_webui_workspace_state(state)
     return changed
 
-
-def default_scope_for_webui(
-    default_workspace: Path,
-    default_restrict_to_workspace: bool,
-) -> WorkspaceScope:
-    mode = read_webui_default_access_mode()
-    if mode == "default":
-        return default_workspace_scope(
-            default_workspace,
-            default_restrict_to_workspace,
-            source_channel=_WEBUI_SCOPE_CHANNEL,
-        )
+def default_scope_for_webui(default_workspace: Path, default_restrict_to_workspace: bool) -> WorkspaceScope:
+    if (mode := read_webui_default_access_mode()) == 'default':
+        return default_workspace_scope(default_workspace, default_restrict_to_workspace,
+            source_channel=_WEBUI_SCOPE_CHANNEL)
     return build_workspace_scope(default_workspace, mode, source_channel=_WEBUI_SCOPE_CHANNEL)
 
-
-def workspaces_payload(
-    *,
-    default_workspace: Path,
-    default_restrict_to_workspace: bool,
-    can_change_project: bool,
-) -> dict[str, Any]:
+def workspaces_payload(*, default_workspace: Path, default_restrict_to_workspace: bool,
+    can_change_project: bool) -> dict[str, Any]:
     state = read_webui_workspace_state()
     default_access_mode = state["default_access_mode"]
-    default_scope = (
-        default_workspace_scope(
-            default_workspace,
-            default_restrict_to_workspace,
-            source_channel=_WEBUI_SCOPE_CHANNEL,
-        )
-        if default_access_mode == "default"
-        else build_workspace_scope(default_workspace, default_access_mode, source_channel=_WEBUI_SCOPE_CHANNEL)
-    )
-    return {
-        "schema_version": WEBUI_WORKSPACE_STATE_SCHEMA_VERSION,
-        "default_access_mode": default_access_mode,
-        "default_scope": default_scope.payload(),
-        "host": {"name": socket.gethostname(), "platform": platform.system()},
-        "favorite_projects": [
-            {"name": Path(path).name or path, "path": path}
-            for path in state["favorite_projects"]
-        ],
-        "recent_projects": [
-            {"name": Path(path).name or path, "path": path}
-            for path in state["recent_projects"] if os.path.isdir(path)
-        ],
-        "controls": {
-            "can_change_project": can_change_project,
-            "can_browse_directories": can_change_project,
-            "can_resolve_project": can_change_project,
-            "can_manage_favorites": can_change_project,
-        },
-    }
-
+    default_scope = (default_workspace_scope(default_workspace, default_restrict_to_workspace,
+        source_channel=_WEBUI_SCOPE_CHANNEL) if default_access_mode == "default" else build_workspace_scope(default_workspace,
+        default_access_mode, source_channel=_WEBUI_SCOPE_CHANNEL))
+    return {"schema_version": WEBUI_WORKSPACE_STATE_SCHEMA_VERSION, "default_access_mode": default_access_mode,
+        "default_scope": default_scope.payload(), "host": {"name": socket.gethostname(),
+        "platform": platform.system()}, "favorite_projects": [{"name": Path(path).name or path,
+        "path": path} for path in state["favorite_projects"]], "recent_projects": [{"name": Path(path).name or path,
+        "path": path} for path in state["recent_projects"] if os.path.isdir(path)],
+        "controls": {"can_change_project": can_change_project, "can_browse_directories": can_change_project,
+        "can_resolve_project": can_change_project, "can_manage_favorites": can_change_project}}
 
 class WebUIWorkspaceController:
-    def __init__(
-        self,
-        *,
-        session_manager: SessionManager | None,
-        default_workspace: Path,
-        default_restrict_to_workspace: bool,
-    ) -> None:
+    def __init__(self, *, session_manager: SessionManager | None, default_workspace: Path,
+        default_restrict_to_workspace: bool) -> None:
         self._sessions = session_manager
         self._default_workspace = default_workspace
         self._default_restrict_to_workspace = default_restrict_to_workspace
@@ -248,65 +179,38 @@ class WebUIWorkspaceController:
         return lock
 
     def default_scope(self) -> WorkspaceScope:
-        return default_scope_for_webui(
-            self._default_workspace,
-            self._default_restrict_to_workspace,
-        )
+        return default_scope_for_webui(self._default_workspace, self._default_restrict_to_workspace)
 
     def gateway_default_scope(self) -> WorkspaceScope:
         return default_workspace_scope(self._default_workspace, self._default_restrict_to_workspace)
 
-    def automation_scope(
-        self, session_key: str, channel: str, message_metadata: dict[str, Any],
-    ) -> WorkspaceScope:
+    def automation_scope(self, session_key: str, channel: str, message_metadata: dict[str, Any]) -> WorkspaceScope:
         data = self._sessions.read_session_metadata(session_key) if self._sessions else None
-        return WorkspaceScopeResolver(
-            self._default_workspace, self._default_restrict_to_workspace,
-        ).for_turn(
-            channel=channel, message_metadata=message_metadata,
-            session_metadata=data.get("metadata", {}) if data else {},
-        )
+        return WorkspaceScopeResolver(self._default_workspace, self._default_restrict_to_workspace,
+            ).for_turn(channel=channel, message_metadata=message_metadata,
+            session_metadata=data.get("metadata", {}) if data else {})
 
     def restricted_default_scope(self) -> WorkspaceScope:
-        return build_workspace_scope(
-            self._default_workspace,
-            "restricted",
-            source_channel=_WEBUI_SCOPE_CHANNEL,
-        )
+        return build_workspace_scope(self._default_workspace, "restricted", source_channel=_WEBUI_SCOPE_CHANNEL)
 
-    def _scope_from_metadata_value(
-        self,
-        raw_scope: object,
-        *,
-        default_scope: WorkspaceScope | None = None,
-    ) -> WorkspaceScope:
+    def _scope_from_metadata_value(self, raw_scope: object, *, default_scope: WorkspaceScope | None = None,
+        ) -> WorkspaceScope:
         try:
-            return validate_workspace_scope_payload(
-                raw_scope,
-                default_workspace=self._default_workspace,
+            return validate_workspace_scope_payload(raw_scope, default_workspace=self._default_workspace,
                 default_restrict_to_workspace=self._default_restrict_to_workspace,
-                source_channel=_WEBUI_SCOPE_CHANNEL,
-            )
+                source_channel=_WEBUI_SCOPE_CHANNEL)
         except WorkspaceScopeError:
             return default_scope if default_scope is not None else self.default_scope()
 
-    def scope_for_indexed_metadata(
-        self,
-        raw_scope: object,
-        *,
-        scope_present: bool,
-        default_scope: WorkspaceScope,
-    ) -> WorkspaceScope:
-        if not scope_present:
-            return default_scope
-        return self._scope_from_metadata_value(raw_scope, default_scope=default_scope)
+    def scope_for_indexed_metadata(self, raw_scope: object, *, scope_present: bool,
+        default_scope: WorkspaceScope) -> WorkspaceScope:
+        return default_scope if not scope_present else self._scope_from_metadata_value(raw_scope, default_scope=default_scope)
 
     def scope_for_session_key(self, session_key: str) -> WorkspaceScope:
         return self.existing_scope_for_session_key(session_key) or self.default_scope()
 
     def existing_scope_for_session_key(self, session_key: str) -> WorkspaceScope | None:
-        draft = self._draft_scopes.get(session_key)
-        if draft is not None:
+        if (draft := self._draft_scopes.get(session_key)) is not None:
             self._draft_scopes.move_to_end(session_key)
             return draft
         if self._sessions is None:
@@ -314,28 +218,20 @@ class WebUIWorkspaceController:
         identity = self._sessions.state.peek_identity(session_key)
         if identity is not None and not identity.policy.persist:
             return self.restricted_default_scope()
-        data = self._sessions.read_session_metadata(session_key)
-        if data is None:
+        if (data := self._sessions.read_session_metadata(session_key)) is None:
             return None
-        if channel_session_title(session_key) is not None:
-            return (
-                self.gateway_default_scope() if self._sessions.types.public_history(data["metadata"]) else None
-            )
-        return self._scope_from_snapshot(data)
+        return (self.gateway_default_scope() if self._sessions.types.public_history(data['metadata']) else None) if channel_session_title(session_key) is not None else self._scope_from_snapshot(data)
 
     async def async_scope_for_session_key(self, session_key: str) -> WorkspaceScope:
-        draft = self._draft_scopes.get(session_key)
-        if draft is not None:
+        if (draft := self._draft_scopes.get(session_key)) is not None:
             self._draft_scopes.move_to_end(session_key)
             return draft
         if self._sessions is None:
             return self.default_scope()
-        data = await self._sessions.state.read_metadata(session_key)
-        return self._scope_from_snapshot(data)
+        return self._scope_from_snapshot(await self._sessions.state.read_metadata(session_key))
 
-    def _scope_from_snapshot(
-        self, data: dict[str, Any] | None, *, default_scope: WorkspaceScope | None = None,
-    ) -> WorkspaceScope:
+    def _scope_from_snapshot(self, data: dict[str, Any] | None, *,
+        default_scope: WorkspaceScope | None = None) -> WorkspaceScope:
         if default_scope is None:
             default_scope = self.default_scope()
         if not isinstance(data, dict):
@@ -345,9 +241,7 @@ class WebUIWorkspaceController:
             return default_scope
         metadata_data = cast(dict[str, Any], metadata)
         return self._scope_from_metadata_value(
-            cast(object, metadata_data.get(WORKSPACE_SCOPE_METADATA_KEY)),
-            default_scope=default_scope,
-        )
+            cast(object, metadata_data.get(WORKSPACE_SCOPE_METADATA_KEY)), default_scope=default_scope)
 
     def _validate_existing_project(self, metadata: Mapping[str, Any], scope: WorkspaceScope) -> None:
         raw = metadata.get(WORKSPACE_SCOPE_METADATA_KEY)
@@ -357,26 +251,16 @@ class WebUIWorkspaceController:
         if project.expanduser().resolve(strict=False) != scope.project_path:
             raise WorkspaceScopeError("project_locked", status=409)
 
-    def payload(
-        self,
-        *,
-        can_change_project: bool,
-    ) -> dict[str, Any]:
-        return workspaces_payload(
-            default_workspace=self._default_workspace,
-            default_restrict_to_workspace=self._default_restrict_to_workspace,
-            can_change_project=can_change_project,
-        )
+    def payload(self, *, can_change_project: bool) -> dict[str, Any]:
+        return workspaces_payload(default_workspace=self._default_workspace,
+            default_restrict_to_workspace=self._default_restrict_to_workspace, can_change_project=can_change_project)
 
     def resolve_project(self, path: object) -> dict[str, str]:
         if not isinstance(path, str) or not path.strip():
             raise WorkspaceScopeError("project_path must be a nonempty string")
-        scope = validate_workspace_scope_payload(
-            {"project_path": path.strip(), "access_mode": "restricted"},
+        scope = validate_workspace_scope_payload({"project_path": path.strip(), "access_mode": "restricted"},
             default_workspace=self._default_workspace,
-            default_restrict_to_workspace=self._default_restrict_to_workspace,
-            source_channel=_WEBUI_SCOPE_CHANNEL,
-        )
+            default_restrict_to_workspace=self._default_restrict_to_workspace, source_channel=_WEBUI_SCOPE_CHANNEL)
         remember_webui_project(scope.project_path)
         return {"path": str(scope.project_path), "name": scope.project_name}
 
@@ -387,12 +271,10 @@ class WebUIWorkspaceController:
             raise WorkspaceScopeError("pinned must be a boolean")
         path = path.strip()
         if pinned:
-            scope = validate_workspace_scope_payload(
-                {"project_path": path, "access_mode": "restricted"},
+            scope = validate_workspace_scope_payload({"project_path": path, "access_mode": "restricted"},
                 default_workspace=self._default_workspace,
                 default_restrict_to_workspace=self._default_restrict_to_workspace,
-                source_channel=_WEBUI_SCOPE_CHANNEL,
-            )
+                source_channel=_WEBUI_SCOPE_CHANNEL)
             path = str(scope.project_path)
         state = read_webui_workspace_state()
         favorites: list[str] = state["favorite_projects"]
@@ -407,23 +289,13 @@ class WebUIWorkspaceController:
             write_webui_workspace_state(state)
         return [{"name": Path(item).name or item, "path": item} for item in favorites]
 
-    async def scope_from_envelope(
-        self,
-        envelope: dict[str, Any],
-        *,
-        session_key: str | None,
-        can_change_project: bool,
-    ) -> WorkspaceScope:
-        baseline = default_workspace_scope(
-            self._default_workspace,
-            self._default_restrict_to_workspace,
-            source_channel=_WEBUI_SCOPE_CHANNEL,
-        )
+    async def scope_from_envelope(self, envelope: dict[str, Any], *, session_key: str | None,
+        can_change_project: bool) -> WorkspaceScope:
+        baseline = default_workspace_scope(self._default_workspace, self._default_restrict_to_workspace,
+            source_channel=_WEBUI_SCOPE_CHANNEL)
         default = self.default_scope() if can_change_project else baseline
-        data = (
-            await self._sessions.state.read_metadata(session_key)
-            if self._sessions is not None and session_key else None
-        )
+        data = (await self._sessions.state.read_metadata(session_key)
+            if self._sessions is not None and session_key else None)
         if data is not None:
             current = self._scope_from_snapshot(data, default_scope=default)
         elif session_key and (draft := self._draft_scopes.get(session_key)) is not None:
@@ -431,131 +303,68 @@ class WebUIWorkspaceController:
             current = draft
         else:
             current = default
-        raw = envelope.get(WORKSPACE_SCOPE_METADATA_KEY)
-        if raw is None:
+        if (raw := envelope.get(WORKSPACE_SCOPE_METADATA_KEY)) is None:
             scope = current
         else:
-            scope = validate_workspace_scope_payload(
-                raw,
-                default_workspace=self._default_workspace,
+            scope = validate_workspace_scope_payload(raw, default_workspace=self._default_workspace,
                 default_restrict_to_workspace=self._default_restrict_to_workspace,
-                source_channel=_WEBUI_SCOPE_CHANNEL,
-            )
+                source_channel=_WEBUI_SCOPE_CHANNEL)
         if data is not None:
             self._validate_existing_project(data["metadata"], scope)
         if not can_change_project and not _scope_change_is_non_escalating(baseline, scope):
-            raise WorkspaceScopeError(
-                "project selection is unavailable for this connection",
-                status=403,
-            )
+            raise WorkspaceScopeError("project selection is unavailable for this connection", status=403)
         return scope
 
-    async def scope_for_new_chat(
-        self,
-        envelope: dict[str, Any],
-        *,
-        can_change_project: bool,
-    ) -> WorkspaceScope:
-        return await self.scope_from_envelope(
-            envelope,
-            session_key=None,
-            can_change_project=can_change_project,
-        )
+    async def scope_for_new_chat(self, envelope: dict[str, Any], *, can_change_project: bool) -> WorkspaceScope:
+        return await self.scope_from_envelope(envelope, session_key=None, can_change_project=can_change_project)
 
-    async def scope_for_set_request(
-        self,
-        envelope: dict[str, Any],
-        *,
-        chat_id: str,
-        chat_running: bool,
-        can_change_project: bool,
-    ) -> WorkspaceScope:
+    async def scope_for_set_request(self, envelope: dict[str, Any], *, chat_id: str, chat_running: bool,
+        can_change_project: bool) -> WorkspaceScope:
         if chat_running:
             raise WorkspaceScopeError("chat_running", status=409)
-        return await self.scope_from_envelope(
-            envelope,
-            session_key=webui_session_key(chat_id),
-            can_change_project=can_change_project,
-        )
+        return await self.scope_from_envelope(envelope, session_key=webui_session_key(chat_id),
+            can_change_project=can_change_project)
 
-    async def scope_for_message(
-        self,
-        envelope: dict[str, Any],
-        *,
-        chat_id: str,
-        chat_running: bool,
-        can_change_project: bool,
-    ) -> WorkspaceScope:
-        scope = await self.scope_from_envelope(
-            envelope,
-            session_key=webui_session_key(chat_id),
-            can_change_project=can_change_project,
-        )
-        if (
-            WORKSPACE_SCOPE_METADATA_KEY in envelope
-            and chat_running
-            and scope.metadata()
-            != (await self.async_scope_for_session_key(webui_session_key(chat_id))).metadata()
-        ):
+    async def scope_for_message(self, envelope: dict[str, Any], *, chat_id: str, chat_running: bool,
+        can_change_project: bool) -> WorkspaceScope:
+        scope = await self.scope_from_envelope(envelope, session_key=webui_session_key(chat_id),
+            can_change_project=can_change_project)
+        if (WORKSPACE_SCOPE_METADATA_KEY in envelope and chat_running and scope.metadata()
+            != (await self.async_scope_for_session_key(webui_session_key(chat_id))).metadata()):
             raise WorkspaceScopeError("chat_running", status=409)
         return scope
 
-    async def persist_scope(
-        self,
-        chat_id: str,
-        scope: WorkspaceScope,
-        *,
-        expected_generation: str | None = None,
-        model_control: bool = False,
-    ) -> tuple[str | None, bool]:
+    async def persist_scope(self, chat_id: str, scope: WorkspaceScope, *,
+        expected_generation: str | None = None, model_control: bool = False) -> tuple[str | None, bool]:
         async with self._scope_lock(chat_id):
-            return await self._persist_scope(
-                webui_session_key(chat_id), scope, expected_generation,
-                admission="model_control" if model_control else "message",
-            )
+            return await self._persist_scope(webui_session_key(chat_id), scope, expected_generation,
+                admission="model_control" if model_control else "message")
 
-    async def _persist_scope(
-        self, session_key: str, scope: WorkspaceScope, expected_generation: str | None = None,
-        *, admission: Literal["message", "model_control"] | None = None,
-    ) -> tuple[str | None, bool]:
+    async def _persist_scope(self, session_key: str, scope: WorkspaceScope, expected_generation: str | None = None, *,
+        admission: Literal["message", "model_control"] | None = None) -> tuple[str | None, bool]:
         generation = expected_generation
         created = False
         if self._sessions is not None:
-            generation, created = await self._sessions.state.open_with_metadata(
-                session_key,
-                {"webui": True, WORKSPACE_SCOPE_METADATA_KEY: scope.metadata()},
-                expected_generation=generation,
+            generation, created = await self._sessions.state.open_with_metadata(session_key, {"webui": True,
+                WORKSPACE_SCOPE_METADATA_KEY: scope.metadata()}, expected_generation=generation,
                 validate_existing=lambda metadata: self._validate_existing_project(metadata, scope),
                 on_create={WEBUI_PRESET_DRAFT_KEY: True} if admission == "model_control" else None,
-                remove=(WEBUI_PRESET_DRAFT_KEY,) if admission == "message" else (),
-            )
+                remove=(WEBUI_PRESET_DRAFT_KEY,) if admission == "message" else (),)
         self._draft_scopes.pop(session_key, None)
         remember_webui_project(scope.project_path)
         return generation, created
 
-    async def rollback_scope_admission(
-        self,
-        chat_id: str,
-        generation: str | None,
-        *,
-        created: bool,
-    ) -> None:
+    async def rollback_scope_admission(self, chat_id: str, generation: str | None, *, created: bool) -> None:
         if not created or generation is None or self._sessions is None:
             return
-        await self._sessions.state.delete(
-            webui_session_key(chat_id),
-            expected_generation=generation,
-        )
+        await self._sessions.state.delete(webui_session_key(chat_id), expected_generation=generation)
 
     async def stage_scope(self, chat_id: str, scope: WorkspaceScope) -> WorkspaceScope:
         async with self._scope_lock(chat_id):
             if latest_live_websocket_turn(chat_id) is not None:
                 raise WorkspaceScopeError("chat_running", status=409)
             session_key = webui_session_key(chat_id)
-            if (
-                self._sessions is not None
-                and await self._sessions.state.read_metadata(session_key) is not None
-            ):
+            if (self._sessions is not None and await self._sessions.state.read_metadata(session_key) is not None):
                 await self._persist_scope(session_key, scope)
                 return scope
             remember_webui_project(scope.project_path)
@@ -565,8 +374,7 @@ class WebUIWorkspaceController:
                 self._draft_scopes.popitem(last=False)
             return scope
 
-    def staged_chat_keys(self) -> set[str]:
-        return set(self._draft_scopes)
+    def staged_chat_keys(self) -> set[str]: return set(self._draft_scopes)
 
     def discard_draft_scope(self, session_key: str) -> bool:
         return self._draft_scopes.pop(session_key, None) is not None

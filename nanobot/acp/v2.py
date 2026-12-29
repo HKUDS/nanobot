@@ -20,10 +20,8 @@ from nanobot.acp.agent import NanobotAgent, ToolUpdate, prompt_text
 class WirePrompt(s.PromptRequest):
     idempotency_key: str | None = Field(None, alias="idempotencyKey", min_length=1, max_length=255)
 
-
 # The alpha.7 lifecycle parser silently drops malformed MCP entries.
 _MCP_LIST = TypeAdapter(list[Annotated[s.StdioMcpServer | s.HttpMcpServer, Field(discriminator="type")]])
-
 
 @dataclass
 class _Session:
@@ -38,10 +36,8 @@ class _Session:
     changed: asyncio.Condition = field(default_factory=asyncio.Condition)
     setup: asyncio.Lock = field(default_factory=asyncio.Lock)
 
-
 def _unknown(session_id: str) -> RequestError:
     return RequestError(-32002, "Session not found", {"sessionId": session_id})
-
 
 class V2Agent:
     def __init__(self, agent: NanobotAgent) -> None:
@@ -49,17 +45,14 @@ class V2Agent:
         self.notify: Callable[[str, dict[str, Any]], Awaitable[None]]
         self.sessions: dict[str, _Session] = {}
 
-    def on_connect(self, conn: v2.AgentSideConnection) -> None:
-        self.client = conn
+    def on_connect(self, conn: v2.AgentSideConnection) -> None: self.client = conn
 
     async def initialize(self, **_: Any) -> s.InitializeResponse:
         caps = s.SessionCapabilities()
         if self.agent.allow_client_mcp:
             caps.mcp = s.McpCapabilities(stdio=s.McpStdioCapabilities(), http=s.McpHttpCapabilities())
-        return s.InitializeResponse(
-            protocol_version=v2.PROTOCOL_VERSION, info=s.Implementation(name="nanobot", version=__version__),
-            capabilities=s.AgentCapabilities(session=caps),
-        )
+        return s.InitializeResponse(protocol_version=v2.PROTOCOL_VERSION, info=s.Implementation(name="nanobot",
+            version=__version__), capabilities=s.AgentCapabilities(session=caps))
 
     def validate_mcp(self, servers: Any) -> None:
         if servers is None:
@@ -78,14 +71,12 @@ class V2Agent:
         if cursor is not None or (cwd is not None and not Path(cwd).is_absolute()):
             raise RequestError.invalid_params({"reason": "Expected an absolute cwd and no pagination cursor"})
         return s.ListSessionsResponse(sessions=[
-            rec.info for rec in reversed(self.sessions.values()) if cwd is None or Path(cwd) == Path(rec.info.cwd)
-        ])
+            rec.info for rec in reversed(self.sessions.values()) if cwd is None or Path(cwd) == Path(rec.info.cwd)])
 
     async def resume_session(self, session_id: str, cwd: str, mcp_servers: list[object] | None = None,
                              additional_directories: list[str] | None = None, replay_from: object = None,
                              **_: Any) -> s.ResumeSessionResponse:
-        rec = self.sessions.get(session_id)
-        if rec is None:
+        if (rec := self.sessions.get(session_id)) is None:
             raise _unknown(session_id)
         if replay_from is not None and not isinstance(replay_from, s.ReplayFromStartVariant):
             raise RequestError.invalid_params({"reason": "Only replayFrom start is supported"})
@@ -142,8 +133,7 @@ class V2Agent:
             token = rec.waiting_keys.setdefault(key, object()) if key else None
             try:
                 await rec.changed.wait_for(lambda: rec.turn is None or generation != rec.generation or (
-                    key is not None and (key in rec.keys or rec.waiting_keys.get(key) is not token)
-                ))
+                    key is not None and (key in rec.keys or rec.waiting_keys.get(key) is not token)))
                 if generation != rec.generation or not rec.active:
                     raise RequestError.request_cancelled()
                 if key in rec.keys:
@@ -182,10 +172,9 @@ class V2Agent:
             try:
                 if reason == "error":
                     # The preview SDK's IdleSessionStateUpdate drops the error next to stopReason.
-                    await self.notify("session/update", {"sessionId": session_id, "update": {
-                        "sessionUpdate": "state_update", "state": "idle", "stopReason": "error",
-                        "error": {"code": code, "message": "Nanobot could not complete the prompt; check stderr"},
-                    }})
+                    await self.notify("session/update", {"sessionId": session_id,
+                        "update": {"sessionUpdate": "state_update", "state": "idle", "stopReason": "error",
+                        "error": {"code": code, "message": "Nanobot could not complete the prompt; check stderr"}}})
                 else:
                     await self.client.session_update(session_id, s.IdleSessionStateUpdate(stop_reason=reason))
             finally:

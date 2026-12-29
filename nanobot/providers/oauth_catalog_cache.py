@@ -15,15 +15,12 @@ from nanobot.providers.registry import ProviderModelSpec
 CatalogSource = Literal["remote", "cache", "stale", "fallback"]
 CatalogErrorKind = Literal["auth_required", "unavailable"]
 
-
 def catalog_account_key(account_id: object) -> str:
     value = account_id if isinstance(account_id, str) else ""
     return hashlib.sha256(value.encode()).hexdigest()[:16] if value else "anonymous"
 
-
 class OAuthCatalogAuthRequiredError(RuntimeError):
     pass
-
 
 def oauth_catalog_auth_rejected(status: int, payload: object = None) -> bool:
     if status == 401:
@@ -32,11 +29,8 @@ def oauth_catalog_auth_rejected(status: int, payload: object = None) -> bool:
         return False
     error = cast(dict[object, object], payload).get("error")
     code = cast(dict[object, object], error).get("code") if isinstance(error, dict) else error
-    return isinstance(code, str) and code in {
-        "invalid_grant", "invalid_token", "token_revoked", "refresh_token_expired",
-        "refresh_token_reused", "refresh_token_invalidated",
-    }
-
+    return isinstance(code, str) and code in {"invalid_grant", "invalid_token", "token_revoked",
+        "refresh_token_expired", "refresh_token_reused", "refresh_token_invalidated"}
 
 def _catalog_error_kind(exc: Exception) -> CatalogErrorKind:
     if isinstance(exc, OAuthCatalogAuthRequiredError):
@@ -52,7 +46,6 @@ def _catalog_error_kind(exc: Exception) -> CatalogErrorKind:
             return "auth_required"
     return "unavailable"
 
-
 @dataclass(frozen=True, slots=True)
 class OAuthModelCatalogSnapshot:
     models: tuple[ProviderModelSpec, ...]
@@ -63,37 +56,23 @@ class OAuthModelCatalogSnapshot:
 
     def find(self, model: str) -> ProviderModelSpec | None:
         wire_id = model.split("/", 1)[-1]
-        return next(
-            (item for item in self.models if item.id.split("/", 1)[-1] == wire_id),
-            None,
-        )
-
+        return next((item for item in self.models if item.id.split("/", 1)[-1] == wire_id), None)
 
 @dataclass(frozen=True, slots=True)
 class _CacheEntry:
     snapshot: OAuthModelCatalogSnapshot
     stored_at: float
 
-
 @dataclass(frozen=True, slots=True)
 class _FailureEntry:
     retry_at: float
     error_kind: CatalogErrorKind
 
-
 class OAuthModelCatalog:
-    def __init__(
-        self,
-        *,
-        fallback_models: Sequence[ProviderModelSpec],
-        fetch: Callable[[str | None], Sequence[ProviderModelSpec]],
-        fresh_ttl_s: float = 5 * 60,
-        stale_ttl_s: float = 24 * 60 * 60,
-        failure_ttl_s: float = 30,
-        max_entries: int = 8,
-        monotonic: Callable[[], float] = time.monotonic,
-        wall_clock: Callable[[], float] = time.time,
-    ) -> None:
+    def __init__(self, *, fallback_models: Sequence[ProviderModelSpec], fetch: Callable[[str | None],
+        Sequence[ProviderModelSpec]], fresh_ttl_s: float = 5 * 60, stale_ttl_s: float = 24 * 60 * 60,
+        failure_ttl_s: float = 30, max_entries: int = 8, monotonic: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time) -> None:
         if fresh_ttl_s < 0 or stale_ttl_s < fresh_ttl_s or failure_ttl_s < 0:
             raise ValueError("catalog cache TTLs are invalid")
         if max_entries < 1:
@@ -112,9 +91,7 @@ class OAuthModelCatalog:
         self._inflight: set[str] = set()
         self._generation = 0
 
-    def get(
-        self, *, cache_key: str, proxy: str | None = None, refresh: bool = False,
-    ) -> OAuthModelCatalogSnapshot:
+    def get(self, *, cache_key: str, proxy: str | None = None, refresh: bool = False) -> OAuthModelCatalogSnapshot:
         with self._condition:
             generation = self._generation
             if not refresh:
@@ -130,27 +107,18 @@ class OAuthModelCatalog:
                 if cached is not None:
                     return cached
             self._inflight.add(cache_key)
-
         try:
-            models = tuple(self._fetch(proxy))
-            if not models:
+            if not (models := tuple(self._fetch(proxy))):
                 raise ValueError("provider returned an empty model catalog")
         except Exception as exc:
             error_kind = _catalog_error_kind(exc)
             logger.warning("OAuth model catalog refresh failed: kind={}", error_kind)
             with self._condition:
-                result = (
-                    self._stale_or_fallback(None, self._monotonic())
-                    if generation != self._generation
-                    else self._failure_result(cache_key, error_kind)
-                )
+                result = (self._stale_or_fallback(None, self._monotonic()) if generation != self._generation
+                    else self._failure_result(cache_key, error_kind))
         else:
             now = self._monotonic()
-            result = OAuthModelCatalogSnapshot(
-                models=models,
-                source="remote",
-                fetched_at=self._wall_clock(),
-            )
+            result = OAuthModelCatalogSnapshot(models=models, source="remote", fetched_at=self._wall_clock())
             with self._condition:
                 if generation != self._generation:
                     result = self._stale_or_fallback(None, now)
@@ -161,7 +129,6 @@ class OAuthModelCatalog:
             with self._condition:
                 self._inflight.discard(cache_key)
                 self._condition.notify_all()
-
         return result
 
     def invalidate(self) -> None:
@@ -184,38 +151,17 @@ class OAuthModelCatalog:
             self._failures.pop(cache_key, None)
         elif failure is not None:
             return self._stale_or_fallback(entry, now, failure.error_kind)
-        if entry is not None and now - entry.stored_at < self._fresh_ttl_s:
-            return replace(entry.snapshot, source="cache")
-        return None
+        return replace(entry.snapshot, source='cache') if entry is not None and now - entry.stored_at < self._fresh_ttl_s else None
 
-    def _failure_result(
-        self, cache_key: str, error_kind: CatalogErrorKind,
-    ) -> OAuthModelCatalogSnapshot:
+    def _failure_result(self, cache_key: str, error_kind: CatalogErrorKind) -> OAuthModelCatalogSnapshot:
         now = self._monotonic()
         self._reserve(cache_key)
         self._failures[cache_key] = _FailureEntry(now + self._failure_ttl_s, error_kind)
         return self._stale_or_fallback(self._entries.get(cache_key), now, error_kind)
 
-    def _stale_or_fallback(
-        self,
-        entry: _CacheEntry | None,
-        now: float,
-        error_kind: CatalogErrorKind = "unavailable",
-    ) -> OAuthModelCatalogSnapshot:
-        if entry is not None and now - entry.stored_at < self._stale_ttl_s:
-            return replace(
-                entry.snapshot,
-                source="stale",
-                message="Could not refresh the online model list; showing cached models.",
-                error_kind=error_kind,
-            )
-        return OAuthModelCatalogSnapshot(
-            models=self._fallback_models,
-            source="fallback",
-            fetched_at=self._wall_clock(),
-            message="Could not load the online model list; showing built-in fallback models.",
-            error_kind=error_kind,
-        )
+    def _stale_or_fallback(self, entry: _CacheEntry | None, now: float,
+        error_kind: CatalogErrorKind = "unavailable") -> OAuthModelCatalogSnapshot:
+        return replace(entry.snapshot, source='stale', message='Could not refresh the online model list; showing cached models.', error_kind=error_kind) if entry is not None and now - entry.stored_at < self._stale_ttl_s else OAuthModelCatalogSnapshot(models=self._fallback_models, source='fallback', fetched_at=self._wall_clock(), message='Could not load the online model list; showing built-in fallback models.', error_kind=error_kind)
 
     def _store(self, cache_key: str, entry: _CacheEntry) -> None:
         self._reserve(cache_key)
@@ -225,13 +171,7 @@ class OAuthModelCatalog:
         known = set(self._entries) | set(self._failures)
         if cache_key in known or len(known) < self._max_entries:
             return
-        oldest = min(
-            known,
-            key=lambda key: (
-                self._entries[key].stored_at
-                if key in self._entries
-                else self._failures[key].retry_at - self._failure_ttl_s
-            ),
-        )
+        oldest = min(known, key=lambda key: (self._entries[key].stored_at if key in self._entries
+            else self._failures[key].retry_at - self._failure_ttl_s))
         self._entries.pop(oldest, None)
         self._failures.pop(oldest, None)

@@ -15,29 +15,15 @@ WEBUI_TITLE_MAX_CHARS = 60
 _FORBIDDEN_TITLE_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp"})
 _BIDI_CONTROL_CHARS = frozenset("\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
-
 def normalize_webui_title(raw: object) -> str | None:
-    if not isinstance(raw, str):
-        return None
-    if any(
-        ch in _BIDI_CONTROL_CHARS or unicodedata.category(ch) in _FORBIDDEN_TITLE_CATEGORIES
-        for ch in raw
-    ):
+    if not isinstance(raw, str) or any((ch in _BIDI_CONTROL_CHARS or unicodedata.category(ch) in _FORBIDDEN_TITLE_CATEGORIES for ch in raw)):
         return None
     title = " ".join(strip_think(raw).split())
-    if not title or len(title) > WEBUI_TITLE_MAX_CHARS:
-        return None
-    return title
-
+    return None if not title or len(title) > WEBUI_TITLE_MAX_CHARS else title
 
 def webui_rename_allowed(request: RequestContext) -> bool:
-    return (
-        request.channel == "websocket"
-        and request.persist_session
-        and bool(request.session_generation)
-        and request.metadata.get(WEBUI_SESSION_TOOLS_METADATA_KEY) == [request.chat_id, request.session_key]
-    )
-
+    return (request.channel == "websocket" and request.persist_session and bool(request.session_generation) and request.metadata.get(WEBUI_SESSION_TOOLS_METADATA_KEY) == [request.chat_id,
+        request.session_key])
 
 async def webui_title_context(sessions: SessionManager, request: RequestContext) -> RuntimeContextBlock | None:
     if not webui_rename_allowed(request) or request.session_key is None:
@@ -47,16 +33,11 @@ async def webui_title_context(sessions: SessionManager, request: RequestContext)
         return None
     if await asyncio.to_thread(has_webui_title_override, request.session_key):
         return None
-    title = metadata_title(header.metadata)
-    if title:
+    if title := metadata_title(header.metadata):
         label = json.dumps(title[:WEBUI_TITLE_MAX_CHARS], ensure_ascii=False).replace("[", "\\u005b").replace("]", "\\u005d")
-        guidance = (
-            f"Current title: {label}\n"
-            "If it doesn't describe the main task, rename this chat before your final reply."
-        )
+        guidance = (f"Current title: {label}\n"
+            "If it doesn't describe the main task, rename this chat before your final reply.")
     else:
         guidance = "Once the main task is clear, name this untitled chat before your final reply."
-    return RuntimeContextBlock(source="webui_title", content=wrap_runtime_context_lines([
-        guidance,
-        "Use mcp_nanobot_op_rename_session with a short title in the user's language.",
-    ]))
+    return RuntimeContextBlock(source="webui_title", content=wrap_runtime_context_lines([guidance,
+        "Use mcp_nanobot_op_rename_session with a short title in the user's language."]))

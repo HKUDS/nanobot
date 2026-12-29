@@ -14,22 +14,18 @@ from nanobot.triggers.local_store import LocalTriggerStore
 ))
 class LocalTriggerTool(Tool):
     @property
-    def name(self) -> str:
-        return "local_trigger"
+    def name(self) -> str: return "local_trigger"
 
     @property
     def description(self) -> str:
-        return (
-            "Manage triggers that let local scripts start background tasks. Create returns the delivery command. "
+        return ("Manage triggers that let local scripts start background tasks. Create returns the delivery command. "
             "Each message must be self-contained. A fresh subagent runs it without chat history and reports back here."
-        )
+            )
 
-    def __init__(self, store: LocalTriggerStore):
-        self._store = store
+    def __init__(self, store: LocalTriggerStore): self._store = store
 
     @classmethod
-    def enabled(cls, ctx: ToolContext) -> bool:
-        return ctx.local_trigger_store is not None
+    def enabled(cls, ctx: ToolContext) -> bool: return ctx.local_trigger_store is not None
 
     @classmethod
     def create(cls, ctx: ToolContext) -> Tool:
@@ -47,16 +43,12 @@ class LocalTriggerTool(Tool):
         if action == "create":
             if not name.strip():
                 return self.error("Error: create requires a trigger name")
-            trigger = store.create(
-                name=name, channel=ctx.channel, chat_id=ctx.chat_id,
-                session_key=ctx.session_key, origin_metadata=ctx.metadata,
-            )
+            trigger = store.create(name=name, channel=ctx.channel, chat_id=ctx.chat_id,
+                session_key=ctx.session_key, origin_metadata=ctx.metadata)
             return f"Created {trigger.name} ({trigger.id}). Run on the gateway host:\n{store.command_for(trigger.id)}"
         if action == "list":
-            return "\n".join(
-                f"{t.name} ({t.id}, {'enabled' if t.enabled else 'disabled'}): {store.command_for(t.id)}"
-                for t in store.list_for_session(ctx.session_key)
-            ) or "No local triggers in this conversation."
+            return "\n".join(f"{t.name} ({t.id}, {'enabled' if t.enabled else 'disabled'}): {store.command_for(t.id)}"
+                for t in store.list_for_session(ctx.session_key)) or "No local triggers in this conversation."
         if action not in {"enable", "disable", "remove"}:
             return self.error(f"Error: unknown action: {action}")
         if not trigger_id.strip():

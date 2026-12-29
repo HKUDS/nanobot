@@ -23,24 +23,19 @@ _WORKER = Path(__file__).with_name("_macos_dock.py")
 _ICON = Path(__file__).with_name("assets") / "dock-icon.png"
 _STARTUP_TIMEOUT = 10
 
-
 def _desktop_available() -> bool:
-    if sys.platform != "darwin" or any(os.environ.get(key) for key in (
-        "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY",
-    )):
+    if sys.platform != "darwin" or any(os.environ.get(key) for key in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")):
         return False
     try:
         return os.getuid() != 0 and Path("/dev/console").stat().st_uid == os.getuid()
     except OSError:
         return False
 
-
 def _private_directory(path: Path) -> None:
     path.mkdir(mode=0o700, exist_ok=True)
     info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise PermissionError("Dock directory must be private to this user")
-
 
 def _directory(instance: Path, url: str) -> Path:
     # TMPDIR alone can exhaust the 104-byte sun_path buffer on macOS.
@@ -53,7 +48,6 @@ def _directory(instance: Path, url: str) -> Path:
     _private_directory(directory)
     return directory
 
-
 def _bundle(directory: Path) -> Path:
     contents = directory / "nanobot.app" / "Contents"
     executable = contents / "MacOS" / "nanobot"
@@ -65,18 +59,11 @@ def _bundle(directory: Path) -> Path:
     elif os.readlink(executable) != sys.executable:
         raise ValueError("Dock interpreter does not match this installation")
     shutil.copyfile(_ICON, resources / "dock-icon.png")
-    (contents / "Info.plist").write_bytes(plistlib.dumps({
-        "CFBundleExecutable": "nanobot",
-        "CFBundleIdentifier": f"dev.nanobot.webui.{directory.name}",
-        "CFBundleName": "nanobot",
-        "CFBundleDisplayName": "nanobot",
-        "CFBundlePackageType": "APPL",
-        "CFBundleIconFile": "dock-icon.png",
-        "LSMinimumSystemVersion": "13.0",
-        "NSHighResolutionCapable": True,
-    }))
+    (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "nanobot",
+        "CFBundleIdentifier": f"dev.nanobot.webui.{directory.name}", "CFBundleName": "nanobot",
+        "CFBundleDisplayName": "nanobot", "CFBundlePackageType": "APPL", "CFBundleIconFile": "dock-icon.png",
+        "LSMinimumSystemVersion": "13.0", "NSHighResolutionCapable": True}))
     return executable
-
 
 def _connect(address: Path) -> socket.socket | None:
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -90,7 +77,6 @@ def _connect(address: Path) -> socket.socket | None:
     except OSError:
         connection.close()
         raise
-
 
 def _attach(directory: Path, url: str) -> socket.socket:
     address = directory / "s"
@@ -108,13 +94,9 @@ def _attach(directory: Path, url: str) -> socket.socket:
                 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
                     listener.bind(str(address))
                     listener.listen()
-                    process = subprocess.Popen(
-                        [str(executable), "-I", "-S", str(_WORKER), str(listener.fileno()),
-                         str(address), str(_ICON)],
-                        pass_fds=(listener.fileno(),), stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        start_new_session=True,
-                    )
+                    process = subprocess.Popen([str(executable), "-I", "-S", str(_WORKER), str(listener.fileno()),
+                        str(address), str(_ICON)], pass_fds=(listener.fileno(),), stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
                     threading.Thread(target=process.wait, daemon=True).start()
                     connection = _connect(address)
             if connection is None:
@@ -131,13 +113,11 @@ def _attach(directory: Path, url: str) -> socket.socket:
                 process.terminate()
             raise
 
-
 @contextmanager
 def dock_icon(url: str, *, instance: Path, enabled: bool = True) -> Generator[None]:
     connection: socket.socket | None = None
     if enabled and _desktop_available():
         from nanobot.cli._macos_dock import is_local_browser_url
-
         try:
             if is_local_browser_url(url):
                 connection = _attach(_directory(instance, url), url)
@@ -150,18 +130,15 @@ def dock_icon(url: str, *, instance: Path, enabled: bool = True) -> Generator[No
         if connection is not None:
             connection.close()
 
-
 def request_gateway_icon(instance: Path, *, enabled: bool) -> None:
     if not _desktop_available():
         return
     from nanobot.utils.atomic_file import atomic_write_text
-
     try:
         instance.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(instance.with_suffix(".dock"), f"{'show' if enabled else 'hide'}:{uuid4().hex}")
     except OSError:
         logger.warning("Dock preference unavailable; WebUI can still be used in your browser.")
-
 
 def _watch_gateway_icon(url: str, instance: Path, stopped: threading.Event) -> None:
     selected = ""
@@ -183,7 +160,6 @@ def _watch_gateway_icon(url: str, instance: Path, stopped: threading.Event) -> N
             stopped.wait(0.5)
     finally:
         presence.close()
-
 
 async def watch_gateway_icon(url: str, *, instance: Path, activated: asyncio.Event) -> None:
     if not _desktop_available():

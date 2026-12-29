@@ -11,11 +11,9 @@ class WebSearchConfig(Base):
     max_results: int = 5
     timeout: int = 30
 
-
 class WebFetchConfig(Base):
     """Web fetch tool configuration."""
     use_jina_reader: bool = True
-
 
 class WebToolsConfig(Base):
     """Web tools configuration."""

@@ -12,10 +12,8 @@ from typing import BinaryIO
 BACKGROUND_LOG_PATH_ENV = "_NANOBOT_BACKGROUND_LOG_PATH"
 BACKGROUND_LOG_MAX_BYTES_ENV = "_NANOBOT_BACKGROUND_LOG_MAX_BYTES"
 BACKGROUND_LOG_BACKUP_COUNT_ENV = "_NANOBOT_BACKGROUND_LOG_BACKUP_COUNT"
-
 DEFAULT_MAX_BYTES = 10 * 1024 * 1024
 DEFAULT_BACKUP_COUNT = 5
-
 
 class RotatingTextOutput(io.TextIOBase):
     def __init__(self, path: Path, *, max_bytes: int, backup_count: int) -> None:
@@ -35,11 +33,9 @@ class RotatingTextOutput(io.TextIOBase):
     def errors(self) -> str:  # pyright: ignore[reportIncompatibleVariableOverride]
         return "replace"
 
-    def writable(self) -> bool:
-        return True
+    def writable(self) -> bool: return True
 
-    def isatty(self) -> bool:
-        return False
+    def isatty(self) -> bool: return False
 
     def fileno(self) -> int:
         with self._lock:
@@ -59,7 +55,6 @@ class RotatingTextOutput(io.TextIOBase):
                     self._ensure_open()
                 self._append(data)
                 return len(text)
-
             if self._size:
                 size_before = self._size
                 self._rotate()
@@ -79,7 +74,6 @@ class RotatingTextOutput(io.TextIOBase):
                         self._append(data[offset:])
                         break
                     continue
-
                 chunk_size = self._utf8_chunk_size(data, offset, capacity)
                 if chunk_size == 0 and self._size:
                     self._rotate()
@@ -140,7 +134,6 @@ class RotatingTextOutput(io.TextIOBase):
             self._handle.flush()
             self._handle.close()
             self._handle = None
-
         if self._backup_count == 0:
             try:
                 self._path.unlink(missing_ok=True)
@@ -148,7 +141,6 @@ class RotatingTextOutput(io.TextIOBase):
             except OSError:
                 self._size = self._path.stat().st_size if self._path.exists() else 0
             return
-
         try:
             oldest = self._backup_path(self._backup_count)
             oldest.unlink(missing_ok=True)
@@ -167,9 +159,7 @@ class RotatingTextOutput(io.TextIOBase):
         except OSError:
             self._size = self._path.stat().st_size if self._path.exists() else 0
 
-    def _backup_path(self, index: int) -> Path:
-        return self._path.with_name(f"{self._path.name}.{index}")
-
+    def _backup_path(self, index: int) -> Path: return self._path.with_name(f"{self._path.name}.{index}")
 
 def _positive_int(value: str | None, default: int, *, minimum: int) -> int:
     try:
@@ -177,27 +167,13 @@ def _positive_int(value: str | None, default: int, *, minimum: int) -> int:
     except ValueError:
         return default
 
-
 def configure_background_output_from_env() -> RotatingTextOutput | None:
-    raw_path = os.environ.pop(BACKGROUND_LOG_PATH_ENV, "")
-    if not raw_path:
+    if not (raw_path := os.environ.pop(BACKGROUND_LOG_PATH_ENV, '')):
         return None
-    max_bytes = _positive_int(
-        os.environ.pop(BACKGROUND_LOG_MAX_BYTES_ENV, None),
-        DEFAULT_MAX_BYTES,
-        minimum=1,
-    )
-    backup_count = _positive_int(
-        os.environ.pop(BACKGROUND_LOG_BACKUP_COUNT_ENV, None),
-        DEFAULT_BACKUP_COUNT,
-        minimum=0,
-    )
-    stream = RotatingTextOutput(
-        Path(raw_path),
-        max_bytes=max_bytes,
-        backup_count=backup_count,
-    )
-
+    max_bytes = _positive_int(os.environ.pop(BACKGROUND_LOG_MAX_BYTES_ENV, None), DEFAULT_MAX_BYTES, minimum=1)
+    backup_count = _positive_int(os.environ.pop(BACKGROUND_LOG_BACKUP_COUNT_ENV, None),
+        DEFAULT_BACKUP_COUNT, minimum=0)
+    stream = RotatingTextOutput(Path(raw_path), max_bytes=max_bytes, backup_count=backup_count)
     replaced = {id(output): output for output in (sys.stdout, sys.stderr)}
     sys.stdout = stream
     sys.stderr = stream

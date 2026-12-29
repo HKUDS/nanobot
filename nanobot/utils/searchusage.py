@@ -10,84 +10,46 @@ class SearchUsageInfo:
     provider: str
     supported: bool = False
     error: str | None = None
-
     used: int | None = None
     limit: int | None = None
     remaining: int | None = None
     reset_date: str | None = None
-
     search_used: int | None = None
     extract_used: int | None = None
     crawl_used: int | None = None
 
-
-async def fetch_search_usage(
-    provider: str,
-    api_key: str | None = None,
-) -> SearchUsageInfo:
-    p = (provider or "duckduckgo").strip().lower()
-
-    if p == "tavily":
+async def fetch_search_usage(provider: str, api_key: str | None = None) -> SearchUsageInfo:
+    if (p := (provider or 'duckduckgo').strip().lower()) == 'tavily':
         return await _fetch_tavily_usage(api_key)
     else:
         return SearchUsageInfo(provider=p, supported=False)
 
-
 async def _fetch_tavily_usage(api_key: str | None) -> SearchUsageInfo:
     import httpx
-
-    key = api_key or os.environ.get("TAVILY_API_KEY", "")
-    if not key:
-        return SearchUsageInfo(
-            provider="tavily",
-            supported=True,
-            error="TAVILY_API_KEY not configured",
-        )
-
+    if not (key := (api_key or os.environ.get('TAVILY_API_KEY', ''))):
+        return SearchUsageInfo(provider="tavily", supported=True, error="TAVILY_API_KEY not configured")
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
-            r = await client.get(
-                "https://api.tavily.com/usage",
-                headers={"Authorization": f"Bearer {key}"},
-            )
+            r = await client.get("https://api.tavily.com/usage", headers={"Authorization": f"Bearer {key}"})
             r.raise_for_status()
-        data = cast(dict[str, Any], r.json())
-        return _parse_tavily_usage(data)
+        return _parse_tavily_usage(cast(dict[str, Any], r.json()))
     except httpx.HTTPStatusError as e:
-        return SearchUsageInfo(
-            provider="tavily",
-            supported=True,
-            error=f"HTTP {e.response.status_code}",
-        )
+        return SearchUsageInfo(provider="tavily", supported=True, error=f"HTTP {e.response.status_code}")
     except Exception as e:
-        return SearchUsageInfo(
-            provider="tavily",
-            supported=True,
-            error=str(e)[:80],
-        )
-
+        return SearchUsageInfo(provider="tavily", supported=True, error=str(e)[:80])
 
 def _parse_tavily_usage(data: dict[str, Any]) -> SearchUsageInfo:
     raw_account = data.get("account")
     account = cast(dict[str, Any], raw_account) if isinstance(raw_account, dict) else {}
     used = _optional_int(account.get("plan_usage"))
     limit = _optional_int(account.get("plan_limit"))
-
     remaining = None
     if used is not None and limit is not None:
         remaining = max(0, limit - used)
-
-    return SearchUsageInfo(
-        provider="tavily",
-        supported=True,
-        used=used,
-        limit=limit,
-        remaining=remaining,
+    return SearchUsageInfo(provider="tavily", supported=True, used=used, limit=limit, remaining=remaining,
         search_used=_optional_int(account.get("search_usage")),
         extract_used=_optional_int(account.get("extract_usage")),
-        crawl_used=_optional_int(account.get("crawl_usage")),
-    )
-
+        crawl_used=_optional_int(account.get("crawl_usage")))
 
 def _optional_int(value: Any) -> int | None:
     if value is None:
@@ -96,5 +58,3 @@ def _optional_int(value: Any) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
-
-

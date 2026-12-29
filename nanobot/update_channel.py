@@ -15,11 +15,9 @@ class UpdateChannel(ReleaseRecord):
     channel: Channel = "stable"
     revision: int = Field(default=0, ge=0)
 
-
 class UpdateChannelRequest(ReleaseRecord):
     channel: Channel
     revision: int = Field(ge=0)
-
 
 def read_update_channel(environment: str | Path | None = None) -> UpdateChannel:
     path = installation_state_dir(environment) / "channel.json"
@@ -30,14 +28,12 @@ def read_update_channel(environment: str | Path | None = None) -> UpdateChannel:
     except FileNotFoundError:
         return UpdateChannel()
 
-
 def write_update_channel(selection: UpdateChannel) -> None:
     root = installation_state_dir()
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = root / "channel.json"
     atomic_write_lines(path, [selection.model_dump_json()])
     path.chmod(0o600)
-
 
 def validate_channel_revision(revision: int | None, environment: str) -> None:
     if (revision or 0) != read_update_channel(environment).revision:

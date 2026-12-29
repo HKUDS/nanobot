@@ -13,11 +13,9 @@ from nanobot.webui.settings_runtime import runtime_config_payload
 
 ApplyRuntimeFields = Callable[[Config, frozenset[str]], frozenset[str]]
 ReloadImage = Callable[[], Awaitable[dict[str, Any]]]
-
 IMAGE_PREFIX = "tools.image_generation."
 JINA_READER = "tools.web.fetch.use_jina_reader"
 READ_THROUGH = frozenset({"tools.ssrf_whitelist", "tools.webui_allow_remote_package_install"})
-
 
 def tracked_values(config: Config) -> dict[str, object]:
     values: dict[str, object] = runtime_config_payload(config)
@@ -33,10 +31,8 @@ def tracked_values(config: Config) -> dict[str, object]:
     values[IMAGE_PREFIX + "connection"] = sha256(provider.model_dump_json().encode()).digest() if isinstance(provider, ProviderConfig) else None
     return values
 
-
 def _image_fields(values: dict[str, object]) -> dict[str, object]:
     return {key: value for key, value in values.items() if key.startswith(IMAGE_PREFIX)}
-
 
 class SettingsApplyState:
     def __init__(self, initial: Config | None = None, *apply_fields: ApplyRuntimeFields) -> None:
@@ -46,10 +42,8 @@ class SettingsApplyState:
         self._pending: dict[str, object] = {}
         self._components: set[str] = set()
 
-    async def save(
-        self, load: Callable[[], Config], mutation: Callable[[], Awaitable[SettingsRouteResult]],
-        reload_image: ReloadImage, *, retry_image: bool,
-    ) -> SettingsRouteResult:
+    async def save(self, load: Callable[[], Config], mutation: Callable[[], Awaitable[SettingsRouteResult]],
+        reload_image: ReloadImage, *, retry_image: bool) -> SettingsRouteResult:
         async with self._lock:
             if self._active is None:
                 self._active = tracked_values(await asyncio.to_thread(load))
@@ -65,9 +59,8 @@ class SettingsApplyState:
         async with self._lock:
             await self._refresh(load, reload_image)
 
-    async def _refresh(
-        self, load: Callable[[], Config], reload_image: ReloadImage, *, retry_image: bool = False,
-    ) -> dict[str, Any] | None:
+    async def _refresh(self, load: Callable[[], Config], reload_image: ReloadImage, *,
+        retry_image: bool = False) -> dict[str, Any] | None:
         config = await asyncio.to_thread(load)
         assert self._active is not None
         pending = {key: value for key, value in tracked_values(config).items() if self._active[key] != value}
@@ -96,11 +89,7 @@ class SettingsApplyState:
         else:
             self._components.discard(name)
 
-    def reasons(self) -> list[str]:
-        return sorted(self._components.union(self._pending))
-
+    def reasons(self) -> list[str]: return sorted(self._components.union(self._pending))
 
 def restart_section(reason: str) -> str:
-    if reason.startswith(IMAGE_PREFIX):
-        return "image"
-    return "browser" if reason == JINA_READER or reason.startswith("tools.web.search.") else "runtime"
+    return 'image' if reason.startswith(IMAGE_PREFIX) else 'browser' if reason == JINA_READER or reason.startswith('tools.web.search.') else 'runtime'

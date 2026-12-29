@@ -18,66 +18,27 @@ from nanobot.llm_usage.models import LLMCallRecord
 SCHEMA_VERSION = 1
 MAX_DAYS_RETAINED = 400
 MAX_CALLS_RETAINED = 100_000
+_ERROR_KINDS = frozenset({"authentication", "cancelled", "configuration", "connection", "content_filter",
+    "context_length", "empty", "http", "invalid_request", "overloaded", "permission", "rate_limit",
+    "refusal", "server_error", "timeout"})
+_FINISH_REASONS = frozenset({"cancelled", "content_filter", "error", "function_call", "length", "refusal",
+    "stop", "tool_calls"})
 
-_ERROR_KINDS = frozenset({
-    "authentication",
-    "cancelled",
-    "configuration",
-    "connection",
-    "content_filter",
-    "context_length",
-    "empty",
-    "http",
-    "invalid_request",
-    "overloaded",
-    "permission",
-    "rate_limit",
-    "refusal",
-    "server_error",
-    "timeout",
-})
-_FINISH_REASONS = frozenset({
-    "cancelled",
-    "content_filter",
-    "error",
-    "function_call",
-    "length",
-    "refusal",
-    "stop",
-    "tool_calls",
-})
-
-
-def _sum_sql(expression: str) -> str:
-    return f"COALESCE(SUM({expression}), 0)"
-
-
-_AGGREGATES = {
-    **{name: _sum_sql(name) for name in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")},
+def _sum_sql(expression: str) -> str: return f"COALESCE(SUM({expression}), 0)"
+_AGGREGATES = {**{name: _sum_sql(name) for name in ("input_tokens", "output_tokens", "cache_read_tokens",
+    "cache_write_tokens")},
     "cache_read_observed_input_tokens": _sum_sql("CASE WHEN cache_read_tokens IS NOT NULL THEN input_tokens ELSE 0 END"),
     "cache_write_observed_input_tokens": _sum_sql("CASE WHEN cache_write_tokens IS NOT NULL THEN input_tokens ELSE 0 END"),
-    "cache_miss_tokens": _sum_sql(
-        "CASE WHEN cache_read_tokens IS NOT NULL "
-        "THEN input_tokens - cache_read_tokens - COALESCE(cache_write_tokens, 0) ELSE 0 END"
-    ),
-    "cache_unknown_tokens": _sum_sql(
-        "CASE WHEN cache_read_tokens IS NULL THEN input_tokens - COALESCE(cache_write_tokens, 0) ELSE 0 END"
-    ),
-    **{name: _sum_sql(name) for name in (
-        "total_tokens", "reported_tokens", "estimated_tokens", "generation_ms",
-        "measured_output_tokens", "ttft_ms", "timed_requests",
-    )},
-    "requests": "COUNT(*)",
+    "cache_miss_tokens": _sum_sql("CASE WHEN cache_read_tokens IS NOT NULL " "THEN input_tokens - cache_read_tokens - COALESCE(cache_write_tokens, 0) ELSE 0 END"),
+    "cache_unknown_tokens": _sum_sql("CASE WHEN cache_read_tokens IS NULL THEN input_tokens - COALESCE(cache_write_tokens, 0) ELSE 0 END"),
+    **{name: _sum_sql(name) for name in ("total_tokens", "reported_tokens", "estimated_tokens", "generation_ms",
+    "measured_output_tokens", "ttft_ms", "timed_requests")}, "requests": "COUNT(*)",
     "successful_requests": _sum_sql("CASE WHEN finish_reason IN ('error', 'cancelled') THEN 0 ELSE 1 END"),
     "failed_requests": _sum_sql("CASE WHEN finish_reason IN ('error', 'cancelled') THEN 1 ELSE 0 END"),
-    "reported_requests": _sum_sql(
-        "CASE WHEN total_tokens IS NOT NULL AND NOT (estimated_tokens > 0 AND reported_tokens = 0) THEN 1 ELSE 0 END"
-    ),
+    "reported_requests": _sum_sql("CASE WHEN total_tokens IS NOT NULL AND NOT (estimated_tokens > 0 AND reported_tokens = 0) THEN 1 ELSE 0 END"),
     "estimated_requests": _sum_sql("CASE WHEN estimated_tokens > 0 AND reported_tokens = 0 THEN 1 ELSE 0 END"),
-    "duration_ms": _sum_sql("duration_ms"),
-}
+    "duration_ms": _sum_sql("duration_ms")}
 _AGGREGATE_SQL = ", ".join(f"{expr} AS {name}" for name, expr in _AGGREGATES.items())
-
 
 def _zone(timezone_name: str | None) -> timezone | ZoneInfo:
     if not timezone_name:
@@ -87,38 +48,9 @@ def _zone(timezone_name: str | None) -> timezone | ZoneInfo:
     except ZoneInfoNotFoundError:
         return timezone.utc
 
+def _as_int_row(row: sqlite3.Row) -> dict[str, int]: return {key: max(0, int(row[key] or 0)) for key in _AGGREGATES}
 
-def _clean_error_kind(value: str | None) -> str | None:
-    if value is None:
-        return None
-    cleaned = value.strip().lower()
-    if not cleaned:
-        return None
-    return cleaned if cleaned in _ERROR_KINDS else "other"
-
-
-def _clean_finish_reason(value: str) -> str:
-    cleaned = value.strip().lower()
-    return cleaned if cleaned in _FINISH_REASONS else "other"
-
-
-def _clean_status_code(value: int | None) -> int | None:
-    if value is None:
-        return None
-    try:
-        status = int(value)
-    except (TypeError, ValueError):
-        return None
-    return status if 100 <= status <= 599 else None
-
-
-def _as_int_row(row: sqlite3.Row) -> dict[str, int]:
-    return {key: max(0, int(row[key] or 0)) for key in _AGGREGATES}
-
-
-def _empty_totals() -> dict[str, int]:
-    return dict.fromkeys(_AGGREGATES, 0)
-
+def _empty_totals() -> dict[str, int]: return dict.fromkeys(_AGGREGATES, 0)
 
 def _sum_rows(rows: Iterable[dict[str, Any]]) -> dict[str, int]:
     totals = _empty_totals()
@@ -126,7 +58,6 @@ def _sum_rows(rows: Iterable[dict[str, Any]]) -> dict[str, int]:
         for key in totals:
             totals[key] += max(0, int(row.get(key) or 0))
     return totals
-
 
 class LLMUsageStore:
     def __init__(self, path: Path) -> None:
@@ -137,9 +68,7 @@ class LLMUsageStore:
         self._last_prune_utc_day: int | None = None
         self._writes_since_size_prune = 0
         self._write_version = 0
-        self._cached_payloads: dict[
-            str, tuple[tuple[str, str, int, int], dict[str, Any]]
-        ] = {}
+        self._cached_payloads: dict[str, tuple[tuple[str, str, int, int], dict[str, Any]]] = {}
 
     def _connect(self) -> sqlite3.Connection:
         pid = os.getpid()
@@ -149,206 +78,86 @@ class LLMUsageStore:
             self._connection.close()
             self._cached_payloads.clear()
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(
-            self.path,
-            timeout=0.25,
-            isolation_level=None,
-            check_same_thread=False,
-        )
+        connection = sqlite3.connect(self.path, timeout=0.25, isolation_level=None, check_same_thread=False)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA busy_timeout = 250")
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA synchronous = NORMAL")
-        connection.execute("PRAGMA temp_store = MEMORY")
+        for pragma in ("busy_timeout = 250", "journal_mode = WAL", "synchronous = NORMAL", "temp_store = MEMORY"):
+            connection.execute(f"PRAGMA {pragma}")
         connection.create_function("llm_usage_local_day", 2, self._local_day, deterministic=True)
         connection.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS llm_calls (
-                id INTEGER PRIMARY KEY,
-                started_at_ms INTEGER NOT NULL,
-                duration_ms INTEGER NOT NULL,
-                provider TEXT NOT NULL,
-                model TEXT NOT NULL,
-                source TEXT NOT NULL,
-                stream INTEGER NOT NULL,
-                finish_reason TEXT NOT NULL,
-                input_tokens INTEGER,
-                output_tokens INTEGER,
-                total_tokens INTEGER,
-                cache_read_tokens INTEGER,
-                cache_write_tokens INTEGER,
-                reported_tokens INTEGER,
-                estimated_tokens INTEGER,
-                generation_ms INTEGER,
-                measured_output_tokens INTEGER,
-                ttft_ms INTEGER,
-                timed_requests INTEGER,
-                error_status_code INTEGER,
-                error_kind TEXT
-            );
-            CREATE INDEX IF NOT EXISTS llm_calls_started_at_idx
-                ON llm_calls(started_at_ms);
-            CREATE INDEX IF NOT EXISTS llm_calls_provider_model_time_idx
-                ON llm_calls(provider, model, started_at_ms);
-            """
-        )
+            """CREATE TABLE IF NOT EXISTS llm_calls (
+                id INTEGER PRIMARY KEY, started_at_ms INTEGER NOT NULL, duration_ms INTEGER NOT NULL,
+                provider TEXT NOT NULL, model TEXT NOT NULL, source TEXT NOT NULL, stream INTEGER NOT NULL,
+                finish_reason TEXT NOT NULL, input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER,
+                cache_read_tokens INTEGER, cache_write_tokens INTEGER, reported_tokens INTEGER,
+                estimated_tokens INTEGER, generation_ms INTEGER, measured_output_tokens INTEGER,
+                ttft_ms INTEGER, timed_requests INTEGER, error_status_code INTEGER, error_kind TEXT);
+            CREATE INDEX IF NOT EXISTS llm_calls_started_at_idx ON llm_calls(started_at_ms);
+            CREATE INDEX IF NOT EXISTS llm_calls_provider_model_time_idx ON llm_calls(provider, model, started_at_ms);""")
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        self._connection = connection
-        self._connection_pid = pid
-        return connection
-
-    def _read_connection(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(
-            self.path,
-            timeout=0.25,
-            isolation_level=None,
-        )
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA busy_timeout = 250")
-        connection.execute("PRAGMA query_only = ON")
-        connection.execute("PRAGMA temp_store = MEMORY")
-        connection.create_function("llm_usage_local_day", 2, self._local_day, deterministic=True)
+        self._connection, self._connection_pid = connection, pid
         return connection
 
     @staticmethod
     def _local_day(started_at_ms: object, timezone_name: object) -> str | None:
-        if not isinstance(started_at_ms, int) or not isinstance(timezone_name, str):
-            return None
-        dt = datetime.fromtimestamp(started_at_ms / 1000, timezone.utc)
-        return dt.astimezone(_zone(timezone_name)).date().isoformat()
+        return None if not isinstance(started_at_ms, int) or not isinstance(timezone_name, str) else datetime.fromtimestamp(started_at_ms / 1000, timezone.utc).astimezone(_zone(timezone_name)).date().isoformat()
 
     def close(self) -> None:
         with self._lock:
             if self._connection is not None:
                 self._connection.close()
-            self._connection = None
-            self._connection_pid = None
+            self._connection = self._connection_pid = None
             self._cached_payloads.clear()
 
     def record(self, call: LLMCallRecord) -> None:
-        usage = call.usage
-        usage_data = usage.to_dict() if usage is not None else {}
-        values: tuple[object, ...] = (
-            call.started_at_ms,
-            call.duration_ms,
-            call.provider[:120],
-            call.model[:240],
-            call.source,
-            int(call.stream),
-            _clean_finish_reason(call.finish_reason),
-            *(
-                usage_data.get(key)
-                for key in (
-                    "input_tokens",
-                    "output_tokens",
-                    "total_tokens",
-                    "cache_read_tokens",
-                    "cache_write_tokens",
-                    "reported_tokens",
-                    "estimated_tokens",
-                    "generation_ms",
-                    "measured_output_tokens",
-                    "ttft_ms",
-                    "timed_requests",
-                )
-            ),
-            _clean_status_code(call.error_status_code),
-            _clean_error_kind(call.error_kind),
-        )
+        usage_data = call.usage.to_dict() if call.usage is not None else {}
+        finish = cleaned if (cleaned := call.finish_reason.strip().lower()) in _FINISH_REASONS else "other"
+        status_code: int | None = None
+        if call.error_status_code is not None:
+            try:
+                if 100 <= (sc := int(call.error_status_code)) <= 599:
+                    status_code = sc
+            except (TypeError, ValueError):
+                pass
+        err_kind = (ek if ek in _ERROR_KINDS else "other") if call.error_kind is not None and (ek := call.error_kind.strip().lower()) else None
+        values: tuple[object,...] = (call.started_at_ms, call.duration_ms, call.provider[:120], call.model[:240],
+            call.source, int(call.stream), finish, *(usage_data.get(key) for key in ("input_tokens", "output_tokens",
+            "total_tokens", "cache_read_tokens", "cache_write_tokens", "reported_tokens", "estimated_tokens",
+            "generation_ms", "measured_output_tokens", "ttft_ms", "timed_requests")), status_code, err_kind)
         with self._lock:
             connection = self._connect()
             connection.execute(
-                """
-                INSERT INTO llm_calls (
-                    started_at_ms, duration_ms, provider, model, source, stream,
-                    finish_reason, input_tokens, output_tokens, total_tokens,
-                    cache_read_tokens, cache_write_tokens, reported_tokens,
-                    estimated_tokens, generation_ms, measured_output_tokens,
-                    ttft_ms, timed_requests, error_status_code, error_kind
-                ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-                )
-                """,
-                values,
-            )
+                """INSERT INTO llm_calls (started_at_ms, duration_ms, provider, model, source, stream,
+                    finish_reason, input_tokens, output_tokens, total_tokens, cache_read_tokens,
+                    cache_write_tokens, reported_tokens, estimated_tokens, generation_ms,
+                    measured_output_tokens, ttft_ms, timed_requests, error_status_code, error_kind)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", values)
             self._write_version += 1
             self._cached_payloads.clear()
-            self._prune_if_due(connection)
-
-    def _prune_if_due(self, connection: sqlite3.Connection) -> None:
-        utc_day = int(time.time() // 86_400)
-        self._writes_since_size_prune += 1
-        prune_age = self._last_prune_utc_day != utc_day
-        prune_size = self._writes_since_size_prune >= 1_024
-        if not prune_age and not prune_size:
-            return
-        if prune_age:
-            cutoff_ms = int(
-                (datetime.now(timezone.utc) - timedelta(days=MAX_DAYS_RETAINED)).timestamp()
-                * 1000
-            )
-            connection.execute("DELETE FROM llm_calls WHERE started_at_ms < ?", (cutoff_ms,))
-        connection.execute(
-            """
-            DELETE FROM llm_calls
-            WHERE id <= COALESCE((
-                SELECT id FROM llm_calls ORDER BY id DESC LIMIT 1 OFFSET ?
-            ), -1)
-            """,
-            (MAX_CALLS_RETAINED,),
-        )
-        self._last_prune_utc_day = utc_day
-        self._writes_since_size_prune = 0
+            utc_day = int(time.time() // 86_400)
+            self._writes_since_size_prune += 1
+            if (prune_age := self._last_prune_utc_day != utc_day) or self._writes_since_size_prune >= 1_024:
+                if prune_age:
+                    cutoff_ms = int((datetime.now(timezone.utc) - timedelta(days=MAX_DAYS_RETAINED)).timestamp() * 1000)
+                    connection.execute("DELETE FROM llm_calls WHERE started_at_ms < ?", (cutoff_ms,))
+                connection.execute("DELETE FROM llm_calls WHERE id <= COALESCE((SELECT id FROM llm_calls ORDER BY id DESC LIMIT 1 OFFSET ?), -1)",
+                    (MAX_CALLS_RETAINED,))
+                self._last_prune_utc_day, self._writes_since_size_prune = utc_day, 0
 
     def count(self) -> int:
         with self._lock:
             row = self._connect().execute("SELECT COUNT(*) AS count FROM llm_calls").fetchone()
         return int(row["count"] if row is not None else 0)
 
-    def _aggregate(
-        self,
-        *,
-        connection: sqlite3.Connection,
-        start_ms: int,
-        end_ms: int,
-    ) -> list[sqlite3.Row]:
-        query = (
-            f"SELECT provider, model, {_AGGREGATE_SQL} FROM llm_calls "
-            "WHERE started_at_ms >= ? AND started_at_ms < ? "
-            "GROUP BY provider, model ORDER BY total_tokens DESC LIMIT ?"
-        )
-        return list(connection.execute(query, (start_ms, end_ms, 50)).fetchall())
-
-    def _daily_rows(
-        self,
-        *,
-        connection: sqlite3.Connection,
-        start_ms: int,
-        end_ms: int,
-        timezone_name: str,
-    ) -> list[dict[str, Any]]:
-        query = f"""
-            SELECT llm_usage_local_day(started_at_ms, ?) AS date, source,
-                   {_AGGREGATE_SQL}
-            FROM llm_calls
-            WHERE started_at_ms >= ? AND started_at_ms < ?
-            GROUP BY date, source
-            ORDER BY date, source
-        """
-        rows = connection.execute(
-            query,
-            (timezone_name, start_ms, end_ms),
-        ).fetchall()
+    def _daily_rows(self, *, connection: sqlite3.Connection, start_ms: int, end_ms: int, timezone_name: str,
+        ) -> list[dict[str, Any]]:
+        rows = connection.execute(f"SELECT llm_usage_local_day(started_at_ms, ?) AS date, source, {_AGGREGATE_SQL} " "FROM llm_calls WHERE started_at_ms >= ? AND started_at_ms < ? GROUP BY date, source ORDER BY date, source",
+            (timezone_name, start_ms, end_ms)).fetchall()
         by_date: dict[str, dict[str, Any]] = {}
         for row in rows:
-            day = cast(str | None, row["date"])
-            if day is None:
+            if (day := cast(str | None, row["date"])) is None:
                 continue
             values = _as_int_row(row)
-            aggregate = by_date.setdefault(
-                day,
-                {"date": day, **_empty_totals(), "sources": {}},
-            )
+            aggregate = by_date.setdefault(day, {"date": day, **_empty_totals(), "sources": {}})
             for key, value in values.items():
                 aggregate[key] += value
             aggregate["sources"][str(row["source"])] = values
@@ -358,162 +167,76 @@ class LLMUsageStore:
     def _midnight_ms(value: date, zone: timezone | ZoneInfo) -> int:
         return int(datetime.combine(value, datetime.min.time(), tzinfo=zone).timestamp() * 1000)
 
-    def usage_payload(
-        self,
-        *,
-        view: Literal["history", "overview", "models"] = "history",
-        timezone_name: str | None = None,
-        now: datetime | None = None,
-    ) -> dict[str, Any]:
+    def usage_payload(self, *, view: Literal["history", "overview", "models"] = "history",
+        timezone_name: str | None = None, now: datetime | None = None) -> dict[str, Any]:
         zone = _zone(timezone_name)
         current = now or datetime.now(timezone.utc)
         if current.tzinfo is None:
             current = current.replace(tzinfo=timezone.utc)
-        today = current.astimezone(zone).date()
-        include_models = view in {"history", "models"}
-        zone_name = getattr(zone, "key", "UTC")
-
+        today, include_models, zone_name = current.astimezone(zone).date(), view in {"history", "models"}, getattr(zone, "key", "UTC")
         with self._lock:
-            data_version_row = self._connect().execute("PRAGMA data_version").fetchone()
-            data_version = int(data_version_row[0]) if data_version_row is not None else 0
-            write_version = self._write_version
-            cache_key = (
-                zone_name,
-                today.isoformat(),
-                write_version,
-                data_version,
-            )
-            cached = self._cached_payloads.get(view)
-            if cached is not None and cached[0] == cache_key:
+            dv_row = self._connect().execute("PRAGMA data_version").fetchone()
+            data_version, write_version = int(dv_row[0]) if dv_row is not None else 0, self._write_version
+            cache_key = (zone_name, today.isoformat(), write_version, data_version)
+            if (cached := self._cached_payloads.get(view)) is not None and cached[0] == cache_key:
                 return deepcopy(cached[1])
-
-        connection = self._read_connection()
+        connection = sqlite3.connect(self.path, timeout=0.25, isolation_level=None)
+        connection.row_factory = sqlite3.Row
+        for pragma in ("busy_timeout = 250", "query_only = ON", "temp_store = MEMORY"):
+            connection.execute(f"PRAGMA {pragma}")
+        connection.create_function("llm_usage_local_day", 2, self._local_day, deterministic=True)
         try:
             connection.execute("BEGIN")
             end_ms = self._midnight_ms(today + timedelta(days=1), zone)
-            retained_start = today - timedelta(days=MAX_DAYS_RETAINED - 1)
-            retained_start_ms = self._midnight_ms(retained_start, zone)
-            daily = self._daily_rows(
-                connection=connection,
-                start_ms=retained_start_ms,
-                end_ms=end_ms,
-                timezone_name=zone_name,
-            )
-
+            daily = self._daily_rows(connection=connection,
+                start_ms=self._midnight_ms(today - timedelta(days=MAX_DAYS_RETAINED - 1), zone),
+                end_ms=end_ms, timezone_name=zone_name)
             requested_start = today - timedelta(days=370)
             visible_days = [row for row in daily if row["date"] >= requested_start.isoformat()]
             last_30_start_ms = self._midnight_ms(today - timedelta(days=29), zone)
-
             last_30_date = (today - timedelta(days=29)).isoformat()
-            provider_rows = self._aggregate(
-                connection=connection,
-                start_ms=last_30_start_ms,
-                end_ms=end_ms,
-            ) if include_models else []
-            providers_30d = [
-                {
-                    "provider": str(row["provider"]),
-                    "model": str(row["model"]),
-                    **_as_int_row(row),
-                }
-                for row in provider_rows
-            ]
-            model_days_30d = [
-                {
-                    "date": str(row["date"]),
-                    "provider": str(row["provider"]),
-                    "model": str(row["model"]),
-                    "total_tokens": int(row["total_tokens"]),
-                    "measured_output_tokens": int(row["measured_output_tokens"]),
-                    "generation_ms": int(row["generation_ms"]),
-                    "ttft_ms": int(row["ttft_ms"]),
-                    "timed_requests": int(row["timed_requests"]),
-                    "cache_read_tokens": int(row["cache_read_tokens"]),
-                    "cache_read_observed_input_tokens": int(
-                        row["cache_read_observed_input_tokens"]
-                    ),
-                }
-                for row in connection.execute(
-                    f"""
-                    SELECT llm_usage_local_day(started_at_ms, ?) AS date, provider, model,
-                           {_AGGREGATE_SQL}
-                    FROM llm_calls
-                    WHERE started_at_ms >= ? AND started_at_ms < ?
-                    GROUP BY date, provider, model
-                    HAVING SUM(total_tokens) > 0
-                    ORDER BY date, provider, model
-                    """,
-                    (zone_name, last_30_start_ms, end_ms),
-                )
-            ] if include_models else []
-
+            providers_30d = ([{"provider": str(row["provider"]), "model": str(row["model"]),
+                **_as_int_row(row)} for row in connection.execute(f"SELECT provider, model, {_AGGREGATE_SQL} FROM llm_calls " "WHERE started_at_ms >= ? AND started_at_ms < ? GROUP BY provider, model ORDER BY total_tokens DESC LIMIT ?",
+                (last_30_start_ms, end_ms, 50)).fetchall()] if include_models else [])
+            model_days_30d = ([{"date": str(row["date"]), "provider": str(row["provider"]),
+                "model": str(row["model"]), **{k: int(row[k]) for k in ("total_tokens", "measured_output_tokens",
+                "generation_ms", "ttft_ms", "timed_requests", "cache_read_tokens",
+                "cache_read_observed_input_tokens")}} for row in connection.execute(f"SELECT llm_usage_local_day(started_at_ms, ?) AS date, provider, model, {_AGGREGATE_SQL} " "FROM llm_calls WHERE started_at_ms >= ? AND started_at_ms < ? " "GROUP BY date, provider, model HAVING SUM(total_tokens) > 0 ORDER BY date, provider, model",
+                (zone_name, last_30_start_ms, end_ms))] if include_models else [])
             totals_30 = _sum_rows(row for row in daily if row["date"] >= last_30_date)
-            last_365_date = (today - timedelta(days=364)).isoformat()
-            totals_365 = _sum_rows(row for row in daily if row["date"] >= last_365_date)
-            active_dates = {
-                date.fromisoformat(row["date"]) for row in daily if row["total_tokens"] > 0
-            }
-            current_streak = 0
-            cursor = today
+            totals_365 = _sum_rows(row for row in daily if row["date"] >= (today - timedelta(days=364)).isoformat())
+            active_dates = {date.fromisoformat(row["date"]) for row in daily if row["total_tokens"] > 0}
+            current_streak, cursor = 0, today
             while cursor in active_dates:
                 current_streak += 1
                 cursor -= timedelta(days=1)
-            longest_streak = 0
-            running_streak = 0
+            longest_streak = running_streak = 0
             previous: date | None = None
             for cursor in sorted(active_dates):
                 running_streak = running_streak + 1 if previous == cursor - timedelta(days=1) else 1
-                longest_streak = max(longest_streak, running_streak)
-                previous = cursor
-            latest = connection.execute(
-                "SELECT MAX(started_at_ms) AS updated_at_ms FROM llm_calls"
-            ).fetchone()
+                longest_streak, previous = max(longest_streak, running_streak), cursor
+            latest = connection.execute("SELECT MAX(started_at_ms) AS updated_at_ms FROM llm_calls").fetchone()
             updated_at_ms = int(latest["updated_at_ms"] or 0) if latest is not None else 0
             denominator = totals_30["cache_read_observed_input_tokens"]
-            payload = {
-                "days": visible_days,
-                "range_start": requested_start.isoformat(),
-                "range_end": today.isoformat(),
-                "total_tokens": _sum_rows(daily)["total_tokens"],
-                "total_tokens_30d": totals_30["total_tokens"],
-                "total_tokens_365d": totals_365["total_tokens"],
-                "reported_tokens_30d": totals_30["reported_tokens"],
-                "estimated_tokens_30d": totals_30["estimated_tokens"],
-                "cache_read_tokens_30d": totals_30["cache_read_tokens"],
-                "cache_read_observed_input_tokens_30d": denominator,
-                "cache_read_rate_30d": (
-                    totals_30["cache_read_tokens"] / denominator if denominator else None
-                ),
+            payload: dict[str, Any] = {"days": visible_days, "range_start": requested_start.isoformat(),
+                "range_end": today.isoformat(), "total_tokens": _sum_rows(daily)["total_tokens"],
+                "total_tokens_30d": totals_30["total_tokens"], "total_tokens_365d": totals_365["total_tokens"],
+                "reported_tokens_30d": totals_30["reported_tokens"], "estimated_tokens_30d": totals_30["estimated_tokens"],
+                "cache_read_tokens_30d": totals_30["cache_read_tokens"], "cache_read_observed_input_tokens_30d": denominator,
+                "cache_read_rate_30d": totals_30["cache_read_tokens"] / denominator if denominator else None,
                 "peak_day_tokens": max((int(row["total_tokens"]) for row in daily), default=0),
-                "current_streak_days": current_streak,
-                "longest_streak_days": longest_streak,
-                "active_days_30d": sum(
-                    1 for row in daily if row["date"] >= last_30_date and row["total_tokens"] > 0
-                ),
-                "requests_30d": totals_30["requests"],
-                "failed_requests_30d": totals_30["failed_requests"],
-                "updated_at": (
-                    datetime.fromtimestamp(updated_at_ms / 1000, timezone.utc)
-                    .isoformat().replace("+00:00", "Z") if updated_at_ms else None
-                ),
-            }
+                "current_streak_days": current_streak, "longest_streak_days": longest_streak,
+                "active_days_30d": sum(1 for row in daily if row["date"] >= last_30_date and row["total_tokens"] > 0),
+                "requests_30d": totals_30["requests"], "failed_requests_30d": totals_30["failed_requests"],
+                "updated_at": datetime.fromtimestamp(updated_at_ms / 1000, timezone.utc).isoformat().replace("+00:00", "Z") if updated_at_ms else None}
             if include_models:
-                payload["providers_30d"] = providers_30d
-                payload["model_days_30d"] = model_days_30d
+                payload["providers_30d"], payload["model_days_30d"] = providers_30d, model_days_30d
             if view != "history":
-                payload["revision"] = hashlib.sha256(
-                    json.dumps(payload, sort_keys=True).encode("utf-8")
-                ).hexdigest()
+                payload["revision"] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
         finally:
             connection.close()
-
         with self._lock:
-            latest_data_version_row = self._connect().execute("PRAGMA data_version").fetchone()
-            latest_data_version = (
-                int(latest_data_version_row[0])
-                if latest_data_version_row is not None
-                else 0
-            )
-            if self._write_version == write_version and latest_data_version == data_version:
+            latest_dv_row = self._connect().execute("PRAGMA data_version").fetchone()
+            if self._write_version == write_version and (int(latest_dv_row[0]) if latest_dv_row is not None else 0) == data_version:
                 self._cached_payloads[view] = (cache_key, payload)
         return deepcopy(payload)

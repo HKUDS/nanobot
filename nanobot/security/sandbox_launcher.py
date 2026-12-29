@@ -14,22 +14,13 @@ class SandboxLauncherError(ValueError):
         self.launcher = launcher
         super().__init__(reason)
 
-
 def supported_sandbox_backend() -> Literal["bwrap", "seatbelt"] | None:
-    if sys.platform.startswith("linux"):
-        return "bwrap"
-    if sys.platform == "darwin":
-        return "seatbelt"
-    return None
+    return 'bwrap' if sys.platform.startswith('linux') else 'seatbelt' if sys.platform == 'darwin' else None
 
-
-def resolve_sandbox_launcher(
-    backend: str, custom_path: str = "", *, writable_roots: tuple[Path, ...] = (),
-) -> str:
+def resolve_sandbox_launcher(backend: str, custom_path: str = "", *, writable_roots: tuple[Path, ...] = ()) -> str:
     name = "bwrap" if backend == "bwrap" else "/usr/bin/sandbox-exec"
     if not custom_path:
-        launcher = shutil.which(name, path=os.defpath)
-        if launcher is None:
+        if (launcher := shutil.which(name, path=os.defpath)) is None:
             raise SandboxLauncherError("launcher_missing", launcher=name)
         return str(Path(launcher).absolute())
     if os.name != "posix":

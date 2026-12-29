@@ -6,16 +6,13 @@ from typing import TypeVar
 
 _T = TypeVar("_T")
 
-
 def task_is_cancelling() -> bool:
     task = asyncio.current_task()
     return task is not None and task.cancelling() > 0
 
-
 async def shield_and_drain(awaitable: Awaitable[_T]) -> _T:
     settlement = asyncio.ensure_future(awaitable)
     cancellation: asyncio.CancelledError | None = None
-
     while not settlement.done():
         try:
             result = await asyncio.shield(settlement)
@@ -29,7 +26,6 @@ async def shield_and_drain(awaitable: Awaitable[_T]) -> _T:
             if cancellation is not None:
                 raise cancellation
             return result
-
     if cancellation is not None:
         try:
             settlement.result()

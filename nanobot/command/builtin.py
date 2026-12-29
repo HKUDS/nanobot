@@ -39,18 +39,15 @@ _RESTART_ACK_TIMEOUT_S = 10.0
 USER_SHELL_COMMAND = "/__shell"
 CHAT_UI_COMMAND_REPLACEMENTS = {"/skill": "$"}
 
-
 async def cmd_stop(ctx: CommandContext) -> OutboundMessage:
     loop = ctx.loop
     msg = ctx.msg
     await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
     return command_reply(msg, "/stop", line("stop.done"), outcome="stopped")
 
-
 async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
     msg = ctx.msg
     restart_mode = ctx.loop.settings_store.current.restart_mode or "auto"
-
     def _do_restart(confirmed: bool) -> None:
         if deadline.cancelled():
             return
@@ -71,11 +68,9 @@ async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
                 kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
             subprocess.Popen(argv, **kwargs)
         os._exit(0)
-
     def on_confirmation(sent: asyncio.Future[None]) -> None:
         if not sent.cancelled() and sent.exception() is None:
             _do_restart(True)
-
     loop = asyncio.get_running_loop()
     deadline = loop.call_later(_RESTART_ACK_TIMEOUT_S, _do_restart, False)
     reply = command_reply(msg, "/restart", line("restart.started"))
@@ -83,15 +78,13 @@ async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
     reply.sent.add_done_callback(on_confirmation)
     return reply
 
-
 async def cmd_status(ctx: CommandContext) -> OutboundMessage:
     loop = ctx.loop
     session = ctx.session or await loop.sessions.state.get_replay(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
     last_usage = LLMUsage.from_dict(session.metadata.get("_last_usage"))
     snapshot = await loop.sessions.state.project_history(
-        ctx.key, lambda history: history.latest_context_usage(session.generation),
-    )
+        ctx.key, lambda history: history.latest_context_usage(session.generation))
     if snapshot is not None:
         context_tokens, window, estimated = snapshot
         recorded = not estimated
@@ -101,21 +94,16 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
         context_tokens = None
         with suppress(Exception):
             estimate, _ = await asyncio.to_thread(
-                loop.consolidator.estimate_session_prompt_tokens, session, runtime=runtime,
-            )
+                loop.consolidator.estimate_session_prompt_tokens, session, runtime=runtime)
             if estimate > 0:
                 context_tokens = estimate
-
     usage = None
     with suppress(Exception):
         from nanobot.agent.tools.web import WebSearchTool
         from nanobot.utils.searchusage import fetch_search_usage
         if isinstance(tool := loop.tools.get("web_search"), WebSearchTool):
             search_cfg = tool.config
-            usage = await fetch_search_usage(
-                provider=search_cfg.provider,
-                api_key=search_cfg.api_key or None,
-            )
+            usage = await fetch_search_usage(provider=search_cfg.provider, api_key=search_cfg.api_key or None)
     active_tasks = loop._active_tasks.get(ctx.key, [])  # pyright: ignore[reportPrivateUsage]
     task_count = sum(1 for t in active_tasks if not t.done()) + loop.subagents.get_running_count_by_parent(ctx.key)
     return command_reply(ctx.msg, "/status", *status_lines(
@@ -124,7 +112,6 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
         session_msg_count=len(session.get_text_history()), context_tokens=context_tokens,
         recorded_context=recorded, search_usage=usage, active_task_count=task_count,
     ))
-
 
 async def cmd_new(ctx: CommandContext) -> OutboundMessage:
     loop = ctx.loop
@@ -136,13 +123,7 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
     runtime = None
     if session.last_archived < session.total_message_count:
         runtime = ctx.runtime or await loop.runtime_for_session(session)
-        archive_snapshot = replace(
-            session,
-            messages=snapshot,
-            metadata=dict(session.metadata),
-            provider_state=None,
-        )
-
+        archive_snapshot = replace(session, messages=snapshot, metadata=dict(session.metadata), provider_state=None)
     async def reset_and_schedule_archive() -> None:
         await loop.sessions.state.reset(session.key)
         if archive_snapshot is not None and runtime is not None:
@@ -153,27 +134,19 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
                     runtime=runtime,
                 )
             )
-
     await shield_and_drain(reset_and_schedule_archive())
     ctx.rebind_session_generation = True
     ctx.record_exchange = False
     return command_reply(ctx.msg, "/new", line("new.done"), outcome="session_reset")
-
 
 async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
     loop = ctx.loop
     session = ctx.session or await loop.sessions.state.get_header(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
     delivery = loop.turn_delivery_factory.create(ctx.msg, ctx.key)
-
     try:
-        summary = await loop.consolidator.compact_idle_session(
-            ctx.key,
-            runtime=runtime,
-            events=delivery.events,
-            notify=True,
-            reason="manual",
-        )
+        summary = await loop.consolidator.compact_idle_session(ctx.key, runtime=runtime,
+            events=delivery.events, notify=True, reason="manual")
     except Exception:
         logger.exception("Manual context compaction failed for {}", ctx.key)
         return None
@@ -182,20 +155,15 @@ async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
         return command_reply(ctx.msg, "/compact", line("compact.empty"))
     return None
 
-
-def _format_preset_names(names: list[str]) -> str:
-    return ", ".join(f"`{name}`" for name in names)
-
+def _format_preset_names(names: list[str]) -> str: return ", ".join(f"`{name}`" for name in names)
 
 def _model_preset_names(loop: AgentLoop) -> list[str]:
     names = set(loop.runtime_resolver.model_presets)
     names.add("default")
     return ["default", *sorted(name for name in names if name != "default")]
 
-
 def _command_error_message(exc: Exception) -> str:
     return str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
-
 
 async def cmd_model(ctx: CommandContext) -> OutboundMessage:
     if ctx.msg.metadata.get(INBOUND_META_MODEL_CONTROL) is True:
@@ -231,16 +199,12 @@ async def cmd_model(ctx: CommandContext) -> OutboundMessage:
                 parts.append(line("model.max", tokens=runtime.generation.auto_output_limit or runtime.generation.max_tokens))
     return command_reply(ctx.msg, "/model", *parts, switched_preset=switched_preset)
 
-
 async def cmd_dream(ctx: CommandContext) -> OutboundMessage:
     import time
-
     loop = ctx.loop
     msg = replace(ctx.msg, metadata=dict(ctx.msg.metadata))
-
     async def _run_dream() -> None:
         from nanobot.agent.dream import run_dream
-
         t0 = time.monotonic()
         result = await run_dream(loop, commit_prefix="dream: manual run")
         elapsed = f"{time.monotonic() - t0:.1f}"
@@ -255,29 +219,23 @@ async def cmd_dream(ctx: CommandContext) -> OutboundMessage:
         parts = [outcome]
         if result.commit_sha:
             parts.append(line("dream.commit", sha=result.commit_sha))
-        await loop.bus.publish_outbound(command_reply(
-            msg, "/dream", *parts,
-            notification_id=f"command-result:{uuid4().hex}",
-        ))
-
+        await loop.bus.publish_outbound(command_reply(msg, "/dream", *parts,
+            notification_id=f"command-result:{uuid4().hex}"))
     ctx.after_reply = lambda: loop.schedule_background(_run_dream())
     return command_reply(msg, "/dream", line("dream.started"))
-
 
 async def cmd_dream_prompt(ctx: CommandContext) -> OutboundMessage:
     store = ctx.loop.context.memory
     command = "/dream-prompt"
     path = store.dream_prompt_file
     display_path = path.relative_to(store.workspace).as_posix()
-    args = ctx.args.strip().lower()
-    if args == "init":
+    if (args := ctx.args.strip().lower()) == 'init':
         status = "created" if initialize_workspace_prompt(path, store.default_dream_prompt()) else "exists"
     elif args:
         return command_reply(ctx.msg, command, line("dream.prompt.usage", command=command))
     else:
         status = "custom" if store.has_dream_prompt_override() else "default"
     return command_reply(ctx.msg, command, line(f"dream.prompt.{status}", path=display_path))
-
 
 def _extract_changed_files(diff: str) -> list[str]:
     files: list[str] = []
@@ -296,10 +254,7 @@ def _extract_changed_files(diff: str) -> list[str]:
         seen.add(path)
         files.append(path)
     return files
-
-
 _DREAM_COMMIT_PREFIX = "dream:"
-
 
 async def cmd_dream_log(ctx: CommandContext) -> OutboundMessage:
     store = ctx.loop.consolidator.store
@@ -307,28 +262,21 @@ async def cmd_dream_log(ctx: CommandContext) -> OutboundMessage:
     if not git.is_initialized():
         result = line("dream.log.not_run") if store.get_last_dream_cursor() == 0 else line("dream.history_unavailable")
         return command_reply(ctx.msg, "/dream-log", result)
-
-    args = ctx.args.split()
-    if args:
+    if args := ctx.args.split():
         change = git.show_commit_diff(args[0])
         if not change:
             return command_reply(ctx.msg, "/dream-log", line("dream.log.not_found", sha=args[0]))
     else:
         commits = git.log(max_entries=1, message_prefix=_DREAM_COMMIT_PREFIX)
-        change = (
-            git.show_commit_diff(commits[0].sha, max_entries=1, message_prefix=_DREAM_COMMIT_PREFIX)
-            if commits else None
-        )
+        change = (git.show_commit_diff(commits[0].sha, max_entries=1, message_prefix=_DREAM_COMMIT_PREFIX)
+            if commits else None)
         if not change:
             return command_reply(ctx.msg, "/dream-log", line("dream.log.empty"))
-
     commit, diff = change
     files = ", ".join(f"`{path}`" for path in _extract_changed_files(diff))
-    parts: list[str | CommandLine] = [
-        line("dream.log.selected") if args else line("dream.log.latest"), "",
+    parts: list[str | CommandLine] = [line("dream.log.selected") if args else line("dream.log.latest"), "",
         line("dream.log.details", sha=commit.sha, timestamp=commit.timestamp),
-        line("dream.log.files", files=files) if files else line("dream.log.no_files"), "",
-    ]
+        line("dream.log.files", files=files) if files else line("dream.log.no_files"), ""]
     if diff:
         fenced_diff = "```diff\n" + diff + ("" if diff.endswith("\n") else "\n") + "```"
         parts.extend([line("dream.log.undo", sha=commit.sha), "", fenced_diff])
@@ -336,29 +284,22 @@ async def cmd_dream_log(ctx: CommandContext) -> OutboundMessage:
         parts.append(line("dream.log.no_diff"))
     return command_reply(ctx.msg, "/dream-log", *parts)
 
-
 async def cmd_dream_restore(ctx: CommandContext) -> OutboundMessage:
     store = ctx.loop.consolidator.store
     git = store.git
     if not git.is_initialized():
         return command_reply(ctx.msg, "/dream-restore", line("dream.history_unavailable"))
-
     args = ctx.args.split()
     parts: list[str | CommandLine]
     if not args:
-        commits = git.log(max_entries=10, message_prefix=_DREAM_COMMIT_PREFIX)
-        if commits:
-            parts = [
-                line("dream.restore.list"), "",
-                *(f"- `{c.sha}` {c.timestamp} - {c.subject()}" for c in commits),
-                "", line("dream.restore.guide"),
-            ]
+        if commits := git.log(max_entries=10, message_prefix=_DREAM_COMMIT_PREFIX):
+            parts = [line("dream.restore.list"), "", *(f"- `{c.sha}` {c.timestamp} - {c.subject()}" for c in commits),
+                "", line("dream.restore.guide")]
         else:
             parts = [line("dream.restore.empty")]
     else:
         sha = args[0]
-        change = git.show_commit_diff(sha, message_prefix=_DREAM_COMMIT_PREFIX)
-        if not change:
+        if not (change := git.show_commit_diff(sha, message_prefix=_DREAM_COMMIT_PREFIX)):
             parts = [line("dream.restore.not_found", sha=sha)]
         else:
             try:
@@ -371,74 +312,51 @@ async def cmd_dream_restore(ctx: CommandContext) -> OutboundMessage:
             else:
                 if new_sha:
                     files = ", ".join(f"`{path}`" for path in _extract_changed_files(change[1]))
-                    parts = [
-                        line("dream.restore.done", sha=sha, new_sha=new_sha),
+                    parts = [line("dream.restore.done", sha=sha, new_sha=new_sha),
                         line("dream.restore.files", files=files) if files else line("dream.restore.no_files"),
-                        "", line("dream.restore.inspect", sha=new_sha),
-                    ]
+                        "", line("dream.restore.inspect", sha=new_sha)]
                 else:
                     parts = [line("dream.restore.no_parent", sha=sha)]
     return command_reply(ctx.msg, "/dream-restore", *parts)
 
-
 async def cmd_pairing(ctx: CommandContext) -> OutboundMessage:
     from nanobot.pairing.command import pairing_command_lines
     from nanobot.pairing.events import PairingChanged
-
-    def changed() -> None:
-        ctx.loop.bus.publish_nowait(PairingChanged())
-
+    def changed() -> None: ctx.loop.bus.publish_nowait(PairingChanged())
     parts = pairing_command_lines(ctx.msg.channel, ctx.args, on_change=changed)
     return command_reply(ctx.msg, "/pairing", *parts)
-
 
 async def cmd_skill(ctx: CommandContext) -> OutboundMessage:
     loop = ctx.loop
     session = ctx.session
     if session is None and ctx.msg.channel == loop.workspace_scopes.scoped_channel:
         session = await loop.sessions.state.read_header(ctx.key)
-
     def list_reply() -> OutboundMessage:
-        scope = loop.workspace_scopes.for_turn(
-            channel=ctx.msg.channel, message_metadata=ctx.msg.metadata,
-            session_metadata=session.metadata if session else None,
-        )
+        scope = loop.workspace_scopes.for_turn(channel=ctx.msg.channel, message_metadata=ctx.msg.metadata,
+            session_metadata=session.metadata if session else None)
         loader = loop.context.skills
         with loader.snapshot(scope.project_path):
-            skills = loader.list_skills(filter_unavailable=False)
-            if not skills:
+            if not (skills := loader.list_skills(filter_unavailable=False)):
                 return command_reply(ctx.msg, "/skill", line("skill.empty"))
-            return command_reply(ctx.msg, "/skill", line("skill.list", count=len(skills)), "", *(
-                line("skill.item", name=entry["name"], description=loader.get_skill_description(entry["name"]))
-                for entry in skills
-            ))
-
+            return command_reply(ctx.msg, "/skill", line("skill.list", count=len(skills)), "", *(line("skill.item",
+                name=entry["name"], description=loader.get_skill_description(entry["name"])) for entry in skills))
     return await asyncio.to_thread(list_reply)
 
-
 async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
-    name = ctx.args.strip()
-    if not name:
+    if not (name := ctx.args.strip()):
         return command_reply(ctx.msg, "/trigger", line("trigger.usage"), "", line("palette.trigger.description"))
-
     from nanobot.triggers.local_store import LocalTriggerStore
-
     loop = ctx.loop
     store = loop.local_trigger_store
     if store is None:
         store = LocalTriggerStore(loop.workspace)
-
     try:
-        trigger = store.create(
-            name=name, channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
-            session_key=ctx.key, origin_metadata=ctx.msg.metadata,
-        )
+        trigger = store.create(name=name, channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
+            session_key=ctx.key, origin_metadata=ctx.msg.metadata)
     except Exception:
         logger.exception("Could not save local trigger in {}", store.root)
-        return command_reply(
-            ctx.msg, "/trigger", "Could not save the trigger. Check the gateway log and verify that "
-            "the workspace's triggers directory is writable, then retry.",
-        )
+        return command_reply(ctx.msg, "/trigger",
+            "Could not save the trigger. Check the gateway log and verify that " "the workspace's triggers directory is writable, then retry.")
     if ctx.msg.metadata.get(INBOUND_META_TRIGGER_CONTROL) is True:
         ctx.record_exchange = False
     command = store.command_for(trigger.id)
@@ -446,18 +364,14 @@ async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
                          line("trigger.id", id=trigger.id), "", line("trigger.command"), command,
                          created_trigger={"id": trigger.id, "name": trigger.name, "command": command})
 
-
 def _help_parts(specs: tuple[BuiltinCommandSpec, ...]) -> list[CommandLine | str]:
     parts: list[CommandLine | str] = [line("help.title")]
     for spec in specs:
         syntax = f"{spec.command} {spec.arg_hint}" if spec.arg_hint else spec.command
         prefix = f"{syntax} — "
-        parts.append(
-            CommandLine(prefix=prefix, key=spec.description_key, values={})
-            if spec.description_key else prefix + spec.description
-        )
+        parts.append(CommandLine(prefix=prefix, key=spec.description_key, values={})
+            if spec.description_key else prefix + spec.description)
     return parts
-
 
 async def cmd_help(ctx: CommandContext) -> OutboundMessage:
     specs = ctx.loop.commands.specs
@@ -465,44 +379,27 @@ async def cmd_help(ctx: CommandContext) -> OutboundMessage:
         specs = tuple(spec for spec in specs if spec.command not in CHAT_UI_COMMAND_REPLACEMENTS)
     return command_reply(ctx.msg, "/help", *_help_parts(specs))
 
-
-def _binding(
-    command: str, handler: Handler, icon: str, arg_hint: str = "", *,
-    lifecycle: CommandLifecycle = "side_channel", accepts_args: bool = False,
-) -> tuple[BuiltinCommandSpec, Handler]:
+def _binding(command: str, handler: Handler, icon: str, arg_hint: str = "", *,
+    lifecycle: CommandLifecycle = "side_channel", accepts_args: bool = False) -> tuple[BuiltinCommandSpec, Handler]:
     spec = BuiltinCommandSpec.localized(
-        command, icon, arg_hint, lifecycle=lifecycle, accepts_args=bool(arg_hint) or accepts_args,
-    )
+        command, icon, arg_hint, lifecycle=lifecycle, accepts_args=bool(arg_hint) or accepts_args)
     return spec, handler
-
-
-_CORE_BINDINGS = (
-    _binding("/new", cmd_new, "square-pen", lifecycle="finalize_active_turn"),
-    _binding("/compact", cmd_compact, "archive"),
-    _binding("/stop", cmd_stop, "square", lifecycle="stop_active_turn"),
-    _binding("/restart", cmd_restart, "rotate-cw"),
-    _binding("/status", cmd_status, "activity"),
-    _binding("/model", cmd_model, "brain", "[preset]"),
-    _binding("/trigger", cmd_trigger, "zap", "<name>"),
-    _binding("/dream", cmd_dream, "sparkles"),
-    _binding("/dream-log", cmd_dream_log, "book-open", accepts_args=True),
-    _binding("/dream-restore", cmd_dream_restore, "undo-2", accepts_args=True),
-    _binding("/dream-prompt", cmd_dream_prompt, "file-text", "[init]"),
-    _binding("/skill", cmd_skill, "wrench"),
-    _binding("/help", cmd_help, "circle-help"),
-    _binding("/pairing", cmd_pairing, "shield", "[list|approve <code>|deny <code>|revoke <user_id>]"),
-)
-
+_CORE_BINDINGS = (_binding("/new", cmd_new, "square-pen", lifecycle="finalize_active_turn"), _binding("/compact",
+    cmd_compact, "archive"), _binding("/stop", cmd_stop, "square", lifecycle="stop_active_turn"), _binding("/restart",
+    cmd_restart, "rotate-cw"), _binding("/status", cmd_status, "activity"), _binding("/model", cmd_model, "brain",
+    "[preset]"), _binding("/trigger", cmd_trigger, "zap", "<name>"), _binding("/dream", cmd_dream, "sparkles"),
+    _binding("/dream-log", cmd_dream_log, "book-open", accepts_args=True), _binding("/dream-restore",
+    cmd_dream_restore, "undo-2", accepts_args=True), _binding("/dream-prompt", cmd_dream_prompt, "file-text",
+    "[init]"), _binding("/skill", cmd_skill, "wrench"), _binding("/help", cmd_help, "circle-help"),
+    _binding("/pairing", cmd_pairing, "shield", "[list|approve <code>|deny <code>|revoke <user_id>]"))
 
 def build_help_text(specs: tuple[BuiltinCommandSpec, ...], *, locale: object = None) -> str:
     return render(tuple({"text": p} if isinstance(p, str) else p for p in _help_parts(specs)), locale)
 
-
 def register_core_commands(router: CommandRouter) -> None:
     for spec, handler in _CORE_BINDINGS:
         router.add_spec(spec)
-        command = spec.command
-        if command in {"/stop", "/restart", "/status"}:
+        if (command := spec.command) in {'/stop', '/restart', '/status'}:
             router.priority(command, handler)
             if command != "/status":
                 continue

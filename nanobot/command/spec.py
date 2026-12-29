@@ -5,14 +5,8 @@ from typing import Literal
 
 from nanobot.command_copy import command_text
 
-CommandLifecycle = Literal[
-    "side_channel",
-    "finalize_active_turn",
-    "stop_active_turn",
-    "agent_turn",
-    "agent_turn_with_args",
-]
-
+CommandLifecycle = Literal["side_channel", "finalize_active_turn", "stop_active_turn", "agent_turn",
+    "agent_turn_with_args"]
 
 @dataclass(frozen=True)
 class BuiltinCommandSpec:
@@ -26,25 +20,14 @@ class BuiltinCommandSpec:
     description_key: str | None = None
 
     @classmethod
-    def localized(
-        cls, command: str, icon: str, arg_hint: str = "", *,
-        lifecycle: CommandLifecycle = "side_channel", accepts_args: bool = False,
-    ) -> BuiltinCommandSpec:
+    def localized(cls, command: str, icon: str, arg_hint: str = "", *,
+        lifecycle: CommandLifecycle = "side_channel", accepts_args: bool = False) -> BuiltinCommandSpec:
         prefix = f"palette.{command.removeprefix('/')}"
         description_key = f"{prefix}.description"
-        return cls(
-            command=command, icon=icon, arg_hint=arg_hint, lifecycle=lifecycle, accepts_args=accepts_args,
+        return cls(command=command, icon=icon, arg_hint=arg_hint, lifecycle=lifecycle, accepts_args=accepts_args,
             title=command_text(f"{prefix}.title", "en"), description=command_text(description_key, "en"),
-            description_key=description_key,
-        )
+            description_key=description_key)
 
     def as_dict(self) -> dict[str, str | bool]:
-        return {
-            "command": self.command,
-            "title": self.title,
-            "description": self.description,
-            "icon": self.icon,
-            "arg_hint": self.arg_hint,
-            "lifecycle": self.lifecycle,
-            "accepts_args": self.accepts_args,
-        }
+        return {"command": self.command, "title": self.title, "description": self.description, "icon": self.icon,
+            "arg_hint": self.arg_hint, "lifecycle": self.lifecycle, "accepts_args": self.accepts_args}

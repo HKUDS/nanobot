@@ -19,7 +19,6 @@ from nanobot.utils.atomic_file import atomic_write_lines
 _MAX_ENTRIES = 100_000
 _MAX_BYTES = 10 * 1024**3
 
-
 @dataclass(frozen=True)
 class BackupSource:
     path: str
@@ -33,10 +32,8 @@ class BackupSource:
             raise ValueError("Backup sources must be bounded absolute paths")
         return cls(path)
 
-
 def unique_sources(sources: list[BackupSource]) -> tuple[BackupSource, ...]:
     return tuple(BackupSource(path) for path in sorted({source.path for source in sources}))
-
 
 @dataclass(frozen=True)
 class _Entry:
@@ -48,7 +45,6 @@ class _Entry:
     ctime_ns: int
     device: int
     inode: int
-
 
 def _entry(path: Path) -> _Entry:
     try:
@@ -64,7 +60,6 @@ def _entry(path: Path) -> _Entry:
     kind = "directory" if stat.S_ISDIR(info.st_mode) else "file"
     return _Entry(str(path), kind, info.st_size if kind == "file" else 0, stat.S_IMODE(info.st_mode),
                   info.st_mtime_ns, info.st_ctime_ns, info.st_dev, info.st_ino)
-
 
 def _inventory(sources: tuple[BackupSource, ...]) -> list[_Entry]:
     entries: dict[str, _Entry] = {}
@@ -87,19 +82,15 @@ def _inventory(sources: tuple[BackupSource, ...]) -> list[_Entry]:
                         raise ValueError("The managed backup has too many entries; use an explicit maintenance backup")
     return sorted(entries.values(), key=lambda entry: entry.path)
 
-
 def _sources_digest(sources: tuple[BackupSource, ...]) -> str:
     return hashlib.sha256(json.dumps([asdict(source) for source in sources], sort_keys=True).encode()).hexdigest()
-
 
 def _inventory_digest(entries: list[_Entry]) -> str:
     return hashlib.sha256(json.dumps([asdict(entry) for entry in entries], sort_keys=True).encode()).hexdigest()
 
-
 def _file_digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
-
 
 def current_file_hashes(sources: tuple[BackupSource, ...]) -> dict[str, str]:
     entries = _inventory(sources)
@@ -107,7 +98,6 @@ def current_file_hashes(sources: tuple[BackupSource, ...]) -> dict[str, str]:
     if _inventory(sources) != entries:
         raise ValueError("User data changed during recovery verification")
     return result
-
 
 def verify_backup(directory: Path, sources: tuple[BackupSource, ...], request_sha256: str, *, unchanged: bool = False) -> Path:
     root = directory / "backup"
@@ -129,7 +119,6 @@ def verify_backup(directory: Path, sources: tuple[BackupSource, ...], request_sh
     if unchanged and _inventory_digest(_inventory(sources)) != record.get("inventory_sha256"):
         raise ValueError("Data changed after backup but before installation; prepare a new update plan and preserve this backup")
     return archive
-
 
 def ensure_backup(directory: Path, sources: tuple[BackupSource, ...], request_sha256: str, *, mutated: bool) -> Path:
     final = directory / "backup"
@@ -179,8 +168,7 @@ def ensure_backup(directory: Path, sources: tuple[BackupSource, ...], request_sh
             bundle.writestr("manifest.json", json.dumps({
                 "schema_version": 1, "scope": "named nanobot stores from recorded gateway profiles",
                 "excluded": ["arbitrary project files", "installed integration binaries and caches", "external services and custom stores"],
-                "sources": [asdict(s) for s in sources], "entries": records,
-            }, separators=(",", ":")))
+                "sources": [asdict(s) for s in sources], "entries": records}, separators=(",", ":")))
         output.flush()
         os.fsync(output.fileno())
     record = {"schema_version": 1, "request_sha256": request_sha256, "sources_sha256": _sources_digest(sources),

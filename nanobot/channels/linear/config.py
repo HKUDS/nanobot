@@ -11,10 +11,8 @@ DEFAULT_PORT = 3979
 DEFAULT_WEBHOOK_PATH = "/linear/webhook"
 DEFAULT_OAUTH_CALLBACK_PATH = "/linear/oauth/callback"
 
-
 class LinearConfig(Base):
     """Linear OAuth app and local webhook listener settings."""
-
     enabled: bool = False
     client_id: str = ""
     client_secret: str = ""
@@ -48,27 +46,14 @@ class LinearConfig(Base):
         return self
 
     def validate_runtime(self) -> None:
-        missing = [
-            label
-            for label, value in (
-                ("clientId", self.client_id),
-                ("clientSecret", self.client_secret),
-                ("webhookSigningSecret", self.webhook_signing_secret),
-                ("publicBaseUrl", self.public_base_url),
-            )
-            if not value.strip()
-        ]
-        if missing:
+        if missing := [label for label, value in (('clientId', self.client_id), ('clientSecret', self.client_secret), ('webhookSigningSecret', self.webhook_signing_secret), ('publicBaseUrl', self.public_base_url)) if not value.strip()]:
             raise ValueError("Missing Linear setting(s): " + ", ".join(missing))
 
     @property
-    def redirect_uri(self) -> str:
-        return self.public_base_url.rstrip("/") + self.oauth_callback_path
+    def redirect_uri(self) -> str: return self.public_base_url.rstrip("/") + self.oauth_callback_path
 
     @property
-    def webhook_url(self) -> str:
-        return self.public_base_url.rstrip("/") + self.webhook_path
-
+    def webhook_url(self) -> str: return self.public_base_url.rstrip("/") + self.webhook_path
 
 def validate_public_base_url(value: str) -> str:
     raw = value.strip()

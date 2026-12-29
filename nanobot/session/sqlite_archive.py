@@ -13,7 +13,6 @@ _UNIT_BYTES = 1024 * 1024
 _MAX_RECORD = 16 * 1024 * 1024
 _MIN_RECORD = 128
 
-
 def inflate(record: bytes) -> str:
     stream = zlib.decompressobj()
     raw = stream.decompress(record, _MAX_RECORD + 1)
@@ -21,14 +20,11 @@ def inflate(record: bytes) -> str:
         raise ValueError("invalid compressed session record")
     return raw.decode("utf-8")
 
-
 def decode_object(value: str | bytes) -> dict[str, Any]:
     parsed: object = json.loads(inflate(value) if isinstance(value, bytes) else value)
     if not isinstance(parsed, dict):
         raise ValueError("stored session record must be an object")
     return cast(dict[str, Any], parsed)
-
-
 _OWNER = """CAST(CASE WHEN json_type({s}metadata,'$.parent_session_key') IS NULL
                       AND coalesce(json_extract({s}metadata,'$.session_type'),'conversation')='conversation'
                  THEN {s}key
@@ -37,7 +33,6 @@ _OWNER = """CAST(CASE WHEN json_type({s}metadata,'$.parent_session_key') IS NULL
                       AND json_extract({s}metadata,'$.subagent_task.state')
                           IN ('done','incomplete','error','cancelled','interrupted')
                  THEN json_extract({s}metadata,'$.parent_session_key') END AS TEXT)"""
-
 
 def migrate_v7(db: sqlite3.Connection) -> None:
     db.execute(f"CREATE INDEX sessions_archive_owner ON sessions ({_OWNER.format(s='')})")
@@ -51,8 +46,6 @@ def migrate_v7(db: sqlite3.Connection) -> None:
         generation TEXT NOT NULL, revision INTEGER NOT NULL, history_revision INTEGER NOT NULL,
         phase INTEGER NOT NULL, ordinal INTEGER NOT NULL, position INTEGER NOT NULL
     )""")
-
-
 UNFINISHED_TAIL = """SELECT CASE WHEN
     (SELECT e.kind NOT IN ('input', 'answer', 'completion') FROM history_entries e
      WHERE e.session_key=t.session_key AND e.turn_ordinal=t.ordinal
@@ -62,27 +55,22 @@ UNFINISHED_TAIL = """SELECT CASE WHEN
         AND json_type(e.record, '$.content.transcript_incomplete')='true'
     ) END FROM history_turns t WHERE t.session_key=s.key ORDER BY t.ordinal DESC LIMIT 1"""
 
-
 class _Phase(IntEnum):
     PROVIDER = 0
     MESSAGE = 1
     HISTORY = 2
     DONE = 3
 
-
 class _Cursor(NamedTuple):
     phase: _Phase
     ordinal: int
     position: int
-
 
 class _Snapshot(NamedTuple):
     generation: str
     revision: int
     history_revision: int
     cursor: _Cursor
-
-
 _OWNER_JOIN = f"a.key=({_OWNER.format(s='s.')})"
 _SCAN = f"FROM session_archives a CROSS JOIN sessions s ON {_OWNER_JOIN}"
 _LOOKUP = f"FROM sessions s JOIN session_archives a ON {_OWNER_JOIN}"
@@ -96,15 +84,11 @@ _ELIGIBLE = """
       AND NOT EXISTS (SELECT 1 FROM checkpoints WHERE session_key=s.key)
       AND NOT EXISTS (SELECT 1 FROM pending_inputs WHERE session_key=s.key)
 """
-
-
 _CHECK_TAIL = f"AND CASE WHEN p.phase IS NULL THEN NOT coalesce(({UNFINISHED_TAIL}),0) ELSE 1 END"
-
 
 def candidates(db: sqlite3.Connection, cutoff: str) -> list[str]:
     rows = db.execute(f"SELECT s.key {_SCAN} {_ELIGIBLE} {_CHECK_TAIL} ORDER BY s.key", {"cutoff": cutoff})
     return [row[0] for row in rows]
-
 
 def _snapshot(db: sqlite3.Connection, key: str, cutoff: str, *, check_tail: bool) -> _Snapshot | None:
     tail = _CHECK_TAIL if check_tail else ""
@@ -112,8 +96,6 @@ def _snapshot(db: sqlite3.Connection, key: str, cutoff: str, *, check_tail: bool
         coalesce(p.phase,0), coalesce(p.ordinal,-1), coalesce(p.position,-1)
         {_LOOKUP} {_ELIGIBLE} AND s.key=:key {tail}""", {"key": key, "cutoff": cutoff}).fetchone()
     return _Snapshot(row[0], row[1], row[2], _Cursor(_Phase(row[3]), row[4], row[5])) if row else None
-
-
 _TABLE = ("sessions", "messages", "history_entries")
 _COLUMN = ("provider_state", "record", "record")
 _SELECT = (
@@ -124,27 +106,21 @@ _SELECT = (
        WHERE session_key=:key AND (turn_ordinal,position)>(:ordinal,:position)
        ORDER BY turn_ordinal,position LIMIT :limit""",
 )
-_UPDATE = (
-    "UPDATE sessions SET provider_state=? WHERE key=?",
+_UPDATE = ("UPDATE sessions SET provider_state=? WHERE key=?",
     "UPDATE messages SET record=? WHERE session_key=? AND position=?",
-    "UPDATE history_entries SET archived_record=?, record=? WHERE session_key=? AND turn_ordinal=? AND position=?",
-)
-
+    "UPDATE history_entries SET archived_record=?, record=? WHERE session_key=? AND turn_ordinal=? AND position=?")
 
 def _history_header(raw: bytes) -> str:
     value = cast(dict[str, Any], json.loads(raw))
     content = value['content']
-    return json.dumps({
-        'content': {k: content[k] for k in ('input_id', 'transcript_incomplete') if k in content},
-        'uncompressed_bytes': max(len(raw), value.get('uncompressed_bytes', 0)),
-    }, ensure_ascii=False, separators=(',', ':'))
-
+    return json.dumps({'content': {k: content[k] for k in ('input_id', 'transcript_incomplete') if k in content},
+        'uncompressed_bytes': max(len(raw), value.get('uncompressed_bytes', 0))}, ensure_ascii=False, separators=(',',
+        ':'))
 
 @dataclass
 class _Unit:
     cursor: _Cursor
     updates: list[tuple[str, tuple[object, ...]]]
-
 
 def _rows(db: sqlite3.Connection, key: str, start: _Cursor) -> Iterator[tuple[_Cursor, int, bool]]:
     remaining = _UNIT_ROWS
@@ -152,11 +128,9 @@ def _rows(db: sqlite3.Connection, key: str, start: _Cursor) -> Iterator[tuple[_C
         phase = _Phase(index)
         ordinal, position = start[1:] if phase == start.phase else (-1, -1)
         for rowid, ordinal, position, plain in db.execute(_SELECT[phase], {
-            'key': key, 'ordinal': ordinal, 'position': position, 'limit': remaining + 1,
-        }):
+            'key': key, 'ordinal': ordinal, 'position': position, 'limit': remaining + 1}):
             yield _Cursor(phase, ordinal, position), rowid, bool(plain)
             remaining -= 1
-
 
 def _prepare(db: sqlite3.Connection, key: str, start: _Cursor) -> _Unit:
     unit = _Unit(start, [])
@@ -193,16 +167,13 @@ def _prepare(db: sqlite3.Connection, key: str, start: _Cursor) -> _Unit:
         unit.cursor = _Cursor(_Phase.DONE, -1, -1)
     return unit
 
-
 def compress(db: sqlite3.Connection, key: str, cutoff: str) -> bool:
     db.execute('BEGIN')
-    snapshot = _snapshot(db, key, cutoff, check_tail=True)
-    if snapshot is None:
+    if (snapshot := _snapshot(db, key, cutoff, check_tail=True)) is None:
         db.rollback()
         return False
     unit = _prepare(db, key, snapshot.cursor)
     db.commit()
-
     db.execute('BEGIN IMMEDIATE')
     if _snapshot(db, key, cutoff, check_tail=False) != snapshot:
         db.rollback()

@@ -33,10 +33,7 @@ from nanobot.webui.http_utils import (
 from nanobot.webui.http_utils import http_response as _http_response
 from nanobot.webui.http_utils import is_local_browser_request as _is_local_browser_request
 from nanobot.webui.mcp_oauth_api import McpOAuthManager
-from nanobot.webui.mcp_presets_api import (
-    ensure_mcp_oauth_server,
-    mcp_presets_settings_action,
-)
+from nanobot.webui.mcp_presets_api import ensure_mcp_oauth_server, mcp_presets_settings_action
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.nanobot_features_api import (
     nanobot_feature_instance_target,
@@ -85,31 +82,12 @@ _MCP_RELOAD_TIMEOUT_SECONDS = 15.0
 _IMAGE_GENERATION_RELOAD_TIMEOUT_SECONDS = 5.0
 _query_first = contracts.query_first
 
-
-def _channel_connect_route(path: str) -> tuple[str, str] | None:
-    prefix = "/api/settings/channels/"
-    if not path.startswith(prefix):
-        return None
-    parts = path.removeprefix(prefix).split("/")
-    if (
-        len(parts) != 3
-        or parts[1] != "connect"
-        or parts[2] not in _CHANNEL_CONNECT_ACTIONS
-    ):
-        return None
-    channel_name = parts[0].strip()
-    return (channel_name, parts[2]) if channel_name else None
-
-
 @dataclass(frozen=True, slots=True)
 class _SettingsRoute:
     domain: str
     action: str
     mutation: str | None = None
-
-
-_SETTINGS_ROUTES = {
-    "/api/settings/update": _SettingsRoute("models", "agent-update", "settings.agent.update"),
+_SETTINGS_ROUTES = {"/api/settings/update": _SettingsRoute("models", "agent-update", "settings.agent.update"),
     "/api/settings/model-configurations/create": _SettingsRoute("models", "model-create", "settings.model_configuration.create"),
     "/api/settings/model-configurations/update": _SettingsRoute("models", "model-update", "settings.model_configuration.update"),
     "/api/settings/model-configurations/delete": _SettingsRoute("models", "model-delete", "settings.model_configuration.delete"),
@@ -166,53 +144,28 @@ _SETTINGS_ROUTES = {
     "/api/settings/mcp-presets/tools": _SettingsRoute("system", "mcp-tools", "settings.mcp.tools"),
     "/api/settings/mcp-oauth/start": _SettingsRoute("oauth", "start", "settings.mcp.oauth_start"),
     "/api/settings/mcp-oauth/complete": _SettingsRoute("oauth", "complete", "settings.mcp.oauth_complete"),
-    "/api/settings/mcp-oauth/cancel": _SettingsRoute("oauth", "cancel", "settings.mcp.oauth_cancel"),
-}
-_SETTINGS_READ_ROUTES = {
-    path: route for path, route in _SETTINGS_ROUTES.items() if route.mutation is None
-}
-_SETTINGS_MUTATION_PATHS = frozenset(
-    path for path, route in _SETTINGS_ROUTES.items() if route.mutation is not None
-)
-_SETTINGS_WS_ROUTES = {
-    route.mutation: route for route in _SETTINGS_ROUTES.values() if route.mutation is not None
-}
+    "/api/settings/mcp-oauth/cancel": _SettingsRoute("oauth", "cancel", "settings.mcp.oauth_cancel")}
+_SETTINGS_READ_ROUTES = {path: route for path, route in _SETTINGS_ROUTES.items() if route.mutation is None}
+_SETTINGS_MUTATION_PATHS = frozenset(path for path, route in _SETTINGS_ROUTES.items() if route.mutation is not None)
+_SETTINGS_WS_ROUTES = {route.mutation: route for route in _SETTINGS_ROUTES.values() if route.mutation is not None}
 _CHANNEL_CONNECT_WS = {f"settings.channel.connect.{action}": action for action in _CHANNEL_CONNECT_ACTIONS}
 _CHANNEL_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
-_LOCAL_BROWSER_ACTIONS = frozenset({
-    "runtime-config-update", "features-enable", "channel-configure", "channel-connect",
-    "update-channel", "version-check", "update-plan-create", "update-plan-read",
-    "update-job-prepare", "update-job-settle", "update-job-execute", "update-job-retry",
-})
-
-
+_LOCAL_BROWSER_ACTIONS = frozenset({"runtime-config-update", "features-enable", "channel-configure",
+    "channel-connect", "update-channel", "version-check", "update-plan-create", "update-plan-read",
+    "update-job-prepare", "update-job-settle", "update-job-execute", "update-job-retry"})
 _CURRENT_ACCEPT_ENCODING: contextvars.ContextVar[str | None] = contextvars.ContextVar(
-    "_CURRENT_ACCEPT_ENCODING",
-    default=None,
-)
-
+    "_CURRENT_ACCEPT_ENCODING", default=None)
 
 class WebUISettingsRouter:
-    def __init__(
-        self,
-        *,
-        settings: WebUISettingsServices,
-        bus: MessageBus,
-        logger: Any,
-        check_api_token: Callable[[WsRequest], bool],
-        parse_query: Callable[[str], HttpQuery],
-        json_response: Callable[[dict[str, Any]], Response],
-        error_response: Callable[[int, str | None], Response],
-        runtime_surface: str,
-        runtime_capabilities: dict[str, Any],
-        channel_feature_action: Callable[..., Any] | None = None,
-        channel_runtime_status: Callable[[], dict[str, Any]] | None = None,
-        mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
-        mcp_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
-        mcp_apply_proxy: Callable[[str, str], None] | None = None,
+    def __init__(self, *, settings: WebUISettingsServices, bus: MessageBus, logger: Any,
+        check_api_token: Callable[[WsRequest], bool], parse_query: Callable[[str], HttpQuery],
+        json_response: Callable[[dict[str, Any]], Response], error_response: Callable[[int, str | None], Response],
+        runtime_surface: str, runtime_capabilities: dict[str, Any], channel_feature_action: Callable[...,
+        Any] | None = None, channel_runtime_status: Callable[[], dict[str, Any]] | None = None,
+        mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None, mcp_reload: Callable[[],
+        Awaitable[dict[str, Any]]] | None = None, mcp_apply_proxy: Callable[[str, str], None] | None = None,
         image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
-        mcp_oauth_redirect_uri: Callable[[Any], str] | None = None,
-    ) -> None:
+        mcp_oauth_redirect_uri: Callable[[Any], str] | None = None) -> None:
         self.settings = settings
         self.bus = bus
         self.logger = logger
@@ -234,31 +187,63 @@ class WebUISettingsRouter:
         self._models = model_domain.ModelSettingsHandler(settings, logger, bus.admission)
         self._capabilities = capability_domain.CapabilitySettingsHandler(settings)
         self._system = system_domain.SystemSettingsHandler(settings, logger, bus.admission)
-        self._model_ops = self._model_operations()
-        self._capability_ops = self._capability_operations()
-        self._system_ops = self._system_operations()
+        self._model_ops = model_domain.ModelSettingsOperations(update_agent=update_agent_settings,
+            create_model=create_model_configuration, update_model=update_model_configuration,
+            delete_model=delete_model_configuration, migrate_models=migrate_model_configurations,
+            update_call_order=update_model_call_order, update_provider=update_provider_settings,
+            create_provider=create_provider_settings, delete_provider=delete_provider_settings,
+            test_provider=provider_connection_test_payload, provider_models=provider_models_payload,
+            model_api=model_api_resolution_payload, oauth_login=login_oauth_provider,
+            oauth_complete=complete_oauth_provider, oauth_logout=logout_oauth_provider)
+        self._capability_ops = capability_domain.CapabilitySettingsOperations(
+            update_web_search=update_web_search_settings, update_image=update_image_generation_settings,
+            update_transcription=update_transcription_settings, update_network=update_network_safety_settings)
+        self._system_ops = system_domain.SystemSettingsOperations(update_runtime_config=update_runtime_config_settings,
+            cli_apps_payload=cli_apps_payload, cli_apps_action=cli_apps_action,
+            nanobot_features_payload=nanobot_features_payload, nanobot_features_action=nanobot_features_action,
+            nanobot_feature_instance_target=nanobot_feature_instance_target,
+            validate_channel_config=validate_channel_config, load_channel_plugin=load_channel_plugin,
+            list_pending=list_pending, approve_code=partial(approve_code, on_change=self._pairing_changed),
+            deny_code=partial(deny_code, on_change=self._pairing_changed),
+            mcp_presets_action=mcp_presets_settings_action, reload_mcp=self._reload_mcp_runtime,
+            apply_mcp_proxy=self._mcp_apply_proxy, mcp_runtime_snapshot=self._mcp_runtime_snapshot,
+            check_for_update=check_for_update, channel_feature_action=self._channel_feature_action,
+            channel_runtime_status=self._channel_runtime_status)
 
     async def close(self) -> None:
         await self._mcp_oauth.close()
         await self._models.close()
         await self._system.close()
 
-    async def dispatch(
-        self,
-        connection: Any,
-        request: WsRequest,
-        path: str,
-    ) -> Response | None:
+    async def dispatch(self, connection: Any, request: WsRequest, path: str) -> Response | None:
         if self.is_mutation_path(path):
             return self._error_response(405, "WebUI mutations require an authenticated WebSocket")
         if path == MCP_OAUTH_CALLBACK_PATH:
-            return self._handle_mcp_oauth_callback(request)
+            query = self._parse_query(request.path)
+            if not (state := (_query_first(query, "state") or "").strip()):
+                return self._mcp_oauth_callback_page(ok=False,
+                    message="This authorization request is missing its security state.", status=400)
+            try:
+                name = self._mcp_oauth.submit_callback(state=state, code=_query_first(query, "code"),
+                    error=_query_first(query, "error"))
+            except Exception as exc:
+                return self._mcp_oauth_callback_page(ok=False, message=str(getattr(exc, "message",
+                    "Could not complete MCP authorization")), status=int(getattr(exc, "status", 400)))
+            return self._mcp_oauth_callback_page(ok=True,
+                message=f"Authorization received for {name}. Return to nanobot to finish connecting.")
         if path not in {"/api/settings", "/api/settings/usage", "/api/settings/mcp-oauth/status"} and path not in _SETTINGS_READ_ROUTES:
             return None
         if not self._authorized(request):
-            return self._unauthorized()
+            return self._error_response(401, "Unauthorized")
         if path == "/api/settings/mcp-oauth/status":
-            return await self._handle_mcp_oauth_status(request)
+            if not (flow_id := (_query_first(self._parse_query(request.path), "flow_id") or "").strip()):
+                return self._error_response(400, "missing MCP OAuth flow ID")
+            try:
+                payload = await self._mcp_oauth.status(flow_id)
+            except Exception as exc:
+                failure = self._mcp_oauth_failure(exc, action="status")
+                return self._error_response(failure.status_code, failure.message)
+            return self._json_response(self._with_restart_state(payload) if payload.get("hot_reload") else payload)
         accept_encoding = combined_list_header(request.headers, "Accept-Encoding")
         if path == "/api/settings":
             token = _CURRENT_ACCEPT_ENCODING.set(accept_encoding)
@@ -267,26 +252,32 @@ class WebUISettingsRouter:
             finally:
                 _CURRENT_ACCEPT_ENCODING.reset(token)
         if path == "/api/settings/usage":
-            return await asyncio.to_thread(self._handle_settings_usage, request, accept_encoding)
-
+            def _usage() -> Response:
+                if (details := contracts.query_first(self._parse_query(request.path), "details")) not in (None, "true", "false"):
+                    return self._error_response(400, "details must be true or false")
+                payload = self.settings.read(settings_usage_payload, details=details == "true")
+                headers = [("Cache-Control", "private, no-cache")]
+                if revision := payload.get("revision"):
+                    etag = f'W/"{revision}"'
+                    headers.append(("ETag", etag))
+                    if etag_matches(case_insensitive_header(request.headers, "If-None-Match"), etag):
+                        return _http_response(b"", status=304, extra_headers=[*headers, ("Vary", "Accept-Encoding")])
+                return http_json_response(payload, accept_encoding=accept_encoding, extra_headers=headers)
+            return await asyncio.to_thread(_usage)
         route = _SETTINGS_READ_ROUTES[path]
-        domain_request = SettingsRequest(
-            query=self._parse_query(request.path),
-            local_browser=self._local_browser_for(route.action, connection, request.headers),
-        )
-        result = await self._dispatch_domain(route, domain_request)
-        response = self._render_result(result, accept_encoding=accept_encoding)
+        result = await self._dispatch_domain(route, SettingsRequest(query=self._parse_query(request.path),
+            local_browser=self._local_browser_for(route.action, connection, request.headers)))
+        response = (self._error_response(result.status, result.error) if result.error is not None
+            else self._respond_json(self._result_payload(result), accept_encoding=accept_encoding))
         if route.action.startswith("update-") or route.action == "version-check":
             response.headers["Cache-Control"] = "no-store"
         return response
 
-    async def dispatch_mutation(
-        self, connection: Any, headers: Any, action: str, params: MutationParams,
-    ) -> MutationResult:
+    async def dispatch_mutation(self, connection: Any, headers: Any, action: str, params: MutationParams,
+        ) -> MutationResult:
         route = _SETTINGS_WS_ROUTES.get(action)
         channel_name: str | None = None
-        connect_action = _CHANNEL_CONNECT_WS.get(action)
-        if connect_action is not None:
+        if (connect_action := _CHANNEL_CONNECT_WS.get(action)) is not None:
             channel_name = params.values.get("channel")
             if not isinstance(channel_name, str) or _CHANNEL_NAME_RE.fullmatch(channel_name) is None:
                 return MutationResult.failure(400, "invalid channel name")
@@ -294,98 +285,87 @@ class WebUISettingsRouter:
         if route is None:
             return MutationResult.failure(404, "unknown WebUI mutation action")
         if route.domain == "oauth":
-            if route.action == "start":
-                return await self._handle_mcp_oauth_start(headers, params)
-            if route.action == "complete":
-                return self._handle_mcp_oauth_complete(params)
-            return await self._handle_mcp_oauth_cancel(params)
-
-        domain_request = SettingsRequest(
-            query=params,
-            payload=params.values,
-            local_browser=self._local_browser_for(route.action, connection, headers),
-        )
+            try:
+                if route.action == "start":
+                    if self._mcp_oauth_redirect_uri is None:
+                        return MutationResult.failure(500, "MCP OAuth callback is not configured")
+                    name, cfg, network = await asyncio.to_thread(self.settings.mutate, ensure_mcp_oauth_server, params)
+                    return MutationResult.success(await self._mcp_oauth.start(name, cfg,
+                        self._mcp_oauth_redirect_uri(headers), reload_mcp=self._reload_mcp_runtime,
+                        network=network, reset_credentials=contracts.flag_param(params, "reset")))
+                if not (flow_id := (_query_first(params, "flow_id") or "").strip()):
+                    return MutationResult.failure(400, "missing MCP OAuth flow ID")
+                if route.action == "complete":
+                    if not (callback_url := (_query_first(params, "callback_url") or "").strip()):
+                        return MutationResult.failure(400, "Paste the complete callback URL to continue")
+                    if len(callback_url.encode("utf-8")) > _MCP_OAUTH_CALLBACK_URL_MAX_BYTES:
+                        return MutationResult.failure(400, "The MCP OAuth callback URL is too long")
+                    return MutationResult.success(self._mcp_oauth.submit_callback_url(
+                        flow_id=flow_id, callback_url=callback_url))
+                return MutationResult.success(await self._mcp_oauth.cancel(flow_id))
+            except Exception as exc:
+                return self._mcp_oauth_failure(exc, action=route.action)
+        domain_request = SettingsRequest(query=params, payload=params.values,
+            local_browser=self._local_browser_for(route.action, connection, headers))
         result = await self._dispatch_domain(
-            route, domain_request, channel_name=channel_name, connect_action=connect_action,
-        )
-        if result.error is not None:
-            return MutationResult.failure(result.status, result.error)
-        return MutationResult.success(self._result_payload(result), status=result.status)
+            route, domain_request, channel_name=channel_name, connect_action=connect_action)
+        return (MutationResult.failure(result.status, result.error) if result.error is not None
+            else MutationResult.success(self._result_payload(result), status=result.status))
 
     @staticmethod
     def _local_browser_for(action: str, connection: Any, headers: Any) -> bool:
         return action in _LOCAL_BROWSER_ACTIONS and _is_local_browser_request(connection, headers)
 
-    async def _dispatch_domain(
-        self,
-        route: _SettingsRoute,
-        domain_request: SettingsRequest,
-        *,
-        channel_name: str | None = None,
-        connect_action: str | None = None,
-    ) -> SettingsRouteResult:
+    async def _dispatch_domain(self, route: _SettingsRoute, domain_request: SettingsRequest, *,
+        channel_name: str | None = None, connect_action: str | None = None) -> SettingsRouteResult:
         domain, action = route.domain, route.action
         if action.startswith("update-") and self._runtime_surface == "native":
             return SettingsRouteResult.failure(409, "Update this installation through Nanobot Desktop.")
-        if action in {"runtime-config-update", "agent-update", "model-update", "model-delete", "image-update", "provider-update", "provider-delete", "web-search-update", "network-update"}:
-            return await self._apply_state.save(
-                self.settings.config.load, partial(self._handle_domain, domain, action, domain_request),
-                self._reload_image_generation_runtime, retry_image=action == "image-update",
-            )
+        if action in {"runtime-config-update", "agent-update", "model-update", "model-delete", "image-update",
+                "provider-update", "provider-delete", "web-search-update", "network-update"}:
+            return await self._apply_state.save(self.settings.config.load, partial(self._handle_domain, domain,
+                action, domain_request), lambda: self._run_reload(self._image_generation_reload,
+                timeout=_IMAGE_GENERATION_RELOAD_TIMEOUT_SECONDS,
+                unavailable="Image generation runtime reload is unavailable. Restart nanobot to apply changes.",
+                timed_out="Image generation hot reload timed out.", failed="Image generation hot reload failed.",
+                fail_log="Image generation hot reload failed"), retry_image=action == "image-update")
         return await self._handle_domain(domain, action, domain_request, channel_name, connect_action)
 
-    async def _handle_domain(
-        self, domain: str, action: str, domain_request: SettingsRequest,
-        channel_name: str | None = None, connect_action: str | None = None,
-    ) -> SettingsRouteResult:
+    async def _handle_domain(self, domain: str, action: str, domain_request: SettingsRequest,
+        channel_name: str | None = None, connect_action: str | None = None) -> SettingsRouteResult:
         if domain == "models":
-            result = await self._models.handle(action, domain_request, self._model_ops)
-        elif domain == "capabilities":
-            result = await self._capabilities.handle(action, domain_request, self._capability_ops)
-        elif domain == "probe":
-            result = await self._handle_probe(action, domain_request)
-        else:
-            result = await self._system.handle(
-                action, domain_request, self._system_ops,
-                channel_name=channel_name, connect_action=connect_action,
-            )
-        return result
+            return await self._models.handle(action, domain_request, self._model_ops)
+        if domain == "capabilities":
+            return await self._capabilities.handle(action, domain_request, self._capability_ops)
+        if domain == "probe":
+            if action != "model-probe":
+                return SettingsRouteResult.failure(404, "unknown settings probe action")
+            config = await asyncio.to_thread(self.settings.config.load)
+            return SettingsRouteResult.success(await probe_model_reply(config, dict(domain_request.payload or {})))
+        return await self._system.handle(action, domain_request, self._system_ops,
+            channel_name=channel_name, connect_action=connect_action)
 
     @staticmethod
     def is_mutation_path(path: str) -> bool:
-        return path in _SETTINGS_MUTATION_PATHS or _channel_connect_route(path) is not None
+        if path in _SETTINGS_MUTATION_PATHS:
+            return True
+        if not path.startswith("/api/settings/channels/"):
+            return False
+        parts = path.removeprefix("/api/settings/channels/").split("/")
+        return len(parts) == 3 and parts[1] == "connect" and parts[2] in _CHANNEL_CONNECT_ACTIONS and bool(parts[0].strip())
 
-    def _authorized(self, request: WsRequest) -> bool:
-        return self._check_api_token(request)
+    def _authorized(self, request: WsRequest) -> bool: return self._check_api_token(request)
 
-    def _unauthorized(self) -> Response:
-        return self._error_response(401, "Unauthorized")
-
-    def _with_restart_state(
-        self,
-        payload: dict[str, Any],
-    ) -> dict[str, Any]:
+    def _with_restart_state(self, payload: dict[str, Any]) -> dict[str, Any]:
         reasons = self._apply_state.reasons()
         sections = sorted({restart_section(key) for key in reasons})
         updated = {**payload, "requires_restart": bool(reasons), "restart_required_reasons": reasons}
-        return decorate_settings_payload(
-            updated,
-            surface=self._runtime_surface,
-            runtime_capability_overrides=self._runtime_capabilities,
-            restart_required_sections=sections,
-        )
+        return decorate_settings_payload(updated, surface=self._runtime_surface,
+            runtime_capability_overrides=self._runtime_capabilities, restart_required_sections=sections)
 
     def _respond_json(self, payload: dict[str, Any], *, accept_encoding: str | None = None) -> Response:
-        if accept_encoding is not None and self._json_response is http_json_response:
-            return http_json_response(payload, accept_encoding=accept_encoding)
-        return self._json_response(payload)
-
-    def _render_result(
-        self, result: SettingsRouteResult, *, accept_encoding: str | None = None,
-    ) -> Response:
-        if result.error is not None:
-            return self._error_response(result.status, result.error)
-        return self._respond_json(self._result_payload(result), accept_encoding=accept_encoding)
+        return (http_json_response(payload,
+            accept_encoding=accept_encoding) if accept_encoding is not None and self._json_response is http_json_response else self._json_response(payload))
 
     def _result_payload(self, result: SettingsRouteResult) -> dict[str, Any]:
         assert result.payload is not None
@@ -398,285 +378,52 @@ class WebUISettingsRouter:
                     if pending or not result.restart_reason.startswith("feature:"):
                         self._apply_state.component(result.restart_reason, pending=pending)
             if result.restart_payload_key:
-                nested = payload.get(result.restart_payload_key)
-                if isinstance(nested, dict):
-                    payload = dict(payload)
-                    payload[result.restart_payload_key] = self._with_restart_state(cast(dict[str, Any], nested))
+                if isinstance((nested := payload.get(result.restart_payload_key)), dict):
+                    payload = {**payload, result.restart_payload_key: self._with_restart_state(cast(dict[str, Any], nested))}
             else:
                 payload = self._with_restart_state(payload)
         return payload
 
     def _handle_settings(self) -> Response:
-        return self._respond_json(
-            self._with_restart_state(
-                self.settings.read(
-                    settings_payload,
-                    surface=self._runtime_surface,
-                    runtime_capability_overrides=self._runtime_capabilities,
-                )
-            ),
-            accept_encoding=_CURRENT_ACCEPT_ENCODING.get(),
-        )
+        return self._respond_json(self._with_restart_state(self.settings.read(settings_payload,
+            surface=self._runtime_surface, runtime_capability_overrides=self._runtime_capabilities)),
+            accept_encoding=_CURRENT_ACCEPT_ENCODING.get())
 
-    async def _handle_probe(
-        self, action: str, request: SettingsRequest,
-    ) -> SettingsRouteResult:
-        if action != "model-probe":
-            return SettingsRouteResult.failure(404, "unknown settings probe action")
-        config = await asyncio.to_thread(self.settings.config.load)
-        result = await probe_model_reply(config, dict(request.payload or {}))
-        return SettingsRouteResult.success(result)
+    def _pairing_changed(self) -> None: self.bus.publish_nowait(PairingChanged())
 
-    def _handle_settings_usage(self, request: WsRequest, accept_encoding: str) -> Response:
-        details = contracts.query_first(self._parse_query(request.path), "details")
-        if details not in (None, "true", "false"):
-            return self._error_response(400, "details must be true or false")
-        payload = self.settings.read(settings_usage_payload, details=details == "true")
-        revision = payload.get("revision")
-        headers = [("Cache-Control", "private, no-cache")]
-        if revision:
-            etag = f'W/"{revision}"'
-            headers.append(("ETag", etag))
-            if etag_matches(case_insensitive_header(request.headers, "If-None-Match"), etag):
-                return _http_response(
-                    b"", status=304, extra_headers=[*headers, ("Vary", "Accept-Encoding")],
-                )
-        return http_json_response(
-            payload,
-            accept_encoding=accept_encoding,
-            extra_headers=headers,
-        )
-
-    def _model_operations(self) -> model_domain.ModelSettingsOperations:
-        return model_domain.ModelSettingsOperations(
-            update_agent=update_agent_settings,
-            create_model=create_model_configuration,
-            update_model=update_model_configuration,
-            delete_model=delete_model_configuration,
-            migrate_models=migrate_model_configurations,
-            update_call_order=update_model_call_order,
-            update_provider=update_provider_settings,
-            create_provider=create_provider_settings,
-            delete_provider=delete_provider_settings,
-            test_provider=provider_connection_test_payload,
-            provider_models=provider_models_payload,
-            model_api=model_api_resolution_payload,
-            oauth_login=login_oauth_provider,
-            oauth_complete=complete_oauth_provider,
-            oauth_logout=logout_oauth_provider,
-        )
-
-    def _capability_operations(
-        self,
-    ) -> capability_domain.CapabilitySettingsOperations:
-        return capability_domain.CapabilitySettingsOperations(
-            update_web_search=update_web_search_settings,
-            update_image=update_image_generation_settings,
-            update_transcription=update_transcription_settings,
-            update_network=update_network_safety_settings,
-        )
-
-    def _pairing_changed(self) -> None:
-        self.bus.publish_nowait(PairingChanged())
-
-    def _system_operations(self) -> system_domain.SystemSettingsOperations:
-        return system_domain.SystemSettingsOperations(
-            update_runtime_config=update_runtime_config_settings,
-            cli_apps_payload=cli_apps_payload,
-            cli_apps_action=cli_apps_action,
-            nanobot_features_payload=nanobot_features_payload,
-            nanobot_features_action=nanobot_features_action,
-            nanobot_feature_instance_target=nanobot_feature_instance_target,
-            validate_channel_config=validate_channel_config,
-            load_channel_plugin=load_channel_plugin,
-            list_pending=list_pending,
-            approve_code=partial(approve_code, on_change=self._pairing_changed),
-            deny_code=partial(deny_code, on_change=self._pairing_changed),
-            mcp_presets_action=mcp_presets_settings_action,
-            reload_mcp=self._reload_mcp_runtime,
-            apply_mcp_proxy=self._mcp_apply_proxy,
-            mcp_runtime_snapshot=self._mcp_runtime_snapshot,
-            check_for_update=check_for_update,
-            channel_feature_action=self._channel_feature_action,
-            channel_runtime_status=self._channel_runtime_status,
-        )
-
-    async def _reload_image_generation_runtime(self) -> dict[str, Any]:
-        if self._image_generation_reload is None:
-            return {
-                "ok": False,
-                "message": "Image generation runtime reload is unavailable. Restart nanobot to apply changes.",
-                "requires_restart": True,
-            }
+    async def _run_reload(self, fn: Callable[[], Awaitable[dict[str, Any]]] | None, *, timeout: float,
+        unavailable: str, timed_out: str, failed: str, fail_log: str) -> dict[str, Any]:
+        if fn is None:
+            return {"ok": False, "message": unavailable, "requires_restart": True}
         try:
-            return await asyncio.wait_for(
-                self._image_generation_reload(),
-                timeout=_IMAGE_GENERATION_RELOAD_TIMEOUT_SECONDS,
-            )
+            return await asyncio.wait_for(fn(), timeout=timeout)
         except asyncio.TimeoutError:
-            return {
-                "ok": False,
-                "message": "Image generation hot reload timed out.",
-                "requires_restart": True,
-            }
+            return {"ok": False, "message": timed_out, "requires_restart": True}
         except Exception as exc:
-            self.logger.exception("Image generation hot reload failed")
-            return {
-                "ok": False,
-                "message": "Image generation hot reload failed.",
-                "requires_restart": True,
-                "error": str(exc),
-            }
+            self.logger.exception(fail_log)
+            return {"ok": False, "message": failed, "requires_restart": True, "error": str(exc)}
 
     async def _reload_mcp_runtime(self) -> dict[str, Any]:
-        result = await self._request_mcp_reload()
+        result = await self._run_reload(self._mcp_reload, timeout=_MCP_RELOAD_TIMEOUT_SECONDS,
+            unavailable="MCP runtime reload is unavailable. Restart nanobot to apply changes.",
+            timed_out="MCP hot reload timed out. Restart nanobot to pick up changes.",
+            failed="MCP hot reload failed. Restart nanobot to pick up changes.", fail_log="MCP hot reload failed")
         self._apply_state.component("mcp", pending=bool(result.get("requires_restart")))
         return result
-
-    async def _request_mcp_reload(self) -> dict[str, Any]:
-        if self._mcp_reload is None:
-            return {
-                "ok": False,
-                "message": "MCP runtime reload is unavailable. Restart nanobot to apply changes.",
-                "requires_restart": True,
-            }
-        try:
-            return await asyncio.wait_for(
-                self._mcp_reload(),
-                timeout=_MCP_RELOAD_TIMEOUT_SECONDS,
-            )
-        except asyncio.TimeoutError:
-            return {
-                "ok": False,
-                "message": "MCP hot reload timed out. Restart nanobot to pick up changes.",
-                "requires_restart": True,
-            }
-        except Exception as exc:
-            self.logger.exception("MCP hot reload failed")
-            return {
-                "ok": False,
-                "message": "MCP hot reload failed. Restart nanobot to pick up changes.",
-                "requires_restart": True,
-                "error": str(exc),
-            }
-
-    async def _handle_mcp_oauth_start(self, headers: Any, query: MutationParams) -> MutationResult:
-        if self._mcp_oauth_redirect_uri is None:
-            return MutationResult.failure(500, "MCP OAuth callback is not configured")
-        try:
-            name, cfg, network = await asyncio.to_thread(
-                self.settings.mutate,
-                ensure_mcp_oauth_server,
-                query,
-            )
-            redirect_uri = self._mcp_oauth_redirect_uri(headers)
-            reset = contracts.flag_param(query, "reset")
-            payload = await self._mcp_oauth.start(
-                name,
-                cfg,
-                redirect_uri,
-                reload_mcp=self._reload_mcp_runtime,
-                network=network,
-                reset_credentials=reset,
-            )
-        except Exception as exc:
-            return self._mcp_oauth_failure(exc, action="start")
-        return MutationResult.success(payload)
-
-    async def _handle_mcp_oauth_status(self, request: WsRequest) -> Response:
-        flow_id = (_query_first(self._parse_query(request.path), "flow_id") or "").strip()
-        if not flow_id:
-            return self._error_response(400, "missing MCP OAuth flow ID")
-        try:
-            payload = await self._mcp_oauth.status(flow_id)
-        except Exception as exc:
-            failure = self._mcp_oauth_failure(exc, action="status")
-            return self._error_response(failure.status_code, failure.message)
-        return self._json_response(self._with_restart_state(payload) if payload.get("hot_reload") else payload)
-
-    def _handle_mcp_oauth_complete(self, query: MutationParams) -> MutationResult:
-        flow_id = (_query_first(query, "flow_id") or "").strip()
-        if not flow_id:
-            return MutationResult.failure(400, "missing MCP OAuth flow ID")
-        callback_url = (_query_first(query, "callback_url") or "").strip()
-        if not callback_url:
-            return MutationResult.failure(400, "Paste the complete callback URL to continue")
-        if len(callback_url.encode("utf-8")) > _MCP_OAUTH_CALLBACK_URL_MAX_BYTES:
-            return MutationResult.failure(400, "The MCP OAuth callback URL is too long")
-        try:
-            payload = self._mcp_oauth.submit_callback_url(
-                flow_id=flow_id,
-                callback_url=callback_url,
-            )
-        except Exception as exc:
-            return self._mcp_oauth_failure(exc, action="complete")
-        return MutationResult.success(payload)
-
-    async def _handle_mcp_oauth_cancel(self, query: MutationParams) -> MutationResult:
-        flow_id = (_query_first(query, "flow_id") or "").strip()
-        if not flow_id:
-            return MutationResult.failure(400, "missing MCP OAuth flow ID")
-        try:
-            payload = await self._mcp_oauth.cancel(flow_id)
-        except Exception as exc:
-            return self._mcp_oauth_failure(exc, action="cancel")
-        return MutationResult.success(payload)
-
-    def _handle_mcp_oauth_callback(self, request: WsRequest) -> Response:
-        query = self._parse_query(request.path)
-        state = (_query_first(query, "state") or "").strip()
-        if not state:
-            return self._mcp_oauth_callback_page(
-                ok=False,
-                message="This authorization request is missing its security state.",
-                status=400,
-            )
-        try:
-            name = self._mcp_oauth.submit_callback(
-                state=state,
-                code=_query_first(query, "code"),
-                error=_query_first(query, "error"),
-            )
-        except Exception as exc:
-            status = int(getattr(exc, "status", 400))
-            message = str(getattr(exc, "message", "Could not complete MCP authorization"))
-            return self._mcp_oauth_callback_page(ok=False, message=message, status=status)
-        return self._mcp_oauth_callback_page(
-            ok=True,
-            message=f"Authorization received for {name}. Return to nanobot to finish connecting.",
-        )
 
     def _mcp_oauth_failure(self, exc: Exception, *, action: str) -> MutationResult:
         raw_status = getattr(exc, "status", 500)
         status = raw_status if isinstance(raw_status, int) and 400 <= raw_status <= 599 else 500
         if status >= 500:
             self.logger.exception("MCP OAuth '{}' failed", action)
-            message = f"MCP OAuth {action} failed"
-        else:
-            raw_message = getattr(exc, "message", None)
-            message = raw_message if isinstance(raw_message, str) else "MCP OAuth request failed"
-        return MutationResult.failure(status, message)
+            return MutationResult.failure(status, f"MCP OAuth {action} failed")
+        raw_message = getattr(exc, "message", None)
+        return MutationResult.failure(status, raw_message if isinstance(raw_message, str) else "MCP OAuth request failed")
 
     @staticmethod
-    def _mcp_oauth_callback_page(
-        *,
-        ok: bool,
-        message: str,
-        status: int = 200,
-    ) -> Response:
-        title = "Authorization received" if ok else "Connection failed"
-        body = oauth_result_page(title, message, close_window=ok).encode("utf-8")
-        return _http_response(
-            body,
-            status=status,
-            content_type="text/html; charset=utf-8",
-            extra_headers=[
-                ("Cache-Control", "no-store"),
-                ("Referrer-Policy", "no-referrer"),
-                (
-                    "Content-Security-Policy",
-                    "default-src 'none'; base-uri 'none'; form-action 'none'; "
-                    "frame-ancestors 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
-                ),
-            ],
-        )
+    def _mcp_oauth_callback_page(*, ok: bool, message: str, status: int = 200) -> Response:
+        body = oauth_result_page("Authorization received" if ok else "Connection failed", message, close_window=ok).encode("utf-8")
+        return _http_response(body, status=status, content_type="text/html; charset=utf-8", extra_headers=[
+            ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"), ("Content-Security-Policy",
+            "default-src 'none'; base-uri 'none'; form-action 'none'; "
+            "frame-ancestors 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")])

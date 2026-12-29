@@ -14,8 +14,7 @@ from nanobot.providers.factory import make_provider
 
 
 async def probe_model_reply(config: Config, payload: dict[str, Any]) -> dict[str, Any]:
-    preset_name = payload.get("preset_name")
-    if preset_name is not None:
+    if (preset_name := payload.get('preset_name')) is not None:
         if not isinstance(preset_name, str) or preset_name not in config.model_presets:
             return {"status": "error", "message": "Save a valid preset before testing."}
         preset = config.model_presets[preset_name].model_copy(deep=True)
@@ -29,7 +28,6 @@ async def probe_model_reply(config: Config, payload: dict[str, Any]) -> dict[str
             return {"status": "error", "message": "Choose a valid model ID before testing."}
         preset = ModelPresetConfig(provider=provider_name.strip(), model=model.strip())
         model = preset.model
-
     started = time.monotonic()
     provider = None
     try:
@@ -37,39 +35,24 @@ async def probe_model_reply(config: Config, payload: dict[str, Any]) -> dict[str
         probe_config.agents.defaults.fallback_models = []
         provider = make_provider(resolve_config_env_vars(probe_config), preset=preset)
         async with asyncio.timeout(15):
-            response = await provider.chat(
-                [{"role": "user", "content": "Reply with a short hello."}],
-                model=model,
-                max_tokens=min(preset.to_generation_settings().max_tokens, 256),
-                temperature=preset.temperature,
-                reasoning_effort=preset.reasoning_effort,
-            )
+            response = await provider.chat([{"role": "user", "content": "Reply with a short hello."}],
+                model=model, max_tokens=min(preset.to_generation_settings().max_tokens, 256),
+                temperature=preset.temperature, reasoning_effort=preset.reasoning_effort)
     except Exception as exc:
         status = getattr(exc, "status_code", None)
         if isinstance(exc, httpx.HTTPStatusError):
             status = exc.response.status_code
-        kind = (
-            "timeout"
-            if isinstance(exc, (TimeoutError, httpx.TimeoutException))
-            else "connection"
-            if isinstance(exc, (ConnectionError, httpx.RequestError))
-            else None
-        )
-        response = LLMResponse(
-            content=None,
-            finish_reason="error",
-            error_kind=kind,
-            error_status_code=status if isinstance(status, int) else None,
-        )
+        kind = ("timeout" if isinstance(exc, (TimeoutError, httpx.TimeoutException)) else "connection"
+            if isinstance(exc, (ConnectionError, httpx.RequestError)) else None)
+        response = LLMResponse(content=None, finish_reason="error", error_kind=kind,
+            error_status_code=status if isinstance(status, int) else None)
     finally:
         if provider is not None:
             with suppress(Exception):
                 await provider.aclose()
-
     elapsed = round(time.monotonic() - started, 1)
     if response.finish_reason not in {"error", "cancelled"} and response.content:
         return {"status": "ok", "message": response.content[:500], "elapsed_seconds": elapsed}
-
     status = response.error_status_code
     kind = response.error_kind
     if status in {401, 403} or kind == "authentication":

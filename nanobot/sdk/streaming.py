@@ -20,15 +20,10 @@ from nanobot.sdk.types import (
 
 _STREAM_SENTINEL = object()
 
-
 class RunStream:
     """A running SDK turn with Cursor/OpenAI-style event streaming."""
 
-    def __init__(
-        self,
-        task: asyncio.Task[RunResult],
-        queue: asyncio.Queue[StreamEvent | object],
-    ) -> None:
+    def __init__(self, task: asyncio.Task[RunResult], queue: asyncio.Queue[StreamEvent | object]) -> None:
         self._task = task
         self._queue = queue
         self._events_started = False
@@ -113,7 +108,6 @@ class RunStream:
         with suppress(asyncio.QueueFull):
             self._queue.put_nowait(_STREAM_SENTINEL)
 
-
 class SDKStreamEmitter:
     def __init__(self, queue: asyncio.Queue[StreamEvent | object]) -> None:
         self._queue = queue
@@ -129,36 +123,22 @@ class SDKStreamEmitter:
         if not delta:
             return
         self._text_parts.append(delta)
-        await self.emit(StreamEvent(
-            type=STREAM_EVENT_TEXT_DELTA,
-            delta=delta,
-            iteration=iteration,
-        ))
+        await self.emit(StreamEvent(type=STREAM_EVENT_TEXT_DELTA, delta=delta, iteration=iteration))
 
-    async def text_completed(
-        self,
-        *,
-        resuming: bool = False,
-        iteration: int | None = None,
-        force: bool = True,
-    ) -> None:
+    async def text_completed(self, *, resuming: bool = False, iteration: int | None = None,
+        force: bool = True) -> None:
         content = "".join(self._text_parts)
         if not content and (resuming or not force):
             return
         self._text_parts = []
-        await self.emit(StreamEvent(
-            type=STREAM_EVENT_TEXT_COMPLETED,
-            content=content,
-            iteration=iteration,
-            resuming=resuming,
-        ))
+        await self.emit(StreamEvent(type=STREAM_EVENT_TEXT_COMPLETED, content=content, iteration=iteration,
+            resuming=resuming))
 
     async def close(self) -> None:
         if self._closed:
             return
         self._closed = True
         await self._queue.put(_STREAM_SENTINEL)
-
 
 class SDKStreamingHook(AgentHook):
     def __init__(self, emitter: SDKStreamEmitter) -> None:
@@ -168,22 +148,14 @@ class SDKStreamingHook(AgentHook):
 
     async def before_execute_tools(self, context: AgentHookContext) -> None:
         for call in context.tool_calls:
-            await self._emitter.emit(StreamEvent(
-                type=STREAM_EVENT_TOOL_STARTED,
-                name=call.name,
-                tool_call_id=call.id,
-                arguments=deepcopy(call.arguments),
-                iteration=context.iteration,
-            ))
+            await self._emitter.emit(StreamEvent(type=STREAM_EVENT_TOOL_STARTED, name=call.name,
+                tool_call_id=call.id, arguments=deepcopy(call.arguments), iteration=context.iteration))
 
     async def emit_reasoning(self, reasoning_content: str | None) -> None:
         if not reasoning_content:
             return
         self._reasoning_open = True
-        await self._emitter.emit(StreamEvent(
-            type=STREAM_EVENT_REASONING_DELTA,
-            delta=reasoning_content,
-        ))
+        await self._emitter.emit(StreamEvent(type=STREAM_EVENT_REASONING_DELTA, delta=reasoning_content))
 
     async def emit_reasoning_end(self) -> None:
         if not self._reasoning_open:
@@ -199,15 +171,8 @@ class SDKStreamingHook(AgentHook):
             event = dict(raw_event)
             status = event.get("status")
             name = str(event.get("name") or (call.name if call else ""))
-            event_type = (
-                STREAM_EVENT_TOOL_COMPLETED if status == "ok" else STREAM_EVENT_TOOL_FAILED
-            )
-            await self._emitter.emit(StreamEvent(
-                type=event_type,
-                name=name or None,
+            event_type = (STREAM_EVENT_TOOL_COMPLETED if status == "ok" else STREAM_EVENT_TOOL_FAILED)
+            await self._emitter.emit(StreamEvent(type=event_type, name=name or None,
                 tool_call_id=call.id if call else None,
-                arguments=deepcopy(call.arguments) if call else None,
-                iteration=context.iteration,
-                error=None if status == "ok" else str(event.get("detail") or ""),
-                metadata=event,
-            ))
+                arguments=deepcopy(call.arguments) if call else None, iteration=context.iteration,
+                error=None if status == "ok" else str(event.get("detail") or ""), metadata=event))

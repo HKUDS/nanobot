@@ -16,16 +16,13 @@ from nanobot.security.workspace_policy import is_path_within
 
 _BINARY_CACHE_TTL_SECONDS = 30
 
-
 @lru_cache(maxsize=256)
 def _which(which: Callable[[str], str | None], command: str, path: str | None, pathext: str | None, epoch: int) -> bool:
     return which(command) is not None
 
-
 def binary_available(command: str) -> bool:
     epoch = int(time.monotonic() // _BINARY_CACHE_TTL_SECONDS)
     return _which(shutil.which, command, os.getenv("PATH"), os.getenv("PATHEXT"), epoch)
-
 
 def nanobot_metadata(raw: object) -> dict[str, Any]:
     if isinstance(raw, str):
@@ -39,7 +36,6 @@ def nanobot_metadata(raw: object) -> dict[str, Any]:
     payload = data.get("nanobot", data.get("openclaw", {}))
     return cast(dict[str, Any], payload) if isinstance(payload, dict) else {}
 
-
 @lru_cache(maxsize=256)
 def _document(path: Path, version: tuple[int, ...]) -> tuple[str, dict[str, object] | None]:
     content = path.read_text(encoding="utf-8")
@@ -48,24 +44,20 @@ def _document(path: Path, version: tuple[int, ...]) -> tuple[str, dict[str, obje
         _which.cache_clear()
     return content, metadata
 
-
 def read_document(path: Path) -> tuple[str, dict[str, object] | None]:
     st = path.stat()
     content, metadata = _document(path, (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size))
     return content, deepcopy(metadata)
 
-
 def clear_caches() -> None:
     _document.cache_clear()
     _which.cache_clear()
-
 
 class SkillCandidate(NamedTuple):
     name: str
     path: Path
     content: str | None = None
     metadata: dict[str, object] | None = None
-
 
 @dataclass(frozen=True, slots=True)
 class SkillSource:
@@ -76,12 +68,10 @@ class SkillSource:
     def candidates(self, *, skip: Collection[str]) -> Iterator[SkillCandidate]:
         if self.key == "plugin":
             from nanobot.agent.plugins import enabled_agent_plugin_skill_documents
-
             for doc in enabled_agent_plugin_skill_documents(self.root.parent):
                 if doc.name not in skip:
                     yield SkillCandidate(doc.name, doc.path, doc.content, doc.metadata)
             return
-
         standard = self.key in {"project", "shared"}
         try:
             children = sorted(self.root.iterdir())
@@ -112,10 +102,8 @@ class SkillSource:
             except (OSError, UnicodeError, RuntimeError) as exc:
                 logger.warning("Cannot load skill {}: {}", path, exc)
 
-
-def ordered_sources(
-    project: Path, workspace: Path, shared: Path, builtin: Path, *, installed_only: bool,
-) -> Iterator[SkillSource]:
+def ordered_sources(project: Path, workspace: Path, shared: Path, builtin: Path, *, installed_only: bool,
+    ) -> Iterator[SkillSource]:
     project_skills = project / ".agents" / "skills"
     if not installed_only and is_path_within(project_skills, project):
         yield SkillSource("project", "Project skills", project_skills)

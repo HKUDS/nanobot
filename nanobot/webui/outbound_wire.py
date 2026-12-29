@@ -15,52 +15,34 @@ from nanobot.context_graph import ContextGraph, ContextGraphParts, ContextSnapsh
 from nanobot.events import AgentEvent, CompactionReason, ModelRequestEvent
 from nanobot.webui.metadata import WEBUI_TURN_METADATA_KEY
 
-_JSONValue: TypeAlias = (
-    str | int | float | bool | None | list["_JSONValue"] | dict[str, "_JSONValue"]
-)
-
+_JSONValue: TypeAlias = (str | int | float | bool | None | list["_JSONValue"] | dict[str, "_JSONValue"])
 _TOOL_EVENT_BINARY_OMISSION = "[binary content omitted from WebUI]"
-
 
 def _is_base64_data_url(value: str) -> bool:
     candidate = value.lstrip()
     return candidate[:5].casefold() == "data:" and ";base64," in candidate[:256].casefold()
 
-
 def _project_tool_event_value(value: object) -> _JSONValue:
     if value is None or isinstance(value, bool | int | float):
         return value
     if isinstance(value, str):
-        if _is_base64_data_url(value):
-            return _TOOL_EVENT_BINARY_OMISSION
-        return value
+        return _TOOL_EVENT_BINARY_OMISSION if _is_base64_data_url(value) else value
     if isinstance(value, dict):
         data = cast(dict[object, object], value)
-        return {
-            str(key): _project_tool_event_value(item)
-            for key, item in data.items()
-        }
-    if isinstance(value, list):
-        return [_project_tool_event_value(item) for item in cast(list[object], value)]
-    if isinstance(value, tuple):
-        return [_project_tool_event_value(item) for item in cast(tuple[object, ...], value)]
-    return str(value)
-
+        return {str(key): _project_tool_event_value(item) for key, item in data.items()}
+    return [_project_tool_event_value(item) for item in cast(list[object], value)] if isinstance(value, list) else [_project_tool_event_value(item) for item in cast(tuple[object, ...], value)] if isinstance(value, tuple) else str(value)
 
 def project_tool_events(events: list[dict[str, Any]]) -> list[dict[str, _JSONValue]]:
     projected_events: list[dict[str, _JSONValue]] = []
     for event in events:
-        projected = _project_tool_event_value(cast(object, event))
-        if not isinstance(projected, dict):
+        if not isinstance((projected := _project_tool_event_value(cast(object, event))), dict):
             continue
         projected_events.append(projected)
     return projected_events
 
-
 class _ChatWirePayload(TypedDict):
     chat_id: str
     turn_id: NotRequired[str]
-
 
 class RecoveryStateWirePayload(_ChatWirePayload):
     event: Literal["recovery_state"]
@@ -75,7 +57,6 @@ class RecoveryStateWirePayload(_ChatWirePayload):
     failure_detail: NotRequired[str]
     reply_preserved: NotRequired[bool]
 
-
 class RetryStatusWirePayload(_ChatWirePayload):
     event: Literal["retry_status"]
     state: str
@@ -84,12 +65,10 @@ class RetryStatusWirePayload(_ChatWirePayload):
     error_kind: str
     retry_after_s: NotRequired[float]
 
-
 class TurnFailureNoticeWirePayload(_ChatWirePayload):
     event: Literal["turn_failure_notice"]
     failure_kind: Literal["model", "tool", "internal"]
     failure_error_kind: NotRequired[str]
-
 
 class TurnEndWirePayload(_ChatWirePayload):
     event: Literal["turn_end"]
@@ -104,7 +83,6 @@ class TurnEndWirePayload(_ChatWirePayload):
     failure_attempts: NotRequired[int]
     failure_message: NotRequired[str]
 
-
 class ModelRequestWirePayload(_ChatWirePayload):
     request_usage: dict[str, int] | None
     context_graph: NotRequired[ContextGraph]
@@ -118,7 +96,6 @@ class ModelRequestWirePayload(_ChatWirePayload):
     context_window_tokens: NotRequired[int]
     response_input_ids: NotRequired[list[str]]
 
-
 class ContextCompactionWirePayload(_ChatWirePayload):
     context_graph: NotRequired[ContextGraph]
     context_snapshot: NotRequired[ContextSnapshot]
@@ -126,7 +103,6 @@ class ContextCompactionWirePayload(_ChatWirePayload):
     compaction_id: str
     phase: Literal["started", "succeeded", "failed", "cancelled"]
     reason: NotRequired[CompactionReason]
-
 
 class MessageWirePayload(_ChatWirePayload):
     event: Literal["message"]
@@ -141,7 +117,6 @@ class MessageWirePayload(_ChatWirePayload):
     tool_events: NotRequired[list[dict[str, _JSONValue]]]
     kind: NotRequired[Literal["tool_hint", "progress"]]
 
-
 class StreamWirePayload(_ChatWirePayload):
     event: Literal["delta", "stream_end", "reasoning_delta", "reasoning_end"]
     text: NotRequired[str]
@@ -150,27 +125,22 @@ class StreamWirePayload(_ChatWirePayload):
     resuming: NotRequired[bool]
     merge_next: NotRequired[bool]
 
-
 class FileEditWirePayload(_ChatWirePayload):
     event: Literal["file_edit"]
     edits: list[dict[str, Any]]
 
-
 class GoalStateWirePayload(_ChatWirePayload):
     event: Literal["goal_state"]
     goal_state: dict[str, Any]
-
 
 class GoalStatusWirePayload(_ChatWirePayload):
     event: Literal["goal_status"]
     status: str
     started_at: NotRequired[float]
 
-
 class SessionUpdatedWirePayload(_ChatWirePayload):
     event: Literal["session_updated"]
     scope: NotRequired[str]
-
 
 class UserInputWirePayload(_ChatWirePayload):
     event: Literal["user_message"]
@@ -180,16 +150,13 @@ class UserInputWirePayload(_ChatWirePayload):
     provenance: NotRequired[dict[str, Any]]
     input_id: NotRequired[str]
 
-
 class PairingChangedWirePayload(TypedDict):
     event: Literal["pairing_changed"]
-
 
 class RuntimeModelWirePayload(TypedDict):
     event: Literal["runtime_model_updated"]
     model_name: str
     model_preset: NotRequired[str]
-
 
 class TurnModelWirePayload(_ChatWirePayload):
     event: Literal["turn_model_updated"]
@@ -198,33 +165,16 @@ class TurnModelWirePayload(_ChatWirePayload):
     context_window_tokens: NotRequired[int]
     fallback: NotRequired[bool]
     reauth_provider: NotRequired[str]
-
-
-WebUIWirePayload: TypeAlias = (
-    ModelRequestWirePayload |
+WebUIWirePayload: TypeAlias = (ModelRequestWirePayload |
     RetryStatusWirePayload | ContextCompactionWirePayload | RecoveryStateWirePayload | TurnEndWirePayload
     | MessageWirePayload | StreamWirePayload | FileEditWirePayload
     | GoalStateWirePayload | GoalStatusWirePayload | SessionUpdatedWirePayload | UserInputWirePayload
-    | PairingChangedWirePayload | RuntimeModelWirePayload | TurnModelWirePayload | TurnFailureNoticeWirePayload
-)
-WebUIWirePersistence: TypeAlias = Literal[
-    "transient",
-    "turn_activity",
-    "turn_complete",
-]
+    | PairingChangedWirePayload | RuntimeModelWirePayload | TurnModelWirePayload | TurnFailureNoticeWirePayload)
+WebUIWirePersistence: TypeAlias = Literal["transient", "turn_activity", "turn_complete"]
 
-
-def encode_recovery_state(
-    chat_id: str,
-    event: RecoveryStateEvent,
-) -> RecoveryStateWirePayload:
-    payload: RecoveryStateWirePayload = {
-        "event": "recovery_state",
-        "chat_id": chat_id,
-        "status": event.status,
-        "recovery_id": event.recovery_id,
-        "attempts": event.attempts,
-    }
+def encode_recovery_state(chat_id: str, event: RecoveryStateEvent) -> RecoveryStateWirePayload:
+    payload: RecoveryStateWirePayload = {"event": "recovery_state", "chat_id": chat_id,
+        "status": event.status, "recovery_id": event.recovery_id, "attempts": event.attempts}
     if event.reason:
         payload["reason"] = event.reason
     if event.can_continue is not None:
@@ -241,21 +191,12 @@ def encode_recovery_state(
         payload["reply_preserved"] = event.reply_preserved
     return payload
 
-
-def encode_context_compaction(
-    chat_id: str,
-    event: ContextCompactionEvent,
-) -> ContextCompactionWirePayload:
-    payload: ContextCompactionWirePayload = {
-        "event": "context_compaction",
-        "chat_id": chat_id,
-        "compaction_id": event.compaction_id,
-        "phase": event.phase,
-    }
+def encode_context_compaction(chat_id: str, event: ContextCompactionEvent) -> ContextCompactionWirePayload:
+    payload: ContextCompactionWirePayload = {"event": "context_compaction", "chat_id": chat_id,
+        "compaction_id": event.compaction_id, "phase": event.phase}
     if event.reason is not None:
         payload["reason"] = event.reason
     return payload
-
 
 @dataclass(frozen=True)
 class NotificationProjection:
@@ -265,18 +206,13 @@ class NotificationProjection:
     attach_turn_metadata: bool = False
     context_graph_parts: ContextGraphParts | None = None
 
-
-def project_notification(
-    chat_id: str, event: AgentEvent | None, metadata: Mapping[str, object] | None = None,
-    *, context_graph: ContextGraph | None = None, context_snapshot: ContextSnapshot | None = None,
-) -> NotificationProjection | None:
+def project_notification(chat_id: str, event: AgentEvent | None, metadata: Mapping[str, object] | None = None, *,
+    context_graph: ContextGraph | None = None,
+    context_snapshot: ContextSnapshot | None = None) -> NotificationProjection | None:
     if isinstance(event, ModelRequestEvent):
-        payload: ModelRequestWirePayload = {
-            "event": "model_request", "chat_id": chat_id,
-            "request_id": event.request_id, "run_id": event.run_id,
-            "sequence": event.sequence, "phase": event.phase,
-            "request_usage": event.request_usage.to_turn_dict() if event.request_usage is not None else None,
-        }
+        payload: ModelRequestWirePayload = {"event": "model_request", "chat_id": chat_id,
+            "request_id": event.request_id, "run_id": event.run_id, "sequence": event.sequence, "phase": event.phase,
+            "request_usage": event.request_usage.to_turn_dict() if event.request_usage is not None else None}
         if context_graph is not None:
             payload["context_graph"] = context_graph
         if event.phase == "started" and event.response_input_ids:
@@ -287,39 +223,22 @@ def project_notification(
         if event.context_window_tokens is not None:
             payload["context_window_tokens"] = event.context_window_tokens
         return NotificationProjection(
-            payload, persistence="turn_activity", deliver_offline=True, attach_turn_metadata=True,
-        )
+            payload, persistence="turn_activity", deliver_offline=True, attach_turn_metadata=True)
     if isinstance(event, ContextCompactionEvent):
         compaction_payload = encode_context_compaction(chat_id, event)
         if context_graph is not None:
             compaction_payload["context_graph"] = context_graph
         if context_snapshot is not None:
             compaction_payload["context_snapshot"] = context_snapshot
-        return NotificationProjection(
-            compaction_payload,
-            persistence="transient" if event.phase == "started" else "turn_activity",
-            deliver_offline=True,
-            attach_turn_metadata=True,
-        )
-    if isinstance(event, RetryStatusEvent):
-        return NotificationProjection(encode_retry_status(chat_id, event, metadata))
-    if isinstance(event, RecoveryStateEvent):
-        return NotificationProjection(encode_recovery_state(chat_id, event))
-    return None
+        return NotificationProjection(compaction_payload,
+            persistence="transient" if event.phase == "started" else "turn_activity", deliver_offline=True,
+            attach_turn_metadata=True)
+    return NotificationProjection(encode_retry_status(chat_id, event, metadata)) if isinstance(event, RetryStatusEvent) else NotificationProjection(encode_recovery_state(chat_id, event)) if isinstance(event, RecoveryStateEvent) else None
 
-
-def encode_retry_status(
-    chat_id: str,
-    event: RetryStatusEvent,
-    metadata: Mapping[str, object] | None = None,
-) -> RetryStatusWirePayload:
-    payload: RetryStatusWirePayload = {
-        "event": "retry_status",
-        "chat_id": chat_id,
-        "state": event.state,
-        "attempt": event.attempt,
-        "error_kind": event.error_kind,
-    }
+def encode_retry_status(chat_id: str, event: RetryStatusEvent, metadata: Mapping[str, object] | None = None,
+    ) -> RetryStatusWirePayload:
+    payload: RetryStatusWirePayload = {"event": "retry_status", "chat_id": chat_id, "state": event.state,
+        "attempt": event.attempt, "error_kind": event.error_kind}
     turn_id = (metadata or {}).get(WEBUI_TURN_METADATA_KEY)
     if isinstance(turn_id, str) and turn_id:
         payload["turn_id"] = turn_id
@@ -328,15 +247,9 @@ def encode_retry_status(
     if event.next_retry_at is not None:
         payload["retry_after_s"] = max(0.0, event.next_retry_at - time.time())
     return payload
-def encode_turn_end(
-    chat_id: str,
-    event: TurnEndEvent,
-    metadata: Mapping[str, object] | None = None,
-) -> TurnEndWirePayload:
-    payload: TurnEndWirePayload = {
-        "event": "turn_end",
-        "chat_id": chat_id,
-    }
+def encode_turn_end(chat_id: str, event: TurnEndEvent, metadata: Mapping[str, object] | None = None,
+    ) -> TurnEndWirePayload:
+    payload: TurnEndWirePayload = {"event": "turn_end", "chat_id": chat_id}
     turn_id = (metadata or {}).get(WEBUI_TURN_METADATA_KEY)
     if isinstance(turn_id, str) and turn_id:
         payload["turn_id"] = turn_id

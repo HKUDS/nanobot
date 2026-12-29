@@ -12,8 +12,7 @@ class ContextSourceHook(AgentHook):
         self._capture = capture_sources()
         self._sources = self._capture.__enter__()
 
-    def has_run_hooks(self) -> bool:
-        return False
+    def has_run_hooks(self) -> bool: return False
 
     async def before_model_request(self) -> None:
         event = self._sources.drain()
@@ -23,7 +22,6 @@ class ContextSourceHook(AgentHook):
     async def on_finally(self, context: AgentRunHookContext) -> None:
         self._sources.drain()
         self._capture.__exit__(None, None, None)
-
 
 def create_context_source_hook(context: AgentTurnHookContext) -> AgentHook | None:
     return ContextSourceHook(context.events) if context.events.accepts(PromptSourcesEvent) else None

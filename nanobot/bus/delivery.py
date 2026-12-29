@@ -6,18 +6,14 @@ from dataclasses import dataclass
 DELIVERY_RUN_META = "_delivery_run_id"
 CRON_REPORT_META = "_cron_report"
 
-
 def is_scheduled_result(metadata: Mapping[str, object]) -> bool:
     return metadata.get("injected_event") == "subagent_result" and bool(metadata.get(DELIVERY_RUN_META))
-
 
 class ChannelNotReadyError(RuntimeError):
     pass
 
-
 class DeliveryRejectedError(RuntimeError):
     pass
-
 
 @dataclass(frozen=True)
 class DeliveryRequest:
@@ -26,9 +22,8 @@ class DeliveryRequest:
     session_generation: str | None
 
     @classmethod
-    def from_context(
-        cls, metadata: Mapping[str, object], session_key: str | None, generation: str | None,
-    ) -> DeliveryRequest | None:
+    def from_context(cls, metadata: Mapping[str, object], session_key: str | None, generation: str | None,
+        ) -> DeliveryRequest | None:
         run_id = metadata.get(DELIVERY_RUN_META)
         if not isinstance(run_id, str) or not run_id:
             return None

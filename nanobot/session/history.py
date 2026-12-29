@@ -18,13 +18,11 @@ from nanobot.session.types import PARENT_SESSION_KEY
 
 _T = TypeVar("_T")
 
-
 class SessionMessage(TypedDict):
     message_index: int
     role: str
     timestamp: str | int | None
     content: str
-
 
 class SessionMatch(TypedDict):
     session_key: str
@@ -36,17 +34,14 @@ class SessionMatch(TypedDict):
     stop_reason: NotRequired[str]
     error: NotRequired[str]
 
-
 def _check_cancelled(cancelled: threading.Event | None) -> None:
     if cancelled is not None and cancelled.is_set():
         raise CancelledError()
-
 
 async def _run_cancellable(operation: Callable[[threading.Event], _T]) -> _T:
     cancelled = threading.Event()
     start_lock = threading.Lock()
     started = False
-
     def run() -> _T:
         nonlocal started
         with start_lock:
@@ -54,7 +49,6 @@ async def _run_cancellable(operation: Callable[[threading.Event], _T]) -> _T:
                 raise CancelledError()
             started = True
         return operation(cancelled)
-
     worker = asyncio.create_task(asyncio.to_thread(run))
     try:
         return await asyncio.shield(worker)
@@ -80,20 +74,11 @@ async def _run_cancellable(operation: Callable[[threading.Event], _T]) -> _T:
             raise cancellation from exc
         raise
 
-
-def _text(value: object) -> str:
-    return value.strip()[:160] if isinstance(value, str) else ""
-
+def _text(value: object) -> str: return value.strip()[:160] if isinstance(value, str) else ""
 
 def _title_rank(title: str, needle: str) -> int | None:
     folded = title.casefold()
-    return (
-        0 if folded == needle
-        else 1 if folded.startswith(needle)
-        else 2 if needle in folded
-        else None
-    )
-
+    return (0 if folded == needle else 1 if folded.startswith(needle) else 2 if needle in folded else None)
 
 def _handle_name(raw: object) -> str | None:
     if not isinstance(raw, str):
@@ -103,10 +88,8 @@ def _handle_name(raw: object) -> str | None:
     except ValueError:
         return None
 
-
 def _message_text(message: Mapping[str, Any], cancelled: threading.Event | None) -> str:
-    content = message.get("content")
-    if isinstance(content, str):
+    if isinstance((content := message.get('content')), str):
         return content.strip()
     if not isinstance(content, list):
         return ""
@@ -121,11 +104,8 @@ def _message_text(message: Mapping[str, Any], cancelled: threading.Event | None)
             parts.append(text)
     return "\n".join(parts).strip()
 
-
-def _matching_messages(
-    messages: Iterator[tuple[int, dict[str, Any]]], *, needle: str, limit: int,
-    cancelled: threading.Event | None,
-) -> list[SessionMessage]:
+def _matching_messages(messages: Iterator[tuple[int, dict[str, Any]]], *, needle: str, limit: int,
+    cancelled: threading.Event | None) -> list[SessionMessage]:
     matches: list[SessionMessage] = []
     for index, message in messages:
         _check_cancelled(cancelled)
@@ -137,48 +117,33 @@ def _matching_messages(
         if not text or (needle and needle not in text.casefold()):
             continue
         timestamp = public.get("timestamp")
-        matches.append({
-            "message_index": index,
-            "role": cast(str, role),
-            "timestamp": timestamp if isinstance(timestamp, (str, int)) else None,
-            "content": text,
-        })
+        matches.append({"message_index": index, "role": cast(str, role),
+            "timestamp": timestamp if isinstance(timestamp, (str, int)) else None, "content": text})
         if len(matches) == limit:
             break
     matches.reverse()
     return matches
-
-
 _SearchCandidate = tuple[int, int, str | SessionMatch]
 _SearchMatch = tuple[int, int, SessionMatch]
 
-
 class SessionHistoryReader:
-    def __init__(self, sessions: SessionManager) -> None:
-        self._sessions = sessions
+    def __init__(self, sessions: SessionManager) -> None: self._sessions = sessions
 
-    async def asearch(
-        self, query: str, limit: int, *, handles: SessionHandleResolver,
-        exclude_session_key: str | None = None,
-    ) -> list[tuple[SessionMatch, str | None]]:
+    async def asearch(self, query: str, limit: int, *, handles: SessionHandleResolver,
+        exclude_session_key: str | None = None) -> list[tuple[SessionMatch, str | None]]:
         candidates, matches = await _run_cancellable(lambda cancelled: self._start_search(
-            query, limit, exclude_session_key, cancelled,
-        ))
+            query, limit, exclude_session_key, cancelled))
         if not matches:
             return []
         resolved = await handles.alist_all_by_key()
         names = {key: handle.name for key, handle in resolved.items()}
         return await _run_cancellable(lambda cancelled: self._sessions.read_batch(
-            lambda: self._complete_search(query, candidates, matches, names, limit, cancelled),
-        ))
+            lambda: self._complete_search(query, candidates, matches, names, limit, cancelled)))
 
-    def _start_search(
-        self, query: str, limit: int, exclude_session_key: str | None,
-        cancelled: threading.Event | None,
-    ) -> tuple[list[_SearchCandidate], list[_SearchMatch]]:
+    def _start_search(self, query: str, limit: int, exclude_session_key: str | None,
+        cancelled: threading.Event | None) -> tuple[list[_SearchCandidate], list[_SearchMatch]]:
         candidates: list[_SearchCandidate] = []
         needle = query.casefold()
-
         def headers() -> None:
             for position, row in enumerate(self._sessions.list_sessions()):
                 _check_cancelled(cancelled)
@@ -189,31 +154,20 @@ class SessionHistoryReader:
                 if payload is None or not self._sessions.types.public_history(payload["metadata"]):
                     continue
                 title = _text(row.get("title"))
-                rank = _title_rank(title, needle)
-                if rank is None:
+                if (rank := _title_rank(title, needle)) is None:
                     candidates.append((3, position, key))
                     continue
                 updated = row.get("updated_at")
-                candidates.append((rank, position, {
-                    "session_key": key,
-                    "generation": payload["generation"],
-                    "title": title,
-                    "updated_at": updated if isinstance(updated, str) else None,
-                    "messages": [],
-                }))
-
+                candidates.append((rank, position, {"session_key": key, "generation": payload["generation"],
+                    "title": title, "updated_at": updated if isinstance(updated, str) else None, "messages": []}))
         def start() -> list[_SearchMatch]:
             self._sessions.read_consistently(headers, cancelled=cancelled)
             candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
             return self._take_matches(query, candidates, limit, cancelled)
+        return (candidates, self._sessions.read_batch(start))
 
-        matches = self._sessions.read_batch(start)
-        return candidates, matches
-
-    def _take_matches(
-        self, query: str, candidates: list[_SearchCandidate], limit: int,
-        cancelled: threading.Event | None,
-    ) -> list[_SearchMatch]:
+    def _take_matches(self, query: str, candidates: list[_SearchCandidate], limit: int,
+        cancelled: threading.Event | None) -> list[_SearchMatch]:
         matches: list[_SearchMatch] = []
         needle = query.casefold()
         while candidates and len(matches) < limit:
@@ -223,8 +177,7 @@ class SessionHistoryReader:
                 match = self.read(candidate, query=query, limit=2, cancelled=cancelled, _for_search=True)
                 if match is None:
                     continue
-                title_rank = _title_rank(match["title"], needle)
-                if title_rank is not None:
+                if (title_rank := _title_rank(match['title'], needle)) is not None:
                     rank = title_rank
                     match["messages"] = []
                 elif match["messages"]:
@@ -236,16 +189,12 @@ class SessionHistoryReader:
             matches.append((rank, position, match))
         return sorted(matches, key=lambda item: (item[0], item[1]))
 
-    def _complete_search(
-        self, query: str, candidates: list[_SearchCandidate], matches: list[_SearchMatch],
-        handles: Mapping[str, str], limit: int, cancelled: threading.Event,
-    ) -> list[tuple[SessionMatch, str | None]]:
+    def _complete_search(self, query: str, candidates: list[_SearchCandidate], matches: list[_SearchMatch],
+        handles: Mapping[str, str], limit: int, cancelled: threading.Event) -> list[tuple[SessionMatch, str | None]]:
         while True:
             _check_cancelled(cancelled)
-            valid = self._validate(
-                [match for _, _, match in matches], handles, cancelled,
-                conflict_minimum=limit if candidates else 0,
-            )
+            valid = self._validate([match for _, _, match in matches], handles, cancelled,
+                conflict_minimum=limit if candidates else 0)
             if len(valid) >= limit or not candidates:
                 return valid
             keys = {match["session_key"] for match, _ in valid}
@@ -254,39 +203,20 @@ class SessionHistoryReader:
             matches.sort(key=lambda item: (item[0], item[1]))
 
     def _can_read(self, metadata: Mapping[str, Any], *, allow_owned_by: str | None = None) -> bool:
-        if self._sessions.types.public_history(metadata):
-            return True
-        return allow_owned_by is not None and metadata.get(PARENT_SESSION_KEY) == allow_owned_by
+        return True if self._sessions.types.public_history(metadata) else allow_owned_by is not None and metadata.get(PARENT_SESSION_KEY) == allow_owned_by
 
-    async def aread(
-        self, session_key: str, *, query: str, limit: int,
-        exclude_session_key: str | None = None,
-        allow_owned_by: str | None = None,
-    ) -> SessionMatch | None:
-        return await _run_cancellable(lambda cancelled: self.read(
-            session_key, query=query, limit=limit,
-            exclude_session_key=exclude_session_key,
-            allow_owned_by=allow_owned_by,
-            cancelled=cancelled,
-        ))
+    async def aread(self, session_key: str, *, query: str, limit: int,
+        exclude_session_key: str | None = None, allow_owned_by: str | None = None) -> SessionMatch | None:
+        return await _run_cancellable(lambda cancelled: self.read(session_key, query=query, limit=limit,
+            exclude_session_key=exclude_session_key, allow_owned_by=allow_owned_by, cancelled=cancelled))
 
-    def read(
-        self,
-        session_key: str,
-        *,
-        query: str,
-        limit: int,
-        exclude_session_key: str | None = None,
-        allow_owned_by: str | None = None,
-        cancelled: threading.Event | None = None,
-        _for_search: bool = False,
-    ) -> SessionMatch | None:
+    def read(self, session_key: str, *, query: str, limit: int, exclude_session_key: str | None = None,
+        allow_owned_by: str | None = None, cancelled: threading.Event | None = None,
+        _for_search: bool = False) -> SessionMatch | None:
         if session_key == exclude_session_key:
             return None
-
-        def project(
-            payload: SessionHistoryPayload, messages: Iterator[tuple[int, dict[str, Any]]],
-        ) -> SessionMatch | None:
+        def project(payload: SessionHistoryPayload, messages: Iterator[tuple[int, dict[str, Any]]],
+            ) -> SessionMatch | None:
             _check_cancelled(cancelled)
             metadata = payload["metadata"]
             if not self._can_read(metadata, allow_owned_by=allow_owned_by):
@@ -295,15 +225,9 @@ class SessionHistoryReader:
             raw_title = metadata_title(metadata) if _for_search else metadata.get("title")
             task = metadata.get("subagent_task") if not _for_search else None
             task_map = cast(Mapping[str, object], task) if isinstance(task, Mapping) else None
-            match: SessionMatch = {
-                "session_key": session_key,
-                "generation": payload["generation"],
-                "title": _text(raw_title),
-                "updated_at": updated if isinstance(updated, str) else None,
-                "messages": _matching_messages(
-                    messages, needle=query.casefold(), limit=limit, cancelled=cancelled,
-                ),
-            }
+            match: SessionMatch = {"session_key": session_key, "generation": payload["generation"],
+                "title": _text(raw_title), "updated_at": updated if isinstance(updated, str) else None,
+                "messages": _matching_messages(messages, needle=query.casefold(), limit=limit, cancelled=cancelled)}
             if task_map is not None:
                 if isinstance(state := task_map.get("state"), str):
                     match["task_state"] = state
@@ -312,23 +236,16 @@ class SessionHistoryReader:
                 if isinstance(err := task_map.get("error"), str) and err:
                     match["error"] = err
             return match
-
         return self._sessions.read_consistently(
-            lambda: self._sessions.project_session_messages(session_key, project), cancelled=cancelled,
-        )
+            lambda: self._sessions.project_session_messages(session_key, project), cancelled=cancelled)
 
-    async def avalidate(
-        self, matches: list[SessionMatch], handles: Mapping[str, str],
-        *, allow_owned_by: str | None = None,
-    ) -> list[tuple[SessionMatch, str | None]]:
+    async def avalidate(self, matches: list[SessionMatch], handles: Mapping[str, str],
+        *, allow_owned_by: str | None = None) -> list[tuple[SessionMatch, str | None]]:
         return await _run_cancellable(
-            lambda cancelled: self._validate(matches, handles, cancelled, allow_owned_by=allow_owned_by),
-        )
+            lambda cancelled: self._validate(matches, handles, cancelled, allow_owned_by=allow_owned_by))
 
-    def _validate(
-        self, matches: list[SessionMatch], handles: Mapping[str, str], cancelled: threading.Event,
-        *, conflict_minimum: int = 0, allow_owned_by: str | None = None,
-    ) -> list[tuple[SessionMatch, str | None]]:
+    def _validate(self, matches: list[SessionMatch], handles: Mapping[str, str], cancelled: threading.Event, *,
+        conflict_minimum: int = 0, allow_owned_by: str | None = None) -> list[tuple[SessionMatch, str | None]]:
         def validate() -> list[tuple[SessionMatch, str | None]]:
             valid: list[tuple[SessionMatch, str | None]] = []
             for match in matches:
@@ -341,26 +258,20 @@ class SessionHistoryReader:
                 if not self._can_read(metadata, allow_owned_by=allow_owned_by):
                     continue
                 handle = handles.get(key)
-                if (
-                    not self._sessions.types.needs_handle(metadata)
-                    or _handle_name(metadata.get(SESSION_HANDLE_METADATA_KEY)) != handle
-                ):
+                if (not self._sessions.types.needs_handle(metadata)
+                    or _handle_name(metadata.get(SESSION_HANDLE_METADATA_KEY)) != handle):
                     handle = None
                 valid.append((match, handle))
-
             if len(valid) < conflict_minimum:
                 return valid
-            names = {handle for _, handle in valid if handle is not None}
-            if not names:
+            if not (names := {handle for _, handle in valid if handle is not None}):
                 return valid
-
             def conflicts(rows: Iterator[tuple[str, object]]) -> set[str]:
                 seen: set[str] = set()
                 ambiguous: set[str] = set()
                 for key, raw_name in rows:
                     _check_cancelled(cancelled)
-                    name = _handle_name(raw_name)
-                    if name not in names:
+                    if (name := _handle_name(raw_name)) not in names:
                         continue
                     payload = self._sessions.read_history_header(key)
                     if payload is None or not self._sessions.types.needs_handle(payload["metadata"]):
@@ -370,8 +281,6 @@ class SessionHistoryReader:
                     else:
                         seen.add(name)
                 return ambiguous
-
             ambiguous = self._sessions.project_session_handle_names(conflicts)
             return [(match, None if handle in ambiguous else handle) for match, handle in valid]
-
         return self._sessions.read_consistently(validate, cancelled=cancelled)

@@ -18,37 +18,22 @@ from nanobot.session.manager import SessionManager
 from nanobot.webui.session_identity import webui_session_key
 from nanobot.webui.workspaces import WebUIWorkspaceController
 
-_TEMPORARY_CHAT_DISABLED_TOOLS = frozenset({
-    "create_goal",
-    "update_goal",
-    "cron",
-    "local_trigger",
-    "subagent",
-})
+_TEMPORARY_CHAT_DISABLED_TOOLS = frozenset({"create_goal", "update_goal", "cron", "local_trigger", "subagent"})
 _TEMPORARY_CHAT_COMMANDS = frozenset({"/model", "/stop"})
-
 
 class TemporaryChatError(ValueError):
     def __init__(self, detail: str) -> None:
         super().__init__(detail)
         self.detail = detail
 
-
 @dataclass(frozen=True)
 class TemporaryChatMessagePolicy:
     session_generation: str
     workspace_scope: WorkspaceScope
 
-
 class WebUITemporaryChats:
-    def __init__(
-        self,
-        *,
-        bus: MessageBus,
-        session_manager: SessionManager | None,
-        workspaces: WebUIWorkspaceController,
-        logger: Any,
-    ) -> None:
+    def __init__(self, *, bus: MessageBus, session_manager: SessionManager | None,
+        workspaces: WebUIWorkspaceController, logger: Any) -> None:
         self._bus = bus
         self._sessions = session_manager
         self._workspaces = workspaces
@@ -71,12 +56,9 @@ class WebUITemporaryChats:
             raise TemporaryChatError("access_denied")
         if self._sessions is None:
             raise TemporaryChatError("temporary_chat_unavailable")
-
         chat_id = str(uuid.uuid4())
-        session = await self._sessions.state.register_transient(
-            webui_session_key(chat_id),
-            disabled_tools=_TEMPORARY_CHAT_DISABLED_TOOLS,
-        )
+        session = await self._sessions.state.register_transient(webui_session_key(chat_id),
+            disabled_tools=_TEMPORARY_CHAT_DISABLED_TOOLS)
         if session.policy.persist:
             raise RuntimeError("Temporary Chat must use a non-persistent session policy")
         self._owners[chat_id] = owner
@@ -84,31 +66,20 @@ class WebUITemporaryChats:
         self._known_transient_chat_ids.add(chat_id)
         return chat_id
 
-    def message_policy(
-        self,
-        owner: object,
-        chat_id: str,
-        content: str,
-    ) -> TemporaryChatMessagePolicy | None:
+    def message_policy(self, owner: object, chat_id: str, content: str) -> TemporaryChatMessagePolicy | None:
         if not self._cached_session_is_transient(chat_id):
             if chat_id in self._known_transient_chat_ids:
                 raise TemporaryChatError("temporary_chat_unavailable")
             return None
         if self._owners.get(chat_id) is not owner or self._sessions is None:
             raise TemporaryChatError("temporary_chat_unavailable")
-
-        identity = self._sessions.state.peek_identity(webui_session_key(chat_id))
-        if identity is None:
+        if (identity := self._sessions.state.peek_identity(webui_session_key(chat_id))) is None:
             raise TemporaryChatError("temporary_chat_unavailable")
-
         command = self._commands.command_name(content)
         if command is not None and command not in _TEMPORARY_CHAT_COMMANDS:
             raise TemporaryChatError("temporary_chat_command_rejected")
-
-        return TemporaryChatMessagePolicy(
-            session_generation=identity.generation,
-            workspace_scope=self._workspaces.restricted_default_scope(),
-        )
+        return TemporaryChatMessagePolicy(session_generation=identity.generation,
+            workspace_scope=self._workspaces.restricted_default_scope())
 
     def validate_attach(self, chat_id: str) -> None:
         if not self._cached_session_is_transient(chat_id):
@@ -130,17 +101,12 @@ class WebUITemporaryChats:
             raise TemporaryChatError("temporary_chat_unavailable")
         self._media_paths.setdefault(chat_id, set()).update(paths)
 
-    def chat_ids_for_owner(self, owner: object) -> tuple[str, ...]:
-        return tuple(self._owner_chat_ids.get(owner, ()))
+    def chat_ids_for_owner(self, owner: object) -> tuple[str, ...]: return tuple(self._owner_chat_ids.get(owner, ()))
 
-    def owns(self, owner: object, chat_id: str) -> bool:
-        return self._owners.get(chat_id) is owner
+    def owns(self, owner: object, chat_id: str) -> bool: return self._owners.get(chat_id) is owner
 
     def should_persist_transcript(self, chat_id: str) -> bool:
-        return (
-            not self._cached_session_is_transient(chat_id)
-            and chat_id not in self._known_transient_chat_ids
-        )
+        return (not self._cached_session_is_transient(chat_id) and chat_id not in self._known_transient_chat_ids)
 
     def _discard_media(self, chat_id: str) -> None:
         for raw_path in self._media_paths.pop(chat_id, set()):
@@ -151,36 +117,22 @@ class WebUITemporaryChats:
 
     def _forget_owner(self, owner: object, chat_id: str) -> None:
         self._owners.pop(chat_id, None)
-        chat_ids = self._owner_chat_ids.get(owner)
-        if chat_ids is None:
+        if (chat_ids := self._owner_chat_ids.get(owner)) is None:
             return
         chat_ids.discard(chat_id)
         if not chat_ids:
             self._owner_chat_ids.pop(owner, None)
 
     async def discard(self, owner: object, chat_id: str) -> None:
-        if (
-            not self._cached_session_is_transient(chat_id)
-            or self._owners.get(chat_id) is not owner
-        ):
+        if (not self._cached_session_is_transient(chat_id) or self._owners.get(chat_id) is not owner):
             raise TemporaryChatError("temporary_chat_unavailable")
-
         session_key = webui_session_key(chat_id)
         self._forget_owner(owner, chat_id)
         self._discard_media(chat_id)
         if self._sessions is not None:
             await self._sessions.state.discard(session_key)
-        await self._bus.publish_inbound(
-            InboundMessage(
-                channel="websocket",
-                sender_id="webui",
-                chat_id=chat_id,
-                content="",
-                metadata={
-                    INBOUND_META_RUNTIME_CONTROL: RUNTIME_CONTROL_SESSION_DISCARD,
-                },
-            )
-        )
+        await self._bus.publish_inbound(InboundMessage(channel="websocket", sender_id="webui", chat_id=chat_id,
+            content="", metadata={INBOUND_META_RUNTIME_CONTROL: RUNTIME_CONTROL_SESSION_DISCARD}))
 
     def close(self) -> None:
         for chat_id in tuple(self._owners):

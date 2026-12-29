@@ -16,7 +16,6 @@ from nanobot.utils.token_encoding import get_token_encoding
 class ReferenceParser(Protocol):
     def references(self, content: str) -> Iterator[str]: ...
 
-
 class MarkdownReferences:
     def references(self, content: str) -> Iterator[str]:
         for block in MarkdownIt("commonmark").parse(content):
@@ -24,17 +23,11 @@ class MarkdownReferences:
                 if token.type == "link_open" and (href := token.attrGet("href")):
                     if isinstance(href, str):
                         yield href
-
-
 _ANALYSIS_SOURCE_BYTES = 4 * 1024 * 1024
 _ANALYSIS_ENTRIES = 256
-_analysis_cache: OrderedDict[
-    tuple[str, ReferenceParser | None],
-    tuple[int, tuple[str, ...], int],
-] = OrderedDict()
+_analysis_cache: OrderedDict[tuple[str, ReferenceParser | None], tuple[int, tuple[str, ...], int]] = OrderedDict()
 _analysis_bytes = 0
 _analysis_lock = Lock()
-
 
 def _analyze_source(content: str, parser: ReferenceParser | None) -> tuple[int, tuple[str, ...]]:
     global _analysis_bytes
@@ -49,20 +42,13 @@ def _analyze_source(content: str, parser: ReferenceParser | None) -> tuple[int, 
     if source_bytes <= _ANALYSIS_SOURCE_BYTES:
         with _analysis_lock:
             if key not in _analysis_cache:
-                while _analysis_cache and (
-                    _analysis_bytes + source_bytes > _ANALYSIS_SOURCE_BYTES
-                    or len(_analysis_cache) >= _ANALYSIS_ENTRIES
-                ):
+                while _analysis_cache and (_analysis_bytes + source_bytes > _ANALYSIS_SOURCE_BYTES
+                    or len(_analysis_cache) >= _ANALYSIS_ENTRIES):
                     _analysis_bytes -= _analysis_cache.popitem(last=False)[1][2]
                 _analysis_cache[key] = (tokens, links, source_bytes)
                 _analysis_bytes += source_bytes
     return tokens, links
-
-
-REFERENCE_PARSERS: dict[str, ReferenceParser] = {
-    ".md": MarkdownReferences(),
-    ".markdown": MarkdownReferences(),
-}
+REFERENCE_PARSERS: dict[str, ReferenceParser] = {".md": MarkdownReferences(), ".markdown": MarkdownReferences()}
 def source_receipt(path: Path, content: str, *, loaded: bool = True) -> SourceReceipt:
     path = path.resolve()
     links: list[str] = []
@@ -86,5 +72,3 @@ def source_receipt(path: Path, content: str, *, loaded: bool = True) -> SourceRe
                 break
     return {"path": str(path), "name": path.parent.name if path.name == "SKILL.md" else path.name, "tokens": tokens,
             "links": links, "loaded": loaded}
-
-

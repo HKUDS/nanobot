@@ -9,7 +9,6 @@ from nanobot.providers.model_options import ModelOptions
 if TYPE_CHECKING:
     from nanobot.providers.factory import ProviderSnapshot
 
-
 @dataclass(frozen=True, slots=True)
 class LLMRuntime:
     provider: LLMProvider
@@ -21,80 +20,25 @@ class LLMRuntime:
     model_options: ModelOptions = ModelOptions()
 
     def with_model_options(self, options: ModelOptions) -> LLMRuntime:
-        if options == self.model_options:
-            return self
-        return replace(
-            self.with_generation_overrides(reasoning_effort=options.reasoning_effort),
-            model_options=options,
-        )
+        return self if options == self.model_options else replace(self.with_generation_overrides(reasoning_effort=options.reasoning_effort), model_options=options)
 
     @classmethod
-    def capture(
-        cls,
-        provider: LLMProvider,
-        model: str,
-        *,
-        context_window_tokens: int,
-        model_preset: str | None = None,
-        snapshot_signature: tuple[object, ...] | None = None,
-    ) -> LLMRuntime:
+    def capture(cls, provider: LLMProvider, model: str, *, context_window_tokens: int,
+        model_preset: str | None = None, snapshot_signature: tuple[object,...] | None = None) -> LLMRuntime:
         defaults = GenerationSettings()
         generation = getattr(provider, "generation", defaults)
-        return cls(
-            provider=provider,
-            model=model,
-            generation=GenerationSettings(
-                temperature=getattr(generation, "temperature", defaults.temperature),
-                max_tokens=getattr(generation, "max_tokens", defaults.max_tokens),
-                auto_output_limit=generation.auto_output_limit if isinstance(generation, GenerationSettings) else None,
-                reasoning_effort=getattr(
-                    generation,
-                    "reasoning_effort",
-                    defaults.reasoning_effort,
-                ),
-            ),
-            context_window_tokens=context_window_tokens,
-            model_preset=model_preset,
-            snapshot_signature=snapshot_signature,
-        )
+        return cls(provider=provider, model=model, generation=GenerationSettings(temperature=getattr(generation,
+            "temperature", defaults.temperature), max_tokens=getattr(generation, "max_tokens", defaults.max_tokens),
+            auto_output_limit=generation.auto_output_limit if isinstance(generation, GenerationSettings) else None,
+            reasoning_effort=getattr(generation, "reasoning_effort", defaults.reasoning_effort)),
+            context_window_tokens=context_window_tokens, model_preset=model_preset,
+            snapshot_signature=snapshot_signature)
 
-    def with_generation_overrides(
-        self,
-        *,
-        reasoning_effort: str | None = None,
-    ) -> LLMRuntime:
+    def with_generation_overrides(self, *, reasoning_effort: str | None = None) -> LLMRuntime:
         generation = self.generation
-        return replace(
-            self,
-            generation=GenerationSettings(
-                temperature=generation.temperature,
-                max_tokens=generation.max_tokens,
-                auto_output_limit=generation.auto_output_limit,
-                reasoning_effort=(
-                    generation.reasoning_effort
-                    if reasoning_effort is None
-                    else reasoning_effort
-                ),
-            ),
-        )
+        return replace(self, generation=GenerationSettings(temperature=generation.temperature,
+            max_tokens=generation.max_tokens, auto_output_limit=generation.auto_output_limit,
+            reasoning_effort=(generation.reasoning_effort if reasoning_effort is None else reasoning_effort)))
 
-
-def runtime_from_provider_snapshot(
-    snapshot: ProviderSnapshot,
-) -> LLMRuntime:
-    if snapshot.generation is not None:
-        return LLMRuntime(
-            provider=snapshot.provider,
-            model=snapshot.model,
-            generation=snapshot.generation,
-            context_window_tokens=snapshot.context_window_tokens,
-            model_preset=snapshot.model_preset,
-            snapshot_signature=snapshot.signature,
-        )
-    return LLMRuntime.capture(
-        snapshot.provider,
-        snapshot.model,
-        context_window_tokens=snapshot.context_window_tokens,
-        model_preset=snapshot.model_preset,
-        snapshot_signature=snapshot.signature,
-    )
+def runtime_from_provider_snapshot(snapshot: ProviderSnapshot) -> LLMRuntime:
+    return LLMRuntime(provider=snapshot.provider, model=snapshot.model, generation=snapshot.generation, context_window_tokens=snapshot.context_window_tokens, model_preset=snapshot.model_preset, snapshot_signature=snapshot.signature) if snapshot.generation is not None else LLMRuntime.capture(snapshot.provider, snapshot.model, context_window_tokens=snapshot.context_window_tokens, model_preset=snapshot.model_preset, snapshot_signature=snapshot.signature)

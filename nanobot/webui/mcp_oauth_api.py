@@ -24,17 +24,14 @@ _FLOW_TTL_S = 300
 _START_WAIT_S = 20
 _OAUTH_ERROR_RE = re.compile(r"^[a-zA-Z0-9_.-]{1,80}$")
 
-
 class McpOAuthError(Exception):
     def __init__(self, message: str, status: int = 400) -> None:
         super().__init__(message)
         self.message = message
         self.status = status
 
-
 class _OAuthCallbackError(RuntimeError):
     pass
-
 
 @dataclass
 class _McpOAuthFlow:
@@ -54,7 +51,6 @@ class _McpOAuthFlow:
     error: str | None = None
     reload_result: dict[str, Any] | None = None
 
-
 def _parse_mcp_oauth_redirect_uri(redirect_uri: str) -> tuple[str, SplitResult, int | None]:
     cleaned = redirect_uri.strip()
     parsed = urlsplit(cleaned)
@@ -62,18 +58,10 @@ def _parse_mcp_oauth_redirect_uri(redirect_uri: str) -> tuple[str, SplitResult, 
         port = parsed.port
     except ValueError as exc:
         raise McpOAuthError("Invalid MCP OAuth callback URL") from exc
-    if (
-        not parsed.netloc
-        or not parsed.hostname
-        or parsed.path != MCP_OAUTH_CALLBACK_PATH
-        or parsed.query
-        or parsed.fragment
-        or parsed.username is not None
-        or parsed.password is not None
-    ):
+    if (not parsed.netloc or not parsed.hostname or parsed.path != MCP_OAUTH_CALLBACK_PATH or parsed.query
+        or parsed.fragment or parsed.username is not None or parsed.password is not None):
         raise McpOAuthError("Invalid MCP OAuth callback URL")
     return cleaned, parsed, port
-
 
 def validate_mcp_oauth_redirect_uri(redirect_uri: str) -> str:
     cleaned, parsed, _port = _parse_mcp_oauth_redirect_uri(redirect_uri)
@@ -83,16 +71,12 @@ def validate_mcp_oauth_redirect_uri(redirect_uri: str) -> str:
         return cleaned
     raise McpOAuthError("MCP OAuth callbacks must use HTTPS or localhost")
 
-
 def prepare_mcp_oauth_redirect_uri(redirect_uri: str) -> tuple[str, bool]:
     cleaned, parsed, port = _parse_mcp_oauth_redirect_uri(redirect_uri)
     if parsed.scheme != "http" or is_loopback_host(parsed.netloc):
         return validate_mcp_oauth_redirect_uri(cleaned), False
-
     loopback = "127.0.0.1" if port is None else f"127.0.0.1:{port}"
-    manual_redirect_uri = urlunsplit(("http", loopback, parsed.path, "", ""))
-    return validate_mcp_oauth_redirect_uri(manual_redirect_uri), True
-
+    return (validate_mcp_oauth_redirect_uri(urlunsplit(('http', loopback, parsed.path, '', ''))), True)
 
 class McpOAuthManager:
     def __init__(self, admission: RuntimeAdmission) -> None:
@@ -123,16 +107,8 @@ class McpOAuthManager:
         if not task.cancelled():
             task.exception()
 
-    async def start(
-        self,
-        name: str,
-        cfg: MCPServerConfig,
-        redirect_uri: str,
-        *,
-        reload_mcp: McpReload,
-        network: NetworkConfig | None = None,
-        reset_credentials: bool = False,
-    ) -> dict[str, Any]:
+    async def start(self, name: str, cfg: MCPServerConfig, redirect_uri: str, *, reload_mcp: McpReload,
+        network: NetworkConfig | None = None, reset_credentials: bool = False) -> dict[str, Any]:
         self._admission.check()
         self._prune()
         redirect_uri, manual_callback = prepare_mcp_oauth_redirect_uri(redirect_uri)
@@ -140,42 +116,23 @@ class McpOAuthManager:
         self._admission.check()
         if self._remove_pending_work is None:
             self._remove_pending_work = self._admission.register_pending_work(
-                lambda: bool(self._tasks or self._cleanup_tasks),
-            )
-
+                lambda: bool(self._tasks or self._cleanup_tasks))
         loop = asyncio.get_running_loop()
         now = time.monotonic()
-        flow = _McpOAuthFlow(
-            flow_id=secrets.token_urlsafe(24),
-            name=name,
-            cfg=cfg.model_copy(deep=True),
-            network=(network or NetworkConfig()).model_copy(deep=True),
-            redirect_uri=redirect_uri,
-            manual_callback=manual_callback,
-            expires_at=now + _FLOW_TTL_S,
-            callback_result=loop.create_future(),
-        )
+        flow = _McpOAuthFlow(flow_id=secrets.token_urlsafe(24), name=name, cfg=cfg.model_copy(deep=True),
+            network=(network or NetworkConfig()).model_copy(deep=True), redirect_uri=redirect_uri,
+            manual_callback=manual_callback, expires_at=now + _FLOW_TTL_S, callback_result=loop.create_future())
         self._flows[flow.flow_id] = flow
-        handlers = MCPOAuthHandlers(
-            redirect_uri=redirect_uri,
+        handlers = MCPOAuthHandlers(redirect_uri=redirect_uri,
             redirect_handler=lambda url: self._receive_authorization_url(flow, url),
-            callback_handler=lambda: self._wait_for_callback(flow),
-            reset_credentials=reset_credentials,
-        )
-        flow.task = asyncio.create_task(
-            self._connect_and_reload(flow, handlers, reload_mcp),
-            name=f"mcp-oauth:{name}",
-        )
+            callback_handler=lambda: self._wait_for_callback(flow), reset_credentials=reset_credentials)
+        flow.task = asyncio.create_task(self._connect_and_reload(flow, handlers, reload_mcp),
+            name=f"mcp-oauth:{name}")
         self._tasks.add(flow.task)
         flow.task.add_done_callback(self._flow_finished)
-
         ready_waiter = asyncio.create_task(flow.authorization_ready.wait())
         try:
-            await asyncio.wait(
-                {ready_waiter, flow.task},
-                timeout=_START_WAIT_S,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
+            await asyncio.wait({ready_waiter, flow.task}, timeout=_START_WAIT_S, return_when=asyncio.FIRST_COMPLETED)
         finally:
             ready_waiter.cancel()
             with suppress(asyncio.CancelledError):
@@ -184,25 +141,16 @@ class McpOAuthManager:
 
     async def status(self, flow_id: str) -> dict[str, Any]:
         self._prune()
-        flow = self._flow(flow_id)
-        return self._payload(flow)
+        return self._payload(self._flow(flow_id))
 
-    def submit_callback(
-        self,
-        *,
-        state: str,
-        code: str | None,
-        error: str | None,
-    ) -> str:
+    def submit_callback(self, *, state: str, code: str | None, error: str | None) -> str:
         self._prune()
-        flow_id = self._states.pop(state, None)
-        if flow_id is None:
+        if (flow_id := self._states.pop(state, None)) is None:
             raise McpOAuthError("This MCP authorization request has expired", status=410)
         flow = self._flow(flow_id)
         callback_result = flow.callback_result
         if callback_result is None or callback_result.done():
             raise McpOAuthError("This MCP authorization callback was already used", status=409)
-
         flow.callback_received = True
         if error:
             safe_error = error if _OAUTH_ERROR_RE.fullmatch(error) else "authorization_failed"
@@ -222,47 +170,27 @@ class McpOAuthManager:
         flow = self._flow(flow_id)
         parsed = urlsplit(callback_url.strip())
         expected = urlsplit(flow.redirect_uri)
-        if (
-            not parsed.query
-            or parsed.fragment
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.scheme != expected.scheme
-            or parsed.netloc != expected.netloc
-            or parsed.path != expected.path
-        ):
-            raise McpOAuthError(
-                "Paste the complete callback URL from the browser address bar."
-            )
+        if (not parsed.query or parsed.fragment or parsed.username is not None
+            or parsed.password is not None or parsed.scheme != expected.scheme
+            or parsed.netloc != expected.netloc or parsed.path != expected.path):
+            raise McpOAuthError("Paste the complete callback URL from the browser address bar.")
         try:
             query = parse_qs(parsed.query, keep_blank_values=True, max_num_fields=16)
         except ValueError as exc:
-            raise McpOAuthError(
-                "Paste the complete callback URL from the browser address bar."
-            ) from exc
-
+            raise McpOAuthError("Paste the complete callback URL from the browser address bar.") from exc
         states = query.get("state", [])
         state = states[0] if len(states) == 1 else ""
         if not state or state != flow.state:
-            raise McpOAuthError(
-                "This callback belongs to a different or expired authorization request. "
-                "Start again.",
-                status=410,
-            )
-
+            raise McpOAuthError("This callback belongs to a different or expired authorization request. "
+                "Start again.", status=410)
         codes = query.get("code", [])
         errors = query.get("error", [])
         if len(codes) > 1 or len(errors) > 1 or (codes and errors):
-            raise McpOAuthError(
-                "Paste the complete callback URL from the browser address bar."
-            )
+            raise McpOAuthError("Paste the complete callback URL from the browser address bar.")
         code = codes[0] if len(codes) == 1 else None
         error = errors[0] if len(errors) == 1 else None
         if (not code and not error) or (code is not None and len(code) > 8192):
-            raise McpOAuthError(
-                "Paste the complete callback URL from the browser address bar."
-            )
-
+            raise McpOAuthError("Paste the complete callback URL from the browser address bar.")
         self.submit_callback(state=state, code=code, error=error)
         return self._payload(flow)
 
@@ -272,19 +200,10 @@ class McpOAuthManager:
         await self._cancel_flow(flow)
         return self._payload(flow)
 
-    async def _receive_authorization_url(
-        self,
-        flow: _McpOAuthFlow,
-        authorization_url: str,
-    ) -> None:
+    async def _receive_authorization_url(self, flow: _McpOAuthFlow, authorization_url: str) -> None:
         parsed = urlsplit(authorization_url)
-        if (
-            parsed.scheme != "https"
-            or not parsed.netloc
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.fragment
-        ):
+        if (parsed.scheme != "https" or not parsed.netloc or parsed.username is not None
+            or parsed.password is not None or parsed.fragment):
             flow.error = "The MCP server returned an unsafe authorization URL."
             raise McpOAuthError(flow.error)
         ok, _error = validate_url_target(authorization_url)
@@ -305,8 +224,7 @@ class McpOAuthManager:
         flow.authorization_ready.set()
 
     async def _wait_for_callback(self, flow: _McpOAuthFlow) -> tuple[str, str | None]:
-        callback_result = flow.callback_result
-        if callback_result is None:
+        if (callback_result := flow.callback_result) is None:
             raise _OAuthCallbackError("MCP OAuth callback is unavailable")
         remaining = max(0.1, flow.expires_at - time.monotonic())
         try:
@@ -318,28 +236,20 @@ class McpOAuthManager:
     async def _close_connections(self, connections: dict[str, MCPConnection]) -> None:
         if not connections:
             return
-
         async def close_all() -> None:
             for connection in connections.values():
                 with suppress(Exception):
                     await connection.aclose()
-
         cleanup = asyncio.create_task(close_all(), name="mcp-oauth-cleanup")
         self._cleanup_tasks.add(cleanup)
         cleanup.add_done_callback(self._cleanup_tasks.discard)
         await asyncio.shield(cleanup)
 
-    async def _connect(
-        self, flow: _McpOAuthFlow, handlers: MCPOAuthHandlers
-    ) -> dict[str, MCPConnection]:
+    async def _connect(self, flow: _McpOAuthFlow, handlers: MCPOAuthHandlers) -> dict[str, MCPConnection]:
         connections: dict[str, MCPConnection] = {}
         try:
-            connections = await connect_mcp_servers(
-                {flow.name: flow.cfg},
-                ToolRegistry(),
-                oauth_handlers={flow.name: handlers},
-                network=flow.network,
-            )
+            connections = await connect_mcp_servers({flow.name: flow.cfg}, ToolRegistry(),
+                oauth_handlers={flow.name: handlers}, network=flow.network)
             if flow.name not in connections:
                 await self._close_connections(connections)
                 connections = {}
@@ -354,48 +264,33 @@ class McpOAuthManager:
             await self._close_connections(connections)
             return {}
 
-    async def _connect_and_reload(
-        self,
-        flow: _McpOAuthFlow,
-        handlers: MCPOAuthHandlers,
-        reload_mcp: McpReload,
-    ) -> bool:
+    async def _connect_and_reload(self, flow: _McpOAuthFlow, handlers: MCPOAuthHandlers,
+        reload_mcp: McpReload) -> bool:
         connections = await self._connect(flow, handlers)
         if flow.name not in connections:
             return False
         try:
             flow.reload_result = await reload_mcp()
             failed = flow.reload_result.get("failed")
-            if (
-                not flow.reload_result.get("ok")
-                and not flow.reload_result.get("requires_restart")
-                and isinstance(failed, list)
-                and flow.name in failed
-            ):
+            if (not flow.reload_result.get("ok") and not flow.reload_result.get("requires_restart")
+                and isinstance(failed, list) and flow.name in failed):
                 flow.reload_result = await reload_mcp()
         except Exception:
-            flow.reload_result = {
-                "ok": False,
-                "message": "Signed in, but nanobot could not activate the MCP tools.",
-                "requires_restart": True,
-            }
+            flow.reload_result = {"ok": False, "message": "Signed in, but nanobot could not activate the MCP tools.",
+                "requires_restart": True}
         finally:
             await self._close_connections(connections)
         return True
 
     def _flow(self, flow_id: str) -> _McpOAuthFlow:
-        flow = self._flows.get(flow_id)
-        if flow is None:
+        if (flow := self._flows.get(flow_id)) is None:
             raise McpOAuthError("Unknown or expired MCP OAuth flow", status=404)
         return flow
 
     def _payload(self, flow: _McpOAuthFlow) -> dict[str, Any]:
         task = flow.task
         connected = flow.reload_result.get("connected") if flow.reload_result is not None else None
-        activated = flow.reload_result is not None and (
-            flow.reload_result.get("ok") or (isinstance(connected, list) and flow.name in connected)
-        )
-        if activated:
+        if flow.reload_result is not None and (flow.reload_result.get('ok') or (isinstance(connected, list) and flow.name in connected)):
             status = "connected"
         elif flow.reload_result is not None:
             status = "authorized"
@@ -406,23 +301,15 @@ class McpOAuthManager:
                 succeeded = task.result()
             except Exception:
                 succeeded = False
-            if not succeeded:
-                status = "failed"
-            else:
-                status = "authorized"
+            status = 'failed' if not succeeded else 'authorized'
         elif flow.callback_received:
             status = "connecting"
         elif flow.authorization_url:
             status = "authorization_required"
         else:
             status = "starting"
-
-        payload: dict[str, Any] = {
-            "flow_id": flow.flow_id,
-            "name": flow.name,
-            "status": status,
-            "expires_in": max(0, int(flow.expires_at - time.monotonic())),
-        }
+        payload: dict[str, Any] = {"flow_id": flow.flow_id, "name": flow.name, "status": status,
+            "expires_in": max(0, int(flow.expires_at - time.monotonic()))}
         if flow.manual_callback:
             payload["completion_input"] = "callback_url"
         if flow.authorization_url and status == "authorization_required":

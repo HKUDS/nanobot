@@ -10,17 +10,11 @@ if TYPE_CHECKING:
 
 __all__ = ["COMMIT", "read_commit"]
 
-
 def read_commit(root: Path) -> str | None:
     if (root / ".git").exists():
         try:
-            commit = subprocess.run(
-                ["git", "-C", str(root), "rev-parse", "--verify", "HEAD"],
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=2,
-            ).stdout.strip()
+            commit = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "HEAD"],
+                capture_output=True, text=True, check=True, timeout=2).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             return None
     else:
@@ -29,7 +23,6 @@ def read_commit(root: Path) -> str | None:
         except OSError:
             return None
     return commit if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit) else None
-
 
 def __getattr__(name: str) -> str | None:
     if name == "COMMIT":

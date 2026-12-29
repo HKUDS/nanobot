@@ -11,13 +11,7 @@ from loguru import logger
 from nanobot.providers.base import LLMResponse, LLMUsage, ToolCallRequest, parse_tool_arguments
 from nanobot.providers.openai_responses.state import attach_responses_state
 
-FINISH_REASON_MAP = {
-    "completed": "stop",
-    "incomplete": "length",
-    "failed": "error",
-    "cancelled": "error",
-}
-
+FINISH_REASON_MAP = {"completed": "stop", "incomplete": "length", "failed": "error", "cancelled": "error"}
 
 class ResponsesServerError(RuntimeError):
     should_retry = True
@@ -26,7 +20,6 @@ class ResponsesServerError(RuntimeError):
         self.error_code = code
         super().__init__(f"Response failed: {code}")
 
-
 @dataclass(slots=True)
 class ResponsesStreamCapture:
     completed: bool = False
@@ -34,19 +27,14 @@ class ResponsesStreamCapture:
     _items_by_index: dict[int, dict[str, Any]] = field(default_factory=dict, repr=False)
 
     def record_output_item(self, index: object, item: object) -> None:
-        item_object = _response_object(item)
-        if item_object is None:
+        if (item_object := _response_object(item)) is None:
             return
-        output_index = (
-            index
-            if isinstance(index, int) and not isinstance(index, bool)
-            else len(self._items_by_index)
-        )
+        output_index = (index if isinstance(index, int) and not isinstance(index, bool)
+            else len(self._items_by_index))
         self._items_by_index[output_index] = item_object
 
     def record_completed(self, response: object) -> None:
-        response_object = _response_object(response)
-        if response_object is None:
+        if (response_object := _response_object(response)) is None:
             return
         self.completed = True
         self.response = response_object
@@ -54,45 +42,31 @@ class ResponsesStreamCapture:
     @property
     def output_items(self) -> list[dict[str, Any]]:
         if self.response is not None:
-            output = _response_object_list(self.response.get("output"))
-            if output:
+            if output := _response_object_list(self.response.get('output')):
                 return output
         return [self._items_by_index[index] for index in sorted(self._items_by_index)]
-
 
 def _as_json_object(value: object) -> dict[str, Any] | None:
     return cast(dict[str, Any], value) if isinstance(value, dict) else None
 
-
 def _response_object(value: object) -> dict[str, Any] | None:
-    object_value = _as_json_object(value)
-    if object_value is not None:
+    if (object_value := _as_json_object(value)) is not None:
         return object_value
     dump = getattr(value, "model_dump", None)
     if callable(dump):
-        dumped = _as_json_object(dump(by_alias=True))
-        if dumped is not None:
+        if (dumped := _as_json_object(dump(by_alias=True))) is not None:
             return dumped
     try:
         return _as_json_object(vars(value))
     except TypeError:
         return None
 
-
 def _response_object_list(value: object) -> list[dict[str, Any]]:
     if not isinstance(value, list):
         return []
-    return [
-        item
-        for raw in cast(list[object], value)
-        if (item := _response_object(raw)) is not None
-    ]
+    return [item for raw in cast(list[object], value) if (item := _response_object(raw)) is not None]
 
-
-def _hosted_web_search_event(
-    event: object,
-    event_type: object,
-) -> dict[str, Any] | None:
+def _hosted_web_search_event(event: object, event_type: object) -> dict[str, Any] | None:
     if event_type not in {"response.output_item.added", "response.output_item.done"}:
         return None
     event_object = _response_object(event) or {}
@@ -102,37 +76,21 @@ def _hosted_web_search_event(
     call_id = item.get("id") or item.get("call_id") or event_object.get("item_id")
     if not isinstance(call_id, str) or not call_id:
         return None
-
     action = _response_object(item.get("action")) or {}
     raw_queries = action.get("queries")
-    queries = (
-        [
-            query.strip()
-            for query in cast(list[object], raw_queries)
-            if isinstance(query, str) and query.strip()
-        ][:4]
-        if isinstance(raw_queries, list)
-        else []
-    )
+    queries = ([query.strip() for query in cast(list[object], raw_queries)
+        if isinstance(query, str) and query.strip()][:4] if isinstance(raw_queries, list) else [])
     query = "\n".join(queries)
     if not query:
-        query = next(
-            (
-                value.strip()
-                for key in ("query", "pattern", "url")
-                if isinstance((value := action.get(key)), str) and value.strip()
-            ),
-            "",
-        )
+        query = next((value.strip() for key in ("query", "pattern", "url")
+            if isinstance((value := action.get(key)), str) and value.strip()), "")
     arguments = {"query": query[:1000]} if query else {}
-
     phase = "start" if event_type == "response.output_item.added" else "end"
     result: dict[str, Any] | None = None
     if phase == "end":
         status = item.get("status")
         result = {"status": status if isinstance(status, str) else "completed"}
-        raw_sources = action.get("sources")
-        if isinstance(raw_sources, list):
+        if isinstance((raw_sources := action.get('sources')), list):
             sources: list[dict[str, str]] = []
             for raw_source in cast(list[object], raw_sources):
                 source = _response_object(raw_source) or {}
@@ -148,49 +106,28 @@ def _hosted_web_search_event(
                     break
             if sources:
                 result["sources"] = sources
+    return {"kind": "hosted_tool", "phase": phase, "call_id": call_id, "name": "web_search",
+        "arguments": arguments, "result": result}
 
-    return {
-        "kind": "hosted_tool",
-        "phase": phase,
-        "call_id": call_id,
-        "name": "web_search",
-        "arguments": arguments,
-        "result": result,
-    }
+def map_finish_reason(status: str | None) -> str: return FINISH_REASON_MAP.get(status or "completed", "stop")
 
-
-def map_finish_reason(status: str | None) -> str:
-    return FINISH_REASON_MAP.get(status or "completed", "stop")
-
-
-def _response_finish_reason(
-    response: object,
-    *,
-    fallback_status: str | None = None,
-) -> str:
+def _response_finish_reason(response: object, *, fallback_status: str | None = None) -> str:
     response_object = _response_object(response) or {}
     status = response_object.get("status")
-    terminal_status = status if isinstance(status, str) else fallback_status
-    if terminal_status == "incomplete":
+    if (terminal_status := (status if isinstance(status, str) else fallback_status)) == 'incomplete':
         details = _response_object(response_object.get("incomplete_details"))
         if details is not None and details.get("reason") == "content_filter":
             return "content_filter"
     return map_finish_reason(terminal_status)
 
-
 def _usage_from_response_obj(response: object) -> LLMUsage | None:
     response_object = _response_object(response)
-    usage_raw: object = (
-        response_object.get("usage")
-        if response_object is not None
-        else getattr(response, "usage", None)
-    )
+    usage_raw: object = (response_object.get("usage") if response_object is not None
+        else getattr(response, "usage", None))
     if usage_raw is None:
         return None
-    usage = _response_object(usage_raw)
-    if usage is None:
+    if (usage := _response_object(usage_raw)) is None:
         return None
-
     def _usage_int(container: dict[str, Any] | None, key: str) -> int | None:
         if container is None:
             return None
@@ -201,7 +138,6 @@ def _usage_from_response_obj(response: object) -> LLMUsage | None:
             return int(raw)
         except (TypeError, ValueError):
             return None
-
     input_tokens = _usage_int(usage, "input_tokens") or 0
     output_tokens = _usage_int(usage, "output_tokens") or 0
     input_details = _response_object(usage.get("input_tokens_details"))
@@ -209,25 +145,14 @@ def _usage_from_response_obj(response: object) -> LLMUsage | None:
     cache_write = _usage_int(input_details, "cache_write_tokens")
     if (cache_read or 0) + (cache_write or 0) > input_tokens:
         cache_read = cache_write = None
-    return LLMUsage.reported(
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        total_tokens=_usage_int(usage, "total_tokens"),
-        cache_read_tokens=cache_read,
-        cache_write_tokens=cache_write,
-    )
-
+    return LLMUsage.reported(input_tokens=input_tokens, output_tokens=output_tokens, total_tokens=_usage_int(usage,
+        "total_tokens"), cache_read_tokens=cache_read, cache_write_tokens=cache_write)
 
 def _parse_tool_call_arguments(args_raw: Any, name: str | None) -> Any:
     parsed = parse_tool_arguments(args_raw)
     if parsed == args_raw and isinstance(args_raw, str) and args_raw.strip():
-        logger.warning(
-            "Failed to parse tool call arguments for '{}': {}",
-            name,
-            args_raw[:200],
-        )
+        logger.warning("Failed to parse tool call arguments for '{}': {}", name, args_raw[:200])
     return parsed
-
 
 def _tool_arguments_source(*values: Any) -> Any:
     for value in values:
@@ -238,46 +163,20 @@ def _tool_arguments_source(*values: Any) -> Any:
         return value
     return "{}"
 
+def _refusal_event_key(item_id: object, content_index: object) -> tuple[str | None, int | None]:
+    return (item_id if isinstance(item_id, str) else None, (content_index
+        if isinstance(content_index, int) and not isinstance(content_index, bool) else None))
 
-def _refusal_event_key(
-    item_id: object,
-    content_index: object,
-) -> tuple[str | None, int | None]:
-    return (
-        item_id if isinstance(item_id, str) else None,
-        (
-            content_index
-            if isinstance(content_index, int) and not isinstance(content_index, bool)
-            else None
-        ),
-    )
-
-
-def _reasoning_summary_event_key(
-    item_id: object,
-    summary_index: object,
-) -> tuple[str | None, int] | None:
-    if not isinstance(summary_index, int) or isinstance(summary_index, bool):
-        return None
-    return (
-        item_id if isinstance(item_id, str) else None,
-        summary_index,
-    )
-
+def _reasoning_summary_event_key(item_id: object, summary_index: object) -> tuple[str | None, int] | None:
+    return None if not isinstance(summary_index, int) or isinstance(summary_index, bool) else (item_id if isinstance(item_id, str) else None, summary_index)
 
 def _separate_reasoning_part(content: str | None, part: str) -> str:
     if content and not content[-1].isspace() and not part[0].isspace():
         return "\n" + part
     return part
 
-
 def _remaining_refusal_text(streamed_text: str, refusal_text: str) -> str:
-    if not streamed_text:
-        return refusal_text
-    if refusal_text.startswith(streamed_text):
-        return refusal_text[len(streamed_text):]
-    return ""
-
+    return refusal_text if not streamed_text else refusal_text[len(streamed_text):] if refusal_text.startswith(streamed_text) else ''
 
 def _extract_refusal_text_from_output(output: object) -> tuple[bool, str]:
     refusal_seen = False
@@ -289,16 +188,13 @@ def _extract_refusal_text_from_output(output: object) -> tuple[bool, str]:
             if block.get("type") != "refusal":
                 continue
             refusal_seen = True
-            refusal_text = block.get("refusal")
-            if isinstance(refusal_text, str):
+            if isinstance((refusal_text := block.get('refusal')), str):
                 parts.append(refusal_text)
     return refusal_seen, "".join(parts)
-
 
 async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], None]:
     buffer: list[str] = []
     first_line = True
-
     def _flush() -> dict[str, Any] | None:
         data_lines = [line[5:].strip() for line in buffer if line.startswith("data:")]
         buffer.clear()
@@ -312,7 +208,6 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], N
         except Exception:
             logger.warning("Failed to parse SSE event JSON: {}", data[:200])
             return None
-
     async for line in response.aiter_lines():
         if first_line:
             # SSE permits a single UTF-8 BOM before the first field name.
@@ -325,22 +220,17 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], N
                     yield event
             continue
         buffer.append(line)
-
     # EOF without a final blank line would otherwise lose the last event (#10).
     if buffer:
         event = _flush()
         if event is not None:
             yield event
 
-
-async def consume_responses_events(
-    events: AsyncIterable[dict[str, Any]],
-    on_content_delta: Callable[[str], Awaitable[None]] | None = None,
-    on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-    on_reasoning_delta: Callable[[str], Awaitable[None]] | None = None,
-    on_response_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-    capture: ResponsesStreamCapture | None = None,
-) -> tuple[str, list[ToolCallRequest], str, LLMUsage | None, str | None]:
+async def consume_responses_events(events: AsyncIterable[dict[str, Any]], on_content_delta: Callable[[str],
+    Awaitable[None]] | None = None, on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    on_reasoning_delta: Callable[[str], Awaitable[None]] | None = None, on_response_event: Callable[[dict[str, Any]],
+    Awaitable[None]] | None = None, capture: ResponsesStreamCapture | None = None) -> tuple[str,
+    list[ToolCallRequest], str, LLMUsage | None, str | None]:
     content = ""
     tool_calls: list[ToolCallRequest] = []
     tool_call_buffers: dict[str, dict[str, Any]] = {}
@@ -358,9 +248,7 @@ async def consume_responses_events(
         if on_response_event:
             await on_response_event(event)
         event_type = event.get("type")
-        if on_tool_call_delta and (
-            hosted_event := _hosted_web_search_event(event, event_type)
-        ):
+        if on_tool_call_delta and (hosted_event := _hosted_web_search_event(event, event_type)):
             await on_tool_call_delta(hosted_event)
         if event_type == "response.output_item.added":
             item = _as_json_object(event.get("item")) or {}
@@ -372,17 +260,11 @@ async def consume_responses_events(
                 item_id = item.get("id")
                 if isinstance(item_id, str) and isinstance(call_id, str):
                     tool_call_ids[item_id] = call_id
-                tool_call_buffers[call_id] = {
-                    "id": item.get("id") or "fc_0",
-                    "name": item.get("name"),
-                    "arguments": "" if arguments is None else arguments,
-                }
+                tool_call_buffers[call_id] = {"id": item.get("id") or "fc_0", "name": item.get("name"),
+                    "arguments": "" if arguments is None else arguments}
                 if on_tool_call_delta:
-                    await on_tool_call_delta({
-                        "call_id": str(call_id),
-                        "name": str(item.get("name") or ""),
-                        "arguments_delta": "",
-                    })
+                    await on_tool_call_delta({"call_id": str(call_id), "name": str(item.get("name") or ""),
+                        "arguments_delta": ""})
         elif event_type == "response.output_text.delta":
             delta_text = event.get("delta") or ""
             content += delta_text
@@ -392,10 +274,7 @@ async def consume_responses_events(
             refusal_seen = True
             delta_text = event.get("delta")
             if isinstance(delta_text, str) and delta_text:
-                key = _refusal_event_key(
-                    event.get("item_id"),
-                    event.get("content_index"),
-                )
+                key = _refusal_event_key(event.get("item_id"), event.get("content_index"))
                 refusal_deltas[key] = refusal_deltas.get(key, "") + delta_text
                 content += delta_text
                 emitted_refusal_text += delta_text
@@ -404,10 +283,7 @@ async def consume_responses_events(
         elif event_type == "response.refusal.done":
             refusal_seen = True
             refusal_text = event.get("refusal")
-            key = _refusal_event_key(
-                event.get("item_id"),
-                event.get("content_index"),
-            )
+            key = _refusal_event_key(event.get("item_id"), event.get("content_index"))
             streamed_text = refusal_deltas.pop(key, "")
             if isinstance(refusal_text, str) and refusal_text:
                 remaining_text = _remaining_refusal_text(streamed_text, refusal_text)
@@ -418,15 +294,9 @@ async def consume_responses_events(
         elif event_type in {"response.reasoning_summary_text.delta", "response.reasoning_text.delta"}:
             delta_text = event.get("delta") or ""
             if delta_text:
-                summary_key = _reasoning_summary_event_key(
-                    event.get("item_id"),
-                    event.get("summary_index"),
-                )
-                if (
-                    summary_key is not None
-                    and reasoning_summary_key is not None
-                    and summary_key != reasoning_summary_key
-                ):
+                summary_key = _reasoning_summary_event_key(event.get("item_id"), event.get("summary_index"))
+                if (summary_key is not None and reasoning_summary_key is not None
+                    and summary_key != reasoning_summary_key):
                     delta_text = _separate_reasoning_part(reasoning_content, delta_text)
                 if summary_key is not None:
                     reasoning_summary_key = summary_key
@@ -456,11 +326,8 @@ async def consume_responses_events(
                     current = ""
                 tool_call_buffers[call_id]["arguments"] = current + delta
                 if on_tool_call_delta and delta:
-                    await on_tool_call_delta({
-                        "call_id": str(call_id),
-                        "name": str(tool_call_buffers[call_id].get("name") or ""),
-                        "arguments_delta": str(delta),
-                    })
+                    await on_tool_call_delta({"call_id": str(call_id),
+                        "name": str(tool_call_buffers[call_id].get("name") or ""), "arguments_delta": str(delta)})
         elif event_type == "response.function_call_arguments.done":
             call_id = event.get("call_id") or tool_call_ids.get(event.get("item_id") or "")
             if call_id and call_id in tool_call_buffers:
@@ -468,11 +335,9 @@ async def consume_responses_events(
                 tool_call_buffers[call_id]["arguments"] = arguments
                 if on_tool_call_delta:
                     tool_call_args_emitted.add(str(call_id))
-                    await on_tool_call_delta({
-                        "call_id": str(call_id),
+                    await on_tool_call_delta({"call_id": str(call_id),
                         "name": str(tool_call_buffers[call_id].get("name") or ""),
-                        "arguments": "" if arguments is None else str(arguments),
-                    })
+                        "arguments": "" if arguments is None else str(arguments)})
         elif event_type == "response.output_item.done":
             item = _as_json_object(event.get("item")) or {}
             if capture is not None:
@@ -485,22 +350,11 @@ async def consume_responses_events(
                 args_raw = _tool_arguments_source(buf.get("arguments"), item.get("arguments"))
                 if on_tool_call_delta and str(call_id) not in tool_call_args_emitted:
                     tool_call_args_emitted.add(str(call_id))
-                    await on_tool_call_delta({
-                        "call_id": str(call_id),
-                        "name": str(buf.get("name") or item.get("name") or ""),
-                        "arguments": str(args_raw),
-                    })
-                args = _parse_tool_call_arguments(
-                    args_raw,
-                    buf.get("name") or item.get("name"),
-                )
-                tool_calls.append(
-                    ToolCallRequest(
-                        id=f"{call_id}|{buf.get('id') or item.get('id') or 'fc_0'}",
-                        name=buf.get("name") or item.get("name") or "",
-                        arguments=args,
-                    )
-                )
+                    await on_tool_call_delta({"call_id": str(call_id),
+                        "name": str(buf.get("name") or item.get("name") or ""), "arguments": str(args_raw)})
+                args = _parse_tool_call_arguments(args_raw, buf.get("name") or item.get("name"))
+                tool_calls.append(ToolCallRequest(id=f"{call_id}|{buf.get('id') or item.get('id') or 'fc_0'}",
+                    name=buf.get("name") or item.get("name") or "", arguments=args))
             elif item.get("type") == "reasoning" and not reasoning_content:
                 summary = _extract_reasoning_summary_from_output([item])
                 if summary:
@@ -511,20 +365,13 @@ async def consume_responses_events(
             response_obj = _response_object(event.get("response")) or {}
             if capture is not None:
                 capture.record_completed(response_obj)
-            finish_reason = _response_finish_reason(
-                response_obj,
-                fallback_status=event_type.removeprefix("response."),
-            )
+            finish_reason = _response_finish_reason(response_obj,
+                fallback_status=event_type.removeprefix("response."))
             usage = _usage_from_response_obj(response_obj) or usage
-            terminal_refusal, terminal_refusal_text = _extract_refusal_text_from_output(
-                response_obj.get("output")
-            )
+            terminal_refusal, terminal_refusal_text = _extract_refusal_text_from_output(response_obj.get("output"))
             if terminal_refusal:
                 refusal_seen = True
-                remaining_text = _remaining_refusal_text(
-                    emitted_refusal_text,
-                    terminal_refusal_text,
-                )
+                remaining_text = _remaining_refusal_text(emitted_refusal_text, terminal_refusal_text)
                 content += remaining_text
                 emitted_refusal_text += remaining_text
                 if on_content_delta and remaining_text:
@@ -541,19 +388,15 @@ async def consume_responses_events(
             error = _as_json_object(event.get("error")) or _as_json_object(response.get("error")) or {}
             code = error.get("code") or event.get("code")
             detail = event.get("error") or event.get("message") or event
-            failure = (
-                ResponsesServerError(code) if code in ("server_error", "overloaded")
-                else RuntimeError(f"Response failed: {str(detail)[:500]}")
-            )
+            failure = (ResponsesServerError(code) if code in ("server_error", "overloaded")
+                else RuntimeError(f"Response failed: {str(detail)[:500]}"))
             setattr(failure, "usage", _usage_from_response_obj(response))
             raise failure
-
     if finish_reason is None:
         raise ConnectionError("Model stream ended before a terminal response event was received")
     if refusal_seen:
         finish_reason = "refusal"
     return content, tool_calls, finish_reason, usage, reasoning_content
-
 
 def _extract_reasoning_summary_from_output(output: object) -> str | None:
     parts: list[str] = []
@@ -578,35 +421,24 @@ def _extract_reasoning_summary_from_output(output: object) -> str | None:
         content += _separate_reasoning_part(content, part)
     return content or None
 
-
-def parse_response_output(
-    response: object,
-    *,
-    state_provider: str | None = None,
-    state_model: str | None = None,
-    state_input_items: list[dict[str, Any]] | None = None,
-) -> LLMResponse:
+def parse_response_output(response: object, *, state_provider: str | None = None,
+    state_model: str | None = None, state_input_items: list[dict[str, Any]] | None = None) -> LLMResponse:
     response_object = _response_object(response) or {}
-
     output = _response_object_list(response_object.get("output"))
     content_parts: list[str] = []
     tool_calls: list[ToolCallRequest] = []
     reasoning_content: str | None = None
     refusal_seen = False
-
     for item in output:
-        item_type = item.get("type")
-        if item_type == "message":
+        if (item_type := item.get('type')) == 'message':
             for block in _response_object_list(item.get("content")):
-                block_type = block.get("type")
-                if block_type == "output_text":
+                if (block_type := block.get('type')) == 'output_text':
                     text = block.get("text")
                     if isinstance(text, str):
                         content_parts.append(text)
                 elif block_type == "refusal":
                     refusal_seen = True
-                    refusal = block.get("refusal")
-                    if isinstance(refusal, str):
+                    if isinstance((refusal := block.get('refusal')), str):
                         content_parts.append(refusal)
         elif item_type == "reasoning":
             text = _extract_reasoning_summary_from_output([item])
@@ -617,36 +449,17 @@ def parse_response_output(
             item_id = item.get("id") or "fc_0"
             args_raw = _tool_arguments_source(item.get("arguments"))
             args = _parse_tool_call_arguments(args_raw, item.get("name"))
-            tool_calls.append(ToolCallRequest(
-                id=f"{call_id}|{item_id}",
-                name=item.get("name") or "",
-                arguments=args,
-            ))
-
+            tool_calls.append(ToolCallRequest(id=f"{call_id}|{item_id}", name=item.get("name") or "", arguments=args))
     usage = _usage_from_response_obj(response_object)
-
     status = response_object.get("status")
     finish_reason = "refusal" if refusal_seen else _response_finish_reason(response_object)
-
-    result = LLMResponse(
-        content="".join(content_parts) or None,
-        tool_calls=tool_calls,
-        finish_reason=finish_reason,
-        usage=usage,
-        reasoning_content=reasoning_content if isinstance(reasoning_content, str) else None,
-    )
-    if (
-        state_provider is not None
-        and state_model is not None
-        and state_input_items is not None
-        and (status is None or status == "completed")
-    ):
-        attach_responses_state(
-            result, provider=state_provider, model=state_model,
-            input_items=state_input_items, output_items=output,
-        )
+    result = LLMResponse(content="".join(content_parts) or None, tool_calls=tool_calls, finish_reason=finish_reason,
+        usage=usage, reasoning_content=reasoning_content if isinstance(reasoning_content, str) else None)
+    if (state_provider is not None and state_model is not None and state_input_items is not None
+        and (status is None or status == "completed")):
+        attach_responses_state(result, provider=state_provider, model=state_model,
+            input_items=state_input_items, output_items=output)
     return result
-
 
 async def iter_sdk_events(stream: AsyncIterable[object]) -> AsyncGenerator[dict[str, Any], None]:
     async for raw in stream:

@@ -12,7 +12,7 @@ import shutil
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, BinaryIO, cast
+from typing import Any, cast
 
 from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
@@ -26,147 +26,67 @@ from nanobot.utils.media_metadata import (
     record_media_dimensions,
 )
 from nanobot.webui.file_preview import WebUIFilePreviewError, resolve_file_path
-from nanobot.webui.http_utils import (
-    case_insensitive_header as _case_insensitive_header,
-)
+from nanobot.webui.http_utils import case_insensitive_header as _case_insensitive_header
 from nanobot.webui.http_utils import etag_matches
-from nanobot.webui.http_utils import (
-    http_error as _http_error,
-)
-from nanobot.webui.http_utils import (
-    http_response as _http_response,
-)
+from nanobot.webui.http_utils import http_error as _http_error
+from nanobot.webui.http_utils import http_response as _http_response
 
 MediaDirProvider = Callable[[str | None], Path]
 SignedMediaPath = Callable[[Path, str], dict[str, str] | None]
 
-
-def b64url_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
-
+def b64url_encode(data: bytes) -> str: return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 def b64url_decode(value: str) -> bytes:
     pad = "=" * (-len(value) % 4)
     return base64.urlsafe_b64decode(value + pad)
 
-
-def _default_media_dir(channel: str | None = None) -> Path:
-    return get_media_dir(channel)
-
-
-_MEDIA_ALLOWED_MIMES: frozenset[str] = frozenset({
-    "image/png",
-    "image/jpeg",
-    "image/webp",
-    "image/gif",
-    "image/svg+xml",
-    "video/mp4",
-    "video/webm",
-    "video/quicktime",
-})
-_SVG_MEDIA_HEADERS: tuple[tuple[str, str], ...] = (
-    (
-        "Content-Security-Policy",
-        "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
-    ),
-)
-
+def _default_media_dir(channel: str | None = None) -> Path: return get_media_dir(channel)
+_MEDIA_ALLOWED_MIMES: frozenset[str] = frozenset({"image/png", "image/jpeg", "image/webp", "image/gif",
+    "image/svg+xml", "video/mp4", "video/webm", "video/quicktime"})
+_SVG_MEDIA_HEADERS: tuple[tuple[str, str], ...] = (("Content-Security-Policy",
+    "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",),)
 _BYTE_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
-
-def _parse_single_byte_range(range_header: str, size: int) -> tuple[int, int]:
-    if size <= 0 or "," in range_header:
-        raise ValueError("invalid byte range")
-    m = _BYTE_RANGE_RE.fullmatch(range_header.strip())
-    if m is None:
-        raise ValueError("invalid byte range")
-    start_text, end_text = m.groups()
-    if not start_text and not end_text:
-        raise ValueError("invalid byte range")
-    if not start_text:
-        suffix_length = int(end_text)
-        if suffix_length <= 0:
-            raise ValueError("invalid byte range")
-        start = max(size - suffix_length, 0)
-        end = size - 1
-    else:
-        start = int(start_text)
-        end = int(end_text) if end_text else size - 1
-        if start >= size or start > end:
-            raise ValueError("invalid byte range")
-        end = min(end, size - 1)
-    return start, end
-
-
-def sign_media_path(
-    abs_path: Path,
-    *,
-    secret: bytes,
-    media_dir: MediaDirProvider = _default_media_dir,
-) -> str | None:
+def sign_media_path(abs_path: Path, *, secret: bytes, media_dir: MediaDirProvider = _default_media_dir) -> str | None:
     try:
-        media_root = media_dir(None).resolve()
         resolved = abs_path.resolve()
-        rel = resolved.relative_to(media_root)
+        rel = resolved.relative_to(media_dir(None).resolve())
     except (OSError, ValueError):
         return None
     payload = b64url_encode(rel.as_posix().encode("utf-8"))
     mac = hmac.new(secret, payload.encode("ascii"), hashlib.sha256).digest()[:16]
     url = f"/api/media/{b64url_encode(mac)}/{payload}"
-    if size := read_media_dimensions(resolved):
-        width, height = size
-        return f"{url}#nb-size={width}x{height}"
-    return url
-
+    return f"{url}#nb-size={size[0]}x{size[1]}" if (size := read_media_dimensions(resolved)) else url
 
 def sign_local_attachment(path: str, *, session_key: str, secret: bytes) -> str:
     payload = b64url_encode(b"\0" + json.dumps([session_key, path], ensure_ascii=False).encode("utf-8"))
-    mac = hmac.new(secret, payload.encode("ascii"), hashlib.sha256).digest()[:16]
-    return f"/api/media/{b64url_encode(mac)}/{payload}"
+    return f"/api/media/{b64url_encode(hmac.new(secret, payload.encode('ascii'), hashlib.sha256).digest()[:16])}/{payload}"
 
-
-def _saved_snapshot(url: str, name: str, media_dir: MediaDirProvider) -> Path | None:
-    match = re.fullmatch(r"/api/media/[\w-]+/([\w-]+)", url, re.ASCII)
-    if not match:
-        return None
-    try:
-        relative = b64url_decode(match[1]).decode()
-    except ValueError:
-        return None
-    if not re.fullmatch(r"websocket/[0-9a-f]{20}-" + re.escape(name), relative):
-        return None
-    return media_dir("websocket") / relative.removeprefix("websocket/")
-
-
-def sign_or_stage_media_path(
-    path: Path,
-    *,
-    secret: bytes,
-    media_dir: MediaDirProvider = _default_media_dir,
-    logger: Any | None = None,
-    document_ticket: Callable[[Path, os.stat_result], str | None] | None = None,
-    saved_url: str | None = None,
-) -> dict[str, str] | None:
+def sign_or_stage_media_path(path: Path, *, secret: bytes, media_dir: MediaDirProvider = _default_media_dir,
+    logger: Any | None = None, document_ticket: Callable[[Path, os.stat_result], str | None] | None = None,
+    saved_url: str | None = None) -> dict[str, str] | None:
     safe_name = safe_filename(path.name) or "attachment"
-    snapshot = None
+    snapshot: Path | None = None
     if saved_url is not None:
-        if document_ticket and media_attachment_kind(path.name) == "file":
-            snapshot = _saved_snapshot(saved_url, safe_name, media_dir)
+        if document_ticket and media_attachment_kind(path.name) == "file" and (
+                match := re.fullmatch(r"/api/media/[\w-]+/([\w-]+)", saved_url, re.ASCII)):
+            try:
+                relative = b64url_decode(match[1]).decode()
+                if re.fullmatch(r"websocket/[0-9a-f]{20}-" + re.escape(safe_name), relative):
+                    snapshot = media_dir("websocket") / relative.removeprefix("websocket/")
+            except ValueError:
+                pass
         if not snapshot:
             document_ticket = None
             if not path.is_file():
                 return None
-    if not snapshot:
-        signed = sign_media_path(path, secret=secret, media_dir=media_dir)
-        if signed is not None:
-            return {"url": signed, "name": path.name}
-
+    if not snapshot and (signed := sign_media_path(path, secret=secret, media_dir=media_dir)) is not None:
+        return {"url": signed, "name": path.name}
     def sign_snapshot() -> dict[str, str] | None:
         if not snapshot or snapshot.is_symlink() or not snapshot.is_file():
             return None
         url = sign_media_path(snapshot, secret=secret, media_dir=media_dir)
         return {"url": url, "name": path.name} if url else None
-
     staged_tmp: Path | None = None
     try:
         resolved = path.resolve()
@@ -174,12 +94,8 @@ def sign_or_stage_media_path(
             return sign_snapshot()
         source_stat = resolved.stat()
         target_dir = media_dir("websocket")
-        source_version = "\0".join((
-            os.path.normcase(str(resolved)),
-            str(source_stat.st_size),
-            str(source_stat.st_mtime_ns),
-            str(source_stat.st_ctime_ns),
-        ))
+        source_version = "\0".join((os.path.normcase(str(resolved)), str(source_stat.st_size),
+            str(source_stat.st_mtime_ns), str(source_stat.st_ctime_ns)))
         source_digest = hashlib.sha256(source_version.encode("utf-8")).hexdigest()[:20]
         staged = target_dir / f"{source_digest}-{safe_name}"
         if snapshot and (snapshot != staged or snapshot.is_symlink()):
@@ -196,8 +112,7 @@ def sign_or_stage_media_path(
     finally:
         if staged_tmp is not None:
             staged_tmp.unlink(missing_ok=True)
-    signed = sign_media_path(staged, secret=secret, media_dir=media_dir)
-    if signed is None:
+    if (signed := sign_media_path(staged, secret=secret, media_dir=media_dir)) is None:
         return None
     item = {"url": signed, "name": path.name}
     if document_ticket and resolved.name == path.name and media_attachment_kind(path.name) == "file":
@@ -205,22 +120,12 @@ def sign_or_stage_media_path(
             item["document"] = ticket
     return item
 
-
 def media_attachment_kind(name: str) -> str:
     mime, _ = mimetypes.guess_type(name)
-    if mime and mime.startswith("video/"):
-        return "video"
-    if mime and mime.startswith("image/"):
-        return "image"
-    return "file"
+    return 'video' if mime and mime.startswith('video/') else 'image' if mime and mime.startswith('image/') else 'file'
 
-
-def signed_media_attachments(
-    paths: list[str],
-    *,
-    saved_urls: list[str] | None,
-    sign_path: SignedMediaPath,
-) -> list[dict[str, Any]]:
+def signed_media_attachments(paths: list[str], *, saved_urls: list[str] | None, sign_path: SignedMediaPath,
+    ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     aligned = saved_urls if saved_urls and len(saved_urls) == len(paths) else None
     for index, pstr in enumerate(paths):
@@ -237,16 +142,9 @@ def signed_media_attachments(
         out.append(item)
     return out
 
-
-def serve_signed_media(
-    sig: str,
-    payload: str,
-    *,
-    secret: bytes,
-    request: WsRequest | None = None,
+def serve_signed_media(sig: str, payload: str, *, secret: bytes, request: WsRequest | None = None,
     media_dir: MediaDirProvider = _default_media_dir,
-    scope_for_session: Callable[[str], WorkspaceScope | None] | None = None,
-) -> Response:
+    scope_for_session: Callable[[str], WorkspaceScope | None] | None = None) -> Response:
     try:
         provided_mac = b64url_decode(sig)
     except (ValueError, binascii.Error):
@@ -259,8 +157,7 @@ def serve_signed_media(
         rel_str = rel_bytes.decode("utf-8")
     except (ValueError, binascii.Error, UnicodeDecodeError):
         return _http_error(400, "invalid payload")
-    borrowed = rel_str.startswith("\0")
-    if borrowed:
+    if borrowed := rel_str.startswith('\x00'):
         try:
             raw_reference: object = json.loads(rel_str[1:])
             if not isinstance(raw_reference, list) or scope_for_session is None:
@@ -271,8 +168,7 @@ def serve_signed_media(
             session_key, path = reference
             if not isinstance(session_key, str) or not isinstance(path, str):
                 return _http_error(400, "invalid local attachment")
-            scope = scope_for_session(session_key)
-            if scope is None:
+            if (scope := scope_for_session(session_key)) is None:
                 return _http_error(404, "attachment unavailable")
             candidate = resolve_file_path(path, scope=scope, literal=True)
         except (ValueError, WebUIFilePreviewError) as exc:
@@ -286,63 +182,44 @@ def serve_signed_media(
             return _http_error(404, "not found")
         if not candidate.is_file():
             return _http_error(404, "not found")
-
     try:
         with candidate.open("rb") as stream:
-            return _serve_media_file(candidate, stream, request=request, borrowed=borrowed)
+            mime = mimetypes.guess_type(candidate.name)[0]
+            mime = mime if mime in _MEDIA_ALLOWED_MIMES else "application/octet-stream"
+            common_headers = [("Accept-Ranges", "bytes"),
+                ("Cache-Control", "no-store" if borrowed else "private, max-age=31536000, immutable"),
+                ("X-Content-Type-Options", "nosniff"), *(_SVG_MEDIA_HEADERS if mime == "image/svg+xml" else ())]
+            info = os.fstat(stream.fileno())
+            size = info.st_size
+            range_header = _case_insensitive_header(request.headers, "Range") if request else ""
+            if not borrowed and mime.startswith("video/"):
+                # Chromium needs a strong validator to reuse 206 responses. Identify the
+                # immutable upload/snapshot, not a particular range or the original path.
+                etag = f'"{media_file_key(candidate, info).hex()}"'
+                common_headers.append(("ETag", etag))
+                if request and etag_matches(_case_insensitive_header(request.headers, "If-None-Match"), etag):
+                    response = _http_response(b"", status=304, content_type=mime, extra_headers=common_headers)
+                    del response.headers["Content-Length"]
+                    return response
+                if request and range_header and (if_range := _case_insensitive_header(request.headers, "If-Range")) and if_range != etag:
+                    range_header = ""
+            if range_header:
+                m = _BYTE_RANGE_RE.fullmatch(range_header.strip()) if size > 0 and "," not in range_header else None
+                start_text, end_text = m.groups() if m else ("", "")
+                if not start_text and not end_text:
+                    start, end = -1, -1
+                elif not start_text:
+                    suffix = int(end_text)
+                    start, end = (max(size - suffix, 0), size - 1) if suffix > 0 else (-1, -1)
+                else:
+                    start, end = int(start_text), int(end_text) if end_text else size - 1
+                    end = min(end, size - 1) if 0 <= start < size and start <= end else -1
+                if end < 0:
+                    return _http_response(b"range not satisfiable", status=416, extra_headers=[("Accept-Ranges",
+                        "bytes"), ("Content-Range", f"bytes */{size}"), ("X-Content-Type-Options", "nosniff")])
+                stream.seek(start)
+                return _http_response(stream.read(end - start + 1), status=206, content_type=mime,
+                    extra_headers=[*common_headers, ("Content-Range", f"bytes {start}-{end}/{size}")])
+            return _http_response(stream.read(), content_type=mime, extra_headers=common_headers)
     except OSError:
         return _http_error(500, "read error")
-
-
-def _serve_media_file(candidate: Path, stream: BinaryIO, *, request: WsRequest | None, borrowed: bool) -> Response:
-    mime, _ = mimetypes.guess_type(candidate.name)
-    if mime not in _MEDIA_ALLOWED_MIMES:
-        mime = "application/octet-stream"
-    common_headers = [
-        ("Accept-Ranges", "bytes"),
-        ("Cache-Control", "no-store" if borrowed else "private, max-age=31536000, immutable"),
-        ("X-Content-Type-Options", "nosniff"),
-    ]
-    if mime == "image/svg+xml":
-        common_headers.extend(_SVG_MEDIA_HEADERS)
-    info = os.fstat(stream.fileno())
-    size = info.st_size
-    range_header = _case_insensitive_header(request.headers, "Range") if request else ""
-    if not borrowed and mime.startswith("video/"):
-        # Chromium needs a strong validator to reuse 206 responses. Identify the
-        # immutable upload/snapshot, not a particular range or the original path.
-        etag = f'"{media_file_key(candidate, info).hex()}"'
-        common_headers.append(("ETag", etag))
-        if request and etag_matches(_case_insensitive_header(request.headers, "If-None-Match"), etag):
-            response = _http_response(b"", status=304, content_type=mime, extra_headers=common_headers)
-            del response.headers["Content-Length"]
-            return response
-        if request and range_header:
-            if_range = _case_insensitive_header(request.headers, "If-Range")
-            if if_range and if_range != etag:
-                range_header = ""
-    if range_header:
-        try:
-            start, end = _parse_single_byte_range(range_header, size)
-        except ValueError:
-            return _http_response(
-                b"range not satisfiable",
-                status=416,
-                extra_headers=[
-                    ("Accept-Ranges", "bytes"),
-                    ("Content-Range", f"bytes */{size}"),
-                    ("X-Content-Type-Options", "nosniff"),
-                ],
-            )
-        stream.seek(start)
-        return _http_response(
-            stream.read(end - start + 1),
-            status=206,
-            content_type=mime,
-            extra_headers=[
-                *common_headers,
-                ("Content-Range", f"bytes {start}-{end}/{size}"),
-            ],
-        )
-
-    return _http_response(stream.read(), content_type=mime, extra_headers=common_headers)

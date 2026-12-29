@@ -47,29 +47,21 @@ _WEB_TURN_RE = re.compile(r"user:([A-Za-z0-9._:-]{1,128})")
 _IMAGE_BREADCRUMB_RE = re.compile(r"^\[image: (?:[/~]|[A-Za-z]:[\\/])[^\]\n]+\]\s*$")
 _MESSAGE_TIME_PREFIX_RE = re.compile(r"^\[Message Time: [^\]]+\]\n?")
 _TOOL_CALL_ECHO_RE = re.compile(r"^\s*(?:generate_image|message)\([^)]*\)\s*$")
-
 _MessageStream = Iterator[tuple[int, dict[str, Any]]]
-
 
 def external_session_title(key: str) -> str | None:
     return None if is_internal_session(key) else channel_session_title(key)
 
-
 def channel_catalog_text(value: str, key: str, chat_id: str) -> str:
     text = _assistant_text(value)
     address = key.partition(":")[2]
-    if (text in {key, address, chat_id} or text.startswith("[Subagent '")
-            or _IMAGE_BREADCRUMB_RE.fullmatch(text)):
-        return ""
-    return " ".join(text.split())
-
+    return '' if text in {key, address, chat_id} or text.startswith("[Subagent '") or _IMAGE_BREADCRUMB_RE.fullmatch(text) else ' '.join(text.split())
 
 def has_public_channel_history(sessions: SessionManager, key: str) -> bool:
     if external_session_title(key) is None:
         return False
     header = sessions.read_history_header(key)
     return header is not None and sessions.types.public_history(header["metadata"])
-
 
 @dataclass(frozen=True, slots=True)
 class ChannelHistoryPage:
@@ -78,9 +70,8 @@ class ChannelHistoryPage:
     after: int | None
 
     @classmethod
-    def from_query(
-        cls, limit: str | None, before: str | None, after: str | None, direction: str | None,
-    ) -> ChannelHistoryPage:
+    def from_query(cls, limit: str | None, before: str | None, after: str | None, direction: str | None,
+        ) -> ChannelHistoryPage:
         if direction not in (None, "latest"):
             raise ValueError("invalid direction")
         if after is not None and (before is not None or direction is not None):
@@ -91,7 +82,6 @@ class ChannelHistoryPage:
             raise ValueError("invalid limit") from exc
         return cls(max(1, min(size, _MAX_PAGE_LIMIT)), _cursor_index(before), _cursor_index(after))
 
-
 def _cursor_index(value: str | None) -> int | None:
     if value is None:
         return None
@@ -100,21 +90,13 @@ def _cursor_index(value: str | None) -> int | None:
         raise ValueError("invalid navigation cursor")
     return cursor.turn
 
-
 @dataclass(slots=True)
 class ChannelHistoryResult:
     revision: str
     data: dict[str, Any] | None = None
 
-
-def read_channel_history(
-    sessions: SessionManager,
-    key: str,
-    *,
-    variant: object,
-    not_modified: Callable[[str], bool],
-    project: Callable[[str, _MessageStream], dict[str, Any]],
-) -> ChannelHistoryResult | None:
+def read_channel_history(sessions: SessionManager, key: str, *, variant: object, not_modified: Callable[[str], bool],
+    project: Callable[[str, _MessageStream], dict[str, Any]]) -> ChannelHistoryResult | None:
     def read() -> ChannelHistoryResult | None:
         if not has_public_channel_history(sessions, key):
             return None
@@ -127,9 +109,7 @@ def read_channel_history(
         data = sessions.project_session_messages(key, lambda header, messages: project(header["generation"], messages))
         assert data is not None
         return ChannelHistoryResult(digest, data)
-
     return sessions.read_consistently(read)
-
 
 @dataclass(frozen=True, slots=True)
 class ChannelHistoryMedia:
@@ -153,132 +133,87 @@ class ChannelHistoryMedia:
 
     def assistant_text(self, text: str) -> str:
         try:
-            return rewrite_local_markdown_images(
-                text, workspace_path=self.scope.project_path,
+            return rewrite_local_markdown_images(text, workspace_path=self.scope.project_path,
                 sign_path=lambda path: {"url": self.gateway.local_attachment_url(str(path), session_key=self.chat_id)},
-            )
+                )
         except (OSError, RuntimeError, ValueError):
             return text
 
-
 def _history_id(raw: object) -> str | None:
     return raw if isinstance(raw, str) and _HISTORY_ID_RE.fullmatch(raw) else None
-
 
 def _web_turn(input_id: str) -> str | None:
     match = _WEB_TURN_RE.fullmatch(input_id)
     return match[1] if match else None
 
-
 def _assistant_text(content: str) -> str:
     text = _MESSAGE_TIME_PREFIX_RE.sub("", strip_think(content), count=1)
     return "\n".join(line for line in text.splitlines() if not _TOOL_CALL_ECHO_RE.match(line)).strip()
 
-
-def _recorded_tool_events(calls: object, finished_tools: Collection[str]) -> list[dict[str, str]]:
-    if not finished_tools or not isinstance(calls, list):
-        return []
-    events: list[dict[str, str]] = []
-    for value in cast(list[object], calls)[:_MAX_TOOL_CALLS_PER_ROUND]:
-        if not isinstance(value, dict):
-            continue
-        call = cast(dict[str, object], value)
-        call_id = _history_id(call.get("id"))
-        function = call.get("function")
-        if call_id is None or call_id not in finished_tools or not isinstance(function, dict):
-            continue
-        name = cast(dict[str, object], function).get("name")
-        if isinstance(name, str) and _TOOL_NAME_RE.fullmatch(name):
-            events.append({"name": name, "call_id": call_id, "phase": "end"})
-    return events
-
-
-def _annotate_assistant(row: dict[str, Any], message: dict[str, Any]) -> None:
-    if isinstance(refs := message.get("response_input_ids"), list):
-        input_ids = list(dict.fromkeys(
-            input_id for value in cast(list[object], refs) if (input_id := _history_id(value)) is not None
-        ))
-        row["response_input_ids"] = input_ids
-        web_turns = [turn for ref in input_ids if (turn := _web_turn(ref)) is not None]
-        if len(web_turns) == 1:
-            row.update(turn_id=web_turns[0], turn_phase="activity" if row.get("kind") == "tool_hint" else "answer")
-    if isinstance(timestamp := message.get("timestamp"), str):
-        try:
-            row["created_at_ms"] = int(datetime.fromisoformat(timestamp).timestamp() * 1000)
-        except (ValueError, OverflowError, OSError):
-            pass
-
-
-def _channel_text_record(key: str, role: str, message: dict[str, Any]) -> dict[str, Any] | None:
-    public = public_history_message(message)
-    text = message_text(public.get("content"))
-    text = "\n".join(line for line in text.split("\n") if not _IMAGE_BREADCRUMB_RE.fullmatch(line))
-    paths = public.get("media")
-    fields = {"role": role, "content": text, "timestamp": public.get("timestamp"), "media": [
-        value for value in cast(list[object], paths) if isinstance(value, str) and value
-    ] if isinstance(paths, list) else []}
-    if role == "assistant":
-        fields["content"] = _assistant_text(text)
-        fields["latency_ms"] = public.get("latency_ms")
-        return _session_assistant_event(key, fields)
-
-    input_id = _history_id(public.get("input_id"))
-    if input_id is not None:
-        fields["input_id"] = input_id
-        turn_id = _web_turn(input_id)
-        if public.get("entry_channel") == "webui" and turn_id is not None and turn_id == public.get(INBOUND_META_TURN_ID):
-            fields[INBOUND_META_TURN_ID] = turn_id
-    return _session_user_event(key, fields)
-
-
 def channel_replay_identity(key: str, generation: str, index: int) -> str:
     return f"canonical:{key}:{generation}:{index}"
 
-
-def channel_message_record(
-    key: str, chat_id: str, generation: str, index: int, message: dict[str, Any],
-    *, finished_tools: Collection[str] = (),
-) -> dict[str, Any] | None:
+def channel_message_record(key: str, chat_id: str, generation: str, index: int, message: dict[str, Any],
+    *, finished_tools: Collection[str] = ()) -> dict[str, Any] | None:
     role = message.get("role")
     if role not in ("user", "assistant") or message.get("_command") or is_hidden_history_message(message):
         return None
     if role == "assistant" and (calls := message.get("tool_calls")):
-        if not (tools := _recorded_tool_events(calls, finished_tools)):
+        if not finished_tools or not isinstance(calls, list):
             return None
-        row = {"event": "message", "kind": "tool_hint", "text": "", "tool_events": tools}
+        tools = [{"name": name, "call_id": call_id, "phase": "end"} for raw in cast(list[object],
+            calls)[:_MAX_TOOL_CALLS_PER_ROUND] if isinstance(raw, dict) and (call_id := _history_id(cast(dict[str,
+            object], raw).get("id"))) in finished_tools and call_id is not None and isinstance(fn := cast(dict[str,
+            object], raw).get("function"), dict) and isinstance(name := cast(dict[str, object], fn).get("name"),
+            str) and _TOOL_NAME_RE.fullmatch(name)]
+        if not tools:
+            return None
+        row: dict[str, Any] | None = {"event": "message", "kind": "tool_hint", "text": "", "tool_events": tools}
     else:
-        row = _channel_text_record(key, role, message)
-    if row is not None:
+        public = public_history_message(message)
+        text = "\n".join(line for line in message_text(public.get("content")).split("\n")
+            if not _IMAGE_BREADCRUMB_RE.fullmatch(line))
+        paths = public.get("media")
+        fields: dict[str, Any] = {"role": role, "content": text, "timestamp": public.get("timestamp"),
+            "media": [v for v in cast(list[object], paths) if isinstance(v, str) and v] if isinstance(paths, list) else []}
         if role == "assistant":
-            _annotate_assistant(row, message)
-        row["chat_id"] = chat_id
-        row[WEBUI_REPLAY_IDENTITY_KEY] = channel_replay_identity(key, generation, index)
+            fields.update(content=_assistant_text(text), latency_ms=public.get("latency_ms"))
+            row = _session_assistant_event(key, fields)
+        else:
+            if (input_id := _history_id(public.get("input_id"))) is not None:
+                fields["input_id"] = input_id
+                if public.get("entry_channel") == "webui" and (tid := _web_turn(input_id)) is not None and tid == public.get(INBOUND_META_TURN_ID):
+                    fields[INBOUND_META_TURN_ID] = tid
+            row = _session_user_event(key, fields)
+    if row is None:
+        return None
+    if role == "assistant":
+        if isinstance(refs := message.get("response_input_ids"), list):
+            input_ids = list(dict.fromkeys(iid for v in cast(list[object], refs) if (iid := _history_id(v)) is not None))
+            row["response_input_ids"] = input_ids
+            if len(web_turns := [t for ref in input_ids if (t := _web_turn(ref)) is not None]) == 1:
+                row.update(turn_id=web_turns[0], turn_phase="activity" if row.get("kind") == "tool_hint" else "answer")
+        if isinstance(timestamp := message.get("timestamp"), str):
+            try:
+                row["created_at_ms"] = int(datetime.fromisoformat(timestamp).timestamp() * 1000)
+            except (ValueError, OverflowError, OSError):
+                pass
+    row["chat_id"] = chat_id
+    row[WEBUI_REPLAY_IDENTITY_KEY] = channel_replay_identity(key, generation, index)
     return row
 
-
-def build_channel_thread(
-    key: str,
-    chat_id: str,
-    generation: str,
-    messages: _MessageStream,
-    *,
-    page: ChannelHistoryPage,
-    active_turn_id: str | None,
-    running: bool,
-    media: ChannelHistoryMedia,
-) -> dict[str, Any]:
+def build_channel_thread(key: str, chat_id: str, generation: str, messages: _MessageStream, *,
+    page: ChannelHistoryPage, active_turn_id: str | None, running: bool, media: ChannelHistoryMedia,
+    ) -> dict[str, Any]:
     selected: deque[tuple[int, dict[str, Any]]] = deque()
     text_chars = 0
     more_before = more_after = False
     finished_tools: set[str] = set()
     for index, message in messages:
         if message.get("role") == "tool":
-            if (
-                len(finished_tools) < _MAX_TOOL_CALLS_PER_ROUND
+            if (len(finished_tools) < _MAX_TOOL_CALLS_PER_ROUND
                 and (call_id := _history_id(message.get("tool_call_id"))) is not None
-                and not message.get("_recovery_interrupted")
-                and not is_hidden_history_message(message)
-            ):
+                and not message.get("_recovery_interrupted") and not is_hidden_history_message(message)):
                 finished_tools.add(call_id)
             continue
         if page.before is not None and index >= page.before and more_after:
@@ -307,50 +242,33 @@ def build_channel_thread(
                 more_before = True
                 break
             selected.appendleft((index, row))
-
     events: list[dict[str, Any]] = []
     completed: dict[str, None] = {}
     for _, row in selected:
-        event = _client_projection_event(
-            row, augment_user_media=media.attachments, augment_assistant_media=media.attachments,
-            augment_assistant_text=media.assistant_text,
-        )
+        event = _client_projection_event(row, augment_user_media=media.attachments,
+            augment_assistant_media=media.attachments, augment_assistant_text=media.assistant_text)
         assert event is not None
         if event["event"] == "message" and "kind" not in event:
             for ref in event.get("response_input_ids", ()):
                 if (turn := _web_turn(ref)) is not None and turn != active_turn_id:
                     completed[turn] = None
         events.append(event)
-    return {
-        "schemaVersion": WEBUI_TRANSCRIPT_SCHEMA_VERSION,
-        "sessionKey": key,
-        "projection": "events",
-        "events": events,
-        "active_turn_id": active_turn_id,
-        "has_pending_tool_calls": running,
-        "completed_turn_ids": list(completed),
-        "page": {
-            "history_generation": generation,
-            "before_cursor": encode_page_cursor(selected[0][0]) if selected and more_before else None,
-            "has_more_before": bool(selected) and more_before,
-            "after_cursor": encode_page_cursor(selected[-1][0] + 1) if selected and more_after else None,
-            "has_more_after": bool(selected) and more_after,
-        },
-    }
+    return {"schemaVersion": WEBUI_TRANSCRIPT_SCHEMA_VERSION, "sessionKey": key, "projection": "events",
+        "events": events, "active_turn_id": active_turn_id, "has_pending_tool_calls": running,
+        "completed_turn_ids": list(completed), "page": {"history_generation": generation,
+        "before_cursor": encode_page_cursor(selected[0][0]) if selected and more_before else None,
+        "has_more_before": bool(selected) and more_before,
+        "after_cursor": encode_page_cursor(selected[-1][0] + 1) if selected and more_after else None,
+        "has_more_after": bool(selected) and more_after}}
 
-
-def build_channel_prompt_index(
-    key: str, chat_id: str, generation: str, messages: _MessageStream,
-) -> dict[str, Any]:
+def build_channel_prompt_index(key: str, chat_id: str, generation: str, messages: _MessageStream) -> dict[str, Any]:
     prompts: list[PromptSummary] = []
     answers: dict[str, str] = {}
     for index, message in messages:
-        row = channel_message_record(key, chat_id, generation, index, message)
-        if row is None:
+        if (row := channel_message_record(key, chat_id, generation, index, message)) is None:
             continue
         if row["event"] == "message":
-            answer = row["text"][:240]
-            if answer:
+            if answer := row['text'][:240]:
                 for ref in row.get("response_input_ids", ()):
                     if len(answers) < _MAX_PROMPTS:
                         answers.setdefault(ref, answer)

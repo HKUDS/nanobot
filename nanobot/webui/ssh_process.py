@@ -6,7 +6,6 @@ import asyncio
 class RemoteError(Exception):
     pass
 
-
 def ssh_error(stderr: bytes) -> str:
     text = stderr.decode("utf-8", errors="replace").lower()
     if "host identification has changed" in text:
@@ -33,12 +32,7 @@ def ssh_error(stderr: bytes) -> str:
         return "ssh_refused"
     if "could not resolve hostname" in text:
         return "ssh_host_not_found"
-    if "connection closed" in text or "connection reset" in text:
-        return "ssh_connection_closed"
-    if "python3" in text and "not found" in text:
-        return "python_unavailable"
-    return "ssh_unreachable"
-
+    return 'ssh_connection_closed' if 'connection closed' in text or 'connection reset' in text else 'python_unavailable' if 'python3' in text and 'not found' in text else 'ssh_unreachable'
 
 async def stop_process(process: asyncio.subprocess.Process) -> None:
     if process.returncode is None:

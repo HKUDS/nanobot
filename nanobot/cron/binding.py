@@ -11,14 +11,12 @@ class CronBindingError(ValueError):
         super().__init__(message)
         self.reason = reason
 
-
 @dataclass(frozen=True)
 class CronBinding:
     session_key: str
     channel: str
     chat_id: str
     metadata: dict[str, Any]
-
 
 def binding_revision(job: CronJob) -> str:
     value = asdict(job)

@@ -2,7 +2,6 @@ from typing import Any, cast
 
 REPLAYED_IMAGE_META = "replayed_user_image"
 
-
 def replace_replayed_images(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     projected: list[dict[str, Any]] = []
     for message in messages:
@@ -15,16 +14,9 @@ def replace_replayed_images(messages: list[dict[str, Any]]) -> list[dict[str, An
         projected.append(message)
     return projected
 
-
 def _replace_replayed_image(value: object) -> object:
     if not isinstance(value, dict):
         return value
     block = cast(dict[str, object], value)
     meta = block.get("_meta")
-    if (
-        block.get("type") == "image_url"
-        and isinstance(meta, dict)
-        and cast(dict[str, object], meta).get(REPLAYED_IMAGE_META) is True
-    ):
-        return {"type": "text", "text": "[Previous image omitted: model does not support images]"}
-    return block
+    return {'type': 'text', 'text': '[Previous image omitted: model does not support images]'} if block.get('type') == 'image_url' and isinstance(meta, dict) and (cast(dict[str, object], meta).get(REPLAYED_IMAGE_META) is True) else block

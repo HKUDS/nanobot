@@ -19,10 +19,7 @@ _ALPHABET = string.ascii_uppercase + string.digits
 _CODE_LENGTH = 8
 _TTL_DEFAULT_S = 600
 
-
-def _store_path() -> Path:
-    return get_data_dir() / "pairing.json"
-
+def _store_path() -> Path: return get_data_dir() / "pairing.json"
 
 def _load() -> dict[str, Any]:
     path = _store_path()
@@ -40,7 +37,6 @@ def _load() -> dict[str, Any]:
     if not isinstance(data, dict):
         logger.warning("Corrupted pairing store, resetting")
         return {"approved": {}, "pending": {}}
-
     data = cast(dict[str, Any], data)
     raw_approved = data.get("approved")
     approved = cast(dict[str, Any], raw_approved) if isinstance(raw_approved, dict) else {}
@@ -48,13 +44,11 @@ def _load() -> dict[str, Any]:
     raw_pending = data.get("pending")
     pending = cast(dict[str, Any], raw_pending) if isinstance(raw_pending, dict) else {}
     data["pending"] = pending
-
     for channel, users in approved.items():
         if not isinstance(users, list):
             users = []
         data["approved"][channel] = {str(user) for user in cast(list[object], users)}
     return data
-
 
 def _save(data: dict[str, Any]) -> None:
     path = _store_path()
@@ -63,12 +57,9 @@ def _save(data: dict[str, Any]) -> None:
     approved = cast(dict[str, Any], raw_approved) if isinstance(raw_approved, dict) else {}
     raw_pending = data.get("pending")
     pending = cast(dict[str, Any], raw_pending) if isinstance(raw_pending, dict) else {}
-    payload: dict[str, Any] = {
-        "approved": {ch: sorted(list(cast(set[str], users))) for ch, users in approved.items()},
-        "pending": dict(pending),
-    }
+    payload: dict[str, Any] = {"approved": {ch: sorted(list(cast(set[str], users))) for ch,
+        users in approved.items()}, "pending": dict(pending)}
     _write_text_atomic(path, json.dumps(payload, indent=2, ensure_ascii=False))
-
 
 def _notify_changed(on_change: Callable[[], object] | None) -> None:
     if on_change is not None:
@@ -76,7 +67,6 @@ def _notify_changed(on_change: Callable[[], object] | None) -> None:
             on_change()
         except Exception:
             logger.exception("Could not publish pairing change")
-
 
 def _gc_pending(data: dict[str, Any]) -> None:
     now = time.time()
@@ -88,27 +78,16 @@ def _gc_pending(data: dict[str, Any]) -> None:
             continue
         entry = cast(dict[str, Any], info)
         expires_at = entry.get("expires_at")
-        if (
-            not isinstance(entry.get("channel"), str)
-            or not entry["channel"]
-            or entry.get("sender_id") is None
-            or isinstance(expires_at, bool)
-            or not isinstance(expires_at, (int, float))
-            or expires_at < now
-        ):
+        if (not isinstance(entry.get("channel"), str) or not entry["channel"]
+            or entry.get("sender_id") is None or isinstance(expires_at, bool)
+            or not isinstance(expires_at, (int, float)) or expires_at < now):
             expired.append(code)
     for code in expired:
         del pending[code]
     data["pending"] = pending
 
-
-def generate_code(
-    channel: str,
-    sender_id: str,
-    ttl: int = _TTL_DEFAULT_S,
-    *,
-    on_change: Callable[[], object] | None = None,
-) -> str:
+def generate_code(channel: str, sender_id: str, ttl: int = _TTL_DEFAULT_S, *,
+    on_change: Callable[[], object] | None = None) -> str:
     with _LOCK:
         data = _load()
         _gc_pending(data)
@@ -116,26 +95,17 @@ def generate_code(
         for code, info in data.get("pending", {}).items():
             if info["channel"] == channel and str(info["sender_id"]) == sender:
                 return code
-
         raw = "".join(secrets.choice(_ALPHABET) for _ in range(_CODE_LENGTH))
         code = f"{raw[:4]}-{raw[4:]}"
-
-        data.setdefault("pending", {})[code] = {
-            "channel": channel,
-            "sender_id": sender,
-            "created_at": time.time(),
-            "expires_at": time.time() + ttl,
-        }
+        data.setdefault("pending", {})[code] = {"channel": channel, "sender_id": sender,
+            "created_at": time.time(), "expires_at": time.time() + ttl}
         _save(data)
         logger.info("Generated pairing code {} for {}@{}", code, sender_id, channel)
     _notify_changed(on_change)
     return code
 
-
-def record_delivery(
-    code: str, status: Literal["sending", "sent", "failed"],
-    *, on_change: Callable[[], object] | None = None,
-) -> None:
+def record_delivery(code: str, status: Literal["sending", "sent", "failed"],
+    *, on_change: Callable[[], object] | None = None) -> None:
     try:
         with _LOCK:
             data = _load()
@@ -150,16 +120,12 @@ def record_delivery(
         return
     _notify_changed(on_change)
 
-
-def approve_code(
-    code: str, *, on_change: Callable[[], object] | None = None,
-) -> tuple[str, str] | None:
+def approve_code(code: str, *, on_change: Callable[[], object] | None = None) -> tuple[str, str] | None:
     with _LOCK:
         data = _load()
         _gc_pending(data)
         pending: dict[str, Any] = data.get("pending", {})
-        info = pending.pop(code, None)
-        if info is None:
+        if (info := pending.pop(code, None)) is None:
             return None
         channel = info["channel"]
         sender_id = str(info["sender_id"])
@@ -168,7 +134,6 @@ def approve_code(
         logger.info("Approved pairing code {} for {}@{}", code, sender_id, channel)
     _notify_changed(on_change)
     return channel, sender_id
-
 
 def deny_code(code: str, *, on_change: Callable[[], object] | None = None) -> bool:
     with _LOCK:
@@ -183,7 +148,6 @@ def deny_code(code: str, *, on_change: Callable[[], object] | None = None) -> bo
     _notify_changed(on_change)
     return True
 
-
 def is_approved(channel: str, sender_id: str) -> bool:
     with _LOCK:
         try:
@@ -192,7 +156,6 @@ def is_approved(channel: str, sender_id: str) -> bool:
             return False
         approved: dict[str, set[str]] = data.get("approved", {})
         return str(sender_id) in approved.get(channel, set())
-
 
 def list_pending() -> list[dict[str, Any]]:
     with _LOCK:
@@ -203,16 +166,12 @@ def list_pending() -> list[dict[str, Any]]:
         _gc_pending(data)
         return [{"code": code, **info} for code, info in data["pending"].items()]
 
-
-def revoke(
-    channel: str, sender_id: str, *, on_change: Callable[[], object] | None = None,
-) -> bool:
+def revoke(channel: str, sender_id: str, *, on_change: Callable[[], object] | None = None) -> bool:
     with _LOCK:
         data = _load()
         approved: dict[str, set[str]] = data.get("approved", {})
         users = approved.get(channel, set())
-        sid = str(sender_id)
-        if sid not in users:
+        if (sid := str(sender_id)) not in users:
             return False
         users.discard(sid)
         if not users:
@@ -222,41 +181,24 @@ def revoke(
     _notify_changed(on_change)
     return True
 
-
 def clear_channel(channel: str) -> dict[str, int]:
     with _LOCK:
         data = _load()
         _gc_pending(data)
         approved: dict[str, set[str]] = data.get("approved", {})
         approved_users = approved.pop(channel, set())
-
         pending: dict[str, Any] = data.get("pending", {})
-        pending_codes = [
-            code
-            for code, info in pending.items()
-            if str(info.get("channel", "")) == channel
-        ]
+        pending_codes = [code for code, info in pending.items() if str(info.get("channel", "")) == channel]
         for code in pending_codes:
             del pending[code]
-
         if not approved_users and not pending_codes:
             return {"approved": 0, "pending": 0}
-
         _save(data)
-        logger.info(
-            "Cleared {} approved sender(s) and {} pending request(s) from {}",
-            len(approved_users),
-            len(pending_codes),
-            channel,
-        )
+        logger.info("Cleared {} approved sender(s) and {} pending request(s) from {}", len(approved_users),
+            len(pending_codes), channel)
         return {"approved": len(approved_users), "pending": len(pending_codes)}
 
-
 def format_pairing_reply(code: str) -> str:
-    return (
-        "Hi! This is your private nanobot.\n\n"
-        f"Your pairing code is: `{code}`\n\n"
+    return ("Hi! This is your private nanobot.\n\n" f"Your pairing code is: `{code}`\n\n"
         "Open the nanobot WebUI and enter this code to pair your chat account.\n"
-        f"Without the WebUI, approve it from an already paired chat with "
-        f"`/pairing approve {code}`."
-    )
+        f"Without the WebUI, approve it from an already paired chat with " f"`/pairing approve {code}`.")

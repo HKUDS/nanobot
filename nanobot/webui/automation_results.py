@@ -20,7 +20,6 @@ def _read_record(path: Path, runs_dir: Path) -> dict[str, object] | None:
         return None
     return cast(dict[str, object], value) if isinstance(value, dict) else None
 
-
 def cron_run_response(runs_dir: Path, job: CronJob, run: CronRunRecord) -> str | None:
     if run.run_id:
         path = runs_dir / f"{safe_run_record_name(run.run_id)}.json"
@@ -50,26 +49,20 @@ def cron_run_response(runs_dir: Path, job: CronJob, run: CronRunRecord) -> str |
                 return None
             if record is not None:
                 records.append(record)
-    matching = [record for record in records
-                if record.get("job_id") == job.id
-                and record.get("session_key") == (run.session_key or job.payload.session_key)
-                and record.get("status") == run.status]
+    matching = [record for record in records if record.get("job_id") == job.id
+        and record.get("session_key") == (run.session_key or job.payload.session_key)
+        and record.get("status") == run.status]
     if len(matching) != 1:
         return None
     response = matching[0].get("response")
     return response if isinstance(response, str) else None
 
-
-def trigger_run_response(
-    runs_dir: Path, trigger: LocalTrigger, run: TriggerRunRecord,
-) -> str | None:
+def trigger_run_response(runs_dir: Path, trigger: LocalTrigger, run: TriggerRunRecord) -> str | None:
     matching: list[dict[str, object]] = []
     for path in runs_dir.glob("*.json"):
         record = _read_record(path, runs_dir)
-        if (record and record.get("trigger_id") == trigger.id
-                and record.get("session_key") == trigger.session_key
-                and record.get("created_at_ms") == run.run_at_ms
-                and record.get("status") == run.status):
+        if (record and record.get("trigger_id") == trigger.id and record.get("session_key") == trigger.session_key
+            and record.get("created_at_ms") == run.run_at_ms and record.get("status") == run.status):
             matching.append(record)
     if len(matching) != 1:
         return None

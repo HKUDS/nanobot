@@ -15,12 +15,10 @@ from nanobot.config.loader import load_config
 if TYPE_CHECKING:
     from nanobot.channels.whatsapp.runtime import WhatsAppChannel
 
-
 _NATIVE_STOP_TIMEOUT_SECONDS = 10.0
 _DATABASE_REPLACE_TIMEOUT_SECONDS = 10.0
 _FINALIZE_POLL_WAIT_SECONDS = 0.05
 _CONNECT_TTL_SECONDS = 600
-
 
 @dataclass(slots=True)
 class WhatsAppConnectSession:
@@ -39,32 +37,21 @@ class WhatsAppConnectSession:
     discard_task: asyncio.Task[None] | None = None
     expiry_task: asyncio.Task[None] | None = None
 
-
 class WhatsAppConnectStore:
-    def __init__(self) -> None:
-        self._sessions: dict[str, WhatsAppConnectSession] = {}
+    def __init__(self) -> None: self._sessions: dict[str, WhatsAppConnectSession] = {}
 
     @property
     def has_pending_work(self) -> bool:
-        return any(
-            session.finalize_task is None
-            or not session.finalize_task.done()
+        return any(session.finalize_task is None or not session.finalize_task.done()
             or not self._session_stopped(session)
             or (session.discard_task is not None and not session.discard_task.done())
-            for session in self._sessions.values()
-        )
+            for session in self._sessions.values())
 
     async def handle(self, action: str, query: QueryParams) -> dict[str, Any]:
         if action == "start":
-            force = (query_first(query, "force") or "").strip().lower() in {
-                "1",
-                "true",
-                "yes",
-            }
+            force = (query_first(query, "force") or "").strip().lower() in {"1", "true", "yes"}
             return await self.start(force=force)
-
-        session_id = (query_first(query, "session_id") or "").strip()
-        if not session_id:
+        if not (session_id := (query_first(query, 'session_id') or '').strip()):
             raise ChannelConnectError("missing WhatsApp connect session")
         if action == "poll":
             return await self.poll(session_id)
@@ -76,59 +63,34 @@ class WhatsAppConnectStore:
         await self._cleanup()
         channel, target_path = self._build_channel()
         if not force and self._local_state_present(target_path):
-            return {
-                "session_id": "",
-                "status": "succeeded",
-                "message": "WhatsApp is already connected.",
-                "interval_ms": 2000,
-            }
-
+            return {"session_id": "", "status": "succeeded", "message": "WhatsApp is already connected.",
+                "interval_ms": 2000}
         session_id = secrets.token_urlsafe(18)
         pending_path = target_path.with_name(f".{target_path.name}.{session_id}.connect")
         pending_path.parent.mkdir(parents=True, exist_ok=True)
         self._remove_database(pending_path)
         channel.config.database_path = str(pending_path)
         now_wall = time.time()
-
         async def capture_qr(qr_data: bytes) -> None:
-            session = self._sessions.get(session_id)
-            if session is not None:
+            if (session := self._sessions.get(session_id)) is not None:
                 session.qr_url = qr_data.decode("utf-8")
-
         from nanobot.channels.whatsapp.runtime import WhatsAppDependencyError
-
         try:
             client, result = channel.connect_open_client(capture_qr)
         except WhatsAppDependencyError as exc:
             raise ChannelConnectError(str(exc)) from exc
-        connect_task = asyncio.create_task(
-            self._connect(channel, client, result),
-            name=f"whatsapp-connect-{session_id}",
-        )
-        session = WhatsAppConnectSession(
-            id=session_id,
-            channel=channel,
-            client=client,
-            result=result,
-            connect_task=connect_task,
-            target_path=target_path,
-            pending_path=pending_path,
-            created_wall=now_wall,
-            deadline=time.monotonic() + _CONNECT_TTL_SECONDS,
-        )
+        connect_task = asyncio.create_task(self._connect(channel, client, result),
+            name=f"whatsapp-connect-{session_id}")
+        session = WhatsAppConnectSession(id=session_id, channel=channel, client=client, result=result,
+            connect_task=connect_task, target_path=target_path, pending_path=pending_path,
+            created_wall=now_wall, deadline=time.monotonic() + _CONNECT_TTL_SECONDS)
         self._sessions[session_id] = session
         session.expiry_task = asyncio.create_task(
-            self._expire_session(session), name=f"whatsapp-connect-expire-{session.id}",
-        )
+            self._expire_session(session), name=f"whatsapp-connect-expire-{session.id}")
         session.expiry_task.add_done_callback(self._observe_task)
-
         qr_wait = asyncio.create_task(self._wait_for_qr(session))
         try:
-            await asyncio.wait(
-                {qr_wait, connect_task},
-                timeout=3,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
+            await asyncio.wait({qr_wait, connect_task}, timeout=3, return_when=asyncio.FIRST_COMPLETED)
         finally:
             if not qr_wait.done():
                 qr_wait.cancel()
@@ -137,24 +99,17 @@ class WhatsAppConnectStore:
 
     async def poll(self, session_id: str) -> dict[str, Any]:
         await self._cleanup()
-        session = self._sessions.get(session_id)
-        if session is None:
-            return {
-                "session_id": session_id,
-                "status": "expired",
-                "message": "This WhatsApp login has expired. Start again.",
-            }
+        if (session := self._sessions.get(session_id)) is None:
+            return {"session_id": session_id, "status": "expired",
+                "message": "This WhatsApp login has expired. Start again."}
         if session.discard_task is not None:
             return await self.cancel(session_id)
         if not session.result.done():
             return self._pending_payload(session)
-
         finalize_task = session.finalize_task
         if finalize_task is None:
-            finalize_task = asyncio.create_task(
-                self._finalize_session(session),
-                name=f"whatsapp-connect-finalize-{session.id}",
-            )
+            finalize_task = asyncio.create_task(self._finalize_session(session),
+                name=f"whatsapp-connect-finalize-{session.id}")
             session.finalize_task = finalize_task
         if not finalize_task.done():
             await asyncio.wait({finalize_task}, timeout=_FINALIZE_POLL_WAIT_SECONDS)
@@ -165,23 +120,14 @@ class WhatsAppConnectStore:
             payload["qr_url"] = ""
             payload["message"] = "Finishing the WhatsApp connection."
             return payload
-
         try:
             finalize_task.result()
         except Exception as exc:
             if self._session_stopped(session):
                 self._sessions.pop(session_id, None)
-            return {
-                "session_id": session_id,
-                "status": "failed",
-                "message": f"WhatsApp QR login failed: {exc}",
-            }
+            return {"session_id": session_id, "status": "failed", "message": f"WhatsApp QR login failed: {exc}"}
         self._sessions.pop(session_id, None)
-        return {
-            "session_id": session_id,
-            "status": "succeeded",
-            "message": "WhatsApp is connected.",
-        }
+        return {"session_id": session_id, "status": "succeeded", "message": "WhatsApp is connected."}
 
     async def _finalize_session(self, session: WhatsAppConnectSession) -> None:
         try:
@@ -198,21 +144,13 @@ class WhatsAppConnectStore:
             raise
 
     async def cancel(self, session_id: str) -> dict[str, Any]:
-        session = self._sessions.get(session_id)
-        if session is not None:
+        if (session := self._sessions.get(session_id)) is not None:
             await self._discard_session(session)
-        return {
-            "session_id": session_id,
-            "status": "cancelled",
-            "message": "WhatsApp login cancelled.",
-        }
+        return {"session_id": session_id, "status": "cancelled", "message": "WhatsApp login cancelled."}
 
     async def _cleanup(self) -> None:
-        expired = [
-            session_id
-            for session_id, session in self._sessions.items()
-            if time.monotonic() >= session.deadline
-        ]
+        expired = [session_id for session_id, session in self._sessions.items()
+            if time.monotonic() >= session.deadline]
         for session_id in expired:
             await self.cancel(session_id)
 
@@ -229,18 +167,14 @@ class WhatsAppConnectStore:
         task = session.discard_task
         if task is None or task.done():
             task = asyncio.create_task(
-                self._discard_and_remove(session), name=f"whatsapp-connect-discard-{session.id}",
-            )
+                self._discard_and_remove(session), name=f"whatsapp-connect-discard-{session.id}")
             task.add_done_callback(self._observe_task)
             session.discard_task = task
         await asyncio.shield(task)
 
     async def _discard_and_remove(self, session: WhatsAppConnectSession) -> None:
         finalize_task = session.finalize_task
-        if (
-            finalize_task is not None
-            and finalize_task is not asyncio.current_task()
-        ):
+        if (finalize_task is not None and finalize_task is not asyncio.current_task()):
             if not finalize_task.done():
                 finalize_task.cancel()
             await asyncio.gather(finalize_task, return_exceptions=True)
@@ -250,11 +184,8 @@ class WhatsAppConnectStore:
             del self._sessions[session.id]
 
     @staticmethod
-    async def _connect(
-        channel: WhatsAppChannel,
-        client: Any,
-        result: asyncio.Future[None],
-    ) -> asyncio.Task[Any] | None:
+    async def _connect(channel: WhatsAppChannel, client: Any, result: asyncio.Future[None],
+        ) -> asyncio.Task[Any] | None:
         try:
             return await channel.connect_start_client(client, result)
         except asyncio.CancelledError:
@@ -272,17 +203,14 @@ class WhatsAppConnectStore:
     async def _close_session(self, session: WhatsAppConnectSession) -> None:
         task = session.stop_task
         if task is None or (task.done() and not task.cancelled() and task.exception() is not None):
-            task = asyncio.create_task(
-                self._stop_session(session), name=f"whatsapp-connect-stop-{session.id}",
-            )
+            task = asyncio.create_task(self._stop_session(session), name=f"whatsapp-connect-stop-{session.id}")
             task.add_done_callback(self._observe_task)
             session.stop_task = task
         try:
             await asyncio.wait_for(asyncio.shield(task), timeout=_NATIVE_STOP_TIMEOUT_SECONDS)
         except TimeoutError as exc:
             raise RuntimeError(
-                "WhatsApp is still stopping. Retry cancelling the connection before updating."
-            ) from exc
+                "WhatsApp is still stopping. Retry cancelling the connection before updating.") from exc
 
     @staticmethod
     def _observe_task(task: asyncio.Task[None]) -> None:
@@ -322,7 +250,6 @@ class WhatsAppConnectStore:
     def _build_channel() -> tuple[WhatsAppChannel, Path]:
         from nanobot.bus.queue import MessageBus
         from nanobot.channels.whatsapp.runtime import WhatsAppChannel
-
         root_config = load_config()
         section = getattr(root_config.channels, "whatsapp", None)
         if section is not None and hasattr(section, "model_dump"):
@@ -361,9 +288,7 @@ class WhatsAppConnectStore:
                 return
             except PermissionError as exc:
                 if time.monotonic() >= deadline:
-                    raise RuntimeError(
-                        "WhatsApp paired, but its local session database is still in use"
-                    ) from exc
+                    raise RuntimeError("WhatsApp paired, but its local session database is still in use") from exc
                 await asyncio.sleep(0.1)
 
     @classmethod
@@ -374,24 +299,15 @@ class WhatsAppConnectStore:
 
     @staticmethod
     def _database_files(source: Path, target: Path) -> tuple[tuple[Path, Path], ...]:
-        return (
-            (source, target),
-            (source.with_name(source.name + "-shm"), target.with_name(target.name + "-shm")),
-            (source.with_name(source.name + "-wal"), target.with_name(target.name + "-wal")),
-        )
+        return ((source, target), (source.with_name(source.name + "-shm"), target.with_name(target.name + "-shm")),
+            (source.with_name(source.name + "-wal"), target.with_name(target.name + "-wal")))
 
     @staticmethod
     def _pending_payload(session: WhatsAppConnectSession) -> dict[str, Any]:
-        payload: dict[str, Any] = {
-            "session_id": session.id,
-            "status": "pending",
-            "interval_ms": 2000,
+        payload: dict[str, Any] = {"session_id": session.id, "status": "pending", "interval_ms": 2000,
             "expires_at_ms": int((session.created_wall + _CONNECT_TTL_SECONDS) * 1000),
-            "message": "Waiting for the WhatsApp scan.",
-        }
+            "message": "Waiting for the WhatsApp scan."}
         if session.qr_url:
             payload["qr_url"] = session.qr_url
         return payload
-
-
 __all__ = ["WhatsAppConnectStore"]

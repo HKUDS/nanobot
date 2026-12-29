@@ -17,43 +17,19 @@ if TYPE_CHECKING:
     from nanobot.agent.memory import MemoryStore
     from nanobot.agent.skills import SkillsLoader
 
-
-_EXPORTS = {
-    "AgentHook": "nanobot.agent.hook",
-    "AgentHookContext": "nanobot.agent.hook",
-    "AgentRunHookContext": "nanobot.agent.hook",
-    "AgentTurnHookContext": "nanobot.agent.hook",
-    "AgentTurnHookFactory": "nanobot.agent.hook",
-    "AgentLoop": "nanobot.agent.loop",
-    "CompositeHook": "nanobot.agent.hook",
-    "ContextBuilder": "nanobot.agent.context",
-    "MemoryStore": "nanobot.agent.memory",
-    "SkillsLoader": "nanobot.agent.skills",
-}
-
+_EXPORTS = {"AgentHook": "nanobot.agent.hook", "AgentHookContext": "nanobot.agent.hook",
+    "AgentRunHookContext": "nanobot.agent.hook", "AgentTurnHookContext": "nanobot.agent.hook",
+    "AgentTurnHookFactory": "nanobot.agent.hook", "AgentLoop": "nanobot.agent.loop",
+    "CompositeHook": "nanobot.agent.hook", "ContextBuilder": "nanobot.agent.context",
+    "MemoryStore": "nanobot.agent.memory", "SkillsLoader": "nanobot.agent.skills"}
 
 def __getattr__(name: str) -> Any:
-    module_name = _EXPORTS.get(name)
-    if module_name is None:
+    if (module_name := _EXPORTS.get(name)) is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     value = getattr(import_module(module_name), name)
     globals()[name] = value
     return value
 
-
-def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_EXPORTS))
-
-
-__all__ = [
-    "AgentHook",
-    "AgentHookContext",
-    "AgentRunHookContext",
-    "AgentTurnHookContext",
-    "AgentTurnHookFactory",
-    "AgentLoop",
-    "CompositeHook",
-    "ContextBuilder",
-    "MemoryStore",
-    "SkillsLoader",
-]
+def __dir__() -> list[str]: return sorted(set(globals()) | set(_EXPORTS))
+__all__ = ["AgentHook", "AgentHookContext", "AgentRunHookContext", "AgentTurnHookContext",
+    "AgentTurnHookFactory", "AgentLoop", "CompositeHook", "ContextBuilder", "MemoryStore", "SkillsLoader"]

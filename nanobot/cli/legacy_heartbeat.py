@@ -18,22 +18,18 @@ from nanobot.webui.session_identity import webui_session_key
 
 _IMPORT_KEY = "heartbeat-to-scheduled-task-v1"
 
-
 class _LegacyGateway(BaseModel):
     heartbeat: dict[str, object] = {}
-
 
 class _LegacyEnvironment(BaseSettings):
     model_config = Config.model_config
     gateway: _LegacyGateway = _LegacyGateway()
-
 
 def _legacy_enabled(config_path: Path) -> bool:
     enabled = read_legacy_heartbeat_enabled(config_path)
     if enabled is None:
         enabled = _LegacyEnvironment().gateway.heartbeat.get("enabled", True)
     return TypeAdapter(bool).validate_python(enabled)
-
 
 def _active_instructions(content: str) -> str | None:
     visible = re.sub(r"<!--.*?(?:-->|\Z)", "", content, flags=re.DOTALL)
@@ -44,22 +40,16 @@ def _active_instructions(content: str) -> str | None:
         return visible
     return None
 
-
 async def try_import_heartbeat_task(
-    config: Config, config_path: Path, cron: CronService, sessions: SessionManager,
-) -> None:
+    config: Config, config_path: Path, cron: CronService, sessions: SessionManager) -> None:
     try:
         await import_heartbeat_task(config, config_path, cron, sessions)
     except Exception as exc:
         cron.suspend_system_job("heartbeat")
-        logger.warning(
-            "Heartbeat import failed ({}). Continuing startup; retrying on next gateway start.", exc,
-        )
-
+        logger.warning("Heartbeat import failed ({}). Continuing startup; retrying on next gateway start.", exc)
 
 async def import_heartbeat_task(
-    config: Config, config_path: Path, cron: CronService, sessions: SessionManager,
-) -> None:
+    config: Config, config_path: Path, cron: CronService, sessions: SessionManager) -> None:
     if cron.has_completed_import(_IMPORT_KEY):
         return
     workspace = config.workspace_path.resolve()
@@ -85,37 +75,19 @@ async def import_heartbeat_task(
     chat_id = str(uuid5(NAMESPACE_URL, f"nanobot:heartbeat-import:{workspace}"))
     session_key = webui_session_key(chat_id)
     scope = default_workspace_scope(
-        workspace, config.tools.restrict_to_workspace, source_channel="websocket",
-    ).metadata()
+        workspace, config.tools.restrict_to_workspace, source_channel="websocket").metadata()
     title = "Imported Heartbeat"
-
     def validate_retry(metadata: Mapping[str, object]) -> None:
-        if (
-            metadata.get("title") != title
-            or metadata.get(WORKSPACE_SCOPE_METADATA_KEY) != scope
-            or metadata.get("webui") is not True
-        ):
+        if (metadata.get("title") != title or metadata.get(WORKSPACE_SCOPE_METADATA_KEY) != scope
+            or metadata.get("webui") is not True):
             raise ValueError("Heartbeat import would reuse an unrelated WebUI chat")
-
-    await sessions.state.open_with_metadata(
-        session_key, {}, on_create={"webui": True, "title": title, WORKSPACE_SCOPE_METADATA_KEY: scope},
-        validate_existing=validate_retry,
-    )
+    await sessions.state.open_with_metadata(session_key, {}, on_create={"webui": True, "title": title,
+        WORKSPACE_SCOPE_METADATA_KEY: scope}, validate_existing=validate_retry)
     now_ms = int(time.time() * 1000)
-    job = CronJob(
-        id=f"import-{chat_id[:8]}",
-        name=title,
-        enabled=enabled,
-        schedule=CronSchedule(kind="every", every_ms=30 * 60 * 1000),
-        payload=CronPayload(
-            message=instructions or (content if content.strip() else "Add instructions before enabling this imported task."),
-            session_key=session_key,
-            origin_channel="websocket",
-            origin_chat_id=chat_id,
-            origin_metadata={"webui": True, WORKSPACE_SCOPE_METADATA_KEY: scope},
-        ),
-        created_at_ms=now_ms,
-        updated_at_ms=now_ms,
-    )
+    job = CronJob(id=f"import-{chat_id[:8]}", name=title, enabled=enabled, schedule=CronSchedule(kind="every",
+        every_ms=30 * 60 * 1000),
+        payload=CronPayload(message=instructions or (content if content.strip() else "Add instructions before enabling this imported task."),
+        session_key=session_key, origin_channel="websocket", origin_chat_id=chat_id, origin_metadata={"webui": True,
+        WORKSPACE_SCOPE_METADATA_KEY: scope}), created_at_ms=now_ms, updated_at_ms=now_ms)
     if cron.import_job_once(_IMPORT_KEY, job, replace_system_job_id="heartbeat"):
         logger.info("Imported {} as automation {} (every 30 minutes); source preserved", source.name, job.id)

@@ -61,12 +61,10 @@ _Position = tuple[int, int]
 _Revision = tuple[str, int]
 _PageKey = tuple[str, _Revision, _Position]
 
-
 class _Checkpoint(NamedTuple):
     revision: _Revision
     before: _Position
     messages: bool = False
-
 
 class _Body(NamedTuple):
     text: str
@@ -76,78 +74,14 @@ class _Body(NamedTuple):
     input_id: str | None
     created_at_ms: int
 
-
-def _visible_body(fact: HistoryFact, position: _Position) -> _Body | None:
-    text = fact.content.get('text')
-    if not isinstance(text, str) or not text or (fact.turn_id or '').startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX):
-        return None
-    is_input = fact.kind == HistoryKind.INPUT
-    input_id = fact.content.get('input_id') if is_input else None
-    return _Body(text, text.lower(), position, is_input, input_id if isinstance(input_id, str) else None, fact.created_at_ms)
-
-
-def _channel_bodies(history: HistoryReader, chat_id: str, generation: str,
-                    before: _Position) -> Iterator[tuple[int, int, _Body | None]]:
-    for index, position, message in history.canonical_messages(before=None if before == _NEWEST else before,
-                                                               limit=_PAGE_ROWS):
-        row = channel_message_record(history.key, chat_id, generation, index, message)
-        body = None
-        if row and (text := row['text']) and not (row.get('turn_id') or '').startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX):
-            is_input = row['event'] == 'user'
-            if not is_input:
-                text = markdown_image_labels(text)
-            body = _Body(text, text.lower(), (index, 0), is_input, row.get('input_id'), row.get('created_at_ms', 0))
-        yield index, position, body
-
-
 @dataclass(frozen=True, slots=True)
 class _Page:
     bodies: list[_Body]
     before: _Position | None
     weight: int
-
-
-def _read_page(history: HistoryReader, chat_id: str, generation: str, before: _Position, stopped: threading.Event) -> _Page:
-    bodies: list[_Body] = []
-    weight = 512
-    rows = (_channel_bodies(history, chat_id, generation, before) if is_channel_chat_reference(chat_id)
-            else history.message_bodies(before, _PAGE_ROWS))
-    for count, (turn, pos, record) in enumerate(rows, 1):
-        if stopped.is_set():
-            raise TimeoutError
-        before = turn, pos
-        body = _visible_body(record, before) if isinstance(record, HistoryFact) else record
-        if body is not None:
-            bodies.append(body)
-            weight += 384 + 4 * (len(body.text) + len(body.folded) + len(body.input_id or ''))
-        if weight >= _PAGE_BYTES or count == _PAGE_ROWS:
-            return _Page(bodies, before, weight)
-    return _Page(bodies, None, weight)
-
-
-def _match(chat_id: str, body: _Body, offset: int, query_length: int, identity: str, *, lead: int) -> dict[str, str]:
-    text = body.text
-    if len(text) != len(body.folded):
-        folded_offset = 0
-        for index, char in enumerate(text):
-            folded_offset += len(char.lower())
-            if folded_offset > offset:
-                offset = index
-                break
-    start = max(0, offset - lead)
-    end = min(len(text), max(start + 160, offset + query_length))
-    preview = ('…' if start else '') + ' '.join(text[start:end].split()) + ('…' if end < len(text) else '')
-    turn, pos = body.position
-    message_id = projection_event_id({WEBUI_REPLAY_IDENTITY_KEY: identity,
-                                      'chat_id': chat_id, 'event': 'user' if body.is_input else 'message',
-                                      'input_id': body.input_id})
-    return {'chatId': chat_id, 'preview': preview, 'messageId': message_id, 'cursor': encode_page_cursor(turn, pos)}
-
-
 _TRIGRAMS = re.compile(r'...', re.DOTALL)
 _FILTER_BYTES = 4096
 _MAX_FILTERS = 1024
-
 
 class _TrigramBuilder:
     def __init__(self) -> None:
@@ -170,7 +104,6 @@ class _TrigramBuilder:
             bits[bit // 8] |= 1 << (bit % 8)
         return bytes(bits)
 
-
 class MessageBodyIndex:
     def __init__(self) -> None:
         self.pages: OrderedDict[_PageKey, _Page] = OrderedDict()
@@ -181,38 +114,11 @@ class MessageBodyIndex:
         self.weight = 0
         self.lock = threading.Lock()
 
-    def _pause(self, key: str, query: str, checkpoint: _Checkpoint) -> str:
-        token = secrets.token_urlsafe(18)
-        with self.lock:
-            self._checkpoints[key, query, token] = checkpoint
-            if len(self._checkpoints) > _MAX_CHATS:
-                self._checkpoints.popitem(last=False)
-        return token
-
     def checkpoint(self, key: str, query: str, token: str) -> _Checkpoint:
         with self.lock:
-            checkpoint = self._checkpoints.get((key, query, token))
-        if checkpoint is None:
-            raise ValueError('invalid search cursor')
-        return checkpoint
-
-    def _page(self, history: HistoryReader, chat_id: str, revision: _Revision, before: _Position,
-              stopped: threading.Event) -> _Page:
-        key = history.key, revision, before
-        with self.lock:
-            if (page := self.pages.get(key)) is not None:
-                self.pages.move_to_end(key)
-                return page
-        page = _read_page(history, chat_id, revision[0], before, stopped)
-        if page.weight <= _CACHE_BYTES:
-            with self.lock:
-                if key not in self.pages:
-                    self.pages[key] = page
-                    self.weight += page.weight
-                    while self.weight > _CACHE_BYTES:
-                        self.under_pressure = True
-                        self.weight -= self.pages.popitem(last=False)[1].weight
-        return page
+            if (checkpoint := self._checkpoints.get((key, query, token))) is None:
+                raise ValueError('invalid search cursor')
+            return checkpoint
 
     def find(self, query: str, stopped: threading.Event, histories: Iterator[HistoryReader], *,
              resume: _Checkpoint | None = None, messages: bool = False) -> dict[str, object]:
@@ -221,8 +127,7 @@ class MessageBodyIndex:
         bits = {hash(query[i:i + 3]) % (8 * _FILTER_BYTES) for i in range(len(query) - 2)}
         for history in histories:
             chat_id = webui_chat_id(history.key)
-            channel = chat_id is None
-            if channel:
+            if channel := (chat_id is None):
                 chat_id = channel_session_chat_id(history.key)
                 if chat_id is not None and not messages:
                     if slice_end is None:
@@ -236,8 +141,7 @@ class MessageBodyIndex:
                 continue
             filter_key = history.key, revision
             with self.lock:
-                bloom = self.filters.get(filter_key)
-                if bloom is not None:
+                if (bloom := self.filters.get(filter_key)) is not None:
                     self.filters.move_to_end(filter_key)
                 start = self.starts.get(history.key)
                 before = start[2] if start and start[0] == revision and start[1] in query else _NEWEST
@@ -246,9 +150,7 @@ class MessageBodyIndex:
                 elif resume is not None and messages:
                     raise ValueError('history changed during search')
                 build = self.under_pressure and bloom is None and before == _NEWEST
-            if before is None:
-                continue
-            if bloom is not None and any(not (bloom[bit // 8] & (1 << (bit % 8))) for bit in bits):
+            if before is None or (bloom is not None and any(not (bloom[bit // 8] & (1 << (bit % 8))) for bit in bits)):
                 continue
             builder = _TrigramBuilder() if build else None
             skipped_turn: int | None = None
@@ -256,7 +158,55 @@ class MessageBodyIndex:
             while before is not None:
                 if stopped.is_set():
                     raise TimeoutError
-                page = self._page(history, chat_id, revision, before, stopped)
+                page_key = history.key, revision, before
+                with self.lock:
+                    if (cached_page := self.pages.get(page_key)) is not None:
+                        self.pages.move_to_end(page_key)
+                if cached_page is None:
+                    bodies: list[_Body] = []
+                    weight = 512
+                    if is_channel_chat_reference(chat_id):
+                        rows: Iterator[tuple[int, int, _Body | HistoryFact | None]] = ((idx, pos, (_Body(rendered,
+                            rendered.lower(), (idx, 0), is_in, row.get('input_id'), row.get('created_at_ms',
+                            0)) if (row := channel_message_record(history.key, chat_id, revision[0], idx,
+                            msg)) and (txt := row['text']) and not (row.get('turn_id') or '').startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX) and (rendered := txt if (is_in := row['event'] == 'user') else markdown_image_labels(txt)) is not None else None)) for idx,
+                            pos, msg in history.canonical_messages(before=None if before == _NEWEST else before,
+                            limit=_PAGE_ROWS))
+                    else:
+                        rows = history.message_bodies(before, _PAGE_ROWS)
+                    next_before: _Position | None = None
+                    for count, (turn, pos, rec) in enumerate(rows, 1):
+                        if stopped.is_set():
+                            raise TimeoutError
+                        cur_pos = turn, pos
+                        if isinstance(rec, HistoryFact):
+                            txt = rec.content.get('text')
+                            if isinstance(txt, str) and txt and not (rec.turn_id or '').startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX):
+                                is_in = rec.kind == HistoryKind.INPUT
+                                iid = rec.content.get('input_id') if is_in else None
+                                body: _Body | None = _Body(txt, txt.lower(), cur_pos, is_in,
+                                    iid if isinstance(iid, str) else None, rec.created_at_ms)
+                            else:
+                                body = None
+                        else:
+                            body = rec
+                        if body is not None:
+                            bodies.append(body)
+                            weight += 384 + 4 * (len(body.text) + len(body.folded) + len(body.input_id or ''))
+                        if weight >= _PAGE_BYTES or count == _PAGE_ROWS:
+                            next_before = cur_pos
+                            break
+                    page = _Page(bodies, next_before, weight)
+                    if page.weight <= _CACHE_BYTES:
+                        with self.lock:
+                            if page_key not in self.pages:
+                                self.pages[page_key] = page
+                                self.weight += page.weight
+                                while self.weight > _CACHE_BYTES:
+                                    self.under_pressure = True
+                                    self.weight -= self.pages.popitem(last=False)[1].weight
+                else:
+                    page = cached_page
                 for body in page.bodies:
                     if (offset := body.folded.find(query)) >= 0:
                         if first_raw_match is None:
@@ -265,23 +215,39 @@ class MessageBodyIndex:
                         if not channel and not body.is_input and (turn == skipped_turn or history.answers_may_be_recovered(turn)):
                             skipped_turn = turn
                             continue
-                        identity = (channel_replay_identity(history.key, revision[0], turn) if channel
-                                    else f'turn:{turn}:record:{pos}')
-                        hit = _match(chat_id, body, offset, len(query), identity, lead=12 if messages else 48)
-                        matches.append({**hit, 'generation': revision[0]})
+                        text = body.text
+                        if len(text) != len(body.folded):
+                            folded_offset = 0
+                            for idx, ch in enumerate(text):
+                                if (folded_offset := folded_offset + len(ch.lower())) > offset:
+                                    offset = idx
+                                    break
+                        s = max(0, offset - (12 if messages else 48))
+                        e = min(len(text), max(s + 160, offset + len(query)))
+                        preview = ('…' if s else '') + ' '.join(text[s:e].split()) + ('…' if e < len(text) else '')
+                        identity = channel_replay_identity(history.key, revision[0], turn) if channel else f'turn:{turn}:record:{pos}'
+                        message_id = projection_event_id({WEBUI_REPLAY_IDENTITY_KEY: identity,
+                            'chat_id': chat_id, 'event': 'user' if body.is_input else 'message', 'input_id': body.input_id})
+                        hit: dict[str, object] = {'chatId': chat_id, 'preview': preview, 'messageId': message_id,
+                            'cursor': encode_page_cursor(turn, pos), 'generation': revision[0]}
+                        if messages:
+                            hit['createdAt'] = body.created_at_ms
+                        matches.append(hit)
                         if not messages:
                             break
-                        matches[-1]['createdAt'] = body.created_at_ms
                 else:
                     if builder is not None and not builder.add(page):
                         builder = None
                     before = page.before
                     full = messages and len(matches) + _PAGE_ROWS > _MAX_MATCHES
                     if before is not None and (full or (slice_end is not None and monotonic() >= slice_end)):
-                        token = self._pause(history.key, query, _Checkpoint(revision, before, messages))
-                        if messages:
-                            return {'matches': matches, 'messageCursor': token}
-                        return {'matches': matches, 'nextChannel': chat_id, 'channelCursor': token}
+                        token = secrets.token_urlsafe(18)
+                        with self.lock:
+                            self._checkpoints[history.key, query, token] = _Checkpoint(revision, before, messages)
+                            if len(self._checkpoints) > _MAX_CHATS:
+                                self._checkpoints.popitem(last=False)
+                        return ({'matches': matches, 'messageCursor': token} if messages
+                            else {'matches': matches, 'nextChannel': chat_id, 'channelCursor': token})
                     continue
                 break
             else:
@@ -301,7 +267,6 @@ class MessageBodyIndex:
             if len(matches) == _MAX_MATCHES:
                 break
         return {'matches': matches}
-
 
 class SessionSearchHTTP:
     def __init__(self, tokens: GatewayTokenStore, config: WebSocketConfig, sessions: SessionManager | None) -> None:
@@ -350,8 +315,7 @@ class SessionSearchHTTP:
                 literal = query.strip().lower()
                 resume = None
                 keys = list(dict.fromkeys(native_keys or channel_keys))
-                cursor = 'messageCursor' if messages else 'channelCursor'
-                if cursor in params:
+                if (cursor := ('messageCursor' if messages else 'channelCursor')) in params:
                     token = params[cursor]
                     if len(keys) != 1 or (native_keys and not messages) or not isinstance(token, str):
                         raise web.HTTPBadRequest()

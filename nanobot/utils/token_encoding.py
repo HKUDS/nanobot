@@ -14,7 +14,6 @@ _CL100K_SHA256 = "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2
 _encoding: tiktoken.Encoding | None = None
 _lock = Lock()
 
-
 @dataclass(slots=True)
 class PromptPrefix:
     length: int = 0
@@ -37,12 +36,10 @@ class PromptPrefix:
     def _digest(text: str, end: int) -> bytes:
         return hashlib.sha256(text[:end].encode(errors="surrogatepass")).digest()
 
-
 def _build_encoding() -> tiktoken.Encoding:
     import gzip
 
     from tiktoken import Encoding
-
     vocab = files("nanobot").joinpath("assets", "cl100k_base.tiktoken.gz")
     data = gzip.decompress(vocab.read_bytes())
     if hashlib.sha256(data).hexdigest() != _CL100K_SHA256:
@@ -51,23 +48,10 @@ def _build_encoding() -> tiktoken.Encoding:
     for line in data.splitlines():
         token, rank = line.split()
         ranks[b64decode(token)] = int(rank)
-
-    return Encoding(
-        name="cl100k_base",
-        pat_str=(
-            r"'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}++|\p{N}{1,3}+"
-            r"| ?[^\s\p{L}\p{N}]++[\r\n]*+|\s++$|\s*[\r\n]|\s+(?!\S)|\s"
-        ),
-        mergeable_ranks=ranks,
-        special_tokens={
-            "<|endoftext|>": 100257,
-            "<|fim_prefix|>": 100258,
-            "<|fim_middle|>": 100259,
-            "<|fim_suffix|>": 100260,
-            "<|endofprompt|>": 100276,
-        },
-    )
-
+    return Encoding(name="cl100k_base",
+        pat_str=(r"'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}++|\p{N}{1,3}+" r"| ?[^\s\p{L}\p{N}]++[\r\n]*+|\s++$|\s*[\r\n]|\s+(?!\S)|\s"),
+        mergeable_ranks=ranks, special_tokens={"<|endoftext|>": 100257, "<|fim_prefix|>": 100258,
+        "<|fim_middle|>": 100259, "<|fim_suffix|>": 100260, "<|endofprompt|>": 100276})
 
 def get_token_encoding() -> tiktoken.Encoding:
     global _encoding
@@ -79,10 +63,7 @@ def get_token_encoding() -> tiktoken.Encoding:
                 raise RuntimeError(f"Failed to load tiktoken tokenizer: {exc}") from exc
         return _encoding
 
-
-def token_encoding_loaded() -> bool:
-    return _encoding is not None
-
+def token_encoding_loaded() -> bool: return _encoding is not None
 
 def release_token_encoding() -> None:
     global _encoding

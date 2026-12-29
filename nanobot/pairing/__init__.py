@@ -11,16 +11,5 @@ from nanobot.pairing.store import (
 )
 
 PAIRING_CODE_META_KEY = "_pairing_code"
-
-__all__ = [
-    "approve_code",
-    "clear_channel",
-    "deny_code",
-    "format_pairing_reply",
-    "generate_code",
-    "is_approved",
-    "list_pending",
-    "record_delivery",
-    "revoke",
-    "PAIRING_CODE_META_KEY",
-]
+__all__ = ["approve_code", "clear_channel", "deny_code", "format_pairing_reply", "generate_code",
+    "is_approved", "list_pending", "record_delivery", "revoke", "PAIRING_CODE_META_KEY"]

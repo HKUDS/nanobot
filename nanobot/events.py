@@ -12,7 +12,6 @@ from nanobot.llm_usage.types import LLMUsage
 class AgentEvent:
     pass
 
-
 @dataclass(frozen=True)
 class ModelRequestEvent(AgentEvent):
     request_id: str
@@ -25,11 +24,9 @@ class ModelRequestEvent(AgentEvent):
     request_usage: LLMUsage | None = None
     response_input_ids: tuple[str, ...] = ()
 
-
 @dataclass(frozen=True)
 class ResponseInputsEvent(AgentEvent):
     input_ids: tuple[str, ...]
-
 
 @dataclass(frozen=True)
 class ResponseSource:
@@ -38,15 +35,11 @@ class ResponseSource:
     preset: str
     fallback: bool = False
 
-
 @dataclass(frozen=True)
 class ResponseSourceEvent(AgentEvent):
     source: ResponseSource | None
     content: str | None = None
-
-
 CompactionReason = Literal["idle", "context_pressure", "manual", "provider_native"]
-
 
 @dataclass(frozen=True)
 class ContextCompactionEvent(AgentEvent):
@@ -55,11 +48,9 @@ class ContextCompactionEvent(AgentEvent):
     notify: bool = False
     reason: CompactionReason | None = None
 
-
 @dataclass(frozen=True)
 class RetryWaitEvent(AgentEvent):
     content: str = ""
-
 
 @dataclass(frozen=True)
 class RetryStatusEvent(AgentEvent):
@@ -68,7 +59,6 @@ class RetryStatusEvent(AgentEvent):
     max_attempts: int | None
     error_kind: str
     next_retry_at: float | None = None
-
 
 @dataclass(frozen=True)
 class RecoveryStateEvent(AgentEvent):
@@ -83,16 +73,13 @@ class RecoveryStateEvent(AgentEvent):
     failure_detail: str | None = None
     reply_preserved: bool | None = None
 
-
 @dataclass(frozen=True)
 class EventSink:
     publish: Callable[[AgentEvent], Awaitable[None]] | None = None
     accepts_type: Callable[[type[AgentEvent]], bool] | None = None
 
     def accepts(self, event_type: type[AgentEvent]) -> bool:
-        return self.publish is not None and (
-            self.accepts_type is None or self.accepts_type(event_type)
-        )
+        return self.publish is not None and (self.accepts_type is None or self.accepts_type(event_type))
 
     async def emit(self, event: AgentEvent) -> None:
         if self.publish is None:
@@ -101,6 +88,4 @@ class EventSink:
             await self.publish(event)
         except Exception:
             logger.exception("Failed to publish {}", type(event).__name__)
-
-
 NO_EVENTS = EventSink()

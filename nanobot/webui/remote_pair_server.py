@@ -54,10 +54,8 @@ finally:
     s.close()
 '''
 
-
 def bridge_source(port: int, until: int) -> str:
     return _BRIDGE.replace("PORT", str(port)).replace("UNTIL", str(until))
-
 
 class PairingTarget(TypedDict):
     port: int
@@ -65,7 +63,6 @@ class PairingTarget(TypedDict):
     hostname: str
     config_path: str
     token_issue_path: str
-
 
 def metadata(config: Path) -> PairingTarget:
     try:
@@ -81,18 +78,12 @@ def metadata(config: Path) -> PairingTarget:
         issue_path = ws.get("tokenIssuePath") or ws.get("token_issue_path") or ""
         if type(port) is not int or not 1 <= port <= 65535 or not isinstance(issue_path, str):
             raise ValueError
-        return {
-            "port": port,
-            "secret": secret,
-            "hostname": socket.gethostname(),
-            "config_path": str(config.resolve()),
-            "token_issue_path": issue_path,
-        }
+        return {"port": port, "secret": secret, "hostname": socket.gethostname(),
+            "config_path": str(config.resolve()), "token_issue_path": issue_path}
     except PermissionError:
         raise RemoteError("config_permission") from None
     except (OSError, ValueError, TypeError, AttributeError):
         raise RemoteError("config_invalid") from None
-
 
 def _directory(path: Path) -> None:
     if path.is_symlink():
@@ -102,10 +93,8 @@ def _directory(path: Path) -> None:
     if info.st_uid != os.getuid() or info.st_mode & 0o022:
         raise RemoteError("pair_ssh_layout")
 
-
 def write_authorization(home: Path, request: PairRequest, port: int, until: int) -> None:
     import fcntl
-
     request.check_expiry()
     ssh = home / ".ssh"
     _directory(ssh)
@@ -132,10 +121,8 @@ def write_authorization(home: Path, request: PairRequest, port: int, until: int)
             target.rmdir()
             raise
 
-
 def _update_keys(path: Path, *, add: str = "", remove: str = "") -> None:
     import fcntl
-
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "r+") as handle:
         info = os.fstat(handle.fileno())
@@ -149,8 +136,7 @@ def _update_keys(path: Path, *, add: str = "", remove: str = "") -> None:
             handle.seek(0, 2)
             handle.write(("\n" if original and not original.endswith("\n") else "") + add)
         else:
-            replacement = "".join(line for line in original.splitlines(keepends=True) if line != remove)
-            if replacement == original:
+            if (replacement := ''.join((line for line in original.splitlines(keepends=True) if line != remove))) == original:
                 return
             temporary_fd, temporary_name = tempfile.mkstemp(prefix=".nanobot-revoke-", dir=path.parent)
             try:
@@ -165,12 +151,10 @@ def _update_keys(path: Path, *, add: str = "", remove: str = "") -> None:
         handle.flush()
         os.fsync(handle.fileno())
 
-
 def remove_authorization(home: Path, key: str) -> None:
     import fcntl
 
     from nanobot.webui.remote_pairing import PairStore
-
     PairStore(home).path(key)
     root = home / ".ssh" / "nanobot-remote"
     _directory(home / ".ssh")
@@ -186,10 +170,8 @@ def remove_authorization(home: Path, key: str) -> None:
             raise RemoteError("pair_invalid")
         _update_keys(home / ".ssh/authorized_keys", remove=line)
 
-
 def as_account(user: str, operation: str, data: dict[str, Any]) -> None:
     import pwd
-
     account = pwd.getpwnam(user)
     if account.pw_uid == 0 or account.pw_shell.endswith(("/nologin", "/false")):
         raise RemoteError("pair_login_user")
@@ -199,26 +181,20 @@ def as_account(user: str, operation: str, data: dict[str, Any]) -> None:
     options: dict[str, Any] = {}
     if os.getuid() == 0:
         options = {"user": account.pw_uid, "group": account.pw_gid, "extra_groups": []}
-    result = subprocess.run(
-        [sys.executable, "-m", "nanobot.webui.remote_pair_server"],
-        input=json.dumps(child), text=True, capture_output=True, timeout=20, **options,
-    )
+    result = subprocess.run([sys.executable, "-m", "nanobot.webui.remote_pair_server"],
+        input=json.dumps(child), text=True, capture_output=True, timeout=20, **options)
     if result.returncode:
         code = result.stdout.strip()
         raise RemoteError(code if code in {"pair_used", "pair_expired", "pair_ssh_layout", "pair_invalid"} else "pair_install_failed")
-
 
 def authorize(request: PairRequest, *, host: str, user: str, ssh_port: int,
               config: Path, host_key: str, until: int) -> str:
     request.check_expiry()
     receipt = PairReceipt(id=request.id, ssh_key=request.ssh_key, host=host, user=user,
-                          ssh_port=ssh_port, host_key=public_key(host_key), authorized_until=until,
-                          **metadata(config))
+        ssh_port=ssh_port, host_key=public_key(host_key), authorized_until=until, **metadata(config))
     encrypted = seal(request, receipt)
     as_account(user, "install", {"request": request.model_dump(), "port": receipt.port, "until": until})
     return encrypted
-
-
 if __name__ == "__main__":
     try:
         data = json.loads(sys.stdin.read(32768))

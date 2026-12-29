@@ -22,7 +22,6 @@ from nanobot.security.sandbox_launcher import (
 
 _PROBE_TIMEOUT_S = 5
 
-
 class SandboxCheck(TypedDict):
     state: str
     reason: str
@@ -30,10 +29,8 @@ class SandboxCheck(TypedDict):
     revision: str
     supported_backend: str | None
 
-
 def sandbox_settings_status(config: ExecToolConfig, workspace: Path) -> SandboxCheck:
     return _prepare_settings(config, workspace)[1]
-
 
 def _prepare_settings(config: ExecToolConfig, workspace: Path) -> tuple[ExecToolConfig, SandboxCheck]:
     backend = supported_sandbox_backend()
@@ -44,12 +41,9 @@ def _prepare_settings(config: ExecToolConfig, workspace: Path) -> tuple[ExecTool
     except ConfigLoadError:
         missing_env = True
     revision = hashlib.sha256(json.dumps(
-        {"config": config.model_dump(), "workspace": str(workspace)}, sort_keys=True,
-    ).encode()).hexdigest()
-    result: SandboxCheck = {
-        "state": "unchecked", "reason": "", "launcher": None,
-        "revision": revision, "supported_backend": backend,
-    }
+        {"config": config.model_dump(), "workspace": str(workspace)}, sort_keys=True).encode()).hexdigest()
+    result: SandboxCheck = {"state": "unchecked", "reason": "", "launcher": None,
+        "revision": revision, "supported_backend": backend}
     if not config.enable:
         result["state"] = "disabled"
     elif not config.sandbox:
@@ -60,14 +54,11 @@ def _prepare_settings(config: ExecToolConfig, workspace: Path) -> tuple[ExecTool
         result.update(state="unavailable", reason="path_unavailable")
     else:
         try:
-            result["launcher"] = resolve_sandbox_launcher(
-                config.sandbox, config.sandbox_launcher,
-                writable_roots=(workspace, *map(Path, config.sandbox_rw_binds)),
-            )
+            result["launcher"] = resolve_sandbox_launcher(config.sandbox, config.sandbox_launcher,
+                writable_roots=(workspace, *map(Path, config.sandbox_rw_binds)))
         except SandboxLauncherError as exc:
             result.update(state="unavailable", reason=exc.reason)
     return config, result
-
 
 async def check_sandbox(config: ExecToolConfig, workspace: Path) -> SandboxCheck:
     config, result = await asyncio.to_thread(_prepare_settings, config, workspace)
@@ -80,18 +71,12 @@ async def check_sandbox(config: ExecToolConfig, workspace: Path) -> SandboxCheck
         canary = root / "outside"
         # A write can succeed in bwrap's private tmpfs without touching the host file.
         canary.write_text("unchanged")
-        script = (
-            "printf checked > inside && "
-            f"! test -r {shlex.quote(str(canary))} && "
-            f"(printf changed > {shlex.quote(str(canary))} || true)"
-        )
+        script = ("printf checked > inside && " f"! test -r {shlex.quote(str(canary))} && "
+            f"(printf changed > {shlex.quote(str(canary))} || true)")
         try:
-            argv = build_sandbox_argv(
-                config.sandbox, script, str(project), str(project),
-                launcher=config.sandbox_launcher,
-                sandbox_ro_binds=config.sandbox_ro_binds,
-                sandbox_rw_binds=config.sandbox_rw_binds,
-            )
+            argv = build_sandbox_argv(config.sandbox, script, str(project), str(project),
+                launcher=config.sandbox_launcher, sandbox_ro_binds=config.sandbox_ro_binds,
+                sandbox_rw_binds=config.sandbox_rw_binds)
             result["launcher"] = argv[0]
         except SandboxLauncherError as exc:
             result.update(state="unavailable", reason=exc.reason)
@@ -99,8 +84,7 @@ async def check_sandbox(config: ExecToolConfig, workspace: Path) -> SandboxCheck
         tree: processes.ProcessTree | None = None
         try:
             tree = await processes.spawn_process_tree(
-                argv, str(project), {"PATH": os.defpath, "HOME": str(project)}, capture_output=False,
-            )
+                argv, str(project), {"PATH": os.defpath, "HOME": str(project)}, capture_output=False)
             code = await asyncio.wait_for(tree.process.wait(), timeout=_PROBE_TIMEOUT_S)
             success = code == 0 and (project / "inside").read_text() == "checked" and canary.read_text() == "unchanged"
             result.update(state="passed" if success else "unavailable", reason="" if success else "probe_failed")

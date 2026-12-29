@@ -28,10 +28,8 @@ from nanobot.security.workspace_policy import (
 if TYPE_CHECKING:
     from nanobot.utils.document import DocumentLineSource, PdfExtraction
 
-
 _FILE_EXCLUSIONS: ContextVar[tuple[Path, ...]] = ContextVar("file_exclusions", default=())
 _FILE_WRITE_EXCLUSIONS: ContextVar[tuple[Path, ...]] = ContextVar("file_write_exclusions", default=())
-
 
 @contextmanager
 def exclude_file_paths(*paths: Path, writes_only: bool = False) -> Generator[None]:
@@ -42,26 +40,20 @@ def exclude_file_paths(*paths: Path, writes_only: bool = False) -> Generator[Non
     finally:
         exclusions.reset(token)
 
-
 def _is_excluded(path: Path, exclusions: tuple[Path, ...]) -> bool:
-    return any(path.is_relative_to(excluded) for excluded in exclusions)
-
+    return any(path.is_relative_to(e) for e in exclusions)
 
 def _require_visible(path: Path, exclusions: tuple[Path, ...]) -> Path:
     if _is_excluded(path, exclusions):
         raise WorkspaceBoundaryError("This path is not available in this session.")
     return path
 
-
 class NotRegularFileError(OSError):
     pass
 
-
 @contextmanager
-def _open_regular_file(
-    resolved_path: Path | str, *, dir_fd: int | None = None, write: bool = False,
-    expected: os.stat_result | None = None, create_mode: int = 0o666,
-) -> Generator[tuple[BinaryIO, int]]:
+def _open_regular_file(resolved_path: Path | str, *, dir_fd: int | None = None, write: bool = False,
+    expected: os.stat_result | None = None, create_mode: int = 0o666) -> Generator[tuple[BinaryIO, int]]:
     flags = (os.O_WRONLY | os.O_CREAT) if write else os.O_RDONLY
     flags |= getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
     with os.fdopen(os.open(resolved_path, flags, create_mode, dir_fd=dir_fd), "wb" if write else "rb") as stream:
@@ -71,33 +63,19 @@ def _open_regular_file(
         if expected is not None and not os.path.samestat(expected, opened):
             raise PermissionError("Search file changed before opening")
         yield stream, opened.st_size
-
-
-_BLOCKED_DEVICE_PATHS = frozenset({
-    "/dev/zero", "/dev/random", "/dev/urandom", "/dev/full",
-    "/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/console",
-    "/dev/fd/0", "/dev/fd/1", "/dev/fd/2",
-})
+_BLOCKED_DEVICE_PATHS = frozenset({"/dev/zero", "/dev/random", "/dev/urandom", "/dev/full", "/dev/stdin",
+    "/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/console", "/dev/fd/0", "/dev/fd/1", "/dev/fd/2"})
 _PROCESS_STDIO = re.compile(r"/proc/(?:[0-9]+|self)/fd/[012]$")
-
 
 def _reject_device(path: str | Path, *, resolved: bool = False) -> None:
     raw = str(path)
     canonical = raw
     if not resolved:
-        try:
+        with suppress(OSError, ValueError):
             canonical = str(Path(raw).resolve())
-        except (OSError, ValueError):
-            pass
-    if (
-        raw in _BLOCKED_DEVICE_PATHS or canonical in _BLOCKED_DEVICE_PATHS
-        or _PROCESS_STDIO.match(raw) or _PROCESS_STDIO.match(canonical)
-        or canonical.startswith("/dev/")
-    ):
-        raise PermissionError(
-            f"Reading {path} is blocked (device path that could hang or produce infinite output)."
-        )
-
+    if (raw in _BLOCKED_DEVICE_PATHS or canonical in _BLOCKED_DEVICE_PATHS
+        or _PROCESS_STDIO.match(raw) or _PROCESS_STDIO.match(canonical) or canonical.startswith("/dev/")):
+        raise PermissionError(f"Reading {path} is blocked (device path that could hang or produce infinite output).")
 
 @dataclass(frozen=True, slots=True)
 class ReadableFile:
@@ -106,42 +84,34 @@ class ReadableFile:
     modified: float
     suffix: str
 
-    def open(self) -> AbstractContextManager[tuple[BinaryIO, int]]:
-        return _open_regular_file(self.path)
+    def open(self) -> AbstractContextManager[tuple[BinaryIO, int]]: return _open_regular_file(self.path)
 
     @staticmethod
-    def open_size(stream: BinaryIO) -> int:
-        return os.fstat(stream.fileno()).st_size
+    def open_size(stream: BinaryIO) -> int: return os.fstat(stream.fileno()).st_size
 
     def pdf_pages(self, pages: str | None, *, max_pages: int, max_chars: int) -> PdfExtraction:
         from nanobot.utils.document import extract_pdf_pages
-
         return extract_pdf_pages(self.path, pages=pages, max_pages=max_pages, max_chars=max_chars)
 
     def document_lines(self, *, pages: str | None = None) -> DocumentLineSource | None:
         from nanobot.utils.document import open_document_line_source
-
         return open_document_line_source(self.path, pages=pages, suffix=self.suffix)
-
 
 @dataclass(frozen=True, slots=True)
 class FileSnapshot:
     exists: bool
     text: str | None
 
-
 @dataclass(frozen=True, slots=True)
 class FileContent:
     text: str
     mode: int | None = None
 
-
 @dataclass(frozen=True, slots=True)
 class WritableFile:
     path: Path
 
-    def exists(self) -> bool:
-        return self.path.exists()
+    def exists(self) -> bool: return self.path.exists()
 
     def read_for_edit(self) -> FileContent | None:
         try:
@@ -180,7 +150,6 @@ class WritableFile:
             return FileSnapshot(exists=True, text=None)
         return FileSnapshot(exists=True, text=text.replace("\r\n", "\n"))
 
-
 def _write_regular_file(path: Path, data: bytes, mode: int | None = None) -> None:
     # A private file must not be readable under the default umask before chmod.
     with _open_regular_file(path, write=True, create_mode=0o600 if mode is not None else 0o666) as (stream, _):
@@ -189,11 +158,8 @@ def _write_regular_file(path: Path, data: bytes, mode: int | None = None) -> Non
             os.fchmod(stream.fileno(), mode)
         stream.write(data)
 
-
-def commit_file_edits(
-    before: dict[WritableFile, FileContent | None],
-    changes: dict[WritableFile, FileContent | None],
-) -> None:
+def commit_file_edits(before: dict[WritableFile, FileContent | None],
+    changes: dict[WritableFile, FileContent | None]) -> None:
     attempted: list[WritableFile] = []
     try:
         for target, content in changes.items():
@@ -217,12 +183,10 @@ def commit_file_edits(
                     _write_regular_file(target.path, original.text.encode("utf-8"), original.mode)
         raise
 
-
 @dataclass(frozen=True, slots=True)
 class DirectoryListing:
     entries: list[tuple[Path, bool]]
     total: int
-
 
 @dataclass(frozen=True, slots=True)
 class SearchEntry:
@@ -230,28 +194,18 @@ class SearchEntry:
     is_directory: bool
     is_directory_link: bool
 
-
 @dataclass(frozen=True, slots=True)
 class SearchBytes:
     data: bytes | None
     modified: float
 
-
 def _supports_directory_handles() -> bool:
-    return (
-        os.open in os.supports_dir_fd
-        and os.stat in os.supports_dir_fd
-        and os.stat in os.supports_follow_symlinks
-        and hasattr(os, "O_DIRECTORY")
-        and hasattr(os, "O_NOFOLLOW")
-    )
-
+    return (os.open in os.supports_dir_fd and os.stat in os.supports_dir_fd and os.stat in os.supports_follow_symlinks and hasattr(os,
+        "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW"))
 
 def _is_path_link(info: os.stat_result) -> bool:
     return stat.S_ISLNK(info.st_mode) or (
-        os.name == "nt" and bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-    )
-
+        os.name == "nt" and bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT))
 
 @dataclass(frozen=True, slots=True)
 class FileSearch:
@@ -262,9 +216,7 @@ class FileSearch:
 
     def entries(self, directory: Path) -> Generator[SearchEntry]:
         target = resolve_path(directory)
-        if not self.is_directory or not target.is_relative_to(self.root) or target != directory:
-            return
-        if self._exclusions and _is_excluded(target, self._exclusions):
+        if (not self.is_directory or not target.is_relative_to(self.root) or target != directory) or (self._exclusions and _is_excluded(target, self._exclusions)):
             return
         with os.scandir(target) as entries:
             for entry in entries:
@@ -274,19 +226,15 @@ class FileSearch:
                     is_directory = entry.is_dir(follow_symlinks=False)
                     directory_link = not is_directory and entry.is_symlink() and entry.is_dir()
                     if os.name == "nt" and is_directory:
-                        directory_link = bool(
-                            entry.stat(follow_symlinks=False).st_file_attributes
-                            & stat.FILE_ATTRIBUTE_REPARSE_POINT
-                        )
+                        directory_link = bool(entry.stat(follow_symlinks=False).st_file_attributes
+                            & stat.FILE_ATTRIBUTE_REPARSE_POINT)
                 except OSError:
                     continue
                 yield SearchEntry(entry.name, is_directory or directory_link, directory_link)
 
     def _candidate(self, path: Path) -> Path:
         target = Path(os.path.realpath(path, strict=True))
-        if target == self.root or (self.is_directory and target.is_relative_to(self.root)):
-            return _require_visible(target, self._exclusions) if self._exclusions else target
-        return self._authorize_read(path)
+        return (_require_visible(target, self._exclusions) if self._exclusions else target) if target == self.root or (self.is_directory and target.is_relative_to(self.root)) else self._authorize_read(path)
 
     def modified(self, path: Path) -> float:
         try:
@@ -295,10 +243,8 @@ class FileSearch:
             return 0.0
 
     def _search_directory_stat(self, directory: Path) -> os.stat_result:
-        if (
-            not self.is_directory or not directory.is_relative_to(self.root)
-            or Path(os.path.realpath(directory, strict=True)) != directory
-        ):
+        if (not self.is_directory or not directory.is_relative_to(self.root)
+            or Path(os.path.realpath(directory, strict=True)) != directory):
             raise PermissionError("Search directory is no longer within the search root")
         info = directory.stat(follow_symlinks=False)
         if not stat.S_ISDIR(info.st_mode) or _is_path_link(info):
@@ -333,10 +279,8 @@ class FileSearch:
                 fd = child
             yield fd
             try:
-                if (
-                    Path(os.path.realpath(directory, strict=True)) == directory
-                    and os.path.samestat(os.fstat(fd), directory.stat(follow_symlinks=False))
-                ):
+                if (Path(os.path.realpath(directory, strict=True)) == directory
+                    and os.path.samestat(os.fstat(fd), directory.stat(follow_symlinks=False))):
                     return
             except OSError:
                 pass
@@ -344,14 +288,11 @@ class FileSearch:
         finally:
             os.close(fd)
 
-    def modified_children(
-        self, directory: Path, names: list[str], *, checkpoint: Callable[[], None],
-    ) -> list[float]:
+    def modified_children(self, directory: Path, names: list[str], *, checkpoint: Callable[[], None]) -> list[float]:
         if not self.is_directory or not directory.is_relative_to(self.root) or ".." in directory.parts:
             raise ValueError("Expected a directory within the search root")
         if any(not name or name in (".", "..") or os.path.basename(name) != name for name in names):
             raise ValueError("Expected direct child names")
-
         if len(names) >= 4:
             try:
                 if _supports_directory_handles():
@@ -361,16 +302,14 @@ class FileSearch:
                     return self._modified_children(directory, names, checkpoint)
             except OSError:
                 pass
-
         times: list[float] = []
         for name in names:
             checkpoint()
             times.append(self.modified(directory / name))
         return times
 
-    def _modified_children(
-        self, directory: Path, names: list[str], checkpoint: Callable[[], None], fd: int | None = None,
-    ) -> list[float]:
+    def _modified_children(self, directory: Path, names: list[str], checkpoint: Callable[[], None],
+        fd: int | None = None) -> list[float]:
         times: list[float] = []
         for name in names:
             checkpoint()
@@ -385,9 +324,8 @@ class FileSearch:
     def read_file(self, path: Path) -> ReadableFile:
         return _regular_file(self._candidate(path), suffix=path.suffix.lower())
 
-    def _read_search_bytes(
-        self, path: Path, limit: int, fd: int | None = None, *, checked_parent: bool = False,
-    ) -> SearchBytes | None:
+    def _read_search_bytes(self, path: Path, limit: int, fd: int | None = None, *,
+        checked_parent: bool = False) -> SearchBytes | None:
         if self._exclusions and _is_excluded(path, self._exclusions):
             return None
         expected: os.stat_result | None = None
@@ -414,10 +352,8 @@ class FileSearch:
         if size > limit:
             return SearchBytes(None, modified)
         try:
-            opened = (
-                _open_regular_file(opened_path, expected=expected)
-                if expected is not None else _open_regular_file(opened_path, dir_fd=fd)
-            )
+            opened = (_open_regular_file(opened_path, expected=expected)
+                if expected is not None else _open_regular_file(opened_path, dir_fd=fd))
             with opened as (stream, opened_size):
                 if opened_size > limit:
                     return SearchBytes(None, modified)
@@ -435,7 +371,6 @@ class FileSearch:
         if not self.is_directory:
             yield self._read_search_bytes
             return
-
         native = _supports_directory_handles()
         parent: Path | None = None
         fd: int | None = None
@@ -443,8 +378,7 @@ class FileSearch:
         with ExitStack() as handle:
             def read(path: Path, limit: int) -> SearchBytes | None:
                 nonlocal parent, fd, attempted, checked_parent
-                directory = path.parent
-                if directory != parent:
+                if (directory := path.parent) != parent:
                     handle.close()
                     parent, fd, attempted, checked_parent = directory, None, False, False
                     if native:
@@ -460,12 +394,8 @@ class FileSearch:
                             checked_parent = True
                     except (OSError, ValueError):
                         pass
-                if path.name in ("", ".", ".."):
-                    return self._read_search_bytes(path, limit)
-                return self._read_search_bytes(path, limit, fd, checked_parent=checked_parent)
-
+                return self._read_search_bytes(path, limit) if path.name in ('', '.', '..') else self._read_search_bytes(path, limit, fd, checked_parent=checked_parent)
             yield read
-
 
 def _regular_file(target: Path, *, suffix: str | None = None) -> ReadableFile:
     _reject_device(target, resolved=True)
@@ -474,56 +404,37 @@ def _regular_file(target: Path, *, suffix: str | None = None) -> ReadableFile:
         raise NotRegularFileError
     return ReadableFile(target, info.st_size, info.st_mtime, target.suffix.lower() if suffix is None else suffix)
 
-
 class WorkspaceFiles:
-    def __init__(
-        self,
-        workspace: Path | None = None,
-        allowed_dir: Path | None = None,
-        extra_read_allowed_dirs: Iterable[Path] | None = None,
-        extra_write_allowed_dirs: Iterable[Path] | None = None,
-        extra_write_allowed_files: Iterable[Path] | None = None,
-        restrict_to_workspace: bool | None = None,
-        sandbox_restricts_workspace: bool = False,
-        extra_read_allowed_files: Iterable[Path] | None = None,
-        *,
-        builtin_skills: Path,
-        skill_read_roots: Callable[[Path, Path], Iterable[Path]],
-    ) -> None:
+    def __init__(self, workspace: Path | None = None, allowed_dir: Path | None = None,
+        extra_read_allowed_dirs: Iterable[Path] | None = None, extra_write_allowed_dirs: Iterable[Path] | None = None,
+        extra_write_allowed_files: Iterable[Path] | None = None, restrict_to_workspace: bool | None = None,
+        sandbox_restricts_workspace: bool = False, extra_read_allowed_files: Iterable[Path] | None = None, *,
+        builtin_skills: Path, skill_read_roots: Callable[[Path, Path], Iterable[Path]]) -> None:
         self._workspace = workspace
         self._allowed_dir = allowed_dir
         self._read_dirs = tuple(extra_read_allowed_dirs or ())
         self._read_files = tuple(extra_read_allowed_files or ())
         self._write_dirs = tuple(extra_write_allowed_dirs or ())
         self._write_files = tuple(extra_write_allowed_files or ())
-        self._restricted = (
-            restrict_to_workspace if restrict_to_workspace is not None else allowed_dir is not None
-        )
+        self._restricted = (restrict_to_workspace if restrict_to_workspace is not None else allowed_dir is not None)
         self._sandbox_restricted = sandbox_restricts_workspace
         self._builtin_skills = builtin_skills
         self._skill_read_roots = skill_read_roots
 
     @property
-    def display_workspace(self) -> Path | None:
-        return current_tool_workspace(self._workspace).project_path
-
-    def _allowed_root(self, request_root: Path | None) -> Path | None:
-        if self._allowed_dir is None or self._workspace is None:
-            return request_root
-        try:
-            if Path(self._allowed_dir).expanduser().resolve() == Path(self._workspace).expanduser().resolve():
-                return request_root
-        except (OSError, RuntimeError, TypeError, ValueError):
-            return request_root if request_root is not None else self._allowed_dir
-        return self._allowed_dir
+    def display_workspace(self) -> Path | None: return current_tool_workspace(self._workspace).project_path
 
     def _roots(self) -> tuple[Path | None, Path | None]:
-        access = current_tool_workspace(
-            self._workspace,
-            restrict_to_workspace=self._restricted,
-            sandbox_restricts_workspace=self._sandbox_restricted,
-        )
-        return access.project_path, self._allowed_root(access.allowed_root)
+        access = current_tool_workspace(self._workspace, restrict_to_workspace=self._restricted,
+            sandbox_restricts_workspace=self._sandbox_restricted)
+        root = access.allowed_root
+        if self._allowed_dir is not None and self._workspace is not None:
+            try:
+                if Path(self._allowed_dir).expanduser().resolve() != Path(self._workspace).expanduser().resolve():
+                    root = self._allowed_dir
+            except (OSError, RuntimeError, TypeError, ValueError):
+                root = root if root is not None else self._allowed_dir
+        return access.project_path, root
 
     def _read_path(self, path: str | Path, *, include_file_grants: bool = True) -> Path:
         workspace, root = self._roots()
@@ -531,28 +442,17 @@ class WorkspaceFiles:
         if root is not None:
             extra_roots = [get_media_dir(), *self._read_dirs]
             if self._workspace is not None:
-                try:
+                with suppress(OSError, RuntimeError):
                     extra_roots.extend(self._skill_read_roots(self._workspace, resolve_path(path, workspace)))
-                except (OSError, RuntimeError):
-                    pass
-        target = resolve_allowed_path(
-            path,
-            workspace=workspace,
-            allowed_root=root,
-            extra_allowed_roots=extra_roots,
-            extra_allowed_files=self._read_files if root is not None and include_file_grants else (),
-        )
+        target = resolve_allowed_path(path, workspace=workspace, allowed_root=root, extra_allowed_roots=extra_roots,
+            extra_allowed_files=self._read_files if root is not None and include_file_grants else ())
         return _require_visible(target, _FILE_EXCLUSIONS.get())
 
     def _writable_target(self, path: str, *, allow_file_grants: bool, follow_leaf: bool) -> WritableFile:
         workspace, root = self._roots()
-        target = resolve_allowed_path(
-            path,
-            workspace=workspace,
-            allowed_root=root,
+        target = resolve_allowed_path(path, workspace=workspace, allowed_root=root,
             extra_allowed_roots=self._write_dirs if root is not None else (),
-            extra_allowed_files=self._write_files if allow_file_grants else (),
-        )
+            extra_allowed_files=self._write_files if allow_file_grants else ())
         if not follow_leaf:
             # Authorization resolves the leaf. A file operation must never mutate its referent.
             requested = Path(path).expanduser()
@@ -567,8 +467,7 @@ class WorkspaceFiles:
                 state_path = agent_workspace / relative_path
                 if target == state_path or target == state_path.resolve():
                     raise WorkspaceBoundaryError(
-                        f"{relative_path.as_posix()} is managed by the runtime and is read-only to file tools."
-                    )
+                        f"{relative_path.as_posix()} is managed by the runtime and is read-only to file tools.")
         try:
             mode = target.stat().st_mode
         except FileNotFoundError:
@@ -603,9 +502,7 @@ class WorkspaceFiles:
             raise FileNotFoundError(path)
         return _regular_file(target)
 
-    def list_directory(
-        self, path: str, *, recursive: bool, ignored: set[str], limit: int,
-    ) -> DirectoryListing:
+    def list_directory(self, path: str, *, recursive: bool, ignored: set[str], limit: int) -> DirectoryListing:
         directory = self._read_path(path)
         if not directory.exists():
             raise FileNotFoundError(path)
@@ -614,7 +511,6 @@ class WorkspaceFiles:
         directory = self._read_path(directory, include_file_grants=False)
         tree = FileSearch(directory, True, self._read_path, _FILE_EXCLUSIONS.get())
         total = 0
-
         def walk() -> Generator[tuple[Path, bool]]:
             nonlocal total
             pending = [directory]
@@ -632,7 +528,6 @@ class WorkspaceFiles:
                 except PermissionError:
                     if not recursive:
                         raise
-
         entries = nsmallest(max(1, limit), walk(), key=itemgetter(0))
         return DirectoryListing(entries if limit > 0 else [], total)
 

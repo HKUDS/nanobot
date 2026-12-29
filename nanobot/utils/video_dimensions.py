@@ -19,7 +19,6 @@ def _vint(stream: BinaryIO, *, identifier: bool) -> int:
     value &= mask
     return -1 if value == mask else value
 
-
 def _track_size(header: bytes) -> tuple[int, int] | None:
     # tkhd v1 widens three timestamps. The matrix precedes 16.16 display dimensions.
     if header[0] not in (0, 1):
@@ -31,7 +30,6 @@ def _track_size(header: bytes) -> tuple[int, int] | None:
     if a == d == 0 and b and c:
         width, height = height, width
     return width >> 16, height >> 16
-
 
 def video_dimensions(stream: BinaryIO, length: int) -> tuple[int, int] | None:
     webm = stream.read(4) == b"\x1a\x45\xdf\xa3"

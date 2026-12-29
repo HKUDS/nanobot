@@ -14,7 +14,6 @@ class ListenerSpec:
     port: int
     pinned: bool = False
 
-
 @dataclass(frozen=True)
 class HomeEndpoints:
     health: socket.socket | None
@@ -24,8 +23,7 @@ def _bind(host: str, port: int) -> socket.socket:
     if not 0 <= port <= 65535:
         raise OSError(errno.EINVAL, f"Invalid TCP port: {port}")
     family, kind, proto, _, addr = socket.getaddrinfo(
-        host or None, port, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE,
-    )[0]
+        host or None, port, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)[0]
     sock = socket.socket(family, kind, proto)
     try:
         if os.name == "nt":
@@ -42,15 +40,11 @@ def _bind(host: str, port: int) -> socket.socket:
         sock.close()
         raise
 
-
 def _port_conflict(exc: OSError) -> bool:
     return exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", None) in {10048, 10013}
 
-
 @contextmanager
-def reserve_home_endpoints(
-    *, health: ListenerSpec | None, webui: ListenerSpec | None,
-) -> Generator[HomeEndpoints]:
+def reserve_home_endpoints(*, health: ListenerSpec | None, webui: ListenerSpec | None) -> Generator[HomeEndpoints]:
     specs = {key: spec for key, spec in (("health", health), ("webui", webui)) if spec is not None}
     bound: dict[str, socket.socket] = {}
     with ExitStack() as stack:

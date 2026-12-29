@@ -9,13 +9,10 @@ class ShellOutputFilter:
     def feed(self, text: str) -> str:
         if self._state == "text" and "\x1b" not in text:
             return text
-
         output: list[str] = []
         for char in text:
             if self._state in ("osc", "string"):
-                if (self._string_escape and char == "\\") or (
-                    self._state == "osc" and char == "\x07"
-                ):
+                if (self._string_escape and char == "\\") or (self._state == "osc" and char == "\x07"):
                     self._state = "text"
                 self._string_escape = char == "\x1b"
             elif char == "\x1b":

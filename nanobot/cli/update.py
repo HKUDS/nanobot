@@ -26,17 +26,14 @@ def update(
             raise typer.BadParameter("Reading --job cannot authorize a restart.")
         _saved_job(job, previous_confirmation if retry_handoff else None)
         return
-
     from nanobot import __version__
     from nanobot.update import latest_release, update_installation
-
     if plan:
         if dev or check or allow_downgrade:
             raise typer.BadParameter("Use --plan with --channel, without execution flags.")
         import httpx
 
         from nanobot.update_plan import describe_plan, preview_release_update
-
         try:
             typer.echo(describe_plan(asyncio.run(preview_release_update(channel))))
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError, httpx.HTTPError) as exc:
@@ -45,13 +42,11 @@ def update(
         return
     if channel is not None:
         raise typer.BadParameter("Channel inspection requires --plan; confirm channel-aware installation in Settings → About.")
-
     if check and dev:
         raise typer.BadParameter("--check checks PyPI releases; use it without --dev.")
     try:
         if check:
             from nanobot.installation_lock import installation_access
-
             with installation_access():
                 typer.echo(f"Installed: {__version__}\nLatest release: {latest_release()}")
             return
@@ -64,12 +59,10 @@ def update(
     else:
         typer.echo(f"nanobot {result['version']} is already installed. No files changed.")
 
-
 def _saved_job(plan_id: str, previous_confirmation: str | None) -> None:
     from nanobot.installation_lock import installation_access, installation_state_dir
     from nanobot.update_jobs import read_update_job, retry_handoff
     from nanobot.update_service import UpdateRetryRequest
-
     try:
         with installation_access():
             job = read_update_job(plan_id)

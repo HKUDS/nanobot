@@ -13,16 +13,13 @@ class ContextNode(TypedDict):
     state: Literal["loaded", "discovered"]
     tokens: int
 
-
 class ContextEdge(TypedDict):
     source: str
     target: str
 
-
 class ContextGraph(TypedDict):
     nodes: list[ContextNode]
     edges: list[ContextEdge]
-
 
 class ContextGraphParts(TypedDict):
     kind: Literal["context_graph_parts"]
@@ -30,12 +27,10 @@ class ContextGraphParts(TypedDict):
     system: ContextGraph
     reads: ContextGraph
 
-
 def merge_graph(target: ContextGraph, incoming: ContextGraph, *, accumulate: bool = False) -> ContextGraph:
     nodes: dict[str, ContextNode] = {node["path"]: node.copy() for node in target["nodes"]}
     for node in incoming["nodes"]:
-        previous = nodes.get(node["path"])
-        if previous is None:
+        if (previous := nodes.get(node['path'])) is None:
             nodes[node["path"]] = node.copy()
         elif node["state"] == "loaded":
             previous["name"] = node["name"]
@@ -46,10 +41,8 @@ def merge_graph(target: ContextGraph, incoming: ContextGraph, *, accumulate: boo
     edges.update({(edge["source"], edge["target"]): edge for edge in incoming["edges"]})
     return {"nodes": list(nodes.values()), "edges": list(edges.values())}
 
-
 def graph_from_parts(parts: ContextGraphParts) -> ContextGraph:
     return merge_graph(merge_graph(parts["stage"], parts["system"]), parts["reads"], accumulate=True)
-
 
 def parse_context_graph(value: object) -> ContextGraph | None:
     if not isinstance(value, dict):
@@ -78,13 +71,10 @@ def parse_context_graph(value: object) -> ContextGraph | None:
             return None
         edge = cast(dict[str, object], raw_edge)
         source, target = edge.get("source"), edge.get("target")
-        if not isinstance(source, str) or not isinstance(target, str):
-            return None
-        if source not in paths or target not in paths:
+        if (not isinstance(source, str) or not isinstance(target, str)) or (source not in paths or target not in paths):
             return None
         edges.append({"source": source, "target": target})
     return {"nodes": nodes, "edges": edges}
-
 
 def graph_from_sources(sources: Sequence[SourceReceipt]) -> ContextGraph:
     nodes: dict[str, ContextNode] = {}
@@ -100,7 +90,6 @@ def graph_from_sources(sources: Sequence[SourceReceipt]) -> ContextGraph:
                 nodes[target] = {"path": target, "name": Path(target).name, "state": "discovered", "tokens": 0}
             edges[path, target] = {"source": path, "target": target}
     return {"nodes": list(nodes.values()), "edges": list(edges.values())}
-
 
 class ContextSnapshot(TypedDict):
     graph: ContextGraph

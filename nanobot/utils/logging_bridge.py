@@ -6,13 +6,8 @@ from loguru import logger
 
 
 class _LoguruBridge(logging.Handler):
-    _LEVEL_MAP: dict[int, str] = {
-        logging.DEBUG: "DEBUG",
-        logging.INFO: "INFO",
-        logging.WARNING: "WARNING",
-        logging.ERROR: "ERROR",
-        logging.CRITICAL: "CRITICAL",
-    }
+    _LEVEL_MAP: dict[int, str] = {logging.DEBUG: "DEBUG", logging.INFO: "INFO", logging.WARNING: "WARNING",
+        logging.ERROR: "ERROR", logging.CRITICAL: "CRITICAL"}
 
     def __init__(self, lib_name: str) -> None:
         super().__init__()
@@ -24,9 +19,7 @@ class _LoguruBridge(logging.Handler):
         while frame and frame.f_code.co_filename == logging.__file__:
             frame, depth = frame.f_back, depth + 1
         logger.opt(depth=depth, exception=record.exc_info).log(
-            level, "[{lib}] {message}", lib=self.lib_name, message=record.getMessage()
-        )
-
+            level, "[{lib}] {message}", lib=self.lib_name, message=record.getMessage())
 
 def redirect_lib_logging(name: str, level: str | None = None) -> None:
     lib_logger = logging.getLogger(name)

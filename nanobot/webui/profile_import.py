@@ -37,7 +37,6 @@ def _local(path: Path) -> bool:
                 and path.resolve() == path)
     return False
 
-
 def _read(path: Path, limit: int) -> bytes:
     if not _local(path) or not path.is_file() or path.stat().st_size > limit:
         raise ValueError("Not a local profile file")
@@ -45,7 +44,6 @@ def _read(path: Path, limit: int) -> bytes:
     if len(raw) > limit:
         raise ValueError("Profile file too large")
     return raw
-
 
 def _roots() -> dict[Path, str]:
     home = Path.home()
@@ -64,7 +62,6 @@ def _roots() -> dict[Path, str]:
     roots[base / "NanobotBeta/data"] = "nanobot (beta)"
     return roots
 
-
 def _secondary(path: Path) -> bool:
     home = Path.home()
     temp = Path(tempfile.gettempdir())
@@ -73,7 +70,6 @@ def _secondary(path: Path) -> bool:
                 or (temp.is_relative_to(home) and path.is_relative_to(temp)))
     temporary = (temp, "/tmp", "/var/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
     return any(path.is_relative_to(parent) for parent in temporary)
-
 
 def _registered() -> Iterator[tuple[Path, Path]]:
     registry = installation_state_dir().parent
@@ -84,28 +80,23 @@ def _registered() -> Iterator[tuple[Path, Path]]:
                 if receipt.matches_file(entry) and entry.parents[1] == installation_state_dir(receipt.environment):
                     yield Path(receipt.data_dir), Path(receipt.config)
 
-
 class _FileConfig(Config):
     """Validate with the normal schema, but never fill in values from the desktop process."""
 
     @classmethod
-    def settings_customise_sources(
-        cls, settings_cls: type[BaseSettings], init_settings: PydanticBaseSettingsSource,
-        *args: PydanticBaseSettingsSource, **kwargs: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
+    def settings_customise_sources(cls, settings_cls: type[BaseSettings], init_settings: PydanticBaseSettingsSource,
+        *args: PydanticBaseSettingsSource, **kwargs: PydanticBaseSettingsSource) -> tuple[PydanticBaseSettingsSource,
+        ...]:
         return (init_settings,)
-
 
 def _models(config: Path) -> tuple[Config | None, bytes | None]:
     with suppress(OSError, ValueError, TypeError, AttributeError):
         raw: dict[str, Any] = json.loads(_read(config, 4 << 20))
         defaults: dict[str, Any] = raw.get("agents", {}).get("defaults", {})
         fields = ("model", "provider", "modelPreset", "model_preset")
-        data = {
-            "agents": {"defaults": {k: v for k, v in defaults.items() if k in fields}},
+        data = {"agents": {"defaults": {k: v for k, v in defaults.items() if k in fields}},
             "providers": raw.get("providers", {}),
-            "modelPresets": raw.get("modelPresets", raw.get("model_presets", {})),
-        }
+            "modelPresets": raw.get("modelPresets", raw.get("model_presets", {}))}
         encoded = json.dumps(data, sort_keys=True).encode()
         if b"${" not in encoded:
             source = _FileConfig.model_validate(data)
@@ -113,12 +104,10 @@ def _models(config: Path) -> tuple[Config | None, bytes | None]:
                 return source, hashlib.sha256(encoded).digest()
     return None, None
 
-
 def _empty(config: Config) -> bool:
     defaults = config.agents.defaults
     return (not config.model_presets and config.providers == ProvidersConfig() and not defaults.model_preset
             and defaults.provider == "auto" and defaults.model == AgentDefaults().model)
-
 
 def _install_models(target: Config, source: Config) -> None:
     if not _empty(target):
@@ -130,7 +119,6 @@ def _install_models(target: Config, source: Config) -> None:
     defaults.provider = source.agents.defaults.provider
     defaults.model_preset = source.agents.defaults.model_preset
 
-
 def _import_key(row: sqlite3.Row) -> str:
     key: str = row["key"]
     if re.fullmatch(r"import_[0-9a-f]{32}", session_identity.webui_chat_id(key) or ""):
@@ -138,10 +126,7 @@ def _import_key(row: sqlite3.Row) -> str:
     identity = uuid5(NAMESPACE_URL, f"nanobot:{key}:{row['generation']}")
     return session_identity.webui_session_key(f"import_{identity.hex}")
 
-
-def _workspaces(
-    root: Path, known: set[str],
-) -> Iterator[tuple[Path | None, Path, list[sqlite3.Row], bytes]]:
+def _workspaces(root: Path, known: set[str]) -> Iterator[tuple[Path | None, Path, list[sqlite3.Row], bytes]]:
     sessions = root / "sessions"
     found = False
     folders = sessions.glob("*") if _local(sessions) else ()
@@ -157,24 +142,18 @@ def _workspaces(
     if not found:
         yield None, root / "workspace", [], b""
 
-
 def _chats(folder: Path, snapshot: SqliteSessionStore | None = None) -> tuple[Path, list[sqlite3.Row]]:
     workspace = Path(_read(folder / ".workspace", 8192).decode().strip())
-    return workspace, [
-        row for row in SqliteSessionStore(folder).inspect_import(snapshot)
+    return workspace, [row for row in SqliteSessionStore(folder).inspect_import(snapshot)
         if row["conversation"] and not row["draft"] and (
-            session_identity.is_webui_session_key(row["key"]) or row["key"].startswith("cli:")
-            or session_identity.channel_session_title(row["key"])
-        )
-    ]
-
+        session_identity.is_webui_session_key(row["key"]) or row["key"].startswith("cli:")
+        or session_identity.channel_session_title(row["key"]))]
 
 def _revision(workspace: Path, rows: list[sqlite3.Row]) -> bytes:
     digest = hashlib.sha256(os.fsencode(workspace) + b"\0")
     for row in rows:
         digest.update(repr(tuple(row)).encode())
     return digest.digest()
-
 
 @dataclass(frozen=True)
 class Choice:
@@ -184,7 +163,6 @@ class Choice:
     selected: bytes
     revision: bytes
     models: bytes | None
-
 
 class LocalProfiles:
     def __init__(self, manager: SessionManager, settings: WebUISettingsConfig):
@@ -235,13 +213,10 @@ class LocalProfiles:
                 choices[token] = choice
                 default = workspace == root / "workspace"
                 count = sum(selected)
-                results.append({
-                    "id": token, "path": str(root), "workspace": "" if default else str(workspace),
+                results.append({"id": token, "path": str(root), "workspace": "" if default else str(workspace),
                     "name": names.get(root, root.name) if default else workspace.name,
-                    "other": _secondary(root) or _secondary(workspace),
-                    "chats": count, "existing": len(rows) - count, "models": models is not None,
-                    "latest": max((row["updated_at"] for row in rows), default=""),
-                })
+                    "other": _secondary(root) or _secondary(workspace), "chats": count, "existing": len(rows) - count,
+                    "models": models is not None, "latest": max((row["updated_at"] for row in rows), default="")})
         self._choices = choices
         return sorted(results, key=lambda item: (not item["other"], bool(item["chats"]), item["latest"]), reverse=True)
 
@@ -257,15 +232,13 @@ class LocalProfiles:
             snapshot = SqliteSessionStore(Path(tmp)) if "chats" in parts else None
             keys, models = await asyncio.to_thread(self._stage, choice, snapshot, "models" in parts)
             count = await self.manager.state.import_conversations(
-                snapshot, keys, history_projection=session_display_facts,
-            ) if snapshot else 0
+                snapshot, keys, history_projection=session_display_facts) if snapshot else 0
             if models:
                 await asyncio.to_thread(self.settings.update, lambda config: _install_models(config, models))
             return {"chats": count, "models": models is not None}
 
-    def _stage(
-        self, choice: Choice, snapshot: SqliteSessionStore | None, with_models: bool,
-    ) -> tuple[dict[str, str], Config | None]:
+    def _stage(self, choice: Choice, snapshot: SqliteSessionStore | None, with_models: bool,
+        ) -> tuple[dict[str, str], Config | None]:
         self._check_source(choice.root, choice.config)
         keys: dict[str, str] = {}
         if snapshot and choice.folder:

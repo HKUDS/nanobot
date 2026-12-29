@@ -6,24 +6,16 @@ GOAL_STATE_KEY = "goal_state"
 GOAL_COMMAND = "/goal"
 MAX_GOAL_OBJECTIVE_CHARS = 4000
 
-
 def read_goal_state(metadata: Mapping[str, Any] | None) -> dict[str, Any] | None:
     goal = metadata.get(GOAL_STATE_KEY) if metadata is not None else None
     return cast(dict[str, Any], goal) if isinstance(goal, dict) else None
-
 
 def sustained_goal_active(metadata: Mapping[str, Any] | None) -> bool:
     goal = read_goal_state(metadata)
     return goal is not None and goal.get("status") == "active"
 
-
 def explicit_goal_requested(message_metadata: Mapping[str, Any] | None) -> bool:
-    if not message_metadata:
-        return False
-    if message_metadata.get("goal_requested") is True:
-        return True
-    return str(message_metadata.get("original_command") or "").strip() == GOAL_COMMAND
-
+    return False if not message_metadata else True if message_metadata.get('goal_requested') is True else str(message_metadata.get('original_command') or '').strip() == GOAL_COMMAND
 
 def goal_state_runtime_lines(metadata: Mapping[str, Any] | None) -> list[str]:
     goal = read_goal_state(metadata)
@@ -36,7 +28,6 @@ def goal_state_runtime_lines(metadata: Mapping[str, Any] | None) -> list[str]:
     if len(objective) > MAX_GOAL_OBJECTIVE_CHARS:
         objective = objective[:MAX_GOAL_OBJECTIVE_CHARS].rstrip() + "\n… (truncated)"
     out = [f"Goal ({status}):", objective]
-    hint = str(goal.get("ui_summary") or "").strip()
-    if hint:
+    if hint := str(goal.get('ui_summary') or '').strip():
         out.append(f"Summary: {hint}")
     return out

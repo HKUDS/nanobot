@@ -13,29 +13,23 @@ def _is_within(path: Path, root: Path) -> bool:
         return True
     return False
 
-
 def _cleanup_partial_archive(skill_filename: Path) -> None:
     if skill_filename.exists():
         with suppress(OSError):
             skill_filename.unlink()
 
-
 def package_skill(skill_path: str | Path, output_dir: str | Path | None = None) -> Path | None:
     skill_path = Path(skill_path).resolve()
-
     if not skill_path.exists():
         print(f"[ERROR] Skill folder not found: {skill_path}")
         return None
-
     if not skill_path.is_dir():
         print(f"[ERROR] Path is not a directory: {skill_path}")
         return None
-
     skill_md = skill_path / "SKILL.md"
     if not skill_md.exists():
         print(f"[ERROR] SKILL.md not found in {skill_path}")
         return None
-
     print("Validating skill...")
     valid, message = validate_skill(skill_path)
     if not valid:
@@ -43,31 +37,24 @@ def package_skill(skill_path: str | Path, output_dir: str | Path | None = None) 
         print("   Please fix the validation errors before packaging.")
         return None
     print(f"[OK] {message}\n")
-
     skill_name = skill_path.name
     if output_dir:
         output_path = Path(output_dir).resolve()
         output_path.mkdir(parents=True, exist_ok=True)
     else:
         output_path = Path.cwd()
-
     skill_filename = output_path / f"{skill_name}.skill"
-
     excluded_dirs = {".git", ".svn", ".hg", "__pycache__", "node_modules"}
-
     files_to_package: list[Path] = []
     resolved_archive = skill_filename.resolve()
-
     for file_path in skill_path.rglob("*"):
         if file_path.is_symlink():
             print(f"[ERROR] Symlink not allowed in packaged skill: {file_path}")
             _cleanup_partial_archive(skill_filename)
             return None
-
         rel_parts = file_path.relative_to(skill_path).parts
         if any(part in excluded_dirs for part in rel_parts):
             continue
-
         if file_path.is_file():
             resolved_file = file_path.resolve()
             if not _is_within(resolved_file, skill_path):
@@ -78,22 +65,18 @@ def package_skill(skill_path: str | Path, output_dir: str | Path | None = None) 
                 print(f"[WARN] Skipping output archive: {file_path}")
                 continue
             files_to_package.append(file_path)
-
     try:
         with zipfile.ZipFile(skill_filename, "w", zipfile.ZIP_DEFLATED) as zipf:
             for file_path in files_to_package:
                 arcname = Path(skill_name) / file_path.relative_to(skill_path)
                 zipf.write(file_path, arcname)
                 print(f"  Added: {arcname}")
-
         print(f"\n[OK] Successfully packaged skill to: {skill_filename}")
         return skill_filename
-
     except Exception as e:
         _cleanup_partial_archive(skill_filename)
         print(f"[ERROR] Error creating .skill file: {e}")
         return None
-
 
 def main() -> None:
     if len(sys.argv) < 2:
@@ -102,22 +85,15 @@ def main() -> None:
         print("  python package_skill.py skills/public/my-skill")
         print("  python package_skill.py skills/public/my-skill ./dist")
         sys.exit(1)
-
     skill_path = sys.argv[1]
     output_dir = sys.argv[2] if len(sys.argv) > 2 else None
-
     print(f"Packaging skill: {skill_path}")
     if output_dir:
         print(f"   Output directory: {output_dir}")
     print()
-
-    result = package_skill(skill_path, output_dir)
-
-    if result:
+    if package_skill(skill_path, output_dir):
         sys.exit(0)
     else:
         sys.exit(1)
-
-
 if __name__ == "__main__":
     main()

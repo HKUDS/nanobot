@@ -25,11 +25,9 @@ from nanobot.installation_lock import (
 if TYPE_CHECKING:
     from nanobot.update_worker import EnvironmentSnapshot, WorkerSpec
 
-
 def _digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
-
 
 def _sync_directory(path: Path) -> None:
     if os.name != "nt":
@@ -39,10 +37,8 @@ def _sync_directory(path: Path) -> None:
         finally:
             os.close(descriptor)
 
-
 def _inspect_metadata(spec: WorkerSpec) -> EnvironmentSnapshot:
     from nanobot.update_worker import EnvironmentSnapshot
-
     root = Path(spec.baseline.environment)
     sites = [root / "Lib/site-packages"] if os.name == "nt" else list((root / "lib").glob("python*/site-packages"))
     if len(sites) != 1 or not sites[0].is_dir() or sites[0].is_symlink():
@@ -66,7 +62,6 @@ def _inspect_metadata(spec: WorkerSpec) -> EnvironmentSnapshot:
                                _digest(root / "uv-receipt.toml") if (root / "uv-receipt.toml").exists() else None,
                                _digest(root / "nanobot-install.json") if (root / "nanobot-install.json").exists() else None)
 
-
 def _tree(root: Path) -> dict[str, tuple[str, str, int]]:
     result: dict[str, tuple[str, str, int]] = {}
     for directory, folders, files in os.walk(root, followlinks=False):
@@ -87,10 +82,8 @@ def _tree(root: Path) -> dict[str, tuple[str, str, int]]:
                 raise ValueError("The program environment contains a special file; it cannot be preserved safely")
     return result
 
-
 def _tree_digest(root: Path) -> str:
     return hashlib.sha256(json.dumps(_tree(root), sort_keys=True).encode()).hexdigest()
-
 
 def _paths(spec: WorkerSpec) -> tuple[Path, Path, Path]:
     environment = Path(spec.baseline.environment)
@@ -98,7 +91,6 @@ def _paths(spec: WorkerSpec) -> tuple[Path, Path, Path]:
         raise ValueError("Invalid program restoration destination")
     return (environment, environment.with_name(f".nanobot-original-{spec.plan_id}"),
             environment.with_name(f".nanobot-failed-{spec.plan_id}"))
-
 
 def _copy_program_file(source: str, destination: str) -> str:
     shutil.copyfile(source, destination)
@@ -108,10 +100,8 @@ def _copy_program_file(source: str, destination: str) -> str:
         os.fsync(stream.fileno())
     return destination
 
-
 def preserve_program(directory: Path, spec: WorkerSpec) -> None:
     from nanobot.update_worker import read_record, write_record
-
     if not spec.automatic_recovery or spec.uv is not None:
         return
     environment, original, _ = _paths(spec)
@@ -123,9 +113,8 @@ def preserve_program(directory: Path, spec: WorkerSpec) -> None:
         return
     if original.exists() or original.is_symlink():
         raise ValueError("An incomplete program snapshot already exists; keep it for diagnosis")
-    if any(Path(source.path).is_relative_to(environment) and Path(source.path) not in {
-        environment / "pyvenv.cfg", environment / "nanobot-install.json",
-    } for source in spec.backup_sources):
+    if any(Path(source.path).is_relative_to(environment) and Path(source.path) not in {environment / "pyvenv.cfg",
+        environment / "nanobot-install.json"} for source in spec.backup_sources):
         raise ValueError("User data is inside the program environment; automatic program restoration is unsafe")
     size = sum(path.stat().st_size for path in environment.rglob("*") if path.is_file() and not path.is_symlink())
     if shutil.disk_usage(environment.parent).free < size + 32 * 1024**2:
@@ -140,10 +129,8 @@ def preserve_program(directory: Path, spec: WorkerSpec) -> None:
     write_record(receipt, {"plan_id": spec.plan_id, "request_sha256": _digest(directory / "request.json"), "sha256": before})
     _sync_directory(original.parent)
 
-
 def require_unchanged_user_data(directory: Path, spec: WorkerSpec) -> None:
     from nanobot.update_backup import BackupSource, current_file_hashes, verify_backup
-
     digest = _digest(directory / "request.json")
     archive = verify_backup(directory, spec.backup_sources, digest)
     environment = Path(spec.baseline.environment)
@@ -154,14 +141,11 @@ def require_unchanged_user_data(directory: Path, spec: WorkerSpec) -> None:
         manifest = json.loads(bundle.read("manifest.json"))
         expected = {item["path"]: item["sha256"] for item in manifest["entries"]
                     if item["kind"] == "file" and any(Path(item["path"]).is_relative_to(root) for root in sources)}
-    actual = current_file_hashes(tuple(BackupSource(str(source)) for source in sources))
-    if actual != expected:
+    if current_file_hashes(tuple((BackupSource(str(source)) for source in sources))) != expected:
         raise ValueError("User data changed after installation; keep the current program and original backup")
-
 
 def restore_program(directory: Path, spec: WorkerSpec) -> None:
     from nanobot.update_worker import read_record, write_record
-
     if spec.uv is not None:
         raise ValueError("An external package manager owns this program; automatic downgrade is unavailable")
     environment, original, failed = _paths(spec)
@@ -185,16 +169,13 @@ def restore_program(directory: Path, spec: WorkerSpec) -> None:
     _sync_directory(environment.parent)
     write_record(directory / "restoration.json", {"plan_id": spec.plan_id, "state": "restarting"})
 
-
 def _shutdown_committed(spec: WorkerSpec) -> bool:
     from nanobot.update_worker import read_record
-
     try:
         stop = read_record(installation_state_dir(spec.baseline.environment) / "stop.json")
     except FileNotFoundError:
         return False
     return stop.get("plan_id") == spec.plan_id and stop.get("phase") in {"commit", "stopped"}
-
 
 def restore_service(directory: Path, *, confirmation_id: str | None = None) -> None:
     from nanobot.update_worker import (
@@ -208,7 +189,6 @@ def restore_service(directory: Path, *, confirmation_id: str | None = None) -> N
         restart_runtime,
         write_record,
     )
-
     spec = WorkerSpec.read(directory)
     root = installation_state_dir(spec.baseline.environment)
     with file_access(root / "worker.lock", exclusive=True):
@@ -249,12 +229,9 @@ def restore_service(directory: Path, *, confirmation_id: str | None = None) -> N
             data.reserve()
             pending = pending_update_path(spec.baseline.environment)
             pending.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            write_record(pending, {
-                "schema_version": 2, "job_id": spec.plan_id, "version": spec.baseline.app_version,
-            })
+            write_record(pending, {"schema_version": 2, "job_id": spec.plan_id, "version": spec.baseline.app_version})
             status.advance(directory, Phase.RESTARTING, "Restoring the original service without changing user data")
         restart_runtime(directory, spec)
-
 
 def supervise(directory: Path, arguments: list[str]) -> None:
     from nanobot.update_worker import (
@@ -265,7 +242,6 @@ def supervise(directory: Path, arguments: list[str]) -> None:
         read_record,
         write_record,
     )
-
     spec = WorkerSpec.read(directory)
     if not spec.automatic_recovery or not spec.restart_profiles:
         raise ValueError("This job did not prepare automatic service recovery")
@@ -280,17 +256,14 @@ def supervise(directory: Path, arguments: list[str]) -> None:
             check_approval(directory, spec, handoff=True, confirmation_id=confirmation)
         write_record(journal, {"plan_id": spec.plan_id, "confirmation_id": confirmation, "started_at": int(time.time())})
         command = [spec.baseline.base_python, "-I", "-S", str(directory / "worker.pyz")]
-        try:
+        with suppress(subprocess.TimeoutExpired):
             subprocess.run([*command, *arguments], check=False, timeout=1800)
-        except subprocess.TimeoutExpired:
-            pass
         status = JobStatus.read(directory)
         if status.phase in {Phase.SUCCEEDED, Phase.RESTORED, Phase.CANCELLED}:
             if status.phase == Phase.SUCCEEDED:
                 _discard_program_snapshot(directory, spec)
             return
-        if (status.phase == Phase.HANDOFF_FAILED and not status.mutation_started
-                and not _shutdown_committed(spec)):
+        if (status.phase == Phase.HANDOFF_FAILED and not status.mutation_started and not _shutdown_committed(spec)):
             return
         if confirmation is not None:
             check_approval(directory, spec, handoff=True, confirmation_id=confirmation, check_expiry=False)
@@ -303,10 +276,8 @@ def supervise(directory: Path, arguments: list[str]) -> None:
             except (InstallationBusyError, BlockingIOError):
                 time.sleep(0.2)
         if (directory / "approval.json").exists() and not (directory / "restoration.json").exists():
-            try:
+            with suppress(subprocess.TimeoutExpired):
                 subprocess.run([*command, "--recover", str(directory)], check=False, timeout=1800)
-            except subprocess.TimeoutExpired:
-                pass
             if JobStatus.read(directory).phase == Phase.SUCCEEDED:
                 _discard_program_snapshot(directory, spec)
                 return
@@ -321,10 +292,8 @@ def supervise(directory: Path, arguments: list[str]) -> None:
                            "Automatic recovery could not safely finish; original backup and program generations are retained")
             write_record(journal, {"plan_id": spec.plan_id, "confirmation_id": confirmation, "state": "needs_attention"})
 
-
 def _discard_program_snapshot(directory: Path, spec: WorkerSpec) -> None:
     from nanobot.update_worker import read_record
-
     _, original, _ = _paths(spec)
     with suppress(OSError, ValueError):
         record = read_record(directory / "program-backup.json")

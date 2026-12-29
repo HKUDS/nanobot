@@ -14,16 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 Channel = Literal["stable", "preview"]
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Commit = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
-
-PLATFORMS = {
-    "darwin-arm64": "macosx_13_0_arm64",
-    "darwin-x64": "macosx_13_0_x86_64",
-    "linux-arm64": "manylinux_2_17_aarch64",
-    "linux-x64": "manylinux_2_17_x86_64",
-    "win32-x64": "win_amd64",
-}
+PLATFORMS = {"darwin-arm64": "macosx_13_0_arm64", "darwin-x64": "macosx_13_0_x86_64",
+    "linux-arm64": "manylinux_2_17_aarch64", "linux-x64": "manylinux_2_17_x86_64", "win32-x64": "win_amd64"}
 RELEASE_DOWNLOAD = "https://github.com/HKUDS/nanobot/releases/download"
-
 
 def release_version(value: str) -> str:
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.dev\d+|\.post\d+)?", value):
@@ -31,7 +24,6 @@ def release_version(value: str) -> str:
     if str(Version(value)) != value:
         raise ValueError("Release version must be canonical")
     return value
-
 
 def release_filenames(version: str) -> set[str]:
     release_version(version)
@@ -42,16 +34,13 @@ def release_filenames(version: str) -> set[str]:
         names.update((f"{asset}.zip", f"{asset}.zip.sha256"))
     return names
 
-
 class ReleaseRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
 
 class ReleaseArtifact(ReleaseRecord):
     filename: str = Field(pattern=r"^[A-Za-z0-9_.-]+$", max_length=200)
     size: int = Field(gt=0, le=2 * 1024**3)
     sha256: Sha256
-
 
 class ReleaseManifest(ReleaseRecord):
     schema_version: Literal[1] = 1
@@ -60,7 +49,6 @@ class ReleaseManifest(ReleaseRecord):
     candidate_commit: Commit
     requires_python: str
     artifacts: list[ReleaseArtifact] = Field(min_length=16, max_length=16)
-
     _version = field_validator("version")(release_version)
 
     @field_validator("requires_python")
@@ -80,11 +68,8 @@ class ReleaseManifest(ReleaseRecord):
     def wheel_for(self, *, python_version: str, supported_tags: Iterable[Tag]) -> ReleaseArtifact:
         if not SpecifierSet(self.requires_python).contains(python_version, prereleases=True):
             raise ValueError(f"Release {self.version} requires Python {self.requires_python}")
-        wheels = {
-            tag: artifact
-            for artifact in self.artifacts if artifact.filename.endswith(".whl")
-            for tag in parse_wheel_filename(artifact.filename)[3]
-        }
+        wheels = {tag: artifact for artifact in self.artifacts if artifact.filename.endswith(".whl")
+            for tag in parse_wheel_filename(artifact.filename)[3]}
         for tag in supported_tags:
             if tag in wheels:
                 return wheels[tag]
@@ -95,17 +80,14 @@ class ReleaseManifest(ReleaseRecord):
             raise ValueError("Artifact does not belong to this release")
         return f"{RELEASE_DOWNLOAD}/v{self.version}/{artifact.filename}#sha256={artifact.sha256}"
 
-
 class ReleasePointer(ReleaseRecord):
     version: str
     candidate_commit: Commit
     manifest_sha256: Sha256
-
     _version = field_validator("version")(release_version)
 
     @property
-    def manifest_url(self) -> str:
-        return f"{RELEASE_DOWNLOAD}/v{self.version}/release-manifest.json"
+    def manifest_url(self) -> str: return f"{RELEASE_DOWNLOAD}/v{self.version}/release-manifest.json"
 
     def verify_manifest(self, payload: bytes) -> ReleaseManifest:
         if len(payload) > 64 * 1024 or hashlib.sha256(payload).hexdigest() != self.manifest_sha256:
@@ -114,7 +96,6 @@ class ReleasePointer(ReleaseRecord):
         if (manifest.version, manifest.candidate_commit) != (self.version, self.candidate_commit):
             raise ValueError("Release manifest identity does not match the selected candidate")
         return manifest
-
 
 class ReleaseCatalogue(ReleaseRecord):
     schema_version: Literal[1] = 1

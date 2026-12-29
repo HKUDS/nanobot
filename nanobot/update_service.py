@@ -44,9 +44,7 @@ class UpdateJobRequest(ReleaseRecord):
 
     @field_validator("id")
     @classmethod
-    def canonical_id(cls, value: str) -> str:
-        return UpdatePlan.canonical_id(value)
-
+    def canonical_id(cls, value: str) -> str: return UpdatePlan.canonical_id(value)
 
 class UpdateExecutionRequest(UpdateJobRequest):
     confirm_restart: bool
@@ -58,10 +56,8 @@ class UpdateExecutionRequest(UpdateJobRequest):
             raise ValueError("Confirm the reviewed shutdown and restart before updating")
         return value
 
-
 class UpdateRetryRequest(UpdateExecutionRequest):
     previous_confirmation_id: str = Field(pattern=r"^[0-9a-f]{32}$")
-
 
 class UpdateJobService:
     def __init__(self) -> None:
@@ -69,16 +65,13 @@ class UpdateJobService:
         self._closing = False
         self._reapers: set[asyncio.Task[None]] = set()
 
-    def has_pending_work(self) -> bool:
-        return self._task is not None and not self._task.done()
+    def has_pending_work(self) -> bool: return self._task is not None and not self._task.done()
 
     def change_channel(self, request: UpdateChannelRequest) -> UpdateChannel:
         from nanobot.update_stop import settle_uncommitted_handoff
-
         root = installation_state_dir()
-        with (file_access(root / "channel.lock", exclusive=True),
-              file_access(root / "preparation-controller.lock", exclusive=True),
-              installation_access(allow_incomplete=True)):
+        with (file_access(root / "channel.lock", exclusive=True), file_access(root / "preparation-controller.lock",
+            exclusive=True), installation_access(allow_incomplete=True)):
             current = read_update_channel()
             if request.revision != current.revision:
                 raise ValueError("Update channel changed in another client; check again")
@@ -171,7 +164,6 @@ class UpdateJobService:
                 settle_interrupted_preparation(directory)
             elif job.recorded_phase in {Phase.READY, Phase.HANDOFF_FAILED, Phase.CANCELLED}:
                 from nanobot.update_stop import settle_uncommitted_handoff
-
                 settle_uncommitted_handoff(directory)
             else:
                 raise ValueError("Only an interrupted preparation or uncommitted handoff can be settled")
@@ -193,13 +185,9 @@ class UpdateJobService:
         if not plan.can_restart_inline:
             raise ValueError("Inline updates require reviewed shutdown and restart of this gateway and every running peer")
         loop = asyncio.get_running_loop()
-
         def launch() -> None:
-            process = (start_handoff(directory, once=True) if previous_confirmation_id is None
-                       else retry_handoff(directory, previous_confirmation_id))
-            if process is not None:
+            if (process := (start_handoff(directory, once=True) if previous_confirmation_id is None else retry_handoff(directory, previous_confirmation_id))) is not None:
                 loop.call_soon_threadsafe(self._track_worker, process)
-
         try:
             await shield_and_drain(asyncio.to_thread(launch))
         except (OSError, RuntimeError):

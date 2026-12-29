@@ -18,7 +18,6 @@ class PendingInputs:
 
     async def drain(self) -> list[dict[str, Any]]:
         pending = [self.queue.get_nowait() for _ in range(self.queue.qsize())]
-
         consumed = 0
         try:
             converted: list[dict[str, Any]] = []
@@ -38,8 +37,7 @@ class PendingInputs:
                 self.turn_only.clear()
             return converted
         finally:
-            unconsumed = pending[consumed:]
-            if unconsumed:
+            if unconsumed := pending[consumed:]:
                 later = [self.queue.get_nowait() for _ in range(self.queue.qsize())]
                 for message in [*unconsumed, *later]:
                     self.queue.put_nowait(message)

@@ -13,17 +13,10 @@ from pathlib import Path
 class _FileReadContext:
     call_id: str
     tool_results: Callable[[], Mapping[str, str]] | None
-
-
-_current_file_read: ContextVar[_FileReadContext | None] = ContextVar(
-    "nanobot_file_read_context", default=None,
-)
-
+_current_file_read: ContextVar[_FileReadContext | None] = ContextVar("nanobot_file_read_context", default=None)
 
 @contextmanager
-def file_read_context(
-    call_id: str, tool_results: Callable[[], Mapping[str, str]],
-) -> Generator[None]:
+def file_read_context(call_id: str, tool_results: Callable[[], Mapping[str, str]]) -> Generator[None]:
     context = _FileReadContext(call_id, tool_results)
     token = _current_file_read.set(context)
     try:
@@ -31,7 +24,6 @@ def file_read_context(
     finally:
         context.tool_results = None
         _current_file_read.reset(token)
-
 
 @dataclass(slots=True)
 class ReadState:
@@ -41,39 +33,26 @@ class ReadState:
     call_id: str | None
     result_hash: str
 
-
 class FileStates:
     __slots__ = ("_state",)
 
-    def __init__(self) -> None:
-        self._state: dict[str, ReadState] = {}
+    def __init__(self) -> None: self._state: dict[str, ReadState] = {}
 
-    def record_read(
-        self, path: str | Path, offset: int = 1, limit: int | None = None, *,
-        content_hash: str, result: str,
-    ) -> None:
+    def record_read(self, path: str | Path, offset: int = 1, limit: int | None = None, *,
+        content_hash: str, result: str) -> None:
         p = str(Path(path).resolve())
         context = _current_file_read.get()
-        self._state[p] = ReadState(
-            offset=offset,
-            limit=limit,
-            content_hash=content_hash,
+        self._state[p] = ReadState(offset=offset, limit=limit, content_hash=content_hash,
             call_id=context.call_id if context is not None and context.tool_results else None,
-            result_hash=hashlib.sha256(result.encode("utf-8")).hexdigest(),
-        )
+            result_hash=hashlib.sha256(result.encode("utf-8")).hexdigest())
 
-    def record_write(self, path: str | Path) -> None:
-        self._state.pop(str(Path(path).resolve()), None)
+    def record_write(self, path: str | Path) -> None: self._state.pop(str(Path(path).resolve()), None)
 
-    def visible_read_hash(
-        self, path: str | Path, offset: int = 1, limit: int | None = None,
-    ) -> str | None:
+    def visible_read_hash(self, path: str | Path, offset: int = 1, limit: int | None = None) -> str | None:
         p = str(Path(path).resolve())
         entry = self._state.get(p)
         context = _current_file_read.get()
-        if entry is None or context is None or context.tool_results is None or not entry.call_id:
-            return None
-        if entry.offset != offset or entry.limit != limit:
+        if (entry is None or context is None or context.tool_results is None or (not entry.call_id)) or (entry.offset != offset or entry.limit != limit):
             return None
         result = context.tool_results().get(entry.call_id)
         if result is None or hashlib.sha256(result.encode("utf-8")).hexdigest() != entry.result_hash:
@@ -81,9 +60,7 @@ class FileStates:
             return None
         return entry.content_hash
 
-    def get(self, path: str | Path) -> ReadState | None:
-        return self._state.get(str(Path(path).resolve()))
-
+    def get(self, path: str | Path) -> ReadState | None: return self._state.get(str(Path(path).resolve()))
 
 class FileStateStore:
     __slots__ = ("_max_sessions", "_states_by_key")
@@ -104,23 +81,12 @@ class FileStateStore:
             self._states_by_key.popitem(last=False)
         return states
 
-    def discard(self, session_key: str | None) -> None:
-        self._states_by_key.pop(session_key or "__default__", None)
+    def discard(self, session_key: str | None) -> None: self._states_by_key.pop(session_key or "__default__", None)
+_current_file_states: ContextVar[FileStates | None] = ContextVar("nanobot_file_states", default=None)
 
-
-_current_file_states: ContextVar[FileStates | None] = ContextVar(
-    "nanobot_file_states",
-    default=None,
-)
-
-
-def current_file_states(default: FileStates) -> FileStates:
-    return _current_file_states.get() or default
-
+def current_file_states(default: FileStates) -> FileStates: return _current_file_states.get() or default
 
 def bind_file_states(file_states: FileStates) -> Token[FileStates | None]:
     return _current_file_states.set(file_states)
 
-
-def reset_file_states(token: Token[FileStates | None]) -> None:
-    _current_file_states.reset(token)
+def reset_file_states(token: Token[FileStates | None]) -> None: _current_file_states.reset(token)

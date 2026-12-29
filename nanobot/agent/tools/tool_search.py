@@ -19,66 +19,49 @@ if TYPE_CHECKING:
 _PAGE = 5
 DISCOVERY_TOOLS = frozenset({"tool_search", "call_tool"})
 
-
 def tool_view(registry: ToolRegistry, *, disabled: frozenset[str] = frozenset()) -> ToolRegistry:
     source = registry.excluding(disabled) if disabled else registry
-    if any(isinstance(source.get(name), MCPTool) for name in source.tool_names):
-        return _RunTools(source)
-    return source
+    return _RunTools(source) if any((isinstance(source.get(name), MCPTool) for name in source.tool_names)) else source
 
-
-def _nonblank(text: str | None) -> str | None:
-    return text if text and text.strip() else None
-
+def _nonblank(text: str | None) -> str | None: return text if text and text.strip() else None
 
 def mcp_server_directory(tools: ToolRegistry) -> tuple[MCPServerInfo, ...]:
     return tools.server_directory() if isinstance(tools, _RunTools) else ()
 
-
 def is_discovery_search(tools: ToolRegistry, tool_name: str) -> bool:
     return isinstance(tools, _RunTools) and tool_name == "tool_search" and tools.bridge_allowed()
-
 
 class _SearchTool(Tool):
     _plugin_discoverable = False
 
     @property
-    def name(self) -> str:
-        return "tool_search"
+    def name(self) -> str: return "tool_search"
 
     @property
     def description(self) -> str:
-        return (
-            "Find MCP tools by server, operation, requested field, or exact tool name. "
+        return ("Find MCP tools by server, operation, requested field, or exact tool name. "
             "Returns names, full parameter schemas, and any server_instructions for the matches. "
             "To execute a match use call_tool, not a direct function call. "
-            "Search an other_matches name to get its schema and any server_instructions."
-        )
+            "Search an other_matches name to get its schema and any server_instructions.")
 
-    def __init__(self, search: Callable[[str], str]) -> None:
-        self._search = search
+    def __init__(self, search: Callable[[str], str]) -> None: self._search = search
 
     @property
     def parameters(self) -> dict[str, Any]:
         return {"type": "object", "properties": {"query": {"type": "string", "minLength": 1}}, "required": ["query"]}
 
-    async def execute(self, **kwargs: Any) -> str:
-        return self._search(kwargs["query"])
-
+    async def execute(self, **kwargs: Any) -> str: return self._search(kwargs["query"])
 
 class _CallTool(Tool):
     _plugin_discoverable = False
 
     @property
-    def name(self) -> str:
-        return "call_tool"
+    def name(self) -> str: return "call_tool"
 
     @property
-    def description(self) -> str:
-        return "Call an MCP tool by name with the given arguments."
+    def description(self) -> str: return "Call an MCP tool by name with the given arguments."
 
-    def __init__(self, catalog: _RunTools) -> None:
-        self._catalog = catalog
+    def __init__(self, catalog: _RunTools) -> None: self._catalog = catalog
 
     @property
     def parameters(self) -> dict[str, Any]:
@@ -88,11 +71,9 @@ class _CallTool(Tool):
 
     async def execute(self, **kwargs: Any) -> Any:
         name = kwargs["name"]
-        source = self._catalog.mcp_source(name)
-        if source is None:
+        if (source := self._catalog.mcp_source(name)) is None:
             return ToolResult.error("Tool not available through call_tool. Use tool_search to find available MCP tools.")
         return await source.execute(name, kwargs["arguments"])
-
 
 class _RunTools(ToolRegistry):
     def __init__(self, source: ToolRegistry) -> None:
@@ -116,8 +97,7 @@ class _RunTools(ToolRegistry):
         direct: dict[str, Tool] = {}
         deferred: dict[str, MCPTool] = {}
         for name in self._source.tool_names:
-            tool = self._source.get(name)
-            if isinstance(tool, MCPTool):
+            if isinstance((tool := self._source.get(name)), MCPTool):
                 if tool.available_for_request(request):
                     deferred[name] = tool
             elif tool is not None:
@@ -158,8 +138,7 @@ class _RunTools(ToolRegistry):
         providers: list[RuntimeContextProvider] = []
         for name in sorted({*self._tools, *self._catalog}):
             tool = self._tools.get(name) or self._catalog.get(name)
-            provider = tool.runtime_context_provider() if tool is not None else None
-            if provider is not None:
+            if (provider := (tool.runtime_context_provider() if tool is not None else None)) is not None:
                 providers.append(provider)
         return providers
 
@@ -168,10 +147,8 @@ class _RunTools(ToolRegistry):
 
     def server_directory(self) -> tuple[MCPServerInfo, ...]:
         self._refresh()
-        records = {
-            replace(tool.server_info, description=_nonblank(tool.server_info.description), instructions=None)
-            for tool in self._catalog.values()
-        }
+        records = {replace(tool.server_info, description=_nonblank(tool.server_info.description),
+            instructions=None) for tool in self._catalog.values()}
         return tuple(sorted(records, key=lambda info: (info.name, info.description or "")))
 
     def mcp_source(self, name: str) -> ToolRegistry | None:
@@ -192,22 +169,18 @@ class _RunTools(ToolRegistry):
             if instructions := _nonblank(tool.server_info.instructions):
                 guidance.setdefault((tool.server_info.name, instructions), []).append(tool.name)
         if guidance:
-            result["server_instructions"] = [
-                {"server": server, "tools": names, "instructions": instructions}
-                for (server, instructions), names in guidance.items()
-            ]
+            result["server_instructions"] = [{"server": server, "tools": names,
+                "instructions": instructions} for (server, instructions), names in guidance.items()]
         if not ranked:
             result["hint"] = "Try the MCP server name, an operation, or a parameter name."
             if nearest := self._index.nearest_name(query):
                 result["suggestion"] = {"name": nearest, "source": self._catalog[nearest].server_info.name}
         return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
-
 def discovery_target(tools: ToolRegistry, call: ToolCallRequest) -> tuple[ToolRegistry, ToolCallRequest]:
     if not isinstance(tools, _RunTools) or call.name != "call_tool":
         return tools, call
-    payload = parse_tool_arguments(call.arguments)
-    if isinstance(payload, dict):
+    if isinstance((payload := parse_tool_arguments(call.arguments)), dict):
         envelope = cast(dict[str, Any], payload)
         if envelope.keys() == {"name", "arguments"}:
             name, args = envelope["name"], envelope["arguments"]

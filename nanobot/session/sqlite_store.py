@@ -40,15 +40,11 @@ from nanobot.session.types import (
 _CHECKPOINT = "runtime_checkpoint"
 _INPUTS = ("pending_user_followups",)
 _T = TypeVar("_T")
-
 _SUBAGENT_ORIGIN = "origin_turn_id"
 _SUBAGENT_PARENT = f"json_extract(metadata, '$.{PARENT_SESSION_KEY}')"
-_SUBAGENT_ORIGIN_FILTER = (
-    f"json_extract(metadata, '$.{SESSION_TYPE_KEY}')='subagent' "
+_SUBAGENT_ORIGIN_FILTER = (f"json_extract(metadata, '$.{SESSION_TYPE_KEY}')='subagent' "
     f"AND json_type(metadata, '$.{PARENT_SESSION_KEY}')='text' "
-    f"AND json_type(metadata, '$.subagent_task.{_SUBAGENT_ORIGIN}')='text'"
-)
-
+    f"AND json_type(metadata, '$.subagent_task.{_SUBAGENT_ORIGIN}')='text'")
 _CHILD_HEADERS = "SELECT key, created_at, updated_at, metadata FROM sessions INDEXED BY sessions_child_listing"
 _HAS_PARENT = f"json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'"
 _CHILD_OF = f"{_SUBAGENT_PARENT}=? AND {_HAS_PARENT}"
@@ -59,108 +55,30 @@ _TERMINAL_SCHEDULED = f"""CASE WHEN json_extract(metadata, '$.{SESSION_TYPE_KEY}
     AND json_extract(metadata, '$.subagent_task.state') IN ('done','incomplete','error','cancelled','interrupted')
     THEN 1 ELSE 0 END"""
 _ACTIVE_SUBAGENT_FILTER = "json_extract(metadata, '$.subagent_task.state') IN ('queued', 'running')"
-_RECOVERY_JOURNALED_FILTER = (
-    "json_type(metadata, '$.pending_user_turn')='true' "
+_RECOVERY_JOURNALED_FILTER = ("json_type(metadata, '$.pending_user_turn')='true' "
     "OR (json_extract(metadata, '$.webui_recovery.status') IN ('resuming', 'awaiting_user', 'failed') "
-    "AND json_type(metadata, '$.webui_recovery.recovery_id')='text')"
-)
+    "AND json_type(metadata, '$.webui_recovery.recovery_id')='text')")
 _INCOMPLETE_HISTORY_FILTER = "json_type(record, '$.content.transcript_incomplete')='true'"
-
 
 def _encode(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-
-
-def _create_schema_v1(db: sqlite3.Connection) -> None:
-    for statement in (
-        "CREATE TABLE IF NOT EXISTS storage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-        """CREATE TABLE IF NOT EXISTS sessions (
-            key TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-            metadata TEXT NOT NULL, provider_state TEXT, last_archived INTEGER NOT NULL,
-            revision INTEGER NOT NULL, generation TEXT NOT NULL,
-            title TEXT NOT NULL, preview TEXT NOT NULL, visible_updated_at TEXT
-        )""",
-        """CREATE TABLE IF NOT EXISTS messages (
-            session_key TEXT NOT NULL REFERENCES sessions(key) ON DELETE CASCADE,
-            position INTEGER NOT NULL, record TEXT NOT NULL,
-            PRIMARY KEY (session_key, position)
-        )""",
-        """CREATE TABLE IF NOT EXISTS checkpoints (
-            session_key TEXT PRIMARY KEY REFERENCES sessions(key) ON DELETE CASCADE,
-            record TEXT NOT NULL
-        )""",
-        """CREATE TABLE IF NOT EXISTS pending_inputs (
-            session_key TEXT NOT NULL REFERENCES sessions(key) ON DELETE CASCADE,
-            kind TEXT NOT NULL, position INTEGER NOT NULL, record TEXT NOT NULL,
-            PRIMARY KEY (session_key, kind, position)
-        )""",
-        "CREATE INDEX IF NOT EXISTS sessions_updated ON sessions(updated_at DESC)",
-    ):
-        db.execute(statement)
-
-
-def _create_schema_v2(db: sqlite3.Connection) -> None:
-    for statement in (
-        """CREATE TABLE history_heads (
-            session_key TEXT PRIMARY KEY REFERENCES sessions(key) ON DELETE CASCADE,
-            revision INTEGER NOT NULL DEFAULT 0,
-            updated_at_ms INTEGER NOT NULL DEFAULT 0,
-            preview TEXT NOT NULL DEFAULT '', user_preview TEXT NOT NULL DEFAULT ''
-        )""",
-        """CREATE TABLE history_turns (
-            session_key TEXT NOT NULL REFERENCES sessions(key) ON DELETE CASCADE,
-            ordinal INTEGER NOT NULL, record_count INTEGER NOT NULL,
-            byte_count INTEGER NOT NULL, user_count INTEGER NOT NULL,
-            completed INTEGER NOT NULL,
-            PRIMARY KEY (session_key, ordinal)
-        )""",
-        """CREATE TABLE history_entries (
-            session_key TEXT NOT NULL, turn_ordinal INTEGER NOT NULL,
-            position INTEGER NOT NULL, kind TEXT NOT NULL, record TEXT NOT NULL,
-            PRIMARY KEY (session_key, turn_ordinal, position),
-            FOREIGN KEY (session_key, turn_ordinal)
-                REFERENCES history_turns(session_key, ordinal) ON DELETE CASCADE
-        )""",
-    ):
-        db.execute(statement)
-
-
-def _create_schema_v3(db: sqlite3.Connection) -> None:
-    db.execute("""CREATE TABLE session_archives (
-        key TEXT PRIMARY KEY, archived_at TEXT NOT NULL
-    )""")
-
-
-def _create_schema_v4(db: sqlite3.Connection) -> None:
-    db.execute("""CREATE TABLE session_archives_v4 (
-        key TEXT PRIMARY KEY REFERENCES sessions(key)
-            ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED,
-        archived_at TEXT NOT NULL
-    )""")
-    db.execute("""INSERT INTO session_archives_v4 (key, archived_at)
-        SELECT archives.key, archives.archived_at FROM session_archives AS archives
-        JOIN sessions ON sessions.key = archives.key""")
-    db.execute("DROP TABLE session_archives")
-    db.execute("ALTER TABLE session_archives_v4 RENAME TO session_archives")
-
-
-def _create_schema_v5(db: sqlite3.Connection) -> None:
-    db.execute("""CREATE UNIQUE INDEX history_input_identity ON history_entries (
-        session_key, json_extract(record, '$.content.input_id')
-    ) WHERE kind='input'""")
-
-
-def _create_schema_v6(db: sqlite3.Connection) -> None:
-    db.execute(f"""CREATE INDEX sessions_subagent_{_SUBAGENT_ORIGIN} ON sessions (
-        {_SUBAGENT_PARENT}, json_extract(metadata, '$.subagent_task.{_SUBAGENT_ORIGIN}')
-    ) WHERE {_SUBAGENT_ORIGIN_FILTER}""")
-
-
-_SCHEMA_MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
-    _create_schema_v1, _create_schema_v2, _create_schema_v3, _create_schema_v4, _create_schema_v5,
-    _create_schema_v6, sqlite_archive.migrate_v7,
-)
-
+_SCHEMA_MIGRATIONS: tuple[tuple[str, ...] | Callable[[sqlite3.Connection], None], ...] = (
+    ("CREATE TABLE IF NOT EXISTS storage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+     "CREATE TABLE IF NOT EXISTS sessions (key TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, metadata TEXT NOT NULL, provider_state TEXT, last_archived INTEGER NOT NULL, revision INTEGER NOT NULL, generation TEXT NOT NULL, title TEXT NOT NULL, preview TEXT NOT NULL, visible_updated_at TEXT)",
+     "CREATE TABLE IF NOT EXISTS messages (session_key TEXT NOT NULL REFERENCES sessions(key) ON DELETE CASCADE, position INTEGER NOT NULL, record TEXT NOT NULL, PRIMARY KEY (session_key, position))",
+     "CREATE TABLE IF NOT EXISTS checkpoints (session_key TEXT PRIMARY KEY REFERENCES sessions(key) ON DELETE CASCADE, record TEXT NOT NULL)",
+     "CREATE TABLE IF NOT EXISTS pending_inputs (session_key TEXT NOT NULL REFERENCES sessions(key) ON DELETE CASCADE, kind TEXT NOT NULL, position INTEGER NOT NULL, record TEXT NOT NULL, PRIMARY KEY (session_key, kind, position))",
+     "CREATE INDEX IF NOT EXISTS sessions_updated ON sessions(updated_at DESC)"),
+    ("CREATE TABLE history_heads (session_key TEXT PRIMARY KEY REFERENCES sessions(key) ON DELETE CASCADE, revision INTEGER NOT NULL DEFAULT 0, updated_at_ms INTEGER NOT NULL DEFAULT 0, preview TEXT NOT NULL DEFAULT '', user_preview TEXT NOT NULL DEFAULT '')",
+     "CREATE TABLE history_turns (session_key TEXT NOT NULL REFERENCES sessions(key) ON DELETE CASCADE, ordinal INTEGER NOT NULL, record_count INTEGER NOT NULL, byte_count INTEGER NOT NULL, user_count INTEGER NOT NULL, completed INTEGER NOT NULL, PRIMARY KEY (session_key, ordinal))",
+     "CREATE TABLE history_entries (session_key TEXT NOT NULL, turn_ordinal INTEGER NOT NULL, position INTEGER NOT NULL, kind TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY (session_key, turn_ordinal, position), FOREIGN KEY (session_key, turn_ordinal) REFERENCES history_turns(session_key, ordinal) ON DELETE CASCADE)"),
+    ("CREATE TABLE session_archives (key TEXT PRIMARY KEY, archived_at TEXT NOT NULL)",),
+    ("CREATE TABLE session_archives_v4 (key TEXT PRIMARY KEY REFERENCES sessions(key) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED, archived_at TEXT NOT NULL)",
+     "INSERT INTO session_archives_v4 (key, archived_at) SELECT archives.key, archives.archived_at FROM session_archives AS archives JOIN sessions ON sessions.key = archives.key",
+     "DROP TABLE session_archives", "ALTER TABLE session_archives_v4 RENAME TO session_archives"),
+    ("CREATE UNIQUE INDEX history_input_identity ON history_entries (session_key, json_extract(record, '$.content.input_id')) WHERE kind='input'",),
+    (f"CREATE INDEX sessions_subagent_{_SUBAGENT_ORIGIN} ON sessions ({_SUBAGENT_PARENT}, json_extract(metadata, '$.subagent_task.{_SUBAGENT_ORIGIN}')) WHERE {_SUBAGENT_ORIGIN_FILTER}",),
+    sqlite_archive.migrate_v7)
 
 def _schema_version(db: sqlite3.Connection) -> int:
     version = int(db.execute("PRAGMA user_version").fetchone()[0])
@@ -168,10 +86,8 @@ def _schema_version(db: sqlite3.Connection) -> int:
         raise RuntimeError(f"unsupported session database schema: {version}")
     return version
 
-
 class SessionConflictError(RuntimeError):
     pass
-
 
 class SqliteSessionStore:
     def __init__(self, sessions_dir: Path) -> None:
@@ -182,9 +98,7 @@ class SqliteSessionStore:
         with self.transaction():
             return operation()
 
-    def run_read(
-        self, operation: Callable[[], _T], *, cancelled: threading.Event | None = None,
-    ) -> _T:
+    def run_read(self, operation: Callable[[], _T], *, cancelled: threading.Event | None = None) -> _T:
         with self.transaction(write=False) as db:
             if cancelled is None:
                 return operation()
@@ -218,17 +132,12 @@ class SqliteSessionStore:
     def _open_connection(self, *, worker: bool = False, timeout: float = 5) -> sqlite3.Connection:
         if self.path.is_symlink():
             raise RuntimeError("session database must not be a symlink")
-        connection = sqlite3.connect(
-            self.path, timeout=timeout, isolation_level=None, check_same_thread=not worker,
-        )
+        connection = sqlite3.connect(self.path, timeout=timeout, isolation_level=None, check_same_thread=not worker)
         connection.row_factory = sqlite3.Row
         try:
             connection.create_function("archive_decode", 1, sqlite_archive.inflate, deterministic=True)
-            connection.execute("PRAGMA foreign_keys = ON")
-            connection.execute("PRAGMA synchronous = FULL")
-            connection.execute("PRAGMA cache_size = -64000")
-            connection.execute("PRAGMA temp_store = MEMORY")
-            connection.execute("PRAGMA mmap_size = 268435456")
+            for pragma in ("foreign_keys = ON", "synchronous = FULL", "cache_size = -64000", "temp_store = MEMORY", "mmap_size = 268435456"):
+                connection.execute(f"PRAGMA {pragma}")
         except BaseException:
             connection.close()
             raise
@@ -304,10 +213,8 @@ class SqliteSessionStore:
             try:
                 connection.execute("SELECT json_extract('{}', '$'), json_type('{}')")
             except sqlite3.OperationalError as exc:
-                raise RuntimeError(
-                    "session storage requires SQLite JSON support; use a Python build "
-                    "linked to SQLite with JSON enabled"
-                ) from exc
+                raise RuntimeError("session storage requires SQLite JSON support; use a Python build "
+                    "linked to SQLite with JSON enabled") from exc
             connection.execute("PRAGMA journal_mode = WAL")
         finally:
             connection.close()
@@ -316,32 +223,22 @@ class SqliteSessionStore:
         with self.transaction() as db:
             version = _schema_version(db)
             for target, migrate in enumerate(_SCHEMA_MIGRATIONS[version:], start=version + 1):
-                migrate(db)
+                if callable(migrate):
+                    migrate(db)
+                else:
+                    for statement in migrate:
+                        db.execute(statement)
                 db.execute(f"PRAGMA user_version = {target}")
             sqlite_catalog.ensure_indexes(db)
-            db.execute("""CREATE INDEX IF NOT EXISTS history_message_bodies ON history_entries
-                       (session_key,turn_ordinal,position) WHERE kind IN ('input','answer','answer_segment')""")
-            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_child_listing ON sessions (
-                {_SUBAGENT_PARENT}, {_TERMINAL_SCHEDULED}, {_TASK_CREATED}
-            ) WHERE {_HAS_PARENT}""")
-            db.execute("DROP INDEX IF EXISTS sessions_parent_session_key")
-            db.execute(
-                """CREATE INDEX IF NOT EXISTS history_entries_session_kind ON history_entries (
-                    session_key, kind, turn_ordinal, position
-                )"""
-            )
-            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_active_subagents ON sessions (
-                updated_at DESC
-            ) WHERE {_ACTIVE_SUBAGENT_FILTER}""")
-            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_recovery_journaled ON sessions (
-                key
-            ) WHERE {_RECOVERY_JOURNALED_FILTER}""")
-            db.execute("""CREATE INDEX IF NOT EXISTS history_turns_uncompleted ON history_turns (
-                session_key
-            ) WHERE completed = 0""")
-            db.execute(f"""CREATE INDEX IF NOT EXISTS history_entries_incomplete ON history_entries (
-                session_key
-            ) WHERE {_INCOMPLETE_HISTORY_FILTER}""")
+            for statement in ("CREATE INDEX IF NOT EXISTS history_message_bodies ON history_entries (session_key,turn_ordinal,position) WHERE kind IN ('input','answer','answer_segment')",
+                f"CREATE INDEX IF NOT EXISTS sessions_child_listing ON sessions ({_SUBAGENT_PARENT}, {_TERMINAL_SCHEDULED}, {_TASK_CREATED}) WHERE {_HAS_PARENT}",
+                "DROP INDEX IF EXISTS sessions_parent_session_key",
+                "CREATE INDEX IF NOT EXISTS history_entries_session_kind ON history_entries (session_key, kind, turn_ordinal, position)",
+                f"CREATE INDEX IF NOT EXISTS sessions_active_subagents ON sessions (updated_at DESC) WHERE {_ACTIVE_SUBAGENT_FILTER}",
+                f"CREATE INDEX IF NOT EXISTS sessions_recovery_journaled ON sessions (key) WHERE {_RECOVERY_JOURNALED_FILTER}",
+                "CREATE INDEX IF NOT EXISTS history_turns_uncompleted ON history_turns (session_key) WHERE completed = 0",
+                f"CREATE INDEX IF NOT EXISTS history_entries_incomplete ON history_entries (session_key) WHERE {_INCOMPLETE_HISTORY_FILTER}"):
+                db.execute(statement)
 
     def _metadata(self, db: sqlite3.Connection, key: str, raw: str) -> dict[str, Any]:
         metadata = _object(raw)
@@ -349,33 +246,20 @@ class SqliteSessionStore:
         if row is not None:
             metadata[_CHECKPOINT] = _object(row[0])
         for kind in _INPUTS:
-            values = [
-                _object(row[0]) for row in db.execute(
-                    "SELECT record FROM pending_inputs WHERE session_key=? AND kind=? ORDER BY position",
-                    (key, kind),
-                )
-            ]
-            if values:
+            if values := [_object(row[0]) for row in db.execute('SELECT record FROM pending_inputs WHERE session_key=? AND kind=? ORDER BY position', (key, kind))]:
                 metadata[kind] = values
         return metadata
 
     def load(self, key: str, *, history: bool = True) -> Session | None:
         with self.transaction(write=False) as db:
-            row = db.execute("SELECT * FROM sessions WHERE key=?", (key,)).fetchone()
-            if row is None:
+            if (row := db.execute('SELECT * FROM sessions WHERE key=?', (key,)).fetchone()) is None:
                 return None
             last_archived = int(row["last_archived"])
-            session = Session(
-                key=key,
-                created_at=datetime.fromisoformat(row["created_at"]),
-                updated_at=datetime.fromisoformat(row["updated_at"]),
-                metadata=self._metadata(db, key, row["metadata"]),
-                last_consolidated=last_archived,
-                provider_state=ProviderConversationState.from_private_record(
-                    _object(row["provider_state"])
-                ) if row["provider_state"] is not None else None,
-                revision=row["revision"], generation=row["generation"], persisted=True,
-            )
+            session = Session(key=key, created_at=datetime.fromisoformat(row["created_at"]),
+                updated_at=datetime.fromisoformat(row["updated_at"]), metadata=self._metadata(db, key,
+                row["metadata"]), last_consolidated=last_archived,
+                provider_state=ProviderConversationState.from_private_record(_object(row["provider_state"])) if row["provider_state"] is not None else None,
+                revision=row["revision"], generation=row["generation"], persisted=True)
             session.last_archived = last_archived
             return self.load_message_window(session, 0) if history else session
 
@@ -388,10 +272,8 @@ class SqliteSessionStore:
                 (key, key, offset - 1),
             ).fetchone()[0]:
                 messages: list[dict[str, Any]] = []
-                for position, record in db.execute(
-                    "SELECT position, record FROM messages WHERE session_key=? AND position>=? ORDER BY position",
-                    (key, offset),
-                ):
+                for position, record in db.execute("SELECT position, record FROM messages WHERE session_key=? AND position>=? ORDER BY position",
+                    (key, offset)):
                     if position != offset + len(messages):
                         break
                     messages.append(_object(record))
@@ -399,8 +281,7 @@ class SqliteSessionStore:
                     if header.last_archived <= offset + len(messages):
                         return replace(header, messages=messages, _message_offset=offset)
             return replace(header, messages=[_object(row[0]) for row in db.execute(
-                "SELECT record FROM messages WHERE session_key=? ORDER BY position", (key,),
-            )])
+                "SELECT record FROM messages WHERE session_key=? ORDER BY position", (key,),)])
 
     def has_unarchived_messages(self, key: str) -> bool:
         with self.transaction(write=False) as db:
@@ -414,51 +295,33 @@ class SqliteSessionStore:
             start, captured_end, total = header
             if isinstance(captured_end, int) and start + 1 < captured_end <= total:
                 start = captured_end
-            for row in db.execute(
-                "SELECT record FROM messages WHERE session_key=? AND position>=? ORDER BY position",
-                (key, start),
-            ):
-                message = _object(row[0])
-                if not message.get("_command") and not is_summary_checkpoint(message):
-                    return True
-            return False
+            return any(not (m := _object(row[0])).get("_command") and not is_summary_checkpoint(m)
+                for row in db.execute("SELECT record FROM messages WHERE session_key=? AND position>=? ORDER BY position", (key, start)))
 
     @staticmethod
     def _write_checkpoint(db: sqlite3.Connection, key: str, checkpoint: object) -> None:
         if checkpoint is None:
             db.execute("DELETE FROM checkpoints WHERE session_key=?", (key,))
         else:
-            db.execute(
-                "INSERT INTO checkpoints (session_key, record) VALUES (?, ?) ON CONFLICT(session_key) DO UPDATE SET record=excluded.record",
-                (key, _encode(checkpoint)),
-            )
+            db.execute("INSERT INTO checkpoints (session_key, record) VALUES (?, ?) ON CONFLICT(session_key) DO UPDATE SET record=excluded.record",
+                (key, _encode(checkpoint)))
 
     @classmethod
     def _write_metadata(cls, db: sqlite3.Connection, key: str, values: dict[str, Any], *, bump_revision: bool = True) -> None:
         metadata = dict(values)
         cls._write_checkpoint(db, key, metadata.pop(_CHECKPOINT, None))
         for kind in _INPUTS:
-            inputs = metadata.pop(kind, [])
-            if not isinstance(inputs, list):
+            if not isinstance((inputs := metadata.pop(kind, [])), list):
                 raise ValueError(f"{kind} must be a list")
             db.execute("DELETE FROM pending_inputs WHERE session_key=? AND kind=?", (key, kind))
             db.executemany("INSERT INTO pending_inputs (session_key, kind, position, record) VALUES (?, ?, ?, ?)", [
-                (key, kind, position, _encode(record))
-                for position, record in enumerate(cast(list[object], inputs))
-            ])
+                (key, kind, position, _encode(record)) for position, record in enumerate(cast(list[object], inputs))])
         db.execute("UPDATE sessions SET metadata=?, title=?, revision=revision+? WHERE key=?", (
-            _encode(metadata), metadata_title(metadata), int(bump_revision), key,
-        ))
+            _encode(metadata), metadata_title(metadata), int(bump_revision), key))
 
     @staticmethod
-    def _message_list_summary(
-        session: Session,
-        *,
-        existing_preview: str = "",
-        existing_visible: str | None = None,
-        encoded_suffix: Sequence[str] = (),
-        suffix_start: int = 0,
-    ) -> tuple[str, str | None]:
+    def _message_list_summary(session: Session, *, existing_preview: str = "", existing_visible: str | None = None,
+        encoded_suffix: Sequence[str] = (), suffix_start: int = 0) -> tuple[str, str | None]:
         offset = session.message_offset
         preview = existing_preview if offset > 0 else ""
         if not preview and offset < 200:
@@ -466,11 +329,8 @@ class SqliteSessionStore:
             scanned_chars = 0
             for index, message in enumerate(session.messages[: 200 - offset]):
                 encoded_index = index - suffix_start
-                encoded = (
-                    encoded_suffix[encoded_index]
-                    if 0 <= encoded_index < len(encoded_suffix)
-                    else _encode(message)
-                )
+                encoded = (encoded_suffix[encoded_index] if 0 <= encoded_index < len(encoded_suffix)
+                    else _encode(message))
                 scanned_chars += len(encoded) + 1
                 if scanned_chars > 1_000_000:
                     break
@@ -483,9 +343,8 @@ class SqliteSessionStore:
                 if message.get("role") == "assistant" and not fallback:
                     fallback = text
             preview = preview or fallback
-        last_visible = next((m["timestamp"] for m in reversed(session.messages)
-                             if m.get("timestamp") and not is_hidden_history_message(m)
-                             and m.get("role") in {"user", "assistant"}), None)
+        last_visible = next((m["timestamp"] for m in reversed(session.messages) if m.get("timestamp") and not is_hidden_history_message(m) and m.get("role") in {"user",
+            "assistant"}), None)
         if last_visible is None and offset > 0:
             last_visible = existing_visible
         return preview, last_visible
@@ -501,11 +360,7 @@ class SqliteSessionStore:
         records = [_encode(message) for message in session.messages[suffix_start:]]
         provider = _encode(session.provider_state.to_private_record()) if session.provider_state else None
         with self.transaction() as db:
-            row = db.execute(
-                "SELECT revision, generation, preview, visible_updated_at FROM sessions WHERE key=?",
-                (session.key,),
-            ).fetchone()
-            if row is None:
+            if (row := db.execute('SELECT revision, generation, preview, visible_updated_at FROM sessions WHERE key=?', (session.key,)).fetchone()) is None:
                 if session.persisted:
                     raise SessionConflictError("session was deleted")
                 if message_start or offset:
@@ -521,12 +376,9 @@ class SqliteSessionStore:
             preview, last_visible = self._message_list_summary(
                 session, existing_preview=row["preview"] if row and offset else "",
                 existing_visible=row["visible_updated_at"] if row and offset else None,
-                encoded_suffix=records, suffix_start=suffix_start,
-            )
-            db.execute("UPDATE sessions SET updated_at=?, provider_state=?, last_archived=?, revision=revision+1, preview=?, visible_updated_at=? WHERE key=?", (
-                session.updated_at.isoformat(), provider, session.last_archived,
-                preview, last_visible, session.key,
-            ))
+                encoded_suffix=records, suffix_start=suffix_start)
+            db.execute("UPDATE sessions SET updated_at=?, provider_state=?, last_archived=?, revision=revision+1, preview=?, visible_updated_at=? WHERE key=?",
+                (session.updated_at.isoformat(), provider, session.last_archived, preview, last_visible, session.key))
             db.executemany("""INSERT INTO messages (session_key, position, record) VALUES (?, ?, ?)
                 ON CONFLICT(session_key, position) DO UPDATE SET record=excluded.record
                 WHERE CASE WHEN typeof(messages.record)='blob' THEN archive_decode(messages.record)
@@ -541,11 +393,9 @@ class SqliteSessionStore:
 
     def save_runtime_checkpoint(self, session: Session) -> None:
         with self.transaction() as db:
-            updated = db.execute(
-                "UPDATE sessions SET provider_state=?, revision=revision+1 WHERE key=? AND generation=?",
-                (_encode(session.provider_state.to_private_record()) if session.provider_state else None,
-                 session.key, session.generation),
-            )
+            updated = db.execute("UPDATE sessions SET provider_state=?, revision=revision+1 WHERE key=? AND generation=?",
+                (_encode(session.provider_state.to_private_record()) if session.provider_state else None, session.key,
+                session.generation))
             if not updated.rowcount:
                 raise SessionConflictError("checkpoint belongs to a replaced session")
             self._write_checkpoint(db, session.key, session.metadata.get(_CHECKPOINT))
@@ -553,8 +403,7 @@ class SqliteSessionStore:
 
     def update_metadata(self, key: str, updates: dict[str, Any]) -> bool:
         with self.transaction() as db:
-            payload = self.read_metadata(key)
-            if payload is None:
+            if (payload := self.read_metadata(key)) is None:
                 return False
             self._write_metadata(db, key, {**payload["metadata"], **updates})
             return True
@@ -577,9 +426,7 @@ class SqliteSessionStore:
                 changed.append(row["key"])
         return changed
 
-    def replace_metadata(
-        self, key: str, metadata: dict[str, Any], *, updated_at: datetime | None = None,
-    ) -> None:
+    def replace_metadata(self, key: str, metadata: dict[str, Any], *, updated_at: datetime | None = None) -> None:
         with self.transaction() as db:
             self._write_metadata(db, key, metadata)
             if updated_at is not None:
@@ -587,11 +434,7 @@ class SqliteSessionStore:
 
     def read_origin_summary(self, key: str) -> tuple[dict[str, Any], str] | None:
         with self.transaction(write=False) as db:
-            row = db.execute(
-                "SELECT metadata FROM sessions WHERE key = ?",
-                (key,),
-            ).fetchone()
-            if row is None:
+            if (row := db.execute('SELECT metadata FROM sessions WHERE key = ?', (key,)).fetchone()) is None:
                 return None
             metadata = _object(row["metadata"])
             preview = ""
@@ -608,11 +451,9 @@ class SqliteSessionStore:
                     message = _object(raw_record)
                     if is_hidden_history_message(message):
                         continue
-                    text = message_preview_text(message)
-                    if not text:
+                    if not (text := message_preview_text(message)):
                         continue
-                    role = message.get("role")
-                    if role == "user":
+                    if (role := message.get('role')) == 'user':
                         preview = text
                         break
                     if not fallback_preview and role == "assistant":
@@ -628,8 +469,7 @@ class SqliteSessionStore:
 
     def read_metadata(self, key: str) -> SessionMetadataPayload | None:
         with self.transaction(write=False) as db:
-            row = db.execute("SELECT created_at, updated_at, metadata FROM sessions WHERE key=?", (key,)).fetchone()
-            if row is None:
+            if (row := db.execute('SELECT created_at, updated_at, metadata FROM sessions WHERE key=?', (key,)).fetchone()) is None:
                 return None
             return {"key": key, "created_at": row[0], "updated_at": row[1],
                     "metadata": self._metadata(db, key, row[2])}
@@ -671,23 +511,16 @@ class SqliteSessionStore:
 
     def read_history_header(self, key: str) -> SessionHistoryPayload | None:
         with self.transaction(write=False) as db:
-            row = db.execute(
-                "SELECT created_at, updated_at, metadata, generation FROM sessions WHERE key=?", (key,),
-            ).fetchone()
-            if row is None:
+            if (row := db.execute('SELECT created_at, updated_at, metadata, generation FROM sessions WHERE key=?', (key,)).fetchone()) is None:
                 return None
             return {"key": key, "created_at": datetime.fromisoformat(row[0]).isoformat(),
                     "updated_at": datetime.fromisoformat(row[1]).isoformat(),
                     "metadata": _object(row[2]), "generation": row[3]}
 
-    def project_session_messages(
-        self,
-        key: str,
-        project: Callable[[SessionHistoryPayload, Iterator[tuple[int, dict[str, Any]]]], _T],
-    ) -> _T | None:
+    def project_session_messages(self, key: str,
+        project: Callable[[SessionHistoryPayload, Iterator[tuple[int, dict[str, Any]]]], _T]) -> _T | None:
         with self.transaction(write=False) as db:
-            header = self.read_history_header(key)
-            if header is None:
+            if (header := self.read_history_header(key)) is None:
                 return None
             reader = HistoryReader(db, key, self.path)
             rows = reader.canonical_messages()
@@ -704,9 +537,7 @@ class SqliteSessionStore:
         with self.transaction(write=False) as db:
             return sqlite_catalog.list_webui_key_types(db, key_prefix)
 
-    def project_session_handle_names(
-        self, project: Callable[[Iterator[tuple[str, object]]], _T],
-    ) -> _T:
+    def project_session_handle_names(self, project: Callable[[Iterator[tuple[str, object]]], _T]) -> _T:
         with self.transaction(write=False) as db:
             rows = db.execute("SELECT key, json_extract(metadata, '$.session_handle') FROM sessions")
             try:
@@ -715,21 +546,17 @@ class SqliteSessionStore:
                 rows.close()
 
     def read(self, key: str) -> SessionPayload | None:
-        session = self.load(key)
-        if session is None:
+        if (session := self.load(key)) is None:
             return None
         return {"key": key, "created_at": session.created_at.isoformat(),
-                "updated_at": session.updated_at.isoformat(),
-                "metadata": session.metadata, "messages": session.messages}
+            "updated_at": session.updated_at.isoformat(), "metadata": session.metadata, "messages": session.messages}
 
     def project_history(self, key: str, project: Callable[[HistoryReader], _T]) -> _T:
         with self.transaction(write=False) as db:
             return project(HistoryReader(db, key, self.path))
 
-    def append_history(
-        self, key: str, facts: list[HistoryFact], *, expected_generation: str | None,
-        skip_invalid: bool = False,
-    ) -> list[str]:
+    def append_history(self, key: str, facts: list[HistoryFact], *, expected_generation: str | None,
+        skip_invalid: bool = False) -> list[str]:
         encoded: list[tuple[HistoryKind, int, str, str]] = []
         errors: list[str] = []
         for fact in facts:
@@ -738,11 +565,8 @@ class SqliteSessionStore:
                     frozen_content = dict(fact.content)
                     record = replace(fact, content=frozen_content).encode()
                     raw_text: object = frozen_content.get("text", "")
-                    text_content: object = (
-                        raw_text
-                        if type(raw_text) is str
-                        else cast(dict[str, Any], json.loads(record))["content"].get("text", "")
-                    )
+                    text_content: object = (raw_text if type(raw_text) is str
+                        else cast(dict[str, Any], json.loads(record))["content"].get("text", ""))
                     preview = message_preview_text({"content": text_content}) if text_content else ""
                 else:
                     record = fact.encode()
@@ -759,10 +583,8 @@ class SqliteSessionStore:
             if row is None or (expected_generation is not None and row[0] != expected_generation):
                 raise SessionConflictError("history belongs to a deleted or replaced session")
             db.execute("INSERT OR IGNORE INTO history_heads (session_key) VALUES (?)", (key,))
-            tail = db.execute(
-                "SELECT ordinal, record_count, completed FROM history_turns WHERE session_key=? ORDER BY ordinal DESC LIMIT 1",
-                (key,),
-            ).fetchone()
+            tail = db.execute("SELECT ordinal, record_count, completed FROM history_turns WHERE session_key=? ORDER BY ordinal DESC LIMIT 1",
+                (key,),).fetchone()
             ordinal, position = (int(tail[0]), int(tail[1])) if tail is not None else (0, 0)
             completed = tail is not None and bool(tail[2])
             appended = False
@@ -777,12 +599,9 @@ class SqliteSessionStore:
                 if completed:
                     ordinal, position = ordinal + 1, 0
                 if position == 0:
-                    db.execute(
-                        "INSERT INTO history_turns VALUES (?, ?, 0, 0, 0, 0)", (key, ordinal),
-                    )
+                    db.execute("INSERT INTO history_turns VALUES (?, ?, 0, 0, 0, 0)", (key, ordinal))
                 db.execute("INSERT INTO history_entries (session_key, turn_ordinal, position, kind, record) VALUES (?, ?, ?, ?, ?)", (
-                    key, ordinal, position, kind.value, record,
-                ))
+                    key, ordinal, position, kind.value, record))
                 completed = kind is HistoryKind.COMPLETION
                 db.execute(
                     """UPDATE history_turns SET record_count=record_count+1, byte_count=byte_count+?,
@@ -800,55 +619,10 @@ class SqliteSessionStore:
                 db.execute("UPDATE history_heads SET revision=revision+1 WHERE session_key=?", (key,))
         return errors
 
-    def _truncate_display_history(self, key: str, ordinal: int, position: int) -> None:
-        with self.transaction() as db:
-            db.execute(
-                """DELETE FROM history_entries WHERE session_key=?
-                   AND (turn_ordinal>? OR (turn_ordinal=? AND position>=?))""",
-                (key, ordinal, ordinal, position),
-            )
-            db.execute("DELETE FROM history_turns WHERE session_key=? AND ordinal>?", (key, ordinal))
-            counts = db.execute(
-                """SELECT count(*), coalesce(sum(coalesce(json_extract(record, '$.uncompressed_bytes'),
-                                                        length(CAST(record AS BLOB)))), 0),
-                          coalesce(sum(kind=?), 0)
-                   FROM decoded_history_entries WHERE session_key=? AND turn_ordinal=?""",
-                (HistoryKind.INPUT, key, ordinal),
-            ).fetchone()
-            if counts[0]:
-                db.execute(
-                    """UPDATE history_turns SET record_count=?, byte_count=?, user_count=?, completed=0
-                       WHERE session_key=? AND ordinal=?""", (*counts, key, ordinal),
-                )
-            else:
-                db.execute("DELETE FROM history_turns WHERE session_key=? AND ordinal=?", (key, ordinal))
-            preview = user_preview = ""
-            for row in db.execute(
-                """SELECT kind, json_extract(record, '$.content.text') FROM decoded_history_entries
-                   WHERE session_key=? AND kind IN (?, ?, ?) ORDER BY turn_ordinal, position""",
-                (key, HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT),
-            ):
-                text = message_preview_text({"content": row[1] or ""})
-                if row[0] == HistoryKind.INPUT:
-                    user_preview = user_preview or text
-                else:
-                    preview = preview or text
-                if preview and user_preview:
-                    break
-            updated_at_ms = db.execute(
-                "SELECT coalesce(max(json_extract(record, '$.created_at_ms')), 0) FROM decoded_history_entries WHERE session_key=?",
-                (key,),
-            ).fetchone()[0]
-            db.execute(
-                "UPDATE history_heads SET preview=?, user_preview=?, updated_at_ms=? WHERE session_key=?",
-                (preview, user_preview, updated_at_ms, key),
-            )
-
     def replace_input_suffix(self, session: Session, ordinal: int, position: int, new_input: HistoryFact) -> None:
         if session.message_offset:
             raise ValueError("replace_input_suffix requires full session history")
-        key = session.key
-        generation = uuid4().hex
+        key, generation = session.key, uuid4().hex
         provider = _encode(session.provider_state.to_private_record()) if session.provider_state else None
         preview, last_visible = self._message_list_summary(session)
         with self.transaction() as db:
@@ -856,13 +630,38 @@ class SqliteSessionStore:
                 """UPDATE sessions SET generation=?, revision=revision+1, updated_at=?, provider_state=?,
                           last_archived=?, preview=?, visible_updated_at=? WHERE key=? AND generation=? AND revision=?""",
                 (generation, session.updated_at.isoformat(), provider, session.last_archived, preview, last_visible,
-                 key, session.generation, session.revision),
-            ).rowcount
+                 key, session.generation, session.revision)).rowcount
             if changed != 1:
                 raise SessionConflictError("session history changed")
             db.execute("DELETE FROM messages WHERE session_key=? AND position>=?", (key, len(session.messages)))
             self._write_metadata(db, key, session.metadata, bump_revision=False)
-            self._truncate_display_history(key, ordinal, position)
+            db.execute("DELETE FROM history_entries WHERE session_key=? AND (turn_ordinal>? OR (turn_ordinal=? AND position>=?))",
+                (key, ordinal, ordinal, position))
+            db.execute("DELETE FROM history_turns WHERE session_key=? AND ordinal>?", (key, ordinal))
+            counts = db.execute(
+                """SELECT count(*), coalesce(sum(coalesce(json_extract(record, '$.uncompressed_bytes'),
+                                                        length(CAST(record AS BLOB)))), 0), coalesce(sum(kind=?), 0)
+                   FROM decoded_history_entries WHERE session_key=? AND turn_ordinal=?""",
+                (HistoryKind.INPUT, key, ordinal)).fetchone()
+            if counts[0]:
+                db.execute("UPDATE history_turns SET record_count=?, byte_count=?, user_count=?, completed=0 WHERE session_key=? AND ordinal=?",
+                    (*counts, key, ordinal))
+            else:
+                db.execute("DELETE FROM history_turns WHERE session_key=? AND ordinal=?", (key, ordinal))
+            hist_preview = user_preview = ""
+            for row in db.execute("SELECT kind, json_extract(record, '$.content.text') FROM decoded_history_entries WHERE session_key=? AND kind IN (?, ?, ?) ORDER BY turn_ordinal, position",
+                (key, HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT)):
+                text = message_preview_text({"content": row[1] or ""})
+                if row[0] == HistoryKind.INPUT:
+                    user_preview = user_preview or text
+                else:
+                    hist_preview = hist_preview or text
+                if hist_preview and user_preview:
+                    break
+            updated_at_ms = db.execute("SELECT coalesce(max(json_extract(record, '$.created_at_ms')), 0) FROM decoded_history_entries WHERE session_key=?",
+                (key,)).fetchone()[0]
+            db.execute("UPDATE history_heads SET preview=?, user_preview=?, updated_at_ms=? WHERE session_key=?",
+                (hist_preview, user_preview, updated_at_ms, key))
             self.append_history(key, [new_input], expected_generation=generation)
         session.generation = generation
         session.revision += 1
@@ -883,9 +682,7 @@ class SqliteSessionStore:
                     inputs += 1
                 copied.append(fact)
             return copied if inputs == before_input else None
-
-        facts = self.project_history(source_key, select)
-        if facts is None:
+        if (facts := self.project_history(source_key, select)) is None:
             return False
         facts.append(HistoryFact(HistoryKind.FORK_BOUNDARY, created_at_ms=int(target.created_at.timestamp() * 1000)))
         self.append_history(target.key, facts, expected_generation=target.generation)
@@ -934,67 +731,43 @@ class SqliteSessionStore:
 
     def delete(self, key: str, *, preserve_archive: bool = False) -> bool:
         with self.transaction() as db:
-            archived = False
-            if not preserve_archive:
-                archived = db.execute("DELETE FROM session_archives WHERE key=?", (key,)).rowcount > 0
-            deleted = db.execute("DELETE FROM sessions WHERE key=?", (key,)).rowcount > 0
-            return archived or deleted
+            archived = not preserve_archive and db.execute("DELETE FROM session_archives WHERE key=?", (key,)).rowcount > 0
+            return db.execute("DELETE FROM sessions WHERE key=?", (key,)).rowcount > 0 or archived
 
     def list_session_activity(self) -> list[tuple[str, str]]:
         with self.transaction(write=False) as db:
-            return [(key, updated_at) for key, updated_at in db.execute(
-                "SELECT key, updated_at FROM sessions ORDER BY updated_at DESC",
-            )]
+            return [(key, updated_at) for key, updated_at in db.execute("SELECT key, updated_at FROM sessions ORDER BY updated_at DESC")]
 
     def list_sessions(self) -> list[SessionInfo]:
         with self.transaction(write=False) as db:
-            return [SessionInfo(key=row[0], created_at=row[1], updated_at=row[2],
-                                title=row[3], preview=row[4], path=str(self.path))
+            return [SessionInfo(key=row[0], created_at=row[1], updated_at=row[2], title=row[3], preview=row[4], path=str(self.path))
                     for row in db.execute("SELECT key, created_at, updated_at, title, preview FROM sessions ORDER BY updated_at DESC")]
 
     def child_session_keys(self, parent_key: str) -> list[str]:
         with self.transaction(write=False) as db:
-            return [row[0] for row in db.execute(
-                f"SELECT key FROM sessions WHERE {_CHILD_OF} ORDER BY updated_at DESC",
-                (parent_key,),
-            )]
+            return [row[0] for row in db.execute(f"SELECT key FROM sessions WHERE {_CHILD_OF} ORDER BY updated_at DESC", (parent_key,))]
 
     def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
         with self.transaction(write=False) as db:
             return [(key, _object(metadata)) for key, metadata in db.execute(
-                f"""SELECT key, metadata FROM sessions
-                   WHERE {_ACTIVE_SUBAGENT_FILTER}
-                   ORDER BY updated_at DESC, rowid""",
-            )]
-
-    def _read_headers(self, query: str, params: tuple[str, ...]) -> list[SessionMetadataPayload]:
-        with self.transaction(write=False) as db:
-            return [{"key": key, "created_at": created, "updated_at": updated, "metadata": _object(metadata)}
-                    for key, created, updated, metadata in db.execute(query, params)]
+                f"SELECT key, metadata FROM sessions WHERE {_ACTIVE_SUBAGENT_FILTER} ORDER BY updated_at DESC, rowid")]
 
     def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
-        return self._read_headers(f"""
-            WITH recent AS (
-                {_CHILD_HEADERS} WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=1
-                ORDER BY {_TASK_CREATED} DESC, rowid DESC LIMIT {_SCHEDULED_HISTORY_LIMIT}
-            )
-            {_CHILD_HEADERS} WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=0
-            UNION ALL SELECT * FROM recent
-            ORDER BY updated_at DESC
-        """, (parent_key, parent_key))
+        with self.transaction(write=False) as db:
+            return [{"key": key, "created_at": created, "updated_at": updated, "metadata": _object(metadata)}
+                    for key, created, updated, metadata in db.execute(f"""
+                        WITH recent AS ({_CHILD_HEADERS} WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=1
+                            ORDER BY {_TASK_CREATED} DESC, rowid DESC LIMIT {_SCHEDULED_HISTORY_LIMIT})
+                        {_CHILD_HEADERS} WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=0
+                        UNION ALL SELECT * FROM recent ORDER BY updated_at DESC
+                    """, (parent_key, parent_key))]
 
     def list_metadata(self, *, archived: bool | None = None, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         with self.transaction(write=False) as db:
             return sqlite_catalog.list_metadata(db, str(self.path), archived=archived, keys=keys)
 
-    def list_webui_metadata(
-        self,
-        *,
-        key_patterns: Sequence[str],
-        archived: bool | None = None,
-        keys: Sequence[str] | None = None,
-    ) -> list[dict[str, Any]]:
+    def list_webui_metadata(self, *, key_patterns: Sequence[str], archived: bool | None = None,
+        keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         with self.transaction(write=False) as db:
             return sqlite_catalog.list_metadata(
-                db, str(self.path), archived=archived, keys=keys, key_patterns=key_patterns,
-            )
+                db, str(self.path), archived=archived, keys=keys, key_patterns=key_patterns)

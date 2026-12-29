@@ -14,15 +14,10 @@ from urllib.parse import urlsplit
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from nanobot.cli.desktop_target import (
-    DesktopTarget,
-    DesktopTargetError,
-    discover_desktop_target,
-)
+from nanobot.cli.desktop_target import DesktopTarget, DesktopTargetError, discover_desktop_target
 
 PROTOCOL_VERSION = 1
 _MAX_BYTES = 8192
-
 
 def _connection(target: DesktopTarget, gateway_id: str | None = None) -> dict[str, object]:
     reply = target.request("tui")
@@ -45,34 +40,22 @@ def _connection(target: DesktopTarget, gateway_id: str | None = None) -> dict[st
     for key in ("wsToken", "apiToken"):
         token = value.get(key)
         if not isinstance(token, str) or not 1 <= len(token) <= 2048 or any(
-            ord(char) < 33 or ord(char) > 126 for char in token
-        ):
+            ord(char) < 33 or ord(char) > 126 for char in token):
             raise DesktopTargetError("Invalid terminal credentials")
-    return {key: value[key] for key in (
-        "protocolVersion", "gatewayId", "apiUrl", "wsUrl", "wsToken", "apiToken",
-    )}
-
+    return {key: value[key] for key in ("protocolVersion", "gatewayId", "apiUrl", "wsUrl", "wsToken", "apiToken")}
 
 def _endpoint(value: object, *, use_ws: bool):
-    if not isinstance(value, str) or "\\" in value or any(
-        ord(char) < 33 or ord(char) == 127 for char in value
-    ):
+    if not isinstance(value, str) or "\\" in value or any(ord(char) < 33 or ord(char) == 127 for char in value):
         raise DesktopTargetError("Invalid terminal endpoint")
     try:
         parsed = urlsplit(value)
         port = parsed.port
     except ValueError as exc:
         raise DesktopTargetError("Invalid terminal endpoint") from exc
-    if (
-        parsed.scheme != ("ws" if use_ws else "http")
-        or parsed.hostname not in {"127.0.0.1", "::1"}
-        or port == 0
-        or parsed.username is not None or parsed.password is not None
-        or parsed.query or parsed.fragment
-    ):
+    if (parsed.scheme != ("ws" if use_ws else "http") or parsed.hostname not in {"127.0.0.1",
+        "::1"} or port == 0 or parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment):
         raise DesktopTargetError("Terminal endpoint is not a literal loopback address")
     return parsed
-
 
 def resolve_request(raw: bytes) -> dict[str, object]:
     if len(raw) > _MAX_BYTES:
@@ -89,10 +72,8 @@ def resolve_request(raw: bytes) -> dict[str, object]:
         raise DesktopTargetError("Selected Desktop disconnected")
     return _connection(target, gateway_id)
 
-
 def launch_desktop_tui(target: DesktopTarget) -> int:
     from nanobot.cli.tui_launcher import TuiUnavailableError, resolve_tui_command
-
     process: subprocess.Popen[bytes] | None = None
     try:
         current = _connection(target)
@@ -101,18 +82,14 @@ def launch_desktop_tui(target: DesktopTarget) -> int:
             raise DesktopTargetError("Desktop client cache must be absolute")
         command = resolve_tui_command(data_dir=Path(cache)) if cache else resolve_tui_command()
         env = {key: value for key, value in os.environ.items() if not key.startswith("NANOBOT_TUI_")}
-        probe = subprocess.run(
-            [*command, "--desktop-protocol"], capture_output=True, timeout=15, check=False,
-            stdin=subprocess.DEVNULL, env=env,
-        )
+        probe = subprocess.run([*command, "--desktop-protocol"], capture_output=True, timeout=15, check=False,
+            stdin=subprocess.DEVNULL, env=env)
         if probe.returncode != 0 or probe.stdout.strip() != b"1":
             raise DesktopTargetError("The terminal client does not support Desktop attachment")
         env["NANOBOT_TUI_DESKTOP_RESOLVER"] = json.dumps([
-            sys.executable, "-I", "-S", str(Path(__file__).resolve()), "--resolve",
-        ])
+            sys.executable, "-I", "-S", str(Path(__file__).resolve()), "--resolve"])
         env["NANOBOT_TUI_DESKTOP_TARGET"] = json.dumps({
-            "instanceId": target.instance_id, "gatewayId": current["gatewayId"],
-        })
+            "instanceId": target.instance_id, "gatewayId": current["gatewayId"]})
         process = subprocess.Popen(command, env=env)
         code = process.wait()
         return 0 if code == 90 else code
@@ -127,10 +104,8 @@ def launch_desktop_tui(target: DesktopTarget) -> int:
                 process.kill()
                 process.wait()
 
-
 def main() -> None:
-    args = sys.argv[1:]
-    if args == ["--resolve"]:
+    if (args := sys.argv[1:]) == ['--resolve']:
         try:
             if not _anonymous_output(sys.stdout.fileno()):
                 raise DesktopTargetError("Resolver requires a pipe")
@@ -150,8 +125,7 @@ def main() -> None:
     if args or os.environ.get("_NANOBOT_COMPLETE") or not sys.stdin.isatty() or not sys.stdout.isatty():
         raise SystemExit(2)
     try:
-        target = discover_desktop_target()
-        if target is None:
+        if (target := discover_desktop_target()) is None:
             raise DesktopTargetError("Desktop is absent")
         expected = os.environ.get("NANOBOT_DESKTOP_EXPECTED_INSTANCE")
         if expected is not None and target.instance_id != expected:
@@ -161,7 +135,6 @@ def main() -> None:
         print("Desktop terminal connection unavailable. Start or update Desktop; no backend was started.", file=sys.stderr)
         raise SystemExit(3) from None
 
-
 def _anonymous_output(fd: int) -> bool:
     mode = os.fstat(fd).st_mode
     if stat.S_ISFIFO(mode):
@@ -170,7 +143,5 @@ def _anonymous_output(fd: int) -> bool:
         with socket.fromfd(fd, socket.AF_UNIX, socket.SOCK_STREAM) as stream:
             return stream.getsockname() == "" and stream.getpeername() == ""
     return False
-
-
 if __name__ == "__main__":
     main()

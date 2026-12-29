@@ -11,10 +11,7 @@ from nanobot.events import NO_EVENTS, EventSink
 from nanobot.session.keys import is_dream_session
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.recovery import PENDING_USER_TURN_KEY, RUNTIME_CHECKPOINT_KEY
-from nanobot.session.summary import (
-    SessionSummary,
-    session_summary_from_metadata,
-)
+from nanobot.session.summary import SessionSummary, session_summary_from_metadata
 
 if TYPE_CHECKING:
     from nanobot.agent.memory import Consolidator
@@ -23,17 +20,9 @@ if TYPE_CHECKING:
 
 SessionEventFactory = Callable[[str], EventSink]
 
-
 class AutoCompact:
-    def __init__(
-        self,
-        sessions: SessionManager,
-        consolidator: Consolidator,
-        settings_store: SettingsStore,
-        bind_events: SessionEventFactory | None = None,
-        *,
-        session_lock: Callable[[str], asyncio.Lock],
-    ):
+    def __init__(self, sessions: SessionManager, consolidator: Consolidator, settings_store: SettingsStore,
+        bind_events: SessionEventFactory | None = None, *, session_lock: Callable[[str], asyncio.Lock]):
         self.sessions = sessions
         self.consolidator = consolidator
         self._settings_store = settings_store
@@ -42,11 +31,9 @@ class AutoCompact:
         self._session_lock = session_lock
 
     @property
-    def enabled(self) -> bool:
-        return self._settings_store.current.session_ttl_minutes > 0
+    def enabled(self) -> bool: return self._settings_store.current.session_ttl_minutes > 0
 
-    def _is_expired(self, ts: datetime | str | None,
-                    now: datetime | None = None) -> bool:
+    def _is_expired(self, ts: datetime | str | None, now: datetime | None = None) -> bool:
         ttl = self._settings_store.current.session_ttl_minutes
         if ttl <= 0 or not ts:
             return False
@@ -54,30 +41,20 @@ class AutoCompact:
             if isinstance(ts, str):
                 ts = datetime.fromisoformat(ts)
             current = now or datetime.now()
-            if getattr(ts, "tzinfo", None) is not None or current.tzinfo is not None:
-                idle_seconds = current.timestamp() - ts.timestamp()
-            else:
-                idle_seconds = (current - ts).total_seconds()
+            idle_seconds = current.timestamp() - ts.timestamp() if getattr(ts, 'tzinfo', None) is not None or current.tzinfo is not None else (current - ts).total_seconds()
         except (OSError, OverflowError, TypeError, ValueError):
             return False
         return idle_seconds >= ttl * 60
 
-    async def check_expired(
-        self,
-        schedule_background: Callable[[Coroutine[Any, Any, None]], None],
+    async def check_expired(self, schedule_background: Callable[[Coroutine[Any, Any, None]], None],
         resolve_runtime: Callable[[Session], Awaitable[LLMRuntime]],
-        active_session_keys: Collection[str] = (),
-    ) -> None:
+        active_session_keys: Collection[str] = ()) -> None:
         if not self.enabled:
             return
         now = datetime.now()
         active_keys = set(active_session_keys)
         for key, updated_at in await self.sessions.state.list_session_activity():
-            if (
-                not key
-                or is_dream_session(key)
-                or key in self._archiving
-            ):
+            if (not key or is_dream_session(key) or key in self._archiving):
                 continue
             if key in active_keys or not self._is_expired(updated_at, now):
                 continue
@@ -98,32 +75,16 @@ class AutoCompact:
         try:
             async with self._session_lock(key):
                 session = await self.sessions.state.get_header(key)
-                if (
-                    not self._is_expired(session.updated_at)
-                    or session.metadata.get(PENDING_USER_TURN_KEY)
+                if (not self._is_expired(session.updated_at) or session.metadata.get(PENDING_USER_TURN_KEY)
                     or RUNTIME_CHECKPOINT_KEY in session.metadata
-                    or not await self.sessions.state.has_unarchived_messages(key)
-                ):
+                    or not await self.sessions.state.has_unarchived_messages(key)):
                     return
-                await self.consolidator.compact_idle_session(
-                    key,
-                    runtime=runtime,
-                    events=self._bind_events(key) if self._bind_events else NO_EVENTS,
-                    reason="idle",
-                )
+                await self.consolidator.compact_idle_session(key, runtime=runtime,
+                    events=self._bind_events(key) if self._bind_events else NO_EVENTS, reason="idle")
         except Exception:
             logger.exception("Auto-compact: failed for {}", key)
         finally:
             self._archiving.discard(key)
 
-    async def prepare_session(
-        self,
-        session: Session,
-        key: str,
-    ) -> SessionSummary | None:
-        if is_dream_session(key):
-            return None
-        return session_summary_from_metadata(
-            session.metadata,
-            fallback_last_active=session.updated_at,
-        )
+    async def prepare_session(self, session: Session, key: str) -> SessionSummary | None:
+        return None if is_dream_session(key) else session_summary_from_metadata(session.metadata, fallback_last_active=session.updated_at)

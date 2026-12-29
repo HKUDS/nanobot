@@ -12,18 +12,14 @@ from nanobot.providers.registry import ProviderSpec
 
 def supports_connection_test(spec: ProviderSpec) -> bool:
     return not spec.is_oauth and not spec.is_transcription_only and spec.backend in {
-        "openai_compat", "anthropic", "azure_openai",
-    }
-
+        "openai_compat", "anthropic", "azure_openai"}
 
 def catalog_base(spec: ProviderSpec, api_base: str | None) -> str:
     defaults = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}
     return (api_base or spec.default_api_base or defaults.get(spec.name, "")).rstrip("/")
 
-
-def models_request(
-    spec: ProviderSpec, base: str, api_key: str | None, *, messages: bool = False,
-) -> tuple[str, dict[str, str]]:
+def models_request(spec: ProviderSpec, base: str, api_key: str | None, *, messages: bool = False,
+    ) -> tuple[str, dict[str, str]]:
     headers = {"Accept": "application/json", **dict(spec.default_extra_headers)}
     messages = messages or spec.backend == "anthropic"
     if api_key:
@@ -39,20 +35,16 @@ def models_request(
         base += "/openai/v1"
     return f"{base}/models", headers
 
-
 @dataclass(frozen=True)
 class ConnectionCheck:
     result: str
     model_count: int = 0
     http_status: int | None = None
 
-
 def _response_status(response: httpx.Response, *, metadata: str) -> ConnectionCheck:
     if response.status_code != 200:
-        reason = {
-            401: "unauthorized", 403: "forbidden", 404: "unsupported", 405: "unsupported",
-            408: "timeout", 429: "rateLimited", 504: "timeout",
-        }.get(response.status_code, "failed")
+        reason = {401: "unauthorized", 403: "forbidden", 404: "unsupported", 405: "unsupported",
+            408: "timeout", 429: "rateLimited", 504: "timeout"}.get(response.status_code, "failed")
         return ConnectionCheck(reason, http_status=response.status_code)
     try:
         body = response.json()
@@ -60,10 +52,8 @@ def _response_status(response: httpx.Response, *, metadata: str) -> ConnectionCh
         return ConnectionCheck("unsupported")
     if isinstance(body, dict):
         envelope = cast(dict[str, object], body)
-        meta = envelope.get("base_resp")
-        if isinstance(meta, dict):
-            code = cast(dict[str, object], meta).get("status_code")
-            if code not in (None, 0, "0"):
+        if isinstance((meta := envelope.get('base_resp')), dict):
+            if (code := cast(dict[str, object], meta).get('status_code')) not in (None, 0, '0'):
                 return ConnectionCheck({"1004": "unauthorized", "1002": "rateLimited"}.get(str(code), "failed"))
         if envelope.get("error") or envelope.get("type") == "error":
             return ConnectionCheck("failed")
@@ -75,28 +65,16 @@ def _response_status(response: httpx.Response, *, metadata: str) -> ConnectionCh
     if metadata or not isinstance(body, list):
         return ConnectionCheck("unsupported")
     rows = cast(list[object], body)
-    if rows and not any(
-        isinstance(row, str) or isinstance(row, dict) and "id" in row for row in rows
-    ):
-        return ConnectionCheck("unsupported")
-    return ConnectionCheck("reachable", len(rows))
+    return ConnectionCheck('unsupported') if rows and (not any((isinstance(row, str) or (isinstance(row, dict) and 'id' in row) for row in rows))) else ConnectionCheck('reachable', len(rows))
 
-
-def check_connection(
-    spec: ProviderSpec,
-    base: str,
-    draft: ProviderConfig,
-    *,
-    proxy: str | None,
-    http_get: Callable[..., httpx.Response],
-) -> ConnectionCheck:
+def check_connection(spec: ProviderSpec, base: str, draft: ProviderConfig, *, proxy: str | None,
+    http_get: Callable[..., httpx.Response]) -> ConnectionCheck:
     try:
         url = httpx.URL(base)
         if url.scheme not in {"http", "https"} or not url.host or url.userinfo or url.query or url.fragment:
             return ConnectionCheck("invalid")
         messages = draft.api is not None and draft.api.to_capabilities().preferred_api == "anthropic_messages"
         metadata = spec.name if base == spec.default_api_base and spec.name in {"openrouter", "opencode_go"} else ""
-
         def fetch(key: str | None) -> ConnectionCheck:
             target, headers = models_request(spec, base, key, messages=messages)
             if metadata == "openrouter":
@@ -107,13 +85,9 @@ def check_connection(
             request_headers.update(draft.extra_headers or {})
             if "host" in request_headers or (metadata and request_headers.get("Authorization") != f"Bearer {key}"):
                 return ConnectionCheck("invalid")
-            response = http_get(
-                target, headers=request_headers if draft.extra_headers else headers,
-                params=draft.extra_query, proxy=proxy,
-                trust_env=False, timeout=6.0, follow_redirects=False,
-            )
+            response = http_get(target, headers=request_headers if draft.extra_headers else headers,
+                params=draft.extra_query, proxy=proxy, trust_env=False, timeout=6.0, follow_redirects=False)
             return _response_status(response, metadata=metadata)
-
         status = fetch(draft.api_key)
         if status.result != "reachable" or not draft.api_key:
             return status
@@ -121,9 +95,7 @@ def check_connection(
             anonymous = fetch(None)
         except httpx.HTTPError:
             return status
-        if anonymous.result in {"unauthorized", "forbidden"}:
-            return ConnectionCheck("verified", status.model_count)
-        return status
+        return ConnectionCheck('verified', status.model_count) if anonymous.result in {'unauthorized', 'forbidden'} else status
     except httpx.TimeoutException:
         return ConnectionCheck("timeout")
     except (httpx.InvalidURL, httpx.LocalProtocolError, ValueError):

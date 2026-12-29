@@ -9,15 +9,12 @@ from nanobot.runtime_admission import RuntimeBusyError, RuntimeMaintenanceError
 from nanobot.utils.token_encoding import release_token_encoding, token_encoding_loaded
 
 
-async def watch_idle_vocabulary(
-    bus: MessageBus, compact_minutes: Callable[[], int], idle_gate: Callable[[], AbstractContextManager[None]],
-) -> None:
+async def watch_idle_vocabulary(bus: MessageBus, compact_minutes: Callable[[], int], idle_gate: Callable[[],
+    AbstractContextManager[None]]) -> None:
     last_turn = monotonic()
-
     def turn_activity(_: TurnRunStatusChanged) -> None:
         nonlocal last_turn
         last_turn = monotonic()
-
     unsubscribe = bus.subscribe(turn_activity, TurnRunStatusChanged)
     try:
         while True:

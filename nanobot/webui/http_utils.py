@@ -18,10 +18,8 @@ from websockets.datastructures import Headers
 from websockets.http11 import Response
 
 QueryParams = dict[str, list[str]]
-
 _JSON_GZIP_MIN_BYTES = 4 * 1024
 _JSON_GZIP_LEVEL = 2
-
 
 @dataclass(slots=True)
 class JSONResponseMetrics:
@@ -29,7 +27,6 @@ class JSONResponseMetrics:
     gzip_ms: float = 0.0
     response_bytes: int = 0
     gzip_enabled: bool = False
-
 
 async def read_bounded_json_body(request: web.BaseRequest, max_bytes: int) -> bytes:
     if request.content_type != "application/json":
@@ -41,16 +38,10 @@ async def read_bounded_json_body(request: web.BaseRequest, max_bytes: int) -> by
     async with asyncio.timeout(4):
         return await request.content.readexactly(size)
 
-
 def strip_trailing_slash(path: str) -> str:
-    if len(path) > 1 and path.endswith("/"):
-        return path.rstrip("/")
-    return path or "/"
+    return path.rstrip('/') if len(path) > 1 and path.endswith('/') else path or '/'
 
-
-def normalize_config_path(path: str) -> str:
-    return strip_trailing_slash(path)
-
+def normalize_config_path(path: str) -> str: return strip_trailing_slash(path)
 
 def case_insensitive_header(headers: Any, key: str) -> str:
     try:
@@ -64,7 +55,6 @@ def case_insensitive_header(headers: Any, key: str) -> str:
             value = None
     return str(value or "").strip()
 
-
 def combined_list_header(headers: Any, key: str) -> str:
     try:
         values = headers.get_all(key)
@@ -72,25 +62,15 @@ def combined_list_header(headers: Any, key: str) -> str:
         return case_insensitive_header(headers, key)
     return ", ".join(str(value).strip() for value in values if str(value).strip())
 
-
 def safe_host_header(value: str) -> str:
     value = value.strip()
     if not value:
         return ""
-    if re.fullmatch(r"\[[0-9A-Fa-f:.]+\](?::\d{1,5})?", value):
-        return value
-    if re.fullmatch(r"[A-Za-z0-9.-]+(?::\d{1,5})?", value):
-        return value
-    return ""
-
+    return value if re.fullmatch('\\[[0-9A-Fa-f:.]+\\](?::\\d{1,5})?', value) else value if re.fullmatch('[A-Za-z0-9.-]+(?::\\d{1,5})?', value) else ''
 
 def etag_matches(value: str, etag: str) -> bool:
     target = etag.strip().removeprefix("W/")
-    return any(
-        candidate.strip().removeprefix("W/") in {"*", target}
-        for candidate in value.split(",")
-    )
-
+    return any(candidate.strip().removeprefix("W/") in {"*", target} for candidate in value.split(","))
 
 def accepts_gzip(value: str) -> bool:
     wildcard_quality: float | None = None
@@ -111,24 +91,14 @@ def accepts_gzip(value: str) -> bool:
             wildcard_quality = quality
     return wildcard_quality is not None and wildcard_quality > 0
 
-
-def http_json_response(
-    data: dict[str, Any],
-    *,
-    status: int = 200,
-    accept_encoding: str | None = None,
-    extra_headers: list[tuple[str, str]] | None = None,
-    metrics: JSONResponseMetrics | None = None,
-) -> Response:
+def http_json_response(data: dict[str, Any], *, status: int = 200, accept_encoding: str | None = None,
+    extra_headers: list[tuple[str, str]] | None = None, metrics: JSONResponseMetrics | None = None) -> Response:
     encode_started = time.perf_counter()
     body = json.dumps(data, ensure_ascii=False).encode("utf-8")
     if metrics is not None:
         metrics.json_encode_ms = (time.perf_counter() - encode_started) * 1000
-    headers = [
-        ("Date", email.utils.formatdate(usegmt=True)),
-        ("Connection", "close"),
-        ("Content-Type", "application/json; charset=utf-8"),
-    ]
+    headers = [("Date", email.utils.formatdate(usegmt=True)), ("Connection", "close"),
+        ("Content-Type", "application/json; charset=utf-8")]
     if accept_encoding is not None:
         headers.append(("Vary", "Accept-Encoding"))
         if len(body) >= _JSON_GZIP_MIN_BYTES and accepts_gzip(accept_encoding):
@@ -143,52 +113,31 @@ def http_json_response(
     headers.append(("Content-Length", str(len(body))))
     if metrics is not None:
         metrics.response_bytes = len(body)
-    reason = http.HTTPStatus(status).phrase
-    return Response(status, reason, Headers(headers), body)
+    return Response(status, http.HTTPStatus(status).phrase, Headers(headers), body)
 
-
-def http_response(
-    body: bytes,
-    *,
-    status: int = 200,
-    content_type: str = "text/plain; charset=utf-8",
-    extra_headers: list[tuple[str, str]] | None = None,
-) -> Response:
-    headers = [
-        ("Date", email.utils.formatdate(usegmt=True)),
-        ("Connection", "close"),
-        ("Content-Length", str(len(body))),
-        ("Content-Type", content_type),
-    ]
+def http_response(body: bytes, *, status: int = 200, content_type: str = "text/plain; charset=utf-8",
+    extra_headers: list[tuple[str, str]] | None = None) -> Response:
+    headers = [("Date", email.utils.formatdate(usegmt=True)), ("Connection", "close"),
+        ("Content-Length", str(len(body))), ("Content-Type", content_type)]
     if extra_headers:
         headers.extend(extra_headers)
-    reason = http.HTTPStatus(status).phrase
-    return Response(status, reason, Headers(headers), body)
-
+    return Response(status, http.HTTPStatus(status).phrase, Headers(headers), body)
 
 def http_error(status: int, message: str | None = None) -> Response:
-    body = (message or http.HTTPStatus(status).phrase).encode("utf-8")
-    return http_response(body, status=status)
-
+    return http_response((message or http.HTTPStatus(status).phrase).encode('utf-8'), status=status)
 
 def parse_request_path(path_with_query: str) -> tuple[str, QueryParams]:
     parsed = urlparse("ws://x" + path_with_query)
-    path = strip_trailing_slash(parsed.path or "/")
-    return path, parse_qs(parsed.query, keep_blank_values=True)
+    return (strip_trailing_slash(parsed.path or '/'), parse_qs(parsed.query, keep_blank_values=True))
 
-
-def parse_query(path_with_query: str) -> QueryParams:
-    return parse_request_path(path_with_query)[1]
-
+def parse_query(path_with_query: str) -> QueryParams: return parse_request_path(path_with_query)[1]
 
 def query_first(query: QueryParams, key: str) -> str | None:
     values = query.get(key)
     return values[0] if values else None
 
-
 def is_localhost(connection: Any) -> bool:
-    addr = getattr(connection, "remote_address", None)
-    if not addr:
+    if not (addr := getattr(connection, 'remote_address', None)):
         return False
     host = cast(Any, addr[0] if isinstance(addr, tuple) else addr)
     if not isinstance(host, str):
@@ -197,52 +146,33 @@ def is_localhost(connection: Any) -> bool:
         host = host[7:]
     return host in {"127.0.0.1", "::1", "localhost"}
 
-
 def _peer_ip(addr: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    host = cast(Any, addr[0] if isinstance(addr, tuple) else addr)
-    if not isinstance(host, str):
+    if not isinstance((host := cast(Any, addr[0] if isinstance(addr, tuple) else addr)), str):
         return None
     try:
         return ipaddress.ip_address(host)
     except ValueError:
         return None
 
-
-def _address_matches_network(
-    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
-    network: ipaddress.IPv4Network | ipaddress.IPv6Network,
-) -> bool:
+def _address_matches_network(address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    network: ipaddress.IPv4Network | ipaddress.IPv6Network) -> bool:
     if isinstance(address, ipaddress.IPv4Address):
-        if isinstance(network, ipaddress.IPv4Network):
-            return address in network
-        return ipaddress.IPv6Address(f"::ffff:{address}") in network
+        return address in network if isinstance(network, ipaddress.IPv4Network) else ipaddress.IPv6Address(f'::ffff:{address}') in network
     if isinstance(network, ipaddress.IPv6Network):
         return address in network
     mapped = address.ipv4_mapped
     return mapped is not None and mapped in network
 
-
-def is_trusted_proxy_authenticated_request(
-    connection: Any,
-    headers: Any,
-    config: Any,
-) -> bool:
+def is_trusted_proxy_authenticated_request(connection: Any, headers: Any, config: Any) -> bool:
     return trusted_proxy_peer(getattr(connection, "remote_address", None), headers, config)
 
-
 def trusted_proxy_peer(peer: Any, headers: Any, config: Any) -> bool:
-    trusted_proxy_auth = getattr(config, "trusted_proxy_auth", None)
-    if trusted_proxy_auth is None:
+    if (trusted_proxy_auth := getattr(config, 'trusted_proxy_auth', None)) is None:
         return False
-    address = _peer_ip(peer)
-    if address is None:
+    if (address := _peer_ip(peer)) is None:
         return False
     networks = getattr(trusted_proxy_auth, "_trusted_peer_networks", ())
-    if not any(_address_matches_network(address, network) for network in networks):
-        return False
-    assertion_header = getattr(trusted_proxy_auth, "assertion_header", "")
-    return bool(case_insensitive_header(headers, assertion_header))
-
+    return False if not any((_address_matches_network(address, network) for network in networks)) else bool(case_insensitive_header(headers, getattr(trusted_proxy_auth, 'assertion_header', '')))
 
 def _host_without_port(value: str) -> str:
     value = value.strip().strip('"').strip("'")
@@ -257,7 +187,6 @@ def _host_without_port(value: str) -> str:
             return host
     return value
 
-
 def is_loopback_host(value: str) -> bool:
     host = _host_without_port(value)
     if host.startswith("::ffff:"):
@@ -270,10 +199,7 @@ def is_loopback_host(value: str) -> bool:
     except ValueError:
         return False
 
-
-def _split_comma_header(value: str) -> list[str]:
-    return [part.strip() for part in value.split(",") if part.strip()]
-
+def _split_comma_header(value: str) -> list[str]: return [part.strip() for part in value.split(",") if part.strip()]
 
 def _forwarded_header_values(value: str, key: str) -> list[str]:
     values: list[str] = []
@@ -281,11 +207,9 @@ def _forwarded_header_values(value: str, key: str) -> list[str]:
         for part in entry.split(";"):
             name, sep, raw = part.partition("=")
             if sep and name.strip().lower() == key:
-                cleaned = raw.strip().strip('"')
-                if cleaned:
+                if cleaned := raw.strip().strip('"'):
                     values.append(cleaned)
     return values
-
 
 def _all_forwarded_values_are_loopback(headers: Any) -> bool:
     checks: list[str] = []
@@ -297,22 +221,15 @@ def _all_forwarded_values_are_loopback(headers: Any) -> bool:
     checks.extend(_forwarded_header_values(forwarded, "host"))
     return all(is_loopback_host(value) for value in checks)
 
-
 def is_local_browser_request(connection: Any, headers: Any) -> bool:
     if not is_localhost(connection):
         return False
     host = case_insensitive_header(headers, "Host")
-    if not is_loopback_host(host):
-        return False
-    return _all_forwarded_values_are_loopback(headers)
-
+    return False if not is_loopback_host(host) else _all_forwarded_values_are_loopback(headers)
 
 def bearer_token(headers: Any) -> str | None:
     auth = headers.get("Authorization") or headers.get("authorization")
-    if auth and auth.lower().startswith("bearer "):
-        return auth[7:].strip() or None
-    return None
-
+    return auth[7:].strip() or None if auth and auth.lower().startswith('bearer ') else None
 
 def issue_route_secret_matches(headers: Any, configured_secret: str) -> bool:
     if not configured_secret:
@@ -321,7 +238,6 @@ def issue_route_secret_matches(headers: Any, configured_secret: str) -> bool:
     if authorization and authorization.lower().startswith("bearer "):
         supplied = authorization[7:].strip()
         return hmac.compare_digest(supplied, configured_secret)
-    header_token = headers.get("X-Nanobot-Auth") or headers.get("x-nanobot-auth")
-    if not header_token:
+    if not (header_token := (headers.get('X-Nanobot-Auth') or headers.get('x-nanobot-auth'))):
         return False
     return hmac.compare_digest(header_token.strip(), configured_secret)

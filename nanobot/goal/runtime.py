@@ -18,25 +18,16 @@ if TYPE_CHECKING:
     from nanobot.bus.queue import MessageBus
     from nanobot.session.state import SessionState
 
-_FAILURE_RECAPS = {
-    "error": "The model request failed after automatic recovery ended.",
+_FAILURE_RECAPS = {"error": "The model request failed after automatic recovery ended.",
     "length": "The model reached its output limit and continuation attempts were exhausted.",
     "empty_final_response": "The model returned no answer after recovery attempts were exhausted.",
-    "refusal": "The model refused the request.",
-    "content_filter": "A content filter stopped the model response.",
-    "exception": "An unexpected error stopped execution.",
-}
-
-GOAL_GENERATION_VOLATILE_KEYS = frozenset({
-    GOAL_STATE_KEY, "_sustained_goal_continuation_rounds",
-})
-
+    "refusal": "The model refused the request.", "content_filter": "A content filter stopped the model response.",
+    "exception": "An unexpected error stopped execution."}
+GOAL_GENERATION_VOLATILE_KEYS = frozenset({GOAL_STATE_KEY, "_sustained_goal_continuation_rounds"})
 
 class GoalExecutionScope(GoalInputScope):
-    def __init__(
-        self, state: SessionState, session_key: str | None, generation: str | None,
-        *, persistent: bool,
-    ) -> None:
+    def __init__(self, state: SessionState, session_key: str | None, generation: str | None,
+        *, persistent: bool) -> None:
         super().__init__()
         self._state = state
         self._session_key = session_key
@@ -46,18 +37,13 @@ class GoalExecutionScope(GoalInputScope):
     async def continuation_prompt(self) -> str | None:
         key = self._session_key
         current = await self._state.read_header(key) if key and self._persistent else None
-        if current is None or current.generation != self._generation:
-            return None
-        if not sustained_goal_active(current.metadata):
+        if (current is None or current.generation != self._generation) or not sustained_goal_active(current.metadata):
             return None
         lines = "\n".join(goal_state_runtime_lines(current.metadata))
-        return (
-            f"You have an active sustained goal:\n\n{lines}\n\n"
+        return (f"You have an active sustained goal:\n\n{lines}\n\n"
             "Please continue working toward the objective using your tools, or call update_goal "
             "with action='complete' if the work is truly finished. "
-            "If required conditions are unavailable, use action='block' with an honest recap."
-        )
-
+            "If required conditions are unavailable, use action='block' with an honest recap.")
 
 class GoalExecutionPolicy:
     def __init__(self, state: SessionState, bus: MessageBus | None = None) -> None:
@@ -68,29 +54,21 @@ class GoalExecutionPolicy:
         recap = _FAILURE_RECAPS.get(reason)
         if not recap or not context.session_generation:
             return
-
         def block(metadata: dict[str, Any]) -> None:
             goal = read_goal_state(metadata)
             if goal is None or goal.get("status") != "active":
                 # Abort the write rather than bump the revision on an ordinary chat.
                 raise SessionConflictError("no active goal to block")
-            goal.update(
-                status="blocked", ended_at=datetime.now().isoformat(), blocked_reason=reason, recap=recap,
-            )
-
+            goal.update(status="blocked", ended_at=datetime.now().isoformat(), blocked_reason=reason, recap=recap)
         async def commit_and_publish() -> None:
             try:
                 _, metadata = await self._state.mutate_metadata(
-                    context.session_key, block, expected_generation=context.session_generation,
-                )
+                    context.session_key, block, expected_generation=context.session_generation)
             except SessionConflictError:
                 return
             if self._bus is not None:
                 await self._bus.publish(GoalStateChanged(context=context, session_metadata=metadata))
-
         await shield_and_drain(commit_and_publish())
 
-    def scope(
-        self, session_key: str | None, generation: str | None, *, persistent: bool,
-    ) -> GoalExecutionScope:
+    def scope(self, session_key: str | None, generation: str | None, *, persistent: bool) -> GoalExecutionScope:
         return GoalExecutionScope(self._state, session_key, generation, persistent=persistent)

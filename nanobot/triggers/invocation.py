@@ -7,20 +7,15 @@ from nanobot.config.paths import get_config_path
 
 
 def _shell_arg(value: str) -> str:
-    if os.name == "nt":
-        return "'" + value.replace("'", "''") + "'"
-    return shlex.quote(value)
-
+    return "'" + value.replace("'", "''") + "'" if os.name == 'nt' else shlex.quote(value)
 
 def trigger_command(trigger_id: str, workspace: Path, *, gateway_workspace: str | None) -> str:
     parts = ["nanobot"]
-    home = get_selected_home_path()
-    if home is not None:
+    if (home := get_selected_home_path()) is not None:
         parts.extend(("--home", _shell_arg(str(home))))
     parts.append("trigger")
     if home is None or gateway_workspace != str(workspace):
-        config = get_config_path()
-        if config != get_home_path() / "config.json":
+        if (config := get_config_path()) != get_home_path() / 'config.json':
             parts.extend(("--config", _shell_arg(str(config.resolve()))))
         parts.extend(("--workspace", _shell_arg(str(workspace))))
     parts.extend((_shell_arg(trigger_id), '"message"'))

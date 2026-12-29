@@ -28,7 +28,6 @@ from nanobot.utils.media_metadata import record_media_dimensions
 class AttachmentUploadError(ValueError):
     pass
 
-
 @dataclass(frozen=True)
 class StagedAttachment:
     owner: str
@@ -37,19 +36,11 @@ class StagedAttachment:
     size: int
     expires: float
 
-
 class AttachmentStore:
-    def __init__(
-        self,
-        media_dir: Path,
-        *,
-        limits: AttachmentIngressLimits | None = None,
-        max_pending: int = 128,
-        max_pending_bytes: int = 128 * 1024 * 1024,
-        ttl_seconds: float = 600,
+    def __init__(self, media_dir: Path, *, limits: AttachmentIngressLimits | None = None,
+        max_pending: int = 128, max_pending_bytes: int = 128 * 1024 * 1024, ttl_seconds: float = 600,
         upload_timeout: float = UPLOAD_TIMEOUT_SECONDS,
-        upload_idle_timeout: float = UPLOAD_IDLE_TIMEOUT_SECONDS,
-    ) -> None:
+        upload_idle_timeout: float = UPLOAD_IDLE_TIMEOUT_SECONDS) -> None:
         if min(max_pending, max_pending_bytes, ttl_seconds, upload_timeout, upload_idle_timeout) <= 0:
             raise ValueError("Attachment store bounds must be positive")
         self.media_dir = media_dir
@@ -64,15 +55,8 @@ class AttachmentStore:
         self._active = 0
         self._journal = media_dir / ".pending-attachments"
 
-    async def upload(
-        self,
-        chunks: AsyncIterable[bytes],
-        *,
-        owner: str,
-        mime: str,
-        size: int,
-        filename: str | None = None,
-    ) -> str:
+    async def upload(self, chunks: AsyncIterable[bytes], *, owner: str, mime: str, size: int,
+        filename: str | None = None) -> str:
         self.prune()
         if not owner:
             raise AttachmentUploadError("Missing authenticated owner")
@@ -94,10 +78,8 @@ class AttachmentStore:
         marker_created = False
         try:
             self.media_dir.mkdir(parents=True, exist_ok=True)
-            path = media_destination(
-                self.media_dir, mime,
-                filename=filename if mime in DOCUMENT_MIME_ALLOWED else None,
-            )
+            path = media_destination(self.media_dir, mime,
+                filename=filename if mime in DOCUMENT_MIME_ALLOWED else None)
             self._journal.mkdir(parents=True, exist_ok=True)
             (self._journal / path.name).touch(exist_ok=False)
             marker_created = True
@@ -121,9 +103,7 @@ class AttachmentStore:
             if mime in IMAGE_MIME_ALLOWED or mime in VIDEO_MIME_ALLOWED:
                 await asyncio.to_thread(record_media_dimensions, path)
             reference = secrets.token_urlsafe(32)
-            self._entries[reference] = StagedAttachment(
-                owner, path, mime, size, time.monotonic() + self.ttl_seconds,
-            )
+            self._entries[reference] = StagedAttachment(owner, path, mime, size, time.monotonic() + self.ttl_seconds)
             stored = True
             return reference
         finally:

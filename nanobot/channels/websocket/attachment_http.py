@@ -11,7 +11,6 @@ from nanobot.channels.websocket.attachment_store import AttachmentStore, Attachm
 
 UPLOAD_PATH = "/api/attachments"
 
-
 class AttachmentHTTP:
     def __init__(self, store: AttachmentStore) -> None:
         self.store = store
@@ -25,8 +24,7 @@ class AttachmentHTTP:
         self._tokens.add(token)
         return {"path": UPLOAD_PATH, "token": token}
 
-    def owner(self, connection: ServerConnection) -> str:
-        return self._owners.get(connection, "")
+    def owner(self, connection: ServerConnection) -> str: return self._owners.get(connection, "")
 
     def revoke(self, connection: ServerConnection) -> None:
         owner = self._owners.pop(connection, "")
@@ -52,14 +50,10 @@ class AttachmentHTTP:
                         await request.writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
                     async for chunk in request.content.iter_chunked(64 * 1024):
                         yield chunk
-
                 try:
-                    reference = await self.store.upload(
-                        body(), owner=owner,
-                        mime=request.headers.get("Content-Type", ""),
-                        size=request.content_length or 0,
-                        filename=unquote(request.headers.get("X-Attachment-Name", "")),
-                    )
+                    reference = await self.store.upload(body(), owner=owner,
+                        mime=request.headers.get("Content-Type", ""), size=request.content_length or 0,
+                        filename=unquote(request.headers.get("X-Attachment-Name", "")))
                     if owner not in self._tokens:
                         self.store.discard([reference], owner=owner)
                         raise AttachmentUploadError("Connection closed during upload")

@@ -13,47 +13,18 @@ from nanobot.config.loader import resolve_config_env_vars
 from nanobot.config.schema import Config
 from nanobot.webui.settings_contracts import WebUISettingsError
 
-RUNTIME_CONFIG_PATHS = (
-    "agents.defaults.timezone",
-    "agents.defaults.timezone_mode",
-    "agents.defaults.session_ttl_minutes",
-    "agents.defaults.max_tool_iterations",
-    "agents.defaults.max_concurrent_subagents",
-    "agents.defaults.max_tool_result_chars",
-    "agents.defaults.provider_retry_mode",
-    "agents.defaults.langfuse_enabled",
-    "agents.defaults.tool_hint_max_length",
-    "agents.defaults.dream.enabled",
-    "gateway.host",
-    "gateway.port",
-    "gateway.restart_mode",
-    "tools.exec.enable",
-    "tools.exec.timeout",
-    "tools.exec.path_prepend",
-    "tools.exec.path_append",
-    "tools.exec.sandbox",
-    "tools.exec.sandbox_launcher",
-    "tools.exec.sandbox_ro_binds",
-    "tools.exec.sandbox_rw_binds",
-    "tools.exec.allowed_env_keys",
-    "tools.exec.allow_patterns",
-    "tools.exec.deny_patterns",
-    "tools.file.enable",
-    "tools.cli_apps.enable",
-    "tools.cli_apps.install_timeout",
-    "tools.cli_apps.run_timeout",
-    "tools.cli_apps.catalog_ttl_seconds",
-    "tools.restrict_to_workspace",
-    "tools.ssrf_whitelist",
-    "tools.max_session_messages_per_minute",
-    "tools.webui_allow_remote_package_install",
-    "tools.web.enable",
-    "network.proxy",
-    "tools.web.use_proxy",
-    "tools.web.user_agent",
-    "tools.image_generation.save_dir",
-)
-
+RUNTIME_CONFIG_PATHS = ("agents.defaults.timezone", "agents.defaults.timezone_mode",
+    "agents.defaults.session_ttl_minutes", "agents.defaults.max_tool_iterations",
+    "agents.defaults.max_concurrent_subagents", "agents.defaults.max_tool_result_chars",
+    "agents.defaults.provider_retry_mode", "agents.defaults.langfuse_enabled", "agents.defaults.tool_hint_max_length",
+    "agents.defaults.dream.enabled", "gateway.host", "gateway.port", "gateway.restart_mode", "tools.exec.enable",
+    "tools.exec.timeout", "tools.exec.path_prepend", "tools.exec.path_append", "tools.exec.sandbox",
+    "tools.exec.sandbox_launcher", "tools.exec.sandbox_ro_binds", "tools.exec.sandbox_rw_binds",
+    "tools.exec.allowed_env_keys", "tools.exec.allow_patterns", "tools.exec.deny_patterns", "tools.file.enable",
+    "tools.cli_apps.enable", "tools.cli_apps.install_timeout", "tools.cli_apps.run_timeout",
+    "tools.cli_apps.catalog_ttl_seconds", "tools.restrict_to_workspace", "tools.ssrf_whitelist",
+    "tools.max_session_messages_per_minute", "tools.webui_allow_remote_package_install", "tools.web.enable",
+    "network.proxy", "tools.web.use_proxy", "tools.web.user_agent", "tools.image_generation.save_dir")
 
 def _parent(config: Config, path: str) -> tuple[BaseModel, str]:
     if path == "tools.exec.timeout":
@@ -66,28 +37,15 @@ def _parent(config: Config, path: str) -> tuple[BaseModel, str]:
         parent = value
     return parent, leaf
 
-
 def runtime_config_payload(config: Config) -> dict[str, Any]:
-    return {
-        path: getattr(parent, leaf)
-        for path in RUNTIME_CONFIG_PATHS
-        for parent, leaf in [_parent(config, path)]
-    }
+    return {path: getattr(parent, leaf) for path in RUNTIME_CONFIG_PATHS for parent, leaf in [_parent(config, path)]}
 
-
-def update_runtime_config(
-    config: Config, values: dict[str, Any], *, local_browser: bool,
-) -> bool:
-    unknown = values.keys() - set(RUNTIME_CONFIG_PATHS)
-    if unknown:
+def update_runtime_config(config: Config, values: dict[str, Any], *, local_browser: bool) -> bool:
+    if unknown := (values.keys() - set(RUNTIME_CONFIG_PATHS)):
         raise WebUISettingsError("Unknown runtime setting: " + sorted(unknown)[0])
     remote_install = "tools.webui_allow_remote_package_install"
-    if remote_install in values and not local_browser:
-        if values[remote_install] != config.tools.webui_allow_remote_package_install:
-            raise WebUISettingsError(
-                "Change remote installation access from a browser on the gateway host.",
-                status=403,
-            )
+    if (remote_install in values and (not local_browser)) and values[remote_install] != config.tools.webui_allow_remote_package_install:
+        raise WebUISettingsError("Change remote installation access from a browser on the gateway host.", status=403)
     candidate = config.model_copy(deep=True)
     for path, value in values.items():
         parent, leaf = _parent(candidate, path)
@@ -97,22 +55,16 @@ def update_runtime_config(
             field = type(parent).model_fields[leaf]
             parsed = TypeAdapter(field.rebuild_annotation()).validate_python(value, strict=True)
         except ValidationError as exc:
-            message = exc.errors(include_input=False, include_url=False)[0]["msg"]
-            raise WebUISettingsError(f"{path}: {message}") from None
+            raise WebUISettingsError(f"{path}: {exc.errors(include_input=False, include_url=False)[0]['msg']}") from None
         setattr(parent, leaf, parsed)
     try:
         validated = Config.model_validate(candidate.model_dump(by_alias=True), strict=True)
     except ValidationError as exc:
         errors = exc.errors(include_input=False, include_url=False)
         error = errors[0]
-        location = ".".join(str(part) for part in error["loc"])
-        raise WebUISettingsError(f"{location}: {error['msg']}") from None
-
-    numeric_minima = {
-        "agents.defaults.max_tool_iterations": 1,
-        "agents.defaults.max_tool_result_chars": 1,
-        "gateway.port": 1,
-    }
+        raise WebUISettingsError(f"{'.'.join((str(part) for part in error['loc']))}: {error['msg']}") from None
+    numeric_minima = {"agents.defaults.max_tool_iterations": 1, "agents.defaults.max_tool_result_chars": 1,
+        "gateway.port": 1}
     for path, minimum in numeric_minima.items():
         if path in values:
             parent, leaf = _parent(validated, path)
@@ -123,9 +75,7 @@ def update_runtime_config(
     if "tools.exec.timeout" in values:
         limit = validated.tools.exec.max_runtime_limit
         if validated.tools.exec.max_runtime > limit:
-            raise WebUISettingsError(
-                f"tools.exec.timeout: enter 1–{limit} seconds, or 0 for no time limit"
-            )
+            raise WebUISettingsError(f"tools.exec.timeout: enter 1–{limit} seconds, or 0 for no time limit")
     for path in ("gateway.host", "tools.image_generation.save_dir"):
         if path in values:
             parent, leaf = _parent(validated, path)
@@ -143,14 +93,11 @@ def update_runtime_config(
             SandboxLauncherError,
             resolve_sandbox_launcher,
         )
-
         try:
             exec_config = resolve_config_env_vars(validated.tools.exec)
             workspace = Path(resolve_config_env_vars(str(validated.workspace_path))).expanduser()
-            resolve_sandbox_launcher(
-                exec_config.sandbox, exec_config.sandbox_launcher,
-                writable_roots=(workspace, *map(Path, exec_config.sandbox_rw_binds)),
-            )
+            resolve_sandbox_launcher(exec_config.sandbox, exec_config.sandbox_launcher,
+                writable_roots=(workspace, *map(Path, exec_config.sandbox_rw_binds)))
         except ConfigLoadError:
             raise WebUISettingsError("sandbox_launcher_path_unavailable") from None
         except SandboxLauncherError as exc:

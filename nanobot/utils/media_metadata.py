@@ -20,10 +20,7 @@ _MAX_PIXELS = 32_000_000
 _MAX_SIDE = 65_535
 _MAX_RECORDS = 16_384
 
-
-def _index_path() -> Path:
-    return get_config_path().absolute().parent / "image-dimensions.sqlite3"
-
+def _index_path() -> Path: return get_config_path().absolute().parent / "image-dimensions.sqlite3"
 
 def media_file_key(path: Path, info: os.stat_result) -> bytes:
     identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
@@ -32,19 +29,14 @@ def media_file_key(path: Path, info: os.stat_result) -> bytes:
         digest.update(os.fsencode(os.path.normcase(path.resolve(strict=True))))
     return digest.digest()
 
-
 def _valid_size(width: int, height: int) -> bool:
     return 0 < width <= _MAX_SIDE and 0 < height <= _MAX_SIDE and width * height <= _MAX_PIXELS
-
 
 @lru_cache(maxsize=2048)
 def _lookup(index: Path, revision: int, key: bytes) -> tuple[int, int] | None:
     with closing(sqlite3.connect(index.as_uri() + "?mode=ro", uri=True, timeout=0)) as db:
         row = db.execute("SELECT width, height FROM dimensions WHERE key = ?", (key,)).fetchone()
-    if row and type(row[0]) is int and type(row[1]) is int and _valid_size(row[0], row[1]):
-        return row[0], row[1]
-    return None
-
+    return (row[0], row[1]) if row and type(row[0]) is int and (type(row[1]) is int) and _valid_size(row[0], row[1]) else None
 
 def read_media_dimensions(path: Path) -> tuple[int, int] | None:
     if path.suffix.lower() not in _SUFFIXES:
@@ -59,7 +51,6 @@ def read_media_dimensions(path: Path) -> tuple[int, int] | None:
     except (OSError, ValueError, sqlite3.Error):
         pass
     return None
-
 
 def _png_size(stream: BinaryIO, end: int, header: bytes) -> tuple[int, int] | None:
     width, height = int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
@@ -81,12 +72,10 @@ def _png_size(stream: BinaryIO, end: int, header: bytes) -> tuple[int, int] | No
             if length > _MAX_PREFIX:
                 break
             from PIL import Image
-
             exif = Image.Exif()
             exif.load(stream.read(length))
             return (height, width) if exif.get(274) in (5, 6, 7, 8) else (width, height)
     return None
-
 
 def _measure(stream: BinaryIO, length: int) -> tuple[int, int] | None:
     header = stream.read(30)
@@ -94,22 +83,15 @@ def _measure(stream: BinaryIO, length: int) -> tuple[int, int] | None:
         return _png_size(stream, length, header)
     if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
         from PIL.WebPImagePlugin import _get_size  # pyright: ignore[reportPrivateUsage]
-
         size = _get_size(header)
         if length > _MAX_PREFIX or not size or not _valid_size(*size):
             return None
     elif not header.startswith((b"\xff\xd8", b"GIF87a", b"GIF89a")):
         return None
     from PIL import Image
-
     prefix = header + stream.read(_MAX_PREFIX - len(header))
     with Image.open(io.BytesIO(prefix), formats=("JPEG", "GIF", "WEBP")) as image:
-        if not _valid_size(*image.size):
-            return None
-        if image.width != image.height and image.getexif().get(274) in (5, 6, 7, 8):
-            return image.height, image.width
-        return image.size
-
+        return None if not _valid_size(*image.size) else (image.height, image.width) if image.width != image.height and image.getexif().get(274) in (5, 6, 7, 8) else image.size
 
 def record_media_dimensions(path: Path) -> None:
     if path.suffix.lower() not in _SUFFIXES:
@@ -126,7 +108,6 @@ def record_media_dimensions(path: Path) -> None:
             try:
                 if path.suffix.lower() in _VIDEO_SUFFIXES:
                     from nanobot.utils.video_dimensions import video_dimensions
-
                     size = video_dimensions(stream, info.st_size)
                 else:
                     size = _measure(stream, info.st_size)

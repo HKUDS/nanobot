@@ -32,16 +32,12 @@ _TEXT_BLOCK_TYPES = {"text", "input_text", "output_text"}
 _NOOP_TOOL_NAME = "nanobot_noop"
 # These models share a limit of four explicit cache points across tools, system and messages.
 # https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
-_CACHE_POINT_MODELS = {
-    "claude-opus-4-1-20250805-v1:0", "claude-sonnet-4-5-20250929-v1:0",
-    "claude-haiku-4-5-20251001-v1:0", "claude-opus-4-5-20251101-v1:0",
-    "claude-opus-4-6-v1", "claude-sonnet-4-6", "claude-opus-4-7", "claude-opus-4-8",
-    "claude-sonnet-5", "claude-opus-5", "claude-fable-5", "claude-mythos-5",
-    "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5-2", "claude-mythos-5-2",
-    "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5",
-}
+_CACHE_POINT_MODELS = {"claude-opus-4-1-20250805-v1:0", "claude-sonnet-4-5-20250929-v1:0",
+    "claude-haiku-4-5-20251001-v1:0", "claude-opus-4-5-20251101-v1:0", "claude-opus-4-6-v1", "claude-sonnet-4-6",
+    "claude-opus-4-7", "claude-opus-4-8", "claude-sonnet-5", "claude-opus-5", "claude-fable-5", "claude-mythos-5",
+    "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5-2", "claude-mythos-5-2", "claude-haiku-5-5",
+    "claude-sonnet-5-5", "claude-opus-5-5"}
 _CACHE_POINT: dict[str, Any] = {"cachePoint": {"type": "default"}}
-
 
 def _next_or_none(iterator: Iterator[dict[str, Any]]) -> dict[str, Any] | None:
     try:
@@ -49,20 +45,11 @@ def _next_or_none(iterator: Iterator[dict[str, Any]]) -> dict[str, Any] | None:
     except StopIteration:
         return None
 
-
 class BedrockProvider(LLMProvider):
-    def __init__(
-        self,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        default_model: str = "bedrock/global.anthropic.claude-opus-4-7",
-        *,
-        region: str | None = None,
-        profile: str | None = None,
-        extra_body: dict[str, Any] | None = None,
-        client: Any | None = None,
-        provider_name: str = "bedrock",
-    ):
+    def __init__(self, api_key: str | None = None, api_base: str | None = None,
+        default_model: str = "bedrock/global.anthropic.claude-opus-4-7", *, region: str | None = None,
+        profile: str | None = None, extra_body: dict[str, Any] | None = None, client: Any | None = None,
+        provider_name: str = "bedrock"):
         super().__init__(api_key, api_base, provider_name=provider_name)
         self.default_model = default_model
         self.region = region or os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
@@ -77,23 +64,15 @@ class BedrockProvider(LLMProvider):
             import boto3
             from botocore.config import Config
         except ImportError as exc:  # pragma: no cover - exercised only without boto3 installed
-            raise RuntimeError(
-                "AWS Bedrock provider requires boto3. Run `nanobot plugins enable bedrock`."
-            ) from exc
-
+            raise RuntimeError("AWS Bedrock provider requires boto3. Run `nanobot plugins enable bedrock`.") from exc
         session_kwargs: dict[str, Any] = {}
         if self.profile:
             session_kwargs["profile_name"] = self.profile
         boto3_module = cast(Any, boto3)
         session = boto3_module.Session(**session_kwargs)
-
         idle_timeout_s = resolve_stream_idle_timeout_s()
-        client_kwargs: dict[str, Any] = {
-            "config": Config(
-                connect_timeout=idle_timeout_s, read_timeout=idle_timeout_s,
-                retries={"total_max_attempts": 1},
-            ),
-        }
+        client_kwargs: dict[str, Any] = {"config": Config(
+            connect_timeout=idle_timeout_s, read_timeout=idle_timeout_s, retries={"total_max_attempts": 1})}
         if self.region:
             client_kwargs["region_name"] = self.region
         if self.api_base:
@@ -101,10 +80,7 @@ class BedrockProvider(LLMProvider):
         return session.client("bedrock-runtime", **client_kwargs)
 
     @staticmethod
-    def _strip_prefix(model: str) -> str:
-        if model.startswith("bedrock/"):
-            return model[len("bedrock/"):]
-        return model
+    def _strip_prefix(model: str) -> str: return model[len('bedrock/'):] if model.startswith('bedrock/') else model
 
     @staticmethod
     def _uses_adaptive_thinking_only(model: str) -> bool:
@@ -116,8 +92,7 @@ class BedrockProvider(LLMProvider):
         url = image_url.get("url", "")
         if not isinstance(url, str) or not url:
             return None
-        match = _IMAGE_DATA_URL.match(url)
-        if not match:
+        if not (match := _IMAGE_DATA_URL.match(url)):
             return {"text": f"(image URL: {url})"}
         fmt = match.group(1).lower()
         if fmt == "jpg":
@@ -133,54 +108,39 @@ class BedrockProvider(LLMProvider):
         if isinstance(content, str) or content is None:
             return [{"text": content or "(empty)"}]
         if not isinstance(content, list):
-            if for_tool_result and isinstance(content, dict):
-                return [{"json": content}]
-            return [{"text": str(content)}]
-
+            return [{'json': content}] if for_tool_result and isinstance(content, dict) else [{'text': str(content)}]
         blocks: list[dict[str, Any]] = []
         for raw_item in cast(list[object], content):
             if not isinstance(raw_item, dict):
                 blocks.append({"text": str(raw_item)})
                 continue
             item = cast(dict[str, Any], raw_item)
-
             item_type = item.get("type")
             if item_type in _TEXT_BLOCK_TYPES or "text" in item:
-                text = item.get("text")
-                if text:
+                if text := item.get('text'):
                     blocks.append({"text": str(text)})
                 continue
             if item_type == "image_url":
-                converted = cls._image_url_block(item)
-                if converted:
+                if converted := cls._image_url_block(item):
                     blocks.append(converted)
                 continue
-
             for key in ("text", "image", "document", "video", "json", "searchResult"):
                 if key in item:
                     blocks.append({key: item[key]})
                     break
             else:
                 blocks.append({"json": item} if for_tool_result else {"text": json.dumps(item)})
-
         return blocks or [{"text": "(empty)"}]
 
     @classmethod
     def _system_blocks(cls, content: Any) -> list[dict[str, Any]]:
-        return [
-            block for block in cls._content_blocks(content)
-            if "text" in block or "cachePoint" in block or "guardContent" in block
-        ]
+        return [block for block in cls._content_blocks(content)
+            if "text" in block or "cachePoint" in block or "guardContent" in block]
 
     @classmethod
     def _tool_result_block(cls, msg: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "toolResult": {
-                "toolUseId": str(msg.get("tool_call_id") or ""),
-                "content": cls._content_blocks(msg.get("content"), for_tool_result=True),
-                "status": "success",
-            }
-        }
+        return {"toolResult": {"toolUseId": str(msg.get("tool_call_id") or ""),
+            "content": cls._content_blocks(msg.get("content"), for_tool_result=True), "status": "success"}}
 
     @staticmethod
     def _tool_use_block(tool_call: dict[str, Any]) -> dict[str, Any] | None:
@@ -189,13 +149,8 @@ class BedrockProvider(LLMProvider):
             return None
         function = cast(dict[str, Any], function)
         args = tool_arguments_object_for_replay(function.get("arguments", {}))
-        return {
-            "toolUse": {
-                "toolUseId": str(tool_call.get("id") or ""),
-                "name": str(function.get("name") or ""),
-                "input": args,
-            }
-        }
+        return {"toolUse": {"toolUseId": str(tool_call.get("id") or ""),
+            "name": str(function.get("name") or ""), "input": args}}
 
     @staticmethod
     def _reasoning_block(block: dict[str, Any]) -> dict[str, Any] | None:
@@ -204,39 +159,29 @@ class BedrockProvider(LLMProvider):
         text = block.get("thinking") or block.get("text")
         signature = block.get("signature")
         if text and signature:
-            return {
-                "reasoningContent": {
-                    "reasoningText": {"text": str(text), "signature": str(signature)}
-                }
-            }
+            return {"reasoningContent": {"reasoningText": {"text": str(text), "signature": str(signature)}}}
         redacted = block.get("redactedContent")
         if redacted is None and isinstance(block.get("redactedContentBase64"), str):
             try:
                 redacted = base64.b64decode(block["redactedContentBase64"])
             except Exception:
                 redacted = None
-        if redacted is not None:
-            return {"reasoningContent": {"redactedContent": redacted}}
-        return None
+        return {'reasoningContent': {'redactedContent': redacted}} if redacted is not None else None
 
     @classmethod
     def _assistant_blocks(cls, msg: dict[str, Any]) -> list[dict[str, Any]]:
         blocks: list[dict[str, Any]] = []
-
         thinking_values = cast(list[object], msg.get("thinking_blocks") or [])
         for thinking_value in thinking_values:
             if isinstance(thinking_value, dict):
                 thinking = cast(dict[str, Any], thinking_value)
-                reasoning = cls._reasoning_block(thinking)
-                if reasoning:
+                if reasoning := cls._reasoning_block(thinking):
                     blocks.append(reasoning)
-
         content = msg.get("content")
         if isinstance(content, str) and content:
             blocks.append({"text": content})
         elif isinstance(content, list):
             blocks.extend(block for block in cls._content_blocks(content) if "text" in block)
-
         tool_call_values = cast(list[object], msg.get("tool_calls") or [])
         for tool_call_value in tool_call_values:
             if isinstance(tool_call_value, dict):
@@ -244,20 +189,14 @@ class BedrockProvider(LLMProvider):
                 block = cls._tool_use_block(tool_call)
                 if block:
                     blocks.append(block)
-
         return blocks or [{"text": ""}]
 
     @staticmethod
-    def _has_tool_use(msg: dict[str, Any]) -> bool:
-        return any("toolUse" in block for block in msg["content"])
+    def _has_tool_use(msg: dict[str, Any]) -> bool: return any("toolUse" in block for block in msg["content"])
 
-    def _convert_messages(
-        self,
-        messages: list[dict[str, Any]],
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    def _convert_messages(self, messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         system: list[dict[str, Any]] = []
         converted: list[dict[str, Any]] = []
-
         for msg in messages:
             role = msg.get("role")
             content = msg.get("content")
@@ -273,12 +212,10 @@ class BedrockProvider(LLMProvider):
                 blocks = self._content_blocks(content)
             else:
                 continue
-
             if converted and converted[-1]["role"] == role:
                 converted[-1]["content"].extend(blocks)
             else:
                 converted.append({"role": role, "content": blocks})
-
         # Roles now alternate. Bedrock requires the conversation to end with a user turn.
         if converted and converted[-1]["role"] == "assistant":
             last = converted.pop()
@@ -295,25 +232,14 @@ class BedrockProvider(LLMProvider):
         result: list[dict[str, Any]] = []
         for tool in tools:
             function_value = tool.get("function")
-            func = (
-                cast(dict[str, Any], function_value)
-                if isinstance(function_value, dict)
-                else tool
-            )
-            name = str(func.get("name") or "")
-            if not name:
+            func = (cast(dict[str, Any], function_value) if isinstance(function_value, dict) else tool)
+            if not (name := str(func.get('name') or '')):
                 continue
-            spec: dict[str, Any] = {
-                "name": name,
-                "inputSchema": {
-                    "json": func.get("parameters") or {"type": "object", "properties": {}}
-                },
-            }
-            description = func.get("description")
-            if description:
+            spec: dict[str, Any] = {"name": name, "inputSchema": {
+                "json": func.get("parameters") or {"type": "object", "properties": {}}}}
+            if description := func.get('description'):
                 spec["description"] = str(description)
-            strict = func.get("strict", tool.get("strict"))
-            if isinstance(strict, bool):
+            if isinstance((strict := func.get('strict', tool.get('strict'))), bool):
                 spec["strict"] = strict
             result.append({"toolSpec": spec})
         return result or None
@@ -321,8 +247,7 @@ class BedrockProvider(LLMProvider):
     @staticmethod
     def _contains_tool_blocks(messages: list[dict[str, Any]]) -> bool:
         for msg in messages:
-            content = msg.get("content")
-            if not isinstance(content, list):
+            if not isinstance((content := msg.get('content')), list):
                 continue
             for block_value in cast(list[object], content):
                 if isinstance(block_value, dict):
@@ -333,18 +258,12 @@ class BedrockProvider(LLMProvider):
 
     @staticmethod
     def _noop_tool() -> dict[str, Any]:
-        return {
-            "toolSpec": {
-                "name": _NOOP_TOOL_NAME,
-                "description": "Internal placeholder for Bedrock tool history validation.",
-                "inputSchema": {"json": {"type": "object", "properties": {}}},
-            }
-        }
+        return {"toolSpec": {"name": _NOOP_TOOL_NAME,
+            "description": "Internal placeholder for Bedrock tool history validation.",
+            "inputSchema": {"json": {"type": "object", "properties": {}}}}}
 
     @staticmethod
-    def _convert_tool_choice(
-        tool_choice: str | dict[str, Any] | None,
-    ) -> dict[str, Any] | None:
+    def _convert_tool_choice(tool_choice: str | dict[str, Any] | None) -> dict[str, Any] | None:
         if tool_choice is None or tool_choice == "auto":
             return {"auto": {}}
         if tool_choice == "required":
@@ -353,8 +272,7 @@ class BedrockProvider(LLMProvider):
             return None
         if isinstance(tool_choice, dict):
             function = cast(dict[str, Any], tool_choice.get("function", {}))
-            name = function.get("name")
-            if name:
+            if name := function.get('name'):
                 return {"tool": {"name": str(name)}}
         return {"auto": {}}
 
@@ -363,38 +281,21 @@ class BedrockProvider(LLMProvider):
         effort, off_type = resolve_thinking_effort(model, reasoning_effort)
         if off_type:
             return {"thinking": {"type": off_type}}
-        if not effort or effort == "none":
-            return {}
-        if effort == "adaptive":
-            return {"thinking": {"type": "adaptive"}}
-        return {"thinking": {"type": "adaptive"}, "output_config": {"effort": effort}}
+        return {} if not effort or effort == 'none' else {'thinking': {'type': 'adaptive'}} if effort == 'adaptive' else {'thinking': {'type': 'adaptive'}, 'output_config': {'effort': effort}}
 
-    def _build_kwargs(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None,
-        model: str | None,
-        max_tokens: int,
-        temperature: float,
-        reasoning_effort: str | None,
-        tool_choice: str | dict[str, Any] | None,
-    ) -> dict[str, Any]:
+    def _build_kwargs(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None,
+        model: str | None, max_tokens: int, temperature: float, reasoning_effort: str | None,
+        tool_choice: str | dict[str, Any] | None) -> dict[str, Any]:
         model_id = self._strip_prefix(model or self.default_model)
         system, bedrock_messages = self._convert_messages(self._sanitize_empty_content(messages))
         if not bedrock_messages:
             bedrock_messages = [{"role": "user", "content": [{"text": "(empty)"}]}]
-
-        kwargs: dict[str, Any] = {
-            "modelId": model_id,
-            "messages": bedrock_messages,
-            "inferenceConfig": {"maxTokens": max(1, max_tokens)},
-        }
+        kwargs: dict[str, Any] = {"modelId": model_id, "messages": bedrock_messages,
+            "inferenceConfig": {"maxTokens": max(1, max_tokens)}}
         if system:
             kwargs["system"] = system
-        adaptive_only = self._uses_adaptive_thinking_only(model_id)
-        if not adaptive_only:
+        if not (adaptive_only := self._uses_adaptive_thinking_only(model_id)):
             kwargs["inferenceConfig"]["temperature"] = temperature
-
         additional: dict[str, Any] = {}
         if adaptive_only:
             additional = self._adaptive_thinking(model_id, reasoning_effort)
@@ -402,23 +303,18 @@ class BedrockProvider(LLMProvider):
             additional = merge_request_body(additional, self._extra_body)
         if additional:
             kwargs["additionalModelRequestFields"] = additional
-
         bedrock_tools = self._convert_tools(tools)
         tool_config: dict[str, Any] | None = None
         if bedrock_tools:
             tool_config = {"tools": bedrock_tools}
-            choice = self._convert_tool_choice(tool_choice)
-            if choice:
+            if choice := self._convert_tool_choice(tool_choice):
                 tool_config["toolChoice"] = choice
         elif self._contains_tool_blocks(bedrock_messages):
             tool_config = {"tools": [self._noop_tool()]}
-
         if tool_config:
             kwargs["toolConfig"] = tool_config
-
         if self._supports_cache_points(model_id):
             self._apply_cache_points(kwargs)
-
         return kwargs
 
     @staticmethod
@@ -429,19 +325,15 @@ class BedrockProvider(LLMProvider):
 
     @classmethod
     def _apply_cache_points(cls, kwargs: dict[str, Any]) -> None:
-        system = cast(list[dict[str, Any]], kwargs.get("system") or [])
-        if system:
+        if system := cast(list[dict[str, Any]], kwargs.get('system') or []):
             kwargs["system"] = [*system, dict(_CACHE_POINT)]
-
-        tool_config = cast(dict[str, Any] | None, kwargs.get("toolConfig"))
-        if tool_config:
+        if tool_config := cast(dict[str, Any] | None, kwargs.get('toolConfig')):
             tools = cast(list[dict[str, Any]], tool_config["tools"])
             specs = [cast(dict[str, Any], tool.get("toolSpec") or {}) for tool in tools]
             marked_tools = list(tools)
             for idx in sorted(cls._tool_cache_marker_indices(specs), reverse=True):
                 marked_tools.insert(idx + 1, dict(_CACHE_POINT))
             kwargs["toolConfig"] = {**tool_config, "tools": marked_tools}
-
         messages = cast(list[dict[str, Any]], kwargs["messages"])
         if len(messages) >= 3:
             prev = messages[-2]
@@ -452,32 +344,21 @@ class BedrockProvider(LLMProvider):
 
     @staticmethod
     def _finish_reason(stop_reason: str | None) -> str:
-        return {
-            "end_turn": "stop",
-            "tool_use": "tool_calls",
-            "max_tokens": "length",
-        }.get(stop_reason or "", stop_reason or "stop")
+        return {"end_turn": "stop", "tool_use": "tool_calls", "max_tokens": "length",
+            }.get(stop_reason or "", stop_reason or "stop")
 
     @staticmethod
     def _usage(usage: dict[str, Any] | None) -> LLMUsage | None:
         if not usage:
             return None
-
         def _optional_count(key: str) -> int | None:
             raw = usage.get(key)
             return int(raw) if raw is not None else None
-
         cache_read = _optional_count("cacheReadInputTokens")
         cache_write = _optional_count("cacheWriteInputTokens")
-        logical_input = int(usage.get("inputTokens") or 0) + (cache_read or 0) + (
-            cache_write or 0
-        )
-        return LLMUsage.reported(
-            input_tokens=logical_input,
-            output_tokens=int(usage.get("outputTokens") or 0),
-            cache_read_tokens=cache_read,
-            cache_write_tokens=cache_write,
-        )
+        logical_input = int(usage.get("inputTokens") or 0) + (cache_read or 0) + (cache_write or 0)
+        return LLMUsage.reported(input_tokens=logical_input, output_tokens=int(usage.get("outputTokens") or 0),
+            cache_read_tokens=cache_read, cache_write_tokens=cache_write)
 
     @staticmethod
     def _parse_reasoning(block: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
@@ -488,15 +369,9 @@ class BedrockProvider(LLMProvider):
         text_obj = reasoning.get("reasoningText")
         if isinstance(text_obj, dict):
             text_obj = cast(dict[str, Any], text_obj)
-            text = text_obj.get("text")
-            if isinstance(text, str):
-                return text, {
-                    "type": "thinking",
-                    "thinking": text,
-                    "signature": text_obj.get("signature", ""),
-                }
-        redacted = reasoning.get("redactedContent")
-        if redacted is not None:
+            if isinstance((text := text_obj.get('text')), str):
+                return text, {"type": "thinking", "thinking": text, "signature": text_obj.get("signature", "")}
+        if (redacted := reasoning.get('redactedContent')) is not None:
             if isinstance(redacted, (bytes, bytearray)):
                 encoded = base64.b64encode(bytes(redacted)).decode("ascii")
                 return None, {"type": "redacted_thinking", "redactedContentBase64": encoded}
@@ -511,7 +386,6 @@ class BedrockProvider(LLMProvider):
         thinking_blocks: list[dict[str, Any]] = []
         output = cast(dict[str, Any], response.get("output") or {})
         message = cast(dict[str, Any], output.get("message") or {})
-
         content_blocks = cast(list[object], message.get("content") or [])
         for block_value in content_blocks:
             if not isinstance(block_value, dict):
@@ -523,37 +397,22 @@ class BedrockProvider(LLMProvider):
             if isinstance(tool_use, dict):
                 tool_use = cast(dict[str, Any], tool_use)
                 arguments = tool_use.get("input", {})
-                tool_calls.append(ToolCallRequest(
-                    id=str(tool_use.get("toolUseId") or ""),
-                    name=str(tool_use.get("name") or ""),
-                    arguments=arguments,
-                ))
+                tool_calls.append(ToolCallRequest(id=str(tool_use.get("toolUseId") or ""),
+                    name=str(tool_use.get("name") or ""), arguments=arguments))
             reasoning_text, thinking = cls._parse_reasoning(block)
             if reasoning_text:
                 reasoning_parts.append(reasoning_text)
             if thinking:
                 thinking_blocks.append(thinking)
-
-        return LLMResponse(
-            content="".join(content_parts) or None,
-            tool_calls=tool_calls,
+        return LLMResponse(content="".join(content_parts) or None, tool_calls=tool_calls,
             finish_reason=cls._finish_reason(cast(str | None, response.get("stopReason"))),
             usage=cls._usage(cast(dict[str, Any] | None, response.get("usage"))),
-            reasoning_content="".join(reasoning_parts) or None,
-            thinking_blocks=thinking_blocks or None,
-        )
+            reasoning_content="".join(reasoning_parts) or None, thinking_blocks=thinking_blocks or None)
 
     @classmethod
-    def _parse_stream_event(
-        cls,
-        event: dict[str, Any],
-        *,
-        content_parts: list[str],
-        reasoning_parts: list[str],
-        thinking_blocks: list[dict[str, Any]],
-        tool_buffers: dict[int, dict[str, Any]],
-        state: dict[str, Any],
-    ) -> str | None:
+    def _parse_stream_event(cls, event: dict[str, Any], *, content_parts: list[str],
+        reasoning_parts: list[str], thinking_blocks: list[dict[str, Any]],
+        tool_buffers: dict[int, dict[str, Any]], state: dict[str, Any]) -> str | None:
         if "contentBlockStart" in event:
             data = cast(dict[str, Any], event["contentBlockStart"])
             idx = int(data.get("contentBlockIndex") or 0)
@@ -561,19 +420,14 @@ class BedrockProvider(LLMProvider):
             tool_use = start.get("toolUse")
             if isinstance(tool_use, dict):
                 tool_use = cast(dict[str, Any], tool_use)
-                tool_buffers[idx] = {
-                    "id": str(tool_use.get("toolUseId") or ""),
-                    "name": str(tool_use.get("name") or ""),
-                    "input": "",
-                }
+                tool_buffers[idx] = {"id": str(tool_use.get("toolUseId") or ""),
+                    "name": str(tool_use.get("name") or ""), "input": ""}
             return None
-
         if "contentBlockDelta" in event:
             data = cast(dict[str, Any], event["contentBlockDelta"])
             idx = int(data.get("contentBlockIndex") or 0)
             delta = cast(dict[str, Any], data.get("delta") or {})
-            text = delta.get("text")
-            if isinstance(text, str):
+            if isinstance((text := delta.get('text')), str):
                 content_parts.append(text)
                 return text
             tool_delta = delta.get("toolUse")
@@ -585,13 +439,8 @@ class BedrockProvider(LLMProvider):
             reasoning = delta.get("reasoningContent")
             if isinstance(reasoning, dict):
                 reasoning = cast(dict[str, Any], reasoning)
-                reasoning_buffers = cast(
-                    dict[int, dict[str, Any]],
-                    state.setdefault("reasoning_buffers", {}),
-                )
-                buf = reasoning_buffers.setdefault(
-                    idx, {"text": "", "signature": "", "redactedContent": None}
-                )
+                reasoning_buffers = cast(dict[int, dict[str, Any]], state.setdefault("reasoning_buffers", {}))
+                buf = reasoning_buffers.setdefault(idx, {"text": "", "signature": "", "redactedContent": None})
                 if isinstance(reasoning.get("text"), str):
                     buf["text"] += reasoning["text"]
                     reasoning_parts.append(reasoning["text"])
@@ -600,102 +449,55 @@ class BedrockProvider(LLMProvider):
                 if reasoning.get("redactedContent") is not None:
                     buf["redactedContent"] = reasoning["redactedContent"]
             return None
-
         if "contentBlockStop" in event:
             stop = cast(dict[str, Any], event["contentBlockStop"] or {})
             idx = int(stop.get("contentBlockIndex") or 0)
-            reasoning_buffers = cast(
-                dict[int, dict[str, Any]],
-                state.setdefault("reasoning_buffers", {}),
-            )
-            reasoning_buf = reasoning_buffers.pop(idx, None)
-            if reasoning_buf:
+            reasoning_buffers = cast(dict[int, dict[str, Any]], state.setdefault("reasoning_buffers", {}))
+            if reasoning_buf := reasoning_buffers.pop(idx, None):
                 if reasoning_buf.get("text"):
-                    thinking_blocks.append({
-                        "type": "thinking",
-                        "thinking": reasoning_buf["text"],
-                        "signature": reasoning_buf.get("signature", ""),
-                    })
+                    thinking_blocks.append({"type": "thinking", "thinking": reasoning_buf["text"],
+                        "signature": reasoning_buf.get("signature", "")})
                 elif reasoning_buf.get("redactedContent") is not None:
-                    redacted = reasoning_buf["redactedContent"]
-                    if isinstance(redacted, (bytes, bytearray)):
-                        redacted_block = {
-                            "type": "redacted_thinking",
-                            "redactedContentBase64": base64.b64encode(bytes(redacted)).decode("ascii"),
-                        }
+                    if isinstance((redacted := reasoning_buf['redactedContent']), (bytes, bytearray)):
+                        redacted_block = {"type": "redacted_thinking",
+                            "redactedContentBase64": base64.b64encode(bytes(redacted)).decode("ascii")}
                     else:
-                        redacted_block = {
-                            "type": "redacted_thinking",
-                            "redactedContent": redacted,
-                        }
-                    thinking_blocks.append({
-                        **redacted_block,
-                    })
+                        redacted_block = {"type": "redacted_thinking", "redactedContent": redacted}
+                    thinking_blocks.append({**redacted_block})
             return None
-
         if "messageStop" in event:
             message_stop = cast(dict[str, Any], event["messageStop"] or {})
             state["stop_reason"] = message_stop.get("stopReason")
             return None
-
         if "metadata" in event:
             metadata = cast(dict[str, Any], event["metadata"] or {})
             if isinstance(metadata.get("usage"), dict):
                 state["usage"] = metadata["usage"]
             return None
-
         return None
 
     @classmethod
-    def _stream_result(
-        cls,
-        *,
-        content_parts: list[str],
-        reasoning_parts: list[str],
-        thinking_blocks: list[dict[str, Any]],
-        tool_buffers: dict[int, dict[str, Any]],
-        state: dict[str, Any],
-    ) -> LLMResponse:
+    def _stream_result(cls, *, content_parts: list[str], reasoning_parts: list[str], thinking_blocks: list[dict[str,
+        Any]], tool_buffers: dict[int, dict[str, Any]], state: dict[str, Any]) -> LLMResponse:
         tool_calls: list[ToolCallRequest] = []
         for buf in tool_buffers.values():
             args: Any = {}
             if buf.get("input"):
                 args = parse_tool_arguments(buf["input"])
-            tool_calls.append(ToolCallRequest(
-                id=buf.get("id") or "",
-                name=buf.get("name") or "",
-                arguments=args,
-            ))
-        return LLMResponse(
-            content="".join(content_parts) or None,
-            tool_calls=tool_calls,
-            finish_reason=cls._finish_reason(state.get("stop_reason")),
-            usage=cls._usage(state.get("usage")),
-            reasoning_content="".join(reasoning_parts) or None,
-            thinking_blocks=thinking_blocks or None,
-        )
+            tool_calls.append(ToolCallRequest(id=buf.get("id") or "", name=buf.get("name") or "", arguments=args))
+        return LLMResponse(content="".join(content_parts) or None, tool_calls=tool_calls,
+            finish_reason=cls._finish_reason(state.get("stop_reason")), usage=cls._usage(state.get("usage")),
+            reasoning_content="".join(reasoning_parts) or None, thinking_blocks=thinking_blocks or None)
 
     @classmethod
     def _handle_error(cls, e: Exception) -> LLMResponse:
         response_value = getattr(e, "response", None)
-        response = (
-            cast(dict[str, Any], response_value)
-            if isinstance(response_value, dict)
-            else {}
-        )
+        response = (cast(dict[str, Any], response_value) if isinstance(response_value, dict) else {})
         metadata_value = response.get("ResponseMetadata", {})
-        metadata = (
-            cast(dict[str, Any], metadata_value)
-            if isinstance(metadata_value, dict)
-            else {}
-        )
+        metadata = (cast(dict[str, Any], metadata_value) if isinstance(metadata_value, dict) else {})
         headers = metadata.get("HTTPHeaders")
         error_value = response.get("Error", {})
-        error_obj = (
-            cast(dict[str, Any], error_value)
-            if isinstance(error_value, dict)
-            else {}
-        )
+        error_obj = (cast(dict[str, Any], error_value) if isinstance(error_value, dict) else {})
         message = error_obj.get("Message")
         code = error_obj.get("Code")
         status_code = metadata.get("HTTPStatusCode")
@@ -703,68 +505,39 @@ class BedrockProvider(LLMProvider):
         retry_after = cls._extract_retry_after_from_headers(headers)
         if retry_after is None:
             retry_after = cls._extract_retry_after(body)
-
         error_name = e.__class__.__name__.lower()
         error_kind = None
         if "timeout" in error_name:
             error_kind = "timeout"
         elif "connection" in error_name or "endpoint" in error_name:
             error_kind = "connection"
-
         code_text = str(code or "").lower()
         should_retry = None
         if status_code is not None:
             should_retry = int(status_code) == 429 or int(status_code) >= 500
         if any(token in code_text for token in ("throttl", "timeout", "unavailable", "modelnotready")):
             should_retry = True
+        return LLMResponse(content=f"Error: {str(body).strip()[:500]}", finish_reason="error",
+            retry_after=retry_after, error_status_code=int(status_code) if status_code is not None else None,
+            error_kind=error_kind, error_type=code_text or None, error_code=code_text or None,
+            error_retry_after_s=retry_after, error_should_retry=should_retry)
 
-        return LLMResponse(
-            content=f"Error: {str(body).strip()[:500]}",
-            finish_reason="error",
-            retry_after=retry_after,
-            error_status_code=int(status_code) if status_code is not None else None,
-            error_kind=error_kind,
-            error_type=code_text or None,
-            error_code=code_text or None,
-            error_retry_after_s=retry_after,
-            error_should_retry=should_retry,
-        )
-
-    async def chat(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        model: str | None = None,
-        max_tokens: int = 4096,
-        temperature: float = 0.7,
-        reasoning_effort: str | None = None,
-        tool_choice: str | dict[str, Any] | None = None,
-    ) -> LLMResponse:
+    async def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None,
+        model: str | None = None, max_tokens: int = 4096, temperature: float = 0.7,
+        reasoning_effort: str | None = None, tool_choice: str | dict[str, Any] | None = None) -> LLMResponse:
         try:
-            kwargs = self._build_kwargs(
-                await prepare_message_images(messages), tools, model, max_tokens, temperature, reasoning_effort, tool_choice
-            )
-            response = cast(
-                dict[str, Any],
-                await asyncio.to_thread(self._client.converse, **kwargs),
-            )
-            return self._parse_response(response)
+            kwargs = self._build_kwargs(await prepare_message_images(messages), tools, model, max_tokens, temperature,
+                reasoning_effort, tool_choice)
+            return self._parse_response(cast(dict[str, Any], await asyncio.to_thread(self._client.converse, **kwargs)))
         except Exception as e:
             return self._handle_error(e)
 
-    async def chat_stream(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        model: str | None = None,
-        max_tokens: int = 4096,
-        temperature: float = 0.7,
-        reasoning_effort: str | None = None,
-        tool_choice: str | dict[str, Any] | None = None,
+    async def chat_stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None,
+        model: str | None = None, max_tokens: int = 4096, temperature: float = 0.7,
+        reasoning_effort: str | None = None, tool_choice: str | dict[str, Any] | None = None,
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
-        on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-    ) -> LLMResponse:
+        on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None) -> LLMResponse:
         _ = on_thinking_delta, on_tool_call_delta
         idle_timeout_s = resolve_stream_idle_timeout_s()
         content_parts: list[str] = []
@@ -772,56 +545,28 @@ class BedrockProvider(LLMProvider):
         thinking_blocks: list[dict[str, Any]] = []
         tool_buffers: dict[int, dict[str, Any]] = {}
         state: dict[str, Any] = {}
-
         try:
-            kwargs = self._build_kwargs(
-                await prepare_message_images(messages), tools, model, max_tokens, temperature, reasoning_effort, tool_choice
-            )
-            response = cast(
-                dict[str, Any],
-                await asyncio.wait_for(
-                    asyncio.to_thread(self._client.converse_stream, **kwargs),
-                    timeout=idle_timeout_s,
-                ),
-            )
+            kwargs = self._build_kwargs(await prepare_message_images(messages), tools, model, max_tokens, temperature,
+                reasoning_effort, tool_choice)
+            response = cast(dict[str, Any], await asyncio.wait_for(
+                asyncio.to_thread(self._client.converse_stream, **kwargs), timeout=idle_timeout_s))
             stream = cast(Iterator[dict[str, Any]], iter(response.get("stream") or []))
             while True:
-                event = await asyncio.wait_for(
-                    asyncio.to_thread(_next_or_none, stream),
-                    timeout=idle_timeout_s,
-                )
+                event = await asyncio.wait_for(asyncio.to_thread(_next_or_none, stream), timeout=idle_timeout_s)
                 if event is None:
                     break
-                delta = self._parse_stream_event(
-                    event,
-                    content_parts=content_parts,
-                    reasoning_parts=reasoning_parts,
-                    thinking_blocks=thinking_blocks,
-                    tool_buffers=tool_buffers,
-                    state=state,
-                )
+                delta = self._parse_stream_event(event, content_parts=content_parts, reasoning_parts=reasoning_parts,
+                    thinking_blocks=thinking_blocks, tool_buffers=tool_buffers, state=state)
                 if delta and on_content_delta:
                     await on_content_delta(delta)
             if not state.get("stop_reason"):
                 raise ConnectionError("Model stream ended before a stop reason was received")
-            return self._stream_result(
-                content_parts=content_parts,
-                reasoning_parts=reasoning_parts,
-                thinking_blocks=thinking_blocks,
-                tool_buffers=tool_buffers,
-                state=state,
-            )
+            return self._stream_result(content_parts=content_parts, reasoning_parts=reasoning_parts,
+                thinking_blocks=thinking_blocks, tool_buffers=tool_buffers, state=state)
         except asyncio.TimeoutError:
-            return LLMResponse(
-                content=(
-                    f"Error calling LLM: stream stalled for more than "
-                    f"{idle_timeout_s:g} seconds"
-                ),
-                finish_reason="error",
-                error_kind="timeout",
-            )
+            return LLMResponse(content=(f"Error calling LLM: stream stalled for more than "
+                f"{idle_timeout_s:g} seconds"), finish_reason="error", error_kind="timeout")
         except Exception as e:
             return self._handle_error(e)
 
-    def get_default_model(self) -> str:
-        return self.default_model
+    def get_default_model(self) -> str: return self.default_model

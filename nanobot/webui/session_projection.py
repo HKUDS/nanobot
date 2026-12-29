@@ -16,14 +16,8 @@ class SessionMetadataReader(Protocol):
     @property
     def state(self) -> SessionState: ...
 
-
 class WebUISessionProjection:
-    def __init__(
-        self,
-        sessions: SessionMetadataReader | None,
-        *,
-        log: Any = default_logger,
-    ) -> None:
+    def __init__(self, sessions: SessionMetadataReader | None, *, log: Any = default_logger) -> None:
         self._sessions = sessions
         self._log = log
 
@@ -33,24 +27,18 @@ class WebUISessionProjection:
         snapshot = await self._sessions.state.read_metadata(session_key)
         raw_metadata = snapshot.get("metadata") if snapshot is not None else None
         metadata = cast(dict[str, object], raw_metadata) if isinstance(raw_metadata, dict) else None
-
         try:
             selection = SessionModelPreset.from_metadata(metadata)
         except ValueError:
             self._log.warning("ignoring invalid model preset metadata for session_key={}", session_key)
             selection = SessionModelPreset()
-        fields: dict[str, Any] = {
-            "model_preset": selection.base_preset,
-            "model_options": selection.overrides.to_dict(),
-        }
+        fields: dict[str, Any] = {"model_preset": selection.base_preset,
+            "model_options": selection.overrides.to_dict()}
         if metadata is None:
             return fields
-
-        recovery_state = recovery_state_from_metadata(metadata)
-        if recovery_state is not None:
+        if (recovery_state := recovery_state_from_metadata(metadata)) is not None:
             fields["recovery_state"] = recovery_state
-        usage = LLMUsage.from_dict(metadata.get("_last_usage"))
-        if usage is not None:
+        if (usage := LLMUsage.from_dict(metadata.get('_last_usage'))) is not None:
             fields["usage"] = usage.to_turn_dict()
         return fields
 
@@ -58,22 +46,11 @@ class WebUISessionProjection:
         events: list[dict[str, Any]] = []
         goal_state = await self.persisted_goal_state(session_key)
         if goal_state is not None:
-            events.append(
-                {
-                    "event": "goal_state",
-                    "chat_id": chat_id,
-                    "goal_state": goal_state,
-                }
-            )
-        active_turn = self.active_turn_status(chat_id)
-        if active_turn is not None:
+            events.append({"event": "goal_state", "chat_id": chat_id, "goal_state": goal_state})
+        if (active_turn := self.active_turn_status(chat_id)) is not None:
             started_at, turn_id = active_turn
-            event: dict[str, Any] = {
-                "event": "goal_status",
-                "chat_id": chat_id,
-                "status": "running",
-                "started_at": started_at,
-            }
+            event: dict[str, Any] = {"event": "goal_status", "chat_id": chat_id, "status": "running",
+                "started_at": started_at}
             if turn_id is not None:
                 event["turn_id"] = turn_id
             events.append(event)
@@ -86,8 +63,7 @@ class WebUISessionProjection:
         if snapshot is None:
             return None
         raw_metadata = snapshot.get("metadata")
-        metadata = cast(dict[str, Any], raw_metadata) if isinstance(raw_metadata, dict) else {}
-        return goal_state_ws_blob(metadata)
+        return goal_state_ws_blob(cast(dict[str, Any], raw_metadata) if isinstance(raw_metadata, dict) else {})
 
     @staticmethod
     def active_turn_status(chat_id: str) -> tuple[float, str | None] | None:

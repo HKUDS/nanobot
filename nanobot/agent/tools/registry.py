@@ -9,21 +9,14 @@ from nanobot.agent.tools.context import BACKGROUND_CHECK_META, ContextAware, cur
 if TYPE_CHECKING:
     from nanobot.runtime_context import RuntimeContextProvider
 
-_ERROR_HINT = (
-    "\n\n[Consider this result in the context of the user's goal "
-    "and decide whether and how to proceed.]"
-)
-
+_ERROR_HINT = ("\n\n[Consider this result in the context of the user's goal "
+    "and decide whether and how to proceed.]")
 
 def with_tool_error_hint(payload: str) -> str:
-    if payload.endswith(_ERROR_HINT):
-        return payload
-    return payload + _ERROR_HINT
-
+    return payload if payload.endswith(_ERROR_HINT) else payload + _ERROR_HINT
 
 def is_tool_error_result(result: Any) -> TypeGuard[ToolResult]:
     return isinstance(result, ToolResult) and result.is_error
-
 
 class ToolRegistry:
     disabled_names: frozenset[str] = frozenset()
@@ -43,42 +36,30 @@ class ToolRegistry:
     def excluding(self, disabled: frozenset[str]) -> ToolRegistry:
         return _AllowedTools(self, disabled) if disabled - self.disabled_names else self
 
-    def get(self, name: str) -> Tool | None:
-        return self._tools.get(name)
+    def get(self, name: str) -> Tool | None: return self._tools.get(name)
 
     def get_runtime_context_providers(self) -> list[RuntimeContextProvider]:
         providers: list[RuntimeContextProvider] = []
         for name in sorted(self.tool_names):
             tool = self.get(name)
-            provider = tool.runtime_context_provider() if tool is not None else None
-            if provider is not None:
+            if (provider := (tool.runtime_context_provider() if tool is not None else None)) is not None:
                 providers.append(provider)
         return providers
 
     @staticmethod
-    def _lookup_key(name: str) -> str:
-        return "".join(ch.lower() for ch in name if ch.isalnum())
+    def _lookup_key(name: str) -> str: return "".join(ch.lower() for ch in name if ch.isalnum())
 
     def _suggest_name(self, name: str) -> str | None:
-        key = self._lookup_key(str(name or ""))
-        if not key:
+        if not (key := self._lookup_key(str(name or ''))):
             return None
-        matches = [
-            registered
-            for registered in self.tool_names
-            if self._lookup_key(registered) == key
-        ]
-        if len(matches) == 1:
-            return matches[0]
-        return None
+        matches = [registered for registered in self.tool_names if self._lookup_key(registered) == key]
+        return matches[0] if len(matches) == 1 else None
 
-    def has(self, name: str) -> bool:
-        return self.get(name) is not None
+    def has(self, name: str) -> bool: return self.get(name) is not None
 
     @staticmethod
     def _schema_name(schema: dict[str, Any]) -> str:
-        fn = schema.get("function")
-        if isinstance(fn, dict):
+        if isinstance((fn := schema.get('function')), dict):
             name = cast(dict[str, Any], fn).get("name")
             if isinstance(name, str):
                 return name
@@ -96,51 +77,32 @@ class ToolRegistry:
                     mcp_tools.append(schema)
                 else:
                     builtins.append(schema)
-
             builtins.sort(key=self._schema_name)
             mcp_tools.sort(key=self._schema_name)
             self._cached_definitions = builtins + mcp_tools
-
         return self._cached_definitions
 
-    def prepare_call(
-        self,
-        name: str,
-        params: Any,
-    ) -> tuple[Tool | None, Any, str | None]:
-        tool = self.get(name)
-        if not tool:
+    def prepare_call(self, name: str, params: Any) -> tuple[Tool | None, Any, str | None]:
+        if not (tool := self.get(name)):
             suggestion = self._suggest_name(str(name))
             hint = f" Did you mean '{suggestion}'? Tool names must match exactly." if suggestion else ""
-            return None, params, (
-                ToolResult.error(
-                    f"Error: Tool '{name}' not found.{hint} Available: {', '.join(self.tool_names)}"
-                )
-            )
+            return None, params, (ToolResult.error(
+                f"Error: Tool '{name}' not found.{hint} Available: {', '.join(self.tool_names)}"))
         ctx = current_request_context()
         if ctx and ctx.metadata.get(BACKGROUND_CHECK_META) and name in {
-            "message", "send_session_message", "cron", "local_trigger", "subagent",
-        }:
+            "message", "send_session_message", "cron", "local_trigger", "subagent"}:
             return tool, params, ToolResult.error(f"Error: {name} is unavailable during a background check")
         if isinstance(tool, ContextAware) and ctx is not None:
             tool.set_context(ctx)
-
         params = self._coerce_params(tool, params)
         if not isinstance(params, dict):
-            return tool, params, (
-                ToolResult.error(
-                    f"Error: Tool '{name}' parameters must be a JSON object, got "
-                    f"{type(params).__name__}. Use named parameters like "
-                    'tool_name(param1="value1", param2="value2") matching the tool schema.'
-                )
-            )
-
+            return tool, params, (ToolResult.error(f"Error: Tool '{name}' parameters must be a JSON object, got "
+                f"{type(params).__name__}. Use named parameters like "
+                'tool_name(param1="value1", param2="value2") matching the tool schema.'))
         arguments = cast(dict[str, Any], params)
-        errors = tool.validate_params(arguments)
-        if errors:
+        if errors := tool.validate_params(arguments):
             return tool, arguments, (
-                ToolResult.error(f"Error: Invalid parameters for tool '{name}': " + "; ".join(errors))
-            )
+                ToolResult.error(f"Error: Invalid parameters for tool '{name}': " + "; ".join(errors)))
         return tool, arguments, None
 
     @classmethod
@@ -149,19 +111,14 @@ class ToolRegistry:
             return {}
         if not isinstance(value, str):
             return value
-
-        stripped = value.strip()
-        if not stripped:
+        if not (stripped := value.strip()):
             return {}
-
         if not stripped.startswith(("{", "[")):
             return value
-
         try:
             parsed = json.loads(stripped)
         except Exception:
             return value
-
         return parsed
 
     @classmethod
@@ -177,37 +134,25 @@ class ToolRegistry:
         if set(arguments_payload) != {"arguments"}:
             return arguments_payload
         properties = (tool.parameters or {}).get("properties", {})
-        if isinstance(properties, dict) and "arguments" in properties:
-            return arguments_payload
-        return cls._coerce_argument_value(arguments_payload.get("arguments"))
+        return arguments_payload if isinstance(properties, dict) and 'arguments' in properties else cls._coerce_argument_value(arguments_payload.get('arguments'))
 
     async def execute(self, name: str, params: Any) -> Any:
         tool, params, error = self.prepare_call(name, params)
         if error:
             return ToolResult.error(with_tool_error_hint(str(error)))
-
         try:
             assert tool is not None
             result = await tool.execute(**params)
-            if is_tool_error_result(result):
-                return ToolResult.error(
-                    with_tool_error_hint(str(result)),
-                    error_code=result.error_code,
-                )
-            return result
+            return ToolResult.error(with_tool_error_hint(str(result)), error_code=result.error_code) if is_tool_error_result(result) else result
         except Exception as e:
             return ToolResult.error(with_tool_error_hint(f"Error executing {name}: {str(e)}"))
 
     @property
-    def tool_names(self) -> list[str]:
-        return list(self._tools.keys())
+    def tool_names(self) -> list[str]: return list(self._tools.keys())
 
-    def __len__(self) -> int:
-        return len(self._tools)
+    def __len__(self) -> int: return len(self._tools)
 
-    def __contains__(self, name: str) -> bool:
-        return self.has(name)
-
+    def __contains__(self, name: str) -> bool: return self.has(name)
 
 class _AllowedTools(ToolRegistry):
     def __init__(self, source: ToolRegistry, disabled: frozenset[str]) -> None:
@@ -216,15 +161,13 @@ class _AllowedTools(ToolRegistry):
         self.disabled_names = source.disabled_names | disabled
         self._snapshot: list[dict[str, Any]] | None = None
 
-    def get(self, name: str) -> Tool | None:
-        return None if name in self.disabled_names else self._source.get(name)
+    def get(self, name: str) -> Tool | None: return None if name in self.disabled_names else self._source.get(name)
 
     @property
     def tool_names(self) -> list[str]:
         return [name for name in self._source.tool_names if name not in self.disabled_names]
 
-    def __len__(self) -> int:
-        return len(self.tool_names)
+    def __len__(self) -> int: return len(self.tool_names)
 
     def get_definitions(self) -> list[dict[str, Any]]:
         snapshot = self._source.get_definitions()

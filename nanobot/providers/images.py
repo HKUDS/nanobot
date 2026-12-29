@@ -18,7 +18,6 @@ from PIL import Image, ImageOps
 INLINE_IMAGE_BYTE_BUDGET = 1_000_000
 _SMALL_IMAGE_BYTES = 64_000
 
-
 @dataclass(frozen=True)
 class _InlineImage:
     container: dict[str, Any]
@@ -26,17 +25,13 @@ class _InlineImage:
     detail: object
 
     @property
-    def url(self) -> str:
-        return cast(str, self.container[self.key])
-
+    def url(self) -> str: return cast(str, self.container[self.key])
 
 def _inline_images(body: dict[str, Any]) -> Iterator[_InlineImage]:
-    items = body.get("input", body.get("messages"))
-    if not isinstance(items, list):
+    if not isinstance((items := body.get('input', body.get('messages'))), list):
         return
     for item in cast(list[dict[str, Any]], items):
-        content = item.get("output") if item.get("type") == "function_call_output" else item.get("content")
-        if not isinstance(content, list):
+        if not isinstance((content := (item.get('output') if item.get('type') == 'function_call_output' else item.get('content'))), list):
             continue
         for block in cast(list[dict[str, Any]], content):
             container = block
@@ -47,16 +42,10 @@ def _inline_images(body: dict[str, Any]) -> Iterator[_InlineImage]:
             elif block.get("type") != "input_image":
                 continue
             url = container.get(key)
-            if (
-                isinstance(url, str)
-                and url.startswith("data:image/") and ";base64," in url
-            ):
+            if (isinstance(url, str) and url.startswith("data:image/") and ";base64," in url):
                 yield _InlineImage(container, key, container.get("detail"))
-
-
 _EncodeKey = tuple[bytes, str, tuple[int, int], int]
 _Encoded = tuple[int, str]
-
 
 class _EncodeCache:
     def __init__(self, limit: int = 32 * 1024 * 1024) -> None:
@@ -83,10 +72,7 @@ class _EncodeCache:
                 self.size -= 512 + len(evicted[1])
             self.entries[key] = value
             self.size += cost
-
-
 _encode_cache = _EncodeCache()
-
 
 @dataclass
 class _ImageCopy:
@@ -102,8 +88,7 @@ class _ImageCopy:
         if self.format == "PNG" and scale == 1 and quality != 85:
             return
         size = self.source.size if self.target.detail == "original" else (
-            ceil(self.source.width * scale), ceil(self.source.height * scale),
-        )
+            ceil(self.source.width * scale), ceil(self.source.height * scale))
         key = (self.digest, self.format, size, quality if self.format == "JPEG" else 0)
         encoded = _encode_cache.get(key)
         if encoded is None:
@@ -124,18 +109,15 @@ class _ImageCopy:
             self.sent_size = size
             self.target.container[self.target.key] = url
 
-
 async def prepare_inline_images(body: dict[str, Any]) -> dict[str, Any]:
     total_bytes = sum(len(image.url) for image in _inline_images(body))
     if total_bytes <= INLINE_IMAGE_BYTE_BUDGET:
         return body
     return await asyncio.to_thread(_prepare_copies, body, total_bytes)
 
-
 async def prepare_message_images(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     prepared = await prepare_inline_images({"messages": messages})
     return cast(list[dict[str, Any]], prepared["messages"])
-
 
 def _prepare_copies(body: dict[str, Any], total_bytes: int) -> dict[str, Any]:
     prepared = deepcopy(body)
@@ -151,17 +133,14 @@ def _prepare_copies(body: dict[str, Any], total_bytes: int) -> dict[str, Any]:
                     if getattr(original, "is_animated", False) is True:
                         continue
                     original.load()
-                    format = "PNG" if (
-                        original.format == "PNG" or "A" in original.getbands()
-                        or "transparency" in original.info
-                    ) else "JPEG"
+                    format = "PNG" if (original.format == "PNG" or "A" in original.getbands()
+                        or "transparency" in original.info) else "JPEG"
                     source = ImageOps.exif_transpose(original)
                     if format == "JPEG" and source.mode != "RGB":
                         source = source.convert("RGB")
                     copies.append(_ImageCopy(block, source, format, sha256(raw).digest(), len(raw), len(raw), source.size))
             except (ValueError, OSError, Image.DecompressionBombError) as exc:
                 logger.info("Inline image preparation skipped: type={}", type(exc).__name__)
-
         copies.sort(key=lambda image: image.original_bytes, reverse=True)
         sent_bytes = total_bytes
         for quality, scale in ((85, 1.0), (75, 1.0), (65, 1.0), (65, 0.85), (65, 0.75)):
@@ -173,16 +152,10 @@ def _prepare_copies(body: dict[str, Any], total_bytes: int) -> dict[str, Any]:
                     break
             if sent_bytes <= INLINE_IMAGE_BYTE_BUDGET:
                 break
-        logger.info(
-            "Inline images prepared: count={} encoded_bytes_before={} "
-            "encoded_bytes_after={} budget={} budget_met={} images={}",
-            len(blocks), total_bytes, sent_bytes, INLINE_IMAGE_BYTE_BUDGET,
-            sent_bytes <= INLINE_IMAGE_BYTE_BUDGET,
-            [{
-                "before_size": image.source.size, "after_size": image.sent_size,
-                "before_bytes": image.original_bytes, "after_bytes": image.sent_bytes,
-            } for image in copies[:16]],
-        )
+        logger.info("Inline images prepared: count={} encoded_bytes_before={} " "encoded_bytes_after={} budget={} budget_met={} images={}",
+            len(blocks), total_bytes, sent_bytes, INLINE_IMAGE_BYTE_BUDGET, sent_bytes <= INLINE_IMAGE_BYTE_BUDGET,
+            [{"before_size": image.source.size, "after_size": image.sent_size, "before_bytes": image.original_bytes,
+            "after_bytes": image.sent_bytes} for image in copies[:16]])
         return prepared
     finally:
         for image in copies:

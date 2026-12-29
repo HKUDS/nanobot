@@ -17,19 +17,16 @@ class SourceReceipt(TypedDict):
     links: list[str]
     loaded: bool
 
-
 @dataclass(frozen=True)
 class PromptSource:
     path: Path
     content: str
     loaded: bool = True
 
-
 @dataclass(frozen=True)
 class PromptSourcesEvent(AgentEvent):
     sources: tuple[PromptSource, ...]
     system_sources: tuple[PromptSource, ...] | None = None
-
 
 @dataclass
 class SourceCapture:
@@ -48,11 +45,8 @@ class SourceCapture:
         event = PromptSourcesEvent((), tuple(self.system_sources))
         self.system_sources = None
         return event
-
-
 _sources: ContextVar[SourceCapture | None] = ContextVar("context_sources", default=None)
 _system_source: ContextVar[bool] = ContextVar("context_system_source", default=False)
-
 
 @contextmanager
 def capture_sources() -> Generator[SourceCapture]:
@@ -62,7 +56,6 @@ def capture_sources() -> Generator[SourceCapture]:
         yield capture
     finally:
         _sources.reset(token)
-
 
 @contextmanager
 def system_source_scope() -> Generator[None]:
@@ -74,18 +67,14 @@ def system_source_scope() -> Generator[None]:
     finally:
         _system_source.reset(token)
 
-
 def drain_system_sources() -> PromptSourcesEvent | None:
     capture = _sources.get()
     return capture.drain_system() if capture is not None else None
 
-
 def record_source(path: Path, content: str, *, loaded: bool = True) -> None:
     if (capture := _sources.get()) is not None:
-        sources = capture.system_sources if _system_source.get() else capture.sources
-        if sources is not None:
+        if (sources := (capture.system_sources if _system_source.get() else capture.sources)) is not None:
             sources.append(PromptSource(path, content, loaded))
-
 
 def parse_source_receipt(value: object) -> SourceReceipt | None:
     if not isinstance(value, dict):
@@ -93,12 +82,6 @@ def parse_source_receipt(value: object) -> SourceReceipt | None:
     source = cast(dict[str, object], value)
     path, name, tokens = source.get("path"), source.get("name"), source.get("tokens")
     links, loaded = source.get("links"), source.get("loaded")
-    if not isinstance(path, str) or not isinstance(name, str):
-        return None
-    if not isinstance(tokens, int) or isinstance(tokens, bool) or tokens < 0:
-        return None
-    if not isinstance(loaded, bool) or not isinstance(links, list):
-        return None
-    if not all(isinstance(link, str) for link in cast(list[object], links)):
+    if ((not isinstance(path, str) or not isinstance(name, str)) or (not isinstance(tokens, int) or isinstance(tokens, bool) or tokens < 0)) or ((not isinstance(loaded, bool) or not isinstance(links, list)) or not all((isinstance(link, str) for link in cast(list[object], links)))):
         return None
     return {"path": path, "name": name, "tokens": tokens, "links": cast(list[str], links), "loaded": loaded}

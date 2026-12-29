@@ -13,19 +13,14 @@ class V1Agent:
         self.agent = agent
         self.initialized = False
 
-    def on_connect(self, conn: Client) -> None:
-        self.client = conn
+    def on_connect(self, conn: Client) -> None: self.client = conn
 
     async def initialize(self, protocol_version: int, **_: Any) -> s.InitializeResponse:
         self.initialized = protocol_version >= PROTOCOL_VERSION
-        return s.InitializeResponse(
-            protocol_version=PROTOCOL_VERSION,
-            agent_info=s.Implementation(name="nanobot", version=__version__),
-            agent_capabilities=s.AgentCapabilities(
-                mcp_capabilities=s.McpCapabilities(http=True, sse=True) if self.agent.allow_client_mcp else s.McpCapabilities(),
-                session_capabilities=s.SessionCapabilities(close=s.SessionCloseCapabilities()),
-            ),
-        )
+        return s.InitializeResponse(protocol_version=PROTOCOL_VERSION, agent_info=s.Implementation(name="nanobot",
+            version=__version__), agent_capabilities=s.AgentCapabilities(mcp_capabilities=s.McpCapabilities(http=True,
+            sse=True) if self.agent.allow_client_mcp else s.McpCapabilities(),
+            session_capabilities=s.SessionCapabilities(close=s.SessionCloseCapabilities())))
 
     async def new_session(self, cwd: str, mcp_servers: list[object] | None = None, **kwargs: Any) -> s.NewSessionResponse:
         if not self.initialized:
@@ -41,8 +36,7 @@ class V1Agent:
         await self.agent.close_session(session_id)
         return s.CloseSessionResponse()
 
-    async def cancel(self, session_id: str, **_: Any) -> None:
-        await self.agent.cancel(session_id)
+    async def cancel(self, session_id: str, **_: Any) -> None: await self.agent.cancel(session_id)
 
     async def prompt(self, session_id: str, prompt: list[object], **_: Any) -> s.PromptResponse:
         message = prompt_text(prompt, s.TextContentBlock, s.ResourceContentBlock)

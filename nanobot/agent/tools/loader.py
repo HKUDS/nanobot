@@ -15,11 +15,8 @@ from nanobot.agent.tools.registry import ToolRegistry
 if TYPE_CHECKING:
     from nanobot.agent.tools.context import RequestContext, ToolContext
 
-_SKIP_MODULES = frozenset({
-    "base", "schema", "registry", "context", "loader",
-    "file_state", "mcp", "mcp_oauth", "mcp_oauth_contract", "__init__", "runtime_control",
-})
-
+_SKIP_MODULES = frozenset({"base", "schema", "registry", "context", "loader",
+    "file_state", "mcp", "mcp_oauth", "mcp_oauth_contract", "__init__", "runtime_control"})
 
 class ToolLoader:
     def __init__(self, *, test_classes: list[type[Tool]] | None = None):
@@ -45,15 +42,9 @@ class ToolLoader:
                 continue
             for attr_name in dir(module):
                 attr = getattr(module, attr_name)
-                if (
-                    isinstance(attr, type)
-                    and issubclass(attr, Tool)
-                    and attr is not Tool
-                    and not attr_name.startswith("_")
-                    and not getattr(attr, "__abstractmethods__", None)
-                    and getattr(attr, "_plugin_discoverable", True)
-                    and id(attr) not in seen
-                ):
+                if (isinstance(attr, type) and issubclass(attr, Tool) and attr is not Tool
+                    and not attr_name.startswith("_") and not getattr(attr, "__abstractmethods__", None)
+                    and getattr(attr, "_plugin_discoverable", True) and id(attr) not in seen):
                     seen.add(id(attr))
                     results.append(attr)
         results.sort(key=lambda cls: cls.__name__)
@@ -71,12 +62,8 @@ class ToolLoader:
         for ep in eps:
             try:
                 cls = ep.load()
-                if (
-                    isinstance(cls, type)
-                    and issubclass(cls, Tool)
-                    and not getattr(cls, "__abstractmethods__", None)
-                    and getattr(cls, "_plugin_discoverable", True)
-                ):
+                if (isinstance(cls, type) and issubclass(cls, Tool) and not getattr(cls, "__abstractmethods__",
+                    None) and getattr(cls, "_plugin_discoverable", True)):
                     plugins[ep.name] = cls
             except Exception:
                 logger.exception("Failed to load tool plugin: %s", ep.name)
@@ -105,15 +92,9 @@ class ToolLoader:
                         continue
                     if registry.has(tool.name):
                         if is_plugin_source and tool.name in builtin_names:
-                            logger.warning(
-                                "Plugin %s skipped: conflicts with built-in tool %s",
-                                cls_label, tool.name,
-                            )
+                            logger.warning("Plugin %s skipped: conflicts with built-in tool %s", cls_label, tool.name)
                             continue
-                        logger.warning(
-                            "Tool name collision: %s from %s overwrites existing",
-                            tool.name, cls_label,
-                        )
+                        logger.warning("Tool name collision: %s from %s overwrites existing", tool.name, cls_label)
                     registry.register(tool)
                     registered.append(tool.name)
                     if not is_plugin_source:
@@ -128,64 +109,45 @@ class ToolLoader:
                 builtin_names.difference_update(replaced)
         return registered
 
-
 class _LegacyErrorPrefixTool(Tool):
     _plugin_discoverable = False
 
-    def __init__(self, wrapped: Tool) -> None:
-        self._wrapped = wrapped
+    def __init__(self, wrapped: Tool) -> None: self._wrapped = wrapped
 
     @property
-    def name(self) -> str:
-        return self._wrapped.name
+    def name(self) -> str: return self._wrapped.name
 
     @property
-    def description(self) -> str:
-        return self._wrapped.description
+    def description(self) -> str: return self._wrapped.description
 
     @property
-    def parameters(self) -> dict[str, Any]:
-        return self._wrapped.parameters
+    def parameters(self) -> dict[str, Any]: return self._wrapped.parameters
 
-    def runtime_context_provider(self):
-        return self._wrapped.runtime_context_provider()
+    def runtime_context_provider(self): return self._wrapped.runtime_context_provider()
 
     @property
-    def read_only(self) -> bool:
-        return self._wrapped.read_only
+    def read_only(self) -> bool: return self._wrapped.read_only
 
     @property
-    def exclusive(self) -> bool:
-        return self._wrapped.exclusive
+    def exclusive(self) -> bool: return self._wrapped.exclusive
 
     @property
-    def concurrency_safe(self) -> bool:
-        return self._wrapped.concurrency_safe
+    def concurrency_safe(self) -> bool: return self._wrapped.concurrency_safe
 
     @property
-    def config_key(self) -> str:
-        return getattr(self._wrapped, "config_key", "")
+    def config_key(self) -> str: return getattr(self._wrapped, "config_key", "")
 
     def set_context(self, ctx: RequestContext) -> None:
         set_context = getattr(self._wrapped, "set_context", None)
         if callable(set_context):
             set_context(ctx)
 
-    def validate_params(self, params: dict[str, Any]) -> list[str]:
-        return self._wrapped.validate_params(params)
+    def validate_params(self, params: dict[str, Any]) -> list[str]: return self._wrapped.validate_params(params)
 
-    def to_schema(self) -> dict[str, Any]:
-        return self._wrapped.to_schema()
+    def to_schema(self) -> dict[str, Any]: return self._wrapped.to_schema()
 
     async def execute(self, **kwargs: Any) -> Any:
         result = await self._wrapped.execute(**kwargs)
-        if (
-            isinstance(result, str)
-            and not isinstance(result, ToolResult)
-            and result.startswith("Error:")
-        ):
-            return ToolResult.error(result)
-        return result
+        return ToolResult.error(result) if isinstance(result, str) and (not isinstance(result, ToolResult)) and result.startswith('Error:') else result
 
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._wrapped, name)
+    def __getattr__(self, name: str) -> Any: return getattr(self._wrapped, name)

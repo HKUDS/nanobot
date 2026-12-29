@@ -16,11 +16,9 @@ from nanobot.acp.v2 import V2Agent, WirePrompt
 if TYPE_CHECKING:
     from nanobot.nanobot import Nanobot
 
-
 async def serve(bot: Nanobot, *, version: str = "auto", allow_client_mcp: bool = False) -> None:
     async with bot:
         await run_protocol(NanobotAgent(bot, allow_client_mcp=allow_client_mcp), version)
-
 
 # ACP SDK 1.1.0's experimental router predates -32022 and repeat initialization.
 class _Handshake:
@@ -68,8 +66,7 @@ class _Handshake:
         requested = params.get("protocolVersion")
         if type(requested) is not int or not 0 <= requested <= 65535:
             raise RequestError.invalid_params({"reason": "protocolVersion must be an integer from 0 to 65535"})
-        selected = max((v for v in self.supported if v <= requested), default=0)
-        if not selected:
+        if not (selected := max((v for v in self.supported if v <= requested), default=0)):
             raise RequestError(-32022, "Unsupported protocol version", {"requested": requested, "supported": self.supported})
         init = {k: v for k, v in params.items() if k != "_meta"}
         init["protocolVersion"] = selected
@@ -83,7 +80,6 @@ class _Handshake:
             _, handler = v2.AgentSideConnection.attach(lambda _: self.v2, self.conn)
         else:
             from acp.schema import InitializeRequest
-
             if requested > selected:
                 init = {"protocolVersion": 1}
             InitializeRequest.model_validate(init)
@@ -91,7 +87,6 @@ class _Handshake:
         result = await handler("initialize", init, False)
         self.selected, self.handler = selected, handler
         return result
-
 
 async def run_protocol(agent: NanobotAgent, version: str = "auto") -> None:
     if version not in {"auto", "1", "2"}:

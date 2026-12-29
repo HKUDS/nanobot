@@ -12,7 +12,6 @@ from nanobot.webui.http_utils import bearer_token, parse_query, query_first
 
 IssuedTokenAudience = Literal["client", "webui"]
 
-
 @dataclass
 class GatewayTokenStore:
     max_tokens: int = 10_000
@@ -23,10 +22,7 @@ class GatewayTokenStore:
     _last_api_purge: float = field(default=0.0, init=False, repr=False)
 
     def check_api_token(self, request: WsRequest) -> bool:
-        token = bearer_token(request.headers) or query_first(
-            parse_query(request.path), "token"
-        )
-        return self.valid_api_token(token)
+        return self.valid_api_token(bearer_token(request.headers) or query_first(parse_query(request.path), 'token'))
 
     def valid_api_token(self, token: str | None) -> bool:
         now = time.monotonic()
@@ -43,18 +39,9 @@ class GatewayTokenStore:
     def can_issue(self, *, include_api_token: bool = False) -> bool:
         self._purge_expired_issued_tokens()
         self._purge_expired_api_tokens()
-        if len(self.issued_tokens) >= self.max_tokens:
-            return False
-        if include_api_token and len(self.api_tokens) >= self.max_tokens:
-            return False
-        return True
+        return False if len(self.issued_tokens) >= self.max_tokens or (include_api_token and len(self.api_tokens) >= self.max_tokens) else True
 
-    def issue_token(
-        self,
-        ttl_s: int | float,
-        *,
-        audience: IssuedTokenAudience = "client",
-    ) -> str:
+    def issue_token(self, ttl_s: int | float, *, audience: IssuedTokenAudience = "client") -> str:
         token_value = f"nbwt_{secrets.token_urlsafe(32)}"
         expiry = time.monotonic() + float(ttl_s)
         self.issued_tokens[token_value] = expiry
@@ -67,21 +54,15 @@ class GatewayTokenStore:
         self.api_tokens[token_value] = expiry
         return token_value
 
-    def take_issued_token_audience(
-        self,
-        token_value: str | None,
-    ) -> IssuedTokenAudience | None:
+    def take_issued_token_audience(self, token_value: str | None) -> IssuedTokenAudience | None:
         if not token_value:
             return None
         self._purge_expired_issued_tokens()
-        expiry = self.issued_tokens.pop(token_value, None)
-        if expiry is None:
+        if (expiry := self.issued_tokens.pop(token_value, None)) is None:
             self.issued_token_audiences.pop(token_value, None)
             return None
         audience = self.issued_token_audiences.pop(token_value, "client")
-        if time.monotonic() > expiry:
-            return None
-        return audience
+        return None if time.monotonic() > expiry else audience
 
     def clear(self) -> None:
         self.issued_tokens.clear()
@@ -101,7 +82,6 @@ class GatewayTokenStore:
             if now > expiry:
                 self.issued_tokens.pop(token_key, None)
                 self.issued_token_audiences.pop(token_key, None)
-
 
 def token_response_payload(token: str, expires_in: Any) -> dict[str, Any]:
     return {"token": token, "expires_in": expires_in}

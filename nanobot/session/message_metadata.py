@@ -14,8 +14,7 @@ from nanobot.session.session_messages import session_message_input, session_mess
 
 def input_history_metadata(message: InboundMessage) -> dict[str, Any]:
     extra: dict[str, Any] = {"timestamp": message.timestamp.isoformat(), "input_id": None}
-    envelope = session_message_input(message)
-    if envelope is not None:
+    if (envelope := session_message_input(message)) is not None:
         extra["session_message"] = session_message_public_metadata(envelope)
         extra["input_id"] = f"session-message:{envelope['message_id']}"
     input_id = message.metadata.get(INBOUND_META_INPUT_ID)
@@ -31,7 +30,6 @@ def input_history_metadata(message: InboundMessage) -> dict[str, Any]:
     if isinstance(local_media, list) and local_media:
         extra[INBOUND_META_LOCAL_MEDIA] = [path for path in cast(list[object], local_media) if isinstance(path, str)]
     return extra
-
 
 def persisted_message(message: dict[str, Any]) -> dict[str, Any]:
     entry = dict(message)

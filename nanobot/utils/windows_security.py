@@ -8,12 +8,7 @@ from pathlib import Path
 
 
 class SecurityAttributes(ctypes.Structure):
-    _fields_ = [
-        ("length", wintypes.DWORD),
-        ("descriptor", wintypes.LPVOID),
-        ("inherit", wintypes.BOOL),
-    ]
-
+    _fields_ = [("length", wintypes.DWORD), ("descriptor", wintypes.LPVOID), ("inherit", wintypes.BOOL)]
 
 @contextmanager
 def account_security(template: str) -> Generator[SecurityAttributes]:
@@ -25,8 +20,7 @@ def account_security(template: str) -> Generator[SecurityAttributes]:
     security.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ptr, word, ctypes.POINTER(word)]
     security.ConvertSidToStringSidW.argtypes = [ptr, ctypes.POINTER(wintypes.LPWSTR)]
     security.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
-        wintypes.LPCWSTR, word, ctypes.POINTER(ptr), ctypes.POINTER(word),
-    ]
+        wintypes.LPCWSTR, word, ctypes.POINTER(ptr), ctypes.POINTER(word)]
     token = wintypes.HANDLE(-4)
     size = word()
     security.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))
@@ -41,8 +35,7 @@ def account_security(template: str) -> Generator[SecurityAttributes]:
         if not security.ConvertSidToStringSidW(sid, ctypes.byref(sid_text)):
             raise ctypes.WinError(ctypes.get_last_error())
         if not security.ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            template.format(sid=sid_text.value), 1, ctypes.byref(descriptor), None,
-        ):
+            template.format(sid=sid_text.value), 1, ctypes.byref(descriptor), None):
             raise ctypes.WinError(ctypes.get_last_error())
         yield SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
     finally:
@@ -50,7 +43,6 @@ def account_security(template: str) -> Generator[SecurityAttributes]:
             kernel.LocalFree(descriptor)
         if sid_text:
             kernel.LocalFree(sid_text)
-
 
 def create_account_directory(path: Path) -> None:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)

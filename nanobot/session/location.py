@@ -17,35 +17,23 @@ _WORKSPACE_ID_FILE = "workspace-id"
 _WORKSPACE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _SESSION_MIGRATION_LOCK_TIMEOUT_SECONDS = 30
 
-
 class SessionLocation:
     def __init__(self, workspace: Path, *, sessions_root: Path | None = None):
         canonical_workspace = Path(workspace).expanduser().resolve(strict=False)
         ensure_dir(canonical_workspace)
-        root = (
-            Path(sessions_root).expanduser().resolve(strict=False)
-            if sessions_root is not None
-            else get_runtime_subdir("sessions").resolve(strict=False)
-        )
+        root = (Path(sessions_root).expanduser().resolve(strict=False) if sessions_root is not None
+            else get_runtime_subdir("sessions").resolve(strict=False))
         if root == canonical_workspace or root.is_relative_to(canonical_workspace):
-            raise RuntimeError(
-                "session storage must be outside the agent workspace; "
-                "move --config outside --workspace or choose a nested workspace directory"
-            )
+            raise RuntimeError("session storage must be outside the agent workspace; "
+                "move --config outside --workspace or choose a nested workspace directory")
         ensure_dir(root)
         with suppress(OSError):
             os.chmod(root, 0o700)
-        migration_lock = FileLock(
-            str(root / ".workspace-migration.lock"),
-            timeout=_SESSION_MIGRATION_LOCK_TIMEOUT_SECONDS,
-        )
+        migration_lock = FileLock(str(root / ".workspace-migration.lock"),
+            timeout=_SESSION_MIGRATION_LOCK_TIMEOUT_SECONDS)
         with migration_lock:
             workspace_id = self._load_or_create_workspace_id(canonical_workspace, root)
-            workspace_id = self._claim_workspace_namespace(
-                root,
-                canonical_workspace,
-                workspace_id,
-            )
+            workspace_id = self._claim_workspace_namespace(root, canonical_workspace, workspace_id)
             self.sessions_dir = ensure_dir(root / workspace_id)
 
     @staticmethod
@@ -80,10 +68,8 @@ class SessionLocation:
             raise RuntimeError(f"workspace identity marker must not be a symlink: {marker}")
         value = marker.read_text(encoding="utf-8").strip()
         if not _WORKSPACE_ID_RE.fullmatch(value):
-            raise RuntimeError(
-                f"workspace identity marker is invalid: {marker}; "
-                "restore its original 32-character identifier before starting nanobot"
-            )
+            raise RuntimeError(f"workspace identity marker is invalid: {marker}; "
+                "restore its original 32-character identifier before starting nanobot")
         return value
 
     @staticmethod
@@ -98,11 +84,8 @@ class SessionLocation:
     def _find_workspace_namespace(cls, workspace: Path, root: Path) -> str | None:
         matches: list[str] = []
         for sessions_dir in root.iterdir():
-            if (
-                not _WORKSPACE_ID_RE.fullmatch(sessions_dir.name)
-                or sessions_dir.is_symlink()
-                or not sessions_dir.is_dir()
-            ):
+            if (not _WORKSPACE_ID_RE.fullmatch(sessions_dir.name) or sessions_dir.is_symlink()
+                or not sessions_dir.is_dir()):
                 continue
             marker = sessions_dir / ".workspace"
             if marker.is_symlink() or not marker.is_file():
@@ -110,18 +93,14 @@ class SessionLocation:
             try:
                 recorded = Path(marker.read_text(encoding="utf-8").strip()).expanduser()
                 recorded = recorded.resolve(strict=False)
-                same_workspace = recorded == workspace or (
-                    recorded.exists() and recorded.samefile(workspace)
-                )
+                same_workspace = recorded == workspace or (recorded.exists() and recorded.samefile(workspace))
             except (OSError, UnicodeError, ValueError):
                 continue
             if same_workspace:
                 matches.append(sessions_dir.name)
         if len(matches) > 1:
-            raise RuntimeError(
-                f"multiple session namespaces claim workspace {workspace}; "
-                "remove the stale namespace marker before starting nanobot"
-            )
+            raise RuntimeError(f"multiple session namespaces claim workspace {workspace}; "
+                "remove the stale namespace marker before starting nanobot")
         return matches[0] if matches else None
 
     @classmethod
@@ -129,12 +108,9 @@ class SessionLocation:
         marker = cls._workspace_id_path(workspace)
         if marker.exists() or marker.is_symlink():
             return cls._read_workspace_id(marker)
-
-        recovered = cls._find_workspace_namespace(workspace, root)
-        if recovered is not None:
+        if (recovered := cls._find_workspace_namespace(workspace, root)) is not None:
             cls._write_text_atomic(marker, f"{recovered}\n")
             return recovered
-
         workspace_id = secrets.token_hex(16)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
         flags |= getattr(os, "O_NOFOLLOW", 0)
@@ -167,12 +143,7 @@ class SessionLocation:
         cls._write_text_atomic(sessions_dir / ".workspace", f"{workspace}\n")
 
     @classmethod
-    def _claim_workspace_namespace(
-        cls,
-        root: Path,
-        workspace: Path,
-        workspace_id: str,
-    ) -> str:
+    def _claim_workspace_namespace(cls, root: Path, workspace: Path, workspace_id: str) -> str:
         for _attempt in range(3):
             sessions_dir = root / workspace_id
             marker = sessions_dir / ".workspace"
@@ -186,17 +157,12 @@ class SessionLocation:
                 raise RuntimeError(f"session workspace marker must not be a symlink: {marker}")
             if not marker.exists():
                 if any(sessions_dir.iterdir()):
-                    raise RuntimeError(
-                        f"session namespace has data but no workspace marker: {sessions_dir}"
-                    )
+                    raise RuntimeError(f"session namespace has data but no workspace marker: {sessions_dir}")
                 cls._write_workspace_marker(sessions_dir, workspace)
                 return workspace_id
-
-            recorded_text = marker.read_text(encoding="utf-8").strip()
-            if not recorded_text:
+            if not (recorded_text := marker.read_text(encoding='utf-8').strip()):
                 raise RuntimeError(f"session workspace marker is empty: {marker}")
-            recorded = Path(recorded_text).expanduser().resolve(strict=False)
-            if recorded == workspace:
+            if (recorded := Path(recorded_text).expanduser().resolve(strict=False)) == workspace:
                 return workspace_id
             try:
                 same_workspace = recorded.exists() and recorded.samefile(workspace)
@@ -208,8 +174,6 @@ class SessionLocation:
             if not recorded.exists():
                 cls._write_workspace_marker(sessions_dir, workspace)
                 return workspace_id
-
             workspace_id = secrets.token_hex(16)
             cls._replace_workspace_id(workspace, workspace_id)
-
         raise RuntimeError(f"could not allocate an isolated session namespace for {workspace}")

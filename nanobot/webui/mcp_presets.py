@@ -20,7 +20,6 @@ class McpPresetField:
     placeholder: str = ""
     value_prefix: str = ""
 
-
 @dataclass(frozen=True)
 class McpPreset:
     name: str
@@ -37,7 +36,6 @@ class McpPreset:
     requires: str = ""
     note: str = ""
 
-
 def _parse_presets(data: str) -> tuple[McpPreset, ...]:
     presets = TypeAdapter(tuple[McpPreset, ...]).validate_json(data, strict=True, extra="forbid")
     names: set[str] = set()
@@ -46,8 +44,4 @@ def _parse_presets(data: str) -> tuple[McpPreset, ...]:
             raise ValueError(f"Duplicate MCP preset name: {preset.name}")
         names.add(preset.name)
     return presets
-
-
-MCP_PRESETS = _parse_presets(
-    files("nanobot.webui").joinpath("mcp_presets.json").read_text(encoding="utf-8")
-)
+MCP_PRESETS = _parse_presets(files("nanobot.webui").joinpath("mcp_presets.json").read_text(encoding="utf-8"))

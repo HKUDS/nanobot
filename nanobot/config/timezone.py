@@ -2,10 +2,7 @@ from zoneinfo import ZoneInfo
 
 from tzlocal import get_localzone_name
 
-_UTC_ALIASES = frozenset(
-    {"Etc/GMT", "Etc/UTC", "GMT", "GMT0", "Greenwich", "UCT", "Universal", "Zulu"}
-)
-
+_UTC_ALIASES = frozenset({"Etc/GMT", "Etc/UTC", "GMT", "GMT0", "Greenwich", "UCT", "Universal", "Zulu"})
 
 def detect_system_timezone() -> str:
     try:

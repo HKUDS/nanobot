@@ -95,27 +95,21 @@ except (OSError, subprocess.TimeoutExpired):
 print("\n\x1eNANOBOT_REMOTE:" + json.dumps({"hostname": socket.gethostname(), "candidates": candidates, "incomplete": incomplete}))
 '''
 
-
 class RemoteLocation(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
-
     config_path: str = Field(min_length=1, max_length=2048)
     runtime_user: str = Field(default="", max_length=64, pattern=r"^([a-zA-Z_][a-zA-Z0-9_-]*)?$")
     service: str = Field(default="", max_length=256, pattern=r"^([a-zA-Z0-9_.@-]+\.service)?$")
 
     @field_validator("config_path")
     @classmethod
-    def safe_path(cls, value: str) -> str:
-        return RemoteProfile.safe_path(value)
-
+    def safe_path(cls, value: str) -> str: return RemoteProfile.safe_path(value)
 
 class RemoteInspection(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
-
     hostname: str = Field(min_length=1, max_length=253)
     candidates: list[RemoteLocation] = Field(max_length=8)
     incomplete: bool
-
 
 async def inspect(profile: RemoteProfile, known_hosts: Path | None = None) -> dict[str, Any]:
     result = await run_check(profile.model_copy(update={"runtime_user": ""}), _LOCATE, known_hosts)

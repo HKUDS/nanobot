@@ -34,14 +34,10 @@ async def _prepare(directory: Path) -> None:
         await stop_reviewed_gateways(directory)
     except Exception:
         current = JobStatus.read(directory)
-        message = (
-            "Release or installation revalidation failed; gateway shutdown was not requested"
+        message = ("Release or installation revalidation failed; gateway shutdown was not requested"
             if current.phase == Phase.CHECKING else
-            "Gateway shutdown did not complete; review the saved shutdown state before retrying"
-        )
+            "Gateway shutdown did not complete; review the saved shutdown state before retrying")
         status.advance(directory, Phase.HANDOFF_FAILED, message, mutation_started=False)
         raise
 
-
-def prepare_handoff(directory: Path) -> None:
-    asyncio.run(_prepare(directory))
+def prepare_handoff(directory: Path) -> None: asyncio.run(_prepare(directory))

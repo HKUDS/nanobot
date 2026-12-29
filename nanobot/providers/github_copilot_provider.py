@@ -42,87 +42,48 @@ EDITOR_PLUGIN_VERSION = "copilot-chat/0.26.0"
 _EXPIRY_SKEW_SECONDS = 60
 _LONG_LIVED_TOKEN_SECONDS = 315360000
 
-
 def _resolve(env_var: str, default: str) -> str:
     value = os.environ.get(env_var)
     return value.strip() if value and value.strip() else default
 
-
 def get_storage() -> FileTokenStorage:
-    return FileTokenStorage(
-        token_filename=TOKEN_FILENAME,
-        app_name=TOKEN_APP_NAME,
-        import_codex_cli=False,
-    )
-
-
-def _copilot_headers(token: str) -> dict[str, str]:
-    return {
-        "Authorization": f"token {token}",
-        "Accept": "application/json",
-        "User-Agent": USER_AGENT,
-        "Editor-Version": EDITOR_VERSION,
-        "Editor-Plugin-Version": EDITOR_PLUGIN_VERSION,
-    }
-
+    return FileTokenStorage(token_filename=TOKEN_FILENAME, app_name=TOKEN_APP_NAME, import_codex_cli=False)
 
 def _load_github_token() -> OAuthToken | None:
     token = get_storage().load()
-    if not token or not token.access:
-        return None
-    return token
+    return None if not token or not token.access else token
 
+def get_github_copilot_login_status() -> OAuthToken | None: return _load_github_token()
 
-def get_github_copilot_login_status() -> OAuthToken | None:
-    return _load_github_token()
-
-
-def login_github_copilot(
-    print_fn: Callable[[str], None] | None = None,
-    *,
-    on_authorization: Callable[[str, str, int], None] | None = None,
-    cancelled: threading.Event | None = None,
-    open_browser: bool = True,
-    persist: bool = True,
-) -> OAuthToken:
+def login_github_copilot(print_fn: Callable[[str], None] | None = None, *, on_authorization: Callable[[str, str, int],
+    None] | None = None, cancelled: threading.Event | None = None, open_browser: bool = True,
+    persist: bool = True) -> OAuthToken:
     printer = print_fn or print
-
     def check_cancelled() -> None:
         if cancelled is not None and cancelled.is_set():
             raise RuntimeError("GitHub sign-in cancelled.")
-
     def wait(seconds: int) -> None:
         if cancelled is None:
             time.sleep(seconds)
         else:
             cancelled.wait(seconds)
             check_cancelled()
-
     timeout = httpx.Timeout(20.0, connect=20.0)
-
     client_id = _resolve("NANOBOT_GITHUB_COPILOT_CLIENT_ID", GITHUB_COPILOT_CLIENT_ID)
     device_code_url = _resolve("NANOBOT_GITHUB_DEVICE_CODE_URL", DEFAULT_GITHUB_DEVICE_CODE_URL)
     access_token_url = _resolve("NANOBOT_GITHUB_ACCESS_TOKEN_URL", DEFAULT_GITHUB_ACCESS_TOKEN_URL)
     user_url = _resolve("NANOBOT_GITHUB_USER_URL", DEFAULT_GITHUB_USER_URL)
-
     with httpx.Client(timeout=timeout, follow_redirects=True, trust_env=True) as client:
-        response = client.post(
-            device_code_url,
-            headers={"Accept": "application/json", "User-Agent": USER_AGENT},
-            data={"client_id": client_id, "scope": GITHUB_COPILOT_SCOPE},
-        )
+        response = client.post(device_code_url, headers={"Accept": "application/json", "User-Agent": USER_AGENT},
+            data={"client_id": client_id, "scope": GITHUB_COPILOT_SCOPE})
         response.raise_for_status()
         payload = response.json()
-
         device_code = str(payload["device_code"])
         user_code = str(payload["user_code"])
-        verify_url = str(
-            payload.get("verification_uri") or payload.get("verification_uri_complete") or ""
-        )
+        verify_url = str(payload.get("verification_uri") or payload.get("verification_uri_complete") or "")
         verify_complete = str(payload.get("verification_uri_complete") or verify_url)
         interval = max(1, int(payload.get("interval") or 5))
         expires_in = int(payload.get("expires_in") or 900)
-
         printer(f"Open: {verify_url}")
         printer(f"Code: {user_code}")
         check_cancelled()
@@ -131,32 +92,22 @@ def login_github_copilot(
         if verify_complete and open_browser:
             with suppress(Exception):
                 webbrowser.open(verify_complete)
-
         deadline = time.time() + expires_in
         current_interval = interval
         access_token = None
         token_expires_in = _LONG_LIVED_TOKEN_SECONDS
         while time.time() < deadline:
             check_cancelled()
-            poll = client.post(
-                access_token_url,
-                headers={"Accept": "application/json", "User-Agent": USER_AGENT},
-                data={
-                    "client_id": client_id,
-                    "device_code": device_code,
-                    "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
-                },
-            )
+            poll = client.post(access_token_url, headers={"Accept": "application/json", "User-Agent": USER_AGENT},
+                data={"client_id": client_id, "device_code": device_code,
+                "grant_type": "urn:ietf:params:oauth:grant-type:device_code"})
             poll.raise_for_status()
             poll_payload = poll.json()
-
             access_token = poll_payload.get("access_token")
             if access_token:
                 token_expires_in = int(poll_payload.get("expires_in") or _LONG_LIVED_TOKEN_SECONDS)
                 break
-
-            error = poll_payload.get("error")
-            if error == "authorization_pending":
+            if (error := poll_payload.get('error')) == 'authorization_pending':
                 wait(current_interval)
                 continue
             if error == "slow_down":
@@ -168,69 +119,39 @@ def login_github_copilot(
             if error == "access_denied":
                 raise RuntimeError("GitHub device flow was denied.")
             if error:
-                desc = poll_payload.get("error_description") or error
-                raise RuntimeError(str(desc))
+                raise RuntimeError(str(poll_payload.get('error_description') or error))
             wait(current_interval)
         else:
             raise RuntimeError("GitHub device flow timed out.")
-
-        user = client.get(
-            user_url,
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "Accept": "application/vnd.github+json",
-                "User-Agent": USER_AGENT,
-            },
-        )
+        user = client.get(user_url, headers={"Authorization": f"Bearer {access_token}",
+            "Accept": "application/vnd.github+json", "User-Agent": USER_AGENT})
         user.raise_for_status()
         user_payload = user.json()
         account_id = user_payload.get("login") or str(user_payload.get("id") or "") or None
-
     expires_ms = int((time.time() + token_expires_in) * 1000)
-    token = OAuthToken(
-        access=str(access_token),
-        refresh="",
-        expires=expires_ms,
-        account_id=str(account_id) if account_id else None,
-    )
+    token = OAuthToken(access=str(access_token), refresh="", expires=expires_ms,
+        account_id=str(account_id) if account_id else None)
     check_cancelled()
     if persist:
         get_storage().save(token)
     return token
 
-
 class GitHubCopilotProvider(OpenAICompatProvider):
-    def __init__(
-        self,
-        default_model: str = "github-copilot/gpt-4.1",
-        *,
-        provider_name: str = "github_copilot",
-        model_api: ModelAPICapabilities | None = None,
-    ):
+    def __init__(self, default_model: str = "github-copilot/gpt-4.1", *,
+        provider_name: str = "github_copilot", model_api: ModelAPICapabilities | None = None):
         self._copilot_access_token: str | None = None
         self._copilot_expires_at: float = 0.0
         self._copilot_token_lock: asyncio.Lock = asyncio.Lock()
-        super().__init__(
-            api_key="no-key",
-            api_base=_resolve("NANOBOT_COPILOT_BASE_URL", DEFAULT_COPILOT_BASE_URL),
-            default_model=default_model,
-            extra_headers={
-                "Editor-Version": EDITOR_VERSION,
-                "Editor-Plugin-Version": EDITOR_PLUGIN_VERSION,
-                "User-Agent": USER_AGENT,
-            },
-            spec=find_by_name("github_copilot"),
-            provider_name=provider_name,
-            model_api=model_api,
-        )
+        super().__init__(api_key="no-key", api_base=_resolve("NANOBOT_COPILOT_BASE_URL", DEFAULT_COPILOT_BASE_URL),
+            default_model=default_model, extra_headers={"Editor-Version": EDITOR_VERSION,
+            "Editor-Plugin-Version": EDITOR_PLUGIN_VERSION, "User-Agent": USER_AGENT},
+            spec=find_by_name("github_copilot"), provider_name=provider_name, model_api=model_api)
 
-    def _model_api_capabilities(
-        self, model: str | None = None, reasoning_effort: str | None = None,
-    ) -> ModelAPICapabilities:
+    def _model_api_capabilities(self, model: str | None = None, reasoning_effort: str | None = None,
+        ) -> ModelAPICapabilities:
         if self._preset_model_api is not None:
             return self._preset_model_api
-        api = cached_github_copilot_model_api(model or self.default_model, self._proxy)
-        if api is not None:
+        if (api := cached_github_copilot_model_api(model or self.default_model, self._proxy)) is not None:
             return api
         return super()._model_api_capabilities(model, reasoning_effort)
 
@@ -238,35 +159,22 @@ class GitHubCopilotProvider(OpenAICompatProvider):
         now = time.time()
         if self._copilot_access_token and now < self._copilot_expires_at - _EXPIRY_SKEW_SECONDS:
             return self._copilot_access_token
-
         async with self._copilot_token_lock:
             now = time.time()
             if self._copilot_access_token and now < self._copilot_expires_at - _EXPIRY_SKEW_SECONDS:
                 return self._copilot_access_token
-
             github_token = _load_github_token()
             if not github_token or not github_token.access:
-                raise RuntimeError(
-                    "GitHub Copilot is not logged in. Run: nanobot provider login github-copilot"
-                )
-
+                raise RuntimeError("GitHub Copilot is not logged in. Run: nanobot provider login github-copilot")
             timeout = httpx.Timeout(20.0, connect=20.0)
-            async with httpx.AsyncClient(
-                timeout=timeout, follow_redirects=True, trust_env=True
-            ) as client:
-                response = await client.get(
-                    _resolve("NANOBOT_COPILOT_TOKEN_URL", DEFAULT_COPILOT_TOKEN_URL),
-                    headers=_copilot_headers(github_token.access),
-                )
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, trust_env=True) as client:
+                response = await client.get(_resolve("NANOBOT_COPILOT_TOKEN_URL", DEFAULT_COPILOT_TOKEN_URL),
+                    headers={'Authorization': f'token {github_token.access}', 'Accept': 'application/json', 'User-Agent': USER_AGENT, 'Editor-Version': EDITOR_VERSION, 'Editor-Plugin-Version': EDITOR_PLUGIN_VERSION})
                 response.raise_for_status()
                 payload = response.json()
-
-            token = payload.get("token")
-            if not token:
+            if not (token := payload.get('token')):
                 raise RuntimeError("GitHub Copilot token exchange returned no token.")
-
-            expires_at = payload.get("expires_at")
-            if isinstance(expires_at, (int, float)):
+            if isinstance((expires_at := payload.get('expires_at')), (int, float)):
                 self._copilot_expires_at = float(expires_at)
             else:
                 refresh_in = payload.get("refresh_in") or 1500
@@ -280,135 +188,68 @@ class GitHubCopilotProvider(OpenAICompatProvider):
         self.api_key = token
         cast(Any, client).api_key = token
 
-    async def chat(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        model: str | None = None,
-        max_tokens: int = 4096,
-        temperature: float = 0.7,
-        reasoning_effort: str | None = None,
-        tool_choice: str | dict[str, Any] | None = None,
-        provider_context: ProviderCallContext | None = None,
-    ) -> LLMResponse:
+    async def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None,
+        model: str | None = None, max_tokens: int = 4096, temperature: float = 0.7,
+        reasoning_effort: str | None = None, tool_choice: str | dict[str, Any] | None = None,
+        provider_context: ProviderCallContext | None = None) -> LLMResponse:
         await self._refresh_client_api_key()
-        return await super().chat(
-            messages=messages,
-            tools=tools,
-            model=model,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            reasoning_effort=reasoning_effort,
-            tool_choice=tool_choice,
-            provider_context=provider_context,
-        )
+        return await super().chat(messages=messages, tools=tools, model=model, max_tokens=max_tokens,
+            temperature=temperature, reasoning_effort=reasoning_effort, tool_choice=tool_choice,
+            provider_context=provider_context)
 
-    async def chat_stream(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        model: str | None = None,
-        max_tokens: int = 4096,
-        temperature: float = 0.7,
-        reasoning_effort: str | None = None,
-        tool_choice: str | dict[str, Any] | None = None,
-        on_content_delta: Callable[[str], Awaitable[None]] | None = None,
-        on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
-        on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-        provider_context: ProviderCallContext | None = None,
-    ) -> LLMResponse:
+    async def chat_stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None,
+        model: str | None = None, max_tokens: int = 4096, temperature: float = 0.7,
+        reasoning_effort: str | None = None, tool_choice: str | dict[str, Any] | None = None,
+        on_content_delta: Callable[[str], Awaitable[None]] | None = None, on_thinking_delta: Callable[[str],
+        Awaitable[None]] | None = None, on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        provider_context: ProviderCallContext | None = None) -> LLMResponse:
         await self._refresh_client_api_key()
-        return await super().chat_stream(
-            messages=messages,
-            tools=tools,
-            model=model,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            reasoning_effort=reasoning_effort,
-            tool_choice=tool_choice,
-            on_content_delta=on_content_delta,
-            on_thinking_delta=on_thinking_delta,
-            on_tool_call_delta=on_tool_call_delta,
-            provider_context=provider_context,
-        )
+        return await super().chat_stream(messages=messages, tools=tools, model=model, max_tokens=max_tokens,
+            temperature=temperature, reasoning_effort=reasoning_effort, tool_choice=tool_choice,
+            on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
+            on_tool_call_delta=on_tool_call_delta, provider_context=provider_context)
 
-
-def cached_github_copilot_model_api(
-    model: str, proxy: str | None = None,
-) -> ModelAPICapabilities | None:
+def cached_github_copilot_model_api(model: str, proxy: str | None = None) -> ModelAPICapabilities | None:
     catalog = _GITHUB_COPILOT_MODEL_CATALOG.peek(cache_key=_copilot_catalog_cache_key(proxy))
     row = catalog.find(model) if catalog is not None else None
     return row.api if row is not None else None
 
-
-def get_github_copilot_model_catalog(
-    proxy: str | None = None,
-    *,
-    refresh: bool = False,
-) -> OAuthModelCatalogSnapshot:
+def get_github_copilot_model_catalog(proxy: str | None = None, *, refresh: bool = False) -> OAuthModelCatalogSnapshot:
     return _GITHUB_COPILOT_MODEL_CATALOG.get(
-        cache_key=_copilot_catalog_cache_key(proxy), proxy=proxy, refresh=refresh,
-    )
-
+        cache_key=_copilot_catalog_cache_key(proxy), proxy=proxy, refresh=refresh)
 
 def _copilot_catalog_cache_key(proxy: str | None = None) -> str:
     storage = get_storage()
     token = storage.load()
     account_key = catalog_account_key(getattr(token, "account_id", None))
-    return (
-        f"{storage.get_token_path()}\0{account_key}\0"
-        f"{_resolve('NANOBOT_COPILOT_BASE_URL', DEFAULT_COPILOT_BASE_URL)}\0{proxy or ''}"
-    )
+    return (f"{storage.get_token_path()}\0{account_key}\0"
+        f"{_resolve('NANOBOT_COPILOT_BASE_URL', DEFAULT_COPILOT_BASE_URL)}\0{proxy or ''}")
 
-
-def invalidate_github_copilot_model_catalog() -> None:
-    _GITHUB_COPILOT_MODEL_CATALOG.invalidate()
-
+def invalidate_github_copilot_model_catalog() -> None: _GITHUB_COPILOT_MODEL_CATALOG.invalidate()
 
 def _fetch_github_copilot_models(proxy: str | None) -> tuple[ProviderModelSpec, ...]:
     github_token = get_storage().load()
     if not github_token or not github_token.access:
         raise OAuthCatalogAuthRequiredError()
-
-    common_headers = {
-        "Accept": "application/json",
-        "User-Agent": USER_AGENT,
-        "Editor-Version": EDITOR_VERSION,
-        "Editor-Plugin-Version": EDITOR_PLUGIN_VERSION,
-    }
+    common_headers = {"Accept": "application/json", "User-Agent": USER_AGENT,
+        "Editor-Version": EDITOR_VERSION, "Editor-Plugin-Version": EDITOR_PLUGIN_VERSION}
     client_kwargs: dict[str, Any] = {"timeout": 20.0, "follow_redirects": True}
     if proxy:
         client_kwargs.update(proxy=proxy, trust_env=False)
     with httpx.Client(**client_kwargs) as client:
-        exchange = client.get(
-            _resolve("NANOBOT_COPILOT_TOKEN_URL", DEFAULT_COPILOT_TOKEN_URL),
-            headers={**common_headers, "Authorization": f"token {github_token.access}"},
-        )
+        exchange = client.get(_resolve("NANOBOT_COPILOT_TOKEN_URL", DEFAULT_COPILOT_TOKEN_URL),
+            headers={**common_headers, "Authorization": f"token {github_token.access}"})
         exchange.raise_for_status()
         exchange_mapping = catalog.mapping(exchange.json())
         copilot_token = exchange_mapping.get("token")
         if not isinstance(copilot_token, str) or not copilot_token:
             raise RuntimeError("GitHub Copilot token exchange returned no token")
-        endpoint_base = catalog.first_text(
-            catalog.mapping(exchange_mapping.get("endpoints")),
-            "api",
-        )
-        base_url = endpoint_base or _resolve(
-            "NANOBOT_COPILOT_BASE_URL",
-            DEFAULT_COPILOT_BASE_URL,
-        )
-        models_url = (
-            base_url
-            if base_url.rstrip("/").endswith("/models")
-            else f"{base_url.rstrip('/')}/models"
-        )
-        response = client.get(
-            models_url,
-            headers={**common_headers, "Authorization": f"Bearer {copilot_token}"},
-        )
+        endpoint_base = catalog.first_text(catalog.mapping(exchange_mapping.get("endpoints")), "api")
+        base_url = endpoint_base or _resolve("NANOBOT_COPILOT_BASE_URL", DEFAULT_COPILOT_BASE_URL)
+        models_url = (base_url if base_url.rstrip("/").endswith("/models") else f"{base_url.rstrip('/')}/models")
+        response = client.get(models_url, headers={**common_headers, "Authorization": f"Bearer {copilot_token}"})
     response.raise_for_status()
     return _parse_github_copilot_models(response.json())
-
 
 def _parse_github_copilot_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
     rows = catalog.mapping(payload).get("data")
@@ -420,38 +261,21 @@ def _parse_github_copilot_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
         policy = catalog.mapping(row.get("policy"))
         endpoints = row.get("supported_endpoints")
         api = _copilot_model_api(wire_id, endpoints)
-        if (
-            not wire_id
-            or wire_id in seen
-            or row.get("model_picker_enabled") is not True
-            or policy.get("state") == "disabled"
-            or (isinstance(endpoints, list) and api is None)
-        ):
+        if (not wire_id or wire_id in seen or row.get("model_picker_enabled") is not True
+            or policy.get("state") == "disabled" or (isinstance(endpoints, list) and api is None)):
             continue
         seen.add(wire_id)
         capabilities = catalog.mapping(row.get("capabilities"))
         supports = catalog.mapping(capabilities.get("supports"))
         limits = catalog.mapping(capabilities.get("limits"))
         fallback = fallback_by_id.get(wire_id)
-        models.append(
-            ProviderModelSpec(
-                id=f"github-copilot/{wire_id}",
-                label=(
-                    catalog.first_text(row, "name")
-                    or (fallback.label if fallback is not None else wire_id)
-                ),
-                description=(fallback.description if fallback is not None else ""),
-                owned_by="GitHub Copilot",
-                context_window=(
-                    catalog.positive_int(limits, "max_context_window_tokens")
-                    or (fallback.context_window if fallback is not None else None)
-                ),
-                reasoning_efforts=catalog.text_values(supports.get("reasoning_effort")),
-                api=api,
-            )
-        )
+        models.append(ProviderModelSpec(id=f"github-copilot/{wire_id}", label=(
+            catalog.first_text(row, "name") or (fallback.label if fallback is not None else wire_id)),
+            description=(fallback.description if fallback is not None else ""), owned_by="GitHub Copilot",
+            context_window=(catalog.positive_int(limits, "max_context_window_tokens")
+            or (fallback.context_window if fallback is not None else None)),
+            reasoning_efforts=catalog.text_values(supports.get("reasoning_effort")), api=api))
     return tuple(models)
-
 
 def _copilot_model_api(wire_id: str, endpoints: object) -> ModelAPICapabilities | None:
     if not isinstance(endpoints, list):
@@ -466,12 +290,6 @@ def _copilot_model_api(wire_id: str, endpoints: object) -> ModelAPICapabilities 
     spec = find_by_name("github_copilot")
     assert spec is not None and spec.responses is not None
     preferred = spec.responses.model_api(wire_id).preferred_api
-    return ModelAPICapabilities(
-        tuple(supported), preferred if preferred in supported else supported[0],
-    )
-
-
-_GITHUB_COPILOT_MODEL_CATALOG = OAuthModelCatalog(
-    fallback_models=catalog.fallback_models("github_copilot"),
-    fetch=_fetch_github_copilot_models,
-)
+    return ModelAPICapabilities(tuple(supported), preferred if preferred in supported else supported[0])
+_GITHUB_COPILOT_MODEL_CATALOG = OAuthModelCatalog(fallback_models=catalog.fallback_models("github_copilot"),
+    fetch=_fetch_github_copilot_models)

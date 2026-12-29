@@ -42,93 +42,46 @@ from nanobot.utils.helpers import strip_think
 if TYPE_CHECKING:
     from nanobot.utils.llm_runtime import LLMRuntime
 
-
 TurnRoutePolicy = Callable[[InboundMessage, str, TurnRoute], TurnRoute]
 TurnRouteAdmission = Callable[[TurnRoute, str, str], Awaitable[TurnRoute]]
 
-
 def failure_notice_for_exception(exc: Exception) -> TurnFailureNotice:
-    if isinstance(exc, (ContextWindowExceededError, ArchiveBudgetError)):
-        return TurnFailureNotice("model", "context_window_exceeded")
-    return TurnFailureNotice("internal")
+    return TurnFailureNotice('model', 'context_window_exceeded') if isinstance(exc, (ContextWindowExceededError, ArchiveBudgetError)) else TurnFailureNotice('internal')
 
-
-def _bind_events(
-    bus: MessageBus, route: TurnRoute, session_key: str,
-) -> EventSink:
+def _bind_events(bus: MessageBus, route: TurnRoute, session_key: str) -> EventSink:
     channel, chat_id = route.channel, route.chat_id
     metadata = deepcopy(route.metadata)
-
     def accepts(event_type: type[AgentEvent]) -> bool:
-        if is_internal_session(session_key) and issubclass(event_type, ContextCompactionEvent):
-            return False
-        return notification_is_deliverable(
-            event_type, channel=channel, publish_lifecycle=route.publish_lifecycle,
-        )
-
+        return False if is_internal_session(session_key) and issubclass(event_type, ContextCompactionEvent) else notification_is_deliverable(event_type, channel=channel, publish_lifecycle=route.publish_lifecycle)
     async def publish(event: AgentEvent) -> None:
         if not accepts(type(event)):
             return
-        await bus.publish_event(
-            event, channel=channel, chat_id=chat_id, metadata=deepcopy(metadata),
-        )
-
+        await bus.publish_event(event, channel=channel, chat_id=chat_id, metadata=deepcopy(metadata))
     return EventSink(publish, accepts)
 
-
 class TurnDeliveryFactory:
-    def __init__(
-        self,
-        bus: MessageBus,
-        route_policy: TurnRoutePolicy | None = None,
-        route_admission: TurnRouteAdmission | None = None,
-    ) -> None:
+    def __init__(self, bus: MessageBus, route_policy: TurnRoutePolicy | None = None,
+        route_admission: TurnRouteAdmission | None = None) -> None:
         self.bus = bus
         self.runtime_event_publisher = RuntimeEventPublisher(bus)
         self.route_policy = route_policy
         self.route_admission = route_admission
 
-    def create(
-        self,
-        msg: InboundMessage,
-        session_key: str,
-        *,
-        enable_stream: bool = False,
-    ) -> TurnDelivery:
+    def create(self, msg: InboundMessage, session_key: str, *, enable_stream: bool = False) -> TurnDelivery:
         route = self.input_route(msg, session_key)
         if self.route_policy is not None:
             route = self.route_policy(msg, session_key, route)
             if not isinstance(cast(object, route), TurnRoute):
                 raise TypeError("turn route policy must return TurnRoute")
-        return TurnDelivery(
-            bus=self.bus,
-            runtime_event_publisher=self.runtime_event_publisher,
-            input_message=msg,
-            session_key=session_key,
-            route=route,
-            route_admission=self.route_admission,
-            enable_stream=enable_stream,
-        )
+        return TurnDelivery(bus=self.bus, runtime_event_publisher=self.runtime_event_publisher, input_message=msg,
+            session_key=session_key, route=route, route_admission=self.route_admission, enable_stream=enable_stream)
 
     def unrouted(self, msg: InboundMessage, session_key: str) -> TurnDelivery:
-        return TurnDelivery(
-            bus=self.bus,
-            runtime_event_publisher=self.runtime_event_publisher,
-            input_message=msg,
-            session_key=session_key,
-            route=TurnRoute(
-                channel=msg.channel,
-                chat_id=msg.chat_id,
-                metadata=dict(msg.metadata),
-            ),
-        )
+        return TurnDelivery(bus=self.bus, runtime_event_publisher=self.runtime_event_publisher,
+            input_message=msg, session_key=session_key, route=TurnRoute(channel=msg.channel,
+            chat_id=msg.chat_id, metadata=dict(msg.metadata)))
 
-    def session_events(
-        self,
-        session_key: str,
-        session_metadata: dict[str, Any],
-        *, generation: str,
-    ) -> EventSink:
+    def session_events(self, session_key: str, session_metadata: dict[str, Any], *, generation: str) -> EventSink:
         if is_internal_session(session_key):
             return EventSink()
         saved_route = session_metadata.get("_compaction_route")
@@ -157,7 +110,6 @@ class TurnDeliveryFactory:
     @staticmethod
     def input_route(msg: InboundMessage, session_key: str) -> TurnRoute:
         return input_route(msg.channel, msg.chat_id, msg.metadata, session_key, scheduled=is_scheduled_result(msg.metadata))
-
 
 @dataclass
 class TurnDelivery:
@@ -192,33 +144,22 @@ class TurnDelivery:
         input_id = input_history_metadata(self.input_message)["input_id"]
         self._response_input_ids = (input_id,) if input_id else None
         self._routed_events = _bind_events(self.bus, self.route, self.session_key)
-        self.events = EventSink(
-            self._publish_event,
-            lambda event_type: event_type is ResponseInputsEvent or self._routed_events.accepts(event_type),
-        )
-        self.delivery_message = dataclasses.replace(
-            self.input_message,
-            channel=self.route.channel,
-            chat_id=self.route.chat_id,
-            metadata=dict(self.route.metadata),
-        )
-        self.lifecycle_message = (
-            self.delivery_message if self.route.publish_lifecycle else self.input_message
-        )
+        self.events = EventSink(self._publish_event,
+            lambda event_type: event_type is ResponseInputsEvent or self._routed_events.accepts(event_type))
+        self.delivery_message = dataclasses.replace(self.input_message, channel=self.route.channel,
+            chat_id=self.route.chat_id, metadata=dict(self.route.metadata))
+        self.lifecycle_message = (self.delivery_message if self.route.publish_lifecycle else self.input_message)
         if self.enable_stream and self.delivery_message.metadata.get("_wants_stream"):
             self._stream_base_id = f"{self.session_key}:{time.time_ns()}"
 
     @property
-    def streaming(self) -> bool:
-        return self._stream_base_id is not None
+    def streaming(self) -> bool: return self._stream_base_id is not None
 
     @property
-    def is_silent_route(self) -> bool:
-        return self.route.channel == "subagent"
+    def is_silent_route(self) -> bool: return self.route.channel == "subagent"
 
     @property
-    def session_generation(self) -> str | None:
-        return self.delivery_message.session_generation
+    def session_generation(self) -> str | None: return self.delivery_message.session_generation
 
     async def bind_session_generation(self, generation: str) -> None:
         previous = self.delivery_message.session_generation
@@ -235,9 +176,7 @@ class TurnDelivery:
         self.lifecycle_message.session_generation = generation
         if HISTORY_GENERATION_METADATA_KEY in route.metadata:
             for message in (self.lifecycle_message, self.input_message):
-                message.metadata[HISTORY_GENERATION_METADATA_KEY] = route.metadata[
-                    HISTORY_GENERATION_METADATA_KEY
-                ]
+                message.metadata[HISTORY_GENERATION_METADATA_KEY] = route.metadata[HISTORY_GENERATION_METADATA_KEY]
         self._routed_events = _bind_events(self.bus, self.route, self.session_key)
 
     def remember_session_route(self, session_metadata: dict[str, Any]) -> None:
@@ -246,38 +185,24 @@ class TurnDelivery:
             return
         if not self.route.persist_notification_route:
             return
-        session_metadata["_compaction_route"] = {
-            "channel": self.route.channel,
-            "chat_id": self.route.chat_id,
-            "metadata": notification_metadata(self.route.channel, self.route.metadata, scheduled=True),
-        }
+        session_metadata["_compaction_route"] = {"channel": self.route.channel, "chat_id": self.route.chat_id,
+            "metadata": notification_metadata(self.route.channel, self.route.metadata, scheduled=True)}
         if generation := self.route.metadata.get(HISTORY_GENERATION_METADATA_KEY):
             session_metadata["_compaction_route"]["generation"] = generation
 
     async def started(self) -> None:
         if self.route.publish_lifecycle:
-            await self.runtime_event_publisher.session_turn_started(
-                self.delivery_message,
-                self.session_key,
-            )
+            await self.runtime_event_publisher.session_turn_started(self.delivery_message, self.session_key)
 
     async def running(self, *, started_at: float) -> None:
         if self.route.publish_lifecycle:
-            await self.runtime_event_publisher.run_status_changed(
-                self.delivery_message,
-                self.session_key,
-                "running",
-                started_at=started_at,
-            )
+            await self.runtime_event_publisher.run_status_changed(self.delivery_message, self.session_key,
+                "running", started_at=started_at)
 
     async def runtime_admitted(self, runtime: LLMRuntime) -> None:
         if self.route.publish_lifecycle:
-            await self.runtime_event_publisher.turn_runtime_admitted(
-                self.delivery_message,
-                self.session_key,
-                runtime,
-                run_id=self.run_id,
-            )
+            await self.runtime_event_publisher.turn_runtime_admitted(self.delivery_message,
+                self.session_key, runtime, run_id=self.run_id)
             return
         self.runtime_event_publisher.record_turn_runtime(self.session_key, runtime, run_id=self.run_id)
 
@@ -287,13 +212,8 @@ class TurnDelivery:
     def record_usage(self, round_usages: list[LLMUsage]) -> None:
         self.runtime_event_publisher.record_turn_usage(self.session_key, round_usages, run_id=self.run_id)
 
-    def record_stop_reason(
-        self,
-        stop_reason: str,
-        *,
-        failure_error_kind: str | None = None,
-        failure_message: str | None = None,
-    ) -> TurnFailureNotice | None:
+    def record_stop_reason(self, stop_reason: str, *, failure_error_kind: str | None = None,
+        failure_message: str | None = None) -> TurnFailureNotice | None:
         self._stop_reason = stop_reason
         if stop_reason in {"error", "empty_final_response"}:
             error_kind = failure_error_kind or (self._retry_status.error_kind if self._retry_status else None)
@@ -305,55 +225,26 @@ class TurnDelivery:
         return self._failure
 
     def failure_response(self, notice: TurnFailureNotice) -> OutboundMessage:
-        return OutboundMessage(
-            channel=self.route.channel, chat_id=self.route.chat_id,
-            metadata=dict(self.route.metadata), content="", event=notice,
-        )
+        return OutboundMessage(channel=self.route.channel, chat_id=self.route.chat_id,
+            metadata=dict(self.route.metadata), content="", event=notice)
 
-    def background_response(
-        self,
-        content: str | None,
-        *,
-        streamed: bool,
-        latency_ms: int | None,
-    ) -> OutboundMessage:
+    def background_response(self, content: str | None, *, streamed: bool, latency_ms: int | None) -> OutboundMessage:
         metadata = dict(self.route.metadata)
         if self.route.publish_lifecycle and latency_ms is not None:
             metadata["latency_ms"] = int(latency_ms)
         event = StreamedResponseEvent() if self.route.publish_lifecycle and streamed else None
-        return OutboundMessage(
-            channel=self.route.channel,
-            chat_id=self.route.chat_id,
-            content=content or "Background task completed.",
-            metadata=metadata,
-            event=event,
-        )
+        return OutboundMessage(channel=self.route.channel, chat_id=self.route.chat_id,
+            content=content or "Background task completed.", metadata=metadata, event=event)
 
-    def user_response(
-        self,
-        content: str,
-        *,
-        streamed: bool,
-        latency_ms: int | None = None,
-    ) -> OutboundMessage:
+    def user_response(self, content: str, *, streamed: bool, latency_ms: int | None = None) -> OutboundMessage:
         metadata = dict(self.delivery_message.metadata)
         if latency_ms is not None:
             metadata["latency_ms"] = int(latency_ms)
         event = StreamedResponseEvent() if streamed else None
-        return OutboundMessage(
-            channel=self.delivery_message.channel,
-            chat_id=self.delivery_message.chat_id,
-            content=content,
-            event=event,
-            metadata=metadata,
-        )
+        return OutboundMessage(channel=self.delivery_message.channel, chat_id=self.delivery_message.chat_id,
+            content=content, event=event, metadata=metadata)
 
-    async def complete(
-        self,
-        response: OutboundMessage | None,
-        *,
-        publish_completion: bool,
-    ) -> str | None:
+    async def complete(self, response: OutboundMessage | None, *, publish_completion: bool) -> str | None:
         failure = response.event if response and isinstance(response.event, TurnFailureNotice) else self._failure
         destination = response if response is not None else self.lifecycle_message
         completed_channel, completed_chat_id = destination.channel, destination.chat_id
@@ -364,89 +255,52 @@ class TurnDelivery:
             if same_route and generation is not None:
                 metadata[HISTORY_GENERATION_METADATA_KEY] = generation
             attribution = self._attribution
-            if (
-                attribution is not None and attribution.source is not None and attribution.content is not None
-                and strip_think(attribution.content).strip() == response.content.strip()
-                and failure is None
-            ):
+            if (attribution is not None and attribution.source is not None and attribution.content is not None
+                and strip_think(attribution.content).strip() == response.content.strip() and failure is None):
                 metadata["response_sources"] = [dataclasses.asdict(attribution.source)]
             if same_route and self._response_input_ids is not None:
                 metadata["response_input_ids"] = list(self._response_input_ids)
             if metadata:
                 response = dataclasses.replace(response, metadata={**response.metadata, **metadata})
             if not (failure and response.channel == "websocket" and publish_completion):
-                delivery = DeliveryRequest.from_context(
-                    self.input_message.metadata, self.session_key,
-                    self.delivery_message.session_generation,
-                )
-                if delivery is not None:
+                if (delivery := DeliveryRequest.from_context(self.input_message.metadata, self.session_key, self.delivery_message.session_generation)) is not None:
                     response = dataclasses.replace(response, delivery=delivery)
                 await self.bus.publish_outbound(response)
         elif self.lifecycle_message.channel == "cli":
-            await self.bus.publish_outbound(
-                OutboundMessage(
-                    channel=self.lifecycle_message.channel,
-                    chat_id=self.lifecycle_message.chat_id,
-                    content="",
-                    metadata=dict(self.lifecycle_message.metadata),
-                )
-            )
+            await self.bus.publish_outbound(OutboundMessage(channel=self.lifecycle_message.channel,
+                chat_id=self.lifecycle_message.chat_id, content="", metadata=dict(self.lifecycle_message.metadata)))
         if publish_completion:
-            await self._publish_completion(
-                channel=completed_channel,
-                chat_id=completed_chat_id,
-                outcome="failed" if failure else "completed",
-                failure_kind=failure.failure_kind if failure else None,
+            await self._publish_completion(channel=completed_channel, chat_id=completed_chat_id,
+                outcome="failed" if failure else "completed", failure_kind=failure.failure_kind if failure else None,
                 failure_error_kind=failure.failure_error_kind if failure else None,
-                failure_attempts=(
-                    self._retry_status.attempt if failure and failure.failure_kind == "model" and self._retry_status else None
-                ),
-                failure_message=self._failure_message if failure else None,
-            )
-
+                failure_attempts=(self._retry_status.attempt if failure and failure.failure_kind == "model" and self._retry_status else None),
+                failure_message=self._failure_message if failure else None)
         return (failure.failure_error_kind or self._stop_reason or failure.failure_kind) if failure else None
 
-    async def cancelled(self) -> None:
-        await self._publish_completion(outcome="cancelled")
+    async def cancelled(self) -> None: await self._publish_completion(outcome="cancelled")
 
     async def fail(self, exc: Exception, *, publish_completion: bool) -> None:
         response = self.failure_response(failure_notice_for_exception(exc))
         await self.complete(response, publish_completion=publish_completion)
 
-    async def _publish_completion(
-        self, *, outcome: str, channel: str | None = None, chat_id: str | None = None,
-        failure_kind: str | None = None, failure_error_kind: str | None = None,
-        failure_attempts: int | None = None, failure_message: str | None = None,
-    ) -> None:
+    async def _publish_completion(self, *, outcome: str, channel: str | None = None, chat_id: str | None = None,
+        failure_kind: str | None = None, failure_error_kind: str | None = None, failure_attempts: int | None = None,
+        failure_message: str | None = None) -> None:
         if self.completed:
             return
-
         async def publish() -> None:
-            await self.runtime_event_publisher.turn_completed(
-                channel=channel if channel is not None else self.lifecycle_message.channel,
+            await self.runtime_event_publisher.turn_completed(channel=channel if channel is not None else self.lifecycle_message.channel,
                 chat_id=chat_id if chat_id is not None else self.lifecycle_message.chat_id,
-                session_key=self.session_key,
-                metadata=self.lifecycle_message.metadata,
-                outcome=outcome,
-                failure_kind=failure_kind,
-                failure_error_kind=failure_error_kind,
-                failure_attempts=failure_attempts,
-                failure_message=failure_message,
-                run_id=self.run_id,
-            )
+                session_key=self.session_key, metadata=self.lifecycle_message.metadata, outcome=outcome,
+                failure_kind=failure_kind, failure_error_kind=failure_error_kind, failure_attempts=failure_attempts,
+                failure_message=failure_message, run_id=self.run_id)
             self.completed = True
-
         await shield_and_drain(publish())
 
-    def clear(self) -> None:
-        self.runtime_event_publisher.clear_turn(self.session_key, run_id=self.run_id)
+    def clear(self) -> None: self.runtime_event_publisher.clear_turn(self.session_key, run_id=self.run_id)
 
     async def idle(self) -> None:
-        await self.runtime_event_publisher.run_status_changed(
-            self.lifecycle_message,
-            self.session_key,
-            "idle",
-        )
+        await self.runtime_event_publisher.run_status_changed(self.lifecycle_message, self.session_key, "idle")
         self.clear()
 
     def _stream_id(self) -> str:
@@ -481,14 +335,10 @@ class TurnDelivery:
                 if self._response_input_ids is not None:
                     metadata["response_input_ids"] = list(self._response_input_ids)
                 if self._attribution is not None and self._routed_events.accepts(ResponseSourceEvent):
-                    metadata["response_sources"] = (
-                        [] if self._stream_source_unknown else
-                        [dataclasses.asdict(source) for source in self._stream_sources]
-                    )
-                await self.bus.publish_event(
-                    event, channel=self.route.channel, chat_id=self.route.chat_id,
-                    metadata=metadata,
-                )
+                    metadata["response_sources"] = ([] if self._stream_source_unknown else
+                        [dataclasses.asdict(source) for source in self._stream_sources])
+                await self.bus.publish_event(event, channel=self.route.channel, chat_id=self.route.chat_id,
+                    metadata=metadata)
         elif self._routed_events.publish is not None:
             await self._routed_events.publish(event)
         if isinstance(event, StreamDeltaEvent):

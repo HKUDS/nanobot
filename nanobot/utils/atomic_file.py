@@ -16,10 +16,7 @@ def io_path(path: Path) -> Path:
     if name.startswith(("\\\\?\\", "\\\\.\\")):
         return path
     name = os.path.abspath(name)
-    if name.startswith("\\\\"):
-        return Path("\\\\?\\UNC\\" + name[2:])
-    return Path("\\\\?\\" + name)
-
+    return Path('\\\\?\\UNC\\' + name[2:]) if name.startswith('\\\\') else Path('\\\\?\\' + name)
 
 def _open_snapshot(path: Path) -> BinaryIO:
     if os.name != "nt":
@@ -27,7 +24,6 @@ def _open_snapshot(path: Path) -> BinaryIO:
     import ctypes
     import msvcrt
     from ctypes import wintypes
-
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     create = kernel.CreateFileW
     create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
@@ -37,8 +33,7 @@ def _open_snapshot(path: Path) -> BinaryIO:
     close.argtypes = [wintypes.HANDLE]
     close.restype = wintypes.BOOL
     # Python's open omits FILE_SHARE_DELETE (4), so even a status poll can block replacement.
-    handle = create(str(io_path(path)), 0x80000000, 1 | 2 | 4, None, 3, 0x80, None)
-    if handle == wintypes.HANDLE(-1).value:
+    if (handle := create(str(io_path(path)), 2147483648, 1 | 2 | 4, None, 3, 128, None)) == wintypes.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
         descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
@@ -47,7 +42,6 @@ def _open_snapshot(path: Path) -> BinaryIO:
         raise
     return os.fdopen(descriptor, "rb")
 
-
 def replace_atomic(source: Path, destination: Path) -> None:
     if os.name != "nt":
         os.replace(source, destination)
@@ -55,11 +49,9 @@ def replace_atomic(source: Path, destination: Path) -> None:
     source, destination = io_path(source), io_path(destination)
     import ctypes
     from ctypes import wintypes
-
     class RenameInfo(ctypes.Structure):
         _fields_ = [("Flags", wintypes.DWORD), ("RootDirectory", wintypes.HANDLE),
                     ("FileNameLength", wintypes.DWORD), ("FileName", wintypes.WCHAR * 1)]
-
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     create = kernel.CreateFileW
     create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
@@ -71,8 +63,7 @@ def replace_atomic(source: Path, destination: Path) -> None:
     close = kernel.CloseHandle
     close.argtypes = [wintypes.HANDLE]
     close.restype = wintypes.BOOL
-    handle = create(str(source), 0x10000 | 0x100000, 1 | 2 | 4, None, 3, 0x80, None)
-    if handle == wintypes.HANDLE(-1).value:
+    if (handle := create(str(source), 65536 | 1048576, 1 | 2 | 4, None, 3, 128, None)) == wintypes.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     unsupported = False
     try:
@@ -85,8 +76,7 @@ def replace_atomic(source: Path, destination: Path) -> None:
         # Unlike FileRenameInfoEx (22) with POSIX semantics, os.replace can reject an open
         # destination even when every reader shares DELETE.
         if not rename(handle, 22, buffer, len(buffer)):
-            error = ctypes.get_last_error()
-            if error not in (1, 50, 87):
+            if (error := ctypes.get_last_error()) not in (1, 50, 87):
                 raise ctypes.WinError(error)
             unsupported = True
     finally:
@@ -94,11 +84,9 @@ def replace_atomic(source: Path, destination: Path) -> None:
     if unsupported:
         os.replace(source, destination)
 
-
 def read_atomic_bytes(path: Path, *, max_bytes: int = -1) -> bytes:
     with _open_snapshot(path) as stream:
         return stream.read(max_bytes)
-
 
 def _fsync_directory_after_replace(directory: Path) -> None:
     with suppress(PermissionError):
@@ -111,7 +99,6 @@ def _fsync_directory_after_replace(directory: Path) -> None:
                     raise
         finally:
             os.close(fd)
-
 
 def atomic_write_text(path: Path, content: str) -> None:
     path = io_path(path)
@@ -126,7 +113,6 @@ def atomic_write_text(path: Path, content: str) -> None:
         _fsync_directory_after_replace(path.parent)
     finally:
         tmp.unlink(missing_ok=True)
-
 
 def atomic_write_lines(path: Path, lines: Iterable[str], *, fsync: bool = True) -> None:
     path = io_path(path)

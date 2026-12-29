@@ -6,12 +6,7 @@ from typing import Any
 
 from loguru import logger
 
-from nanobot.agent.hook import (
-    AgentHook,
-    AgentTurnHookContext,
-    AgentTurnHookFactory,
-    CompositeHook,
-)
+from nanobot.agent.hook import AgentHook, AgentTurnHookContext, AgentTurnHookFactory, CompositeHook
 from nanobot.agent.progress_hook import AgentProgressHook
 from nanobot.events import NO_EVENTS, EventSink
 
@@ -35,57 +30,34 @@ class AgentTurnHookSpec:
     attributes: dict[str, Any] | None = None
     log_content: bool = True
 
-
 def build_agent_turn_hook(spec: AgentTurnHookSpec) -> AgentHook:
     log_content = spec.log_content and not spec.ephemeral
-    progress_hook = AgentProgressHook(
-        events=spec.events,
-        streaming=spec.streaming,
-        session_key=spec.session_key,
-        log_content=log_content,
-        workspace=spec.workspace,
-    )
+    progress_hook = AgentProgressHook(events=spec.events, streaming=spec.streaming,
+        session_key=spec.session_key, log_content=log_content, workspace=spec.workspace)
     if spec.ephemeral and not spec.run_extra_hooks_for_ephemeral:
         return progress_hook
-
-    turn_context = AgentTurnHookContext(
-        events=spec.events,
-        workspace=spec.workspace,
-        channel=spec.channel,
-        chat_id=spec.chat_id,
-        message_id=spec.message_id,
-        session_key=spec.session_key,
-        metadata=dict(spec.metadata or {}),
-        attributes=dict(spec.attributes or {}),
-        ephemeral=spec.ephemeral,
-    )
+    turn_context = AgentTurnHookContext(events=spec.events, workspace=spec.workspace, channel=spec.channel,
+        chat_id=spec.chat_id, message_id=spec.message_id, session_key=spec.session_key,
+        metadata=dict(spec.metadata or {}), attributes=dict(spec.attributes or {}), ephemeral=spec.ephemeral)
     hook_chain: list[AgentHook] = [progress_hook]
-
     for factory in spec.registered_hook_factories:
         try:
             created_hook = factory(turn_context)
         except Exception:
-            logger.opt(exception=log_content).error(
-                "Agent turn hook factory failed: {}",
-                factory if log_content else type(factory).__name__,
-            )
+            logger.opt(exception=log_content).error("Agent turn hook factory failed: {}",
+                factory if log_content else type(factory).__name__)
             continue
         if created_hook is not None:
             hook_chain.append(created_hook)
-
     hook_chain.extend(spec.registered_hooks)
-
     for factory in spec.turn_hook_factories:
         try:
             created_hook = factory(turn_context)
         except Exception:
-            logger.opt(exception=log_content).error(
-                "Agent turn hook factory failed: {}",
-                factory if log_content else type(factory).__name__,
-            )
+            logger.opt(exception=log_content).error("Agent turn hook factory failed: {}",
+                factory if log_content else type(factory).__name__)
             continue
         if created_hook is not None:
             hook_chain.append(created_hook)
-
     hook_chain.extend(spec.turn_hooks)
     return CompositeHook(hook_chain) if len(hook_chain) > 1 else progress_hook

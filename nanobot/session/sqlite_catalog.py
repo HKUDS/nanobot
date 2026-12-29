@@ -19,37 +19,26 @@ from nanobot.session.types import (
 # IF NOT EXISTS leaves old expressions and field order in place unless the index is replaced.
 _WEBUI_INDEX = "sessions_catalog_exact_v4"
 _HANDLE_INDEX = "sessions_handle_catalog_exact_v2"
-_WEBUI_FIELDS = (
-    SESSION_TYPE_KEY, PARENT_SESSION_KEY, PRESET_DRAFT_METADATA_KEY, *SESSION_MODEL_KEYS,
-    RECOVERY_METADATA_KEY, WORKSPACE_SCOPE_METADATA_KEY,
-)
+_WEBUI_FIELDS = (SESSION_TYPE_KEY, PARENT_SESSION_KEY, PRESET_DRAFT_METADATA_KEY, *SESSION_MODEL_KEYS,
+    RECOVERY_METADATA_KEY, WORKSPACE_SCOPE_METADATA_KEY)
 _PATHS = [f"'$.{field}'" for field in _WEBUI_FIELDS]
 # Multi-path json_extract returns the same array null for a missing key and an explicit JSON null.
 _NULL_BITS = " | ".join(f"((json_type(metadata, {path}) IS 'null') << {i})" for i, path in enumerate(_PATHS))
 
-
 def _indexed_text(expression: str) -> str:
     return rf"(CASE WHEN instr(metadata, '\u0000') = 0 THEN coalesce({expression}, '') END || '')"
-
-
 _WEBUI_METADATA = _indexed_text(f"json_array(json_extract(metadata, {', '.join(_PATHS)}), {_NULL_BITS})")
-
 
 def _string_field(field: str, *, missing: str | None = None) -> str:
     path = f"'$.{field}'"
     legacy = f"WHEN json_type(metadata, {path}) IS NULL THEN ':{missing}'" if missing else ""
     return f"CASE WHEN json_type(metadata, {path})='text' THEN ':' || json_extract(metadata, {path}) {legacy} END"
-
-
 _HANDLE = _indexed_text(_string_field(SESSION_HANDLE_METADATA_KEY))
 _KIND = _indexed_text(_string_field(SESSION_TYPE_KEY, missing=CONVERSATION.name))
 _NOT_SUBAGENT = f"{_KIND} IS NOT ':subagent'"
 _HANDLE_SOURCE = f"FROM sessions INDEXED BY {_HANDLE_INDEX}"
 
-
-def _exact_or(projection: str) -> str:
-    return f"coalesce({projection}, sessions.metadata)"
-
+def _exact_or(projection: str) -> str: return f"coalesce({projection}, sessions.metadata)"
 
 def ensure_indexes(db: sqlite3.Connection) -> None:
     db.execute(f"""CREATE INDEX IF NOT EXISTS {_WEBUI_INDEX} ON sessions (
@@ -64,7 +53,6 @@ def ensure_indexes(db: sqlite3.Connection) -> None:
     ) WHERE {_NOT_SUBAGENT}""")
     db.execute("DROP INDEX IF EXISTS sessions_handle_catalog_exact")
 
-
 def _decode_string(encoded: str, field: str, *, missing: str | None = None) -> str | None:
     if not encoded:
         return None
@@ -73,35 +61,22 @@ def _decode_string(encoded: str, field: str, *, missing: str | None = None) -> s
     result = cast(dict[str, object], json.loads(encoded)).get(field, missing)
     return result if isinstance(result, str) else None
 
-
 def list_handle_metadata(db: sqlite3.Connection) -> list[dict[str, Any]]:
     # A JSON aggregate here can make SQLite recompute indexed expressions from full session rows.
-    rows = db.execute(
-        f"SELECT key, created_at, {_exact_or(_HANDLE)}, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE {_NOT_SUBAGENT}",
-    )
-    return [{"key": key, "created_at": created, "metadata": {
-        SESSION_HANDLE_METADATA_KEY: _decode_string(name, SESSION_HANDLE_METADATA_KEY),
-        SESSION_TYPE_KEY: _decode_string(kind, SESSION_TYPE_KEY, missing=CONVERSATION.name),
-    }} for key, created, name, kind in rows]
-
+    rows = db.execute(f"SELECT key, created_at, {_exact_or(_HANDLE)}, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE {_NOT_SUBAGENT}",
+        )
+    return [{"key": key, "created_at": created, "metadata": {SESSION_HANDLE_METADATA_KEY: _decode_string(name,
+        SESSION_HANDLE_METADATA_KEY), SESSION_TYPE_KEY: _decode_string(kind, SESSION_TYPE_KEY,
+        missing=CONVERSATION.name)}} for key, created, name, kind in rows]
 
 def list_webui_key_types(db: sqlite3.Connection, key_prefix: str) -> list[tuple[str, dict[str, Any]]]:
-    rows = db.execute(
-        f"SELECT key, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE key GLOB ? AND {_NOT_SUBAGENT}",
-        (f"{key_prefix}*",),
-    )
+    rows = db.execute(f"SELECT key, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE key GLOB ? AND {_NOT_SUBAGENT}",
+        (f"{key_prefix}*",),)
     return [(key, {SESSION_TYPE_KEY: _decode_string(kind, SESSION_TYPE_KEY, missing=CONVERSATION.name)})
             for key, kind in rows]
 
-
-def list_metadata(
-    db: sqlite3.Connection,
-    path: str,
-    *,
-    archived: bool | None,
-    keys: Sequence[str] | None,
-    key_patterns: Sequence[str] | None = None,
-) -> list[dict[str, Any]]:
+def list_metadata(db: sqlite3.Connection, path: str, *, archived: bool | None, keys: Sequence[str] | None,
+    key_patterns: Sequence[str] | None = None) -> list[dict[str, Any]]:
     if (keys is not None and not keys) or (key_patterns is not None and not key_patterns):
         return []
     projected = key_patterns is not None

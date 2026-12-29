@@ -13,7 +13,6 @@ from nanobot.channels.websocket.attachment_policy import UPLOAD_REQUEST_TIMEOUT_
 _HTTP_HEADER_TIMEOUT_S = 75.0
 _HTTP_CONNECTION_TIMEOUT_S = UPLOAD_REQUEST_TIMEOUT_SECONDS
 
-
 class BinaryHTTPBridge:
     def __init__(self, handler: Callable[[web.BaseRequest], Awaitable[web.StreamResponse]]) -> None:
         async def request_started(request: web.BaseRequest) -> web.StreamResponse:
@@ -21,24 +20,18 @@ class BinaryHTTPBridge:
                 connection = cast(_BridgeConnection, request.transport.get_protocol())
                 connection.request_started()
             return await handler(request)
-
         # aiohttp's default decompression can deliver more bytes than Content-Length reserves.
         self.http_server = web.Server(request_started, auto_decompress=False, keepalive_timeout=5)
         self.pending_connections: set[_BridgeConnection] = set()
-
         bridge = self
-
         class Connection(_BridgeConnection):
-            def __init__(self, *args: Any, **kwargs: Any) -> None:
-                super().__init__(*args, bridge=bridge, **kwargs)
-
+            def __init__(self, *args: Any, **kwargs: Any) -> None: super().__init__(*args, bridge=bridge, **kwargs)
         self.connection_factory: type[ServerConnection] = Connection
 
     async def shutdown(self) -> None:
         for connection in tuple(self.pending_connections):
             connection.transport.close()
         await self.http_server.shutdown(timeout=1)
-
 
 class _BridgeConnection(ServerConnection):
     def __init__(self, *args: Any, bridge: BinaryHTTPBridge, **kwargs: Any) -> None:
@@ -71,8 +64,7 @@ class _BridgeConnection(ServerConnection):
                 super().connection_made(self.transport)
             else:
                 self._prefix_timeout = asyncio.get_running_loop().call_later(
-                    _HTTP_HEADER_TIMEOUT_S, self.transport.close,
-                )
+                    _HTTP_HEADER_TIMEOUT_S, self.transport.close)
                 self._http_protocol = self._bridge.http_server()
                 self._http_protocol.connection_made(self.transport)
         if self._http_protocol is not None:
@@ -83,16 +75,10 @@ class _BridgeConnection(ServerConnection):
     def request_started(self) -> None:
         if self._prefix_timeout is not None:
             self._prefix_timeout.cancel()
-        self._prefix_timeout = asyncio.get_running_loop().call_later(
-            _HTTP_CONNECTION_TIMEOUT_S, self.transport.close,
-        )
+        self._prefix_timeout = asyncio.get_running_loop().call_later(_HTTP_CONNECTION_TIMEOUT_S, self.transport.close)
 
     def eof_received(self) -> None:
-        if self._http_protocol is not None:
-            return self._http_protocol.eof_received()
-        if self._selected:
-            return super().eof_received()
-        return None
+        return self._http_protocol.eof_received() if self._http_protocol is not None else super().eof_received() if self._selected else None
 
     def connection_lost(self, exc: Exception | None) -> None:
         self._bridge.pending_connections.discard(self)

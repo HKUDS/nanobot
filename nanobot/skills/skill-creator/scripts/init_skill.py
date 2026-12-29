@@ -6,7 +6,6 @@ from pathlib import Path
 
 MAX_SKILL_NAME_LENGTH = 64
 ALLOWED_RESOURCES = {"scripts", "references", "assets"}
-
 SKILL_TEMPLATE = """---
 name: {skill_name}
 description: [TODO: Complete and informative explanation of what the skill does and when to use it. Include WHEN to use this skill - specific scenarios, file types, or tasks that trigger it.]
@@ -93,7 +92,6 @@ Files not intended to be loaded into context, but rather used within the output 
 
 **Not every skill requires all three types of resources.**
 """
-
 EXAMPLE_SCRIPT = '''#!/usr/bin/env python3
 """
 Example helper script for {skill_name}
@@ -114,7 +112,6 @@ def main():
 if __name__ == "__main__":
     main()
 '''
-
 EXAMPLE_REFERENCE = """# Reference Documentation for {skill_title}
 
 This is a placeholder for detailed reference documentation.
@@ -150,7 +147,6 @@ Reference docs are ideal for:
 - Troubleshooting
 - Best practices
 """
-
 EXAMPLE_ASSET = """# Example Asset File
 
 This placeholder represents where asset files would be stored.
@@ -177,25 +173,20 @@ Example asset files from other skills:
 Note: This is a text placeholder. Actual assets can be any file type.
 """
 
-
 def normalize_skill_name(skill_name: str) -> str:
     normalized = skill_name.strip().lower()
     normalized = re.sub(r"[^a-z0-9]+", "-", normalized)
     normalized = normalized.strip("-")
-    normalized = re.sub(r"-{2,}", "-", normalized)
-    return normalized
-
+    return re.sub('-{2,}', '-', normalized)
 
 def title_case_skill_name(skill_name: str) -> str:
     return " ".join(word.capitalize() for word in skill_name.split("-"))
-
 
 def parse_resources(raw_resources: str) -> list[str]:
     if not raw_resources:
         return []
     resources = [item.strip() for item in raw_resources.split(",") if item.strip()]
-    invalid = sorted({item for item in resources if item not in ALLOWED_RESOURCES})
-    if invalid:
+    if invalid := sorted({item for item in resources if item not in ALLOWED_RESOURCES}):
         allowed = ", ".join(sorted(ALLOWED_RESOURCES))
         print(f"[ERROR] Unknown resource type(s): {', '.join(invalid)}")
         print(f"   Allowed: {allowed}")
@@ -208,14 +199,8 @@ def parse_resources(raw_resources: str) -> list[str]:
             seen.add(resource)
     return deduped
 
-
-def create_resource_dirs(
-    skill_dir: Path,
-    skill_name: str,
-    skill_title: str,
-    resources: list[str],
-    include_examples: bool,
-) -> None:
+def create_resource_dirs(skill_dir: Path, skill_name: str, skill_title: str, resources: list[str],
+    include_examples: bool) -> None:
     for resource in resources:
         resource_dir = skill_dir / resource
         resource_dir.mkdir(exist_ok=True)
@@ -242,29 +227,19 @@ def create_resource_dirs(
             else:
                 print("[OK] Created assets/")
 
-
-def init_skill(
-    skill_name: str,
-    path: str | Path,
-    resources: list[str],
-    include_examples: bool,
-) -> Path | None:
+def init_skill(skill_name: str, path: str | Path, resources: list[str], include_examples: bool) -> Path | None:
     skill_dir = Path(path).resolve() / skill_name
-
     if skill_dir.exists():
         print(f"[ERROR] Skill directory already exists: {skill_dir}")
         return None
-
     try:
         skill_dir.mkdir(parents=True, exist_ok=False)
         print(f"[OK] Created skill directory: {skill_dir}")
     except Exception as e:
         print(f"[ERROR] Error creating directory: {e}")
         return None
-
     skill_title = title_case_skill_name(skill_name)
     skill_content = SKILL_TEMPLATE.format(skill_name=skill_name, skill_title=skill_title)
-
     skill_md_path = skill_dir / "SKILL.md"
     try:
         skill_md_path.write_text(skill_content)
@@ -272,14 +247,12 @@ def init_skill(
     except Exception as e:
         print(f"[ERROR] Error creating SKILL.md: {e}")
         return None
-
     if resources:
         try:
             create_resource_dirs(skill_dir, skill_name, skill_title, resources, include_examples)
         except Exception as e:
             print(f"[ERROR] Error creating resource directories: {e}")
             return None
-
     print(f"\n[OK] Skill '{skill_name}' initialized successfully at {skill_dir}")
     print("\nNext steps:")
     print("1. Edit SKILL.md to complete the TODO items and update the description")
@@ -291,49 +264,31 @@ def init_skill(
     else:
         print("2. Create resource directories only if needed (scripts/, references/, assets/)")
     print("3. Run the validator when ready to check the skill structure")
-
     return skill_dir
 
-
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Create a new skill directory with a SKILL.md template.",
-    )
+    parser = argparse.ArgumentParser(description="Create a new skill directory with a SKILL.md template.")
     parser.add_argument("skill_name", help="Skill name (normalized to hyphen-case)")
     parser.add_argument("--path", required=True, help="Output directory for the skill")
-    parser.add_argument(
-        "--resources",
-        default="",
-        help="Comma-separated list: scripts,references,assets",
-    )
-    parser.add_argument(
-        "--examples",
-        action="store_true",
-        help="Create example files inside the selected resource directories",
-    )
+    parser.add_argument("--resources", default="", help="Comma-separated list: scripts,references,assets")
+    parser.add_argument("--examples", action="store_true",
+        help="Create example files inside the selected resource directories")
     args = parser.parse_args()
-
     raw_skill_name = args.skill_name
-    skill_name = normalize_skill_name(raw_skill_name)
-    if not skill_name:
+    if not (skill_name := normalize_skill_name(raw_skill_name)):
         print("[ERROR] Skill name must include at least one letter or digit.")
         sys.exit(1)
     if len(skill_name) > MAX_SKILL_NAME_LENGTH:
-        print(
-            f"[ERROR] Skill name '{skill_name}' is too long ({len(skill_name)} characters). "
-            f"Maximum is {MAX_SKILL_NAME_LENGTH} characters."
-        )
+        print(f"[ERROR] Skill name '{skill_name}' is too long ({len(skill_name)} characters). "
+            f"Maximum is {MAX_SKILL_NAME_LENGTH} characters.")
         sys.exit(1)
     if skill_name != raw_skill_name:
         print(f"Note: Normalized skill name from '{raw_skill_name}' to '{skill_name}'.")
-
     resources = parse_resources(args.resources)
     if args.examples and not resources:
         print("[ERROR] --examples requires --resources to be set.")
         sys.exit(1)
-
     path = args.path
-
     print(f"Initializing skill: {skill_name}")
     print(f"   Location: {path}")
     if resources:
@@ -343,14 +298,9 @@ def main() -> None:
     else:
         print("   Resources: none (create as needed)")
     print()
-
-    result = init_skill(skill_name, path, resources, args.examples)
-
-    if result:
+    if init_skill(skill_name, path, resources, args.examples):
         sys.exit(0)
     else:
         sys.exit(1)
-
-
 if __name__ == "__main__":
     main()

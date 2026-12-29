@@ -8,7 +8,6 @@ _MAX_ENTRIES = 512
 _lock = Lock()
 _entries: dict[tuple[str, str, str | None, str | None, str | None], tuple[float, bool]] = {}
 
-
 def catalog_command_available(command: str) -> bool:
     try:
         cwd = os.getcwd()
@@ -24,7 +23,6 @@ def catalog_command_available(command: str) -> bool:
             del _entries[next(iter(_entries))]
         _entries[key] = monotonic() + _TTL_SECONDS, available
         return available
-
 
 def invalidate_catalog_commands() -> None:
     with _lock:

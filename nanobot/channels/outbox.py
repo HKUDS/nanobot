@@ -23,7 +23,6 @@ MAX_PENDING = 256
 MAX_PAYLOAD_BYTES = 1024 * 1024
 RETENTION_SECONDS = 7 * 86400
 
-
 class DeliveryOutbox:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -58,25 +57,20 @@ class DeliveryOutbox:
             db.close()
 
     def record(self, msg: OutboundMessage) -> None:
-        if msg.delivery is None or msg.event is not None or not (msg.content.strip() or msg.media):
-            return
-        if msg.delivery_id is not None:
+        if (msg.delivery is None or msg.event is not None or (not (msg.content.strip() or msg.media))) or msg.delivery_id is not None:
             return
         delivery_id = uuid.uuid4().hex
         data = asdict(replace(msg, sent=None))
         data.pop("sent")
         data["delivery_id"] = delivery_id
-        data["metadata"] = {key: value for key, value in msg.metadata.items()
-                            if not key.startswith("_cron_")}
+        data["metadata"] = {key: value for key, value in msg.metadata.items() if not key.startswith("_cron_")}
         payload = json.dumps(data, ensure_ascii=False)
         if len(payload.encode("utf-8")) > MAX_PAYLOAD_BYTES:
             raise ValueError("Scheduled delivery exceeds the 1 MiB queue limit")
         now = time.time()
         with self._connect() as db:
             self._prune(db, now)
-            count = db.execute(
-                "SELECT count(*) FROM deliveries WHERE status IN ('pending','sending')",
-            ).fetchone()[0]
+            count = db.execute("SELECT count(*) FROM deliveries WHERE status IN ('pending','sending')").fetchone()[0]
             if count >= MAX_PENDING:
                 raise RuntimeError("Scheduled delivery queue is full; check channel connectivity")
             db.execute("INSERT INTO deliveries VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, NULL)",
@@ -138,5 +132,4 @@ class DeliveryOutbox:
     @staticmethod
     def _log(msg: OutboundMessage, status: DeliveryStatus, error: str | None = None) -> None:
         logger.info("Channel delivery: run={} delivery={} channel={} status={} error={}",
-                    msg.delivery.run_id if msg.delivery else "-", msg.delivery_id,
-                    msg.channel, status, error or "-")
+            msg.delivery.run_id if msg.delivery else "-", msg.delivery_id, msg.channel, status, error or "-")

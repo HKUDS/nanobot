@@ -21,51 +21,34 @@ from referencing.exceptions import Unresolvable
 
 class _SchemaTypeChecker(Protocol):
     def is_type(self, instance: object, type: str, /) -> bool: ...
-
-
 _DRAFT_TYPE_CHECKER: _SchemaTypeChecker = Draft202012Validator.TYPE_CHECKER
-
 
 def _finite_number(_checker: TypeChecker, value: object) -> bool:
     # Python's JSON decoder accepts NaN and Infinity, neither of which is a JSON number.
-    return _DRAFT_TYPE_CHECKER.is_type(value, "number") and (
-        not isinstance(value, float) or math.isfinite(value)
-    )
+    return _DRAFT_TYPE_CHECKER.is_type(value, "number") and (not isinstance(value, float) or math.isfinite(value))
 
-
-def _multiple_of(
-    validator: Validator, divisor: int | float, value: Any, _schema: Any,
-) -> Iterator[ValidationError]:
+def _multiple_of(validator: Validator, divisor: int | float, value: Any, _schema: Any) -> Iterator[ValidationError]:
     if validator.is_type(value, "number"):
         quotient = Fraction(str(value)) / Fraction(str(divisor))
         if quotient.denominator != 1:
             yield ValidationError(f"{value!r} is not a multiple of {divisor}")
 
-
 class _StringPattern(Protocol):
     def search(self, text: str, /) -> regex.Match[str] | None: ...
 
-
 @lru_cache(maxsize=128)
-def _pattern(expression: str) -> _StringPattern:
-    return regex.compile(expression)
+def _pattern(expression: str) -> _StringPattern: return regex.compile(expression)
 
-
-def _string_pattern(
-    validator: Validator, expression: str, value: Any, _schema: Any,
-) -> Iterator[ValidationError]:
+def _string_pattern(validator: Validator, expression: str, value: Any, _schema: Any) -> Iterator[ValidationError]:
     if validator.is_type(value, "string") and not _pattern(expression).search(value):
         yield ValidationError(f"{value!r} does not match {expression!r}")
-
 
 def _check_schema(cls: type[Validator], schema: Any) -> None:
     metaschema_cls = validator_for(cls.META_SCHEMA, default=cls)
     metaschema = metaschema_cls(cls.META_SCHEMA, format_checker=cls.FORMAT_CHECKER)
     for error in metaschema.iter_errors(schema):
-        if (
-            error.validator == "format" and error.validator_value == "regex"
-            and error.absolute_path and error.absolute_path[-1] == "pattern"
-        ):
+        if (error.validator == "format" and error.validator_value == "regex"
+            and error.absolute_path and error.absolute_path[-1] == "pattern"):
             try:
                 _pattern(error.instance)
             except regex.error:
@@ -73,7 +56,6 @@ def _check_schema(cls: type[Validator], schema: Any) -> None:
             else:
                 continue
         raise SchemaError.create_from(error)
-
 
 @lru_cache(maxsize=128)
 def _validator(schema_json: str) -> Validator:
@@ -87,12 +69,9 @@ def _validator(schema_json: str) -> Validator:
     else:
         cls = Draft202012Validator
     _check_schema(cls, schema)
-    cls = cast(type[Validator], extend(
-        cls, validators={"multipleOf": _multiple_of, "pattern": _string_pattern},
-        type_checker=cls.TYPE_CHECKER.redefine("number", _finite_number),
-    ))
+    cls = cast(type[Validator], extend(cls, validators={"multipleOf": _multiple_of, "pattern": _string_pattern},
+        type_checker=cls.TYPE_CHECKER.redefine("number", _finite_number)))
     return cls(schema, registry=Registry[Any]())
-
 
 def _error_messages(error: ValidationError, path: str) -> Iterator[str]:
     suffix = error.json_path.removeprefix("$")
@@ -101,15 +80,11 @@ def _error_messages(error: ValidationError, path: str) -> Iterator[str]:
     for child in error.context:
         yield from _error_messages(child, path)
 
-
 def validate_value(value: Any, schema: dict[str, Any] | bool, path: str = "") -> list[str]:
     try:
         validator = _validator(json.dumps(schema))
-        return list(dict.fromkeys(
-            message
-            for error in validator.iter_errors(value)
-            for message in _error_messages(error, path)
-        ))
+        return list(dict.fromkeys(message for error in validator.iter_errors(value)
+            for message in _error_messages(error, path)))
     except SchemaError as exc:
         return [f"Invalid tool schema: {exc.message}"]
     except Unresolvable as exc:

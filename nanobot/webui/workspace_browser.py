@@ -19,16 +19,13 @@ class ProjectDirectory(TypedDict):
     name: str
     path: str
 
-
 class WindowsDrive(ProjectDirectory):
     fixed: bool
-
 
 class WorkspaceLocations(TypedDict):
     home: str
     desktop: str | None
     drives: list[WindowsDrive]
-
 
 def workspace_locations() -> WorkspaceLocations:
     home = Path.home()
@@ -42,7 +39,6 @@ def workspace_locations() -> WorkspaceLocations:
     drives: list[WindowsDrive] = []
     if sys.platform == "win32":
         import ctypes
-
         kernel = ctypes.windll.kernel32
         mask = kernel.GetLogicalDrives()
         for i in range(26):
@@ -55,7 +51,6 @@ def workspace_locations() -> WorkspaceLocations:
             drives.append({"path": root, "name": label.value if named else "", "fixed": fixed})
     return {"home": str(home), "desktop": desktop, "drives": drives}
 
-
 class WorkspaceDirectories(TypedDict):
     path: str
     parent: str | None
@@ -65,11 +60,8 @@ class WorkspaceDirectories(TypedDict):
     host: str
     platform: str
 
-
-def browse_workspace_directories(
-    raw_path: str, *, default_workspace: Path, query: str = "", show_hidden: bool = False,
-    allow_partial: bool = False,
-) -> WorkspaceDirectories:
+def browse_workspace_directories(raw_path: str, *, default_workspace: Path, query: str = "",
+    show_hidden: bool = False, allow_partial: bool = False) -> WorkspaceDirectories:
     if "\0" in raw_path:
         raise WorkspaceScopeError("path contains invalid characters")
     path = Path(raw_path).expanduser() if raw_path else default_workspace
@@ -98,28 +90,18 @@ def browse_workspace_directories(
                     try:
                         if not entry.is_dir():
                             continue
-                        hidden = entry.name.startswith(".") or (
-                            os.name == "nt"
+                        hidden = entry.name.startswith(".") or (os.name == "nt"
                             and bool(entry.stat(follow_symlinks=False).st_file_attributes & stat.FILE_ATTRIBUTE_HIDDEN)
-                        ) or (
-                            sys.platform == "darwin"
-                            and bool(entry.stat(follow_symlinks=False).st_flags & stat.UF_HIDDEN)
-                        )
+                            ) or (sys.platform == "darwin"
+                            and bool(entry.stat(follow_symlinks=False).st_flags & stat.UF_HIDDEN))
                         if show_hidden or prefix.startswith(".") or not hidden:
                             yield {"name": entry.name, "path": entry.path}
                     except OSError:
                         continue
-
         matches = heapq.nsmallest(501, matching_directories(), key=lambda item: item["name"].casefold())
-        return {
-            "path": str(path),
-            "parent": str(path.parent) if path.parent != path else None,
-            "entries": matches[:500],
-            "partial": partial,
-            "truncated": len(matches) > 500,
-            "host": socket.gethostname(),
-            "platform": platform.system(),
-        }
+        return {"path": str(path), "parent": str(path.parent) if path.parent != path else None,
+            "entries": matches[:500], "partial": partial, "truncated": len(matches) > 500,
+            "host": socket.gethostname(), "platform": platform.system()}
     except PermissionError as exc:
         raise WorkspaceScopeError("directory is not accessible", status=403) from exc
     except (OSError, RuntimeError) as exc:

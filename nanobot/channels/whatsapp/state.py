@@ -9,15 +9,10 @@ from nanobot.config.paths import resolve_data_dir
 
 def local_state_present(section: Any) -> bool:
     configured_path = channel_field_value(section, "databasePath")
-    database_path = (
-        Path(str(configured_path)).expanduser()
-        if configured_path
-        else resolve_data_dir() / "whatsapp-auth" / "neonize.db"
-    )
+    database_path = (Path(str(configured_path)).expanduser() if configured_path
+        else resolve_data_dir() / "whatsapp-auth" / "neonize.db")
     try:
         return database_path.is_file() and database_path.stat().st_size > 0
     except OSError:
         return False
-
-
 __all__ = ["local_state_present"]

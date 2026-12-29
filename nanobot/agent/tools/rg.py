@@ -18,20 +18,16 @@ class RgTool(ExecTool):
             return False
         cfg = ctx.config.exec
         path = os.pathsep.join(part for part in (
-            cfg.path_prepend, os.environ.get("PATH", ""), cfg.path_append,
-        ) if part)
+            cfg.path_prepend, os.environ.get("PATH", ""), cfg.path_append) if part)
         return shutil.which("rg", path=path) is not None
 
     @property
-    def name(self) -> str:
-        return "rg"
+    def name(self) -> str: return "rg"
 
     @property
     def description(self) -> str:
-        return (
-            "Search file contents and discover files with ripgrep. "
-            "Accepts native rg arguments as an array of strings."
-        )
+        return ("Search file contents and discover files with ripgrep. "
+            "Accepts native rg arguments as an array of strings.")
 
     @property
     def parameters(self) -> dict[str, Any]:
@@ -39,10 +35,8 @@ class RgTool(ExecTool):
         properties = schema["properties"]
         for name in ("command", "cmd", "shell", "login"):
             properties.pop(name, None)
-        properties["args"] = {
-            "type": "array", "items": {"type": "string"}, "minItems": 1,
-            "description": "Native rg arguments, with each argument as one array element",
-        }
+        properties["args"] = {"type": "array", "items": {"type": "string"}, "minItems": 1,
+            "description": "Native rg arguments, with each argument as one array element"}
         schema["required"] = ["args"]
         return schema
 

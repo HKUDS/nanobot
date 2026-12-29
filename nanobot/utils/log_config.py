@@ -7,48 +7,26 @@ from loguru import logger
 if TYPE_CHECKING:
     from loguru import Record
 
-LOG_FORMAT = (
-    "<green>{time:YYYY-MM-DDTHH:mm:ss.SSSZZ}</green> | "
-    "<level>{level: <7}</level> | "
-    "<cyan>{extra[channel]}</cyan> | "
-    "<cyan>{extra[log_context]}</cyan> | "
-    "<level>{extra[safe_message]}</level>"
-)
+LOG_FORMAT = ("<green>{time:YYYY-MM-DDTHH:mm:ss.SSSZZ}</green> | " "<level>{level: <7}</level> | "
+    "<cyan>{extra[channel]}</cyan> | " "<cyan>{extra[log_context]}</cyan> | " "<level>{extra[safe_message]}</level>")
 
-
-def _single_line(value: object) -> str:
-    return str(value).replace("\r", "\\r").replace("\n", "\\n")
-
+def _single_line(value: object) -> str: return str(value).replace("\r", "\\r").replace("\n", "\\n")
 
 def prepare_log_record(record: "Record") -> bool:
     extra = record["extra"]
     extra.setdefault("channel", "-")
     extra["channel"] = _single_line(extra["channel"])
     extra["safe_message"] = _single_line(record["message"])
-
     context: list[str] = []
-    for label, field in (
-        ("purpose", "purpose"),
-        ("request", "request_id"),
-        ("turn", "turn_id"),
-        ("session", "session_key"),
-    ):
-        value = extra.get(field)
-        if value not in (None, "", "-"):
+    for label, field in (("purpose", "purpose"), ("request", "request_id"), ("turn", "turn_id"),
+        ("session", "session_key")):
+        if (value := extra.get(field)) not in (None, '', '-'):
             context.append(f"{label}={_single_line(value)}")
     extra["log_context"] = " ".join(context) or "-"
     return True
 
-
 def add_console_log_sink(stream: Any, *, level: str = "INFO") -> int:
-    return logger.add(
-        stream,
-        format=LOG_FORMAT,
-        level=level,
-        colorize=None,
-        filter=prepare_log_record,
-    )
-
+    return logger.add(stream, format=LOG_FORMAT, level=level, colorize=None, filter=prepare_log_record)
 
 def configure_console_logging(stream: Any, *, level: str = "INFO") -> int:
     logger.remove()

@@ -17,7 +17,6 @@ RESTART_NOTIFY_CHAT_ID_ENV = "NANOBOT_RESTART_NOTIFY_CHAT_ID"
 RESTART_NOTIFY_METADATA_ENV = "NANOBOT_RESTART_NOTIFY_METADATA"
 RESTART_STARTED_AT_ENV = "NANOBOT_RESTART_STARTED_AT"
 
-
 @dataclass(frozen=True)
 class RestartNotice:
     channel: str
@@ -27,28 +26,20 @@ class RestartNotice:
 
     @property
     def should_notify_chat(self) -> bool:
-        return self.channel != "websocket" or (
-            self.metadata.get("webui") is True
+        return self.channel != "websocket" or (self.metadata.get("webui") is True
             and self.metadata.get(INBOUND_META_RESTART_CONTROL) is not True
-            and bool(self.metadata.get(HISTORY_GENERATION_METADATA_KEY))
-        )
-
+            and bool(self.metadata.get(HISTORY_GENERATION_METADATA_KEY)))
 
 def restart_completed_line(started_at_raw: str) -> CommandLine:
     if started_at_raw:
         with suppress(ValueError):
-            elapsed_s = max(0.0, time.time() - float(started_at_raw))
-            return line("restart.elapsed", seconds=f"{elapsed_s:.1f}")
+            return line('restart.elapsed', seconds=f'{max(0.0, time.time() - float(started_at_raw)):.1f}')
     return line("restart.complete")
-
 
 def format_restart_completed_message(started_at_raw: str) -> str:
     return render((restart_completed_line(started_at_raw),))
 
-
-def set_restart_notice_to_env(
-    *, channel: str, chat_id: str, metadata: dict[str, Any] | None = None,
-) -> None:
+def set_restart_notice_to_env(*, channel: str, chat_id: str, metadata: dict[str, Any] | None = None) -> None:
     os.environ[RESTART_NOTIFY_CHANNEL_ENV] = channel
     os.environ[RESTART_NOTIFY_CHAT_ID_ENV] = chat_id
     os.environ[RESTART_STARTED_AT_ENV] = str(time.time())
@@ -60,15 +51,11 @@ def set_restart_notice_to_env(
         persisted_metadata.pop(INBOUND_META_TURN_ID, None)
     if persisted_metadata:
         try:
-            os.environ[RESTART_NOTIFY_METADATA_ENV] = json.dumps(
-                persisted_metadata,
-                default=str,
-            )
+            os.environ[RESTART_NOTIFY_METADATA_ENV] = json.dumps(persisted_metadata, default=str)
         except (TypeError, ValueError):
             os.environ.pop(RESTART_NOTIFY_METADATA_ENV, None)
     else:
         os.environ.pop(RESTART_NOTIFY_METADATA_ENV, None)
-
 
 def consume_restart_notice_from_env() -> RestartNotice | None:
     channel = os.environ.pop(RESTART_NOTIFY_CHANNEL_ENV, "").strip()
@@ -85,13 +72,7 @@ def consume_restart_notice_from_env() -> RestartNotice | None:
             parsed = None
         if isinstance(parsed, dict):
             metadata = cast(dict[str, Any], parsed)
-    return RestartNotice(
-        channel=channel,
-        chat_id=chat_id,
-        started_at_raw=started_at_raw,
-        metadata=metadata,
-    )
-
+    return RestartNotice(channel=channel, chat_id=chat_id, started_at_raw=started_at_raw, metadata=metadata)
 
 def should_show_cli_restart_notice(notice: RestartNotice, session_id: str) -> bool:
     if notice.channel != "cli":

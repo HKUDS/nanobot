@@ -8,10 +8,8 @@ from contextlib import contextmanager
 class RuntimeMaintenanceError(RuntimeError):
     pass
 
-
 class RuntimeBusyError(RuntimeError):
     pass
-
 
 class RuntimeAdmission:
     def __init__(self) -> None:
@@ -22,14 +20,11 @@ class RuntimeAdmission:
         self._open.set()
 
     @property
-    def paused(self) -> bool:
-        return self._paused
+    def paused(self) -> bool: return self._paused
 
     def check(self) -> None:
         if self._paused:
-            raise RuntimeMaintenanceError(
-                "nanobot is preparing an update. Try again after maintenance finishes."
-            )
+            raise RuntimeMaintenanceError("nanobot is preparing an update. Try again after maintenance finishes.")
 
     async def wait_until_open(self) -> None:
         while self._paused:
@@ -39,13 +34,11 @@ class RuntimeAdmission:
         self.check()
         self._pending_checks.append(check)
         registered = True
-
         def remove() -> None:
             nonlocal registered
             if registered:
                 self._pending_checks.remove(check)
                 registered = False
-
         return remove
 
     @contextmanager
@@ -61,9 +54,7 @@ class RuntimeAdmission:
     def pause_if_idle(self, has_pending_work: Callable[[], bool]) -> Generator[None, None, None]:
         self.check()
         if self._active or has_pending_work() or any(check() for check in self._pending_checks):
-            raise RuntimeBusyError(
-                "nanobot has pending work. Finish active tasks and retry the update."
-            )
+            raise RuntimeBusyError("nanobot has pending work. Finish active tasks and retry the update.")
         with self.pause_before_start():
             yield
 

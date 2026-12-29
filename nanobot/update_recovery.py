@@ -54,7 +54,5 @@ def main() -> None:
         print("No changes made.")
         return
     raise SystemExit(subprocess.call([*command, "--recover", str(directory)], env=worker_env))
-
-
 if __name__ == "__main__":
     main()

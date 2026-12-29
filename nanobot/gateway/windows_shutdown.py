@@ -14,8 +14,7 @@ from nanobot.utils.windows_security import SecurityAttributes, account_security
 def _kernel32() -> Any:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateEventW.argtypes = [
-        ctypes.POINTER(SecurityAttributes), wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR,
-    ]
+        ctypes.POINTER(SecurityAttributes), wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
     kernel.CreateEventW.restype = wintypes.HANDLE
     kernel.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
     kernel.OpenEventW.restype = wintypes.HANDLE
@@ -27,10 +26,8 @@ def _kernel32() -> Any:
     kernel.CloseHandle.restype = wintypes.BOOL
     return kernel
 
-
 def _event_name(pid: int, identity: str, token: str) -> str:
     return rf"Local\nanobot-gateway-stop-{pid}-{identity}-{token}"
-
 
 class WindowsShutdownEvent:
     def __init__(self, pid: int, identity: str) -> None:
@@ -38,9 +35,7 @@ class WindowsShutdownEvent:
         kernel = _kernel32()
         with account_security("O:{sid}D:P(A;;GA;;;{sid})") as security:
             ctypes.set_last_error(0)
-            handle = kernel.CreateEventW(
-                ctypes.byref(security), True, False, _event_name(pid, identity, self.token),
-            )
+            handle = kernel.CreateEventW(ctypes.byref(security), True, False, _event_name(pid, identity, self.token))
             error = ctypes.get_last_error()
         if not handle:
             raise ctypes.WinError(error)
@@ -62,15 +57,12 @@ class WindowsShutdownEvent:
             _kernel32().CloseHandle(self._handle)
             self._handle = None
 
-
 def request_windows_shutdown(pid: int, identity: str, token: object) -> bool:
     if not isinstance(token, str) or re.fullmatch(r"[0-9a-f]{32}", token) is None:
         return False
     kernel = _kernel32()
-    handle = kernel.OpenEventW(0x0002, False, _event_name(pid, identity, token))
-    if not handle:
-        error = ctypes.get_last_error()
-        if error == 2:
+    if not (handle := kernel.OpenEventW(2, False, _event_name(pid, identity, token))):
+        if (error := ctypes.get_last_error()) == 2:
             return False
         raise ctypes.WinError(error)
     try:

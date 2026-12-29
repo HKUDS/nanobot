@@ -19,22 +19,17 @@ class ToolUpdate:
     id: str
     status: Literal["in_progress", "completed", "failed"]
     title: str | None = None
-
-
 Emit = Callable[[str, str | ToolUpdate], Awaitable[None]]
 StopReason = Literal["end_turn", "max_turn_requests", "cancelled"]
 
-
 class _Text(Protocol):
     text: str
-
 
 class _Link(Protocol):
     name: str
 
     @property
     def uri(self) -> object: ...
-
 
 def prompt_text(blocks: list[object], text_type: type[_Text], link_type: type[_Link]) -> str:
     parts: list[str] = []
@@ -49,7 +44,6 @@ def prompt_text(blocks: list[object], text_type: type[_Text], link_type: type[_L
     if not message.strip():
         raise RequestError.invalid_params({"reason": "Prompt is empty"})
     return message
-
 
 class NanobotAgent:
     def __init__(self, bot: Nanobot, allow_client_mcp: bool = False) -> None:
@@ -71,8 +65,7 @@ class NanobotAgent:
         path = Path(cwd)
         if not path.is_absolute() or path.resolve() != self.bot.runtime.workspace.resolve() or not path.is_dir():
             raise RequestError.invalid_params({
-                "reason": "Open the nanobot workspace or start nanobot acp --workspace <project>",
-            })
+                "reason": "Open the nanobot workspace or start nanobot acp --workspace <project>"})
         return SessionMCP(self.bot, mcp_servers, path) if mcp_servers else None
 
     async def new_session(self, cwd: str, mcp_servers: list[object] | None = None, **kwargs: Any) -> str:
@@ -128,7 +121,6 @@ class NanobotAgent:
             raise RequestError.resource_not_found(session_id)
         if self.sessions[session_id] is not None:
             raise RequestError.invalid_request({"reason": "Wait for the current prompt to finish"})
-
         turn = asyncio.create_task(self._turn(session_id, message, emit))
         self.sessions[session_id] = turn
         try:
@@ -153,10 +145,8 @@ class NanobotAgent:
     async def _turn(self, session_id: str, message: str, emit: Emit) -> StopReason:
         streamed = False
         mcp = self._mcp.get(session_id)
-        run = await self.bot.run_streamed(
-            message, session_key=f"acp:{session_id}", channel="acp", chat_id=session_id,
-            tools=await mcp.ready() if mcp else None,
-        )
+        run = await self.bot.run_streamed(message, session_key=f"acp:{session_id}", channel="acp", chat_id=session_id,
+            tools=await mcp.ready() if mcp else None)
         async with aclosing(run):
             async for event in run.stream_events():
                 if event.type == "text.delta" and event.delta:

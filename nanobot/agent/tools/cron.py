@@ -19,46 +19,20 @@ from nanobot.cron.service import CronService
 from nanobot.cron.session_turns import is_bound_cron_job
 from nanobot.cron.types import CronJob, CronJobState, CronSchedule
 
-_CRON_PARAMETERS = tool_parameters_schema(
-    action=StringSchema(
-        "Action to perform", enum=["add", "list", "remove", "update", "enable", "disable", "history"]
-    ),
+_CRON_PARAMETERS = tool_parameters_schema(action=StringSchema("Action to perform", enum=["add", "list", "remove",
+    "update", "enable", "disable", "history"]),
     name=StringSchema("Job label; generated from message for add if omitted."),
-    message=StringSchema(
-        "REQUIRED when action='add': non-empty instruction to execute when the job triggers. "
-        "Each run uses a fresh subagent without chat history. Include all instructions and any notification condition. "
-        "The final reply goes to the task's saved chat automatically. "
-        "Do not copy the current channel/chat ID or require a message tool call for that reply. "
-        "Include other recipients only when the user requests separate sends."
-    ),
-    after_seconds=IntegerSchema(
-        description="One-time delay in seconds, e.g. 60 for 'in one minute'. Do not calculate a date.", minimum=1,
-    ),
-    every_seconds=IntegerSchema(
-        description="Interval in seconds (for recurring tasks)", minimum=1
-    ),
+    message=StringSchema("REQUIRED when action='add': non-empty instruction to execute when the job triggers. " "Each run uses a fresh subagent without chat history. Include all instructions and any notification condition. " "The final reply goes to the task's saved chat automatically. " "Do not copy the current channel/chat ID or require a message tool call for that reply. " "Include other recipients only when the user requests separate sends."),
+    after_seconds=IntegerSchema(description="One-time delay in seconds, e.g. 60 for 'in one minute'. Do not calculate a date.",
+    minimum=1), every_seconds=IntegerSchema(description="Interval in seconds (for recurring tasks)", minimum=1),
     cron_expr=StringSchema("Cron expression like '0 9 * * *' (for scheduled tasks)"),
-    tz=StringSchema(
-        "IANA timezone for cron_expr only, e.g. 'America/Vancouver'. "
-        "For update, omitting tz retains the existing cron timezone."
-    ),
-    at=StringSchema(
-        "ISO datetime for one-time execution (e.g. '2026-02-12T10:30:00'). "
-        "Naive values use the tool's default timezone."
-    ),
-    job_id=StringSchema(
-        "REQUIRED when action='remove', 'update', 'enable', 'disable', or 'history'. "
-        "Job ID (obtain via action='list')."
-    ),
+    tz=StringSchema("IANA timezone for cron_expr only, e.g. 'America/Vancouver'. " "For update, omitting tz retains the existing cron timezone."),
+    at=StringSchema("ISO datetime for one-time execution (e.g. '2026-02-12T10:30:00'). " "Naive values use the tool's default timezone."),
+    job_id=StringSchema("REQUIRED when action='remove', 'update', 'enable', 'disable', or 'history'. " "Job ID (obtain via action='list')."),
     include_disabled=BooleanSchema(description="Include disabled jobs when action='list'."),
     limit=IntegerSchema(description="Maximum runs for action='history'; defaults to 5.", minimum=1, maximum=20),
     required=["action"],
-    description=(
-        "add requires exactly one schedule: after_seconds, every_seconds, cron_expr, or at. "
-        "update changes only supplied fields and requires name, message, or one schedule."
-    ),
-)
-
+    description=("add requires exactly one schedule: after_seconds, every_seconds, cron_expr, or at. " "update changes only supplied fields and requires name, message, or one schedule."))
 
 @tool_parameters(_CRON_PARAMETERS)
 class CronTool(Tool):
@@ -67,58 +41,48 @@ class CronTool(Tool):
         self._default_timezone = default_timezone
 
     @classmethod
-    def enabled(cls, ctx: ToolContext) -> bool:
-        return ctx.cron_service is not None
+    def enabled(cls, ctx: ToolContext) -> bool: return ctx.cron_service is not None
 
     @classmethod
     def create(cls, ctx: ToolContext) -> Tool:
-        cron_service = ctx.cron_service
-        if cron_service is None:
+        if (cron_service := ctx.cron_service) is None:
             raise RuntimeError("CronTool requires an initialized cron service")
         return cls(cron_service=cron_service, default_timezone=ctx.timezone)
 
     @staticmethod
     def _request_route() -> tuple[str, str, str, dict[str, Any]]:
-        ctx = current_request_context()
-        if ctx is None:
+        if (ctx := current_request_context()) is None:
             return "", "", "", {}
         return ctx.session_key or "", ctx.channel or "", ctx.chat_id or "", dict(ctx.metadata or {})
 
     @staticmethod
     def _validate_timezone(tz: str) -> str | None:
         from zoneinfo import ZoneInfo
-
         try:
             ZoneInfo(tz)
         except (KeyError, ValueError):
             return ToolResult.error(f"Error: unknown timezone '{tz}'")
         return None
 
-    def _display_timezone(self, schedule: CronSchedule) -> str:
-        return schedule.tz or self._default_timezone
+    def _display_timezone(self, schedule: CronSchedule) -> str: return schedule.tz or self._default_timezone
 
     @staticmethod
     def _format_timestamp(ms: int, tz_name: str) -> str:
         from zoneinfo import ZoneInfo
-
-        dt = datetime.fromtimestamp(ms / 1000, tz=ZoneInfo(tz_name))
-        return f"{dt.isoformat()} ({tz_name})"
+        return f'{datetime.fromtimestamp(ms / 1000, tz=ZoneInfo(tz_name)).isoformat()} ({tz_name})'
 
     @property
-    def name(self) -> str:
-        return "cron"
+    def name(self) -> str: return "cron"
 
     @property
     def description(self) -> str:
         return (
             "Schedule reminders and recurring tasks. Actions: add, list, remove, update, enable, disable, history. "
             f"New cron schedules and naive ISO times default to {self._default_timezone}. "
-            "Updates retain the existing cron timezone when tz is omitted."
-        )
+            "Updates retain the existing cron timezone when tz is omitted.")
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
-        errors = super().validate_params(params)
-        if errors:
+        if errors := super().validate_params(params):
             return errors
         action = params.get("action")
         if action == "add" and not str(params.get("message") or "").strip():
@@ -127,25 +91,13 @@ class CronTool(Tool):
             errors.append(f"job_id is required when action='{action}'")
         return errors
 
-    async def execute(
-        self,
-        action: str,
-        name: str | None = None,
-        message: str | None = None,
-        every_seconds: int | None = None,
-        cron_expr: str | None = None,
-        tz: str | None = None,
-        at: str | None = None,
-        job_id: str | None = None,
-        include_disabled: bool = False,
-        limit: int = 5,
-        after_seconds: int | None = None,
-    ) -> str:
+    async def execute(self, action: str, name: str | None = None, message: str | None = None,
+        every_seconds: int | None = None, cron_expr: str | None = None, tz: str | None = None,
+        at: str | None = None, job_id: str | None = None, include_disabled: bool = False, limit: int = 5,
+        after_seconds: int | None = None) -> str:
         if action == "add":
             request = current_request_context()
-            if request is not None and (request.metadata.get(CRON_REPORT_META) or is_scheduled_result(request.metadata)):
-                return ToolResult.error("Error: cannot schedule new jobs from within a cron job execution")
-            return self._add_job(name, message or "", every_seconds, cron_expr, tz, at, after_seconds)
+            return ToolResult.error('Error: cannot schedule new jobs from within a cron job execution') if request is not None and (request.metadata.get(CRON_REPORT_META) or is_scheduled_result(request.metadata)) else self._add_job(name, message or '', every_seconds, cron_expr, tz, at, after_seconds)
         elif action == "list":
             return self._list_jobs(include_disabled=include_disabled)
         elif action == "remove":
@@ -158,65 +110,36 @@ class CronTool(Tool):
             return self._job_history(job_id, limit)
         return f"Unknown action: {action}"
 
-    def _add_job(
-        self,
-        name: str | None,
-        message: str,
-        every_seconds: int | None,
-        cron_expr: str | None,
-        tz: str | None,
-        at: str | None,
-        after_seconds: int | None = None,
-    ) -> str:
+    def _add_job(self, name: str | None, message: str, every_seconds: int | None, cron_expr: str | None,
+        tz: str | None, at: str | None, after_seconds: int | None = None) -> str:
         if not message:
-            return ToolResult.error(
-                "Error: cron action='add' requires a non-empty 'message' parameter "
+            return ToolResult.error("Error: cron action='add' requires a non-empty 'message' parameter "
                 "describing what to do when the job triggers "
-                "(e.g. the reminder text). Retry including message=\"...\"."
-            )
+                "(e.g. the reminder text). Retry including message=\"...\".")
         session_key, origin_channel, origin_chat_id, origin_metadata = self._request_route()
         if not session_key or not origin_channel or not origin_chat_id:
             return ToolResult.error("Error: scheduled cron jobs must be created from a chat session")
         if cron_expr and not tz:
             tz = self._default_timezone
-        schedule = self._parse_schedule(every_seconds, cron_expr, tz, at, after_seconds)
-        if isinstance(schedule, str):
+        if isinstance((schedule := self._parse_schedule(every_seconds, cron_expr, tz, at, after_seconds)), str):
             return schedule
-
-        job = self._cron.add_job(
-            name=name or message[:30],
-            schedule=schedule,
-            message=message,
-            delete_after_run=schedule.kind == "at",
-            session_key=session_key,
-            origin_channel=origin_channel,
-            origin_chat_id=origin_chat_id,
-            origin_metadata=origin_metadata,
-        )
+        job = self._cron.add_job(name=name or message[:30], schedule=schedule, message=message,
+            delete_after_run=schedule.kind == "at", session_key=session_key, origin_channel=origin_channel,
+            origin_chat_id=origin_chat_id, origin_metadata=origin_metadata)
         return f"Created job '{job.name}' (id: {job.id})"
 
-    def _parse_schedule(
-        self, every_seconds: int | None, cron_expr: str | None,
-        tz: str | None, at: str | None, after_seconds: int | None,
-    ) -> CronSchedule | str:
+    def _parse_schedule(self, every_seconds: int | None, cron_expr: str | None,
+        tz: str | None, at: str | None, after_seconds: int | None) -> CronSchedule | str:
         if tz and not cron_expr:
             return ToolResult.error("Error: tz can only be used with cron_expr")
         if tz:
             if err := self._validate_timezone(tz):
                 return err
-
-        schedule_count = sum(
-            value is not None for value in (after_seconds, every_seconds, cron_expr, at)
-        )
-        if schedule_count != 1:
+        if sum((value is not None for value in (after_seconds, every_seconds, cron_expr, at))) != 1:
             return ToolResult.error(
-                "Error: exactly one of after_seconds, every_seconds, cron_expr, or at is required"
-            )
-
+                "Error: exactly one of after_seconds, every_seconds, cron_expr, or at is required")
         if after_seconds is not None:
-            if after_seconds <= 0:
-                return ToolResult.error("Error: after_seconds must be a positive integer")
-            return CronSchedule(kind="at", at_ms=int(time.time() * 1000) + after_seconds * 1000)
+            return ToolResult.error('Error: after_seconds must be a positive integer') if after_seconds <= 0 else CronSchedule(kind='at', at_ms=int(time.time() * 1000) + after_seconds * 1000)
         if every_seconds is not None:
             if every_seconds <= 0:
                 return ToolResult.error("Error: every_seconds must be a positive integer")
@@ -225,7 +148,6 @@ class CronTool(Tool):
             schedule = CronSchedule(kind="cron", expr=cron_expr, tz=tz)
         elif at:
             from zoneinfo import ZoneInfo
-
             try:
                 dt = datetime.fromisoformat(at)
             except ValueError:
@@ -236,22 +158,16 @@ class CronTool(Tool):
                 dt = dt.replace(tzinfo=ZoneInfo(self._default_timezone))
             at_ms = int(dt.timestamp() * 1000)
             if at_ms <= int(time.time() * 1000):
-                return ToolResult.error(
-                    f"Error: one-time job time '{at}' is not in the future. "
+                return ToolResult.error(f"Error: one-time job time '{at}' is not in the future. "
                     f"Current time: {datetime.now(dt.tzinfo).isoformat(timespec='seconds')}. "
-                    "Use after_seconds for a one-time delay."
-                )
+                    "Use after_seconds for a one-time delay.")
             schedule = CronSchedule(kind="at", at_ms=at_ms)
         else:
             return ToolResult.error("Error: the schedule must not be empty")
-
         return schedule
 
-    def _update_job(
-        self, job_id: str | None, name: str | None, message: str | None,
-        every_seconds: int | None, cron_expr: str | None, tz: str | None, at: str | None,
-        after_seconds: int | None,
-    ) -> str:
+    def _update_job(self, job_id: str | None, name: str | None, message: str | None, every_seconds: int | None,
+        cron_expr: str | None, tz: str | None, at: str | None, after_seconds: int | None) -> str:
         if not job_id:
             return ToolResult.error("Error: job_id is required for update")
         if all(value is None for value in (name, message, every_seconds, cron_expr, tz, at, after_seconds)):
@@ -259,8 +175,7 @@ class CronTool(Tool):
         for field, value in (("name", name), ("message", message)):
             if value is not None and not value.strip():
                 return ToolResult.error(f"Error: {field} must not be empty")
-        job = self._cron.get_job(job_id)
-        if job is None:
+        if (job := self._cron.get_job(job_id)) is None:
             return ToolResult.error(f"Error: job {job_id} not found")
         schedule = None
         if any(value is not None for value in (after_seconds, every_seconds, cron_expr, tz, at)):
@@ -270,16 +185,10 @@ class CronTool(Tool):
             if isinstance(schedule, str):
                 return schedule
         try:
-            result = self._cron.update_job(
-                job_id, name=name, message=message, schedule=schedule,
-            )
+            result = self._cron.update_job(job_id, name=name, message=message, schedule=schedule)
         except ValueError as exc:
             return ToolResult.error(f"Error: {exc}")
-        if result == "protected":
-            return ToolResult.error("Error: system-managed cron jobs are protected")
-        if result == "not_found":
-            return ToolResult.error(f"Error: job {job_id} not found")
-        return f"Updated job '{result.name}' (id: {result.id})"
+        return ToolResult.error('Error: system-managed cron jobs are protected') if result == 'protected' else ToolResult.error(f'Error: job {job_id} not found') if result == 'not_found' else f"Updated job '{result.name}' (id: {result.id})"
 
     def _format_timing(self, schedule: CronSchedule) -> str:
         if schedule.kind == "cron":
@@ -289,23 +198,15 @@ class CronTool(Tool):
             ms = schedule.every_ms
             if ms % 3_600_000 == 0:
                 return f"every {ms // 3_600_000}h"
-            if ms % 60_000 == 0:
-                return f"every {ms // 60_000}m"
-            if ms % 1000 == 0:
-                return f"every {ms // 1000}s"
-            return f"every {ms}ms"
-        if schedule.kind == "at" and schedule.at_ms:
-            return f"at {self._format_timestamp(schedule.at_ms, self._display_timezone(schedule))}"
-        return schedule.kind
+            return f'every {ms // 60000}m' if ms % 60000 == 0 else f'every {ms // 1000}s' if ms % 1000 == 0 else f'every {ms}ms'
+        return f'at {self._format_timestamp(schedule.at_ms, self._display_timezone(schedule))}' if schedule.kind == 'at' and schedule.at_ms else schedule.kind
 
     def _format_state(self, state: CronJobState, schedule: CronSchedule) -> list[str]:
         lines: list[str] = []
         display_tz = self._display_timezone(schedule)
         if state.last_run_at_ms:
-            info = (
-                f"  Last run: {self._format_timestamp(state.last_run_at_ms, display_tz)}"
-                f" — {state.last_status or 'unknown'}"
-            )
+            info = (f"  Last run: {self._format_timestamp(state.last_run_at_ms, display_tz)}"
+                f" — {state.last_status or 'unknown'}")
             if state.last_error:
                 info += f" ({state.last_error})"
             lines.append(info)
@@ -315,13 +216,10 @@ class CronTool(Tool):
 
     @staticmethod
     def _system_job_purpose(job: CronJob) -> str:
-        if job.name == "dream":
-            return "Dream memory consolidation for long-term memory."
-        return "System-managed internal job."
+        return 'Dream memory consolidation for long-term memory.' if job.name == 'dream' else 'System-managed internal job.'
 
     def _list_jobs(self, include_disabled: bool = False) -> str:
-        jobs = self._cron.list_jobs(include_disabled=include_disabled)
-        if not jobs:
+        if not (jobs := self._cron.list_jobs(include_disabled=include_disabled)):
             return "No scheduled jobs."
         lines: list[str] = []
         for j in jobs:
@@ -339,8 +237,7 @@ class CronTool(Tool):
     def _set_job_enabled(self, job_id: str | None, *, enabled: bool) -> str:
         if not job_id:
             return ToolResult.error("Error: job_id is required for enable or disable")
-        job = self._cron.get_job(job_id)
-        if job is None:
+        if (job := self._cron.get_job(job_id)) is None:
             return ToolResult.error(f"Error: job {job_id} not found")
         if job.payload.kind == "system_event":
             return ToolResult.error("Error: system-managed cron jobs are protected; change their configuration instead")
@@ -352,8 +249,7 @@ class CronTool(Tool):
     def _job_history(self, job_id: str | None, limit: int) -> str:
         if not job_id:
             return ToolResult.error("Error: job_id is required for history")
-        job = self._cron.get_job(job_id)
-        if job is None:
+        if (job := self._cron.get_job(job_id)) is None:
             return ToolResult.error(f"Error: job {job_id} not found")
         if not job.state.run_history:
             return f"No recorded runs for job {job_id}."
@@ -369,19 +265,13 @@ class CronTool(Tool):
     def _remove_job(self, job_id: str | None) -> str:
         if not job_id:
             return ToolResult.error("Error: job_id is required for remove")
-        result = self._cron.remove_job(job_id)
-        if result == "removed":
+        if (result := self._cron.remove_job(job_id)) == 'removed':
             return f"Removed job {job_id}"
         if result == "protected":
             job = self._cron.get_job(job_id)
             if job and job.name == "dream":
-                return ToolResult.error(
-                    "Cannot remove job `dream`.\n"
+                return ToolResult.error("Cannot remove job `dream`.\n"
                     "This is a system-managed Dream memory consolidation job for long-term memory.\n"
-                    "It remains visible so you can inspect it, but it cannot be removed."
-                )
-            return ToolResult.error(
-                f"Cannot remove job `{job_id}`.\n"
-                "This is a protected system-managed cron job."
-            )
+                    "It remains visible so you can inspect it, but it cannot be removed.")
+            return ToolResult.error(f"Cannot remove job `{job_id}`.\n" "This is a protected system-managed cron job.")
         return ToolResult.error(f"Job {job_id} not found")

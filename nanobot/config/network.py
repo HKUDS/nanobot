@@ -8,7 +8,6 @@ from nanobot.config_base import Base
 
 _ENV_REF_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
-
 class NetworkConfig(Base):
     proxy: str | None = Field(default=None, repr=False)
 
@@ -24,15 +23,9 @@ class NetworkConfig(Base):
             return value
         try:
             parsed = urlsplit(value)
-            valid = (
-                parsed.scheme in {"http", "https", "socks5", "socks5h"}
-                and bool(parsed.hostname)
-                and parsed.port != 0
-                and not parsed.query
-                and not parsed.fragment
-                and parsed.path in {"", "/"}
-                and not any(char.isspace() for char in value)
-            )
+            valid = (parsed.scheme in {"http", "https", "socks5", "socks5h"} and bool(parsed.hostname)
+                and parsed.port != 0 and not parsed.query and not parsed.fragment
+                and parsed.path in {"", "/"} and not any(char.isspace() for char in value))
         except ValueError:
             valid = False
         if not valid:
@@ -43,7 +36,6 @@ class NetworkConfig(Base):
         value = self.proxy or ""
         userinfo_start = value.find("://") + 3
         userinfo_end = value.rfind("@")
-
         def replace(match: re.Match[str]) -> str:
             resolved = os.environ[match[1]]
             if userinfo_start <= match.start() < userinfo_end:
@@ -52,7 +44,6 @@ class NetworkConfig(Base):
                     return f"{quote(username, safe='%')}{separator}{quote(password, safe='%')}"
                 return quote(resolved, safe="")
             return resolved
-
         try:
             return self.normalize_proxy(_ENV_REF_PATTERN.sub(replace, value))
         except KeyError:
@@ -61,7 +52,6 @@ class NetworkConfig(Base):
     def resolve_proxy(self, enabled: bool) -> str | None:
         if not enabled:
             return None
-        proxy = self.resolve_environment()
-        if not proxy:
+        if not (proxy := self.resolve_environment()):
             raise ValueError("Configure the shared proxy in Advanced before enabling it")
         return proxy

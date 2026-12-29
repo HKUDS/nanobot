@@ -14,34 +14,25 @@ from uuid import UUID
 from nanobot.installation_lock import FileLease, InstallationBusyError, file_access
 from nanobot.utils.atomic_file import atomic_write_lines, read_atomic_bytes
 
-_DATA_STORES = (
-    "sessions", "webui", "media", "auth", "pairing.json", "cron", "delivery",
+_DATA_STORES = ("sessions", "webui", "media", "auth", "pairing.json", "cron", "delivery",
     "llm_usage.sqlite3", "llm_usage.sqlite3-wal", "llm_usage.sqlite3-shm",
-    "whatsapp-auth", "weixin", "matrix-store", "linear", "cli-apps/installed.json",
-)
-_WORKSPACE_STORES = (
-    ".nanobot", "memory", "skills", "sessions", "cron", "triggers",
-    "AGENTS.md", "TOOLS.md", "SOUL.md", "USER.md", "HEARTBEAT.md",
-)
+    "whatsapp-auth", "weixin", "matrix-store", "linear", "cli-apps/installed.json")
+_WORKSPACE_STORES = (".nanobot", "memory", "skills", "sessions", "cron", "triggers",
+    "AGENTS.md", "TOOLS.md", "SOUL.md", "USER.md", "HEARTBEAT.md")
 _MAX_RESERVATION_BYTES = 16 * 1024 * 1024
-
 
 def _stored_roots(raw: object) -> tuple[str, ...]:
     if not isinstance(raw, list):
         raise ValueError("Invalid data maintenance scope")
     values = cast(list[object], raw)
-    if not 1 <= len(values) <= 40_000 or any(
-        not isinstance(root, str) or len(root) > 4096 or "\0" in root or not Path(root).is_absolute()
-        for root in values
-    ):
+    if not 1 <= len(values) <= 40_000 or any(not isinstance(root,
+        str) or len(root) > 4096 or "\0" in root or not Path(root).is_absolute() for root in values):
         raise ValueError("Invalid data maintenance scope")
     return tuple(cast(list[str], values))
-
 
 def _covered(requested: tuple[str, ...], reserved: tuple[str, ...]) -> bool:
     allowed = set(map(Path, reserved))
     return all(any(parent in allowed for parent in (path, *path.parents)) for path in map(Path, requested))
-
 
 @dataclass(frozen=True)
 class _Reservation:
@@ -50,16 +41,13 @@ class _Reservation:
     grants: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
 
     def save(self, path: Path) -> None:
-        encoded = json.dumps({
-            "schema_version": 1, "job_id": self.job_id, "roots": self.roots,
+        encoded = json.dumps({"schema_version": 1, "job_id": self.job_id, "roots": self.roots,
             "grants": {participant: {"token_sha256": digest, "roots": scope}
-                       for participant, (digest, scope) in self.grants.items()},
-        })
+            for participant, (digest, scope) in self.grants.items()}})
         if len(encoded.encode("utf-8")) + 1 > _MAX_RESERVATION_BYTES:
             raise ValueError("Data maintenance reservation is too large")
         atomic_write_lines(path, [encoded])
         path.chmod(0o600)
-
 
 def _reservation(path: Path) -> _Reservation | None:
     if path.is_symlink():
@@ -77,12 +65,10 @@ def _reservation(path: Path) -> _Reservation | None:
         raise ValueError("Invalid data maintenance reservation")
     record = cast(dict[str, object], raw)
     owner, roots = record.get("job_id"), record.get("roots")
-    if (record.get("schema_version") != 1 or not isinstance(owner, str)
-            or str(UUID(owner)) != owner):
+    if (record.get("schema_version") != 1 or not isinstance(owner, str) or str(UUID(owner)) != owner):
         raise ValueError("Invalid data maintenance reservation")
     scope = _stored_roots(roots)
-    raw_grants = record.get("grants", {})
-    if not isinstance(raw_grants, dict):
+    if not isinstance((raw_grants := record.get('grants', {})), dict):
         raise ValueError("Invalid maintenance startup grants")
     grant_values = cast(dict[object, object], raw_grants)
     if len(grant_values) > 1024:
@@ -101,7 +87,6 @@ def _reservation(path: Path) -> _Reservation | None:
         grants[participant] = digest, granted_scope
     return _Reservation(owner, scope, grants)
 
-
 @dataclass(frozen=True)
 class DataStartupGrant:
     job_id: str
@@ -114,9 +99,7 @@ class DataStartupGrant:
             raise ValueError("Invalid maintenance startup grant")
 
     @property
-    def digest(self) -> str:
-        return hashlib.sha256(self.token.encode()).hexdigest()
-
+    def digest(self) -> str: return hashlib.sha256(self.token.encode()).hexdigest()
 
 @dataclass(frozen=True)
 class DataLease:
@@ -161,8 +144,7 @@ class DataLease:
     def release_reservation(self) -> None:
         if self.job_id is None:
             raise ValueError("Only an update job may release data maintenance")
-        current = _reservation(self.reservation_path)
-        if current is None:
+        if (current := _reservation(self.reservation_path)) is None:
             return
         if (current.job_id, current.roots) != (self.job_id, self.roots):
             raise ValueError("Data maintenance belongs to a different job or scope")
@@ -176,7 +158,6 @@ class DataLease:
             paths = tuple(path for path in paths if path != delivery)
         return self.grant_startup(participant, paths)
 
-
 def _canonical_roots(paths: Iterable[str | Path]) -> tuple[str, ...]:
     roots: set[str] = set()
     for raw in paths:
@@ -186,14 +167,9 @@ def _canonical_roots(paths: Iterable[str | Path]) -> tuple[str, ...]:
         roots.add(str(path.resolve()).casefold())
     return tuple(sorted(roots))
 
-
 def profile_data_paths(*, home: Path, data_dir: Path, config: Path, workspace: Path) -> tuple[Path, ...]:
-    return tuple(path.absolute() for path in (
-        config, home / "history" / "cli_history", home / "sessions",
-        *(data_dir / name for name in _DATA_STORES),
-        *(workspace / name for name in _WORKSPACE_STORES),
-    ))
-
+    return tuple(path.absolute() for path in (config, home / "history" / "cli_history", home / "sessions",
+        *(data_dir / name for name in _DATA_STORES), *(workspace / name for name in _WORKSPACE_STORES)))
 
 @contextmanager
 def profile_data_access(*, home: Path, data_dir: Path, config: Path, workspace: Path,
@@ -211,7 +187,6 @@ def profile_data_access(*, home: Path, data_dir: Path, config: Path, workspace: 
     with data_access(paths, grant=grant):
         yield
 
-
 def finish_data_handoff(paths: Iterable[str | Path], *, job_id: str) -> None:
     roots = _canonical_roots(paths)
     if not roots or str(UUID(job_id)) != job_id:
@@ -219,7 +194,6 @@ def finish_data_handoff(paths: Iterable[str | Path], *, job_id: str) -> None:
     directory = Path.home() / ".nanobot" / "updates" / "data-locks"
     with file_access(directory / "maintenance.lock", exclusive=True):
         DataLease(roots, directory / "maintenance.json", job_id, False).release_reservation()
-
 
 def require_no_pending_data_update() -> None:
     directory = Path.home() / ".nanobot" / "updates" / "data-locks"
@@ -229,7 +203,6 @@ def require_no_pending_data_update() -> None:
                 raise InstallationBusyError("Another data update is unfinished; recover it before stopping this gateway")
     except BlockingIOError as exc:
         raise InstallationBusyError("Another data update is active; this gateway was not stopped") from exc
-
 
 @contextmanager
 def data_access(paths: Iterable[str | Path], *, updating: bool = False,
@@ -243,10 +216,8 @@ def data_access(paths: Iterable[str | Path], *, updating: bool = False,
     leases: set[tuple[str, str]] = set()
     for path in roots:
         requested, ancestors = (path,), (path, *path.parents)
-        for namespace, items in (
-            ("writers", requested if updating else ancestors),
-            ("maintenance", ancestors if updating else requested),
-        ):
+        for namespace, items in (("writers", requested if updating else ancestors),
+            ("maintenance", ancestors if updating else requested)):
             for item in items:
                 leases.add((namespace, str(item).casefold()))
     directory = Path.home() / ".nanobot" / "updates" / "data-locks"
@@ -261,10 +232,8 @@ def data_access(paths: Iterable[str | Path], *, updating: bool = False,
                 name = hashlib.sha256(os.fsencode(key)).hexdigest()
                 held.append(stack.enter_context(file_access(directory / f"{namespace}-{name}.lock", exclusive=updating)))
         except BlockingIOError as exc:
-            raise InstallationBusyError(
-                "Nanobot data is in use by another runtime or update. Stop its writers "
-                "before retrying; no data lease was granted."
-            ) from exc
+            raise InstallationBusyError("Nanobot data is in use by another runtime or update. Stop its writers "
+                "before retrying; no data lease was granted.") from exc
         path = directory / "maintenance.json"
         pending = _reservation(path)
         if pending is None and (grant is not None or (job_id is not None and not updating)):

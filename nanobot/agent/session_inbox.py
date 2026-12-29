@@ -11,17 +11,13 @@ from nanobot.utils.cancellation import shield_and_drain
 
 SessionInbox = asyncio.Queue[InboundMessage]
 
-
 class SessionExecutionClosedError(RuntimeError):
     pass
 
-
 class SessionInboxes(Mapping[str, SessionInbox]):
-    def __init__(
-        self, admission: RuntimeAdmission,
+    def __init__(self, admission: RuntimeAdmission,
         session_lock: Callable[[str], asyncio.Lock], start_worker: Callable[[str, SessionInbox], None],
-        prepare_followup: Callable[[InboundMessage], Awaitable[InboundMessage]],
-    ) -> None:
+        prepare_followup: Callable[[InboundMessage], Awaitable[InboundMessage]]) -> None:
         self._admission = admission
         self._session_lock = session_lock
         self._start_worker = start_worker
@@ -71,14 +67,11 @@ class SessionInboxes(Mapping[str, SessionInbox]):
         if await prepare():
             self._put(message)
 
-    def __getitem__(self, key: str) -> SessionInbox:
-        return self._active[key]
+    def __getitem__(self, key: str) -> SessionInbox: return self._active[key]
 
-    def __iter__(self) -> Iterator[str]:
-        return iter(self._active)
+    def __iter__(self) -> Iterator[str]: return iter(self._active)
 
-    def __len__(self) -> int:
-        return len(self._active)
+    def __len__(self) -> int: return len(self._active)
 
     async def close_admission(self) -> None:
         self._closed = True
@@ -117,10 +110,6 @@ class SessionInboxes(Mapping[str, SessionInbox]):
         current = asyncio.current_task()
         while True:
             groups = self._controls.values() if key is None else (self._controls.get(key, {}),)
-            pending = next((
-                event for group in groups for event, (owner, _) in group.items()
-                if owner is not current
-            ), None)
-            if pending is None:
+            if (pending := next((event for group in groups for event, (owner, _) in group.items() if owner is not current), None)) is None:
                 return
             await pending.wait()

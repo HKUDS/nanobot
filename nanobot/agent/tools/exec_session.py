@@ -35,13 +35,8 @@ DEFAULT_UNTIL_EXIT_MS = 600_000
 MAX_WAIT_FOR_MS = 600_000
 DEFAULT_MAX_OUTPUT_CHARS = 10_000
 MAX_OUTPUT_CHARS = 50_000
-
-
-FinishReason = Literal[
-    "exit", "max_runtime", "idle_timeout", "cancelled", "owner_closed", "shutdown", "execution_error",
-    "preempted_capacity",
-]
-
+FinishReason = Literal["exit", "max_runtime", "idle_timeout", "cancelled", "owner_closed", "shutdown",
+    "execution_error", "preempted_capacity"]
 
 @dataclass(slots=True)
 class _SessionPoll:
@@ -60,17 +55,14 @@ class _SessionPoll:
     execution_error: str | None = None
 
     @property
-    def failed(self) -> bool:
-        return self.timed_out or self.finish_reason == "execution_error"
+    def failed(self) -> bool: return self.timed_out or self.finish_reason == "execution_error"
 
     @property
-    def timed_out(self) -> bool:
-        return self.finish_reason in ("max_runtime", "idle_timeout")
+    def timed_out(self) -> bool: return self.finish_reason in ("max_runtime", "idle_timeout")
 
     @property
     def terminated(self) -> bool:
         return self.finish_reason in ("cancelled", "owner_closed", "shutdown", "preempted_capacity")
-
 
 @dataclass(slots=True)
 class ExecSessionInfo:
@@ -86,7 +78,6 @@ class ExecSessionInfo:
     stopping: bool = False
     finish_reason: FinishReason | None = None
     cleanup_error: str | None = None
-
 
 class _BoundedOutputBuffer:
     def __init__(self, max_chars: int) -> None:
@@ -113,7 +104,6 @@ class _BoundedOutputBuffer:
             self._tail_chars = tail_chars
             self._truncated = True
             return
-
         tail_chars = self.max_chars - len(self._content)
         self._tail.append(text)
         self._tail_chars += len(text)
@@ -137,21 +127,10 @@ class _BoundedOutputBuffer:
         self._truncated = False
         return output, truncated_chars
 
-
 class _ExecSession:
-    def __init__(
-        self,
-        *,
-        session_id: str,
-        process_tree: processes.ProcessTree,
-        command: str,
-        cwd: str,
-        timeout: int | None,
-        owner_session_key: str | None = None,
-        idle_timeout: int = 300,
-        idle_action: Literal["report", "terminate"] = "report",
-        started_at: float | None = None,
-    ) -> None:
+    def __init__(self, *, session_id: str, process_tree: processes.ProcessTree, command: str, cwd: str,
+        timeout: int | None, owner_session_key: str | None = None, idle_timeout: int = 300,
+        idle_action: Literal["report", "terminate"] = "report", started_at: float | None = None) -> None:
         self.session_id = session_id
         self._process_tree = process_tree
         process = process_tree.process
@@ -179,28 +158,23 @@ class _ExecSession:
         self._stderr_task = asyncio.create_task(self._read_stream(process.stderr, self._stderr))
         self._completion_task = asyncio.create_task(self._complete())
         self._completion_task.add_done_callback(self._on_supervisor_done)
-        self._timeout_task = (
-            asyncio.create_task(self._watch_timeout())
-            if timeout or (idle_timeout and idle_action == "terminate") else None
-        )
+        self._timeout_task = (asyncio.create_task(self._watch_timeout())
+            if timeout or (idle_timeout and idle_action == "terminate") else None)
         if self._timeout_task is not None:
             self._timeout_task.add_done_callback(self._on_supervisor_done)
 
     @property
-    def process(self) -> asyncio.subprocess.Process:
-        return self._process_tree.process
+    def process(self) -> asyncio.subprocess.Process: return self._process_tree.process
 
     @property
     def running(self) -> bool:
         return not self._execution_exited and self._stop_reason is None and self.cleanup_error is None
 
     @property
-    def stopping(self) -> bool:
-        return self._stop_reason is not None and self.finished_at is None
+    def stopping(self) -> bool: return self._stop_reason is not None and self.finished_at is None
 
     def output_idle_s(self, now: float) -> float:
-        anchor = self.started_at if self.last_output_at is None else self.last_output_at
-        return max(0.0, now - anchor)
+        return max(0.0, now - (self.started_at if self.last_output_at is None else self.last_output_at))
 
     def remaining_s(self, now: float) -> float | None:
         return max(0.0, self.deadline - now) if self.deadline != float("inf") else None
@@ -211,8 +185,7 @@ class _ExecSession:
                 self.cleanup_error = str(error)
                 self._state_changed.set()
             logger.opt(exception=error if tool_log_content_allowed() else False).error(
-                "Exec session supervision failed for {}", self.session_id,
-            )
+                "Exec session supervision failed for {}", self.session_id)
 
     async def _complete(self) -> None:
         await self.process.wait()
@@ -249,13 +222,9 @@ class _ExecSession:
     @property
     def has_pending_work(self) -> bool:
         cleanup = self._kill_task
-        return (
-            self.finished_at is None
-            or not self._stdout_task.done() or not self._stderr_task.done()
+        return (self.finished_at is None or not self._stdout_task.done() or not self._stderr_task.done()
             or (cleanup is not None and (
-                not cleanup.done() or cleanup.cancelled() or cleanup.exception() is not None
-            ))
-        )
+            not cleanup.done() or cleanup.cancelled() or cleanup.exception() is not None)))
 
     async def _watch_timeout(self) -> None:
         while not self._completion_task.done():
@@ -264,9 +233,7 @@ class _ExecSession:
             if self.idle_timeout and self.idle_action == "terminate":
                 anchor = self.started_at if self.last_output_at is None else self.last_output_at
                 deadline = min(deadline, anchor + self.idle_timeout)
-            done, _ = await asyncio.wait(
-                {self._completion_task}, timeout=max(0.0, deadline - now),
-            )
+            done, _ = await asyncio.wait({self._completion_task}, timeout=max(0.0, deadline - now))
             if done:
                 return
             if self._execution_exited:
@@ -276,16 +243,11 @@ class _ExecSession:
             if now >= self.deadline:
                 await self.kill("max_runtime")
                 return
-            if self.idle_timeout and self.idle_action == "terminate":
-                if self.output_idle_s(now) >= self.idle_timeout:
-                    await self.kill("idle_timeout")
-                    return
+            if (self.idle_timeout and self.idle_action == 'terminate') and self.output_idle_s(now) >= self.idle_timeout:
+                await self.kill("idle_timeout")
+                return
 
-    async def _read_stream(
-        self,
-        stream: asyncio.StreamReader | None,
-        buffer: _BoundedOutputBuffer,
-    ) -> None:
+    async def _read_stream(self, stream: asyncio.StreamReader | None, buffer: _BoundedOutputBuffer) -> None:
         if stream is None:
             return
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
@@ -328,89 +290,61 @@ class _ExecSession:
 
     async def wait_yield(self, yield_time_ms: int) -> None:
         if yield_time_ms > 0 and not self._completion_task.done():
-            await asyncio.wait(
-                {self._completion_task}, timeout=min(yield_time_ms, MAX_YIELD_MS) / 1000,
-            )
+            await asyncio.wait({self._completion_task}, timeout=min(yield_time_ms, MAX_YIELD_MS) / 1000)
 
-    async def poll(
-        self,
-        yield_time_ms: int,
-        max_output_chars: int,
-        *,
-        stdin_closed: bool = False,
-    ) -> _SessionPoll:
+    async def poll(self, yield_time_ms: int, max_output_chars: int, *, stdin_closed: bool = False) -> _SessionPoll:
         await self.wait_yield(yield_time_ms)
         if self._completion_task.done():
             await asyncio.shield(self._completion_task)
         if self.cleanup_error is not None:
             raise RuntimeError(f"session {self.session_id} cleanup failed: {self.cleanup_error}")
-
         return self.read_poll(max_output_chars, stdin_closed=stdin_closed)
 
     def read_poll(self, max_output_chars: int, *, stdin_closed: bool = False) -> _SessionPoll:
         stdout, stdout_truncated = self._stdout.drain()
         stderr, stderr_truncated = self._stderr.drain()
-
         output_parts = [stdout] if stdout else []
         if stderr:
             output_parts.append(f"STDERR:\n{stderr}")
         output = "\n".join(output_parts)
         output, response_truncated = _truncate_output(output, max_output_chars)
         now = time.monotonic()
-        return _SessionPoll(
-            output=output,
-            done=self.finished_at is not None,
-            exit_code=self.process.returncode,
-            elapsed_s=max(0.0, (self.finished_at or now) - self.started_at),
-            finish_reason=self.finish_reason,
-            stopping=self.stopping,
-            output_idle_s=self.output_idle_s(now),
-            idle_timeout=self.idle_timeout,
-            remaining_s=self.remaining_s(now),
-            stdin_closed=stdin_closed,
+        return _SessionPoll(output=output, done=self.finished_at is not None, exit_code=self.process.returncode,
+            elapsed_s=max(0.0, (self.finished_at or now) - self.started_at), finish_reason=self.finish_reason,
+            stopping=self.stopping, output_idle_s=self.output_idle_s(now), idle_timeout=self.idle_timeout,
+            remaining_s=self.remaining_s(now), stdin_closed=stdin_closed,
             truncated_chars=stdout_truncated + stderr_truncated + response_truncated,
-            output_incomplete=self._output_incomplete,
-            execution_error=self._execution_error,
-        )
+            output_incomplete=self._output_incomplete, execution_error=self._execution_error)
 
     async def kill(self, reason: FinishReason = "cancelled") -> None:
         await self._begin_stop(reason)
         await asyncio.shield(self._completion_task)
 
     async def _begin_stop(self, reason: FinishReason) -> None:
-        if not self.has_pending_work:
-            return
-        if self._execution_exited and self._stop_reason is None:
+        if not self.has_pending_work or (self._execution_exited and self._stop_reason is None):
             return
         if self._stop_reason is None:
             self._stop_reason = reason
-        if self._kill_task is None or (
-            self._kill_task.done()
-            and (self._kill_task.cancelled() or self._kill_task.exception() is not None)
-        ):
+        if self._kill_task is None or (self._kill_task.done()
+            and (self._kill_task.cancelled() or self._kill_task.exception() is not None)):
             self.cleanup_error = None
             self._kill_task = asyncio.create_task(self._kill())
             self._kill_task.add_done_callback(self._on_kill_done)
         await asyncio.shield(self._kill_task)
 
     def _on_kill_done(self, task: asyncio.Task[None]) -> None:
-        error = None if task.cancelled() else task.exception()
-        if error is not None:
+        if (error := (None if task.cancelled() else task.exception())) is not None:
             self.cleanup_error = str(error)
             self._state_changed.set()
             logger.opt(exception=error if tool_log_content_allowed() else False).error(
-                "Failed to terminate exec session {}", self.session_id,
-            )
+                "Failed to terminate exec session {}", self.session_id)
 
     async def _kill(self) -> None:
         await self._process_tree.terminate()
         self._stop_complete.set()
 
-
 class ExecSessionManager:
-    def __init__(
-        self, *, max_foreground: int = 8, max_sessions: int = 32, result_retention: int = 1800,
-    ) -> None:
+    def __init__(self, *, max_foreground: int = 8, max_sessions: int = 32, result_retention: int = 1800) -> None:
         if min(max_foreground, max_sessions) < 1:
             raise ValueError("exec session limits must be positive")
         self.max_sessions = max_sessions
@@ -426,38 +360,21 @@ class ExecSessionManager:
 
     @property
     def has_pending_work(self) -> bool:
-        return bool(
-            self._starting or self._cancelling or self._foreground or self._retiring
-            or any(s.has_pending_work for s in self._sessions.values())
-        )
+        return bool(self._starting or self._cancelling or self._foreground or self._retiring
+            or any(s.has_pending_work for s in self._sessions.values()))
 
-    async def start(
-        self,
-        *,
-        command: str | list[str],
-        cwd: str,
-        env: dict[str, str],
-        timeout: int | None,
-        shell_program: str | None,
-        login: bool,
-        yield_time_ms: int,
-        max_output_chars: int,
-        owner_session_key: str | None = None,
-        idle_timeout: int = 300,
-        idle_action: Literal["report", "terminate"] = "report",
-        stdin: int = asyncio.subprocess.PIPE,
-        until_exit: bool = False,
-    ) -> tuple[str, _SessionPoll]:
+    async def start(self, *, command: str | list[str], cwd: str, env: dict[str, str], timeout: int | None,
+        shell_program: str | None, login: bool, yield_time_ms: int, max_output_chars: int,
+        owner_session_key: str | None = None, idle_timeout: int = 300,
+        idle_action: Literal["report", "terminate"] = "report", stdin: int = asyncio.subprocess.PIPE,
+        until_exit: bool = False) -> tuple[str, _SessionPoll]:
         if self._closed:
             raise RuntimeError("exec session manager is closed")
         self._prune_results()
         session_id = uuid.uuid4().hex[:12]
-        launch = asyncio.create_task(self._launch(
-            session_id=session_id, command=command, cwd=cwd, env=env,
-            timeout=timeout, shell_program=shell_program, login=login,
-            owner_session_key=owner_session_key, idle_timeout=idle_timeout,
-            idle_action=idle_action, stdin=stdin,
-        ))
+        launch = asyncio.create_task(self._launch(session_id=session_id, command=command, cwd=cwd, env=env,
+            timeout=timeout, shell_program=shell_program, login=login, owner_session_key=owner_session_key,
+            idle_timeout=idle_timeout, idle_action=idle_action, stdin=stdin))
         self._starting[launch] = owner_session_key
         launch.add_done_callback(self._launch_done)
         try:
@@ -479,11 +396,8 @@ class ExecSessionManager:
 
     async def _promote(self, session: _ExecSession) -> bool:
         def ready() -> bool:
-            return (
-                session.running and time.monotonic() < session.deadline
-                and session.session_id not in self._retiring
-            )
-
+            return (session.running and time.monotonic() < session.deadline
+                and session.session_id not in self._retiring)
         if not ready():
             return False
         async with self._promotion:
@@ -494,12 +408,7 @@ class ExecSessionManager:
                     self._release_foreground(session.session_id)
                     self._prune_results()
                     return True
-
-                retirement = next(
-                    (self._retiring[s.session_id] for s in active if s.session_id in self._retiring),
-                    None,
-                )
-                if retirement is not None:
+                if (retirement := next((self._retiring[s.session_id] for s in active if s.session_id in self._retiring), None)) is not None:
                     await asyncio.shield(retirement)
                 else:
                     victim = min(active, key=lambda s: (s.running, s.started_at))
@@ -517,25 +426,17 @@ class ExecSessionManager:
             self._cancelling[task] = (self._starting.pop(task), reason)
             task.cancel()
 
-    async def _launch(
-        self, *, session_id: str, command: str | list[str], cwd: str,
-        env: dict[str, str], timeout: int | None, shell_program: str | None,
-        login: bool, owner_session_key: str | None, idle_timeout: int,
-        idle_action: Literal["report", "terminate"], stdin: int,
-    ) -> _ExecSession:
+    async def _launch(self, *, session_id: str, command: str | list[str], cwd: str, env: dict[str, str],
+        timeout: int | None, shell_program: str | None, login: bool, owner_session_key: str | None, idle_timeout: int,
+        idle_action: Literal["report", "terminate"], stdin: int) -> _ExecSession:
         await self._slots.acquire()
         try:
             started_at = time.monotonic()
-            process_tree = await processes.spawn_process_tree(
-                command, cwd, env, shell_program, login, stdin=stdin,
-            )
-            session = _ExecSession(
-                session_id=session_id, process_tree=process_tree,
+            process_tree = await processes.spawn_process_tree(command, cwd, env, shell_program, login, stdin=stdin)
+            session = _ExecSession(session_id=session_id, process_tree=process_tree,
                 command=shlex.join(command) if isinstance(command, list) else command,
                 cwd=cwd, timeout=timeout, owner_session_key=owner_session_key,
-                idle_timeout=idle_timeout, idle_action=idle_action,
-                started_at=started_at,
-            )
+                idle_timeout=idle_timeout, idle_action=idle_action, started_at=started_at)
         except BaseException:
             self._slots.release()
             raise
@@ -553,24 +454,13 @@ class ExecSessionManager:
         if self._foreground.pop(session_id, None) is not None:
             self._slots.release()
 
-    async def write(
-        self,
-        *,
-        session_id: str,
-        chars: str | None,
-        close_stdin: bool,
-        terminate: bool,
-        yield_time_ms: int,
-        max_output_chars: int,
-        owner_session_key: str | None = None,
-    ) -> _SessionPoll:
+    async def write(self, *, session_id: str, chars: str | None, close_stdin: bool, terminate: bool,
+        yield_time_ms: int, max_output_chars: int, owner_session_key: str | None = None) -> _SessionPoll:
         self._prune_results()
-        session = self._sessions.get(session_id)
-        if session is None:
+        if (session := self._sessions.get(session_id)) is None:
             raise KeyError(session_id)
         if session.owner_session_key != owner_session_key:
             raise KeyError(session_id)
-
         if chars:
             error = await session.write(chars)
             if error:
@@ -583,11 +473,7 @@ class ExecSessionManager:
             stdin_closed = True
         if terminate:
             await session.kill()
-        poll = await session.poll(
-            yield_time_ms,
-            max_output_chars,
-            stdin_closed=stdin_closed,
-        )
+        poll = await session.poll(yield_time_ms, max_output_chars, stdin_closed=stdin_closed)
         if poll.done:
             self._sessions.pop(session_id, None)
         return poll
@@ -595,24 +481,12 @@ class ExecSessionManager:
     async def list(self, *, owner_session_key: str | None = None) -> list[ExecSessionInfo]:
         self._prune_results()
         now = time.monotonic()
-        return [
-            ExecSessionInfo(
-                session_id=session_id,
-                command=session.command,
-                cwd=session.cwd,
-                elapsed_s=max(0.0, now - session.started_at),
-                idle_s=session.output_idle_s(now),
-                remaining_s=session.remaining_s(now),
-                returncode=session.process.returncode,
-                owner_session_key=session.owner_session_key,
-                idle_timeout=session.idle_timeout,
-                stopping=session.stopping,
-                finish_reason=session.finish_reason,
-                cleanup_error=session.cleanup_error,
-            )
-            for session_id, session in sorted(self._sessions.items())
-            if session.owner_session_key == owner_session_key
-        ]
+        return [ExecSessionInfo(session_id=session_id, command=session.command, cwd=session.cwd, elapsed_s=max(0.0,
+            now - session.started_at), idle_s=session.output_idle_s(now), remaining_s=session.remaining_s(now),
+            returncode=session.process.returncode, owner_session_key=session.owner_session_key,
+            idle_timeout=session.idle_timeout, stopping=session.stopping, finish_reason=session.finish_reason,
+            cleanup_error=session.cleanup_error) for session_id,
+            session in sorted(self._sessions.items()) if session.owner_session_key == owner_session_key]
 
     async def close_all(self) -> int:
         self._closed = True
@@ -631,7 +505,6 @@ class ExecSessionManager:
                     self._sessions.pop(sid, None)
                 finally:
                     self._retiring.pop(sid)
-
             self._retiring[sid] = asyncio.create_task(stop())
         return self._retiring[sid]
 
@@ -642,14 +515,10 @@ class ExecSessionManager:
             if shutdown or key == owner:
                 self._cancel_launch(task, reason)
                 launches.append(task)
-        stops = [
-            self._retire(session, reason)
-            for session in (*self._foreground.values(), *self._sessions.values())
-            if shutdown or session.owner_session_key == owner
-        ]
+        stops = [self._retire(session, reason) for session in (*self._foreground.values(),
+            *self._sessions.values()) if shutdown or session.owner_session_key == owner]
         results = await asyncio.shield(asyncio.gather(
-            *stops, self._cancel_launches(launches), return_exceptions=True,
-        ))
+            *stops, self._cancel_launches(launches), return_exceptions=True))
         errors = [result for result in results if isinstance(result, BaseException)]
         if len(errors) == 1:
             raise errors[0]
@@ -660,29 +529,20 @@ class ExecSessionManager:
     @staticmethod
     async def _cancel_launches(launches: list[asyncio.Task[_ExecSession]]) -> None:
         results = await asyncio.shield(asyncio.gather(*launches, return_exceptions=True))
-        errors = [result for result in results if isinstance(result, Exception)]
-        if errors:
+        if errors := [result for result in results if isinstance(result, Exception)]:
             raise ExceptionGroup("failed to cancel exec startup", errors)
 
     def _prune_results(self) -> None:
         cutoff = time.monotonic() - self.result_retention
-        finished = sorted(
-            (s.finished_at, sid) for sid, s in self._sessions.items()
-            if s.finished_at is not None and not s.has_pending_work
-        )
+        finished = sorted((s.finished_at, sid) for sid, s in self._sessions.items()
+            if s.finished_at is not None and not s.has_pending_work)
         for index, (finished_at, sid) in enumerate(finished):
             if finished_at < cutoff or index < len(finished) - self.max_sessions:
                 del self._sessions[sid]
-
-
 DEFAULT_EXEC_SESSION_MANAGER = ExecSessionManager()
 
-
 def clamp_session_int(value: int | None, default: int, minimum: int, maximum: int) -> int:
-    if value is None:
-        return default
-    return int(min(max(value, minimum), maximum))
-
+    return default if value is None else int(min(max(value, minimum), maximum))
 
 def _truncate_output(output: str, max_output_chars: int) -> tuple[str, int]:
     if len(output) <= max_output_chars:
@@ -691,7 +551,6 @@ def _truncate_output(output: str, max_output_chars: int) -> tuple[str, int]:
     tail_chars = max_output_chars - head_chars
     omitted = len(output) - max_output_chars
     return output[:head_chars] + output[-tail_chars:], omitted
-
 
 def format_session_poll(session_id: str, poll: _SessionPoll) -> str:
     parts = [poll.output] if poll.output else []
@@ -715,15 +574,12 @@ def format_session_poll(session_id: str, poll: _SessionPoll) -> str:
         state = "stopping" if poll.stopping else "running"
         parts.append(f"Process {state}. session_id: {session_id}")
         if poll.idle_timeout and poll.output_idle_s >= poll.idle_timeout:
-            parts.append(
-                f"Output silent for {poll.output_idle_s:.1f}s; "
-                "no stdout/stderr bytes observed. This does not establish a stall."
-            )
+            parts.append(f"Output silent for {poll.output_idle_s:.1f}s; "
+                "no stdout/stderr bytes observed. This does not establish a stall.")
         remaining = "unlimited" if poll.remaining_s is None else f"{poll.remaining_s:.1f}s"
         parts.append(f"Runtime remaining: {remaining}")
     parts.append(f"Elapsed: {poll.elapsed_s:.1f}s")
     return "\n".join(parts)
-
 
 @tool_parameters(
     tool_parameters_schema(
@@ -763,35 +619,25 @@ class ExecSessionTool(Tool):
     config_key = "exec"
 
     @classmethod
-    def config_cls(cls):
-        return ExecToolConfig
+    def config_cls(cls): return ExecToolConfig
 
     @classmethod
-    def enabled(cls, ctx: ToolContext) -> bool:
-        return ctx.config.exec.enable
+    def enabled(cls, ctx: ToolContext) -> bool: return ctx.config.exec.enable
 
-    def __init__(
-        self,
-        *,
-        manager: ExecSessionManager | None = None,
-    ) -> None:
+    def __init__(self, *, manager: ExecSessionManager | None = None) -> None:
         self._manager = manager or DEFAULT_EXEC_SESSION_MANAGER
 
     @classmethod
-    def create(cls, ctx: ToolContext) -> Tool:
-        return cls(manager=ctx.exec_session_manager)
+    def create(cls, ctx: ToolContext) -> Tool: return cls(manager=ctx.exec_session_manager)
 
     @property
-    def exclusive(self) -> bool:
-        return True
+    def exclusive(self) -> bool: return True
 
     @property
-    def name(self) -> str:
-        return "exec_session"
+    def name(self) -> str: return "exec_session"
 
     @property
-    def description(self) -> str:
-        return "Manage a session returned by exec."
+    def description(self) -> str: return "Manage a session returned by exec."
 
     async def execute(  # pyright: ignore[reportIncompatibleMethodOverride]
         self,
@@ -808,86 +654,39 @@ class ExecSessionTool(Tool):
             if wait_for == "":
                 return ToolResult.error("Error: wait_for must not be empty.")
             if wait_for is not None and until_exit:
-                return ToolResult.error(
-                    "Error: wait_for and until_exit are mutually exclusive."
-                )
+                return ToolResult.error("Error: wait_for and until_exit are mutually exclusive.")
             if terminate:
-                if any(
-                    (
-                        input is not None,
-                        close_stdin,
-                        wait_for is not None,
-                        until_exit,
-                        timeout_ms is not None,
-                    )
-                ):
+                if any((input is not None, close_stdin, wait_for is not None, until_exit, timeout_ms is not None)):
                     return ToolResult.error("Error: terminate must be used alone.")
-                poll = await self._manager.write(
-                    session_id=session_id,
-                    chars=None,
-                    close_stdin=False,
-                    terminate=True,
-                    yield_time_ms=0,
-                    max_output_chars=DEFAULT_MAX_OUTPUT_CHARS,
-                    owner_session_key=current_request_session_key(),
-                )
+                poll = await self._manager.write(session_id=session_id, chars=None, close_stdin=False,
+                    terminate=True, yield_time_ms=0, max_output_chars=DEFAULT_MAX_OUTPUT_CHARS,
+                    owner_session_key=current_request_session_key())
                 result = format_session_poll(session_id, poll)
                 return ToolResult.error(result) if poll.failed else result
-
-            default_timeout_ms = (
-                DEFAULT_UNTIL_EXIT_MS
-                if until_exit
-                else DEFAULT_WAIT_FOR_MS
-                if wait_for is not None
-                else DEFAULT_YIELD_MS
-            )
-            return await self._wait(
-                session_id=session_id,
-                input=input,
-                close_stdin=close_stdin,
-                wait_for=wait_for,
-                until_exit=until_exit,
-                timeout_ms=clamp_session_int(
-                    timeout_ms,
-                    default_timeout_ms,
-                    0,
-                    MAX_WAIT_FOR_MS,
-                ),
-            )
+            default_timeout_ms = (DEFAULT_UNTIL_EXIT_MS if until_exit else DEFAULT_WAIT_FOR_MS
+                if wait_for is not None else DEFAULT_YIELD_MS)
+            return await self._wait(session_id=session_id, input=input, close_stdin=close_stdin,
+                wait_for=wait_for, until_exit=until_exit, timeout_ms=clamp_session_int(timeout_ms,
+                default_timeout_ms, 0, MAX_WAIT_FOR_MS))
         except KeyError:
             return ToolResult.error(f"Error: exec session not found: {session_id!r}")
         except Exception as exc:
             return ToolResult.error(f"Error managing exec session: {exc}")
 
-    async def _wait(
-        self,
-        *,
-        session_id: str,
-        input: str | None,
-        close_stdin: bool,
-        wait_for: str | None,
-        until_exit: bool,
-        timeout_ms: int,
-    ) -> str:
+    async def _wait(self, *, session_id: str, input: str | None, close_stdin: bool, wait_for: str | None,
+        until_exit: bool, timeout_ms: int) -> str:
         deadline = time.monotonic() + (timeout_ms / 1000)
         aggregate = _BoundedOutputBuffer(DEFAULT_MAX_OUTPUT_CHARS)
         upstream_truncated = 0
         search_overlap = ""
         first = True
         matched = False
-
         while True:
             remaining_ms = max(0, int((deadline - time.monotonic()) * 1000))
             step_ms = min(MAX_YIELD_MS if until_exit else 500, remaining_ms)
-            poll = await self._manager.write(
-                session_id=session_id,
-                chars=input if first else None,
-                close_stdin=close_stdin if first else False,
-                terminate=False,
-                yield_time_ms=step_ms,
-                max_output_chars=MAX_OUTPUT_CHARS,
-                owner_session_key=current_request_session_key(),
-            )
+            poll = await self._manager.write(session_id=session_id, chars=input if first else None,
+                close_stdin=close_stdin if first else False, terminate=False, yield_time_ms=step_ms,
+                max_output_chars=MAX_OUTPUT_CHARS, owner_session_key=current_request_session_key())
             first = False
             upstream_truncated += poll.truncated_chars
             if poll.output:
@@ -897,7 +696,6 @@ class ExecSessionTool(Tool):
                     matched = wait_for in searchable
                     overlap_chars = len(wait_for) - 1
                     search_overlap = searchable[-overlap_chars:] if overlap_chars else ""
-
             expired = time.monotonic() >= deadline
             has_activity = wait_for is None and not until_exit and bool(poll.output)
             if poll.done or matched or has_activity or expired:
@@ -907,12 +705,8 @@ class ExecSessionTool(Tool):
                 if wait_for is not None and not matched:
                     result += f"\nWait target not observed: {wait_for!r}"
                 if expired and not poll.done and not matched:
-                    result += (
-                        f"\nWait timed out after {timeout_ms / 1000:g}s; "
-                        "session remains active."
-                    )
+                    result += (f"\nWait timed out after {timeout_ms / 1000:g}s; " "session remains active.")
                 return ToolResult.error(result) if poll.failed else result
-
 
 @tool_parameters(tool_parameters_schema())
 class ListExecSessionsTool(Tool):
@@ -920,41 +714,29 @@ class ListExecSessionsTool(Tool):
     config_key = "exec"
 
     @classmethod
-    def config_cls(cls):
-        return ExecToolConfig
+    def config_cls(cls): return ExecToolConfig
 
     @classmethod
-    def enabled(cls, ctx: ToolContext) -> bool:
-        return ctx.config.exec.enable
+    def enabled(cls, ctx: ToolContext) -> bool: return ctx.config.exec.enable
 
-    def __init__(
-        self,
-        *,
-        manager: ExecSessionManager | None = None,
-    ) -> None:
+    def __init__(self, *, manager: ExecSessionManager | None = None) -> None:
         self._manager = manager or DEFAULT_EXEC_SESSION_MANAGER
 
     @classmethod
-    def create(cls, ctx: ToolContext) -> Tool:
-        return cls(manager=ctx.exec_session_manager)
+    def create(cls, ctx: ToolContext) -> Tool: return cls(manager=ctx.exec_session_manager)
 
     @property
-    def name(self) -> str:
-        return "list_exec_sessions"
+    def name(self) -> str: return "list_exec_sessions"
 
     @property
-    def description(self) -> str:
-        return "List active exec sessions."
+    def description(self) -> str: return "List active exec sessions."
 
     @property
-    def read_only(self) -> bool:
-        return True
+    def read_only(self) -> bool: return True
 
     async def execute(self, **kwargs: Any) -> str:
         try:
-            sessions = await self._manager.list(
-                owner_session_key=current_request_session_key(),
-            )
+            sessions = await self._manager.list(owner_session_key=current_request_session_key())
             if not sessions:
                 return "No active exec sessions."
             lines: list[str] = []
@@ -963,16 +745,12 @@ class ListExecSessionsTool(Tool):
                 if len(command) > 120:
                     command = command[:119] + "..."
                 status = "finished" if info.finish_reason is not None else (
-                    "stopping" if info.stopping else "running"
-                )
+                    "stopping" if info.stopping else "running")
                 remaining = "unlimited" if info.remaining_s is None else f"{info.remaining_s:.1f}s"
                 silent = bool(info.idle_timeout and info.idle_s >= info.idle_timeout)
-                lines.append(
-                    f"{info.session_id} | {status} | elapsed={info.elapsed_s:.1f}s "
+                lines.append(f"{info.session_id} | {status} | elapsed={info.elapsed_s:.1f}s "
                     f"| output_idle={info.idle_s:.1f}s | silent={str(silent).lower()} "
-                    f"| remaining={remaining} | reason={info.finish_reason or '-'} "
-                    f"| cwd={info.cwd} | {command}"
-                )
+                    f"| remaining={remaining} | reason={info.finish_reason or '-'} " f"| cwd={info.cwd} | {command}")
                 if info.cleanup_error is not None:
                     lines.append(f"Cleanup failed: {info.cleanup_error}")
             return "\n".join(lines)

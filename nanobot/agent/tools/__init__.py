@@ -18,51 +18,21 @@ if TYPE_CHECKING:
         tool_parameters_schema,
     )
 
-
-_EXPORTS = {
-    "Schema": "nanobot.agent.tools.base",
-    "ArraySchema": "nanobot.agent.tools.schema",
-    "BooleanSchema": "nanobot.agent.tools.schema",
-    "IntegerSchema": "nanobot.agent.tools.schema",
-    "NumberSchema": "nanobot.agent.tools.schema",
-    "ObjectSchema": "nanobot.agent.tools.schema",
-    "StringSchema": "nanobot.agent.tools.schema",
-    "Tool": "nanobot.agent.tools.base",
-    "ToolContext": "nanobot.agent.tools.context",
-    "ToolLoader": "nanobot.agent.tools.loader",
-    "ToolResult": "nanobot.agent.tools.base",
-    "ToolRegistry": "nanobot.agent.tools.registry",
-    "tool_parameters": "nanobot.agent.tools.base",
-    "tool_parameters_schema": "nanobot.agent.tools.schema",
-}
-
+_EXPORTS = {"Schema": "nanobot.agent.tools.base", "ArraySchema": "nanobot.agent.tools.schema",
+    "BooleanSchema": "nanobot.agent.tools.schema", "IntegerSchema": "nanobot.agent.tools.schema",
+    "NumberSchema": "nanobot.agent.tools.schema", "ObjectSchema": "nanobot.agent.tools.schema",
+    "StringSchema": "nanobot.agent.tools.schema", "Tool": "nanobot.agent.tools.base",
+    "ToolContext": "nanobot.agent.tools.context", "ToolLoader": "nanobot.agent.tools.loader",
+    "ToolResult": "nanobot.agent.tools.base", "ToolRegistry": "nanobot.agent.tools.registry",
+    "tool_parameters": "nanobot.agent.tools.base", "tool_parameters_schema": "nanobot.agent.tools.schema"}
 
 def __getattr__(name: str) -> Any:
-    module_name = _EXPORTS.get(name)
-    if module_name is None:
+    if (module_name := _EXPORTS.get(name)) is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     value = getattr(import_module(module_name), name)
     globals()[name] = value
     return value
 
-
-def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_EXPORTS))
-
-
-__all__ = [
-    "Schema",
-    "ArraySchema",
-    "BooleanSchema",
-    "IntegerSchema",
-    "NumberSchema",
-    "ObjectSchema",
-    "StringSchema",
-    "Tool",
-    "ToolContext",
-    "ToolLoader",
-    "ToolResult",
-    "ToolRegistry",
-    "tool_parameters",
-    "tool_parameters_schema",
-]
+def __dir__() -> list[str]: return sorted(set(globals()) | set(_EXPORTS))
+__all__ = ["Schema", "ArraySchema", "BooleanSchema", "IntegerSchema", "NumberSchema", "ObjectSchema", "StringSchema",
+    "Tool", "ToolContext", "ToolLoader", "ToolResult", "ToolRegistry", "tool_parameters", "tool_parameters_schema"]

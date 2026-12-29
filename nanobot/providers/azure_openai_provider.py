@@ -16,55 +16,38 @@ from nanobot.providers.openai_responses import ResponsesBackend, responses_state
 
 _AZURE_OPENAI_SCOPE = "https://cognitiveservices.azure.com/.default"
 
-
 class _AzureTokenProvider:
     def __init__(self, scope: str = _AZURE_OPENAI_SCOPE) -> None:
         try:
             from azure.identity.aio import DefaultAzureCredential
         except ImportError as exc:
-            raise RuntimeError(
-                "Azure OpenAI AAD authentication requires the 'azure-identity' package. "
-                "Run: nanobot plugins enable azure"
-            ) from exc
-
+            raise RuntimeError("Azure OpenAI AAD authentication requires the 'azure-identity' package. "
+                "Run: nanobot plugins enable azure") from exc
         self._scope = scope
         self._credential = DefaultAzureCredential()
 
-    async def __call__(self) -> str:
-        access_token = await self._credential.get_token(self._scope)
-        return access_token.token
+    async def __call__(self) -> str: return (await self._credential.get_token(self._scope)).token
 
     async def aclose(self) -> None:
-        close = getattr(self._credential, "close", None)
-        if close is not None:
+        if (close := getattr(self._credential, 'close', None)) is not None:
             try:
                 await close()
             except Exception:
                 pass
 
-
 class AzureOpenAIProvider(LLMProvider):
     _chat_accepts_provider_context = True
 
-    def __init__(
-        self,
-        api_key: str = "",
-        api_base: str = "",
-        default_model: str = "gpt-5.2-chat",
-        *,
-        provider_name: str = "azure_openai",
-    ):
+    def __init__(self, api_key: str = "", api_base: str = "", default_model: str = "gpt-5.2-chat", *,
+        provider_name: str = "azure_openai"):
         super().__init__(api_key, api_base, provider_name=provider_name)
         self.default_model = default_model
         self._responses = ResponsesBackend()
-
         if not api_base:
             raise ValueError("Azure OpenAI api_base is required")
-
         if not api_base.endswith("/"):
             api_base += "/"
         self.api_base = api_base
-
         self._token_provider: _AzureTokenProvider | None = None
         client_api_key: str | Callable[[], Awaitable[str]]
         if api_key:
@@ -73,15 +56,9 @@ class AzureOpenAIProvider(LLMProvider):
             self._token_provider = _AzureTokenProvider()
             # AsyncOpenAI calls this per request. Azure caches valid tokens on the credential.
             client_api_key = self._token_provider
-
         base_url = api_base if api_base.endswith("/openai/v1/") else f"{api_base}openai/v1/"
-        self._client = AsyncOpenAI(
-            api_key=client_api_key,
-            base_url=base_url,
-            default_headers={"x-session-affinity": uuid.uuid4().hex},
-            max_retries=0,
-        )
-
+        self._client = AsyncOpenAI(api_key=client_api_key, base_url=base_url,
+            default_headers={"x-session-affinity": uuid.uuid4().hex}, max_retries=0)
 
     async def aclose(self) -> None:
         try:
@@ -94,78 +71,46 @@ class AzureOpenAIProvider(LLMProvider):
                     await self._token_provider.aclose()
 
     @staticmethod
-    def _supports_temperature(
-        deployment_name: str,
-        reasoning_effort: str | None = None,
-    ) -> bool:
+    def _supports_temperature(deployment_name: str, reasoning_effort: str | None = None) -> bool:
         if reasoning_effort and reasoning_effort.lower() != "none":
             return False
         name = deployment_name.lower()
         return not any(token in name for token in ("gpt-5", "o1", "o3", "o4"))
 
-    def _responses_state_provider(self) -> str:
-        return f"azure_openai:{str(self.api_base).rstrip('/')}"
+    def _responses_state_provider(self) -> str: return f"azure_openai:{str(self.api_base).rstrip('/')}"
 
-    def can_resume_conversation_state(
-        self,
-        state: ProviderConversationState,
-        model: str | None = None,
-    ) -> bool:
-        return responses_state_matches(
-            state,
-            provider=self._responses_state_provider(),
-            model=model or self.default_model,
-        )
+    def can_resume_conversation_state(self, state: ProviderConversationState, model: str | None = None) -> bool:
+        return responses_state_matches(state, provider=self._responses_state_provider(),
+            model=model or self.default_model)
 
     def supports_native_compaction(self, model: str | None = None) -> bool:
         _ = model
         return self._responses.native_compaction_available
 
-    def _build_body(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None,
-        model: str | None,
-        max_tokens: int,
-        temperature: float,
-        reasoning_effort: str | None,
-        tool_choice: str | dict[str, Any] | None,
-        provider_context: ProviderCallContext | None = None,
-    ) -> dict[str, Any]:
+    def _build_body(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, model: str | None,
+        max_tokens: int, temperature: float, reasoning_effort: str | None, tool_choice: str | dict[str, Any] | None,
+        provider_context: ProviderCallContext | None = None) -> dict[str, Any]:
         deployment = model or self.default_model
         sanitized_messages = self._sanitize_empty_content(messages)
-        sanitized_state = (
-            provider_context.conversation_state
-            if provider_context is not None
-            else None
-        )
+        sanitized_state = (provider_context.conversation_state if provider_context is not None else None)
         if sanitized_state is not None:
             sanitized_state = sanitized_state.with_pending_messages(
-                self._sanitize_empty_content(sanitized_state.pending_messages)
-            )
-        prepared = self._responses.prepare(
-            sanitized_messages, state=sanitized_state,
-            provider=self._responses_state_provider(), model=deployment,
-            tools=tools, tool_choice=tool_choice,
-        )
+                self._sanitize_empty_content(sanitized_state.pending_messages))
+        prepared = self._responses.prepare(sanitized_messages, state=sanitized_state,
+            provider=self._responses_state_provider(), model=deployment, tools=tools, tool_choice=tool_choice)
         body = prepared.body
         body["max_output_tokens"] = max(1, max_tokens)
         if self.supports_native_compaction(deployment):
-            self._responses.add_compaction(
-                body, provider_context.context_window_tokens if provider_context else None,
-                (provider_context.output_reserve if provider_context else None) or max_tokens,
-            )
-
+            self._responses.add_compaction(body, provider_context.context_window_tokens if provider_context else None,
+                (provider_context.output_reserve if provider_context else None) or max_tokens)
         if self._supports_temperature(deployment, reasoning_effort):
             body["temperature"] = temperature
-
         if not self._supports_temperature(deployment, reasoning_effort):
             body["include"] = ["reasoning.encrypted_content"]
         if reasoning_effort and reasoning_effort.lower() != "none":
             body["reasoning"] = {"effort": reasoning_effort}
         if prepared.replayed and "gpt-5.6" in deployment.lower():
             body.setdefault("reasoning", {})["context"] = "all_turns"
-
         return body
 
     @staticmethod
@@ -176,59 +121,31 @@ class AzureOpenAIProvider(LLMProvider):
         msg = f"Error: {body_text[:500]}" if body_text else f"Error calling Azure OpenAI: {e}"
         return LLMProvider._sdk_error_response(e, msg, body)
 
-
-    async def chat(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        model: str | None = None,
-        max_tokens: int = 4096,
-        temperature: float = 0.7,
-        reasoning_effort: str | None = None,
-        tool_choice: str | dict[str, Any] | None = None,
-        provider_context: ProviderCallContext | None = None,
-    ) -> LLMResponse:
-        body = self._build_body(
-            messages, tools, model, max_tokens, temperature,
-            reasoning_effort, tool_choice,
-            provider_context,
-        )
+    async def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None,
+        model: str | None = None, max_tokens: int = 4096, temperature: float = 0.7,
+        reasoning_effort: str | None = None, tool_choice: str | dict[str, Any] | None = None,
+        provider_context: ProviderCallContext | None = None) -> LLMResponse:
+        body = self._build_body(messages, tools, model, max_tokens, temperature,
+            reasoning_effort, tool_choice, provider_context)
         try:
-            return await self._responses.sdk_request(
-                self._client, body, provider=self._responses_state_provider(),
-            )
+            return await self._responses.sdk_request(self._client, body, provider=self._responses_state_provider())
         except Exception as e:
             return self._handle_error(e)
 
-    async def chat_stream(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        model: str | None = None,
-        max_tokens: int = 4096,
-        temperature: float = 0.7,
-        reasoning_effort: str | None = None,
-        tool_choice: str | dict[str, Any] | None = None,
-        on_content_delta: Callable[[str], Awaitable[None]] | None = None,
-        on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
-        on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-        provider_context: ProviderCallContext | None = None,
-    ) -> LLMResponse:
-        body = self._build_body(
-            messages, tools, model, max_tokens, temperature,
-            reasoning_effort, tool_choice,
-            provider_context,
-        )
+    async def chat_stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None,
+        model: str | None = None, max_tokens: int = 4096, temperature: float = 0.7,
+        reasoning_effort: str | None = None, tool_choice: str | dict[str, Any] | None = None,
+        on_content_delta: Callable[[str], Awaitable[None]] | None = None, on_thinking_delta: Callable[[str],
+        Awaitable[None]] | None = None, on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        provider_context: ProviderCallContext | None = None) -> LLMResponse:
+        body = self._build_body(messages, tools, model, max_tokens, temperature,
+            reasoning_effort, tool_choice, provider_context)
         body["stream"] = True
-
         try:
-            return await self._responses.sdk_request(
-                self._client, body, provider=self._responses_state_provider(),
+            return await self._responses.sdk_request(self._client, body, provider=self._responses_state_provider(),
                 on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
-                on_tool_call_delta=on_tool_call_delta,
-            )
+                on_tool_call_delta=on_tool_call_delta)
         except Exception as e:
             return self._handle_error(e)
 
-    def get_default_model(self) -> str:
-        return self.default_model
+    def get_default_model(self) -> str: return self.default_model

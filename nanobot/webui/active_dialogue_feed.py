@@ -29,7 +29,6 @@ from nanobot.webui.sidebar_state import ensure_webui_archives_imported
 VIEW_MS = 8 * 60 * 60_000
 INTERACTION_MS = 30 * 60_000
 
-
 class PanelSlot(BaseModel):
     key: str
     generation: str
@@ -39,26 +38,19 @@ class PanelSlot(BaseModel):
     unread: bool = False
     pinned: bool = False
 
-
 class PanelRow(PanelSlot):
     active_until_ms: int = 0
     running: bool = False
     recovery: bool = False
 
     def live(self, now: int) -> bool:
-        return (
-            self.pinned or self.queued or self.unread or self.running or self.recovery
-            or max(self.viewed_until_ms, self.active_until_ms) > now
-        )
-
-
+        return (self.pinned or self.queued or self.unread or self.running or self.recovery
+            or max(self.viewed_until_ms, self.active_until_ms) > now)
 _SLOTS = TypeAdapter(Sequence[PanelSlot])
-
 
 def _panel_chat_id(key: str) -> str | None:
     native = webui_chat_id(key)
     return native if is_valid_webui_chat_id(native) else channel_session_chat_id(key)
-
 
 def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str, PanelRow], *,
              active_parents: set[str], sequence: int, cold: bool,
@@ -69,8 +61,7 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
     for session in reversed(stored):
         key, metadata = session["key"], session["metadata"]
         chat_id = _panel_chat_id(key)
-        if (chat_id is None or metadata.get(WEBUI_PRESET_DRAFT_KEY)
-                or not types.public_history(metadata)):
+        if (chat_id is None or metadata.get(WEBUI_PRESET_DRAFT_KEY) or not types.public_history(metadata)):
             continue
         old = slots.get(key)
         row = (old.model_copy() if old and old.generation == session["generation"]
@@ -95,7 +86,6 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
             rows.append(row)
     return sorted(rows, key=lambda row: (not row.pinned, row.sequence)), accepted
 
-
 class ActiveDialogueFeed:
     def __init__(self, sessions: SessionManager | None, path: Path, authorized: set[ServerConnection],
                  send: Callable[..., Awaitable[None]]) -> None:
@@ -108,8 +98,7 @@ class ActiveDialogueFeed:
         self._sequence = 0
         self._lock = asyncio.Lock()
 
-    def discard(self, connection: ServerConnection) -> None:
-        self._subscribers.discard(connection)
+    def discard(self, connection: ServerConnection) -> None: self._subscribers.discard(connection)
 
     def _load(self) -> list[PanelRow]:
         try:
@@ -158,23 +147,18 @@ class ActiveDialogueFeed:
             target = keys[0] if hints and keys else None
             lookup = None if keys is None and not self._subscribers else list(slots.keys() | set(keys or ()))
             await ensure_webui_archives_imported(sessions.state)
-            active_parents = {
-                parent
-                for _, metadata in await sessions.state.active_subagent_headers()
+            active_parents = {parent for _, metadata in await sessions.state.active_subagent_headers()
                 if not sessions.types.public_history(metadata)
-                and isinstance(parent := metadata.get(PARENT_SESSION_KEY), str)
-            }
-            rows, accepted = await sessions.state.query_metadata(
-                lambda stored: _project(stored, sessions.types, slots, active_parents=active_parents,
-                                        sequence=self._sequence, cold=cold, target=target, hints=hints or {}),
-                archived=False, keys=lookup, key_patterns=await asyncio.to_thread(session_catalog_key_patterns),
-            )
+                and isinstance(parent := metadata.get(PARENT_SESSION_KEY), str)}
+            rows, accepted = await sessions.state.query_metadata(lambda stored: _project(stored, sessions.types,
+                slots, active_parents=active_parents, sequence=self._sequence, cold=cold, target=target,
+                hints=hints or {}), archived=False, keys=lookup,
+                key_patterns=await asyncio.to_thread(session_catalog_key_patterns))
             if rows:
                 self._sequence = max(self._sequence, max(row.sequence for row in rows))
             recipients: set[ServerConnection] = set()
             if rows != previous:
-                saved = _SLOTS.dump_json(rows)
-                if saved != _SLOTS.dump_json(previous):
+                if (saved := _SLOTS.dump_json(rows)) != _SLOTS.dump_json(previous):
                     try:
                         await asyncio.to_thread(atomic_write_text, self._path, saved.decode())
                     except OSError:

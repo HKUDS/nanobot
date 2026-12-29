@@ -19,37 +19,20 @@ def _on_progress_accepts(cb: Callable[..., Any], name: str) -> bool:
         sig = inspect.signature(cb)
     except (TypeError, ValueError):
         return False
-    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()):
-        return True
-    return name in sig.parameters
+    return True if any((p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())) else name in sig.parameters
 
-
-def output_events(
-    *,
-    default: EventSink = NO_EVENTS,
-    on_progress: Callable[..., Awaitable[None]] | None = None,
-    on_stream: Callable[[str], Awaitable[None]] | None = None,
-    on_stream_end: Callable[..., Awaitable[None]] | None = None,
-) -> EventSink:
+def output_events(*, default: EventSink = NO_EVENTS, on_progress: Callable[..., Awaitable[None]] | None = None,
+    on_stream: Callable[[str], Awaitable[None]] | None = None, on_stream_end: Callable[...,
+    Awaitable[None]] | None = None) -> EventSink:
     if on_progress is None and on_stream is None and on_stream_end is None:
         return default
-    progress_fields = {
-        name for name in ("tool_events", "file_edit_events", "reasoning", "reasoning_end")
-        if on_progress is not None and _on_progress_accepts(on_progress, name)
-    }
+    progress_fields = {name for name in ("tool_events", "file_edit_events", "reasoning", "reasoning_end")
+        if on_progress is not None and _on_progress_accepts(on_progress, name)}
     merge_next = on_stream_end is not None and _on_progress_accepts(on_stream_end, "merge_next")
-
     def accepts(event_type: type[AgentEvent]) -> bool:
         if issubclass(event_type, FileEditEvent) and on_progress is not None:
             return "file_edit_events" in progress_fields
-        if issubclass(event_type, ProgressEvent) and on_progress is not None:
-            return True
-        if issubclass(event_type, StreamDeltaEvent) and on_stream is not None:
-            return True
-        if issubclass(event_type, StreamEndEvent) and on_stream_end is not None:
-            return True
-        return default.accepts(event_type)
-
+        return True if issubclass(event_type, ProgressEvent) and on_progress is not None or (issubclass(event_type, StreamDeltaEvent) and on_stream is not None) else True if issubclass(event_type, StreamEndEvent) and on_stream_end is not None else default.accepts(event_type)
     async def publish(event: AgentEvent) -> None:
         if isinstance(event, ProgressEvent) and on_progress is not None:
             if event.file_edit_events:
@@ -57,8 +40,7 @@ def output_events(
                     await on_progress(event.content, file_edit_events=event.file_edit_events)
                 return
             if event.reasoning_delta or event.reasoning_end:
-                name = "reasoning" if event.reasoning_delta else "reasoning_end"
-                if name in progress_fields:
+                if (name := ('reasoning' if event.reasoning_delta else 'reasoning_end')) in progress_fields:
                     await on_progress(event.content, **{name: True})
                 return
             if event.tool_events and not event.tool_hint and "tool_events" not in progress_fields:
@@ -76,35 +58,19 @@ def output_events(
             await on_stream_end(**kwargs)
         elif default.publish is not None:
             await default.publish(event)
-
     return EventSink(publish, accepts)
-
 
 def _tool_event_arguments(tool_call: Any) -> dict[str, Any]:
     arguments = getattr(tool_call, "arguments", {}) or {}
     return cast(dict[str, Any], arguments) if isinstance(arguments, dict) else {}
 
-
-def build_tool_event_start_payload(
-    tool_call: Any,
-    *,
-    batch_id: str | None = None,
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "version": 1,
-        "phase": "start",
-        "call_id": str(getattr(tool_call, "id", "") or ""),
-        "name": getattr(tool_call, "name", ""),
-        "arguments": _tool_event_arguments(tool_call),
-        "result": None,
-        "error": None,
-        "files": [],
-        "embeds": [],
-    }
+def build_tool_event_start_payload(tool_call: Any, *, batch_id: str | None = None) -> dict[str, Any]:
+    payload: dict[str, Any] = {"version": 1, "phase": "start", "call_id": str(getattr(tool_call, "id", "") or ""),
+        "name": getattr(tool_call, "name", ""), "arguments": _tool_event_arguments(tool_call), "result": None,
+        "error": None, "files": [], "embeds": []}
     if batch_id:
         payload["batch_id"] = batch_id
     return payload
-
 
 def tool_event_result_extras(result: Any) -> tuple[list[Any], list[Any]]:
     if not isinstance(result, dict):
@@ -116,7 +82,6 @@ def tool_event_result_extras(result: Any) -> tuple[list[Any], list[Any]]:
     embeds: list[Any] = cast(list[Any], raw_embeds) if isinstance(raw_embeds, list) else []
     return files, embeds
 
-
 def build_tool_event_finish_payloads(context: AgentHookContext) -> list[dict[str, Any]]:
     payloads: list[dict[str, Any]] = []
     count = min(len(context.tool_calls), len(context.tool_results), len(context.tool_events))
@@ -127,25 +92,14 @@ def build_tool_event_finish_payloads(context: AgentHookContext) -> list[dict[str
         status = event.get("status")
         phase = "end" if status == "ok" else "error"
         files, embeds = tool_event_result_extras(result)
-        payload: dict[str, Any] = {
-            "version": 1,
-            "phase": phase,
-            "call_id": str(getattr(tool_call, "id", "") or ""),
-            "name": getattr(tool_call, "name", ""),
-            "arguments": _tool_event_arguments(tool_call),
-            "result": result if phase == "end" else None,
-            "error": None,
-            "files": files,
-            "embeds": embeds,
-        }
+        payload: dict[str, Any] = {"version": 1, "phase": phase, "call_id": str(getattr(tool_call, "id", "") or ""),
+            "name": getattr(tool_call, "name", ""), "arguments": _tool_event_arguments(tool_call),
+            "result": result if phase == "end" else None, "error": None, "files": files, "embeds": embeds}
         if context.tool_batch_id:
             payload["batch_id"] = context.tool_batch_id
         if phase == "error":
             if event.get("error_code"):
                 payload["error_code"] = event["error_code"]
-            if isinstance(result, str) and result.strip():
-                payload["error"] = result.strip()
-            else:
-                payload["error"] = str(event.get("detail") or "Tool execution failed")
+            payload['error'] = result.strip() if isinstance(result, str) and result.strip() else str(event.get('detail') or 'Tool execution failed')
         payloads.append(payload)
     return payloads

@@ -23,13 +23,11 @@ from nanobot.webui.remote_ssh import RemoteError, RemoteProfile, Tunnel
 _HEALTH_TIMEOUT_SECONDS = 12
 _HEALTH_FRESH_SECONDS = 5
 
-
 class _SavedProfile(RemoteProfile):
     local_port: int = Field(default=0, ge=0, le=65535)
     proxy_origin: bool = False
     local_client_origin: bool = False
     pair_id: str = ""
-
 
 @dataclass
 class Connection:
@@ -43,7 +41,6 @@ class Connection:
     paired: bool = False
     health_check: int | None = None
     health_checked_at: float = 0
-
 
 class RemoteInstances:
     def __init__(self, directory: Path, *, local_gateway_id: str = "") -> None:
@@ -60,21 +57,17 @@ class RemoteInstances:
         self._health_revision = 0
         self._compatibility: dict[str, Compatibility] = {}
         from nanobot.webui.remote_pairing import PairStore
-
         self.pairing = PairStore(directory)
 
-    def _known_hosts(self, key: str) -> Path:
-        return self.path.parent / "remote-hosts" / key
+    def _known_hosts(self, key: str) -> Path: return self.path.parent / "remote-hosts" / key
 
-    def resume(self) -> None:
-        self._closed = False
+    def resume(self) -> None: self._closed = False
 
     def _read(self) -> dict[str, _SavedProfile]:
         if not self.path.exists():
             return {}
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-            if not isinstance(raw, dict):
+            if not isinstance((raw := json.loads(self.path.read_text(encoding='utf-8'))), dict):
                 raise ValueError
             profiles = {str(uuid.UUID(key)): _SavedProfile.model_validate(value)
                         for key, value in cast(dict[str, Any], raw).items()}
@@ -91,8 +84,7 @@ class RemoteInstances:
     def _write(self, profiles: dict[str, _SavedProfile]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         _write_text_atomic(self.path, json.dumps(
-            {key: profile.model_dump() for key, profile in profiles.items()}, ensure_ascii=False,
-        ))
+            {key: profile.model_dump() for key, profile in profiles.items()}, ensure_ascii=False))
         self.path.chmod(0o600)
 
     def _remember_origins(self, profiles: dict[str, _SavedProfile], port: int = 0) -> set[int]:
@@ -123,8 +115,7 @@ class RemoteInstances:
             connection = self.connections.get(key)
             error = (connection.error or ("" if connection.tunnel.active else "ssh_unreachable")) if connection else "disconnected"
             item = {"id": key, **profile.model_dump(exclude={"local_port", "proxy_origin", "local_client_origin", "pair_id"}),
-                    "connected": connection is not None and not error,
-                    "connection_error": error}
+                "connected": connection is not None and not error, "connection_error": error}
             if connection:
                 item["gateway_id"] = connection.gateway_id
                 item["view_id"] = self._view_session
@@ -137,15 +128,12 @@ class RemoteInstances:
             if profile.pair_id:
                 item.update(paired=True, revoke_command=
                             f"nanobot remote revoke {profile.pair_id} --ssh-user {profile.host.split('@')[0]}")
-                expiry = self.pairing.authorization_until(profile.pair_id)
-                if expiry is not None:
+                if (expiry := self.pairing.authorization_until(profile.pair_id)) is not None:
                     item["authorized_until"] = expiry
-                receipt = self.pairing.saved_receipt(profile.pair_id)
-                if receipt is not None:
+                if (receipt := self.pairing.saved_receipt(profile.pair_id)) is not None:
                     item["instance_id"] = instances.setdefault(receipt.destination(), key)
             profiles.append(item)
         from nanobot import __version__
-
         return {"available": True, "machine_name": socket.gethostname(),
                 "client_version": __version__, "profiles": profiles}
 
@@ -156,10 +144,8 @@ class RemoteInstances:
             async with asyncio.timeout(_HEALTH_TIMEOUT_SECONDS) as budget:
                 async with self._lock:
                     if not self._closed:
-                        due = [item for key, (item, revision) in selected.items()
-                               if self.connections.get(key) is item and item.health_check == revision
-                               and (item.health_check is None
-                                    or time.monotonic() - item.health_checked_at >= _HEALTH_FRESH_SECONDS)]
+                        due = [item for key, (item,
+                            revision) in selected.items() if self.connections.get(key) is item and item.health_check == revision and (item.health_check is None or time.monotonic() - item.health_checked_at >= _HEALTH_FRESH_SECONDS)]
                         await asyncio.gather(*(self._check(item, budget=budget) for item in due))
         except TimeoutError:
             pass
@@ -177,10 +163,8 @@ class RemoteInstances:
             return
         try:
             async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
-                response = await client.get(
-                    f"http://127.0.0.1:{connection.tunnel.port}/webui/terminal",
-                    headers={"X-Nanobot-Auth": connection.secret},
-                )
+                response = await client.get(f"http://127.0.0.1:{connection.tunnel.port}/webui/terminal",
+                    headers={"X-Nanobot-Auth": connection.secret})
             if response.status_code in {401, 403}:
                 connection.error = "remote_auth_failed"
             elif response.status_code != 200:
@@ -215,7 +199,6 @@ class RemoteInstances:
     async def action(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action == "pick_file":
             from nanobot.webui.native_file_picker import NativeFilePickerError, pick_native_file
-
             if self._closed or self._picker_lock.locked():
                 raise RemoteError("file_picker_unavailable")
             async with self._picker_lock:
@@ -225,38 +208,31 @@ class RemoteInstances:
                     raise RemoteError("file_picker_unavailable") from None
         if action == "discover":
             from nanobot.webui.ssh_config import discover_hosts
-
-            config_file = payload.get("ssh_config", "")
-            if not isinstance(config_file, str):
+            if not isinstance((config_file := payload.get('ssh_config', '')), str):
                 raise RemoteError("invalid_profile")
-            discovery = await asyncio.to_thread(discover_hosts, config_file)
-            return dict(discovery)
+            return dict(await asyncio.to_thread(discover_hosts, config_file))
         async with self._lock:
             if self._closed:
                 raise RemoteError("local_io_error")
             profiles = self._read()
             key = str(payload.get("id", ""))
             if action == "pair_start":
-                return_origin = payload.get("return_origin", "")
-                if not isinstance(return_origin, str):
+                if not isinstance((return_origin := payload.get('return_origin', '')), str):
                     raise RemoteError("pair_invalid")
                 return self.pairing.start(return_origin)
             if action == "pair_cancel":
                 self.pairing.cancel(key)
                 return {"cancelled": True}
             if action in {"pair_preview", "pair_finish"}:
-                code = payload.get("code", "")
-                if not isinstance(code, str):
+                if not isinstance((code := payload.get('code', '')), str):
                     raise RemoteError("pair_invalid")
                 receipt = self.pairing.saved_receipt(profiles[key].pair_id) if action == "pair_finish" and key in profiles and profiles[key].pair_id else None
                 if receipt is None:
                     receipt = self.pairing.review(key, code)
-                matches = [saved_key for saved_key, saved in profiles.items()
-                           if saved.pair_id and (previous := self.pairing.saved_receipt(saved.pair_id))
-                           and previous.destination() == receipt.destination()]
-                live_key = next((saved_key for saved_key in matches
-                                 if (live := self.connections.get(saved_key))
-                                 and live.tunnel.active and not live.error), "")
+                matches = [saved_key for saved_key,
+                    saved in profiles.items() if saved.pair_id and (previous := self.pairing.saved_receipt(saved.pair_id)) and previous.destination() == receipt.destination()]
+                live_key = next((saved_key for saved_key in matches if (live := self.connections.get(saved_key)) and live.tunnel.active and not live.error),
+                    "")
                 if action == "pair_finish" and live_key:
                     await self._check(self.connections[live_key])
                     if self.connections[live_key].error:
@@ -265,8 +241,7 @@ class RemoteInstances:
                     preview = receipt.preview()
                     if matches:
                         preview["existing_connection"] = {"id": live_key or matches[0],
-                                                          "name": profiles[matches[0]].name,
-                                                          "connected": bool(live_key)}
+                            "name": profiles[matches[0]].name, "connected": bool(live_key)}
                     return preview
                 if len(profiles) >= 20 and key not in profiles:
                     raise RemoteError("profile_limit")
@@ -311,19 +286,12 @@ class RemoteInstances:
                         raise RemoteError("disconnect_before_edit")
                     await connection.proxy.pause()
                     del self.connections[key]
-                target_changed = key in profiles and any(
-                    getattr(profiles[key], field) != getattr(profile, field)
-                    for field in ("host", "port", "ssh_config")
-                )
-                instance_changed = target_changed or (key in profiles and any(
-                    getattr(profiles[key], field) != getattr(profile, field)
-                    for field in ("config_path", "runtime_user", "identity_file")
-                ))
-                if instance_changed:
+                target_changed = key in profiles and any(getattr(profiles[key], field) != getattr(profile,
+                    field) for field in ("host", "port", "ssh_config"))
+                if instance_changed := (target_changed or (key in profiles and any((getattr(profiles[key], field) != getattr(profile, field) for field in ('config_path', 'runtime_user', 'identity_file'))))):
                     self._remember_origins(profiles)
                 profiles[key] = (profiles[key].model_copy(update=profile.model_dump())
-                                 if key in profiles and not instance_changed
-                                 else _SavedProfile(**profile.model_dump()))
+                    if key in profiles and not instance_changed else _SavedProfile(**profile.model_dump()))
                 self._write(profiles)
                 if instance_changed:
                     self._compatibility.pop(key, None)
@@ -354,8 +322,7 @@ class RemoteInstances:
                 existing = self.connections.get(key)
                 if existing and existing.tunnel.active and not existing.error:
                     raise RemoteError("disconnect_before_edit")
-                route_id = str(payload.get("route_id", ""))
-                if route_id:
+                if route_id := str(payload.get('route_id', '')):
                     source = profiles.get(route_id)
                     if source is None or source.pair_id:
                         raise RemoteError("profile_not_found")
@@ -374,7 +341,6 @@ class RemoteInstances:
                         if profiles[key].pair_id:
                             raise RemoteError("pair_managed")
                         from nanobot.webui.remote_discovery import inspect
-
                         return await inspect(profiles[key], self._known_hosts(key))
                     return await self._connect(key, profiles[key])
                 except RemoteError as exc:
@@ -428,8 +394,7 @@ class RemoteInstances:
                 "gateway_id": connection.gateway_id, "view_id": self._view_session}
 
     async def _connect(self, key: str, profile: _SavedProfile) -> dict[str, Any]:
-        existing = self.connections.get(key)
-        if existing:
+        if existing := self.connections.get(key):
             await self._check(existing)
             if not existing.error:
                 return self._launch(key, profile, existing)
@@ -452,21 +417,16 @@ class RemoteInstances:
             tunnel = proxy.tunnel
             tunnel.resume(transport, data["port"], known_hosts)
         else:
-            tunnel = await remote_ssh.open_tunnel(
-                transport, data["port"], known_hosts, excluded_ports=used_ports,
-            )
+            tunnel = await remote_ssh.open_tunnel(transport, data["port"], known_hosts, excluded_ports=used_ports)
         base = f"http://127.0.0.1:{tunnel.port}"
         try:
             async with httpx.AsyncClient(timeout=20, trust_env=False, follow_redirects=False) as client:
-                response = await client.get(
-                    f"{base}/webui/terminal", headers={"X-Nanobot-Auth": data["secret"]},
-                )
+                response = await client.get(f"{base}/webui/terminal", headers={"X-Nanobot-Auth": data["secret"]})
                 if response.status_code in {401, 403}:
                     raise RemoteError("remote_auth_failed")
                 if response.status_code != 200:
                     raise RemoteError("incompatible_gateway")
-                raw_identity = response.json()
-                if not isinstance(raw_identity, dict):
+                if not isinstance((raw_identity := response.json()), dict):
                     raise RemoteError("incompatible_gateway")
                 identity = cast(dict[str, Any], raw_identity)
                 if (type(identity.get("protocolVersion")) is not int or identity.get("protocolVersion") != 1
@@ -484,21 +444,16 @@ class RemoteInstances:
                 self._compatibility[key] = report
                 if error := compatibility_error(report):
                     raise RemoteError(error)
-            issue_path = data.get("token_issue_path", "")
-            if not isinstance(issue_path, str):
+            if not isinstance((issue_path := data.get('token_issue_path', '')), str):
                 raise RemoteError("incompatible_gateway")
             if proxy is None:
-                proxy = await RemoteProxy.open(
-                    tunnel, data["secret"], identity["gatewayId"], issue_path,
-                    local_port=local_port, excluded_ports=used_ports,
-                )
+                proxy = await RemoteProxy.open(tunnel, data["secret"], identity["gatewayId"], issue_path,
+                    local_port=local_port, excluded_ports=used_ports)
             else:
                 proxy.resume(data["secret"], identity["gatewayId"], issue_path)
-            connection = Connection(
-                tunnel, data["secret"], str(data.get("hostname", profile.host)),
+            connection = Connection(tunnel, data["secret"], str(data.get("hostname", profile.host)),
                 str(data.get("config_path", profile.config_path)), identity["gatewayId"], proxy,
-                paired=bool(profile.pair_id),
-            )
+                paired=bool(profile.pair_id))
             profiles = self._read()
             self._remember_origins(profiles, proxy.port)
             profiles[key].local_port = proxy.port

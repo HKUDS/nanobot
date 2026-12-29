@@ -16,11 +16,9 @@ _K1 = 1.2
 _B = 0.75
 _NAME_WEIGHT = 2
 
-
 def _tokens(text: str) -> list[str]:
     words = _WORD.findall(_CAMEL_BOUNDARY.sub(" ", text).casefold())
     return words + [f"{a} {b}" for a, b in zip(words, words[1:])]
-
 
 def _parameter_text(schema: object) -> Iterator[str]:
     if isinstance(schema, list):
@@ -30,23 +28,17 @@ def _parameter_text(schema: object) -> Iterator[str]:
     if not isinstance(schema, dict):
         return
     fields = cast(dict[str, object], schema)
-    description = fields.get("description")
-    if isinstance(description, str):
+    if isinstance((description := fields.get('description')), str):
         yield description
     for key in ("properties", "$defs", "definitions"):
-        children = fields.get(key)
-        if isinstance(children, dict):
+        if isinstance((children := fields.get(key)), dict):
             for name, child in cast(dict[str, object], children).items():
                 if key == "properties":
                     yield name
                 yield from _parameter_text(child)
-    for key in (
-        "items", "prefixItems", "oneOf", "anyOf", "allOf", "additionalProperties",
-        "if", "then", "else",
-    ):
+    for key in ("items", "prefixItems", "oneOf", "anyOf", "allOf", "additionalProperties", "if", "then", "else"):
         if key in fields:
             yield from _parameter_text(fields[key])
-
 
 class ToolSearchIndex:
     def __init__(self, tools: Sequence[MCPTool]) -> None:
@@ -63,11 +55,8 @@ class ToolSearchIndex:
             lengths[name] = counts.total()
             for term, tf in counts.items():
                 self._postings.setdefault(term, []).append((name, tf))
-
         avg_length = (sum(lengths.values()) or 1) / max(len(lengths), 1)
-        self._length_norm = {
-            name: _K1 * (1 - _B + _B * length / avg_length) for name, length in lengths.items()
-        }
+        self._length_norm = {name: _K1 * (1 - _B + _B * length / avg_length) for name, length in lengths.items()}
 
     def nearest_name(self, query: str) -> str | None:
         matches = get_close_matches(query.strip(), self._length_norm, n=1)
@@ -78,16 +67,13 @@ class ToolSearchIndex:
             return []
         scores: dict[str, float] = {}
         for term in sorted(set(_tokens(query))):
-            matches = self._postings.get(term)
-            if not matches:
+            if not (matches := self._postings.get(term)):
                 continue
             df = len(matches)
             idf = math.log1p((len(self._length_norm) - df + 0.5) / (df + 0.5))
             for name, tf in matches:
                 weight = tf * (_K1 + 1) / (tf + self._length_norm[name])
                 scores[name] = scores.get(name, 0.0) + idf * weight
-
-        exact = query.strip()
-        if exact in self._length_norm:
+        if (exact := query.strip()) in self._length_norm:
             scores[exact] = math.inf
         return sorted(scores, key=lambda name: (-scores[name], name))[:limit]

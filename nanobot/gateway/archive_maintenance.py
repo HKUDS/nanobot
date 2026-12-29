@@ -13,10 +13,8 @@ _ARCHIVE_GRACE = timedelta(minutes=1)
 _SCAN_INTERVAL = 30
 _UNIT_INTERVAL = 1
 
-
-async def maintain_archives(
-    state: SessionState, admission: RuntimeAdmission, idle_gate: Callable[[], AbstractContextManager[None]],
-) -> None:
+async def maintain_archives(state: SessionState, admission: RuntimeAdmission, idle_gate: Callable[[],
+    AbstractContextManager[None]]) -> None:
     candidates: deque[str] = deque()
     delay = _SCAN_INTERVAL
     while True:

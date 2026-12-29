@@ -17,60 +17,27 @@ class SkillManagementError(Exception):
         self.message = message
         self.status = status
 
-
-def webui_skills_payload(
-    workspace_path: Path,
-    *,
-    disabled_skills: set[str] | None = None,
-) -> dict[str, Any]:
+def webui_skills_payload(workspace_path: Path, *, disabled_skills: set[str] | None = None) -> dict[str, Any]:
     loader = SkillsLoader(workspace_path, installed_only=True)
     with loader.snapshot():
-        entries = sorted(
-            loader.list_skills(filter_unavailable=False),
-            key=lambda entry: (entry.get("source") != "workspace", entry["name"]),
-        )
-        return {
-            "skills": [
-                _skill_payload(loader, entry, disabled_skills=disabled_skills)
-                for entry in entries
-            ]
-        }
+        entries = sorted(loader.list_skills(filter_unavailable=False),
+            key=lambda entry: (entry.get("source") != "workspace", entry["name"]))
+        return {"skills": [_skill_payload(loader, entry, disabled_skills=disabled_skills) for entry in entries]}
 
-
-def webui_skill_detail_payload(
-    workspace_path: Path,
-    name: str,
-    *,
-    disabled_skills: set[str] | None = None,
-) -> dict[str, Any] | None:
+def webui_skill_detail_payload(workspace_path: Path, name: str, *, disabled_skills: set[str] | None = None,
+    ) -> dict[str, Any] | None:
     loader = SkillsLoader(workspace_path, installed_only=True)
     with loader.snapshot():
         entries = loader.list_skills(filter_unavailable=False)
-        entry = next((item for item in entries if item["name"] == name), None)
-        if entry is None:
+        if (entry := next((item for item in entries if item['name'] == name), None)) is None:
             return None
         metadata = loader.get_skill_metadata(name)
-        return {
-            **_skill_payload(
-                loader,
-                entry,
-                metadata=metadata,
-                disabled_skills=disabled_skills,
-            ),
+        return {**_skill_payload(loader, entry, metadata=metadata, disabled_skills=disabled_skills),
             "requirements": loader.get_skill_requirements(name),
-            "install_options": _install_options(metadata),
-            "raw_markdown": loader.load_skill(name) or "",
-        }
+            "install_options": _install_options(metadata), "raw_markdown": loader.load_skill(name) or ""}
 
-
-def set_webui_skill_enabled(
-    workspace_path: Path,
-    name: str,
-    *,
-    enabled: bool,
-    disabled_skills: set[str],
-    config_path: Path | None = None,
-) -> dict[str, Any]:
+def set_webui_skill_enabled(workspace_path: Path, name: str, *, enabled: bool, disabled_skills: set[str],
+    config_path: Path | None = None) -> dict[str, Any]:
     _require_skill_entry(workspace_path, name)
     config = load_config(config_path)
     next_disabled = set(config.agents.defaults.disabled_skills)
@@ -85,25 +52,15 @@ def set_webui_skill_enabled(
     disabled_skills.update(next_disabled)
     return {"name": name, "enabled": enabled, "deleted": False}
 
-
-def delete_webui_skill(
-    workspace_path: Path,
-    name: str,
-    *,
-    disabled_skills: set[str],
-    config_path: Path | None = None,
-) -> dict[str, Any]:
+def delete_webui_skill(workspace_path: Path, name: str, *, disabled_skills: set[str],
+    config_path: Path | None = None) -> dict[str, Any]:
     entry = _require_skill_entry(workspace_path, name)
     if entry.get("source") != "workspace":
         raise SkillManagementError("only workspace skills can be deleted", status=403)
-
     workspace = workspace_path.expanduser().resolve()
     try:
-        skills_root = require_path_within(
-            workspace / "skills",
-            workspace,
-            message="skills directory must stay inside the workspace",
-        )
+        skills_root = require_path_within(workspace / "skills", workspace,
+            message="skills directory must stay inside the workspace")
     except WorkspaceBoundaryError as exc:
         raise SkillManagementError(str(exc), status=403) from exc
     target = skills_root / name
@@ -111,7 +68,6 @@ def delete_webui_skill(
         raise SkillManagementError("invalid skill name")
     if not target.is_symlink() and not target.is_dir():
         raise SkillManagementError("skill directory was not found", status=404)
-
     config = load_config(config_path)
     original_disabled = list(config.agents.defaults.disabled_skills)
     next_disabled = set(original_disabled)
@@ -132,51 +88,28 @@ def delete_webui_skill(
     disabled_skills.update(next_disabled)
     return {"name": name, "enabled": False, "deleted": True}
 
-
 def _require_skill_entry(workspace_path: Path, name: str) -> dict[str, str]:
     if not name or "/" in name or "\\" in name:
         raise SkillManagementError("invalid skill name")
-    entry = next(
-        (
-            item
-            for item in SkillsLoader(workspace_path, installed_only=True).list_skills(filter_unavailable=False)
-            if item["name"] == name
-        ),
-        None,
-    )
-    if entry is None:
+    if (entry := next((item for item in SkillsLoader(workspace_path, installed_only=True).list_skills(filter_unavailable=False) if item['name'] == name), None)) is None:
         raise SkillManagementError("skill not found", status=404)
     return entry
 
-
-def _skill_payload(
-    loader: SkillsLoader,
-    entry: dict[str, str],
-    *,
-    metadata: dict[str, Any] | None = None,
-    disabled_skills: set[str] | None = None,
-) -> dict[str, Any]:
+def _skill_payload(loader: SkillsLoader, entry: dict[str, str], *, metadata: dict[str, Any] | None = None,
+    disabled_skills: set[str] | None = None) -> dict[str, Any]:
     name = entry["name"]
     metadata = metadata if metadata is not None else loader.get_skill_metadata(name)
     available, unavailable_reason = loader.get_skill_availability(name)
     source = entry.get("source", "unknown")
-    return {
-        "name": name,
-        "description": _description(metadata, name),
-        "source": source,
-        "enabled": name not in (disabled_skills or set()),
-        "deletable": source == "workspace",
-        "available": available,
-        "unavailable_reason": unavailable_reason,
-    }
-
+    return {"name": name, "description": _description(metadata, name), "source": source,
+        "enabled": name not in (disabled_skills or set()), "deletable": source == "workspace",
+        "available": available, "unavailable_reason": unavailable_reason}
 
 def _description(metadata: dict[str, Any] | None, fallback: str) -> str:
     if metadata is None:
         return fallback
     value = metadata.get("description")
     return value.strip() if isinstance(value, str) and value.strip() else fallback
-
 
 def _nanobot_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
     if metadata is None:
@@ -193,13 +126,10 @@ def _nanobot_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
     payload = metadata_payload.get("nanobot", metadata_payload.get("openclaw", {}))
     return cast(dict[str, Any], payload) if isinstance(payload, dict) else {}
 
-
 def _install_options(metadata: dict[str, Any] | None) -> list[dict[str, str]]:
-    raw_install = _nanobot_metadata(metadata).get("install")
-    if not isinstance(raw_install, list):
+    if not isinstance((raw_install := _nanobot_metadata(metadata).get('install')), list):
         return []
     install = cast(list[object], raw_install)
-
     options: list[dict[str, str]] = []
     for item in install:
         if not isinstance(item, dict):
@@ -208,23 +138,12 @@ def _install_options(metadata: dict[str, Any] | None) -> list[dict[str, str]]:
         kind = install_item.get("kind")
         if not isinstance(kind, str) or kind not in {"brew", "apt"}:
             continue
-        package = (
-            install_item.get("formula") if kind == "brew" else install_item.get("package")
-        )
+        package = (install_item.get("formula") if kind == "brew" else install_item.get("package"))
         if not isinstance(package, str) or not package.strip():
             continue
-        if kind == "brew":
-            command = f"brew install {shlex.quote(package.strip())}"
-        else:
-            command = f"sudo apt-get install -y {shlex.quote(package.strip())}"
+        command = f'brew install {shlex.quote(package.strip())}' if kind == 'brew' else f'sudo apt-get install -y {shlex.quote(package.strip())}'
         option_id = install_item.get("id")
         label = install_item.get("label")
-        options.append(
-            {
-                "id": option_id if isinstance(option_id, str) else kind,
-                "kind": kind,
-                "label": label if isinstance(label, str) else f"Install with {kind}",
-                "command": command,
-            }
-        )
+        options.append({"id": option_id if isinstance(option_id, str) else kind, "kind": kind,
+            "label": label if isinstance(label, str) else f"Install with {kind}", "command": command})
     return options

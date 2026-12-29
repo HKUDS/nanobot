@@ -55,7 +55,6 @@ from nanobot.utils.cancellation import shield_and_drain
 class UpdateJobNotFoundError(FileNotFoundError):
     pass
 
-
 class UpdateJobView(ReleaseRecord):
     id: str
     installation_id: str
@@ -74,7 +73,6 @@ class UpdateJobView(ReleaseRecord):
     service_restored: bool = False
     automatic_recovery: bool = False
 
-
 def _recovery_command(plan_id: str) -> str:
     python: object = getattr(sys, "_base_executable")
     if not isinstance(python, str):
@@ -82,10 +80,8 @@ def _recovery_command(plan_id: str) -> str:
     launcher = str(installation_state_dir().parent / "recover.py")
     if platform.system() == "Windows":
         quoted = "'" + python.replace("'", "''") + "'"
-        quoted_launcher = "'" + launcher.replace("'", "''") + "'"
-        return f'& {quoted} -I -S {quoted_launcher} {plan_id} --repair'
+        return f"""& {quoted} -I -S {"'" + launcher.replace("'", "''") + "'"} {plan_id} --repair"""
     return f'{shlex.quote(python)} -I -S {shlex.quote(launcher)} {plan_id} --repair'
-
 
 def read_update_job(plan_id: str) -> UpdateJobView:
     UpdatePlan.canonical_id(plan_id)
@@ -101,7 +97,6 @@ def read_update_job(plan_id: str) -> UpdateJobView:
         raise ValueError("Update job belongs to a different installation or plan")
     confirmation = ExecutionConfirmation.read(directory)
     from nanobot import __version__
-
     recovery_active = False
     supervision = directory / "supervision.json"
     recovery_failed = False
@@ -115,56 +110,41 @@ def read_update_job(plan_id: str) -> UpdateJobView:
                     pass
             except BlockingIOError:
                 recovery_active = True
-
-    return UpdateJobView(
-        id=plan_id, installation_id=plan.installation.installation_id, host=platform.node(),
+    return UpdateJobView(id=plan_id, installation_id=plan.installation.installation_id, host=platform.node(),
         previous_version=plan.installation.installed_version, target_version=plan.target.version,
         channel=plan.channel, recorded_phase=Phase.FAILED if status.phase == Phase.RESTORED or recovery_failed else status.phase,
-        attempt=status.attempt,
-        mutation_started=status.mutation_started, updated_at=status.updated_at,
-        execution_confirmation_id=confirmation.id if confirmation else None,
-        running_version=__version__,
-        recovery_command=_recovery_command(plan_id),
-        recovery_active=recovery_active,
-        service_restored=status.phase == Phase.RESTORED,
-        automatic_recovery=WorkerSpec.recovery_selected(directory),
-    )
-
+        attempt=status.attempt, mutation_started=status.mutation_started, updated_at=status.updated_at,
+        execution_confirmation_id=confirmation.id if confirmation else None, running_version=__version__,
+        recovery_command=_recovery_command(plan_id), recovery_active=recovery_active,
+        service_restored=status.phase == Phase.RESTORED, automatic_recovery=WorkerSpec.recovery_selected(directory))
 
 class _Metadata(BaseModel):
     name: str
     version: str
 
-
 class _Hashes(BaseModel):
     sha256: Sha256
 
-
 class _Archive(BaseModel):
     hashes: _Hashes
-
 
 class _Download(BaseModel):
     url: str
     archive_info: _Archive
 
-
 class _Install(BaseModel):
     metadata: _Metadata
     download_info: _Download
-
 
 class _Report(BaseModel):
     model_config = ConfigDict(strict=True)
     version: str
     install: list[_Install] = Field(max_length=500)
 
-
 def _pip(process: PreparationProcess, python: str, *arguments: str) -> None:
     result = process.run(python, ["-m", "pip", "--disable-pip-version-check", "--no-input", *arguments])
     if result.returncode:
         raise ValueError("Could not prepare the pip transaction; check the installation's package-manager configuration")
-
 
 def _worker_archive(path: Path) -> str:
     sources = Path(__file__).parent
@@ -184,7 +164,6 @@ def _worker_archive(path: Path) -> str:
     path.chmod(0o600)
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
-
 def _stage_app(plan: UpdatePlan, app_wheel: Path, directory: Path) -> StagedWheel:
     wheels = directory / "wheels"
     wheels.mkdir(mode=0o700, exist_ok=True)
@@ -203,21 +182,24 @@ def _stage_app(plan: UpdatePlan, app_wheel: Path, directory: Path) -> StagedWhee
             raise ValueError("The target release does not provide all confirmed extras")
     return app
 
-
-def _prepare_wheels(plan: UpdatePlan, app_wheel: Path, directory: Path,
-                    process: PreparationProcess) -> tuple[StagedWheel, ...]:
+def _prepare_transaction(plan: UpdatePlan, app_wheel: Path, directory: Path,
+                         process: PreparationProcess) -> tuple[tuple[StagedWheel, ...], UVPreparation | None]:
     app = _stage_app(plan, app_wheel, directory)
-    wheels = directory / "wheels"
-    records = [app]
-    python = plan.installation.python
+    if plan.installation.owner == "uv":
+        if (executable := shutil.which("uv")) is None:
+            raise ValueError("The installation's uv manager is not available")
+        prepared = prepare_uv(environment=plan.installation.environment, python=plan.installation.python,
+            receipt_sha256=plan.installation.records["uv-receipt.toml"], app_wheel=directory / "wheels" / app.filename,
+            version=plan.target.version, extras=plan.extras or [], directory=directory, executable=executable, process=process)
+        return (app,), prepared
+    wheels, records, python = directory / "wheels", [app], plan.installation.python
     _pip(process, python, "check")
     with tempfile.TemporaryDirectory(prefix=".resolve-", dir=directory) as temporary:
         root = Path(temporary)
         report_path = root / "report.json"
         extras = f"[{','.join(plan.extras)}]" if plan.extras else ""
-        _pip(process, python, "install", "--dry-run", "--only-binary=:all:", "--upgrade",
-             "--upgrade-strategy", "only-if-needed", "--report", str(report_path),
-             f"nanobot-ai{extras} @ {app_wheel.as_uri()}")
+        _pip(process, python, "install", "--dry-run", "--only-binary=:all:", "--upgrade", "--upgrade-strategy",
+            "only-if-needed", "--report", str(report_path), f"nanobot-ai{extras} @ {app_wheel.as_uri()}")
         if report_path.stat().st_size > 8 * 1024 * 1024:
             raise ValueError("Package-manager report exceeds its size limit")
         report = _Report.model_validate_json(report_path.read_bytes())
@@ -227,25 +209,24 @@ def _prepare_wheels(plan: UpdatePlan, app_wheel: Path, directory: Path,
         dependencies: list[tuple[str, str, str, str]] = []
         for item in report.install:
             name = canonicalize_name(item.metadata.name)
+            digest = item.download_info.archive_info.hashes.sha256
             if name == "nanobot-ai":
-                if (item.metadata.version, item.download_info.archive_info.hashes.sha256) != (app.version, app.sha256):
+                if (item.metadata.version, digest) != (app.version, app.sha256):
                     raise ValueError("Resolver changed the approved nanobot target")
                 continue
             url = item.download_info.url
-            if any(character.isspace() for character in url) or urlsplit(url).scheme not in {"https", "file"}:
+            if any(c.isspace() for c in url) or urlsplit(url).scheme not in {"https", "file"}:
                 raise ValueError("An update dependency must be an exact HTTPS or local wheel")
             filename = Path(unquote(urlsplit(url).path)).name
             wheel_name, version, _, _ = parse_wheel_filename(filename)
             if (wheel_name, str(version)) != (name, item.metadata.version) or name == "pip":
                 raise ValueError("Resolver returned an unsupported dependency artifact")
-            digest = item.download_info.archive_info.hashes.sha256
             requirements.append(f"{name} @ {url} --hash=sha256:{digest}")
             dependencies.append((filename, name, str(version), digest))
         if requirements:
-            request = root / "requirements.txt"
+            request, downloads = root / "requirements.txt", root / "downloads"
             request.write_text("\n".join(requirements), encoding="utf-8")
             request.chmod(0o600)
-            downloads = root / "downloads"
             _pip(process, python, "download", "--no-deps", "--only-binary=:all:", "--require-hashes",
                  "--dest", str(downloads), "--requirement", str(request))
             for filename, name, version, digest in dependencies:
@@ -254,23 +235,7 @@ def _prepare_wheels(plan: UpdatePlan, app_wheel: Path, directory: Path,
                 record.verify(downloads)
                 shutil.copyfile(path, wheels / filename)
                 records.append(record)
-    return tuple(records)
-
-
-def _prepare_transaction(plan: UpdatePlan, app_wheel: Path, directory: Path,
-                         process: PreparationProcess) -> tuple[tuple[StagedWheel, ...], UVPreparation | None]:
-    if plan.installation.owner != "uv":
-        return _prepare_wheels(plan, app_wheel, directory, process), None
-    executable = shutil.which("uv")
-    if executable is None:
-        raise ValueError("The installation's uv manager is not available")
-    app = _stage_app(plan, app_wheel, directory)
-    prepared = prepare_uv(environment=plan.installation.environment, python=plan.installation.python,
-                          receipt_sha256=plan.installation.records["uv-receipt.toml"],
-                          app_wheel=directory / "wheels" / app.filename, version=plan.target.version,
-                          extras=plan.extras or [], directory=directory, executable=executable, process=process)
-    return (app,), prepared
-
+    return tuple(records), None
 
 def validate_preparation(plan: UpdatePlan) -> None:
     if plan.installation.owner not in {"venv", "uv"} or plan.extras is None:
@@ -282,7 +247,6 @@ def validate_preparation(plan: UpdatePlan) -> None:
     if plan.action != "upgrade":
         raise ValueError("This executor prepares upgrades only; no-op, restart and downgrade need their own review")
     plan.validate_for(plan.installation)
-
 
 async def prepare_job(plan: UpdatePlan, feed: ReleaseFeed) -> Path:
     validate_preparation(plan)
@@ -323,7 +287,42 @@ async def prepare_job(plan: UpdatePlan, feed: ReleaseFeed) -> Path:
         JobStatus(plan.id, Phase.PREPARING, 0, False,
                   "Checking the installation and preparing the exact package", int(time.time())).save(directory)
         try:
-            return await _prepare_inputs(plan, feed, root, directory, process, native_uv=native_uv)
+            baseline = await shield_and_drain(asyncio.to_thread(inspect_environment, plan.installation.python, uv=native_uv, process=process))
+            if (baseline.environment, baseline.python, baseline.app_version, baseline.receipt_sha) != (
+                plan.installation.environment, plan.installation.python, plan.installation.installed_version,
+                plan.installation.records.get("pyvenv.cfg"),
+            ) or any(plan.installation.records.get(name) != digest for name, digest in baseline.app_records.items()):
+                raise ValueError("The installation changed since this plan was prepared")
+            if native_uv and baseline.manager_receipt_sha != plan.installation.records.get("uv-receipt.toml"):
+                raise ValueError("The uv installation settings changed since this plan was prepared")
+            if baseline.installer_receipt_sha != plan.installation.records.get(RECEIPT_NAME):
+                raise ValueError("The installer selection changed since this plan was prepared")
+            validate_profiles(plan.profiles, plan.installation.environment)
+            JobStatus(plan.id, Phase.PREPARING, 0, False, "Downloading and verifying the reviewed package", int(time.time())).save(directory)
+            app_wheel = await feed.download(plan.target, root / "downloads")
+            JobStatus(plan.id, Phase.PREPARING, 0, False, "Preparing dependencies without changing the installation", int(time.time())).save(directory)
+            records, uv = await shield_and_drain(asyncio.to_thread(_prepare_transaction, plan, app_wheel, directory, process))
+            if await shield_and_drain(asyncio.to_thread(inspect_environment, plan.installation.python, uv=native_uv, process=process)) != baseline:
+                raise ValueError("Installation changed while preparing the update")
+            plan.validate_for(plan.installation)
+            sources = [BackupSource(str(Path(baseline.environment) / "pyvenv.cfg"))]
+            if native_uv:
+                sources.append(BackupSource(str(Path(baseline.environment) / "uv-receipt.toml")))
+            if baseline.installer_receipt_sha is not None:
+                sources.append(BackupSource(str(Path(baseline.environment) / RECEIPT_NAME)))
+            for profile in plan.profiles:
+                sources.extend(BackupSource.parse({"path": str(path)}) for path in profile.receipt.data_paths)
+                sources.append(BackupSource(str(root / "profiles" / f"{profile.receipt.id}.json")))
+            spec = WorkerSpec(plan.id, hashlib.sha256(plan_path.read_bytes()).hexdigest(), hashlib.sha256(archive.read_bytes()).hexdigest(),
+                baseline, plan.target.version, records, unique_sources(sources), tuple(plan.restart_profiles), uv,
+                automatic_recovery=bool(plan.restart_profiles) and baseline.installer_receipt_sha is not None)
+            for path in (archive, *(directory / "wheels" / item.filename for item in records)):
+                path.chmod(0o600)
+                with path.open("r+b") as stream:
+                    os.fsync(stream.fileno())
+            JobStatus(plan.id, Phase.READY, 0, False, "Files prepared; not installed", int(time.time())).save(directory)
+            spec.save(directory)
+            return directory
         except asyncio.CancelledError:
             JobStatus(plan.id, Phase.PREPARATION_FAILED, 0, False,
                       "Preparation cancelled after its workers exited; no installation was started",
@@ -336,53 +335,6 @@ async def prepare_job(plan: UpdatePlan, feed: ReleaseFeed) -> Path:
             raise
         finally:
             process.close()
-
-
-async def _prepare_inputs(plan: UpdatePlan, feed: ReleaseFeed, root: Path, directory: Path,
-                          process: PreparationProcess, *, native_uv: bool) -> Path:
-    baseline = await shield_and_drain(asyncio.to_thread(inspect_environment, plan.installation.python, uv=native_uv, process=process))
-    if (baseline.environment, baseline.python, baseline.app_version, baseline.receipt_sha) != (
-        plan.installation.environment, plan.installation.python, plan.installation.installed_version,
-        plan.installation.records.get("pyvenv.cfg"),
-    ) or any(plan.installation.records.get(name) != digest for name, digest in baseline.app_records.items()):
-        raise ValueError("The installation changed since this plan was prepared")
-    if native_uv and baseline.manager_receipt_sha != plan.installation.records.get("uv-receipt.toml"):
-        raise ValueError("The uv installation settings changed since this plan was prepared")
-    if baseline.installer_receipt_sha != plan.installation.records.get(RECEIPT_NAME):
-        raise ValueError("The installer selection changed since this plan was prepared")
-    validate_profiles(plan.profiles, plan.installation.environment)
-    JobStatus(plan.id, Phase.PREPARING, 0, False,
-              "Downloading and verifying the reviewed package", int(time.time())).save(directory)
-    app_wheel = await feed.download(plan.target, root / "downloads")
-    JobStatus(plan.id, Phase.PREPARING, 0, False,
-              "Preparing dependencies without changing the installation", int(time.time())).save(directory)
-    records, uv = await shield_and_drain(asyncio.to_thread(_prepare_transaction, plan, app_wheel, directory, process))
-    current = await shield_and_drain(asyncio.to_thread(inspect_environment, plan.installation.python, uv=native_uv, process=process))
-    if current != baseline:
-        raise ValueError("Installation changed while preparing the update")
-    plan.validate_for(plan.installation)
-    plan_path = directory / "plan.json"
-    archive = directory / "worker.pyz"
-    sources = [BackupSource(str(Path(baseline.environment) / "pyvenv.cfg"))]
-    if native_uv:
-        sources.append(BackupSource(str(Path(baseline.environment) / "uv-receipt.toml")))
-    if baseline.installer_receipt_sha is not None:
-        sources.append(BackupSource(str(Path(baseline.environment) / RECEIPT_NAME)))
-    for profile in plan.profiles:
-        receipt = profile.receipt
-        sources.extend(BackupSource.parse({"path": str(path)}) for path in receipt.data_paths)
-        sources.append(BackupSource(str(root / "profiles" / f"{receipt.id}.json")))
-    spec = WorkerSpec(plan.id, hashlib.sha256(plan_path.read_bytes()).hexdigest(), hashlib.sha256(archive.read_bytes()).hexdigest(),
-                      baseline, plan.target.version, records, unique_sources(sources), tuple(plan.restart_profiles), uv,
-                      automatic_recovery=bool(plan.restart_profiles) and baseline.installer_receipt_sha is not None)
-    for path in [archive, *(directory / "wheels" / item.filename for item in records)]:
-        path.chmod(0o600)
-        with path.open("r+b") as stream:
-            os.fsync(stream.fileno())
-    JobStatus(plan.id, Phase.READY, 0, False, "Files prepared; not installed", int(time.time())).save(directory)
-    spec.save(directory)
-    return directory
-
 
 def settle_interrupted_preparation(directory: Path) -> JobStatus:
     directory = directory.resolve()
@@ -399,7 +351,6 @@ def settle_interrupted_preparation(directory: Path) -> JobStatus:
                            "Interrupted preparation stopped; no installation was started", int(time.time()))
         status.save(directory)
         return status
-
 
 async def start_job(directory: Path, feed: ReleaseFeed, *, repair: bool = False) -> subprocess.Popen[bytes]:
     spec = WorkerSpec.read(directory)
@@ -419,9 +370,8 @@ async def start_job(directory: Path, feed: ReleaseFeed, *, repair: bool = False)
             raise ValueError("Repair is only available after this job began replacing files")
         current = await shield_and_drain(asyncio.to_thread(inspect_job_environment, directory, spec))
         with (installation_access(updating=not restarting, allow_incomplete=restarting,
-                                  environment=spec.baseline.environment),
-              nullcontext() if state.phase == Phase.FINALIZING else
-              data_access((source.path for source in spec.backup_sources), updating=not restarting, job_id=spec.plan_id)):
+            environment=spec.baseline.environment), nullcontext() if state.phase == Phase.FINALIZING else
+            data_access((source.path for source in spec.backup_sources), updating=not restarting, job_id=spec.plan_id)):
             check_environment(spec, repairing=state.mutation_started, current=current)
             if not restarting:
                 require_stopped_profiles(plan.profiles, spec.baseline.environment)
@@ -431,27 +381,22 @@ async def start_job(directory: Path, feed: ReleaseFeed, *, repair: bool = False)
                 plan.validate_for(plan.installation, now=now)
             write_record(directory / "approval.json", {
                 "plan_id": spec.plan_id, "request_sha256": hashlib.sha256((directory / "request.json").read_bytes()).hexdigest(),
-                "created_at": now, "expires_at": now + 900 if repair else min(plan.expires_at, now + 900),
-            })
+                "created_at": now, "expires_at": now + 900 if repair else min(plan.expires_at, now + 900)})
     return _spawn_worker(directory, spec)
-
 
 def start_handoff(directory: Path, *, once: bool = False) -> subprocess.Popen[bytes] | None:
     return _start_handoff(directory, once=once)
-
 
 def retry_handoff(directory: Path, previous_confirmation_id: str) -> subprocess.Popen[bytes] | None:
     if UUID(previous_confirmation_id).hex != previous_confirmation_id:
         raise ValueError("Invalid previous execution confirmation")
     return _start_handoff(directory, once=True, previous_confirmation_id=previous_confirmation_id)
 
-
 def _start_handoff(directory: Path, *, once: bool,
                    previous_confirmation_id: str | None = None) -> subprocess.Popen[bytes] | None:
     spec = WorkerSpec.read(directory)
     plan = UpdatePlan.model_validate_json((directory / "plan.json").read_bytes())
     root = installation_state_dir(spec.baseline.environment)
-
     def already_confirmed() -> bool:
         current = ExecutionConfirmation.read(directory)
         if previous_confirmation_id is not None:
@@ -459,36 +404,31 @@ def _start_handoff(directory: Path, *, once: bool,
                 raise ValueError("No execution confirmation is available to retry")
             return current.id != previous_confirmation_id
         return once and current is not None
-
     if already_confirmed():
         return None
     confirmation = None
     with (file_access(root / "supervisor.lock", exclusive=True) if spec.automatic_recovery else nullcontext(),
-          file_access(root / "channel.lock", exclusive=False),
-          file_access(root / "worker.lock", exclusive=True),
-          file_access(root / "handoff-child.lock", exclusive=True),
-          installation_access(environment=spec.baseline.environment)):
+        file_access(root / "channel.lock", exclusive=False), file_access(root / "worker.lock", exclusive=True),
+        file_access(root / "handoff-child.lock", exclusive=True),
+        installation_access(environment=spec.baseline.environment)):
         state = JobStatus.read(directory)
         if already_confirmed():
             return None
         if once and previous_confirmation_id is None and state.phase != Phase.READY:
             raise ValueError("Only a ready job can receive its first execution confirmation")
         if state.mutation_started or state.phase not in {
-            Phase.READY, Phase.CHECKING, Phase.STOPPING, Phase.HANDOFF_FAILED,
-        }:
+            Phase.READY, Phase.CHECKING, Phase.STOPPING, Phase.HANDOFF_FAILED}:
             raise ValueError("Shutdown handoff requires an unmodified prepared job")
         now = int(time.time())
         plan.validate_for(plan.installation, now=now)
         spec.verify_inputs(directory)
         approval: dict[str, object] = {
             "plan_id": spec.plan_id, "request_sha256": hashlib.sha256((directory / "request.json").read_bytes()).hexdigest(),
-            "created_at": now, "expires_at": min(plan.expires_at, now + 900),
-        }
+            "created_at": now, "expires_at": min(plan.expires_at, now + 900)}
         if once:
             confirmation = ExecutionConfirmation(
                 uuid4().hex, spec.plan_id, hashlib.sha256((directory / "request.json").read_bytes()).hexdigest(),
-                now, min(plan.expires_at, now + 900),
-            )
+                now, min(plan.expires_at, now + 900))
             confirmation.save(directory)
             approval["confirmation_id"] = confirmation.id
             (directory / "confirmation-claimed.json").unlink(missing_ok=True)
@@ -502,13 +442,11 @@ def _start_handoff(directory: Path, *, once: bool,
         with file_access(root / "worker.lock", exclusive=True):
             state = JobStatus.read(directory)
             current = ExecutionConfirmation.read(directory)
-            if (state.phase == Phase.CHECKING
-                    and (confirmation is None or current == confirmation)):
+            if (state.phase == Phase.CHECKING and (confirmation is None or current == confirmation)):
                 JobStatus(spec.plan_id, Phase.HANDOFF_FAILED, state.attempt, False,
                           "Could not start the independent update process; no shutdown was requested",
                           int(time.time())).save(directory)
         raise
-
 
 def _spawn_worker(directory: Path, spec: WorkerSpec, *, handoff: bool = False,
                   confirmation_id: str | None = None) -> subprocess.Popen[bytes]:

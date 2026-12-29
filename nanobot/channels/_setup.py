@@ -7,14 +7,8 @@ from nanobot.channels.contracts import ChannelSetupSpec
 if TYPE_CHECKING:
     from nanobot.channels.plugin import ChannelPlugin
 
-
-def channel_setup_spec(
-    name: str,
-    *,
-    plugin: ChannelPlugin | None = None,
-) -> ChannelSetupSpec | None:
+def channel_setup_spec(name: str, *, plugin: ChannelPlugin | None = None) -> ChannelSetupSpec | None:
     if plugin is None:
         from nanobot.channels.registry import load_channel_plugin
-
         plugin = load_channel_plugin(name)
     return plugin.setup

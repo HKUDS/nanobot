@@ -65,7 +65,6 @@ if TYPE_CHECKING:
 TranscriptBuilder = Callable[["TranscriptInput"], list[dict[str, Any]]]
 SummaryTranscriptBuilder = Callable[[str], list[dict[str, Any]]]
 
-
 @dataclass(frozen=True, slots=True)
 class MeasuredArchivePrefix:
     provider: LLMProvider
@@ -75,18 +74,13 @@ class MeasuredArchivePrefix:
     input_tokens: int
 
     def matches(self, runtime: LLMRuntime, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> bool:
-        return (
-            self.provider is runtime.provider and self.model == runtime.model and self.tools == tools
-            and _request_extends_measured(self.messages, messages)
-        )
+        return (self.provider is runtime.provider and self.model == runtime.model and self.tools == tools
+            and _request_extends_measured(self.messages, messages))
 
     def digest(self, runtime: LLMRuntime) -> str:
-        request = (
-            type(self.provider).__qualname__, self.model, runtime.model_preset, runtime.snapshot_signature,
-            self.tools, [{k: v for k, v in m.items() if k != "_meta"} for m in self.messages],
-        )
+        request = (type(self.provider).__qualname__, self.model, runtime.model_preset, runtime.snapshot_signature,
+            self.tools, [{k: v for k, v in m.items() if k != "_meta"} for m in self.messages])
         return hashlib.sha256(json.dumps(request, sort_keys=True, default=str).encode()).hexdigest()
-
 
 @dataclass(frozen=True, slots=True)
 class HistorySummary:
@@ -94,85 +88,43 @@ class HistorySummary:
     retained: int = 0
     scale: float = 1.0
 
-
 def with_replay_opener(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if rows and rows[0].get("role") == "assistant":
-        return [{"role": "user", "content": SYNTHETIC_USER_CONTENT}, *rows]
-    return rows
-
+    return [{'role': 'user', 'content': SYNTHETIC_USER_CONTENT}, *rows] if rows and rows[0].get('role') == 'assistant' else rows
 
 class HistoryConsolidator(Protocol):
     async def __call__(
         self, rows: list[dict[str, Any]], previous: MeasuredArchivePrefix | HistorySummary | None, /,
         *, runtime: LLMRuntime = ...,
     ) -> str | HistorySummary | None: ...
-
-
-ProviderCompactionConsolidator = Callable[
-    [ProviderConversationState, list[dict[str, Any]]],
-    Awaitable[str | None],
-]
-
+ProviderCompactionConsolidator = Callable[[ProviderConversationState, list[dict[str, Any]]], Awaitable[str | None]]
 TOOL_RESULT_OFFLOAD_EXEMPT_TOOLS = frozenset({"read_file"})
 BACKFILL_CONTENT = "[Tool result unavailable — call was interrupted or lost]"
-PLACEHOLDER_TEXTS = frozenset({
-    "[Previous assistant message omitted.]",
-})
+PLACEHOLDER_TEXTS = frozenset({"[Previous assistant message omitted.]"})
 _PreparationArgs = ParamSpec("_PreparationArgs")
 _PreparationResult = TypeVar("_PreparationResult")
 
-
 class ContextWindowExceededError(RuntimeError):
-    def __init__(
-        self,
-        *,
-        session_key: str | None,
-        estimated_tokens: int,
-        input_budget: int,
-        source: str,
-    ) -> None:
+    def __init__(self, *, session_key: str | None, estimated_tokens: int, input_budget: int, source: str) -> None:
         self.session_key = session_key
         self.estimated_tokens = estimated_tokens
         self.input_budget = input_budget
         self.source = source
-        super().__init__(
-            "Model input exceeds the local context budget "
-            f"for {session_key or 'default'}: {estimated_tokens}/{input_budget} via {source}"
-        )
+        super().__init__("Model input exceeds the local context budget "
+            f"for {session_key or 'default'}: {estimated_tokens}/{input_budget} via {source}")
 
-
-def _request_extends_measured(
-    measured: list[dict[str, Any]],
-    current: list[dict[str, Any]],
-) -> bool:
-    return len(current) >= len(measured) and all(
-        current[index] == measured[index] for index in range(len(measured))
-    )
-
+def _request_extends_measured(measured: list[dict[str, Any]], current: list[dict[str, Any]]) -> bool:
+    return len(current) >= len(measured) and all(current[index] == measured[index] for index in range(len(measured)))
 
 def _message_meta(message: dict[str, Any]) -> dict[str, Any]:
     meta = message.get("_meta")
     return cast(dict[str, Any], meta) if isinstance(meta, dict) else {}
 
-
-def _split_runtime_context(
-    message: dict[str, Any], meta: dict[str, Any],
-) -> tuple[Any, list[str], list[dict[str, Any]]] | None:
+def _split_runtime_context(message: dict[str, Any], meta: dict[str, Any],
+    ) -> tuple[Any, list[str], list[dict[str, Any]]] | None:
     content = message.get("content")
-    marker = meta.get(RUNTIME_CONTEXT_MESSAGE_META)
-    if isinstance(marker, dict):
+    if isinstance((marker := meta.get(RUNTIME_CONTEXT_MESSAGE_META)), dict):
         return detach_runtime_context(content, cast(dict[str, Any], marker))
     return content, [], []
-
-
-def _tool_call_name_is_valid(tool_call: Any) -> bool:
-    if not isinstance(tool_call, dict):
-        return False
-    tool_call_data = cast(dict[str, Any], tool_call)
-    fn = tool_call_data.get("function")
-    name = cast(dict[str, Any], fn).get("name") if isinstance(fn, dict) else tool_call_data.get("name")
-    return isinstance(name, str) and bool(name)
-
 
 @dataclass(slots=True)
 class ContextGovernanceConfig:
@@ -185,7 +137,6 @@ class ContextGovernanceConfig:
     context_window_tokens: int | None = None
     max_tokens: int | None = None
     token_prefix: PromptPrefix = field(default_factory=PromptPrefix, init=False, repr=False, compare=False)
-
 
 @dataclass(slots=True)
 class ContextCompactionState:
@@ -200,64 +151,32 @@ class ContextCompactionState:
     recovered_prefix_summary: str | None = None
 
     @classmethod
-    def from_transcript(
-        cls,
-        transcript_input: TranscriptInput,
-        transcript_builder: TranscriptBuilder,
+    def from_transcript(cls, transcript_input: TranscriptInput, transcript_builder: TranscriptBuilder,
         consolidate_history: HistoryConsolidator,
         consolidate_provider_compaction: ProviderCompactionConsolidator | None,
-    ) -> tuple[list[dict[str, Any]], ContextCompactionState]:
+        ) -> tuple[list[dict[str, Any]], ContextCompactionState]:
         messages = list(transcript_builder(transcript_input))
         recovered = transcript_input.recovered_batch
         accepted_history_boundary = recovered.transcript_boundary if recovered else 1 + len(transcript_input.history)
-
         def build_summary_transcript(summary: str) -> list[dict[str, Any]]:
-            return transcript_builder(
-                replace(
-                    transcript_input,
-                    history=[], history_positions=(),
-                    current_message=None,
-                    media=None,
-                    session_summary={
-                        "text": summary,
-                        "last_active": datetime.now().astimezone().isoformat(),
-                    },
-                    runtime_context_blocks=None,
-                )
-            )
-
+            return transcript_builder(replace(transcript_input, history=[], history_positions=(),
+                current_message=None, media=None, session_summary={"text": summary,
+                "last_active": datetime.now().astimezone().isoformat()}, runtime_context_blocks=None))
         accepted = deepcopy(messages[:accepted_history_boundary])
         if transcript_input.session_summary:
             accepted[1:] = with_replay_opener(accepted[1:])
-        return messages, cls(
-            raw_messages=messages,
-            accepted_messages=accepted,
-            raw_accepted_boundary=accepted_history_boundary,
-            recovered_batch=recovered,
-            recovered_prefix_summary=(
-                (transcript_input.session_summary or {}).get("text") or "(nothing)"
-                if recovered and accepted_history_boundary == 1 else None
-            ),
-            summary_transcript_builder=build_summary_transcript,
-            consolidate_history=consolidate_history,
-            consolidate_provider_compaction=consolidate_provider_compaction,
-        )
+        return messages, cls(raw_messages=messages, accepted_messages=accepted,
+            raw_accepted_boundary=accepted_history_boundary, recovered_batch=recovered,
+            recovered_prefix_summary=((transcript_input.session_summary or {}).get("text") or "(nothing)" if recovered and accepted_history_boundary == 1 else None),
+            summary_transcript_builder=build_summary_transcript, consolidate_history=consolidate_history,
+            consolidate_provider_compaction=consolidate_provider_compaction)
 
     @classmethod
-    def from_messages(
-        cls,
-        messages: list[dict[str, Any]],
-        consolidate_history: HistoryConsolidator,
-        consolidate_provider_compaction: ProviderCompactionConsolidator | None,
-    ) -> ContextCompactionState:
-        return cls(
-            raw_messages=messages,
-            accepted_messages=deepcopy(messages),
-            raw_accepted_boundary=len(messages),
-            summary_transcript_builder=cls.summary_builder(messages),
-            consolidate_history=consolidate_history,
-            consolidate_provider_compaction=consolidate_provider_compaction,
-        )
+    def from_messages(cls, messages: list[dict[str, Any]], consolidate_history: HistoryConsolidator,
+        consolidate_provider_compaction: ProviderCompactionConsolidator | None) -> ContextCompactionState:
+        return cls(raw_messages=messages, accepted_messages=deepcopy(messages), raw_accepted_boundary=len(messages),
+            summary_transcript_builder=cls.summary_builder(messages), consolidate_history=consolidate_history,
+            consolidate_provider_compaction=consolidate_provider_compaction)
 
     @staticmethod
     def summary_builder(raw_messages: list[dict[str, Any]]) -> SummaryTranscriptBuilder:
@@ -266,33 +185,24 @@ class ContextCompactionState:
             if message.get("role") not in {"system", "developer"}:
                 break
             instruction_prefix.append(dict(message))
-
         def build_summary_transcript(summary: str) -> list[dict[str, Any]]:
             if is_empty_summary(summary):
                 return deepcopy(instruction_prefix)
             archived_context = f"[Archived Context Summary]\n\n{summary}"
             prefix = deepcopy(instruction_prefix)
             for index in range(len(prefix) - 1, -1, -1):
-                content = prefix[index].get("content")
-                if isinstance(content, str):
-                    prefix[index]["content"] = (
-                        f"{content}\n\n---\n\n{archived_context}"
-                    )
+                if isinstance((content := prefix[index].get('content')), str):
+                    prefix[index]["content"] = (f"{content}\n\n---\n\n{archived_context}")
                     return prefix
             return [{"role": "system", "content": archived_context}, *prefix]
-
         return build_summary_transcript
 
-    def request_messages(
-        self,
-        raw_messages: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
+    def request_messages(self, raw_messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return self.accepted_messages + raw_messages[self.raw_accepted_boundary:]
 
     def accept_request(self, snapshot: list[dict[str, Any]], *, raw_boundary: int) -> None:
         self.accepted_messages = snapshot
         self.raw_accepted_boundary = raw_boundary
-
 
 @dataclass(slots=True)
 class ModelRequestState:
@@ -315,15 +225,7 @@ class ModelRequestState:
     recent_round_usages: list[LLMUsage | None] = field(default_factory=list)
 
     def measured_prefix(self) -> MeasuredArchivePrefix | None:
-        if (
-            self.messages is None or self.usage is None or self.usage.source != "reported"
-            or self.usage.request_count != 1 or self.usage.input_tokens <= 0
-            or self.request_is_resumed or self.provider_compaction_applied
-        ):
-            return None
-        return MeasuredArchivePrefix(
-            self.config.provider, self.config.model, self.messages, self.tool_definitions, self.usage.input_tokens,
-        )
+        return None if self.messages is None or self.usage is None or self.usage.source != 'reported' or (self.usage.request_count != 1) or (self.usage.input_tokens <= 0) or self.request_is_resumed or self.provider_compaction_applied else MeasuredArchivePrefix(self.config.provider, self.config.model, self.messages, self.tool_definitions, self.usage.input_tokens)
 
     async def commit_summary(self, text: str, boundary: int, replacements: dict[str, str] | None = None) -> None:
         recovered = self.compaction.recovered_batch
@@ -335,35 +237,27 @@ class ModelRequestState:
         self.compaction.summary_checkpoint = summary
         self.compaction.recovered_batch = None
 
-
 class ContextGovernor:
     def __init__(self) -> None:
         self._preparation_slots = asyncio.Semaphore(1)
         self._preparation_jobs: set[Awaitable[object]] = set()
 
-    async def prepare_in_background(
-        self, operation: Callable[_PreparationArgs, _PreparationResult],
-        *args: _PreparationArgs.args, **kwargs: _PreparationArgs.kwargs,
-    ) -> _PreparationResult:
+    async def prepare_in_background(self, operation: Callable[_PreparationArgs, _PreparationResult],
+        *args: _PreparationArgs.args, **kwargs: _PreparationArgs.kwargs) -> _PreparationResult:
         await self._preparation_slots.acquire()
         context = copy_context()
-
-        def prepare() -> _PreparationResult:
-            return context.run(operation, *args, **kwargs)
-
+        def prepare() -> _PreparationResult: return context.run(operation, *args, **kwargs)
         try:
             future = asyncio.get_running_loop().run_in_executor(None, prepare)
         except BaseException:
             self._preparation_slots.release()
             raise
         self._preparation_jobs.add(future)
-
         def finished(done: asyncio.Future[_PreparationResult]) -> None:
             self._preparation_jobs.discard(done)
             self._preparation_slots.release()
             if not done.cancelled():
                 done.exception()
-
         future.add_done_callback(finished)
         return await asyncio.shield(future)
 
@@ -371,311 +265,163 @@ class ContextGovernor:
     def _merge_message_content(left: Any, right: Any) -> str | list[dict[str, Any]]:
         if isinstance(left, str) and isinstance(right, str):
             return f"{left}\n\n{right}" if left else right
-
         return message_content_blocks(left) + message_content_blocks(right)
 
-    @staticmethod
-    def _is_scheduled_result(row: dict[str, Any]) -> bool:
-        marker = row.get(HIDDEN_HISTORY_META)
-        return (
-            row.get("role") == "user" and isinstance(marker, dict)
-            and cast(dict[str, Any], marker).get("kind") == "cron_result"
-            and allows_conversation_message_merge(row)
-        )
-
     @classmethod
-    def merge_adjacent_users(
-        cls,
-        messages: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
+    def merge_adjacent_users(cls, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         prepared: list[dict[str, Any]] = []
         for source in messages:
             injection = deepcopy(source)
-            if (
-                prepared
-                and injection.get("role") == "user"
-                and prepared[-1].get("role") == "user"
+            if (prepared and injection.get("role") == "user" and prepared[-1].get("role") == "user"
                 and injection.get("content") != SUMMARY_CONTINUATION_TEXT
                 and prepared[-1].get("content") != SUMMARY_CONTINUATION_TEXT
-                and not is_hidden_history_message(injection)
-                and not is_hidden_history_message(prepared[-1])
-                and allows_conversation_message_merge(injection)
-                and allows_conversation_message_merge(prepared[-1])
-            ):
+                and not is_hidden_history_message(injection) and not is_hidden_history_message(prepared[-1])
+                and allows_conversation_message_merge(injection) and allows_conversation_message_merge(prepared[-1])):
                 merged = dict(prepared[-1])
-                left_meta = _message_meta(merged)
-                right_meta = _message_meta(injection)
+                left_meta, right_meta = _message_meta(merged), _message_meta(injection)
                 detached_left = _split_runtime_context(merged, left_meta)
                 detached_right = _split_runtime_context(injection, right_meta)
                 if detached_left is not None and detached_right is not None:
                     left_content, left_sources, left_blocks = detached_left
                     right_content, right_sources, right_blocks = detached_right
                     merged_content = cls._merge_message_content(left_content, right_content)
-                    context_blocks = [*left_blocks, *right_blocks]
-                    if context_blocks:
+                    if context_blocks := [*left_blocks, *right_blocks]:
                         merged_content, marker = reattach_runtime_context(
-                            merged_content,
-                            [*left_sources, *right_sources],
-                            context_blocks,
-                        )
-                        internal_meta = dict(left_meta)
-                        for key, value in right_meta.items():
-                            internal_meta.setdefault(key, value)
-                        internal_meta[RUNTIME_CONTEXT_MESSAGE_META] = marker
-                        merged["_meta"] = internal_meta
+                            merged_content, [*left_sources, *right_sources], context_blocks)
+                        merged["_meta"] = {**right_meta, **left_meta, RUNTIME_CONTEXT_MESSAGE_META: marker}
                     merged["content"] = merged_content
                 else:
-                    merged["content"] = cls._merge_message_content(
-                        merged.get("content"),
-                        injection.get("content"),
-                    )
+                    merged["content"] = cls._merge_message_content(merged.get("content"), injection.get("content"))
                 prepared[-1] = merged
                 continue
             prepared.append(injection)
-
         projected: list[dict[str, Any]] = []
-        for scheduled, rows in groupby(prepared, cls._is_scheduled_result):
+        for scheduled, rows in groupby(prepared, lambda row: (
+            row.get("role") == "user" and isinstance(m := row.get(HIDDEN_HISTORY_META), dict)
+            and cast(dict[str, Any], m).get("kind") == "cron_result" and allows_conversation_message_merge(row))):
             if not scheduled:
                 projected.extend(rows)
                 continue
             batch = list(rows)
-            first = batch[0]
             if len(batch) > 1:
-                first["content"] = render_template(
-                    "agent/cron_result_batch.md", results=[row["content"] for row in batch], strip=True,
-                )
-            projected.append(first)
+                batch[0]["content"] = render_template(
+                    "agent/cron_result_batch.md", results=[row["content"] for row in batch], strip=True)
+            projected.append(batch[0])
         return projected
 
-    def prepare_messages_for_model(
-        self,
-        config: ContextGovernanceConfig,
-        messages: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        governed = self.prepare_for_model(config, messages)
-        return self.merge_adjacent_users(governed)
+    def prepare_messages_for_model(self, config: ContextGovernanceConfig, messages: list[dict[str, Any]],
+        ) -> list[dict[str, Any]]:
+        return self.merge_adjacent_users(self.prepare_for_model(config, messages))
 
-    def prepare_for_model(
-        self,
-        config: ContextGovernanceConfig,
-        messages: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        updated = self.strip_placeholder_assistant_messages(messages)
-        updated = self.strip_malformed_tool_calls(updated)
-        updated = self.drop_orphan_tool_results(updated)
-        updated = self.backfill_missing_tool_results(updated)
-        return self.apply_tool_result_budget(config, updated)
+    def prepare_for_model(self, config: ContextGovernanceConfig, messages: list[dict[str, Any]],
+        ) -> list[dict[str, Any]]:
+        return self.apply_tool_result_budget(config,
+            self.backfill_missing_tool_results(self.drop_orphan_tool_results(self.strip_malformed_tool_calls(self.strip_placeholder_assistant_messages(messages)))))
 
-    def ensure_request_fits(
-        self,
-        config: ContextGovernanceConfig,
-        messages: list[dict[str, Any]],
-        *,
-        tool_definitions: list[dict[str, Any]] | None,
-        token_scale: float = 1.0,
-    ) -> int | None:
+    def ensure_request_fits(self, config: ContextGovernanceConfig, messages: list[dict[str, Any]], *,
+        tool_definitions: list[dict[str, Any]] | None, token_scale: float = 1.0) -> int | None:
         if not config.context_window_tokens:
             return None
         budget = self.input_budget(config)
-        estimated, source = estimate_prompt_tokens_chain(
-            config.provider,
-            config.model,
-            messages,
-            tool_definitions,
-        )
+        estimated, source = estimate_prompt_tokens_chain(config.provider, config.model, messages, tool_definitions)
         estimated = math.ceil(estimated * token_scale)
         if budget > 0 and estimated <= budget:
             return estimated
-        raise ContextWindowExceededError(
-            session_key=config.session_key,
-            estimated_tokens=estimated,
-            input_budget=budget,
-            source=source,
-        )
+        raise ContextWindowExceededError(session_key=config.session_key, estimated_tokens=estimated,
+            input_budget=budget, source=source)
 
-    def _fit_pending_file_reads(
-        self,
-        config: ContextGovernanceConfig,
-        messages: list[dict[str, Any]],
-        delta_messages: list[dict[str, Any]],
-        *,
-        tool_definitions: list[dict[str, Any]] | None,
-        token_scale: float = 1.0,
-    ) -> tuple[list[dict[str, Any]], dict[str, str], int | None]:
-        notice = (
-            "Error: read_file result was not sent because the combined request exceeds "
-            "the context budget. No file was modified by this recovery. Read one file at a time "
-            "with a smaller offset/limit range; for large single-line JSON, use exec "
-            "to select only the needed records or fields."
-        )
-        pending_ids = {
-            message.get("tool_call_id") for message in delta_messages
-            if message.get("role") == "tool" and message.get("name") == "read_file"
-            and isinstance(message.get("tool_call_id"), str)
-        }
-        candidates = iter(sorted(
-            (
-                index for index, message in enumerate(messages)
-                if message.get("role") == "tool"
-                and message.get("tool_call_id") in pending_ids
-                and isinstance(message.get("content"), str)
-                and len(message["content"].encode("utf-8")) > len(notice)
-            ),
-            key=lambda index: len(messages[index]["content"].encode("utf-8")),
-            reverse=True,
-        ))
-        prepared = list(messages)
-        replacements: dict[str, str] = {}
-        while True:
-            try:
-                tokens = self.ensure_request_fits(
-                    config, prepared, tool_definitions=tool_definitions, token_scale=token_scale,
-                )
-                return prepared, replacements, tokens
-            except ContextWindowExceededError:
-                index = next(candidates, None)
-                if index is None:
-                    raise
-                replacements[prepared[index]["tool_call_id"]] = notice
-                prepared[index] = {**prepared[index], "content": notice}
-
-    def request_pressure(
-        self,
-        config: ContextGovernanceConfig,
-        messages: list[dict[str, Any]],
-        usage: LLMUsage | None,
-        *,
-        usage_matches_messages: bool,
-        usage_prefixes_messages: bool,
-        tool_definitions: list[dict[str, Any]] | None,
-        request_context_tokens: int | None = None,
-    ) -> tuple[int | None, tuple[int, str] | None]:
+    def request_pressure(self, config: ContextGovernanceConfig, messages: list[dict[str, Any]],
+        usage: LLMUsage | None, *, usage_matches_messages: bool, usage_prefixes_messages: bool,
+        tool_definitions: list[dict[str, Any]] | None, request_context_tokens: int | None = None,
+        ) -> tuple[int | None, tuple[int, str] | None]:
         if not config.context_window_tokens:
             return None, None
         budget = self.input_budget(config)
         if request_context_tokens is not None:
-            measured = request_context_tokens
-            source = "resumed provider state plus pending messages"
-        elif (
-            usage_matches_messages
-            and usage is not None
-            and usage.context_tokens is not None
-        ):
-            measured = usage.context_tokens
-            source = "matching provider usage"
+            measured, source = request_context_tokens, "resumed provider state plus pending messages"
+        elif usage_matches_messages and usage is not None and usage.context_tokens is not None:
+            measured, source = usage.context_tokens, "matching provider usage"
         else:
-            measured, source = estimate_prompt_tokens_chain(
-                config.provider,
-                config.model,
-                messages,
-                tool_definitions,
-                prefix=config.token_prefix,
-            )
-            if (
-                usage_prefixes_messages
-                and usage is not None
-                and usage.reported_tokens > 0
-                and usage.context_tokens is not None
-                and usage.context_tokens > measured
-            ):
-                measured = usage.context_tokens
-                source = "prior provider usage plus pending messages"
-        if budget > 0 and measured < budget:
-            return measured, None
-        return measured, (measured, source)
+            measured, source = estimate_prompt_tokens_chain(config.provider, config.model, messages,
+                tool_definitions, prefix=config.token_prefix)
+            if (usage_prefixes_messages and usage is not None and usage.reported_tokens > 0
+                and usage.context_tokens is not None and usage.context_tokens > measured):
+                measured, source = usage.context_tokens, "prior provider usage plus pending messages"
+        return (measured, None) if budget > 0 and measured < budget else (measured, (measured, source))
 
-    async def summarize_provider_compaction(
-        self,
-        state: ModelRequestState,
-        response: LLMResponse,
-        *,
-        current_request_boundary: int | None,
-    ) -> None:
+    async def summarize_provider_compaction(self, state: ModelRequestState, response: LLMResponse, *,
+        current_request_boundary: int | None) -> None:
         compaction = state.compaction
         if response.provider_compaction_applied:
-            replaced_messages = (
-                compaction.accepted_messages
-                if response.provider_compaction_scope == "prior_context"
-                else state.messages or []
-            )
-            state.compacted_tool_results.update(
-                message["tool_call_id"] for message in replaced_messages
-                if message.get("role") == "tool"
-                and isinstance(message.get("tool_call_id"), str)
-            )
+            replaced_messages = (compaction.accepted_messages
+                if response.provider_compaction_scope == "prior_context" else state.messages or [])
+            state.compacted_tool_results.update(message["tool_call_id"] for message in replaced_messages
+                if message.get("role") == "tool" and isinstance(message.get("tool_call_id"), str))
             if response.provider_compaction_event_id is None:
                 response.provider_compaction_event_id = uuid4().hex
                 await shield_and_drain(state.events.emit(ContextCompactionEvent(
-                    response.provider_compaction_event_id, "succeeded", reason="provider_native",
-                )))
-        if (
-            not response.provider_compaction_applied
-            or response.provider_compaction_state is None
-            or compaction.consolidate_provider_compaction is None
-        ):
+                    response.provider_compaction_event_id, "succeeded", reason="provider_native")))
+        if (not response.provider_compaction_applied or response.provider_compaction_state is None
+            or compaction.consolidate_provider_compaction is None):
             return
-
         if response.provider_compaction_scope == "prior_context":
-            accepted_messages = compaction.accepted_messages
-            transcript_boundary = compaction.raw_accepted_boundary
-        elif (
-            response.provider_compaction_scope == "current_request"
-            and state.messages is not None
-            and current_request_boundary is not None
-        ):
-            accepted_messages = state.messages
-            transcript_boundary = current_request_boundary
+            accepted_messages, transcript_boundary = compaction.accepted_messages, compaction.raw_accepted_boundary
+        elif response.provider_compaction_scope == "current_request" and state.messages is not None and current_request_boundary is not None:
+            accepted_messages, transcript_boundary = state.messages, current_request_boundary
         else:
-            logger.warning(
-                "Ignoring provider compaction with missing request-boundary scope for {}",
-                state.config.session_key or "default",
-            )
+            logger.warning("Ignoring provider compaction with missing request-boundary scope for {}",
+                state.config.session_key or "default")
             return
+        if summary := await compaction.consolidate_provider_compaction(response.provider_compaction_state,
+            await self.prepare_in_background(deepcopy, accepted_messages)):
+            await state.commit_summary(summary, transcript_boundary)
 
-        summary = await compaction.consolidate_provider_compaction(
-            response.provider_compaction_state,
-            await self.prepare_in_background(deepcopy, accepted_messages),
-        )
-        if not summary:
-            return
-        await state.commit_summary(summary, transcript_boundary)
-
-    def _archive_rows(self, state: ModelRequestState) -> tuple[list[dict[str, Any]], list[int]]:
-        compaction = state.compaction
-        accepted = self.prepare_messages_for_model(state.config, compaction.accepted_messages)
-        checkpoint = compaction.summary_checkpoint
-        start = checkpoint.transcript_boundary if checkpoint else 0
-        end = compaction.raw_accepted_boundary
-        while start < end and compaction.raw_messages[start].get("role") in ("system", "developer"):
-            start += 1
-        rows = self.prepare_for_model(state.config, [
-            dict(row, _source_index=i) for i, row in enumerate(compaction.raw_messages[start:end], start)
-        ])
-        positions = [row.pop("_source_index", -1) for row in rows]
-        merged = self.merge_adjacent_users(rows)
-        if merged and accepted[-len(merged):] == merged:
-            return [*accepted[:-len(merged)], *rows], positions
-        return accepted, []
-
-    async def _compact_request_history(
-        self,
-        state: ModelRequestState,
-        pending: list[dict[str, Any]],
-        pressure: tuple[int, str],
-        *,
-        tool_definitions: list[dict[str, Any]] | None,
-        owner: ModelRequestState | None = None,
-    ) -> CompactedRequest:
+    async def _compact_request_history(self, state: ModelRequestState, pending: list[dict[str, Any]],
+        pressure: tuple[int, str], *, tool_definitions: list[dict[str, Any]] | None,
+        owner: ModelRequestState | None = None) -> CompactedRequest:
         compaction = state.compaction
         measured, _source = pressure
         compaction_id = uuid4().hex
         await state.events.emit(
-            ContextCompactionEvent(compaction_id=compaction_id, phase="started", reason="context_pressure"),
-        )
+            ContextCompactionEvent(compaction_id=compaction_id, phase="started", reason="context_pressure"))
+        def build_archive_rows() -> tuple[list[dict[str, Any]], list[int]]:
+            accepted = self.prepare_messages_for_model(state.config, compaction.accepted_messages)
+            start = compaction.summary_checkpoint.transcript_boundary if compaction.summary_checkpoint else 0
+            end = compaction.raw_accepted_boundary
+            while start < end and compaction.raw_messages[start].get("role") in ("system", "developer"):
+                start += 1
+            raw_rows = self.prepare_for_model(state.config, [
+                dict(row, _source_index=i) for i, row in enumerate(compaction.raw_messages[start:end], start)])
+            row_positions = [row.pop("_source_index", -1) for row in raw_rows]
+            merged = self.merge_adjacent_users(raw_rows)
+            return ([*accepted[:-len(merged)], *raw_rows], row_positions) if merged and accepted[-len(merged):] == merged else (accepted, [])
+        def fit_pending_file_reads(msgs: list[dict[str, Any]], delta: list[dict[str, Any]], scale: float,
+            ) -> tuple[list[dict[str, Any]], dict[str, str], int | None]:
+            notice = ("Error: read_file result was not sent because the combined request exceeds "
+                "the context budget. No file was modified by this recovery. Read one file at a time "
+                "with a smaller offset/limit range; for large single-line JSON, use exec "
+                "to select only the needed records or fields.")
+            pending_ids = {m.get("tool_call_id") for m in delta
+                if m.get("role") == "tool" and m.get("name") == "read_file" and isinstance(m.get("tool_call_id"), str)}
+            candidates = iter(sorted((i for i, m in enumerate(msgs)
+                if m.get("role") == "tool" and m.get("tool_call_id") in pending_ids
+                and isinstance(m.get("content"), str) and len(m["content"].encode("utf-8")) > len(notice)),
+                key=lambda i: len(msgs[i]["content"].encode("utf-8")), reverse=True))
+            out = list(msgs)
+            replaced: dict[str, str] = {}
+            while True:
+                try:
+                    return out, replaced, self.ensure_request_fits(
+                        state.config, out, tool_definitions=tool_definitions, token_scale=scale)
+                except ContextWindowExceededError:
+                    if (idx := next(candidates, None)) is None:
+                        raise
+                    replaced[out[idx]["tool_call_id"]] = notice
+                    out[idx] = {**out[idx], "content": notice}
         try:
             delta_messages = await self.prepare_in_background(deepcopy, pending)
-            rows, positions = await self.prepare_in_background(self._archive_rows, state)
-            summary = (compaction.recovered_prefix_summary if compaction.raw_accepted_boundary == 1 else None)
+            rows, positions = await self.prepare_in_background(build_archive_rows)
+            summary = compaction.recovered_prefix_summary if compaction.raw_accepted_boundary == 1 else None
             summary = summary or await compaction.consolidate_history(rows, state.measured_prefix())
             needs_opener = compaction.recovered_batch is not None and delta_messages and delta_messages[0].get("tool_calls")
             while summary:
@@ -687,31 +433,23 @@ class ContextGovernor:
                 elif needs_opener or not any(m.get("role") == "user" for m in delta_messages):
                     replay.append({"role": "user", "content": SUMMARY_CONTINUATION_TEXT})
                 prepared = await self.prepare_in_background(
-                    self.prepare_messages_for_model, state.config, [*replay, *delta_messages],
-                )
+                    self.prepare_messages_for_model, state.config, [*replay, *delta_messages])
                 try:
                     prepared, replacements, input_tokens = await self.prepare_in_background(
-                        self._fit_pending_file_reads, state.config, prepared, delta_messages,
-                        tool_definitions=tool_definitions, token_scale=summary.scale,
-                    )
+                        fit_pending_file_reads, prepared, delta_messages, summary.scale)
                     break
                 except ContextWindowExceededError:
                     if not summary.retained:
                         raise
                     summary = await compaction.consolidate_history(replay, summary)
             else:
-                raise ContextWindowExceededError(
-                    session_key=state.config.session_key,
-                    estimated_tokens=measured,
-                    input_budget=self.input_budget(state.config),
-                    source=_source,
-                )
+                raise ContextWindowExceededError(session_key=state.config.session_key,
+                    estimated_tokens=measured, input_budget=self.input_budget(state.config), source=_source)
             boundary = compaction.raw_accepted_boundary
             if summary.retained:
                 if summary.retained > len(positions) or positions[-summary.retained] <= 0:
                     raise ValueError("Cannot map the retained history to the original transcript")
                 boundary = positions[-summary.retained]
-
             async def commit() -> None:
                 for message in compaction.raw_messages[compaction.raw_accepted_boundary:]:
                     if message.get("role") == "tool" and message.get("tool_call_id") in replacements:
@@ -723,369 +461,200 @@ class ContextGovernor:
                 live.compaction.accepted_messages = replay
                 live.messages = prepared
                 live.request_is_resumed = False
-
             if owner is None:
                 await commit()
         except (Exception, asyncio.CancelledError) as exc:
-            await state.events.emit(
-                ContextCompactionEvent(
-                    compaction_id=compaction_id,
-                    phase="cancelled" if isinstance(exc, asyncio.CancelledError) else "failed",
-                    reason="context_pressure",
-                ),
-            )
+            await state.events.emit(ContextCompactionEvent(compaction_id=compaction_id,
+                phase="cancelled" if isinstance(exc, asyncio.CancelledError) else "failed",
+                reason="context_pressure"))
             raise
         async def publish_success() -> None:
             if (sources := drain_system_sources()) is not None:
                 await state.events.emit(sources)
-            await state.events.emit(
-                ContextCompactionEvent(
-                    compaction_id=compaction_id,
-                    phase="succeeded",
-                    reason="context_pressure",
-                ),
-            )
-
+            await state.events.emit(ContextCompactionEvent(compaction_id=compaction_id, phase="succeeded",
+                reason="context_pressure"))
         await shield_and_drain(publish_success())
         return CompactedRequest(prepared, commit if owner is not None else None, input_tokens)
 
-    async def prepare_request(
-        self,
-        state: ModelRequestState,
-        messages: list[dict[str, Any]],
-        *,
-        tool_definitions: list[dict[str, Any]] | None,
-        transcript: list[dict[str, Any]] | None = None,
-    ) -> tuple[list[dict[str, Any]], ProviderCallContext | None]:
-        prepared = await self.prepare_in_background(
-            self.prepare_messages_for_model, state.config, messages,
-        )
+    async def prepare_request(self, state: ModelRequestState, messages: list[dict[str, Any]], *,
+        tool_definitions: list[dict[str, Any]] | None, transcript: list[dict[str, Any]] | None = None,
+        ) -> tuple[list[dict[str, Any]], ProviderCallContext | None]:
+        prepared = await self.prepare_in_background(self.prepare_messages_for_model, state.config, messages)
         model_messages: list[dict[str, Any]] | None = prepared
         supplemental_messages: list[dict[str, Any]] | None = None
         request_context_tokens = None
         if transcript is not None:
             if tool_definitions is None:
-                model_messages = None
-                supplemental_messages = [prepared[-1]]
-            request_context_tokens = await self.prepare_in_background(
-                state.conversation.estimate_request_context_tokens, transcript,
-                model_messages=model_messages,
-                supplemental_messages=supplemental_messages,
-                tool_definitions=tool_definitions,
-            )
-        usage_matches_messages = (
-            state.messages is not None
-            and prepared == state.messages
-            and tool_definitions == state.tool_definitions
-        )
-        usage_prefixes_messages = (
-            state.messages is not None
-            and tool_definitions == state.tool_definitions
-            and _request_extends_measured(state.messages, prepared)
-        )
+                model_messages, supplemental_messages = None, [prepared[-1]]
+            request_context_tokens = await self.prepare_in_background(state.conversation.estimate_request_context_tokens,
+                transcript, model_messages=model_messages, supplemental_messages=supplemental_messages,
+                tool_definitions=tool_definitions)
+        usage_matches_messages = (state.messages is not None and prepared == state.messages
+            and tool_definitions == state.tool_definitions)
+        usage_prefixes_messages = (state.messages is not None and tool_definitions == state.tool_definitions
+            and _request_extends_measured(state.messages, prepared))
         state.request_input_tokens, pressure = await self.prepare_in_background(
-            self.request_pressure, state.config,
-            prepared,
-            state.usage,
-            usage_matches_messages=usage_matches_messages,
-            usage_prefixes_messages=usage_prefixes_messages,
-            tool_definitions=tool_definitions,
-            request_context_tokens=request_context_tokens,
-        )
-        provider_context = (
-            state.conversation.prepare_request(
-                transcript,
-                context_window_tokens=state.config.context_window_tokens,
-                model_messages=model_messages,
-                supplemental_messages=supplemental_messages,
-            )
-            if transcript is not None
-            else state.conversation.independent_request_context(
-                context_window_tokens=state.config.context_window_tokens,
-            )
-        )
+            self.request_pressure, state.config, prepared, state.usage,
+            usage_matches_messages=usage_matches_messages, usage_prefixes_messages=usage_prefixes_messages,
+            tool_definitions=tool_definitions, request_context_tokens=request_context_tokens)
+        provider_context = (state.conversation.prepare_request(transcript,
+            context_window_tokens=state.config.context_window_tokens, model_messages=model_messages,
+            supplemental_messages=supplemental_messages) if transcript is not None else state.conversation.independent_request_context(context_window_tokens=state.config.context_window_tokens))
         pending = messages[len(state.compaction.accepted_messages):]
         if pressure is not None:
             input_budget = self.input_budget(state.config)
-            if (
-                input_budget > 0
-                and provider_context is not None
-                and provider_context.conversation_state is not None
-                and state.config.provider.supports_pre_request_compaction(state.config.model) is True
-            ):
+            if (input_budget > 0 and provider_context is not None and provider_context.conversation_state is not None
+                and state.config.provider.supports_pre_request_compaction(state.config.model) is True):
                 provider_context = replace(provider_context, compaction_input_budget=input_budget)
-                logger.info(
-                    "Request requires provider pre-request compaction for {}: tokens={} budget={} via {}",
-                    state.config.session_key or "default", pressure[0], input_budget, pressure[1],
-                )
+                logger.info("Request requires provider pre-request compaction for {}: tokens={} budget={} via {}",
+                    state.config.session_key or "default", pressure[0], input_budget, pressure[1])
             else:
                 compacted = await self._compact_request_history(
-                    state, pending, pressure, tool_definitions=tool_definitions,
-                )
-                prepared = compacted.messages
-                state.request_input_tokens = compacted.input_tokens
+                    state, pending, pressure, tool_definitions=tool_definitions)
+                prepared, state.request_input_tokens = compacted.messages, compacted.input_tokens
                 provider_context = state.conversation.independent_request_context(
-                    context_window_tokens=state.config.context_window_tokens,
-                )
+                    context_window_tokens=state.config.context_window_tokens)
         async def prepare_fallback(runtime: LLMRuntime, candidate: list[dict[str, Any]]) -> CompactedRequest | None:
-            config = replace(
-                state.config, provider=runtime.provider, model=runtime.model,
-                context_window_tokens=runtime.context_window_tokens, max_tokens=runtime.generation.max_tokens,
-            )
-            tokens, pressure = await self.prepare_in_background(
-                self.request_pressure, config, candidate, None, usage_matches_messages=False,
-                usage_prefixes_messages=False, tool_definitions=tool_definitions,
-            )
-            if pressure is None:
+            config = replace(state.config, provider=runtime.provider, model=runtime.model,
+                context_window_tokens=runtime.context_window_tokens, max_tokens=runtime.generation.max_tokens)
+            tokens, fb_pressure = await self.prepare_in_background(self.request_pressure, config, candidate, None,
+                usage_matches_messages=False, usage_prefixes_messages=False, tool_definitions=tool_definitions)
+            if fb_pressure is None:
                 return CompactedRequest(candidate, input_tokens=tokens)
             compaction = replace(state.compaction, consolidate_history=partial(state.compaction.consolidate_history, runtime=runtime))
-            return await self._compact_request_history(
-                replace(state, config=config, compaction=compaction, usage=None), pending, pressure,
-                tool_definitions=tool_definitions, owner=state,
-            )
-
+            return await self._compact_request_history(replace(state, config=config, compaction=compaction,
+                usage=None), pending, fb_pressure, tool_definitions=tool_definitions, owner=state)
         if state.events.publish is not None or isinstance(state.config.provider, FallbackProvider):
             provider_context = replace(
-                provider_context or ProviderCallContext(), events=state.events, prepare_fallback=prepare_fallback,
-            )
+                provider_context or ProviderCallContext(), events=state.events, prepare_fallback=prepare_fallback)
         state.request_is_resumed = provider_context is not None and provider_context.conversation_state is not None
-        prefix = state.messages if (
-            usage_prefixes_messages and pressure is None and state.messages is not None
-            and len(messages) >= len(state.messages)
-            and all(messages[i] is row for i, row in enumerate(state.messages))
-        ) else None
+        prefix = state.messages if (usage_prefixes_messages and pressure is None and state.messages is not None and len(messages) >= len(state.messages) and all(messages[i] is row for i,
+            row in enumerate(state.messages))) else None
         state.messages, state.tool_definitions = await self.prepare_in_background(
-            self._request_snapshot, prepared, tool_definitions, prefix,
-        )
+            lambda: (prefix + deepcopy(prepared[len(prefix):]) if prefix else deepcopy(prepared), deepcopy(tool_definitions)))
         return prepared, provider_context
-
-    @staticmethod
-    def _request_snapshot(
-        messages: list[dict[str, Any]],
-        tool_definitions: list[dict[str, Any]] | None,
-        prefix: list[dict[str, Any]] | None,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None]:
-        snapshot = prefix + deepcopy(messages[len(prefix):]) if prefix else deepcopy(messages)
-        return snapshot, deepcopy(tool_definitions)
 
     @staticmethod
     def input_budget(config: ContextGovernanceConfig) -> int:
         if not config.context_window_tokens:
             return 0
-
-        provider_max_tokens = getattr(
-            getattr(config.provider, "generation", None),
-            "max_tokens",
-            4096,
-        )
+        provider_max = getattr(getattr(config.provider, "generation", None), "max_tokens", 4096)
         max_output = config.max_tokens if isinstance(config.max_tokens, int) else (
-            provider_max_tokens if isinstance(provider_max_tokens, int) else 4096
-        )
-        budget = config.context_window_tokens - max_output - CONTEXT_SAFETY_BUFFER
-        return budget if budget > 0 else 0
+            provider_max if isinstance(provider_max, int) else 4096)
+        return max(0, config.context_window_tokens - max_output - CONTEXT_SAFETY_BUFFER)
 
     @staticmethod
-    def normalize_tool_result(
-        config: ContextGovernanceConfig,
-        tool_call_id: str,
-        tool_name: str,
-        result: Any,
-    ) -> Any:
+    def normalize_tool_result(config: ContextGovernanceConfig, tool_call_id: str, tool_name: str, result: Any) -> Any:
         result = ensure_nonempty_tool_result(tool_name, result)
         if tool_name in TOOL_RESULT_OFFLOAD_EXEMPT_TOOLS or is_discovery_search(config.tools, tool_name):
             return result
-
         def normalize_text(text: str, call_id: str) -> str:
-            return maybe_persist_tool_result(
-                config.workspace,
-                config.session_key,
-                call_id,
-                text,
-                max_chars=config.max_tool_result_chars,
-            )
-
+            return maybe_persist_tool_result(config.workspace, config.session_key, call_id, text,
+                max_chars=config.max_tool_result_chars)
         if isinstance(result, str):
             return normalize_text(result, tool_call_id)
         if not isinstance(result, list):
             return result
-
-        result = cast(list[object], result)
-        blocks: list[dict[str, Any]] = []
-        for raw_block in result:
-            if not isinstance(raw_block, dict):
-                return result
-            block = cast(dict[str, Any], raw_block)
-            if not isinstance(block.get("type"), str):
-                return result
-            if block["type"] == "text" and not isinstance(block.get("text"), str):
-                return result
-            blocks.append(block)
-        return [
-            {**block, "text": normalize_text(block["text"], f"{tool_call_id}_text_{index}")}
-            if block["type"] == "text" else block
-            for index, block in enumerate(blocks)
-        ]
+        raw_blocks = cast(list[object], result)
+        if not all(isinstance(b, dict) and isinstance((d := cast(dict[str, Any], b)).get("type"), str)
+            and (d["type"] != "text" or isinstance(d.get("text"), str)) for b in raw_blocks):
+            return raw_blocks
+        typed_blocks = cast(list[dict[str, Any]], raw_blocks)
+        return [{**block, "text": normalize_text(block["text"], f"{tool_call_id}_text_{index}")}
+            if block["type"] == "text" else block for index, block in enumerate(typed_blocks)]
 
     @staticmethod
-    def strip_placeholder_assistant_messages(
-        messages: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
+    def strip_placeholder_assistant_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         updated: list[dict[str, Any]] | None = None
         for idx, msg in enumerate(messages):
-            if msg.get("role") != "assistant":
-                if updated is not None:
-                    updated.append(msg)
-                continue
-            content = msg.get("content", "")
-            text = content if isinstance(content, str) else ""
-            is_placeholder = text.strip() in PLACEHOLDER_TEXTS
-            has_tool_calls = bool(msg.get("tool_calls"))
-            if is_placeholder and not has_tool_calls:
+            if msg.get("role") == "assistant" and not msg.get("tool_calls") and isinstance(c := msg.get("content", ""), str) and c.strip() in PLACEHOLDER_TEXTS:
                 if updated is None:
                     updated = list(messages[:idx])
-                logger.debug(
-                    "Stripping placeholder assistant message from history: {!r}",
-                    text[:60],
-                )
+                logger.debug("Stripping placeholder assistant message from history: {!r}", c[:60])
                 continue
             if updated is not None:
                 updated.append(msg)
-        if updated is None:
-            return messages
-        return updated
+        return messages if updated is None else updated
 
     @staticmethod
-    def strip_malformed_tool_calls(
-        messages: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
+    def strip_malformed_tool_calls(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         updated: list[dict[str, Any]] | None = None
         for idx, msg in enumerate(messages):
-            if msg.get("role") != "assistant":
-                if updated is not None:
-                    updated.append(msg)
-                continue
-            calls = msg.get("tool_calls")
-            if not calls:
-                if updated is not None:
-                    updated.append(msg)
-                continue
-            kept = [tc for tc in cast(list[Any], calls) if _tool_call_name_is_valid(tc)]
-            if len(kept) == len(calls):
-                if updated is not None:
-                    updated.append(msg)
-                continue
-            if updated is None:
-                updated = [dict(m) for m in messages[:idx]]
-            logger.warning(
-                "Stripping {} malformed tool_call(s) with missing/non-string "
-                "name from assistant history before request",
-                len(calls) - len(kept),
-            )
-            repaired = dict(msg)
-            if kept:
-                repaired["tool_calls"] = kept
-            else:
-                repaired.pop("tool_calls", None)
-            has_content = bool(repaired.get("content"))
-            if not kept and not has_content:
-                continue
-            updated.append(repaired)
-
-        if updated is None:
-            return messages
-        return updated
+            if msg.get("role") == "assistant" and (calls := msg.get("tool_calls")):
+                kept: list[dict[str, Any]] = []
+                for tc in cast(list[Any], calls):
+                    if isinstance(tc, dict):
+                        tc_d = cast(dict[str, Any], tc)
+                        fn = tc_d.get("function")
+                        name = cast(dict[str, Any], fn).get("name") if isinstance(fn, dict) else tc_d.get("name")
+                        if isinstance(name, str) and name:
+                            kept.append(tc_d)
+                if len(kept) < len(calls):
+                    if updated is None:
+                        updated = [dict(m) for m in messages[:idx]]
+                    logger.warning("Stripping {} malformed tool_call(s) with missing/non-string "
+                        "name from assistant history before request", len(calls) - len(kept))
+                    repaired: dict[str, Any] = ({**msg, "tool_calls": kept} if kept
+                        else {k: v for k, v in msg.items() if k != "tool_calls"})
+                    if kept or repaired.get("content"):
+                        updated.append(repaired)
+                    continue
+            if updated is not None:
+                updated.append(msg)
+        return messages if updated is None else updated
 
     @staticmethod
-    def drop_orphan_tool_results(
-        messages: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
+    def drop_orphan_tool_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         pending: set[str] = set()
         updated: list[dict[str, Any]] | None = None
         for idx, msg in enumerate(messages):
-            role = msg.get("role")
-            if role == "assistant":
-                for tc in cast(list[Any], msg.get("tool_calls") or []):
-                    if isinstance(tc, dict):
-                        tool_call = cast(dict[str, Any], tc)
-                        if tool_call.get("id"):
-                            pending.add(str(tool_call["id"]))
-            if role == "tool":
+            if (role := msg.get("role")) == "assistant":
+                pending.update(str(cast(dict[str, Any], tc)["id"]) for tc in cast(list[Any], msg.get("tool_calls") or [])
+                    if isinstance(tc, dict) and cast(dict[str, Any], tc).get("id"))
+            elif role == "tool":
                 tid = msg.get("tool_call_id")
-                tid_str = str(tid) if tid else ""
-                if tid_str not in pending:
+                if (tid_str := (str(tid) if tid else "")) not in pending:
                     if updated is None:
                         updated = [dict(m) for m in messages[:idx]]
                     continue
                 pending.remove(tid_str)
             if updated is not None:
                 updated.append(dict(msg))
-
-        if updated is None:
-            return messages
-        return updated
+        return messages if updated is None else updated
 
     @staticmethod
-    def backfill_missing_tool_results(
-        messages: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
+    def backfill_missing_tool_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # A result belongs to the latest declaration, not earlier calls with the same ID.
         pending: dict[str, int] = {}
         missing: dict[tuple[int, str], str] = {}
         for idx, msg in enumerate(messages):
-            role = msg.get("role")
-            if role == "assistant":
+            if (role := msg.get("role")) == "assistant":
                 for tc in cast(list[Any], msg.get("tool_calls") or []):
-                    if isinstance(tc, dict):
-                        name = ""
-                        tool_call = cast(dict[str, Any], tc)
-                        if tool_call.get("id"):
-                            func = tool_call.get("function")
-                            if isinstance(func, dict):
-                                func_data = cast(dict[str, Any], func)
-                                raw_name = func_data.get("name", "")
-                                name = raw_name if isinstance(raw_name, str) else str(raw_name)
-                            call_id = str(tool_call["id"])
-                            pending[call_id] = idx
-                            missing[idx, call_id] = name
+                    if isinstance(tc, dict) and (tool_call := cast(dict[str, Any], tc)).get("id"):
+                        raw_name = cast(dict[str, Any], fn).get("name", "") if isinstance((fn := tool_call.get("function")), dict) else ""
+                        call_id = str(tool_call["id"])
+                        pending[call_id] = idx
+                        missing[idx, call_id] = raw_name if isinstance(raw_name, str) else str(raw_name)
             elif role == "tool":
-                call_id = str(msg.get("tool_call_id") or "")
-                if (declared_at := pending.pop(call_id, None)) is not None:
+                if (declared_at := pending.pop(call_id := str(msg.get("tool_call_id") or ""), None)) is not None:
                     del missing[declared_at, call_id]
-
         if not missing:
             return messages
-
         updated = list(messages)
-        offset = 0
-        for (assistant_idx, call_id), name in missing.items():
+        for offset, ((assistant_idx, call_id), name) in enumerate(missing.items()):
             insert_at = assistant_idx + 1 + offset
             while insert_at < len(updated) and updated[insert_at].get("role") == "tool":
                 insert_at += 1
-            updated.insert(insert_at, {
-                "role": "tool",
-                "tool_call_id": call_id,
-                "name": name,
-                "content": BACKFILL_CONTENT,
-            })
-            offset += 1
+            updated.insert(insert_at, {"role": "tool", "tool_call_id": call_id, "name": name, "content": BACKFILL_CONTENT})
         return updated
 
-    def apply_tool_result_budget(
-        self,
-        config: ContextGovernanceConfig,
-        messages: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
+    def apply_tool_result_budget(self, config: ContextGovernanceConfig, messages: list[dict[str, Any]],
+        ) -> list[dict[str, Any]]:
         updated = messages
         for idx, message in enumerate(messages):
             if message.get("role") != "tool":
                 continue
-            normalized = self.normalize_tool_result(
-                config,
-                str(message.get("tool_call_id") or f"tool_{idx}"),
-                str(message.get("name") or "tool"),
-                message.get("content"),
-            )
-            if normalized != message.get("content"):
+            if (normalized := self.normalize_tool_result(config, str(message.get('tool_call_id') or f'tool_{idx}'), str(message.get('name') or 'tool'), message.get('content'))) != message.get('content'):
                 if updated is messages:
                     updated = [dict(m) for m in messages]
                 updated[idx]["content"] = normalized

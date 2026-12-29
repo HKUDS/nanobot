@@ -32,12 +32,10 @@ _BLOCKED_NETWORKS = [
     ipaddress.ip_network("fec0::/10"),
     ipaddress.ip_network("ff00::/8"),
 ]
-
 _URL_RE = re.compile(r"https?://[^\s\"'`;|<>]+", re.IGNORECASE)
 _URL_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _NUMERIC_IP_LABEL_RE = re.compile(r"^(?:0x[0-9a-f]+|[0-9]+)$")
 _allowed_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
-
 
 def is_loopback_host(host: str) -> bool:
     normalized = host.strip().rstrip(".").lower()
@@ -49,7 +47,6 @@ def is_loopback_host(host: str) -> bool:
         return ipaddress.ip_address(normalized).is_loopback
     return False
 
-
 def configure_ssrf_whitelist(cidrs: list[str]) -> None:
     global _allowed_networks
     nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
@@ -58,24 +55,15 @@ def configure_ssrf_whitelist(cidrs: list[str]) -> None:
             nets.append(ipaddress.ip_network(cidr, strict=False))
     _allowed_networks = nets
 
-
 def _normalize_addr(
     addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
 ) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
     # ipaddress won't match ::ffff:127.0.0.1 against either 127.0.0.0/8 or ::1/128.
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        return addr.ipv4_mapped
-    return addr
-
+    return addr.ipv4_mapped if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None else addr
 
 def _is_private(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     normalized = _normalize_addr(addr)
-    if _allowed_networks and any(normalized in net for net in _allowed_networks):
-        return False
-    if normalized.is_multicast or normalized.is_reserved:
-        return True
-    return any(normalized in net for net in _BLOCKED_NETWORKS)
-
+    return False if _allowed_networks and any((normalized in net for net in _allowed_networks)) else True if normalized.is_multicast or normalized.is_reserved else any((normalized in net for net in _BLOCKED_NETWORKS))
 
 def _is_non_canonical_ip_literal(hostname: str) -> bool:
     if not hostname or ":" in hostname:
@@ -86,10 +74,7 @@ def _is_non_canonical_ip_literal(hostname: str) -> bool:
     except OSError:
         pass
     labels = hostname.split(".")
-    if any(not label for label in labels):
-        return True
-    return all(_NUMERIC_IP_LABEL_RE.fullmatch(label) is not None for label in labels) or labels[-1].isdigit()
-
+    return True if any((not label for label in labels)) else all((_NUMERIC_IP_LABEL_RE.fullmatch(label) is not None for label in labels)) or labels[-1].isdigit()
 
 def resolve_url_target(
     url: str,
@@ -100,43 +85,31 @@ def resolve_url_target(
     # urlparse silently strips some control characters before validation can see them.
     if _URL_CONTROL_RE.search(url):
         return False, "Invalid URL: control characters are not allowed", ()
-
     try:
         p = urlparse(url)
     except Exception as e:
         return False, str(e), ()
-
     if p.scheme not in ("http", "https"):
         return False, f"Only http/https allowed, got '{p.scheme or 'none'}'", ()
     if not p.netloc:
         return False, "Missing domain", ()
-
-    hostname = p.hostname
-    if not hostname:
+    if not (hostname := p.hostname):
         return False, "Missing hostname", ()
     if any(char.isspace() for char in hostname):
         return False, "Invalid hostname: whitespace is not allowed", ()
-
     try:
         infos = socket.getaddrinfo(hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
     except socket.gaierror:
         if not trust_remote_dns:
             return False, f"Cannot resolve hostname: {hostname}", ()
-
         normalized_hostname = hostname.rstrip(".").lower()
         if normalized_hostname == "localhost" or normalized_hostname.endswith(".localhost"):
             return False, f"Blocked local/internal hostname: {hostname}", ()
-
         try:
             literal_addr = ipaddress.ip_address(normalized_hostname)
         except ValueError:
-            if _is_non_canonical_ip_literal(normalized_hostname):
-                return False, f"Blocked non-canonical IP address literal: {hostname}", ()
-            return True, "", ()
-        if _is_private(literal_addr):
-            return False, f"Blocked private/internal address: {literal_addr}", ()
-        return True, "", (str(_normalize_addr(literal_addr)),)
-
+            return (False, f'Blocked non-canonical IP address literal: {hostname}', ()) if _is_non_canonical_ip_literal(normalized_hostname) else (True, '', ())
+        return (False, f'Blocked private/internal address: {literal_addr}', ()) if _is_private(literal_addr) else (True, '', (str(_normalize_addr(literal_addr)),))
     addrs: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
     for info in infos:
         try:
@@ -151,14 +124,11 @@ def resolve_url_target(
     for addr in addrs:
         if _is_private(addr):
             return False, f"Blocked: {hostname} resolves to private/internal address {addr}", ()
-
     return True, "", tuple(dict.fromkeys(str(_normalize_addr(addr)) for addr in addrs))
-
 
 def validate_url_target(url: str, *, allow_loopback: bool = False, trust_remote_dns: bool = False) -> tuple[bool, str]:
     ok, error, _ = resolve_url_target(url, allow_loopback=allow_loopback, trust_remote_dns=trust_remote_dns)
     return ok, error
-
 
 def _matches_no_proxy(url: httpx.URL, entry: str) -> bool:
     # HTTPX drops default ports even when the URL spells them out.
@@ -186,7 +156,6 @@ def _matches_no_proxy(url: httpx.URL, entry: str) -> bool:
         return False
     return True
 
-
 class ProxyRoutes:
     def __init__(self, shared_proxy: str | None = None) -> None:
         env = getproxies()
@@ -195,8 +164,7 @@ class ProxyRoutes:
         if "*" in self.exclusions:
             return
         for scheme in ("http", "https"):
-            proxy = shared_proxy or env.get(scheme) or env.get("all")
-            if proxy:
+            if proxy := (shared_proxy or env.get(scheme) or env.get('all')):
                 self._proxies[scheme] = proxy if "://" in proxy else f"http://{proxy}"
 
     def proxy_for(self, url: str | httpx.URL) -> str | None:
@@ -205,26 +173,20 @@ class ProxyRoutes:
         except httpx.InvalidURL:
             return None
         proxy = self._proxies.get(target.scheme)
-        if not proxy or not target.host or any(_matches_no_proxy(target, rule) for rule in self.exclusions):
-            return None
-        return proxy
+        return None if not proxy or not target.host or any((_matches_no_proxy(target, rule) for rule in self.exclusions)) else proxy
 
     def transport(self, direct: httpx.AsyncBaseTransport | None = None, **options: Any) -> httpx.AsyncBaseTransport:
         if direct is None:
             direct = httpx.AsyncHTTPTransport(**options)
         if not self._proxies:
             return direct
-        proxies = {
-            url: httpx.AsyncHTTPTransport(proxy=httpx.Proxy(url), **options)
-            for url in set(self._proxies.values())
-        }
+        proxies = {url: httpx.AsyncHTTPTransport(proxy=httpx.Proxy(url), **options)
+            for url in set(self._proxies.values())}
         return _RoutedTransport(self, direct, proxies)
 
-
 class _RoutedTransport(httpx.AsyncBaseTransport):
-    def __init__(
-        self, routes: ProxyRoutes, direct: httpx.AsyncBaseTransport, proxies: dict[str, httpx.AsyncHTTPTransport],
-    ) -> None:
+    def __init__(self, routes: ProxyRoutes, direct: httpx.AsyncBaseTransport, proxies: dict[str,
+        httpx.AsyncHTTPTransport]) -> None:
         self._routes = routes
         self._direct = direct
         self._proxies = proxies
@@ -240,7 +202,6 @@ class _RoutedTransport(httpx.AsyncBaseTransport):
             for transport in self._proxies.values():
                 stack.push_async_callback(transport.aclose)
 
-
 @contextmanager
 def pin_resolved_url_dns(url: str, resolved_ips: tuple[str, ...]):
     try:
@@ -250,18 +211,10 @@ def pin_resolved_url_dns(url: str, resolved_ips: tuple[str, ...]):
     if not hostname or not resolved_ips:
         yield
         return
-
     pinned_host = hostname.rstrip(".").lower()
     original_getaddrinfo = socket.getaddrinfo
-
-    def _getaddrinfo(
-        host: Any,
-        port: Any,
-        family: int = 0,
-        type: int = 0,
-        proto: int = 0,
-        flags: int = 0,
-    ) -> list[Any]:
+    def _getaddrinfo(host: Any, port: Any, family: int = 0, type: int = 0, proto: int = 0, flags: int = 0,
+        ) -> list[Any]:
         normalized_host = host.decode("ascii") if isinstance(host, bytes) else str(host)
         if normalized_host.rstrip(".").lower() != pinned_host:
             return original_getaddrinfo(host, port, family, type, proto, flags)
@@ -274,25 +227,20 @@ def pin_resolved_url_dns(url: str, resolved_ips: tuple[str, ...]):
             sockaddr = (ip, port or 0, 0, 0) if addr_family == socket.AF_INET6 else (ip, port or 0)
             infos.append((addr_family, type or socket.SOCK_STREAM, proto, "", sockaddr))
         return infos
-
     socket.getaddrinfo = cast(Any, _getaddrinfo)
     try:
         yield
     finally:
         socket.getaddrinfo = original_getaddrinfo
 
-
 class UnsafeURLRequestError(httpx.RequestError):
     pass
 
-
 def _is_public_unicast(ip: str) -> bool:
-    addr = _normalize_addr(ipaddress.ip_address(ip))
-    if isinstance(addr, ipaddress.IPv6Address):
+    if isinstance((addr := _normalize_addr(ipaddress.ip_address(ip))), ipaddress.IPv6Address):
         if addr.packed[0] >> 5 != 1 or addr.sixtofour or addr.teredo:
             return False
     return addr.is_global and not addr.is_multicast and not addr.is_reserved
-
 
 async def _require_public_ips(request: httpx.Request) -> tuple[str, ...]:
     ok, error, ips = await asyncio.to_thread(resolve_url_target, str(request.url))
@@ -301,7 +249,6 @@ async def _require_public_ips(request: httpx.Request) -> tuple[str, ...]:
     if not ips or not all(_is_public_unicast(ip) for ip in ips):
         raise UnsafeURLRequestError("Public addresses required", request=request)
     return ips
-
 
 class PublicProxyTransport(httpx.AsyncHTTPTransport):
     def __init__(self, proxy: str) -> None:
@@ -315,17 +262,11 @@ class PublicProxyTransport(httpx.AsyncHTTPTransport):
         await _require_public_ips(request)
         return await super().handle_async_request(request)
 
-
 class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
     _resolver_lock = asyncio.Lock()
 
-    def __init__(
-        self,
-        *,
-        allow_loopback: bool = False,
-        inner: httpx.AsyncBaseTransport | None = None,
-        public_only: bool = False,
-    ) -> None:
+    def __init__(self, *, allow_loopback: bool = False, inner: httpx.AsyncBaseTransport | None = None,
+        public_only: bool = False) -> None:
         self._public_only = public_only
         self._allow_loopback = allow_loopback
         self._inner = inner or httpx.AsyncHTTPTransport()
@@ -342,9 +283,7 @@ class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
             with pin_resolved_url_dns(url, resolved_ips):
                 return await self._inner.handle_async_request(request)
 
-    async def aclose(self) -> None:
-        await self._inner.aclose()
-
+    async def aclose(self) -> None: await self._inner.aclose()
 
 def contains_internal_url(command: str, *, allow_loopback: bool = False) -> bool:
     for m in _URL_RE.finditer(command):
@@ -354,15 +293,10 @@ def contains_internal_url(command: str, *, allow_loopback: bool = False) -> bool
             return True
     return False
 
-
-def _is_allowed_loopback_target(
-    hostname: str,
-    addrs: list[ipaddress.IPv4Address | ipaddress.IPv6Address],
-) -> bool:
+def _is_allowed_loopback_target(hostname: str, addrs: list[ipaddress.IPv4Address | ipaddress.IPv6Address]) -> bool:
     if not addrs or not all(_normalize_addr(addr).is_loopback for addr in addrs):
         return False
-    normalized = hostname.rstrip(".").lower()
-    if normalized == "localhost":
+    if hostname.rstrip('.').lower() == 'localhost':
         return True
     with suppress(ValueError):
         return ipaddress.ip_address(hostname).is_loopback

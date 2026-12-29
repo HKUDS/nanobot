@@ -3,16 +3,11 @@ from typing import Any, cast
 
 MENTION_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$", re.IGNORECASE)
 
-
 def _clip(value: object, limit: int) -> str | None:
-    if not isinstance(value, str):
-        return None
-    return value.strip()[:limit] or None
+    return None if not isinstance(value, str) else value.strip()[:limit] or None
 
-
-def mention_rows(
-    raw: list[object], fields: tuple[str, ...], *, known: set[str] | None = None, allow_bools: bool = False,
-) -> list[dict[str, Any]]:
+def mention_rows(raw: list[object], fields: tuple[str,...], *, known: set[str] | None = None,
+    allow_bools: bool = False) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     for value in raw[:8]:

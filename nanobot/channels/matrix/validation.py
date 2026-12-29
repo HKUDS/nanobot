@@ -20,18 +20,11 @@ def validate(values: dict[str, Any], context: ChannelValidationContext) -> dict[
     password = string_value(values.get("password"))
     access_token = string_value(values.get("accessToken"))
     device_id = string_value(values.get("deviceId"))
-
     if password:
         checks.append(check("login", "Login credentials", "pass", "Password login is configured."))
     elif access_token and device_id:
-        checks.append(
-            check(
-                "login",
-                "Login credentials",
-                "pass",
-                "Access token login is configured with its device ID.",
-            )
-        )
+        checks.append(check("login", "Login credentials", "pass",
+            "Access token login is configured with its device ID."))
     else:
         if not access_token:
             missing.append("password")
@@ -40,16 +33,7 @@ def validate(values: dict[str, Any], context: ChannelValidationContext) -> dict[
             missing.append("deviceId")
             message = "A device ID is required with an access token."
         checks.append(check("login", "Login credentials", "fail", message))
-
-    checks.append(
-        check(
-            "manual_review",
-            "Matrix account",
-            "skipped",
-            "Room access is verified when the channel starts.",
-        )
-    )
+    checks.append(check("manual_review", "Matrix account", "skipped",
+        "Room access is verified when the channel starts."))
     return status_from_checks("matrix", checks, list(dict.fromkeys(missing)))
-
-
 __all__ = ["validate"]

@@ -12,30 +12,13 @@ from typing import Any, Literal
 from nanobot.bun import BunUnavailableError, bun_environment, ensure_bun
 
 BuildMode = Literal["auto", "warn", "skip"]
-
-_SOURCE_TOP_LEVEL_FILES = (
-    "index.html",
-    "package.json",
-    "bun.lock",
-    "package-lock.json",
-    "pnpm-lock.yaml",
-    "yarn.lock",
-    "vite.config.ts",
-    "vite.config.js",
-    "tailwind.config.ts",
-    "tailwind.config.js",
-    "postcss.config.ts",
-    "postcss.config.js",
-    "tsconfig.json",
-    "tsconfig.build.json",
-    "components.json",
-)
+_SOURCE_TOP_LEVEL_FILES = ("index.html", "package.json", "bun.lock", "package-lock.json", "pnpm-lock.yaml",
+    "yarn.lock", "vite.config.ts", "vite.config.js", "tailwind.config.ts", "tailwind.config.js",
+    "postcss.config.ts", "postcss.config.js", "tsconfig.json", "tsconfig.build.json", "components.json")
 _SOURCE_DIRS = ("src", "public")
-
 
 class WebUIBuildError(RuntimeError):
     pass
-
 
 @dataclass(frozen=True)
 class WebUIBundleStatus:
@@ -48,17 +31,11 @@ class WebUIBundleStatus:
     newest_source: Path | None = None
 
     @property
-    def needs_build(self) -> bool:
-        return self.source_available and self.stale
+    def needs_build(self) -> bool: return self.source_available and self.stale
 
+def default_project_root() -> Path: return Path(__file__).resolve().parents[2]
 
-def default_project_root() -> Path:
-    return Path(__file__).resolve().parents[2]
-
-
-def default_webui_source_dir() -> Path:
-    return default_project_root() / "webui"
-
+def default_webui_source_dir() -> Path: return default_project_root() / "webui"
 
 def default_webui_dist_dir() -> Path:
     try:
@@ -66,7 +43,6 @@ def default_webui_dist_dir() -> Path:
     except ImportError:
         return default_project_root() / "nanobot" / "web" / "dist"
     return Path(web_pkg.__file__).resolve().parent / "dist"
-
 
 def iter_webui_source_files(source_dir: Path) -> list[Path]:
     files: list[Path] = []
@@ -90,36 +66,16 @@ def iter_webui_source_files(source_dir: Path) -> list[Path]:
             files.extend(path for path in channel_webui.rglob("*") if path.is_file())
     return files
 
-
-def inspect_webui_bundle(
-    *,
-    source_dir: Path | None = None,
-    dist_dir: Path | None = None,
-) -> WebUIBundleStatus:
+def inspect_webui_bundle(*, source_dir: Path | None = None, dist_dir: Path | None = None) -> WebUIBundleStatus:
     resolved_source = source_dir or default_webui_source_dir()
     resolved_dist = dist_dir or default_webui_dist_dir()
     index_html = resolved_dist / "index.html"
-
     if not (resolved_source / "package.json").is_file():
-        return WebUIBundleStatus(
-            source_dir=resolved_source,
-            dist_dir=resolved_dist,
-            source_available=False,
-            dist_available=index_html.is_file(),
-            stale=False,
-            reason="no_source",
-        )
-
+        return WebUIBundleStatus(source_dir=resolved_source, dist_dir=resolved_dist, source_available=False,
+            dist_available=index_html.is_file(), stale=False, reason="no_source")
     if not index_html.is_file():
-        return WebUIBundleStatus(
-            source_dir=resolved_source,
-            dist_dir=resolved_dist,
-            source_available=True,
-            dist_available=False,
-            stale=True,
-            reason="missing_dist",
-        )
-
+        return WebUIBundleStatus(source_dir=resolved_source, dist_dir=resolved_dist, source_available=True,
+            dist_available=False, stale=True, reason="missing_dist")
     dist_mtime_ns = index_html.stat().st_mtime_ns
     newest_source: Path | None = None
     newest_source_mtime_ns: int | None = None
@@ -131,106 +87,47 @@ def inspect_webui_bundle(
         if newest_source_mtime_ns is None or mtime_ns > newest_source_mtime_ns:
             newest_source = candidate
             newest_source_mtime_ns = mtime_ns
-
-    if newest_source_mtime_ns is not None and newest_source_mtime_ns > dist_mtime_ns:
-        return WebUIBundleStatus(
-            source_dir=resolved_source,
-            dist_dir=resolved_dist,
-            source_available=True,
-            dist_available=True,
-            stale=True,
-            reason="source_newer",
-            newest_source=newest_source,
-        )
-
-    return WebUIBundleStatus(
-        source_dir=resolved_source,
-        dist_dir=resolved_dist,
-        source_available=True,
-        dist_available=True,
-        stale=False,
-        reason="fresh",
-        newest_source=newest_source,
-    )
-
+    return WebUIBundleStatus(source_dir=resolved_source, dist_dir=resolved_dist, source_available=True, dist_available=True, stale=True, reason='source_newer', newest_source=newest_source) if newest_source_mtime_ns is not None and newest_source_mtime_ns > dist_mtime_ns else WebUIBundleStatus(source_dir=resolved_source, dist_dir=resolved_dist, source_available=True, dist_available=True, stale=False, reason='fresh', newest_source=newest_source)
 
 def describe_webui_bundle_status(status: WebUIBundleStatus) -> str:
     if status.reason == "missing_dist":
         return "Bundled WebUI build is missing."
-    if status.reason == "source_newer":
-        changed = _display_source_path(status)
-        return f"WebUI source is newer than the bundled build ({changed})."
-    if status.reason == "fresh":
-        return "Bundled WebUI build is up to date."
-    return "WebUI source tree was not found; using the bundled build."
+    return f'WebUI source is newer than the bundled build ({_display_source_path(status)}).' if status.reason == 'source_newer' else 'Bundled WebUI build is up to date.' if status.reason == 'fresh' else 'WebUI source tree was not found; using the bundled build.'
 
-
-def build_webui_bundle(
-    *,
-    source_dir: Path | None = None,
-    dist_dir: Path | None = None,
-    runner: str | None = None,
-    subprocess_run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run,
-    output: Callable[[str], None] | None = None,
-) -> WebUIBundleStatus:
+def build_webui_bundle(*, source_dir: Path | None = None, dist_dir: Path | None = None, runner: str | None = None,
+    subprocess_run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run, output: Callable[[str],
+    None] | None = None) -> WebUIBundleStatus:
     resolved_source = source_dir or default_webui_source_dir()
     try:
         command_runner = runner or pick_webui_build_runner() or ensure_bun(output=output or print)
     except BunUnavailableError as exc:
         raise WebUIBuildError(str(exc)) from exc
     using_bun = Path(command_runner).stem.lower() == "bun"
-
     _emit(output, f"Building bundled WebUI with `{command_runner}`...")
-    _run_frontend_command(
-        [command_runner, "install", *(["--frozen-lockfile", "--force"] if using_bun else [])],
-        cwd=resolved_source,
-        subprocess_run=subprocess_run,
-    )
-    _run_frontend_command(
-        [command_runner, *(["--bun"] if using_bun else []), "run", "build"],
-        cwd=resolved_source,
-        subprocess_run=subprocess_run,
-    )
+    _run_frontend_command([command_runner, "install", *(["--frozen-lockfile", "--force"] if using_bun else [])],
+        cwd=resolved_source, subprocess_run=subprocess_run)
+    _run_frontend_command([command_runner, *(["--bun"] if using_bun else []), "run", "build"],
+        cwd=resolved_source, subprocess_run=subprocess_run)
     return inspect_webui_bundle(source_dir=resolved_source, dist_dir=dist_dir)
 
-
-def ensure_webui_bundle(
-    *,
-    mode: BuildMode,
-    source_dir: Path | None = None,
-    dist_dir: Path | None = None,
-    output: Callable[[str], None] | None = None,
-    runner: str | None = None,
-    subprocess_run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run,
-) -> WebUIBundleStatus:
+def ensure_webui_bundle(*, mode: BuildMode, source_dir: Path | None = None, dist_dir: Path | None = None,
+    output: Callable[[str], None] | None = None, runner: str | None = None,
+    subprocess_run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run) -> WebUIBundleStatus:
     status = inspect_webui_bundle(source_dir=source_dir, dist_dir=dist_dir)
     if not status.needs_build:
         return status
-
     detail = describe_webui_bundle_status(status)
     if os.environ.get("NANOBOT_SKIP_WEBUI_BUILD") == "1" or mode == "skip":
         _emit(output, f"Warning: {detail} Skipping WebUI build.")
         return status
-
     if mode == "warn":
-        _emit(
-            output,
-            f"Warning: {detail} Run `cd {status.source_dir} && bun run build` "
-            "to refresh it.",
-        )
+        _emit(output, f"Warning: {detail} Run `cd {status.source_dir} && bun run build` " "to refresh it.")
         return status
-
     try:
-        return build_webui_bundle(
-            source_dir=status.source_dir,
-            dist_dir=status.dist_dir,
-            runner=runner,
-            subprocess_run=subprocess_run,
-            output=output,
-        )
+        return build_webui_bundle(source_dir=status.source_dir, dist_dir=status.dist_dir, runner=runner,
+            subprocess_run=subprocess_run, output=output)
     except WebUIBuildError as exc:
         raise WebUIBuildError(f"{detail} {exc}") from exc
-
 
 def pick_webui_build_runner() -> str | None:
     for candidate in ("bun", "npm"):
@@ -238,29 +135,19 @@ def pick_webui_build_runner() -> str | None:
             return executable
     return None
 
-
-def _run_frontend_command(
-    command: list[str],
-    *,
-    cwd: Path,
-    subprocess_run: Callable[..., subprocess.CompletedProcess[Any]],
-) -> None:
+def _run_frontend_command(command: list[str], *, cwd: Path,
+    subprocess_run: Callable[..., subprocess.CompletedProcess[Any]]) -> None:
     try:
-        environment = (
-            bun_environment(command[0])
-            if Path(command[0]).stem.lower() == "bun" else nullcontext(os.environ.copy())
-        )
+        environment = (bun_environment(command[0])
+            if Path(command[0]).stem.lower() == "bun" else nullcontext(os.environ.copy()))
         with environment as env:
             subprocess_run(command, cwd=cwd, check=True, env=env, timeout=900)
     except subprocess.CalledProcessError as exc:
-        raise WebUIBuildError(
-            f"command failed ({exc.returncode}): {' '.join(command)}"
-        ) from exc
+        raise WebUIBuildError(f"command failed ({exc.returncode}): {' '.join(command)}") from exc
     except OSError as exc:
         raise WebUIBuildError(f"command failed: {' '.join(command)} ({exc})") from exc
     except subprocess.TimeoutExpired as exc:
         raise WebUIBuildError(f"command timed out: {' '.join(command)}") from exc
-
 
 def _display_source_path(status: WebUIBundleStatus) -> str:
     if status.newest_source is None:
@@ -268,7 +155,6 @@ def _display_source_path(status: WebUIBundleStatus) -> str:
     with suppress(ValueError):
         return str(status.newest_source.relative_to(status.source_dir))
     return str(status.newest_source)
-
 
 def _emit(output: Callable[[str], None] | None, message: str) -> None:
     if output is not None:

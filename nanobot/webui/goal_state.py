@@ -12,12 +12,8 @@ def goal_state_ws_blob(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
         objective = str(goal.get("objective") or "").strip()
         summary = str(goal.get("ui_summary") or "").strip()
         blob: dict[str, Any] = {"active": status == "active", "status": status}
-        if summary:
-            blob["ui_summary"] = summary
-        if objective:
-            blob["objective"] = objective
-        recap = str(goal.get("recap") or "").strip()
-        if recap:
+        blob.update({_k: _v for _k, _v in (('ui_summary', summary), ('objective', objective)) if _v})
+        if recap := str(goal.get('recap') or '').strip():
             blob["recap"] = recap
         return blob
     return {"active": False}

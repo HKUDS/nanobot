@@ -21,15 +21,9 @@ from nanobot.agent.tools.cli_apps_config import CliAppsToolConfig
 from nanobot.agent.tools.filesystem_config import FileToolsConfig
 from nanobot.agent.tools.image_generation_config import ImageGenerationToolConfig
 from nanobot.agent.tools.shell_config import ExecToolConfig
-from nanobot.agent.tools.web_config import (
-    WebFetchConfig as WebFetchConfig,
-)
-from nanobot.agent.tools.web_config import (
-    WebSearchConfig as WebSearchConfig,
-)
-from nanobot.agent.tools.web_config import (
-    WebToolsConfig,
-)
+from nanobot.agent.tools.web_config import WebFetchConfig as WebFetchConfig
+from nanobot.agent.tools.web_config import WebSearchConfig as WebSearchConfig
+from nanobot.agent.tools.web_config import WebToolsConfig
 from nanobot.config.home import get_default_workspace, get_selected_home_path
 from nanobot.config.network import NetworkConfig
 from nanobot.config.timezone import detect_system_timezone
@@ -46,9 +40,7 @@ class ChannelsConfig(Base):
     Each channel parses its own config in __init__.
     Per-channel "streaming": true enables streaming output (requires send_delta impl).
     """
-
     model_config = ConfigDict(extra="allow")
-
     send_progress: bool = True
     send_tool_hints: bool = True
     show_reasoning: bool = True
@@ -57,10 +49,8 @@ class ChannelsConfig(Base):
     transcription_provider: str = "groq"
     transcription_language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$")
 
-
 class TranscriptionConfig(Base):
     """Cross-channel audio transcription configuration."""
-
     enabled: bool = True
     provider: str | None = None
     model: str | None = None
@@ -68,38 +58,23 @@ class TranscriptionConfig(Base):
     max_duration_sec: int = Field(default=120, ge=1, le=600)
     max_upload_mb: int = Field(default=25, ge=1, le=100)
 
-
 class DreamConfig(Base):
     """Dream memory consolidation configuration."""
-
     _HOUR_MS = 3_600_000
-
     enabled: bool = True
     interval_h: int = Field(default=2, ge=1)
-    cron: str | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-    )
-    model_override: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("modelOverride", "model", "model_override"),
-    )
+    cron: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    model_override: str | None = Field(default=None,
+        validation_alias=AliasChoices("modelOverride", "model", "model_override"))
 
     def build_schedule(self, timezone: str) -> CronSchedule:
-        if self.cron:
-            return CronSchedule(kind="cron", expr=self.cron, tz=timezone)
-        return CronSchedule(kind="every", every_ms=self.interval_h * self._HOUR_MS)
+        return CronSchedule(kind='cron', expr=self.cron, tz=timezone) if self.cron else CronSchedule(kind='every', every_ms=self.interval_h * self._HOUR_MS)
 
     def describe_schedule(self) -> str:
-        if self.cron:
-            return f"cron {self.cron} (legacy)"
-        hours = self.interval_h
-        return f"every {hours}h"
-
+        return f'cron {self.cron} (legacy)' if self.cron else f'every {self.interval_h}h'
 
 class ProviderAPIConfig(Base):
     """Connection API defaults and custom endpoints' accepted request APIs."""
-
     supported_apis: tuple[RequestAPI, ...] = Field(min_length=1)
     preferred_api: RequestAPI | None = None
 
@@ -110,31 +85,23 @@ class ProviderAPIConfig(Base):
         return self
 
     def to_capabilities(self) -> ModelAPICapabilities:
-        return ModelAPICapabilities(
-            supported_apis=self.supported_apis,
-            preferred_api=self.preferred_api or self.supported_apis[0],
-        )
-
+        return ModelAPICapabilities(supported_apis=self.supported_apis,
+            preferred_api=self.preferred_api or self.supported_apis[0])
 
 class ModelAPIConfig(ProviderAPIConfig):
     """Allowed request APIs and preference for a model preset's endpoint."""
 
     @model_validator(mode="after")
     def _validate_api_family(self) -> "ModelAPIConfig":
-        if "anthropic_messages" in self.supported_apis and set(self.supported_apis) != {
-            "anthropic_messages",
-        }:
+        if "anthropic_messages" in self.supported_apis and set(self.supported_apis) != {"anthropic_messages"}:
             raise ValueError("anthropic_messages cannot be combined with OpenAI request APIs")
         return self
 
-
 class RequestOverrides(Base):
     """Optional request differences; omitted fields inherit connection defaults."""
-
     extra_headers: dict[str, str] | None = Field(default=None, repr=False)
     extra_query: dict[str, str] | None = Field(default=None, repr=False)
     extra_body: dict[str, Any] | None = Field(default=None, repr=False)
-
 
 class InlineFallbackConfig(RequestOverrides):
     model: str
@@ -147,25 +114,13 @@ class InlineFallbackConfig(RequestOverrides):
     api: ModelAPIConfig | None = None
 
     def to_preset(self, primary: ModelPresetConfig) -> ModelPresetConfig:
-        return ModelPresetConfig(
-            model=self.model,
-            provider=self.provider,
-            supports_images=self.supports_images,
+        return ModelPresetConfig(model=self.model, provider=self.provider, supports_images=self.supports_images,
             max_tokens=self.max_tokens if self.max_tokens is not None else primary.max_tokens,
-            context_window_tokens=(
-                self.context_window_tokens if self.context_window_tokens is not None else primary.context_window_tokens
-            ),
+            context_window_tokens=(self.context_window_tokens if self.context_window_tokens is not None else primary.context_window_tokens),
             temperature=self.temperature if self.temperature is not None else primary.temperature,
-            reasoning_effort=self.reasoning_effort,
-            api=self.api,
-            extra_headers=self.extra_headers,
-            extra_query=self.extra_query,
-            extra_body=self.extra_body,
-        )
-
-
+            reasoning_effort=self.reasoning_effort, api=self.api, extra_headers=self.extra_headers,
+            extra_query=self.extra_query, extra_body=self.extra_body)
 FallbackCandidate = str | InlineFallbackConfig
-
 
 class ModelPresetConfig(RequestOverrides):
     model: str
@@ -180,7 +135,6 @@ class ModelPresetConfig(RequestOverrides):
 
     def to_generation_settings(self, provider_name: str | None = None) -> GenerationSettings:
         from nanobot.providers.registry import find_by_name
-
         spec = find_by_name(provider_name or self.provider)
         limit = None
         # Leave room for a response even when the provider manages its own output.
@@ -192,23 +146,15 @@ class ModelPresetConfig(RequestOverrides):
                 reserve = min(limit, reserve)
             else:
                 reserve = self.max_tokens
-        return GenerationSettings(
-            temperature=self.temperature,
-            max_tokens=reserve,
-            reasoning_effort=self.reasoning_effort,
-            auto_output_limit=limit,
-        )
-
+        return GenerationSettings(temperature=self.temperature, max_tokens=reserve,
+            reasoning_effort=self.reasoning_effort, auto_output_limit=limit)
 
 class AgentDefaults(Base):
     """Default agent configuration."""
-
     workspace: str = Field(default_factory=get_default_workspace)
     model_preset: str | None = None
     model: str = "anthropic/claude-opus-4-5"
-    provider: str = (
-        "auto"
-    )
+    provider: str = ("auto")
     supports_images: bool = True
     max_tokens: int | Literal["auto"] = "auto"
     context_window_tokens: int = 200_000
@@ -219,13 +165,8 @@ class AgentDefaults(Base):
     max_tool_result_chars: int = 16_000
     langfuse_enabled: bool = True
     provider_retry_mode: Literal["standard", "persistent"] = "standard"
-    tool_hint_max_length: int = Field(
-        default=40,
-        ge=20,
-        le=500,
-        validation_alias=AliasChoices("toolHintMaxLength"),
-        serialization_alias="toolHintMaxLength",
-    )
+    tool_hint_max_length: int = Field(default=40, ge=20, le=500,
+        validation_alias=AliasChoices("toolHintMaxLength"), serialization_alias="toolHintMaxLength")
     reasoning_effort: str | None = None
     api: ModelAPIConfig | None = None
     timezone: str = "UTC"
@@ -233,16 +174,9 @@ class AgentDefaults(Base):
     bot_name: str = "nanobot"
     bot_icon: str = "🐈"
     disabled_skills: list[str] = Field(default_factory=list)
-    session_ttl_minutes: int = Field(
-        default=15,
-        ge=0,
-        validation_alias=AliasChoices("idleCompactAfterMinutes", "sessionTtlMinutes"),
-        serialization_alias="idleCompactAfterMinutes",
-    )
-    idle_compact_check_interval_seconds: int = Field(
-        default=60,
-        ge=0,
-    )
+    session_ttl_minutes: int = Field(default=15, ge=0, validation_alias=AliasChoices("idleCompactAfterMinutes",
+        "sessionTtlMinutes"), serialization_alias="idleCompactAfterMinutes")
+    idle_compact_check_interval_seconds: int = Field(default=60, ge=0)
     dream: DreamConfig = Field(default_factory=DreamConfig)
 
     @model_validator(mode="before")
@@ -250,7 +184,6 @@ class AgentDefaults(Base):
     def resolve_timezone(cls, value: object) -> object:
         if not isinstance(value, dict):
             return value
-
         data = dict(cast(dict[str, object], value))
         timezone_mode = data.get("timezoneMode", data.get("timezone_mode"))
         if timezone_mode is None:
@@ -264,27 +197,19 @@ class AgentDefaults(Base):
     @classmethod
     def validate_timezone(cls, value: str) -> str:
         from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
         try:
             ZoneInfo(value)
         except ZoneInfoNotFoundError:
             raise ValueError(f"unknown timezone {value!r}") from None
         return value
 
-
 class AgentsConfig(Base):
     """Agent configuration."""
-
     defaults: AgentDefaults = Field(default_factory=AgentDefaults)
-
 
 class ProviderConfig(Base):
     """LLM provider configuration."""
-
-    display_name: str | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-    )
+    display_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
     api_key: str | None = Field(default=None, repr=False)
     api_base: str | None = None
     api: ProviderAPIConfig | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -293,12 +218,7 @@ class ProviderConfig(Base):
     extra_query: dict[str, str] | None = None
     use_proxy: bool = False
     thinking_style: str | None = None
-
-    _VALID_THINKING_STYLES: ClassVar[tuple[str, ...]] = (
-        "thinking_type",
-        "enable_thinking",
-        "reasoning_split",
-    )
+    _VALID_THINKING_STYLES: ClassVar[tuple[str, ...]] = ("thinking_type", "enable_thinking", "reasoning_split")
 
     @model_validator(mode="before")
     @classmethod
@@ -306,15 +226,10 @@ class ProviderConfig(Base):
         if not isinstance(value, dict):
             return value
         provider = cast(dict[object, object], value)
-        if "api" not in provider and any(
-            key in provider and provider[key] != "auto"
-            for key in ("apiType", "api_type", "apitype")
-        ):
-            raise PydanticCustomError(
-                "retired_provider_api_selector",
-                "The apiType setting was removed. Replace it with an api object that declares supportedApis, "
-                "or remove it for Auto.",
-            )
+        if "api" not in provider and any(key in provider and provider[key] != "auto"
+            for key in ("apiType", "api_type", "apitype")):
+            raise PydanticCustomError("retired_provider_api_selector",
+                "The apiType setting was removed. Replace it with an api object that declares supportedApis, " "or remove it for Auto.")
         return provider
 
     @field_validator("thinking_style")
@@ -323,20 +238,14 @@ class ProviderConfig(Base):
         if not v:
             return v
         if v not in cls._VALID_THINKING_STYLES:
-            raise ValueError(
-                f"Invalid thinking_style {v!r}. "
-                f"Must be one of: {', '.join(repr(s) for s in cls._VALID_THINKING_STYLES)} "
-                f"(or empty/omitted)."
-            )
+            raise ValueError(f"Invalid thinking_style {v!r}. "
+                f"Must be one of: {', '.join(repr(s) for s in cls._VALID_THINKING_STYLES)} " f"(or empty/omitted).")
         return v
-
 
 class BedrockProviderConfig(ProviderConfig):
     """AWS Bedrock Runtime provider configuration."""
-
     region: str | None = None
     profile: str | None = None
-
 
 class ProvidersConfig(Base):
     """Configuration for LLM providers.
@@ -344,9 +253,7 @@ class ProvidersConfig(Base):
     Supports custom providers via extra fields — any additional field
     becomes an OpenAI-compatible custom provider.
     """
-
     model_config = ConfigDict(extra="allow")
-
     custom: ProviderConfig = Field(default_factory=ProviderConfig)
     azure_openai: ProviderConfig = Field(default_factory=ProviderConfig)
     bedrock: BedrockProviderConfig = Field(default_factory=BedrockProviderConfig)
@@ -400,29 +307,22 @@ class ProvidersConfig(Base):
     def convert_extra_providers(self):
         if self.model_extra:
             from nanobot.providers.registry import find_by_name
-
             for key, value in self.model_extra.items():
                 if spec := find_by_name(key):
-                    raise ValueError(
-                        f"providers.{key} conflicts with built-in provider {spec.name!r}; "
-                        "use the built-in provider key or choose a different custom provider name"
-                    )
+                    raise ValueError(f"providers.{key} conflicts with built-in provider {spec.name!r}; "
+                        "use the built-in provider key or choose a different custom provider name")
                 if isinstance(value, dict):
                     self.model_extra[key] = ProviderConfig.model_validate(value)
         return self
 
-
 class GatewayConfig(Base):
     """Gateway/server configuration."""
-
     host: str = "127.0.0.1"
     port: int = 18790
     restart_mode: Literal["auto", "exec", "spawn", "exit"] = "auto"
 
-
 class MCPServerConfig(Base):
     """MCP server connection configuration (stdio or HTTP)."""
-
     type: Literal["stdio", "sse", "streamableHttp"] | None = None
     auth: Literal["oauth"] | None = None
     oauth_client_metadata_url: str | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -442,50 +342,27 @@ class MCPServerConfig(Base):
         if value is None:
             return None
         url = urlsplit(value)
-        if (
-            url.scheme != "https"
-            or not url.hostname
-            or url.port == 0
-            or url.path in {"", "/"}
-            or url.username is not None
-            or "#" in value
-            or any(char.isspace() for char in value)
-        ):
+        if (url.scheme != "https" or not url.hostname or url.port == 0 or url.path in {"", "/"}
+            or url.username is not None or "#" in value or any(char.isspace() for char in value)):
             raise ValueError("Use an HTTPS URL with a path and no credentials or fragment")
         return value
 
-
 class ToolsConfig(Base):
     """Root settings assembled from tool-owned configuration models."""
-
     web: WebToolsConfig = Field(default_factory=WebToolsConfig)
     exec: ExecToolConfig = Field(default_factory=ExecToolConfig)
     file: FileToolsConfig = Field(default_factory=FileToolsConfig)
     cli_apps: CliAppsToolConfig = Field(default_factory=CliAppsToolConfig)
-    image_generation: ImageGenerationToolConfig = Field(
-        default_factory=ImageGenerationToolConfig,
-    )
+    image_generation: ImageGenerationToolConfig = Field(default_factory=ImageGenerationToolConfig)
     max_session_messages_per_minute: int = Field(default=6, ge=1)
     restrict_to_workspace: bool = False
-    webui_allow_local_service_access: bool = Field(
-        default=True,
-        validation_alias=AliasChoices(
-            "webuiAllowLocalServiceAccess",
-            "webui_allow_local_service_access",
-            "allowLocalPreviewAccess",
-            "allow_local_preview_access",
-        ),
-    )
-    webui_allow_remote_package_install: bool = Field(
-        default=False,
-        validation_alias=AliasChoices(
-            "webuiAllowRemotePackageInstall",
-            "webui_allow_remote_package_install",
-        ),
-    )
+    webui_allow_local_service_access: bool = Field(default=True, validation_alias=AliasChoices(
+        "webuiAllowLocalServiceAccess", "webui_allow_local_service_access", "allowLocalPreviewAccess",
+        "allow_local_preview_access"))
+    webui_allow_remote_package_install: bool = Field(default=False, validation_alias=AliasChoices(
+        "webuiAllowRemotePackageInstall", "webui_allow_remote_package_install"))
     mcp_servers: dict[str, MCPServerConfig] = Field(default_factory=dict)
     ssrf_whitelist: list[str] = Field(default_factory=list)
-
 
 class _ExecRuntimeConfigSource(PydanticBaseSettingsSource):
     def __init__(self, source: PydanticBaseSettingsSource) -> None:
@@ -521,12 +398,9 @@ class _ExecRuntimeConfigSource(PydanticBaseSettingsSource):
         execution = {name: value for name, value in execution.items() if name not in aliases}
         return {**data, "tools": {**tools, "exec": execution}}
 
-
 class Config(BaseSettings):
     """Root configuration for nanobot."""
-
     _runtime_data_dir: Path | None = PrivateAttr(default_factory=get_selected_home_path)
-
     agents: AgentsConfig = Field(default_factory=AgentsConfig)
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     transcription: TranscriptionConfig = Field(default_factory=TranscriptionConfig)
@@ -534,11 +408,8 @@ class Config(BaseSettings):
     network: NetworkConfig = Field(default_factory=NetworkConfig)
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
-    model_presets: dict[str, ModelPresetConfig] = Field(
-        default_factory=dict,
-        validation_alias=AliasChoices("modelPresets", "model_presets"),
-        serialization_alias="modelPresets",
-    )
+    model_presets: dict[str, ModelPresetConfig] = Field(default_factory=dict,
+        validation_alias=AliasChoices("modelPresets", "model_presets"), serialization_alias="modelPresets")
 
     @model_validator(mode="before")
     @classmethod
@@ -546,22 +417,14 @@ class Config(BaseSettings):
         if not isinstance(value, dict):
             return value
         settings = cast(dict[str, Any], value)
-        if "api" in settings:
-            return {key: item for key, item in settings.items() if key != "api"}
-        return settings
+        return {key: item for key, item in settings.items() if key != 'api'} if 'api' in settings else settings
 
     @classmethod
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: PydanticBaseSettingsSource,
-        env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,
-        file_secret_settings: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
+    def settings_customise_sources(cls, settings_cls: type[BaseSettings], init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource, dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource) -> tuple[PydanticBaseSettingsSource,...]:
         return tuple(_ExecRuntimeConfigSource(source) for source in (
-            init_settings, env_settings, dotenv_settings, file_secret_settings,
-        ))
+            init_settings, env_settings, dotenv_settings, file_secret_settings))
 
     @classmethod
     def for_new_profile(cls, settings: dict[str, Any] | None = None) -> Config:
@@ -572,12 +435,10 @@ class Config(BaseSettings):
 
     def bind_source_path(self, path: Path) -> None:
         from nanobot.config.paths import resolve_data_dir
-
         self._runtime_data_dir = resolve_data_dir(path.expanduser().resolve(strict=False))
 
     @property
-    def runtime_data_dir(self) -> Path | None:
-        return self._runtime_data_dir
+    def runtime_data_dir(self) -> Path | None: return self._runtime_data_dir
 
     @model_validator(mode="after")
     def _validate_model_preset(self) -> "Config":
@@ -596,12 +457,9 @@ class Config(BaseSettings):
 
     def resolve_default_preset(self) -> ModelPresetConfig:
         d = self.agents.defaults
-        return ModelPresetConfig(
-            model=d.model, provider=d.provider, supports_images=d.supports_images,
-            max_tokens=d.max_tokens,
-            context_window_tokens=d.context_window_tokens,
-            temperature=d.temperature, reasoning_effort=d.reasoning_effort, api=d.api,
-        )
+        return ModelPresetConfig(model=d.model, provider=d.provider, supports_images=d.supports_images,
+            max_tokens=d.max_tokens, context_window_tokens=d.context_window_tokens,
+            temperature=d.temperature, reasoning_effort=d.reasoning_effort, api=d.api)
 
     def resolve_preset(self, name: str | None = None) -> ModelPresetConfig:
         name = self.agents.defaults.model_preset if name is None else name
@@ -612,22 +470,16 @@ class Config(BaseSettings):
         return self.model_presets[name]
 
     @property
-    def workspace_path(self) -> Path:
-        return Path(self.agents.defaults.workspace).expanduser()
+    def workspace_path(self) -> Path: return Path(self.agents.defaults.workspace).expanduser()
 
-    def _match_provider(
-        self, model: str | None = None,
-        *,
-        preset: ModelPresetConfig | None = None,
-    ) -> tuple["ProviderConfig | None", str | None]:
+    def _match_provider(self, model: str | None = None, *, preset: ModelPresetConfig | None = None,
+        ) -> tuple["ProviderConfig | None", str | None]:
         from nanobot.providers.registry import (
             PROVIDERS,
             find_by_name,
         )
-
         resolved = preset or self.resolve_preset()
         forced = resolved.provider
-
         def _custom_provider_by_name(name: str) -> tuple[ProviderConfig, str] | None:
             normalized = name.replace("-", "_").lower()
             for attr_name, provider in (self.providers.model_extra or {}).items():
@@ -636,45 +488,32 @@ class Config(BaseSettings):
                 if attr_name.replace("-", "_").lower() == normalized:
                     return provider, attr_name
             return None
-
         if forced != "auto":
             spec = find_by_name(forced)
             if spec:
                 p = getattr(self.providers, spec.name, None)
                 return (p, spec.name) if p else (None, None)
             custom = _custom_provider_by_name(forced)
-            if custom is not None:
-                return custom
-            return None, None
-
+            return custom if custom is not None else (None, None)
         model_lower = (model or resolved.model).lower()
         model_normalized = model_lower.replace("-", "_")
         model_prefix = model_lower.split("/", 1)[0] if "/" in model_lower else ""
         normalized_prefix = model_prefix.replace("-", "_")
         prefixed_provider = find_by_name(model_prefix) if model_prefix else None
-        legacy_connections = {
-            spec.name: provider
-            for spec in PROVIDERS
-            if spec.accepts_legacy_custom_config
-            and isinstance(provider := getattr(self.providers, spec.name, None), ProviderConfig)
-            and spec.uses_legacy_custom_config(provider)
-        }
-
+        legacy_connections = {spec.name: provider for spec in PROVIDERS if spec.accepts_legacy_custom_config and isinstance(provider := getattr(self.providers,
+            spec.name, None), ProviderConfig) and spec.uses_legacy_custom_config(provider)}
         def _kw_matches(kw: str) -> bool:
             kw = kw.lower()
             return kw in model_lower or kw.replace("-", "_") in model_normalized
-
         if prefixed_provider and prefixed_provider.name == normalized_prefix and not prefixed_provider.is_transcription_only:
             spec = prefixed_provider
             p = getattr(self.providers, spec.name, None)
             if p and (spec.is_oauth or spec.is_local or spec.is_direct or p.api_key or spec.name in legacy_connections):
                 return p, spec.name
-
         if model_prefix:
             custom = _custom_provider_by_name(normalized_prefix)
             if custom is not None:
                 return custom
-
         detected_local = first_local = first_keyed = None
         for spec in PROVIDERS:
             p = getattr(self.providers, spec.name, None)
@@ -691,58 +530,33 @@ class Config(BaseSettings):
                 first_keyed = (p, spec.name)
             if spec.is_local and (not p.api_base or (prefixed_provider and prefixed_provider.name != spec.name)):
                 continue
-            if spec.is_oauth or spec.is_local or spec.is_direct or p.api_key:
-                if any(_kw_matches(kw) for kw in spec.keywords):
-                    return p, spec.name
-
+            if (spec.is_oauth or spec.is_local or spec.is_direct or p.api_key) and any((_kw_matches(kw) for kw in spec.keywords)):
+                return p, spec.name
         if fallback := detected_local or first_local or first_keyed:
             return fallback
-
         for attr_name, p in (self.providers.model_extra or {}).items():
             if isinstance(p, ProviderConfig) and p.api_base:
                 return p, attr_name
-
         for attr_name, p in legacy_connections.items():
             if p.api_base:
                 return p, attr_name
-
         return None, None
 
-    def get_provider(
-        self,
-        model: str | None = None,
-        *,
-        preset: ModelPresetConfig | None = None,
-    ) -> ProviderConfig | None:
+    def get_provider(self, model: str | None = None, *, preset: ModelPresetConfig | None = None,
+        ) -> ProviderConfig | None:
         p, _ = self._match_provider(model, preset=preset)
         return p
 
-    def get_provider_name(
-        self,
-        model: str | None = None,
-        *,
-        preset: ModelPresetConfig | None = None,
-    ) -> str | None:
+    def get_provider_name(self, model: str | None = None, *, preset: ModelPresetConfig | None = None) -> str | None:
         _, name = self._match_provider(model, preset=preset)
         return name
 
-    def get_api_key(
-        self,
-        model: str | None = None,
-        *,
-        preset: ModelPresetConfig | None = None,
-    ) -> str | None:
+    def get_api_key(self, model: str | None = None, *, preset: ModelPresetConfig | None = None) -> str | None:
         p = self.get_provider(model, preset=preset)
         return p.api_key if p else None
 
-    def get_api_base(
-        self,
-        model: str | None = None,
-        *,
-        preset: ModelPresetConfig | None = None,
-    ) -> str | None:
+    def get_api_base(self, model: str | None = None, *, preset: ModelPresetConfig | None = None) -> str | None:
         from nanobot.providers.registry import find_by_name
-
         p, name = self._match_provider(model, preset=preset)
         if p and p.api_base:
             return p.api_base
@@ -751,8 +565,4 @@ class Config(BaseSettings):
             if spec and spec.default_api_base and (p is None or not spec.uses_legacy_custom_config(p)):
                 return spec.default_api_base
         return None
-
-    model_config = SettingsConfigDict(
-        env_prefix="NANOBOT_",
-        env_nested_delimiter="__",
-    )
+    model_config = SettingsConfigDict(env_prefix="NANOBOT_", env_nested_delimiter="__")

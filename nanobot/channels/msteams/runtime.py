@@ -32,10 +32,8 @@ from nanobot.config.paths import get_workspace_path
 from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
 
-MSTEAMS_AVAILABLE = (
-    importlib.util.find_spec("jwt") is not None
-    and importlib.util.find_spec("cryptography") is not None
-)
+MSTEAMS_AVAILABLE = (importlib.util.find_spec("jwt") is not None
+    and importlib.util.find_spec("cryptography") is not None)
 
 if TYPE_CHECKING:
     import jwt
@@ -44,24 +42,16 @@ if TYPE_CHECKING:
 if MSTEAMS_AVAILABLE:
     import jwt
     from jwt.algorithms import RSAAlgorithm
-
 MSTEAMS_REF_TTL_DAYS = 30
 MSTEAMS_WEBCHAT_HOST = "webchat.botframework.com"
-MSTEAMS_DEFAULT_TRUSTED_SERVICE_URL_HOSTS = [
-    "smba.trafficmanager.net",
-    "smba.infra.gcc.teams.microsoft.com",
-    "smba.infra.gov.teams.microsoft.us",
-    "smba.infra.dod.teams.microsoft.us",
-    "*.botframework.com",
-]
+MSTEAMS_DEFAULT_TRUSTED_SERVICE_URL_HOSTS = ["smba.trafficmanager.net", "smba.infra.gcc.teams.microsoft.com",
+    "smba.infra.gov.teams.microsoft.us", "smba.infra.dod.teams.microsoft.us", "*.botframework.com"]
 MSTEAMS_REF_META_FILENAME = "msteams_conversations_meta.json"
 MSTEAMS_REF_LOCK_FILENAME = "msteams_conversations.lock"
 MSTEAMS_REF_TOUCH_INTERVAL_S = 300
 
-
 class MSTeamsConfig(Base):
     """Microsoft Teams channel configuration."""
-
     enabled: bool = False
     app_id: str = ""
     app_password: str = ""
@@ -78,9 +68,7 @@ class MSTeamsConfig(Base):
     prune_non_personal_refs: bool = True
     ref_touch_interval_s: int = Field(default=MSTEAMS_REF_TOUCH_INTERVAL_S, ge=0)
     trusted_service_url_hosts: list[str] = Field(
-        default_factory=lambda: MSTEAMS_DEFAULT_TRUSTED_SERVICE_URL_HOSTS.copy()
-    )
-
+        default_factory=lambda: MSTEAMS_DEFAULT_TRUSTED_SERVICE_URL_HOSTS.copy())
 
 @dataclass
 class ConversationRef:
@@ -92,14 +80,12 @@ class ConversationRef:
     tenant_id: str | None = None
     updated_at: float | None = None
 
-
 class MSTeamsChannel(BaseChannel):
     name = "msteams"
     display_name = "Microsoft Teams"
 
     @classmethod
-    def default_config(cls) -> dict[str, Any]:
-        return MSTeamsConfig().model_dump(by_alias=True)
+    def default_config(cls) -> dict[str, Any]: return MSTeamsConfig().model_dump(by_alias=True)
 
     def __init__(self, config: Any, bus: MessageBus):
         if isinstance(config, dict):
@@ -112,9 +98,7 @@ class MSTeamsChannel(BaseChannel):
         self._http: httpx.AsyncClient | None = None
         self._token: str | None = None
         self._token_expires_at: float = 0.0
-        self._botframework_openid_config_url = (
-            "https://login.botframework.com/v1/.well-known/openidconfiguration"
-        )
+        self._botframework_openid_config_url = ("https://login.botframework.com/v1/.well-known/openidconfiguration")
         self._botframework_openid_config: dict[str, Any] | None = None
         self._botframework_openid_config_expires_at: float = 0.0
         self._botframework_jwks: dict[str, Any] | None = None
@@ -133,31 +117,23 @@ class MSTeamsChannel(BaseChannel):
         if not MSTEAMS_AVAILABLE:
             self.logger.error("PyJWT not installed. Run: nanobot plugins enable msteams")
             return
-
         if not self.config.app_id or not self.config.app_password:
             self.logger.error("app_id/app_password not configured")
             return
-
         if not self.config.validate_inbound_auth:
-            self.logger.warning(
-                "Inbound auth validation was explicitly DISABLED in config. "
+            self.logger.warning("Inbound auth validation was explicitly DISABLED in config. "
                 "Anyone who knows the webhook URL can send messages as any user. "
-                "Only disable this for local development or controlled testing."
-            )
-
+                "Only disable this for local development or controlled testing.")
         self._loop = asyncio.get_running_loop()
         self._http = httpx.AsyncClient(timeout=30.0)
         self._running = True
-
         channel = self
-
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:  # noqa: N802
                 if self.path != channel.config.path:
                     self.send_response(404)
                     self.end_headers()
                     return
-
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
                     raw = self.rfile.read(length) if length > 0 else b"{}"
@@ -167,15 +143,12 @@ class MSTeamsChannel(BaseChannel):
                     self.send_response(400)
                     self.end_headers()
                     return
-
                 auth_header = self.headers.get("Authorization", "")
                 if channel.config.validate_inbound_auth:
                     try:
                         loop = cast(asyncio.AbstractEventLoop, channel._loop)
                         fut = asyncio.run_coroutine_threadsafe(
-                            channel._validate_inbound_auth(auth_header, payload),
-                            loop,
-                        )
+                            channel._validate_inbound_auth(auth_header, payload), loop)
                         fut.result(timeout=15)
                     except Exception as e:
                         channel.logger.warning("Inbound auth validation failed: {}", e)
@@ -186,37 +159,19 @@ class MSTeamsChannel(BaseChannel):
                         return
                 try:
                     loop = cast(asyncio.AbstractEventLoop, channel._loop)
-                    fut = asyncio.run_coroutine_threadsafe(
-                        channel._handle_activity(payload),
-                        loop,
-                    )
+                    fut = asyncio.run_coroutine_threadsafe(channel._handle_activity(payload), loop)
                     fut.result(timeout=15)
                 except Exception as e:
                     channel.logger.warning("Activity handling failed: {}", e)
-
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(b"{}")
-
-            def log_message(self, format: str, *args: Any) -> None:
-                return
-
+            def log_message(self, format: str, *args: Any) -> None: return
         self._server = ThreadingHTTPServer((self.config.host, self.config.port), Handler)
-        self._server_thread = threading.Thread(
-            target=self._server.serve_forever,
-            name="nanobot-msteams",
-            daemon=True,
-        )
+        self._server_thread = threading.Thread(target=self._server.serve_forever, name="nanobot-msteams", daemon=True)
         self._server_thread.start()
-
-        self.logger.info(
-            "Webhook listening on http://{}:{}{}",
-            self.config.host,
-            self.config.port,
-            self.config.path,
-        )
-
+        self.logger.info("Webhook listening on http://{}:{}{}", self.config.host, self.config.port, self.config.path)
         while self._running:
             await asyncio.sleep(1)
 
@@ -234,36 +189,21 @@ class MSTeamsChannel(BaseChannel):
             self._http = None
 
     async def send(self, msg: OutboundMessage) -> None:
-        if isinstance(msg.event, ContextCompactionEvent) and not (
-            msg.event.notify or self.show_compaction_notices
-        ):
+        if isinstance(msg.event, ContextCompactionEvent) and not (msg.event.notify or self.show_compaction_notices):
             return
         if not self._http:
             raise ChannelNotReadyError("MSTeams HTTP client not initialized")
-
-        ref = self._conversation_refs.get(str(msg.chat_id))
-        if not ref:
+        if not (ref := self._conversation_refs.get(str(msg.chat_id))):
             raise RuntimeError(f"MSTeams conversation ref not found for chat_id={msg.chat_id}")
-
         if not self._is_trusted_service_url(ref.service_url):
-            raise RuntimeError(
-                f"MSTeams conversation ref has untrusted service_url for chat_id={msg.chat_id}"
-            )
-
+            raise RuntimeError(f"MSTeams conversation ref has untrusted service_url for chat_id={msg.chat_id}")
         token = await self._get_access_token()
         base_url = f"{ref.service_url.rstrip('/')}/v3/conversations/{ref.conversation_id}/activities"
         use_thread_reply = self.config.reply_in_thread and bool(ref.activity_id)
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        }
-        payload = {
-            "type": "message",
-            "text": msg.content or " ",
-        }
+        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        payload = {"type": "message", "text": msg.content or " "}
         if use_thread_reply:
             payload["replyToId"] = cast(str, ref.activity_id)
-
         try:
             resp = await self._http.post(base_url, headers=headers, json=payload)
             resp.raise_for_status()
@@ -276,90 +216,50 @@ class MSTeamsChannel(BaseChannel):
     async def _handle_activity(self, activity: dict[str, Any]) -> None:
         if activity.get("type") != "message":
             return
-
         conversation = cast(dict[str, Any], activity.get("conversation") or {})
         from_user = cast(dict[str, Any], activity.get("from") or {})
         recipient = cast(dict[str, Any], activity.get("recipient") or {})
         channel_data = cast(dict[str, Any], activity.get("channelData") or {})
-
         sender_id = str(from_user.get("aadObjectId") or from_user.get("id") or "").strip()
         conversation_id = str(conversation.get("id") or "").strip()
         service_url = str(activity.get("serviceUrl") or "").strip()
         activity_id = str(activity.get("id") or "").strip()
         conversation_type = str(conversation.get("conversationType") or "").strip()
-
         if not sender_id or not conversation_id or not service_url:
             return
-
         if not self._is_trusted_service_url(service_url):
-            self.logger.warning(
-                "Ignoring MSTeams activity with untrusted serviceUrl host: {}",
-                service_url,
-            )
+            self.logger.warning("Ignoring MSTeams activity with untrusted serviceUrl host: {}", service_url)
             return
-
         if recipient.get("id") and from_user.get("id") == recipient.get("id"):
             return
-
         if conversation_type and conversation_type not in ("personal", ""):
             self.logger.debug("Ignoring non-DM conversation {}", conversation_type)
             return
-
         text = self._sanitize_inbound_text(activity)
         if not text:
             text = self.config.mention_only_response.strip()
             if not text:
                 self.logger.debug("Ignoring empty message after Teams text sanitization")
                 return
-
         if not self.is_allowed(sender_id):
-            self.logger.warning(
-                "Access denied for sender {} on channel {}. "
-                "Add them to allowFrom list in config to grant access.",
-                sender_id, self.name,
-            )
+            self.logger.warning("Access denied for sender {} on channel {}. "
+                "Add them to allowFrom list in config to grant access.", sender_id, self.name)
             return
-
         with self._refs_guard:
-            self._conversation_refs[conversation_id] = ConversationRef(
-                service_url=service_url,
-                conversation_id=conversation_id,
-                bot_id=str(recipient.get("id") or "") or None,
-                activity_id=activity_id or None,
-                conversation_type=conversation_type or None,
-                tenant_id=(
-                    str(
-                        cast(
-                            dict[str, Any],
-                            channel_data.get("tenant") or {},
-                        ).get("id")
-                        or ""
-                    )
-                    or None
-                ),
-                updated_at=time.time(),
-            )
+            self._conversation_refs[conversation_id] = ConversationRef(service_url=service_url,
+                conversation_id=conversation_id, bot_id=str(recipient.get("id") or "") or None,
+                activity_id=activity_id or None, conversation_type=conversation_type or None, tenant_id=(
+                str(cast(dict[str, Any], channel_data.get("tenant") or {}).get("id") or "") or None),
+                updated_at=time.time())
             self._save_refs_locked()
-
-        await self._handle_message(
-            sender_id=sender_id,
-            chat_id=conversation_id,
-            content=text,
-            metadata={
-                "msteams": {
-                    "activity_id": activity_id,
-                    "conversation_id": conversation_id,
-                    "conversation_type": conversation_type or "personal",
-                    "from_name": from_user.get("name"),
-                }
-            },
-        )
+        await self._handle_message(sender_id=sender_id, chat_id=conversation_id, content=text, metadata={
+            "msteams": {"activity_id": activity_id, "conversation_id": conversation_id,
+            "conversation_type": conversation_type or "personal", "from_name": from_user.get("name")}})
 
     def _sanitize_inbound_text(self, activity: dict[str, Any]) -> str:
         text = str(activity.get("text") or "")
         text = self._strip_possible_bot_mention(text)
         text = self._normalize_html_whitespace(text)
-
         channel_data = cast(dict[str, Any], activity.get("channelData") or {})
         reply_to_id = str(activity.get("replyToId") or "").strip()
         normalized_preview = html.unescape(text).replace("&rsquo", "’").strip()
@@ -370,10 +270,8 @@ class MSTeamsChannel(BaseChannel):
             preview_lines.pop(0)
         first_line = preview_lines[0] if preview_lines else ""
         looks_like_quote_wrapper = first_line.lower().startswith("replying to ") or first_line.startswith("Reply wrapper")
-
         if reply_to_id or channel_data.get("messageType") == "reply" or looks_like_quote_wrapper:
             text = self._normalize_teams_reply_quote(text)
-
         return text.strip()
 
     def _strip_possible_bot_mention(self, text: str) -> str:
@@ -383,25 +281,19 @@ class MSTeamsChannel(BaseChannel):
         return cleaned.strip()
 
     def _normalize_html_whitespace(self, text: str) -> str:
-        normalized = html.unescape(text).replace("&rsquo", "’")
-        normalized = normalized.replace("\xa0", " ")
-        return normalized
+        return html.unescape(text).replace('&rsquo', '’').replace('\xa0', ' ')
 
     def _normalize_teams_reply_quote(self, text: str) -> str:
-        cleaned = self._normalize_html_whitespace(text).strip()
-        if not cleaned:
+        if not (cleaned := self._normalize_html_whitespace(text).strip()):
             return ""
-
         normalized_newlines = cleaned.replace("\r\n", "\n").replace("\r", "\n")
         lines = [line.strip() for line in normalized_newlines.split("\n")]
         while lines and not lines[0]:
             lines.pop(0)
-
         if len(lines) >= 2 and lines[0].lower().startswith("replying to "):
             quoted = lines[0][len("replying to ") :].strip(" :")
             reply = "\n".join(lines[1:]).strip()
             return self._format_reply_with_quote(quoted, reply)
-
         if lines and lines[0].strip().startswith("Reply wrapper"):
             body = normalized_newlines.split("\n", 1)[1] if "\n" in normalized_newlines else ""
             body = body.lstrip()
@@ -411,26 +303,22 @@ class MSTeamsChannel(BaseChannel):
                 reply = re.sub(r"\s+", " ", parts[1]).strip()
                 if quoted or reply:
                     return self._format_reply_with_quote(quoted, reply)
-
             body_lines = [line.strip() for line in body.split("\n") if line.strip()]
             if body_lines:
                 quoted = " ".join(body_lines[:-1]).strip()
                 reply = body_lines[-1].strip()
                 if quoted and reply:
                     return self._format_reply_with_quote(quoted, reply)
-
         compact = re.sub(r"\s+", " ", normalized_newlines).strip()
         if compact.startswith("Reply wrapper "):
             compact = compact[len("Reply wrapper ") :].strip()
             for boundary in (". ", "! ", "? ", "… "):
-                idx = compact.rfind(boundary)
-                if idx == -1:
+                if (idx := compact.rfind(boundary)) == -1:
                     continue
                 quoted = compact[: idx + 1].strip()
                 reply = compact[idx + len(boundary) :].strip()
                 if quoted and reply and len(reply) <= 160:
                     return self._format_reply_with_quote(quoted, reply)
-
         return cleaned
 
     def _format_reply_with_quote(self, quoted: str, reply: str) -> str:
@@ -438,60 +326,36 @@ class MSTeamsChannel(BaseChannel):
         reply = reply.strip()
         if quoted and reply:
             return f"User is replying to: {quoted}\nUser reply: {reply}"
-        if reply:
-            return reply
-        return quoted
+        return reply if reply else quoted
 
     async def _validate_inbound_auth(self, auth_header: str, activity: dict[str, Any]) -> None:
         if not MSTEAMS_AVAILABLE:
             raise RuntimeError("PyJWT not installed. Run: nanobot plugins enable msteams")
-
         if not auth_header.lower().startswith("bearer "):
             raise ValueError("missing bearer token")
-
-        token = auth_header.split(" ", 1)[1].strip()
-        if not token:
+        if not (token := auth_header.split(' ', 1)[1].strip()):
             raise ValueError("empty bearer token")
-
         header = jwt.get_unverified_header(token)
-        kid = str(header.get("kid") or "").strip()
-        if not kid:
+        if not (kid := str(header.get('kid') or '').strip()):
             raise ValueError("missing token kid")
-
         jwks = await self._get_botframework_jwks()
         keys = cast(list[dict[str, Any]], jwks.get("keys") or [])
-        jwk = next((key for key in keys if key.get("kid") == kid), None)
-        if not jwk:
+        if not (jwk := next((key for key in keys if key.get('kid') == kid), None)):
             raise ValueError(f"signing key not found for kid={kid}")
-
         public_key = RSAAlgorithm.from_jwk(json.dumps(jwk))
-        claims = jwt.decode(
-            token,
-            key=cast(Any, public_key),
-            algorithms=["RS256"],
-            audience=self.config.app_id,
-            issuer="https://api.botframework.com",
-            options={
-                "require": ["exp", "nbf", "iss", "aud"],
-            },
-        )
-
-        claim_service_url = str(
-            claims.get("serviceurl") or claims.get("serviceUrl") or "",
-        ).strip()
+        claims = jwt.decode(token, key=cast(Any, public_key), algorithms=["RS256"], audience=self.config.app_id,
+            issuer="https://api.botframework.com", options={"require": ["exp", "nbf", "iss", "aud"]})
+        claim_service_url = str(claims.get("serviceurl") or claims.get("serviceUrl") or "").strip()
         activity_service_url = str(activity.get("serviceUrl") or "").strip()
         if claim_service_url and activity_service_url and claim_service_url != activity_service_url:
             raise ValueError("serviceUrl claim mismatch")
 
     async def _get_botframework_openid_config(self) -> dict[str, Any]:
-
         now = time.time()
         if self._botframework_openid_config and now < self._botframework_openid_config_expires_at:
             return self._botframework_openid_config
-
         if not self._http:
             raise RuntimeError("MSTeams HTTP client not initialized")
-
         resp = await self._http.get(self._botframework_openid_config_url)
         resp.raise_for_status()
         openid_config = cast(dict[str, Any], resp.json())
@@ -500,19 +364,14 @@ class MSTeamsChannel(BaseChannel):
         return openid_config
 
     async def _get_botframework_jwks(self) -> dict[str, Any]:
-
         now = time.time()
         if self._botframework_jwks and now < self._botframework_jwks_expires_at:
             return self._botframework_jwks
-
         if not self._http:
             raise RuntimeError("MSTeams HTTP client not initialized")
-
         openid_config = await self._get_botframework_openid_config()
-        jwks_uri = str(openid_config.get("jwks_uri") or "").strip()
-        if not jwks_uri:
+        if not (jwks_uri := str(openid_config.get('jwks_uri') or '').strip()):
             raise RuntimeError("Bot Framework OpenID config missing jwks_uri")
-
         resp = await self._http.get(jwks_uri)
         resp.raise_for_status()
         jwks = cast(dict[str, Any], resp.json())
@@ -536,23 +395,12 @@ class MSTeamsChannel(BaseChannel):
         record = cast(dict[str, Any], value)
         service_url = str(record.get("service_url") or "").strip()
         conversation_id = str(record.get("conversation_id") or "").strip()
-        if not service_url or not conversation_id:
-            return None
-        return ConversationRef(
-            service_url=service_url,
-            conversation_id=conversation_id,
-            bot_id=str(record.get("bot_id") or "") or None,
-            activity_id=str(record.get("activity_id") or "") or None,
-            conversation_type=str(record.get("conversation_type") or "") or None,
-            tenant_id=str(record.get("tenant_id") or "") or None,
-            updated_at=self._safe_float(cast(object, record.get("updated_at"))),
-        )
+        return None if not service_url or not conversation_id else ConversationRef(service_url=service_url, conversation_id=conversation_id, bot_id=str(record.get('bot_id') or '') or None, activity_id=str(record.get('activity_id') or '') or None, conversation_type=str(record.get('conversation_type') or '') or None, tenant_id=str(record.get('tenant_id') or '') or None, updated_at=self._safe_float(cast(object, record.get('updated_at'))))
 
     def _load_refs_raw(self) -> tuple[dict[str, Any], dict[str, Any], bool]:
         main_data: dict[str, Any] = {}
         meta_data: dict[str, Any] = {}
         meta_exists = self._refs_meta_path.exists()
-
         if self._refs_path.exists():
             try:
                 loaded: object = json.loads(self._refs_path.read_text(encoding="utf-8"))
@@ -560,31 +408,24 @@ class MSTeamsChannel(BaseChannel):
                     main_data = cast(dict[str, Any], loaded)
             except Exception as e:
                 self.logger.warning("Failed to load conversation refs: {}", e)
-
         if meta_exists:
             try:
-                loaded_meta: object = json.loads(
-                    self._refs_meta_path.read_text(encoding="utf-8")
-                )
+                loaded_meta: object = json.loads(self._refs_meta_path.read_text(encoding="utf-8"))
                 if isinstance(loaded_meta, dict):
                     meta_data = cast(dict[str, Any], loaded_meta)
             except Exception as e:
                 self.logger.warning("Failed to load conversation refs metadata: {}", e)
-
         return main_data, meta_data, meta_exists
 
     def _load_refs_from_disk(self) -> dict[str, ConversationRef]:
         main_data, meta_data, meta_exists = self._load_refs_raw()
         if not main_data:
             return {}
-
         out: dict[str, ConversationRef] = {}
         now = time.time()
         for key, value in main_data.items():
-            ref = self._normalize_ref_record(value)
-            if not ref:
+            if not (ref := self._normalize_ref_record(value)):
                 continue
-
             meta_entry = cast(object, meta_data.get(key))
             meta_ts: float | None = None
             if isinstance(meta_entry, dict):
@@ -592,19 +433,16 @@ class MSTeamsChannel(BaseChannel):
                 meta_ts = self._safe_float(cast(object, meta_record.get("updated_at")))
             elif meta_entry is not None:
                 meta_ts = self._safe_float(meta_entry)
-
             if meta_ts is not None:
                 ref.updated_at = meta_ts
             elif not meta_exists:
                 ref.updated_at = now
             elif ref.updated_at is None:
                 ref.updated_at = now
-
             out[key] = ref
         return out
 
-    def _load_refs(self) -> dict[str, ConversationRef]:
-        return self._load_refs_from_disk()
+    def _load_refs(self) -> dict[str, ConversationRef]: return self._load_refs_from_disk()
 
     @contextmanager
     def _refs_file_lock(self) -> Generator[None, None, None]:
@@ -622,11 +460,9 @@ class MSTeamsChannel(BaseChannel):
                 lock_fp.close()
 
     def _is_webchat_service_url(self, service_url: str) -> bool:
-        normalized = service_url.strip()
-        if not normalized:
+        if not (normalized := service_url.strip()):
             return False
-        host = (urlparse(normalized).hostname or "").strip().lower()
-        if host:
+        if host := (urlparse(normalized).hostname or '').strip().lower():
             return host == MSTEAMS_WEBCHAT_HOST or host.endswith(f".{MSTEAMS_WEBCHAT_HOST}")
         return MSTEAMS_WEBCHAT_HOST in normalized.lower()
 
@@ -634,14 +470,10 @@ class MSTeamsChannel(BaseChannel):
         parsed = urlparse(service_url.strip())
         if parsed.scheme.lower() != "https":
             return False
-
-        host = (parsed.hostname or "").strip().lower().rstrip(".")
-        if not host:
+        if not (host := (parsed.hostname or '').strip().lower().rstrip('.')):
             return False
-
         for pattern in self.config.trusted_service_url_hosts:
-            trusted_host = str(pattern or "").strip().lower().rstrip(".")
-            if not trusted_host:
+            if not (trusted_host := str(pattern or '').strip().lower().rstrip('.')):
                 continue
             if trusted_host.startswith("*."):
                 suffix = trusted_host[1:]
@@ -655,49 +487,37 @@ class MSTeamsChannel(BaseChannel):
     def _prune_conversation_refs(self) -> bool:
         if not self._conversation_refs:
             return False
-
         ttl_days = int(self.config.ref_ttl_days)
         stale_before = time.time() - (ttl_days * 24 * 60 * 60)
         keys_to_drop: list[str] = []
-
         for key, ref in self._conversation_refs.items():
             if not self._is_trusted_service_url(ref.service_url):
                 keys_to_drop.append(key)
                 continue
-
             if self.config.prune_web_chat_refs and self._is_webchat_service_url(ref.service_url):
                 keys_to_drop.append(key)
                 continue
-
             conv_type = str(ref.conversation_type or "").strip().lower()
             if self.config.prune_non_personal_refs and conv_type and conv_type != "personal":
                 keys_to_drop.append(key)
                 continue
-
             try:
                 updated_at = float(ref.updated_at) if ref.updated_at is not None else 0.0
             except (TypeError, ValueError):
                 updated_at = 0.0
             if updated_at <= 0 or updated_at < stale_before:
                 keys_to_drop.append(key)
-
         if not keys_to_drop:
             return False
-
         for key in keys_to_drop:
             self._conversation_refs.pop(key, None)
-        self.logger.info(
-            "Pruned {} stale/unsupported conversation refs (ttl={} days)",
-            len(keys_to_drop),
-            ttl_days,
-        )
+        self.logger.info("Pruned {} stale/unsupported conversation refs (ttl={} days)", len(keys_to_drop), ttl_days)
         return True
 
     def _merge_refs_from_disk_locked(self) -> None:
         disk_refs = self._load_refs_from_disk()
         for key, disk_ref in disk_refs.items():
-            mem_ref = self._conversation_refs.get(key)
-            if mem_ref is None:
+            if (mem_ref := self._conversation_refs.get(key)) is None:
                 self._conversation_refs[key] = disk_ref
                 continue
             disk_ts = self._safe_float(disk_ref.updated_at) or 0.0
@@ -707,8 +527,7 @@ class MSTeamsChannel(BaseChannel):
 
     def _touch_conversation_ref(self, chat_id: str) -> None:
         with self._refs_guard:
-            ref = self._conversation_refs.get(str(chat_id))
-            if not ref:
+            if not (ref := self._conversation_refs.get(str(chat_id))):
                 return
             now = time.time()
             prev = self._safe_float(ref.updated_at) or 0.0
@@ -722,11 +541,7 @@ class MSTeamsChannel(BaseChannel):
         payload = json.dumps(data, indent=2)
         tmp_path: str | None = None
         try:
-            fd, tmp_path = tempfile.mkstemp(
-                dir=str(path.parent),
-                prefix=f"{path.name}.",
-                suffix=".tmp",
-            )
+            fd, tmp_path = tempfile.mkstemp(dir=str(path.parent), prefix=f"{path.name}.", suffix=".tmp")
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(payload)
                 f.flush()
@@ -742,45 +557,26 @@ class MSTeamsChannel(BaseChannel):
             with self._refs_file_lock():
                 self._merge_refs_from_disk_locked()
                 self._prune_conversation_refs()
-                refs_data = {
-                    key: {
-                        "service_url": ref.service_url,
-                        "conversation_id": ref.conversation_id,
-                        "bot_id": ref.bot_id,
-                        "activity_id": ref.activity_id,
-                        "conversation_type": ref.conversation_type,
-                        "tenant_id": ref.tenant_id,
-                    }
-                    for key, ref in self._conversation_refs.items()
-                }
-                refs_meta = {
-                    key: {
-                        "updated_at": self._safe_float(ref.updated_at),
-                    }
-                    for key, ref in self._conversation_refs.items()
-                }
+                refs_data = {key: {"service_url": ref.service_url, "conversation_id": ref.conversation_id,
+                    "bot_id": ref.bot_id, "activity_id": ref.activity_id, "conversation_type": ref.conversation_type,
+                    "tenant_id": ref.tenant_id} for key, ref in self._conversation_refs.items()}
+                refs_meta = {key: {"updated_at": self._safe_float(ref.updated_at)}
+                    for key, ref in self._conversation_refs.items()}
                 self._write_json_atomically(self._refs_path, refs_data)
                 self._write_json_atomically(self._refs_meta_path, refs_meta)
         except Exception as e:
             self.logger.warning("Failed to save conversation refs: {}", e)
 
     async def _get_access_token(self) -> str:
-
         now = time.time()
         if self._token and now < self._token_expires_at - 60:
             return self._token
-
         if not self._http:
             raise RuntimeError("MSTeams HTTP client not initialized")
-
         tenant = (self.config.tenant_id or "").strip() or "botframework.com"
         token_url = f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
-        data = {
-            "grant_type": "client_credentials",
-            "client_id": self.config.app_id,
-            "client_secret": self.config.app_password,
-            "scope": "https://api.botframework.com/.default",
-        }
+        data = {"grant_type": "client_credentials", "client_id": self.config.app_id,
+            "client_secret": self.config.app_password, "scope": "https://api.botframework.com/.default"}
         resp = await self._http.post(token_url, data=data)
         resp.raise_for_status()
         payload = cast(dict[str, Any], resp.json())

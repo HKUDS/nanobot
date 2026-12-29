@@ -3,16 +3,9 @@ from typing import cast
 
 IMAGE_ATTACHMENT_TYPE = "image_attachment"
 
-
 def text_history_blocks(blocks: Sequence[object]) -> list[object]:
-    return [
-        {"type": "text", "text": "[image]"}
-        if isinstance(block, dict) and cast(dict[str, object], block).get("type") in (
-            IMAGE_ATTACHMENT_TYPE, "image_url",
-        ) else block
-        for block in blocks
-    ]
-
+    return [{"type": "text", "text": "[image]"} if isinstance(block, dict) and cast(dict[str, object],
+        block).get("type") in (IMAGE_ATTACHMENT_TYPE, "image_url") else block for block in blocks]
 
 def message_text(content: object) -> str:
     if isinstance(content, str):

@@ -26,32 +26,19 @@ from nanobot.providers.openai_responses.parsing import ResponsesStreamCapture
 
 _TRANSPORT_FAILURE_LIMIT = 3
 
-
 def _close_reason(reason: str) -> str:
     return reason if reason in {"", "keepalive ping timeout", "going away", "normal closure"} else "redacted"
 
-
 def _fingerprint(value: object) -> bytes:
     return hashlib.sha256(
-        json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
-    ).digest()
-
+        json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).digest()
 
 def _input_fingerprint(items: list[dict[str, Any]]) -> bytes:
-    return _fingerprint([
-        {
-            key: value for key, value in item.items()
-            if key != "id" and not (key == "status" and item.get("type") == "reasoning")
-        }
-        for item in items
-    ])
-
+    return _fingerprint([{key: value for key, value in item.items()
+        if key != "id" and not (key == "status" and item.get("type") == "reasoning")} for item in items])
 
 def _error_token(value: object) -> str | None:
-    if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.:/\[\]-]{1,160}", value):
-        return value
-    return None
-
+    return value if isinstance(value, str) and re.fullmatch('[a-zA-Z0-9_.:/\\[\\]-]{1,160}', value) else None
 
 class ResponsesWebSocketError(RuntimeError):
     def __init__(self, event: dict[str, Any], status_code: int | None = None):
@@ -65,36 +52,19 @@ class ResponsesWebSocketError(RuntimeError):
         self.error_code = _error_token(fields.get("code"))
         self.error_param = _error_token(fields.get("param"))
         self.retry_after = None
-        raw_headers = event.get("headers") or fields.get("headers")
-        if isinstance(raw_headers, dict):
+        if isinstance((raw_headers := (event.get('headers') or fields.get('headers'))), dict):
             self.retry_after = LLMProvider._extract_retry_after_from_headers(raw_headers)
         message = fields.get("message")
-        error_response = LLMResponse(
-            content=" ".join(value for value in (message, self.error_type, self.error_code) if isinstance(value, str)),
-            finish_reason="error",
-            error_status_code=self.status_code,
-            error_type=self.error_type,
-            error_code=self.error_code,
-        )
-        if self.status_code is None:
-            self.should_retry = LLMProvider.is_transient_response(error_response)
-        else:
-            self.should_retry = LLMProvider.retryable_http_status(
-                self.status_code, self.error_type, self.error_code, error_response.content,
-            )
+        error_response = LLMResponse(content=" ".join(value for value in (message, self.error_type,
+            self.error_code) if isinstance(value, str)), finish_reason="error", error_status_code=self.status_code,
+            error_type=self.error_type, error_code=self.error_code)
+        self.should_retry = LLMProvider.is_transient_response(error_response) if self.status_code is None else LLMProvider.retryable_http_status(self.status_code, self.error_type, self.error_code, error_response.content)
         self.should_retry |= self.error_code in {"previous_response_not_found", "websocket_connection_limit_reached"}
-        self.request_id = (
-            _error_token(cast(dict[str, Any], raw_headers).get("x-request-id"))
-            if isinstance(raw_headers, dict) else None
-        )
-        self.compaction_unsupported = is_unsupported_feature_error(
-            self.status_code, fields, COMPACTION_FEATURES,
-        )
-        super().__init__(
-            f"HTTP {self.status_code}: Responses WebSocket request failed"
-            if self.status_code is not None else "Responses WebSocket request failed"
-        )
-
+        self.request_id = (_error_token(cast(dict[str, Any], raw_headers).get("x-request-id"))
+            if isinstance(raw_headers, dict) else None)
+        self.compaction_unsupported = is_unsupported_feature_error(self.status_code, fields, COMPACTION_FEATURES)
+        super().__init__(f"HTTP {self.status_code}: Responses WebSocket request failed"
+            if self.status_code is not None else "Responses WebSocket request failed")
 
 class ResponsesWebSocketSession:
     def __init__(self, *, beta_header: str | None = None) -> None:
@@ -119,23 +89,12 @@ class ResponsesWebSocketSession:
         if connection is not None:
             await connection.close()
 
-    async def request(
-        self,
-        url: str,
-        headers: dict[str, str],
-        body: dict[str, Any],
-        *,
-        provider: str,
-        verify: ssl.SSLContext,
-        proxy: str | None,
-        timeout_s: float,
-        on_content_delta: Callable[[str], Awaitable[None]] | None = None,
-        on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
-        on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-    ) -> LLMResponse | None:
+    async def request(self, url: str, headers: dict[str, str], body: dict[str, Any], *, provider: str,
+        verify: ssl.SSLContext, proxy: str | None, timeout_s: float, on_content_delta: Callable[[str],
+        Awaitable[None]] | None = None, on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
+        on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None) -> LLMResponse | None:
         async with self.lock:
-            auth_fingerprint = _fingerprint([provider, url, headers, proxy])
-            if auth_fingerprint != self._auth_fingerprint:
+            if (auth_fingerprint := _fingerprint([provider, url, headers, proxy])) != self._auth_fingerprint:
                 await self.aclose()
                 self._auth_fingerprint = auth_fingerprint
                 self._http_only = False
@@ -146,61 +105,41 @@ class ResponsesWebSocketSession:
                 for attempt in range(2):
                     if self._connection is None or self._connection.state is not State.OPEN:
                         await self.aclose()
-                        ws_headers = {
-                            key: value for key, value in headers.items()
-                            if key.lower() not in {"accept", "content-type", "user-agent", "openai-beta"}
-                        }
+                        ws_headers = {key: value for key, value in headers.items()
+                            if key.lower() not in {"accept", "content-type", "user-agent", "openai-beta"}}
                         if self._beta_header is not None:
                             ws_headers["OpenAI-Beta"] = self._beta_header
                         try:
-                            self._connection = await connect(
-                                url.replace("https://", "wss://", 1).replace("http://", "ws://", 1),
-                                additional_headers=ws_headers,
-                                user_agent_header=headers.get("User-Agent"),
-                                proxy=proxy if proxy else True,
-                                ssl=verify if url.startswith("https://") else None,
-                                open_timeout=15,
-                                close_timeout=2,
-                                max_size=None,
-                                compression="deflate",
-                            )
+                            self._connection = await connect(url.replace("https://", "wss://", 1).replace("http://",
+                                "ws://", 1), additional_headers=ws_headers,
+                                user_agent_header=headers.get("User-Agent"), proxy=proxy if proxy else True,
+                                ssl=verify if url.startswith("https://") else None, open_timeout=15, close_timeout=2,
+                                max_size=None, compression="deflate")
                         except InvalidStatus as exc:
                             if exc.response.status_code != 426:
                                 try:
                                     raw: object = json.loads(exc.response.body)
                                 except ValueError:
                                     raw = {}
-                                raise ResponsesWebSocketError(
-                                    {
-                                        **(cast(dict[str, Any], raw) if isinstance(raw, dict) else {}),
-                                        "headers": dict(exc.response.headers.raw_items()),
-                                    },
-                                    exc.response.status_code,
-                                ) from None
+                                raise ResponsesWebSocketError({**(cast(dict[str, Any], raw) if isinstance(raw,
+                                    dict) else {}), "headers": dict(exc.response.headers.raw_items())},
+                                    exc.response.status_code) from None
                             self._http_only = True
                             return None
                         except (OSError, TimeoutError, ProxyError, ImportError):
                             self._http_only = True
                             logger.info("Responses WebSocket connection unavailable; using HTTP for this session")
                             return None
-
                     input_items = cast(list[dict[str, Any]], body["input"])
-                    properties = {
-                        key: value for key, value in body.items()
-                        if key not in {"input", "stream", "background", "previous_response_id", "type"}
-                    }
+                    properties = {key: value for key, value in body.items()
+                        if key not in {"input", "stream", "background", "previous_response_id", "type"}}
                     properties_fingerprint = _fingerprint(properties)
-                    can_continue = (
-                        self._response_id is not None
+                    can_continue = (self._response_id is not None
                         and properties_fingerprint == self._properties_fingerprint
                         and len(input_items) >= self._prefix_length
-                        and _input_fingerprint(input_items[:self._prefix_length]) == self._prefix_fingerprint
-                    )
-                    payload = {
-                        **properties,
-                        "type": "response.create",
-                        "input": input_items[self._prefix_length:] if can_continue else input_items,
-                    }
+                        and _input_fingerprint(input_items[:self._prefix_length]) == self._prefix_fingerprint)
+                    payload = {**properties, "type": "response.create",
+                        "input": input_items[self._prefix_length:] if can_continue else input_items}
                     if can_continue:
                         payload["previous_response_id"] = self._response_id
                     capture = ResponsesStreamCapture()
@@ -209,33 +148,25 @@ class ResponsesWebSocketSession:
                     request_bytes = len(payload_json.encode())
                     started_at = time.monotonic()
                     first_event_s: float | None = None
-
                     async def observe_event(event: dict[str, Any]) -> None:
                         nonlocal response_started, first_event_s
                         if first_event_s is None:
                             first_event_s = time.monotonic() - started_at
-                            logger.info(
-                                "Responses WebSocket first event: request_bytes={} elapsed_s={:.3f}",
-                                request_bytes, first_event_s,
-                            )
+                            logger.info("Responses WebSocket first event: request_bytes={} elapsed_s={:.3f}",
+                                request_bytes, first_event_s)
                         event_type = event.get("type")
                         if isinstance(event_type, str) and event_type.startswith("response."):
                             response_started = True
-
                     try:
                         await self._connection.send(payload_json)
-                        result = await ResponsesBackend.consume(
-                            self._events(self._connection, timeout_s), provider=provider, body=body,
-                            on_content_delta=on_content_delta,
-                            on_tool_call_delta=on_tool_call_delta,
-                            on_thinking_delta=on_thinking_delta,
-                            on_response_event=observe_event, capture=capture,
-                        )
+                        result = await ResponsesBackend.consume(self._events(self._connection, timeout_s),
+                            provider=provider, body=body, on_content_delta=on_content_delta,
+                            on_tool_call_delta=on_tool_call_delta, on_thinking_delta=on_thinking_delta,
+                            on_response_event=observe_event, capture=capture)
                     except ResponsesWebSocketError as exc:
                         if attempt == 0 and not response_started and (
                             (can_continue and exc.error_code == "previous_response_not_found")
-                            or exc.error_code == "websocket_connection_limit_reached"
-                        ):
+                            or exc.error_code == "websocket_connection_limit_reached"):
                             await self.aclose()
                             continue
                         raise
@@ -251,17 +182,13 @@ class ResponsesWebSocketSession:
                                 direction = "received"
                             elif sent is not None:
                                 direction = "sent"
-                        logger.warning(
-                            "Responses WebSocket interrupted: request_bytes={} elapsed_s={:.3f} "
-                            "first_event_s={} type={} received_code={} received_reason={} "
-                            "sent_code={} sent_reason={} direction={} failures={} http_only={}",
-                            request_bytes, time.monotonic() - started_at, first_event_s,
-                            type(exc).__name__, received.code if received is not None else None,
+                        logger.warning("Responses WebSocket interrupted: request_bytes={} elapsed_s={:.3f} " "first_event_s={} type={} received_code={} received_reason={} " "sent_code={} sent_reason={} direction={} failures={} http_only={}",
+                            request_bytes, time.monotonic() - started_at, first_event_s, type(exc).__name__,
+                            received.code if received is not None else None,
                             _close_reason(received.reason) if received is not None else None,
                             sent.code if sent is not None else None,
-                            _close_reason(sent.reason) if sent is not None else None,
-                            direction, self._transport_failures, self._http_only,
-                        )
+                            _close_reason(sent.reason) if sent is not None else None, direction,
+                            self._transport_failures, self._http_only)
                         if isinstance(exc, TimeoutError):
                             raise
                         raise ConnectionError("Responses WebSocket connection interrupted") from None
@@ -281,9 +208,7 @@ class ResponsesWebSocketSession:
                 raise
         raise ConnectionError("Responses WebSocket continuation could not be recovered")
 
-    async def _events(
-        self, connection: ClientConnection, timeout_s: float,
-    ) -> AsyncIterator[dict[str, Any]]:
+    async def _events(self, connection: ClientConnection, timeout_s: float) -> AsyncIterator[dict[str, Any]]:
         while True:
             data = await asyncio.wait_for(connection.recv(), timeout_s)
             try:

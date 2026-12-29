@@ -19,19 +19,11 @@ class LocalAttachment(TypedDict):
     size: int
     mime: str
     kind: Literal["image", "video", "file"]
+_MIME_BY_SUFFIX = {".md": "text/markdown", ".log": "text/plain", ".txt": "text/plain", ".ini": "text/plain",
+    ".cfg": "text/plain", ".csv": "text/csv", ".yaml": "application/yaml", ".yml": "application/yaml",
+    ".toml": "application/toml", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"}
 
-
-_MIME_BY_SUFFIX = {
-    ".md": "text/markdown", ".log": "text/plain", ".txt": "text/plain",
-    ".ini": "text/plain", ".cfg": "text/plain", ".csv": "text/csv",
-    ".yaml": "application/yaml", ".yml": "application/yaml", ".toml": "application/toml",
-    ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
-}
-
-
-def inspect_local_attachment(
-    path: str, *, scope: WorkspaceScope, limits: AttachmentIngressLimits,
-) -> LocalAttachment:
+def inspect_local_attachment(path: str, *, scope: WorkspaceScope, limits: AttachmentIngressLimits) -> LocalAttachment:
     resolved = resolve_file_path(path, scope=scope, literal=True)
     try:
         fd = os.open(resolved, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))

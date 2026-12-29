@@ -22,12 +22,8 @@ if TYPE_CHECKING:
     from nanobot.utils.llm_runtime import LLMRuntime
 
 BACKGROUND_CHECK_META = "_background_check"
-
-_CURRENT_REQUEST_CONTEXT: ContextVar["RequestContext | None"] = ContextVar(
-    "nanobot_tool_request_context",
-    default=None,
-)
-
+_CURRENT_REQUEST_CONTEXT: ContextVar["RequestContext | None"] = ContextVar("nanobot_tool_request_context",
+    default=None)
 
 @dataclass(frozen=True)
 class RequestContext:
@@ -50,20 +46,14 @@ class RequestContext:
     workspace_scope: WorkspaceScope | None = None
     inbox_empty: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
 
-
 @runtime_checkable
 class ContextAware(Protocol):
-    def set_context(self, ctx: RequestContext) -> None:
-        ...
-
+    def set_context(self, ctx: RequestContext) -> None: ...
 
 def bind_request_context(ctx: RequestContext) -> Token[RequestContext | None]:
     return _CURRENT_REQUEST_CONTEXT.set(ctx)
 
-
-def reset_request_context(token: Token[RequestContext | None]) -> None:
-    _CURRENT_REQUEST_CONTEXT.reset(token)
-
+def reset_request_context(token: Token[RequestContext | None]) -> None: _CURRENT_REQUEST_CONTEXT.reset(token)
 
 @contextmanager
 def request_context(ctx: RequestContext):
@@ -73,20 +63,15 @@ def request_context(ctx: RequestContext):
     finally:
         reset_request_context(token)
 
-
-def current_request_context() -> RequestContext | None:
-    return _CURRENT_REQUEST_CONTEXT.get()
-
+def current_request_context() -> RequestContext | None: return _CURRENT_REQUEST_CONTEXT.get()
 
 def tool_log_content_allowed() -> bool:
     ctx = current_request_context()
     return ctx is None or ctx.log_content
 
-
 def current_request_session_key() -> str | None:
     ctx = current_request_context()
     return ctx.session_key if ctx else None
-
 
 @dataclass
 class ToolContext:

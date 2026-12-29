@@ -8,28 +8,21 @@ from urllib.parse import urlparse
 def abbreviate_path(path: str, max_len: int = 40) -> str:
     if not path:
         return path
-
     if re.match(r"https?://", path):
         return _abbreviate_url(path, max_len)
-
     normalized = path.replace("\\", "/")
-
     home = os.path.expanduser("~").replace("\\", "/")
     if normalized.startswith(home + "/"):
         normalized = "~" + normalized[len(home):]
     elif normalized == home:
         normalized = "~"
-
     if len(normalized) <= max_len:
         return normalized
-
     parts = normalized.rstrip("/").split("/")
     if len(parts) <= 1:
         return normalized[:max_len - 1] + "\u2026"
-
     basename = parts[-1]
     budget = max_len - len(basename) - 3
-
     kept: list[str] = []
     for seg in reversed(parts[:-1]):
         needed = len(seg) + 1
@@ -45,32 +38,22 @@ def abbreviate_path(path: str, max_len: int = 40) -> str:
                 break
         else:
             break
-
     kept.reverse()
-    if kept:
-        return "\u2026/" + "/".join(kept) + "/" + basename
-    return "\u2026/" + basename
-
+    return '…/' + '/'.join(kept) + '/' + basename if kept else '…/' + basename
 
 def _abbreviate_url(url: str, max_len: int = 40) -> str:
     if len(url) <= max_len:
         return url
-
     parsed = urlparse(url)
     domain = parsed.netloc
     path_part = parsed.path
-
     segments = path_part.rstrip("/").split("/")
-    basename = segments[-1] if segments else ""
-
-    if not basename:
+    if not (basename := (segments[-1] if segments else '')):
         return url[: max_len - 1] + "\u2026"
-
     budget = max_len - len(domain) - len(basename) - 4
     if budget < 0:
         trunc = max_len - len(domain) - 5
         return domain + "/\u2026/" + (basename[:trunc] if trunc > 0 else "")
-
     kept: list[str] = []
     for seg in reversed(segments[:-1]):
         if len(seg) + 1 <= budget:
@@ -78,8 +61,5 @@ def _abbreviate_url(url: str, max_len: int = 40) -> str:
             budget -= len(seg) + 1
         else:
             break
-
     kept.reverse()
-    if kept:
-        return domain + "/\u2026/" + "/".join(kept) + "/" + basename
-    return domain + "/\u2026/" + basename
+    return domain + '/…/' + '/'.join(kept) + '/' + basename if kept else domain + '/…/' + basename

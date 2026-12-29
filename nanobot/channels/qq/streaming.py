@@ -9,10 +9,8 @@ SEAL_AT = 290
 MAX_CHARS = 4000
 INTERVAL = 0.5
 
-
 class UnconfirmedDeliveryError(RuntimeError):
     pass
-
 
 @dataclass
 class ReplyStream:
@@ -34,12 +32,9 @@ class ReplyStream:
         loop = asyncio.get_running_loop()
         if done:
             await asyncio.sleep(max(0, self._next - loop.time()))
-        frame = {
-            "input_mode": "replace", "input_state": 10 if done else 1,
-            "content_type": "markdown", "content_raw": text,
-            "msg_id": self.message_id, "event_id": self.message_id,
-            "msg_seq": self.sequence, "index": self._index,
-        }
+        frame = {"input_mode": "replace", "input_state": 10 if done else 1, "content_type": "markdown",
+            "content_raw": text, "msg_id": self.message_id, "event_id": self.message_id, "msg_seq": self.sequence,
+            "index": self._index}
         if self._id:
             frame["stream_msg_id"] = self._id
         self._state = "uncertain"

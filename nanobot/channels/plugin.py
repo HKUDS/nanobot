@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 
 _CHANNEL_PACKAGE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 
-
 @dataclass(frozen=True)
 class ChannelPlugin:
     name: str
@@ -35,10 +34,8 @@ class ChannelPlugin:
 
     def __post_init__(self) -> None:
         if _CHANNEL_PACKAGE_NAME.fullmatch(self.name) is None:
-            raise ValueError(
-                "channel plugin name must start with a letter and contain only letters, "
-                "digits, or underscores"
-            )
+            raise ValueError("channel plugin name must start with a letter and contain only letters, "
+                "digits, or underscores")
         _target_parts(self.runtime, label="runtime")
         if self.connector is not None:
             _target_parts(self.connector, label="connector")
@@ -46,18 +43,14 @@ class ChannelPlugin:
             raise TypeError("channel plugin setup must be a ChannelSetupSpec or None")
         if not isinstance(cast(object, self.management), ChannelManagementSpec):
             raise TypeError("channel plugin management must be a ChannelManagementSpec")
-        if not isinstance(cast(object, self.dependencies), tuple) or not all(
-            isinstance(cast(object, requirement), str) and requirement.strip()
-            for requirement in self.dependencies
-        ):
+        if not isinstance(cast(object, self.dependencies), tuple) or not all(isinstance(cast(object, requirement),
+            str) and requirement.strip() for requirement in self.dependencies):
             raise TypeError("channel plugin dependencies must be a tuple of requirements")
         for dependency in self.dependencies:
             try:
                 Requirement(dependency)
             except InvalidRequirement as exc:
-                raise ValueError(
-                    f"channel plugin dependency is not a valid requirement: {dependency}"
-                ) from exc
+                raise ValueError(f"channel plugin dependency is not a valid requirement: {dependency}") from exc
         if self.webui is not None:
             webui = self.webui.replace("\\", "/")
             if webui.startswith("/") or ".." in webui.split("/"):
@@ -66,23 +59,15 @@ class ChannelPlugin:
 
     def load_channel_class(self) -> type[BaseChannel]:
         from nanobot.channels.base import BaseChannel
-
         module_name, _, attr_name = self.runtime.partition(":")
         module = importlib.import_module(module_name)
         channel_cls: Any = getattr(module, attr_name, None)
-        if (
-            not isinstance(channel_cls, type)
-            or not issubclass(channel_cls, BaseChannel)
-            or channel_cls is BaseChannel
-        ):
-            raise ImportError(
-                f"Channel plugin '{self.name}' runtime '{self.runtime}' "
-                "does not resolve to a BaseChannel subclass"
-            )
+        if (not isinstance(channel_cls, type) or not issubclass(channel_cls, BaseChannel)
+            or channel_cls is BaseChannel):
+            raise ImportError(f"Channel plugin '{self.name}' runtime '{self.runtime}' "
+                "does not resolve to a BaseChannel subclass")
         if channel_cls.name != self.name:
-            raise ImportError(
-                f"Channel plugin '{self.name}' runtime declares name '{channel_cls.name}'"
-            )
+            raise ImportError(f"Channel plugin '{self.name}' runtime declares name '{channel_cls.name}'")
         return channel_cls
 
     def load_connector(self) -> ChannelConnector:
@@ -92,17 +77,12 @@ class ChannelPlugin:
         module = importlib.import_module(module_name)
         factory = getattr(module, attr_name, None)
         if not callable(factory):
-            raise ImportError(
-                f"Channel plugin '{self.name}' connector '{self.connector}' is not callable"
-            )
+            raise ImportError(f"Channel plugin '{self.name}' connector '{self.connector}' is not callable")
         connector = factory()
         if not callable(getattr(connector, "handle", None)):
-            raise ImportError(
-                f"Channel plugin '{self.name}' connector '{self.connector}' "
-                "does not provide handle()"
-            )
+            raise ImportError(f"Channel plugin '{self.name}' connector '{self.connector}' "
+                "does not provide handle()")
         return cast(ChannelConnector, connector)
-
 
 def _target_parts(target: str, *, label: str) -> tuple[str, str]:
     module_name, separator, attr_name = target.partition(":")
@@ -114,28 +94,19 @@ def _target_parts(target: str, *, label: str) -> tuple[str, str]:
         raise ValueError(f"channel plugin {label} attribute must be a Python identifier")
     return module_name, attr_name
 
-
 def has_channel_package(name: str) -> bool:
-    if _CHANNEL_PACKAGE_NAME.fullmatch(name) is None:
-        return False
-    return files("nanobot.channels").joinpath(name, "manifest.py").is_file()
-
+    return False if _CHANNEL_PACKAGE_NAME.fullmatch(name) is None else files('nanobot.channels').joinpath(name, 'manifest.py').is_file()
 
 @lru_cache(maxsize=None)
 def load_channel_package(name: str) -> ChannelPlugin | None:
     if not has_channel_package(name):
         return None
-
     module_name = f"nanobot.channels.{name}.manifest"
     module = importlib.import_module(module_name)
-    plugin = getattr(module, "PLUGIN", None)
-    if not isinstance(plugin, ChannelPlugin):
+    if not isinstance((plugin := getattr(module, 'PLUGIN', None)), ChannelPlugin):
         raise TypeError(f"{module_name}.PLUGIN must be a ChannelPlugin")
     if plugin.name != name:
-        raise TypeError(
-            f"{module_name}.PLUGIN declares name '{plugin.name}', expected '{name}'"
-        )
-
+        raise TypeError(f"{module_name}.PLUGIN declares name '{plugin.name}', expected '{name}'")
     package_name = f"nanobot.channels.{name}"
     package_root = files("nanobot.channels").joinpath(name)
     targets = [("runtime", plugin.runtime)]
@@ -144,32 +115,16 @@ def load_channel_package(name: str) -> ChannelPlugin | None:
     for label, target in targets:
         target_module, _ = _target_parts(target, label=label)
         if not target_module.startswith(f"{package_name}."):
-            raise TypeError(
-                f"{module_name}.PLUGIN {label} must stay inside {package_name}: "
-                f"{target_module}"
-            )
+            raise TypeError(f"{module_name}.PLUGIN {label} must stay inside {package_name}: " f"{target_module}")
         target_parts = target_module.removeprefix(f"{package_name}.").split(".")
-        target_file = package_root.joinpath(
-            *target_parts[:-1],
-            f"{target_parts[-1]}.py",
-        )
+        target_file = package_root.joinpath(*target_parts[:-1], f"{target_parts[-1]}.py")
         target_package = package_root.joinpath(*target_parts, "__init__.py")
         if not (target_file.is_file() or target_package.is_file()):
-            raise TypeError(
-                f"{module_name}.PLUGIN {label} module does not exist inside its package: "
-                f"{target_module}"
-            )
+            raise TypeError(f"{module_name}.PLUGIN {label} module does not exist inside its package: "
+                f"{target_module}")
     if plugin.webui is not None:
         webui_entry = files("nanobot.channels").joinpath(name, *plugin.webui.split("/"))
         if not webui_entry.is_file():
-            raise TypeError(
-                f"{module_name}.PLUGIN webui entry does not exist: {plugin.webui}"
-            )
+            raise TypeError(f"{module_name}.PLUGIN webui entry does not exist: {plugin.webui}")
     return plugin
-
-
-__all__ = [
-    "ChannelPlugin",
-    "has_channel_package",
-    "load_channel_package",
-]
+__all__ = ["ChannelPlugin", "has_channel_package", "load_channel_package"]

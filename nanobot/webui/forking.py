@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 
     from nanobot.webui.gateway_services import GatewayServices
 
-
 class WebUIForkHost(Protocol):
     gateway: GatewayServices
 
@@ -38,37 +37,21 @@ class WebUIForkHost(Protocol):
         request_id: str | None = None,
     ) -> None: ...
 
-
-async def create_webui_chat_fork(
-    session_manager: SessionManager,
-    *,
-    source_chat_id: str,
-    before_user_index: int,
-    title: str | None = None,
-) -> tuple[str, str] | None:
+async def create_webui_chat_fork(session_manager: SessionManager, *, source_chat_id: str,
+    before_user_index: int, title: str | None = None) -> tuple[str, str] | None:
     new_id = str(uuid.uuid4())
     source_key = webui_session_key(source_chat_id)
     if await session_manager.state.is_private(source_key):
         return None
     target_key = webui_session_key(new_id)
     label = " ".join(strip_think(title or "").split())
-    forked = await session_manager.state.fork(
-        source_key, target_key, before_user_index,
+    forked = await session_manager.state.fork(source_key, target_key, before_user_index,
         title=label if len(label) <= WEBUI_TITLE_MAX_CHARS else label[: WEBUI_TITLE_MAX_CHARS - 1].rstrip() + "…",
-        history_projection=session_display_facts,
-    )
-    if forked is None:
-        return None
-    return new_id, target_key
+        history_projection=session_display_facts)
+    return None if forked is None else (new_id, target_key)
 
-
-async def handle_webui_fork_chat(
-    channel: WebUIForkHost,
-    connection: ServerConnection,
-    envelope: Mapping[str, Any],
-    *,
-    request_id: str | None = None,
-) -> None:
+async def handle_webui_fork_chat(channel: WebUIForkHost, connection: ServerConnection,
+    envelope: Mapping[str, Any], *, request_id: str | None = None) -> None:
     request_fields = {"request_id": request_id} if request_id is not None else {}
     source_chat_id = envelope.get("source_chat_id")
     raw_index = envelope.get("before_user_index")
@@ -78,19 +61,13 @@ async def handle_webui_fork_chat(
     if isinstance(raw_index, bool) or not isinstance(raw_index, int) or raw_index < 0:
         await channel.send_webui_protocol_error(connection, "invalid before_user_index", **request_fields)
         return
-
-    session_manager = channel.gateway.session_manager
-    if session_manager is None:
+    if (session_manager := channel.gateway.session_manager) is None:
         await channel.send_webui_protocol_error(connection, "session_manager_unavailable", **request_fields)
         return
-
     try:
-        forked = await create_webui_chat_fork(
-            session_manager,
-            source_chat_id=source_chat_id,
+        forked = await create_webui_chat_fork(session_manager, source_chat_id=source_chat_id,
             before_user_index=raw_index,
-            title=envelope.get("title") if isinstance(envelope.get("title"), str) else None,
-        )
+            title=envelope.get("title") if isinstance(envelope.get("title"), str) else None)
         if forked is None:
             await channel.send_webui_protocol_error(connection, "invalid fork source or index", **request_fields)
             return
@@ -99,10 +76,4 @@ async def handle_webui_fork_chat(
         logger.warning("fork_chat failed: {}", exc)
         await channel.send_webui_protocol_error(connection, "fork_chat_failed", **request_fields)
         return
-
-    await channel.attach_webui_fork(
-        connection,
-        fork_id=fork_id,
-        fork_key=fork_key,
-        **request_fields,
-    )
+    await channel.attach_webui_fork(connection, fork_id=fork_id, fork_key=fork_key, **request_fields)

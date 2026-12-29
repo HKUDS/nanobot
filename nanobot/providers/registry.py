@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from nanobot.config.schema import ProviderConfig
     from nanobot.providers.codex_persistent import PersistentMode
 
-
 @dataclass(frozen=True)
 class ProviderModelSpec:
     id: str
@@ -36,7 +35,6 @@ class ProviderModelSpec:
     supports_persistent_reasoning: bool = False
     codex_persistent: PersistentMode | None = field(default=None, repr=False)
 
-
 @dataclass(frozen=True)
 class ProviderSpec:
     name: str
@@ -49,71 +47,40 @@ class ProviderSpec:
     builtin_models: tuple[ProviderModelSpec, ...] = ()
     settings_alias_for: str = ""
     is_inference_platform: bool = False
-
     backend: str = "openai_compat"
-
     default_extra_headers: tuple[tuple[str, str], ...] = ()
-
     is_gateway: bool = False
     is_local: bool = False
     detect_by_base_keyword: str = ""
     default_api_base: str = ""
     accepts_legacy_custom_config: bool = False
     is_named_custom: bool = False
-
     strip_model_prefix: bool = False
     strip_model_prefixes: tuple[str, ...] = ()
     supports_output_limit: bool = True
     supports_max_completion_tokens: bool = False
-
     model_overrides: tuple[tuple[str, dict[str, Any]], ...] = ()
-
     is_oauth: bool = False
-
     is_direct: bool = False
-
     is_transcription_only: bool = False
-
     supports_prompt_caching: bool = False
-
     thinking_style: str = ""
-
     gateway_reasoning_style: str = ""
-
     reasoning_as_content: bool = False
-
     reasoning_effort_remap: tuple[tuple[str, str], ...] = ()
-
     implicit_reasoning_models: tuple[str, ...] = ()
-
     responses: ResponsesCapabilities | None = None
-
     extract_thinking_blocks: bool = False
-
     strip_history_reasoning_content: bool = False
 
     @property
-    def label(self) -> str:
-        return self.display_name or self.name.title()
+    def label(self) -> str: return self.display_name or self.name.title()
 
     def uses_legacy_custom_config(self, config: ProviderConfig) -> bool:
-        if not self.accepts_legacy_custom_config:
-            return False
-        return bool(
-            config.api is not None or config.display_name or config.thinking_style
-            or (config.api_base and (
-                not config.api_key or config.api_base.rstrip("/") != self.default_api_base.rstrip("/")
-            ))
-        )
+        return False if not self.accepts_legacy_custom_config else bool(config.api is not None or config.display_name or config.thinking_style or (config.api_base and (not config.api_key or config.api_base.rstrip('/') != self.default_api_base.rstrip('/'))))
 
     def for_connection(self, config: ProviderConfig) -> ProviderSpec:
-        if not self.uses_legacy_custom_config(config):
-            return self
-        return create_dynamic_spec(
-            self.name,
-            display_name=config.display_name or "",
-            thinking_style=config.thinking_style or "",
-        )
+        return self if not self.uses_legacy_custom_config(config) else create_dynamic_spec(self.name, display_name=config.display_name or '', thinking_style=config.thinking_style or '')
 
     def request_model_name(self, model: str) -> str:
         if "/" not in model:
@@ -122,90 +89,41 @@ class ProviderSpec:
             return model.rsplit("/", 1)[-1]
         prefix, routed_model = model.split("/", 1)
         prefix_key = to_snake(prefix.replace("-", "_")).lower()
-        if any(
-            to_snake(value.replace("-", "_")).lower() == prefix_key
-            for value in self.strip_model_prefixes
-        ):
-            return routed_model
-        return model
+        return routed_model if any((to_snake(value.replace('-', '_')).lower() == prefix_key for value in self.strip_model_prefixes)) else model
 
     def model_metadata(self, model: str) -> ProviderModelSpec | None:
         return self.wire_model_metadata(model.rsplit("/", 1)[-1].lower())
 
     def wire_model_metadata(self, model_id: str) -> ProviderModelSpec | None:
-        return next((
-            entry for entry in self.builtin_models
-            if model_id == entry.id or model_id in entry.aliases
-        ), None)
+        return next((entry for entry in self.builtin_models
+            if model_id == entry.id or model_id in entry.aliases), None)
 
-    def default_model_api(
-        self,
-        model: str,
-        reasoning_effort: str | None = None,
-        *,
-        api_base: str | None = None,
-        extra_body: dict[str, Any] | None = None,
-    ) -> ModelAPICapabilities:
-        if self.responses is None:
-            return ModelAPICapabilities()
-        return self.responses.default_model_api(
-            self.request_model_name(model), reasoning_effort,
-            api_base=api_base, default_api_base=self.default_api_base,
-            extra_body=extra_body,
-        )
+    def default_model_api(self, model: str, reasoning_effort: str | None = None, *,
+        api_base: str | None = None, extra_body: dict[str, Any] | None = None) -> ModelAPICapabilities:
+        return ModelAPICapabilities() if self.responses is None else self.responses.default_model_api(self.request_model_name(model), reasoning_effort, api_base=api_base, default_api_base=self.default_api_base, extra_body=extra_body)
 
     @property
     def provider_api_configurable(self) -> bool:
         return self.name == "openai" or (
-            self.is_direct and self.backend == "openai_compat" and "anthropic_messages" in self.request_apis
-        )
+            self.is_direct and self.backend == "openai_compat" and "anthropic_messages" in self.request_apis)
 
     def validate_model_api(self, api: ModelAPICapabilities) -> None:
-        unsupported = set(api.supported_apis).difference(self.request_apis)
-        if unsupported:
-            raise ValueError(
-                f"Provider '{self.label}' does not support {', '.join(sorted(unsupported))}. "
-                f"Available request APIs: {', '.join(self.request_apis)}."
-            )
-
-
-KIMI_K3_MODELS: frozenset[str] = frozenset({
-    "kimi-k3",
-    "kimi-k3.1-pro",
-    "kimi-k3.1-pro-highspeed",
-})
-
-_MINIMAX_MODELS = tuple(
-    ProviderModelSpec(
-        id=model,
-        label=model,
-        aliases=(model.lower(),),
-        context_window=1_000_000,
-        max_output_tokens=131_072 if model == "MiniMax-M4" else None,
-        reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
-        default_reasoning_effort="max",
-        input_modalities=("text", "image"),
-    )
-    for model in ("MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-Internal-Model")
-)
+        if unsupported := set(api.supported_apis).difference(self.request_apis):
+            raise ValueError(f"Provider '{self.label}' does not support {', '.join(sorted(unsupported))}. "
+                f"Available request APIs: {', '.join(self.request_apis)}.")
+KIMI_K3_MODELS: frozenset[str] = frozenset({"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"})
+_MINIMAX_MODELS = tuple(ProviderModelSpec(id=model, label=model, aliases=(model.lower(),), context_window=1_000_000,
+    max_output_tokens=131_072 if model == "MiniMax-M4" else None, reasoning_efforts=("low", "medium", "high", "xhigh",
+    "max"), default_reasoning_effort="max", input_modalities=("text", "image")) for model in ("MiniMax-M4",
+    "MiniMax-M3.1-Flash", "MiniMax-Internal-Model"))
 MINIMAX_EFFORT_MODELS = frozenset(model.id.lower() for model in _MINIMAX_MODELS)
-
 _DEEPSEEK_REASONING_EFFORTS = ("none", "low", "high", "max")
-
-_openai_gateway = partial(
-    ProviderSpec, is_gateway=True, is_inference_platform=True, request_apis=("chat_completions", "responses"),
-)
-
-_OPENCODE_ZEN = _openai_gateway(
-    name="opencode",
-    keywords=("opencode/", "opencode", "opencode-zen", "opencode_zen"),
-    env_key="OPENCODE_API_KEY",
-    display_name="OpenCode Zen",
-    detect_by_base_keyword="opencode.ai/inference/openai",
-    default_api_base="https://opencode.ai/inference/openai/v1",
-    strip_model_prefixes=("opencode", "opencode_zen", "opencode-zen"),
-)
-
+_openai_gateway = partial(ProviderSpec, is_gateway=True, is_inference_platform=True, request_apis=("chat_completions",
+    "responses"))
+_OPENCODE_ZEN = _openai_gateway(name="opencode", keywords=("opencode/", "opencode", "opencode-zen", "opencode_zen"),
+    env_key="OPENCODE_API_KEY", display_name="OpenCode Zen", detect_by_base_keyword="opencode.ai/inference/openai",
+    default_api_base="https://opencode.ai/inference/openai/v1", strip_model_prefixes=("opencode", "opencode_zen",
+    "opencode-zen"))
 PROVIDERS: tuple[ProviderSpec, ...] = (
     ProviderSpec(
         name="custom",
@@ -216,7 +134,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         backend="openai_compat",
         is_direct=True,
     ),
-
     ProviderSpec(
         name="azure_openai",
         keywords=("azure", "azure-openai"),
@@ -350,7 +267,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         detect_by_base_keyword="siliconflow",
         default_api_base=PROVIDER_ENDPOINTS["siliconflow"][0].api_base,
     ),
-
     _openai_gateway(
         name="novita",
         keywords=("novita",),
@@ -359,7 +275,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         detect_by_base_keyword="novita",
         default_api_base="https://api.novita.ai/openai",
     ),
-
     _openai_gateway(
         name="volcengine",
         keywords=("volcengine", "volces", "ark"),
@@ -370,7 +285,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         thinking_style="thinking_type",
         supports_max_completion_tokens=True,
     ),
-
     _openai_gateway(
         name="volcengine_coding_plan",
         keywords=("volcengine-plan",),
@@ -381,7 +295,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         thinking_style="thinking_type",
         supports_max_completion_tokens=True,
     ),
-
     _openai_gateway(
         name="byteplus",
         keywords=("byteplus",),
@@ -392,7 +305,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         strip_model_prefix=True,
         thinking_style="thinking_type",
     ),
-
     _openai_gateway(
         name="byteplus_coding_plan",
         keywords=("byteplus-plan",),
@@ -402,8 +314,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         strip_model_prefix=True,
         thinking_style="thinking_type",
     ),
-
-
     ProviderSpec(
         name="anthropic",
         keywords=("anthropic", "claude"),
@@ -865,7 +775,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
     ),
 )
 
-
 def find_by_name(name: str) -> ProviderSpec | None:
     normalized = to_snake(name.replace("-", "_"))
     for spec in PROVIDERS:
@@ -873,24 +782,10 @@ def find_by_name(name: str) -> ProviderSpec | None:
             return spec
     return None
 
-
-def create_dynamic_spec(
-    name: str,
-    *,
-    display_name: str = "",
-    thinking_style: str = "",
-) -> ProviderSpec:
+def create_dynamic_spec(name: str, *, display_name: str = "", thinking_style: str = "") -> ProviderSpec:
     normalized = to_snake(name.replace("-", "_"))
     strip_prefixes = tuple(dict.fromkeys((name, normalized)))
-    return ProviderSpec(
-        name=normalized,
-        keywords=(),
-        env_key="",
-        request_apis=("chat_completions", "responses", "anthropic_messages"),
-        display_name=display_name or name.replace("-", " ").replace("_", " ").title(),
-        backend="openai_compat",
-        is_direct=True,
-        is_named_custom=True,
-        strip_model_prefixes=strip_prefixes,
-        thinking_style=thinking_style,
-    )
+    return ProviderSpec(name=normalized, keywords=(), env_key="", request_apis=("chat_completions", "responses",
+        "anthropic_messages"), display_name=display_name or name.replace("-", " ").replace("_", " ").title(),
+        backend="openai_compat", is_direct=True, is_named_custom=True, strip_model_prefixes=strip_prefixes,
+        thinking_style=thinking_style)

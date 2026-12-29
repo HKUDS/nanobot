@@ -14,12 +14,8 @@ from nanobot.channels.markdown_images import extract_reply_images
 
 _MAX_REPLY_IMAGE_STREAMS = 256
 
-
 def is_reply(msg: OutboundMessage) -> bool:
-    if msg.event is None:
-        return "response_input_ids" in msg.metadata
-    return isinstance(msg.event, StreamDeltaEvent | StreamEndEvent | StreamedResponseEvent)
-
+    return 'response_input_ids' in msg.metadata if msg.event is None else isinstance(msg.event, StreamDeltaEvent | StreamEndEvent | StreamedResponseEvent)
 
 @dataclass(slots=True)
 class ReplyImageStream:
@@ -40,15 +36,10 @@ class ReplyImageStream:
         self.published += len(visible)
         return visible
 
-
-async def prepare_reply_images(
-    msg: OutboundMessage, streams: defaultdict[tuple[str, str | None], ReplyImageStream],
-    workspace: Path, media_dir: Path,
-) -> tuple[OutboundMessage, ...]:
-    event = msg.event
-    if isinstance(event, StreamDeltaEvent | StreamEndEvent):
-        key = (msg.chat_id, event.stream_id)
-        if key in streams:
+async def prepare_reply_images(msg: OutboundMessage, streams: defaultdict[tuple[str, str | None], ReplyImageStream],
+    workspace: Path, media_dir: Path) -> tuple[OutboundMessage,...]:
+    if isinstance((event := msg.event), StreamDeltaEvent | StreamEndEvent):
+        if (key := (msg.chat_id, event.stream_id)) in streams:
             stream = streams.pop(key)
             streams[key] = stream
         else:
@@ -67,14 +58,9 @@ async def prepare_reply_images(
         if delta and delta == msg.content:
             return (msg,)
         parts = (replace_outbound_event(msg, StreamDeltaEvent(delta, event.stream_id)),) if delta else ()
-        if isinstance(event, StreamEndEvent):
-            return (*parts, replace_outbound_event(msg, replace(event, content="")))
-        return parts
-
+        return (*parts, replace_outbound_event(msg, replace(event, content=''))) if isinstance(event, StreamEndEvent) else parts
     if msg.media or "![" not in msg.content:
         return (msg,)
     text, paths = await asyncio.to_thread(extract_reply_images, msg.content, workspace, media_dir)
     streamed = isinstance(event, StreamedResponseEvent)
-    if streamed and not paths:
-        return ()
-    return (replace(msg, content="" if streamed else text.strip(), event=None, media=paths),)
+    return () if streamed and (not paths) else (replace(msg, content='' if streamed else text.strip(), event=None, media=paths),)

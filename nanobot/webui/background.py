@@ -14,7 +14,6 @@ MAX_PIXELS = 32_000_000
 MAX_BYTES = 6 * 1024 * 1024
 FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP"}
 
-
 def save_background(directory: Path, source: Path | bytes, mime: str) -> None:
     if mime not in FORMATS or (source.stat().st_size if isinstance(source, Path) else len(source)) > MAX_BYTES:
         raise ValueError("Unsupported or oversized background")
@@ -42,14 +41,9 @@ def save_background(directory: Path, source: Path | bytes, mime: str) -> None:
     finally:
         Path(name).unlink(missing_ok=True)
 
+def _valid_blur(blur: object) -> TypeGuard[int]: return type(blur) is int and 0 <= blur <= 20
 
-def _valid_blur(blur: object) -> TypeGuard[int]:
-    return type(blur) is int and 0 <= blur <= 20
-
-
-def _valid_veil(veil: object) -> TypeGuard[int]:
-    return type(veil) is int and 0 <= veil <= 100
-
+def _valid_veil(veil: object) -> TypeGuard[int]: return type(veil) is int and 0 <= veil <= 100
 
 def load_background_style(directory: Path) -> dict[str, int]:
     default = {"blur": 5, "veil": 88}
@@ -61,11 +55,8 @@ def load_background_style(directory: Path) -> dict[str, int]:
         return default
     style = cast(dict[str, object], value)
     blur, veil = style.get("blur"), style.get("veil")
-    return {
-        "blur": blur if _valid_blur(blur) else default["blur"],
-        "veil": veil if _valid_veil(veil) else default["veil"],
-    }
-
+    return {"blur": blur if _valid_blur(blur) else default["blur"],
+        "veil": veil if _valid_veil(veil) else default["veil"]}
 
 def save_background_style(directory: Path, blur: object, veil: object) -> None:
     if not _valid_blur(blur) or not _valid_veil(veil):

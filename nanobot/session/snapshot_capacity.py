@@ -11,7 +11,6 @@ from pathlib import Path, PurePosixPath
 def _physical_memory() -> int | None:
     if sys.platform == "win32":
         import ctypes
-
         kib = ctypes.c_ulonglong()
         if ctypes.windll.kernel32.GetPhysicallyInstalledSystemMemory(ctypes.byref(kib)):
             return kib.value * 1024
@@ -25,14 +24,12 @@ def _physical_memory() -> int | None:
             pass
     return None
 
-
 def _cgroup_limits(proc: Path) -> Iterator[int]:
     try:
         memberships = (proc / "cgroup").read_text(errors="surrogateescape").splitlines()
         mounts = (proc / "mountinfo").read_text(errors="surrogateescape").splitlines()
     except OSError:
         return
-
     groups: dict[str, PurePosixPath] = {}
     for entry in memberships:
         fields = entry.split(":", 2)
@@ -41,14 +38,12 @@ def _cgroup_limits(proc: Path) -> Iterator[int]:
         _, controllers, group = fields
         if not controllers or "memory" in controllers.split(","):
             groups["cgroup" if controllers else "cgroup2"] = PurePosixPath(group)
-
     for entry in mounts:
         mount, fs = entry.split(" - ", 1)
         kind, _, options = fs.split()
         if kind not in groups or (kind == "cgroup" and "memory" not in options.split(",")):
             continue
-        root, point = (re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), field)
-                       for field in mount.split()[3:5])
+        root, point = (re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), field) for field in mount.split()[3:5])
         base = Path(point)
         group = groups[kind]
         relative = group.relative_to(root) if group.is_relative_to(root) else group.relative_to("/")
@@ -65,13 +60,10 @@ def _cgroup_limits(proc: Path) -> Iterator[int]:
                 break
             directory = directory.parent
 
-
 @cache
 def snapshot_capacity() -> int:
     physical = _physical_memory()
     limits = list(_cgroup_limits(Path("/proc/self"))) if sys.platform == "linux" else []
     if physical is not None:
         limits.append(physical)
-    if not limits:
-        return 128
-    return max(1, min(128, min(limits) * 12 // (1 << 30)))
+    return 128 if not limits else max(1, min(128, min(limits) * 12 // (1 << 30)))

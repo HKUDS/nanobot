@@ -10,23 +10,17 @@ from nanobot.agent.tools.context import current_request_context
 
 class ClockTool(Tool):
     @property
-    def name(self) -> str:
-        return "clock"
+    def name(self) -> str: return "clock"
 
     @property
     def description(self) -> str:
-        return (
-            "Read the current UTC time. Optionally wait for up to sleep_seconds first; "
-            "new input can wake the wait early. Does not schedule future work."
-        )
+        return ("Read the current UTC time. Optionally wait for up to sleep_seconds first; "
+            "new input can wake the wait early. Does not schedule future work.")
 
     @property
     def parameters(self) -> dict[str, Any]:
-        return {
-            "type": "object",
-            "properties": {"sleep_seconds": {"type": "integer", "minimum": 0, "maximum": 3600}},
-            "additionalProperties": False,
-        }
+        return {"type": "object", "properties": {"sleep_seconds": {"type": "integer", "minimum": 0, "maximum": 3600}},
+            "additionalProperties": False}
 
     async def execute(self, **kwargs: Any) -> str:
         ctx = current_request_context()

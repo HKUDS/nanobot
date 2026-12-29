@@ -30,31 +30,24 @@ from nanobot.installation_receipt import application_package_blocked_reason
 
 _SOURCE_URL = "https://github.com/HKUDS/nanobot.git"
 
-
 class UpdateError(RuntimeError):
     def __init__(self, message: str, *, needs_repair: bool = False) -> None:
         super().__init__(message)
         self.needs_repair = needs_repair
-
 
 class UpdateResult(TypedDict):
     version: str
     source: str
     requires_restart: bool
 
-
-def _run(
-    command: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
+def _run(command: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
     try:
-        result = subprocess.run(
-            command, cwd=cwd, env=env, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=900,
-        )
+        result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=900)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise UpdateError(f"Could not run {Path(command[0]).name}: {exc}") from exc
     return result
-
 
 def _checked(command: list[str], *, cwd: Path | None = None) -> str:
     result = _run(command, cwd=cwd)
@@ -62,13 +55,9 @@ def _checked(command: list[str], *, cwd: Path | None = None) -> str:
         raise UpdateError((result.stderr or result.stdout).strip()[-4000:])
     return result.stdout.strip()
 
-
 def source_checkout() -> Path | None:
     root = Path(__file__).resolve().parent.parent
-    if (root / "pyproject.toml").is_file() and (root / "tui/package.json").is_file():
-        return root
-    return None
-
+    return root if (root / 'pyproject.toml').is_file() and (root / 'tui/package.json').is_file() else None
 
 def latest_release() -> str:
     try:
@@ -84,7 +73,6 @@ def latest_release() -> str:
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise UpdateError(f"Could not check PyPI: {exc}") from exc
 
-
 def update_blocked_reason(*, dev: bool = False) -> str:
     if Path("/.dockerenv").exists() or os.environ.get("RENDER") == "true":
         return "This installation is deployed in a container. Rebuild and redeploy its image."
@@ -95,20 +83,9 @@ def update_blocked_reason(*, dev: bool = False) -> str:
         return "Use `uv tool upgrade nanobot-ai` in the gateway's account to preserve its uv tool settings."
     if (prefix / "pipx_metadata.json").exists():
         return "Update through pipx in the gateway's account. Review its original constraints and installer options before upgrading; a generic pipx upgrade can discard them."
-    if sys.prefix == sys.base_prefix:
-        return "Use the installer or package manager that owns this Python installation. In-app updates require a virtual environment."
-    if not dev and source_checkout() is not None:
-        return (
-            "This gateway runs from source. Use the source update option to keep its checkout. "
-            "To switch to a release, stop nanobot, install it in a separate environment, "
-            "and launch it outside the checkout."
-        )
-    return ""
+    return 'Use the installer or package manager that owns this Python installation. In-app updates require a virtual environment.' if sys.prefix == sys.base_prefix else 'This gateway runs from source. Use the source update option to keep its checkout. To switch to a release, stop nanobot, install it in a separate environment, and launch it outside the checkout.' if not dev and source_checkout() is not None else ''
 
-
-def incomplete_update() -> bool:
-    return pending_update_path().exists()
-
+def incomplete_update() -> bool: return pending_update_path().exists()
 
 def _mark_installing() -> None:
     path = pending_update_path()
@@ -118,30 +95,21 @@ def _mark_installing() -> None:
         marker.flush()
         os.fsync(marker.fileno())
 
-
 def _verify_installation(expected: str, source: str) -> None:
-    probe = (
-        "import json, nanobot; from pathlib import Path; "
-        "print(json.dumps([nanobot.__version__, str(Path(nanobot.__file__).resolve())]))"
-    )
+    probe = ("import json, nanobot; from pathlib import Path; "
+        "print(json.dumps([nanobot.__version__, str(Path(nanobot.__file__).resolve())]))")
     installed = json.loads(_checked([sys.executable, "-I", "-c", probe]))
     restarted = json.loads(_checked([sys.executable, "-c", probe]))
     if installed[0] != expected:
         raise UpdateError(f"Installed version is {installed[0]}, expected {expected}. Check the installation environment.")
     if installed != restarted:
-        raise UpdateError(
-            "The restart would load a different nanobot package. Stop nanobot and restart "
-            "outside the source checkout, without a source directory in PYTHONPATH."
-        )
+        raise UpdateError("The restart would load a different nanobot package. Stop nanobot and restart "
+            "outside the source checkout, without a source directory in PYTHONPATH.")
     if source != "pypi" and Path(installed[1]).parent != Path(source) / "nanobot":
         raise UpdateError("The interpreter does not load the updated source checkout. Check the editable installation.")
 
-
-def _prepare_source(
-    output: Callable[[str], None], *, before_change: Callable[[], None] = lambda: None,
-) -> Path:
-    git = shutil.which("git")
-    if not git:
+def _prepare_source(output: Callable[[str], None], *, before_change: Callable[[], None] = lambda: None) -> Path:
+    if not (git := shutil.which('git')):
         raise UpdateError("Source updates require Git. Install Git and retry, or use a release update.")
     root = source_checkout()
     if root is None:
@@ -157,8 +125,7 @@ def _prepare_source(
         raise UpdateError(f"{root} is not a Git checkout. Update its sources manually.")
     if _checked([git, "status", "--porcelain"], cwd=root):
         raise UpdateError(f"Source checkout has local changes: {root}. Commit or move them before updating.")
-    branch = _checked([git, "branch", "--show-current"], cwd=root)
-    if not branch:
+    if not (branch := _checked([git, 'branch', '--show-current'], cwd=root)):
         raise UpdateError("Source checkout has a detached HEAD. Select a branch before updating.")
     remote_result = _run([git, "config", f"branch.{branch}.remote"], cwd=root)
     remote = remote_result.stdout.strip()
@@ -172,15 +139,12 @@ def _prepare_source(
     _checked([git, "merge", "--ff-only", "@{upstream}"], cwd=root)
     return root
 
-
 def _install(arguments: list[str], *, upgrade: bool = False) -> None:
     from nanobot.optional_features import install_packages
-
     with _release_windows_launchers():
         result = install_packages(arguments, "nanobot update", upgrade=upgrade, runner=_run)
         if not result.ok:
             raise UpdateError(f"Package installation failed: {result.output[-4000:]}")
-
 
 @contextmanager
 def _release_windows_launchers() -> Generator[None]:
@@ -188,7 +152,6 @@ def _release_windows_launchers() -> Generator[None]:
     try:
         if sys.platform == "win32":
             import gc
-
             # Metadata discovery can leave the launcher's embedded ZIP open on Windows.
             importlib.invalidate_caches()
             MetadataPathFinder().invalidate_caches()
@@ -208,9 +171,8 @@ def _release_windows_launchers() -> Generator[None]:
                     try:
                         launcher.rename(backup)
                     except PermissionError as exc:
-                        raise UpdateError(
-                            "Stop other nanobot processes and retry with `python -m nanobot update`."
-                        ) from exc
+                        raise UpdateError("Stop other nanobot processes and retry with `python -m nanobot update`."
+                            ) from exc
                     moved.append((launcher, backup))
         yield
     finally:
@@ -221,7 +183,6 @@ def _release_windows_launchers() -> Generator[None]:
                 with suppress(PermissionError):
                     backup.unlink(missing_ok=True)
 
-
 def _is_editable() -> bool:
     try:
         raw = distribution("nanobot-ai").read_text("direct_url.json")
@@ -229,21 +190,14 @@ def _is_editable() -> bool:
     except (PackageNotFoundError, ValueError):
         return False
 
-
 def _installed_version() -> Version:
-    probe = (
-        "from importlib.metadata import version, PackageNotFoundError\n"
-        "try: print(version('nanobot-ai'))\n"
-        "except PackageNotFoundError: print('')\n"
-    )
+    probe = ("from importlib.metadata import version, PackageNotFoundError\n"
+        "try: print(version('nanobot-ai'))\n" "except PackageNotFoundError: print('')\n")
     return Version(_checked([sys.executable, "-I", "-c", probe]) or __version__)
 
-
-def update_installation(
-    *, dev: bool = False, allow_downgrade: bool = False, output: Callable[[str], None] = print,
-) -> UpdateResult:
-    reason = update_blocked_reason(dev=dev)
-    if reason:
+def update_installation(*, dev: bool = False, allow_downgrade: bool = False, output: Callable[[str],
+    None] = print) -> UpdateResult:
+    if reason := update_blocked_reason(dev=dev):
         raise UpdateError(reason)
     try:
         with installation_access(updating=True):
@@ -251,10 +205,8 @@ def update_installation(
                 with pending_update_path().open("rb") as marker:
                     legacy_marker = marker.read(31).startswith(b"Installation may be incomplete.")
                 if not legacy_marker:
-                    raise UpdateError(
-                        "A saved update job owns this installation. Resume that exact job; "
-                        "the legacy updater cannot replace it with a new target.", needs_repair=True,
-                    )
+                    raise UpdateError("A saved update job owns this installation. Resume that exact job; "
+                        "the legacy updater cannot replace it with a new target.", needs_repair=True)
             if dev:
                 bun = ensure_bun(output=output)
                 root = _prepare_source(output, before_change=_mark_installing)
@@ -265,11 +217,8 @@ def update_installation(
                     raise UpdateError(f"TUI dependencies failed: {(result.stderr or result.stdout)[-4000:]}")
                 output("Building WebUI…")
                 from nanobot.webui.build import build_webui_bundle
-
-                build_webui_bundle(
-                    source_dir=root / "webui", dist_dir=root / "nanobot/web/dist",
-                    runner=bun, output=output,
-                )
+                build_webui_bundle(source_dir=root / "webui", dist_dir=root / "nanobot/web/dist",
+                    runner=bun, output=output)
                 output("Synchronizing Python dependencies…")
                 _install(["--editable", str(root)])
                 expected = str(tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])
@@ -279,20 +228,16 @@ def update_installation(
                 installed = _installed_version()
                 current = max(installed, Version(__version__))
                 if Version(expected) < current and not allow_downgrade:
-                    raise UpdateError(
-                        f"Current version {current} is newer than stable {expected}. "
+                    raise UpdateError(f"Current version {current} is newer than stable {expected}. "
                         "No files changed. Back up your data before an intentional downgrade, "
-                        "then run `nanobot update --allow-downgrade`."
-                    )
+                        "then run `nanobot update --allow-downgrade`.")
                 target = f"nanobot-ai=={expected}"
                 editable = _is_editable()
                 repairing = incomplete_update()
                 if Version(expected) == installed and not editable and not repairing:
                     _verify_installation(expected, "pypi")
-                    return {
-                        "version": expected, "source": "pypi",
-                        "requires_restart": installed != Version(__version__),
-                    }
+                    return {"version": expected, "source": "pypi",
+                        "requires_restart": installed != Version(__version__)}
                 output(f"Installing nanobot {expected} from PyPI…")
                 _mark_installing()
                 _install([target], upgrade=True)
@@ -308,9 +253,6 @@ def update_installation(
         raise UpdateError(str(exc), needs_repair=incomplete_update()) from exc
     except Exception as exc:
         if incomplete_update():
-            raise UpdateError(
-                f"{exc}\nInstallation may be incomplete. Stop nanobot and retry the same update "
-                "from its Python environment before restarting. No automatic rollback was performed.",
-                needs_repair=True,
-            ) from exc
+            raise UpdateError(f"{exc}\nInstallation may be incomplete. Stop nanobot and retry the same update " "from its Python environment before restarting. No automatic rollback was performed.",
+                needs_repair=True) from exc
         raise

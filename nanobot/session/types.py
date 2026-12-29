@@ -7,20 +7,15 @@ SESSION_TYPE_KEY = "session_type"
 PARENT_SESSION_KEY = "parent_session_key"
 PRESET_DRAFT_METADATA_KEY = "_webui_preset_draft"
 
-
 @dataclass(frozen=True, slots=True)
 class SessionType:
     name: str
     needs_handle: bool
     public_history: bool
-
-
 CONVERSATION = SessionType("conversation", needs_handle=True, public_history=True)
 
-
 class SessionTypes:
-    def __init__(self) -> None:
-        self._types: dict[str, SessionType] = {CONVERSATION.name: CONVERSATION}
+    def __init__(self) -> None: self._types: dict[str, SessionType] = {CONVERSATION.name: CONVERSATION}
 
     def register(self, session_type: SessionType) -> None:
         previous = self._types.get(session_type.name)

@@ -10,25 +10,10 @@ class UnconfiguredProvider(LLMProvider):
         super().__init__(provider_name="unconfigured")
         self._default_model = default_model
 
-    async def chat(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        model: str | None = None,
-        max_tokens: int = 4096,
-        temperature: float = 0.7,
-        reasoning_effort: str | None = None,
-        tool_choice: str | dict[str, Any] | None = None,
-    ) -> LLMResponse:
-        return LLMResponse(
-            content=(
-                "Nanobot needs a model before it can chat. Open Settings → Models "
-                "to configure a provider and model, then send your message again."
-            ),
-            finish_reason="error",
-            error_kind="configuration",
-            error_should_retry=False,
-        )
+    async def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None,
+        model: str | None = None, max_tokens: int = 4096, temperature: float = 0.7,
+        reasoning_effort: str | None = None, tool_choice: str | dict[str, Any] | None = None) -> LLMResponse:
+        return LLMResponse(content=("Nanobot needs a model before it can chat. Open Settings → Models " "to configure a provider and model, then send your message again."),
+            finish_reason="error", error_kind="configuration", error_should_retry=False)
 
-    def get_default_model(self) -> str:
-        return self._default_model
+    def get_default_model(self) -> str: return self._default_model

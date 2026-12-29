@@ -16,12 +16,10 @@ from nanobot.webui.history import records_from_entries, turn_record_page
 
 WEBUI_REPLAY_IDENTITY_KEY = "_webui_replay_identity"
 
-
 class _RecordRange(TypedDict):
     turn: int
     start: int
     end: int
-
 
 class ReplayPage(TypedDict):
     before_cursor: str | None
@@ -34,7 +32,6 @@ class ReplayPage(TypedDict):
     record_range: NotRequired[_RecordRange]
     recovered_answers: NotRequired[bool]
 
-
 class _TranscriptTurnRef(NamedTuple):
     ordinal: int
     records: list[dict[str, Any]]
@@ -42,23 +39,16 @@ class _TranscriptTurnRef(NamedTuple):
     end: int
     total: int
 
-
 class _PageCursor(NamedTuple):
     turn: int
     position: int = 0
-
 
 def encode_page_cursor(before_turn_ordinal: int, position: int = 0) -> str:
     data = {"before_turn": before_turn_ordinal}
     if position:
         data["position"] = position
-    raw = json.dumps(
-        data,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    ).encode("utf-8")
+    raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
 
 def decode_transcript_cursor(value: str | None) -> _PageCursor | None:
     if not value:
@@ -73,13 +63,7 @@ def decode_transcript_cursor(value: str | None) -> _PageCursor | None:
     cursor_data = cast(dict[str, Any], data)
     before_turn = cursor_data.get("before_turn")
     position = cursor_data.get("position", 0)
-    if (
-        isinstance(before_turn, bool) or not isinstance(before_turn, int) or before_turn < 0
-        or isinstance(position, bool) or not isinstance(position, int) or position < 0
-    ):
-        return None
-    return _PageCursor(before_turn, position)
-
+    return None if isinstance(before_turn, bool) or not isinstance(before_turn, int) or before_turn < 0 or isinstance(position, bool) or (not isinstance(position, int)) or (position < 0) else _PageCursor(before_turn, position)
 
 @dataclass(slots=True)
 class TranscriptReplayStats:
@@ -93,9 +77,7 @@ class TranscriptReplayStats:
     capped_by_bytes: bool = False
     capped_by_records: bool = False
     truncated_oversized_turn: bool = False
-    _selected_bytes_loader: Callable[[], int] | None = field(
-        default=None, init=False, repr=False, compare=False,
-    )
+    _selected_bytes_loader: Callable[[], int] | None = field(default=None, init=False, repr=False, compare=False)
 
     @property
     def selected_bytes(self) -> int:
@@ -114,17 +96,11 @@ class TranscriptReplayStats:
         self._selected_bytes = 0
         self._selected_bytes_loader = (lambda: _records_bytes(records)) if records else None
 
-
-def _record_json_line(record: dict[str, Any]) -> str:
-    return json.dumps(record, ensure_ascii=False, separators=(",", ":"))
-
-
 def _records_bytes(records: list[dict[str, Any]]) -> int:
     total = 0
     for record in records:
-        total += len(_record_json_line(record).encode("utf-8")) + graph_size_adjustment(record) + 1
+        total += len(json.dumps(record, ensure_ascii=False, separators=(',', ':')).encode("utf-8")) + graph_size_adjustment(record) + 1
     return total
-
 
 def _stream_key(record: dict[str, Any], stream: str) -> tuple[str, str, str]:
     raw_turn_id = record.get("turn_id")
@@ -132,45 +108,30 @@ def _stream_key(record: dict[str, Any], stream: str) -> tuple[str, str, str]:
     raw_phase = record.get("turn_phase")
     phase = raw_phase if isinstance(raw_phase, str) and raw_phase else stream
     raw_stream_id = record.get("stream_id")
-    stream_id = raw_stream_id if isinstance(raw_stream_id, str) else ""
-    return turn_id, phase, stream_id
+    return (turn_id, phase, raw_stream_id if isinstance(raw_stream_id, str) else '')
 
-
-def compact_completed_stream_deltas(
-    turn: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], int]:
+def compact_completed_stream_deltas(turn: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
     if not turn or turn[-1].get("event") != "turn_end":
         return turn, 0
-
     pending: dict[tuple[str, str, str], list[tuple[int, dict[str, Any]]]] = {}
     dropped_indexes: set[int] = set()
     replacements: dict[int, dict[str, Any]] = {}
     for index, record in enumerate(turn):
-        event = record.get("event")
-        if event in {"delta", "reasoning_delta"}:
+        if (event := record.get('event')) in {'delta', 'reasoning_delta'}:
             stream = "answer" if event == "delta" else "reasoning"
             pending.setdefault(_stream_key(record, stream), []).append((index, record))
             continue
         if event not in {"stream_end", "reasoning_end"}:
             continue
         stream = "answer" if event == "stream_end" else "reasoning"
-        chunks = pending.pop(_stream_key(record, stream), [])
-        if not chunks:
+        if not (chunks := pending.pop(_stream_key(record, stream), [])):
             continue
         completed = dict(record)
         if not isinstance(completed.get("text"), str):
             completed["text"] = "".join(str(chunk.get("text") or "") for _, chunk in chunks)
         replacements[index] = completed
         dropped_indexes.update(chunk_index for chunk_index, _ in chunks)
-
-    if not dropped_indexes:
-        return turn, 0
-    return [
-        replacements.get(index, record)
-        for index, record in enumerate(turn)
-        if index not in dropped_indexes
-    ], len(dropped_indexes)
-
+    return (turn, 0) if not dropped_indexes else ([replacements.get(index, record) for index, record in enumerate(turn) if index not in dropped_indexes], len(dropped_indexes))
 
 def split_transcript_turns(lines: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     turns: list[list[dict[str, Any]]] = []
@@ -184,22 +145,10 @@ def split_transcript_turns(lines: list[dict[str, Any]]) -> list[list[dict[str, A
         turns.append(current)
     return turns
 
-
 def _stable_record_digest(record: dict[str, Any]) -> str:
-    persisted = {
-        key: value
-        for key, value in record.items()
-        if key != WEBUI_REPLAY_IDENTITY_KEY
-    }
-    raw = json.dumps(
-        persisted,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        sort_keys=True,
-        default=str,
-    )
+    persisted = {key: value for key, value in record.items() if key != WEBUI_REPLAY_IDENTITY_KEY}
+    raw = json.dumps(persisted, ensure_ascii=False, separators=(",", ":"), sort_keys=True, default=str)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
-
 
 def projection_event_id(record: Mapping[str, Any]) -> str:
     identity = record.get(WEBUI_REPLAY_IDENTITY_KEY)
@@ -207,31 +156,18 @@ def projection_event_id(record: Mapping[str, Any]) -> str:
         identity = f"input:{record.get('chat_id')}:{input_id}"
     if not isinstance(identity, str) or not identity:
         identity = _stable_record_digest(dict(record))
-    digest = hashlib.sha256(f"event\0{identity}".encode("utf-8")).hexdigest()[:20]
-    return f"history-{digest}"
-
+    return "history-" + hashlib.sha256(f"event\x00{identity}".encode("utf-8")).hexdigest()[:20]
 
 def ensure_replay_identities(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
     annotated: list[dict[str, Any]] = []
     for fallback_turn_index, turn in enumerate(split_transcript_turns(lines)):
-        anchor = next(
-            (
-                value
-                for record in turn
-                if isinstance(
-                    value := record.get(WEBUI_REPLAY_IDENTITY_KEY),
-                    str,
-                )
-                and value
-            ),
-            None,
-        )
+        anchor = next((value for record in turn if isinstance(
+            value := record.get(WEBUI_REPLAY_IDENTITY_KEY), str) and value), None)
         if anchor and ":record:" in anchor:
             turn_identity = anchor.rsplit(":record:", 1)[0]
         else:
-            turn_digest = hashlib.sha256(
-                "\n".join(_stable_record_digest(record) for record in turn).encode("ascii")
-            ).hexdigest()[:16]
+            turn_digest = hashlib.sha256("\n".join(_stable_record_digest(record) for record in turn).encode("ascii")
+                ).hexdigest()[:16]
             turn_identity = f"legacy:{fallback_turn_index}:{turn_digest}"
         synthetic_occurrences: dict[str, int] = {}
         for record in turn:
@@ -242,60 +178,34 @@ def ensure_replay_identities(lines: list[dict[str, Any]]) -> list[dict[str, Any]
             digest = _stable_record_digest(record)
             occurrence = synthetic_occurrences.get(digest, 0)
             synthetic_occurrences[digest] = occurrence + 1
-            annotated.append({
-                **record,
-                WEBUI_REPLAY_IDENTITY_KEY: (
-                    f"{turn_identity}:synthetic:{digest}:{occurrence}"
-                ),
-            })
+            annotated.append({**record, WEBUI_REPLAY_IDENTITY_KEY: (
+                f"{turn_identity}:synthetic:{digest}:{occurrence}")})
     return annotated
-
-
 _REPLAY_TURN_RECORD_RE = re.compile(r"^turn:(\d+):record:(\d+)$")
-
 
 def parse_replay_identity(identity: object) -> tuple[int, int] | None:
     if not isinstance(identity, str):
         return None
-    match = _REPLAY_TURN_RECORD_RE.fullmatch(identity)
-    if match is None:
+    if (match := _REPLAY_TURN_RECORD_RE.fullmatch(identity)) is None:
         return None
     return int(match.group(1)), int(match.group(2))
 
-
 def _page_event_count(turn: list[dict[str, Any]]) -> int:
-    supported = {
-        "user",
-        "delta",
-        "stream_end",
-        "reasoning_delta",
-        "reasoning_end",
-        "message",
-        "file_edit",
-        "context_compaction",
-        "model_request",
-        "turn_end",
-    }
+    supported = {"user", "delta", "stream_end", "reasoning_delta", "reasoning_end", "message", "file_edit",
+        "context_compaction", "model_request", "turn_end"}
     return max(1, sum(record.get("event") in supported for record in turn))
 
-
-def read_trace_turn(
-    ordinal: int, *, history: HistoryReader, max_records: int, max_bytes: int,
-) -> list[dict[str, Any]] | None:
+def read_trace_turn(ordinal: int, *, history: HistoryReader, max_records: int, max_bytes: int,
+    ) -> list[dict[str, Any]] | None:
     ref = next(history.turns(before=ordinal + 1, after=ordinal), None)
     if ref is None or ref.record_count > max_records or ref.byte_count > max_bytes:
         return None
-    records, start, end, _ = turn_record_page(
-        history, ordinal, start=0, end=ref.record_count, reverse=False,
-        max_records=max_records, max_bytes=max_bytes,
-    )
+    records, start, end, _ = turn_record_page(history, ordinal, start=0, end=ref.record_count, reverse=False,
+        max_records=max_records, max_bytes=max_bytes)
     return records if start == 0 and end == ref.record_count else None
 
-
-def select_transcript_page(
-    *, history: HistoryReader, page_limit: int, max_records: int, max_bytes: int,
-    before: str | None, after: str | None, stats: TranscriptReplayStats,
-) -> tuple[list[dict[str, Any]], ReplayPage]:
+def select_transcript_page(*, history: HistoryReader, page_limit: int, max_records: int, max_bytes: int,
+    before: str | None, after: str | None, stats: TranscriptReplayStats) -> tuple[list[dict[str, Any]], ReplayPage]:
     stats.effective_limit = page_limit
     total_turns = history.turn_count
     before_cursor = decode_transcript_cursor(before)
@@ -311,10 +221,7 @@ def select_transcript_page(
     batched_entries: dict[int, list[tuple[int, HistoryFact, int]]] = {}
     raw_batch_reader: object = getattr(history, "read_turns_entries_batch", None)
     if callable(raw_batch_reader) and not (after_cursor is not None and after_cursor.position > 0) and not (before_cursor is not None and before_cursor.position > 0):
-        batch_reader = cast(
-            Callable[[int, int], dict[int, list[tuple[int, HistoryFact, int]]]],
-            raw_batch_reader,
-        )
+        batch_reader = cast(Callable[[int, int], dict[int, list[tuple[int, HistoryFact, int]]]], raw_batch_reader)
         candidate_refs: list[HistoryTurn] = []
         est_records = 0
         est_bytes = 0
@@ -335,7 +242,6 @@ def select_transcript_page(
             max_ord = max(r.ordinal for r in candidate_refs)
             batched_entries = batch_reader(min_ord, max_ord + 1)
             turns_iter = chain(candidate_refs, turns_iter)
-
     for ref in turns_iter:
         start, end = 0, ref.record_count
         if after_cursor is not None and ref.ordinal == after_cursor.turn:
@@ -353,8 +259,7 @@ def select_transcript_page(
             break
         remaining_records = max_records - record_count
         remaining_bytes = max_bytes - byte_count
-        batch_turn = batched_entries.get(ref.ordinal) if not requested_partial else None
-        if batch_turn is not None:
+        if (batch_turn := (batched_entries.get(ref.ordinal) if not requested_partial else None)) is not None:
             ordered = list(reversed(batch_turn)) if not forward else batch_turn
             picked: list[tuple[int, HistoryFact]] = []
             used = 0
@@ -380,9 +285,7 @@ def select_transcript_page(
         else:
             turn, first_position, end_position, source_bytes = turn_record_page(
                 history, ref.ordinal, start=start, end=end, reverse=not forward,
-                max_records=remaining_records, max_bytes=remaining_bytes,
-                allow_oversized=not selected,
-            )
+                max_records=remaining_records, max_bytes=remaining_bytes, allow_oversized=not selected)
         stats.parsed_records += len(turn)
         stats.source_bytes += source_bytes
         if source_bytes > remaining_bytes or (len(turn) < end - start and len(turn) < remaining_records):
@@ -414,17 +317,12 @@ def select_transcript_page(
     has_more_before = first.start > 0 or first.ordinal > 0
     has_more_after = last.end < last.total or last.ordinal + 1 < total_turns
     revision = history.revision
-    page: ReplayPage = {
-        "history_generation": revision[0] if revision is not None else None,
+    page: ReplayPage = {"history_generation": revision[0] if revision is not None else None,
         "before_cursor": encode_page_cursor(first.ordinal, first.start) if has_more_before else None,
-        "has_more_before": has_more_before,
-        "after_cursor": (
-            encode_page_cursor(last.ordinal, last.end) if last.end < last.total
-            else encode_page_cursor(last.ordinal + 1) if has_more_after else None
-        ),
-        "has_more_after": has_more_after,
-        "user_message_offset": history.user_count_before(first.ordinal, first.start),
-    }
+        "has_more_before": has_more_before, "after_cursor": (encode_page_cursor(last.ordinal,
+        last.end) if last.end < last.total else encode_page_cursor(last.ordinal + 1) if has_more_after else None),
+        "has_more_after": has_more_after, "user_message_offset": history.user_count_before(first.ordinal,
+        first.start)}
     if first.start > 0 or first.end < first.total:
         page["truncated_oversized_turn"] = True
         page["record_range"] = {"turn": first.ordinal, "start": first.start, "end": first.end}

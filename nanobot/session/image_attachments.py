@@ -14,22 +14,18 @@ from nanobot.utils.helpers import image_placeholder_text
 _IMAGE_ID = re.compile(r"[0-9a-f]{64}")
 IMAGE_UNAVAILABLE = "[Previous image unavailable]"
 
-
 class ImageAttachment(TypedDict):
     type: str
     id: str
     _meta: NotRequired[dict[str, int]]
 
-
 def image_source_block(path: str) -> dict[str, Any]:
     return {"type": "text", "text": image_placeholder_text(path), "_meta": {"image_source": True}}
-
 
 def _media_index(block: dict[str, object]) -> int | None:
     meta = block.get("_meta")
     index = cast(dict[str, object], meta).get("media_index") if isinstance(meta, dict) else None
     return index if isinstance(index, int) else None
-
 
 def persist_user_image_blocks(content: Sequence[object], *, store_images: bool = True) -> list[object]:
     stored: list[object] = []
@@ -54,7 +50,6 @@ def persist_user_image_blocks(content: Sequence[object], *, store_images: bool =
         stored.append(ref)
     return stored
 
-
 def replay_user_image_blocks(content: Sequence[object], media: Sequence[str] = ()) -> list[object]:
     replay: list[object] = []
     position = 0
@@ -68,8 +63,7 @@ def replay_user_image_blocks(content: Sequence[object], media: Sequence[str] = (
             index = position
         position += 1
         if block.get("type") == IMAGE_ATTACHMENT_TYPE:
-            url = _load_image(block.get("id"))
-            if url is None:
+            if (url := _load_image(block.get('id'))) is None:
                 replay.append({"type": "text", "text": IMAGE_UNAVAILABLE})
                 continue
             block = {"type": "image_url", "image_url": {"url": url}}
@@ -78,7 +72,6 @@ def replay_user_image_blocks(content: Sequence[object], media: Sequence[str] = (
             replay.append(image_source_block(path))
         replay.append({**block, "_meta": {REPLAYED_IMAGE_META: True}})
     return replay
-
 
 def _load_image(image_id: object) -> str | None:
     if not isinstance(image_id, str) or not _IMAGE_ID.fullmatch(image_id):

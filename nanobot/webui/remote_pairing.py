@@ -24,7 +24,6 @@ from nanobot.webui.remote_ssh import RemoteError, RemoteProfile
 _TTL = 600
 _CONTEXT = b"nanobot-remote-pair-v1"
 
-
 def local_return_origin(value: str) -> str:
     if value == "":
         return value
@@ -33,7 +32,6 @@ def local_return_origin(value: str) -> str:
         raise ValueError("local return address required")
     return value
 
-
 def return_link(request: PairRequest, code: str) -> str:
     if not request.return_origin:
         return ""
@@ -41,18 +39,13 @@ def return_link(request: PairRequest, code: str) -> str:
         raise RemoteError("pair_invalid")
     return f"{local_return_origin(request.return_origin)}/#/remote?pairing={code}"
 
-
-def encode(value: bytes) -> str:
-    return base64.urlsafe_b64encode(value).decode().rstrip("=")
-
+def encode(value: bytes) -> str: return base64.urlsafe_b64encode(value).decode().rstrip("=")
 
 def decode(value: str) -> bytes:
     return base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
 
-
 def pack(prefix: str, data: dict[str, Any]) -> str:
     return prefix + encode(json.dumps(data, separators=(",", ":")).encode())
-
 
 def unpack(prefix: str, value: str) -> dict[str, Any]:
     if len(value) > 32768:
@@ -61,13 +54,11 @@ def unpack(prefix: str, value: str) -> dict[str, Any]:
     try:
         if not value.startswith(prefix):
             raise ValueError
-        raw = json.loads(decode(value[len(prefix):]))
-        if not isinstance(raw, dict):
+        if not isinstance((raw := json.loads(decode(value[len(prefix):]))), dict):
             raise ValueError
         return cast(dict[str, Any], raw)
     except (ValueError, TypeError, UnicodeError):
         raise RemoteError("pair_invalid") from None
-
 
 def public_key(value: str) -> str:
     try:
@@ -76,15 +67,12 @@ def public_key(value: str) -> str:
         raise ValueError("Ed25519 required") from None
     if not isinstance(key, ed25519.Ed25519PublicKey):
         raise ValueError("Ed25519 required")
-    canonical = key.public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode()
-    if canonical != value:
+    if key.public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode() != value:
         raise ValueError("non-canonical key")
     return value
 
-
 def fingerprint(key: str) -> str:
     return "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(key.split()[1])).digest()).decode().rstrip("=")
-
 
 class PairRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -97,8 +85,7 @@ class PairRequest(BaseModel):
 
     @field_validator("return_origin")
     @classmethod
-    def valid_return_origin(cls, value: str) -> str:
-        return local_return_origin(value)
+    def valid_return_origin(cls, value: str) -> str: return local_return_origin(value)
 
     @field_validator("id")
     @classmethod
@@ -109,8 +96,7 @@ class PairRequest(BaseModel):
 
     @field_validator("ssh_key")
     @classmethod
-    def valid_key(cls, value: str) -> str:
-        return public_key(value)
+    def valid_key(cls, value: str) -> str: return public_key(value)
 
     @field_validator("exchange_key")
     @classmethod
@@ -122,7 +108,6 @@ class PairRequest(BaseModel):
         if not time.time() < self.expires <= time.time() + _TTL + 60:
             raise RemoteError("pair_expired")
 
-
 def read_request(value: str) -> PairRequest:
     try:
         request = PairRequest.model_validate(unpack("nbpr1.", value))
@@ -130,7 +115,6 @@ def read_request(value: str) -> PairRequest:
         return request
     except (ValidationError, ValueError):
         raise RemoteError("pair_invalid") from None
-
 
 class PairReceipt(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -149,34 +133,28 @@ class PairReceipt(BaseModel):
 
     @field_validator("host_key", "ssh_key")
     @classmethod
-    def valid_key(cls, value: str) -> str:
-        return public_key(value)
+    def valid_key(cls, value: str) -> str: return public_key(value)
 
     def preview(self) -> dict[str, Any]:
-        return {"id": self.id, "host": f"{self.user}@{self.host}", "port": self.ssh_port,
-                "hostname": self.hostname, "fingerprint": fingerprint(self.host_key),
-                "authorized_until": self.authorized_until,
-                "revoke_command": f"nanobot remote revoke {self.id} --ssh-user {self.user}"}
+        return {"id": self.id, "host": f"{self.user}@{self.host}", "port": self.ssh_port, "hostname": self.hostname,
+            "fingerprint": fingerprint(self.host_key), "authorized_until": self.authorized_until,
+            "revoke_command": f"nanobot remote revoke {self.id} --ssh-user {self.user}"}
 
     def destination(self) -> tuple[str, str, int, str, str, int, str, str]:
         return (self.host, self.user, self.ssh_port, self.host_key, self.config_path,
                 self.port, self.secret, self.token_issue_path)
 
-
 def _derive(shared: bytes, request_id: str) -> bytes:
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=request_id.encode(), info=_CONTEXT).derive(shared)
-
 
 def seal(request: PairRequest, receipt: PairReceipt) -> str:
     private = x25519.X25519PrivateKey.generate()
     peer = x25519.X25519PublicKey.from_public_bytes(decode(request.exchange_key))
     nonce = secrets.token_bytes(12)
     encrypted = AESGCM(_derive(private.exchange(peer), request.id)).encrypt(
-        nonce, receipt.model_dump_json().encode(), _CONTEXT + request.id.encode(),
-    )
+        nonce, receipt.model_dump_json().encode(), _CONTEXT + request.id.encode())
     return pack("nbpc1.", {"id": request.id, "key": encode(private.public_key().public_bytes_raw()),
                             "nonce": encode(nonce), "data": encode(encrypted)})
-
 
 def private_write(path: Path, content: bytes) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -185,10 +163,8 @@ def private_write(path: Path, content: bytes) -> None:
         handle.flush()
         os.fsync(handle.fileno())
 
-
 class PairStore:
-    def __init__(self, directory: Path) -> None:
-        self.root = directory / "remote-pairing"
+    def __init__(self, directory: Path) -> None: self.root = directory / "remote-pairing"
 
     def path(self, key: str) -> Path:
         try:
@@ -222,10 +198,9 @@ class PairStore:
         ssh = ed25519.Ed25519PrivateKey.generate()
         exchange = x25519.X25519PrivateKey.generate()
         request = PairRequest(id=key, expires=int(time.time()) + _TTL,
-                              label="".join(c for c in socket.gethostname() if c.isalnum() or c in ".-_")[:64] or "Computer",
-                              ssh_key=ssh.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode(),
-                              exchange_key=encode(exchange.public_key().public_bytes_raw()),
-                              return_origin=return_origin)
+            label="".join(c for c in socket.gethostname() if c.isalnum() or c in ".-_")[:64] or "Computer",
+            ssh_key=ssh.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode(),
+            exchange_key=encode(exchange.public_key().public_bytes_raw()), return_origin=return_origin)
         private_write(path / "identity", ssh.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()))
         private_write(path / "exchange", exchange.private_bytes_raw())
         private_write(path / "request", request.model_dump_json().encode())
@@ -244,8 +219,7 @@ class PairStore:
             private = x25519.X25519PrivateKey.from_private_bytes((path / "exchange").read_bytes())
             peer = x25519.X25519PublicKey.from_public_bytes(decode(envelope["key"]))
             clear = AESGCM(_derive(private.exchange(peer), key)).decrypt(
-                decode(envelope["nonce"]), decode(envelope["data"]), _CONTEXT + key.encode(),
-            )
+                decode(envelope["nonce"]), decode(envelope["data"]), _CONTEXT + key.encode())
             receipt = PairReceipt.model_validate_json(clear)
             if receipt.id != key or receipt.ssh_key != request.ssh_key:
                 raise ValueError
@@ -255,16 +229,13 @@ class PairStore:
         except (OSError, ValueError, TypeError, KeyError, InvalidTag):
             raise RemoteError("pair_invalid") from None
 
-    def preview(self, key: str, code: str) -> dict[str, Any]:
-        return self._decrypt(key, code, pending=True).preview()
+    def preview(self, key: str, code: str) -> dict[str, Any]: return self._decrypt(key, code, pending=True).preview()
 
-    def review(self, key: str, code: str) -> PairReceipt:
-        return self._decrypt(key, code, pending=True)
+    def review(self, key: str, code: str) -> PairReceipt: return self._decrypt(key, code, pending=True)
 
     def saved_receipt(self, key: str) -> PairReceipt | None:
         try:
-            code = (self.path(key) / "receipt").read_text()
-            return self._decrypt(key, code, pending=False, require_active=False)
+            return self._decrypt(key, (self.path(key) / 'receipt').read_text(), pending=False, require_active=False)
         except (OSError, RemoteError):
             return None
 
@@ -312,6 +283,5 @@ class PairStore:
 
     def profile(self, receipt: PairReceipt, ssh_config: str = "") -> RemoteProfile:
         return RemoteProfile(name=receipt.hostname[:64], host=f"{receipt.user}@{receipt.host}",
-                             port=receipt.ssh_port, config_path=receipt.config_path,
-                             identity_file=str(self.path(receipt.id) / "identity"),
-                             ssh_config=ssh_config)
+            port=receipt.ssh_port, config_path=receipt.config_path,
+            identity_file=str(self.path(receipt.id) / "identity"), ssh_config=ssh_config)

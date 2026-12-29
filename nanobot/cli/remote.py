@@ -17,7 +17,6 @@ from nanobot.config.home import get_home_path
 
 app = typer.Typer(help="Pair this server with a local nanobot. No public WebUI or relay.")
 
-
 def _default_host() -> str:
     fields = os.environ.get("SSH_CONNECTION", "").split()
     try:
@@ -28,7 +27,6 @@ def _default_host() -> str:
         pass
     return _tencent_public_host()
 
-
 def _tencent_public_host() -> str:
     try:
         if sys.platform != "linux" or Path("/sys/class/dmi/id/sys_vendor").read_text().strip() != "Tencent Cloud":
@@ -37,8 +35,7 @@ def _tencent_public_host() -> str:
         return ""
     connection = http.client.HTTPConnection("169.254.0.23", timeout=1)
     try:
-        connection.request("GET", "/latest/meta-data/public-ipv4",
-                           headers={"Host": "metadata.tencentyun.com"})
+        connection.request("GET", "/latest/meta-data/public-ipv4", headers={"Host": "metadata.tencentyun.com"})
         response = connection.getresponse()
         if response.status != 200:
             return ""
@@ -52,17 +49,13 @@ def _tencent_public_host() -> str:
     finally:
         connection.close()
 
-
 def _ssh_login_users() -> list[str]:
     import pwd
-
     return sorted(u.pw_name for u in pwd.getpwall()
                   if 1000 <= u.pw_uid < 65534 and u.pw_shell.endswith(("/bash", "/sh", "/zsh")))
 
-
 def _cloud_ssh_user() -> str | None:
-    cloud_init = shutil.which("cloud-init")
-    if not cloud_init:
+    if not (cloud_init := shutil.which('cloud-init')):
         return None
     try:
         result = subprocess.run([cloud_init, "query", "system_info.default_user.name"],
@@ -71,25 +64,20 @@ def _cloud_ssh_user() -> str | None:
         return None
     return result.stdout.strip() if result.returncode == 0 else None
 
-
 def _default_ssh_user() -> str | None:
     import pwd
-
     current = pwd.getpwuid(os.getuid())
     if current.pw_uid:
         return current.pw_name
     users = _ssh_login_users()
-    sudo_user = os.environ.get("SUDO_USER")
-    if sudo_user in users:
+    if (sudo_user := os.environ.get('SUDO_USER')) in users:
         return sudo_user
     if len(users) == 1:
         return users[0]
     if users:
-        cloud_user = _cloud_ssh_user()
-        if cloud_user in users:
+        if (cloud_user := _cloud_ssh_user()) in users:
             return cloud_user
     return None
-
 
 def _choose_number(prompt: str, count: int) -> int:
     while True:
@@ -98,13 +86,10 @@ def _choose_number(prompt: str, count: int) -> int:
             return choice
         typer.echo(f"Please choose a number from 1 to {count}.")
 
-
 def _choose_ssh_user() -> str:
-    user = _default_ssh_user()
-    if user:
+    if user := _default_ssh_user():
         return user
-    users = _ssh_login_users()
-    if not users:
+    if not (users := _ssh_login_users()):
         typer.echo("No regular login account was found on this server.\n"
                    "Ask the server administrator to set up a non-root login account, then try again.\n"
                    "No device was authorized and no server accounts were changed.")
@@ -117,14 +102,12 @@ def _choose_ssh_user() -> str:
     choice = _choose_number("Choose an account number", len(users))
     return users[choice - 1]
 
-
 def _pair_as_administrator(request: str, config: Path, host: str, ssh_user: str, port: int) -> NoReturn:
     typer.echo("\nnanobot's configuration is protected by another server account.")
     typer.echo(f"Config: {config}\nAdministrator access is needed to continue. File permissions will not change.")
     command = [str(Path(sys.executable).absolute()), "-I", "-m", "nanobot", "remote", "pair",
                request, "--config", str(config), "--port", str(port)]
-    for option, value in (("--host", host or _default_host()),
-                          ("--ssh-user", ssh_user or _default_ssh_user())):
+    for option, value in (("--host", host or _default_host()), ("--ssh-user", ssh_user or _default_ssh_user())):
         if value:
             command.extend([option, value])
     sudo = shutil.which("sudo")
@@ -143,29 +126,23 @@ def _pair_as_administrator(request: str, config: Path, host: str, ssh_user: str,
                    "To retry, run the pairing command again; get a new command if it has expired.", err=True)
     raise typer.Exit(result.returncode if result.returncode >= 0 else 1)
 
-
 @app.command()
-def pair(
-    request: str = typer.Argument(help="Public pairing request copied from your local WebUI"),
+def pair(request: str = typer.Argument(help="Public pairing request copied from your local WebUI"),
     host: str = typer.Option("", help="Public IP or hostname of this server, reachable from your computer"),
-    ssh_user: str = typer.Option("", help="Existing non-root SSH login account"),
-    port: int = typer.Option(22, min=1, max=65535, help="Existing SSH port; not changed"),
-    config: Path | None = typer.Option(None, help="Existing nanobot config; discovered if omitted"),
-) -> None:
+    ssh_user: str = typer.Option("", help="Existing non-root SSH login account"), port: int = typer.Option(22, min=1,
+    max=65535, help="Existing SSH port; not changed"), config: Path | None = typer.Option(None,
+    help="Existing nanobot config; discovered if omitted")) -> None:
     """Run in your server terminal, then open the returned link on your computer."""
     from nanobot.webui.remote_pairing import fingerprint, read_request, return_link
     from nanobot.webui.remote_ssh import RemoteError
-
     try:
         if sys.platform != "linux":
             raise RemoteError("pair_linux_required")
         from nanobot.webui.remote_pair_server import authorize, metadata
-
         invitation = read_request(request)
         host_key = " ".join(Path("/etc/ssh/ssh_host_ed25519_key.pub").read_text().split()[:2])
         if config is None:
             from nanobot.cli.runtime_config import resolve_launch_selectors
-
             remembered_config, _ = resolve_launch_selectors(None, None)
             if remembered_config is not None:
                 config = Path(remembered_config)
@@ -174,7 +151,6 @@ def pair(
                 _LOCATE,  # pyright: ignore[reportPrivateUsage]
                 RemoteInspection,
             )
-
             result = subprocess.run([sys.executable, "-c", _LOCATE, str(get_home_path() / "config.json")], capture_output=True, text=True, timeout=8)
             records = [line.partition("NANOBOT_REMOTE:")[2] for line in result.stdout.splitlines() if "NANOBOT_REMOTE:" in line]
             candidates = RemoteInspection.model_validate_json(records[-1]).candidates if records else []
@@ -209,13 +185,11 @@ def pair(
             typer.echo("Cancelled. No device was authorized. Run the pairing command again when ready.")
             return
         import socket
-
         with socket.create_connection(("127.0.0.1", details["port"]), timeout=5):
             pass
         code = authorize(invitation, host=host, user=ssh_user, ssh_port=port, config=config,
                          host_key=host_key, until=int(time.time()) + 90 * 86400)
-        link = return_link(invitation, code)
-        if link:
+        if link := return_link(invitation, code):
             typer.echo("\nReturn to nanobot on your computer to finish connecting:")
             typer.echo("Open this link in the same computer/browser that started pairing.\n")
             typer.echo(link)
@@ -231,19 +205,16 @@ def pair(
             typer.echo("The nanobot config belongs to another account. Run this command in its installation environment as the server administrator, or ask that administrator to pair it. Do not make the config publicly readable.", err=True)
         raise typer.Exit(1) from None
 
-
 @app.command()
 def revoke(device: str, ssh_user: str = typer.Option("", help="SSH account used when pairing")) -> None:
     """Remove only this device's managed SSH authorization, preserving other keys."""
     import getpass
 
     from nanobot.webui.remote_ssh import RemoteError
-
     try:
         if sys.platform != "linux":
             raise RemoteError("pair_linux_required")
         from nanobot.webui.remote_pair_server import as_account
-
         user = ssh_user or getpass.getuser()
         typer.confirm(f"Revoke device {device} for SSH account {user}?", abort=True, default=False)
         as_account(user, "revoke", {"id": device})
@@ -251,7 +222,5 @@ def revoke(device: str, ssh_user: str = typer.Option("", help="SSH account used 
     except (OSError, KeyError, RemoteError, subprocess.SubprocessError):
         typer.echo("Could not revoke. Check the device ID and run as the SSH account or server administrator.", err=True)
         raise typer.Exit(1) from None
-
-
 if __name__ == "__main__":
     app()

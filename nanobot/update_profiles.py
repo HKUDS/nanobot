@@ -28,9 +28,7 @@ from nanobot.utils.atomic_file import atomic_write_lines, read_atomic_bytes
 
 class ProfileLaunch(BaseModel):
     """Original selectors, not inferred arguments or an executable shell command."""
-
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
     home: str | None
     config_path: str | None
     workspace: str | None
@@ -49,10 +47,8 @@ class ProfileLaunch(BaseModel):
         return GatewayStartOptions(home=self.home, config_path=self.config_path,
                                    workspace=self.workspace, port=port, verbose=self.verbose)
 
-
 class ProfileReceipt(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
     schema_version: Literal[1] = 1
     id: str = Field(pattern=r"^[0-9a-f]{64}$")
     run_id: str = Field(pattern=r"^[0-9a-f]{32}$")
@@ -82,8 +78,7 @@ class ProfileReceipt(BaseModel):
             raise ValueError("Profile paths must be bounded absolute paths")
         return value
 
-    def matches_file(self, path: Path) -> bool:
-        return path.stem == self.id == _profile_id(self.state_path)
+    def matches_file(self, path: Path) -> bool: return path.stem == self.id == _profile_id(self.state_path)
 
     @property
     def health_identity(self) -> GatewayHealthIdentity:
@@ -99,19 +94,16 @@ class ProfileReceipt(BaseModel):
         return profile_data_paths(home=Path(self.home), data_dir=Path(self.data_dir),
                                   config=Path(self.config), workspace=Path(self.workspace))
 
-
 class ObservedProfile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     receipt: ProfileReceipt
     state: Literal["running", "stopped", "unconfirmed"]
-
 
 class _RuntimeClaim(BaseModel):
     model_config = ConfigDict(strict=True)
     pid: int = Field(gt=0)
     identity: str | int | None = None
     stable_identity: str | int | None = None
-
 
 def _observe(receipt: ProfileReceipt) -> Literal["running", "stopped", "unconfirmed"]:
     state_path = Path(receipt.state_path)
@@ -125,20 +117,14 @@ def _observe(receipt: ProfileReceipt) -> Literal["running", "stopped", "unconfir
     except (OSError, ValueError):
         return "unconfirmed"
     if claim is not None and runtime.process_is_running(claim.pid):
-        identity = claim.stable_identity if claim.stable_identity is not None else claim.identity
-        if identity is None:
+        if (identity := (claim.stable_identity if claim.stable_identity is not None else claim.identity)) is None:
             return "unconfirmed"
         match = runtime.process_identity_match(identity, claim.pid)
         if match == "unknown":
             return "unconfirmed"
         if match == "match":
-            if claim.pid != receipt.pid:
-                return "unconfirmed"
-            if receipt.process_identity is None:
-                return "unconfirmed"
-            own_match = runtime.process_identity_match(receipt.process_identity, receipt.pid)
-            if own_match != "match":
-                return "unconfirmed"
+            if (claim.pid != receipt.pid or receipt.process_identity is None) or runtime.process_identity_match(receipt.process_identity, receipt.pid) != 'match':
+                return 'unconfirmed'
             return "running" if receipt.active else "stopped"
     if receipt.active and runtime.process_is_running(receipt.pid):
         match = (runtime.process_identity_match(receipt.process_identity, receipt.pid)
@@ -147,23 +133,17 @@ def _observe(receipt: ProfileReceipt) -> Literal["running", "stopped", "unconfir
             return "unconfirmed"
     return "stopped"
 
-
-def _profile_id(state_path: str) -> str:
-    return hashlib.sha256(os.fsencode(Path(state_path).resolve())).hexdigest()
-
+def _profile_id(state_path: str) -> str: return hashlib.sha256(os.fsencode(Path(state_path).resolve())).hexdigest()
 
 def _save(directory: Path, receipt: ProfileReceipt) -> None:
     path = directory / f"{receipt.id}.json"
     atomic_write_lines(path, [receipt.model_dump_json()])
     path.chmod(0o600)
 
-
 @contextmanager
 def record_gateway_profile(instance: GatewayInstance, runtime: GatewayRuntime, *,
-                           data_dir: Path, workspace: Path, port: int,
-                           verbose: bool = False,
-                           grant: DataStartupGrant | None = None,
-                           cooperative_stop: bool = False) -> Generator[ProfileReceipt]:
+    data_dir: Path, workspace: Path, port: int, verbose: bool = False,
+    grant: DataStartupGrant | None = None, cooperative_stop: bool = False) -> Generator[ProfileReceipt]:
     state_path = str(instance.paths.state_path.resolve())
     directory = installation_state_dir() / "profiles"
     ensure_lock_directory(directory)
@@ -171,21 +151,16 @@ def record_gateway_profile(instance: GatewayInstance, runtime: GatewayRuntime, *
     if not status.running or status.pid != os.getpid():
         raise ValueError("Only the gateway that claimed this runtime may record its profile")
     options = instance.start_options(port=port, verbose=verbose)
-    receipt = ProfileReceipt(
-        id=_profile_id(state_path), run_id=uuid4().hex,
+    receipt = ProfileReceipt(id=_profile_id(state_path), run_id=uuid4().hex,
         environment=str(Path(sys.prefix).resolve()), python=str(Path(sys.executable).absolute()),
         package=str(Path(nanobot.__file__).resolve()), version=nanobot.__version__,
         home=str(get_home_path().resolve()), data_dir=str(data_dir.resolve()),
-        config=str(instance.config_path.resolve()), workspace=str(workspace.resolve()),
-        state_path=state_path, log_path=str(instance.paths.log_path.resolve()), port=port,
-        launch_mode=status.launch_mode, pid=os.getpid(),
+        config=str(instance.config_path.resolve()), workspace=str(workspace.resolve()), state_path=state_path,
+        log_path=str(instance.paths.log_path.resolve()), port=port, launch_mode=status.launch_mode, pid=os.getpid(),
         process_identity=runtime.process_identity(os.getpid()), active=True,
-        update_job_id=grant.job_id if grant else None,
-        stop_protocol=1 if cooperative_stop else None,
-        launch=ProfileLaunch(home=options.home, config_path=options.config_path,
-                             workspace=options.workspace, working_directory=str(Path.cwd().resolve()),
-                             verbose=options.verbose, lifetime=status.lifetime),
-    )
+        update_job_id=grant.job_id if grant else None, stop_protocol=1 if cooperative_stop else None,
+        launch=ProfileLaunch(home=options.home, config_path=options.config_path, workspace=options.workspace,
+        working_directory=str(Path.cwd().resolve()), verbose=options.verbose, lifetime=status.lifetime))
     if grant is not None and grant.participant != receipt.id:
         raise ValueError("Startup grant belongs to a different gateway instance")
     with profile_data_access(home=Path(receipt.home), data_dir=Path(receipt.data_dir),
@@ -197,7 +172,6 @@ def record_gateway_profile(instance: GatewayInstance, runtime: GatewayRuntime, *
         finally:
             with FileLock(str(directory / "profiles.lock"), timeout=5):
                 _save(directory, receipt.model_copy(update={"active": False}))
-
 
 def inspect_profiles(environment: str) -> list[ObservedProfile]:
     directory = installation_state_dir(environment) / "profiles"
@@ -214,11 +188,9 @@ def inspect_profiles(environment: str) -> list[ObservedProfile]:
             profiles.append(ObservedProfile(receipt=receipt, state=_observe(receipt)))
     return profiles
 
-
 def validate_profiles(expected: list[ObservedProfile], environment: str) -> None:
     if inspect_profiles(environment) != expected:
         raise ValueError("Gateway profiles changed since this plan; check again before confirming")
-
 
 def require_stopped_profiles(expected: list[ObservedProfile], environment: str) -> None:
     current = inspect_profiles(environment)
@@ -228,7 +200,6 @@ def require_stopped_profiles(expected: list[ObservedProfile], environment: str) 
         raise ValueError("Gateway profiles changed since this plan; check again before confirming")
     if any(item.state != "stopped" for item in current):
         raise ValueError("A reviewed gateway profile is still in use or its process owner is unconfirmed")
-
 
 def validate_restart_identity(previous: ProfileReceipt, current: ProfileReceipt, *,
                               version: str, job_id: str | None = None) -> None:
@@ -240,11 +211,9 @@ def validate_restart_identity(previous: ProfileReceipt, current: ProfileReceipt,
             or current.process_identity == previous.process_identity or current.update_job_id != job_id):
         raise ValueError("The restarted gateway differs from the reviewed instance or target version")
 
-
 def verify_restarted_profile(previous: ProfileReceipt, *, version: str,
                              job_id: str | None = None, maintenance: bool | None = None) -> ProfileReceipt:
-    observed = next((item for item in inspect_profiles(previous.environment)
-                     if item.receipt.id == previous.id), None)
+    observed = next((item for item in inspect_profiles(previous.environment) if item.receipt.id == previous.id), None)
     if observed is None or observed.state != "running":
         raise ValueError("The updated gateway is not running with a verified process identity")
     current = observed.receipt
@@ -252,8 +221,6 @@ def verify_restarted_profile(previous: ProfileReceipt, *, version: str,
     runtime = GatewayRuntime(paths=current.runtime_paths)
     if not runtime.verify_ready(current.health_identity, maintenance=maintenance):
         raise ValueError("Gateway readiness did not confirm the updated instance, run and version")
-    final = next((item for item in inspect_profiles(previous.environment)
-                  if item.receipt.id == previous.id), None)
-    if final != observed:
+    if next((item for item in inspect_profiles(previous.environment) if item.receipt.id == previous.id), None) != observed:
         raise ValueError("The gateway changed during restart verification")
     return current

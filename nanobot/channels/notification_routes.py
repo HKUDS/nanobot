@@ -13,15 +13,11 @@ class TurnRoute:
     turn_id: str | None = None
     persist_notification_route: bool = True
 
-
 def notification_metadata(channel: str, source: Mapping[str, Any], *, scheduled: bool = False) -> dict[str, Any]:
     channel_type = channel.split(".", 1)[0]
-    fields = {
-        "telegram": ("message_thread_id",),
-        "matrix": ("thread_root_event_id", "thread_reply_to_event_id"),
-        "feishu": ("message_id", "thread_id", "chat_type"),
-        "discord": ("parent_channel_id", "context_chat_id", "thread_id") if scheduled else (),
-    }.get(channel_type, ())
+    fields = {"telegram": ("message_thread_id",), "matrix": ("thread_root_event_id", "thread_reply_to_event_id"),
+        "feishu": ("message_id", "thread_id", "chat_type"), "discord": ("parent_channel_id", "context_chat_id",
+        "thread_id") if scheduled else (),}.get(channel_type, ())
     metadata = {key: source[key] for key in fields if key in source}
     nested_fields: dict[str, tuple[str, ...]] = {"slack": ("thread_ts",), "mattermost": ("root_id", "thread_ts")}
     if scheduled:
@@ -37,13 +33,10 @@ def notification_metadata(channel: str, source: Mapping[str, Any], *, scheduled:
         metadata[channel_type] = {key: nested[key] for key in nested_fields[channel_type] if key in nested}
     return deepcopy(metadata)
 
-
-def input_route(
-    channel: str, chat_id: str, metadata: Mapping[str, Any], session_key: str, *, scheduled: bool = False,
-) -> TurnRoute:
+def input_route(channel: str, chat_id: str, metadata: Mapping[str, Any], session_key: str, *,
+    scheduled: bool = False) -> TurnRoute:
     if channel != "system":
         return TurnRoute(channel, chat_id, dict(metadata or {}), publish_lifecycle=True)
-
     channel, chat_id = chat_id.split(":", 1) if ":" in chat_id else ("cli", chat_id)
     if channel == "subagent":
         return TurnRoute(channel, chat_id, {}, publish_lifecycle=False, persist_notification_route=False)
@@ -54,12 +47,5 @@ def input_route(
         reply_metadata["origin_message_id"] = origin_message_id
     return TurnRoute(channel, chat_id, reply_metadata)
 
-
 def system_reply_metadata(channel: str, session_key: str) -> dict[str, Any]:
-    if (
-        channel == "slack"
-        and session_key.startswith("slack:")
-        and session_key.count(":") >= 2
-    ):
-        return {"slack": {"thread_ts": session_key.split(":", 2)[2]}}
-    return {}
+    return {'slack': {'thread_ts': session_key.split(':', 2)[2]}} if channel == 'slack' and session_key.startswith('slack:') and (session_key.count(':') >= 2) else {}

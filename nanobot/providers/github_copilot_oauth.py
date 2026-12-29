@@ -26,16 +26,13 @@ class GitHubCopilotOAuthFlow:
         self._thread = threading.Thread(target=self._run, daemon=True, name="github-device-login")
 
     @property
-    def remaining_seconds(self) -> int:
-        return max(0, int(self._deadline - time.monotonic()))
+    def remaining_seconds(self) -> int: return max(0, int(self._deadline - time.monotonic()))
 
     @property
-    def expired(self) -> bool:
-        return self._cancelled.is_set() or self.remaining_seconds <= 0
+    def expired(self) -> bool: return self._cancelled.is_set() or self.remaining_seconds <= 0
 
     @property
-    def has_pending_work(self) -> bool:
-        return self._thread.is_alive()
+    def has_pending_work(self) -> bool: return self._thread.is_alive()
 
     def wait_closed(self) -> None:
         if self._thread.ident is not None:
@@ -54,13 +51,8 @@ class GitHubCopilotOAuthFlow:
 
     def _run(self) -> None:
         try:
-            self._token = login_github_copilot(
-                print_fn=lambda _message: None,
-                on_authorization=self._authorize,
-                cancelled=self._cancelled,
-                open_browser=False,
-                persist=False,
-            )
+            self._token = login_github_copilot(print_fn=lambda _message: None, on_authorization=self._authorize,
+                cancelled=self._cancelled, open_browser=False, persist=False)
         except Exception as exc:
             self._error = exc
         finally:

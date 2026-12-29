@@ -22,21 +22,14 @@ from nanobot.config.paths import get_media_dir
 from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
 from nanobot.pairing import is_approved
-from nanobot.security.network import (
-    PinnedDNSAsyncTransport,
-    ProxyRoutes,
-    validate_url_target,
-)
+from nanobot.security.network import PinnedDNSAsyncTransport, ProxyRoutes, validate_url_target
 from nanobot.utils.helpers import safe_filename, split_message
 
 
 def _as_json_object(value: Any) -> dict[str, Any] | None:
     return cast(dict[str, Any], value) if isinstance(value, dict) else None
 
-
-def _as_json_list(value: Any) -> list[Any] | None:
-    return cast(list[Any], value) if isinstance(value, list) else None
-
+def _as_json_list(value: Any) -> list[Any] | None: return cast(list[Any], value) if isinstance(value, list) else None
 
 class _SlackWebAPI(Protocol):
     async def auth_test(self, **kwargs: Any) -> Any: ...
@@ -49,18 +42,14 @@ class _SlackWebAPI(Protocol):
     async def reactions_remove(self, **kwargs: Any) -> Any: ...
     async def users_list(self, **kwargs: Any) -> Any: ...
 
-
 class SlackDMConfig(Base):
     """Slack DM policy configuration."""
-
     enabled: bool = True
     policy: str = "open"
     allow_from: list[str] = Field(default_factory=list)
 
-
 class SlackConfig(Base):
     """Slack channel configuration."""
-
     enabled: bool = False
     mode: str = "socket"
     webhook_path: str = "/slack/events"
@@ -77,8 +66,6 @@ class SlackConfig(Base):
     group_require_mention: bool = False
     dm: SlackDMConfig = Field(default_factory=SlackDMConfig)
     use_proxy: bool = False
-
-
 SLACK_MAX_MESSAGE_LEN = 39_000
 # Slack displays blocks instead of the fallback text, and caps each section at 3,000 characters.
 SLACK_SECTION_TEXT_MAX_LEN = 3_000
@@ -88,12 +75,10 @@ SLACK_DOWNLOAD_TIMEOUT = 30.0
 SLACK_SOCKET_CONNECT_TIMEOUT_S = 45.0
 _HTML_DOWNLOAD_PREFIXES = (b"<!doctype html", b"<html")
 
-
 async def _validate_slack_download_request(request: httpx.Request) -> None:
     ok, error = validate_url_target(str(request.url))
     if not ok:
         raise httpx.RequestError(f"unsafe Slack file URL: {error}", request=request)
-
 
 class SlackChannel(BaseChannel):
     name = "slack"
@@ -104,14 +89,10 @@ class SlackChannel(BaseChannel):
     _SLACK_USER_REF_RE = re.compile(r"^<@([A-Z0-9]+)(?:\|[^>]+)?>$")
 
     @classmethod
-    def default_config(cls) -> dict[str, Any]:
-        return SlackConfig().model_dump(by_alias=True)
-
+    def default_config(cls) -> dict[str, Any]: return SlackConfig().model_dump(by_alias=True)
     _THREAD_CONTEXT_CACHE_LIMIT = 10_000
 
-    def __init__(
-        self, config: Any, bus: MessageBus, *, network: NetworkConfig | None = None,
-    ):
+    def __init__(self, config: Any, bus: MessageBus, *, network: NetworkConfig | None = None):
         if isinstance(config, dict):
             config = SlackConfig.model_validate(config)
         super().__init__(config, bus, network=network)
@@ -135,19 +116,12 @@ class SlackChannel(BaseChannel):
         if self.config.mode != "socket":
             self.logger.error("Unsupported mode: {}", self.config.mode)
             return
-
         self._running = True
-
         proxy = self._proxy
         self._web_client = AsyncWebClient(token=self.config.bot_token, proxy=proxy)
-        self._socket_client = SocketModeClient(
-            app_token=self.config.app_token,
-            web_client=self._web_client,
-            proxy=proxy,
-        )
-
+        self._socket_client = SocketModeClient(app_token=self.config.app_token, web_client=self._web_client,
+            proxy=proxy)
         self._socket_client.socket_mode_request_listeners.append(self._on_socket_request)
-
         try:
             web_api = self._require_web_api()
             auth = await web_api.auth_test()
@@ -155,26 +129,15 @@ class SlackChannel(BaseChannel):
             self.logger.info("bot connected as {}", self._bot_user_id)
         except Exception as e:
             self.logger.warning("auth_test failed: {}", e)
-
         self.logger.info("Starting Socket Mode client...")
         try:
-            await asyncio.wait_for(
-                self._socket_client.connect(),
-                timeout=SLACK_SOCKET_CONNECT_TIMEOUT_S,
-            )
+            await asyncio.wait_for(self._socket_client.connect(), timeout=SLACK_SOCKET_CONNECT_TIMEOUT_S)
         except asyncio.TimeoutError:
-            self.logger.error(
-                "Slack Socket Mode WebSocket handshake timed out after {:.0f}s. "
-                "auth_test uses HTTPS and may still succeed while WSS is blocked. "
-                "Check outbound access to Slack WebSockets; slack-sdk Socket Mode "
-                "does not apply HTTP(S)_PROXY to websockets.connect.",
-                SLACK_SOCKET_CONNECT_TIMEOUT_S,
-            )
+            self.logger.error("Slack Socket Mode WebSocket handshake timed out after {:.0f}s. " "auth_test uses HTTPS and may still succeed while WSS is blocked. " "Check outbound access to Slack WebSockets; slack-sdk Socket Mode " "does not apply HTTP(S)_PROXY to websockets.connect.",
+                SLACK_SOCKET_CONNECT_TIMEOUT_S)
             await self.stop()
             raise RuntimeError("Slack Socket Mode WebSocket connect timed out") from None
-
         self.logger.info("Slack Socket Mode WebSocket connected (events enabled)")
-
         while self._running:
             await asyncio.sleep(1)
 
@@ -188,9 +151,7 @@ class SlackChannel(BaseChannel):
             self._socket_client = None
 
     async def send(self, msg: OutboundMessage) -> None:
-        if isinstance(msg.event, ContextCompactionEvent) and not (
-            msg.event.notify or self.show_compaction_notices
-        ):
+        if isinstance(msg.event, ContextCompactionEvent) and not (msg.event.notify or self.show_compaction_notices):
             return
         if not self._web_client:
             raise ChannelNotReadyError("Slack client not running")
@@ -198,66 +159,36 @@ class SlackChannel(BaseChannel):
             web_api = self._require_web_api()
             target_chat_id = await self._resolve_target_chat_id(msg.chat_id)
             raw_slack_meta: Any = msg.metadata.get("slack", {}) if msg.metadata else {}
-            slack_meta: dict[str, Any] = (
-                cast(dict[str, Any], raw_slack_meta)
-                if isinstance(raw_slack_meta, dict)
-                else {}
-            )
+            slack_meta: dict[str, Any] = (cast(dict[str, Any], raw_slack_meta)
+                if isinstance(raw_slack_meta, dict) else {})
             thread_ts = slack_meta.get("thread_ts")
             event_meta = cast(dict[str, Any], slack_meta.get("event", {}) or {})
             origin_chat_id = str(event_meta.get("channel") or msg.chat_id)
             thread_ts_param = thread_ts if thread_ts and target_chat_id == origin_chat_id else None
-
             is_progress = isinstance(msg.event, ProgressEvent)
             if is_progress and not msg.content:
                 pass
             elif msg.content or not (msg.media or []):
                 mrkdwn = self._to_mrkdwn(msg.content) if msg.content else " "
                 raw_buttons = getattr(msg, "buttons", None)
-                buttons: list[list[str]] = (
-                    cast(list[list[str]], raw_buttons)
-                    if isinstance(raw_buttons, list)
-                    and all(
-                        isinstance(row, list)
-                        and all(
-                            isinstance(label, str)
-                            for label in cast(list[object], row)
-                        )
-                        for row in cast(list[object], raw_buttons)
-                    )
-                    else []
-                )
+                buttons: list[list[str]] = (cast(list[list[str]], raw_buttons) if isinstance(raw_buttons,
+                    list) and all(isinstance(row, list) and all(isinstance(label, str) for label in cast(list[object],
+                    row)) for row in cast(list[object], raw_buttons)) else [])
                 chunks = split_message(mrkdwn, SLACK_MAX_MESSAGE_LEN)
                 for index, chunk in enumerate(chunks):
-                    kwargs: dict[str, Any] = dict(
-                        channel=target_chat_id, text=chunk, thread_ts=thread_ts_param,
-                    )
+                    kwargs: dict[str, Any] = dict(channel=target_chat_id, text=chunk, thread_ts=thread_ts_param)
                     if buttons and index == len(chunks) - 1:
                         kwargs["blocks"] = self._build_button_blocks(chunk, buttons)
                     await web_api.chat_postMessage(**kwargs)
-
             for media_path in msg.media or []:
                 try:
-                    await web_api.files_upload_v2(
-                        channel=target_chat_id,
-                        file=media_path,
-                        thread_ts=thread_ts_param,
-                    )
+                    await web_api.files_upload_v2(channel=target_chat_id, file=media_path, thread_ts=thread_ts_param)
                 except Exception:
                     self.logger.exception("Failed to upload file {}", media_path)
-
             if not is_progress:
                 raw_event = slack_meta.get("event", {})
-                event = (
-                    cast(dict[str, Any], raw_event)
-                    if isinstance(raw_event, dict)
-                    else {}
-                )
-                await self._update_react_emoji(
-                    origin_chat_id,
-                    cast(str | None, event.get("ts")),
-                )
-
+                event = (cast(dict[str, Any], raw_event) if isinstance(raw_event, dict) else {})
+                await self._update_react_emoji(origin_chat_id, cast(str | None, event.get("ts")))
         except Exception:
             self.logger.exception("Error sending message")
             raise
@@ -265,11 +196,9 @@ class SlackChannel(BaseChannel):
     async def _resolve_target_chat_id(self, target: str) -> str:
         if not self._web_client:
             return target
-
         target = target.strip()
         if not target:
             return target
-
         if match := self._SLACK_CHANNEL_REF_RE.fullmatch(target):
             return match.group(1)
         if match := self._SLACK_USER_REF_RE.fullmatch(target):
@@ -278,73 +207,49 @@ class SlackChannel(BaseChannel):
             if target.startswith(("U", "W")):
                 return await self._open_dm_for_user(target)
             return target
-
         if target.startswith("#"):
             return await self._resolve_channel_name(target[1:])
         if target.startswith("@"):
             return await self._resolve_user_handle(target[1:])
-
         try:
             return await self._resolve_channel_name(target)
         except ValueError:
             return await self._resolve_user_handle(target)
 
     async def _resolve_channel_name(self, name: str) -> str:
-        normalized = self._normalize_target_name(name)
-        if not normalized:
+        if not (normalized := self._normalize_target_name(name)):
             raise ValueError("Slack target channel name is empty")
-
-        cache_key = f"channel:{normalized}"
-        if cache_key in self._target_cache:
+        if (cache_key := f'channel:{normalized}') in self._target_cache:
             return self._target_cache[cache_key]
-
         cursor: str | None = None
         web_api = self._require_web_api()
         while True:
             response = cast(dict[str, Any], await web_api.conversations_list(
-                types="public_channel,private_channel",
-                exclude_archived=True,
-                limit=200,
-                cursor=cursor,
-            ))
+                types="public_channel,private_channel", exclude_archived=True, limit=200, cursor=cursor))
             for channel_value in cast(list[object], response.get("channels", [])):
                 channel = cast(dict[str, Any], channel_value)
                 if self._normalize_target_name(str(channel.get("name") or "")) == normalized:
-                    channel_id = str(channel.get("id") or "")
-                    if channel_id:
+                    if channel_id := str(channel.get('id') or ''):
                         self._target_cache[cache_key] = channel_id
                         return channel_id
-            response_metadata = cast(
-                dict[str, Any],
-                response.get("response_metadata") or {},
-            )
+            response_metadata = cast(dict[str, Any], response.get("response_metadata") or {})
             cursor = str(response_metadata.get("next_cursor") or "").strip()
             if not cursor:
                 break
-
-        raise ValueError(
-            f"Slack channel '{name}' was not found. Use a joined channel name like "
-            f"'#general' or a concrete channel ID."
-        )
+        raise ValueError(f"Slack channel '{name}' was not found. Use a joined channel name like "
+            f"'#general' or a concrete channel ID.")
 
     async def _resolve_user_handle(self, handle: str) -> str:
-        normalized = self._normalize_target_name(handle)
-        if not normalized:
+        if not (normalized := self._normalize_target_name(handle)):
             raise ValueError("Slack target user handle is empty")
-
-        cache_key = f"user:{normalized}"
-        if cache_key in self._target_cache:
+        if (cache_key := f'user:{normalized}') in self._target_cache:
             return self._target_cache[cache_key]
-
         username_matches: set[str] = set()
         profile_matches: set[str] = set()
         cursor: str | None = None
         web_api = self._require_web_api()
         while True:
-            response = cast(
-                dict[str, Any],
-                await web_api.users_list(limit=200, cursor=cursor),
-            )
+            response = cast(dict[str, Any], await web_api.users_list(limit=200, cursor=cursor))
             for member_value in cast(list[object], response.get("members", [])):
                 member = cast(dict[str, Any], member_value)
                 user_id = str(member.get("id") or "")
@@ -354,24 +259,14 @@ class SlackChannel(BaseChannel):
                     username_matches.add(user_id)
                 elif self._profile_matches_handle(member, normalized):
                     profile_matches.add(user_id)
-            response_metadata = cast(
-                dict[str, Any],
-                response.get("response_metadata") or {},
-            )
+            response_metadata = cast(dict[str, Any], response.get("response_metadata") or {})
             cursor = str(response_metadata.get("next_cursor") or "").strip()
             if not cursor:
                 break
-
-        matches = username_matches or profile_matches
-        if not matches:
-            raise ValueError(
-                f"Slack user '{handle}' was not found. Use '@name' or a concrete DM/channel ID."
-            )
+        if not (matches := (username_matches or profile_matches)):
+            raise ValueError(f"Slack user '{handle}' was not found. Use '@name' or a concrete DM/channel ID.")
         if len(matches) > 1:
-            raise ValueError(
-                f"Slack user '@{handle}' is ambiguous. Use a unique username or a Slack user ID."
-            )
-
+            raise ValueError(f"Slack user '@{handle}' is ambiguous. Use a unique username or a Slack user ID.")
         (user_id,) = matches
         dm_id = await self._open_dm_for_user(user_id)
         self._target_cache[cache_key] = dm_id
@@ -379,13 +274,9 @@ class SlackChannel(BaseChannel):
 
     async def _open_dm_for_user(self, user_id: str) -> str:
         web_api = self._require_web_api()
-        response = cast(
-            dict[str, Any],
-            await web_api.conversations_open(users=user_id),
-        )
+        response = cast(dict[str, Any], await web_api.conversations_open(users=user_id))
         channel = cast(dict[str, Any], response.get("channel") or {})
-        channel_id = str(channel.get("id") or "")
-        if not channel_id:
+        if not (channel_id := str(channel.get('id') or '')):
             raise ValueError(f"Slack DM target for user '{user_id}' could not be opened.")
         return channel_id
 
@@ -397,180 +288,102 @@ class SlackChannel(BaseChannel):
     def _profile_matches_handle(cls, member: dict[str, Any], normalized: str) -> bool:
         profile = cast(dict[str, Any], member.get("profile") or {})
         fields = ("display_name", "display_name_normalized", "real_name", "real_name_normalized")
-        return any(
-            cls._normalize_target_name(str(profile.get(field) or "")) == normalized
-            for field in fields
-        )
+        return any(cls._normalize_target_name(str(profile.get(field) or "")) == normalized for field in fields)
 
-    async def _on_socket_request(
-        self,
-        client: AsyncBaseSocketModeClient,
-        req: SocketModeRequest,
-    ) -> None:
+    async def _on_socket_request(self, client: AsyncBaseSocketModeClient, req: SocketModeRequest) -> None:
         if req.type == "interactive":
             await self._on_block_action(client, req)
             return
         if req.type != "events_api":
             return
-
-        await client.send_socket_mode_response(
-            SocketModeResponse(envelope_id=req.envelope_id)
-        )
-
+        await client.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
         payload = _as_json_object(cast(Any, req).payload) or {}
         event = _as_json_object(payload.get("event")) or {}
-        event_type = event.get("type")
-
-        if event_type not in ("message", "app_mention"):
+        if (event_type := event.get('type')) not in ('message', 'app_mention'):
             return
-
         sender_id = event.get("user")
         chat_id = event.get("channel")
-
         subtype = event.get("subtype")
         # Slack gives ordinary user messages with attachments the file_share subtype.
-        if subtype and subtype != "file_share":
+        if subtype and subtype != 'file_share' or (self._bot_user_id and sender_id == self._bot_user_id):
             return
-        if self._bot_user_id and sender_id == self._bot_user_id:
-            return
-
         text = event.get("text") or ""
         if not isinstance(text, str):
             return
         # Slack delivers a channel mention twice, as both message and app_mention.
         if event_type == "message" and self._bot_user_id and f"<@{self._bot_user_id}>" in text:
             return
-
-        self.logger.debug(
-            "event: type={} subtype={} user={} channel={} channel_type={} text={}",
-            event_type,
-            subtype,
-            sender_id,
-            chat_id,
-            event.get("channel_type"),
-            text[:80],
-        )
+        self.logger.debug("event: type={} subtype={} user={} channel={} channel_type={} text={}",
+            event_type, subtype, sender_id, chat_id, event.get("channel_type"), text[:80])
         if not isinstance(sender_id, str) or not sender_id or not isinstance(chat_id, str) or not chat_id:
             return
-
         channel_type = event.get("channel_type") or ""
         if not isinstance(channel_type, str):
             channel_type = ""
-
         if not self._is_allowed(sender_id, chat_id, channel_type):
             if channel_type == "im" and self.config.dm.enabled:
                 await self._send_pairing_reply(sender_id, chat_id)
             return
-
         if channel_type != "im" and not self._should_respond_in_channel(event_type, text, chat_id):
             return
-
         text = self._strip_bot_mention(text)
-
         event_ts = event.get("ts")
         event_ts = event_ts if isinstance(event_ts, str) else None
         raw_thread_ts = event.get("thread_ts")
         raw_thread_ts = raw_thread_ts if isinstance(raw_thread_ts, str) else None
         thread_ts = raw_thread_ts
-        if (
-            self.config.reply_in_thread
-            and not thread_ts
-            and channel_type != "im"
-        ):
+        if (self.config.reply_in_thread and not thread_ts and channel_type != "im"):
             thread_ts = event_ts
         try:
             if self._web_client and event_ts:
                 web_api = self._require_web_api()
-                await web_api.reactions_add(
-                    channel=chat_id,
-                    name=self.config.react_emoji,
-                    timestamp=event_ts,
-                )
+                await web_api.reactions_add(channel=chat_id, name=self.config.react_emoji, timestamp=event_ts)
         except Exception as e:
             self.logger.debug("reactions_add failed: {}", e)
-
         session_key = f"slack:{chat_id}:{thread_ts}" if thread_ts else None
         media_paths: list[str] = []
         file_markers: list[str] = []
         for file_info in _as_json_list(event.get("files")) or []:
-            file_info_object = _as_json_object(file_info)
-            if file_info_object is None:
+            if (file_info_object := _as_json_object(file_info)) is None:
                 continue
             file_path, marker = await self._download_slack_file(file_info_object)
             if file_path:
                 media_paths.append(file_path)
             if marker:
                 file_markers.append(marker)
-
         is_slash = text.strip().startswith("/")
-        content = text if is_slash else await self._with_thread_context(
-            text,
-            chat_id=chat_id,
-            thread_ts=thread_ts,
-            raw_thread_ts=raw_thread_ts,
-            current_ts=event_ts,
-        )
+        content = text if is_slash else await self._with_thread_context(text, chat_id=chat_id,
+            thread_ts=thread_ts, raw_thread_ts=raw_thread_ts, current_ts=event_ts)
         if file_markers:
             content = "\n".join(part for part in [content, *file_markers] if part)
         if not content and not media_paths:
             return
-
         try:
-            await self._handle_message(
-                sender_id=sender_id,
-                chat_id=chat_id,
-                content=content,
-                media=media_paths,
-                metadata={
-                    "slack": {
-                        "event": event,
-                        "thread_ts": thread_ts,
-                        "channel_type": channel_type,
-                    },
-                },
-                session_key=session_key,
-            )
-            if (
-                self.config.include_thread_context and not is_slash and thread_ts
-                and event_ts == thread_ts and self._accepts_unmentioned(chat_id)
-            ):
+            await self._handle_message(sender_id=sender_id, chat_id=chat_id, content=content,
+                media=media_paths, metadata={"slack": {"event": event, "thread_ts": thread_ts,
+                "channel_type": channel_type}}, session_key=session_key)
+            if (self.config.include_thread_context and not is_slash and thread_ts
+                and event_ts == thread_ts and self._accepts_unmentioned(chat_id)):
                 self._mark_thread_context_attempted(f"{chat_id}:{thread_ts}")
         except Exception:
             self.logger.exception("Error handling message from {}", sender_id)
 
     async def _download_slack_file(self, file_info: dict[str, Any]) -> tuple[str | None, str]:
         file_id = str(file_info.get("id") or "file")
-        name = str(
-            file_info.get("name")
-            or file_info.get("title")
-            or file_info.get("id")
-            or "slack-file"
-        )
+        name = str(file_info.get("name") or file_info.get("title") or file_info.get("id") or "slack-file")
         marker_type = "image" if str(file_info.get("mimetype") or "").startswith("image/") else "file"
         marker = f"[{marker_type}: {name}]"
-        url = str(file_info.get("url_private_download") or file_info.get("url_private") or "")
-        if not url:
+        if not (url := str(file_info.get('url_private_download') or file_info.get('url_private') or '')):
             return None, self._download_failure_marker(marker_type, name, "missing download url")
         if not self.config.bot_token:
             return None, self._download_failure_marker(marker_type, name, "missing bot token")
-
         filename = safe_filename(f"{file_id}_{name}")
         path = Path(get_media_dir("slack")) / filename
         try:
-            async with httpx.AsyncClient(
-                timeout=SLACK_DOWNLOAD_TIMEOUT,
-                follow_redirects=True,
-                transport=(
-                    httpx.AsyncHTTPTransport(proxy=httpx.Proxy(self._proxy))
-                    if self._proxy
-                    else ProxyRoutes().transport(PinnedDNSAsyncTransport())
-                ),
-                event_hooks={"request": [_validate_slack_download_request]},
-            ) as client:
-                response = await client.get(
-                    url,
-                    headers={"Authorization": f"Bearer {self.config.bot_token}"},
-                )
+            async with httpx.AsyncClient(timeout=SLACK_DOWNLOAD_TIMEOUT, follow_redirects=True,
+                transport=(httpx.AsyncHTTPTransport(proxy=httpx.Proxy(self._proxy)) if self._proxy else ProxyRoutes().transport(PinnedDNSAsyncTransport())),
+                event_hooks={"request": [_validate_slack_download_request]}) as client:
+                response = await client.get(url, headers={"Authorization": f"Bearer {self.config.bot_token}"})
                 response.raise_for_status()
             if self._looks_like_html_download(response):
                 raise ValueError("Slack returned HTML instead of file content")
@@ -582,28 +395,18 @@ class SlackChannel(BaseChannel):
 
     @staticmethod
     def _download_failure_marker(marker_type: str, name: str, reason: str) -> str:
-        return (
-            f"[{marker_type}: {name}: {reason}; not available to nanobot. "
-            "Check Slack files:read scope, reinstall the Slack app, and ensure the bot can access the file.]"
-        )
+        return (f"[{marker_type}: {name}: {reason}; not available to nanobot. "
+            "Check Slack files:read scope, reinstall the Slack app, and ensure the bot can access the file.]")
 
     @staticmethod
     def _looks_like_html_download(response: httpx.Response) -> bool:
         content_type = response.headers.get("content-type", "").lower()
-        if "text/html" in content_type:
-            return True
-        preview = response.content[:256].lstrip().lower()
-        return preview.startswith(_HTML_DOWNLOAD_PREFIXES)
+        return True if 'text/html' in content_type else response.content[:256].lstrip().lower().startswith(_HTML_DOWNLOAD_PREFIXES)
 
-    async def _on_block_action(
-        self,
-        client: AsyncBaseSocketModeClient,
-        req: SocketModeRequest,
-    ) -> None:
+    async def _on_block_action(self, client: AsyncBaseSocketModeClient, req: SocketModeRequest) -> None:
         await client.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
         payload = cast(dict[str, Any], cast(Any, req).payload or {})
-        actions = cast(list[Any], payload.get("actions") or [])
-        if not actions:
+        if not (actions := cast(list[Any], payload.get('actions') or [])):
             return
         action = cast(dict[str, Any], actions[0])
         value = str(action.get("value") or "")
@@ -614,22 +417,14 @@ class SlackChannel(BaseChannel):
         if not sender_id or not chat_id or not value:
             return
         message_info = cast(dict[str, Any], payload.get("message") or {})
-        thread_ts = cast(
-            str | None,
-            message_info.get("thread_ts") or message_info.get("ts"),
-        )
+        thread_ts = cast(str | None, message_info.get("thread_ts") or message_info.get("ts"))
         channel_type = self._infer_channel_type(chat_id)
         if not self._is_allowed(sender_id, chat_id, channel_type):
             return
         session_key = f"slack:{chat_id}:{thread_ts}" if thread_ts else None
         try:
-            await self._handle_message(
-                sender_id=sender_id,
-                chat_id=chat_id,
-                content=value,
-                metadata={"slack": {"thread_ts": thread_ts, "channel_type": channel_type}},
-                session_key=session_key,
-            )
+            await self._handle_message(sender_id=sender_id, chat_id=chat_id, content=value,
+                metadata={"slack": {"thread_ts": thread_ts, "channel_type": channel_type}}, session_key=session_key)
         except Exception:
             self.logger.exception("Error handling button click from {}", sender_id)
 
@@ -638,45 +433,22 @@ class SlackChannel(BaseChannel):
             self._thread_context_attempted.clear()
         self._thread_context_attempted.add(key)
 
-    async def _with_thread_context(
-        self,
-        text: str,
-        *,
-        chat_id: str,
-        thread_ts: str | None,
-        raw_thread_ts: str | None,
-        current_ts: str | None,
-    ) -> str:
-        if (
-            not self.config.include_thread_context
-            or not self._web_client
-            or not raw_thread_ts
-            or not thread_ts
-            or current_ts == thread_ts
-        ):
+    async def _with_thread_context(self, text: str, *, chat_id: str, thread_ts: str | None,
+        raw_thread_ts: str | None, current_ts: str | None) -> str:
+        if (not self.config.include_thread_context or not self._web_client or not raw_thread_ts
+            or not thread_ts or current_ts == thread_ts):
             return text
-
-        key = f"{chat_id}:{thread_ts}"
-        if key in self._thread_context_attempted:
+        if (key := f'{chat_id}:{thread_ts}') in self._thread_context_attempted:
             return text
         self._mark_thread_context_attempted(key)
-
         try:
             web_api = self._require_web_api()
-            response = cast(dict[str, Any], await web_api.conversations_replies(
-                channel=chat_id,
-                ts=thread_ts,
-                limit=max(1, self.config.thread_context_limit),
-            ))
+            response = cast(dict[str, Any], await web_api.conversations_replies(channel=chat_id,
+                ts=thread_ts, limit=max(1, self.config.thread_context_limit)))
         except Exception as e:
             self.logger.warning("thread context unavailable for {}: {}", key, e)
             return text
-
-        lines = self._format_thread_context(
-            cast(list[dict[str, Any]], response.get("messages", [])),
-            current_ts=current_ts,
-        )
-        if not lines:
+        if not (lines := self._format_thread_context(cast(list[dict[str, Any]], response.get('messages', [])), current_ts=current_ts)):
             return text
         return "Slack thread context before this mention:\n" + "\n".join(lines) + f"\n\nCurrent message:\n{text}"
 
@@ -701,19 +473,13 @@ class SlackChannel(BaseChannel):
 
     @staticmethod
     def _build_button_blocks(text: str, buttons: list[list[str]]) -> list[dict[str, Any]]:
-        blocks: list[dict[str, Any]] = [
-            {"type": "section", "text": {"type": "mrkdwn", "text": part}}
-            for part in split_message(text, SLACK_SECTION_TEXT_MAX_LEN)
-        ]
+        blocks: list[dict[str, Any]] = [{"type": "section", "text": {"type": "mrkdwn", "text": part}}
+            for part in split_message(text, SLACK_SECTION_TEXT_MAX_LEN)]
         elements: list[dict[str, Any]] = []
         for row in buttons:
             for label in row:
-                elements.append({
-                    "type": "button",
-                    "text": {"type": "plain_text", "text": label[:75]},
-                    "value": label[:75],
-                    "action_id": f"btn_{label[:50]}",
-                })
+                elements.append({"type": "button", "text": {"type": "plain_text", "text": label[:75]},
+                    "value": label[:75], "action_id": f"btn_{label[:50]}"})
         if elements:
             blocks.append({"type": "actions", "elements": elements[:25]})
         return blocks
@@ -723,70 +489,39 @@ class SlackChannel(BaseChannel):
             return
         web_api = self._require_web_api()
         try:
-            await web_api.reactions_remove(
-                channel=chat_id,
-                name=self.config.react_emoji,
-                timestamp=ts,
-            )
+            await web_api.reactions_remove(channel=chat_id, name=self.config.react_emoji, timestamp=ts)
         except Exception as e:
             self.logger.debug("reactions_remove failed: {}", e)
         if self.config.done_emoji:
             try:
-                await web_api.reactions_add(
-                    channel=chat_id,
-                    name=self.config.done_emoji,
-                    timestamp=ts,
-                )
+                await web_api.reactions_add(channel=chat_id, name=self.config.done_emoji, timestamp=ts)
             except Exception as e:
                 self.logger.debug("done reaction failed: {}", e)
 
     def _is_allowed(self, sender_id: str, chat_id: str, channel_type: str) -> bool:
         if channel_type == "im":
-            if not self.config.dm.enabled:
-                return False
-            if self.config.dm.policy == "allowlist":
-                return sender_id in self.config.dm.allow_from or is_approved(self.name, sender_id)
-            return True
-
-        if self.config.group_policy == "allowlist":
-            return chat_id in self.config.group_allow_from
-        return True
+            return False if not self.config.dm.enabled else sender_id in self.config.dm.allow_from or is_approved(self.name, sender_id) if self.config.dm.policy == 'allowlist' else True
+        return chat_id in self.config.group_allow_from if self.config.group_policy == 'allowlist' else True
 
     def _is_mention(self, event_type: str, text: str) -> bool:
-        if event_type == "app_mention":
-            return True
-        return self._bot_user_id is not None and f"<@{self._bot_user_id}>" in text
+        return True if event_type == 'app_mention' else self._bot_user_id is not None and f'<@{self._bot_user_id}>' in text
 
     def _accepts_unmentioned(self, chat_id: str) -> bool:
         return self.config.group_policy == "open" or (
             self.config.group_policy == "allowlist" and chat_id in self.config.group_allow_from
-            and not self.config.group_require_mention
-        )
+            and not self.config.group_require_mention)
 
     def _should_respond_in_channel(self, event_type: str, text: str, chat_id: str) -> bool:
-        if self._accepts_unmentioned(chat_id):
-            return True
-        return self._is_mention(event_type, text) and (
-            self.config.group_policy == "mention"
-            or (self.config.group_policy == "allowlist" and chat_id in self.config.group_allow_from)
-        )
+        return True if self._accepts_unmentioned(chat_id) else self._is_mention(event_type, text) and (self.config.group_policy == 'mention' or (self.config.group_policy == 'allowlist' and chat_id in self.config.group_allow_from))
 
-    def is_allowed(self, sender_id: str) -> bool:
-        return True
+    def is_allowed(self, sender_id: str) -> bool: return True
 
     @staticmethod
     def _infer_channel_type(chat_id: str) -> str:
-        if chat_id.startswith("D"):
-            return "im"
-        if chat_id.startswith("G"):
-            return "group"
-        return "channel"
+        return 'im' if chat_id.startswith('D') else 'group' if chat_id.startswith('G') else 'channel'
 
     def _strip_bot_mention(self, text: str) -> str:
-        if not text or not self._bot_user_id:
-            return text
-        return re.sub(rf"<@{re.escape(self._bot_user_id)}>\s*", "", text).strip()
-
+        return text if not text or not self._bot_user_id else re.sub(f'<@{re.escape(self._bot_user_id)}>\\s*', '', text).strip()
     _TABLE_RE = re.compile(r"(?m)^\|.*\|$(?:\n\|[\s:|-]*\|$)(?:\n\|.*\|$)*")
     _CODE_FENCE_RE = re.compile(r"```[\s\S]*?```")
     _INLINE_CODE_RE = re.compile(r"`[^`]+`")
@@ -799,17 +534,13 @@ class SlackChannel(BaseChannel):
         if not text:
             return ""
         code_blocks: list[str] = []
-
         def _save_fence(m: re.Match[str]) -> str:
             code_blocks.append(m.group(0))
             return f"\x00CB{len(code_blocks) - 1}\x00"
-
         tables: list[str] = []
-
         def _save_table(m: re.Match[str]) -> str:
             tables.append(cls._convert_table(m))
             return f"\ue000TB{len(tables) - 1}\ue000"
-
         text = cls._CODE_FENCE_RE.sub(_save_fence, text)
         text = cls._TABLE_RE.sub(_save_table, text)
         for i, block in enumerate(code_blocks):
@@ -822,20 +553,14 @@ class SlackChannel(BaseChannel):
     @classmethod
     def _fixup_mrkdwn(cls, text: str) -> str:
         code_blocks: list[str] = []
-
         def _save_code(m: re.Match[str]) -> str:
             code_blocks.append(m.group(0))
             return f"\x00CB{len(code_blocks) - 1}\x00"
-
         text = cls._CODE_FENCE_RE.sub(_save_code, text)
         text = cls._INLINE_CODE_RE.sub(_save_code, text)
         text = cls._LEFTOVER_BOLD_RE.sub(r"*\1*", text)
         text = cls._LEFTOVER_HEADER_RE.sub(r"*\1*", text)
-        text = cls._BARE_URL_RE.sub(
-            lambda m: m.group(0).replace("&amp;", "&"),
-            text,
-        )
-
+        text = cls._BARE_URL_RE.sub(lambda m: m.group(0).replace("&amp;", "&"), text)
         for i, block in enumerate(code_blocks):
             text = text.replace(f"\x00CB{i}\x00", block)
         return text
@@ -851,7 +576,6 @@ class SlackChannel(BaseChannel):
         for line in lines[start:]:
             cells = [c.strip() for c in line.strip("|").split("|")]
             cells = (cells + [""] * len(headers))[: len(headers)]
-            parts = [f"**{headers[i]}**: {cells[i]}" for i in range(len(headers)) if cells[i]]
-            if parts:
+            if parts := [f'**{headers[i]}**: {cells[i]}' for i in range(len(headers)) if cells[i]]:
                 rows.append(slackify_markdown("\n".join(parts)).rstrip("\n"))
         return "\n\n".join(rows)

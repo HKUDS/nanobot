@@ -6,10 +6,7 @@ from copy import deepcopy
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from nanobot.agent.goal_permission import (
-    goal_mutation_allowed,
-    revoke_goal_mutation_permission,
-)
+from nanobot.agent.goal_permission import goal_mutation_allowed, revoke_goal_mutation_permission
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import RequestContext, current_request_context
 from nanobot.agent.tools.schema import StringSchema, tool_parameters_schema
@@ -29,28 +26,16 @@ from nanobot.utils.prompt_templates import render_template
 if TYPE_CHECKING:
     from nanobot.session.manager import Session, SessionManager
 
-
 _GOAL_ACTIONS = ("complete", "block", "replace")
-_CREATE_UNAVAILABLE_ERROR = (
-    "Error: create_goal is unavailable for this turn. Ask the user to submit the complete "
-    "objective as `/goal <task>`."
-)
-_REPLACE_UNAVAILABLE_ERROR = (
-    "Error: replacing the goal is unavailable for this turn. Ask the user to submit the "
-    "replacement objective as `/goal <task>`."
-)
+_CREATE_UNAVAILABLE_ERROR = ("Error: create_goal is unavailable for this turn. Ask the user to submit the complete "
+    "objective as `/goal <task>`.")
+_REPLACE_UNAVAILABLE_ERROR = ("Error: replacing the goal is unavailable for this turn. Ask the user to submit the "
+    "replacement objective as `/goal <task>`.")
 
-
-def _iso_now() -> str:
-    return datetime.now().isoformat()
-
+def _iso_now() -> str: return datetime.now().isoformat()
 
 class _GoalToolsMixin:
-    def __init__(
-        self,
-        sessions: SessionManager,
-        bus: MessageBus | None = None,
-    ) -> None:
+    def __init__(self, sessions: SessionManager, bus: MessageBus | None = None) -> None:
         self._sessions = sessions
         self._bus = bus
 
@@ -63,32 +48,19 @@ class _GoalToolsMixin:
         if not key or not generation:
             return None
         session = await self._sessions.state.read_header(key)
-        if session is None or session.generation != generation:
-            return None
-        return session
+        return None if session is None or session.generation != generation else session
 
-    def _goal_mutation_allowed(self) -> bool:
-        return current_request_context() is not None and goal_mutation_allowed()
+    def _goal_mutation_allowed(self) -> bool: return current_request_context() is not None and goal_mutation_allowed()
 
-    async def _save_goal_state(
-        self,
-        sess: Session,
-        blob: dict[str, Any],
-        *,
-        revoke_permission: bool = False,
-    ) -> None:
+    async def _save_goal_state(self, sess: Session, blob: dict[str, Any], *, revoke_permission: bool = False) -> None:
         saved = False
-
         async def save_and_publish() -> None:
             nonlocal saved
-            def change(metadata: dict[str, Any]) -> None:
-                metadata[GOAL_STATE_KEY] = deepcopy(blob)
+            def change(metadata: dict[str, Any]) -> None: metadata[GOAL_STATE_KEY] = deepcopy(blob)
             _, sess.metadata = await self._sessions.state.mutate_metadata(
-                sess.key, change, expected_generation=sess.generation,
-            )
+                sess.key, change, expected_generation=sess.generation)
             saved = True
             await self._publish_goal_state_changed(sess.metadata)
-
         try:
             await shield_and_drain(save_and_publish())
         finally:
@@ -100,21 +72,11 @@ class _GoalToolsMixin:
         rc = current_request_context()
         if bus is None or rc is None:
             return
-        cid = (rc.chat_id or "").strip()
-        if not cid:
+        if not (cid := (rc.chat_id or '').strip()):
             return
-        await bus.publish(
-            GoalStateChanged(
-                context=RuntimeEventContext(
-                    channel=rc.channel,
-                    chat_id=cid,
-                    session_key=rc.session_key or f"{rc.channel}:{cid}",
-                    metadata=dict(rc.metadata or {}),
-                ),
-                session_metadata=dict(metadata),
-            )
-        )
-
+        await bus.publish(GoalStateChanged(context=RuntimeEventContext(channel=rc.channel, chat_id=cid,
+            session_key=rc.session_key or f"{rc.channel}:{cid}", metadata=dict(rc.metadata or {})),
+            session_metadata=dict(metadata)))
 
 @tool_parameters(
     tool_parameters_schema(
@@ -133,35 +95,23 @@ class _GoalToolsMixin:
     )
 )
 class CreateGoalTool(Tool, _GoalToolsMixin):
-    def __init__(
-        self,
-        sessions: SessionManager,
-        bus: MessageBus | None = None,
-    ) -> None:
+    def __init__(self, sessions: SessionManager, bus: MessageBus | None = None) -> None:
         _GoalToolsMixin.__init__(self, sessions, bus)
 
     @classmethod
-    def bind(cls, sessions: SessionManager, bus: MessageBus | None) -> Tool:
-        return cls(sessions=sessions, bus=bus)
+    def bind(cls, sessions: SessionManager, bus: MessageBus | None) -> Tool: return cls(sessions=sessions, bus=bus)
 
     @property
-    def name(self) -> str:
-        return "create_goal"
+    def name(self) -> str: return "create_goal"
 
     @property
     def description(self) -> str:
-        return (
-            "Create one sustained goal for the current session only when Goal Runtime Guidance "
-            "asks you to record it. Do not retry after successful creation."
-        )
+        return ("Create one sustained goal for the current session only when Goal Runtime Guidance "
+            "asks you to record it. Do not retry after successful creation.")
 
-    def runtime_context_provider(self):
-        return self._provide_runtime_context
+    def runtime_context_provider(self): return self._provide_runtime_context
 
-    async def _provide_runtime_context(
-        self,
-        request: RequestContext,
-    ) -> RuntimeContextBlock | None:
+    async def _provide_runtime_context(self, request: RequestContext) -> RuntimeContextBlock | None:
         if not request.session_key or not request.persist_session:
             return None
         payload = await self._sessions.state.read_metadata(request.session_key)
@@ -175,60 +125,32 @@ class CreateGoalTool(Tool, _GoalToolsMixin):
         goal_blocked = status == "blocked"
         if not goal_start_requested and not goal_active and not goal_blocked:
             return None
-
-        guidance = render_template(
-            "agent/goal_runtime.md",
-            strip=True,
-            goal_start_requested=goal_start_requested,
-            goal_active=goal_active,
-            goal_blocked=goal_blocked,
-        )
+        guidance = render_template("agent/goal_runtime.md", strip=True,
+            goal_start_requested=goal_start_requested, goal_active=goal_active, goal_blocked=goal_blocked)
         state = wrap_runtime_context_lines(goal_state_runtime_lines(metadata))
         content = "\n\n".join(part for part in (guidance, state) if part)
         return RuntimeContextBlock(source="goal", content=content)
 
-    async def execute(
-        self,
-        objective: str,
-        ui_summary: str | None = None,
-        **kwargs: Any,
-    ) -> str:
+    async def execute(self, objective: str, ui_summary: str | None = None, **kwargs: Any) -> str:
         sess = await self._session()
         if sess is None:
-            return ToolResult.error(
-                "Error: create_goal requires an active chat session (missing routing context)."
-            )
+            return ToolResult.error("Error: create_goal requires an active chat session (missing routing context).")
         if not self._goal_mutation_allowed():
             return ToolResult.error(_CREATE_UNAVAILABLE_ERROR)
         prior = read_goal_state(sess.metadata)
         if prior is not None and prior.get("status") == "active":
-            return ToolResult.error(
-                "Error: a sustained goal is already active. Use update_goal with "
-                "action='replace' only if the user explicitly changes the objective."
-            )
-
-        objective_text = objective.strip()
-        if not objective_text:
+            return ToolResult.error("Error: a sustained goal is already active. Use update_goal with "
+                "action='replace' only if the user explicitly changes the objective.")
+        if not (objective_text := objective.strip()):
             return ToolResult.error("Error: objective must not be empty.")
         if len(objective_text) > MAX_GOAL_OBJECTIVE_CHARS:
-            return ToolResult.error(
-                f"Error: objective must not exceed {MAX_GOAL_OBJECTIVE_CHARS} characters."
-            )
+            return ToolResult.error(f"Error: objective must not exceed {MAX_GOAL_OBJECTIVE_CHARS} characters.")
         summary = (ui_summary or "").strip()[:120]
-        blob = {
-            "status": "active",
-            "objective": objective_text,
-            "ui_summary": summary,
-            "started_at": _iso_now(),
-        }
+        blob = {"status": "active", "objective": objective_text, "ui_summary": summary, "started_at": _iso_now()}
         await self._save_goal_state(sess, blob)
         extra = f"\nSummary line: {summary}" if summary else ""
-        return (
-            "Goal recorded. Keep working toward the objective using ordinary tools. "
-            "When fully done and verified, call update_goal with action='complete'."
-            f"{extra}"
-        )
-
+        return ("Goal recorded. Keep working toward the objective using ordinary tools. "
+            "When fully done and verified, call update_goal with action='complete'." f"{extra}")
 
 @tool_parameters(
     tool_parameters_schema(
@@ -256,86 +178,52 @@ class CreateGoalTool(Tool, _GoalToolsMixin):
     )
 )
 class UpdateGoalTool(Tool, _GoalToolsMixin):
-    def __init__(
-        self,
-        sessions: SessionManager,
-        bus: MessageBus | None = None,
-    ) -> None:
+    def __init__(self, sessions: SessionManager, bus: MessageBus | None = None) -> None:
         _GoalToolsMixin.__init__(self, sessions, bus)
 
     @classmethod
-    def bind(cls, sessions: SessionManager, bus: MessageBus | None) -> Tool:
-        return cls(sessions=sessions, bus=bus)
+    def bind(cls, sessions: SessionManager, bus: MessageBus | None) -> Tool: return cls(sessions=sessions, bus=bus)
 
     @property
-    def name(self) -> str:
-        return "update_goal"
+    def name(self) -> str: return "update_goal"
 
     @property
     def description(self) -> str:
-        return (
-            "Update the active sustained goal. Use action='complete' only after the objective "
+        return ("Update the active sustained goal. Use action='complete' only after the objective "
             "is actually achieved and verified, action='block' when progress is genuinely blocked "
             "or the user asks to stop, and action='replace' only when the requested objective changes. "
-            "Only the user can cancel a goal, using /cancel_goal or the WebUI button."
-        )
+            "Only the user can cancel a goal, using /cancel_goal or the WebUI button.")
 
-    async def execute(
-        self,
-        action: str,
-        recap: str | None = None,
-        objective: str | None = None,
-        ui_summary: str | None = None,
-        **kwargs: Any,
-    ) -> str:
+    async def execute(self, action: str, recap: str | None = None, objective: str | None = None,
+        ui_summary: str | None = None, **kwargs: Any) -> str:
         sess = await self._session()
         if sess is None:
             return ToolResult.error("Error: update_goal requires an active chat session.")
         prior = read_goal_state(sess.metadata)
-        normalized = (action or "").strip().lower()
-        if normalized not in _GOAL_ACTIONS:
+        if (normalized := (action or '').strip().lower()) not in _GOAL_ACTIONS:
             return ToolResult.error("Error: action must be one of complete, block, or replace.")
         if prior is None or prior.get("status") != "active":
             return "No active goal to update."
-
         if normalized == "replace":
             if not self._goal_mutation_allowed():
                 return ToolResult.error(_REPLACE_UNAVAILABLE_ERROR)
-            objective_text = (objective or "").strip()
-            if not objective_text:
-                return ToolResult.error(
-                    "Error: update_goal action='replace' requires a replacement objective."
-                )
+            if not (objective_text := (objective or '').strip()):
+                return ToolResult.error("Error: update_goal action='replace' requires a replacement objective.")
             if len(objective_text) > MAX_GOAL_OBJECTIVE_CHARS:
-                return ToolResult.error(
-                    f"Error: objective must not exceed {MAX_GOAL_OBJECTIVE_CHARS} characters."
-                )
+                return ToolResult.error(f"Error: objective must not exceed {MAX_GOAL_OBJECTIVE_CHARS} characters.")
             summary = (ui_summary or "").strip()[:120]
-            blob = {
-                "status": "active",
-                "objective": objective_text,
-                "ui_summary": summary,
-                "started_at": _iso_now(),
-                "replaced_at": _iso_now(),
-                "previous_objective": str(prior.get("objective") or ""),
-                "recap": (recap or "").strip(),
-            }
+            blob = {"status": "active", "objective": objective_text, "ui_summary": summary,
+                "started_at": _iso_now(), "replaced_at": _iso_now(),
+                "previous_objective": str(prior.get("objective") or ""), "recap": (recap or "").strip()}
             await self._save_goal_state(sess, blob)
             extra = f"\nSummary line: {summary}" if summary else ""
             return "Goal replaced. Continue toward the new objective using ordinary tools." + extra
-
         ended = _iso_now()
         status = {"complete": "completed", "block": "blocked"}[normalized]
-        blob = {
-            **prior,
-            "status": status,
-            "ended_at": ended,
-            "recap": (recap or "").strip(),
-        }
+        blob = {**prior, "status": status, "ended_at": ended, "recap": (recap or "").strip()}
         if normalized == "complete":
             blob["completed_at"] = ended
         await self._save_goal_state(sess, blob, revoke_permission=True)
-
         tail = (recap or "").strip()
         label = {"complete": "complete", "block": "blocked"}[normalized]
         if tail:

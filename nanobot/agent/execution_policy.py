@@ -11,12 +11,10 @@ from nanobot.bus.runtime_events import RuntimeEventContext
 class ExecutionControlError(RuntimeError):
     pass
 
-
 class ExecutionScope(Protocol):
     def consume_inputs(self, messages: Iterable[InboundMessage]) -> None: ...
 
     async def continuation_prompt(self) -> str | None: ...
-
 
 class ExecutionPolicy(Protocol):
     def scope(

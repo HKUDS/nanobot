@@ -9,10 +9,8 @@ from nanobot.config_base import Base
 class ExecToolConfig(Base):
     """Shell exec tool configuration."""
     enable: bool = True
-    max_runtime: int = Field(
-        default=3600, ge=0,
-        validation_alias=AliasChoices("maxRuntime", "max_runtime", "timeout"),
-    )
+    max_runtime: int = Field(default=3600, ge=0,
+        validation_alias=AliasChoices("maxRuntime", "max_runtime", "timeout"))
     max_runtime_limit: int = Field(default=86400, gt=0)
     idle_timeout: int = Field(default=300, ge=0)
     idle_action: Literal["report", "terminate"] = "report"
@@ -36,9 +34,7 @@ class ExecToolConfig(Base):
         return value
 
     @property
-    def timeout(self) -> int:
-        return self.max_runtime
+    def timeout(self) -> int: return self.max_runtime
 
     @timeout.setter
-    def timeout(self, value: int) -> None:
-        self.max_runtime = value
+    def timeout(self, value: int) -> None: self.max_runtime = value

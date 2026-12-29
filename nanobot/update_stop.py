@@ -21,27 +21,20 @@ from nanobot.utils.atomic_file import io_path, read_atomic_bytes
 
 _POLL_SECONDS = 0.1
 
-
 class _Request(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
     plan_id: str = Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
     attempt: str = Field(pattern=r"^[0-9a-f]{32}$")
     phase: Literal["prepare", "commit", "abort", "stopped"]
     deadline: float = Field(gt=0, allow_inf_nan=False)
 
-
 class _Reply(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
     attempt: str = Field(pattern=r"^[0-9a-f]{32}$")
     run_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     state: Literal["ready", "busy", "released", "stopping", "refused"]
 
-
-def _request_path(environment: str) -> Path:
-    return installation_state_dir(environment) / "stop.json"
-
+def _request_path(environment: str) -> Path: return installation_state_dir(environment) / "stop.json"
 
 def _read_request(environment: str) -> _Request | None:
     try:
@@ -49,26 +42,21 @@ def _read_request(environment: str) -> _Request | None:
     except FileNotFoundError:
         return None
 
-
 def _job(environment: str, identifier: str) -> tuple[Path, UpdatePlan]:
     directory = installation_state_dir(environment) / "jobs" / identifier
     spec = WorkerSpec.read(directory)
     plan = UpdatePlan.model_validate_json(read_atomic_bytes(directory / "plan.json"))
     status = JobStatus.read(directory)
-    if (spec.baseline.environment != environment or plan.installation.environment != environment
-            or spec.plan_id != plan.id or tuple(plan.restart_profiles) != spec.restart_profiles
-            or spec.version != plan.target.version
-            or status.phase not in {Phase.READY, Phase.CHECKING, Phase.STOPPING} or status.mutation_started):
+    if (spec.baseline.environment != environment or plan.installation.environment != environment or spec.plan_id != plan.id or tuple(plan.restart_profiles) != spec.restart_profiles or spec.version != plan.target.version or status.phase not in {Phase.READY,
+        Phase.CHECKING, Phase.STOPPING} or status.mutation_started):
         raise ValueError("Gateway shutdown requires an unchanged, prepared update job")
     return directory, plan
-
 
 def _reply(directory: Path, request: _Request, profile: ProfileReceipt,
            state: Literal["ready", "busy", "released", "stopping", "refused"]) -> None:
     path = directory / "stop-replies" / f"{profile.id}.json"
     io_path(path.parent).mkdir(exist_ok=True, mode=0o700)
     write_record(path, _Reply(attempt=request.attempt, run_id=profile.run_id, state=state).model_dump())
-
 
 def _coordinator_present(environment: str) -> bool:
     try:
@@ -77,13 +65,8 @@ def _coordinator_present(environment: str) -> bool:
     except BlockingIOError:
         return True
 
-
-async def watch_gateway_stop(
-    profile: ProfileReceipt,
-    maintenance: Callable[[], AbstractContextManager[None]],
-    shutdown_event: asyncio.Event,
-    shutdown_gate: ExitStack,
-) -> None:
+async def watch_gateway_stop(profile: ProfileReceipt, maintenance: Callable[[], AbstractContextManager[None]],
+    shutdown_event: asyncio.Event, shutdown_gate: ExitStack) -> None:
     seen: str | None = None
     while not shutdown_event.is_set():
         try:
@@ -97,14 +80,8 @@ async def watch_gateway_stop(
             pass
         await asyncio.sleep(_POLL_SECONDS)
 
-
-async def _prepare_gateway_stop(
-    profile: ProfileReceipt,
-    request: _Request,
-    maintenance: Callable[[], AbstractContextManager[None]],
-    shutdown_event: asyncio.Event,
-    shutdown_gate: ExitStack,
-) -> None:
+async def _prepare_gateway_stop(profile: ProfileReceipt, request: _Request, maintenance: Callable[[],
+    AbstractContextManager[None]], shutdown_event: asyncio.Event, shutdown_gate: ExitStack) -> None:
     directory, plan = _job(profile.environment, request.plan_id)
     selected = next((item for item in plan.profiles if item.receipt.id == profile.id), None)
     if profile.id not in plan.stop_profiles:
@@ -145,7 +122,6 @@ async def _prepare_gateway_stop(
                 gate.close()
                 _reply(directory, request, profile, "released")
 
-
 async def stop_reviewed_gateways(directory: Path, *, timeout: float = 30) -> None:
     if not 0 < timeout <= 120:
         raise ValueError("Shutdown timeout must be between zero and 120 seconds")
@@ -168,8 +144,7 @@ async def stop_reviewed_gateways(directory: Path, *, timeout: float = 30) -> Non
             plan.validate_for(plan.installation)
             validate_profiles(plan.profiles, environment)
             if any(item.state == "unconfirmed" or
-                   (item.state == "running" and item.receipt.id not in plan.stop_profiles)
-                   for item in plan.profiles):
+                (item.state == "running" and item.receipt.id not in plan.stop_profiles) for item in plan.profiles):
                 raise ValueError("Every running gateway must have a confirmed shutdown selection")
             request = _Request(plan_id=plan.id, attempt=uuid4().hex, phase="prepare",
                                deadline=time.monotonic() + timeout)
@@ -204,17 +179,14 @@ async def stop_reviewed_gateways(directory: Path, *, timeout: float = 30) -> Non
                 decision = _read_request(environment)
                 if decision is not None and decision.attempt == request.attempt and decision.phase == "prepare":
                     write_record(_request_path(environment), request.model_copy(update={"phase": "abort"}).model_dump())
-
         deadline = time.monotonic() + timeout
         reviewed_runs = [item.receipt for item in plan.profiles]
         while True:
             try:
                 require_stopped_profiles(plan.profiles, environment)
                 runtime = GatewayRuntime()
-                if all(not runtime.process_is_running(item.pid) or (
-                    item.process_identity is not None
-                    and runtime.process_identity_match(item.process_identity, item.pid) == "mismatch"
-                ) for item in reviewed_runs):
+                if all(not runtime.process_is_running(item.pid) or (item.process_identity is not None and runtime.process_identity_match(item.process_identity,
+                    item.pid) == "mismatch") for item in reviewed_runs):
                     completed = _read_request(environment)
                     if completed is not None and completed.plan_id == plan.id:
                         write_record(_request_path(environment), completed.model_copy(update={"phase": "stopped"}).model_dump())
@@ -225,14 +197,11 @@ async def stop_reviewed_gateways(directory: Path, *, timeout: float = 30) -> Non
                 raise TimeoutError("Shutdown was committed but process exit is not confirmed; no package files were changed")
             await asyncio.sleep(_POLL_SECONDS)
 
-
 def settle_uncommitted_handoff(directory: Path) -> JobStatus:
     spec = WorkerSpec.read(directory)
     root = installation_state_dir(spec.baseline.environment)
-    with (file_access(root / "worker.lock", exclusive=True),
-          file_access(root / "handoff-child.lock", exclusive=True),
-          file_access(root / "stop.lock", exclusive=True),
-          installation_access(environment=spec.baseline.environment)):
+    with (file_access(root / "worker.lock", exclusive=True), file_access(root / "handoff-child.lock", exclusive=True),
+        file_access(root / "stop.lock", exclusive=True), installation_access(environment=spec.baseline.environment)):
         status = JobStatus.read(directory)
         if status.mutation_started or status.phase not in {Phase.READY, Phase.HANDOFF_FAILED, Phase.CANCELLED}:
             raise ValueError("Only an unmodified, inactive handoff can be settled")

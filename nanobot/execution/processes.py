@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 
 _IS_WINDOWS = sys.platform == "win32"
 
-
 class ProcessTree:
     __slots__ = ("process", "_job")
 
@@ -41,20 +40,11 @@ class ProcessTree:
             self._job.release()
         _reap_pid(self.process.pid)
 
-
-async def spawn_process_tree(
-    command: str | list[str],
-    cwd: str,
-    env: dict[str, str],
-    shell_program: str | None = None,
-    login: bool = False,
-    *,
-    stdin: int = asyncio.subprocess.DEVNULL,
-    capture_output: bool = True,
-) -> ProcessTree:
+async def spawn_process_tree(command: str | list[str], cwd: str, env: dict[str, str],
+    shell_program: str | None = None, login: bool = False, *, stdin: int = asyncio.subprocess.DEVNULL,
+    capture_output: bool = True) -> ProcessTree:
     if isinstance(command, list):
-        executable = shutil.which(command[0], path=env.get("PATH", ""))
-        if executable is None:
+        if (executable := shutil.which(command[0], path=env.get('PATH', ''))) is None:
             raise FileNotFoundError(f"Executable not found: {command[0]}")
         launch = [executable, *command[1:]]
     elif _IS_WINDOWS:
@@ -64,13 +54,10 @@ async def spawn_process_tree(
             launch = command
         else:
             command = _normalize_powershell_command(command)
-            command = (
-                "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n"
+            command = ("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n"
                 "if ($PSVersionTable.PSVersion.Major -lt 6) { $OutputEncoding = [Console]::OutputEncoding }\n"
-                "$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'\n"
-                f"{command}\n"
-                "if ($LASTEXITCODE -ne $null) { exit $LASTEXITCODE }"
-            )
+                "$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'\n" f"{command}\n"
+                "if ($LASTEXITCODE -ne $null) { exit $LASTEXITCODE }")
             launch = [program, "-NoProfile", "-NonInteractive", "-Command", command]
     else:
         program = shell_program or shutil.which("bash") or "/bin/bash"
@@ -78,23 +65,17 @@ async def spawn_process_tree(
         if login and Path(program).name.lower() in {"bash", "bash.exe", "zsh", "zsh.exe"}:
             launch.append("-l")
         launch.extend(["-c", command])
-
     job = _create_windows_job() if _IS_WINDOWS else None
     creationflags = job.creation_flags if job is not None else 0
     output = asyncio.subprocess.PIPE if capture_output else asyncio.subprocess.DEVNULL
     process = None
     try:
         if isinstance(launch, str):
-            process = await asyncio.create_subprocess_shell(
-                launch, stdin=stdin, stdout=output, stderr=output, cwd=cwd, env=env,
-                creationflags=creationflags,
-            )
+            process = await asyncio.create_subprocess_shell(launch, stdin=stdin, stdout=output, stderr=output,
+                cwd=cwd, env=env, creationflags=creationflags)
         else:
-            process = await asyncio.create_subprocess_exec(
-                *launch, stdin=stdin, stdout=output, stderr=output, cwd=cwd, env=env,
-                creationflags=creationflags,
-                start_new_session=not _IS_WINDOWS,
-            )
+            process = await asyncio.create_subprocess_exec(*launch, stdin=stdin, stdout=output, stderr=output,
+                cwd=cwd, env=env, creationflags=creationflags, start_new_session=not _IS_WINDOWS)
         if job is not None:
             job.assign_and_resume(process.pid)
         return ProcessTree(process, job)
@@ -109,29 +90,16 @@ async def spawn_process_tree(
                 _reap_pid(process.pid)
         raise
 
-
 def _normalize_powershell_command(command: str) -> str:
     stripped = command.lstrip()
     if not stripped or stripped[0] not in {"'", '"'}:
         return command
-
     quote = stripped[0]
     end = stripped.find(quote, 1)
     if end == -1 or (end + 1 < len(stripped) and not stripped[end + 1].isspace()):
         return command
-
     executable = stripped[1:end]
-    looks_like_windows_executable = (
-        bool(re.match(r"^[A-Za-z]:[\\/]", executable))
-        or executable.startswith(r"\\")
-        or executable.lower().endswith((".exe", ".cmd", ".bat", ".ps1"))
-    )
-    if not looks_like_windows_executable:
-        return command
-
-    leading = command[: len(command) - len(stripped)]
-    return f"{leading}& {stripped}"
-
+    return command if not (bool(re.match('^[A-Za-z]:[\\\\/]', executable)) or executable.startswith('\\\\') or executable.lower().endswith(('.exe', '.cmd', '.bat', '.ps1'))) else f'{command[:len(command) - len(stripped)]}& {stripped}'
 
 def _reap_pid(pid: int) -> None:
     waitpid = getattr(os, "waitpid", None)
@@ -145,15 +113,12 @@ def _reap_pid(pid: int) -> None:
     except OSError as exc:
         logger.debug("_reap_pid({}): {}", pid, exc)
 
-
 async def _stop_root(process: asyncio.subprocess.Process) -> None:
     if process.returncode is None:
         with suppress(ProcessLookupError):
             process.kill()
     await asyncio.wait_for(process.wait(), timeout=5.0)
 
-
 def _create_windows_job() -> WindowsJob:
     from nanobot.execution._windows_job import WindowsJob
-
     return WindowsJob.create()

@@ -21,14 +21,11 @@ _CALLBACK = urlsplit(OPENAI_CODEX_PROVIDER.redirect_uri)
 _CALLBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 _TOKEN_EXCHANGE_STATUS = re.compile(r"Token exchange failed:\s*(\d{3})\b")
 
-
 class OpenAICodexOAuthError(RuntimeError):
     pass
 
-
 class OpenAICodexOAuthInputError(OpenAICodexOAuthError):
     pass
-
 
 class _LoginTokenStorage(FileTokenStorage):
     def __init__(self, cancelled: threading.Event, lock: threading.Lock, deadline: float) -> None:
@@ -43,15 +40,8 @@ class _LoginTokenStorage(FileTokenStorage):
                 raise OpenAICodexOAuthError("OpenAI Codex sign-in expired or was cancelled.")
             super().save(token)
 
-
 class OpenAICodexOAuthLoginFlow:
-    def __init__(
-        self,
-        *,
-        proxy: str | None,
-        timeout_s: float,
-        open_browser: bool,
-    ) -> None:
+    def __init__(self, *, proxy: str | None, timeout_s: float, open_browser: bool) -> None:
         self.authorization_url = ""
         self._expected_state = ""
         self._proxy = proxy
@@ -64,23 +54,16 @@ class OpenAICodexOAuthLoginFlow:
         self._commit_lock = threading.Lock()
         self._cancelled = threading.Event()
         self._submitted = False
-        self._thread = threading.Thread(
-            target=self._run,
-            name="nanobot-openai-codex-oauth",
-            daemon=True,
-        )
+        self._thread = threading.Thread(target=self._run, name="nanobot-openai-codex-oauth", daemon=True)
 
     @property
-    def expired(self) -> bool:
-        return time.monotonic() >= self._expires_at
+    def expired(self) -> bool: return time.monotonic() >= self._expires_at
 
     @property
-    def remaining_seconds(self) -> int:
-        return max(0, int(self._expires_at - time.monotonic()))
+    def remaining_seconds(self) -> int: return max(0, int(self._expires_at - time.monotonic()))
 
     @property
-    def has_pending_work(self) -> bool:
-        return self._thread.is_alive()
+    def has_pending_work(self) -> bool: return self._thread.is_alive()
 
     def wait_closed(self) -> None:
         if self._thread.ident is not None:
@@ -91,23 +74,16 @@ class OpenAICodexOAuthLoginFlow:
             if self._cancelled.is_set():
                 raise OpenAICodexOAuthError("OpenAI Codex sign-in was cancelled.")
             self._thread.start()
-        wait_s = min(
-            _AUTHORIZATION_URL_TIMEOUT_S,
-            max(0.0, self._expires_at - time.monotonic()),
-        )
+        wait_s = min(_AUTHORIZATION_URL_TIMEOUT_S, max(0.0, self._expires_at - time.monotonic()))
         if not self._ready.wait(wait_s):
-            error = OpenAICodexOAuthError(
-                "OpenAI Codex sign-in could not create an authorization URL."
-            )
+            error = OpenAICodexOAuthError("OpenAI Codex sign-in could not create an authorization URL.")
             self._fail(error)
             raise error
         if self._result.done():
             self._result.result()
         if self.authorization_url:
             return self
-        error = OpenAICodexOAuthError(
-            "OpenAI Codex sign-in returned no authorization URL."
-        )
+        error = OpenAICodexOAuthError("OpenAI Codex sign-in returned no authorization URL.")
         self._fail(error)
         raise error
 
@@ -115,26 +91,19 @@ class OpenAICodexOAuthLoginFlow:
         if self._result.done():
             return self._result.result()
         if self.expired:
-            error = OpenAICodexOAuthError(
-                "OpenAI Codex sign-in expired. Start a new sign-in flow."
-            )
+            error = OpenAICodexOAuthError("OpenAI Codex sign-in expired. Start a new sign-in flow.")
             self._fail(error)
             raise error
         if callback_url is None:
             return None
-
         callback_state, authorization_failed = _validate_callback_url(callback_url)
         if not hmac.compare_digest(callback_state, self._expected_state):
             raise OpenAICodexOAuthInputError(
-                "The callback URL does not belong to this sign-in flow. Copy the latest URL."
-            )
+                "The callback URL does not belong to this sign-in flow. Copy the latest URL.")
         if authorization_failed:
-            error = OpenAICodexOAuthError(
-                "OpenAI Codex sign-in was not completed by the authorization server."
-            )
+            error = OpenAICodexOAuthError("OpenAI Codex sign-in was not completed by the authorization server.")
             self._fail(error)
             raise error
-
         with self._submission_lock:
             if self._submitted:
                 return None
@@ -145,19 +114,13 @@ class OpenAICodexOAuthLoginFlow:
                 return None
         return self._result.result() if self._result.done() else None
 
-    def cancel(self) -> None:
-        self._fail(OpenAICodexOAuthError("OpenAI Codex sign-in was cancelled."))
+    def cancel(self) -> None: self._fail(OpenAICodexOAuthError("OpenAI Codex sign-in was cancelled."))
 
     def _run(self) -> None:
         try:
-            token = login_oauth_interactive(
-                print_fn=self._capture_output,
-                prompt_fn=self._prompt_for_callback,
-                provider=OPENAI_CODEX_PROVIDER,
-                storage=_LoginTokenStorage(self._cancelled, self._commit_lock, self._expires_at),
-                proxy=self._proxy,
-                open_browser=self._open_browser,
-            )
+            token = login_oauth_interactive(print_fn=self._capture_output, prompt_fn=self._prompt_for_callback,
+                provider=OPENAI_CODEX_PROVIDER, storage=_LoginTokenStorage(self._cancelled, self._commit_lock,
+                self._expires_at), proxy=self._proxy, open_browser=self._open_browser)
         except Exception as exc:
             with suppress(Exception):
                 self._result.set_exception(_safe_login_error(exc))
@@ -173,8 +136,7 @@ class OpenAICodexOAuthLoginFlow:
         if start < 0:
             return
         candidate = raw[start:].split(maxsplit=1)[0]
-        state = _first(parse_qs(urlsplit(candidate).query), "state")
-        if not state:
+        if not (state := _first(parse_qs(urlsplit(candidate).query), 'state')):
             return
         self.authorization_url = candidate
         self._expected_state = state
@@ -185,12 +147,9 @@ class OpenAICodexOAuthLoginFlow:
         try:
             value = self._callback_input.get(timeout=remaining)
         except queue.Empty as exc:
-            raise OpenAICodexOAuthError(
-                "OpenAI Codex sign-in expired. Start a new sign-in flow."
-            ) from exc
+            raise OpenAICodexOAuthError("OpenAI Codex sign-in expired. Start a new sign-in flow.") from exc
         if not value:
-            error = self._result.exception() if self._result.done() else None
-            if error is not None:
+            if (error := (self._result.exception() if self._result.done() else None)) is not None:
                 raise error
             raise OpenAICodexOAuthError("OpenAI Codex sign-in was cancelled.")
         return value
@@ -207,65 +166,41 @@ class OpenAICodexOAuthLoginFlow:
                 self._callback_input.put_nowait("")
         self._ready.set()
 
-
 def _validate_callback_url(raw: str) -> tuple[str, bool]:
-    value = raw.strip()
-    if not value:
+    if not (value := raw.strip()):
         raise OpenAICodexOAuthInputError("Paste the full callback URL from your browser.")
     try:
         parsed = urlsplit(value)
         port = parsed.port
     except ValueError as exc:
         raise OpenAICodexOAuthInputError(
-            "The callback URL is invalid. Copy the full URL from your browser's address bar."
-        ) from exc
-    if (
-        parsed.scheme != _CALLBACK.scheme
-        or parsed.hostname not in _CALLBACK_HOSTS
-        or port != _CALLBACK.port
-        or parsed.path != _CALLBACK.path
-        or parsed.username is not None
-        or parsed.password is not None
-    ):
+            "The callback URL is invalid. Copy the full URL from your browser's address bar.") from exc
+    if (parsed.scheme != _CALLBACK.scheme or parsed.hostname not in _CALLBACK_HOSTS
+        or port != _CALLBACK.port or parsed.path != _CALLBACK.path or parsed.username is not None
+        or parsed.password is not None):
         raise OpenAICodexOAuthInputError(
-            f"Paste the full callback URL from your browser ({OPENAI_CODEX_PROVIDER.redirect_uri}?...)."
-        )
+            f"Paste the full callback URL from your browser ({OPENAI_CODEX_PROVIDER.redirect_uri}?...).")
     params = parse_qs(parsed.query)
     code = _first(params, "code")
     state = _first(params, "state")
     error = _first(params, "error")
     if not state:
-        raise OpenAICodexOAuthInputError(
-            "The callback URL is missing OAuth state. Copy the entire browser address."
-        )
+        raise OpenAICodexOAuthInputError("The callback URL is missing OAuth state. Copy the entire browser address.")
     if not code and not error:
         raise OpenAICodexOAuthInputError(
-            "The callback URL has no authorization result. Finish signing in, then copy it again."
-        )
+            "The callback URL has no authorization result. Finish signing in, then copy it again.")
     return state, error is not None
-
 
 def _safe_login_error(exc: Exception) -> OpenAICodexOAuthError:
     if isinstance(exc, OpenAICodexOAuthError):
         return exc
-    message = str(exc).strip()
-    if message == "State validation failed.":
-        return OpenAICodexOAuthError(
-            "OpenAI Codex sign-in failed because the OAuth state did not match."
-        )
+    if (message := str(exc).strip()) == 'State validation failed.':
+        return OpenAICodexOAuthError("OpenAI Codex sign-in failed because the OAuth state did not match.")
     if message == "Authorization code not found.":
-        return OpenAICodexOAuthError(
-            "OpenAI Codex sign-in returned no authorization code."
-        )
-    status = _TOKEN_EXCHANGE_STATUS.search(message)
-    if status:
-        return OpenAICodexOAuthError(
-            f"OpenAI Codex OAuth token exchange failed with HTTP {status.group(1)}."
-        )
-    return OpenAICodexOAuthError(
-        f"OpenAI Codex sign-in failed ({type(exc).__name__})."
-    )
-
+        return OpenAICodexOAuthError("OpenAI Codex sign-in returned no authorization code.")
+    if status := _TOKEN_EXCHANGE_STATUS.search(message):
+        return OpenAICodexOAuthError(f"OpenAI Codex OAuth token exchange failed with HTTP {status.group(1)}.")
+    return OpenAICodexOAuthError(f"OpenAI Codex sign-in failed ({type(exc).__name__}).")
 
 def _first(params: dict[str, list[str]], key: str) -> str | None:
     values = params.get(key)

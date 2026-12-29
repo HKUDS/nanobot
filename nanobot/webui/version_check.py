@@ -14,25 +14,19 @@ from nanobot.update_channel import read_update_channel
 async def check_for_update() -> dict[str, Any]:
     selection = read_update_channel()
     current = nanobot.__version__
-    status: dict[str, Any] = {
-        "channel": selection.channel, "revision": selection.revision,
-        "currentVersion": current, "state": "unavailable",
-    }
+    status: dict[str, Any] = {"channel": selection.channel, "revision": selection.revision,
+        "currentVersion": current, "state": "unavailable"}
     result: dict[str, Any] = {"updateAvailable": None, "releaseStatus": status}
     try:
         async with ReleaseFeed(installation_state_dir() / "releases") as feed:
             target, withdrawn = await feed.discover(selection.channel, current)
         if target is not None and Version(target.version) > Version(current):
-            result["updateAvailable"] = {
-                "currentVersion": current, "latestVersion": target.version,
-                "releaseUrl": f"https://github.com/HKUDS/nanobot/releases/tag/v{target.version}",
-            }
+            result["updateAvailable"] = {"currentVersion": current, "latestVersion": target.version,
+                "releaseUrl": f"https://github.com/HKUDS/nanobot/releases/tag/v{target.version}"}
             status["state"] = "available"
         elif target is not None:
-            status["state"] = (
-                "waiting_stable" if selection.channel == "stable" and Version(current).is_prerelease
-                else "ahead" if Version(current) > Version(target.version) else "current"
-            )
+            status["state"] = ("waiting_stable" if selection.channel == "stable" and Version(current).is_prerelease
+                else "ahead" if Version(current) > Version(target.version) else "current")
         if withdrawn:
             status["state"] = "withdrawn"
     except ReleaseFeedError as exc:

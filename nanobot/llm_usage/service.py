@@ -13,33 +13,14 @@ from nanobot.llm_usage.store import LLMUsageStore
 _STORES_LOCK = threading.Lock()
 _STORES: dict[Path, LLMUsageStore] = {}
 
-
 def empty_usage_payload() -> dict[str, Any]:
-    return {
-        "days": [],
-        "total_tokens": 0,
-        "total_tokens_30d": 0,
-        "total_tokens_365d": 0,
-        "reported_tokens_30d": 0,
-        "estimated_tokens_30d": 0,
-        "cache_read_tokens_30d": 0,
-        "cache_read_observed_input_tokens_30d": 0,
-        "cache_read_rate_30d": None,
-        "peak_day_tokens": 0,
-        "current_streak_days": 0,
-        "longest_streak_days": 0,
-        "active_days_30d": 0,
-        "requests_30d": 0,
-        "failed_requests_30d": 0,
-        "providers_30d": [],
-        "model_days_30d": [],
-        "updated_at": None,
-    }
+    return {"days": [], "total_tokens": 0, "total_tokens_30d": 0, "total_tokens_365d": 0,
+        "reported_tokens_30d": 0, "estimated_tokens_30d": 0, "cache_read_tokens_30d": 0,
+        "cache_read_observed_input_tokens_30d": 0, "cache_read_rate_30d": None, "peak_day_tokens": 0,
+        "current_streak_days": 0, "longest_streak_days": 0, "active_days_30d": 0, "requests_30d": 0,
+        "failed_requests_30d": 0, "providers_30d": [], "model_days_30d": [], "updated_at": None}
 
-
-def llm_usage_store_path() -> Path:
-    return get_data_dir() / "llm_usage.sqlite3"
-
+def llm_usage_store_path() -> Path: return get_data_dir() / "llm_usage.sqlite3"
 
 def get_llm_usage_store() -> LLMUsageStore:
     resolved = llm_usage_store_path().resolve(strict=False)
@@ -50,24 +31,16 @@ def get_llm_usage_store() -> LLMUsageStore:
             _STORES[resolved] = store
         return store
 
-
 def record_llm_call(call: LLMCallRecord) -> None:
     try:
         get_llm_usage_store().record(call)
     except Exception:
         logger.exception("failed to record LLM usage")
 
-
-def llm_usage_payload(
-    *,
-    view: Literal["history", "overview", "models"] = "history",
-    timezone_name: str | None = None,
-) -> dict[str, Any]:
+def llm_usage_payload(*, view: Literal["history", "overview", "models"] = "history",
+    timezone_name: str | None = None) -> dict[str, Any]:
     try:
-        return get_llm_usage_store().usage_payload(
-            view=view,
-            timezone_name=timezone_name,
-        )
+        return get_llm_usage_store().usage_payload(view=view, timezone_name=timezone_name)
     except Exception:
         logger.exception("failed to query LLM usage")
         return empty_usage_payload()

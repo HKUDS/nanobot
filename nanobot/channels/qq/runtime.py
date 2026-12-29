@@ -47,74 +47,42 @@ try:
     from nanobot.config.paths import get_media_dir
 except Exception:  # pragma: no cover
     get_media_dir = None  # type: ignore
-
 try:
     import botpy
     from botpy.gateway import BotWebSocket
     from botpy.http import Route
-
     QQ_AVAILABLE = True
 except ImportError:  # pragma: no cover
     QQ_AVAILABLE = False
     botpy = None
     BotWebSocket = None
     Route = None
-
 QQ_FILE_TYPE_IMAGE = 1
 QQ_FILE_TYPE_FILE = 4
 QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES = 20 * 1024 * 1024
 QQ_REMOTE_MEDIA_TIMEOUT_S = 120
-
-_IMAGE_EXTS = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".gif",
-    ".bmp",
-    ".webp",
-    ".tif",
-    ".tiff",
-    ".ico",
-    ".svg",
-}
-
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico", ".svg"}
 _SAFE_NAME_RE = re.compile(r"[^\w.\-()\[\]（）【】\u4e00-\u9fff]+", re.UNICODE)
-
 
 def _sanitize_filename(name: str) -> str:
     name = (name or "").strip()
     name = Path(name).name
-    name = _SAFE_NAME_RE.sub("_", name).strip("._ ")
-    return name
+    return _SAFE_NAME_RE.sub('_', name).strip('._ ')
 
-
-def _is_image_name(name: str) -> bool:
-    return Path(name).suffix.lower() in _IMAGE_EXTS
-
+def _is_image_name(name: str) -> bool: return Path(name).suffix.lower() in _IMAGE_EXTS
 
 def _guess_send_file_type(filename: str) -> int:
     ext = Path(filename).suffix.lower()
     mime, _ = mimetypes.guess_type(filename)
-    if ext in _IMAGE_EXTS or (mime and mime.startswith("image/")):
-        return QQ_FILE_TYPE_IMAGE
-    return QQ_FILE_TYPE_FILE
-
-
+    return QQ_FILE_TYPE_IMAGE if ext in _IMAGE_EXTS or (mime and mime.startswith('image/')) else QQ_FILE_TYPE_FILE
 _RECONNECT_BACKOFF_START = 5
 _RECONNECT_BACKOFF_MAX = 300
 
-
-def _is_network_error(exc: BaseException) -> bool:
-    return isinstance(
-        exc,
-        (aiohttp.ClientConnectorError, OSError),
-    )
-
+def _is_network_error(exc: BaseException) -> bool: return isinstance(exc, (aiohttp.ClientConnectorError, OSError))
 
 def _make_bot_class(channel: QQChannel) -> type[Any]:
     botpy_sdk = cast(Any, botpy)
     intents = botpy_sdk.Intents(public_messages=True, direct_message=True)
-
     class _Bot(botpy_sdk.Client):
         def __init__(self):
             super().__init__(  # pyright: ignore[reportUnknownMemberType]
@@ -125,27 +93,19 @@ def _make_bot_class(channel: QQChannel) -> type[Any]:
             )
             self._ws_backoff: dict[int, int] = {}
             self._ws_retry_at: dict[int, float] = {}
-
-        async def on_ready(self):
-            logger.info("QQ bot ready: {}", self.robot.name)
-
+        async def on_ready(self): logger.info("QQ bot ready: {}", self.robot.name)
         async def on_c2c_message_create(self, message: object) -> None:
             await channel._on_message(message, is_group=False)
-
         async def on_group_at_message_create(self, message: object) -> None:
             await channel._on_message(message, is_group=True)
-
         async def on_direct_message_create(self, message: object) -> None:
             await channel._on_message(message, guild_dm=True)
-
         async def bot_connect(self, session: object) -> None:
             session_id = id(session)
-            retry_at = self._ws_retry_at.pop(session_id, None)
-            if retry_at is not None:
+            if (retry_at := self._ws_retry_at.pop(session_id, None)) is not None:
                 remaining = retry_at - time.monotonic()
                 if remaining > 0:
                     await asyncio.sleep(remaining)
-
             websocket_class = cast(Any, BotWebSocket)
             client = websocket_class(session, self._connection)
             backoff = self._ws_backoff.get(session_id, _RECONNECT_BACKOFF_START)
@@ -154,32 +114,21 @@ def _make_bot_class(channel: QQChannel) -> type[Any]:
                 self._ws_backoff.pop(session_id, None)
             except (Exception, KeyboardInterrupt, SystemExit) as e:
                 if _is_network_error(e):
-                    channel.logger.warning(
-                        "QQ bot network error (retry in {}s): {}",
-                        backoff,
-                        e,
-                    )
+                    channel.logger.warning("QQ bot network error (retry in {}s): {}", backoff, e)
                     self._ws_retry_at[session_id] = time.monotonic() + backoff
                     self._ws_backoff[session_id] = min(backoff * 2, _RECONNECT_BACKOFF_MAX)
                 else:
                     channel.logger.exception("QQ bot WebSocket error: {}", e)
-
                 self._connection.add(session)
-
     return _Bot
-
-
 QQ_QUOTED_CONTEXT_MAX_CHARS = 4_000
 QQ_RAW_PAYLOAD_CACHE = 200
-
 _qq_raw_payloads: dict[str, dict[str, Any]] = {}
-
 
 def _flatten_scene_ext(scene: Any) -> dict[str, str]:
     if not isinstance(scene, Mapping):
         return {}
-    ext = cast("Mapping[str, Any]", scene).get("ext")
-    if not isinstance(ext, list):
+    if not isinstance((ext := cast('Mapping[str, Any]', scene).get('ext')), list):
         return {}
     flattened: dict[str, str] = {}
     for item in cast("list[Any]", ext):
@@ -188,20 +137,14 @@ def _flatten_scene_ext(scene: Any) -> dict[str, str]:
             flattened[key] = value
     return flattened
 
-
 def extract_quoted_content(raw: Mapping[str, Any] | None) -> str | None:
     if not isinstance(raw, Mapping):
         return None
-
     # C2C and group events link quotes by index, not the guild-only message_reference.
-    ref_idx = _flatten_scene_ext(raw.get("message_scene")).get("ref_msg_idx")
-    if not ref_idx:
+    if not (ref_idx := _flatten_scene_ext(raw.get('message_scene')).get('ref_msg_idx')):
         return None
-
-    elements = raw.get("msg_elements")
-    if not isinstance(elements, list):
+    if not isinstance((elements := raw.get('msg_elements')), list):
         return None
-
     for element in cast("list[Any]", elements):
         if not isinstance(element, Mapping):
             continue
@@ -217,52 +160,37 @@ def extract_quoted_content(raw: Mapping[str, Any] | None) -> str | None:
         return text
     return None
 
-
 def _install_qq_payload_capture() -> None:
     if not QQ_AVAILABLE:
         return
     try:
         from botpy import message as botpy_message
-
         # botpy's slotted messages discard message_scene and msg_elements after construction.
         for message_cls in (botpy_message.C2CMessage, botpy_message.GroupMessage):
             original_init = cast("Callable[..., Any]", message_cls.__init__)
             if getattr(original_init, "_nanobot_qq_capture", False):
                 continue
-
-            def _capture(
-                self: Any,
-                api: Any,
-                event_id: Any,
-                data: Any,
-                _original: Callable[..., Any] = original_init,
-            ) -> Any:
+            def _capture(self: Any, api: Any, event_id: Any, data: Any,
+                _original: Callable[..., Any] = original_init) -> Any:
                 if isinstance(data, Mapping):
                     payload = cast("Mapping[str, Any]", data)
-                    message_id = payload.get("id")
-                    if isinstance(message_id, str):
+                    if isinstance((message_id := payload.get('id')), str):
                         _qq_raw_payloads[message_id] = dict(payload)
                         while len(_qq_raw_payloads) > QQ_RAW_PAYLOAD_CACHE:
                             _qq_raw_payloads.pop(next(iter(_qq_raw_payloads)))
                 return _original(self, api, event_id, data)
-
             setattr(_capture, "_nanobot_qq_capture", True)
             setattr(message_cls, "__init__", _capture)
     except Exception:  # pragma: no cover - optional dependency shape may vary
         logger.debug("QQ quoted-message payload capture unavailable")
 
-
 def _quoted_content_for(message: Any) -> str | None:
     scene = getattr(message, "message_scene", None)
     elements = getattr(message, "msg_elements", None)
-    if scene is not None or elements is not None:
-        return extract_quoted_content({"message_scene": scene, "msg_elements": elements})
-    return extract_quoted_content(_qq_raw_payloads.get(str(getattr(message, "id", ""))))
-
+    return extract_quoted_content({'message_scene': scene, 'msg_elements': elements}) if scene is not None or elements is not None else extract_quoted_content(_qq_raw_payloads.get(str(getattr(message, 'id', ''))))
 
 class QQConfig(Base):
     """QQ channel configuration using botpy SDK."""
-
     enabled: bool = False
     app_id: str = ""
     secret: str = ""
@@ -270,23 +198,18 @@ class QQConfig(Base):
     msg_format: Literal["plain", "markdown"] = "plain"
     streaming: bool = True
     ack_message: str = "⏳ Processing..."
-
     media_dir: str = ""
-
     download_chunk_size: int = 1024 * 256
     download_max_bytes: int = 1024 * 1024 * 200
-
     # QQ cannot edit or recall C2C/group notices, so each phase leaves a permanent message (#5784).
     show_compaction_notices: bool | None = None
-
 
 class QQChannel(BaseChannel):
     name = "qq"
     display_name = "QQ"
 
     @classmethod
-    def default_config(cls) -> dict[str, Any]:
-        return QQConfig().model_dump(by_alias=True, exclude_none=True)
+    def default_config(cls) -> dict[str, Any]: return QQConfig().model_dump(by_alias=True, exclude_none=True)
 
     def __init__(self, config: Any, bus: MessageBus):
         if isinstance(config, dict):
@@ -294,21 +217,16 @@ class QQChannel(BaseChannel):
         super().__init__(config, bus)
         self.config: QQConfig = config
         self.show_compaction_notices = bool(config.show_compaction_notices)
-
         self._client: Any | None = None
         self._http: aiohttp.ClientSession | None = None
-
         self._finished: deque[tuple[str, str]] = deque(maxlen=1000)
         self._streams: dict[tuple[str, str], ReplyStream] = {}
         self._processed_ids: deque[str] = deque(maxlen=1000)
         # QQ can deduplicate distinct replies that reuse the same msg_seq for one inbound message.
         self._msg_seq: int = 1
         self._chat_type_cache: dict[str, str] = {}
-
         _install_qq_payload_capture()
-
         self._media_root: Path = self._init_media_root()
-
 
     def _init_media_root(self) -> Path:
         if self.config.media_dir:
@@ -320,14 +238,12 @@ class QQChannel(BaseChannel):
                 root = Path.home() / ".nanobot" / "media" / "qq"
         else:
             root = Path.home() / ".nanobot" / "media" / "qq"
-
         root.mkdir(parents=True, exist_ok=True)
         self.logger.info("media directory: {}", str(root))
         return root
 
     async def login(self, force: bool = False) -> bool:
         from nanobot.channels.qq.connect import QQConnectStore
-
         if not force and self.config.app_id and self.config.secret:
             return True
         credentials = await QQConnectStore().login()
@@ -341,14 +257,11 @@ class QQChannel(BaseChannel):
         if not QQ_AVAILABLE:
             self.logger.error("SDK not installed. Run: nanobot plugins enable qq")
             return
-
         if not self.config.app_id or not self.config.secret:
             self.logger.error("app_id and secret not configured")
             return
-
         self._running = True
         self._http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120))
-
         self._client = _make_bot_class(self)()
         self.logger.info("bot started (C2C & Group supported)")
         unsubscribe = self.bus.subscribe(self._turn_completed, TurnCompleted)
@@ -367,9 +280,7 @@ class QQChannel(BaseChannel):
                 backoff = 5
             except Exception as e:
                 if _is_network_error(e):
-                    self.logger.warning(
-                        "QQ bot network error (retry in {}s): {}", backoff, e
-                    )
+                    self.logger.warning("QQ bot network error (retry in {}s): {}", backoff, e)
                 else:
                     self.logger.warning("bot error: {}", e)
             if self._running:
@@ -385,20 +296,17 @@ class QQChannel(BaseChannel):
             with suppress(Exception):
                 await self._client.close()
         self._client = None
-
         if self._http:
             with suppress(Exception):
                 await self._http.close()
         self._http = None
-
         self.logger.info("bot stopped")
 
     async def _turn_completed(self, event: TurnCompleted) -> None:
         ctx = event.context
         if ctx.channel == self.name and "_qq_received" in ctx.metadata:
             await self.bus.publish_event(
-                TurnEndEvent(), channel=self.name, chat_id=ctx.chat_id, metadata=ctx.metadata,
-            )
+                TurnEndEvent(), channel=self.name, chat_id=ctx.chat_id, metadata=ctx.metadata)
 
     async def _post_frame(self, chat_id: str, frame: dict[str, Any]) -> tuple[int, Any] | None:
         if not self._client or not self._http:
@@ -415,18 +323,15 @@ class QQChannel(BaseChannel):
             return None
         try:
             # botpy.request may replay a POST even if QQ already accepted the frame.
-            async with self._http.post(
-                route.url, headers=headers, json=frame, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=5),
-            ) as response:
+            async with self._http.post(route.url, headers=headers, json=frame, allow_redirects=False,
+                timeout=aiohttp.ClientTimeout(total=5)) as response:
                 return response.status, await response.json() if 200 <= response.status < 300 else None
         except aiohttp.ClientConnectorError:
             return None
 
-    async def send_delta(
-        self, chat_id: str, delta: str, metadata: dict[str, Any] | None = None, *,
+    async def send_delta(self, chat_id: str, delta: str, metadata: dict[str, Any] | None = None, *,
         stream_id: str | None = None, stream_end: bool = False,
-        resuming: bool = False, merge_next: bool = False,
-    ) -> None:
+        resuming: bool = False, merge_next: bool = False) -> None:
         if not metadata or "_qq_received" not in metadata or not stream_id:
             return
         key = (chat_id, metadata["message_id"])
@@ -435,10 +340,8 @@ class QQChannel(BaseChannel):
             if not delta or key in self._finished:
                 return
             self._msg_seq += 1
-            stream = self._streams[key] = ReplyStream(
-                metadata["message_id"], self._msg_seq, metadata["_qq_received"],
-                lambda frame: self._post_frame(chat_id, frame), stream_id,
-            )
+            stream = self._streams[key] = ReplyStream(metadata["message_id"], self._msg_seq, metadata["_qq_received"],
+                lambda frame: self._post_frame(chat_id, frame), stream_id)
         if stream.stream_id != stream_id:
             return
         if delta:
@@ -447,9 +350,8 @@ class QQChannel(BaseChannel):
             self._streams.pop(key)
             await stream.finish(flush=True)
 
-    async def prepare_reply(
-        self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
-    ) -> tuple[OutboundMessage, ...]:
+    async def prepare_reply(self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
+        ) -> tuple[OutboundMessage, ...]:
         native = "_qq_received" in msg.metadata
         if not native and isinstance(msg.event, StreamDeltaEvent | StreamEndEvent):
             return ()
@@ -463,9 +365,7 @@ class QQChannel(BaseChannel):
     async def send(self, msg: OutboundMessage) -> None:
         if not msg.metadata.get("_qq_final") and not isinstance(msg.event, TurnEndEvent):
             return await self._send_regular(msg)
-
-        key = (msg.chat_id, msg.metadata.get("message_id", ""))
-        if key in self._finished:
+        if (key := (msg.chat_id, msg.metadata.get('message_id', ''))) in self._finished:
             return
         self._finished.append(key)
         stream = self._streams.pop(key, None)
@@ -482,127 +382,66 @@ class QQChannel(BaseChannel):
                 raise UnconfirmedDeliveryError("QQ fallback delivery unconfirmed") from None
 
     async def _send_regular(self, msg: OutboundMessage) -> None:
-        if (
-            isinstance(msg.event, ContextCompactionEvent)
-            and not (msg.event.notify or self.show_compaction_notices)
-        ):
+        if (isinstance(msg.event, ContextCompactionEvent) and not (msg.event.notify or self.show_compaction_notices)):
             return
-
         try:
             if not self._client:
                 raise ChannelNotReadyError("QQ client not initialized")
-
             msg_id = msg.metadata.get("message_id")
             chat_type = self._chat_type_cache.get(msg.chat_id, "c2c")
             is_group = chat_type == "group"
-
             for media_ref in msg.media or []:
-                ok = await self._send_media(
-                    chat_id=msg.chat_id,
-                    media_ref=media_ref,
-                    msg_id=msg_id,
-                    is_group=is_group,
-                )
+                ok = await self._send_media(chat_id=msg.chat_id, media_ref=media_ref, msg_id=msg_id,
+                    is_group=is_group)
                 if not ok:
-                    filename = (
-                        os.path.basename(urlparse(media_ref).path)
-                        or os.path.basename(media_ref)
-                        or "file"
-                    )
-                    await self._send_text_only(
-                        chat_id=msg.chat_id,
-                        is_group=is_group,
-                        msg_id=msg_id,
-                        content=f"[Attachment send failed: {filename}]",
-                    )
-
+                    filename = (os.path.basename(urlparse(media_ref).path) or os.path.basename(media_ref) or "file")
+                    await self._send_text_only(chat_id=msg.chat_id, is_group=is_group, msg_id=msg_id,
+                        content=f"[Attachment send failed: {filename}]")
             if msg.content and msg.content.strip():
-                await self._send_text_only(
-                    chat_id=msg.chat_id,
-                    is_group=is_group,
-                    msg_id=msg_id,
-                    content=msg.content.strip(),
-                )
+                await self._send_text_only(chat_id=msg.chat_id, is_group=is_group, msg_id=msg_id,
+                    content=msg.content.strip())
         except (aiohttp.ClientError, OSError):
             raise
         except Exception:
             self.logger.exception("Error sending message to chat_id={}", msg.chat_id)
             raise
 
-    async def _send_text_only(
-        self,
-        chat_id: str,
-        is_group: bool,
-        msg_id: str | None,
-        content: str,
-    ) -> None:
+    async def _send_text_only(self, chat_id: str, is_group: bool, msg_id: str | None, content: str) -> None:
         if not self._client:
             return
-
         self._msg_seq += 1
         use_markdown = self.config.msg_format == "markdown"
-        payload: dict[str, Any] = {
-            "msg_type": 2 if use_markdown else 0,
-            "msg_id": msg_id,
-            "msg_seq": self._msg_seq,
-        }
+        payload: dict[str, Any] = {"msg_type": 2 if use_markdown else 0, "msg_id": msg_id, "msg_seq": self._msg_seq}
         if use_markdown:
             payload["markdown"] = {"content": content}
         else:
             payload["content"] = content
-
         if is_group:
             await self._client.api.post_group_message(group_openid=chat_id, **payload)
         else:
             await self._client.api.post_c2c_message(openid=chat_id, **payload)
 
-    async def _send_media(
-        self,
-        chat_id: str,
-        media_ref: str,
-        msg_id: str | None,
-        is_group: bool,
-    ) -> bool:
+    async def _send_media(self, chat_id: str, media_ref: str, msg_id: str | None, is_group: bool) -> bool:
         if not self._client:
             return False
-
         data, filename = await self._read_media_bytes(media_ref)
         if not data or not filename:
             return False
-
         try:
             file_type = _guess_send_file_type(filename)
             file_data_b64 = base64.b64encode(data).decode()
-
-            media_obj = await self._post_base64file(
-                chat_id=chat_id,
-                is_group=is_group,
-                file_type=file_type,
-                file_data=file_data_b64,
-                file_name=filename,
-            )
+            media_obj = await self._post_base64file(chat_id=chat_id, is_group=is_group, file_type=file_type,
+                file_data=file_data_b64, file_name=filename)
             if not media_obj:
                 self.logger.error("media upload failed: empty response")
                 return False
-
             self._msg_seq += 1
             if is_group:
-                await self._client.api.post_group_message(
-                    group_openid=chat_id,
-                    msg_type=7,
-                    msg_id=msg_id,
-                    msg_seq=self._msg_seq,
-                    media=media_obj,
-                )
+                await self._client.api.post_group_message(group_openid=chat_id, msg_type=7, msg_id=msg_id,
+                    msg_seq=self._msg_seq, media=media_obj)
             else:
-                await self._client.api.post_c2c_message(
-                    openid=chat_id,
-                    msg_type=7,
-                    msg_id=msg_id,
-                    msg_seq=self._msg_seq,
-                    media=media_obj,
-                )
-
+                await self._client.api.post_c2c_message(openid=chat_id, msg_type=7, msg_id=msg_id,
+                    msg_seq=self._msg_seq, media=media_obj)
             self.logger.info("media sent: {}", filename)
             return True
         except (aiohttp.ClientError, OSError) as e:
@@ -616,9 +455,7 @@ class QQChannel(BaseChannel):
         media_ref = (media_ref or "").strip()
         if not media_ref:
             return None, None
-
-        scheme = urlparse(media_ref).scheme.lower()
-        if scheme not in ("http", "https"):
+        if (scheme := urlparse(media_ref).scheme.lower()) not in ('http', 'https'):
             try:
                 if scheme == "file":
                     parsed = urlparse(media_ref)
@@ -626,34 +463,22 @@ class QQChannel(BaseChannel):
                     local_path = Path(unquote(raw))
                 else:
                     local_path = Path(os.path.expanduser(media_ref))
-
                 if not local_path.is_file():
                     self.logger.warning("outbound media file not found: {}", str(local_path))
                     return None, None
-
                 data = await asyncio.to_thread(local_path.read_bytes)
                 return data, local_path.name
             except Exception as e:
                 self.logger.warning("outbound media read error ref={} err={}", media_ref, e)
                 return None, None
-
         try:
             async with asyncio.timeout(QQ_REMOTE_MEDIA_TIMEOUT_S), httpx.AsyncClient(
-                transport=PinnedDNSAsyncTransport(public_only=True),
-                trust_env=False,
-                timeout=httpx.Timeout(10.0, connect=10.0, read=60.0, write=30.0, pool=10.0),
-            ) as client:
-                async with open_redirected_get(
-                    client,
-                    media_ref,
-                    check_target=None,
-                ) as (resp, _chain):
+                transport=PinnedDNSAsyncTransport(public_only=True), trust_env=False,
+                timeout=httpx.Timeout(10.0, connect=10.0, read=60.0, write=30.0, pool=10.0)) as client:
+                async with open_redirected_get(client, media_ref, check_target=None) as (resp, _chain):
                     if resp.status_code >= 400:
-                        self.logger.warning(
-                            "outbound media download failed status={} url={}",
-                            resp.status_code,
-                            media_ref,
-                        )
+                        self.logger.warning("outbound media download failed status={} url={}",
+                            resp.status_code, media_ref)
                         return None, None
                     chunks: list[bytes] = []
                     total = 0
@@ -662,21 +487,15 @@ class QQChannel(BaseChannel):
                             continue
                         total += len(chunk)
                         if total > QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES:
-                            self.logger.warning(
-                                "outbound media download too large url={} bytes>{}",
-                                media_ref,
-                                QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES,
-                            )
+                            self.logger.warning("outbound media download too large url={} bytes>{}",
+                                media_ref, QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES)
                             return None, None
                         chunks.append(chunk)
                     data = b"".join(chunks)
                     if not data:
                         return None, None
-                    filename = (
-                        os.path.basename(urlparse(media_ref).path)
-                        or os.path.basename(urlparse(str(resp.url)).path)
-                        or "file.bin"
-                    )
+                    filename = (os.path.basename(urlparse(media_ref).path)
+                        or os.path.basename(urlparse(str(resp.url)).path) or "file.bin")
                     return data, filename
         except (UnsafeURLRequestError, RedirectLimitError) as e:
             self.logger.warning("outbound media URL blocked url={} err={}", media_ref, e)
@@ -684,47 +503,28 @@ class QQChannel(BaseChannel):
         except Exception as e:
             self.logger.warning("outbound media download error url={} err={}", media_ref, e)
             return None, None
-
     # QQ accepts base64 in file_data. Adding file_name turns inline images into file attachments.
     # https://github.com/tencent-connect/botpy/issues/198
     # https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/send-receive/rich-media.html
-    async def _post_base64file(
-        self,
-        chat_id: str,
-        is_group: bool,
-        file_type: int,
-        file_data: str,
-        file_name: str | None = None,
-    ) -> dict[str, Any]:
+    async def _post_base64file(self, chat_id: str, is_group: bool, file_type: int, file_data: str,
+        file_name: str | None = None) -> dict[str, Any]:
         if not self._client:
             raise RuntimeError("QQ client not initialized")
-
         if is_group:
             endpoint = "/v2/groups/{group_openid}/files"
             id_key = "group_openid"
         else:
             endpoint = "/v2/users/{openid}/files"
             id_key = "openid"
-
-        payload: dict[str, Any] = {
-            id_key: chat_id,
-            "file_type": file_type,
-            "file_data": file_data,
-            "srv_send_msg": False,
-        }
+        payload: dict[str, Any] = {id_key: chat_id, "file_type": file_type, "file_data": file_data,
+            "srv_send_msg": False}
         if file_type != QQ_FILE_TYPE_IMAGE and file_name:
             payload["file_name"] = file_name
-
         route_class = cast(Any, Route)
         route = route_class("POST", endpoint, **{id_key: chat_id})
         client = self._client
         result: object = await client.api._http.request(route, json=payload)
-
-        if isinstance(result, dict) and "file_info" in result:
-            result_data = cast(dict[str, Any], result)
-            return {"file_info": result_data["file_info"]}
-        return cast(dict[str, Any], result)
-
+        return {'file_info': cast(dict[str, Any], result)['file_info']} if isinstance(result, dict) and 'file_info' in result else cast(dict[str, Any], result)
 
     async def _on_message(self, data: object, is_group: bool = False, *, guild_dm: bool = False) -> None:
         received = asyncio.get_running_loop().time()
@@ -735,116 +535,59 @@ class QQChannel(BaseChannel):
                 user_id = cast(str, message.author.member_openid)
                 chat_type = "group"
             else:
-                chat_id = str(
-                    getattr(message.author, "id", None)
-                    or getattr(message.author, "user_openid", "unknown")
-                )
+                chat_id = str(getattr(message.author, "id", None)
+                    or getattr(message.author, "user_openid", "unknown"))
                 user_id = chat_id
                 chat_type = "c2c"
-
             content = str(message.content or "").strip()
             is_command = content.startswith("/")
-
-            message_id = cast(str, message.id)
-            if message_id in self._processed_ids:
+            if (message_id := cast(str, message.id)) in self._processed_ids:
                 return
             self._processed_ids.append(message_id)
             self._chat_type_cache[chat_id] = chat_type
-
             if not self.is_allowed(user_id):
                 if not is_group:
-                    await self._handle_message(
-                        sender_id=user_id,
-                        chat_id=chat_id,
-                        content="",
-                        is_dm=True,
-                    )
+                    await self._handle_message(sender_id=user_id, chat_id=chat_id, content="", is_dm=True)
                 return
-
-            quoted = _quoted_content_for(message)
-            if quoted:
+            if quoted := _quoted_content_for(message):
                 quote_tag = f"[Reply to: {quoted}]"
                 content = f"{quote_tag}\n{content}" if content else quote_tag
-
-            attachments = cast(
-                list[object],
-                getattr(message, "attachments", None) or [],
-            )
+            attachments = cast(list[object], getattr(message, "attachments", None) or [])
             media_paths, recv_lines, att_meta = await self._handle_attachments(attachments)
-
             if recv_lines:
-                tag = (
-                    "[Image]"
-                    if any(_is_image_name(Path(p).name) for p in media_paths)
-                    else "[File]"
-                )
+                tag = ("[Image]" if any(_is_image_name(Path(p).name) for p in media_paths) else "[File]")
                 file_block = "Received files:\n" + "\n".join(recv_lines)
-                content = (
-                    f"{content}\n\n{file_block}".strip() if content else f"{tag}\n{file_block}"
-                )
-
+                content = (f"{content}\n\n{file_block}".strip() if content else f"{tag}\n{file_block}")
             if not content and not media_paths:
                 return
-
             if self.config.ack_message:
                 try:
-                    await self._send_text_only(
-                        chat_id=chat_id,
-                        is_group=is_group,
-                        msg_id=message_id,
-                        content=self.config.ack_message,
-                    )
+                    await self._send_text_only(chat_id=chat_id, is_group=is_group, msg_id=message_id,
+                        content=self.config.ack_message)
                 except Exception:
                     self.logger.debug("ack message failed for chat_id={}", chat_id)
-
             stream = (self.config.streaming and not is_group and not guild_dm and not attachments
                       and not is_command and message_id and chat_id not in {"", "unknown"})
-            await self._handle_message(
-                sender_id=user_id,
-                chat_id=chat_id,
-                content=content,
-                media=media_paths if media_paths else None,
-                metadata={
-                    "message_id": message_id,
-                    "attachments": att_meta,
-                    **({"_qq_received": received} if stream else {}),
-                },
-                is_dm=not is_group,
-            )
+            await self._handle_message(sender_id=user_id, chat_id=chat_id, content=content,
+                media=media_paths if media_paths else None, metadata={"message_id": message_id,
+                "attachments": att_meta, **({"_qq_received": received} if stream else {})}, is_dm=not is_group)
         except Exception:
-            self.logger.exception(
-                "Error handling inbound message id={}",
-                getattr(data, "id", "?"),
-            )
+            self.logger.exception("Error handling inbound message id={}", getattr(data, "id", "?"))
 
-    async def _handle_attachments(
-        self,
-        attachments: list[object],
-    ) -> tuple[list[str], list[str], list[dict[str, Any]]]:
+    async def _handle_attachments(self, attachments: list[object],
+        ) -> tuple[list[str], list[str], list[dict[str, Any]]]:
         media_paths: list[str] = []
         recv_lines: list[str] = []
         att_meta: list[dict[str, Any]] = []
-
         if not attachments:
             return media_paths, recv_lines, att_meta
-
         for att in attachments:
             url = getattr(att, "url", None) or ""
             filename = getattr(att, "filename", None) or ""
             ctype = getattr(att, "content_type", None) or ""
-
             self.logger.info("Downloading file: {}", filename or url)
             local_path = await self._download_to_media_dir_chunked(url, filename_hint=filename)
-
-            att_meta.append(
-                {
-                    "url": url,
-                    "filename": filename,
-                    "content_type": ctype,
-                    "saved_path": local_path,
-                }
-            )
-
+            att_meta.append({"url": url, "filename": filename, "content_type": ctype, "saved_path": local_path})
             if local_path:
                 media_paths.append(local_path)
                 shown_name = filename or os.path.basename(local_path)
@@ -852,41 +595,26 @@ class QQChannel(BaseChannel):
             else:
                 shown_name = filename or url
                 recv_lines.append(f"- {shown_name}\n  saved: [download failed]")
-
         return media_paths, recv_lines, att_meta
 
-    async def _download_to_media_dir_chunked(
-        self,
-        url: str,
-        filename_hint: str = "",
-    ) -> str | None:
+    async def _download_to_media_dir_chunked(self, url: str, filename_hint: str = "") -> str | None:
         if url.startswith("//"):
             url = f"https:{url}"
-
         ok, err = await asyncio.to_thread(validate_url_target, url)
         if not ok:
             self.logger.warning("inbound media URL blocked url={} err={}", url, err)
             return None
-
         if not self._http:
             self._http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120))
-
         safe = _sanitize_filename(filename_hint)
         ts = int(time.time() * 1000)
         tmp_path: Path | None = None
-
         try:
-            async with self._http.get(
-                url,
-                timeout=aiohttp.ClientTimeout(total=120),
-                allow_redirects=False,
-            ) as resp:
+            async with self._http.get(url, timeout=aiohttp.ClientTimeout(total=120), allow_redirects=False) as resp:
                 if resp.status != 200:
                     self.logger.warning("download failed: status={} url={}", resp.status, url)
                     return None
-
                 ctype = (resp.headers.get("Content-Type") or "").lower()
-
                 ext = Path(urlparse(url).path).suffix
                 if not ext:
                     ext = Path(filename_hint).suffix
@@ -903,32 +631,23 @@ class QQChannel(BaseChannel):
                         ext = ".pdf"
                     else:
                         ext = ".bin"
-
                 if safe:
                     if not Path(safe).suffix:
                         safe = safe + ext
                     filename = safe
                 else:
                     filename = f"qq_file_{ts}{ext}"
-
                 target = self._media_root / filename
                 if target.exists():
                     target = self._media_root / f"{target.stem}_{ts}{target.suffix}"
-
                 tmp_path = target.with_suffix(target.suffix + ".part")
-
                 downloaded = 0
                 chunk_size = max(1024, int(self.config.download_chunk_size or 262144))
-                max_bytes = max(
-                    1024 * 1024, int(self.config.download_max_bytes or (200 * 1024 * 1024))
-                )
-
+                max_bytes = max(1024 * 1024, int(self.config.download_max_bytes or (200 * 1024 * 1024)))
                 active_tmp_path = tmp_path
-
                 def _open_tmp() -> BinaryIO:
                     active_tmp_path.parent.mkdir(parents=True, exist_ok=True)
                     return active_tmp_path.open("wb")
-
                 f = await asyncio.to_thread(_open_tmp)
                 try:
                     async for chunk in resp.content.iter_chunked(chunk_size):
@@ -936,21 +655,15 @@ class QQChannel(BaseChannel):
                             continue
                         downloaded += len(chunk)
                         if downloaded > max_bytes:
-                            self.logger.warning(
-                                "download exceeded max_bytes={} url={} -> abort",
-                                max_bytes,
-                                url,
-                            )
+                            self.logger.warning("download exceeded max_bytes={} url={} -> abort", max_bytes, url)
                             return None
                         await asyncio.to_thread(f.write, chunk)
                 finally:
                     await asyncio.to_thread(f.close)
-
                 await asyncio.to_thread(os.replace, active_tmp_path, target)
                 tmp_path = None
                 self.logger.info("file saved: {}", str(target))
                 return str(target)
-
         except Exception:
             self.logger.exception("download error")
             return None

@@ -33,17 +33,14 @@ from nanobot.utils.helpers import safe_filename
 
 class EmailConfig(Base):
     """Email channel configuration (IMAP inbound + SMTP outbound)."""
-
     enabled: bool = False
     consent_granted: bool = False
-
     imap_host: str = ""
     imap_port: int = 993
     imap_username: str = ""
     imap_password: str = ""
     imap_mailbox: str = "INBOX"
     imap_use_ssl: bool = True
-
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
@@ -51,7 +48,6 @@ class EmailConfig(Base):
     smtp_use_tls: bool = True
     smtp_use_ssl: bool = False
     from_address: str = ""
-
     auto_reply_enabled: bool = True
     poll_interval_seconds: int = 30
     mark_seen: bool = True
@@ -62,7 +58,6 @@ class EmailConfig(Base):
     max_body_chars: int = 12000
     subject_prefix: str = "Re: "
     allow_from: list[str] = Field(default_factory=list)
-
     verify_dkim: bool = True
     verify_spf: bool = True
     trusted_authserv_ids: list[str] = Field(default_factory=list)
@@ -78,11 +73,9 @@ class EmailConfig(Base):
             if authserv_id not in normalized:
                 normalized.append(authserv_id)
         return normalized
-
     allowed_attachment_types: list[str] = Field(default_factory=list)
     max_attachment_size: int = 2_000_000
     max_attachments_per_email: int = 5
-
 
 @dataclass
 class _ServerFeatures:
@@ -90,48 +83,34 @@ class _ServerFeatures:
     uidplus: bool
     uid_store: bool | None = None
 
-
 @dataclass(frozen=True, slots=True)
 class _AuthenticationResult:
     method: str
     result: str
     properties: tuple[tuple[str, str], ...]
 
-
 class EmailChannel(BaseChannel):
     name = "email"
     display_name = "Email"
     send_progress = False
     send_tool_hints = False
-    _IMAP_RECONNECT_MARKERS = (
-        "disconnected for inactivity",
-        "eof occurred in violation of protocol",
-        "socket error",
-        "connection reset",
-        "broken pipe",
-        "bye",
-    )
-    _IMAP_MISSING_MAILBOX_MARKERS = (
-        "mailbox doesn't exist",
-        "select failed",
-        "no such mailbox",
-        "can't open mailbox",
-        "does not exist",
-    )
+    _IMAP_RECONNECT_MARKERS = ("disconnected for inactivity", "eof occurred in violation of protocol",
+        "socket error", "connection reset", "broken pipe", "bye")
+    _IMAP_MISSING_MAILBOX_MARKERS = ("mailbox doesn't exist", "select failed", "no such mailbox",
+        "can't open mailbox", "does not exist")
 
     @classmethod
-    def default_config(cls) -> dict[str, Any]:
-        return EmailConfig().model_dump(by_alias=True)
+    def default_config(cls) -> dict[str, Any]: return EmailConfig().model_dump(by_alias=True)
 
-    def progress_transport_defaults(self) -> tuple[bool, bool]:
-        return False, False
+    def progress_transport_defaults(self) -> tuple[bool, bool]: return False, False
 
     def __init__(self, config: Any, bus: MessageBus):
         if isinstance(config, dict):
             config = EmailConfig.model_validate(config)
         super().__init__(config, bus)
         self.config: EmailConfig = config
-        self._self_addresses = self._collect_self_addresses()
+        self._self_addresses = {a for c in (config.from_address, config.smtp_username, config.imap_username)
+            if (a := self._normalize_address(c))}
         self._last_subject_by_chat: dict[str, str] = {}
         self._last_message_id_by_chat: dict[str, str] = {}
         self._processed_uids: set[str] = set()
@@ -163,24 +142,17 @@ class EmailChannel(BaseChannel):
 
     async def start(self) -> None:
         if not self.config.consent_granted:
-            self.logger.warning(
-                "Email channel disabled: consent_granted is false. "
-                "Set channels.email.consentGranted=true after explicit user permission."
-            )
+            self.logger.warning("Email channel disabled: consent_granted is false. "
+                "Set channels.email.consentGranted=true after explicit user permission.")
             return
-
         if not self._validate_config():
             return
-
         self._running = True
         if not self.config.verify_dkim and not self.config.verify_spf:
-            self.logger.warning(
-                "DKIM and SPF verification are both DISABLED. "
+            self.logger.warning("DKIM and SPF verification are both DISABLED. "
                 "Emails with spoofed From headers will be accepted. "
-                "Set verify_dkim=true and verify_spf=true for anti-spoofing protection."
-            )
+                "Set verify_dkim=true and verify_spf=true for anti-spoofing protection.")
         self.logger.info("Starting Email channel (IMAP polling mode)...")
-
         poll_seconds = max(5, int(self.config.poll_interval_seconds))
         while self._running:
             try:
@@ -192,48 +164,34 @@ class EmailChannel(BaseChannel):
                     else:
                         self._pending_seen.discard(uid)
                 # MOVE/COPY may succeed before the connection drops. Retrying can duplicate mail.
-                ready = self._deferred_post_actions - self._pending_seen
-                if ready:
+                if ready := self._deferred_post_actions - self._pending_seen:
                     self._deferred_post_actions.difference_update(ready)
                     await self._imap_thread(self._apply_post_actions_batch, sorted(ready))
                 inbound_items, skipped_uids = await self._imap_thread(self._fetch_new_messages)
-                should_apply_post_action = self._should_apply_post_action()
-                post_actions_uids: set[str] = set()
+                should_apply_post_action = self.config.post_action in {"delete", "move"}
                 delivered_uids: set[str] = set()
                 for item in inbound_items:
                     sender = item["sender"]
-                    subject = item.get("subject", "")
-                    message_id = item.get("message_id", "")
-
-                    self._last_subject_by_chat[sender] = subject
-                    if message_id:
+                    self._last_subject_by_chat[sender] = item.get("subject", "")
+                    if message_id := item.get("message_id", ""):
                         self._last_message_id_by_chat[sender] = message_id
-
                     try:
-                        delivered = await self._handle_message(
-                            sender_id=sender,
-                            chat_id=sender,
-                            content=item["content"],
-                            media=item.get("media") or None,
-                            metadata=item.get("metadata", {}),
-                        )
+                        delivered = await self._handle_message(sender_id=sender, chat_id=sender,
+                            content=item["content"], media=item.get("media") or None,
+                            metadata=item.get("metadata", {}))
                     except Exception:
                         self.logger.exception("Error delivering email from {}", sender)
                         continue
                     if not delivered:
                         continue
-
                     metadata = item.get("metadata")
-                    metadata_data = cast(dict[str, Any], metadata) if isinstance(metadata, dict) else {}
-                    uid = str(metadata_data.get("uid") or "")
-                    if uid:
-                        self._remember_processed_uid(uid, True, set())
+                    if uid := str((cast(dict[str, Any], metadata) if isinstance(metadata, dict) else {}).get("uid") or ""):
+                        self._remember_processed_uid(uid)
                         delivered_uids.add(uid)
                         if self.config.mark_seen:
                             self._pending_seen.add(uid)
                         if should_apply_post_action:
                             self._deferred_post_actions.add(uid)
-
                 if self.config.mark_seen and delivered_uids:
                     try:
                         await self._imap_thread(self._mark_seen_batch, sorted(delivered_uids))
@@ -241,65 +199,47 @@ class EmailChannel(BaseChannel):
                         self.logger.exception("Error marking delivered emails seen")
                     else:
                         self._pending_seen.difference_update(delivered_uids)
-
                 if should_apply_post_action and not self.config.post_action_ignore_skipped:
-                    post_actions_uids.update(skipped_uids)
-
-                self._deferred_post_actions.update(post_actions_uids)
-                ready = self._deferred_post_actions - self._pending_seen
-                if ready:
+                    self._deferred_post_actions.update(skipped_uids)
+                if ready := self._deferred_post_actions - self._pending_seen:
                     self._deferred_post_actions.difference_update(ready)
                     await self._imap_thread(self._apply_post_actions_batch, sorted(ready))
             except Exception:
                 self.logger.exception("Polling error")
-
             if not self._running:
                 break
             await asyncio.sleep(poll_seconds)
 
-    async def stop(self) -> None:
-        self._running = False
+    async def stop(self) -> None: self._running = False
 
     async def send(self, msg: OutboundMessage) -> None:
-        if isinstance(msg.event, ContextCompactionEvent) and not (
-            msg.event.notify or self.show_compaction_notices
-        ):
+        if isinstance(msg.event, ContextCompactionEvent) and not (msg.event.notify or self.show_compaction_notices):
             return
         if not self.config.consent_granted:
             raise DeliveryRejectedError("Email consent_granted is false")
-
         if not self.config.smtp_host:
             raise DeliveryRejectedError("SMTP host not configured")
-
         if isinstance(msg.event, ProgressEvent):
             self.logger.debug("Skip progress message to {}", msg.chat_id)
             return
-
-        to_addr = msg.chat_id.strip()
-        if not to_addr:
+        if not (to_addr := msg.chat_id.strip()):
             raise DeliveryRejectedError("Missing email recipient address")
-
-        is_reply = to_addr in self._last_subject_by_chat
-        force_send = bool((msg.metadata or {}).get("force_send"))
-
-        if is_reply and not self.config.auto_reply_enabled and not force_send:
+        if (to_addr in self._last_subject_by_chat and not self.config.auto_reply_enabled
+            and not (msg.metadata or {}).get("force_send")):
             raise DeliveryRejectedError("Email auto_reply_enabled is false")
-
-        base_subject = self._last_subject_by_chat.get(to_addr, "nanobot reply")
-        subject = self._reply_subject(base_subject)
-        if msg.metadata and isinstance(msg.metadata.get("subject"), str):
-            override = msg.metadata["subject"].strip()
-            if override:
-                subject = override
-
+        base_subject = (self._last_subject_by_chat.get(to_addr, "nanobot reply") or "").strip() or "nanobot reply"
+        subject = (base_subject if base_subject.lower().startswith("re:")
+            else f"{self.config.subject_prefix or 'Re: '}{base_subject}")
+        if msg.metadata and isinstance(ov := msg.metadata.get("subject"), str) and (ov := ov.strip()):
+            subject = ov
         attachments: list[tuple[bytes, str, str, str]] = []
         failed_attachments: list[str] = []
-        max_attachment_size = max(0, int(self.config.max_attachment_size))
-        max_attachment_count = max(0, int(self.config.max_attachments_per_email))
+        max_size = max(0, int(self.config.max_attachment_size))
+        max_count = max(0, int(self.config.max_attachments_per_email))
         for media_path in msg.media or []:
             path = Path(media_path)
             filename = path.name or "attachment"
-            if len(attachments) >= max_attachment_count:
+            if len(attachments) >= max_count:
                 failed_attachments.append(f"[attachment: {filename} - too many attachments]")
                 self.logger.warning("Attachment count limit reached, skipping: {}", media_path)
                 continue
@@ -309,50 +249,30 @@ class EmailChannel(BaseChannel):
                 continue
             try:
                 size = path.stat().st_size
-                if max_attachment_size <= 0 or size > max_attachment_size:
+                if max_size <= 0 or size > max_size:
                     failed_attachments.append(f"[attachment: {filename} - too large]")
-                    self.logger.warning(
-                        "Attachment too large, skipping: {} ({} > {} bytes)",
-                        media_path,
-                        size,
-                        max_attachment_size,
-                    )
+                    self.logger.warning("Attachment too large, skipping: {} ({} > {} bytes)", media_path, size, max_size)
                     continue
-                data = path.read_bytes()
-                ctype, _ = mimetypes.guess_type(str(path))
-                if ctype is None:
-                    ctype = "application/octet-stream"
-                maintype, subtype = ctype.split("/", 1)
-                attachments.append((data, maintype, subtype, filename))
+                maintype, subtype = (mimetypes.guess_type(str(path))[0] or "application/octet-stream").split("/", 1)
+                attachments.append((path.read_bytes(), maintype, subtype, filename))
                 self.logger.info("Attached file: {}", filename)
             except Exception:
                 failed_attachments.append(f"[attachment: {filename} - send failed]")
                 self.logger.exception("Failed to attach file {}", media_path)
-
         content = msg.content or ""
         if failed_attachments:
             fallback = "\n".join(failed_attachments)
             content = f"{content.rstrip()}\n\n{fallback}" if content.strip() else fallback
-
         email_msg = EmailMessage()
         email_msg["From"] = self.config.from_address or self.config.smtp_username or self.config.imap_username
         email_msg["To"] = to_addr
         email_msg["Subject"] = subject
         email_msg.set_content(content)
-
         for data, maintype, subtype, filename in attachments:
-            email_msg.add_attachment(
-                data,
-                maintype=maintype,
-                subtype=subtype,
-                filename=filename,
-            )
-
-        in_reply_to = self._last_message_id_by_chat.get(to_addr)
-        if in_reply_to:
+            email_msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=filename)
+        if in_reply_to := self._last_message_id_by_chat.get(to_addr):
             email_msg["In-Reply-To"] = in_reply_to
             email_msg["References"] = in_reply_to
-
         try:
             await asyncio.to_thread(self._smtp_send, email_msg)
         except Exception:
@@ -360,234 +280,110 @@ class EmailChannel(BaseChannel):
             raise
 
     def _validate_config(self) -> bool:
-        missing: list[str] = []
-        if not self.config.imap_host:
-            missing.append("imap_host")
-        if not self.config.imap_username:
-            missing.append("imap_username")
-        if not self.config.imap_password:
-            missing.append("imap_password")
-        if not self.config.smtp_host:
-            missing.append("smtp_host")
-        if not self.config.smtp_username:
-            missing.append("smtp_username")
-        if not self.config.smtp_password:
-            missing.append("smtp_password")
-
+        missing = [k for k in ("imap_host", "imap_username", "imap_password",
+            "smtp_host", "smtp_username", "smtp_password") if not getattr(self.config, k)]
         if (self.config.verify_spf or self.config.verify_dkim) and not self.config.trusted_authserv_ids:
             missing.append("trusted_authserv_ids")
-
         if self.config.post_action == "move" and not (self.config.post_action_move_mailbox or "").strip():
             missing.append("post_action_move_mailbox")
-
         if missing:
-            self.logger.error("Channel not configured, missing: {}", ', '.join(missing))
+            self.logger.error("Channel not configured, missing: {}", ", ".join(missing))
             return False
         return True
 
     def _smtp_send(self, msg: EmailMessage) -> None:
-        timeout = 30
-        if self.config.smtp_use_ssl:
-            with smtplib.SMTP_SSL(
-                self.config.smtp_host,
-                self.config.smtp_port,
-                timeout=timeout,
-            ) as smtp:
-                smtp.login(self.config.smtp_username, self.config.smtp_password)
-                smtp.send_message(msg)
-            return
-
-        with smtplib.SMTP(self.config.smtp_host, self.config.smtp_port, timeout=timeout) as smtp:
-            if self.config.smtp_use_tls:
+        smtp_cls = smtplib.SMTP_SSL if self.config.smtp_use_ssl else smtplib.SMTP
+        with smtp_cls(self.config.smtp_host, self.config.smtp_port, timeout=30) as smtp:
+            if not self.config.smtp_use_ssl and self.config.smtp_use_tls:
                 smtp.starttls(context=ssl.create_default_context())
             smtp.login(self.config.smtp_username, self.config.smtp_password)
             smtp.send_message(msg)
 
     def _fetch_new_messages(self) -> tuple[list[dict[str, Any]], set[str]]:
-        return self._fetch_messages(
-            search_criteria=("UNSEEN",),
-            mark_seen=self.config.mark_seen,
-            dedupe=True,
-            limit=0,
-        )
-
-    def _fetch_messages(
-        self,
-        search_criteria: tuple[str, ...],
-        mark_seen: bool,
-        dedupe: bool,
-        limit: int,
-    ) -> tuple[list[dict[str, Any]], set[str]]:
         messages: list[dict[str, Any]] = []
         skipped_uids: set[str] = set()
         cycle_uids: set[str] = set()
-
+        mailbox = self.config.imap_mailbox or "INBOX"
         for attempt in range(2):
             try:
-                self._fetch_messages_once(
-                    search_criteria,
-                    mark_seen,
-                    dedupe,
-                    limit,
-                    messages,
-                    skipped_uids,
-                    cycle_uids,
-                    allow_epoch_switch=(attempt == 0),
-                )
+                if (client := self._open_imap_client(mailbox=mailbox, missing_mailbox_ok=True)) is None:
+                    return messages, skipped_uids
+                try:
+                    self._check_uidvalidity(client, establish=True, allow_epoch_switch=(attempt == 0))
+                    status, data = client.uid("SEARCH", None, "UNSEEN")
+                    if status != "OK" or not data or not data[0]:
+                        return messages, skipped_uids
+                    features: _ServerFeatures | None = None
+                    for uid in (raw.decode("ascii", errors="ignore") for raw in data[0].split()):
+                        if not uid or uid in cycle_uids or uid in self._processed_uids:
+                            continue
+                        status, fetched = client.uid("FETCH", uid, "(BODY.PEEK[HEADER])")
+                        if status != "OK" or not fetched or (header_bytes := self._extract_message_bytes(fetched)) is None:
+                            continue
+                        parsed = BytesParser(policy=policy.default).parsebytes(header_bytes)
+                        if not (sender := parseaddr(parsed.get("From", ""))[1].strip().lower()):
+                            continue
+                        if (norm := self._normalize_address(sender)) and norm in self._self_addresses:
+                            self.logger.info("From {} ignored: matches bot-owned address", sender)
+                            self._remember_processed_uid(uid, cycle_uids)
+                            if self.config.mark_seen:
+                                features = self._mark_seen_uid(client, uid, features)
+                            skipped_uids.add(uid)
+                            continue
+                        spf_pass, dkim_pass = self._check_authentication_results(parsed, sender)
+                        if self.config.verify_spf and not spf_pass:
+                            self.logger.warning("From {} rejected: SPF verification failed "
+                                "(no aligned 'spf=pass' from a trusted Authentication-Results header)", sender)
+                            self._remember_processed_uid(uid, cycle_uids)
+                            skipped_uids.add(uid)
+                            continue
+                        if self.config.verify_dkim and not dkim_pass:
+                            self.logger.warning("From {} rejected: DKIM verification failed "
+                                "(no aligned 'dkim=pass' from a trusted Authentication-Results header)", sender)
+                            self._remember_processed_uid(uid, cycle_uids)
+                            skipped_uids.add(uid)
+                            continue
+                        if not self.is_allowed(sender):
+                            self._remember_processed_uid(uid, cycle_uids)
+                            if self.config.mark_seen:
+                                features = self._mark_seen_uid(client, uid, features)
+                            skipped_uids.add(uid)
+                            continue
+                        status, full_fetched = client.uid("FETCH", uid, "(BODY.PEEK[])")
+                        if status != "OK" or not full_fetched or (raw_bytes := self._extract_message_bytes(full_fetched)) is None:
+                            continue
+                        parsed = BytesParser(policy=policy.default).parsebytes(raw_bytes)
+                        raw_subj = parsed.get("Subject", "")
+                        try:
+                            subject = str(make_header(decode_header(raw_subj))) if raw_subj else ""
+                        except Exception:
+                            subject = raw_subj
+                        date_value, message_id = parsed.get("Date", ""), parsed.get("Message-ID", "").strip()
+                        body = (self._extract_text_body(parsed) or "(empty email body)")[:self.config.max_body_chars]
+                        content = f"[EMAIL-CONTEXT] Email received.\nFrom: {sender}\nSubject: {subject}\nDate: {date_value}\n\n{body}"
+                        attachment_paths: list[str] = []
+                        if self.config.allowed_attachment_types:
+                            for p in self._extract_attachments(parsed, uid or "noid",
+                                allowed_types=self.config.allowed_attachment_types,
+                                max_size=self.config.max_attachment_size,
+                                max_count=self.config.max_attachments_per_email):
+                                attachment_paths.append(str(p))
+                                content += f"\n[attachment: {p.name} — saved to {p}]"
+                        messages.append({"sender": sender, "subject": subject, "message_id": message_id,
+                            "content": content, "media": attachment_paths, "metadata": {"message_id": message_id,
+                            "subject": subject, "date": date_value, "sender_email": sender, "uid": uid}})
+                        cycle_uids.add(uid)
+                finally:
+                    self._close_imap_client(client)
                 return messages, skipped_uids
             except Exception as exc:
-                if attempt == 1 or not self._is_stale_imap_error(exc):
+                if attempt == 1 or not any(m in str(exc).lower() for m in self._IMAP_RECONNECT_MARKERS):
                     raise
                 self.logger.warning("IMAP connection went stale, retrying once: {}", exc)
-
         return messages, skipped_uids
 
-    def _fetch_messages_once(
-        self,
-        search_criteria: tuple[str, ...],
-        mark_seen: bool,
-        dedupe: bool,
-        limit: int,
-        messages: list[dict[str, Any]],
-        skipped_uids: set[str],
-        cycle_uids: set[str],
-        *,
-        allow_epoch_switch: bool = False,
-    ) -> None:
-        mailbox = self.config.imap_mailbox or "INBOX"
-
-        client = self._open_imap_client(mailbox=mailbox, missing_mailbox_ok=True)
-        if client is None:
-            return
-
-        try:
-            if dedupe:
-                self._check_uidvalidity(client, establish=True, allow_epoch_switch=allow_epoch_switch)
-            status, data = client.uid("SEARCH", None, *search_criteria)
-            if status != "OK" or not data or not data[0]:
-                return
-
-            uids = [raw.decode("ascii", errors="ignore") for raw in data[0].split()]
-            if limit > 0 and len(uids) > limit:
-                uids = uids[-limit:]
-
-            features: _ServerFeatures | None = None
-
-            for uid in uids:
-                if not uid or uid in cycle_uids:
-                    continue
-                if dedupe and uid in self._processed_uids:
-                    continue
-
-                status, fetched = client.uid("FETCH", uid, "(BODY.PEEK[HEADER])")
-                if status != "OK" or not fetched:
-                    continue
-                header_bytes = self._extract_message_bytes(fetched)
-                if header_bytes is None:
-                    continue
-
-                parsed = BytesParser(policy=policy.default).parsebytes(header_bytes)
-                sender = parseaddr(parsed.get("From", ""))[1].strip().lower()
-                if not sender:
-                    continue
-                if self._is_self_address(sender):
-                    self.logger.info("From {} ignored: matches bot-owned address", sender)
-                    self._remember_processed_uid(uid, dedupe, cycle_uids)
-                    if mark_seen:
-                        features = self._mark_seen_uid(client, uid, features)
-                    skipped_uids.add(uid)
-                    continue
-
-                spf_pass, dkim_pass = self._check_authentication_results(parsed, sender)
-                if self.config.verify_spf and not spf_pass:
-                    self.logger.warning(
-                        "From {} rejected: SPF verification failed "
-                        "(no aligned 'spf=pass' from a trusted Authentication-Results header)",
-                        sender,
-                    )
-                    self._remember_processed_uid(uid, dedupe, cycle_uids)
-                    skipped_uids.add(uid)
-                    continue
-                if self.config.verify_dkim and not dkim_pass:
-                    self.logger.warning(
-                        "From {} rejected: DKIM verification failed "
-                        "(no aligned 'dkim=pass' from a trusted Authentication-Results header)",
-                        sender,
-                    )
-                    self._remember_processed_uid(uid, dedupe, cycle_uids)
-                    skipped_uids.add(uid)
-                    continue
-
-                if not self.is_allowed(sender):
-                    self._remember_processed_uid(uid, dedupe, cycle_uids)
-                    if mark_seen:
-                        features = self._mark_seen_uid(client, uid, features)
-                    skipped_uids.add(uid)
-                    continue
-
-                status, full_fetched = client.uid("FETCH", uid, "(BODY.PEEK[])")
-                if status != "OK" or not full_fetched:
-                    continue
-                raw_bytes = self._extract_message_bytes(full_fetched)
-                if raw_bytes is None:
-                    continue
-                parsed = BytesParser(policy=policy.default).parsebytes(raw_bytes)
-
-                subject = self._decode_header_value(parsed.get("Subject", ""))
-                date_value = parsed.get("Date", "")
-                message_id = parsed.get("Message-ID", "").strip()
-                body = self._extract_text_body(parsed)
-
-                if not body:
-                    body = "(empty email body)"
-
-                body = body[: self.config.max_body_chars]
-                content = (
-                    f"[EMAIL-CONTEXT] Email received.\n"
-                    f"From: {sender}\n"
-                    f"Subject: {subject}\n"
-                    f"Date: {date_value}\n\n"
-                    f"{body}"
-                )
-
-                attachment_paths: list[str] = []
-                if self.config.allowed_attachment_types:
-                    saved = self._extract_attachments(
-                        parsed,
-                        uid or "noid",
-                        allowed_types=self.config.allowed_attachment_types,
-                        max_size=self.config.max_attachment_size,
-                        max_count=self.config.max_attachments_per_email,
-                    )
-                    for p in saved:
-                        attachment_paths.append(str(p))
-                        content += f"\n[attachment: {p.name} — saved to {p}]"
-
-                metadata = {
-                    "message_id": message_id,
-                    "subject": subject,
-                    "date": date_value,
-                    "sender_email": sender,
-                    "uid": uid,
-                }
-                messages.append(
-                    {
-                        "sender": sender,
-                        "subject": subject,
-                        "message_id": message_id,
-                        "content": content,
-                        "metadata": metadata,
-                        "media": attachment_paths,
-                    }
-                )
-
-                cycle_uids.add(uid)
-        finally:
-            self._close_imap_client(client)
-
     def _mark_seen_batch(self, uids: list[str]) -> None:
-        client = self._open_imap_client(mailbox=self.config.imap_mailbox or "INBOX")
-        if client is None:
+        if (client := self._open_imap_client(mailbox=self.config.imap_mailbox or "INBOX")) is None:
             raise RuntimeError("Cannot select mailbox to mark messages seen")
         try:
             self._check_uidvalidity(client)
@@ -597,18 +393,14 @@ class EmailChannel(BaseChannel):
         finally:
             self._close_imap_client(client)
 
-    def _mark_seen_uid(
-        self, client: Any, uid: str, features: _ServerFeatures | None, *, require_success: bool = False
-    ) -> _ServerFeatures:
-        if features is None:
-            features = self._server_features(client)
+    def _mark_seen_uid(self, client: Any, uid: str, features: _ServerFeatures | None, *,
+        require_success: bool = False) -> _ServerFeatures:
+        features = features if features is not None else self._server_features(client)
         if not self._uid_store_flag(client, uid, "\\Seen", features) and require_success:
             raise RuntimeError(f"Could not mark UID {uid} seen")
         return features
 
-    def _check_uidvalidity(
-        self, client: Any, *, establish: bool = False, allow_epoch_switch: bool = False
-    ) -> None:
+    def _check_uidvalidity(self, client: Any, *, establish: bool = False, allow_epoch_switch: bool = False) -> None:
         _, values = client.response("UIDVALIDITY")
         value = values[0] if values else None
         if not isinstance(value, bytes) or not value.isdigit() or int(value) == 0:
@@ -617,31 +409,26 @@ class EmailChannel(BaseChannel):
             self._uidvalidity = value
         # After UIDVALIDITY changes, a pending UID can refer to a different message.
         if self._uidvalidity != value:
-            if establish and allow_epoch_switch:
-                self._processed_uids.clear()
-                self._pending_seen.clear()
-                self._deferred_post_actions.clear()
-                self._uidvalidity = value
-            else:
+            if not (establish and allow_epoch_switch):
                 raise RuntimeError("IMAP UIDVALIDITY changed or unknown; refusing UID operations")
+            self._processed_uids.clear()
+            self._pending_seen.clear()
+            self._deferred_post_actions.clear()
+            self._uidvalidity = value
 
     def _open_imap_client(self, mailbox: str, *, missing_mailbox_ok: bool = False) -> Any | None:
-        if self.config.imap_use_ssl:
-            client: Any = imaplib.IMAP4_SSL(self.config.imap_host, self.config.imap_port)
-        else:
-            client = imaplib.IMAP4(self.config.imap_host, self.config.imap_port)
-
+        imap_cls = imaplib.IMAP4_SSL if self.config.imap_use_ssl else imaplib.IMAP4
+        client: Any = imap_cls(self.config.imap_host, self.config.imap_port)
         try:
             client.login(self.config.imap_username, self.config.imap_password)
             try:
                 status, _ = client.select(mailbox)
             except Exception as exc:
-                if missing_mailbox_ok and self._is_missing_mailbox_error(exc):
+                if missing_mailbox_ok and any(m in str(exc).lower() for m in self._IMAP_MISSING_MAILBOX_MARKERS):
                     self.logger.warning("Mailbox unavailable, skipping poll for {}: {}", mailbox, exc)
                     self._close_imap_client(client)
                     return None
                 raise
-
             if status != "OK":
                 self.logger.warning("Mailbox select returned {}, skipping poll for {}", status, mailbox)
                 self._close_imap_client(client)
@@ -649,7 +436,6 @@ class EmailChannel(BaseChannel):
         except Exception:
             self._close_imap_client(client)
             raise
-
         return client
 
     @staticmethod
@@ -657,92 +443,44 @@ class EmailChannel(BaseChannel):
         with suppress(Exception):
             client.logout()
 
-    def _collect_self_addresses(self) -> set[str]:
-        candidates = (
-            self.config.from_address,
-            self.config.smtp_username,
-            self.config.imap_username,
-        )
-        normalized = {
-            addr
-            for candidate in candidates
-            if (addr := self._normalize_address(candidate))
-        }
-        return normalized
-
     @staticmethod
     def _normalize_address(value: str) -> str:
-        raw = (value or "").strip()
-        if not raw:
+        if not (raw := (value or "").strip()):
             return ""
-        parsed = parseaddr(raw)[1].strip().lower()
-        if parsed:
-            return parsed
-        if "@" in raw:
-            return raw.lower()
-        return ""
+        return parsed if (parsed := parseaddr(raw)[1].strip().lower()) else (raw.lower() if "@" in raw else "")
 
-    def _is_self_address(self, sender: str) -> bool:
-        normalized_sender = self._normalize_address(sender)
-        return bool(normalized_sender) and normalized_sender in self._self_addresses
-
-    def _remember_processed_uid(self, uid: str, dedupe: bool, cycle_uids: set[str]) -> None:
-        cycle_uids.add(uid)
-        if dedupe:
-            self._processed_uids.add(uid)
-            if len(self._processed_uids) > self._MAX_PROCESSED_UIDS:
-                self._processed_uids = set(list(self._processed_uids)[len(self._processed_uids) // 2:])
-
-    def _should_apply_post_action(self) -> bool:
-        return self.config.post_action in {"delete", "move"}
+    def _remember_processed_uid(self, uid: str, cycle_uids: set[str] | None = None) -> None:
+        if cycle_uids is not None:
+            cycle_uids.add(uid)
+        self._processed_uids.add(uid)
+        if len(self._processed_uids) > self._MAX_PROCESSED_UIDS:
+            self._processed_uids = set(list(self._processed_uids)[len(self._processed_uids) // 2:])
 
     def _apply_post_actions_batch(self, post_actions_uids: list[str]) -> None:
-        if not self._should_apply_post_action() or not post_actions_uids:
+        if self.config.post_action not in {"delete", "move"} or not post_actions_uids:
             return
-
-        mailbox = self.config.imap_mailbox or "INBOX"
-        client = self._open_imap_client(mailbox=mailbox)
-        if client is None:
+        if (client := self._open_imap_client(mailbox=self.config.imap_mailbox or "INBOX")) is None:
             return
-
         try:
             self._check_uidvalidity(client)
             features = self._server_features(client)
+            action = self.config.post_action
+            target = (self.config.post_action_move_mailbox or "").strip()
             for uid in post_actions_uids:
-                if uid:
-                    self._apply_post_action(client, uid, features)
+                if not uid:
+                    continue
+                if action == "move":
+                    if features.move:
+                        if client.uid("MOVE", uid, target)[0] != "OK":
+                            self.logger.warning("Post-action move failed (UID MOVE) for UID {} to mailbox {}", uid, target)
+                        continue
+                    if client.uid("COPY", uid, target)[0] != "OK":
+                        self.logger.warning("Post-action move failed (UID COPY) for UID {} to mailbox {}", uid, target)
+                        continue
+                if self._uid_store_flag(client, uid, "\\Deleted", features):
+                    self._uid_expunge_or_fallback(client, uid, features)
         finally:
             self._close_imap_client(client)
-
-    def _apply_post_action(
-        self,
-        client: Any,
-        uid: str,
-        features: _ServerFeatures,
-    ) -> None:
-        action = self.config.post_action
-
-        if action == "delete":
-            if not self._uid_store_deleted(client, uid, features):
-                return
-            self._uid_expunge_or_fallback(client, uid, features)
-            return
-
-        if action == "move":
-            target = (self.config.post_action_move_mailbox or "").strip()
-            if features.move:
-                status, _ = client.uid("MOVE", uid, target)
-                if status != "OK":
-                    self.logger.warning("Post-action move failed (UID MOVE) for UID {} to mailbox {}", uid, target)
-                return
-
-            status, _ = client.uid("COPY", uid, target)
-            if status != "OK":
-                self.logger.warning("Post-action move failed (UID COPY) for UID {} to mailbox {}", uid, target)
-                return
-            if not self._uid_store_deleted(client, uid, features):
-                return
-            self._uid_expunge_or_fallback(client, uid, features)
 
     @staticmethod
     def _server_features(client: Any) -> _ServerFeatures:
@@ -752,382 +490,227 @@ class EmailChannel(BaseChannel):
             if status == "OK" and data:
                 for raw in data:
                     if isinstance(raw, (bytes, bytearray)):
-                        caps.update(token.upper() for token in raw.decode("utf-8", errors="ignore").split())
+                        caps.update(raw.decode("utf-8", errors="ignore").upper().split())
                     elif isinstance(raw, str):
-                        caps.update(token.upper() for token in raw.split())
+                        caps.update(raw.upper().split())
         return _ServerFeatures(move="MOVE" in caps, uidplus="UIDPLUS" in caps)
-
-    @staticmethod
-    def _lookup_imap_id_by_uid(client: Any, uid: str) -> bytes | None:
-        status, data = client.search(None, "UID", uid)
-        if status != "OK" or not data or not data[0]:
-            return None
-        return data[0].split()[0]
-
-    def _uid_store_deleted(self, client: Any, uid: str, features: _ServerFeatures) -> bool:
-        return self._uid_store_flag(client, uid, "\\Deleted", features)
 
     def _uid_store_flag(self, client: Any, uid: str, flag: str, features: _ServerFeatures) -> bool:
         # Some servers reject UID STORE. Sequence numbers can change after an expunge.
         if features.uid_store is not False:
-            status, _ = client.uid("STORE", uid, "+FLAGS", f"({flag})")
-            if status == "OK":
+            if client.uid("STORE", uid, "+FLAGS", f"({flag})")[0] == "OK":
                 features.uid_store = True
                 return True
             features.uid_store = False
-
-        imap_id = self._lookup_imap_id_by_uid(client, uid)
-        if not imap_id:
+        status, data = client.search(None, "UID", uid)
+        if status != "OK" or not data or not data[0]:
             self.logger.warning("Could not locate UID {} to set flag {}", uid, flag)
             return False
-
-        status, _ = client.store(imap_id, "+FLAGS", flag)
-        if status != "OK":
+        if client.store(data[0].split()[0], "+FLAGS", flag)[0] != "OK":
             self.logger.warning("Failed to set flag {} on UID {}", flag, uid)
             return False
         return True
 
     def _uid_expunge_or_fallback(self, client: Any, uid: str, features: _ServerFeatures) -> None:
         if features.uidplus:
-            status, _ = client.uid("EXPUNGE", uid)
-            if status == "OK":
+            if client.uid("EXPUNGE", uid)[0] == "OK":
                 return
             self.logger.warning("UID EXPUNGE failed for UID {}, falling back to EXPUNGE", uid)
         # Plain EXPUNGE also removes unrelated messages already flagged \Deleted.
         if self.config.post_action_expunge:
             client.expunge()
 
-    @classmethod
-    def _is_stale_imap_error(cls, exc: Exception) -> bool:
-        message = str(exc).lower()
-        return any(marker in message for marker in cls._IMAP_RECONNECT_MARKERS)
-
-    @classmethod
-    def _is_missing_mailbox_error(cls, exc: Exception) -> bool:
-        message = str(exc).lower()
-        return any(marker in message for marker in cls._IMAP_MISSING_MAILBOX_MARKERS)
-
     @staticmethod
     def _extract_message_bytes(fetched: list[Any]) -> bytes | None:
-        for item in fetched:
-            if isinstance(item, tuple):
-                fetched_item = cast(tuple[Any, ...], item)
-                if len(fetched_item) >= 2 and isinstance(fetched_item[1], (bytes, bytearray)):
-                    return bytes(fetched_item[1])
-        return None
-
-    @staticmethod
-    def _decode_header_value(value: str) -> str:
-        if not value:
-            return ""
-        try:
-            return str(make_header(decode_header(value)))
-        except Exception:
-            return value
+        return next((bytes(t[1]) for item in fetched if isinstance(item, tuple)
+            and len(t := cast(tuple[Any, ...], item)) >= 2 and isinstance(t[1], (bytes, bytearray))), None)
 
     @classmethod
     def _extract_text_body(cls, msg: Any) -> str:
-        if msg.is_multipart():
-            plain_parts: list[str] = []
-            html_parts: list[str] = []
-            parts = [msg]
-            while parts:
-                part = parts.pop()
-                if part.get_content_disposition() == "attachment":
-                    continue
-                if part.is_multipart():
-                    parts.extend(reversed(part.get_payload()))
-                    continue
-                content_type = part.get_content_type()
-                try:
-                    payload = part.get_content()
-                except Exception:
-                    payload_bytes = part.get_payload(decode=True) or b""
-                    charset = part.get_content_charset() or "utf-8"
-                    try:
-                        payload = payload_bytes.decode(charset, errors="replace")
-                    except LookupError:
-                        payload = payload_bytes.decode("utf-8", errors="replace")
-                if not isinstance(payload, str):
-                    continue
-                if content_type == "text/plain":
-                    plain_parts.append(payload)
-                elif content_type == "text/html":
-                    html_parts.append(payload)
-            if plain_parts:
-                return "\n\n".join(plain_parts).strip()
-            if html_parts:
-                return cls._html_to_text("\n\n".join(html_parts)).strip()
-            return ""
-
-        try:
-            payload = msg.get_content()
-        except Exception:
-            payload_bytes = msg.get_payload(decode=True) or b""
-            charset = msg.get_content_charset() or "utf-8"
+        def _decode(part: Any) -> Any:
             try:
-                payload = payload_bytes.decode(charset, errors="replace")
-            except LookupError:
-                payload = payload_bytes.decode("utf-8", errors="replace")
-        if not isinstance(payload, str):
-            return ""
-        if msg.get_content_type() == "text/html":
-            return cls._html_to_text(payload).strip()
-        return payload.strip()
+                return part.get_content()
+            except Exception:
+                raw = part.get_payload(decode=True) or b""
+                try:
+                    return raw.decode(part.get_content_charset() or "utf-8", errors="replace")
+                except LookupError:
+                    return raw.decode("utf-8", errors="replace")
+        if not msg.is_multipart():
+            payload = _decode(msg)
+            return "" if not isinstance(payload, str) else (
+                cls._html_to_text(payload).strip() if msg.get_content_type() == "text/html" else payload.strip())
+        plain_parts: list[str] = []
+        html_parts: list[str] = []
+        parts = [msg]
+        while parts:
+            part = parts.pop()
+            if part.get_content_disposition() == "attachment":
+                continue
+            if part.is_multipart():
+                parts.extend(reversed(part.get_payload()))
+                continue
+            if not isinstance(payload := _decode(part), str):
+                continue
+            if (ctype := part.get_content_type()) == "text/plain":
+                plain_parts.append(payload)
+            elif ctype == "text/html":
+                html_parts.append(payload)
+        if plain_parts:
+            return "\n\n".join(plain_parts).strip()
+        return cls._html_to_text("\n\n".join(html_parts)).strip() if html_parts else ""
 
     def _check_authentication_results(self, parsed_msg: Any, sender: str) -> tuple[bool, bool]:
         from_headers: list[Any] = parsed_msg.get_all("From") or []
-        if (
-            len(from_headers) != 1
-            or any(
-                not isinstance(defect, UndecodableBytesDefect)
-                for defect in from_headers[0].defects
-            )
-            or len(getaddresses([str(from_headers[0])])) != 1
-        ):
+        if (len(from_headers) != 1 or any(not isinstance(d,
+            UndecodableBytesDefect) for d in from_headers[0].defects) or len(getaddresses([str(from_headers[0])])) != 1 or not (sender_domain := self._address_domain(sender)) or not (trusted_ids := set(self.config.trusted_authserv_ids))):
             return False, False
-        sender_domain = self._address_domain(sender)
-        if not sender_domain:
-            return False, False
-
-        trusted_ids = set(self.config.trusted_authserv_ids)
-        if not trusted_ids:
-            return False, False
-
-        trusted_headers: list[tuple[_AuthenticationResult, ...]] = []
         # RFC 2047 decoding can turn display text into apparent Authentication-Results syntax.
-        for name, raw_header in parsed_msg.raw_items():
-            if name.casefold() != "authentication-results":
-                continue
-            parsed_header = self._parse_authentication_results_header(raw_header)
-            if parsed_header is None:
-                continue
-            authserv_id, header_results = parsed_header
-            if authserv_id in trusted_ids:
-                trusted_headers.append(header_results)
-
+        trusted_headers = [parsed[1] for name,
+            raw in parsed_msg.raw_items() if name.casefold() == "authentication-results" and (parsed := self._parse_authentication_results_header(raw)) is not None and parsed[0] in trusted_ids]
         # A forged header naming the same receiver can survive alongside its genuine result.
         if len(trusted_headers) != 1:
             return False, False
         results = trusted_headers[0]
-
-        spf_pass = self._has_aligned_result(
-            results,
-            method="spf",
-            property_name="smtp.mailfrom",
-            sender_domain=sender_domain,
-        )
-        dkim_pass = self._has_aligned_result(
-            results,
-            method="dkim",
-            property_name="header.d",
-            sender_domain=sender_domain,
-        )
-        return spf_pass, dkim_pass
+        return (self._has_aligned_result(results, method="spf", property_name="smtp.mailfrom", sender_domain=sender_domain),
+            self._has_aligned_result(results, method="dkim", property_name="header.d", sender_domain=sender_domain))
 
     @classmethod
-    def _parse_authentication_results_header(
-        cls,
-        value: str,
-    ) -> tuple[str, tuple[_AuthenticationResult, ...]] | None:
-        parts = cls._split_authentication_results(value)
-        if not parts:
+    def _parse_authentication_results_header(cls, value: str) -> tuple[str, tuple[_AuthenticationResult, ...]] | None:
+        if not (parts := cls._split_authentication_results(value)) or not (tokens := parts[0].split()):
             return None
-
-        authserv_tokens = parts[0].split()
-        if not authserv_tokens:
-            return None
-        authserv_id = authserv_tokens[0].strip('"').casefold().rstrip(".")
+        authserv_id = tokens[0].strip('"').casefold().rstrip(".")
         if re.fullmatch(r"[a-z0-9][a-z0-9._:-]*", authserv_id) is None:
             return None
-
         no_results: tuple[str, tuple[_AuthenticationResult, ...]] = (authserv_id, ())
-        if (
-            len(parts) < 2
-            or re.fullmatch(r'(?:"[a-zA-Z0-9][a-zA-Z0-9._:-]*"|[a-zA-Z0-9][a-zA-Z0-9._:-]*)(?:\s+1)?', parts[0]) is None
-        ):
+        if (len(parts) < 2
+            or re.fullmatch(r'(?:"[a-zA-Z0-9][a-zA-Z0-9._:-]*"|[a-zA-Z0-9][a-zA-Z0-9._:-]*)(?:\s+1)?', parts[0]) is None):
             return no_results
-
         results: list[_AuthenticationResult] = []
         for part in parts[1:]:
-            assignments = cls._parse_auth_result_assignments(part)
-            if not assignments:
+            if not (assignments := cls._parse_auth_result_assignments(part)):
                 return no_results
             method_key, result = assignments[0]
             method = method_key.casefold().partition("/")[0]
-            if not method or "." in method:
+            if not method or "." in method or re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", result) is None:
                 return no_results
-            if re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", result) is None:
+            keys = [k.casefold() for k, _ in assignments[1:]]
+            if len(keys) != len(set(keys)) or any("." not in k and k != "reason" for k in keys):
                 return no_results
-            keys = [key.casefold() for key, _ in assignments[1:]]
-            if len(keys) != len(set(keys)) or any(
-                "." not in key and key != "reason" for key in keys
-            ):
-                return no_results
-            properties = tuple(
-                (key.casefold(), property_value)
-                for key, property_value in assignments[1:]
-                if "." in key
-            )
-            results.append(
-                _AuthenticationResult(
-                    method=method,
-                    result=result.casefold(),
-                    properties=properties,
-                )
-            )
+            props = tuple((k.casefold(), v) for k, v in assignments[1:] if "." in k)
+            results.append(_AuthenticationResult(method=method, result=result.casefold(), properties=props))
         return authserv_id, tuple(results)
 
     @staticmethod
     def _split_authentication_results(value: str) -> list[str]:
         parts: list[str] = []
         current: list[str] = []
-        in_quote = False
-        comment_depth = 0
-        escaped = False
-
-        for char in value:
+        in_quote, comment_depth, escaped = False, 0, False
+        for ch in value:
             if escaped:
                 if comment_depth == 0:
-                    current.append(char)
+                    current.append(ch)
                 escaped = False
-                continue
-            if char == "\\" and (in_quote or comment_depth > 0):
+            elif ch == "\\" and (in_quote or comment_depth > 0):
                 if comment_depth == 0:
-                    current.append(char)
+                    current.append(ch)
                 escaped = True
-                continue
-            if comment_depth > 0:
-                if char == "(":
-                    comment_depth += 1
-                elif char == ")":
-                    comment_depth -= 1
-                continue
-            if in_quote:
-                current.append(char)
-                if char == '"':
+            elif comment_depth > 0:
+                comment_depth += (1 if ch == "(" else -1 if ch == ")" else 0)
+            elif in_quote:
+                current.append(ch)
+                if ch == '"':
                     in_quote = False
-                continue
-            if char == '"':
+            elif ch == '"':
                 in_quote = True
-                current.append(char)
-            elif char == "(":
+                current.append(ch)
+            elif ch == "(":
                 comment_depth = 1
                 current.append(" ")
-            elif char == ";":
+            elif ch == ";":
                 parts.append("".join(current).strip())
                 current = []
             else:
-                current.append(char)
-
-        if escaped or in_quote or comment_depth > 0:
-            return parts + [""]
-        parts.append("".join(current).strip())
-        return parts
+                current.append(ch)
+        return parts + ([""] if escaped or in_quote or comment_depth > 0 else ["".join(current).strip()])
 
     @staticmethod
     def _parse_auth_result_assignments(value: str) -> list[tuple[str, str]] | None:
         assignments: list[tuple[str, str]] = []
-        index = 0
-        length = len(value)
-
-        while index < length:
-            while index < length and value[index].isspace():
-                index += 1
-            if index >= length:
+        i, n = 0, len(value)
+        while i < n:
+            while i < n and value[i].isspace():
+                i += 1
+            if i >= n:
                 break
-
-            key_match = re.match(
-                r"([a-zA-Z][a-zA-Z0-9_-]*(?:\s*(?:\.\s*[a-zA-Z][a-zA-Z0-9_-]*|/\s*[0-9]+))?)\s*=",
-                value[index:],
-            )
-            if key_match is None:
+            if (m := re.match(r"([a-zA-Z][a-zA-Z0-9_-]*(?:\s*(?:\.\s*[a-zA-Z][a-zA-Z0-9_-]*|/\s*[0-9]+))?)\s*=", value[i:])) is None:
                 return None
-            key = re.sub(r"\s+", "", key_match.group(1))
-            index += key_match.end()
-            while index < length and value[index].isspace():
-                index += 1
-            if index >= length:
+            key = re.sub(r"\s+", "", m.group(1))
+            i += m.end()
+            while i < n and value[i].isspace():
+                i += 1
+            if i >= n:
                 return None
-
-            if value[index] == '"':
-                index += 1
-                parsed_value: list[str] = []
+            if value[i] == '"':
+                i += 1
+                buf: list[str] = []
                 escaped = False
-                while index < length:
-                    char = value[index]
-                    index += 1
+                while i < n:
+                    ch, i = value[i], i + 1
                     if escaped:
-                        parsed_value.append(char)
+                        buf.append(ch)
                         escaped = False
-                    elif char == "\\":
+                    elif ch == "\\":
                         escaped = True
-                    elif char == '"':
+                    elif ch == '"':
                         break
                     else:
-                        parsed_value.append(char)
+                        buf.append(ch)
                 else:
                     return None
                 if escaped:
                     return None
-                item_value = "".join(parsed_value)
+                item_value = "".join(buf)
                 # RFC 8601 permits a quoted local part followed by an unquoted @domain.
-                if index < length and value[index] == "@" and key.casefold() in {"smtp.mailfrom", "header.i"}:
-                    domain_start = index
-                    while index < length and not value[index].isspace():
-                        index += 1
-                    suffix = value[domain_start:index]
+                if i < n and value[i] == "@" and key.casefold() in {"smtp.mailfrom", "header.i"}:
+                    start = i
+                    while i < n and not value[i].isspace():
+                        i += 1
+                    suffix = value[start:i]
                     if re.fullmatch(r"@[a-zA-Z0-9][a-zA-Z0-9.-]*", suffix) is None:
                         return None
                     item_value += suffix
-                if index < length and not value[index].isspace():
+                if i < n and not value[i].isspace():
                     return None
             else:
-                value_start = index
-                while index < length and not value[index].isspace():
-                    index += 1
-                item_value = value[value_start:index]
-
+                start = i
+                while i < n and not value[i].isspace():
+                    i += 1
+                item_value = value[start:i]
             if not item_value and key.casefold() != "reason":
                 return None
             assignments.append((key, item_value))
-
         return assignments or None
 
     @classmethod
-    def _has_aligned_result(
-        cls,
-        results: tuple[_AuthenticationResult, ...],
-        *,
-        method: str,
-        property_name: str,
-        sender_domain: str,
-    ) -> bool:
-        for result in results:
-            if result.method != method or result.result != "pass":
+    def _has_aligned_result(cls, results: tuple[_AuthenticationResult, ...], *, method: str,
+        property_name: str, sender_domain: str) -> bool:
+        for res in results:
+            if res.method != method or res.result != "pass":
                 continue
-            properties = dict(result.properties)
-            value = properties.get(property_name, "")
+            props = dict(res.properties)
+            val = props.get(property_name, "")
             if method == "dkim":
-                if property_name not in properties:
-                    value = properties.get("header.i", "")
-                    if "@" not in value:
+                if property_name not in props:
+                    val = props.get("header.i", "")
+                    if "@" not in val:
                         continue
-                elif any(char in value for char in "@<>"):
+                elif any(c in val for c in "@<>"):
                     continue
-            if cls._domains_align(cls._address_domain(value), sender_domain):
+            if (auth := cls._address_domain(val)) and sender_domain and (
+                auth == sender_domain or auth.endswith(f".{sender_domain}") or sender_domain.endswith(f".{auth}")):
                 return True
         return False
-
-    @staticmethod
-    def _domains_align(authenticated_domain: str, sender_domain: str) -> bool:
-        if not authenticated_domain or not sender_domain:
-            return False
-        return (
-            authenticated_domain == sender_domain
-            or authenticated_domain.endswith(f".{sender_domain}")
-            or sender_domain.endswith(f".{authenticated_domain}")
-        )
 
     @staticmethod
     def _address_domain(value: str) -> str:
@@ -1135,7 +718,7 @@ class EmailChannel(BaseChannel):
         if "@" in candidate:
             candidate = candidate.rsplit("@", 1)[1]
         candidate = candidate.lower().rstrip(".")
-        if not candidate or any(char.isspace() for char in candidate):
+        if not candidate or any(c.isspace() for c in candidate):
             return ""
         try:
             # Python's IDNA 2003 codec can collapse distinct domains, e.g. ß into ss.
@@ -1144,61 +727,35 @@ class EmailChannel(BaseChannel):
                 return ""
         except UnicodeError:
             return ""
-        if len(ascii_domain) > 253 or any(
-            re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) is None
-            for label in ascii_domain.split(".")
-        ):
-            return ""
-        return ascii_domain
+        return "" if len(ascii_domain) > 253 or any(
+            re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", lb) is None for lb in ascii_domain.split(".")) else ascii_domain
 
     @classmethod
-    def _extract_attachments(
-        cls,
-        msg: Any,
-        uid: str,
-        *,
-        allowed_types: list[str],
-        max_size: int,
-        max_count: int,
-    ) -> list[Path]:
+    def _extract_attachments(cls, msg: Any, uid: str, *, allowed_types: list[str], max_size: int,
+        max_count: int) -> list[Path]:
         if not msg.is_multipart():
             return []
-
         saved: list[Path] = []
         saved_names: set[str] = set()
         media_dir = get_media_dir("email")
-
         for part in msg.walk():
             if len(saved) >= max_count:
                 break
             if part.get_content_disposition() != "attachment":
                 continue
-
-            content_type = part.get_content_type()
-            if not any(fnmatch(content_type, pat) for pat in allowed_types):
-                logger.debug("Attachment skipped (type {}): not in allowed list", content_type)
+            if not any(fnmatch(ctype := part.get_content_type(), pat) for pat in allowed_types):
+                logger.debug("Attachment skipped (type {}): not in allowed list", ctype)
                 continue
-
-            payload = part.get_payload(decode=True)
-            if payload is None:
+            if (payload := part.get_payload(decode=True)) is None:
                 continue
             if len(payload) > max_size:
-                logger.warning(
-                    "Attachment skipped: size {} exceeds limit {}",
-                    len(payload),
-                    max_size,
-                )
+                logger.warning("Attachment skipped: size {} exceeds limit {}", len(payload), max_size)
                 continue
-
-            raw_name = part.get_filename() or "attachment"
-            sanitized = safe_filename(raw_name) or "attachment"
-            filename = Path(f"{uid}_{sanitized}")
-            dest = media_dir / filename
-            index = 1
+            filename = Path(f"{uid}_{safe_filename(part.get_filename() or 'attachment') or 'attachment'}")
+            dest, index = media_dir / filename, 1
             while dest.name.casefold() in saved_names:
                 dest = media_dir / f"{filename.stem}_{index}{filename.suffix}"
                 index += 1
-
             try:
                 dest.write_bytes(payload)
                 saved.append(dest)
@@ -1206,19 +763,9 @@ class EmailChannel(BaseChannel):
                 logger.info("Attachment saved: {}", dest)
             except Exception as exc:
                 logger.warning("Failed to save attachment {}: {}", dest, exc)
-
         return saved
 
     @staticmethod
     def _html_to_text(raw_html: str) -> str:
-        text = re.sub(r"<\s*br\s*/?>", "\n", raw_html, flags=re.IGNORECASE)
-        text = re.sub(r"<\s*/\s*p\s*>", "\n", text, flags=re.IGNORECASE)
-        text = re.sub(r"<[^>]+>", "", text)
-        return html.unescape(text)
-
-    def _reply_subject(self, base_subject: str) -> str:
-        subject = (base_subject or "").strip() or "nanobot reply"
-        prefix = self.config.subject_prefix or "Re: "
-        if subject.lower().startswith("re:"):
-            return subject
-        return f"{prefix}{subject}"
+        t = re.sub(r"<\s*(?:br\s*/?|/\s*p\s*)>", "\n", raw_html, flags=re.IGNORECASE)
+        return html.unescape(re.sub(r"<[^>]+>", "", t))

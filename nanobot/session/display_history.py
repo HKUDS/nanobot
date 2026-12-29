@@ -15,7 +15,6 @@ from nanobot.session.sqlite_archive import decode_object
 MAX_HISTORY_FACT_BYTES = 8 * 1024 * 1024
 HISTORY_GENERATION_METADATA_KEY = "_history_generation"
 
-
 class HistoryKind(StrEnum):
     INPUT = "input"
     ANSWER = "answer"
@@ -32,7 +31,6 @@ class HistoryKind(StrEnum):
     ANSWER_FRAGMENT = "answer_fragment"
     REASONING_FRAGMENT = "reasoning_fragment"
 
-
 @dataclass(frozen=True)
 class HistoryFact:
     kind: HistoryKind
@@ -44,11 +42,8 @@ class HistoryFact:
 
     def encode(self) -> str:
         content = encode_graph_fields(self.content)
-        payload = {
-            "kind": self.kind.value, "content": content,
-            "turn_id": self.turn_id, "phase": self.phase,
-            "sequence": self.sequence, "created_at_ms": self.created_at_ms,
-        }
+        payload = {"kind": self.kind.value, "content": content, "turn_id": self.turn_id, "phase": self.phase,
+            "sequence": self.sequence, "created_at_ms": self.created_at_ms}
         record = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         stored_bytes = len(record.encode("utf-8"))
         adjustment = graph_size_adjustment(content)
@@ -65,11 +60,8 @@ class HistoryFact:
     @classmethod
     def decode(cls, record: str) -> HistoryFact:
         value = cast(dict[str, Any], json.loads(record))
-        return cls(
-            HistoryKind(value["kind"]), value["content"], value["turn_id"],
-            value["phase"], value["sequence"], value["created_at_ms"],
-        )
-
+        return cls(HistoryKind(value["kind"]), value["content"], value["turn_id"],
+            value["phase"], value["sequence"], value["created_at_ms"])
 
 @dataclass(frozen=True)
 class HistoryTurn:
@@ -78,12 +70,10 @@ class HistoryTurn:
     byte_count: int
     user_count: int
 
-
 @dataclass(frozen=True)
 class HistoryEntryPage:
     entries: list[tuple[int, HistoryFact]]
     source_bytes: int
-
 
 class HistoryReader:
     def __init__(self, db: sqlite3.Connection, key: str, storage_path: Path) -> None:
@@ -110,14 +100,10 @@ class HistoryReader:
 
     @cached_property
     def turn_count(self) -> int:
-        return int(self._db.execute(
-            "SELECT coalesce(max(ordinal)+1, 0) FROM history_turns WHERE session_key=?",
-            (self.key,),
-        ).fetchone()[0])
+        return int(self._db.execute("SELECT coalesce(max(ordinal)+1, 0) FROM history_turns WHERE session_key=?",
+            (self.key,),).fetchone()[0])
 
-    def turns(
-        self, *, before: int | None = None, after: int = 0, reverse: bool = False,
-    ) -> Iterator[HistoryTurn]:
+    def turns(self, *, before: int | None = None, after: int = 0, reverse: bool = False) -> Iterator[HistoryTurn]:
         upper = self.turn_count if before is None else before
         order = "DESC" if reverse else "ASC"
         for row in self._db.execute(
@@ -144,9 +130,7 @@ class HistoryReader:
         )
         for kind, phase, tokens, window, estimate, estimate_window in rows:
             if kind == HistoryKind.COMPACTION and phase == "succeeded":
-                if isinstance(estimate, int) and estimate >= 0 and isinstance(estimate_window, int) and estimate_window > 0:
-                    return estimate, estimate_window, True
-                return None
+                return (estimate, estimate_window, True) if isinstance(estimate, int) and estimate >= 0 and isinstance(estimate_window, int) and (estimate_window > 0) else None
             if isinstance(tokens, int) and tokens >= 0 and isinstance(window, int) and window > 0:
                 return tokens, window, False
         return None
@@ -166,10 +150,8 @@ class HistoryReader:
                GROUP BY turn_id ORDER BY min(position)""", (self.key, ordinal),
         ) if turn_id}
 
-    def read_entry_page(
-        self, ordinal: int, *, start: int, end: int, reverse: bool,
-        max_records: int, max_bytes: int, allow_oversized: bool = False,
-    ) -> HistoryEntryPage:
+    def read_entry_page(self, ordinal: int, *, start: int, end: int, reverse: bool,
+        max_records: int, max_bytes: int, allow_oversized: bool = False) -> HistoryEntryPage:
         order = "DESC" if reverse else "ASC"
         sizes = self._db.execute(
             f"""SELECT position, max(length(CAST(record AS BLOB)),
@@ -198,10 +180,8 @@ class HistoryReader:
         return HistoryEntryPage(entries, used)
 
     def user_count_before(self, ordinal: int, position: int = 0) -> int:
-        earlier = int(self._db.execute(
-            "SELECT coalesce(sum(user_count), 0) FROM history_turns WHERE session_key=? AND ordinal<?",
-            (self.key, ordinal),
-        ).fetchone()[0])
+        earlier = int(self._db.execute("SELECT coalesce(sum(user_count), 0) FROM history_turns WHERE session_key=? AND ordinal<?",
+            (self.key, ordinal)).fetchone()[0])
         if not position:
             return earlier
         within_turn = self._db.execute(
@@ -211,9 +191,8 @@ class HistoryReader:
         ).fetchone()[0]
         return earlier + int(within_turn)
 
-    def read_turns_entries_batch(
-        self, start_ordinal: int, end_ordinal: int,
-    ) -> dict[int, list[tuple[int, HistoryFact, int]]]:
+    def read_turns_entries_batch(self, start_ordinal: int, end_ordinal: int,
+        ) -> dict[int, list[tuple[int, HistoryFact, int]]]:
         by_turn: dict[int, list[tuple[int, HistoryFact, int]]] = {}
         for ordinal, position, raw, size in self._db.execute(
             """SELECT turn_ordinal, position, record,
@@ -311,21 +290,16 @@ class HistoryReader:
                AND EXISTS (SELECT 1 FROM messages WHERE session_key=t.session_key)""", (self.key, ordinal),
         ).fetchone() is not None
 
-    def canonical_messages(
-        self, *, before: tuple[int, int] | None = None, limit: int = -1,
-    ) -> Generator[tuple[int, int, dict[str, Any]]]:
+    def canonical_messages(self, *, before: tuple[int, int] | None = None, limit: int = -1,
+        ) -> Generator[tuple[int, int, dict[str, Any]]]:
         if before is None:
             index = self._db.execute("SELECT count(*) FROM messages WHERE session_key=?", (self.key,)).fetchone()[0]
-            rows = self._db.execute(
-                "SELECT position, record FROM messages WHERE session_key=? ORDER BY position DESC LIMIT ?",
-                (self.key, limit),
-            )
+            rows = self._db.execute("SELECT position, record FROM messages WHERE session_key=? ORDER BY position DESC LIMIT ?",
+                (self.key, limit))
         else:
             index, position = before
-            rows = self._db.execute(
-                "SELECT position, record FROM messages WHERE session_key=? AND position<? ORDER BY position DESC LIMIT ?",
-                (self.key, position, limit),
-            )
+            rows = self._db.execute("SELECT position, record FROM messages WHERE session_key=? AND position<? ORDER BY position DESC LIMIT ?",
+                (self.key, position, limit))
         try:
             for position, record in rows:
                 index -= 1
@@ -352,7 +326,5 @@ class HistoryReader:
             yield int(row[0]), int(row[1]), HistoryFact.decode(row[2])
 
     def all_facts(self) -> list[HistoryFact]:
-        return [HistoryFact.decode(row[0]) for row in self._db.execute(
-            "SELECT record FROM decoded_history_entries WHERE session_key=? ORDER BY turn_ordinal, position",
-            (self.key,),
-        )]
+        return [HistoryFact.decode(row[0]) for row in self._db.execute("SELECT record FROM decoded_history_entries WHERE session_key=? ORDER BY turn_ordinal, position",
+            (self.key,),)]

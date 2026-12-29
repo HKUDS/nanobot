@@ -25,33 +25,25 @@ _CLOSEST_MATCH_SNIPPET_LIMIT = 14
 _CLOSEST_MATCH_LINE_CHARS = 200
 _DUPLICATE_LINE_LIMIT = 5
 
-
 class _PatchError(ValueError):
     pass
-
 
 def _validate_patch_path(path: object, *, field: str = "path") -> str:
     if not isinstance(path, str):
         raise _PatchError(f"{field} required for edit")
-    normalized = path.strip()
-    if not normalized:
+    if not (normalized := path.strip()):
         raise _PatchError(f"patch {field} cannot be empty")
     if "\0" in normalized:
         raise _PatchError(f"patch {field} contains a null byte: {path!r}")
     return normalized
 
-
-def _has_value(value: object) -> bool:
-    return value is not None and value != ""
-
+def _has_value(value: object) -> bool: return value is not None and value != ""
 
 def _closest_match_error(path: str, norm_content: str, norm_old: str) -> str:
     missing = f"old_text not found in {path}"
-    if (
-        len(norm_content) > _CLOSEST_MATCH_MAX_CHARS
+    if (len(norm_content) > _CLOSEST_MATCH_MAX_CHARS
         or len(norm_old) > _CLOSEST_MATCH_SNIPPET_LIMIT * _CLOSEST_MATCH_LINE_CHARS
-        or norm_content.count("\n") > _CLOSEST_MATCH_MAX_LINES
-    ):
+        or norm_content.count("\n") > _CLOSEST_MATCH_MAX_LINES):
         return missing
     needle = norm_old.removesuffix("\n")
     win_len = needle.count("\n") + 1
@@ -66,21 +58,16 @@ def _closest_match_error(path: str, norm_content: str, norm_old: str) -> str:
         if score > best_score:
             best_score = score
             best_start = idx
-
     if not best_score:
         return missing
-
     ctx_start = max(0, best_start - 1)
     ctx_end = min(len(file_lines), best_start + win_len + 1)
     if ctx_end - ctx_start > _CLOSEST_MATCH_SNIPPET_LIMIT:
         ctx_start = best_start
         ctx_end = min(len(file_lines), best_start + _CLOSEST_MATCH_SNIPPET_LIMIT)
-    snippet = "\n".join(
-        f"{line_no}| {file_lines[line_no - 1][:_CLOSEST_MATCH_LINE_CHARS]}"
-        for line_no in range(ctx_start + 1, ctx_end + 1)
-    )
+    snippet = "\n".join(f"{line_no}| {file_lines[line_no - 1][:_CLOSEST_MATCH_LINE_CHARS]}"
+        for line_no in range(ctx_start + 1, ctx_end + 1))
     return f"old_text not found in {path}. Closest match (lines {ctx_start + 1}-{ctx_end}):\n{snippet}"
-
 
 def _duplicate_match_error(path: str, norm_content: str, norm_old: str, first_pos: int) -> str:
     lines: list[int] = [1 + norm_content.count("\n", 0, first_pos)]
@@ -97,11 +84,8 @@ def _duplicate_match_error(path: str, norm_content: str, norm_old: str, first_po
         search_from = found + 1
     suffix = ", ..." if has_more else ""
     locations = ", ".join(str(line) for line in lines)
-    return (
-        f"old_text appears multiple times in {path} (lines {locations}{suffix}); "
-        "include surrounding lines to match once"
-    )
-
+    return (f"old_text appears multiple times in {path} (lines {locations}{suffix}); "
+        "include surrounding lines to match once")
 
 @tool_parameters(
     tool_parameters_schema(
@@ -132,8 +116,7 @@ class ApplyPatchTool(_WritableFsTool):
     _scopes = {"core", "memory"}
 
     @property
-    def name(self) -> str:
-        return "apply_patch"
+    def name(self) -> str: return "apply_patch"
 
     @property
     def description(self) -> str:
@@ -165,19 +148,12 @@ class ApplyPatchTool(_WritableFsTool):
                 except (OSError, RuntimeError, ValueError):
                     pass
 
-    async def execute(
-        self,
-        edits: list[object] | None = None,
-        dry_run: bool = False,
-        **kwargs: Any,
-    ) -> str:
+    async def execute(self, edits: list[object] | None = None, dry_run: bool = False, **kwargs: Any) -> str:
         try:
             if not edits:
                 raise _PatchError("must provide edits")
-
             originals: dict[WritableFile, FileContent | None] = {}
             state: dict[WritableFile, FileContent | None] = {}
-
             def load(target: WritableFile, raw_path: str) -> FileContent | None:
                 if target not in state:
                     try:
@@ -185,18 +161,15 @@ class ApplyPatchTool(_WritableFsTool):
                     except UnicodeDecodeError as exc:
                         raise _PatchError(f"file is not UTF-8 text: {raw_path}") from exc
                 return state[target]
-
             for edit_value in edits:
                 if not isinstance(edit_value, dict):
                     raise _PatchError("each edit must be an object")
                 edit = cast(dict[str, Any], edit_value)
                 path = _validate_patch_path(edit.get("path"))
-                action = edit.get("action")
-                if not isinstance(action, str):
+                if not isinstance((action := edit.get('action')), str):
                     raise _PatchError(f"action required for edit: {path}")
                 if action not in ("add", "create", "replace", "delete", "move"):
                     raise _PatchError(f"unknown action: {action}")
-
                 if action in ("create", "add"):
                     if _has_value(edit.get("old_text")) or _has_value(edit.get("to_path")):
                         raise _PatchError(f"{action} does not accept old_text or to_path: {path}")
@@ -216,11 +189,9 @@ class ApplyPatchTool(_WritableFsTool):
                     if updated and not updated.endswith("\n"):
                         updated += "\n"
                     use_crlf = "\r\n" in existing or (current is None and "\r\n" in new_text)
-                    state[target] = FileContent(
-                        updated.replace("\n", "\r\n") if use_crlf else updated, current.mode if current else None,
-                    )
+                    state[target] = FileContent(updated.replace("\n", "\r\n") if use_crlf else updated,
+                        current.mode if current else None)
                     continue
-
                 if action == "replace":
                     if _has_value(edit.get("to_path")):
                         raise _PatchError(f"replace does not accept to_path: {path}")
@@ -241,54 +212,39 @@ class ApplyPatchTool(_WritableFsTool):
                         raise _PatchError(_closest_match_error(path, norm_content, norm_old))
                     if norm_content.find(norm_old, pos + 1) >= 0:
                         raise _PatchError(_duplicate_match_error(path, norm_content, norm_old, pos))
-                    updated = (
-                        norm_content[:pos]
-                        + new_text.replace("\r\n", "\n")
-                        + norm_content[pos + len(norm_old) :]
-                    )
+                    updated = (norm_content[:pos] + new_text.replace("\r\n", "\n")
+                        + norm_content[pos + len(norm_old) :])
                     state[target] = FileContent(
-                        updated.replace("\n", "\r\n") if "\r\n" in current.text else updated, current.mode,
-                    )
+                        updated.replace("\n", "\r\n") if "\r\n" in current.text else updated, current.mode)
                     continue
-
                 if action == "delete":
-                    if (
-                        _has_value(edit.get("old_text"))
-                        or _has_value(edit.get("new_text"))
-                        or _has_value(edit.get("to_path"))
-                    ):
+                    if (_has_value(edit.get("old_text")) or _has_value(edit.get("new_text"))
+                        or _has_value(edit.get("to_path"))):
                         raise _PatchError(
                             "delete removes the entire file and does not accept old_text, new_text, or to_path "
-                            f"({path}); use action='replace' with new_text='' to remove lines inside a file"
-                        )
+                            f"({path}); use action='replace' with new_text='' to remove lines inside a file")
                     target = self._files.delete_target(path)
                     if load(target, path) is None:
                         raise _PatchError(f"file to delete does not exist: {path}")
                     state[target] = None
                     continue
-
                 # action == "move"
                 if _has_value(edit.get("old_text")) or _has_value(edit.get("new_text")):
-                    raise _PatchError(
-                        f"move does not accept old_text or new_text ({path}); "
-                        "chain a replace edit in edits to modify content"
-                    )
-                raw_to_path = edit.get("to_path")
-                if raw_to_path is None:
+                    raise _PatchError(f"move does not accept old_text or new_text ({path}); "
+                        "chain a replace edit in edits to modify content")
+                if (raw_to_path := edit.get('to_path')) is None:
                     raise _PatchError(f"to_path required for move: {path}")
                 to_path = _validate_patch_path(raw_to_path, field="to_path")
                 src_target = self._files.delete_target(path)
                 dst_target = self._files.create_target(to_path)
                 if src_target.path == dst_target.path:
                     raise _PatchError(f"move source and destination are the same: {path}")
-                src_content = load(src_target, path)
-                if src_content is None:
+                if (src_content := load(src_target, path)) is None:
                     raise _PatchError(f"file to move does not exist: {path}")
                 if load(dst_target, to_path) is not None:
                     raise _PatchError(f"move destination already exists: {to_path}")
                 state[src_target] = None
                 state[dst_target] = src_content
-
             changes = {target: value for target, value in state.items() if originals[target] != value}
             diffs: dict[Path, FileDiff] = {}
             summaries: list[str] = []
@@ -300,18 +256,13 @@ class ApplyPatchTool(_WritableFsTool):
                 diffs[target.path] = diff
                 stats = f" (+{diff.added}/-{diff.deleted})" if diff.added or diff.deleted else ""
                 summaries.append(f"- {action_name} {display_path}{stats}")
-
             summary_body = "\n".join(summaries) if summaries else "- no changes"
             if dry_run:
                 return f"Patch dry-run succeeded:\n{summary_body}"
-
             commit_file_edits(originals, changes)
             for target in changes:
                 self._file_states.record_write(target.path)
-            return FileEditResult(
-                f"Patch applied:\n{summary_body}",
-                diffs,
-            )
+            return FileEditResult(f"Patch applied:\n{summary_body}", diffs)
         except PermissionError as exc:
             return ToolResult.error(f"Error: {exc}")
         except Exception as exc:

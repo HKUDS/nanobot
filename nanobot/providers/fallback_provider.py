@@ -33,85 +33,25 @@ from nanobot.utils.llm_runtime import LLMRuntime
 
 _PRIMARY_FAILURE_THRESHOLD = 3
 _PRIMARY_COOLDOWN_S = 60
-_FALLBACK_ERROR_KINDS = frozenset({
-    "timeout",
-    "connection",
-    "server_error",
-    "rate_limit",
-    "overloaded",
-})
-_AUTHENTICATION_ERROR_KINDS = frozenset({
-    "oauth_auth_required",
-    "authentication",
-    "auth",
-    "permission",
-})
-_AUTHENTICATION_ERROR_TOKENS = (
-    "authentication_error",
-    "authentication error",
-    "invalid_api_key",
-    "invalid api key",
-    "incorrect_api_key",
-    "incorrect api key",
-    "expired_api_key",
-    "expired api key",
-    "invalid credential",
-    "expired credential",
-    "credential has expired",
-    "credentials have expired",
-    "invalid_token",
-    "invalid token",
-    "expired_token",
-    "expired token",
-    "unauthorized",
-    "permission_denied",
-    "permission denied",
-    "access_denied",
-    "account_deactivated",
-    "organization_deactivated",
-    "not logged in",
-)
-_NON_FALLBACK_ERROR_KINDS = frozenset({
-    "content_filter",
-    "refusal",
-    "context_length",
-    "invalid_request",
-})
-_FALLBACK_ERROR_TOKENS = (
-    "rate_limit",
-    "rate limit",
-    "too_many_requests",
-    "too many requests",
-    "overloaded",
-    "server_error",
-    "server error",
-    "temporarily unavailable",
-    "timeout",
-    "timed out",
-    "connection",
-    "empty",
-    "insufficient_quota",
-    "insufficient quota",
-    "quota_exceeded",
-    "quota exceeded",
-    "quota_exhausted",
-    "quota exhausted",
-    "billing_hard_limit",
-    "insufficient_balance",
-    "balance",
-    "out of credits",
-)
-
+_FALLBACK_ERROR_KINDS = frozenset({"timeout", "connection", "server_error", "rate_limit", "overloaded"})
+_AUTHENTICATION_ERROR_KINDS = frozenset({"oauth_auth_required", "authentication", "auth", "permission"})
+_AUTHENTICATION_ERROR_TOKENS = ("authentication_error", "authentication error", "invalid_api_key", "invalid api key",
+    "incorrect_api_key", "incorrect api key", "expired_api_key", "expired api key", "invalid credential",
+    "expired credential", "credential has expired", "credentials have expired", "invalid_token", "invalid token",
+    "expired_token", "expired token", "unauthorized", "permission_denied", "permission denied", "access_denied",
+    "account_deactivated", "organization_deactivated", "not logged in")
+_NON_FALLBACK_ERROR_KINDS = frozenset({"content_filter", "refusal", "context_length", "invalid_request"})
+_FALLBACK_ERROR_TOKENS = ("rate_limit", "rate limit", "too_many_requests", "too many requests", "overloaded",
+    "server_error", "server error", "temporarily unavailable", "timeout", "timed out", "connection", "empty",
+    "insufficient_quota", "insufficient quota", "quota_exceeded", "quota exceeded", "quota_exhausted",
+    "quota exhausted", "billing_hard_limit", "insufficient_balance", "balance", "out of credits")
 
 @dataclass(frozen=True)
 class FallbackModelSelection:
     model: str
     reauth_provider: str | None = None
-
-
 FallbackModelObserver = Callable[[FallbackModelSelection], Awaitable[None]]
 _ProviderCall = Callable[[LLMProvider, dict[str, Any]], Awaitable[LLMResponse]]
-
 
 @asynccontextmanager
 async def _chain_context(kwargs: dict[str, Any]) -> AsyncGenerator[None, None]:
@@ -122,7 +62,6 @@ async def _chain_context(kwargs: dict[str, Any]) -> AsyncGenerator[None, None]:
     async with provider_compaction_scope(context.events) as compaction:
         kwargs["provider_context"] = replace(context, compaction=compaction)
         yield
-
 
 @dataclass
 class _StreamOutput:
@@ -135,26 +74,18 @@ class _StreamOutput:
         if self.on_delta:
             await self.on_delta(text)
 
-
 class FallbackProvider(LLMProvider):
     supports_stream_recover_callback = True
 
-    def __init__(
-        self,
-        primary: LLMProvider,
-        fallback_presets: list[Any],
-        provider_factory: Callable[[Any], LLMProvider],
-        fallback_model_observer: FallbackModelObserver | None = None,
-        fallback_preset_names: list[str | None] | None = None,
-    ):
+    def __init__(self, primary: LLMProvider, fallback_presets: list[Any], provider_factory: Callable[[Any],
+        LLMProvider], fallback_model_observer: FallbackModelObserver | None = None,
+        fallback_preset_names: list[str | None] | None = None):
         primary_generation = primary.generation
         self._primary = primary
         super().__init__(provider_name=primary.provider_name)
         self._primary.generation = primary_generation
         self._fallback_presets = list(fallback_presets)
-        self._fallback_preset_names = tuple(
-            fallback_preset_names or [None] * len(fallback_presets)
-        )
+        self._fallback_preset_names = tuple(fallback_preset_names or [None] * len(fallback_presets))
         if len(self._fallback_preset_names) != len(self._fallback_presets):
             raise ValueError("fallback preset names must match fallback candidates")
         self._provider_factory = provider_factory
@@ -164,18 +95,14 @@ class FallbackProvider(LLMProvider):
         self._primary_tripped_at: float | None = None
 
     @property
-    def generation(self) -> GenerationSettings:
-        return self._primary.generation
+    def generation(self) -> GenerationSettings: return self._primary.generation
 
     @generation.setter
-    def generation(self, value: GenerationSettings) -> None:
-        self._primary.generation = value
+    def generation(self, value: GenerationSettings) -> None: self._primary.generation = value
 
-    def get_default_model(self) -> str:
-        return self._primary.get_default_model()
+    def get_default_model(self) -> str: return self._primary.get_default_model()
 
-    async def aclose(self) -> None:
-        await self._primary.aclose()
+    async def aclose(self) -> None: await self._primary.aclose()
 
     def set_fallback_model_observer(self, observer: FallbackModelObserver | None) -> None:
         self._fallback_model_observer = observer
@@ -184,11 +111,7 @@ class FallbackProvider(LLMProvider):
         super().set_llm_call_observer(observer)
         self._primary.set_llm_call_observer(observer)
 
-    def can_resume_conversation_state(
-        self,
-        state: ProviderConversationState,
-        model: str | None = None,
-    ) -> bool:
+    def can_resume_conversation_state(self, state: ProviderConversationState, model: str | None = None) -> bool:
         return self._primary.can_resume_conversation_state(state, model)
 
     def supports_native_compaction(self, model: str | None = None) -> bool:
@@ -198,33 +121,19 @@ class FallbackProvider(LLMProvider):
         return self._primary.supports_pre_request_compaction(model)
 
     def _primary_available(self) -> bool:
-        if self._primary_tripped_at is None:
-            return True
-        if time.monotonic() - self._primary_tripped_at >= _PRIMARY_COOLDOWN_S:
-            return True
-        return False
+        return True if self._primary_tripped_at is None or time.monotonic() - self._primary_tripped_at >= _PRIMARY_COOLDOWN_S else False
 
     async def chat(self, **kwargs: Any) -> LLMResponse:
         return await self._try_with_fallback(lambda p, kw: p.chat(**kw), kwargs)
 
-    async def chat_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
+    async def chat_with_context(self, *, provider_context: ProviderCallContext, **kwargs: Any) -> LLMResponse:
         kwargs["provider_context"] = provider_context
         return await self._try_with_fallback(lambda p, kw: p.chat_with_context(**kw), kwargs)
 
     async def chat_stream(self, **kwargs: Any) -> LLMResponse:
         return await self._direct_stream(lambda p, kw: p.chat_stream(**kw), kwargs)
 
-    async def chat_stream_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
+    async def chat_stream_with_context(self, *, provider_context: ProviderCallContext, **kwargs: Any) -> LLMResponse:
         kwargs["provider_context"] = provider_context
         return await self._direct_stream(lambda p, kw: p.chat_stream_with_context(**kw), kwargs)
 
@@ -236,33 +145,18 @@ class FallbackProvider(LLMProvider):
             kwargs["on_content_delta"] = output.track
         return await self._try_with_fallback(call, kwargs, output, on_stream_recover)
 
-    async def _run_chat_with_retry(
-        self,
-        kw: dict[str, Any],
-        *,
-        stream: bool,
-        retry_mode: str | RetryBudget,
-        on_retry_wait: RetryEventCallback | None,
-        on_retry_exhausted: RetryEventCallback | None,
-        on_retry_status: RetryStatusCallback | None,
-        should_retry_guard: Callable[[], bool] | None = None,
-        on_stream_recover: Callable[[], Awaitable[None]] | None = None,
-    ) -> LLMResponse:
+    async def _run_chat_with_retry(self, kw: dict[str, Any], *, stream: bool, retry_mode: str | RetryBudget,
+        on_retry_wait: RetryEventCallback | None, on_retry_exhausted: RetryEventCallback | None,
+        on_retry_status: RetryStatusCallback | None, should_retry_guard: Callable[[], bool] | None = None,
+        on_stream_recover: Callable[[], Awaitable[None]] | None = None) -> LLMResponse:
         call_kwargs = dict(kw)
-
         async def call(provider: LLMProvider, provider_kwargs: dict[str, Any]) -> LLMResponse:
             method = provider.chat_stream_with_retry if stream else provider.chat_with_retry
             return await method(**provider_kwargs)
-
         if not self._has_fallbacks:
-            call_kwargs.update({
-                "retry_mode": retry_mode,
-                "on_retry_wait": on_retry_wait,
-                "on_retry_exhausted": on_retry_exhausted,
-                "on_retry_status": on_retry_status,
-            })
+            call_kwargs.update({"retry_mode": retry_mode, "on_retry_wait": on_retry_wait,
+                "on_retry_exhausted": on_retry_exhausted, "on_retry_status": on_retry_status})
             return await call(self._primary, call_kwargs)
-
         output = _StreamOutput(call_kwargs.get("on_content_delta")) if stream else None
         recover_stream = on_stream_recover
         if output is not None:
@@ -270,49 +164,33 @@ class FallbackProvider(LLMProvider):
                 output.emitted = False
                 if on_stream_recover:
                     await on_stream_recover()
-
             if output.on_delta is not None:
                 call_kwargs["on_content_delta"] = output.track
             if on_stream_recover is not None:
                 call_kwargs["on_stream_recover"] = recover_stream = _recover_stream
-
         async def _call_chain(**chain_kwargs: Any) -> LLMResponse:
             last_exhausted_message: str | None = None
             last_exhausted_status: RetryStatusEvent | None = None
             primary_attempted = False
             primary_exhausted_message: str | None = None
             primary_exhausted_status: RetryStatusEvent | None = None
-
             async def _capture_exhaustion(message: str) -> None:
                 nonlocal last_exhausted_message
                 last_exhausted_message = message
-
             async def _capture_status(status: RetryStatusEvent) -> None:
                 nonlocal last_exhausted_status
                 if status.state == "exhausted":
                     last_exhausted_status = status
                 elif on_retry_status:
                     await on_retry_status(status)
-
             candidate_attempted = False
-
             async def _allow_fallback() -> bool:
                 if candidate_attempted and isinstance(retry_mode, RetryBudget) and not retry_mode.take():
                     return False
                 if last_exhausted_status is not None and on_retry_status is not None:
-                    await on_retry_status(
-                        replace(
-                            last_exhausted_status,
-                            state="cleared",
-                            next_retry_at=None,
-                        )
-                    )
+                    await on_retry_status(replace(last_exhausted_status, state="cleared", next_retry_at=None))
                 return True
-
-            async def _call_candidate(
-                provider: LLMProvider,
-                candidate_kwargs: dict[str, Any],
-            ) -> LLMResponse:
+            async def _call_candidate(provider: LLMProvider, candidate_kwargs: dict[str, Any]) -> LLMResponse:
                 nonlocal last_exhausted_message, last_exhausted_status
                 nonlocal candidate_attempted, primary_attempted, primary_exhausted_message, primary_exhausted_status
                 candidate_attempted = True
@@ -320,25 +198,16 @@ class FallbackProvider(LLMProvider):
                 last_exhausted_status = None
                 if provider is self._primary:
                     primary_attempted = True
-                response = await call(provider, {
-                    **candidate_kwargs,
+                response = await call(provider, {**candidate_kwargs,
                     "retry_mode": retry_mode if isinstance(retry_mode, RetryBudget) else "standard",
-                    "on_retry_wait": on_retry_wait,
-                    "on_retry_exhausted": _capture_exhaustion,
-                    "on_retry_status": _capture_status,
-                })
+                    "on_retry_wait": on_retry_wait, "on_retry_exhausted": _capture_exhaustion,
+                    "on_retry_status": _capture_status})
                 if provider is self._primary:
                     primary_exhausted_message = last_exhausted_message
                     primary_exhausted_status = last_exhausted_status
                 return response
-
-            response = await self._try_candidates(
-                _call_candidate,
-                chain_kwargs,
-                output=output,
-                on_stream_recover=recover_stream,
-                on_fallback_attempt=_allow_fallback,
-            )
+            response = await self._try_candidates(_call_candidate, chain_kwargs, output=output,
+                on_stream_recover=recover_stream, on_fallback_attempt=_allow_fallback)
             if retry_mode != "persistent" and response.finish_reason == "error":
                 terminal_message = primary_exhausted_message if primary_attempted else last_exhausted_message
                 terminal_status = primary_exhausted_status if primary_attempted else last_exhausted_status
@@ -347,54 +216,35 @@ class FallbackProvider(LLMProvider):
                 if terminal_status and on_retry_status:
                     await on_retry_status(terminal_status)
             return response
-
         async with _chain_context(call_kwargs):
             if retry_mode != "persistent":
                 return await _call_chain(**call_kwargs)
-            return await self._run_with_retry(
-                _call_chain,
-                call_kwargs,
-                retry_mode="persistent",
-                on_retry_wait=on_retry_wait,
-                on_retry_exhausted=on_retry_exhausted,
-                on_retry_status=on_retry_status,
-                should_retry_guard=should_retry_guard,
-                on_stream_recover=recover_stream,
-            )
+            return await self._run_with_retry(_call_chain, call_kwargs, retry_mode="persistent",
+                on_retry_wait=on_retry_wait, on_retry_exhausted=on_retry_exhausted, on_retry_status=on_retry_status,
+                should_retry_guard=should_retry_guard, on_stream_recover=recover_stream)
 
-    async def _try_with_fallback(
-        self,
-        call: _ProviderCall,
-        kwargs: dict[str, Any],
-        output: _StreamOutput | None = None,
-        on_stream_recover: Callable[[], Awaitable[None]] | None = None,
-    ) -> LLMResponse:
+    async def _try_with_fallback(self, call: _ProviderCall, kwargs: dict[str, Any],
+        output: _StreamOutput | None = None, on_stream_recover: Callable[[], Awaitable[None]] | None = None,
+        ) -> LLMResponse:
         if not self._has_fallbacks:
             return await call(self._primary, kwargs)
         async with _chain_context(kwargs):
             return await self._try_candidates(call, kwargs, output, on_stream_recover, None)
 
-    async def _try_candidates(
-        self,
-        call: _ProviderCall,
-        kwargs: dict[str, Any],
-        output: _StreamOutput | None,
-        on_stream_recover: Callable[[], Awaitable[None]] | None,
-        on_fallback_attempt: Callable[[], Awaitable[bool]] | None,
-    ) -> LLMResponse:
+    async def _try_candidates(self, call: _ProviderCall, kwargs: dict[str, Any],
+        output: _StreamOutput | None, on_stream_recover: Callable[[], Awaitable[None]] | None,
+        on_fallback_attempt: Callable[[], Awaitable[bool]] | None) -> LLMResponse:
         primary_model = kwargs.get("model") or self._primary.get_default_model()
         primary_was_attempted = False
         primary_response: LLMResponse | None = None
         primary_error = "unknown error"
         preserve_primary_state = True
-
         messages = kwargs["messages"]
         text_messages = replace_replayed_images(messages)
         primary_messages = messages if self._primary.supports_images else text_messages
         provider_context = kwargs.get("provider_context")
         has_fresh_images = self._request_contains_images(text_messages, provider_context)
-        image_error = self._primary._image_input_error(primary_messages, provider_context)
-        if image_error is not None:
+        if (image_error := self._primary._image_input_error(primary_messages, provider_context)) is not None:
             primary_response = image_error
             primary_error = image_error.content or primary_error
         elif self._primary_available():
@@ -404,54 +254,38 @@ class FallbackProvider(LLMProvider):
                 primary_kwargs["provider_context"] = replace(provider_context, context_window_tokens=None)
             response, primary_exception = await self._call_provider(call, self._primary, primary_kwargs)
             if primary_exception is not None:
-                logger.warning(
-                    "Primary model '{}' raised {} before responding",
-                    primary_model, type(primary_exception).__name__,
-                )
+                logger.warning("Primary model '{}' raised {} before responding",
+                    primary_model, type(primary_exception).__name__)
             if response.finish_reason != "error":
                 self._primary_failures = 0
                 self._primary_tripped_at = None
                 return response
             primary_response = response
             primary_error = (response.content or primary_error)[:120]
-
             if output is not None and output.emitted:
                 is_timeout = (response.error_kind or "").lower() == "timeout"
                 if is_timeout:
-                    logger.warning(
-                        "Primary model '{}' stream stalled after content was emitted; "
-                        "attempting failover anyway",
-                        primary_model,
-                    )
+                    logger.warning("Primary model '{}' stream stalled after content was emitted; "
+                        "attempting failover anyway", primary_model)
                     output.emitted = False
                     if on_stream_recover:
                         await on_stream_recover()
                     else:
                         kwargs["on_content_delta"] = None
                 else:
-                    logger.warning(
-                        "Primary model error but content already streamed; skipping failover"
-                    )
+                    logger.warning("Primary model error but content already streamed; skipping failover")
                     return response
-
             if not self._should_fallback(response):
-                logger.warning(
-                    "Primary model '{}' failed with non-fallbackable error: {}",
-                    primary_model,
-                    (response.content or "")[:120],
-                )
+                logger.warning("Primary model '{}' failed with non-fallbackable error: {}", primary_model,
+                    (response.content or "")[:120])
                 return response
-
             self._primary_failures += 1
             if self._primary_failures >= _PRIMARY_FAILURE_THRESHOLD:
                 self._primary_tripped_at = time.monotonic()
-                logger.warning(
-                    "Primary model '{}' circuit open after {} consecutive failures",
-                    primary_model, self._primary_failures,
-                )
+                logger.warning("Primary model '{}' circuit open after {} consecutive failures",
+                    primary_model, self._primary_failures)
         else:
             logger.debug("Primary model '{}' circuit open; skipping", primary_model)
-
         last_response = primary_response
         primary_skipped = not primary_was_attempted
         for idx, fallback in enumerate(self._fallback_presets):
@@ -459,16 +293,10 @@ class FallbackProvider(LLMProvider):
                 continue
             fallback_model = fallback.model
             if output is not None and output.emitted:
-                is_timeout = (
-                    last_response is not None
-                    and (last_response.error_kind or "").lower() == "timeout"
-                )
+                is_timeout = (last_response is not None and (last_response.error_kind or "").lower() == "timeout")
                 if is_timeout and on_stream_recover:
-                    logger.warning(
-                        "Fallback model '{}' stream stalled after content was emitted; "
-                        "starting a new stream segment and trying next fallback",
-                        self._fallback_presets[idx - 1].model if idx > 0 else primary_model,
-                    )
+                    logger.warning("Fallback model '{}' stream stalled after content was emitted; " "starting a new stream segment and trying next fallback",
+                        self._fallback_presets[idx - 1].model if idx > 0 else primary_model)
                     output.emitted = False
                     await on_stream_recover()
                 else:
@@ -476,20 +304,13 @@ class FallbackProvider(LLMProvider):
             if image_error is not None:
                 logger.info("Primary model '{}' does not accept images; trying '{}'", primary_model, fallback_model)
             elif idx == 0 and primary_skipped:
-                logger.info(
-                    "Primary model '{}' circuit open, trying fallback '{}'",
-                    primary_model, fallback_model,
-                )
+                logger.info("Primary model '{}' circuit open, trying fallback '{}'", primary_model, fallback_model)
             elif idx == 0:
-                logger.info(
-                    "Primary model '{}' failed: {}; trying fallback '{}'",
-                    primary_model, primary_error, fallback_model,
-                )
+                logger.info("Primary model '{}' failed: {}; trying fallback '{}'",
+                    primary_model, primary_error, fallback_model)
             else:
-                logger.info(
-                    "Fallback '{}' also failed, trying next fallback '{}'",
-                    self._fallback_presets[idx - 1].model, fallback_model,
-                )
+                logger.info("Fallback '{}' also failed, trying next fallback '{}'",
+                    self._fallback_presets[idx - 1].model, fallback_model)
             if on_fallback_attempt is not None and not await on_fallback_attempt():
                 break
             try:
@@ -497,7 +318,6 @@ class FallbackProvider(LLMProvider):
             except Exception as exc:
                 logger.warning("Failed to create provider for fallback '{}': {}", fallback_model, exc)
                 continue
-
             async with aclosing(leaf):
                 try:
                     leaf.set_llm_call_observer(self._llm_call_observer)
@@ -505,18 +325,12 @@ class FallbackProvider(LLMProvider):
                     logger.warning("Failed to configure fallback '{}': {}", fallback_model, exc)
                     continue
                 generation = fallback.to_generation_settings(getattr(leaf, "provider_name", None))
-                leaf_kwargs = {
-                    **kwargs,
-                    "messages": messages if fallback.supports_images else text_messages,
-                    "model": fallback_model,
-                    "max_tokens": generation.max_tokens,
-                    "temperature": fallback.temperature,
-                }
+                leaf_kwargs = {**kwargs, "messages": messages if fallback.supports_images else text_messages,
+                    "model": fallback_model, "max_tokens": generation.max_tokens, "temperature": fallback.temperature}
                 if fallback.reasoning_effort is None:
                     leaf_kwargs.pop("reasoning_effort", None)
                 else:
                     leaf_kwargs["reasoning_effort"] = fallback.reasoning_effort
-
                 compacted = None
                 if isinstance(provider_context, ProviderCallContext):
                     state = provider_context.current_conversation_state
@@ -542,92 +356,49 @@ class FallbackProvider(LLMProvider):
                                 state = None
                                 leaf_kwargs["messages"] = compacted.messages
                             if state is None:
-                                leaf_kwargs["max_tokens"] = generation.request_limit(
-                                    window - generation.max_tokens - CONTEXT_SAFETY_BUFFER, compacted.input_tokens,
-                                )
+                                leaf_kwargs["max_tokens"] = generation.request_limit(window - generation.max_tokens - CONTEXT_SAFETY_BUFFER,
+                                    compacted.input_tokens)
                     attributed = provider_context.response_preset is not None
-                    leaf_kwargs["provider_context"] = replace(
-                        provider_context,
-                        conversation_state=state,
+                    leaf_kwargs["provider_context"] = replace(provider_context, conversation_state=state,
                         on_native_compaction=provider_context.on_native_compaction if state is not None else None,
                         context_window_tokens=window if leaf.supports_native_compaction(fallback_model) else None,
                         compaction_input_budget=budget,
                         output_reserve=generation.max_tokens if generation.auto_output_limit else None,
-                        prepare_fallback=None,
-                        response_preset=(preset or "") if attributed else None,
-                        response_is_fallback=attributed,
-                        model_options=ModelOptions(),
-                    )
+                        prepare_fallback=None, response_preset=(preset or "") if attributed else None,
+                        response_is_fallback=attributed, model_options=ModelOptions())
                 fallback_response, fallback_exception = await self._call_provider(call, leaf, leaf_kwargs)
             fallback_response.is_fallback = True
             if fallback_exception is not None:
-                logger.warning(
-                    "Fallback '{}' raised {}",
-                    fallback_model, type(fallback_exception).__name__,
-                )
-
+                logger.warning("Fallback '{}' raised {}", fallback_model, type(fallback_exception).__name__)
             if fallback_response.finish_reason != "error":
                 if compacted is not None and compacted.commit is not None:
                     await compacted.commit()
                 await self._notify_fallback_model(fallback_model, primary_response)
-                logger.info(
-                    "Fallback '{}' succeeded after primary '{}' failed",
-                    fallback_model, primary_model,
-                )
+                logger.info("Fallback '{}' succeeded after primary '{}' failed", fallback_model, primary_model)
                 return fallback_response
-
             last_response = fallback_response
-            logger.warning(
-                "Fallback '{}' also failed: {}",
-                fallback_model,
-                (fallback_response.content or "")[:120],
-            )
-
-        logger.warning(
-            "All {} fallback model(s) failed",
-            len(self._fallback_presets),
-        )
+            logger.warning("Fallback '{}' also failed: {}", fallback_model, (fallback_response.content or "")[:120])
+        logger.warning("All {} fallback model(s) failed", len(self._fallback_presets))
         if last_response is not None:
-            return replace(
-                last_response,
-                preserve_provider_state_on_error=preserve_primary_state,
-                primary_error_kind=(
-                    self.public_error_kind(primary_response)
-                    if primary_response is not None and image_error is None else None
-                ),
-            )
-        retry_after_s = (
-            max(
-                0.1,
-                _PRIMARY_COOLDOWN_S - (time.monotonic() - self._primary_tripped_at),
-            )
-            if self._primary_tripped_at is not None
-            else None
-        )
-        return LLMResponse(
-            content=f"Primary model '{primary_model}' circuit open and no fallbacks available",
-            finish_reason="error",
-            preserve_provider_state_on_error=preserve_primary_state,
-            error_retry_after_s=retry_after_s,
-            error_should_retry=True,
-        )
+            return replace(last_response, preserve_provider_state_on_error=preserve_primary_state,
+                primary_error_kind=(self.public_error_kind(primary_response) if primary_response is not None and image_error is None else None))
+        retry_after_s = (max(0.1, _PRIMARY_COOLDOWN_S - (time.monotonic() - self._primary_tripped_at))
+            if self._primary_tripped_at is not None else None)
+        return LLMResponse(content=f"Primary model '{primary_model}' circuit open and no fallbacks available",
+            finish_reason="error", preserve_provider_state_on_error=preserve_primary_state,
+            error_retry_after_s=retry_after_s, error_should_retry=True)
 
     @staticmethod
-    async def _call_provider(
-        call: _ProviderCall,
-        provider: LLMProvider,
-        kwargs: dict[str, Any],
-    ) -> tuple[LLMResponse, Exception | None]:
+    async def _call_provider(call: _ProviderCall, provider: LLMProvider, kwargs: dict[str, Any],
+        ) -> tuple[LLMResponse, Exception | None]:
         try:
             return await call(provider, kwargs), None
         except (asyncio.CancelledError, ProviderStateCommitError):
             raise
         except Exception as exc:
             response = LLMProvider._error_response_from_exception(exc)
-            if response.error_kind is None and any(
-                token in (str(exc).strip() or type(exc).__name__).lower()
-                for token in _AUTHENTICATION_ERROR_TOKENS
-            ):
+            if response.error_kind is None and any(token in (str(exc).strip() or type(exc).__name__).lower()
+                for token in _AUTHENTICATION_ERROR_TOKENS):
                 response.error_kind = "authentication"
             return response, exc
 
@@ -636,12 +407,8 @@ class FallbackProvider(LLMProvider):
             return
         reauth_provider = None
         spec = find_by_name(self._primary.provider_name)
-        if spec is not None and spec.is_oauth and primary_response is not None:
-            if primary_response.error_kind == "oauth_auth_required" or oauth_catalog_auth_rejected(
-                primary_response.error_status_code or 0,
-                {"error": {"code": primary_response.error_code}},
-            ):
-                reauth_provider = spec.name
+        if (spec is not None and spec.is_oauth and (primary_response is not None)) and (primary_response.error_kind == 'oauth_auth_required' or oauth_catalog_auth_rejected(primary_response.error_status_code or 0, {'error': {'code': primary_response.error_code}})):
+            reauth_provider = spec.name
         try:
             await self._fallback_model_observer(FallbackModelSelection(model, reauth_provider))
         except Exception:
@@ -657,37 +424,12 @@ class FallbackProvider(LLMProvider):
         code = (response.error_code or "").lower()
         text = (response.content or "").lower()
         structured_values = (kind, error_type, code)
-
-        if oauth_catalog_auth_rejected(status or 0, {"error": {"code": code}}):
+        if (oauth_catalog_auth_rejected(status or 0, {'error': {'code': code}}) or kind in _AUTHENTICATION_ERROR_KINDS) or any((token in value for value in structured_values for token in _AUTHENTICATION_ERROR_TOKENS)):
             return True
-        if kind in _AUTHENTICATION_ERROR_KINDS:
-            return True
-        if any(
-            token in value
-            for value in structured_values
-            for token in _AUTHENTICATION_ERROR_TOKENS
-        ):
-            return True
-        if kind in _NON_FALLBACK_ERROR_KINDS:
+        if kind in _NON_FALLBACK_ERROR_KINDS or any((token in value for value in structured_values for token in _NON_FALLBACK_ERROR_KINDS)):
             return False
-        if any(
-            token in value
-            for value in structured_values
-            for token in _NON_FALLBACK_ERROR_KINDS
-        ):
+        if status in {401, 403} or any((token in text for token in _AUTHENTICATION_ERROR_TOKENS)):
+            return True
+        if response.error_should_retry is False or status in {400, 404, 422}:
             return False
-        if status in {401, 403}:
-            return True
-        if any(token in text for token in _AUTHENTICATION_ERROR_TOKENS):
-            return True
-        if response.error_should_retry is False:
-            return False
-        if status in {400, 404, 422}:
-            return False
-        if response.error_should_retry is True:
-            return True
-        if status is not None and (status in {408, 409, 429} or 500 <= status <= 599):
-            return True
-        if kind in _FALLBACK_ERROR_KINDS:
-            return True
-        return any(token in value for value in (kind, error_type, code, text) for token in _FALLBACK_ERROR_TOKENS)
+        return True if response.error_should_retry is True or (status is not None and (status in {408, 409, 429} or 500 <= status <= 599)) else True if kind in _FALLBACK_ERROR_KINDS else any((token in value for value in (kind, error_type, code, text) for token in _FALLBACK_ERROR_TOKENS))

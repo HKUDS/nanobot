@@ -64,13 +64,8 @@ from nanobot.webui.settings_contracts import (
     query_first_alias,
     query_has_alias,
 )
-from nanobot.webui.settings_model_oauth import (
-    OAuthProviderAdapter,
-    oauth_provider_adapter,
-)
-from nanobot.webui.settings_model_oauth import (
-    oauth_provider_status as oauth_provider_status,
-)
+from nanobot.webui.settings_model_oauth import OAuthProviderAdapter, oauth_provider_adapter
+from nanobot.webui.settings_model_oauth import oauth_provider_status as oauth_provider_status
 
 if TYPE_CHECKING:
     from nanobot.webui.settings_services import (
@@ -82,7 +77,6 @@ OAuthStatusReader = Callable[[Any], dict[str, Any]]
 SettingsPayloadBuilder = Callable[..., dict[str, Any]]
 HttpGet = Callable[..., httpx.Response]
 SettingsOperation = Callable[..., dict[str, Any]]
-
 
 @dataclass(frozen=True)
 class ModelSettingsOperations:
@@ -102,7 +96,6 @@ class ModelSettingsOperations:
     oauth_complete: SettingsOperation
     oauth_logout: SettingsOperation
 
-
 class ModelSettingsPayload(TypedDict):
     agent: dict[str, Any]
     model_presets: list[dict[str, Any]]
@@ -112,7 +105,6 @@ class ModelSettingsPayload(TypedDict):
     model_configuration_migratable: bool
     providers: list[dict[str, Any]]
 
-
 class ProviderModelMetadataPayload(TypedDict, total=False):
     max_output_tokens: int
     input_modalities: list[str]
@@ -120,51 +112,26 @@ class ProviderModelMetadataPayload(TypedDict, total=False):
     reasoning_efforts: list[str]
     default_reasoning_effort: str
 
-
 class ProviderModelRowPayload(ProviderModelMetadataPayload):
     id: str
     label: str | None
     owned_by: str | None
     context_window: int | None
     description: NotRequired[str]
-
-
 _MODEL_CONFIGURATION_SLUG_RE = re.compile(r"[^a-z0-9_-]+")
 _ENV_REF_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _PROVIDER_STRUCTURED_FIELDS = ("extra_headers", "extra_body", "extra_query")
 
-
-def _provider_config_updates(
-    query: QueryParams, *, ignore_retired_api_type: bool = False,
-) -> dict[str, Any]:
+def _provider_config_updates(query: QueryParams, *, ignore_retired_api_type: bool = False) -> dict[str, Any]:
     if not ignore_retired_api_type and query_has_alias(query, "api_type", "apiType"):
-        raise WebUISettingsError(
-            "This client sent the retired apiType setting. Update the client or use the WebUI "
-            "served by the gateway to save the provider settings."
-        )
-    updates: dict[str, Any] = {}
-    string_fields = (
-        ("api_key", "apiKey"),
-        ("api_base", "apiBase"),
-        ("thinking_style", "thinkingStyle"),
-        ("region", "region"),
-        ("profile", "profile"),
-        ("display_name", "displayName"),
-    )
-    for snake, camel in string_fields:
-        if query_has_alias(query, snake, camel):
-            value = (query_first_alias(query, snake, camel) or "").strip()
-            updates[snake] = value or None
-
-    use_proxy = boolean_param_alias(query, "use_proxy", "useProxy")
-    if use_proxy is not None:
+        raise WebUISettingsError("This client sent the retired apiType setting. Update the client or use the WebUI "
+            "served by the gateway to save the provider settings.")
+    updates: dict[str, Any] = {snake: (query_first_alias(query, snake, camel) or "").strip() or None for snake,
+        camel in (("api_key", "apiKey"), ("api_base", "apiBase"), ("thinking_style", "thinkingStyle"), ("region",
+        "region"), ("profile", "profile"), ("display_name", "displayName")) if query_has_alias(query, snake, camel)}
+    if (use_proxy := boolean_param_alias(query, "use_proxy", "useProxy")) is not None:
         updates["use_proxy"] = use_proxy
-
-    for snake, camel in (
-        ("extra_headers", "extraHeaders"),
-        ("extra_body", "extraBody"),
-        ("extra_query", "extraQuery"),
-    ):
+    for snake, camel in (("extra_headers", "extraHeaders"), ("extra_body", "extraBody"), ("extra_query", "extraQuery")):
         if query_has_alias(query, snake, camel):
             updates[snake] = request_settings.parse_request_object(query, snake, camel)
     if query_has_alias(query, "api", "api"):
@@ -174,95 +141,45 @@ def _provider_config_updates(
             raise WebUISettingsError("api must declare supportedApis and a preferredApi from that list") from exc
     return updates
 
-
 def mask_secret_hint(secret: str | None) -> str | None:
-    if not secret:
-        return None
-    if len(secret) <= 8:
-        return "••••"
-    return f"{secret[:4]}••••{secret[-4:]}"
-
-
-def _resolve_env_placeholders(value: str | None) -> str | None:
-    if not value:
-        return None
-
-    def replace(match: re.Match[str]) -> str:
-        return os.environ.get(match.group(1), "")
-
-    resolved = _ENV_REF_RE.sub(replace, value).strip()
-    return resolved or None
-
+    return None if not secret else "••••" if len(secret) <= 8 else f"{secret[:4]}••••{secret[-4:]}"
 
 def provider_requires_api_key(spec: Any) -> bool:
-    if spec.name == "azure_openai":
-        return False
-    if spec.is_oauth:
-        return False
-    if spec.is_local or spec.is_direct:
-        return False
-    return True
-
+    return not (spec.name == "azure_openai" or spec.is_oauth or spec.is_local or spec.is_direct)
 
 def provider_requires_api_base(spec: Any) -> bool:
-    if spec.name == "azure_openai":
-        return True
-    return bool(spec.backend == "openai_compat" and spec.is_direct and not spec.default_api_base)
+    return spec.name == "azure_openai" or bool(spec.backend == "openai_compat" and spec.is_direct and not spec.default_api_base)
 
-
-def provider_configured_for_settings(
-    spec: Any,
-    provider_config: Any,
-    oauth_status: OAuthStatusReader,
-) -> bool:
+def provider_configured_for_settings(spec: Any, provider_config: Any, oauth_status: OAuthStatusReader) -> bool:
     if spec.is_oauth:
         return bool(oauth_status(spec)["configured"])
     if provider_requires_api_base(spec):
         return bool(provider_config.api_base)
     if provider_requires_api_key(spec):
         return bool(provider_config.api_key)
-    return bool(
-        provider_config.api_key
-        or provider_config.api_base
-        or getattr(provider_config, "region", None)
-        or getattr(provider_config, "profile", None)
-    )
-
+    return bool(provider_config.api_key or provider_config.api_base
+        or getattr(provider_config, "region", None) or getattr(provider_config, "profile", None))
 
 def _dynamic_provider_items(config: Config) -> list[tuple[str, ProviderConfig]]:
-    model_extra = config.providers.model_extra or {}
-    return [
-        (name, provider_config)
-        for name, provider_config in model_extra.items()
-        if isinstance(provider_config, ProviderConfig)
-    ]
+    return [(name, cfg) for name, cfg in (config.providers.model_extra or {}).items() if isinstance(cfg, ProviderConfig)]
 
-
-def resolve_settings_provider(
-    config: Config,
-    provider_name: str,
-) -> tuple[ProviderSpec, str, ProviderConfig] | None:
-    spec = find_by_name(provider_name)
-    if spec is not None:
-        provider_config = getattr(config.providers, spec.name, None)
-        if isinstance(provider_config, ProviderConfig):
-            return spec.for_connection(provider_config), spec.name, provider_config
-        return None
-
+def resolve_settings_provider(config: Config, provider_name: str) -> tuple[ProviderSpec, str, ProviderConfig] | None:
+    if (spec := find_by_name(provider_name)) is not None:
+        cfg = getattr(config.providers, spec.name, None)
+        return (spec.for_connection(cfg), spec.name, cfg) if isinstance(cfg, ProviderConfig) else None
     normalized = provider_name.replace("-", "_")
-    for extra_name, provider_config in _dynamic_provider_items(config):
+    for extra_name, cfg in _dynamic_provider_items(config):
         if provider_name == extra_name or normalized == extra_name.replace("-", "_"):
-            return (
-                create_dynamic_spec(
-                    extra_name,
-                    display_name=provider_config.display_name or "",
-                    thinking_style=provider_config.thinking_style or "",
-                ),
-                extra_name,
-                provider_config,
-            )
+            return (create_dynamic_spec(extra_name, display_name=cfg.display_name or "",
+                thinking_style=cfg.thinking_style or ""), extra_name, cfg)
     return None
 
+def _require_provider(config: Config, query: QueryParams) -> tuple[ProviderSpec, str, ProviderConfig]:
+    if not (name := (query_first(query, "provider") or "").strip()):
+        raise WebUISettingsError("provider is required")
+    if (resolved := resolve_settings_provider(config, name)) is None:
+        raise WebUISettingsError("unknown provider")
+    return resolved
 
 def _provider_advanced_field_names(spec: ProviderSpec) -> list[str]:
     fields: list[str] = []
@@ -272,60 +189,33 @@ def _provider_advanced_field_names(spec: ProviderSpec) -> list[str]:
         fields.append("extra_body")
     if spec.backend in {"openai_compat", "anthropic"}:
         fields.extend(("extra_query", "use_proxy"))
-    adapter = oauth_provider_adapter(spec)
-    if adapter is not None and adapter.supports_proxy and "use_proxy" not in fields:
+    elif (adapter := oauth_provider_adapter(spec)) is not None and adapter.supports_proxy:
         fields.append("use_proxy")
     if spec.backend == "bedrock":
         fields.extend(("region", "profile"))
     if spec.is_named_custom:
         fields.append("thinking_style")
     return fields
-
-
-_PLAN_FAMILIES = {
-    "opencode": ("OpenCode", "Zen"),
-    "opencode_go": ("OpenCode", "Go"),
-    "byteplus": ("BytePlus", ""),
-    "byteplus_coding_plan": ("BytePlus", ""),
-    "volcengine": ("VolcEngine", ""),
-    "volcengine_coding_plan": ("VolcEngine", ""),
-}
-
+_PLAN_FAMILIES = {"opencode": ("OpenCode", "Zen"), "opencode_go": ("OpenCode", "Go"),
+    "byteplus": ("BytePlus", ""), "byteplus_coding_plan": ("BytePlus", ""),
+    "volcengine": ("VolcEngine", ""), "volcengine_coding_plan": ("VolcEngine", "")}
 
 def _requires_endpoint_selection(spec: ProviderSpec) -> bool:
     return spec.name in PROVIDER_ENDPOINTS and spec.name not in {"mistral", "assemblyai"}
 
-
-def _provider_settings_row(
-    name: str,
-    spec: ProviderSpec,
-    provider_config: ProviderConfig,
-    oauth_status_reader: OAuthStatusReader,
-) -> dict[str, Any]:
+def _provider_settings_row(name: str, spec: ProviderSpec, provider_config: ProviderConfig,
+    oauth_status_reader: OAuthStatusReader) -> dict[str, Any]:
     oauth_status = oauth_status_reader(spec) if spec.is_oauth else None
-    request_apis = (
-        provider_config.api.supported_apis
-        if provider_config.api is not None and spec.is_direct else spec.request_apis
-    )
-    row = {
-        "name": name,
-        "label": spec.label,
-        "is_custom": spec.is_named_custom,
-        "configured": (
-            bool(oauth_status["configured"])
-            if oauth_status is not None
-            else provider_configured_for_settings(spec, provider_config, oauth_status_reader)
-        ),
-        "auth_type": "oauth" if spec.is_oauth else "api_key",
-        "is_inference_platform": spec.is_inference_platform,
-        "api_key_required": provider_requires_api_key(spec),
+    request_apis = (provider_config.api.supported_apis
+        if provider_config.api is not None and spec.is_direct else spec.request_apis)
+    row = {"name": name, "label": spec.label, "is_custom": spec.is_named_custom,
+        "configured": (bool(oauth_status["configured"]) if oauth_status is not None else provider_configured_for_settings(spec,
+        provider_config, oauth_status_reader)), "auth_type": "oauth" if spec.is_oauth else "api_key",
+        "is_inference_platform": spec.is_inference_platform, "api_key_required": provider_requires_api_key(spec),
         "connection_test_supported": provider_connection.supports_connection_test(spec),
-        "api_key_hint": mask_secret_hint(provider_config.api_key),
-        "api_base": provider_config.api_base,
-        "default_api_base": spec.default_api_base or None,
-        "model_selectable": not spec.is_transcription_only,
-        "model_catalog": model_catalog_kind(spec),
-        "request_apis": list(request_apis),
+        "api_key_hint": mask_secret_hint(provider_config.api_key), "api_base": provider_config.api_base,
+        "default_api_base": spec.default_api_base or None, "model_selectable": not spec.is_transcription_only,
+        "model_catalog": model_catalog_kind(spec), "request_apis": list(request_apis),
         "adapter_request_apis": list(spec.request_apis),
         "api": provider_config.api.model_dump(mode="json") if provider_config.api else None,
         "provider_api_configurable": spec.provider_api_configurable,
@@ -335,579 +225,240 @@ def _provider_settings_row(
         "extra_headers": request_settings.redact_request_secrets(provider_config.extra_headers),
         "extra_body": request_settings.redact_request_secrets(provider_config.extra_body),
         "extra_query": request_settings.redact_request_secrets(provider_config.extra_query),
-        "thinking_style": provider_config.thinking_style,
-        "region": getattr(provider_config, "region", None),
-        "profile": getattr(provider_config, "profile", None),
-        "use_proxy": provider_config.use_proxy,
-    }
+        "thinking_style": provider_config.thinking_style, "region": getattr(provider_config, "region", None),
+        "profile": getattr(provider_config, "profile", None), "use_proxy": provider_config.use_proxy}
     family = _PLAN_FAMILIES.get(spec.settings_alias_for or spec.name)
-    endpoints = PROVIDER_ENDPOINTS.get(spec.name)
-    if family and not endpoints:
-        endpoints = (ProviderEndpoint("", spec.default_api_base, family[1]),)
-    if endpoints:
-        choices: list[dict[str, Any]] = []
-        for endpoint in endpoints:
-            aliases = list(endpoint.aliases)
-            if spec.backend == "anthropic":
-                aliases.extend(f"{base}/v1" for base in (endpoint.api_base, *endpoint.aliases))
-            choices.append({
-                "region": endpoint.region,
-                "plan": endpoint.plan,
-                "api_base": endpoint.api_base,
-                "aliases": aliases,
-            })
-        presets: dict[str, Any] = {
-            "choices": choices,
-            "require_selection": _requires_endpoint_selection(spec),
-        }
+    if endpoints := PROVIDER_ENDPOINTS.get(spec.name) or (
+            (ProviderEndpoint("", spec.default_api_base, family[1]),) if family else None):
+        choices = [{"region": ep.region, "plan": ep.plan, "api_base": ep.api_base,
+            "aliases": [*ep.aliases, *(f"{b}/v1" for b in (ep.api_base, *ep.aliases))]
+            if spec.backend == "anthropic" else list(ep.aliases)} for ep in endpoints]
+        presets: dict[str, Any] = {"choices": choices, "require_selection": _requires_endpoint_selection(spec)}
         if family:
             presets["family"] = family[0]
         elif spec.name in {"minimax", "minimax_anthropic"}:
-            presets.update(
-                family="MiniMax",
-                protocol="Anthropic" if spec.backend == "anthropic" else "OpenAI",
-                recommended=spec.backend == "anthropic",
-            )
+            presets.update(family="MiniMax", protocol="Anthropic" if spec.backend == "anthropic" else "OpenAI",
+                recommended=spec.backend == "anthropic")
         row["endpoint_presets"] = presets
     if oauth_status is not None:
-        row["oauth_account"] = oauth_status["account"]
-        row["oauth_expires_at"] = oauth_status["expires_at"]
-        row["oauth_login_supported"] = oauth_status["login_supported"]
+        row.update(oauth_account=oauth_status["account"], oauth_expires_at=oauth_status["expires_at"],
+            oauth_login_supported=oauth_status["login_supported"])
     return row
-
 
 def _codex_model_key(model: str) -> str:
     return model.strip().lower().removeprefix("openai-codex/").removeprefix("openai_codex/")
 
-
-def _cached_codex_models(config: Config, configured: bool) -> dict[str, ProviderModelSpec]:
-    from nanobot.providers.oauth_catalog_parsing import fallback_by_wire_id
-
-    models = fallback_by_wire_id("openai_codex")
-    if configured:
-        from nanobot.providers.openai_codex_provider import peek_openai_codex_model_catalog
-
-        try:
-            proxy = config.network.resolve_proxy(config.providers.openai_codex.use_proxy)
-            snapshot = peek_openai_codex_model_catalog(proxy)
-        except (OSError, ValueError):
-            return models
-        models.update((_codex_model_key(m.id), m) for m in snapshot.models)
-    return models
-
-
-def _provider_settings_rows(
-    config: Config,
-    selected_provider: str | None,
-    oauth_status: OAuthStatusReader,
-) -> list[dict[str, Any]]:
-    aliases: dict[str, list[Any]] = {}
-    for spec in PROVIDERS:
-        if spec.settings_alias_for:
-            aliases.setdefault(spec.settings_alias_for, []).append(spec)
-
-    rows: list[dict[str, Any]] = []
-    for canonical in PROVIDERS:
-        if canonical.settings_alias_for:
-            continue
-        candidates = [canonical, *aliases.get(canonical.name, [])]
-        chosen = next((spec for spec in candidates if spec.name == selected_provider), None)
-        if chosen is None:
-            chosen = next(
-                (
-                    spec
-                    for spec in candidates
-                    if (provider_config := getattr(config.providers, spec.name, None)) is not None
-                    and provider_configured_for_settings(spec, provider_config, oauth_status)
-                ),
-                canonical,
-            )
-        provider_config = getattr(config.providers, chosen.name, None)
-        if provider_config is None:
-            continue
-        spec = chosen.for_connection(provider_config)
-        row = _provider_settings_row(chosen.name, spec, provider_config, oauth_status)
-        if spec.name == "minimax":
-            row["label"] = "MiniMax (OpenAI)"
-        elif not spec.is_named_custom:
-            row["label"] = canonical.label
-        rows.append(row)
-    return rows
-
-
 def model_catalog_kind(spec: Any) -> str:
-    catalog = getattr(spec, "model_catalog", "auto")
-    if catalog != "auto":
+    if (catalog := getattr(spec, "model_catalog", "auto")) != "auto":
         return catalog
-    if spec.is_transcription_only or spec.is_oauth:
+    if spec.is_transcription_only or spec.is_oauth or spec.backend != "openai_compat":
         return "unsupported"
-    if spec.backend != "openai_compat":
-        return "unsupported"
-    if spec.is_local:
-        return "local"
-    if spec.is_direct:
-        return "custom"
-    if spec.is_gateway:
-        return "catalog"
-    return "official"
-
-
-def _model_id_from_row(row: object) -> str | None:
-    if isinstance(row, str):
-        return row.strip() or None
-    if not isinstance(row, dict):
-        return None
-    row_mapping = cast(dict[str, object], row)
-    for key in ("id", "name", "model"):
-        value = row_mapping.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return None
-
+    return "local" if spec.is_local else "custom" if spec.is_direct else "catalog" if spec.is_gateway else "official"
 
 def _model_positive_int(value: object) -> int | None:
-    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-        return value
-    return None
-
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 def _model_string_values(value: object) -> list[str] | None:
     if not isinstance(value, list):
         return None
-    values: list[str] = []
-    seen: set[str] = set()
-    for item in cast(list[object], value):
-        if not isinstance(item, str):
-            return None
-        normalized = item.strip()
-        if normalized and normalized not in seen:
-            seen.add(normalized)
-            values.append(normalized)
-    return values
-
+    items = cast(list[object], value)
+    if not all(isinstance(item, str) for item in items):
+        return None
+    return list(dict.fromkeys(s for item in cast(list[str], items) if (s := item.strip())))
 
 def _model_context_window(row: object) -> int | None:
     if not isinstance(row, dict):
         return None
     row_mapping = cast(dict[str, object], row)
-    for key in (
-        "context_window",
-        "context_length",
-        "max_context_length",
-        "max_model_len",
-        "max_input_tokens",
-    ):
+    for key in ("context_window", "context_length", "max_context_length", "max_model_len", "max_input_tokens"):
         value = row_mapping.get(key)
-        parsed = _model_positive_int(value)
-        if parsed is not None:
+        if (parsed := _model_positive_int(value)) is not None:
             return parsed
-        if isinstance(value, float) and math.isfinite(value) and value > 0:
-            parsed = _model_positive_int(int(value))
-            if parsed is not None:
-                return parsed
+        if isinstance(value, float) and math.isfinite(value) and value > 0 and (parsed := _model_positive_int(int(value))) is not None:
+            return parsed
     return None
 
+def _first_nonempty_str(mapping: dict[str, object], *keys: str) -> str | None:
+    for key in keys:
+        if isinstance(val := mapping.get(key), str) and (stripped := val.strip()):
+            return stripped
+    return None
 
-def _model_shutdown_date(row: object) -> date | None:
-    if not isinstance(row, dict):
-        return None
-    row_mapping = cast(dict[str, object], row)
-    raw = row_mapping.get("shutdown_date")
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    try:
-        return date.fromisoformat(raw.strip())
-    except ValueError:
-        return None
-
-
-def _model_catalog_row_active(row: object) -> bool:
-    shutdown = _model_shutdown_date(row)
-    return shutdown is None or shutdown > datetime.now(timezone.utc).date()
-
-
-def _model_metadata_payload(
-    row: object,
-    metadata: ProviderModelSpec | None,
-) -> ProviderModelMetadataPayload:
-    row_mapping = cast(dict[str, object], row) if isinstance(row, dict) else {}
-    effort = row_mapping.get("effort")
-    effort_mapping = cast(dict[str, object], effort) if isinstance(effort, dict) else {}
-    max_output_tokens = _model_positive_int(row_mapping.get("max_output_tokens"))
-    input_modalities = _model_string_values(row_mapping.get("input_modalities"))
-    output_modalities = _model_string_values(row_mapping.get("output_modalities"))
-    reasoning_efforts = _model_string_values(effort_mapping.get("supported_levels"))
-    raw_default = effort_mapping.get("default_level")
-    default_effort = raw_default.strip() if isinstance(raw_default, str) else None
-
-    if metadata is not None:
-        if max_output_tokens is None:
-            max_output_tokens = metadata.max_output_tokens
-        if input_modalities is None and metadata.input_modalities:
-            input_modalities = list(metadata.input_modalities)
-        if output_modalities is None and metadata.output_modalities:
-            output_modalities = list(metadata.output_modalities)
-        if reasoning_efforts is None and metadata.reasoning_efforts:
-            reasoning_efforts = list(metadata.reasoning_efforts)
-        elif (
-            reasoning_efforts is not None
-            and "none" in metadata.reasoning_efforts
-            and "none" not in reasoning_efforts
-        ):
-            reasoning_efforts = ["none", *reasoning_efforts]
-        if default_effort not in (reasoning_efforts or []):
-            default_effort = metadata.default_reasoning_effort
-
-    payload: ProviderModelMetadataPayload = {}
-    if max_output_tokens is not None:
-        payload["max_output_tokens"] = max_output_tokens
-    if input_modalities is not None:
-        payload["input_modalities"] = input_modalities
-    if output_modalities is not None:
-        payload["output_modalities"] = output_modalities
-    if reasoning_efforts is not None:
-        payload["reasoning_efforts"] = reasoning_efforts
-        if default_effort and default_effort in reasoning_efforts:
-            payload["default_reasoning_effort"] = default_effort
-    return payload
-
-
-def _model_row_payload(
-    row: object,
-    *,
-    spec: ProviderSpec | None = None,
-) -> ProviderModelRowPayload | None:
-    model_id = _model_id_from_row(row)
-    if not model_id:
-        return None
-    normalized_row: object = row
-    if spec is not None and spec.name == "aimlapi_gateway" and isinstance(row, dict):
-        row_mapping = cast(dict[str, object], row)
-        info = row_mapping.get("info")
-        if isinstance(info, dict):
-            info_mapping = cast(dict[str, object], info)
-            row_mapping = dict(row_mapping)
-            if _model_context_window(row_mapping) is None:
-                row_mapping["context_window"] = info_mapping.get("contextLength")
-            if _model_positive_int(row_mapping.get("max_output_tokens")) is None:
-                row_mapping["max_output_tokens"] = info_mapping.get("outputMax")
-            if not row_mapping.get("name"):
-                row_mapping["name"] = info_mapping.get("name")
-            normalized_row = row_mapping
-    metadata = spec.model_metadata(model_id) if spec is not None else None
-    context_window = _model_context_window(normalized_row)
-    if context_window is None and metadata is not None:
-        context_window = metadata.context_window
-    metadata_payload = _model_metadata_payload(normalized_row, metadata)
-    label: str | None = None
-    description: str | None = None
-    owned_by: str | None = None
-    if isinstance(normalized_row, dict):
-        row_mapping = cast(dict[str, object], normalized_row)
-        raw_label = row_mapping.get("display_name") or row_mapping.get("label") or row_mapping.get("name")
-        if isinstance(raw_label, str) and raw_label.strip() and raw_label.strip() != model_id:
-            label = raw_label.strip()
-        raw_description = row_mapping.get("description")
-        if isinstance(raw_description, str) and raw_description.strip():
-            description = raw_description.strip()
-        raw_owner = row_mapping.get("owned_by") or row_mapping.get("owner") or row_mapping.get("organization")
-        if isinstance(raw_owner, str) and raw_owner.strip():
-            owned_by = raw_owner.strip()
-    payload: ProviderModelRowPayload = {
-        "id": model_id,
-        "label": label,
-        "owned_by": owned_by,
-        "context_window": context_window,
-        **metadata_payload,
-    }
-    if description:
-        payload["description"] = description
-    return payload
-
-
-def _extract_model_rows(
-    body: object,
-    *,
-    spec: ProviderSpec | None = None,
-) -> list[ProviderModelRowPayload]:
-    raw_rows = cast(dict[str, object], body).get("data") if isinstance(body, dict) else body
-    if not isinstance(raw_rows, list):
+def _extract_model_rows(body: object, *, spec: ProviderSpec | None = None) -> list[ProviderModelRowPayload]:
+    if not isinstance(raw_rows := (cast(dict[str, object], body).get("data") if isinstance(body, dict) else body), list):
         return []
     rows: list[ProviderModelRowPayload] = []
     seen: set[str] = set()
     allowed_types = spec.model_catalog_types if spec is not None else ()
+    today = datetime.now(timezone.utc).date()
     for raw_row in cast(list[object], raw_rows):
-        if not _model_catalog_row_active(raw_row):
-            continue
-        if allowed_types and isinstance(raw_row, dict):
-            model_type = cast(dict[str, object], raw_row).get("type")
-            if model_type is not None and model_type not in allowed_types:
+        if isinstance(raw_row, dict):
+            rm = cast(dict[str, object], raw_row)
+            if isinstance(raw_sd := rm.get("shutdown_date"), str) and raw_sd.strip():
+                try:
+                    if date.fromisoformat(raw_sd.strip()) <= today:
+                        continue
+                except ValueError:
+                    pass
+            if allowed_types and (mt := rm.get("type")) is not None and mt not in allowed_types:
                 continue
-        row = _model_row_payload(cast(object, raw_row), spec=spec)
-        if row is None or row["id"] in seen:
+            model_id = _first_nonempty_str(rm, "id", "name", "model")
+        elif isinstance(raw_row, str):
+            model_id = raw_row.strip() or None
+        else:
+            model_id = None
+        if not model_id or model_id in seen:
             continue
-        seen.add(row["id"])
-        rows.append(row)
+        seen.add(model_id)
+        norm: dict[str, object] | None = None
+        if isinstance(raw_row, dict):
+            norm = cast(dict[str, object], raw_row)
+            if spec is not None and spec.name == "aimlapi_gateway" and isinstance(info := norm.get("info"), dict):
+                im = cast(dict[str, object], info)
+                norm = dict(norm)
+                if _model_context_window(norm) is None:
+                    norm["context_window"] = im.get("contextLength")
+                if _model_positive_int(norm.get("max_output_tokens")) is None:
+                    norm["max_output_tokens"] = im.get("outputMax")
+                if not norm.get("name"):
+                    norm["name"] = im.get("name")
+        meta = spec.model_metadata(model_id) if spec is not None else None
+        context_window = _model_context_window(norm) if norm is not None else None
+        if context_window is None and meta is not None:
+            context_window = meta.context_window
+        effort_map = cast(dict[str, object], eff) if norm and isinstance(eff := norm.get("effort"), dict) else {}
+        max_out = _model_positive_int(norm.get("max_output_tokens")) if norm else None
+        in_mod = _model_string_values(norm.get("input_modalities")) if norm else None
+        out_mod = _model_string_values(norm.get("output_modalities")) if norm else None
+        efforts = _model_string_values(effort_map.get("supported_levels"))
+        default_effort = raw_def.strip() if isinstance(raw_def := effort_map.get("default_level"), str) else None
+        if meta is not None:
+            max_out = max_out if max_out is not None else meta.max_output_tokens
+            in_mod = in_mod if in_mod is not None else (list(meta.input_modalities) if meta.input_modalities else None)
+            out_mod = out_mod if out_mod is not None else (list(meta.output_modalities) if meta.output_modalities else None)
+            if efforts is None and meta.reasoning_efforts:
+                efforts = list(meta.reasoning_efforts)
+            elif efforts is not None and "none" in meta.reasoning_efforts and "none" not in efforts:
+                efforts = ["none", *efforts]
+            if default_effort not in (efforts or []):
+                default_effort = meta.default_reasoning_effort
+        raw_label = _first_nonempty_str(norm, "display_name", "label", "name") if norm else None
+        payload: ProviderModelRowPayload = {"id": model_id,
+            "label": raw_label if raw_label and raw_label != model_id else None, "owned_by": _first_nonempty_str(norm,
+            "owned_by", "owner", "organization") if norm else None, "context_window": context_window}
+        if max_out is not None:
+            payload["max_output_tokens"] = max_out
+        if in_mod is not None:
+            payload["input_modalities"] = in_mod
+        if out_mod is not None:
+            payload["output_modalities"] = out_mod
+        if efforts is not None:
+            payload["reasoning_efforts"] = efforts
+            if default_effort and default_effort in efforts:
+                payload["default_reasoning_effort"] = default_effort
+        if norm and (desc := _first_nonempty_str(norm, "description")):
+            payload["description"] = desc
+        rows.append(payload)
     return rows
 
-
-def _probe_provider_models_http(
-    config: Config,
-    spec: ProviderSpec,
-    *,
-    api_base: str,
-    api_key: str | None,
-    use_proxy: bool,
-    http_get: HttpGet,
-    http_error_label: str,
-    network_error_label: str,
-) -> tuple[str, list[ProviderModelRowPayload], str | None]:
-    models_url, headers = provider_connection.models_request(spec, api_base, api_key)
-
-    try:
-        proxy = config.network.resolve_proxy(use_proxy)
-        response = http_get(
-            models_url,
-            headers=headers,
-            timeout=10.0,
-            follow_redirects=False,
-            **({"proxy": proxy, "trust_env": False} if proxy else {}),
-        )
-        response.raise_for_status()
-        return "ok", _extract_model_rows(response.json(), spec=spec), None
-    except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
-        if status in {401, 403}:
-            return (
-                "auth_error",
-                [],
-                f"The provider rejected the configured credential (HTTP {status}).",
-            )
-        return "error", [], f"{http_error_label} with HTTP {status}."
-    except (httpx.HTTPError, ValueError) as exc:
-        return "error", [], f"{network_error_label}: {exc}"
-
-
-def provider_models_payload(
-    config: Config,
-    query: QueryParams,
-    *,
-    http_get: HttpGet,
-) -> dict[str, Any]:
-    provider_name = (query_first(query, "provider") or "").strip()
-    if not provider_name:
-        raise WebUISettingsError("provider is required")
-
-    resolved_provider = resolve_settings_provider(config, provider_name)
-    if resolved_provider is None:
-        raise WebUISettingsError("unknown provider")
-    spec, provider_key, provider_config = resolved_provider
-
+def provider_models_payload(config: Config, query: QueryParams, *, http_get: HttpGet) -> dict[str, Any]:
+    spec, provider_key, provider_config = _require_provider(config, query)
     catalog_kind = model_catalog_kind(spec)
-    base_payload: dict[str, Any] = {
-        "provider": provider_key,
-        "label": spec.label,
-        "catalog_kind": catalog_kind,
-        "models": [],
-        "model_count": 0,
-        "message": None,
-        "fetched_at": time.time(),
-    }
+    base_payload: dict[str, Any] = {"provider": provider_key, "label": spec.label, "catalog_kind": catalog_kind,
+        "models": [], "model_count": 0, "message": None, "fetched_at": time.time()}
     if catalog_kind == "unsupported":
-        return {
-            **base_payload,
-            "status": "unsupported",
-            "message": "Model list is not available for this provider. Type a model ID manually.",
-        }
+        return {**base_payload, "status": "unsupported",
+            "message": "Model list is not available for this provider. Type a model ID manually."}
     if catalog_kind == "builtin":
-        rows = [
-            {
-                "id": model.id,
-                "label": model.label or None,
-                "description": model.description or None,
-                "owned_by": spec.label,
-                "context_window": model.context_window,
-            }
-            for model in spec.builtin_models
-        ]
-        return {
-            **base_payload,
-            "status": "available",
-            "models": rows,
-            "model_count": len(rows),
-        }
+        rows = [{"id": m.id, "label": m.label or None, "description": m.description or None,
+            "owned_by": spec.label, "context_window": m.context_window} for m in spec.builtin_models]
+        return {**base_payload, "status": "available", "models": rows, "model_count": len(rows)}
     if catalog_kind == "hybrid":
         proxy = config.network.resolve_proxy(provider_config.use_proxy)
-        catalog = get_oauth_model_catalog(
-            spec.name, proxy=proxy, refresh=flag_param(query, "refresh"),
-        )
-        rows = [
-            {
-                "id": model.id,
-                "label": model.label or None,
-                "description": model.description or None,
-                "owned_by": model.owned_by or spec.label,
-                "context_window": model.context_window,
-                "reasoning_efforts": list(model.reasoning_efforts),
-                "supports_backend_search": model.supports_backend_search,
-                **({"supports_ultrafast": codex_supports_ultrafast(model.id, model)}
-                   if spec.backend == "openai_codex" else {}),
-                **({
-                    "api": {
-                        "supported_apis": list(model.api.supported_apis),
-                        "preferred_api": model.api.preferred_api,
-                    },
-                } if model.api is not None else {}),
-            }
-            for model in catalog.models
-        ]
-        return {
-            **base_payload,
-            "status": "available",
-            "source": catalog.source,
-            "error_kind": catalog.error_kind,
-            "models": rows,
-            "model_count": len(rows),
-            "message": catalog.message,
-            "fetched_at": catalog.fetched_at,
-        }
-
+        catalog = get_oauth_model_catalog(spec.name, proxy=proxy, refresh=flag_param(query, "refresh"))
+        rows = [{"id": m.id, "label": m.label or None, "description": m.description or None,
+            "owned_by": m.owned_by or spec.label, "context_window": m.context_window,
+            "reasoning_efforts": list(m.reasoning_efforts), "supports_backend_search": m.supports_backend_search,
+            **({"supports_ultrafast": codex_supports_ultrafast(m.id, m)} if spec.backend == "openai_codex" else {}),
+            **({"api": {"supported_apis": list(m.api.supported_apis), "preferred_api": m.api.preferred_api}}
+               if m.api is not None else {})} for m in catalog.models]
+        return {**base_payload, "status": "available", "source": catalog.source, "error_kind": catalog.error_kind,
+            "models": rows, "model_count": len(rows), "message": catalog.message, "fetched_at": catalog.fetched_at}
     configured_base = resolve_env_refs(provider_config.api_base or "").strip()
     if provider_config.api_base and not configured_base:
-        return {
-            **base_payload,
-            "status": "error",
-            "message": "Could not resolve the configured API base URL. Check its environment variables.",
-        }
-    api_base = provider_connection.catalog_base(spec, configured_base)
-    if not api_base:
-        return {
-            **base_payload,
-            "status": "missing_api_base",
-            "message": "Configure an API base URL to load models.",
-        }
-
-    api_key = _resolve_env_placeholders(provider_config.api_key)
+        return {**base_payload, "status": "error",
+            "message": "Could not resolve the configured API base URL. Check its environment variables."}
+    if not (api_base := provider_connection.catalog_base(spec, configured_base)):
+        return {**base_payload, "status": "missing_api_base", "message": "Configure an API base URL to load models."}
+    api_key = (_ENV_REF_RE.sub(lambda m: os.environ.get(m.group(1), ""), provider_config.api_key).strip() or None
+        if provider_config.api_key else None)
     if provider_requires_api_key(spec) and not api_key:
-        return {
-            **base_payload,
-            "status": "not_configured",
-            "message": "Configure this provider before loading models.",
-        }
+        return {**base_payload, "status": "not_configured", "message": "Configure this provider before loading models."}
+    models_url, headers = provider_connection.models_request(spec, api_base, api_key)
+    try:
+        proxy = config.network.resolve_proxy(provider_config.use_proxy)
+        response = http_get(models_url, headers=headers, timeout=10.0, follow_redirects=False,
+            **({"proxy": proxy, "trust_env": False} if proxy else {}))
+        response.raise_for_status()
+        extracted = _extract_model_rows(response.json(), spec=spec)
+        return {**base_payload, "status": "available", "models": extracted, "model_count": len(extracted)}
+    except httpx.HTTPStatusError as exc:
+        if (status := exc.response.status_code) in {401, 403}:
+            return {**base_payload, "status": "auth_error",
+                "message": f"The provider rejected the configured credential (HTTP {status})."}
+        return {**base_payload, "status": "error", "message": f"Model list request failed with HTTP {status}."}
+    except (httpx.HTTPError, ValueError) as exc:
+        return {**base_payload, "status": "error", "message": f"Could not load models: {exc}"}
 
-    probe_status, rows, message = _probe_provider_models_http(
-        config,
-        spec,
-        api_base=api_base,
-        api_key=api_key,
-        use_proxy=provider_config.use_proxy,
-        http_get=http_get,
-        http_error_label="Model list request failed",
-        network_error_label="Could not load models",
-    )
-    if probe_status != "ok":
-        return {**base_payload, "status": probe_status, "message": message}
-    return {
-        **base_payload,
-        "status": "available",
-        "models": rows,
-        "model_count": len(rows),
-    }
-
-
-def _reuses_endpoint_credentials(
-    spec: ProviderSpec,
-    saved: ProviderConfig,
-    draft: ProviderConfig,
-    submitted: dict[str, Any],
-    *,
-    testing: bool = False,
-) -> bool:
-    if "api_base" not in submitted:
+def _reuses_endpoint_credentials(spec: ProviderSpec, saved: ProviderConfig, draft: ProviderConfig,
+    submitted: dict[str, Any], *, testing: bool = False) -> bool:
+    if "api_base" not in submitted or (provider_connection.catalog_base(spec,
+        draft.api_base) == provider_connection.catalog_base(spec, saved.api_base)):
         return False
-    current_base = provider_connection.catalog_base(spec, saved.api_base)
-    if provider_connection.catalog_base(spec, draft.api_base) == current_base:
-        return False
-    if draft.api_key and (
-        draft.api_key != submitted.get("api_key")
-        or "••••" in draft.api_key
-        or (draft.api_key == saved.api_key and _ENV_REF_RE.search(draft.api_key))
-    ):
+    if draft.api_key and (draft.api_key != submitted.get("api_key") or "••••" in draft.api_key
+            or (draft.api_key == saved.api_key and _ENV_REF_RE.search(draft.api_key))):
         return True
     fields = ("extra_headers", "extra_query") if testing else _PROVIDER_STRUCTURED_FIELDS
-    for field in fields:
-        value = getattr(draft, field)
-        if not value:
-            continue
-        if getattr(saved, field) and _ENV_REF_RE.search(str(value)):
-            return True
-        if value != submitted.get(field) and (testing or request_settings.redact_request_secrets(value) != value):
-            return True
-    return False
+    return any((value := getattr(draft, field)) and (getattr(saved,
+        field) and _ENV_REF_RE.search(str(value)) or (value != submitted.get(field) and (testing or request_settings.redact_request_secrets(value) != value))) for field in fields)
 
-
-def provider_connection_test_payload(
-    config: Config,
-    query: QueryParams,
-    *,
-    http_get: HttpGet,
-) -> dict[str, Any]:
-    provider_name = (query_first(query, "provider") or "").strip()
-    if not provider_name:
-        raise WebUISettingsError("provider is required")
-
-    if provider_name == "custom":
-        spec, provider_key, provider_config = create_dynamic_spec("custom"), "custom", ProviderConfig()
+def provider_connection_test_payload(config: Config, query: QueryParams, *, http_get: HttpGet) -> dict[str, Any]:
+    if (query_first(query, "provider") or "").strip() == "custom":
+        spec, provider_key, saved = create_dynamic_spec("custom"), "custom", ProviderConfig()
     else:
-        resolved_provider = resolve_settings_provider(config, provider_name)
-        if resolved_provider is None:
-            raise WebUISettingsError("unknown provider")
-        spec, provider_key, provider_config = resolved_provider
-
-    base_payload: dict[str, Any] = {
-        "provider": provider_key,
-        "ok": False,
-        "model_count": 0,
-        "message": None,
-    }
+        spec, provider_key, saved = _require_provider(config, query)
+    base_payload: dict[str, Any] = {"provider": provider_key, "ok": False, "model_count": 0, "message": None}
     if not provider_connection.supports_connection_test(spec):
         return {**base_payload, "status": "unsupported", "message": "Connection test is not available for this provider."}
-
-    saved = provider_config
+    invalid = {**base_payload, "status": "error", "verification": "invalid"}
     try:
         updates = _provider_config_updates(query)
         if "api_key" in updates and not updates["api_key"]:
-            same_destination = "api_base" not in updates or (
-                provider_connection.catalog_base(spec, updates.get("api_base") or "")
-                == provider_connection.catalog_base(spec, saved.api_base)
-            )
-            if provider_requires_api_key(spec) or same_destination:
+            same_dest = "api_base" not in updates or (provider_connection.catalog_base(spec,
+                updates.get("api_base") or "") == provider_connection.catalog_base(spec, saved.api_base))
+            if provider_requires_api_key(spec) or same_dest:
                 updates.pop("api_key", None)
-        if updates.keys() - {"api_key", "api_base", "api", "extra_headers", "extra_query", "use_proxy"}:
-            return {**base_payload, "status": "error", "verification": "invalid"}
-        if "••••" in (updates.get("api_key") or ""):
-            return {**base_payload, "status": "error", "verification": "invalid"}
-        if any(_ENV_REF_RE.search(str(value)) and value != getattr(saved, field) for field, value in updates.items()):
-            return {**base_payload, "status": "error", "verification": "invalid"}
+        if (updates.keys() - {"api_key", "api_base", "api", "extra_headers", "extra_query", "use_proxy"}
+                or "••••" in (updates.get("api_key") or "")
+                or any(_ENV_REF_RE.search(str(v)) and v != getattr(saved, f) for f, v in updates.items())):
+            return invalid
         draft = request_settings.validate_request_config(saved, updates.copy())
         resolve_model_api(spec, draft, None)
         proxy = config.network.resolve_proxy(draft.use_proxy)
     except (WebUISettingsError, ValueError):
-        return {**base_payload, "status": "error", "verification": "invalid"}
-
+        return invalid
     if not draft.api_base and not saved.api_key and _requires_endpoint_selection(spec):
-        return {**base_payload, "status": "error", "verification": "invalid"}
+        return invalid
     if _reuses_endpoint_credentials(spec, saved, draft, updates, testing=True):
         return {**base_payload, "status": "error", "verification": "reenter"}
     explicit_base = bool(draft.api_base)
     try:
         draft = resolve_config_env_vars(draft)
     except ValueError:
-        return {**base_payload, "status": "error", "verification": "invalid"}
+        return invalid
     if explicit_base and not draft.api_base:
-        return {**base_payload, "status": "error", "verification": "invalid"}
-    base = provider_connection.catalog_base(spec, draft.api_base)
-    if not base:
+        return invalid
+    if not (base := provider_connection.catalog_base(spec, draft.api_base)):
         return {**base_payload, "status": "missing_api_base", "message": "Configure an API base URL."}
     if provider_requires_api_key(spec) and not draft.api_key:
         return {**base_payload, "status": "not_configured", "message": "Enter an API key."}
@@ -915,37 +466,14 @@ def provider_connection_test_payload(
         return {**base_payload, "status": "unsupported", "verification": "unsupported"}
     check = provider_connection.check_connection(spec, base, draft, proxy=proxy, http_get=http_get)
     if check.result in {"verified", "reachable"}:
-        return {
-            **base_payload,
-            "status": "ok",
-            "ok": True,
-            "verification": check.result if draft.api_key else None,
-            "model_count": check.model_count,
-            "message": "Connected.",
-        }
-    return {
-        **base_payload,
-        "status": "auth_error" if check.result in {"unauthorized", "forbidden"} else "error",
+        return {**base_payload, "status": "ok", "ok": True, "verification": check.result if draft.api_key else None,
+            "model_count": check.model_count, "message": "Connected."}
+    return {**base_payload, "status": "auth_error" if check.result in {"unauthorized", "forbidden"} else "error",
         "verification": check.result,
-        "message": f"Connection test failed with HTTP {check.http_status}." if check.http_status else "Connection test failed.",
-    }
-
-
-def _model_configuration_slug(label: str) -> str:
-    normalized = _MODEL_CONFIGURATION_SLUG_RE.sub("-", label.strip().lower())
-    normalized = normalized.strip("-_")
-    if not normalized:
-        raise WebUISettingsError("configuration name is required")
-    if normalized == "default":
-        raise WebUISettingsError("configuration name is reserved")
-    if len(normalized) > 48:
-        normalized = normalized[:48].rstrip("-_")
-    return normalized
-
+        "message": f"Connection test failed with HTTP {check.http_status}." if check.http_status else "Connection test failed."}
 
 def _model_configuration_name(value: str) -> str:
-    name = value.strip()
-    if not name:
+    if not (name := value.strip()):
         raise WebUISettingsError("configuration name is required")
     if name.casefold() == "default":
         raise WebUISettingsError("configuration name is reserved")
@@ -955,100 +483,27 @@ def _model_configuration_name(value: str) -> str:
         raise WebUISettingsError("configuration name contains unsupported characters")
     return name
 
-
-def _model_configuration_name_exists(
-    config: Config,
-    name: str,
-    *,
-    exclude: str | None = None,
-) -> bool:
+def _model_configuration_name_exists(config: Config, name: str, *, exclude: str | None = None) -> bool:
     normalized = name.casefold()
-    return any(
-        existing != exclude and existing.casefold() == normalized
-        for existing in config.model_presets
-    )
+    return any(existing != exclude and existing.casefold() == normalized for existing in config.model_presets)
 
-
-def _rename_model_configuration(config: Config, old_name: str, new_name: str) -> bool:
-    if old_name == new_name:
-        return False
-    if _model_configuration_name_exists(config, new_name, exclude=old_name):
-        raise WebUISettingsError("configuration already exists", status=409)
-
-    config.model_presets = {
-        (new_name if name == old_name else name): preset
-        for name, preset in config.model_presets.items()
-    }
-    defaults = config.agents.defaults
-    if defaults.model_preset == old_name:
-        defaults.model_preset = new_name
-    defaults.fallback_models = [
-        new_name if fallback == old_name else fallback
-        for fallback in defaults.fallback_models
-    ]
-    if defaults.dream.model_override == old_name:
-        defaults.dream.model_override = new_name
-    return True
-
-
-def _custom_provider_key(config: Config, display_name: str) -> str:
-    slug = _MODEL_CONFIGURATION_SLUG_RE.sub("-", display_name.strip().lower()).strip("-_")
-    base = f"custom-{slug or 'provider'}"
-    if len(base) > 56:
-        base = base[:56].rstrip("-_")
-    existing = {
-        name.replace("_", "-").lower()
-        for name, _provider_config in _dynamic_provider_items(config)
-    }
-    candidate = base
-    suffix = 2
-    while candidate.replace("_", "-").lower() in existing or find_by_name(candidate):
-        candidate = f"{base}-{suffix}"
-        suffix += 1
-    return candidate
-
-
-def _provider_display_name_exists(
-    config: Config,
-    display_name: str,
-    *,
-    exclude_key: str | None = None,
-) -> bool:
+def _provider_display_name_exists(config: Config, display_name: str, *, exclude_key: str | None = None) -> bool:
     normalized = display_name.strip().casefold()
-    for base_spec in PROVIDERS:
-        if base_spec.name == exclude_key:
-            continue
-        provider_config = getattr(config.providers, base_spec.name)
-        if base_spec.for_connection(provider_config).label.strip().casefold() == normalized:
-            return True
-    for provider_key, provider_config in _dynamic_provider_items(config):
-        if provider_key == exclude_key:
-            continue
-        label = (
-            provider_config.display_name
-            or provider_key.replace("-", " ").replace("_", " ").title()
-        )
-        if label.strip().casefold() == normalized:
-            return True
-    return False
-
+    return (any(s.name != exclude_key and s.for_connection(getattr(config.providers, s.name)).label.strip().casefold() == normalized
+            for s in PROVIDERS)
+        or any(k != exclude_key and (cfg.display_name or k.replace("-", " ").replace("_", " ").title()).strip().casefold() == normalized
+            for k, cfg in _dynamic_provider_items(config)))
 
 def _unique_model_configuration_name(config: Config, label: str) -> str:
-    try:
-        base = _model_configuration_slug(label)
-    except WebUISettingsError:
-        base = "model"
-    candidate = base
-    suffix = 2
+    normalized = _MODEL_CONFIGURATION_SLUG_RE.sub("-", label.strip().lower()).strip("-_")
+    base = "model" if not normalized or normalized == "default" else normalized[:48].rstrip("-_")
+    candidate, suffix = base, 2
     while _model_configuration_name_exists(config, candidate):
         candidate = f"{base}-{suffix}"
         suffix += 1
     return candidate
 
-
-def _model_configuration_label(model: str) -> str:
-    return model.rsplit("/", 1)[-1] or model
-
+def _model_configuration_label(model: str) -> str: return model.rsplit("/", 1)[-1] or model
 
 def _model_call_order_state(config: Config) -> tuple[list[str], bool]:
     defaults = config.agents.defaults
@@ -1062,285 +517,188 @@ def _model_call_order_state(config: Config) -> tuple[list[str], bool]:
         order.append(fallback)
     return order, True
 
-
-def _legacy_model_configuration_migratable(
-    config: Config,
-    oauth_status: OAuthStatusReader,
-) -> bool:
+def _legacy_model_configuration_migratable(config: Config, oauth_status: OAuthStatusReader) -> bool:
     _, editable = _model_call_order_state(config)
     if editable:
         return False
-
     defaults = config.agents.defaults
     if defaults.fallback_models:
         return True
     if not defaults.model_dump(include=set(ModelPresetConfig.model_fields), exclude_defaults=True):
         return False
-
     provider_name = defaults.provider
     if provider_name == "auto":
         model_prefix = defaults.model.split("/", 1)[0] if "/" in defaults.model else ""
-        if model_prefix and resolve_settings_provider(config, model_prefix) is not None:
-            provider_name = model_prefix
-        else:
-            provider_name = (
-                config.get_provider_name(
-                    defaults.model,
-                    preset=config.resolve_default_preset(),
-                )
-                or ""
-            )
+        provider_name = model_prefix if model_prefix and resolve_settings_provider(config, model_prefix) is not None else config.get_provider_name(defaults.model, preset=config.resolve_default_preset()) or ''
     if not provider_name or provider_name == "auto":
         return False
-
-    resolved_provider = resolve_settings_provider(config, provider_name)
-    if resolved_provider is None:
+    if (resolved_provider := resolve_settings_provider(config, provider_name)) is None:
         return False
     spec, _, provider_config = resolved_provider
     return provider_configured_for_settings(spec, provider_config, oauth_status)
 
-
-def _validate_configured_provider(
-    config: Config,
-    provider: str,
-    oauth_status: OAuthStatusReader,
-) -> None:
+def _validate_configured_provider(config: Config, provider: str, oauth_status: OAuthStatusReader) -> None:
     if provider == "auto":
         return
-    resolved_provider = resolve_settings_provider(config, provider)
-    if resolved_provider is None:
+    if (resolved_provider := resolve_settings_provider(config, provider)) is None:
         raise WebUISettingsError("unknown provider")
     spec, _, provider_config = resolved_provider
     if spec.is_transcription_only:
         raise WebUISettingsError("provider does not support chat models")
     if not provider_configured_for_settings(spec, provider_config, oauth_status):
         raise WebUISettingsError("provider is not configured")
-
-
 _DEFAULT_REASONING_EFFORT_VALUES: tuple[str, ...] = ("", "low", "medium", "high")
 
-
-def reasoning_effort_values_for(
-    provider_name: str, model: str, metadata: ProviderModelSpec | None = None,
-) -> list[str]:
+def reasoning_effort_values_for(provider_name: str, model: str, metadata: ProviderModelSpec | None = None,
+    ) -> list[str]:
     if metadata and metadata.reasoning_efforts:
         return ["", *metadata.reasoning_efforts]
-    spec = find_by_name(provider_name) if provider_name else None
-    if spec is None:
+    if (spec := (find_by_name(provider_name) if provider_name else None)) is None:
         return list(_DEFAULT_REASONING_EFFORT_VALUES)
-
     model_lower = (model or "").lower()
     if model_lower.rsplit("/", 1)[-1] in KIMI_K3_MODELS:
         return ["", "low", "high", "max"]
-
     implicit = getattr(spec, "implicit_reasoning_models", ())
     if implicit and any(pattern in model_lower for pattern in implicit):
         return [""]
-
     metadata = spec.model_metadata(model)
     if metadata is not None and metadata.reasoning_efforts:
         return ["", *metadata.reasoning_efforts]
-
-    remap = getattr(spec, "reasoning_effort_remap", ())
-    if remap:
+    if remap := getattr(spec, 'reasoning_effort_remap', ()):
         wire_values: list[str] = []
         for _user_value, wire_value in remap:
             if wire_value and wire_value != "none" and wire_value not in wire_values:
                 wire_values.append(wire_value)
         return ["", *wire_values]
-
     return list(_DEFAULT_REASONING_EFFORT_VALUES)
-
 
 class ReasoningOption(TypedDict):
     default: str | None
     values: list[str]
 
-
 class FastModeOption(TypedDict):
     default: CodexFastMode
     ultrafast_supported: NotRequired[bool]
-
 
 class ModelOptionsCapabilities(TypedDict):
     reasoning_effort: ReasoningOption
     codex_fast_mode: NotRequired[FastModeOption]
 
-
-def model_options_capabilities(
-    config: Config, preset: ModelPresetConfig, provider_name: str, metadata: ProviderModelSpec | None,
-) -> ModelOptionsCapabilities:
+def model_options_capabilities(config: Config, preset: ModelPresetConfig, provider_name: str,
+    metadata: ProviderModelSpec | None) -> ModelOptionsCapabilities:
     connection = apply_request_overrides(config.get_provider(preset.model, preset=preset), preset)
     extra_body = (connection.extra_body or {}) if connection else {}
     reasoning = extra_body.get("reasoning")
     experimental = cast(dict[str, object], reasoning).get("experimental") if isinstance(reasoning, dict) else None
     persistent = isinstance(experimental, dict) and "persistent" in experimental
-    options: ModelOptionsCapabilities = {
-        "reasoning_effort": {
-            "default": preset.reasoning_effort,
-            "values": [] if persistent else [
-                value for value in reasoning_effort_values_for(provider_name, preset.model, metadata) if value
-            ],
-        },
-    }
+    options: ModelOptionsCapabilities = {"reasoning_effort": {"default": preset.reasoning_effort,
+        "values": [] if persistent else [
+        value for value in reasoning_effort_values_for(provider_name, preset.model, metadata) if value]}}
     spec = find_by_name(provider_name)
     if spec is not None and spec.backend == "openai_codex":
         tier = extra_body.get("service_tier")
         inherited = "ultrafast" if tier == "ultrafast" else tier == "priority"
-        fast: FastModeOption = {
-            "default": inherited if preset.codex_fast_mode is None else preset.codex_fast_mode,
-        }
+        fast: FastModeOption = {"default": inherited if preset.codex_fast_mode is None else preset.codex_fast_mode}
         if codex_supports_ultrafast(preset.model, metadata):
             fast["ultrafast_supported"] = True
         options["codex_fast_mode"] = fast
     return options
 
-
 def model_api_resolution_payload(config: Config, query: QueryParams) -> dict[str, Any]:
-    model = (query_first(query, "model") or "").strip()
-    if not model:
+    if not (model := (query_first(query, 'model') or '').strip()):
         raise WebUISettingsError("model is required")
-    preset = ModelPresetConfig(
-        model=model,
-        provider=(query_first(query, "provider") or "auto").strip(),
-        reasoning_effort=(query_first(query, "reasoning_effort") or "").strip() or None,
-    )
+    preset = ModelPresetConfig(model=model, provider=(query_first(query, "provider") or "auto").strip(),
+        reasoning_effort=(query_first(query, "reasoning_effort") or "").strip() or None)
     try:
         provider, api = resolve_automatic_model_api(
-            resolve_config_env_vars(config.model_copy(deep=True)), preset=preset,
-        )
+            resolve_config_env_vars(config.model_copy(deep=True)), preset=preset)
     except ValueError as exc:
         raise WebUISettingsError(str(exc)) from exc
     return {"provider": provider, "api": api}
 
-
 def _generation_fields(preset: ModelPresetConfig) -> dict[str, Any]:
-    return {
-        "model": preset.model,
-        "max_tokens": preset.max_tokens,
-        "context_window_tokens": preset.context_window_tokens,
-        "temperature": preset.temperature,
-        "supports_images": preset.supports_images,
-        "reasoning_effort": preset.reasoning_effort,
-        "api": preset.api.model_dump(mode="json") if preset.api is not None else None,
-    }
+    return {"model": preset.model, "max_tokens": preset.max_tokens,
+        "context_window_tokens": preset.context_window_tokens, "temperature": preset.temperature,
+        "supports_images": preset.supports_images, "reasoning_effort": preset.reasoning_effort,
+        "api": preset.api.model_dump(mode="json") if preset.api is not None else None}
 
-
-def _preset_settings_row(
-    config: Config, preset: ModelPresetConfig, active: str, codex_models: dict[str, ProviderModelSpec],
-    *, name: str | None = None,
-) -> dict[str, Any]:
+def _preset_settings_row(config: Config, preset: ModelPresetConfig, active: str, codex_models: dict[str,
+    ProviderModelSpec], *, name: str | None = None) -> dict[str, Any]:
     resolved = config.get_provider_name(preset.model, preset=preset)
     provider = resolved or preset.provider
     metadata = codex_models.get(_codex_model_key(preset.model)) if provider == "openai_codex" else None
     options = model_options_capabilities(config, preset, provider, metadata)
     key = "default" if name is None else name
-    row = {
-        **_generation_fields(preset),
-        "name": key,
-        "active": active == key,
-        "is_default": name is None,
-        "provider": preset.provider,
-        "resolved_provider": resolved if name is None else provider,
-        "model_options": options,
-        "reasoning_effort_values": ["", *options["reasoning_effort"]["values"]],
-    }
+    row = {**_generation_fields(preset), "name": key, "active": active == key, "is_default": name is None,
+        "provider": preset.provider, "resolved_provider": resolved if name is None else provider,
+        "model_options": options, "reasoning_effort_values": ["", *options["reasoning_effort"]["values"]]}
     if name is not None:
         row["codex_fast_mode"] = preset.codex_fast_mode
-        row.update({
-            field: request_settings.redact_request_secrets(getattr(preset, field))
-            for field in _PROVIDER_STRUCTURED_FIELDS
-        })
+        row.update({field: request_settings.redact_request_secrets(getattr(preset, field))
+            for field in _PROVIDER_STRUCTURED_FIELDS})
     return row
 
-
-def model_settings_payload(
-    config: Config,
-    *,
-    oauth_status: OAuthStatusReader,
-) -> ModelSettingsPayload:
+def model_settings_payload(config: Config, *, oauth_status: OAuthStatusReader) -> ModelSettingsPayload:
+    from nanobot.providers.oauth_catalog_parsing import fallback_by_wire_id
     defaults = config.agents.defaults
     active_preset_name = defaults.model_preset or "default"
     effective_preset = config.resolve_preset()
-    provider_name = (
-        config.get_provider_name(effective_preset.model, preset=effective_preset)
-        or effective_preset.provider
-    )
+    provider_name = config.get_provider_name(effective_preset.model, preset=effective_preset) or effective_preset.provider
     provider = config.get_provider(effective_preset.model, preset=effective_preset)
-    selected_provider = provider_name
-    if effective_preset.provider != "auto":
-        spec = find_by_name(effective_preset.provider)
-        selected_provider = spec.name if spec else provider_name
-
-    providers = _provider_settings_rows(config, selected_provider, oauth_status)
+    spec_sel = find_by_name(effective_preset.provider) if effective_preset.provider != "auto" else None
+    selected_provider = spec_sel.name if spec_sel else provider_name
+    aliases: dict[str, list[Any]] = {}
+    for spec in PROVIDERS:
+        if spec.settings_alias_for:
+            aliases.setdefault(spec.settings_alias_for, []).append(spec)
+    providers: list[dict[str, Any]] = []
+    for canonical in PROVIDERS:
+        if canonical.settings_alias_for:
+            continue
+        candidates = [canonical, *aliases.get(canonical.name, [])]
+        chosen = (next((s for s in candidates if s.name == selected_provider), None)
+            or next((s for s in candidates if (cfg := getattr(config.providers, s.name, None)) is not None
+                and provider_configured_for_settings(s, cfg, oauth_status)), canonical))
+        if (cfg := getattr(config.providers, chosen.name, None)) is None:
+            continue
+        spec = chosen.for_connection(cfg)
+        row = _provider_settings_row(chosen.name, spec, cfg, oauth_status)
+        if spec.name == "minimax":
+            row["label"] = "MiniMax (OpenAI)"
+        elif not spec.is_named_custom:
+            row["label"] = canonical.label
+        providers.append(row)
     codex = next(row for row in providers if row["name"] == "openai_codex")
-    codex_models = _cached_codex_models(config, codex["configured"])
-    codex["codex_ultrafast_models"] = [
-        key for key in dict.fromkeys((*CODEX_ULTRAFAST_MODELS, *codex_models))
-        if codex_supports_ultrafast(key, codex_models.get(key))
-    ]
-    for provider_key, provider_config in _dynamic_provider_items(config):
-        providers.append(
-            _provider_settings_row(
-                provider_key,
-                create_dynamic_spec(
-                    provider_key,
-                    display_name=provider_config.display_name or "",
-                    thinking_style=provider_config.thinking_style or "",
-                ),
-                provider_config,
-                oauth_status,
-            )
-        )
-
-    model_presets = [_preset_settings_row(config, config.resolve_default_preset(), active_preset_name, codex_models)]
-    model_presets.extend(
-        _preset_settings_row(config, preset, active_preset_name, codex_models, name=name)
-        for name, preset in config.model_presets.items()
-    )
-
+    codex_models = fallback_by_wire_id("openai_codex")
+    if codex["configured"]:
+        from nanobot.providers.openai_codex_provider import peek_openai_codex_model_catalog
+        try:
+            proxy = config.network.resolve_proxy(config.providers.openai_codex.use_proxy)
+            codex_models.update((_codex_model_key(m.id), m) for m in peek_openai_codex_model_catalog(proxy).models)
+        except (OSError, ValueError):
+            pass
+    codex["codex_ultrafast_models"] = [key for key in dict.fromkeys((*CODEX_ULTRAFAST_MODELS, *codex_models))
+        if codex_supports_ultrafast(key, codex_models.get(key))]
+    providers.extend(_provider_settings_row(k, create_dynamic_spec(k, display_name=cfg.display_name or "",
+        thinking_style=cfg.thinking_style or ""), cfg, oauth_status) for k, cfg in _dynamic_provider_items(config))
+    model_presets = [_preset_settings_row(config, config.resolve_default_preset(), active_preset_name, codex_models),
+        *(_preset_settings_row(config, p, active_preset_name, codex_models, name=n) for n, p in config.model_presets.items())]
     model_call_order, model_call_order_editable = _model_call_order_state(config)
-    return {
-        "agent": {
-            **_generation_fields(effective_preset),
-            "provider": selected_provider,
-            "resolved_provider": provider_name,
-            "has_api_key": bool(provider and provider.api_key),
-            "model_preset": active_preset_name,
-            "timezone": defaults.timezone,
-            "tool_hint_max_length": defaults.tool_hint_max_length,
-        },
-        "model_presets": model_presets,
-        "model_call_order": model_call_order,
-        "model_call_order_editable": model_call_order_editable,
+    return {"agent": {**_generation_fields(effective_preset), "provider": selected_provider,
+        "resolved_provider": provider_name, "has_api_key": bool(provider and provider.api_key),
+        "model_preset": active_preset_name, "timezone": defaults.timezone,
+        "tool_hint_max_length": defaults.tool_hint_max_length}, "model_presets": model_presets,
+        "model_call_order": model_call_order, "model_call_order_editable": model_call_order_editable,
         "image_fallback_configured": any(
-            (config.model_presets[fallback] if isinstance(fallback, str) else fallback).supports_images
-            for fallback in defaults.fallback_models
-        ),
-        "model_configuration_migratable": _legacy_model_configuration_migratable(
-            config,
-            oauth_status,
-        ),
-        "providers": providers,
-    }
+            (config.model_presets[fb] if isinstance(fb, str) else fb).supports_images for fb in defaults.fallback_models),
+        "model_configuration_migratable": _legacy_model_configuration_migratable(config, oauth_status),
+        "providers": providers}
 
-
-def _preset_with_request_updates(
-    config: Config, preset: ModelPresetConfig, query: QueryParams,
-) -> ModelPresetConfig:
+def _preset_with_request_updates(config: Config, preset: ModelPresetConfig, query: QueryParams) -> ModelPresetConfig:
     from nanobot.providers.routing import resolve_provider_route
-
-    updates = {
-        snake: request_settings.restore_request_secrets(
-            request_settings.parse_request_object(query, snake, camel), getattr(preset, snake),
-        )
-        for snake, camel in (
-            ("extra_headers", "extraHeaders"),
-            ("extra_query", "extraQuery"),
-            ("extra_body", "extraBody"),
-        )
-        if query_has_alias(query, snake, camel)
-    }
+    updates = {snake: request_settings.restore_request_secrets(request_settings.parse_request_object(query, snake,
+        camel), getattr(preset, snake)) for snake, camel in (("extra_headers", "extraHeaders"), ("extra_query",
+        "extraQuery"), ("extra_body", "extraBody")) if query_has_alias(query, snake, camel)}
     validated = request_settings.validate_request_config(None, updates)
     candidate = preset.model_copy(update={key: getattr(validated, key) for key in updates})
     if query_has_alias(query, "codex_fast_mode", "codexFastMode"):
@@ -1358,40 +716,28 @@ def _preset_with_request_updates(
             raise WebUISettingsError(str(exc)) from None
     return candidate
 
-
-def _update_model_selection(
-    config: Config, target: AgentDefaults | ModelPresetConfig, query: QueryParams, oauth_status: OAuthStatusReader,
-) -> None:
+def _update_model_selection(config: Config, target: AgentDefaults | ModelPresetConfig, query: QueryParams,
+    oauth_status: OAuthStatusReader) -> None:
     previous = (target.model, target.provider)
-    model = query_first(query, "model")
-    if model is not None:
+    if (model := query_first(query, 'model')) is not None:
         if not model.strip():
             raise WebUISettingsError("model is required")
         target.model = model.strip()
-    provider = query_first(query, "provider")
-    if provider is not None:
+    if (provider := query_first(query, 'provider')) is not None:
         if not provider.strip():
             raise WebUISettingsError("provider is required")
         _validate_configured_provider(config, provider.strip(), oauth_status)
         target.provider = provider.strip()
-    window = positive_int_param_alias(query, "context_window_tokens", "contextWindowTokens")
-    if window is not None:
+    if (window := positive_int_param_alias(query, 'context_window_tokens', 'contextWindowTokens')) is not None:
         target.context_window_tokens = window
     if "api" in query:
         target.api = _parse_preset_api(config, target.model, target.provider, query)
     elif previous != (target.model, target.provider):
         target.api = None
 
-
-def update_agent_model_settings(
-    config: Config,
-    query: QueryParams,
-    *,
-    oauth_status: OAuthStatusReader,
-) -> bool:
+def update_agent_model_settings(config: Config, query: QueryParams, *, oauth_status: OAuthStatusReader) -> bool:
     defaults = config.agents.defaults
     before = defaults.model_copy()
-
     if "model_preset" in query or "modelPreset" in query:
         preset = (query_first_alias(query, "model_preset", "modelPreset") or "").strip()
         preset_value = None if not preset or preset == "default" else preset
@@ -1401,23 +747,17 @@ def update_agent_model_settings(
     _update_model_selection(config, defaults, query, oauth_status)
     return defaults != before
 
-
-def _parse_preset_api(
-    config: Config, model: str, provider: str, query: QueryParams,
-) -> ModelAPIConfig | None:
+def _parse_preset_api(config: Config, model: str, provider: str, query: QueryParams) -> ModelAPIConfig | None:
     try:
         value: object = parameter_json(query, "api")
         api = ModelAPIConfig.model_validate(value) if value is not None else None
     except ValueError:
-        raise WebUISettingsError(
-            "api must declare supportedApis and a preferredApi from that list",
-        ) from None
+        raise WebUISettingsError("api must declare supportedApis and a preferredApi from that list") from None
     if api is None:
         return None
     preset = ModelPresetConfig(model=model, provider=provider)
     provider_name = config.get_provider_name(model, preset=preset) or provider
-    entry = resolve_settings_provider(config, provider_name)
-    if entry is None:
+    if (entry := resolve_settings_provider(config, provider_name)) is None:
         raise WebUISettingsError("unknown provider")
     spec, _, provider_config = entry
     try:
@@ -1426,170 +766,107 @@ def _parse_preset_api(
         raise WebUISettingsError(str(exc)) from None
     return api
 
-
 def _max_tokens_param(query: QueryParams) -> int | Literal["auto"] | None:
-    if parameter_value_alias(query, "max_tokens", "maxTokens") == "auto":
-        return "auto"
-    return positive_int_param_alias(query, "max_tokens", "maxTokens")
+    return 'auto' if parameter_value_alias(query, 'max_tokens', 'maxTokens') == 'auto' else positive_int_param_alias(query, 'max_tokens', 'maxTokens')
 
-
-def create_model_configuration(
-    config: Config,
-    query: QueryParams,
-    *,
-    oauth_status: OAuthStatusReader,
-) -> str:
+def create_model_configuration(config: Config, query: QueryParams, *, oauth_status: OAuthStatusReader) -> str:
     raw_name = query_first(query, "name")
     model = (query_first(query, "model") or "").strip()
     provider = (query_first(query, "provider") or "").strip()
-
     if not model:
         raise WebUISettingsError("model is required")
     if not provider:
         raise WebUISettingsError("provider is required")
-
     name = _model_configuration_name(raw_name or "")
     if _model_configuration_name_exists(config, name):
         raise WebUISettingsError("configuration already exists", status=409)
     _validate_configured_provider(config, provider, oauth_status)
-
     activate_as_primary = not config.model_presets and not _legacy_model_configuration_migratable(
-        config, oauth_status
-    )
-
+        config, oauth_status)
     base = config.resolve_preset()
     max_tokens = _max_tokens_param(query)
-    context_window_tokens = positive_int_param_alias(
-        query,
-        "context_window_tokens",
-        "contextWindowTokens",
-    )
+    context_window_tokens = positive_int_param_alias(query, "context_window_tokens", "contextWindowTokens")
     temperature = bounded_float_param(query, "temperature", 0, 2)
     reasoning_effort = base.reasoning_effort
     if "reasoning_effort" in query or "reasoningEffort" in query:
-        reasoning_effort = (
-            query_first_alias(query, "reasoning_effort", "reasoningEffort") or ""
-        ).strip() or None
+        reasoning_effort = (query_first_alias(query, "reasoning_effort", "reasoningEffort") or "").strip() or None
     raw_supports_images = parameter_value_alias(query, "supports_images", "supportsImages")
-    supports_images = (
-        True
-        if raw_supports_images is None or raw_supports_images == ""
-        else parse_bool(raw_supports_images, "supports_images")
-    )
-    candidate = ModelPresetConfig(
-        model=model,
-        provider=provider,
+    supports_images = (True if raw_supports_images is None or raw_supports_images == ""
+        else parse_bool(raw_supports_images, "supports_images"))
+    candidate = ModelPresetConfig(model=model, provider=provider,
         max_tokens=max_tokens if max_tokens is not None else base.max_tokens,
-        context_window_tokens=(
-            context_window_tokens
-            if context_window_tokens is not None
-            else base.context_window_tokens
-        ),
-        temperature=temperature if temperature is not None else base.temperature,
-        reasoning_effort=reasoning_effort,
-        supports_images=supports_images,
-        api=_parse_preset_api(config, model, provider, query),
-    )
+        context_window_tokens=(context_window_tokens if context_window_tokens is not None else base.context_window_tokens),
+        temperature=temperature if temperature is not None else base.temperature, reasoning_effort=reasoning_effort,
+        supports_images=supports_images, api=_parse_preset_api(config, model, provider, query))
     config.model_presets[name] = _preset_with_request_updates(config, candidate, query)
     if activate_as_primary:
         config.agents.defaults.model_preset = name
         config.agents.defaults.fallback_models = []
     return name
 
-
-def update_model_configuration(
-    config: Config,
-    query: QueryParams,
-    *,
-    oauth_status: OAuthStatusReader,
-) -> bool:
+def update_model_configuration(config: Config, query: QueryParams, *, oauth_status: OAuthStatusReader) -> bool:
     name = (query_first(query, "name") or "").strip()
     if not name or name == "default":
         raise WebUISettingsError("model configuration is required")
-
-    preset = config.model_presets.get(name)
-    if preset is None:
+    if (preset := config.model_presets.get(name)) is None:
         raise WebUISettingsError("unknown model configuration")
-
     has_request_settings = preset.codex_fast_mode is not None or any(
-        (preset.extra_headers, preset.extra_query, preset.extra_body),
-    )
-    previous_provider = None
-    if has_request_settings:
-        resolved_config = resolve_config_env_vars(config)
-        previous_provider = resolved_config.get_provider_name(preset=resolved_config.model_presets[name])
+        (preset.extra_headers, preset.extra_query, preset.extra_body))
+    previous_provider = (
+        (resolved := resolve_config_env_vars(config)).get_provider_name(preset=resolved.model_presets[name])
+        if has_request_settings else None)
     before = preset.model_copy(deep=True)
     renamed = False
-    new_name_value = query_first_alias(query, "new_name", "newName")
-    if new_name_value is not None:
+    if (new_name_value := query_first_alias(query, "new_name", "newName")) is not None:
         new_name = _model_configuration_name(new_name_value)
-        renamed = _rename_model_configuration(config, name, new_name)
-        name = new_name
-        preset = config.model_presets[name]
-
+        if new_name != name:
+            if _model_configuration_name_exists(config, new_name, exclude=name):
+                raise WebUISettingsError("configuration already exists", status=409)
+            config.model_presets = {(new_name if k == name else k): p for k, p in config.model_presets.items()}
+            defaults = config.agents.defaults
+            if defaults.model_preset == name:
+                defaults.model_preset = new_name
+            defaults.fallback_models = [new_name if fb == name else fb for fb in defaults.fallback_models]
+            if defaults.dream.model_override == name:
+                defaults.dream.model_override = new_name
+            renamed, name, preset = True, new_name, config.model_presets[new_name]
     _update_model_selection(config, preset, query, oauth_status)
-
-    max_tokens = _max_tokens_param(query)
-    if max_tokens is not None:
+    if (max_tokens := _max_tokens_param(query)) is not None:
         preset.max_tokens = max_tokens
-
-    temperature = bounded_float_param(query, "temperature", 0, 2)
-    if temperature is not None:
+    if (temperature := bounded_float_param(query, "temperature", 0, 2)) is not None:
         preset.temperature = temperature
-
-    if "reasoning_effort" in query or "reasoningEffort" in query:
+    if query_has_alias(query, "reasoning_effort", "reasoningEffort"):
         preset.reasoning_effort = (query_first_alias(query, "reasoning_effort", "reasoningEffort") or "").strip() or None
-    supports_images = boolean_param_alias(query, "supports_images", "supportsImages")
-    if supports_images is not None:
+    if (supports_images := boolean_param_alias(query, "supports_images", "supportsImages")) is not None:
         preset.supports_images = supports_images
     candidate = preset
     if has_request_settings:
         resolved_config = resolve_config_env_vars(config)
-        candidate = isolate_request_overrides(
-            preset, previous_provider=previous_provider,
-            provider=resolved_config.get_provider_name(preset=resolved_config.model_presets[name]),
-        )
+        candidate = isolate_request_overrides(preset, previous_provider=previous_provider,
+            provider=resolved_config.get_provider_name(preset=resolved_config.model_presets[name]))
     candidate = _preset_with_request_updates(config, candidate, query)
     config.model_presets[name] = candidate
     return renamed or candidate != before
 
-
-@dataclass(frozen=True)
-class _ModelCallOrderRequest:
-    order: tuple[str, ...]
-
-    @classmethod
-    def from_query(cls, query: QueryParams) -> _ModelCallOrderRequest:
-        key = "order" if has_parameter(query, "order") else "presetNames"
-        if not has_parameter(query, key):
-            raise WebUISettingsError("model call order is required")
-        raw = parameter_value(query, key)
-        if raw is None or raw == "":
-            raise WebUISettingsError("model call order must be a JSON array")
-        try:
-            order: object = parameter_json(query, key)
-        except json.JSONDecodeError:
-            raise WebUISettingsError("model call order must be a JSON array") from None
-        error = "model call order must contain at least one preset"
-        if not isinstance(order, list) or not order:
+def update_model_call_order(config: Config, query: QueryParams, *, oauth_status: OAuthStatusReader) -> bool:
+    key = "order" if has_parameter(query, "order") else "presetNames"
+    if not has_parameter(query, key):
+        raise WebUISettingsError("model call order is required")
+    if (raw := parameter_value(query, key)) is None or raw == "":
+        raise WebUISettingsError("model call order must be a JSON array")
+    try:
+        order: object = parameter_json(query, key)
+    except json.JSONDecodeError:
+        raise WebUISettingsError("model call order must be a JSON array") from None
+    error = "model call order must contain at least one preset"
+    if not isinstance(order, list) or not order:
+        raise WebUISettingsError(error)
+    names: list[str] = []
+    for name in cast(list[object], order):
+        if not isinstance(name, str) or not (clean := name.strip()):
             raise WebUISettingsError(error)
-        names: list[str] = []
-        for name in cast(list[object], order):
-            if not isinstance(name, str) or not (clean := name.strip()):
-                raise WebUISettingsError(error)
-            names.append(clean)
-        return cls(tuple(names))
-
-
-def update_model_call_order(
-    config: Config,
-    query: QueryParams,
-    *,
-    oauth_status: OAuthStatusReader,
-) -> bool:
-    request = _ModelCallOrderRequest.from_query(query)
-    return _set_model_call_order(config, list(request.order), oauth_status=oauth_status)
-
+        names.append(clean)
+    return _set_model_call_order(config, names, oauth_status=oauth_status)
 
 def append_model_call_order(config: Config, name: str, *, oauth_status: OAuthStatusReader) -> None:
     order, _ = _model_call_order_state(config)
@@ -1597,55 +874,34 @@ def append_model_call_order(config: Config, name: str, *, oauth_status: OAuthSta
         order.append(name)
     _set_model_call_order(config, order, oauth_status=oauth_status)
 
-
-def _set_model_call_order(
-    config: Config, normalized_order: list[str], *, oauth_status: OAuthStatusReader,
-) -> bool:
-    unknown = [name for name in normalized_order if name not in config.model_presets]
-    if unknown:
+def _set_model_call_order(config: Config, normalized_order: list[str], *, oauth_status: OAuthStatusReader) -> bool:
+    if unknown := [name for name in normalized_order if name not in config.model_presets]:
         raise WebUISettingsError(f"unknown model preset: {unknown[0]}")
-
     _, editable = _model_call_order_state(config)
     if not editable and _legacy_model_configuration_migratable(config, oauth_status):
-        raise WebUISettingsError(
-            "convert the existing model configuration to presets first",
-            status=409,
-        )
-
+        raise WebUISettingsError("convert the existing model configuration to presets first", status=409)
     defaults = config.agents.defaults
     fallback_models: list[FallbackCandidate] = list(normalized_order[1:])
-    changed = (
-        defaults.model_preset != normalized_order[0]
-        or defaults.fallback_models != fallback_models
-    )
-    if changed:
+    if changed := (defaults.model_preset != normalized_order[0] or defaults.fallback_models != fallback_models):
         defaults.model_preset = normalized_order[0]
         defaults.fallback_models = fallback_models
     return changed
 
-
-def migrate_model_configurations(
-    config: Config,
-    *,
-    oauth_status: OAuthStatusReader,
-) -> bool:
+def migrate_model_configurations(config: Config, *, oauth_status: OAuthStatusReader) -> bool:
     _, editable = _model_call_order_state(config)
     if editable:
         return False
     if not _legacy_model_configuration_migratable(config, oauth_status):
         raise WebUISettingsError("there is no legacy model configuration to convert", status=409)
-
     defaults = config.agents.defaults
     primary = config.resolve_preset()
     created: list[str] = []
-
     if not defaults.model_preset or defaults.model_preset == "default":
         label = _model_configuration_label(primary.model)
         name = _unique_model_configuration_name(config, label)
         config.model_presets[name] = primary
         defaults.model_preset = name
         created.append(name)
-
     fallback_models: list[FallbackCandidate] = []
     for fallback in defaults.fallback_models:
         if isinstance(fallback, str):
@@ -1656,11 +912,9 @@ def migrate_model_configurations(
         config.model_presets[name] = fallback.to_preset(primary)
         fallback_models.append(name)
         created.append(name)
-
     if created:
         defaults.fallback_models = fallback_models
     return bool(created)
-
 
 def delete_model_configuration(config: Config, query: QueryParams) -> None:
     name = (query_first(query, "name") or "").strip()
@@ -1670,15 +924,26 @@ def delete_model_configuration(config: Config, query: QueryParams) -> None:
         raise WebUISettingsError("unknown model configuration")
     defaults = config.agents.defaults
     if defaults.model_preset == name:
-        raise WebUISettingsError(
-            "the primary model preset cannot be deleted",
-            status=409,
-        )
+        raise WebUISettingsError("the primary model preset cannot be deleted", status=409)
     defaults.fallback_models = [fallback for fallback in defaults.fallback_models if fallback != name]
     if defaults.dream.model_override == name:
         defaults.dream.model_override = None
     del config.model_presets[name]
 
+def _validate_provider_display_name(config: Config, display_name: str, *, exclude_key: str | None = None) -> None:
+    if not display_name:
+        raise WebUISettingsError("provider name is required")
+    if len(display_name) > 80:
+        raise WebUISettingsError("provider name must be 80 characters or fewer")
+    if _provider_display_name_exists(config, display_name, exclude_key=exclude_key):
+        raise WebUISettingsError("provider already exists", status=409)
+
+def _validate_proxy_enabled(config: Config, updates: dict[str, Any]) -> None:
+    if updates.get("use_proxy"):
+        try:
+            config.network.resolve_proxy(True)
+        except ValueError as exc:
+            raise WebUISettingsError(str(exc)) from None
 
 def create_provider_settings(config: Config, query: QueryParams) -> str:
     display_name = (query_first_alias(query, "name", "displayName") or "").strip()
@@ -1687,47 +952,27 @@ def create_provider_settings(config: Config, query: QueryParams) -> str:
     if len(display_name) > 80:
         raise WebUISettingsError("provider name must be 80 characters or fewer")
     updates = _provider_config_updates(query)
-    if updates.get("use_proxy"):
-        try:
-            config.network.resolve_proxy(True)
-        except ValueError as exc:
-            raise WebUISettingsError(str(exc)) from None
-    allowed = {
-        "api_key",
-        "api_base",
-        "use_proxy",
-        "extra_headers",
-        "extra_body",
-        "extra_query",
-        "thinking_style",
-        "display_name",
-        "api",
-    }
-    unsupported = set(updates) - allowed
-    if unsupported:
-        field = sorted(unsupported)[0]
-        raise WebUISettingsError(f"{field} is not supported for a custom provider")
-    api_base = str(updates.get("api_base") or "")
-    if not api_base:
+    _validate_proxy_enabled(config, updates)
+    allowed = {"api_key", "api_base", "use_proxy", "extra_headers", "extra_body", "extra_query",
+        "thinking_style", "display_name", "api"}
+    if unsupported := (set(updates) - allowed):
+        raise WebUISettingsError(f"{sorted(unsupported)[0]} is not supported for a custom provider")
+    if not str(updates.get("api_base") or ""):
         raise WebUISettingsError("API base is required")
-    if _provider_display_name_exists(config, display_name):
-        raise WebUISettingsError("provider already exists", status=409)
-
-    provider_key = _custom_provider_key(config, display_name)
+    _validate_provider_display_name(config, display_name)
+    slug = _MODEL_CONFIGURATION_SLUG_RE.sub("-", display_name.strip().lower()).strip("-_")
+    base = f"custom-{slug or 'provider'}"[:56].rstrip("-_")
+    existing = {name.replace("_", "-").lower() for name, _ in _dynamic_provider_items(config)}
+    provider_key, suffix = base, 2
+    while provider_key.replace("_", "-").lower() in existing or find_by_name(provider_key):
+        provider_key = f"{base}-{suffix}"
+        suffix += 1
     updates["display_name"] = display_name
-    provider_config = request_settings.validate_request_config(None, updates)
-    setattr(config.providers, provider_key, provider_config)
+    setattr(config.providers, provider_key, request_settings.validate_request_config(None, updates))
     return provider_key
 
-
 def delete_provider_settings(config: Config, query: QueryParams) -> None:
-    name = (query_first(query, "provider") or "").strip()
-    if not name:
-        raise WebUISettingsError("provider is required")
-    resolved = resolve_settings_provider(config, name)
-    if resolved is None:
-        raise WebUISettingsError("unknown provider")
-    spec, key, connection = resolved
+    spec, key, connection = _require_provider(config, query)
     if spec.is_oauth:
         raise WebUISettingsError("sign out to remove an OAuth provider")
     if key in type(config.providers).model_fields:
@@ -1735,68 +980,33 @@ def delete_provider_settings(config: Config, query: QueryParams) -> None:
     else:
         delattr(config.providers, key)
 
-
-def update_provider_settings(
-    config: Config,
-    query: QueryParams,
-) -> tuple[bool, bool]:
-    provider_name = (query_first(query, "provider") or "").strip()
-    if not provider_name:
-        raise WebUISettingsError("provider is required")
-
-    resolved_provider = resolve_settings_provider(config, provider_name)
-    if resolved_provider is None:
-        raise WebUISettingsError("unknown provider")
-    spec, provider_key, provider_config = resolved_provider
+def update_provider_settings(config: Config, query: QueryParams) -> tuple[bool, bool]:
+    spec, provider_key, provider_config = _require_provider(config, query)
     updates = _provider_config_updates(
-        query, ignore_retired_api_type="api" in query or (not spec.is_oauth and spec.name != "openai"),
-    )
-    if updates.get("use_proxy"):
-        try:
-            config.network.resolve_proxy(True)
-        except ValueError as exc:
-            raise WebUISettingsError(str(exc)) from None
+        query, ignore_retired_api_type="api" in query or (not spec.is_oauth and spec.name != "openai"))
+    _validate_proxy_enabled(config, updates)
     if spec.is_oauth:
         adapter = oauth_provider_adapter(spec)
         if adapter is None or not adapter.supports_proxy:
             raise WebUISettingsError("unknown provider")
-        unsupported = set(updates) - {"use_proxy", "extra_body"}
-        if unsupported:
-            raise WebUISettingsError(
-                "OAuth provider only supports use_proxy and extra_body settings"
-            )
+        if set(updates) - {"use_proxy", "extra_body"}:
+            raise WebUISettingsError("OAuth provider only supports use_proxy and extra_body settings")
     else:
-        allowed = {
-            "api_key",
-            "api_base",
-            *_provider_advanced_field_names(spec),
-        }
+        allowed = {"api_key", "api_base", *_provider_advanced_field_names(spec)}
         if spec.is_named_custom:
             allowed.add("display_name")
         if spec.provider_api_configurable:
             allowed.add("api")
-        unsupported = set(updates) - allowed
-        if unsupported:
-            field = sorted(unsupported)[0]
-            raise WebUISettingsError(f"{field} is not supported for this provider")
-
+        if unsupported := (set(updates) - allowed):
+            raise WebUISettingsError(f"{sorted(unsupported)[0]} is not supported for this provider")
     if "display_name" in updates:
-        display_name = str(updates["display_name"] or "")
-        if not display_name:
-            raise WebUISettingsError("provider name is required")
-        if len(display_name) > 80:
-            raise WebUISettingsError("provider name must be 80 characters or fewer")
-        if _provider_display_name_exists(config, display_name, exclude_key=provider_key):
-            raise WebUISettingsError("provider already exists", status=409)
-
+        _validate_provider_display_name(config, str(updates["display_name"] or ""), exclude_key=provider_key)
     updated_provider_config = request_settings.validate_request_config(provider_config, updates.copy())
     if _reuses_endpoint_credentials(spec, provider_config, updated_provider_config, updates):
         raise WebUISettingsError("The URL changed. Re-enter the key and any other saved secrets.")
     if updated_provider_config.api != provider_config.api:
-        candidates = [
-            *config.model_presets.values(), config.agents.defaults,
-            *(fallback for fallback in config.agents.defaults.fallback_models if not isinstance(fallback, str)),
-        ]
+        candidates = [*config.model_presets.values(), config.agents.defaults,
+            *(fb for fb in config.agents.defaults.fallback_models if not isinstance(fb, str))]
         try:
             resolve_model_api(spec, updated_provider_config, None)
             for candidate in candidates:
@@ -1805,22 +1015,14 @@ def update_provider_settings(
                     resolve_model_api(spec, updated_provider_config, preset.api)
         except ValueError as exc:
             raise WebUISettingsError(str(exc)) from None
-    changed = updated_provider_config != provider_config
-    if changed:
+    if changed := (updated_provider_config != provider_config):
         setattr(config.providers, provider_key, updated_provider_config)
     image_config = config.tools.image_generation
-    restart_required = (
-        changed
-        and image_config.enabled
-        and image_config.provider == provider_key
-        and get_image_gen_provider(provider_key, updated_provider_config) is not None
-    )
+    restart_required = (changed and image_config.enabled and image_config.provider == provider_key
+        and get_image_gen_provider(provider_key, updated_provider_config) is not None)
     return changed, restart_required
 
-
-def _requested_oauth_provider(
-    query: QueryParams, operation: str,
-) -> tuple[ProviderSpec, OAuthProviderAdapter]:
+def _requested_oauth_provider(query: QueryParams, operation: str) -> tuple[ProviderSpec, OAuthProviderAdapter]:
     provider_name = (query_first(query, "provider") or "").strip()
     if not provider_name and operation != "completion":
         raise WebUISettingsError("provider is required")
@@ -1832,84 +1034,49 @@ def _requested_oauth_provider(
         return spec, adapter
     raise WebUISettingsError(f"OAuth {operation} is not supported for this provider")
 
-
-def login_oauth_provider(
-    config: Config,
-    query: QueryParams,
-    *,
-    oauth_flows: WebUIOAuthFlowRegistry,
-    config_path: Path | None,
-) -> dict[str, Any]:
+def login_oauth_provider(config: Config, query: QueryParams, *, oauth_flows: WebUIOAuthFlowRegistry,
+    config_path: Path | None) -> dict[str, Any]:
     spec, adapter = _requested_oauth_provider(query, "login")
-
     def remote_browser() -> bool:
         value = boolean_param(query, "remote_browser")
         return value if value is not None else False
-
     return adapter.start_login(spec.name, config, config_path, remote_browser, oauth_flows)
 
-
-def complete_oauth_provider(
-    query: QueryParams,
-    authorization_response: str | None = None,
-    *,
-    oauth_flows: WebUIOAuthFlowRegistry,
-    config_path: Path | None,
-    settings_payload: SettingsPayloadBuilder,
-) -> dict[str, Any]:
+def complete_oauth_provider(query: QueryParams, authorization_response: str | None = None, *,
+    oauth_flows: WebUIOAuthFlowRegistry, config_path: Path | None, settings_payload: SettingsPayloadBuilder,
+    ) -> dict[str, Any]:
     spec, adapter = _requested_oauth_provider(query, "completion")
-    flow_id = (query_first(query, "flow_id") or "").strip()
-    if not flow_id:
+    if not (flow_id := (query_first(query, 'flow_id') or '').strip()):
         raise WebUISettingsError("flow_id is required")
-
-    flow = oauth_flows.get(spec.name, flow_id)
-    if flow is None:
+    if (flow := oauth_flows.get(spec.name, flow_id)) is None:
         raise WebUISettingsError(f"{spec.label} sign-in expired. Start again.", status=410)
-
     if boolean_param(query, "cancel"):
         oauth_flows.remove(spec.name, flow_id, flow)
         return {"status": "cancelled", "provider": spec.name, "flow_id": flow_id}
-
     try:
         token = adapter.complete(flow, authorization_response)
     except WebUISettingsError:
         raise
     except Exception as exc:
         oauth_flows.remove(spec.name, flow_id, flow)
-        raise WebUISettingsError(
-            f"{spec.label} OAuth login failed: {exc}",
-            status=502,
-        ) from exc
+        raise WebUISettingsError(f"{spec.label} OAuth login failed: {exc}", status=502) from exc
     if token is None:
-        return {
-            "status": "pending",
-            "provider": spec.name,
-            "flow_id": flow_id,
-        }
+        return {"status": "pending", "provider": spec.name, "flow_id": flow_id}
     oauth_flows.remove(spec.name, flow_id, flow, cancel=False)
     if not token.access:
         raise WebUISettingsError("OAuth login failed", status=401)
     invalidate_oauth_model_catalog(spec.name)
     return settings_payload(config_path=config_path)
 
-
-def logout_oauth_provider(
-    query: QueryParams,
-    *,
-    oauth_flows: WebUIOAuthFlowRegistry,
-    config_path: Path | None,
-    settings_payload: SettingsPayloadBuilder,
-) -> dict[str, Any]:
+def logout_oauth_provider(query: QueryParams, *, oauth_flows: WebUIOAuthFlowRegistry,
+    config_path: Path | None, settings_payload: SettingsPayloadBuilder) -> dict[str, Any]:
     spec, adapter = _requested_oauth_provider(query, "logout")
     adapter.logout(spec.name, oauth_flows)
     invalidate_oauth_model_catalog(spec.name)
     return settings_payload(config_path=config_path)
 
-
 class ModelSettingsHandler:
-    def __init__(
-        self, settings: WebUISettingsServices, logger: Any, admission: RuntimeAdmission,
-    ) -> None:
+    def __init__(self, settings: WebUISettingsServices, logger: Any, admission: RuntimeAdmission) -> None:
         self.settings = settings
         self.logger = logger
         self._admission = admission
@@ -1919,121 +1086,53 @@ class ModelSettingsHandler:
     async def close(self) -> None:
         if self._close_task is None or self._close_task.done():
             self._close_task = asyncio.create_task(asyncio.to_thread(self.settings.oauth_flows.close))
-            self._close_task.add_done_callback(
-                lambda task: task.exception() if not task.cancelled() else None,
-            )
+            self._close_task.add_done_callback(lambda task: task.exception() if not task.cancelled() else None)
         await asyncio.shield(self._close_task)
         if self._remove_pending_work is not None:
             self._remove_pending_work()
             self._remove_pending_work = None
 
-    async def handle(
-        self,
-        action: str,
-        request: SettingsRequest,
-        operations: ModelSettingsOperations,
-    ) -> SettingsRouteResult:
+    async def handle(self, action: str, request: SettingsRequest, operations: ModelSettingsOperations,
+        ) -> SettingsRouteResult:
         if action in {"oauth-login", "oauth-complete", "oauth-logout"}:
             self._admission.check()
             if self._remove_pending_work is None:
                 self._remove_pending_work = self._admission.register_pending_work(
-                    lambda: self.settings.oauth_flows.has_pending_work,
-                )
+                    lambda: self.settings.oauth_flows.has_pending_work)
         try:
-            mutation = {
-                "agent-update": operations.update_agent,
-                "model-update": operations.update_model,
-                "provider-update": operations.update_provider,
-                "model-create": operations.create_model,
-                "model-delete": operations.delete_model,
-                "models-migrate": operations.migrate_models,
-                "call-order-update": operations.update_call_order,
-                "provider-create": operations.create_provider,
-                "provider-delete": operations.delete_provider,
-            }.get(action)
-            if mutation is not None:
-                payload = await asyncio.to_thread(
-                    self.settings.mutate,
-                    mutation,
-                    request.query,
-                    **({"rename_model_preset": self.settings.rename_model_preset} if action == "model-update" else {}),
-                )
+            if (mutation := {'agent-update': operations.update_agent, 'model-update': operations.update_model, 'provider-update': operations.update_provider, 'model-create': operations.create_model, 'model-delete': operations.delete_model, 'models-migrate': operations.migrate_models, 'call-order-update': operations.update_call_order, 'provider-create': operations.create_provider, 'provider-delete': operations.delete_provider}.get(action)) is not None:
+                payload = await asyncio.to_thread(self.settings.mutate, mutation, request.query,
+                    **({"rename_model_preset": self.settings.rename_model_preset} if action == "model-update" else {}))
                 if self.settings.refresh_runtime_config is not None:
                     self.settings.refresh_runtime_config()
                 return SettingsRouteResult.success(payload, decorate_restart=True)
-
             if action == "model-api":
-                payload = await asyncio.to_thread(
-                    self.settings.read, operations.model_api, request.query,
-                )
-                return SettingsRouteResult.success(payload)
-
-            if action == "provider-test":
+                return SettingsRouteResult.success(
+                    await asyncio.to_thread(self.settings.read, operations.model_api, request.query))
+            if action in {"provider-test", "provider-models"}:
+                op, err = ((operations.test_provider, "failed to test provider connection")
+                    if action == "provider-test" else (operations.provider_models, "failed to load provider model list"))
                 try:
-                    payload = await asyncio.to_thread(
-                        self.settings.read,
-                        operations.test_provider,
-                        request.query,
-                    )
+                    return SettingsRouteResult.success(await asyncio.to_thread(self.settings.read, op, request.query))
                 except WebUISettingsError:
                     raise
                 except Exception:
-                    self.logger.exception("failed to test provider connection")
-                    return SettingsRouteResult.failure(
-                        500,
-                        "failed to test provider connection",
-                    )
-                return SettingsRouteResult.success(payload)
-
-            if action == "provider-models":
-                try:
-                    payload = await asyncio.to_thread(
-                        self.settings.read,
-                        operations.provider_models,
-                        request.query,
-                    )
-                except WebUISettingsError:
-                    raise
-                except Exception:
-                    self.logger.exception("failed to load provider model list")
-                    return SettingsRouteResult.failure(
-                        500,
-                        "failed to load provider model list",
-                    )
-                return SettingsRouteResult.success(payload)
-
+                    self.logger.exception(err)
+                    return SettingsRouteResult.failure(500, err)
             if action == "oauth-login":
-                payload = await asyncio.to_thread(
-                    self.settings.read,
-                    operations.oauth_login,
-                    request.query,
-                    oauth_flows=self.settings.oauth_flows,
-                )
+                payload = await asyncio.to_thread(self.settings.read, operations.oauth_login, request.query,
+                    oauth_flows=self.settings.oauth_flows)
             elif action == "oauth-complete":
                 raw_response = (request.payload or {}).get("authorization_response")
                 if raw_response is not None and not isinstance(raw_response, str):
-                    raise WebUISettingsError(
-                        "OAuth authorization response must be a string"
-                    )
-                payload = await asyncio.to_thread(
-                    self.settings.read,
-                    operations.oauth_complete,
-                    request.query,
-                    raw_response or None,
-                    oauth_flows=self.settings.oauth_flows,
-                )
+                    raise WebUISettingsError("OAuth authorization response must be a string")
+                payload = await asyncio.to_thread(self.settings.read, operations.oauth_complete,
+                    request.query, raw_response or None, oauth_flows=self.settings.oauth_flows)
             elif action == "oauth-logout":
-                payload = await asyncio.to_thread(
-                    self.settings.read,
-                    operations.oauth_logout,
-                    request.query,
-                    oauth_flows=self.settings.oauth_flows,
-                )
+                payload = await asyncio.to_thread(self.settings.read, operations.oauth_logout,
+                    request.query, oauth_flows=self.settings.oauth_flows)
             else:
                 return SettingsRouteResult.failure(404, "unknown settings action")
         except WebUISettingsError as exc:
             return SettingsRouteResult.failure(exc.status, exc.message)
-
-        if payload.get("status") in {"authorization_required", "pending", "cancelled"}:
-            return SettingsRouteResult.success(payload)
-        return SettingsRouteResult.success(payload, decorate_restart=True)
+        return SettingsRouteResult.success(payload) if payload.get('status') in {'authorization_required', 'pending', 'cancelled'} else SettingsRouteResult.success(payload, decorate_restart=True)

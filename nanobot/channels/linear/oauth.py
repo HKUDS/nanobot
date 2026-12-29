@@ -14,7 +14,6 @@ LINEAR_AUTHORIZE_URL = "https://linear.app/oauth/authorize"
 LINEAR_SCOPES = ("read", "write", "app:mentionable", "app:assignable")
 FLOW_TTL_SECONDS = 600
 
-
 @dataclass(slots=True)
 class LinearOAuthFlow:
     session_id: str
@@ -25,7 +24,6 @@ class LinearOAuthFlow:
     code: str | None = None
     error: str | None = None
 
-
 class LinearOAuthFlows:
     def __init__(self) -> None:
         self._guard = threading.RLock()
@@ -33,13 +31,8 @@ class LinearOAuthFlows:
 
     def create(self) -> LinearOAuthFlow:
         now = time.monotonic()
-        flow = LinearOAuthFlow(
-            session_id=secrets.token_urlsafe(18),
-            state=secrets.token_urlsafe(32),
-            verifier=secrets.token_urlsafe(64),
-            created_at=time.time(),
-            deadline=now + FLOW_TTL_SECONDS,
-        )
+        flow = LinearOAuthFlow(session_id=secrets.token_urlsafe(18), state=secrets.token_urlsafe(32),
+            verifier=secrets.token_urlsafe(64), created_at=time.time(), deadline=now + FLOW_TTL_SECONDS)
         with self._guard:
             self._cleanup_locked(now)
             self._by_state[flow.state] = flow
@@ -64,25 +57,12 @@ class LinearOAuthFlows:
         expired = [state for state, flow in self._by_state.items() if now >= flow.deadline]
         for state in expired:
             self._by_state.pop(state, None)
-
-
 OAUTH_FLOWS = LinearOAuthFlows()
-
 
 def authorization_url(config: LinearConfig, flow: LinearOAuthFlow) -> str:
     digest = hashlib.sha256(flow.verifier.encode()).digest()
     challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
-    query = urlencode(
-        {
-            "client_id": config.client_id,
-            "redirect_uri": config.redirect_uri,
-            "response_type": "code",
-            "scope": ",".join(LINEAR_SCOPES),
-            "actor": "app",
-            "prompt": "consent",
-            "state": flow.state,
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-        }
-    )
+    query = urlencode({"client_id": config.client_id, "redirect_uri": config.redirect_uri,
+        "response_type": "code", "scope": ",".join(LINEAR_SCOPES), "actor": "app", "prompt": "consent",
+        "state": flow.state, "code_challenge": challenge, "code_challenge_method": "S256"})
     return f"{LINEAR_AUTHORIZE_URL}?{query}"

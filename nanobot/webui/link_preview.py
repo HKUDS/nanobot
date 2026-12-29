@@ -30,7 +30,6 @@ _MAX_HTML_BYTES = 256 * 1024
 _MAX_IMAGE_BYTES = 2 * 1024 * 1024
 _IMAGE_FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP", "image/gif": "GIF"}
 
-
 class _Metadata(HTMLParser):
     keys = {"og:title", "twitter:title", "og:description", "twitter:description", "description",
             "og:image", "og:image:url", "twitter:image", "twitter:image:src"}
@@ -69,9 +68,7 @@ class _Metadata(HTMLParser):
         if self.in_title and not self.finished:
             self.title.append(data)
 
-    def first(self, *keys: str) -> str:
-        return next((self.meta[key] for key in keys if key in self.meta), "")
-
+    def first(self, *keys: str) -> str: return next((self.meta[key] for key in keys if key in self.meta), "")
 
 def _check_url(value: str) -> tuple[bool, str]:
     if len(value) <= 8192 and not any(ord(c) < 32 or ord(c) == 127 or c == "\\" for c in value):
@@ -80,18 +77,15 @@ def _check_url(value: str) -> tuple[bool, str]:
             return True, ""
     return False, "Expected a public HTTP(S) URL"
 
-
 @asynccontextmanager
 async def _open_preview(client: httpx.AsyncClient, url: str, types: Collection[str]) -> AsyncGenerator[tuple[httpx.Response, str], None]:
     async with open_redirected_get(client, url, check_target=_check_url) as (response, _):
         response.raise_for_status()
-        mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
-        if mime not in types:
+        if (mime := response.headers.get('content-type', '').partition(';')[0].strip().lower()) not in types:
             raise ValueError("Unsupported preview media type")
         if response.headers.get("content-encoding", "identity").lower() != "identity":
             raise ValueError("Compressed preview not supported")
         yield response, mime
-
 
 async def _read_metadata(client: httpx.AsyncClient, url: str) -> tuple[httpx.URL, _Metadata]:
     async with _open_preview(client, url, {"text/html", "application/xhtml+xml"}) as (response, _):
@@ -113,7 +107,6 @@ async def _read_metadata(client: httpx.AsyncClient, url: str) -> tuple[httpx.URL
         parser.close()
         return response.url, parser
 
-
 async def _read_thumbnail(client: httpx.AsyncClient, url: str) -> str:
     async with _open_preview(client, url, _IMAGE_FORMATS) as (response, mime):
         body = bytearray()
@@ -122,7 +115,6 @@ async def _read_thumbnail(client: httpx.AsyncClient, url: str) -> str:
                 raise ValueError("Image too large")
             body.extend(chunk)
     return await asyncio.to_thread(_thumbnail, bytes(body), mime)
-
 
 def _thumbnail(data: bytes, mime: str) -> str:
     with Image.open(io.BytesIO(data), formats=[_IMAGE_FORMATS[mime]]) as source:
@@ -137,7 +129,6 @@ def _thumbnail(data: bytes, mime: str) -> str:
         raise ValueError("Thumbnail exceeds output budget")
     return "data:image/jpeg;base64," + base64.b64encode(output.getvalue()).decode("ascii")
 
-
 async def fetch_link_preview(url: str, *, proxy: str | None = None) -> dict[str, str | None]:
     transport = PinnedDNSAsyncTransport(public_only=True) if proxy is None else PublicProxyTransport(proxy)
     async with httpx.AsyncClient(transport=transport, trust_env=False, timeout=4,
@@ -149,8 +140,7 @@ async def fetch_link_preview(url: str, *, proxy: str | None = None) -> dict[str,
         if not (title.strip() or description):
             raise ValueError("No preview metadata")
         preview: dict[str, str | None] = {"title": " ".join(title.split())[:240],
-                                         "description": " ".join(description.split())[:600],
-                                         "domain": page.host, "image": None}
+            "description": " ".join(description.split())[:600], "domain": page.host, "image": None}
         image = metadata.first("og:image", "og:image:url", "twitter:image", "twitter:image:src")
         if image:
             try:
@@ -161,10 +151,8 @@ async def fetch_link_preview(url: str, *, proxy: str | None = None) -> dict[str,
                 pass
         return preview
 
-
 async def read_preview_request(request: web.BaseRequest) -> bytes:
     return await read_bounded_json_body(request, _MAX_REQUEST_BYTES)
-
 
 class LinkPreviewHTTP:
     def __init__(self, tokens: GatewayTokenStore, config: WebSocketConfig, resolve_proxy: Callable[[], str | None]) -> None:

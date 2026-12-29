@@ -11,51 +11,27 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.types import SessionTypes
 
 SESSION_HANDLE_METADATA_KEY = "session_handle"
-
 _MAX_SESSION_KEY_CHARS = 512
 _MAX_HANDLE_CHARS = 16
 _HANDLE_RE = re.compile(rf"^[a-z]{{4,{_MAX_HANDLE_CHARS}}}$")
 _ALPHABET = "abcdefghijklmnopqrstuvwxyz"
-_SYLLABLES = (
-    "ba", "be", "bi", "bo",
-    "da", "de", "di", "do",
-    "fa", "fe", "fi", "fo",
-    "ga", "ge", "gi", "go",
-    "ha", "he", "hi", "ho",
-    "ja", "je", "ji", "jo",
-    "ka", "ke", "ki", "ko", "ku",
-    "la", "le", "li", "lo", "lu",
-    "ma", "me", "mi", "mo", "mu",
-    "na", "ne", "ni", "no", "nu",
-    "pa", "pe", "pi", "po",
-    "ra", "re", "ri", "ro", "ru",
-    "sa", "se", "si", "so", "su",
-    "ta", "te", "ti", "to", "tu",
-    "va",
-)
-_END_SYLLABLES = (
-    "la", "le", "li", "lo", "lu",
-    "ma", "me", "mi", "mo", "mu",
-    "na", "ne", "ni", "no", "nu",
-    "ra", "re", "ri", "ro", "ru",
-    "sa", "se", "si", "so", "su",
-    "ta", "te", "ti", "to", "tu",
-    "va", "ve", "vi", "vo", "vu",
-    "ya", "ye", "yi", "yo", "yu",
-)
+_SYLLABLES = ("ba", "be", "bi", "bo", "da", "de", "di", "do", "fa", "fe", "fi", "fo", "ga", "ge", "gi", "go", "ha",
+    "he", "hi", "ho", "ja", "je", "ji", "jo", "ka", "ke", "ki", "ko", "ku", "la", "le", "li", "lo", "lu", "ma", "me",
+    "mi", "mo", "mu", "na", "ne", "ni", "no", "nu", "pa", "pe", "pi", "po", "ra", "re", "ri", "ro", "ru", "sa", "se",
+    "si", "so", "su", "ta", "te", "ti", "to", "tu", "va")
+_END_SYLLABLES = ("la", "le", "li", "lo", "lu", "ma", "me", "mi", "mo", "mu", "na", "ne", "ni", "no", "nu",
+    "ra", "re", "ri", "ro", "ru", "sa", "se", "si", "so", "su", "ta", "te", "ti", "to", "tu",
+    "va", "ve", "vi", "vo", "vu", "ya", "ye", "yi", "yo", "yu")
 _SYLLABLE_COUNTS = (2, 3, 4)
 _BLOCKED_NAMES = frozenset({"dago", "homo", "kike", "pedo", "rape"})
-
 assert len(_SYLLABLES) == 64
 assert len(set(_SYLLABLES)) == len(_SYLLABLES)
 assert len(_END_SYLLABLES) == 40
 assert len(set(_END_SYLLABLES)) == len(_END_SYLLABLES)
 
-
 class SessionHandlePayload(TypedDict):
     id: str
     name: str
-
 
 @dataclass(frozen=True, slots=True)
 class SessionHandle:
@@ -63,9 +39,7 @@ class SessionHandle:
     name: str
     session_key: str
 
-    def public_payload(self) -> SessionHandlePayload:
-        return {"id": self.id, "name": self.name}
-
+    def public_payload(self) -> SessionHandlePayload: return {"id": self.id, "name": self.name}
 
 def normalize_session_handle(value: str) -> str:
     name = value.strip().removeprefix("@").casefold()
@@ -73,28 +47,16 @@ def normalize_session_handle(value: str) -> str:
         raise ValueError("session handle is invalid")
     return name
 
-
 def session_handle_for_name(session_key: str, name: str) -> SessionHandle:
     key = _clean_session_key(session_key)
     normalized = normalize_session_handle(name)
-    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
-    return SessionHandle(
-        id=f"handle_{digest[:32]}",
-        name=normalized,
-        session_key=key,
-    )
-
+    return SessionHandle(id=f"handle_{hashlib.sha256(key.encode('utf-8')).hexdigest()[:32]}", name=normalized, session_key=key)
 
 def _clean_session_key(value: str) -> str:
     key = value.strip()
     if not key or len(key) > _MAX_SESSION_KEY_CHARS:
         raise ValueError("session key is invalid")
     return key
-
-
-def _tier_size(syllable_count: int) -> int:
-    return len(_SYLLABLES) ** (syllable_count - 1) * len(_END_SYLLABLES)
-
 
 def _name_parts_at(syllable_count: int, index: int) -> tuple[str, ...]:
     choices: list[str] = []
@@ -106,9 +68,8 @@ def _name_parts_at(syllable_count: int, index: int) -> tuple[str, ...]:
     choices.reverse()
     return tuple(choices)
 
-
 def _candidate_indexes(syllable_count: int):
-    size = _tier_size(syllable_count)
+    size = len(_SYLLABLES) ** (syllable_count - 1) * len(_END_SYLLABLES)
     seed = hashlib.sha256(f"nanobot-handle-v1:{syllable_count}".encode()).digest()
     start = int.from_bytes(seed[:8], "big") % size
     step = int.from_bytes(seed[8:16], "big") % size or 1
@@ -116,7 +77,6 @@ def _candidate_indexes(syllable_count: int):
         step += 1
     for offset in range(size):
         yield (start + offset * step) % size
-
 
 def allocate_session_handle_name(used: set[str]) -> str:
     for syllable_count in _SYLLABLE_COUNTS:
@@ -132,14 +92,12 @@ def allocate_session_handle_name(used: set[str]) -> str:
         if name not in used and name not in _BLOCKED_NAMES:
             return name
 
-
 def _stored_names(rows: list[dict[str, Any]], types: SessionTypes) -> tuple[dict[str, str], list[str]]:
     used: set[str] = set()
     names: dict[str, str] = {}
     pending: list[str] = []
     for row in rows:
-        raw_key = row.get("key")
-        if not isinstance(raw_key, str):
+        if not isinstance((raw_key := row.get('key')), str):
             continue
         raw_metadata = row.get("metadata")
         metadata = cast(dict[str, Any], raw_metadata) if isinstance(raw_metadata, dict) else {}
@@ -157,10 +115,8 @@ def _stored_names(rows: list[dict[str, Any]], types: SessionTypes) -> tuple[dict
         used.add(name)
     return names, pending
 
-
-def allocate_session_handles(
-    rows: list[dict[str, Any]], types: SessionTypes,
-) -> tuple[dict[str, str], dict[str, str]]:
+def allocate_session_handles(rows: list[dict[str, Any]], types: SessionTypes,
+    ) -> tuple[dict[str, str], dict[str, str]]:
     ordered = sorted(rows, key=lambda row: (str(row.get("created_at", "")), str(row.get("key", ""))))
     names, pending = _stored_names(ordered, types)
     if not pending:
@@ -174,21 +130,15 @@ def allocate_session_handles(
         used.add(name)
     return names, updates
 
-
 class SessionHandleResolver:
-    def __init__(self, sessions: SessionManager) -> None:
-        self._sessions = sessions
+    def __init__(self, sessions: SessionManager) -> None: self._sessions = sessions
 
     async def _ensure_all_async(self) -> dict[str, SessionHandle]:
         names = await self._sessions.state.ensure_session_handles()
-        return {
-            key: session_handle_for_name(key, name)
-            for key, name in names.items()
-        }
+        return {key: session_handle_for_name(key, name) for key, name in names.items()}
 
-    def handles_from_metadata(
-        self, rows: list[dict[str, Any]], *, headers: list[dict[str, Any]],
-    ) -> dict[str, SessionHandle] | None:
+    def handles_from_metadata(self, rows: list[dict[str, Any]], *, headers: list[dict[str, Any]],
+        ) -> dict[str, SessionHandle] | None:
         names, pending = _stored_names(headers, self._sessions.types)
         if pending:
             return None
@@ -202,24 +152,14 @@ class SessionHandleResolver:
         return (await self._ensure_all_async()).get(key)
 
     async def alist_all(self) -> list[SessionHandle]:
-        return sorted(
-            (await self._ensure_all_async()).values(),
-            key=lambda handle: handle.name,
-        )
+        return sorted((await self._ensure_all_async()).values(), key=lambda handle: handle.name)
 
-    async def alist_all_by_key(self) -> dict[str, SessionHandle]:
-        return await self._ensure_all_async()
+    async def alist_all_by_key(self) -> dict[str, SessionHandle]: return await self._ensure_all_async()
 
     async def aresolve(self, name: str) -> SessionHandle | None:
         try:
             normalized = normalize_session_handle(name)
         except ValueError:
             return None
-        return next(
-            (
-                handle
-                for handle in (await self._ensure_all_async()).values()
-                if handle.name == normalized
-            ),
-            None,
-        )
+        return next((handle for handle in (await self._ensure_all_async()).values()
+            if handle.name == normalized), None)

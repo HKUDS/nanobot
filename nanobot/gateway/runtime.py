@@ -42,10 +42,8 @@ class GatewayStartOptions(ProcessStartOptions):
     home: str | None = None
     auto_gateway_port: bool = False
     webui_port: int | None = None
-
 GatewayLaunchMode = Literal["foreground", "background", "unknown"]
 GatewayLifetime = Literal["explicit", "on_demand"]
-
 
 @dataclass(frozen=True)
 class GatewayHealthIdentity:
@@ -53,10 +51,8 @@ class GatewayHealthIdentity:
     run_id: str
     version: str
 
-
-def _gateway_health_ready(host: str, port: int, *,
-                          expected: GatewayHealthIdentity | None = None,
-                          maintenance: bool | None = None) -> bool:
+def _gateway_health_ready(host: str, port: int, *, expected: GatewayHealthIdentity | None = None,
+    maintenance: bool | None = None) -> bool:
     connection = http.client.HTTPConnection(local_connect_host(host), port, timeout=0.4)
     try:
         connection.request("GET", "/health")
@@ -79,20 +75,12 @@ def _gateway_health_ready(host: str, port: int, *,
         return False
     if expected is not None:
         raw_identity = payload.get("runtime")
-        if payload.get("ready") is not True or not isinstance(raw_identity, dict):
+        if (payload.get("ready") is not True or not isinstance(raw_identity, dict)
+            or any(cast(dict[str, object], raw_identity).get(k) != v for k, v in asdict(expected).items())):
             return False
-        identity = cast(dict[str, object], raw_identity)
-        if any(identity.get(key) != value for key, value in asdict(expected).items()):
-            return False
-    return (
-        payload.get("status") == "ok"
-        and payload.get("ready") is not False
-    )
+    return payload.get("status") == "ok" and payload.get("ready") is not False
 
-
-def _default_config_path() -> Path:
-    return (Path.home() / ".nanobot" / "config.json").resolve(strict=False)
-
+def _default_config_path() -> Path: return (Path.home() / ".nanobot" / "config.json").resolve(strict=False)
 
 @dataclass(frozen=True)
 class GatewayStatus(ProcessStatus):
@@ -106,7 +94,6 @@ class GatewayStatus(ProcessStatus):
     config_path: str | None = None
     workspace: str | None = None
 
-
 @dataclass(frozen=True)
 class GatewayWebUI:
     host: str
@@ -116,70 +103,46 @@ class GatewayWebUI:
     config_path: str | None
     workspace: str | None
 
-
 @dataclass(frozen=True)
 class GatewayLeaseSnapshot:
     auto_stop: bool
     clients: int
-
 
 @dataclass(frozen=True)
 class RuntimeResult(ProcessResult):
     status: GatewayStatus
     promoted: bool = False
 
-
 class GatewayAlreadyRunningError(RuntimeError):
     def __init__(self, status: GatewayStatus) -> None:
         super().__init__("gateway_already_running")
         self.status = status
 
-
 def build_gateway_command(python_executable: str, options: GatewayStartOptions) -> list[str]:
-    command = [
-        python_executable,
-        "-m",
-        "nanobot",
-    ]
-    if options.home is not None:
-        command.extend(["--home", options.home])
-    command.extend(["gateway", "--foreground"])
+    command = [python_executable, "-m", "nanobot", *(["--home", options.home] if options.home is not None else []),
+        "gateway", "--foreground"]
     if not options.auto_gateway_port:
         command.extend(["--port", str(options.port)])
     if options.webui_port is not None:
         command.extend(["--webui-port", str(options.webui_port)])
     if options.verbose:
         command.append("--verbose")
-    if options.workspace:
-        command.extend(["--workspace", options.workspace])
-    if options.config_path:
-        command.extend(["--config", options.config_path])
+    for flag, value in (("--workspace", options.workspace), ("--config", options.config_path)):
+        if value:
+            command.extend([flag, value])
     return command
-
 
 @dataclass(frozen=True)
 class GatewayRuntimePaths(ProcessRuntimePaths):
     @classmethod
-    def for_instance(
-        cls,
-        *,
-        data_dir: Path | None = None,
-        workspace: str | None = None,
-        config_path: str | None = None,
-    ) -> "GatewayRuntimePaths":
+    def for_instance(cls, *, data_dir: Path | None = None, workspace: str | None = None,
+        config_path: str | None = None) -> "GatewayRuntimePaths":
         home = get_selected_home_path()
         base = home or data_dir or get_data_dir()
-        suffix = None if home else _instance_suffix(workspace=workspace, config_path=config_path)
-        run_dir = base / "run"
-        logs_dir = base / "logs"
-        stem = "gateway" if suffix is None else f"gateway.{suffix}"
-        return cls(
-            run_dir=run_dir,
-            logs_dir=logs_dir,
-            state_path=run_dir / f"{stem}.json",
-            log_path=logs_dir / f"{stem}.log",
-        )
-
+        raw = None if home else "|".join(v for v in (workspace, config_path) if v)
+        stem = f"gateway.{hashlib.sha1(raw.encode('utf-8')).hexdigest()[:16]}" if raw else "gateway"
+        run_dir, logs_dir = base / "run", base / "logs"
+        return cls(run_dir=run_dir, logs_dir=logs_dir, state_path=run_dir / f"{stem}.json", log_path=logs_dir / f"{stem}.log")
 
 @dataclass(frozen=True)
 class GatewayInstance:
@@ -189,86 +152,44 @@ class GatewayInstance:
     home: Path | None = None
 
     @classmethod
-    def resolve(
-        cls,
-        *,
-        config_path: str | Path,
-        workspace: str | None = None,
-    ) -> "GatewayInstance":
+    def resolve(cls, *, config_path: str | Path, workspace: str | None = None) -> "GatewayInstance":
         resolved_config = Path(config_path).expanduser().resolve(strict=False)
-        resolved_workspace = (
-            str(Path(workspace).expanduser().resolve(strict=False)) if workspace else None
-        )
-        config_selector = (
-            None if resolved_config == _default_config_path() else str(resolved_config)
-        )
+        resolved_workspace = (str(Path(workspace).expanduser().resolve(strict=False)) if workspace else None)
+        config_selector = (None if resolved_config == _default_config_path() else str(resolved_config))
         home = get_selected_home_path()
         paths = GatewayRuntimePaths.for_instance(
-            data_dir=resolved_config.parent, workspace=resolved_workspace, config_path=config_selector,
-        )
+            data_dir=resolved_config.parent, workspace=resolved_workspace, config_path=config_selector)
         return cls(home=home, config_path=resolved_config, workspace=resolved_workspace, paths=paths)
 
-    def start_options(
-        self,
-        *,
-        port: int,
-        verbose: bool = False,
-        auto_gateway_port: bool = False,
-        webui_port: int | None = None,
-    ) -> GatewayStartOptions:
-        return GatewayStartOptions(
-            auto_gateway_port=self.home is not None and auto_gateway_port,
+    def start_options(self, *, port: int, verbose: bool = False, auto_gateway_port: bool = False,
+        webui_port: int | None = None) -> GatewayStartOptions:
+        return GatewayStartOptions(auto_gateway_port=self.home is not None and auto_gateway_port,
             webui_port=webui_port if self.home is not None else None,
-            home=str(self.home) if self.home is not None else None,
-            port=port,
-            verbose=verbose,
+            home=str(self.home) if self.home is not None else None, port=port, verbose=verbose,
             workspace=self.workspace,
-            config_path=(
-                None if self.home is None and self.config_path == _default_config_path() else str(self.config_path)
-            ),
-        )
-
+            config_path=(None if self.home is None and self.config_path == _default_config_path() else str(self.config_path)))
 
 class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
     service_name = "gateway"
 
-    def __init__(
-        self,
-        *,
-        paths: GatewayRuntimePaths | None = None,
-        platform_name: str | None = None,
-        python_executable: str | None = None,
-        popen: Callable[..., Any] = subprocess.Popen,
-        subprocess_run: Callable[..., Any] = subprocess.run,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        super().__init__(
-            paths=paths or GatewayRuntimePaths.for_instance(),
-            platform_name=platform_name,
-            python_executable=python_executable,
-            popen=popen,
-            subprocess_run=subprocess_run,
-            sleep=sleep,
-        )
+    def __init__(self, *, paths: GatewayRuntimePaths | None = None, platform_name: str | None = None,
+        python_executable: str | None = None, popen: Callable[..., Any] = subprocess.Popen,
+        subprocess_run: Callable[..., Any] = subprocess.run, sleep: Callable[[float], None] = time.sleep) -> None:
+        super().__init__(paths=paths or GatewayRuntimePaths.for_instance(), platform_name=platform_name,
+            python_executable=python_executable, popen=popen, subprocess_run=subprocess_run, sleep=sleep)
         self._shutdown_signal: WindowsShutdownEvent | None = None
 
     def _build_child_command(self, options: GatewayStartOptions) -> list[str]:
         return build_gateway_command(self.python_executable, options)
 
-    def _transition_lock(self) -> BaseFileLock:
-        return FileLock(f"{self.paths.state_path}.transition.lock")
+    def _transition_lock(self) -> BaseFileLock: return FileLock(f"{self.paths.state_path}.transition.lock")
 
     @staticmethod
     def _selector_conflict(status: GatewayStatus, options: GatewayStartOptions) -> RuntimeResult | None:
         if not status.running or options.home is None:
             return None
         default_config = Path(options.home) / "config.json"
-        if (Path(options.config_path or default_config) != Path(status.config_path or default_config)
-                or (Path(options.workspace) if options.workspace else None)
-                != (Path(status.workspace) if status.workspace else None)):
-            return RuntimeResult(False, "Gateway uses different --config or --workspace selectors; "
-                                 "repeat its launch selectors or stop it first.", status)
-        return None
+        return RuntimeResult(False, 'Gateway uses different --config or --workspace selectors; repeat its launch selectors or stop it first.', status) if Path(options.config_path or default_config) != Path(status.config_path or default_config) or (Path(options.workspace) if options.workspace else None) != (Path(status.workspace) if status.workspace else None) else None
 
     def start_background(self, options: GatewayStartOptions) -> RuntimeResult:
         lease = GatewayClientLease(self, kind="gateway-background")
@@ -277,8 +198,7 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             with self._transition_lock(), self._lifecycle_lock():
                 if options.home is not None and (conflict := self._selector_conflict(self.status(), options)):
                     return conflict
-                promoted = lease._try_mark_persistent_locked()
-                if promoted is None:
+                if (promoted := lease._try_mark_persistent_locked()) is None:
                     continue
                 result = self._start_background(options)
                 return RuntimeResult(result.ok, result.message, result.status, promoted)
@@ -311,10 +231,7 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
         with self._transition_lock():
             result = self._stop(timeout_s=timeout_s)
             with self._lifecycle_lock():
-                if result.ok or result.message in {
-                    "gateway_not_running",
-                    "gateway_state_stale",
-                }:
+                if result.ok or result.message in {"gateway_not_running", "gateway_state_stale"}:
                     GatewayClientLease(self, kind="gateway-stop")._clear_locked()
             return self._result(result)
 
@@ -322,53 +239,27 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
         process = super().status(reason=reason)
         state = self._read_state() if process.running else None
         raw_mode = state.get("launch_mode") if state else None
-        launch_mode: GatewayLaunchMode = (
-            raw_mode if raw_mode in {"foreground", "background"} else "unknown"
-        )
+        launch_mode: GatewayLaunchMode = (raw_mode if raw_mode in {"foreground", "background"} else "unknown")
         lease = GatewayClientLease(self, kind="gateway-status").snapshot()
         ready: bool | None = None
         health_host = state.get("health_host") if state else None
-        if (
-            process.running
-            and process.pid != os.getpid()
-            and isinstance(health_host, str)
-            and process.port is not None
-        ):
+        if (process.running and process.pid != os.getpid() and isinstance(health_host, str)
+            and process.port is not None):
             ready = _gateway_health_ready(health_host, process.port)
         status_reason = process.reason
         if ready is False and reason is None and status_reason == "running":
             status_reason = "websocket_unavailable"
-        return GatewayStatus(
-            running=process.running,
-            pid=process.pid,
-            state_path=process.state_path,
-            log_path=process.log_path,
-            started_at=process.started_at,
-            port=process.port,
-            command=process.command,
-            reason=status_reason,
-            launch_mode=launch_mode,
-            lifetime="on_demand" if lease.auto_stop else "explicit",
-            clients=lease.clients,
-            ready=ready,
-            health_host=health_host if isinstance(health_host, str) else None,
-            webui_host=(
-                state.get("webui_host")
-                if state and isinstance(state.get("webui_host"), str)
-                else None
-            ),
+        return GatewayStatus(running=process.running, pid=process.pid, state_path=process.state_path,
+            log_path=process.log_path, started_at=process.started_at, port=process.port, command=process.command,
+            reason=status_reason, launch_mode=launch_mode, lifetime="on_demand" if lease.auto_stop else "explicit",
+            clients=lease.clients, ready=ready, health_host=health_host if isinstance(health_host, str) else None,
+            webui_host=(state.get("webui_host") if state and isinstance(state.get("webui_host"), str) else None),
             webui_port=state.get("webui_port") if state else None,
             config_path=state.get("config_path") if state else None,
-            workspace=state.get("workspace") if state else None,
-        )
+            workspace=state.get("workspace") if state else None)
 
-    def publish_health_host(
-        self,
-        host: str,
-        *,
-        webui: tuple[str, int, GatewayHealthIdentity] | None = None,
-        webui_endpoint: tuple[str, int] | None = None,
-    ) -> None:
+    def publish_health_host(self, host: str, *, webui: tuple[str, int, GatewayHealthIdentity] | None = None,
+        webui_endpoint: tuple[str, int] | None = None) -> None:
         with self._lifecycle_lock():
             state = self._read_state()
             if not state or not self._record_matches_process(state, os.getpid()):
@@ -405,26 +296,45 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
     def _verify_snapshot(self, state: dict[str, Any], expected: GatewayHealthIdentity,
                          *, maintenance: bool | None = None) -> bool:
         pid, host, port = state.get("pid"), state.get("health_host"), state.get("port")
-        if (type(pid) is not int or type(port) is not int or not 0 < port < 65536
-                or not isinstance(host, str) or not self._is_pid_running(pid)
-                or not self._record_matches_process(state, pid)):
-            return False
-        if not _gateway_health_ready(host, port, expected=expected, maintenance=maintenance):
-            return False
-        return (self._read_state() == state and self._is_pid_running(pid)
-                and self._record_matches_process(state, pid))
+        return False if (type(pid) is not int or type(port) is not int or (not 0 < port < 65536) or (not isinstance(host, str)) or (not self._is_pid_running(pid)) or (not self._record_matches_process(state, pid))) or not _gateway_health_ready(host, port, expected=expected, maintenance=maintenance) else self._read_state() == state and self._is_pid_running(pid) and self._record_matches_process(state, pid)
 
     @contextmanager
     def foreground_instance(self, options: GatewayStartOptions) -> Generator[None]:
         shutdown_signal = None
         if self.platform_name == "Windows" and os.name == "nt":
-            identity = self.process_identity(os.getpid())
-            if not isinstance(identity, str):
+            if not isinstance((identity := self.process_identity(os.getpid())), str):
                 raise OSError("Cannot identify the gateway process for Windows shutdown")
             shutdown_signal = WindowsShutdownEvent(os.getpid(), identity)
         self._shutdown_signal = shutdown_signal
         try:
-            self._claim_current_process(options)
+            lease, pid = GatewayClientLease(self, kind="gateway-foreground"), os.getpid()
+            while True:
+                lease.wait_for_shutdown()
+                with self._transition_lock(), self._lifecycle_lock():
+                    current, state = self.status(), self._read_state() or {}
+                    pid_handoff = (self.platform_name == "Windows" and current.running and current.pid != pid
+                        and current.pid == os.getppid() and state.get("pid") == current.pid
+                        and state.get("launch_mode") == "background" and state.get("pending_pid_handoff") is True)
+                    if current.running and current.pid != pid and not pid_handoff:
+                        raise GatewayAlreadyRunningError(current)
+                    if lease._shutdown_pending_locked():
+                        continue
+                    launch_mode: GatewayLaunchMode = ("background" if state.get("launch_mode") == "background"
+                        and (state.get("pid") == pid or pid_handoff) else "foreground")
+                    state.update({"pid": pid, "started_at": datetime.now(UTC).isoformat(),
+                        "platform": self.platform_name, "port": options.port, "workspace": options.workspace,
+                        "config_path": options.config_path, "command": self._build_child_command(options),
+                        "log_path": str(self.paths.log_path), "launch_mode": launch_mode})
+                    for key in ("pending_pid_handoff", "stable_identity", "health_host", "health_identity",
+                                "webui_host", "webui_port", "shutdown_token"):
+                        state.pop(key, None)
+                    state.update(self.process_identity_record(pid))
+                    if self._shutdown_signal is not None:
+                        state["shutdown_token"] = self._shutdown_signal.token
+                    self._write_state(state)
+                    if launch_mode == "foreground":
+                        lease._try_mark_persistent_locked()
+                    break
             try:
                 yield
             finally:
@@ -435,8 +345,7 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
                 shutdown_signal.close()
 
     async def wait_for_shutdown_request(self, shutdown_event: asyncio.Event) -> None:
-        signal = self._shutdown_signal
-        if signal is None:
+        if (signal := self._shutdown_signal) is None:
             return
         waiter = asyncio.create_task(asyncio.to_thread(signal.wait))
         try:
@@ -450,8 +359,7 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
 
     def _terminate_windows(self, pid: int, *, timeout_s: int) -> bool:
         state = self._read_state()
-        identity = self._process_identity(pid)
-        if identity is None:
+        if (identity := self._process_identity(pid)) is None:
             return not self._is_pid_running(pid)
         if self._process_identity_match(state, pid) != "match":
             return False
@@ -463,78 +371,20 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
                 logger.warning("Could not request gateway shutdown: {}", exc)
         if requested and self._wait_for_exit(pid, timeout_s):
             return True
-        current_identity = self._process_identity(pid)
-        if current_identity is None:
+        if (current_identity := self._process_identity(pid)) is None:
             return not self._is_pid_running(pid)
         if current_identity != identity:
             return False
-        if requested:
-            logger.warning("Gateway did not exit within {}s; forcing PID tree {}", timeout_s, pid)
-        else:
-            logger.warning("Gateway shutdown signal unavailable; forcing PID tree {}", pid)
+        logger.warning("Gateway did not exit within {}s; forcing PID tree {}" if requested
+            else "Gateway shutdown signal unavailable; forcing PID tree {}", *((timeout_s, pid) if requested else (pid,)))
         return super()._terminate_windows(pid, timeout_s=timeout_s)
-
-    def _claim_current_process(self, options: GatewayStartOptions) -> None:
-        lease = GatewayClientLease(self, kind="gateway-foreground")
-        pid = os.getpid()
-        while True:
-            lease.wait_for_shutdown()
-            with self._transition_lock(), self._lifecycle_lock():
-                current = self.status()
-                state = self._read_state() or {}
-                pid_handoff = (
-                    self.platform_name == "Windows"
-                    and current.running
-                    and current.pid != pid
-                    and current.pid == os.getppid()
-                    and state.get("pid") == current.pid
-                    and state.get("launch_mode") == "background"
-                    and state.get("pending_pid_handoff") is True
-                )
-                if current.running and current.pid != pid and not pid_handoff:
-                    raise GatewayAlreadyRunningError(current)
-                if lease._shutdown_pending_locked():
-                    continue
-                launch_mode: GatewayLaunchMode = (
-                    "background"
-                    if state.get("launch_mode") == "background"
-                    and (state.get("pid") == pid or pid_handoff)
-                    else "foreground"
-                )
-                state.update(
-                    {
-                        "pid": pid,
-                        "started_at": datetime.now(UTC).isoformat(),
-                        "platform": self.platform_name,
-                        "port": options.port,
-                        "workspace": options.workspace,
-                        "config_path": options.config_path,
-                        "command": self._build_child_command(options),
-                        "log_path": str(self.paths.log_path),
-                        "launch_mode": launch_mode,
-                    }
-                )
-                for key in ("pending_pid_handoff", "stable_identity", "health_host", "health_identity",
-                            "webui_host", "webui_port"):
-                    state.pop(key, None)
-                state.update(self.process_identity_record(pid))
-                state.pop("shutdown_token", None)
-                if self._shutdown_signal is not None:
-                    state["shutdown_token"] = self._shutdown_signal.token
-                self._write_state(state)
-                if launch_mode == "foreground":
-                    lease._try_mark_persistent_locked()
-                return
 
     def _release_current_process(self) -> None:
         with self._lifecycle_lock():
             state = self._read_state()
             if state and self._record_matches_process(state, os.getpid()):
                 self._clear_state()
-            GatewayClientLease(
-                self,
-                kind="gateway-exit",
-            )._finish_shutdown_locked()
+            GatewayClientLease(self, kind="gateway-exit")._finish_shutdown_locked()
 
     def restart(self, options: GatewayStartOptions, *, timeout_s: int = 20) -> RuntimeResult:
         with self._transition_lock():
@@ -545,11 +395,7 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
                 if conflict := self._selector_conflict(status, options):
                     return conflict
                 if status.launch_mode == "foreground":
-                    return RuntimeResult(
-                        False,
-                        "gateway_foreground_restart_required",
-                        status,
-                    )
+                    return RuntimeResult(False, "gateway_foreground_restart_required", status)
             stop_result = self._stop(timeout_s=timeout_s)
             if not stop_result.ok:
                 return self._result(stop_result)
@@ -561,24 +407,15 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
         gateway_status = status if isinstance(status, GatewayStatus) else self.status()
         return RuntimeResult(result.ok, result.message, gateway_status)
 
-
 class GatewayClientLease:
-    def __init__(
-        self,
-        runtime: GatewayRuntime,
-        *,
-        kind: str,
-        pid: int | None = None,
-        token: str | None = None,
-    ) -> None:
+    def __init__(self, runtime: GatewayRuntime, *, kind: str, pid: int | None = None,
+        token: str | None = None) -> None:
         self.runtime = runtime
         self.kind = kind
         self.pid = pid or os.getpid()
         self.token = token or uuid.uuid4().hex
         state_path = runtime.paths.state_path
-        self.state_path = state_path.with_name(
-            f"{state_path.stem}.clients{state_path.suffix}"
-        )
+        self.state_path = state_path.with_name(f"{state_path.stem}.clients{state_path.suffix}")
         self.transition_lock = FileLock(f"{state_path}.transition.lock")
         self.lifecycle_lock = FileLock(f"{state_path}.lock")
         self.lock = FileLock(f"{self.state_path}.lock")
@@ -591,7 +428,10 @@ class GatewayClientLease:
                 state = self._live_state()
                 if state.get("stopping"):
                     continue
-                self._register(state)
+                self._clients(state)[self.token] = {"pid": self.pid, "kind": self.kind,
+                    **process_identity_record(self._process_identity(self.pid), lease=True)}
+                self._write_state(state)
+                self._acquired = True
                 return
 
     def ensure_on_demand_gateway(self, options: GatewayStartOptions) -> RuntimeResult:
@@ -609,8 +449,7 @@ class GatewayClientLease:
         while True:
             self.wait_for_shutdown()
             with self.transition_lock, self.lifecycle_lock:
-                promoted = self._try_mark_persistent_locked()
-                if promoted is not None:
+                if (promoted := self._try_mark_persistent_locked()) is not None:
                     return promoted
 
     def _try_mark_persistent_locked(self) -> bool | None:
@@ -634,10 +473,7 @@ class GatewayClientLease:
     def snapshot(self) -> GatewayLeaseSnapshot:
         with self.lock:
             state = self._live_state()
-            return GatewayLeaseSnapshot(
-                auto_stop=bool(state.get("auto_stop")),
-                clients=len(self._clients(state)),
-            )
+            return GatewayLeaseSnapshot(auto_stop=bool(state.get("auto_stop")), clients=len(self._clients(state)))
 
     def begin_orphan_shutdown(self) -> bool:
         # Explicit stop holds the transition lock while it waits for this gateway to exit.
@@ -674,10 +510,7 @@ class GatewayClientLease:
                 if not should_stop or not wait_for_stop:
                     return False
                 result = self.runtime._stop(timeout_s=timeout_s)
-                stopped = result.ok or result.message in {
-                    "gateway_not_running",
-                    "gateway_state_stale",
-                }
+                stopped = result.ok or result.message in {"gateway_not_running", "gateway_state_stale"}
                 with self.lifecycle_lock:
                     if stopped:
                         self._clear_locked()
@@ -713,17 +546,6 @@ class GatewayClientLease:
             else:
                 self._write_state(state)
 
-    def _register(self, state: dict[str, object]) -> None:
-        clients = self._clients(state)
-        record: dict[str, object] = {
-            "pid": self.pid,
-            "kind": self.kind,
-        }
-        record.update(process_identity_record(self._process_identity(self.pid), lease=True))
-        clients[self.token] = record
-        self._write_state(state)
-        self._acquired = True
-
     def _live_state(self) -> dict[str, object]:
         state = self._read_state()
         self._prune_clients(state)
@@ -732,6 +554,7 @@ class GatewayClientLease:
     def _prune_clients(self, state: dict[str, object]) -> bool:
         normalized = not isinstance(state.get("clients"), dict)
         clients = self._clients(state)
+        checker = getattr(self.runtime, "process_is_running", None)
         stale: list[str] = []
         for token, value in clients.items():
             if not isinstance(value, dict):
@@ -739,13 +562,9 @@ class GatewayClientLease:
                 continue
             record = cast(dict[str, object], value)
             pid = record.get("pid")
-            identity = record.get("stable_identity")
-            if identity is None:
-                identity = record.get("identity")
-            if not isinstance(pid, int) or not self._process_is_running(pid):
-                stale.append(token)
-                continue
-            if self._process_identity_match(identity, pid) == "mismatch":
+            identity = record.get("stable_identity") if record.get("stable_identity") is not None else record.get("identity")
+            running = isinstance(pid, int) and (bool(checker(pid)) if callable(checker) else process_is_running(pid))
+            if not running or self._process_identity_match(identity, cast(int, pid)) == "mismatch":
                 stale.append(token)
         for token in stale:
             clients.pop(token, None)
@@ -756,31 +575,17 @@ class GatewayClientLease:
         value = resolver(pid) if callable(resolver) else None
         return value if isinstance(value, (str, int)) else None
 
-    def _process_identity_match(
-        self,
-        recorded: object,
-        pid: int,
-    ) -> Literal["match", "mismatch", "unknown"]:
+    def _process_identity_match(self, recorded: object, pid: int) -> Literal["match", "mismatch", "unknown"]:
         matcher = getattr(self.runtime, "process_identity_match", None)
-        if callable(matcher):
-            result = matcher(recorded, pid)
-            if result in {"match", "mismatch", "unknown"}:
-                return cast(Literal["match", "mismatch", "unknown"], result)
+        if callable(matcher) and (result := matcher(recorded, pid)) in {"match", "mismatch", "unknown"}:
+            return cast(Literal["match", "mismatch", "unknown"], result)
         if recorded is None:
             return "match"
-        current = self._process_identity(pid)
-        if current is None:
-            return "unknown"
-        return "match" if recorded == current else "mismatch"
-
-    def _process_is_running(self, pid: int) -> bool:
-        checker = getattr(self.runtime, "process_is_running", None)
-        return bool(checker(pid)) if callable(checker) else process_is_running(pid)
+        return "unknown" if (current := self._process_identity(pid)) is None else ("match" if recorded == current else "mismatch")
 
     @staticmethod
     def _clients(state: dict[str, object]) -> dict[str, object]:
-        value = state.get("clients")
-        if isinstance(value, dict):
+        if isinstance((value := state.get("clients")), dict):
             return cast(dict[str, object], value)
         clients: dict[str, object] = {}
         state["clients"] = clients
@@ -791,24 +596,18 @@ class GatewayClientLease:
             payload: object = json.loads(read_atomic_bytes(self.state_path).decode("utf-8"))
         except (OSError, json.JSONDecodeError, ValueError):
             return {"auto_stop": False, "clients": {}}
-        if isinstance(payload, dict):
-            return cast(dict[str, object], payload)
-        return {"auto_stop": False, "clients": {}}
+        return cast(dict[str, object], payload) if isinstance(payload, dict) else {"auto_stop": False, "clients": {}}
 
     def _write_or_clear(self, state: dict[str, object]) -> None:
-        clients = state.get("clients")
-        if not clients and not bool(state.get("auto_stop")):
+        if not state.get("clients") and not bool(state.get("auto_stop")):
             self.state_path.unlink(missing_ok=True)
             return
         self._write_state(state)
 
     def _write_state(self, state: dict[str, object]) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temporary_name = tempfile.mkstemp(
-            prefix=f"{self.state_path.name}.",
-            suffix=".tmp",
-            dir=self.state_path.parent,
-        )
+        fd, temporary_name = tempfile.mkstemp(prefix=f"{self.state_path.name}.", suffix=".tmp",
+            dir=self.state_path.parent)
         temporary = Path(temporary_name)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -820,13 +619,8 @@ class GatewayClientLease:
         finally:
             temporary.unlink(missing_ok=True)
 
-
-async def monitor_gateway_clients(
-    lease: GatewayClientLease,
-    shutdown_event: asyncio.Event,
-    *,
-    poll_interval_s: float = 1.0,
-) -> bool:
+async def monitor_gateway_clients(lease: GatewayClientLease, shutdown_event: asyncio.Event, *,
+    poll_interval_s: float = 1.0) -> bool:
     while not shutdown_event.is_set():
         try:
             await asyncio.wait_for(shutdown_event.wait(), timeout=poll_interval_s)
@@ -835,10 +629,3 @@ async def monitor_gateway_clients(
                 shutdown_event.set()
                 return True
     return False
-
-
-def _instance_suffix(*, workspace: str | None, config_path: str | None) -> str | None:
-    raw = "|".join(value for value in (workspace, config_path) if value)
-    if not raw:
-        return None
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]

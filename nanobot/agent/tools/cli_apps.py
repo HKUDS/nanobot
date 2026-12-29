@@ -48,40 +48,26 @@ class CliAppsTool(Tool):
     _scopes = {"core"}
 
     @classmethod
-    def config_cls(cls):
-        return CliAppsToolConfig
+    def config_cls(cls): return CliAppsToolConfig
 
     @classmethod
-    def enabled(cls, ctx: ToolContext) -> bool:
-        return ctx.config.cli_apps.enable
+    def enabled(cls, ctx: ToolContext) -> bool: return ctx.config.cli_apps.enable
 
     @classmethod
     def create(cls, ctx: ToolContext) -> Tool:
         cfg = ctx.config.cli_apps
-        return cls(
-            workspace=Path(ctx.workspace),
-            restrict_to_workspace=ctx.config.restrict_to_workspace,
-            runtime=CliAppsRuntimeConfig(
-                install_timeout=cfg.install_timeout,
-                run_timeout=cfg.run_timeout,
-                catalog_ttl_seconds=cfg.catalog_ttl_seconds,
-            ),
-        )
+        return cls(workspace=Path(ctx.workspace), restrict_to_workspace=ctx.config.restrict_to_workspace,
+            runtime=CliAppsRuntimeConfig(install_timeout=cfg.install_timeout, run_timeout=cfg.run_timeout,
+            catalog_ttl_seconds=cfg.catalog_ttl_seconds))
 
-    def __init__(
-        self,
-        *,
-        workspace: Path,
-        restrict_to_workspace: bool = False,
-        runtime: CliAppsRuntimeConfig | None = None,
-    ) -> None:
+    def __init__(self, *, workspace: Path, restrict_to_workspace: bool = False,
+        runtime: CliAppsRuntimeConfig | None = None) -> None:
         self.workspace = workspace
         self.restrict_to_workspace = restrict_to_workspace
         self.runtime = runtime or CliAppsRuntimeConfig()
 
     @property
-    def name(self) -> str:
-        return "run_cli_app"
+    def name(self) -> str: return "run_cli_app"
 
     @property
     def description(self) -> str:
@@ -89,57 +75,28 @@ class CliAppsTool(Tool):
             installed = CliAppManager(workspace=self.workspace, runtime=self.runtime).installed_names()
         except Exception:
             installed = []
-        installed_note = (
-            f" Installed Settings CLI Apps: {', '.join(installed)}."
-            if installed
-            else " No Settings CLI Apps are currently installed."
-        )
-        return (
-            "Run a CLI App that the user explicitly installed in Settings or attached as @app. "
+        installed_note = (f" Installed Settings CLI Apps: {', '.join(installed)}." if installed
+            else " No Settings CLI Apps are currently installed.")
+        return ("Run a CLI App that the user explicitly installed in Settings or attached as @app. "
             "Do not use this for ordinary system CLIs such as git, gh, python, npm, or brew; "
-            "unknown names are rejected. Execution uses argv, not shell."
-            + installed_note
-        )
+            "unknown names are rejected. Execution uses argv, not shell." + installed_note)
 
-    def runtime_context_provider(self):
-        return self._provide_runtime_context
+    def runtime_context_provider(self): return self._provide_runtime_context
 
-    async def _provide_runtime_context(
-        self,
-        request: RequestContext,
-    ) -> RuntimeContextBlock | None:
-        lines = runtime_lines_for_request(
-            request.original_user_text or "",
-            request.metadata,
-            request.workspace or self.workspace,
-        )
-        content = wrap_runtime_context_lines(lines)
-        if not content:
+    async def _provide_runtime_context(self, request: RequestContext) -> RuntimeContextBlock | None:
+        lines = runtime_lines_for_request(request.original_user_text or "", request.metadata,
+            request.workspace or self.workspace)
+        if not (content := wrap_runtime_context_lines(lines)):
             return None
         return RuntimeContextBlock(source="cli_apps", content=content)
 
-    async def execute(
-        self,
-        name: str,
-        args: list[str] | None = None,
-        json: bool | None = False,
-        working_dir: str | None = None,
-        timeout: int | None = None,
-    ) -> str:
-        access = current_tool_workspace(
-            self.workspace,
-            restrict_to_workspace=self.restrict_to_workspace,
-        )
+    async def execute(self, name: str, args: list[str] | None = None, json: bool | None = False,
+        working_dir: str | None = None, timeout: int | None = None) -> str:
+        access = current_tool_workspace(self.workspace, restrict_to_workspace=self.restrict_to_workspace)
         workspace = access.project_path or self.workspace
         manager = CliAppManager(workspace=workspace, runtime=self.runtime)
         try:
-            return manager.run(
-                name,
-                args=args or [],
-                json_output=bool(json),
-                working_dir=working_dir,
-                timeout=timeout,
-                restrict_to_workspace=access.restrict_to_workspace,
-            )
+            return manager.run(name, args=args or [], json_output=bool(json), working_dir=working_dir,
+                timeout=timeout, restrict_to_workspace=access.restrict_to_workspace)
         except CliAppError as exc:
             return ToolResult.error(f"Error: {exc.message}")

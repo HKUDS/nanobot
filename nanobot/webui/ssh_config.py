@@ -16,12 +16,10 @@ class SSHHost(TypedDict):
     source: str
     ssh_config: str
 
-
 class SSHDiscovery(TypedDict):
     hosts: list[SSHHost]
     files: list[str]
     incomplete: bool
-
 
 def discover_hosts(config_file: str = "") -> SSHDiscovery:
     if len(config_file) > 2048 or any(ord(char) < 32 for char in config_file):
@@ -31,13 +29,11 @@ def discover_hosts(config_file: str = "") -> SSHDiscovery:
     system_ssh = (Path(os.environ.get("PROGRAMDATA", "C:/ProgramData")) / "ssh"
                   if os.name == "nt" else Path("/etc/ssh"))
     roots = [(Path(config_file).expanduser(), user_ssh)] if config_file else [
-        (user_ssh / "config", user_ssh), (system_ssh / "ssh_config", system_ssh),
-    ]
+        (user_ssh / "config", user_ssh), (system_ssh / "ssh_config", system_ssh)]
     result: SSHDiscovery = {"hosts": [], "files": [], "incomplete": False}
     visited: set[Path] = set()
     names: set[str] = set()
     bytes_read = 0
-
     def visit(path: Path, base: Path, *, required: bool = False) -> None:
         nonlocal bytes_read
         try:
@@ -68,8 +64,7 @@ def discover_hosts(config_file: str = "") -> SSHDiscovery:
             return
         result["files"].append(str(path))
         for line in lines:
-            match = re.match(r"^\s*(Host|Include)(?:\s*=\s*|\s+)(.*)$", line, re.I)
-            if not match:
+            if not (match := re.match('^\\s*(Host|Include)(?:\\s*=\\s*|\\s+)(.*)$', line, re.I)):
                 continue
             try:
                 values = shlex.split(match[2], comments=True)
@@ -104,7 +99,6 @@ def discover_hosts(config_file: str = "") -> SSHDiscovery:
                         paths.append(candidate)
                     for candidate in sorted(paths):
                         visit(Path(candidate), base)
-
     for root, base in roots:
         visit(root, base, required=bool(config_file))
     return result

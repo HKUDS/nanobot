@@ -14,7 +14,6 @@ from nanobot.runtime_admission import RuntimeAdmission
 _EventT = TypeVar("_EventT", bound=AgentEvent)
 EventHandler = Callable[[AgentEvent], Awaitable[None] | None]
 
-
 class MessageBus:
     def __init__(self, *, admission: RuntimeAdmission | None = None):
         self.admission = admission if admission is not None else RuntimeAdmission()
@@ -28,40 +27,28 @@ class MessageBus:
         self.admission.check()
         self.inbound.put_nowait(msg)
 
-    async def consume_inbound(self) -> InboundMessage:
-        return await self.inbound.get()
+    async def consume_inbound(self) -> InboundMessage: return await self.inbound.get()
 
     async def publish_outbound(self, msg: OutboundMessage) -> None:
         if self.prepare_outbound is not None:
             msg = self.prepare_outbound(msg)
         await self.outbound.put(msg)
 
-    async def publish_event(
-        self,
-        event: AgentEvent,
-        *,
-        channel: str,
-        chat_id: str,
-        metadata: Mapping[str, Any] | None = None,
-    ) -> None:
+    async def publish_event(self, event: AgentEvent, *, channel: str, chat_id: str,
+        metadata: Mapping[str, Any] | None = None) -> None:
         await self.publish_outbound(outbound_message_for_event(
-            channel=channel, chat_id=chat_id, event=event, metadata=metadata,
-        ))
+            channel=channel, chat_id=chat_id, event=event, metadata=metadata))
 
-    async def consume_outbound(self) -> OutboundMessage:
-        return await self.outbound.get()
+    async def consume_outbound(self) -> OutboundMessage: return await self.outbound.get()
 
     @property
-    def inbound_size(self) -> int:
-        return self.inbound.qsize()
+    def inbound_size(self) -> int: return self.inbound.qsize()
 
     @property
-    def outbound_size(self) -> int:
-        return self.outbound.qsize()
+    def outbound_size(self) -> int: return self.outbound.qsize()
 
     @property
-    def has_pending_events(self) -> bool:
-        return bool(self._pending)
+    def has_pending_events(self) -> bool: return bool(self._pending)
 
     @overload
     def subscribe(
@@ -74,25 +61,17 @@ class MessageBus:
         self, handler: EventHandler, event_type: None = None,
     ) -> Callable[[], None]: ...
 
-    def subscribe(
-        self,
-        handler: Callable[..., Awaitable[None] | None],
-        event_type: type[AgentEvent] | None = None,
-    ) -> Callable[[], None]:
+    def subscribe(self, handler: Callable[..., Awaitable[None] | None],
+        event_type: type[AgentEvent] | None = None) -> Callable[[], None]:
         active = True
-
         def entry(event: AgentEvent) -> Awaitable[None] | None:
-            if active and (event_type is None or isinstance(event, event_type)):
-                return handler(event)
-            return None
+            return handler(event) if active and (event_type is None or isinstance(event, event_type)) else None
         self._handlers.append(entry)
-
         def _unsubscribe() -> None:
             nonlocal active
             active = False
             with contextlib.suppress(ValueError):
                 self._handlers.remove(entry)
-
         return _unsubscribe
 
     async def publish(self, event: AgentEvent) -> None:

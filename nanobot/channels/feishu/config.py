@@ -7,7 +7,6 @@ from nanobot.config_base import Base
 
 class FeishuConfig(Base):
     """Feishu/Lark channel configuration using WebSocket long connection."""
-
     instance_id: str = "default"
     name: str = "nanobot"
     identity_key: str = ""
@@ -26,9 +25,5 @@ class FeishuConfig(Base):
     domain: Literal["feishu", "lark"] = "feishu"
     topic_isolation: bool = True
 
-
-def feishu_default_config() -> dict[str, object]:
-    return FeishuConfig().model_dump(by_alias=True)
-
-
+def feishu_default_config() -> dict[str, object]: return FeishuConfig().model_dump(by_alias=True)
 __all__ = ["FeishuConfig", "feishu_default_config"]

@@ -11,33 +11,20 @@ def register_builtin_commands(router: CommandRouter) -> None:
     register_core_commands(router)
     register_goal_command(router)
 
-
 def _builtin_specs() -> tuple[BuiltinCommandSpec, ...]:
     router = CommandRouter()
     register_builtin_commands(router)
     return router.specs
-
-
 BUILTIN_COMMAND_SPECS = _builtin_specs()
-
 
 def build_help_text(*, locale: object = None) -> str:
     return build_registered_help_text(BUILTIN_COMMAND_SPECS, locale=locale)
 
-
 def builtin_command_palette() -> list[dict[str, str | bool]]:
     return [spec.as_dict() for spec in BUILTIN_COMMAND_SPECS if spec.command not in CHAT_UI_COMMAND_REPLACEMENTS]
-
 
 def builtin_command_starts_agent_turn(text: str) -> bool:
     normalized = normalize_command_text(text)
     command, separator, args = normalized.partition(" ")
-    spec = next(
-        (item for item in BUILTIN_COMMAND_SPECS if item.command == command.lower()),
-        None,
-    )
-    if spec is None or (separator and not spec.accepts_args):
-        return True
-    if spec.lifecycle == "agent_turn":
-        return True
-    return spec.lifecycle == "agent_turn_with_args" and bool(args.strip())
+    spec = next((item for item in BUILTIN_COMMAND_SPECS if item.command == command.lower()), None)
+    return True if (spec is None or (separator and (not spec.accepts_args))) or spec.lifecycle == 'agent_turn' else spec.lifecycle == 'agent_turn_with_args' and bool(args.strip())

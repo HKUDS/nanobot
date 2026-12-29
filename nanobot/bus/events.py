@@ -15,12 +15,10 @@ INBOUND_META_MODEL_CONTROL = "_model_control"
 INBOUND_META_TRIGGER_CONTROL = "_trigger_control"
 INBOUND_META_INPUT_ID = "_input_id"
 RUNTIME_CONTROL_SESSION_DISCARD = "session_discard"
-
 INBOUND_META_TURN_ID = "webui_turn_id"
 INBOUND_META_LOCAL_MEDIA = "local_media_paths"
 INBOUND_META_MESSAGE_SOURCE = "_webui_message_source"
 INBOUND_META_RESTART_CONTROL = "_webui_restart_control"
-
 
 @dataclass
 class InboundMessage:
@@ -43,15 +41,11 @@ class InboundMessage:
             self.metadata = {**self.metadata, "message_id": message_id}
 
     @property
-    def session_key(self) -> str:
-        return self.session_key_override or f"{self.channel}:{self.chat_id}"
+    def session_key(self) -> str: return self.session_key_override or f"{self.channel}:{self.chat_id}"
 
     @property
     def is_user_input(self) -> bool:
-        if self.input_role is not None:
-            return self.input_role == "user"
-        return self.channel != "system"
-
+        return self.input_role == 'user' if self.input_role is not None else self.channel != 'system'
 
 @dataclass
 class OutboundMessage:

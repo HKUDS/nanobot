@@ -23,24 +23,17 @@ _PREFIX = "graph-columns-v1:"
 _MAX_BYTES = 8 * 1024 * 1024
 _CACHEABLE_BYTES = 128 * 1024
 
-
 @lru_cache(maxsize=16)
-def _compress_small(serialized: str) -> str | None:
-    return _compress(serialized)
-
+def _compress_small(serialized: str) -> str | None: return _compress(serialized)
 
 def _compress(serialized: str) -> str | None:
-    graph = parse_context_graph(json.loads(serialized))
-    if graph is None:
+    if (graph := parse_context_graph(json.loads(serialized))) is None:
         return None
     paths = {node["path"]: index for index, node in enumerate(graph["nodes"])}
-    columns = [
-        [[node["path"], node["name"], node["tokens"], node["state"]] for node in graph["nodes"]],
-        [index for edge in graph["edges"] for index in (paths[edge["source"]], paths[edge["target"]])],
-    ]
+    columns = [[[node["path"], node["name"], node["tokens"], node["state"]] for node in graph["nodes"]],
+        [index for edge in graph["edges"] for index in (paths[edge["source"]], paths[edge["target"]])]]
     raw = json.dumps(columns, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return f"{_PREFIX}{len(serialized.encode('utf-8'))}:{len(raw)}:" + base64.b64encode(zlib.compress(raw, level=1)).decode("ascii")
-
 
 def encode_graph(value: object) -> object:
     if not isinstance(value, dict):
@@ -53,24 +46,19 @@ def encode_graph(value: object) -> object:
     encoded = _compress_small(serialized) if size <= _CACHEABLE_BYTES else _compress(serialized)
     return encoded if encoded is not None else value
 
-
 def _parts_mapping(value: object) -> dict[str, object] | None:
     if not isinstance(value, dict):
         return None
     parts = cast(dict[str, object], value)
     return parts if parts.get("kind") == "context_graph_parts" else None
 
-
 def encode_graph_fields(content: Mapping[str, Any]) -> dict[str, Any]:
     result = dict(content)
     if "context_graph" in result:
         graph: object = result["context_graph"]
-        parts = _parts_mapping(graph)
-        if parts is not None:
-            result["context_graph"] = {
-                "kind": "context_graph_parts",
-                **{key: encode_graph(parts.get(key)) for key in ("stage", "system", "reads")},
-            }
+        if (parts := _parts_mapping(graph)) is not None:
+            result["context_graph"] = {"kind": "context_graph_parts",
+                **{key: encode_graph(parts.get(key)) for key in ("stage", "system", "reads")}}
         else:
             result["context_graph"] = encode_graph(graph)
     snapshot = result.get("context_snapshot")
@@ -78,7 +66,6 @@ def encode_graph_fields(content: Mapping[str, Any]) -> dict[str, Any]:
         snapshot = cast(dict[str, Any], snapshot)
         result["context_snapshot"] = {**snapshot, "graph": encode_graph(snapshot["graph"])}
     return result
-
 
 class GraphDecoder:
     def __init__(self) -> None:
@@ -104,8 +91,7 @@ class GraphDecoder:
         return node
 
     def edge(self, source: str, target: str) -> ContextEdge:
-        key = (source, target)
-        if key not in self.edges:
+        if (key := (source, target)) not in self.edges:
             edge: ContextEdge = {"source": source, "target": target}
             self.edges[key] = edge
             self.sizes[id(edge)] = len(json.dumps(edge, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
@@ -165,13 +151,10 @@ class GraphDecoder:
         return {"nodes": nodes, "edges": edges} if size <= logical_bytes else None
 
     def parts(self, value: object) -> ContextGraphParts | None:
-        parts = _parts_mapping(value)
-        if parts is None:
+        if (parts := _parts_mapping(value)) is None:
             return None
         stage, system, reads = (self.graph(parts.get(key)) for key in ("stage", "system", "reads"))
-        if stage is None or system is None or reads is None:
-            return None
-        return {"kind": "context_graph_parts", "stage": stage, "system": system, "reads": reads}
+        return None if stage is None or system is None or reads is None else {'kind': 'context_graph_parts', 'stage': stage, 'system': system, 'reads': reads}
 
     def graph(self, value: object) -> ContextGraph | None:
         if isinstance(value, str):
@@ -209,10 +192,7 @@ class GraphDecoder:
             graph = self.inline(cast(object, value))
         self.graphs[key] = graph
         return graph
-
-
 _decoder: ContextVar[GraphDecoder | None] = ContextVar("history_graph_decoder", default=None)
-
 
 @contextmanager
 def graph_decoding() -> Generator[None]:
@@ -222,14 +202,10 @@ def graph_decoding() -> Generator[None]:
     finally:
         _decoder.reset(token)
 
-
-def decode_graph(value: object) -> ContextGraph | None:
-    return (_decoder.get() or GraphDecoder()).graph(value)
-
+def decode_graph(value: object) -> ContextGraph | None: return (_decoder.get() or GraphDecoder()).graph(value)
 
 def decode_graph_parts(value: object) -> ContextGraphParts | None:
     return (_decoder.get() or GraphDecoder()).parts(value)
-
 
 def decode_snapshot(value: object) -> ContextSnapshot | None:
     if not isinstance(value, dict):
@@ -241,25 +217,21 @@ def decode_snapshot(value: object) -> ContextSnapshot | None:
     graph = decode_graph(snapshot.get("graph"))
     return {"graph": graph, "estimated_tokens": tokens, "context_window_tokens": window} if graph is not None else None
 
-
 def expand_graph_fields(content: Mapping[str, Any]) -> dict[str, Any]:
     result = dict(content)
     for field, decode in (("context_graph", decode_graph), ("context_snapshot", decode_snapshot)):
         if field in result:
-            decoded = decode(result[field])
-            if decoded is None:
+            if (decoded := decode(result[field])) is None:
                 result.pop(field)
             else:
                 result[field] = decoded
     return result
 
-
 def graph_size_adjustment(content: Mapping[str, Any]) -> int:
     graph: object = content.get("context_graph")
     parts = _parts_mapping(graph)
     values: list[object] = [parts.get(key) for key in ("stage", "system", "reads")] if parts is not None else [graph]
-    snapshot = content.get("context_snapshot")
-    if isinstance(snapshot, dict):
+    if isinstance((snapshot := content.get('context_snapshot')), dict):
         values.append(cast(dict[str, object], snapshot).get("graph"))
     adjustment = 0
     for value in values:
@@ -271,7 +243,6 @@ def graph_size_adjustment(content: Mapping[str, Any]) -> int:
             if 0 <= size <= _MAX_BYTES:
                 adjustment += size - len(value) - 2
     return adjustment
-
 
 def history_record_size(record: str) -> int:
     stored = len(record.encode("utf-8"))

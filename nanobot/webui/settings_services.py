@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 _WEBUI_OAUTH_MAX_FLOWS = 8
 
-
 class WebUISettingsConfig:
     def __init__(self, config_path: Path) -> None:
         self.path = config_path.expanduser().resolve(strict=False)
@@ -41,25 +40,20 @@ class WebUISettingsConfig:
         with self._lock, self._file_lock:
             return operation(self.path)
 
-
 class WebUIOAuthToken(Protocol):
     @property
     def access(self) -> str: ...
-
 
 class WebUIOAuthFlow(Protocol):
     @property
     def expired(self) -> bool: ...
 
     @property
-    def has_pending_work(self) -> bool:
-        ...
+    def has_pending_work(self) -> bool: ...
 
     def complete(self, response: str | None = None, /) -> WebUIOAuthToken | None: ...
     def cancel(self) -> None: ...
-    def wait_closed(self) -> None:
-        ...
-
+    def wait_closed(self) -> None: ...
 
 class WebUIOAuthFlowRegistry:
     def __init__(self, *, max_flows: int = _WEBUI_OAUTH_MAX_FLOWS) -> None:
@@ -76,10 +70,8 @@ class WebUIOAuthFlowRegistry:
     @property
     def has_pending_work(self) -> bool:
         with self._lock:
-            return self._closing or bool(self._cancelling) or any(
-                flow.has_pending_work
-                for _provider, flow in (*self._flows.values(), *self._retiring.values())
-            )
+            return self._closing or bool(self._cancelling) or any(flow.has_pending_work
+                for _provider, flow in (*self._flows.values(), *self._retiring.values()))
 
     def _retire_locked(self, flow_id: str, *, cancel: bool = True) -> WebUIOAuthFlow:
         registered = self._flows.pop(flow_id)
@@ -107,10 +99,8 @@ class WebUIOAuthFlowRegistry:
         for existing in discarded:
             self._cancel(existing)
         with self._lock:
-            self._retiring = {
-                key: value for key, value in self._retiring.items()
-                if key in self._cancelling or value[1].has_pending_work
-            }
+            self._retiring = {key: value for key, value in self._retiring.items()
+                if key in self._cancelling or value[1].has_pending_work}
             if self._closed:
                 raise RuntimeError("OAuth sign-in is closing. Reconnect before starting again.")
             if len(self._flows) + len(self._retiring) >= self._max_flows:
@@ -129,37 +119,21 @@ class WebUIOAuthFlowRegistry:
         self._cancel(flow)
         return None
 
-    def remove(
-        self,
-        provider_name: str,
-        flow_id: str,
-        flow: WebUIOAuthFlow,
-        *,
-        cancel: bool = True,
-    ) -> None:
+    def remove(self, provider_name: str, flow_id: str, flow: WebUIOAuthFlow, *, cancel: bool = True) -> None:
         with self._lock:
             registered = self._flows.get(flow_id)
-            if (
-                registered is not None
-                and registered[0] == provider_name
-                and registered[1] is flow
-            ):
+            if (registered is not None and registered[0] == provider_name and registered[1] is flow):
                 self._retire_locked(flow_id, cancel=cancel)
         if cancel:
             self._cancel(flow)
 
     def clear(self, provider_name: str) -> None:
         with self._lock:
-            flow_ids = [
-                flow_id
-                for flow_id, (registered_provider, _flow) in self._flows.items()
-                if registered_provider == provider_name
-            ]
+            flow_ids = [flow_id for flow_id, (registered_provider, _flow) in self._flows.items()
+                if registered_provider == provider_name]
             for flow_id in flow_ids:
                 self._retire_locked(flow_id)
-            flows = [
-                flow for provider, flow in self._retiring.values() if provider == provider_name
-            ]
+            flows = [flow for provider, flow in self._retiring.values() if provider == provider_name]
         for flow in flows:
             self._cancel(flow)
 
@@ -178,7 +152,6 @@ class WebUIOAuthFlowRegistry:
             self._retiring.clear()
             self._closing = False
 
-
 @dataclass(frozen=True)
 class WebUISettingsServices:
     config: WebUISettingsConfig
@@ -188,42 +161,15 @@ class WebUISettingsServices:
     apply_state: SettingsApplyState | None = None
 
     @classmethod
-    def create(
-        cls,
-        config_path: Path,
-        *,
-        rename_model_preset: Callable[[str, str], int] | None = None,
+    def create(cls, config_path: Path, *, rename_model_preset: Callable[[str, str], int] | None = None,
         refresh_runtime_config: Callable[[], None] | None = None,
-        apply_state: SettingsApplyState | None = None,
-    ) -> WebUISettingsServices:
-        return cls(
-            config=WebUISettingsConfig(config_path),
-            oauth_flows=WebUIOAuthFlowRegistry(),
-            rename_model_preset=rename_model_preset,
-            refresh_runtime_config=refresh_runtime_config,
-            apply_state=apply_state,
-        )
+        apply_state: SettingsApplyState | None = None) -> WebUISettingsServices:
+        return cls(config=WebUISettingsConfig(config_path), oauth_flows=WebUIOAuthFlowRegistry(),
+            rename_model_preset=rename_model_preset, refresh_runtime_config=refresh_runtime_config,
+            apply_state=apply_state)
 
-    def read(
-        self,
-        operation: Callable[..., _T],
-        /,
-        *args: Any,
-        **kwargs: Any,
-    ) -> _T:
+    def read(self, operation: Callable[..., _T], /, *args: Any, **kwargs: Any) -> _T:
         return operation(*args, config_path=self.config.path, **kwargs)
 
-    def mutate(
-        self,
-        operation: Callable[..., _T],
-        /,
-        *args: Any,
-        **kwargs: Any,
-    ) -> _T:
-        return self.config.run_serialized(
-            lambda config_path: operation(
-                *args,
-                config_path=config_path,
-                **kwargs,
-            )
-        )
+    def mutate(self, operation: Callable[..., _T], /, *args: Any, **kwargs: Any) -> _T:
+        return self.config.run_serialized(lambda config_path: operation(*args, config_path=config_path, **kwargs))

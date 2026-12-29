@@ -17,23 +17,19 @@ Handler = Callable[["CommandContext"], Awaitable["CommandExpansion | InboundMess
 InputHandler = Callable[["CommandInput"], Awaitable["CommandExpansion | OutboundMessage"]]
 _BOT_SUFFIX_RE = re.compile(r"@[A-Za-z0-9_]+$")
 
-
 @dataclass(frozen=True, slots=True)
 class CommandInput:
     msg: InboundMessage
     args: str
     is_user_turn: bool
 
-
 @dataclass(frozen=True, slots=True)
 class CommandExpansion:
     message: InboundMessage
     temporary_session_error: OutboundMessage | None = None
 
-
 def command_text(message: InboundMessage) -> str:
     return "" if message.metadata.get("original_command") else message.content.strip()
-
 
 def normalize_command_text(text: str) -> str:
     stripped = text.strip()
@@ -42,7 +38,6 @@ def normalize_command_text(text: str) -> str:
     parts = stripped.split(maxsplit=1)
     parts[0] = _BOT_SUFFIX_RE.sub("", parts[0])
     return " ".join(parts)
-
 
 @dataclass
 class CommandContext:
@@ -58,7 +53,6 @@ class CommandContext:
     rebind_session_generation: bool = False
     after_reply: Callable[[], None] | None = None
 
-
 class CommandRouter:
     def __init__(self) -> None:
         self._priority: dict[str, Handler] = {}
@@ -68,8 +62,7 @@ class CommandRouter:
         self._specs: list[BuiltinCommandSpec] = []
 
     @property
-    def specs(self) -> tuple[BuiltinCommandSpec, ...]:
-        return tuple(self._specs)
+    def specs(self) -> tuple[BuiltinCommandSpec, ...]: return tuple(self._specs)
 
     def add_spec(self, spec: BuiltinCommandSpec, *, after: str | None = None) -> None:
         self._specs = [item for item in self._specs if item.command != spec.command]
@@ -79,12 +72,10 @@ class CommandRouter:
     def input_command(self, cmd: str, handler: InputHandler) -> None:
         async def invoke(ctx: CommandContext) -> CommandExpansion | OutboundMessage:
             return await handler(CommandInput(ctx.msg, ctx.args, ctx.is_user_turn))
-
         self.exact(cmd, invoke)
         self.prefix(f"{cmd} ", invoke)
 
-    def priority(self, cmd: str, handler: Handler) -> None:
-        self._priority[cmd] = handler
+    def priority(self, cmd: str, handler: Handler) -> None: self._priority[cmd] = handler
 
     def exact(self, cmd: str, handler: Handler, *, session_queue: bool = False) -> None:
         self._exact[cmd] = handler
@@ -97,8 +88,7 @@ class CommandRouter:
         self._prefix.append((pfx, handler))
         self._prefix.sort(key=lambda p: len(p[0]), reverse=True)
 
-    def is_priority(self, text: str) -> bool:
-        return normalize_command_text(text).lower() in self._priority
+    def is_priority(self, text: str) -> bool: return normalize_command_text(text).lower() in self._priority
 
     def requires_session_queue(self, text: str) -> bool:
         cmd = normalize_command_text(text).lower()
@@ -109,8 +99,7 @@ class CommandRouter:
         return self._registered_commands().get(parts[0].lower()) if parts else None
 
     def is_dispatchable_command(self, text: str) -> bool:
-        cmd = normalize_command_text(text).lower()
-        if cmd in self._priority:
+        if (cmd := normalize_command_text(text).lower()) in self._priority:
             return False
         if cmd in self._exact:
             return True
@@ -119,43 +108,31 @@ class CommandRouter:
                 return True
         return self.command_name(text) is not None
 
-    async def dispatch_priority(
-        self, ctx: CommandContext,
-    ) -> CommandExpansion | InboundMessage | OutboundMessage | None:
+    async def dispatch_priority(self, ctx: CommandContext,
+        ) -> CommandExpansion | InboundMessage | OutboundMessage | None:
         ctx.raw = normalize_command_text(ctx.raw)
-        handler = self._priority.get(ctx.raw.lower())
-        if handler:
+        if handler := self._priority.get(ctx.raw.lower()):
             return await handler(ctx)
         return None
 
-    async def dispatch(
-        self, ctx: CommandContext,
-    ) -> CommandExpansion | InboundMessage | OutboundMessage | None:
+    async def dispatch(self, ctx: CommandContext) -> CommandExpansion | InboundMessage | OutboundMessage | None:
         if ctx.msg.metadata.get("original_command"):
             return None
         ctx.raw = normalize_command_text(ctx.raw)
         cmd = ctx.raw.lower()
-
         if handler := self._exact.get(cmd):
             return await handler(ctx)
-
         for pfx, handler in self._prefix:
             if cmd.startswith(pfx):
                 ctx.args = ctx.raw[len(pfx):]
                 return await handler(ctx)
-
         return self._invalid_command_response(ctx)
 
     def _invalid_command_response(self, ctx: CommandContext) -> OutboundMessage | None:
-        canonical = self.command_name(ctx.raw)
-        if canonical is None:
+        if (canonical := self.command_name(ctx.raw)) is None:
             return None
-
         entered = ctx.raw.split(maxsplit=1)[0]
-        accepts_args = any(
-            pfx.rstrip().lower() == entered.lower()
-            for pfx, _ in self._prefix
-        )
+        accepts_args = any(pfx.rstrip().lower() == entered.lower() for pfx, _ in self._prefix)
         result = line("invalid.command", command=entered) if accepts_args else line("invalid.args", command=canonical)
         return command_reply(ctx.msg, canonical, result)
 

@@ -12,14 +12,11 @@ def catalog() -> dict[str, dict[str, str]]:
         entries.update(json.loads(path.read_text(encoding="utf-8")))
     return entries
 
-
 def locale_code(locale: str) -> str:
     tag = locale.split(".")[0].split("@")[0].lower().replace("_", "-")
-    base = tag.split("-")[0]
-    if base == "zh":
+    if (base := tag.split('-')[0]) == 'zh':
         return "zh-TW" if any(p in {"tw", "hk", "mo", "hant"} for p in tag.split("-")) else "zh-CN"
     return "pt-BR" if base == "pt" else base
-
 
 def command_text(key: str, locale: object = None, **values: str | int | float) -> str:
     if not isinstance(locale, str) or not locale:

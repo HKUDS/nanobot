@@ -42,20 +42,16 @@ _DOWNLOAD_HOSTS = {"github.com", "release-assets.githubusercontent.com", "object
                    "files.pythonhosted.org"}
 _METADATA_HOSTS = {"pypi.org", "raw.githubusercontent.com", *_DOWNLOAD_HOSTS}
 
-
 class ReleaseFeedError(RuntimeError):
     def __init__(self, message: str, *, code: Literal["unavailable", "publishing", "unsupported", "withdrawn"] = "unavailable") -> None:
         super().__init__(message)
         self.code = code
 
-
 def _url(url: str, hosts: set[str]) -> None:
     parsed = urlsplit(url)
-    if (parsed.scheme != "https" or parsed.hostname not in hosts
-            or parsed.username is not None or parsed.password is not None
-            or parsed.port not in (None, 443) or parsed.fragment):
+    if (parsed.scheme != "https" or parsed.hostname not in hosts or parsed.username is not None or parsed.password is not None or parsed.port not in (None,
+        443) or parsed.fragment):
         raise ValueError("Release URL must use an approved HTTPS host")
-
 
 class ReleaseTarget(ReleaseRecord):
     version: str
@@ -64,7 +60,6 @@ class ReleaseTarget(ReleaseRecord):
     source: Literal["pypi", "github"]
     pointer: ReleasePointer | None = None
     catalogue_generation: int = Field(default=0, ge=0)
-
     _version = field_validator("version")(release_version)
 
     @model_validator(mode="after")
@@ -83,12 +78,10 @@ class ReleaseTarget(ReleaseRecord):
             raise ValueError("PyPI discovery is for stable releases")
         return self
 
-
 class _PyPIInfo(BaseModel):
     name: str
     version: str
     requires_python: str
-
 
 class _PyPIFile(BaseModel):
     model_config = ConfigDict(strict=True)
@@ -99,11 +92,9 @@ class _PyPIFile(BaseModel):
     yanked: bool
     requires_python: str | None = None
 
-
 class _PyPIRelease(BaseModel):
     info: _PyPIInfo
     urls: list[_PyPIFile] = Field(min_length=1, max_length=100)
-
 
 class _CatalogueCache(ReleaseRecord):
     catalogue: ReleaseCatalogue
@@ -116,24 +107,18 @@ class _CatalogueCache(ReleaseRecord):
             raise ValueError("Invalid catalogue ETag")
         return value
 
-
 class ReleaseFeed:
     def __init__(self, cache_dir: Path, *, transport: httpx.AsyncBaseTransport | None = None,
                  python_version: str | None = None, supported_tags: list[Tag] | None = None) -> None:
         self.cache_dir = cache_dir
         self.python_version = python_version or platform.python_version()
         self.tags = list(sys_tags()) if supported_tags is None else supported_tags
-        self.client = httpx.AsyncClient(
-            transport=transport or PinnedDNSAsyncTransport(), trust_env=False,
-            timeout=20, follow_redirects=False,
-            headers={"User-Agent": "nanobot-release-check", "Accept-Encoding": "identity"},
-        )
+        self.client = httpx.AsyncClient(transport=transport or PinnedDNSAsyncTransport(), trust_env=False, timeout=20,
+            follow_redirects=False, headers={"User-Agent": "nanobot-release-check", "Accept-Encoding": "identity"})
 
-    async def __aenter__(self) -> Self:
-        return self
+    async def __aenter__(self) -> Self: return self
 
-    async def __aexit__(self, *_: object) -> None:
-        await self.client.aclose()
+    async def __aexit__(self, *_: object) -> None: await self.client.aclose()
 
     @asynccontextmanager
     async def _stream(self, url: str, *, hosts: set[str], etag: str | None = None) -> AsyncGenerator[httpx.Response]:
@@ -142,8 +127,7 @@ class ReleaseFeed:
             _url(url, hosts)
             async with self.client.stream("GET", url, headers=headers) as response:
                 if response.status_code in {301, 302, 303, 307, 308}:
-                    location = response.headers.get("location")
-                    if not location:
+                    if not (location := response.headers.get('location')):
                         raise ReleaseFeedError("Release redirect has no destination")
                     url = urljoin(url, location)
                     headers = {}
@@ -183,8 +167,7 @@ class ReleaseFeed:
             candidate = _CatalogueCache(catalogue=ReleaseCatalogue.model_validate_json(payload), etag=etag)
         self.cache_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         with FileLock(str(self.cache_dir / "catalogue.lock"), timeout=5):
-            previous = self._cached()
-            if previous:
+            if previous := self._cached():
                 try:
                     candidate.catalogue.validate_successor(previous.catalogue)
                 except ValueError as exc:
@@ -214,18 +197,15 @@ class ReleaseFeed:
                     continue
                 if file.requires_python and not SpecifierSet(file.requires_python).contains(self.python_version, prereleases=True):
                     continue
-                return ReleaseTarget(
-                    version=identity, source="pypi", url=file.url,
-                    artifact=ReleaseArtifact(filename=file.filename, size=file.size, sha256=file.digests["sha256"]),
-                )
+                return ReleaseTarget(version=identity, source="pypi", url=file.url,
+                    artifact=ReleaseArtifact(filename=file.filename, size=file.size, sha256=file.digests["sha256"]))
         raise ReleaseFeedError("No compatible wheel is available for this Python and platform", code="unsupported")
 
     async def latest(self, channel: Channel) -> ReleaseTarget:
         if channel == "stable":
             return await self.stable()
         catalogue = await self.catalogue()
-        pointer = catalogue.latest(channel)
-        if pointer is None:
+        if (pointer := catalogue.latest(channel)) is None:
             raise ReleaseFeedError("No eligible preview is available")
         return await self._from_pointer(pointer, catalogue.generation)
 
@@ -264,8 +244,7 @@ class ReleaseFeed:
             if stable.artifact != artifact:
                 raise ReleaseFeedError("GitHub and PyPI stable artifacts differ")
         return ReleaseTarget(version=manifest.version, artifact=artifact, source="github",
-                             url=manifest.artifact_url(artifact).split("#", 1)[0],
-                             pointer=pointer, catalogue_generation=generation)
+            url=manifest.artifact_url(artifact).split("#", 1)[0], pointer=pointer, catalogue_generation=generation)
 
     async def revalidate(self, target: ReleaseTarget) -> None:
         if target.source == "pypi":
@@ -288,8 +267,7 @@ class ReleaseFeed:
         signature, _ = await self._read(base + ".sigstore.json", limit=256 * 1024)
         try:
             await asyncio.wait_for(
-                asyncio.to_thread(verify_release_approval, payload or b"", signature or b""), timeout=30,
-            )
+                asyncio.to_thread(verify_release_approval, payload or b"", signature or b""), timeout=30)
         except TimeoutError as exc:
             raise ReleaseFeedError("Release approval verification timed out; keep the current version and retry") from exc
         manifest = ReleaseManifest.model_validate_json(payload or b"")
@@ -324,7 +302,6 @@ class ReleaseFeed:
                 return destination
         finally:
             temporary.unlink(missing_ok=True)
-
 
 def _verify_wheel(path: Path, target: ReleaseTarget) -> None:
     if path.is_symlink() or not path.is_file() or path.stat().st_size != target.artifact.size:

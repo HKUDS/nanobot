@@ -7,9 +7,8 @@ from nanobot.config.loader import resolve_config_env_vars
 from nanobot.config.schema import Config
 
 
-def apply_web_fields(
-    saved: Config, paths: frozenset[str], *, active: Config, registry: ToolRegistry, config_path: Path,
-) -> frozenset[str]:
+def apply_web_fields(saved: Config, paths: frozenset[str], *, active: Config, registry: ToolRegistry,
+    config_path: Path) -> frozenset[str]:
     web = frozenset(path for path in paths if path.startswith("tools.web."))
     if not web:
         return web

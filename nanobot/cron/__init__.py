@@ -6,13 +6,10 @@ if TYPE_CHECKING:
     from nanobot.cron.service import CronService
 
 __all__ = ["CronService", "CronJob", "CronSchedule"]
-
 _LAZY = {"CronService": ".service"}
 
-
 def __getattr__(name: str) -> Any:
-    module_path = _LAZY.get(name)
-    if module_path is None:
+    if (module_path := _LAZY.get(name)) is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     from importlib import import_module
     mod = import_module(module_path, __name__)

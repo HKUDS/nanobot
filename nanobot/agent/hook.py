@@ -32,7 +32,6 @@ class AgentHookContext:
     error: str | None = None
     session_key: str | None = None
 
-
 @dataclass(slots=True)
 class AgentRunHookContext:
     messages: list[dict[str, Any]]
@@ -46,7 +45,6 @@ class AgentRunHookContext:
     exception: BaseException | None = None
     failure_error_kind: str | None = None
 
-
 @dataclass(slots=True)
 class AgentTurnHookContext:
     events: EventSink = NO_EVENTS
@@ -59,101 +57,57 @@ class AgentTurnHookContext:
     ephemeral: bool = False
     attributes: dict[str, Any] = field(default_factory=dict)
 
-
 class AgentHook:
-    def __init__(self, reraise: bool = False) -> None:
-        self._reraise = reraise
+    def __init__(self, reraise: bool = False) -> None: self._reraise = reraise
 
-    def wants_streaming(self) -> bool:
-        return False
+    def wants_streaming(self) -> bool: return False
 
     def has_run_hooks(self) -> bool:
-        return any(
-            getattr(getattr(self, name), "__func__", None) is not getattr(AgentHook, name)
-            for name in ("before_run", "after_run", "on_error", "on_finally")
-        )
+        return any(getattr(getattr(self, name), "__func__", None) is not getattr(AgentHook, name)
+            for name in ("before_run", "after_run", "on_error", "on_finally"))
 
-    async def before_run(self, context: AgentRunHookContext) -> None:
+    async def before_run(self, context: AgentRunHookContext) -> None: pass
+
+    async def after_run(self, context: AgentRunHookContext) -> None: pass
+
+    async def on_error(self, context: AgentRunHookContext) -> None: pass
+
+    async def on_finally(self, context: AgentRunHookContext) -> None: pass
+
+    async def before_model_request(self) -> None: pass
+
+    async def before_iteration(self, context: AgentHookContext) -> None: pass
+
+    async def on_stream(self, context: AgentHookContext, delta: str) -> None: pass
+
+    async def on_stream_end(self, context: AgentHookContext, *, resuming: bool) -> None: pass
+
+    async def on_provider_tool_event(self, context: AgentHookContext, event: dict[str, Any]) -> None: pass
+
+    async def on_tool_execution_event(self, context: AgentHookContext) -> None: pass
+
+    async def before_execute_tools(self, context: AgentHookContext) -> None: pass
+
+    async def before_execute_tool(self, context: AgentHookContext, tool_call: ToolCallRequest, tool: Any,
+        params: Any) -> None:
         pass
 
-    async def after_run(self, context: AgentRunHookContext) -> None:
+    async def after_execute_tool(self, context: AgentHookContext, tool_call: ToolCallRequest, tool: Any,
+        params: Any, result: Any) -> None:
         pass
 
-    async def on_error(self, context: AgentRunHookContext) -> None:
+    async def on_execute_tool_error(self, context: AgentHookContext, tool_call: ToolCallRequest, tool: Any,
+        params: Any, error: Any) -> None:
         pass
 
-    async def on_finally(self, context: AgentRunHookContext) -> None:
-        pass
+    async def emit_reasoning(self, reasoning_content: str | None) -> None: pass
 
-    async def before_model_request(self) -> None:
-        pass
+    async def emit_reasoning_end(self) -> None: pass
 
-    async def before_iteration(self, context: AgentHookContext) -> None:
-        pass
+    async def after_iteration(self, context: AgentHookContext) -> None: pass
 
-    async def on_stream(self, context: AgentHookContext, delta: str) -> None:
-        pass
-
-    async def on_stream_end(self, context: AgentHookContext, *, resuming: bool) -> None:
-        pass
-
-    async def on_provider_tool_event(
-        self,
-        context: AgentHookContext,
-        event: dict[str, Any],
-    ) -> None:
-        pass
-
-    async def on_tool_execution_event(self, context: AgentHookContext) -> None:
-        pass
-
-    async def before_execute_tools(self, context: AgentHookContext) -> None:
-        pass
-
-    async def before_execute_tool(
-        self,
-        context: AgentHookContext,
-        tool_call: ToolCallRequest,
-        tool: Any,
-        params: Any,
-    ) -> None:
-        pass
-
-    async def after_execute_tool(
-        self,
-        context: AgentHookContext,
-        tool_call: ToolCallRequest,
-        tool: Any,
-        params: Any,
-        result: Any,
-    ) -> None:
-        pass
-
-    async def on_execute_tool_error(
-        self,
-        context: AgentHookContext,
-        tool_call: ToolCallRequest,
-        tool: Any,
-        params: Any,
-        error: Any,
-    ) -> None:
-        pass
-
-    async def emit_reasoning(self, reasoning_content: str | None) -> None:
-        pass
-
-    async def emit_reasoning_end(self) -> None:
-        pass
-
-    async def after_iteration(self, context: AgentHookContext) -> None:
-        pass
-
-    def finalize_content(self, context: AgentHookContext, content: str | None) -> str | None:
-        return content
-
-
+    def finalize_content(self, context: AgentHookContext, content: str | None) -> str | None: return content
 AgentTurnHookFactory = Callable[[AgentTurnHookContext], AgentHook | None]
-
 
 class CompositeHook(AgentHook):
     __slots__ = ("_hooks",)
@@ -162,32 +116,23 @@ class CompositeHook(AgentHook):
         super().__init__()
         self._hooks = list(hooks)
 
-    def wants_streaming(self) -> bool:
-        return any(h.wants_streaming() for h in self._hooks)
+    def wants_streaming(self) -> bool: return any(h.wants_streaming() for h in self._hooks)
 
     def has_run_hooks(self) -> bool:
-        if any(
-            getattr(getattr(self, name), "__func__", None) is not getattr(CompositeHook, name)
-            for name in ("before_run", "after_run", "on_error", "on_finally")
-        ):
-            return True
-        return any(h.has_run_hooks() for h in self._hooks)
+        return True if any((getattr(getattr(self, name), '__func__', None) is not getattr(CompositeHook, name) for name in ('before_run', 'after_run', 'on_error', 'on_finally'))) else any((h.has_run_hooks() for h in self._hooks))
 
     async def _for_each_hook_safe(self, method_name: str, *args: Any, **kwargs: Any) -> None:
         for h in self._hooks:
             if getattr(h, "_reraise", False):
                 await getattr(h, method_name)(*args, **kwargs)
                 continue
-
             try:
                 await getattr(h, method_name)(*args, **kwargs)
             except Exception:
                 logger.opt(exception=tool_log_content_allowed()).error(
-                    "AgentHook.{} error in {}", method_name, type(h).__name__,
-                )
+                    "AgentHook.{} error in {}", method_name, type(h).__name__)
 
-    async def before_model_request(self) -> None:
-        await self._for_each_hook_safe("before_model_request")
+    async def before_model_request(self) -> None: await self._for_each_hook_safe("before_model_request")
 
     async def before_iteration(self, context: AgentHookContext) -> None:
         await self._for_each_hook_safe("before_iteration", context)
@@ -210,11 +155,7 @@ class CompositeHook(AgentHook):
     async def on_stream_end(self, context: AgentHookContext, *, resuming: bool) -> None:
         await self._for_each_hook_safe("on_stream_end", context, resuming=resuming)
 
-    async def on_provider_tool_event(
-        self,
-        context: AgentHookContext,
-        event: dict[str, Any],
-    ) -> None:
+    async def on_provider_tool_event(self, context: AgentHookContext, event: dict[str, Any]) -> None:
         await self._for_each_hook_safe("on_provider_tool_event", context, event)
 
     async def on_tool_execution_event(self, context: AgentHookContext) -> None:
@@ -223,54 +164,22 @@ class CompositeHook(AgentHook):
     async def before_execute_tools(self, context: AgentHookContext) -> None:
         await self._for_each_hook_safe("before_execute_tools", context)
 
-    async def before_execute_tool(
-        self,
-        context: AgentHookContext,
-        tool_call: ToolCallRequest,
-        tool: Any,
-        params: Any,
-    ) -> None:
+    async def before_execute_tool(self, context: AgentHookContext, tool_call: ToolCallRequest, tool: Any,
+        params: Any) -> None:
         await self._for_each_hook_safe("before_execute_tool", context, tool_call, tool, params)
 
-    async def after_execute_tool(
-        self,
-        context: AgentHookContext,
-        tool_call: ToolCallRequest,
-        tool: Any,
-        params: Any,
-        result: Any,
-    ) -> None:
-        await self._for_each_hook_safe(
-            "after_execute_tool",
-            context,
-            tool_call,
-            tool,
-            params,
-            result,
-        )
+    async def after_execute_tool(self, context: AgentHookContext, tool_call: ToolCallRequest, tool: Any,
+        params: Any, result: Any) -> None:
+        await self._for_each_hook_safe("after_execute_tool", context, tool_call, tool, params, result)
 
-    async def on_execute_tool_error(
-        self,
-        context: AgentHookContext,
-        tool_call: ToolCallRequest,
-        tool: Any,
-        params: Any,
-        error: Any,
-    ) -> None:
-        await self._for_each_hook_safe(
-            "on_execute_tool_error",
-            context,
-            tool_call,
-            tool,
-            params,
-            error,
-        )
+    async def on_execute_tool_error(self, context: AgentHookContext, tool_call: ToolCallRequest, tool: Any,
+        params: Any, error: Any) -> None:
+        await self._for_each_hook_safe("on_execute_tool_error", context, tool_call, tool, params, error)
 
     async def emit_reasoning(self, reasoning_content: str | None) -> None:
         await self._for_each_hook_safe("emit_reasoning", reasoning_content)
 
-    async def emit_reasoning_end(self) -> None:
-        await self._for_each_hook_safe("emit_reasoning_end")
+    async def emit_reasoning_end(self) -> None: await self._for_each_hook_safe("emit_reasoning_end")
 
     async def after_iteration(self, context: AgentHookContext) -> None:
         await self._for_each_hook_safe("after_iteration", context)
@@ -279,7 +188,6 @@ class CompositeHook(AgentHook):
         for h in self._hooks:
             content = h.finalize_content(context, content)
         return content
-
 
 class SDKCaptureHook(AgentHook):
     def __init__(self) -> None:

@@ -12,44 +12,22 @@ from nanobot.config.loader import merge_missing_defaults
 DEFAULT_INSTANCE_ID = "default"
 _INSTANCE_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
-
 def validate_instance_id(value: str) -> str:
     instance_id = value.strip()
     if not instance_id or not _INSTANCE_ID_RE.fullmatch(instance_id):
         raise ValueError("instance id must match [A-Za-z0-9_-]+")
     return instance_id
 
-
 def runtime_channel_name(base_name: str, instance_id: str) -> str:
     return base_name if instance_id == DEFAULT_INSTANCE_ID else f"{base_name}.{instance_id}"
 
+def managed_feishu_instance_specs(section: Any, *, enabled_only: bool = True) -> list[ChannelInstanceSpec]:
+    return feishu_instance_specs(section, feishu_default_config(), enabled_only=enabled_only)
 
-def managed_feishu_instance_specs(
-    section: Any,
-    *,
-    enabled_only: bool = True,
-) -> list[ChannelInstanceSpec]:
-    return feishu_instance_specs(
-        section,
-        feishu_default_config(),
-        enabled_only=enabled_only,
-    )
-
-
-def update_managed_feishu_instance(
-    section: Any,
-    values: dict[str, Any],
-    *,
-    instance_id: str = DEFAULT_INSTANCE_ID,
-) -> dict[str, Any]:
+def update_managed_feishu_instance(section: Any, values: dict[str, Any], *,
+    instance_id: str = DEFAULT_INSTANCE_ID) -> dict[str, Any]:
     existing = cast(dict[str, Any], section) if isinstance(section, dict) else {}
-    return upsert_feishu_instance(
-        existing,
-        feishu_default_config(),
-        instance_id,
-        values,
-    )
-
+    return upsert_feishu_instance(existing, feishu_default_config(), instance_id, values)
 
 def _base_feishu_instance_config(defaults: dict[str, Any]) -> dict[str, Any]:
     config = dict(defaults)
@@ -57,17 +35,10 @@ def _base_feishu_instance_config(defaults: dict[str, Any]) -> dict[str, Any]:
     config["name"] = "nanobot"
     return config
 
-
-def _normalize_feishu_instance(
-    raw: dict[str, Any],
-    defaults: dict[str, Any],
-    *,
-    inherited: dict[str, Any] | None = None,
-    fallback_id: str = DEFAULT_INSTANCE_ID,
-) -> dict[str, Any]:
+def _normalize_feishu_instance(raw: dict[str, Any], defaults: dict[str, Any], *,
+    inherited: dict[str, Any] | None = None, fallback_id: str = DEFAULT_INSTANCE_ID) -> dict[str, Any]:
     config = cast(dict[str, Any], merge_missing_defaults(inherited or {}, defaults))
     config = cast(dict[str, Any], merge_missing_defaults(raw, config))
-
     raw_id = raw.get("id") or raw.get("instanceId") or raw.get("instance_id") or fallback_id
     instance_id = validate_instance_id(str(raw_id))
     config["id"] = instance_id
@@ -75,40 +46,24 @@ def _normalize_feishu_instance(
     config.setdefault("name", "nanobot" if instance_id == DEFAULT_INSTANCE_ID else f"nanobot {instance_id}")
     return config
 
-
 def feishu_app_identity_key(app_id: Any, domain: Any = "feishu") -> str:
     app_id = str(app_id or "").strip()
-    if not app_id:
-        return ""
-    normalized_domain = "lark" if str(domain or "feishu").strip().lower() == "lark" else "feishu"
-    return f"{normalized_domain}:{app_id}"
+    return '' if not app_id else f"{('lark' if str(domain or 'feishu').strip().lower() == 'lark' else 'feishu')}:{app_id}"
 
-
-def _feishu_instance_inputs(
-    section: Any,
-    defaults: dict[str, Any],
-) -> tuple[list[Any], dict[str, Any] | None]:
+def _feishu_instance_inputs(section: Any, defaults: dict[str, Any]) -> tuple[list[Any], dict[str, Any] | None]:
     if hasattr(section, "model_dump"):
         section = section.model_dump(mode="json", by_alias=True)
     if not isinstance(section, dict):
         section = {}
     section_data = cast(dict[str, Any], section)
-
-    instances = section_data.get("instances")
-    if isinstance(instances, list):
+    if isinstance((instances := section_data.get('instances')), list):
         inherited = {key: value for key, value in section_data.items() if key != "instances"}
         return list(cast(list[Any], instances)), inherited
     return ([section_data] if section_data else [_base_feishu_instance_config(defaults)]), None
 
-
-def feishu_instance_specs(
-    section: Any,
-    defaults: dict[str, Any],
-    *,
-    enabled_only: bool = False,
-) -> list[ChannelInstanceSpec]:
+def feishu_instance_specs(section: Any, defaults: dict[str, Any], *, enabled_only: bool = False,
+    ) -> list[ChannelInstanceSpec]:
     raw_specs, inherited = _feishu_instance_inputs(section, defaults)
-
     specs: list[ChannelInstanceSpec] = []
     instance_ids: set[str] = set()
     identity_owners: dict[str, str] = {}
@@ -118,88 +73,52 @@ def feishu_instance_specs(
             continue
         fallback_id = DEFAULT_INSTANCE_ID if index == 0 else f"assistant-{index + 1}"
         try:
-            config = _normalize_feishu_instance(
-                cast(dict[str, Any], raw),
-                defaults,
-                inherited=inherited,
-                fallback_id=fallback_id,
-            )
+            config = _normalize_feishu_instance(cast(dict[str, Any], raw), defaults, inherited=inherited,
+                fallback_id=fallback_id)
         except ValueError as exc:
             logger.warning("Skipping invalid Feishu instance config: {}", exc)
             continue
-
-        instance_id = str(config["instanceId"])
-        if instance_id in instance_ids:
+        if (instance_id := str(config['instanceId'])) in instance_ids:
             logger.warning("Skipping duplicate Feishu instance id '{}'", instance_id)
             continue
-
         instance_ids.add(instance_id)
         enabled = bool(config.get("enabled", defaults.get("enabled", False)))
         if enabled_only and not enabled:
             continue
-
-        identity = feishu_app_identity_key(
-            config.get("appId") or config.get("app_id"),
-            config.get("domain"),
-        )
+        identity = feishu_app_identity_key(config.get("appId") or config.get("app_id"), config.get("domain"))
         if enabled_only and identity:
             if identity in identity_owners:
-                logger.warning(
-                    "Skipping Feishu instance '{}' because it uses the same app as instance '{}'",
-                    instance_id,
-                    identity_owners[identity],
-                )
+                logger.warning("Skipping Feishu instance '{}' because it uses the same app as instance '{}'",
+                    instance_id, identity_owners[identity])
                 continue
             identity_owners[identity] = instance_id
-
-        specs.append(
-            ChannelInstanceSpec(
-                instance_id=instance_id,
-                config=config,
-            )
-        )
-
+        specs.append(ChannelInstanceSpec(instance_id=instance_id, config=config))
     return specs
-
 
 def canonical_feishu_section(section: Any, defaults: dict[str, Any]) -> dict[str, Any]:
     raw_specs, inherited = _feishu_instance_inputs(section, defaults)
     instances: list[dict[str, Any]] = []
     instance_ids: set[str] = set()
-
     for index, raw in enumerate(raw_specs):
         if not isinstance(raw, dict):
             raise ValueError(f"Feishu instance at index {index} must be an object")
         fallback_id = DEFAULT_INSTANCE_ID if index == 0 else f"assistant-{index + 1}"
         try:
-            config = _normalize_feishu_instance(
-                cast(dict[str, Any], raw),
-                defaults,
-                inherited=inherited,
-                fallback_id=fallback_id,
-            )
+            config = _normalize_feishu_instance(cast(dict[str, Any], raw), defaults, inherited=inherited,
+                fallback_id=fallback_id)
         except ValueError as exc:
             raise ValueError(f"Invalid Feishu instance at index {index}: {exc}") from exc
-
-        instance_id = str(config["instanceId"])
-        if instance_id in instance_ids:
+        if (instance_id := str(config['instanceId'])) in instance_ids:
             raise ValueError(f"duplicate Feishu instance id '{instance_id}'")
         instance_ids.add(instance_id)
         instances.append(config)
-
     return {"instances": instances}
 
-
-def upsert_feishu_instance(
-    section: Any,
-    defaults: dict[str, Any],
-    instance_id: str,
-    values: dict[str, Any],
-) -> dict[str, Any]:
+def upsert_feishu_instance(section: Any, defaults: dict[str, Any], instance_id: str, values: dict[str, Any],
+    ) -> dict[str, Any]:
     instance_id = validate_instance_id(instance_id)
     canonical = canonical_feishu_section(section, defaults)
     instances = canonical.setdefault("instances", [])
-
     for instance in instances:
         if instance.get("id") == instance_id or instance.get("instanceId") == instance_id:
             instance.update(values)
@@ -207,77 +126,29 @@ def upsert_feishu_instance(
             instance["instanceId"] = instance_id
             instance.setdefault("name", "nanobot" if instance_id == DEFAULT_INSTANCE_ID else f"nanobot {instance_id}")
             return canonical
-
-    config = _normalize_feishu_instance(
-        {**values, "id": instance_id},
-        defaults,
-        fallback_id=instance_id,
-    )
+    config = _normalize_feishu_instance({**values, "id": instance_id}, defaults, fallback_id=instance_id)
     instances.append(config)
     return canonical
 
-
-def remove_feishu_instance(
-    section: Any,
-    defaults: dict[str, Any],
-    instance_id: str,
-) -> dict[str, Any]:
+def remove_feishu_instance(section: Any, defaults: dict[str, Any], instance_id: str) -> dict[str, Any]:
     instance_id = validate_instance_id(instance_id)
     canonical = canonical_feishu_section(section, defaults)
     instances = canonical.get("instances", [])
-    remaining = [
-        instance
-        for instance in instances
-        if instance.get("id") != instance_id and instance.get("instanceId") != instance_id
-    ]
+    remaining = [instance for instance in instances
+        if instance.get("id") != instance_id and instance.get("instanceId") != instance_id]
     if len(remaining) == len(instances):
         raise ValueError(f"unknown Feishu instance id '{instance_id}'")
-    if not remaining:
-        reset_default = _normalize_feishu_instance(
-            _base_feishu_instance_config(defaults),
-            defaults,
-        )
-        return {"instances": [reset_default]}
-    return {"instances": remaining}
+    return {'instances': [_normalize_feishu_instance(_base_feishu_instance_config(defaults), defaults)]} if not remaining else {'instances': remaining}
 
-
-def update_feishu_instance_preserving_shape(
-    section: Any,
-    defaults: dict[str, Any],
-    instance_id: str,
-    values: dict[str, Any],
-) -> dict[str, Any]:
+def update_feishu_instance_preserving_shape(section: Any, defaults: dict[str, Any], instance_id: str,
+    values: dict[str, Any]) -> dict[str, Any]:
     instance_id = validate_instance_id(instance_id)
     if hasattr(section, "model_dump"):
         section = section.model_dump(mode="json", by_alias=True)
-
-    if (
-        instance_id == DEFAULT_INSTANCE_ID
-        and isinstance(section, dict)
-        and not isinstance(cast(dict[str, Any], section).get("instances"), list)
-    ):
-        return {**cast(dict[str, Any], section), **values}
-
-    return upsert_feishu_instance(section, defaults, instance_id, values)
-
-
-FEISHU_MANAGEMENT = ChannelManagementSpec(
-    multi_instance=True,
-    default_config=feishu_default_config,
-    instance_specs=managed_feishu_instance_specs,
-    update_instance_config=update_managed_feishu_instance,
-    runtime_name=runtime_channel_name,
-)
-
-
-__all__ = [
-    "DEFAULT_INSTANCE_ID",
-    "FEISHU_MANAGEMENT",
-    "feishu_app_identity_key",
-    "feishu_instance_specs",
-    "remove_feishu_instance",
-    "runtime_channel_name",
-    "update_feishu_instance_preserving_shape",
-    "upsert_feishu_instance",
-    "validate_instance_id",
-]
+    return {**cast(dict[str, Any], section), **values} if instance_id == DEFAULT_INSTANCE_ID and isinstance(section, dict) and (not isinstance(cast(dict[str, Any], section).get('instances'), list)) else upsert_feishu_instance(section, defaults, instance_id, values)
+FEISHU_MANAGEMENT = ChannelManagementSpec(multi_instance=True, default_config=feishu_default_config,
+    instance_specs=managed_feishu_instance_specs, update_instance_config=update_managed_feishu_instance,
+    runtime_name=runtime_channel_name)
+__all__ = ["DEFAULT_INSTANCE_ID", "FEISHU_MANAGEMENT", "feishu_app_identity_key", "feishu_instance_specs",
+    "remove_feishu_instance", "runtime_channel_name", "update_feishu_instance_preserving_shape",
+    "upsert_feishu_instance", "validate_instance_id"]

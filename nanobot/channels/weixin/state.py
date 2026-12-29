@@ -10,16 +10,10 @@ from nanobot.config.paths import resolve_data_dir
 
 def local_state_present(section: Any) -> bool:
     configured_dir = channel_field_value(section, "stateDir")
-    state_dir = (
-        Path(str(configured_dir)).expanduser()
-        if configured_dir
-        else resolve_data_dir() / "weixin"
-    )
+    state_dir = (Path(str(configured_dir)).expanduser() if configured_dir else resolve_data_dir() / "weixin")
     try:
         payload = json.loads((state_dir / "account.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         return False
     return bool(str(payload.get("token") or "").strip())
-
-
 __all__ = ["local_state_present"]

@@ -9,13 +9,11 @@ def ensure_dir(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     return path
 
-
 def write_bytes_unique(directory: Path, filename: str, data: bytes) -> Path:
     """Create a file, numbering collisions without racing other writers."""
     base = Path(filename)
     if not filename or filename == ".." or base.name != filename:
         raise ValueError("Expected a single filename")
-
     path = directory / base
     index = 0
     while True:
@@ -28,7 +26,6 @@ def write_bytes_unique(directory: Path, filename: str, data: bytes) -> Path:
         except FileExistsError:
             index += 1
             path = directory / f"{base.stem}_{index}{base.suffix}"
-
     try:
         with output:
             output.write(data)
@@ -37,7 +34,6 @@ def write_bytes_unique(directory: Path, filename: str, data: bytes) -> Path:
             path.unlink()
         raise
     return path
-
 
 def write_text_atomic(path: Path, content: str) -> None:
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")

@@ -12,21 +12,9 @@ def validate(values: dict[str, Any], _context: ChannelValidationContext) -> dict
     if app_id.startswith(("cli_", "oapi_")):
         checks.append(check("app_id", "App ID", "pass", "A Feishu/Lark App ID is saved."))
     elif app_id:
-        checks.append(
-            check(
-                "app_id",
-                "App ID",
-                "warn",
-                "App ID is saved, but it does not look like a standard Feishu App ID.",
-            )
-        )
+        checks.append(check("app_id", "App ID", "warn",
+            "App ID is saved, but it does not look like a standard Feishu App ID."))
     status = "configured" if not missing else "needs_setup"
-    identity = {
-        "name": display_name or "Feishu assistant",
-        "avatar_url": avatar_url or None,
-        "account": app_id,
-    }
+    identity = {"name": display_name or "Feishu assistant", "avatar_url": avatar_url or None, "account": app_id}
     return payload("feishu", status, checks, identity=identity, missing_fields=missing)
-
-
 __all__ = ["validate"]

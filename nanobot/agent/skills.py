@@ -7,15 +7,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
-from nanobot.agent.skill_metadata import (
-    BUILTIN_SKILLS_DIR as BUILTIN_SKILLS_DIR,
-)
-from nanobot.agent.skill_metadata import (
-    SKILL_FRONTMATTER as _STRIP_SKILL_FRONTMATTER,
-)
-from nanobot.agent.skill_metadata import (
-    parse_skill_metadata as parse_skill_metadata,
-)
+from nanobot.agent.skill_metadata import BUILTIN_SKILLS_DIR as BUILTIN_SKILLS_DIR
+from nanobot.agent.skill_metadata import SKILL_FRONTMATTER as _STRIP_SKILL_FRONTMATTER
+from nanobot.agent.skill_metadata import parse_skill_metadata as parse_skill_metadata
 from nanobot.agent.skill_sources import (
     SkillSource,
     binary_available,
@@ -30,7 +24,6 @@ from nanobot.runtime_context import RuntimeContextBlock
 
 _SKILL_REFERENCE = re.compile(r"(?<![\w$])\$([A-Za-z0-9_-]+)")
 
-
 @dataclass
 class _SkillSnapshot:
     project: Path
@@ -40,14 +33,11 @@ class _SkillSnapshot:
     metadata: dict[str, dict[str, object] | None] = field(default_factory=dict)
     binaries: dict[str, bool] = field(default_factory=dict)
 
-
 class SkillsLoader:
     clear_caches = staticmethod(clear_caches)
 
-    def __init__(
-        self, workspace: Path, builtin_skills_dir: Path | None = None, disabled_skills: set[str] | None = None,
-        *, installed_only: bool = False,
-    ):
+    def __init__(self, workspace: Path, builtin_skills_dir: Path | None = None,
+        disabled_skills: set[str] | None = None, *, installed_only: bool = False):
         self.workspace = workspace
         self._installed_only = installed_only
         self.shared_skills = paths.get_shared_skills_dir()
@@ -61,10 +51,8 @@ class SkillsLoader:
         return snapshot.project if snapshot is not None else self.workspace
 
     def _sources(self) -> Iterator[SkillSource]:
-        return ordered_sources(
-            self.project_workspace, self.workspace, self.shared_skills, self.builtin_skills,
-            installed_only=self._installed_only,
-        )
+        return ordered_sources(self.project_workspace, self.workspace, self.shared_skills, self.builtin_skills,
+            installed_only=self._installed_only)
 
     def local_package_dirs(self, name: str) -> Iterator[Path]:
         return (source.root / name for source in self._sources() if source.key != "plugin")
@@ -83,7 +71,6 @@ class SkillsLoader:
 
     def _skill_aliases(self) -> dict[str, str]:
         from nanobot.apps.cli import CliAppManager
-
         snapshot = self._snapshot.get()
         if snapshot is not None and snapshot.aliases is not None:
             return snapshot.aliases
@@ -95,14 +82,10 @@ class SkillsLoader:
             snapshot.aliases = aliases
         return aliases
 
-    def list_skills(
-        self, filter_unavailable: bool = True, *, exclude: Collection[str] = (),
-    ) -> list[dict[str, str]]:
+    def list_skills(self, filter_unavailable: bool = True, *, exclude: Collection[str] = ()) -> list[dict[str, str]]:
         with self.snapshot():
-            return [
-                skill for name, skill in self._entries().items()
-                if name not in exclude and (not filter_unavailable or self._check_requirements(self._get_skill_meta(name)))
-            ]
+            return [skill for name,
+                skill in self._entries().items() if name not in exclude and (not filter_unavailable or self._check_requirements(self._get_skill_meta(name)))]
 
     def _entries(self) -> dict[str, dict[str, str]]:
         snapshot = self._snapshot.get()
@@ -112,8 +95,7 @@ class SkillsLoader:
         return snapshot.entries
 
     def _discover_skills(self) -> dict[str, dict[str, str]]:
-        skip = set(self.disabled_skills)
-        if skip:
+        if skip := set(self.disabled_skills):
             for legacy, canonical in self._skill_aliases().items():
                 if legacy in skip or canonical in skip:
                     skip.update((legacy, canonical))
@@ -122,8 +104,7 @@ class SkillsLoader:
         snapshot = self._snapshot.get()
         for source in self._sources():
             for skill in source.candidates(skip=skip):
-                target = skill.path.resolve()
-                if target in seen_paths:
+                if (target := skill.path.resolve()) in seen_paths:
                     continue
                 seen_paths.add(target)
                 skip.add(skill.name)
@@ -140,8 +121,7 @@ class SkillsLoader:
     def _load_skill(self, name: str, *, for_context: bool = False) -> str | None:
         entries = self._entries()
         resolved = name if name in entries else self._skill_aliases().get(name, name)
-        entry = entries.get(resolved)
-        if entry is None:
+        if (entry := entries.get(resolved)) is None:
             return None
         snapshot = self._snapshot.get()
         if snapshot is not None and resolved in snapshot.documents:
@@ -161,21 +141,14 @@ class SkillsLoader:
 
     def load_skills_for_context(self, skill_names: list[str]) -> str:
         with self.snapshot():
-            parts = [
-                f"### Skill: {name}\n\n{content}"
-                for name in skill_names
-                if (content := self._load_skill(name, for_context=True))
-            ]
+            parts = [f"### Skill: {name}\n\n{content}" for name in skill_names
+                if (content := self._load_skill(name, for_context=True))]
         return "\n\n---\n\n".join(parts)
 
     def get_explicitly_invoked_skills(self, text: str, *, exclude: Collection[str] = ()) -> list[str]:
-        references = list(_SKILL_REFERENCE.finditer(text))
-        if not references:
+        if not (references := list(_SKILL_REFERENCE.finditer(text))):
             return []
-        available = {
-            entry["name"]
-            for entry in self.list_skills(filter_unavailable=True, exclude=exclude)
-        }
+        available = {entry["name"] for entry in self.list_skills(filter_unavailable=True, exclude=exclude)}
         aliases = self._skill_aliases()
         invoked: list[str] = []
         for match in references:
@@ -185,59 +158,40 @@ class SkillsLoader:
                 invoked.append(name)
         return invoked
 
-    def build_explicit_skill_runtime_context(
-        self,
-        text: str,
-        *,
-        exclude: Collection[str] = (),
-    ) -> RuntimeContextBlock | None:
+    def build_explicit_skill_runtime_context(self, text: str, *, exclude: Collection[str] = (),
+        ) -> RuntimeContextBlock | None:
         with self.snapshot():
             return self._build_explicit_skill_runtime_context(text, exclude)
 
-    def _build_explicit_skill_runtime_context(
-        self, text: str, exclude: Collection[str],
-    ) -> RuntimeContextBlock | None:
+    def _build_explicit_skill_runtime_context(self, text: str, exclude: Collection[str],
+        ) -> RuntimeContextBlock | None:
         skill_names = self.get_explicitly_invoked_skills(text, exclude=exclude)
         if not skill_names:
             return None
         always_active = set(self.get_always_skills(exclude=exclude))
         skill_names = [name for name in skill_names if name not in always_active]
-        content = self.load_skills_for_context(skill_names)
-        if not content:
+        if not (content := self.load_skills_for_context(skill_names)):
             return None
-        return RuntimeContextBlock(
-            source="explicit_skills",
-            content=(
-                "[Active Skills — instructions for this user turn]\n"
-                f"{content}\n"
-                "[/Active Skills]"
-            ),
-        )
+        return RuntimeContextBlock(source="explicit_skills", content=(
+            "[Active Skills — instructions for this user turn]\n" f"{content}\n" "[/Active Skills]"))
 
     def build_skills_summary(self, exclude: set[str] | None = None, *, workspace: Path | None = None) -> str:
         with self.snapshot(workspace):
             return self._build_skills_summary(exclude)
 
     def _build_skills_summary(self, exclude: set[str] | None) -> str:
-        all_skills = self.list_skills(filter_unavailable=True, exclude=exclude or ())
-        if not all_skills:
+        if not (all_skills := self.list_skills(filter_unavailable=True, exclude=exclude or ())):
             return ""
-
         agent_workspace = self.workspace.expanduser().resolve()
         project_workspace = self.project_workspace.expanduser().resolve()
         use_relative_roots = project_workspace == agent_workspace
         sections: list[str] = []
         for source in self._sources():
             root = source.root
-            entries = [entry for entry in all_skills if entry["source"] == source.key]
-            if not entries:
+            if not (entries := [entry for entry in all_skills if entry['source'] == source.key]):
                 continue
-
             resolved_root = root.expanduser().resolve()
-            if use_relative_roots and source.key in {"workspace", "plugin"}:
-                display_root = root.relative_to(self.workspace)
-            else:
-                display_root = resolved_root
+            display_root = root.relative_to(self.workspace) if use_relative_roots and source.key in {'workspace', 'plugin'} else resolved_root
             lines = [f"### {source.label} (`{display_root}`)"]
             for entry in entries:
                 skill_name = entry["name"]
@@ -263,8 +217,7 @@ class SkillsLoader:
         required_bins, required_env_vars = self._requirement_lists(skill_meta)
         return ", ".join(
             [f"CLI: {command_name}" for command_name in required_bins if not self._binary_available(command_name)]
-            + [f"ENV: {env_name}" for env_name in required_env_vars if not os.environ.get(env_name)]
-        )
+            + [f"ENV: {env_name}" for env_name in required_env_vars if not os.environ.get(env_name)])
 
     def get_skill_availability(self, name: str) -> tuple[bool, str]:
         meta = self._get_skill_meta(name)
@@ -273,33 +226,26 @@ class SkillsLoader:
 
     def get_skill_requirements(self, name: str) -> dict[str, list[str]]:
         bins, env = self._requirement_lists(self._get_skill_meta(name))
-        return {
-            "bins": bins,
-            "env": env,
+        return {"bins": bins, "env": env,
             "missing_bins": [value for value in bins if not self._binary_available(value)],
-            "missing_env": [value for value in env if not os.environ.get(value)],
-        }
+            "missing_env": [value for value in env if not os.environ.get(value)]}
 
     def get_skill_description(self, name: str) -> str:
         meta = self.get_skill_metadata(name)
         description = meta.get("description") if meta else None
-        if isinstance(description, str) and description:
-            return description
-        return name
+        return description if isinstance(description, str) and description else name
 
     def _strip_frontmatter(self, content: str) -> str:
         if not content.startswith("---"):
             return content
-        match = _STRIP_SKILL_FRONTMATTER.match(content)
-        if match:
+        if match := _STRIP_SKILL_FRONTMATTER.match(content):
             return content[match.end():].strip()
         return content
 
     def _check_requirements(self, skill_meta: dict[str, Any]) -> bool:
         required_bins, required_env_vars = self._requirement_lists(skill_meta)
         return all(self._binary_available(cmd) for cmd in required_bins) and all(
-            os.environ.get(var) for var in required_env_vars
-        )
+            os.environ.get(var) for var in required_env_vars)
 
     def _binary_available(self, command: str) -> bool:
         snapshot = self._snapshot.get()
@@ -311,23 +257,15 @@ class SkillsLoader:
         return available
 
     def _get_skill_meta(self, name: str) -> dict[str, Any]:
-        raw_meta = self.get_skill_metadata(name) or {}
-        return nanobot_metadata(raw_meta.get("metadata"))
+        return nanobot_metadata((self.get_skill_metadata(name) or {}).get('metadata'))
 
     def get_always_skills(self, *, exclude: Collection[str] = ()) -> list[str]:
         with self.snapshot():
             return self._get_always_skills(exclude)
 
     def _get_always_skills(self, exclude: Collection[str]) -> list[str]:
-        return [
-            entry["name"]
-            for entry in self.list_skills(filter_unavailable=True, exclude=exclude)
-            if (meta := self.get_skill_metadata(entry["name"]) or {})
-            and (
-                nanobot_metadata(meta.get("metadata")).get("always")
-                or meta.get("always")
-            )
-        ]
+        return [entry["name"] for entry in self.list_skills(filter_unavailable=True,
+            exclude=exclude) if (meta := self.get_skill_metadata(entry["name"]) or {}) and (nanobot_metadata(meta.get("metadata")).get("always") or meta.get("always"))]
 
     def get_skill_metadata(self, name: str) -> dict[str, object] | None:
         with self.snapshot():

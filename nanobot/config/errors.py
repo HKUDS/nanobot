@@ -7,22 +7,12 @@ from typing import Literal
 
 from pydantic import ValidationError
 
-ConfigErrorKind = Literal[
-    "invalid_json",
-    "invalid_root",
-    "invalid_schema",
-    "missing_env",
-    "io_error",
-]
+ConfigErrorKind = Literal["invalid_json", "invalid_root", "invalid_schema", "missing_env", "io_error"]
 ConfigPathPart = str | int
 _SAFE_LOCATION_PART = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
 
-
 def _display_location_part(part: ConfigPathPart) -> str:
-    if isinstance(part, int):
-        return str(part)
-    return part if _SAFE_LOCATION_PART.fullmatch(part) else "<redacted>"
-
+    return str(part) if isinstance(part, int) else part if _SAFE_LOCATION_PART.fullmatch(part) else '<redacted>'
 
 @dataclass(frozen=True)
 class ConfigIssue:
@@ -36,16 +26,9 @@ class ConfigIssue:
         # Pydantic locations can include arbitrary mapping keys, even URLs with credentials.
         return ".".join(_display_location_part(part) for part in self.path)
 
-
 class ConfigLoadError(ValueError):
-    def __init__(
-        self,
-        path: Path,
-        *,
-        kind: ConfigErrorKind,
-        summary: str,
-        issues: tuple[ConfigIssue, ...] = (),
-    ) -> None:
+    def __init__(self, path: Path, *, kind: ConfigErrorKind, summary: str,
+        issues: tuple[ConfigIssue, ...] = ()) -> None:
         self.path = path
         self.kind = kind
         self.summary = summary
@@ -61,25 +44,14 @@ class ConfigLoadError(ValueError):
             lines.extend(("", f"  … and {remaining} more issue(s)"))
         return "\n".join(lines)
 
-
-def validation_issues(
-    error: ValidationError,
-) -> tuple[ConfigIssue, ...]:
+def validation_issues(error: ValidationError) -> tuple[ConfigIssue, ...]:
     issues: list[ConfigIssue] = []
-    for detail in error.errors(
-        include_url=False,
-        include_context=False,
-        include_input=False,
-    ):
+    for detail in error.errors(include_url=False, include_context=False, include_input=False):
         location = tuple(detail.get("loc", ()))
         code = str(detail.get("type") or "")
-        message = _friendly_validation_message(
-            str(detail.get("msg") or "Invalid value"),
-            code,
-        )
+        message = _friendly_validation_message(str(detail.get("msg") or "Invalid value"), code)
         issues.append(ConfigIssue(path=location, message=message))
     return tuple(issues)
-
 
 def _friendly_validation_message(message: str, code: str) -> str:
     if code == "extra_forbidden":

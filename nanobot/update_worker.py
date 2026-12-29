@@ -41,7 +41,6 @@ from nanobot.utils.atomic_file import atomic_write_lines, io_path, read_atomic_b
 _REQUEST_SCHEMA_VERSION = 4
 _MAX_REQUEST_BYTES = 16 * 1024 * 1024
 _HANDOFF_PROTOCOL = 1
-
 _PROBE = """
 import hashlib, json, re, sys
 from pathlib import Path
@@ -77,7 +76,6 @@ snapshot = dict(environment=str(root), python=str(Path(sys.executable).absolute(
     manager_receipt_sha=hashlib.sha256((root / owners[0]).read_bytes()).hexdigest() if owners else None)
 """
 
-
 def _object(value: object) -> dict[str, object]:
     if not isinstance(value, dict):
         raise ValueError("Expected a JSON object")
@@ -86,12 +84,10 @@ def _object(value: object) -> dict[str, object]:
         raise ValueError("Expected string record keys")
     return cast(dict[str, object], data)
 
-
 def _text(value: object) -> str:
     if not isinstance(value, str) or not value or len(value) > 4096:
         raise ValueError("Expected a bounded nonempty string")
     return value
-
 
 def _sha(value: object) -> str:
     text = _text(value)
@@ -99,12 +95,10 @@ def _sha(value: object) -> str:
         raise ValueError("Invalid checksum")
     return text
 
-
 def _integer(value: object) -> int:
     if type(value) is not int or value < 0:
         raise ValueError("Expected a nonnegative integer")
     return value
-
 
 def read_record(path: Path, *, max_bytes: int = 1024 * 1024) -> dict[str, object]:
     path = io_path(path)
@@ -115,14 +109,12 @@ def read_record(path: Path, *, max_bytes: int = 1024 * 1024) -> dict[str, object
         raise ValueError("Update record exceeds its size limit")
     return _object(json.loads(data))
 
-
 def write_record(path: Path, record: object, *, max_bytes: int = 1024 * 1024) -> None:
     encoded = json.dumps(record, sort_keys=True, separators=(",", ":"))
     if len(encoded.encode("utf-8")) + 1 > max_bytes:
         raise ValueError("Update record exceeds its size limit")
     atomic_write_lines(path, [encoded])
     io_path(path).chmod(0o600)
-
 
 def verify_target_handoff(wheel: ZipFile) -> None:
     message = ("This release cannot use this updater's protected restart. "
@@ -144,7 +136,6 @@ def verify_target_handoff(wheel: ZipFile) -> None:
             or _HANDOFF_PROTOCOL not in values):
         raise ValueError(message)
 
-
 @dataclass(frozen=True)
 class EnvironmentSnapshot:
     environment: str
@@ -161,8 +152,7 @@ class EnvironmentSnapshot:
     @classmethod
     def parse(cls, value: object) -> EnvironmentSnapshot:
         data = _object(value)
-        version = data["app_version"]
-        if not isinstance(version, str):
+        if not isinstance((version := data['app_version']), str):
             raise ValueError("Invalid installed version")
         return cls(_text(data["environment"]), _text(data["python"]), _text(data["base_python"]),
                    _sha(data["receipt_sha"]), {name: _sha(digest) for name, digest in
@@ -171,7 +161,6 @@ class EnvironmentSnapshot:
                    {name: _sha(digest) for name, digest in _object(data["app_records"]).items()},
                    _sha(data["manager_receipt_sha"]) if data.get("manager_receipt_sha") is not None else None,
                    _sha(data["installer_receipt_sha"]) if data.get("installer_receipt_sha") is not None else None)
-
 
 def inspect_environment(python: str, *, uv: bool = False, process: PreparationProcess | None = None) -> EnvironmentSnapshot:
     probe = "manager = __import__('sys').argv[1]\n" + _PROBE + "\nprint(json.dumps(snapshot))\n"
@@ -183,12 +172,10 @@ def inspect_environment(python: str, *, uv: bool = False, process: PreparationPr
         raise ValueError("Could not verify the selected package environment; use its installation owner")
     return EnvironmentSnapshot.parse(json.loads(result.stdout))
 
-
 def current_environment(*, uv: bool = False) -> EnvironmentSnapshot:
     scope: dict[str, object] = {"manager": "uv" if uv else "pip"}
     exec(compile(_PROBE, "<update environment probe>", "exec"), scope)
     return EnvironmentSnapshot.parse(scope["snapshot"])
-
 
 @dataclass(frozen=True)
 class StagedWheel:
@@ -228,7 +215,6 @@ class StagedWheel:
                 raise ValueError("Staged wheel identity changed")
         return path
 
-
 @dataclass(frozen=True)
 class WorkerSpec:
     plan_id: str
@@ -260,22 +246,19 @@ class WorkerSpec:
         plan_id = _text(data["plan_id"])
         if str(UUID(plan_id)) != plan_id or directory.name != plan_id:
             raise ValueError("Update job identity mismatch")
-        raw_wheels = data["wheels"]
-        if not isinstance(raw_wheels, list):
+        if not isinstance((raw_wheels := data['wheels']), list):
             raise ValueError("Invalid update wheel set")
         wheel_values = cast(list[object], raw_wheels)
         if not 1 <= len(wheel_values) <= 500:
             raise ValueError("Invalid update wheel set")
         wheels = tuple(StagedWheel.parse(value) for value in wheel_values)
-        raw_sources = data.get("backup_sources")
-        if not isinstance(raw_sources, list):
+        if not isinstance((raw_sources := data.get('backup_sources')), list):
             raise ValueError("Invalid backup scope")
         source_values = cast(list[object], raw_sources)
         if not 1 <= len(source_values) <= 40_000:
             raise ValueError("Invalid backup scope")
         sources = tuple(BackupSource.parse(value) for value in source_values)
-        participants = data.get("restart_profiles")
-        if not isinstance(participants, list):
+        if not isinstance((participants := data.get('restart_profiles')), list):
             raise ValueError("Invalid restart participants")
         restart_profiles = tuple(_sha(value) for value in cast(list[object], participants))
         if len(restart_profiles) > 1024 or len(set(restart_profiles)) != len(restart_profiles):
@@ -284,9 +267,8 @@ class WorkerSpec:
         if type(automatic_recovery) is not bool:
             raise ValueError("Invalid automatic recovery selection")
         spec = cls(plan_id, _sha(data["plan_sha256"]), _sha(data["worker_sha256"]), EnvironmentSnapshot.parse(data["baseline"]),
-                   _text(data["version"]), wheels, sources, restart_profiles,
-                   UVPreparation.parse(data["uv"]) if data.get("uv") is not None else None,
-                   automatic_recovery)
+            _text(data["version"]), wheels, sources, restart_profiles,
+            UVPreparation.parse(data["uv"]) if data.get("uv") is not None else None, automatic_recovery)
         if (spec.uv is None) != (spec.baseline.manager_receipt_sha is None):
             raise ValueError("Installer preparation does not match the environment owner")
         if spec.uv is not None and (spec.uv.receipt_sha256 != spec.baseline.manager_receipt_sha
@@ -323,7 +305,6 @@ class WorkerSpec:
               data_access((source.path for source in self.backup_sources), updating=True, job_id=self.plan_id) as data):
             yield installation, data
 
-
 class Phase(str, Enum):
     PREPARATION_REQUESTED = "preparation_requested"
     PREPARING = "preparing"
@@ -345,7 +326,6 @@ class Phase(str, Enum):
     CANCELLED = "cancelled"
     RESTORED = "restored"
 
-
 @dataclass(frozen=True)
 class JobStatus:
     plan_id: str
@@ -364,17 +344,14 @@ class JobStatus:
         return cls(directory.name, Phase(value["phase"]), _integer(value["attempt"]), mutated,
                    _text(value["message"]), _integer(value["updated_at"]))
 
-    def save(self, directory: Path) -> None:
-        write_record(directory / "status.json", asdict(self))
+    def save(self, directory: Path) -> None: write_record(directory / "status.json", asdict(self))
 
     def advance(self, directory: Path, phase: Phase, message: str, *,
                 mutation_started: bool | None = None, attempt: int | None = None) -> JobStatus:
         status = JobStatus(self.plan_id, phase, self.attempt if attempt is None else attempt,
-                           self.mutation_started if mutation_started is None else mutation_started,
-                           message, int(time.time()))
+            self.mutation_started if mutation_started is None else mutation_started, message, int(time.time()))
         status.save(directory)
         return status
-
 
 @dataclass(frozen=True)
 class ExecutionConfirmation:
@@ -401,6 +378,26 @@ class ExecutionConfirmation:
     def save(self, directory: Path) -> None:
         write_record(directory / "confirmation.json", asdict(self), max_bytes=2048)
 
+def _request_sha(directory: Path) -> str: return hashlib.sha256((directory / "request.json").read_bytes()).hexdigest()
+
+def _clean_pip_env() -> dict[str, str]:
+    return {key: value for key, value in os.environ.items() if not key.upper().startswith("PIP_")} | {"PIP_CONFIG_FILE": os.devnull}
+
+def _run_worker(spec: WorkerSpec, directory: Path, flag: str, *extra: str, timeout: int,
+                check: bool = True, capture: bool = False, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    argv = [spec.baseline.python, "-I", "-S", str(directory / "worker.pyz"), flag, str(directory), *extra]
+    if capture:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env)
+    return subprocess.run(argv, check=check, text=True, timeout=timeout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+
+def _write_pending(pending: Path, spec: WorkerSpec) -> None:
+    pending.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    write_record(pending, {"schema_version": 2, "job_id": spec.plan_id, "version": spec.version})
+
+def _release_pending(spec: WorkerSpec, data: DataLease, *, missing_ok: bool = True) -> None:
+    require_pending_owner(spec)
+    pending_update_path(spec.baseline.environment).unlink(missing_ok=missing_ok)
+    data.release_reservation()
 
 def check_approval(directory: Path, spec: WorkerSpec, *, handoff: bool = False,
                     confirmation_id: str | None = None, check_expiry: bool = True) -> dict[str, object]:
@@ -409,53 +406,22 @@ def check_approval(directory: Path, spec: WorkerSpec, *, handoff: bool = False,
     created, expires = _integer(approval["created_at"]), _integer(approval["expires_at"])
     if not created < expires <= created + 900 or (check_expiry and not created <= now < expires):
         raise ValueError("Update approval expired; review this exact job again before retrying")
-    digest = hashlib.sha256((directory / "request.json").read_bytes()).hexdigest()
+    digest = _request_sha(directory)
     if approval.get("request_sha256") != digest or approval.get("plan_id") != spec.plan_id:
         raise ValueError("Update approval does not match this job")
     if confirmation_id is not None:
         confirmation = ExecutionConfirmation.read(directory)
-        if (confirmation is None or confirmation.id != confirmation_id
-                or approval.get("confirmation_id") != confirmation_id
-                or confirmation.request_sha256 != digest or confirmation.plan_id != spec.plan_id
-                or (confirmation.created_at, confirmation.expires_at) != (created, expires)):
+        if (confirmation is None or confirmation.id != confirmation_id or approval.get("confirmation_id") != confirmation_id or confirmation.request_sha256 != digest or confirmation.plan_id != spec.plan_id or (confirmation.created_at,
+            confirmation.expires_at) != (created, expires)):
             raise ValueError("Execution confirmation was replaced or revoked")
     return approval
-
-
-def _prepare_handoff_child(directory: Path, confirmation_id: str | None = None) -> None:
-    spec = WorkerSpec.read(directory)
-    child_leases.enter_context(file_access(
-        installation_state_dir(spec.baseline.environment) / "handoff-child.lock", exclusive=True))
-    child_leases.enter_context(installation_access(environment=spec.baseline.environment))
-    check_approval(directory, spec, handoff=True, confirmation_id=confirmation_id)
-    initialize_runtime(spec.baseline.python, spec.baseline.environment)
-    from nanobot.update_handoff import prepare_handoff
-
-    prepare_handoff(directory)
-
-
-def _handoff(directory: Path, spec: WorkerSpec, confirmation_id: str | None = None) -> None:
-    status = JobStatus.read(directory)
-    check_approval(directory, spec, handoff=True, confirmation_id=confirmation_id)
-    status.advance(directory, Phase.CHECKING, "Rechecking the exact release and installation before shutdown", mutation_started=False)
-    subprocess.run([spec.baseline.python, "-I", "-S", str(directory / "worker.pyz"),
-                    "--prepare-handoff", str(directory), *([confirmation_id] if confirmation_id else [])], check=True, timeout=300,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    approval = check_approval(directory, spec, handoff=True, confirmation_id=confirmation_id)
-    current = inspect_job_environment(directory, spec)
-    with spec.mutation_access():
-        check_environment(spec, repairing=False, current=current)
-        spec.verify_inputs(directory)
-        write_record(directory / "approval.json", approval)
-
 
 def check_environment(spec: WorkerSpec, *, repairing: bool, current: EnvironmentSnapshot) -> None:
     if current.installer_receipt_sha != spec.baseline.installer_receipt_sha:
         raise ValueError("Installer selection changed outside this update")
     if (current.environment, current.python, current.base_python, current.receipt_sha, current.manager_receipt_sha) != (
         spec.baseline.environment, spec.baseline.python, spec.baseline.base_python, spec.baseline.receipt_sha,
-        spec.baseline.manager_receipt_sha,
-    ):
+        spec.baseline.manager_receipt_sha):
         raise ValueError("Installation ownership or interpreter changed")
     changed: set[str] = {wheel.name for wheel in spec.wheels} if repairing else set()
     targets = {wheel.name: wheel.version for wheel in spec.wheels}
@@ -463,105 +429,28 @@ def check_environment(spec: WorkerSpec, *, repairing: bool, current: Environment
         targets = spec.uv.versions
         if repairing:
             changed = set(spec.baseline.versions) | set(targets)
-    before = {name: digest for name, digest in spec.baseline.distributions.items() if name not in changed}
-    after = {name: digest for name, digest in current.distributions.items() if name not in changed}
-    if before != after:
+    if ({k: v for k, v in spec.baseline.distributions.items() if k not in changed}
+            != {k: v for k, v in current.distributions.items() if k not in changed}):
         raise ValueError("The package environment changed outside this update; review it before continuing")
-    if repairing:
-        for name in changed:
-            if current.versions.get(name) not in {None, spec.baseline.versions.get(name), targets.get(name)}:
-                raise ValueError("Another update changed a target package; repair cannot overwrite its version")
-
+    if repairing and any(current.versions.get(n) not in {None, spec.baseline.versions.get(n), targets.get(n)} for n in changed):
+        raise ValueError("Another update changed a target package; repair cannot overwrite its version")
 
 def require_pending_owner(spec: WorkerSpec) -> None:
     pending = pending_update_path(spec.baseline.environment)
     if pending.exists() and read_record(pending).get("job_id") != spec.plan_id:
         raise ValueError("Another incomplete update owns this installation")
 
-
 def inspect_job_environment(directory: Path, spec: WorkerSpec) -> EnvironmentSnapshot:
-    result = subprocess.run([spec.baseline.python, "-I", "-S", str(directory / "worker.pyz"),
-                             "--inspect", str(directory)], capture_output=True, text=True, timeout=15)
+    result = _run_worker(spec, directory, "--inspect", timeout=15, capture=True)
     if result.returncode == 11:
         raise InstallationBusyError("The update's installation or data is in use; wait for its current owner")
     if result.returncode:
         raise ValueError("Could not verify the selected package environment; use its installation owner")
     return EnvironmentSnapshot.parse(json.loads(result.stdout))
 
-
-def _inspection_child(directory: Path) -> None:
-    spec = WorkerSpec.read(directory)
-    status = JobStatus.read(directory)
-    restarting = status.phase in {Phase.RESTARTING, Phase.ACTIVATING, Phase.FINALIZING, Phase.RESTART_FAILED}
-    child_leases.enter_context(installation_access(
-        updating=not restarting, allow_incomplete=restarting, environment=spec.baseline.environment))
-    if status.phase != Phase.FINALIZING:
-        child_leases.enter_context(data_access(
-            (source.path for source in spec.backup_sources), updating=not restarting, job_id=spec.plan_id))
-    require_pending_owner(spec)
-    initialize_runtime(spec.baseline.python, spec.baseline.environment)
-    print(json.dumps(asdict(current_environment(uv=spec.uv is not None))))
-
-
-def _installer_child(directory: Path, confirmation_id: str | None = None) -> None:
-    spec = WorkerSpec.read(directory)
-    installation, data = child_leases.enter_context(spec.mutation_access())
-    status = JobStatus.read(directory)
-    if status.phase in {Phase.INSTALLED, Phase.CANCELLED, Phase.RESTARTING,
-                        Phase.ACTIVATING, Phase.FINALIZING, Phase.RESTART_FAILED, Phase.SUCCEEDED, Phase.RESTORED}:
-        raise ValueError("This update job is already finished")
-    check_approval(directory, spec, confirmation_id=confirmation_id)
-    require_pending_owner(spec)
-    initialize_runtime(spec.baseline.python, spec.baseline.environment)
-    check_environment(spec, repairing=status.mutation_started, current=current_environment(uv=spec.uv is not None))
-    spec.verify_inputs(directory)
-    wheels = [str(directory / "wheels" / wheel.filename) for wheel in spec.wheels]
-    uv_cache = None
-    if spec.uv is not None:
-        if os.name != "posix":
-            raise ValueError("Native uv lease handoff is not available on this platform")
-        uv_cache = spec.uv.working_cache(directory)
-    verify_backup(directory, spec.backup_sources, hashlib.sha256((directory / "request.json").read_bytes()).hexdigest(),
-                  unchanged=not status.mutation_started)
-    pending = pending_update_path()
-    pending.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    data.reserve()
-    write_record(pending, {"schema_version": 2, "job_id": spec.plan_id, "version": spec.version})
-    status.advance(directory, Phase.INSTALLING, "Installing the verified package files",
-                   mutation_started=True, attempt=status.attempt + 1)
-    if spec.uv is not None and uv_cache is not None:
-        plan = read_record(directory / "plan.json", max_bytes=_MAX_REQUEST_BYTES)
-        extras = plan.get("extras")
-        if not isinstance(extras, list):
-            raise ValueError("Invalid approved uv extras")
-        extra_values = cast(list[object], extras)
-        if not all(isinstance(extra, str) and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", extra)
-                   for extra in extra_values):
-            raise ValueError("Invalid approved uv extras")
-        suffix = "[" + ",".join(cast(list[str], extra_values)) + "]" if extras else ""
-        app = next(wheel for wheel in spec.wheels if wheel.name == "nanobot-ai")
-        target = "nanobot-ai" + suffix + " @ " + (directory / "wheels" / app.filename).as_uri()
-        env = uv_environment(tools=Path(spec.baseline.environment).parent,
-                             binaries=Path(spec.uv.binaries), cache=uv_cache)
-        # Adding --no-build to the real upgrade would persist it in the user's uv tool receipt.
-        arguments = [spec.uv.executable, "tool", "upgrade", "--no-config", "--offline", "--reinstall", target]
-        with installation.inherit_for_exec(), data.inherit_for_exec():
-            os.execve(spec.uv.executable, arguments, env)
-    # A pip subprocess could outlive this lease owner. Windows handle inheritance doesn't transfer locks.
-    arguments = ["--disable-pip-version-check", "--no-input", "install",
-                 "--no-index", "--no-deps", "--only-binary=:all:", "--no-compile",
-                 "--force-reinstall", *wheels]
-    sys.argv = ["pip", *arguments]
-    runpy.run_module("pip", run_name="__main__")
-
-
 def _verify(spec: WorkerSpec, directory: Path) -> None:
     verification_id = uuid4().hex
-    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("PIP_")}
-    env["PIP_CONFIG_FILE"] = os.devnull
-    result = subprocess.run([spec.baseline.python, "-I", "-S", str(directory / "worker.pyz"),
-                             "--verify", str(directory), verification_id], timeout=90,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    result = _run_worker(spec, directory, "--verify", verification_id, timeout=90, check=False, env=_clean_pip_env())
     if result.returncode == 10:
         raise ValueError("The installed nanobot package does not import")
     if result.returncode:
@@ -573,87 +462,11 @@ def _verify(spec: WorkerSpec, directory: Path) -> None:
     if checkpoint.get("id") != verification_id:
         raise ValueError("Installed package verification did not finish")
 
-
-def _verification_child(directory: Path, verification_id: str) -> None:
-    if UUID(verification_id).hex != verification_id:
-        raise ValueError("Invalid verification identity")
-    spec = WorkerSpec.read(directory)
-    installation, data = child_leases.enter_context(spec.mutation_access())
-    status = JobStatus.read(directory)
-    if not status.mutation_started or status.phase not in {Phase.VERIFYING, Phase.INSTALLED}:
-        raise ValueError("This job is not awaiting installed-package verification")
-    if read_record(pending_update_path(spec.baseline.environment)).get("job_id") != spec.plan_id:
-        raise ValueError("This job no longer owns installed-package verification")
-    spec.verify_inputs(directory)
-    initialize_runtime(spec.baseline.python, spec.baseline.environment)
-    try:
-        import nanobot
-    except Exception:
-        raise SystemExit(10) from None
-    package = Path(nanobot.__file__).resolve()
-    if nanobot.__version__ != spec.version or not package.is_relative_to(spec.baseline.environment):
-        raise ValueError("Installed package version or location differs from the approved target")
-    app = next(wheel for wheel in spec.wheels if wheel.name == "nanobot-ai")
-    with ZipFile(directory / "wheels" / app.filename) as wheel:
-        for item in wheel.infolist():
-            if item.is_dir() or not item.filename.startswith("nanobot/"):
-                continue
-            installed = package.parent.parent / item.filename
-            if not installed.is_file() or installed.is_symlink():
-                raise ValueError("An installed application file is missing")
-            with installed.open("rb") as actual, wheel.open(item) as expected:
-                digest = hashlib.sha256()
-                while chunk := expected.read(1024 * 1024):
-                    digest.update(chunk)
-                if hashlib.file_digest(actual, "sha256").digest() != digest.digest():
-                    raise ValueError("Installed application files differ from the verified wheel")
-    if spec.uv is not None:
-        current = current_environment(uv=True)
-        if (current.environment, current.python, current.base_python, current.receipt_sha) != (
-            spec.baseline.environment, spec.baseline.python, spec.baseline.base_python, spec.baseline.receipt_sha,
-        ):
-            raise ValueError("uv changed the prepared interpreter or environment ownership")
-        if current.versions != spec.uv.versions:
-            raise ValueError("The installed uv dependencies differ from the prepared transaction")
-        if os.name != "posix":
-            raise ValueError("Native uv lease handoff is not available on this platform")
-        command = [spec.uv.executable, "pip", "check", "--no-config", "--no-cache", "--offline", "--python", spec.baseline.python]
-        env = uv_environment(tools=Path(spec.baseline.environment).parent,
-                             binaries=Path(spec.uv.binaries), cache=directory / ".uv-check-cache")
-        write_record(directory / "verification.json", {"id": verification_id}, max_bytes=2048)
-        with installation.inherit_for_exec(), data.inherit_for_exec():
-            os.execve(spec.uv.executable, command, env)
-    sys.argv = ["pip", "check"]
-    try:
-        runpy.run_module("pip", run_name="__main__")
-    except SystemExit as exc:
-        if exc.code not in {None, 0}:
-            raise
-    write_record(directory / "verification.json", {"id": verification_id}, max_bytes=2048)
-
-
-def _approve_recovery(directory: Path, spec: WorkerSpec, status: JobStatus) -> None:
-    if status.phase in {Phase.CANCELLED, Phase.PREPARATION_FAILED, Phase.PREPARING, Phase.PREPARATION_REQUESTED}:
-        raise ValueError("This job cannot be repaired; no installation was admitted")
-    check_approval(directory, spec, check_expiry=False)
-    spec.verify_inputs(directory)
-    current = inspect_job_environment(directory, spec)
-    check_environment(spec, repairing=status.mutation_started, current=current)
-    if status.mutation_started:
-        verify_backup(directory, spec.backup_sources,
-                      hashlib.sha256((directory / "request.json").read_bytes()).hexdigest(), unchanged=False)
-    now = int(time.time())
-    write_record(directory / "approval.json", {
-        "plan_id": spec.plan_id,
-        "request_sha256": hashlib.sha256((directory / "request.json").read_bytes()).hexdigest(),
-        "created_at": now, "expires_at": now + 900,
-    })
-
-
 def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | None = None,
             recover: bool = False) -> JobStatus:
     spec = WorkerSpec.read(directory)
     root = installation_state_dir(spec.baseline.environment)
+    confirm_args = (confirmation_id,) if confirmation_id else ()
     with file_access(root / "worker.lock", exclusive=True):
         if recover and (handoff or confirmation_id is not None):
             raise ValueError("Repair cannot initiate a second shutdown handoff")
@@ -682,15 +495,31 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
             with file_access(root / "handoff-child.lock", exclusive=True):
                 if status.phase == Phase.SUCCEEDED:
                     return status
-                _approve_recovery(directory, spec, status)
+                if status.phase in {Phase.CANCELLED, Phase.PREPARATION_FAILED, Phase.PREPARING, Phase.PREPARATION_REQUESTED}:
+                    raise ValueError("This job cannot be repaired; no installation was admitted")
+                check_approval(directory, spec, check_expiry=False)
+                spec.verify_inputs(directory)
+                check_environment(spec, repairing=status.mutation_started, current=inspect_job_environment(directory, spec))
+                if status.mutation_started:
+                    verify_backup(directory, spec.backup_sources, _request_sha(directory), unchanged=False)
+                now = int(time.time())
+                write_record(directory / "approval.json", {"plan_id": spec.plan_id,
+                    "request_sha256": _request_sha(directory), "created_at": now, "expires_at": now + 900})
         if handoff and (status.mutation_started or status.phase not in {
-            Phase.READY, Phase.CHECKING, Phase.STOPPING, Phase.HANDOFF_FAILED,
-        }):
+            Phase.READY, Phase.CHECKING, Phase.STOPPING, Phase.HANDOFF_FAILED}):
             raise ValueError("Shutdown handoff requires an unmodified prepared job")
         try:
             if handoff:
                 spec.verify_inputs(directory)
-                _handoff(directory, spec, confirmation_id)
+                check_approval(directory, spec, handoff=True, confirmation_id=confirmation_id)
+                status.advance(directory, Phase.CHECKING, "Rechecking the exact release and installation before shutdown", mutation_started=False)
+                _run_worker(spec, directory, "--prepare-handoff", *confirm_args, timeout=300)
+                approval = check_approval(directory, spec, handoff=True, confirmation_id=confirmation_id)
+                current = inspect_job_environment(directory, spec)
+                with spec.mutation_access():
+                    check_environment(spec, repairing=False, current=current)
+                    spec.verify_inputs(directory)
+                    write_record(directory / "approval.json", approval)
             if status.phase in {Phase.RESTARTING, Phase.ACTIVATING, Phase.FINALIZING, Phase.RESTART_FAILED, Phase.SUCCEEDED}:
                 return restart_runtime(directory, spec, confirmation_id)
             if status.phase == Phase.INSTALLED:
@@ -700,9 +529,7 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
                 if needs_verification:
                     _verify(spec, directory)
                 with spec.mutation_access() as (_, data):
-                    require_pending_owner(spec)
-                    pending_update_path(spec.baseline.environment).unlink(missing_ok=True)
-                    data.release_reservation()
+                    _release_pending(spec, data)
                 return status
             check_approval(directory, spec, confirmation_id=confirmation_id)
             current = inspect_job_environment(directory, spec)
@@ -713,21 +540,12 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
                 spec.verify_inputs(directory)
                 if not status.mutation_started:
                     from nanobot.update_fallback import preserve_program
-
                     preserve_program(directory, spec)
                 status.advance(directory, Phase.BACKING_UP, "Preserving the original scoped data backup")
-                ensure_backup(directory, spec.backup_sources,
-                              hashlib.sha256((directory / "request.json").read_bytes()).hexdigest(),
-                              mutated=status.mutation_started)
+                ensure_backup(directory, spec.backup_sources, _request_sha(directory), mutated=status.mutation_started)
                 data.reserve()
-                pending = pending_update_path(spec.baseline.environment)
-                pending.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                write_record(pending, {"schema_version": 2, "job_id": spec.plan_id, "version": spec.version})
-            env = {key: value for key, value in os.environ.items() if not key.upper().startswith("PIP_")}
-            env["PIP_CONFIG_FILE"] = os.devnull
-            subprocess.run([spec.baseline.python, "-I", "-S", str(directory / "worker.pyz"),
-                            "--install", str(directory), *([confirmation_id] if confirmation_id else [])], check=True, timeout=900,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+                _write_pending(pending_update_path(spec.baseline.environment), spec)
+            _run_worker(spec, directory, "--install", *confirm_args, timeout=900, env=_clean_pip_env())
             with spec.mutation_access():
                 status = JobStatus.read(directory)
                 status.advance(directory, Phase.VERIFYING, "Checking the installed package and dependencies", mutation_started=True)
@@ -737,8 +555,7 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
                 status = status.advance(directory, Phase.RESTARTING if spec.restart_profiles else Phase.INSTALLED,
                                         "Files installed and checked; running gateway not yet verified", mutation_started=True)
                 if not spec.restart_profiles:
-                    pending_update_path(spec.baseline.environment).unlink()
-                    data.release_reservation()
+                    _release_pending(spec, data, missing_ok=False)
                     return status
             return restart_runtime(directory, spec, confirmation_id)
         except InstallationBusyError:
@@ -751,35 +568,25 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
             status = JobStatus.read(directory)
             if status.phase in {Phase.FINALIZING, Phase.SUCCEEDED}:
                 raise
-            handoff_failed = status.phase in {Phase.CHECKING, Phase.STOPPING, Phase.HANDOFF_FAILED}
-            if handoff_failed:
+            if handoff_failed := (status.phase in {Phase.CHECKING, Phase.STOPPING, Phase.HANDOFF_FAILED}):
                 message = (status.message if status.phase == Phase.HANDOFF_FAILED else
                            "Update handoff did not finish; review the saved shutdown state before retrying")
             else:
                 message = str(exc) if isinstance(exc, ValueError) else f"Update failed ({type(exc).__name__})"
-            phase = Phase.HANDOFF_FAILED if handoff_failed else (
-                Phase.RESTART_FAILED if status.phase in {
-                    Phase.RESTARTING, Phase.ACTIVATING, Phase.RESTART_FAILED,
-                } else Phase.FAILED
-            )
+            phase = Phase.HANDOFF_FAILED if handoff_failed else (Phase.RESTART_FAILED if status.phase in {
+                Phase.RESTARTING, Phase.ACTIVATING, Phase.RESTART_FAILED} else Phase.FAILED)
             status.advance(directory, phase, message[:1000])
             if not status.mutation_started and not handoff_failed:
                 with spec.mutation_access() as (_, data):
-                    require_pending_owner(spec)
-                    pending_update_path(spec.baseline.environment).unlink(missing_ok=True)
-                    data.release_reservation()
+                    _release_pending(spec, data)
             raise
 
-
 def restart_runtime(directory: Path, spec: WorkerSpec, confirmation_id: str | None = None) -> JobStatus:
-    subprocess.run([spec.baseline.python, "-I", "-S", str(directory / "worker.pyz"),
-                    "--restart", str(directory), *([confirmation_id] if confirmation_id else [])], check=True, timeout=300,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _run_worker(spec, directory, "--restart", *((confirmation_id,) if confirmation_id else ()), timeout=300)
     result = JobStatus.read(directory)
     if result.phase not in {Phase.SUCCEEDED, Phase.RESTORED}:
         raise ValueError("Runtime handoff did not verify the updated gateways")
     return result
-
 
 def _runtime_child(directory: Path, participant: str | None = None, confirmation_id: str | None = None) -> None:
     spec = WorkerSpec.read(directory)
@@ -794,15 +601,12 @@ def _runtime_child(directory: Path, participant: str | None = None, confirmation
         from .update_restart import run_gateway, run_restarts
     else:
         import importlib
-
         restart = importlib.import_module("nanobot.update_restart")
         run_gateway, run_restarts = restart.run_gateway, restart.run_restarts
-
     if participant is None:
         run_restarts(directory)
     else:
         run_gateway(directory, participant)
-
 
 def cancel_job(directory: Path) -> JobStatus:
     spec = WorkerSpec.read(directory)
@@ -811,64 +615,168 @@ def cancel_job(directory: Path) -> JobStatus:
             status = JobStatus.read(directory)
             if status.mutation_started:
                 raise ValueError("Installation has begun; this job needs verification or repair, not cancellation")
-            require_pending_owner(spec)
-            pending_update_path(spec.baseline.environment).unlink(missing_ok=True)
-            data.release_reservation()
+            _release_pending(spec, data)
             status = status.advance(directory, Phase.CANCELLED, "Cancelled; installed files were not changed", mutation_started=False)
             (directory / "approval.json").unlink(missing_ok=True)
             return status
 
-
 def main() -> None:
-    if len(sys.argv) >= 4 and sys.argv[1] == "--supervise":
+    argc, flag = len(sys.argv), sys.argv[1] if len(sys.argv) > 1 else ""
+    if argc >= 4 and flag == "--supervise":
         from nanobot.update_fallback import supervise
-
         supervise(Path(sys.argv[2]).resolve(), sys.argv[3:])
         return
-    if len(sys.argv) == 3 and sys.argv[1] == "--inspect":
+    if argc == 3 and flag == "--inspect":
+        directory = Path(sys.argv[2]).resolve()
         try:
-            _inspection_child(Path(sys.argv[2]).resolve())
+            spec, status = WorkerSpec.read(directory), JobStatus.read(directory)
+            restarting = status.phase in {Phase.RESTARTING, Phase.ACTIVATING, Phase.FINALIZING, Phase.RESTART_FAILED}
+            child_leases.enter_context(installation_access(
+                updating=not restarting, allow_incomplete=restarting, environment=spec.baseline.environment))
+            if status.phase != Phase.FINALIZING:
+                child_leases.enter_context(data_access(
+                    (source.path for source in spec.backup_sources), updating=not restarting, job_id=spec.plan_id))
+            require_pending_owner(spec)
+            initialize_runtime(spec.baseline.python, spec.baseline.environment)
+            print(json.dumps(asdict(current_environment(uv=spec.uv is not None))))
         except InstallationBusyError:
             raise SystemExit(11) from None
         return
-    if len(sys.argv) == 3 and sys.argv[1] == "--prepare-native":
+    if argc == 3 and flag == "--prepare-native":
         run_preparation_child(Path(sys.argv[2]).resolve())
         return
-    if len(sys.argv) in {3, 4} and sys.argv[1] == "--prepare-handoff":
-        _prepare_handoff_child(Path(sys.argv[2]).resolve(), sys.argv[3] if len(sys.argv) == 4 else None)
+    if argc in {3, 4} and flag == "--prepare-handoff":
+        directory, confirmation_id = Path(sys.argv[2]).resolve(), sys.argv[3] if argc == 4 else None
+        spec = WorkerSpec.read(directory)
+        child_leases.enter_context(file_access(
+            installation_state_dir(spec.baseline.environment) / "handoff-child.lock", exclusive=True))
+        child_leases.enter_context(installation_access(environment=spec.baseline.environment))
+        check_approval(directory, spec, handoff=True, confirmation_id=confirmation_id)
+        initialize_runtime(spec.baseline.python, spec.baseline.environment)
+        from nanobot.update_handoff import prepare_handoff
+        prepare_handoff(directory)
         return
-    if len(sys.argv) in {3, 4} and sys.argv[1] == "--restart":
-        _runtime_child(Path(sys.argv[2]).resolve(), confirmation_id=sys.argv[3] if len(sys.argv) == 4 else None)
+    if argc in {3, 4} and flag == "--restart":
+        _runtime_child(Path(sys.argv[2]).resolve(), confirmation_id=sys.argv[3] if argc == 4 else None)
         return
-    if len(sys.argv) == 4 and sys.argv[1] == "--gateway":
+    if argc == 4 and flag == "--gateway":
         _runtime_child(Path(sys.argv[2]).resolve(), sys.argv[3])
         return
-    if len(sys.argv) in {3, 4} and sys.argv[1] == "--install":
-        _installer_child(Path(sys.argv[2]).resolve(), sys.argv[3] if len(sys.argv) == 4 else None)
+    if argc in {3, 4} and flag == "--install":
+        directory, confirmation_id = Path(sys.argv[2]).resolve(), sys.argv[3] if argc == 4 else None
+        spec = WorkerSpec.read(directory)
+        installation, data = child_leases.enter_context(spec.mutation_access())
+        status = JobStatus.read(directory)
+        if status.phase in {Phase.INSTALLED, Phase.CANCELLED, Phase.RESTARTING,
+                            Phase.ACTIVATING, Phase.FINALIZING, Phase.RESTART_FAILED, Phase.SUCCEEDED, Phase.RESTORED}:
+            raise ValueError("This update job is already finished")
+        check_approval(directory, spec, confirmation_id=confirmation_id)
+        require_pending_owner(spec)
+        initialize_runtime(spec.baseline.python, spec.baseline.environment)
+        check_environment(spec, repairing=status.mutation_started, current=current_environment(uv=spec.uv is not None))
+        spec.verify_inputs(directory)
+        wheels = [str(directory / "wheels" / wheel.filename) for wheel in spec.wheels]
+        uv_cache = None
+        if spec.uv is not None:
+            if os.name != "posix":
+                raise ValueError("Native uv lease handoff is not available on this platform")
+            uv_cache = spec.uv.working_cache(directory)
+        verify_backup(directory, spec.backup_sources, _request_sha(directory), unchanged=not status.mutation_started)
+        data.reserve()
+        _write_pending(pending_update_path(), spec)
+        status.advance(directory, Phase.INSTALLING, "Installing the verified package files",
+                       mutation_started=True, attempt=status.attempt + 1)
+        if spec.uv is not None and uv_cache is not None:
+            plan = read_record(directory / "plan.json", max_bytes=_MAX_REQUEST_BYTES)
+            if not isinstance((extras := plan.get("extras")), list):
+                raise ValueError("Invalid approved uv extras")
+            extra_values = cast(list[object], extras)
+            if not all(isinstance(extra, str) and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", extra) for extra in extra_values):
+                raise ValueError("Invalid approved uv extras")
+            suffix = "[" + ",".join(cast(list[str], extra_values)) + "]" if extras else ""
+            app = next(wheel for wheel in spec.wheels if wheel.name == "nanobot-ai")
+            target = "nanobot-ai" + suffix + " @ " + (directory / "wheels" / app.filename).as_uri()
+            env = uv_environment(tools=Path(spec.baseline.environment).parent, binaries=Path(spec.uv.binaries), cache=uv_cache)
+            # Adding --no-build to the real upgrade would persist it in the user's uv tool receipt.
+            arguments = [spec.uv.executable, "tool", "upgrade", "--no-config", "--offline", "--reinstall", target]
+            with installation.inherit_for_exec(), data.inherit_for_exec():
+                os.execve(spec.uv.executable, arguments, env)
+        # A pip subprocess could outlive this lease owner. Windows handle inheritance doesn't transfer locks.
+        sys.argv = ["pip", "--disable-pip-version-check", "--no-input", "install",
+            "--no-index", "--no-deps", "--only-binary=:all:", "--no-compile", "--force-reinstall", *wheels]
+        runpy.run_module("pip", run_name="__main__")
         return
-    if len(sys.argv) == 4 and sys.argv[1] == "--verify":
-        _verification_child(Path(sys.argv[2]).resolve(), sys.argv[3])
+    if argc == 4 and flag == "--verify":
+        directory, verification_id = Path(sys.argv[2]).resolve(), sys.argv[3]
+        if UUID(verification_id).hex != verification_id:
+            raise ValueError("Invalid verification identity")
+        spec = WorkerSpec.read(directory)
+        installation, data = child_leases.enter_context(spec.mutation_access())
+        status = JobStatus.read(directory)
+        if not status.mutation_started or status.phase not in {Phase.VERIFYING, Phase.INSTALLED}:
+            raise ValueError("This job is not awaiting installed-package verification")
+        if read_record(pending_update_path(spec.baseline.environment)).get("job_id") != spec.plan_id:
+            raise ValueError("This job no longer owns installed-package verification")
+        spec.verify_inputs(directory)
+        initialize_runtime(spec.baseline.python, spec.baseline.environment)
+        try:
+            import nanobot
+        except Exception:
+            raise SystemExit(10) from None
+        package = Path(nanobot.__file__).resolve()
+        if nanobot.__version__ != spec.version or not package.is_relative_to(spec.baseline.environment):
+            raise ValueError("Installed package version or location differs from the approved target")
+        app = next(wheel for wheel in spec.wheels if wheel.name == "nanobot-ai")
+        with ZipFile(directory / "wheels" / app.filename) as wheel:
+            for item in wheel.infolist():
+                if item.is_dir() or not item.filename.startswith("nanobot/"):
+                    continue
+                installed = package.parent.parent / item.filename
+                if not installed.is_file() or installed.is_symlink():
+                    raise ValueError("An installed application file is missing")
+                with installed.open("rb") as actual, wheel.open(item) as expected:
+                    digest = hashlib.sha256()
+                    while chunk := expected.read(1024 * 1024):
+                        digest.update(chunk)
+                    if hashlib.file_digest(actual, "sha256").digest() != digest.digest():
+                        raise ValueError("Installed application files differ from the verified wheel")
+        if spec.uv is not None:
+            current = current_environment(uv=True)
+            if (current.environment, current.python, current.base_python, current.receipt_sha) != (
+                spec.baseline.environment, spec.baseline.python, spec.baseline.base_python, spec.baseline.receipt_sha):
+                raise ValueError("uv changed the prepared interpreter or environment ownership")
+            if current.versions != spec.uv.versions:
+                raise ValueError("The installed uv dependencies differ from the prepared transaction")
+            if os.name != "posix":
+                raise ValueError("Native uv lease handoff is not available on this platform")
+            command = [spec.uv.executable, "pip", "check", "--no-config", "--no-cache", "--offline", "--python", spec.baseline.python]
+            env = uv_environment(tools=Path(spec.baseline.environment).parent,
+                                 binaries=Path(spec.uv.binaries), cache=directory / ".uv-check-cache")
+            write_record(directory / "verification.json", {"id": verification_id}, max_bytes=2048)
+            with installation.inherit_for_exec(), data.inherit_for_exec():
+                os.execve(spec.uv.executable, command, env)
+        sys.argv = ["pip", "check"]
+        try:
+            runpy.run_module("pip", run_name="__main__")
+        except SystemExit as exc:
+            if exc.code not in {None, 0}:
+                raise
+        write_record(directory / "verification.json", {"id": verification_id}, max_bytes=2048)
         return
-    if len(sys.argv) == 3 and sys.argv[1] in {"--status", "--cancel"}:
+    if argc == 3 and flag in {"--status", "--cancel"}:
         directory = Path(sys.argv[2]).resolve()
         WorkerSpec.read(directory)
-        status = cancel_job(directory) if sys.argv[1] == "--cancel" else JobStatus.read(directory)
-        print(json.dumps(asdict(status)))
+        print(json.dumps(asdict(cancel_job(directory) if flag == "--cancel" else JobStatus.read(directory))))
         return
-    recover = len(sys.argv) == 3 and sys.argv[1] == "--recover"
-    handoff = len(sys.argv) == 3 and sys.argv[1] == "--handoff"
-    confirmed = len(sys.argv) == 4 and sys.argv[1] == "--confirmed-handoff"
-    if len(sys.argv) != 2 and not handoff and not confirmed and not recover:
+    recover, handoff, confirmed = argc == 3 and flag == "--recover", argc == 3 and flag == "--handoff", argc == 4 and flag == "--confirmed-handoff"
+    if argc != 2 and not handoff and not confirmed and not recover:
         raise SystemExit("Use this worker with its exact saved job directory")
     directory = Path(sys.argv[2] if handoff or confirmed or recover else sys.argv[1]).resolve()
     try:
-        result = run_job(directory, handoff=handoff or confirmed, confirmation_id=sys.argv[3] if confirmed else None,
-                         recover=recover)
+        result = run_job(directory, handoff=handoff or confirmed, confirmation_id=sys.argv[3] if confirmed else None, recover=recover)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"Update did not finish: {type(exc).__name__}. Consult the saved job status.", file=sys.stderr)
         raise SystemExit(1) from exc
     print(json.dumps(asdict(result)))
-
-
 if __name__ == "__main__":
     main()
