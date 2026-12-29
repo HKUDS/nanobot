@@ -32,10 +32,11 @@ from typing_extensions import NotRequired, TypedDict
 
 from nanobot.utils.helpers import _write_text_atomic  # pyright: ignore[reportPrivateUsage]
 from nanobot.webui.http_utils import (
+    is_lan_ip,
     is_loopback_host,
+    mobile_transport_allowed,
     read_bounded_json_body,
     safe_host_header,
-    secure_mobile_transport,
 )
 
 MOBILE_PAIR_REDEEM_PATH = "/api/mobile/pair/redeem"
@@ -142,14 +143,17 @@ def _normalize_platform(raw: object) -> str:
 
 
 def mobile_origin(url: str) -> str:
-    """Use one explicit HTTPS origin, never a fallback on a different network."""
+    """Use a single explicit origin. Never fall back from TLS to a LAN address."""
     try:
         parsed = urlsplit(url)
         host = (parsed.hostname or "").rstrip(".")
-        if (parsed.scheme in {"https", "wss"} and host and safe_host_header(parsed.netloc)
-                and not is_loopback_host(host) and not host.endswith(".localhost")
-                and host not in {"0.0.0.0", "::"} and parsed.port != 0):
+        if (not host or not safe_host_header(parsed.netloc) or parsed.port == 0
+                or is_loopback_host(host) or host.endswith(".localhost") or host in {"0.0.0.0", "::"}):
+            return ""
+        if parsed.scheme in {"https", "wss"}:
             return f"https://{parsed.netloc}"
+        if parsed.scheme in {"http", "ws"} and is_lan_ip(host):
+            return f"http://{parsed.netloc}"
     except ValueError:
         pass
     return ""
@@ -307,7 +311,7 @@ class MobileDeviceStore:
         host_name = _sanitize_label(gateway_name, default=socket.gethostname() or "nanobot")
         origin = mobile_origin(public_ws_url)
         if not origin:
-            raise MobilePairingError("https_required", "Use an HTTPS gateway address reachable from your phone.")
+            raise MobilePairingError("https_required", "Use HTTPS or a private LAN IP reachable from your phone.")
         urls = [origin]
 
         now = int(time.time())
@@ -571,7 +575,7 @@ class MobilePairingHTTP:
         peer = request.remote or "unknown"
         if request.path != MOBILE_PAIR_REDEEM_PATH or request.method != "POST":
             response = web.json_response({"error": "not_found"}, status=404)
-        elif not secure_mobile_transport(peer, request.headers, tls=request.secure):
+        elif not mobile_transport_allowed(peer, request.headers, tls=request.secure):
             response = web.json_response({"error": "https_required"}, status=403)
         elif self._is_rate_limited(peer):
             response = web.json_response({"error": "rate_limited"}, status=429)

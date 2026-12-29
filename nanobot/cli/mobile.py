@@ -122,7 +122,7 @@ def _wait_for_phone(store: MobileDeviceStore, pair: PairingStartResult, no_qr: b
 
 @app.command("pair")
 def pair_mobile(
-    host: Annotated[str, typer.Option("--host", help="HTTPS address reachable from the phone.")] = "",
+    host: Annotated[str, typer.Option("--host", help="HTTPS URL or direct HTTP URL with a private LAN IP.")] = "",
     ttl: Annotated[int, typer.Option("--ttl", min=60, max=900, help="Pairing invitation lifetime in seconds.")] = 300,
     label: Annotated[str, typer.Option("--label", help="Optional label for this pairing invitation.")] = "",
     no_qr: Annotated[bool, typer.Option("--no-qr", help="Print a pairing code instead of a QR code.")] = False,
@@ -138,12 +138,18 @@ def pair_mobile(
     cfg = load_config(config_path)
     ws = WebSocketConfig.model_validate(getattr(cfg.channels, "websocket", None) or {})
     address = host or ws.public_ws_url
-    if not address and ws.ssl_certfile.strip():
+    if not address:
         authority = f"[{ws.host}]" if ":" in ws.host else ws.host
-        address = f"https://{authority}:{ws.port}"
-    if not mobile_origin(address) or (ws.public_ws_url and not mobile_origin(ws.public_ws_url)):
-        raise typer.BadParameter("Use --host https://your-host or configure publicWsUrl with wss://.")
+        scheme = "https" if ws.ssl_certfile.strip() else "http"
+        address = f"{scheme}://{authority}:{ws.port}"
+    origin = mobile_origin(address)
+    if not origin or (ws.public_ws_url and not mobile_origin(ws.public_ws_url)):
+        raise typer.BadParameter("Use --host https://your-host or a private address like http://192.168.1.5:8765.")
     interactive = not no_wait and _interactive_terminal()
+    if origin.startswith("http://"):
+        typer.echo("HTTP sends credentials and chats without encryption. Only use a trusted LAN.", err=True)
+        if interactive and not typer.confirm(f"Continue with {origin}?", default=False):
+            return
     store = MobileDeviceStore(config_path.parent / "webui")
     with _reporting_store_errors():
         while True:

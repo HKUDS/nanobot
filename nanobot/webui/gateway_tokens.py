@@ -9,7 +9,12 @@ from typing import Any, Literal
 from aiohttp import web
 from websockets.http11 import Request as WsRequest
 
-from nanobot.webui.http_utils import bearer_token, parse_query, query_first, secure_mobile_transport
+from nanobot.webui.http_utils import (
+    bearer_token,
+    mobile_transport_allowed,
+    parse_query,
+    query_first,
+)
 
 IssuedTokenAudience = Literal["client", "webui"]
 
@@ -31,12 +36,12 @@ class GatewayTokenStore:
 
     def check_api_token(self, request: WsRequest, *, allow_device: bool = True) -> bool:
         token = bearer_token(request.headers) or query_first(parse_query(request.path), "token")
-        return self.valid_api_token(token, allow_device=allow_device and getattr(request, "_nanobot_secure", False))
+        return self.valid_api_token(token, allow_device=allow_device and getattr(request, "_nanobot_mobile_allowed", False))
 
     def check_body_token(self, request: web.BaseRequest) -> bool:
         return self.valid_api_token(
             bearer_token(request.headers),
-            allow_device=secure_mobile_transport(request.remote, request.headers, tls=request.secure),
+            allow_device=mobile_transport_allowed(request.remote, request.headers, tls=request.secure),
         )
 
     def valid_api_token(self, token: str | None, *, allow_device: bool = False) -> bool:

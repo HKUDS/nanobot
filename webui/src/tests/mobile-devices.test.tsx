@@ -107,6 +107,22 @@ it("explains HTTPS setup instead of changing the gateway or issuing a code", asy
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+it("warns before the first HTTP invitation and does not create one on dismissal", async () => {
+  read.mockResolvedValue({ ...empty, pairing_origin: "http://192.168.1.5:8765" });
+  render(<MobileDevicesSettings />);
+  await add();
+  await screen.findByText("mobileDevices.lanWarning");
+  close();
+  expect(start).not.toHaveBeenCalled();
+  await add();
+  fireEvent.click(await screen.findByText("mobileDevices.lanContinue"));
+  await screen.findByAltText("mobileDevices.qrAlt");
+  close();
+  await add();
+  await screen.findByAltText("mobileDevices.qrAlt");
+  expect(start).toHaveBeenCalledTimes(2);
+});
+
 it("asks before granting access and keeps approval tied to the scanned invitation", async () => {
   render(<MobileDevicesSettings />);
   await add();

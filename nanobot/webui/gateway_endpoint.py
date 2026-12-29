@@ -13,10 +13,10 @@ from nanobot.runtime_admission import RuntimeMaintenanceError
 from nanobot.webui.gateway_tokens import GatewayTokenStore
 from nanobot.webui.http_utils import (
     is_trusted_proxy_authenticated_request,
+    mobile_transport_allowed,
     normalize_config_path,
     parse_request_path,
     query_first,
-    secure_mobile_transport,
 )
 from nanobot.webui.ws_http import GatewayHTTPHandler
 
@@ -115,7 +115,7 @@ class WebUIGatewayEndpoint:
         grant = self._tokens.take_issued_token_grant(token)
         if grant is None:
             return False
-        if grant.device_id and not secure_mobile_transport(
+        if grant.device_id and not mobile_transport_allowed(
             connection.remote_address, headers, tls=bool(self._config.ssl_certfile),
         ):
             return False

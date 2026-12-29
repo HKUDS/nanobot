@@ -111,7 +111,7 @@ def _make_json_post(path: str, payload: dict[str, Any], *, secure: bool = True):
 
 
 @pytest.mark.asyncio
-async def test_pairing_never_changes_the_listener_or_issues_a_plaintext_invite(tmp_path: Path) -> None:
+async def test_loopback_pairing_never_changes_the_listener_or_issues_an_unreachable_invite(tmp_path: Path) -> None:
     services = _make_services(tmp_path, host="127.0.0.1", secret="")
     path = tmp_path / "config.json"
     before = path.read_bytes()
@@ -219,7 +219,11 @@ def test_mobile_device_store_pair_redeem_verify_and_revoke(tmp_path: Path) -> No
 def test_secure_origin_and_terminal_qr() -> None:
     assert mobile_origin("wss://gw.example.test/ws") == "https://gw.example.test"
     assert mobile_origin("https://[2001:db8::1]:9000") == "https://[2001:db8::1]:9000"
-    for invalid in ("ws://gw.example.test", "http://10.0.0.2", "https://user:secret@example.test",
+    assert mobile_origin("ws://10.0.0.2:8765/ws") == "http://10.0.0.2:8765"
+    assert mobile_origin("http://[fd00::123]:8765") == "http://[fd00::123]:8765"
+    for invalid in ("ws://gw.example.test", "http://8.8.8.8", "https://user:secret@example.test",
+                    "http://127.0.0.1", "http://0.0.0.0", "http://192.0.2.1", "http://169.254.1.1",
+                    "http://100.64.1.1", "http://[2001:db8::2]", "http://192.168.1.7.example.test",
                     "https://127.0.0.1", "https://[::]", "https://nanobot.localhost", "https://gw:99999"):
         assert not mobile_origin(invalid)
 
@@ -345,6 +349,53 @@ async def test_gateway_mobile_pairing_bootstrap_and_live_revocation(tmp_path: Pa
 
 
 @pytest.mark.asyncio
+async def test_direct_lan_pairing_and_device_access(tmp_path: Path) -> None:
+    services = _make_services(tmp_path)
+    authority = "192.168.1.5:8765"
+    owner = _mock_remote_connection("192.168.1.5")
+    owner.request.headers = Headers([("Host", authority)])
+    invitation = await services.http.dispatch_webui_mutation(owner, "mobile_devices.pair_start", {})
+    assert invitation.status_code == 200 and invitation.result is not None
+    code = decode_pairing_code(invitation.result["pairing_code"])
+    assert code["u"] == [f"http://{authority}"]
+    req = _make_json_post(MOBILE_PAIR_REDEEM_PATH, {"pair_token": code["t"]}, secure=False)
+    req = req.clone(remote="192.168.1.7", scheme="http", headers={**req.headers, "Host": authority})
+    for peer, headers in [("8.8.8.8", {}), ("192.168.1.7", {"Host": "public.example"}),
+                          ("192.168.1.7", {"Forwarded": "for=8.8.8.8"})]:
+        blocked = req.clone(remote=peer, headers={**req.headers, **headers})
+        assert (await services.handle_body_request(blocked)).status == 403
+    scan = asyncio.create_task(services.handle_body_request(req))
+    async with asyncio.timeout(3):
+        while not scan.done() and not services.mobile_devices.snapshot()[1][0].get("phone"):
+            await asyncio.sleep(0.01)
+    assert not scan.done() and not services.mobile_devices.snapshot()[0]
+    approved = await services.http.dispatch_webui_mutation(
+        owner, "mobile_devices.pair_approve", {"pair_id": invitation.result["pair_id"]},
+    )
+    assert approved.status_code == 200
+    device = json.loads((await scan).body)
+    phone = _mock_remote_connection()
+    phone.request.headers = Headers([("Host", authority)])
+    credentials = Headers([("Host", authority), (DEVICE_ID_HEADER, device["device_id"]),
+                           (DEVICE_SECRET_HEADER, device["device_secret"])])
+    boot = WsRequest("/webui/bootstrap", credentials)
+    remote = _mock_remote_connection("8.8.8.8")
+    assert (await services.http.dispatch(remote, boot)).status_code == 403
+    session = json.loads((await services.http.dispatch(phone, boot)).body)
+    assert session["ws_url"].startswith(f"ws://{authority}/")
+    auth = Headers([("Host", authority), ("Authorization", f"Bearer {session['api_token']}")])
+    assert (await services.http.dispatch(remote, WsRequest(MOBILE_DEVICES_PATH, auth))).status_code == 401
+    listing = await services.http.dispatch(phone, WsRequest(MOBILE_DEVICES_PATH, auth))
+    assert listing.status_code == 200 and not json.loads(listing.body)["can_manage"]
+    extra = json.loads((await services.http.dispatch(phone, boot)).body)
+    assert not services.endpoint.consume_issued_token(remote, extra["token"], phone.request.headers)
+    assert services.endpoint.consume_issued_token(phone, session["token"], phone.request.headers)
+    assert (await services.http.dispatch_webui_mutation(phone, "mobile_devices.pair_start", {})).status_code == 403
+    assert (await services.http.dispatch_webui_mutation(owner, "mobile_devices.delete", device)).status_code == 200
+    phone.close.assert_awaited_once_with(code=4001, reason="device_revoked")
+
+
+@pytest.mark.asyncio
 async def test_redeem_requires_https_before_consuming_code(tmp_path: Path) -> None:
     services = _make_services(tmp_path)
     store = services.mobile_devices
@@ -421,6 +472,12 @@ def test_mobile_terminal_pair_and_choose_device(tmp_path: Path, monkeypatch: pyt
         assert declined.exit_code != 0 and not store.snapshot()[1]
         assert path.read_bytes() == original
 
+    lan = ["pair", "--host", "http://192.168.1.5:8765", *config]
+    declined = runner.invoke(mobile_cli_app, lan, input="n\n")
+    assert "without encryption" in declined.output and not store.snapshot()[1]
+    scripted = runner.invoke(mobile_cli_app, [*lan, "--no-wait", "--no-qr"])
+    assert scripted.exit_code == 0 and "http://192.168.1.5:8765" in scripted.output
+    assert store.cancel_pair(store.snapshot()[1][0]["pair_id"])
     command = ["pair", "--host", "https://phone.example.test", *config]
     other = runner.invoke(mobile_cli_app, [*command, "--no-wait", "--no-qr"])
     assert other.exit_code == 0 and "Deep link:" in other.output

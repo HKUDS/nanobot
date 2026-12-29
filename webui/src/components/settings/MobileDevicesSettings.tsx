@@ -21,7 +21,7 @@ import { useClient } from "@/providers/ClientProvider";
 
 const platforms: Record<string, string> = { ios: "iOS", android: "Android", macos: "macOS", windows: "Windows", linux: "Linux" };
 type Invite = MobilePairStartResult & { image: string };
-type DialogState = "pair" | "expired" | "https" | null;
+type DialogState = "pair" | "expired" | "https" | "lan" | null;
 
 function formatEpoch(seconds: number) {
   const date = new Date(seconds * 1000);
@@ -36,6 +36,7 @@ export function MobileDevicesSettings() {
   const [snapshot, setSnapshot] = useState<MobileDevicesSnapshot>();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [removing, setRemoving] = useState<MobileDeviceSummary>();
+  const acceptedLan = useRef("");
   const [invite, setInvite] = useState<Invite>();
   const [copied, setCopied] = useState(false);
   const [paired, setPaired] = useState("");
@@ -164,7 +165,12 @@ export function MobileDevicesSettings() {
   );
   const add = (
     <Button type="button" size="sm" variant={empty ? "default" : "outline"} className="gap-1.5 rounded-full" disabled={busy}
-      onClick={() => snapshot.pairing_origin ? void start() : setDialog("https")}>
+      onClick={() => {
+        const origin = snapshot.pairing_origin;
+        if (!origin) setDialog("https");
+        else if (origin.startsWith("http://") && acceptedLan.current !== origin) setDialog("lan");
+        else void start();
+      }}>
       <Plus className="size-4" />{t(empty ? "mobileDevices.connect" : "mobileDevices.add")}
     </Button>
   );
@@ -242,11 +248,20 @@ export function MobileDevicesSettings() {
               {scanned ? t("mobileDevices.confirm", { name: scanned.phone?.name }) : t("mobileDevices.add")}
             </DialogTitle>
             <DialogDescription>
-              {dialog === "https" ? t("mobileDevices.httpsRequired") : dialog === "expired" ? t("mobileDevices.expired")
+              {dialog === "lan" ? t("mobileDevices.lanWarning")
+                : dialog === "https" ? t("mobileDevices.httpsRequired") : dialog === "expired" ? t("mobileDevices.expired")
                 : scanned ? t("mobileDevices.access") : t("mobileDevices.scan")}
             </DialogDescription>
           </DialogHeader>
-          {dialog === "https" ? null : dialog === "expired" ? (
+          {dialog === "https" ? null : dialog === "lan" ? (
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button size="sm" variant="outline" onClick={close}>{t("settings.actions.cancel")}</Button>
+              <Button size="sm" onClick={() => {
+                acceptedLan.current = snapshot.pairing_origin;
+                void start();
+              }}>{t("mobileDevices.lanContinue")}</Button>
+            </div>
+          ) : dialog === "expired" ? (
             <Button type="button" size="sm" className="rounded-full" onClick={() => void start()}>{t("mobileDevices.regenerate")}</Button>
           ) : scanned ? actions(scanned) : invite ? (
             <>

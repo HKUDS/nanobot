@@ -236,7 +236,10 @@ Saving settings does not restart the gateway or disconnect your chat. Run limits
 
 ## Pair a phone
 
-Open the WebUI at an HTTPS address your phone can reach. Use [gateway TLS](./websocket.md#tlsssl) or a local HTTPS reverse proxy that preserves the public host and sets `X-Forwarded-Proto: https` for HTTP and WebSocket requests. If needed, configure `channels.websocket.publicWsUrl` with the public `wss://` address. Pairing never changes the gateway’s listening address or restarts it.
+Open the WebUI at an address your phone can reach. Pairing never changes the listener, restarts the gateway or provides a relay.
+
+- On a trusted LAN, you can connect directly to a private IPv4 or IPv6 unique-local address, for example `http://192.168.1.5:8765`. The gateway must already listen there. HTTP and WS send credentials and chats without encryption.
+- For public addresses, hostnames and proxies, use [gateway TLS](./websocket.md#tlsssl) or a local HTTPS reverse proxy such as Tailscale Serve. Preserve the public host and set `X-Forwarded-Proto: https` for HTTP and WebSocket requests. If needed, configure `channels.websocket.publicWsUrl` with the public `wss://` address.
 
 1. In **Settings → Devices**, choose **Connect phone** and scan the single-use code within five minutes.
 2. Choose **Allow** only if you just scanned the code yourself. The phone gets access to the WebUI, including chats and settings. Approval expires after 45 seconds or when the code expires, whichever comes first.

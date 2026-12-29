@@ -51,7 +51,7 @@ from nanobot.webui.file_preview import (
     file_reference_payload,
 )
 from nanobot.webui.gateway_tokens import GatewayTokenStore, token_response_payload
-from nanobot.webui.http_utils import JSONResponseMetrics, secure_mobile_transport
+from nanobot.webui.http_utils import JSONResponseMetrics, mobile_transport_allowed
 from nanobot.webui.http_utils import accepts_gzip as _accepts_gzip
 from nanobot.webui.http_utils import (
     case_insensitive_header as _case_insensitive_header,
@@ -483,7 +483,7 @@ class GatewayHTTPHandler:
         got, _ = _parse_request_path(request.path)
         started = time.perf_counter()
         response: Any | None = None
-        setattr(request, "_nanobot_secure", self._secure_transport(connection, request.headers))
+        setattr(request, "_nanobot_mobile_allowed", self._mobile_allowed(connection, request.headers))
         setattr(
             request,
             "_nanobot_trusted_proxy_authenticated",
@@ -716,8 +716,8 @@ class GatewayHTTPHandler:
         except OSError:
             return MutationResult.failure(500, "local_io_error")
 
-    def _secure_transport(self, connection: Any, headers: Any) -> bool:
-        return secure_mobile_transport(
+    def _mobile_allowed(self, connection: Any, headers: Any) -> bool:
+        return mobile_transport_allowed(
             getattr(connection, "remote_address", None), headers, tls=bool(self.config.ssl_certfile.strip()),
         )
 
@@ -730,7 +730,7 @@ class GatewayHTTPHandler:
             return _http_error(500, "local_io_error")
         owner = (getattr(request, "_nanobot_trusted_proxy_authenticated", False)
                  or self.tokens.check_api_token(request, allow_device=False))
-        can_manage = owner and (self._secure_transport(connection, request.headers)
+        can_manage = owner and (self._mobile_allowed(connection, request.headers)
                                 or _is_local_browser_request(connection, request.headers))
         return _http_json_response({
             "devices": devices,
@@ -743,7 +743,7 @@ class GatewayHTTPHandler:
         self, connection: Any, headers: Any, action: str, payload: dict[str, Any],
     ) -> MutationResult:
         if self.is_device(connection) or not (
-            self._secure_transport(connection, headers) or _is_local_browser_request(connection, headers)
+            self._mobile_allowed(connection, headers) or _is_local_browser_request(connection, headers)
         ):
             return MutationResult.failure(403, "owner_required")
         try:
@@ -838,10 +838,10 @@ class GatewayHTTPHandler:
             device_id = _case_insensitive_header(request.headers, DEVICE_ID_HEADER)
             device_secret = _case_insensitive_header(request.headers, DEVICE_SECRET_HEADER)
             if device_id or device_secret:
-                if not self._secure_transport(connection, request.headers) or not mobile_origin(
+                if not self._mobile_allowed(connection, request.headers) or not mobile_origin(
                     self._bootstrap_ws_url(request.headers),
                 ):
-                    return _http_error(403, "HTTPS required for phone access")
+                    return _http_error(403, "Phone access requires HTTPS or a direct LAN connection")
                 verdict = await asyncio.to_thread(
                     self.mobile_devices.verify_device, device_id, device_secret,
                 )

@@ -351,7 +351,7 @@ async def test_bootstrap_localhost_tokens_model_name_and_token_pool(
     for token, valid in ((expired, False), (live, True)):
         req = _FakeReq({"Authorization": f"Bearer {token}"}, path="/api/sessions")
         assert not tokens.check_api_token(req)
-        setattr(req, "_nanobot_secure", True)
+        setattr(req, "_nanobot_mobile_allowed", True)
         assert tokens.check_api_token(req) is valid
 
 

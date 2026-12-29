@@ -208,13 +208,30 @@ def _peer_ip(addr: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
         return None
 
 
-def secure_mobile_transport(peer: Any, headers: Any, *, tls: bool) -> bool:
-    """Trust the forwarded scheme only on the hop from a local TLS terminator."""
+_LAN_NETWORKS = tuple(
+    ipaddress.ip_network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
+
+
+def is_lan_ip(host: str | ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """RFC 1918 and IPv6 unique-local literals, not every non-global IP."""
+    address = _peer_ip(host) if isinstance(host, str) else host
+    return address is not None and any(_address_matches_network(address, net) for net in _LAN_NETWORKS)
+
+
+def mobile_transport_allowed(peer: Any, headers: Any, *, tls: bool) -> bool:
+    """Allow TLS, local TLS termination, or a direct private-IP connection."""
     if tls:
         return True
     address = _peer_ip(peer)
-    return bool(address and address.is_loopback
-                and case_insensitive_header(headers, "X-Forwarded-Proto").lower() in {"https", "wss"})
+    if not address or not headers:
+        return False
+    if address.is_loopback:
+        return case_insensitive_header(headers, "X-Forwarded-Proto").lower() in {"https", "wss"}
+    if any(key.lower() in {"forwarded", "x-real-ip"} or key.lower().startswith("x-forwarded-") for key in headers):
+        return False
+    host = safe_host_header(case_insensitive_header(headers, "Host"))
+    return bool(host) and is_lan_ip(address) and is_lan_ip(_host_without_port(host))
 
 
 def _address_matches_network(
