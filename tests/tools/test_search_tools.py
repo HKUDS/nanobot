@@ -13,6 +13,7 @@ from zipfile import ZipFile
 import pytest
 from agent.session_helpers import make_agent_loop
 
+from nanobot.agent.tools.filesystem import ReadFileTool
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
 from nanobot.agent.tools.search import FindFilesTool, GrepTool
 from nanobot.agent.tools.web import WebSearchTool
@@ -551,17 +552,16 @@ async def test_search_enforces_path_and_time_scan_budgets(
 async def test_grep_content_filtering_and_schema(tmp_path: Path) -> None:
     glob_dir = _case_dir(tmp_path, "glob_ctx")
     (glob_dir / "src").mkdir()
-    (glob_dir / "src" / "main.py").write_text("alpha\nbeta\nmatch_here\ngamma\n", encoding="utf-8")
+    (glob_dir / "src" / "main.py").write_bytes(b"alpha\r\n\r\nbeta\r\r\nmatch_here\ngamma\n")
     (glob_dir / "README.md").write_text("match_here\n", encoding="utf-8")
     result = await GrepTool(workspace=glob_dir, allowed_dir=glob_dir).execute(
         pattern="match_here", path=".", glob="*.py", output_mode="content",
         context_before=1, context_after=1,
     )
-    assert "src/main.py:3" in result
-    assert "  2| beta" in result
-    assert "> 3| match_here" in result
-    assert "  4| gamma" in result
-    assert "README.md" not in result
+    path, offset = result.splitlines()[0].rsplit(":", 1)
+    line = await ReadFileTool(workspace=glob_dir).execute(path=path, offset=int(offset), limit=1)
+    assert line.splitlines()[0] == "4| match_here"
+    assert result.splitlines() == ["src/main.py:4", "  3| beta", "> 4| match_here", "  5| gamma"]
 
     default_ctx_dir = _case_dir(tmp_path, "default_ctx")
     (default_ctx_dir / "src").mkdir()
