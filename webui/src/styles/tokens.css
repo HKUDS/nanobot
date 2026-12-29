@@ -1,19 +1,10 @@
 @layer base {
   :root {
     color-scheme: light;
-    --font-sans:
-      "Open Sans",
-      "Open Sans Fallback",
-      "PingFang SC",
-      "Hiragino Sans GB",
-      "Noto Sans CJK SC",
-      "Noto Sans SC",
-      "Microsoft YaHei UI",
-      "Microsoft YaHei",
-      sans-serif,
-      "Apple Color Emoji",
-      "Segoe UI Emoji";
-    --font-reading: var(--font-sans);
+    --font-sc:
+      "PingFang SC", "Hiragino Sans GB",
+      "Noto Sans CJK SC", "Noto Sans SC",
+      "Microsoft YaHei UI", "Microsoft YaHei";
     --media-paper: hsl(40 12% 98%);
     --media-ink: hsl(240 4% 10%);
     --sample-day: hsl(40 20% 98%);
@@ -83,18 +74,22 @@
     --activity-animation: 2.8s ease-in-out infinite;
   }
 
+  /* YaHei's hinting keeps small strokes aligned to pixels on Windows at 1×. */
+  :root.windows {
+    --font-sc:
+      "Microsoft YaHei UI", "Microsoft YaHei",
+      "PingFang SC", "Hiragino Sans GB",
+      "Noto Sans CJK SC", "Noto Sans SC";
+  }
+
+  :root,
   :is(:root, [lang]):lang(zh-CN),
   :is(:root, [lang]):lang(zh-Hans),
   :is(:root, [lang]):lang(zh-SG) {
     --font-sans:
       "Open Sans",
       "Open Sans Fallback",
-      "PingFang SC",
-      "Hiragino Sans GB",
-      "Noto Sans CJK SC",
-      "Noto Sans SC",
-      "Microsoft YaHei UI",
-      "Microsoft YaHei",
+      var(--font-sc),
       sans-serif,
       "Apple Color Emoji",
       "Segoe UI Emoji";

@@ -362,10 +362,14 @@ test("project breathing fill, movable panel/mobile sheet, handle colors across t
   {
     const page = await context.newPage();
     try {
-      await openActiveTopics(page, 1440);
+      await page.addInitScript(() => { Object.defineProperty(navigator, "platform", { value: "Win32" }); });
+      await openActiveTopics(page, 1440, [titles[0], "日常 PR"]);
       const floatingPanel = page.getByRole("region", { name: "Active topics" });
       const trigger = page.getByTestId("live-pulse-trigger");
       await expect(floatingPanel).toBeVisible();
+      await expect(floatingPanel.getByText("日常 PR", { exact: true })).toHaveCSS(
+        "font-family", /^"Open Sans", "Open Sans Fallback", "Microsoft YaHei UI", "Microsoft YaHei",/,
+      );
 
       await page.getByTestId("composer-context-usage").click();
       const contextSidebar = page.getByTestId("context-sidebar");
